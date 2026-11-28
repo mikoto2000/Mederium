@@ -53,3 +53,5 @@ Windowsダミー資格情報テストを明示的に実行しPASS（Local persis
 ## PR/CIの追跡
 
 [PR #5](https://github.com/mikoto2000/Mederium/pull/5)。初回head `2b25fdd`のCIで、親Cargo workspace追加によるP0 native/tauri-securityの所属誤認と、初期commitのCargo.toml末尾空行を検出した。root workspaceのexcludeに隔離probeを明記し、不要空行を除去。両probeのlocked/offline metadataと、main基準の全PR差分whitespaceを確認し、新headでCIを再確認する。検査をskip/無効化していない。
+
+次head `edb60ef`では製品Rust全回帰/Reactと文書検証がCIでPASSし、Windows checkoutのCRLF変換によるPrettier差を検出した。.gitattributesでtextのLFを明示し、PNG等のbinaryを除外した。formatterの検査条件は緩和しない。
