@@ -64,6 +64,13 @@ export class TauriPlatformAdapter implements ApplicationService {
   saveGlobalBudget(value: GlobalBudget) {
     return this.save("save_global_budget", `global-budget:${value.id}`, value);
   }
+  confirmBudgetClock(expectedRevision: number, approvedUtcMs: number) {
+    return this.call<void>("confirm_budget_clock", {
+      commandId: crypto.randomUUID(),
+      expectedRevision,
+      approvedUtcMs,
+    });
+  }
   saveActivityBudget(value: ActivityBudget) {
     return this.save(
       "save_activity_budget",

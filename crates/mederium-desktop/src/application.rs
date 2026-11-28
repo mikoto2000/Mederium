@@ -68,6 +68,19 @@ async fn save_world(
         .map_err(safe)
 }
 #[tauri::command]
+async fn confirm_budget_clock(
+    state: State<'_, ApplicationService>,
+    command_id: String,
+    expected_revision: i64,
+    approved_utc_ms: i64,
+) -> Result<(), String> {
+    state
+        .driver
+        .confirm_budget_calendar(&command_id, expected_revision, approved_utc_ms)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn save_global_budget(
     state: State<'_, ApplicationService>,
     value: GlobalBudgetDto,
@@ -385,6 +398,7 @@ pub fn run() {
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        confirm_budget_clock,
         save_global_budget,
         save_activity_budget,
         grant_activity_budget,
@@ -408,13 +422,31 @@ mod tests {
     use super::*;
     #[test]
     fn actual_command_registry_enforces_local_permissions_and_never_returns_a_secret() {
+        use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+        struct RegistryClock {
+            utc: Arc<AtomicI64>,
+            mono: Arc<AtomicU64>,
+        }
+        impl mederium_engine::Clock for RegistryClock {
+            fn monotonic_millis(&self) -> u64 {
+                self.mono.load(Ordering::SeqCst)
+            }
+            fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+                Ok(self.utc.load(Ordering::SeqCst))
+            }
+        }
+        let test_utc = Arc::new(AtomicI64::new(0));
+        let test_mono = Arc::new(AtomicU64::new(0));
         let dir = std::env::temp_dir().join(format!("mederium-ipc-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let state = ApplicationService {
             driver: Arc::new(tauri::async_runtime::block_on(async {
                 Driver::with_datastore_lock(
                     SqliteStore::memory().await.unwrap(),
-                    Box::<SystemClock>::default(),
+                    Box::new(RegistryClock {
+                        utc: test_utc.clone(),
+                        mono: test_mono.clone(),
+                    }),
                     Box::new(SystemRandom),
                     DatastoreLock::acquire(&dir).unwrap(),
                 )
@@ -450,6 +482,7 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot["realInferenceEnabled"], false);
         assert_eq!(snapshot["credentialStorageEnabled"], false);
+        assert_eq!(invoke("confirm_budget_clock",serde_json::json!({"commandId":"clock-without-review","expectedRevision":1,"approvedUtcMs":0}),local).unwrap_err(),serde_json::json!("Conflict"));
         assert!(invoke(
             "simulation_control",
             serde_json::json!({"commandId":"ipc-stop","action":"stop"}),
@@ -539,6 +572,30 @@ mod tests {
             "https://untrusted.invalid"
         )
         .is_err());
+        test_utc.store(172800, Ordering::SeqCst);
+        test_mono.store(1, Ordering::SeqCst);
+        let review = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(review["budgetCalendar"]["review"], "forward");
+        assert_eq!(review["runIntent"], false);
+        let approve = serde_json::json!({"commandId":"ipc-clock-review","expectedRevision":review["budgetCalendar"]["revision"],"approvedUtcMs":review["budgetCalendar"]["observedUtcMs"]});
+        assert!(invoke(
+            "confirm_budget_clock",
+            approve.clone(),
+            "https://untrusted.invalid"
+        )
+        .is_err());
+        assert!(invoke("confirm_budget_clock", approve.clone(), local).is_ok());
+        assert!(invoke("confirm_budget_clock", approve, local).is_ok());
+        let confirmed = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert!(confirmed["budgetCalendar"]["review"].is_null());
+        assert_eq!(confirmed["runIntent"], false);
+        assert_eq!(confirmed["lifecycle"], "Paused");
         drop(window);
         drop(app);
         // The mock runtime may keep managed state until shutdown, so retain only

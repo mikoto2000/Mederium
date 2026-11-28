@@ -49,6 +49,7 @@ fn main() {
                 )
                 .app_manifest(tauri_build::AppManifest::new().commands(&[
                     "snapshot",
+                    "confirm_budget_clock",
                     "save_global_budget",
                     "save_activity_budget",
                     "grant_activity_budget",

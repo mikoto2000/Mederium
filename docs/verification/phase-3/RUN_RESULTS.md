@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## 時計確認の有限付与preview・公開操作
+
+native previewの未実装E0599、adapter method欠落、時計画面表示欠落、実Tauri registryの未登録command拒否をRed確認。nativeで口座ごとの有限付与/持越保留/対象期間を読み取り計算し、UIでは数字を計算せず十進文字列で表示する。時計のsnapshot revisionと観測UTCだけを渡す専用IPCを追加し、実際の適用時刻はnative Clock portから取得する。全画面に確認待ちを表示し、承認後も自動再開しない。
+
+最初のGUI全体165 PASS / 3 ignored・Clippy・UI11 tests/build/formatの後、画面表示後に基本容量を変更すると古い承認で新しい付与量を適用できる失敗をRed確認した。追加migration14で口座/設定revision・付与量・期間のcanonical proposalを時計revisionへ結び付け、適用transaction内で再計算して照合する。変更時はclock/対応guard revisionも更新し、古い承認をConflictとして再確認へ戻す。秘密やそのhashをproposalへ含めない。
+
+関連lib38 PASS / 3 ignored・calendar integration8 testsがGreen。表示後の期間境界越えも追加し、最新GUI構成の全体回帰/Clippyを実行中。実registryは注入時計で確認なし拒否→異常停止→external origin拒否→正当な承認→同ID冪等/Paused維持を検証する。実アプリのOS時計は変えず、DB11のまま保持する。APPLICATION timezoneへの統一は[Q06実装整合](../../product/OPEN_ISSUES.md)に残し、実LLM/資格情報のgateも未解放。
+
+最終のGUI構成全体167 PASS / 3 ignored、doc test・全target Clippy、UI11 tests/build/format、文書90/境界/format/diff検査が成功。さらに旧承認IDの再送が新しい明示再開をPausedへ戻す失敗をRed確認し、Applied/Replayedを分けて停止操作まで再適用しないよう修正。そのdriver testをGreen確認後、同じGUI全体167 testsとClippyを再実行して成功した。実WebViewでの時計確認待ち表示/操作は未検証として残す。時計の純粋判定・保存・承認・公開操作の試験成功をG1/G3やPlayable Alphaの完成と混同しない。
+
 ## 時計をworld driverへ接続
 
 時計view/承認methodの未実装E0609/E0599をRed確認後、actor所有のcalendar sessionをdriverへ接続した。起動/Paused/turn中にも注入時計を観測し、確認待ちならguardと合わせてrun intent・送信permitを落とす。隣接期間は正当なrevision変更として扱い、設定管理の次ターン適用と混同しない。承認操作も同じactorへ直列化し、native時計だけを使う。

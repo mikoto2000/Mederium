@@ -29,6 +29,7 @@
           "windows": ["main"],
           "permissions": [
             "allow-snapshot",
+            "allow-confirm-budget-clock",
             "allow-save-global-budget",
             "allow-save-activity-budget",
             "allow-grant-activity-budget",

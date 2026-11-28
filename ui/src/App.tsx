@@ -160,6 +160,12 @@ export function App({
           </div>
         )}
         {notice && <p role="status">{notice}</p>}
+        {snapshot?.budgetCalendar?.review && (
+          <div className="error" role="status">
+            予算の時計確認が必要なため、進行を停止しています。
+            <button onClick={() => setTab("予算")}>予算で確認する</button>
+          </div>
+        )}
         {snapshot?.pending?.some((p) => p.status !== "Applied") && (
           <details className="pending card">
             <summary>直近の保留・確認が必要な操作</summary>
@@ -195,6 +201,10 @@ export function App({
             {tab === "予算" && world && snapshot.budgets && (
               <BudgetPanel
                 overview={snapshot.budgets}
+                calendar={snapshot.budgetCalendar}
+                onConfirmClock={(revision, utc) =>
+                  void run(() => service.confirmBudgetClock(revision, utc))
+                }
                 worldId={world.id}
                 agents={catalog?.agents ?? []}
                 editingGlobal={snapshot.editingGlobalBudget}

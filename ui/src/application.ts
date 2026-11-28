@@ -111,6 +111,25 @@ export type BudgetOverview = {
   activities: ActivityBudget[];
   accounts: BudgetAccount[];
 };
+export type BudgetCalendar = {
+  review: string | null;
+  highWaterMs: number | null;
+  revision: number;
+  observedUtcMs: number;
+  canConfirm: boolean;
+  cannotConfirm: string | null;
+  grants: {
+    accountId: string;
+    scope: string;
+    agentId: string | null;
+    unit: string;
+    granted: string;
+    previousAvailable: string;
+    retainedHolds: string;
+    startsMs: number;
+    endsMs: number;
+  }[];
+};
 export type ControlAction = "start" | "resume" | "pause" | "stop" | "step";
 export type SimulationSnapshot = {
   lifecycle: string;
@@ -139,6 +158,7 @@ export type SimulationSnapshot = {
   }[];
 };
 export type Snapshot = {
+  budgetCalendar?: BudgetCalendar;
   budgets?: BudgetOverview;
   editingGlobalBudget?: GlobalBudget | null;
   editingActivityBudgets?: ActivityBudget[];
@@ -167,6 +187,10 @@ export type Membership = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  confirmBudgetClock(
+    expectedRevision: number,
+    approvedUtcMs: number,
+  ): Promise<void>;
   saveGlobalBudget(value: GlobalBudget): Promise<void>;
   saveActivityBudget(value: ActivityBudget): Promise<void>;
   grantActivityBudget(value: BudgetGrant): Promise<void>;

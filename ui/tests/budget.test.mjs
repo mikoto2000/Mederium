@@ -4,6 +4,47 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BudgetPanel } from "../../.test-build/BudgetPanel.js";
 
+test("clock review shows finite native grants and disables unapproved confirmation", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(BudgetPanel, {
+      overview: { global: null, activities: [], accounts: [] },
+      agents: [],
+      worldId: "w",
+      busy: false,
+      onGlobal: () => {},
+      onActivity: () => {},
+      onGrant: () => {},
+      onConfirmClock: () => {},
+      calendar: {
+        review: "forward",
+        highWaterMs: 0,
+        observedUtcMs: 172800000,
+        revision: 2,
+        canConfirm: false,
+        cannotConfirm: "TurnActive",
+        grants: [
+          {
+            accountId: "a",
+            scope: "activity",
+            agentId: null,
+            unit: "requests",
+            granted: "9007199254740993",
+            previousAvailable: "-1",
+            retainedHolds: "3",
+            startsMs: 172800000,
+            endsMs: 259200000,
+          },
+        ],
+      },
+    }),
+  );
+  assert.match(html, /予算の時計を確認/);
+  assert.match(html, /9007199254740993/);
+  assert.match(html, /自動再開しません/);
+  assert.match(html, /disabled=""/);
+  assert.match(html, /処理中のターン/);
+});
+
 test("budget display preserves native negative and exact values and distinguishes archived holds", () => {
   const overview = {
     global: null,

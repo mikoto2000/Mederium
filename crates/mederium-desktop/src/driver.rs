@@ -3,7 +3,9 @@ mod demo;
 #[cfg(all(test, windows))]
 mod hardware;
 use crate::{
-    budget_calendar_storage::BudgetCalendarSession,
+    budget_calendar_storage::{
+        BudgetCalendarSession, CalendarApprovalOutcome, CalendarRefillPreview,
+    },
     budget_management::{ActivityBudgetDto, GlobalBudgetDto},
     budget_overview::BudgetOverview,
     catalog::Catalog,
@@ -122,6 +124,8 @@ pub struct BudgetCalendarView {
     pub revision: i64,
     pub observed_utc_ms: i64,
     pub can_confirm: bool,
+    pub cannot_confirm: Option<String>,
+    pub grants: Vec<CalendarRefillPreview>,
 }
 #[derive(Default)]
 struct Budget {
@@ -483,7 +487,7 @@ impl Driver {
                 .ok_or(Error::Overflow)?,
             monotonic_ms: self.clock.monotonic_millis(),
         };
-        {
+        let outcome = {
             let State {
                 store, calendar, ..
             } = &mut *state;
@@ -495,7 +499,10 @@ impl Driver {
                     approved_utc_ms,
                     reading,
                 )
-                .await?;
+                .await?
+        };
+        if outcome == CalendarApprovalOutcome::Replayed {
+            return Ok(());
         }
         if state.scheduler.lifecycle() != Lifecycle::Stopped {
             state.scheduler.pause();
@@ -628,13 +635,30 @@ impl Driver {
             .checked_mul(1000)
             .ok_or(Error::Overflow)?;
         let p = *self.power.borrow();
-        let can_confirm = calendar.review.is_some()
-            && state.active.is_none()
-            && !p.suspended
-            && !p.closing
-            && calendar
-                .high_water_ms
-                .is_none_or(|water| observed_utc_ms >= water);
+        let (grants, preview_error) = if calendar.review.is_some() {
+            match state.store.budget_calendar_preview(observed_utc_ms).await {
+                Ok(grants) => (grants, None),
+                Err(Error::Conflict) => (vec![], Some("ClockBeforePeriod")),
+                Err(Error::InvalidInput) => (vec![], Some("InvalidClock")),
+                Err(Error::Overflow) => (vec![], Some("QuantityOverflow")),
+                Err(error) => return Err(error),
+            }
+        } else {
+            (vec![], None)
+        };
+        let cannot_confirm = if p.suspended || p.closing {
+            Some("PowerUnavailable")
+        } else if state.active.is_some() {
+            Some("TurnActive")
+        } else if calendar
+            .high_water_ms
+            .is_some_and(|water| observed_utc_ms < water)
+        {
+            Some("ClockBeforeHighWater")
+        } else {
+            preview_error
+        };
+        let can_confirm = calendar.review.is_some() && cannot_confirm.is_none();
         Ok(DriverSnapshot {
             budget_calendar: BudgetCalendarView {
                 review: calendar.review,
@@ -642,6 +666,8 @@ impl Driver {
                 revision: calendar.revision,
                 observed_utc_ms,
                 can_confirm,
+                cannot_confirm: cannot_confirm.map(str::to_owned),
+                grants,
             },
             budgets,
             editing_global_budget,
@@ -1361,6 +1387,25 @@ mod tests {
         assert!(!after.run_intent);
         assert!(!driver.run_one(&mut fake).await.unwrap());
         assert!(fake.requests.is_empty());
+        driver
+            .control("explicit-new-resume", Control::Resume)
+            .await
+            .unwrap();
+        driver
+            .confirm_budget_calendar(
+                "approve",
+                snapshot.budget_calendar.revision,
+                snapshot.budget_calendar.observed_utc_ms,
+            )
+            .await
+            .unwrap();
+        let replayed = driver.snapshot().await.unwrap();
+        assert_eq!(replayed.lifecycle, "Running");
+        assert!(replayed.run_intent);
+        driver
+            .control("cleanup-pause", Control::Pause)
+            .await
+            .unwrap();
         assert_eq!(
             driver
                 .state

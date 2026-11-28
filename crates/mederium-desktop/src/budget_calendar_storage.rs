@@ -1,5 +1,6 @@
 use crate::{
-    budget_calendar::calendar_window, budget_definitions::refill_value, storage::SqliteStore,
+    budget_amounts::format_budget_amount, budget_calendar::calendar_window,
+    budget_definitions::refill_value, storage::SqliteStore,
 };
 use mederium_domain::{
     budget::{
@@ -9,7 +10,7 @@ use mederium_domain::{
     Error,
 };
 use serde::Serialize;
-use sqlx::Row;
+use sqlx::{Row, Sqlite, Transaction};
 
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
@@ -47,6 +48,11 @@ pub struct BudgetCalendarSession {
     clock: BudgetClock,
     revision: i64,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalendarApprovalOutcome {
+    Applied,
+    Replayed,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,7 +62,88 @@ pub struct BudgetCalendarStatus {
     pub revision: i64,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarRefillPreview {
+    pub account_id: String,
+    pub revision: i64,
+    pub configuration_revision: i64,
+    pub scope: String,
+    pub agent_id: Option<String>,
+    pub unit: String,
+    pub granted: String,
+    pub previous_available: String,
+    pub retained_holds: String,
+    pub starts_ms: i64,
+    pub ends_ms: i64,
+}
+
 impl SqliteStore {
+    /// Describes finite grants only; retained debt may further reduce available
+    /// funds. No receipt, guard, clock state or budget quantity is changed.
+    pub async fn budget_calendar_preview(
+        &self,
+        utc_ms: i64,
+    ) -> Result<Vec<CalendarRefillPreview>, Error> {
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let result = Self::calendar_preview_in(&mut tx, utc_ms).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(result)
+    }
+    async fn calendar_preview_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        utc_ms: i64,
+    ) -> Result<Vec<CalendarRefillPreview>, Error> {
+        let rows=sqlx::query("SELECT account_id,scope,agent_id,unit,refill,timezone,revision FROM budget_account_definitions WHERE active=1 ORDER BY account_id").fetch_all(&mut **tx).await.map_err(storage)?;
+        let mut result = vec![];
+        for row in rows {
+            let refill = refill_value(&row.get::<String, _>(4))?;
+            if refill == RefillKind::Manual {
+                continue;
+            }
+            let id: String = row.get(0);
+            let unit_name: String = row.get(3);
+            let unit = crate::budget_definitions::unit_value(&unit_name)?;
+            let current = Self::current_period_in(tx, &id).await?;
+            let old = current.window.ok_or(Error::Storage)?;
+            let window = calendar_window(refill, &row.get::<String, _>(5), utc_ms)?;
+            if plan_calendar_refill(old, window) == RefillDecision::Keep {
+                continue;
+            }
+            if window.start_ms() < old.end_ms() {
+                return Err(Error::Conflict);
+            }
+            result.push(CalendarRefillPreview {
+                account_id: id,
+                revision: current.revision,
+                configuration_revision: row.get(6),
+                scope: row.get(1),
+                agent_id: row.get(2),
+                unit: unit_name,
+                granted: format_budget_amount(unit, current.balance.capacity()),
+                previous_available: format_budget_amount(unit, current.balance.available()?),
+                retained_holds: format_budget_amount(
+                    unit,
+                    current.balance.next_period()?.carried_holds(),
+                ),
+                starts_ms: window.start_ms(),
+                ends_ms: window.end_ms(),
+            });
+        }
+        Ok(result)
+    }
+    async fn calendar_proposal_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        utc_ms: i64,
+    ) -> Result<String, Error> {
+        match Self::calendar_preview_in(tx, utc_ms).await {
+            Ok(preview) => serde_json::to_string(&preview).map_err(|_| Error::Storage),
+            Err(Error::Conflict) => Ok("{\"blocked\":\"ClockBeforePeriod\"}".into()),
+            Err(Error::InvalidInput) => Ok("{\"blocked\":\"InvalidClock\"}".into()),
+            Err(Error::Overflow) => Ok("{\"blocked\":\"QuantityOverflow\"}".into()),
+            Err(error) => Err(error),
+        }
+    }
     pub async fn budget_calendar_status(&self) -> Result<BudgetCalendarStatus, Error> {
         let (high_water_ms, review, revision): (Option<i64>, Option<String>, i64) = sqlx::query_as(
             "SELECT high_water_ms,review,revision FROM budget_calendar_state WHERE singleton=1",
@@ -80,7 +167,7 @@ impl SqliteStore {
         expected_revision: i64,
         approved_utc_ms: i64,
         reading: ClockReading,
-    ) -> Result<(), Error> {
+    ) -> Result<CalendarApprovalOutcome, Error> {
         if command.is_empty() || command.len() > 100 || expected_revision <= 0 {
             return Err(Error::InvalidInput);
         }
@@ -89,8 +176,8 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let (water, review, revision): (Option<i64>, Option<String>, i64) = sqlx::query_as(
-            "SELECT high_water_ms,review,revision FROM budget_calendar_state WHERE singleton=1",
+        let (water, review, revision,proposal): (Option<i64>, Option<String>, i64,Option<String>) = sqlx::query_as(
+            "SELECT high_water_ms,review,revision,proposal FROM budget_calendar_state WHERE singleton=1",
         )
         .fetch_one(&mut *tx)
         .await
@@ -105,7 +192,7 @@ impl SqliteStore {
                 session.clock = BudgetClock::restore(water, review_value(review.as_deref())?);
                 session.revision = revision;
             }
-            return Ok(());
+            return Ok(CalendarApprovalOutcome::Replayed);
         }
         if revision != expected_revision
             || session.revision != revision
@@ -113,6 +200,10 @@ impl SqliteStore {
             || (i128::from(reading.utc_ms) - i128::from(approved_utc_ms)).abs()
                 > i128::from(CLOCK_SKEW_TOLERANCE_MS)
         {
+            return Err(Error::Conflict);
+        }
+        let current_proposal = Self::calendar_proposal_in(&mut tx, reading.utc_ms).await?;
+        if proposal.as_deref() != Some(current_proposal.as_str()) {
             return Err(Error::Conflict);
         }
         let active: i64 =
@@ -158,7 +249,7 @@ impl SqliteStore {
             return Err(Error::Conflict);
         }
         let after = revision.checked_add(1).ok_or(Error::Overflow)?;
-        sqlx::query("UPDATE budget_calendar_state SET high_water_ms=?,review=NULL,revision=? WHERE singleton=1 AND revision=?").bind(next.high_water_utc_ms()).bind(after).bind(revision).execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("UPDATE budget_calendar_state SET high_water_ms=?,review=NULL,revision=?,proposal=NULL WHERE singleton=1 AND revision=?").bind(next.high_water_utc_ms()).bind(after).bind(revision).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("INSERT INTO budget_calendar_approvals VALUES(?,?,?,?,?)")
             .bind(command)
             .bind(expected_revision)
@@ -173,7 +264,7 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)?;
         session.clock = next;
         session.revision = after;
-        Ok(())
+        Ok(CalendarApprovalOutcome::Applied)
     }
     pub async fn budget_calendar_session(&self) -> Result<BudgetCalendarSession, Error> {
         let (water, review, revision): (Option<i64>, Option<String>, i64) = sqlx::query_as(
@@ -200,8 +291,8 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let (water, review, revision): (Option<i64>, Option<String>, i64) = sqlx::query_as(
-            "SELECT high_water_ms,review,revision FROM budget_calendar_state WHERE singleton=1",
+        let (water, review, revision,proposal): (Option<i64>, Option<String>, i64,Option<String>) = sqlx::query_as(
+            "SELECT high_water_ms,review,revision,proposal FROM budget_calendar_state WHERE singleton=1",
         )
         .fetch_one(&mut *tx)
         .await
@@ -250,18 +341,45 @@ impl SqliteStore {
         }
         let status = next.status();
         let reason = review_name(status);
-        let changed = advanced || water != next.high_water_utc_ms() || review.as_deref() != reason;
+        let next_proposal = if reason.is_some() {
+            Some(Self::calendar_proposal_in(&mut tx, reading.utc_ms).await?)
+        } else {
+            None
+        };
+        let changed = advanced
+            || water != next.high_water_utc_ms()
+            || review.as_deref() != reason
+            || proposal != next_proposal;
         let next_revision = if changed {
             revision.checked_add(1).ok_or(Error::Overflow)?
         } else {
             revision
         };
         if changed {
-            sqlx::query("UPDATE budget_calendar_state SET high_water_ms=?,review=?,revision=? WHERE singleton=1 AND revision=?")
-                .bind(next.high_water_utc_ms()).bind(reason).bind(next_revision).bind(revision).execute(&mut *tx).await.map_err(storage)?;
+            sqlx::query("UPDATE budget_calendar_state SET high_water_ms=?,review=?,revision=?,proposal=? WHERE singleton=1 AND revision=?")
+                .bind(next.high_water_utc_ms()).bind(reason).bind(next_revision).bind(next_proposal).bind(revision).execute(&mut *tx).await.map_err(storage)?;
         }
         if reason.is_some() {
-            sqlx::query("INSERT INTO accounting_guards VALUES('budget-calendar',?,1) ON CONFLICT(scope) DO NOTHING").bind(next_revision.max(1)).execute(&mut *tx).await.map_err(storage)?;
+            let guard: Option<i64> = sqlx::query_scalar(
+                "SELECT revision FROM accounting_guards WHERE scope='budget-calendar'",
+            )
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?;
+            match guard {
+                Some(old) if old != revision => return Err(Error::AccountingReviewRequired),
+                Some(old) if old != next_revision => {
+                    sqlx::query("UPDATE accounting_guards SET revision=? WHERE scope='budget-calendar' AND revision=?").bind(next_revision).bind(old).execute(&mut *tx).await.map_err(storage)?;
+                }
+                Some(_) => {}
+                None => {
+                    sqlx::query("INSERT INTO accounting_guards VALUES('budget-calendar',?,1)")
+                        .bind(next_revision.max(1))
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(storage)?;
+                }
+            }
             sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0 WHERE singleton=1 AND lifecycle!='Error'").execute(&mut *tx).await.map_err(storage)?;
         }
         tx.commit().await.map_err(storage)?;

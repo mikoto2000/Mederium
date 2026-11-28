@@ -6,9 +6,12 @@ import type {
   BudgetGrant,
   BudgetOverview,
   GlobalBudget,
+  BudgetCalendar,
 } from "./application.js";
 
 type Props = {
+  calendar?: BudgetCalendar;
+  onConfirmClock?: (revision: number, utcMs: number) => void;
   overview: BudgetOverview;
   agents: Pick<Agent, "id" | "name">[];
   worldId: string;
@@ -148,6 +151,8 @@ const scopes: Record<string, string> = {
   world_monthly: "世界の月次上限",
 };
 export function BudgetPanel({
+  calendar,
+  onConfirmClock,
   overview,
   agents,
   worldId,
@@ -165,6 +170,77 @@ export function BudgetPanel({
   return (
     <section>
       <h1>予算</h1>
+      {calendar?.review && (
+        <section className="card" aria-label="予算の時計確認">
+          <h2>予算の時計を確認</h2>
+          <p>
+            {{
+              backward: "前回より古い会計時刻を検出しました。",
+              forward: "単調時計で説明できない時刻の前進を検出しました。",
+              monotonic: "待機時間の時計が後退しました。",
+              unobserved: "終了中の経過時間を確認できませんでした。",
+              period_gap: "未確認の期間を飛び越えています。",
+            }[calendar.review] ?? "会計時刻の確認が必要です。"}
+          </p>
+          <p>
+            現在の会計時刻（UTC）:{" "}
+            {new Date(calendar.observedUtcMs).toISOString()}
+          </p>
+          {calendar.highWaterMs !== null && (
+            <p>
+              前回までの会計時刻（UTC）:{" "}
+              {new Date(calendar.highWaterMs).toISOString()}
+            </p>
+          )}
+          <p>
+            飛び越えた期間の埋合せ付与は行いません。表示した現在期間へ一回だけ移り、未消費残量は繰り越しません。旧保留・実績・債務は保持します。
+          </p>
+          {calendar.grants.length ? (
+            <ul>
+              {calendar.grants.map((g) => (
+                <li key={g.accountId}>
+                  {g.agentId
+                    ? `${agents.find((a) => a.id === g.agentId)?.name ?? "住人"} · `
+                    : ""}
+                  {scopes[g.scope] ?? g.scope}: 新期間の付与 {g.granted}{" "}
+                  {g.unit === "money"
+                    ? "USD"
+                    : g.unit === "tokens"
+                      ? "トークン"
+                      : "回"}
+                  （現残量 {g.previousAvailable} / 持ち越す保留{" "}
+                  {g.retainedHolds}）。債務はこの付与から別途控除します。
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>期間は更新せず、時計の確認だけを行います。</p>
+          )}
+          {calendar.cannotConfirm && (
+            <p role="status">
+              {{
+                TurnActive: "処理中のターンが終了するまで待ってください。",
+                PowerUnavailable: "復帰とアプリの状態を確認してください。",
+                ClockBeforeHighWater:
+                  "前回の会計時刻以降になるまで確認できません。",
+                ClockBeforePeriod: "既存期間より古い時刻には戻せません。",
+                InvalidClock: "有効な会計時刻を取得できません。",
+                QuantityOverflow:
+                  "保留数量を処理できません。先に利用記録を照合してください。",
+              }[calendar.cannotConfirm] ?? "利用記録を確認してください。"}
+            </p>
+          )}
+          <p>この操作では会話を自動再開しません。</p>
+          <button
+            disabled={busy || !calendar.canConfirm}
+            onClick={() =>
+              onConfirmClock?.(calendar.revision, calendar.observedUtcMs)
+            }
+          >
+            表示した時刻・付与量を確認する
+          </button>
+        </section>
+      )}
       <p>
         実LLM用の予算設定です。推論はまだ未解放です。モックの架空枠とは別に保存します。
       </p>

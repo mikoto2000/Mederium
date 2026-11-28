@@ -11,6 +11,18 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+
+test("clock confirmation sends the native review revision and observed instant once", async () => {
+  const writes = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    writes.push({ cmd, args });
+  });
+  await adapter.confirmBudgetClock(12, 172800000);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].cmd, "confirm_budget_clock");
+  assert.equal(writes[0].args.expectedRevision, 12);
+  assert.equal(writes[0].args.approvedUtcMs, 172800000);
+});
 test("budget edits keep decimal strings and command target revisions without retry", async () => {
   const writes = [];
   const adapter = new TauriPlatformAdapter(async (cmd, args) => {
