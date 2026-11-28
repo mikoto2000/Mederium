@@ -41,3 +41,13 @@ native module/RefillKind/Jiffの未実装import E0432/E0433をRed確認後、UTC
 期間内のCと横断債務の二重控除になる未規定ケースを具体例付きでOPEN_ISSUESへ提示し、利用者が「期間内で賄えた分は再控除せず、不足分だけ繰り越す」を採用した。会計正本へ反映。未実装E0599/E0432のRed後、origin coverageを引いた旧債務target、期間内補充時のcoverage、既存H/Dを借りないFIFO funding、訂正時の旧Cと将来吸収refundの分離を新規7 testsでGreen。domain/engine全40 tests・Clippy・format・文書/境界検査PASS。
 
 coverage計算はCに既に含まれる実績を再控除しない。元の負残量も保持する。coveredはUI入力から受けず、台帳を根拠に渡す必要がある。DBへの永続化・同時精算・全体口座の統合は未完了で、これらの純粋テストをゲート達成と混同しない。この採用は実APIの新たな利用許可ではない。
+
+## origin periodのSQLite保存
+
+未実装メソッドE0599をRed確認後、migration7へ期間・現在pointer・予約origin・数量差分journal・period receiptを追加した。既存accountはperiod1のままbackfill。予約の不足判定は旧H由来のDも含め、旧実績は旧Cへ精算する。復旧/未送信中断も予約originのHだけを解放し、現在Hから過去の保留を引かない。期間の補充/隣接境界の判断は純粋domainへ委譲する。
+
+新規integration3 testsで旧Unknown跨ぎ/旧実績2の独立精算、receipt再適用/境界重複/古いrevision/時計巻戻り拒否、持越保留を含む不足/未送信だけの解放を確認。unit3 testsでperiod切替後の保存失敗の全rollback、初期/差分台帳からB/G/C/H再構成、実schema6 fixtureのupgrade/reopenと全migration source不変を確認。domainの新規3 testsで繰越/重複・後退・飛越境界/負残量停止を確認した。
+
+途中のfixtureコンパイルで`&&str`がSQLxの静的SQL型に合わず、`iter().copied()`へ修正した。安全検査を迂回するAssertSqlSafeは導入していない。その後の実行中にsourceを更新したためdoc testで旧buildとの版不整合が起きた実行は不合格として扱い、変更を止めて再実行。最終はworkspace **98 PASS / 3 ignored**（doc testも成功）、全target通常feature Clippy（警告拒否）、format、文書90/境界検査PASS。incremental copy warningによる遅延を避け、共有targetを保持したままworkspace crateのincrementalだけ無効化して検証した。
+
+適用済み1〜6はmainと同一bytes/LFを別途照合。7は一時DBで検証し、実アプリDBは未更新。既存連続mock/保存/部分精算/並行精算/実process crash・lockも回帰成功。現在の期間保存APIは承認済み境界の内部永続化だけで、時計異常承認・timezone変更・自動補充・全scope設定は未接続。負残量rolloverと旧期間の予約超過targetは暫定的に拒否し、次の債務台帳統合までholdを保持する。[セキュリティ自己レビュー](SECURITY_REVIEW.md)を追加。P3全完了・G1/G3達成・実API利用はまだ未実施。

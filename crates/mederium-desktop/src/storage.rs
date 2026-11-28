@@ -131,6 +131,7 @@ impl SqliteStore {
             include_str!("../migrations/0004_turns.sql"),
             include_str!("../migrations/0005_management.sql"),
             include_str!("../migrations/0006_controls.sql"),
+            include_str!("../migrations/0007_budget_periods.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -250,15 +251,15 @@ impl SqliteStore {
                 .map_err(storage)?;
         }
         for (account, amount) in amounts {
-            let (grant, consumed, held): (i64, i64, i64) =
-                sqlx::query_as("SELECT grant_total,consumed,held FROM budget_accounts WHERE id=?")
-                    .bind(account)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(storage)?;
-            if i128::from(grant) - i128::from(consumed) - i128::from(held) < i128::from(*amount) {
+            let current = Self::current_period_in(&mut tx, account).await?;
+            if current.balance.available()? < *amount {
                 return Err(Error::BudgetInsufficient);
             }
+            let held: i64 = sqlx::query_scalar("SELECT held FROM budget_accounts WHERE id=?")
+                .bind(account)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
             let new_held = held.checked_add(*amount).ok_or(Error::Overflow)?;
             sqlx::query("UPDATE budget_accounts SET held=?,revision=revision+1 WHERE id=?")
                 .bind(new_held)
@@ -307,7 +308,7 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let r = sqlx::query("SELECT r.state,r.settlement_revision,r.accounted_total,r.held_remaining,a.consumed,a.held,e.transport_status FROM reservations r JOIN budget_accounts a ON a.id=r.account_id JOIN executions e ON e.id=r.execution_id WHERE r.execution_id=? AND r.account_id=?")
+        let r = sqlx::query("SELECT r.state,r.settlement_revision,r.accounted_total,r.held_remaining,p.consumed,p.held,e.transport_status,rp.origin_sequence,c.current_sequence,r.reserved_amount FROM reservations r JOIN reservation_periods rp USING(execution_id,account_id) JOIN budget_periods p ON p.account_id=r.account_id AND p.sequence=rp.origin_sequence JOIN budget_account_periods c ON c.account_id=r.account_id JOIN executions e ON e.id=r.execution_id WHERE r.execution_id=? AND r.account_id=?")
             .bind(id).bind(account).fetch_one(&mut *tx).await.map_err(storage)?;
         let old_revision: i64 = r.get(1);
         let accounted: i64 = r.get(2);
@@ -322,15 +323,35 @@ impl SqliteStore {
         if revision <= old_revision {
             return Err(Error::Conflict);
         }
+        let origin: i64 = r.get(7);
+        let current: i64 = r.get(8);
+        // Cross-period overage remains closed until debt events/effects are
+        // integrated. Never release its hold while losing an unpaid excess.
+        if origin != current && target > r.get::<i64, _>(9) {
+            return Err(Error::GateClosed);
+        }
         let reservation_hold: i64 = r.get(3);
         let plan = settlement(r.get(4), r.get(5), reservation_hold, accounted, target)?;
-        sqlx::query("UPDATE budget_accounts SET consumed=?,held=?,revision=revision+1 WHERE id=?")
+        if origin == current {
+            sqlx::query(
+                "UPDATE budget_accounts SET consumed=?,held=?,revision=revision+1 WHERE id=?",
+            )
             .bind(plan.consumed)
             .bind(plan.held)
             .bind(account)
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
+        } else {
+            sqlx::query("UPDATE budget_periods SET consumed=?,held=?,revision=revision+1 WHERE account_id=? AND sequence=?")
+                .bind(plan.consumed).bind(plan.held).bind(account).bind(origin)
+                .execute(&mut *tx).await.map_err(storage)?;
+            sqlx::query("UPDATE budget_accounts SET revision=revision+1 WHERE id=?")
+                .bind(account)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
         sqlx::query("INSERT INTO usage_entries VALUES(?,?,?,?,?,?)")
             .bind(id)
             .bind(account)
@@ -356,10 +377,7 @@ impl SqliteStore {
             .map_err(storage)?;
         sqlx::query("UPDATE simulation_turns SET outcome='interrupted',terminal_result='recovery' WHERE outcome IS NULL")
             .execute(&mut *tx).await.map_err(storage)?;
-        sqlx::query("UPDATE budget_accounts SET held=held-COALESCE((SELECT sum(r.held_remaining) FROM reservations r JOIN executions e ON e.id=r.execution_id WHERE r.account_id=budget_accounts.id AND e.transport_status='NotSent' AND r.state='Held'),0)")
-            .execute(&mut *tx).await.map_err(storage)?;
-        sqlx::query("UPDATE reservations SET state='Released',held_remaining=0 WHERE state='Held' AND execution_id IN (SELECT id FROM executions WHERE transport_status='NotSent')")
-            .execute(&mut *tx).await.map_err(storage)?;
+        Self::release_unsent_in(&mut tx, None).await?;
         sqlx::query("UPDATE reservations SET state='Unknown' WHERE state='Held' AND execution_id IN (SELECT id FROM executions WHERE transport_status IN ('SendIntentRecorded','Interrupted','Responded'))")
             .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE executions SET transport_status=CASE WHEN transport_status='NotSent' THEN 'CancelledBeforeSend' ELSE 'Interrupted' END, result_status=CASE WHEN result_status='Pending' THEN 'Missing' ELSE result_status END WHERE transport_status IN ('NotSent','SendIntentRecorded')")

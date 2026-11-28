@@ -1008,8 +1008,7 @@ impl SqliteStore {
                 .await
                 .map_err(storage)?;
         if status.as_deref() == Some("NotSent") {
-            sqlx::query("UPDATE budget_accounts SET held=held-COALESCE((SELECT r.held_remaining FROM reservations r WHERE r.execution_id=? AND r.account_id=budget_accounts.id AND r.state='Held'),0)").bind(id).execute(&mut *tx).await.map_err(storage)?;
-            sqlx::query("UPDATE reservations SET state='Released',held_remaining=0 WHERE execution_id=? AND state='Held'").bind(id).execute(&mut *tx).await.map_err(storage)?;
+            Self::release_unsent_in(&mut tx, Some(id)).await?;
             sqlx::query("UPDATE executions SET transport_status='CancelledBeforeSend',result_status='Missing' WHERE id=?").bind(id).execute(&mut *tx).await.map_err(storage)?;
         } else if status.is_some() {
             sqlx::query(

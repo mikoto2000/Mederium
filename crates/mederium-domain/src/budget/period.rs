@@ -1,4 +1,22 @@
+use super::Balance;
 use crate::Error;
+
+/// Only an adjacent authorized period may replenish. Skipped/changed calendars
+/// need a separate explicit clock/configuration decision. Unpaid negative
+/// balances stay closed until debt transfer is integrated; never reset them.
+pub fn roll_period(
+    balance: Balance,
+    current: Option<PeriodWindow>,
+    next: PeriodWindow,
+) -> Result<Balance, Error> {
+    if current.is_some_and(|old| old.end_ms() != next.start_ms()) {
+        return Err(Error::Conflict);
+    }
+    if balance.available()? < 0 {
+        return Err(Error::BudgetInsufficient);
+    }
+    balance.next_period()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefillKind {

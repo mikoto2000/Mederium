@@ -10,7 +10,7 @@ pub use plan::{
     MoneyBound, PlannedReservation,
 };
 mod period;
-pub use period::{PeriodWindow, RefillKind};
+pub use period::{roll_period, PeriodWindow, RefillKind};
 mod origin;
 pub use origin::{fund_origin_overages, OriginFunding, OriginOverage};
 

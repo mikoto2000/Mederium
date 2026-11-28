@@ -6,6 +6,14 @@
 
 Phase 1のbudget_accountsは手動単期の予約/部分精算基盤。日次/月次period・債務・全scope設定の完成はPhase 3であり、現時点で実送信を有効にしない。口座/予約/settlement_revision/差分台帳はBEGIN IMMEDIATE内で読み取り更新し、別接続による競合を直列化する。実際の検証範囲は[Phase 1実行記録](../verification/phase-1/RUN_RESULTS.md)。
 
+## Phase 3の期間投影（作業中）
+
+追加migration7は`budget_periods`へoriginごとのB/G/C/HとUTC境界を保存し、`budget_account_periods`が現在のsequenceを指す。既存`budget_accounts`は現期間の互換投影として残し、更新triggerは同じtransaction内で現期間へ数量をコピーする。`reservation_periods`は予約のoriginとorigin coverageを保持する。既存の定義/モック履歴/予約はperiod1へbackfillし、適用済みmigration1〜6は変更しない。
+
+`budget_period_entries`は初期数量と差分から期間投影を再構成するための台帳であり、`usage_entries`の請求実績へ合算しない。triggerの責務はコピーと差分記録で、元気・補充・期間遷移・精算の判断を実装しない。旧期間のHはその期間へ残し、現在のDを過去期間Hの合計から求める。旧予約の実績は旧Cへ計上し、現在Cへ移さない。旧Hが変わったときは現在のbudget revisionも更新し、古い予約計画を無効化する。
+
+新期間の数量、current pointer、互換投影、差分台帳、period command receiptは一つの`BEGIN IMMEDIATE`で保存する。receiptはcommand ID・対象・期待revision・新期間・境界だけで、キーや秘密のhashを持たない。これは承認済み境界を保存する内部APIであり、任意の期間更新IPCや補充timerを公開しない。時計異常・timezone設定・債務吸収/訂正・全scope設定との統合は[Phase 3の記録](../verification/phase-3/RUN_RESULTS.md)に従って後続検証する。負残量の新期間更新と旧期間超過精算は統合まで閉じる。
+
 状態: レビュー用提案。関連 R01/R04〜R10、AC01/04〜10。実行可能 migration は今回作成しない。
 
 ## 型・所属
