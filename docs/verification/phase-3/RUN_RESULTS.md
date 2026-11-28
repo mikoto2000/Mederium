@@ -17,3 +17,9 @@ base: `253739c5177e4e03a9fc8340e89566688600c70d`。最初にREADME・資料索�
 `budget::Balance`未実装のimportエラーE0432をRedとして確認後、固定容量BとG/C/H/D・債務吸収/返金を分けた不変値を追加した。補充、容量変更、期間更新、負残量、整数上限の5 testsがGreen。従来の元気関数も同じ計算に委譲し、domain/engine全24 tests・Clippy（警告拒否）・format・境界検査・文書89 filesがPASS。依存追加なし。cacheのhard-link不可警告はcopy fallbackであり、製品の警告/失敗ではない。
 
 セキュリティ自己レビュー: この変更は純粋計算のみ。通信・秘密・IPC・migrationに変更なし。負残量を保持し、加算overflowはエラー、元気のみ0〜100へ丸める。期間更新は未解決holdだけを繰越し、未吸収債務の配賦・期間一意性・永続化は後続工程で検証する。この段階で実LLMゲートを開かない。
+
+## 過去期間の債務計算
+
+`CarriedDebt`未実装のE0432をRedとして確認後、旧予約の超過target・吸収allocation・未吸収を分離。仕様の2→一回控除、25→10/10/5/0、減額時の未吸収優先・最新allocation逆順refundを3 testsでGreen。根拠revisionの再適用はrefund0、同revision別値/古いrevision/期間巻戻りはConflict、負値を拒否、i64最大値も確認。domain/engine全27 tests・ClippyがPASS。
+
+この値は閉じたoriginの横断調整専用であり、同一originへの適用を拒否する。請求実績はactual、残量調整はabsorption/refundで区別し、同一期間のCを再控除する用途には使わない。台帳との原子commit、複数債務のFIFO、period一意性はまだ未接続。依存/IPC/実送信の変更なし。

@@ -2,6 +2,9 @@
 //! this immutable projection; a calendar refill is never a settlement or refund.
 use crate::Error;
 
+mod debt;
+pub use debt::{CarriedDebt, DebtAbsorption, DebtCorrection};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Balance {
     capacity: i64,
