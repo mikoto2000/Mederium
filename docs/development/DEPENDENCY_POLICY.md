@@ -1,5 +1,9 @@
 # 依存関係の方針
 
+## Phase 3の追加feature
+
+2026-11-29: native応答解析に既存serde_json `=1.0.154`の`raw_value`を追加。JSONの数値表現と重複keyをtyped検証まで保持し、無関係なchoiceの型不正でusageを失わないために使う。取得済みcrate manifest/LICENSEでMIT OR Apache-2.0、MSRV 1.71、featureの追加依存なしを確認。新package・lock版・native依存は増やさない。通常/GUI構成の検証結果はPhase 3記録へ残す。一般の脆弱性監査やprovider互換性の保証とは区別する。
+
 ## Phase 1製品の固定版（2026-11-28）
 
 採用lockはリポジトリ直下のCargo.lock/package-lock.json。probe lockはコピーせず、最小のdirect dependenciesから再解決した。[機械棚卸し](../verification/phase-1/licenses.json)にRust460packageとJS lockのlicense/MSRVを記録。全項目の宣言license取得済み、全NOTICE配布適合の判定はPhase 6に残す。MIT/ApacheのORは許諾可能な枝を選び、MPL2/Unicode等の独立条件を維持する。

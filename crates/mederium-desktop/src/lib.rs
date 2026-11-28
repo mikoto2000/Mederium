@@ -18,6 +18,7 @@ pub mod management;
 #[cfg(windows)]
 pub mod power;
 pub mod process_lock;
+pub mod response_contract;
 pub mod runtime;
 pub mod storage;
 pub mod turns;

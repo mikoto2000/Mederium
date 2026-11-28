@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## 応答本文とusageの独立した検証
+
+R03/R05〜09/C03〜05/C32: nativeのChat Completions解析に6 testsを先置きし、5失敗をRed確認。choicesとusageを別のtyped境界で検証し、途中切れ・ツール要求・拒否・空本文・複数候補・重複key・不正usageを拒否する。結果が不正でも、検証済みの入力/総出力/cache/reasoningは保持し、cache/reasoningを二重加算しない。usage欠落/不正を0へ変換しない。非公開reasoning本文を返さず、raw provider errorを返す経路も作らない。6 testsがGreen。
+
+[OpenAI Chat Completions一次資料](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)のcounter/detail/finish reasonを参照（2026-11-29）。[OpenRouterのcache説明](https://openrouter.ai/blog/tutorials/prompt-caching-sticky-routing/)はcache書込に追加料金があり得ることを明示しているため、未対応の課金項目を既存の割引型へ流用しない。既知tokenは保持するが、未知usage項目/paid cache write/audio/direct cost等があれば現料金型による金銭確定を禁止するflagを返す。名称上の互換だけで全provider対応と扱わない。
+
+既存serde_json 1.0.154のraw_value featureのみ追加し、数値の元表現と重複keyをtyped検証まで保持する。新package/lock版変更なし。native transport・秘密echo除去・口座別の永続化への接続は後続で、製品の実送信gateは閉じたまま。先行head `43e160cf70463bad8996c91a7416711c1f598752`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46158116938)と[文書/Windows検証CI](https://github.com/mikoto2000/Mederium/actions/runs/46158116948)は全成功。後続変更のCI証拠とは区別する。
+
+通常構成のworkspace187 PASS / 3 ignored、doc test・全target Clippy・format・文書90/依存境界/diff検査が成功。GUI構成の最新回帰は先行headの177件であり、本変更を含むGUI回帰とは区別する。
+
 ## 料金とusageの純粋契約
 
 R05/C03〜05/C32: 未実装料金/usage型のE0432をRed確認後、入力/出力とcache/reasoningの内訳を分ける不変型を追加。cacheは入力の一部、reasoningは総出力の一部として検証し、再加算しない。料金不明/無課金確認済み/固定回数/トークン課金を区別し、トークン料金は保証上界がない見積りを拒否する。cache割引を予約へ先取りせず、実績の内訳・価格が足りない場合は金銭Unknownを返す。

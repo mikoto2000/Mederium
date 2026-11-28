@@ -4,6 +4,8 @@
 
 ## 予算の純粋計算
 
+応答解析は結果とusageを分離し、失敗本文の課金根拠を消さない。重複key・型変換・overflow・subset逸脱を拒否し、usage欠落を0へ変換しない。raw error/非公開reasoningは戻さず、解析結果にSerialize/Debugを実装しない。未知のusage項目や未対応の有料cache write/audio等は既知tokenでの金銭確定を禁止する。2 MiBの解析上限はHTTP読取時の上限の代替ではなく、transport・秘密echo除去・保存/精算との統合は未完了。
+
 - B/G/C/H/Dと債務吸収・refundを分離し、負残量を保持。overflowを無制限枠へ変換しない。
 - 5scopeを必須とし、guard・負残量・未吸収債務は無課金にも適用。料金欠落を無料と認定しない。
 - token単価型と固定回数型の上界を区別し、厳格token方式は保証上界を要求する。profile/priceの根拠・期限・bindingはまだnativeへ未接続。

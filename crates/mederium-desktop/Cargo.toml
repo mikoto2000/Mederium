@@ -22,7 +22,7 @@ tauri-build = { version = "=2.7.6", optional = true }
 mederium-domain.workspace = true
 mederium-engine.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 tokio.workspace = true
 sqlx.workspace = true
 uuid = { version = "=1.29.3", features = ["v4"] }
