@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 会計時計の純粋判定
+
+R05/AC19/C21: 未実装時計型のE0432をRed確認後、UTC高水位・単調時計・確認状態を分ける純粋なBudgetClockを追加した。巻戻り、単調時計の後退、累積60秒超の差、再起動後60秒超の未観測期間は明示確認を要求する。確認状態は時刻を戻すだけで解除せず、高水位より古い時点の承認を拒否する。隣接期間だけをAdvanceとし、飛越/旧期間/不整合をReviewと判定する。
+
+小さい時刻変更の繰返しがTrustedになる失敗も別testでRed確認し、比較基準を直前tickから固定anchorへ変更した。4 testsがGreen、domain/engine全57 tests・全target Clippy・format成功。これは純粋判定であり、nativeのguard/高水位/承認receipt/日月更新・Timezone変更への統合はこれから実装する。OS時計の変更や実API利用は行っていない。
+
+予算UI統合head `bfb7f65dec4380597df9d5b16ec319f62f75185e`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46151348098)・[文書/Windows probes CI](https://github.com/mikoto2000/Mederium/actions/runs/46151348086)はともに全成功。後続local変更のCI合格やP3完了とは区別する。
+
 ## 予算overview・公開IPC・最小フォーム（検証中）
 
 R05/R11/AC05/AC25: 未実装overviewのE0599をRed確認後、一つの読取transactionで適用済み設定と各口座のB/G/C/H/D・Unknown内訳・吸収/返金/未吸収・負残量を返すnative DTOを追加。モック枠を混ぜず、旧inactive口座も残す。2 integration testsで最大整数境界のJSON文字列、単位変更後の旧口座表示、旧UnknownのD/遅延実績と横断債務/現期間の負残量を確認した。

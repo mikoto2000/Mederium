@@ -1,6 +1,11 @@
 //! Budget quantities only. Period identity, evidence and persistence live outside
 //! this immutable projection; a calendar refill is never a settlement or refund.
 use crate::Error;
+mod clock;
+pub use clock::{
+    plan_calendar_refill, BudgetClock, ClockReading, ClockReview, ClockStatus, RefillDecision,
+    CLOCK_SKEW_TOLERANCE_MS,
+};
 
 mod debt;
 pub use debt::{CarriedDebt, DebtAbsorption, DebtCorrection};
