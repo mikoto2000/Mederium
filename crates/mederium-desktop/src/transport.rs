@@ -30,6 +30,22 @@ pub enum TransportFailure {
     CredentialUnavailable,
     InputCredentialEcho,
     DispatchInvalidated,
+    ProgressPersistence,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeaderObservationFailure;
+/// Native persistence hook only. Carries no header values, body or credentials.
+pub trait HeaderObserver: Send + Sync {
+    fn received(
+        &self,
+        status: u16,
+    ) -> impl std::future::Future<Output = Result<(), HeaderObservationFailure>> + Send;
+}
+struct IgnoreHeaders;
+impl HeaderObserver for IgnoreHeaders {
+    async fn received(&self, _: u16) -> Result<(), HeaderObservationFailure> {
+        Ok(())
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestEvidence {
@@ -204,12 +220,22 @@ impl PinnedTransport {
         cancel: &mut watch::Receiver<bool>,
         permit: &P,
     ) -> Result<TransportResponse, TransportError> {
+        self.post_chat_observed(body, cancel, permit, &IgnoreHeaders)
+            .await
+    }
+    pub async fn post_chat_observed<P: DispatchPermit, H: HeaderObserver>(
+        self,
+        body: &[u8],
+        cancel: &mut watch::Receiver<bool>,
+        permit: &P,
+        observer: &H,
+    ) -> Result<TransportResponse, TransportError> {
         let trace = DispatchTrace::default();
         if body.len() > 1024 * 1024 {
             return Err(trace.error(TransportFailure::BodyTooLarge));
         }
         let dispatch = async {
-            dispatch_permit::guard(permit, self.send_inner(body, &trace))
+            dispatch_permit::guard(permit, self.send_inner(body, &trace, observer))
                 .await
                 .map_err(|_| TransportFailure::DispatchInvalidated)?
         };
@@ -221,10 +247,11 @@ impl PinnedTransport {
         };
         result.map_err(|kind| trace.error(kind))
     }
-    async fn send_inner(
+    async fn send_inner<H: HeaderObserver>(
         &self,
         body: &[u8],
         trace: &DispatchTrace,
+        observer: &H,
     ) -> Result<TransportResponse, TransportFailure> {
         if self
             .credential
@@ -265,6 +292,10 @@ impl PinnedTransport {
         {
             return Err(TransportFailure::PeerMismatch);
         }
+        observer
+            .received(response.status().as_u16())
+            .await
+            .map_err(|_| TransportFailure::ProgressPersistence)?;
         if response.status().is_redirection() {
             return Err(TransportFailure::Redirect);
         }
@@ -537,6 +568,88 @@ mod tests {
                 RequestEvidence::ResponseHeaders { status: 200 }
             ),
         }
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn verified_headers_are_observed_before_waiting_for_the_body() {
+        struct Observer(std::sync::Arc<AtomicU16>);
+        impl HeaderObserver for Observer {
+            async fn received(&self, status: u16) -> Result<(), HeaderObservationFailure> {
+                self.0.store(status, Ordering::Release);
+                Ok(())
+            }
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut input = [0; 4096];
+            let _ = stream.read(&mut input).await;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        });
+        let status = std::sync::Arc::new(AtomicU16::new(0));
+        let observer = Observer(status.clone());
+        let (cancel_sender, mut cancel) = watch::channel(false);
+        let waiting = tokio::spawn(async move {
+            tokio::time::timeout(Duration::from_secs(1), async {
+                while status.load(Ordering::Acquire) != 200 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            cancel_sender.send(true).unwrap();
+        });
+        let result = dummy_authenticated(address)
+            .post_chat_observed(b"{}", &mut cancel, &CurrentPermit, &observer)
+            .await;
+        assert!(matches!(
+            result,
+            Err(TransportError {
+                kind: TransportFailure::Cancelled,
+                evidence: RequestEvidence::ResponseHeaders { status: 200 }
+            })
+        ));
+        waiting.await.unwrap();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn header_persistence_failure_stops_the_body_without_losing_header_evidence() {
+        struct FailingObserver;
+        impl HeaderObserver for FailingObserver {
+            async fn received(&self, _: u16) -> Result<(), HeaderObservationFailure> {
+                Err(HeaderObservationFailure)
+            }
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut input = [0; 4096];
+            let _ = stream.read(&mut input).await;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        });
+        let (_sender, mut cancel) = watch::channel(false);
+        let result = dummy_authenticated(address)
+            .post_chat_observed(b"{}", &mut cancel, &CurrentPermit, &FailingObserver)
+            .await;
+        assert!(matches!(
+            result,
+            Err(TransportError {
+                kind: TransportFailure::ProgressPersistence,
+                evidence: RequestEvidence::ResponseHeaders { status: 200 }
+            })
+        ));
         server.await.unwrap();
     }
 }

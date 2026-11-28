@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 本文待機中のHTTP事実と回数の独立保存
+
+R03/R05/R07/R08/C16: HeaderObserver未実装E0405/E0425とrecord_native_headers未実装E0599をRed確認。実peer照合後、本文/redirect/長さ判定の前にnative observerをawaitする入口を追加し、migration22へstatus数値だけのreceiptを保存する。所有claimを要求し、HTTP事実と回数口座の実績1を同じtransactionで確定する。金銭/tokenは本文の根拠がそろうまでHを残し、ヘッダーだけで全口座を確定しない。raw header/body/key/hashは保存しない。
+
+同じstatusのreceipt再適用は冪等、異なるstatusはConflict。保存失敗では本文処理を止め、TransportErrorには取得済みheadersの事実を残す。receiptと回数の保存失敗は両方rollbackする。回復時は確認済み回数C1を保持し、金銭H3だけUnknown、未完了結果はMissingにする。後続のusage/金額精算で回数1を再控除せず、1実行の金額3を一度だけ記録する。
+
+新規5 tests（HTTP通知2/保存・復旧1/rollback1/実loopbackとの組合せ1）が成功。loopbackでは本文が待機中のままDBの回数C1を確認して取消し、金銭C0/H3を保持した。transport unit7・HTTP integration6・binding integration7とnative全target Clippy（警告拒否）が成功。通常workspace269 PASS / 8 ignored、doc test・全target Clippy（警告拒否）・format・文書90/境界/PR差分検査も成功。従来post_chatは隔離transport試験用の通知なしwrapperを保ち、製品共通gatewayでobserved入口を使う接続は次工程。実API/実キー/有料利用は0。
+
 ## 失効済みpermitのタスク参照解放
 
 R07/R08/C16: すでにinvalidate済みのguardをpollした後、呼出し側taskが解放されない失敗をWeak参照でRed確認。古いepochがwake後にwakerを再登録し、世代別cleanupでは消せないことが原因だった。登録lock内で有効世代を確認し、失効済みtaskを保持しないよう修正した。新世代のwakerを旧guardのDropで消さない既存条件は保持する。

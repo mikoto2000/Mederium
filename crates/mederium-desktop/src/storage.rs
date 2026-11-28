@@ -146,6 +146,7 @@ impl SqliteStore {
             include_str!("../migrations/0019_model_contracts.sql"),
             include_str!("../migrations/0020_inference_bindings.sql"),
             include_str!("../migrations/0021_dispatch_attempts.sql"),
+            include_str!("../migrations/0022_native_header_receipts.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -489,6 +490,7 @@ impl SqliteStore {
             .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE executions SET transport_status=CASE WHEN transport_status='NotSent' THEN 'CancelledBeforeSend' ELSE 'Interrupted' END, result_status=CASE WHEN result_status='Pending' THEN 'Missing' ELSE result_status END WHERE transport_status IN ('NotSent','SendIntentRecorded')")
             .execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("UPDATE executions SET result_status='Missing' WHERE result_status='Pending' AND transport_status='Responded' AND id IN (SELECT execution_id FROM native_dispatch_attempts)").execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE checkpoint SET lifecycle=CASE WHEN opened_once=0 AND NOT EXISTS(SELECT 1 FROM executions) AND NOT EXISTS(SELECT 1 FROM simulation_turns) AND NOT EXISTS(SELECT 1 FROM pending_commands) THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1")
             .execute(&mut *tx)
             .await
