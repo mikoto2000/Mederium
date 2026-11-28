@@ -236,16 +236,42 @@ impl SqliteStore {
         id: &str,
         machine: &TurnMachine,
     ) -> Result<(), Error> {
+        let tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        self.commit_simulation_turn_in(tx, id, machine).await
+    }
+    /// Acquire the write boundary before validating a power-sensitive proposal.
+    /// A completed transaction is never rewritten; its receipt remains authoritative.
+    pub(crate) async fn commit_simulation_turn_checked(
+        &self,
+        id: &str,
+        machine: &mut TurnMachine,
+        current: impl FnOnce() -> bool + Send,
+    ) -> Result<(), Error> {
+        let tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        if !current() {
+            machine.interrupt_unpublished();
+        }
+        self.commit_simulation_turn_in(tx, id, machine).await
+    }
+    async fn commit_simulation_turn_in(
+        &self,
+        mut tx: Transaction<'_, Sqlite>,
+        id: &str,
+        machine: &TurnMachine,
+    ) -> Result<(), Error> {
         let outcome = outcome_name(machine.outcome().ok_or(Error::Conflict)?);
         let private = machine.private_experiences();
         let result = encoded(
             &json!({"outcome":outcome,"utterance":machine.utterance(),"private":private.iter().map(|p|{let (kind,payload)=experience_payload(&p.experience);json!({"agent":p.agent_id,"kind":kind,"payload":payload})}).collect::<Vec<_>>()}),
         )?;
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
         let (participants, terminal): (String, Option<String>) = sqlx::query_as(
             "SELECT participant_ids,terminal_result FROM simulation_turns WHERE id=?",
         )
@@ -533,6 +559,77 @@ async fn append_event(
 mod tests {
     use super::*;
     use mederium_engine::turn::AgentInput;
+
+    #[tokio::test]
+    async fn suspend_while_waiting_for_sqlite_drops_the_unpublished_proposal() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let s = SqliteStore::memory().await.unwrap();
+        s.load_samples().await.unwrap();
+        let a = s.catalog().await.unwrap().agents.remove(0);
+        s.set_member("join", &a.id, true, 0).await.unwrap();
+        s.save_lifecycle(Lifecycle::Running, true).await.unwrap();
+        let plan = TurnSnapshot {
+            world: "world".into(),
+            place: "place".into(),
+            agents: vec![AgentInput {
+                id: a.id.clone(),
+                name: a.name,
+                soul: a.markdown,
+                energy: 100,
+                can_decide: true,
+                can_speak: true,
+                experiences: vec![],
+            }],
+        };
+        s.begin_simulation_turn("turn", &plan).await.unwrap();
+        let mut machine = TurnMachine::new(plan, &[0]).unwrap();
+        machine
+            .record_decision(
+                &a.id,
+                Ok(Decision {
+                    wants: true,
+                    desire: 100,
+                    reason: "話したい".into(),
+                }),
+                99,
+                true,
+            )
+            .unwrap();
+        machine.arbitrate(0).unwrap();
+        machine.take_utterance().unwrap();
+        machine
+            .finish_utterance(Ok("unpublished-before-sleep".into()))
+            .unwrap();
+        let current = AtomicBool::new(true);
+        let blocker = s.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let pending = s.commit_simulation_turn_checked("turn", &mut machine, || {
+            current.load(Ordering::SeqCst)
+        });
+        tokio::pin!(pending);
+        tokio::select! {
+            result = &mut pending => panic!("publication escaped the blocked transaction: {result:?}"),
+            _ = tokio::time::sleep(std::time::Duration::from_millis(20)) => {}
+        }
+        current.store(false, Ordering::SeqCst);
+        blocker.commit().await.unwrap();
+        pending.await.unwrap();
+        assert_eq!(
+            s.turn_outcome("turn").await.unwrap(),
+            Some("interrupted".into())
+        );
+        let timeline = s.simulation_timeline(100).await.unwrap();
+        assert!(!timeline
+            .iter()
+            .any(|e| matches!(e.kind.as_str(), "UtterancePublished" | "SilenceRecorded")));
+        // The already published join and the owner's known decision survive.
+        assert!(timeline.iter().any(|e| e.kind == "AgentJoined"));
+        assert!(s
+            .agent_experiences(&a.id, 100)
+            .await
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, Experience::OwnDecision(_))));
+    }
 
     #[tokio::test]
     async fn failure_at_publication_rolls_back_private_events_experiences_and_terminal_state() {

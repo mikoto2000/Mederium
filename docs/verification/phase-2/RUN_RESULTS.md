@@ -60,3 +60,11 @@ Windows adapter接続前の追加確認: SystemClockは起動後単調時刻と�
 ネイティブ接続後の全workspace回帰（desktop-shell/custom-protocol/tauri-test featuresあり、locked/offline）は64 PASS・明示OS試験2 ignored。送信後の実process終了、別process排他、原子予約/口座別精算、設定復旧、管理FIFO、公開rollback、Scheduler/TurnMachine/情報境界まで回帰成功。明示OS clock/RNG smokeの個別PASSと、通常回帰でignoredであることは分けて数える。
 
 Windows実画面の初回起動に成功。Phase1のサンプル世界/場/3人格と保存済み接続先を保持してschema4〜6を適用した。以後、適用済みmigration SQLは変更しない。起動時Paused/turn0、連続Start/Resumeと未参加Stepのdisabledを確認。実画面でアリス・ルナを明示参加させ、各100回付与/消費0/保留0。テーマ入力だけでは履歴を公開せずturn0を維持し、明示Stepでturn1の参加2件とテーマ1件を公開すること、判断/発話の活動表示と有限残数/保留表示を確認。実OS sleepとrelease実WebView検証とは区別する。
+
+実画面のturn1はテーマ・参加2件とルナの発話1件、終了後Paused。アリス残99/消費1、ルナ残98/消費2、hold0。明示Stepのturn2でpauseをクリック後、Paused/turn2・アリス残98/消費2・ルナ残96/消費4・hold0を確認。UI操作の遅延があるため、停止クリックと各送信開始の厳密な順序は注入試験と混同しない。通常closeでwindow消失を確認し、再起動後もPaused/turn2/同履歴・同予算で自動進行なし。
+
+公開境界のpower競合: checked method不在のRedをClippyで確認した後、BEGIN IMMEDIATEを取得してからepochを検査するよう変更。DB connection取得待ちの間にepochを変える試験は1 PASS。未公開候補はInterruptedとなり、発話/沈黙を追加せず、公開済み参加と本人の判断を保持する。既終端のreceiptは変更しない。最初のClippyではdemoの剰余判定も指摘され、is_multiple_ofへ修正した。最新Clippyの再検査を残す。
+
+手動Windows power試験のignored harnessを追加。実HWND/実power adapterと一時ファイルSQLiteだけを使い、idle/preparing/inference/commitの1caseを選び、READY後の人間のS3操作を待つ。人工のpower message/スリープAPI/製品test IPC/外部送信は追加しない。native libraryは21 PASS/3 ignored（harness含む）まで確認。実S3各caseはまだ0回で、G2は閉鎖を維持する。
+
+checked commit/hardware harnessを含む最新treeのworkspace全target Clippy（desktop-shell/custom-protocol/tauri-test、locked/offline、-D warnings）はPASS。文書87 files/製品13 permission/format/whitespaceもPASS。全workspace回帰を再実行中。

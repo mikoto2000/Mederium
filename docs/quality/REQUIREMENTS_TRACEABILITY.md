@@ -8,6 +8,8 @@
 | R08 | AC33 | P3のPlayable Alpha | T02〜07/09、C36 | 実装と実接続を分離 |
 | R06 | AC34 | P4のMemory Alpha | T01〜06/09、C37/38 | 人間による体験評価は別 |
 
+Phase 2のR02/R03/R04/R07/R10・AC02/03/04/07/10/27/28/32の進捗は[実行記録](../verification/phase-2/RUN_RESULTS.md)へ追記する。固定mockの実画面確認と純粋/SQLite/IPC回帰は、実OSスリープのG2・実LLMのAC33・記憶圧縮のAC34の達成とは分ける。[手動試験](../verification/phase-2/MANUAL_WINDOWS.md)と[自己セキュリティレビュー](../verification/phase-2/SECURITY_REVIEW.md)を併記する。
+
 M-11はP5/C27、M-12はP1/3/C36、M-13/14はP4/C37/38へ割当。過去の「未実施」は設計時点の記録であり、後続の実測を上書きしない。
 
 状態: 2026-11-28 設計対応。R01〜R13/AC01〜AC13は維持し、NFR01/NFR02とAC14/AC15を追加。全行のテスト実績は未実施。試験IDは [TEST_PLAN](TEST_PLAN.md)、Pは [IMPLEMENTATION_PLAN](../development/IMPLEMENTATION_PLAN.md)。

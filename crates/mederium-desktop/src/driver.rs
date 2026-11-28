@@ -1,5 +1,7 @@
 //! A single native world driver. Locks cover state/DB steps, never LLM waits.
 mod demo;
+#[cfg(all(test, windows))]
+mod hardware;
 use crate::{
     catalog::Catalog,
     management::{Change, PendingView, TargetView},
@@ -45,6 +47,10 @@ struct PowerState {
     epoch: u64,
     suspended: bool,
     closing: bool,
+    #[cfg(test)]
+    suspend_events: u64,
+    #[cfg(test)]
+    resume_events: u64,
 }
 struct Active {
     id: String,
@@ -157,6 +163,10 @@ impl Driver {
             epoch: 0,
             suspended: false,
             closing: false,
+            #[cfg(test)]
+            suspend_events: 0,
+            #[cfg(test)]
+            resume_events: 0,
         });
         Ok(Self {
             _datastore_lock: None,
@@ -204,6 +214,11 @@ impl Driver {
         self.power.send_modify(|p| {
             p.epoch = p.epoch.saturating_add(1);
             p.suspended = matches!(event, PowerEvent::Suspend);
+            #[cfg(test)]
+            match event {
+                PowerEvent::Suspend => p.suspend_events = p.suspend_events.saturating_add(1),
+                PowerEvent::Resume => p.resume_events = p.resume_events.saturating_add(1),
+            }
         });
         self.permit_epoch.store(0, Ordering::SeqCst);
     }
@@ -665,10 +680,12 @@ impl Driver {
         if state.active.as_ref().map(|a| a.id.as_str()) != Some(&id) {
             return Err(Error::Conflict);
         }
-        if self.power.borrow().epoch != turn_epoch {
-            machine.interrupt_unpublished();
-        }
-        state.store.commit_simulation_turn(&id, &machine).await?;
+        state
+            .store
+            .commit_simulation_turn_checked(&id, &mut machine, || {
+                self.power.borrow().epoch == turn_epoch
+            })
+            .await?;
         self.observe_power(&mut state).await?;
         state.scheduler.finish(self.clock.monotonic_millis())?;
         state.active = None;

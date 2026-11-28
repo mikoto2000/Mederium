@@ -59,7 +59,7 @@ impl LlmGateway for DemoGateway {
         self.calls = self.calls.checked_add(1).ok_or(Error::Overflow)?;
         let text = match request.purpose {
             Purpose::Decision => {
-                let wants = self.calls % 4 != 0;
+                let wants = !self.calls.is_multiple_of(4);
                 serde_json::json!({"wantsToSpeak":wants,"speakingDesire":if wants {60} else {0},"reason":if wants {"少し話してみたい"} else {"静かに聞いていたい"}}).to_string()
             }
             Purpose::Utterance => [

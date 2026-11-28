@@ -62,7 +62,23 @@ impl mederium_engine::gateway::ExecutionStore for SqliteStore {
 
 impl SqliteStore {
     pub async fn memory() -> Result<Self, Error> {
-        Self::connect(SqliteConnectOptions::new().in_memory(true), 1).await
+        Self::connect(
+            SqliteConnectOptions::new().in_memory(true),
+            1,
+            Duration::from_secs(30),
+        )
+        .await
+    }
+    #[cfg(all(test, windows))]
+    pub(crate) async fn hardware_fixture(path: &Path) -> Result<Self, Error> {
+        Self::connect(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true),
+            1,
+            Duration::from_secs(660),
+        )
+        .await
     }
     pub async fn open(path: &Path) -> Result<Self, Error> {
         Self::connect(
@@ -70,12 +86,18 @@ impl SqliteStore {
                 .filename(path)
                 .create_if_missing(true),
             4,
+            Duration::from_secs(30),
         )
         .await
     }
-    async fn connect(options: SqliteConnectOptions, connections: u32) -> Result<Self, Error> {
+    async fn connect(
+        options: SqliteConnectOptions,
+        connections: u32,
+        acquire_wait: Duration,
+    ) -> Result<Self, Error> {
         let pool = SqlitePoolOptions::new()
             .max_connections(connections)
+            .acquire_timeout(acquire_wait)
             .connect_with(
                 options
                     .foreign_keys(true)

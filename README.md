@@ -4,7 +4,7 @@
 
 マルチエージェント・テキスト箱庭シミュレーター。愛でる（Mederu）と Terrarium を組み合わせた名称。
 
-Phase 1 のWindows製品基盤を実装中です。Tauri v2 / Rust / React / TypeScript / SQLite の設定経路を構築し、実LLM推論・実キー保管・自動連続実行は安全ゲート達成まで未解放です。まだPlayable Alphaではありません。[現在の検証と残件](docs/verification/phase-1/RUN_RESULTS.md)、[Phase 1〜4の依頼](docs/development/ALPHA_TASK.md)を参照してください。Phase 0 の隔離検証は verification/phase-0 に分離したまま維持し、[結果と制限](docs/verification/phase-0/SUMMARY.md)を製品の合格と混同しません。
+Phase 1 のWindows製品基盤は[PR #5](https://github.com/mikoto2000/Mederium/pull/5)でマージ済みです。Phase 2では固定モックによる手動ターン観察を実装中です。実LLM推論・実キー保管・自動連続実行は安全ゲート達成まで未解放で、まだPlayable Alphaではありません。[Phase 2の検証と残件](docs/verification/phase-2/RUN_RESULTS.md)、[Phase 1〜4の依頼](docs/development/ALPHA_TASK.md)を参照してください。Phase 0の隔離検証はverification/phase-0に分離したまま維持し、[結果と制限](docs/verification/phase-0/SUMMARY.md)を製品の合格と混同しません。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)
@@ -25,6 +25,8 @@ cargo run -p mederium-desktop --features desktop-shell,custom-protocol --locked
 ```
 
 `custom-protocol`はbuild済み画面を埋め込み、別プロジェクトの開発serverへ接続しません。画面からサンプル世界・場・3人格の作成、各定義と接続先/モデルの登録・編集ができます。接続先登録は通信許可ではなく、人格のモデル選択だけでも推論は始まりません。SQLiteはOSのアプリデータディレクトリへ保存し、再起動時に自動実行しません。
+
+Phase 2の開発ブランチでは、住人画面からサンプル人格を参加させ、観察画面の「1ターン進める（モック）」で固定応答を観察できます。初回参加ごとに各100回の架空枠を付与し、住人画面から有限の100回を追加できます。外部LLMへ送信しません。テーマは次の実ターンで公開され、履歴を消しません。実スリープ試験が残る間は連続実行できません。
 
 通常回帰は `cargo test --workspace --locked`、`npm test`、`python scripts/check_product.py`、`python scripts/check_docs.py`。実LLMの隔離probeは通常テストから呼びません。macOSは未検証、Linux nativeは既知依存問題の解消まで無効です。一般公開用installerはまだ作成しません。
 
