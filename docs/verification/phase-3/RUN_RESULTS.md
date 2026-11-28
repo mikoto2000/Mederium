@@ -1,0 +1,19 @@
+# Phase 3 実行記録（作業中）
+
+base: `253739c5177e4e03a9fc8340e89566688600c70d`。最初にREADME・資料索引・DESIGN_TASK・AGENTSを再確認し、後続のALPHA_TASKによる実装許可と過去の設計限定記録を区別した。実LLM/実キー/有料APIは使わず、G1/G3の未達経路は閉じる。
+
+## Phase 2の終了確認
+
+[PR #6](https://github.com/mikoto2000/Mederium/pull/6)をhead `356e5e7e95ddd4b6e3f33cd250110fafa3cb9516`の全check成功・未解決指摘なしで通常merge `253739c`。mainの[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46137259824)・[文書CI](https://github.com/mikoto2000/Mederium/actions/runs/46137259849)も成功。local mainでRust64 PASS/3 ignored、UI7 tests/build/format、Rust format、文書87/境界検査PASS。PR headのGUI-feature66 PASS/3 ignored、Clippy/native build、実S3 4caseと連続mock実UIの範囲は[Phase 2記録](../phase-2/RUN_RESULTS.md)を参照。
+
+専用worktreeの絶対path・branch・clean・merge済みを確認し、通常のgit worktree remove/branch -dで削除。Git登録とdirectory消失を照合した。remote branchは保持。privateな旧LAN補完journalとbuild cacheはrootのignored作業領域へ保持し、アプリ設定/turn5の履歴/モック残95・92を保全。アプリは通常終了済み。適用済みmigration1〜6は両treeで同一bytes/LFと確認し、以後も編集しない。
+
+## 現在の判定
+
+テストリストを作成し、まず純粋な残量/元気・補充・期間更新をTDDで実装する。新しい実LLM試験の許可はまだ取得していない。Playable Alpha/Memory Alphaの完成、G1/G3全達成、Paid providerの実互換性を主張しない。
+
+## 残量計算の最初のTDD
+
+`budget::Balance`未実装のimportエラーE0432をRedとして確認後、固定容量BとG/C/H/D・債務吸収/返金を分けた不変値を追加した。補充、容量変更、期間更新、負残量、整数上限の5 testsがGreen。従来の元気関数も同じ計算に委譲し、domain/engine全24 tests・Clippy（警告拒否）・format・境界検査・文書89 filesがPASS。依存追加なし。cacheのhard-link不可警告はcopy fallbackであり、製品の警告/失敗ではない。
+
+セキュリティ自己レビュー: この変更は純粋計算のみ。通信・秘密・IPC・migrationに変更なし。負残量を保持し、加算overflowはエラー、元気のみ0〜100へ丸める。期間更新は未解決holdだけを繰越し、未吸収債務の配賦・期間一意性・永続化は後続工程で検証する。この段階で実LLMゲートを開かない。
