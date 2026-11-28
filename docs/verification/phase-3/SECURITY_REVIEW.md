@@ -4,6 +4,8 @@
 
 ## 予算の純粋計算
 
+DNS全候補とOS route/NLM identityをnativeで観測し、前/中/後のepoch・単一interface・scope・既知prefixのbroadcastを検証する。Windows APIはread-onlyで、COM objectをthread境界へ渡さず、safeな数量/IDだけを返す。OS mDNSと指定LAN名をread-only確認したがHTTP/LLM/本文/実キー送信は行わない。送信直前の再検証/permit・network変更通知・永続承認/UIの統合は未完了であり、単なる観測をG3完成と混同しない。
+
 TLSは通常builderの未信頼CA拒否、テストCAをメモリ内だけで信頼したpositive、不一致hostnameでHTTP未送信、handshake接続期限をloopbackで確認した。root追加はcfg(test) helperだけで、OS信頼ストアを変更せず製品設定/IPCを設けない。製品はTLS 1.2以上/SNIを使い、session key logを明示無効にする。HTTP3/early dataを有効にしない。テスト用process起動はtests/supportのcfg(test)だけで、通常binaryへのshell bridgeではない。実provider/他OSとnetwork観測の合格はこの4ケースだけから主張しない。
 
 private readerはnative crate内だけで、config/credential revision・URL/auth/Stored状態を照合し、Sensitive headerだけを作るleaseを返す。Serialize/Debug/CloneやIPC getterはない。literal/JSON escape/内側の判断JSONのechoを有限検査し、入力なら接続前拒否、応答なら本文を消去して数量/statusを独立保全する。OS dummy2 tests、Fake/native/loopback回帰を確認した。製品のIPC/driverへの接続・実WebView・最終dispatch permit・timeout/cancelの通信根拠保存は未完了でG1/G3を開放しない。

@@ -18,6 +18,7 @@ pub mod credentials;
 pub mod driver;
 pub mod inference_evidence;
 pub mod management;
+pub mod network_observation;
 #[cfg(windows)]
 pub mod power;
 pub mod process_lock;

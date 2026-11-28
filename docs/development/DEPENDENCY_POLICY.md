@@ -2,6 +2,8 @@
 
 ## Phase 3の追加feature
 
+WindowsのNLM/IP Helper adapterに、既存lock内の`windows =0.62.2`をWindows targetだけで直接使用する。featureはNetworkListManager/IpHelper/Ndis/WinSock/System Comに限定。手動COM vtableやshell経由のnetwork設定照会を避けるための型付きAPIであり、OS設定を書き換えない。取得済みmanifestでMIT OR Apache-2.0・MSRV 1.82を確認した。新package/既存version変更はなく、Windows compile/観測と対象test・Clippyを確認する。domain/engineへWindows型を渡さず、他OS実装は追加しない。
+
 native transportにreqwest `=0.13.5`を直接採用し、default featureを無効化、`rustls`だけを選択する。JSONは既存serde_jsonで作り、reqwestのJSON helper/圧縮/cookie/system-proxy/http2/http3等を要求しない。Tokio `=1.54.1`へnative loopback/HTTPの`net`/`io-util`を追加。reqwestの取得済みmanifest/LICENSEでMIT OR Apache-2.0・MSRV 1.85.0を確認し、Windows toolchain 1.99.1に収まる。HTTP直前の安全制約と長いheaders待ち/本文idle/全体期限の分離が必要なため、汎用Tauri HTTP pluginを公開する代替を採らない。
 
 [追加lock棚卸し](../verification/phase-3/transport-dependencies.json)に45件のTLS/関連packageのlicense/MSRV/同梱LICENSE名を記録。既存versionの削除/更新なし。AWS-LCのISC/Apache/MIT/BSD等の複合条件、webpki rootのCDLA-Permissive-2.0、subtleのBSD-3-Clauseを製品MITと混同しない。Android/JNIや他OS等のlock記載はWindows実行時の到達性・検証合格を意味せず、配布NOTICE全体はPhase 6で確定する。[OSV結果](../verification/phase-3/transport-advisories.json)はreqwestと追加45件の公開名/版のみ46件を照会し、2026-11-29時点の既知指摘0件。既存460件や全OSの無欠陥保証とは区別する。全packageは既存cacheからoffline解決し、Windows compileを確認した。

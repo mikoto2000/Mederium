@@ -113,6 +113,23 @@ fn address_class(address: SocketAddr, interface: Option<u32>) -> Result<AddressC
         }
     }
 }
+pub(crate) fn endpoint_url(base: &str) -> Result<Url, Error> {
+    if base.len() > 4096 {
+        return Err(Error::InvalidInput);
+    }
+    let url = Url::parse(base).map_err(|_| Error::InvalidInput)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.port_or_known_default().is_none_or(|port| port == 0)
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(url)
+}
 impl RouteSnapshot {
     /// `network` and `interface` must come from the native network observer;
     /// caller-provided UI text cannot establish an observed network identity.
@@ -124,7 +141,7 @@ impl RouteSnapshot {
     ) -> Result<Self, Error> {
         if base.len() > 4096
             || network.trim().is_empty()
-            || network.len() > 256
+            || network.len() > 32768
             || network.chars().any(char::is_control)
             || interface == Some(0)
             || addresses.is_empty()
@@ -132,17 +149,7 @@ impl RouteSnapshot {
         {
             return Err(Error::InvalidInput);
         }
-        let url = Url::parse(base).map_err(|_| Error::InvalidInput)?;
-        if !matches!(url.scheme(), "http" | "https")
-            || url.host().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.port_or_known_default().is_none_or(|p| p == 0)
-        {
-            return Err(Error::InvalidInput);
-        }
+        let url = endpoint_url(base)?;
         let port = url.port_or_known_default().ok_or(Error::InvalidInput)?;
         let addresses: BTreeSet<_> = addresses
             .iter()
@@ -201,6 +208,9 @@ impl RouteSnapshot {
     }
     pub fn base_url(&self) -> &str {
         &self.base
+    }
+    pub fn interface(&self) -> Option<u32> {
+        self.interface
     }
 }
 pub struct RouteApproval {

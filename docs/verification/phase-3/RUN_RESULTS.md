@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## OSのDNS/mDNSとnetwork/interface観測
+
+R03/R07/R08/C16: 4先行testsの全失敗をRed確認後、差替え可能なAddressResolver/NetworkSourceと有限deadlineでnative routeを採る共通経路を追加。literal IPはresolverへ渡さず、hostnameはOS resolverの全候補を取得する。33番目の候補を保持して上限超過を拒否し、安全な一部だけに絞らない。解決前・route観測時・後のnetwork epochを比較し、変化/別interface/既知prefixのdirected broadcastを拒否する。/31-/32をbroadcastと誤認しない。複数interfaceのNoneを受け入れる失敗もRed確認し、一つの観測interfaceを必須とした。
+
+Windows adapterはNLMのconnected network/adapter GUIDとIP Helperのbest route・source prefix・next hopからidentityを組み立てる。COM objectはblocking thread内で破棄し、設定/サービス状態/routeを書き換えない。固定サイズのnative sockaddrはfamilyを検査して読み、network byte order/IPv6 scopeを保持する。NLMを取得できない場合は非loopbackを許さず、loopbackはOSのreserved routeだけを使う。全候補/全profileの上限に合わせnetwork identityの文字列上限を32 KiBとし、制御文字は引き続き拒否する。
+
+通常の対象testは5 PASS / 2 ignored、native全target Clippy・format・文書/境界/差分検査成功。別途read-only検証の`windows_read_only`フィルタで2 PASS: literal/localhostの実loopback解決とroute、依頼済みLAN名のOS mDNS解決/単一interface/NLM identityを確認した。LAN URLは一時envで渡しpublic fixtureへ保存せず、IP/name等をログ出力しない。HTTP/実LLM/認証データ/本文は送信せず、旧LLM campaignを再開していない。
+
+API根拠は[Microsoft NLM解説](https://learn.microsoft.com/en-us/windows/win32/nla/about-the-network-list-manager-api)・[型付きNLM API](https://microsoft.github.io/windows-docs-rs/doc/windows/Win32/Networking/NetworkListManager/struct.INetworkListManager.html)と取得済みwindows0.62.2の生成定義（2026-11-29確認）。この観測だけでG3合格にはせず、送信直前の再観測/permit、network変更通知、承認の永続化/UI・共通gatewayを残す。他OSを検証済みと扱わない。
+
 ## loopback TLSの検証と接続deadline
 
 R03/R07/R08/C16: 一時CA/leaf証明書と127.0.0.1のPython TLS fixtureを準備し、メモリ内のテストCAをまだ加えないpositive caseがConnectで失敗することをRed確認した。製品のclient builderを共通関数へrefactorし、cfg(test, windows)のprivate moduleだけで同builderへテストCAを追加した。製品のroot追加設定/IPC・TLS検証無効化は導入しない。通常builderはTLS 1.2以上・SNIあり・TLS session key logなしを明示する。HTTP3はfeatureを要求せず、early dataの経路も使わない。
