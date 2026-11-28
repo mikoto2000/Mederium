@@ -23,6 +23,8 @@
 
 ## 以後の必須確認
 
+時計UTC高水位/確認理由を保存し、復旧で確認を消さない。単調時計の固定anchorとの差を評価し、小さい時刻変更の累積も検出する。隣接期間の全口座・receipt・高水位と、異常時のguard/Pausedをatomic保存する。最終口座の保存失敗でメモリsessionも進めない。未設定のmockへ実用時計の制約を流用しない。承認操作によるguard限定解除/飛越更新とtimezone変更は未完了であり、汎用解除や期間更新IPCをまだ公開しない。
+
 管理設定はcommand receiptと同じtransactionへ保存する。全体上限は4口座同時更新し、独立worldを明示relinkなしで上書きしない。活動口座の単位/補充方式切替は停止中の新accountとし、旧Unknown・数量を保持する。旧残高の移動・消費リセット・同じcommandでの追加付与は行わない。金額/累積数量のwire形式は十進文字列で、JS数値精度に依存しない。これらの管理経路を公開IPC/画面へ接続する検証は未完了。
 
 予算設定/本人補充の3 IPCをmanifest/handler/local ACLへ同時追加し、実registryのmock runtimeでlocal許可・外部origin拒否・大きい数量の文字列/一回補充を検証した。UI9 testsは十進文字列の保存・両target revision・fresh command ID、負残量/旧口座表示・本文のescapeを確認する。任意期間更新や資格情報read commandは追加しない。この検証だけで本番release WebViewのG1合格とは扱わない。

@@ -117,16 +117,30 @@ impl SqliteStore {
         expected_revision: i64,
         window: PeriodWindow,
     ) -> Result<BudgetPeriodView, Error> {
-        if command.is_empty() || account.is_empty() || expected_revision <= 0 {
-            return Err(Error::InvalidInput);
-        }
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        let view =
+            Self::advance_budget_period_in(&mut tx, command, account, expected_revision, window)
+                .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(view)
+    }
+
+    pub(crate) async fn advance_budget_period_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        command: &str,
+        account: &str,
+        expected_revision: i64,
+        window: PeriodWindow,
+    ) -> Result<BudgetPeriodView, Error> {
+        if command.is_empty() || account.is_empty() || expected_revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
         let receipt = sqlx::query("SELECT account_id,expected_revision,period_sequence,starts_ms,ends_ms FROM budget_period_commands WHERE command_id=?")
-            .bind(command).fetch_optional(&mut *tx).await.map_err(storage)?;
+            .bind(command).fetch_optional(&mut **tx).await.map_err(storage)?;
         if let Some(receipt) = receipt {
             if receipt.get::<String, _>(0) != account
                 || receipt.get::<i64, _>(1) != expected_revision
@@ -135,13 +149,13 @@ impl SqliteStore {
             {
                 return Err(Error::Conflict);
             }
-            return Self::period_in(&mut tx, account, receipt.get(2)).await;
+            return Self::period_in(tx, account, receipt.get(2)).await;
         }
-        let current = Self::current_period_in(&mut tx, account).await?;
+        let current = Self::current_period_in(tx, account).await?;
         if current.revision != expected_revision {
             return Err(Error::Conflict);
         }
-        let next = Self::prepare_period_debt_in(&mut tx, account, &current, window).await?;
+        let next = Self::prepare_period_debt_in(tx, account, &current, window).await?;
         let sequence = current.sequence.checked_add(1).ok_or(Error::Overflow)?;
         let revision = current.revision.checked_add(1).ok_or(Error::Overflow)?;
         sqlx::query("INSERT INTO budget_periods VALUES(?,?,?,?,?,?,0,0,?)")
@@ -152,13 +166,13 @@ impl SqliteStore {
             .bind(next.capacity())
             .bind(next.granted())
             .bind(revision)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         sqlx::query("UPDATE budget_account_periods SET current_sequence=? WHERE account_id=?")
             .bind(sequence)
             .bind(account)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         sqlx::query(
@@ -167,7 +181,7 @@ impl SqliteStore {
         .bind(next.granted())
         .bind(revision)
         .bind(account)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(storage)?;
         sqlx::query("INSERT INTO budget_period_commands VALUES(?,?,?,?,?,?)")
@@ -177,13 +191,11 @@ impl SqliteStore {
             .bind(sequence)
             .bind(window.start_ms())
             .bind(window.end_ms())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
-        Self::absorb_budget_debt_in(&mut tx, account).await?;
-        let view = Self::period_in(&mut tx, account, sequence).await?;
-        tx.commit().await.map_err(storage)?;
-        Ok(view)
+        Self::absorb_budget_debt_in(tx, account).await?;
+        Self::period_in(tx, account, sequence).await
     }
 
     pub(crate) async fn release_unsent_in(
@@ -284,7 +296,7 @@ mod tests {
                     .fetch_all(&s.pool)
                     .await
                     .unwrap();
-            assert_eq!(stored.len(), 11);
+            assert_eq!(stored.len(), 12);
             assert_eq!(&stored[..6], sources);
             s.recover().await.unwrap();
             assert_eq!(

@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## 時計と隣接期間更新の永続化
+
+未実装nativeメソッドE0599をRed確認後、追加migration12へUTC高水位・確認理由・revisionを保存する。actor所有の時計sessionをCASで検査し、古いsessionによる巻戻しを拒否する。隣接期間だけ既存の債務/保留処理を再利用して一transactionで更新し、飛越期は付与しない。異常時はguardとPaused/intentfalseを同じtransactionへ保存し、restart後も時刻を戻すだけでは解除しない。
+
+native integration3 testsで隣接日更新/冪等/再読込、未説明の前進/guard/復旧後の確認保持、古いsession/飛越の埋合せ付与禁止がGreen。最終口座の期間保存失敗で全口座・高水位・メモリsessionをrollbackする障害注入と、未設定mockへ実用時計を押し付けない試験も追加した。workspace156 PASS / 3 ignored、doc test・通常feature全target Clippy・format・文書/境界検査が成功。時計承認receipt・飛越後一回だけの更新・timezone次境界変更・driver/UIへの接続は未完了であり、製品での自動補充をまだ解放しない。実アプリDBは11のまま、12は一時DBでのみ検証する。
+
 ## 会計時計の純粋判定
 
 R05/AC19/C21: 未実装時計型のE0432をRed確認後、UTC高水位・単調時計・確認状態を分ける純粋なBudgetClockを追加した。巻戻り、単調時計の後退、累積60秒超の差、再起動後60秒超の未観測期間は明示確認を要求する。確認状態は時刻を戻すだけで解除せず、高水位より古い時点の承認を拒否する。隣接期間だけをAdvanceとし、飛越/旧期間/不整合をReviewと判定する。

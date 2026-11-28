@@ -17,6 +17,7 @@ pub enum ClockReview {
     Forward,
     Monotonic,
     Unobserved,
+    PeriodGap,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +48,21 @@ impl BudgetClock {
     }
     pub fn high_water_utc_ms(&self) -> Option<i64> {
         self.high_water
+    }
+    pub fn restore(high_water: Option<i64>, review: Option<ClockReview>) -> Self {
+        Self {
+            high_water,
+            review,
+            ..Self::default()
+        }
+    }
+    pub fn status(&self) -> ClockStatus {
+        self.review
+            .map(ClockStatus::Review)
+            .unwrap_or(ClockStatus::Trusted)
+    }
+    pub fn require_review(&mut self, reason: ClockReview) {
+        self.review.get_or_insert(reason);
     }
     pub fn observe(&mut self, reading: ClockReading) -> ClockStatus {
         if let Some(reason) = self.review {

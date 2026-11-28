@@ -4,6 +4,7 @@ mod application;
 mod budget_activity;
 pub mod budget_amounts;
 pub mod budget_calendar;
+pub mod budget_calendar_storage;
 mod budget_debt;
 pub mod budget_definitions;
 pub mod budget_management;
