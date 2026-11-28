@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## モデル・料金の根拠と未保証推定のnative契約
+
+R03/R05/R08/AC16/C16: 未実装module E0432をRed確認後、nativeのModelContractDtoと所有コピーのValidatedModelContractを追加した。Chat Completionsの明示adapter/出力上限parameter、能力・見積り・料金の各source/確認時点/期限を別々に検証する。Manual/DocVerifiedは設定の検証区分として保持し、モデル実測済みとは扱わない。Unknown価格・期限切れ・未来確認・billing classと価格種別の矛盾は利用不可。認証なし/LAN/金額欠落から無料を推定しない。
+
+5 testsで確認済み無料と未知の区別、各根拠の独立期限、最大出力/文脈/1 MiB入力、固定回数料金の有限上界、元設定の編集から独立した旧料金、対応外adapter/parameter、未知fieldによる保証偽装、cache単価と課金項目/丸めの不整合を確認。金額は既存の十進文字列境界だけでnano USDへ変換し、新依存は追加しない。native全target Clippy（警告拒否）・formatも成功。
+
+現在のUTF-8 byte推定は明示的に未保証。user checkbox/sourceの記述からtoken保証へ昇格せず、token厳格口座と従量Paid予約の根拠に使えない。NoChargeと、根拠付き「応答受信1回ごとの固定料金」を区別する。対応モデルの保証付きtoken推定adapterは未実装であり、純粋domainのtoken予約・実績計算の成功とは分ける。契約の永続化/設定revision CAS・実行binding・共通gateway/UIは次工程で、実API利用は0。
+
 ## 経路確認のdriver・IPC・最小UI
 
 R03/R07/R08/AC16/C16: driverの未実装method E0599、adapterのmissing method/画面module、実command registryのCommandNotFoundを順にRed確認。ApplicationService/platform adapterから20個の明示IPCのうち確認・承認2個へ接続した。URL/IPをUI引数で受け取らず、適用済みの接続ID/版からnativeがOS解決と経路観測を行う。DNS待機中はactor lockを保持せず、復帰後のpower epochと停止条件を再確認する。確認時にも全経路を再観測し、電源イベントでprocess内の未承認reviewを破棄する。非Windowsは観測前にGateClosedとなるadapterを使い、対応済みと扱わない。

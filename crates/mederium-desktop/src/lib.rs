@@ -19,6 +19,7 @@ pub mod dispatch_permit;
 pub mod driver;
 pub mod inference_evidence;
 pub mod management;
+pub mod model_contract;
 pub mod network_observation;
 #[cfg(windows)]
 pub mod network_watch;
