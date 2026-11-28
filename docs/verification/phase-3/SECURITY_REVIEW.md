@@ -57,3 +57,5 @@ APPLICATION共通timezoneだけを変更できる専用IPCへ接続し、native�
 G1のrelease WebView/IPC/CSP・資格情報のprivate reader/binding・OS失敗、G3の全IP分類とpin/HTTPS検証/明示HTTP/redirect・proxy・retry禁止/timer/body上限、口座別usageと結果の独立保存、旧債務/coverageの原子化と再構成、実UIの費用・送信先表示を残す。sample3人のFake操作試験後、別途明示許可を得た範囲だけで製品の実LLM試験を行う。現時点でPlayable Alphaは未完成。
 
 HTTP中断の診断codeは課金なしの証拠にしない。送信future開始後はUnknown、応答headers取得後はstatusの事実を保持し、本文timeout/cancel/permit失効で既知の通信根拠を破棄しない。TransportErrorは秘密/本文を持たない。durable送信意図後の保留・部分精算は共通gatewayで接続するまで未完了。
+
+接続承認の確認handleはnative mint・2分・process内上限32。UIに経路を指定させず、confirmとdispatch用取得で観測済みIP集合/network/interface/設定版と最新承認版を照合する。HTTP本文とキーの例外は区別し、public HTTP/TLS無効を承認で開けない。停止と未完了send intentをtransactionで検査する。旧receipt再取得は新しい承認を変更しない。保存するnetwork identity/承認は将来のexport/importから除外する（ZIPは今回未実装）。

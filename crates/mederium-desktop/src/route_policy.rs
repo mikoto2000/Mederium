@@ -212,6 +212,9 @@ impl RouteSnapshot {
     pub fn interface(&self) -> Option<u32> {
         self.interface
     }
+    pub(crate) fn network_identity(&self) -> &str {
+        &self.network
+    }
 }
 pub struct RouteApproval {
     route: RouteSnapshot,

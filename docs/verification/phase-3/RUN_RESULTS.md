@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 接続経路の承認receiptと再検証
+
+R03/R07/R08/AC16/C16: 未実装module E0432をRed確認後、追加migration18へ承認履歴とcommand receiptを分離保存した。nativeでmintする確認handleは2分・process内だけで、UIからIP集合/network snapshotを受け取らない。確認時に新たな全経路観測と一致、設定revision/最新承認revision、停止・未完了送信なしを同一transactionで確認する。送信時用getterも最新承認と現在設定・全IP/network/interfaceの一致を要求し、古い承認を指定して迂回できない。
+
+integration4 tests・unit2 testsが成功。無認証HTTPの本文承認、Bearer HTTPの専用キーと本文の別承認、IP/network/interface変更、期限切れ・単調時計後退・process再作成、設定変更/承認競合を確認。古いcommand receiptの再取得はmetadataだけで過去の承認を復活させない。receipt保存失敗では履歴までrollbackし、実行中world/未解決send intentは承認を拒否する。native全target Clippyも成功。
+
+追加18は一時DBで検証し、確定済み1〜17を変更しない。local network identityは秘密/本文を持たない内部記録だがexport/importの承認からは除外する必要がある。native観測・driver・最小UIへの接続は次工程で、現状でユーザー向け承認画面や実推論を有効化していない。
+
 ## driverの制御状態と送信permit
 
 R07/R08/C16: 未実装dispatch_permitのE0599をRed確認し、driverのPause/Stop・時計確認・異常・電源・終了の既存失効箇所に単調な世代signalを接続した。再開は新しい世代を発行する。DriverPermitはsignalと毎pollの実power/closing状態を併せて検査し、制御処理との競合でも古い電源世代を有効としない。旧permitがPause→再開、Suspend→Resume→再開、終了で復活しないことを確認した。
