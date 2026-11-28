@@ -49,7 +49,7 @@ fn unit_name(unit: BudgetUnit) -> &'static str {
         BudgetUnit::Requests => "requests",
     }
 }
-fn unit_value(value: &str) -> Result<BudgetUnit, Error> {
+pub(crate) fn unit_value(value: &str) -> Result<BudgetUnit, Error> {
     Ok(match value {
         "money" => BudgetUnit::MoneyNanoUsd,
         "tokens" => BudgetUnit::Tokens,
@@ -63,6 +63,14 @@ fn refill_name(kind: RefillKind) -> &'static str {
         RefillKind::Daily => "daily",
         RefillKind::Monthly => "monthly",
     }
+}
+pub(crate) fn refill_value(value: &str) -> Result<RefillKind, Error> {
+    Ok(match value {
+        "manual" => RefillKind::Manual,
+        "daily" => RefillKind::Daily,
+        "monthly" => RefillKind::Monthly,
+        _ => return Err(Error::Storage),
+    })
 }
 fn owner_name(kind: BudgetOwnerKind) -> &'static str {
     match kind {

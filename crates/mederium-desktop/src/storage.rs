@@ -135,6 +135,7 @@ impl SqliteStore {
             include_str!("../migrations/0008_budget_debt.sql"),
             include_str!("../migrations/0009_budget_definitions.sql"),
             include_str!("../migrations/0010_global_budget_settings.sql"),
+            include_str!("../migrations/0011_activity_budget_settings.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);

@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## 活動口座の設定と補充
+
+R05/C25: ActivityBudgetDto/BudgetGrantDtoと管理Changeの未実装をE0432/E0599でRed確認後、追加migration11で本人活動口座の設定を管理queueへ接続。容量変更はBだけ、補充は正量をGへ一度だけ加え、C/H/Dを消さない。単位または補充方式を変える場合は停止中の新accountを要求し、旧accountの定義をinactiveにして数量・実績・Unknown予約を残す。旧残量を新口座へ移さず、旧口座へ新規推論を予約しない。
+
+新規integration3 testsで容量変更後の実績保持/補充receipt冪等、実行中の切替拒否/停止後の新口座と旧Unknown保全、偽単位・全体口座への本人補充拒否がGreen。追加の障害注入testでは最終設定保存の失敗により旧口座のinactive化・新口座の初回付与・管理revisionを全rollbackすることを確認した。全体144 PASS / 3 ignored、doc test・通常feature全target Clippy・format・文書90/境界検査が成功。公開IPC/UI・自動補充・clock/TZ変更・実LLMとの接続は引き続き未完了。
+
 base: `253739c5177e4e03a9fc8340e89566688600c70d`。最初にREADME・資料索引・DESIGN_TASK・AGENTSを再確認し、後続のALPHA_TASKによる実装許可と過去の設計限定記録を区別した。実LLM/実キー/有料APIは使わず、G1/G3の未達経路は閉じる。
 
 ## Phase 2の終了確認

@@ -1,3 +1,4 @@
+pub use crate::budget_activity::{ActivityBudgetDto, BudgetGrantDto};
 use crate::{
     budget_amounts::{format_budget_amount, parse_budget_amount},
     budget_definitions::{scope_name, BudgetDefinition},
