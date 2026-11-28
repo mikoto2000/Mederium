@@ -522,3 +522,9 @@ G1のこのWindows x64構成に基づき、productionのOS保管検証bitを同a
 set_inference_modeを最小IPCへ追加し、停止/一時停止・run intentなし・排他lease・revision CASの既存native入口へ委譲する。モード保存は送信権限も開始操作も付与しない。画面は実送信の有無を明示し、native readiness未達時には実LLMの選択を無効にする。開始時のRust側gateは画面の値から変更できない。
 
 adapter未実装・フォーム未export・実registryのcommand不在をRed確認後、UI31件、実registry1件、UI build、製品境界・差分検査が成功した。Native推論の全体解放とUnknown照合・3人格シナリオ・最終ローカルCI/レビューは引き続き未完了。
+
+### 3人格のNativeターン（R02/R03/R05/R08）
+
+既存4ケースのfixtureを人格数で拡張し、3人格それぞれのSOULに固有の架空markerを置いた。各HTTP本文は本人のmarkerだけを含み、参加者名は3名、判断は各1回、発話は全判断後1件だけとなる。各人に独立した活動口座を作り、共有4口座は実際の固定料金を各executionごとに計上し、モック実績は0のままとする。
+
+不足するfixture引数のE0061を確認後に拡張し、明示的なwindows_native_試験3件（既存Native 4ケース・3人格1ケース・既存native OS試験）が成功した。ループバック応答とWindowsの読取専用経路/通知を使用し、実LLM・有料API・PCのsleep操作は行っていない。これは実モデルの会話品質や実接続試験の代用ではない。

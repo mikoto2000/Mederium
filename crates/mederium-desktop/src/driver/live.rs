@@ -585,12 +585,18 @@ mod tests {
     #[ignore = "Windows read-only route/notifications and localhost scripted turn; no real LLM"]
     async fn windows_native_turn_uses_real_scopes_and_publishes_a_scripted_utterance() {
         for pause_at in [None, Some(0), Some(1)] {
-            native_turn_case(pause_at, false).await;
+            native_turn_case(pause_at, false, 1).await;
         }
-        native_turn_case(None, true).await;
+        native_turn_case(None, true, 1).await;
     }
     #[cfg(windows)]
-    async fn native_turn_case(pause_at: Option<usize>, blocked_context: bool) {
+    #[tokio::test]
+    #[ignore = "Windows read-only route/notifications and localhost three-resident turn; no real LLM"]
+    async fn windows_native_three_residents_keep_private_souls_and_share_four_constraints() {
+        native_turn_case(None, false, 3).await;
+    }
+    #[cfg(windows)]
+    async fn native_turn_case(pause_at: Option<usize>, blocked_context: bool, residents: usize) {
         use super::*;
         use crate::network_observation::{observe_route, NativeNetworkSource, OsAddressResolver};
         use std::time::Duration;
@@ -615,7 +621,7 @@ mod tests {
         }
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let (store, _, profile, _, mut setting, _, _) = binding_fixture().await;
+        let (store, world, profile, _, mut setting, _, _) = binding_fixture().await;
         let mut profile_setting = store.catalog().await.unwrap().profiles.remove(0);
         profile_setting.max_output = 512;
         if blocked_context {
@@ -623,24 +629,59 @@ mod tests {
         }
         store.save_profile(profile_setting).await.unwrap();
         setting.profile_revision = 2;
-        let mut agent = store.catalog().await.unwrap().agents.remove(0);
-        if blocked_context {
-            agent.markdown = "fictional garden ".repeat(500);
+        let mut agents = store.catalog().await.unwrap().agents;
+        agents.truncate(residents);
+        let mut accounts = vec![IDS[0].to_owned()];
+        for (index, agent) in agents.iter_mut().enumerate() {
+            agent.markdown = if blocked_context {
+                "fictional garden ".repeat(500)
+            } else {
+                format!("private-soul-marker-{index}")
+            };
+            agent.model_profile_id = Some(profile.clone());
+            store.save_agent_dto(agent.clone()).await.unwrap();
+            store
+                .set_member(&format!("native-join-{index}"), &agent.id, true, 0)
+                .await
+                .unwrap();
+            if index > 0 {
+                let account = uuid::Uuid::new_v4().to_string();
+                store
+                    .create_budget_account(
+                        &BudgetDefinition {
+                            id: account.clone(),
+                            owner_kind: BudgetOwnerKind::Agent,
+                            world_id: Some(world.clone()),
+                            agent_id: Some(agent.id.clone()),
+                            timezone: "UTC".into(),
+                            spec: BudgetAccountSpec {
+                                scope: BudgetScope::Activity,
+                                unit: BudgetUnit::Requests,
+                                capacity: 10,
+                                refill: RefillKind::Manual,
+                            },
+                        },
+                        100,
+                    )
+                    .await
+                    .unwrap();
+                accounts.push(account);
+            }
         }
-        agent.model_profile_id = Some(profile);
-        store.save_agent_dto(agent.clone()).await.unwrap();
-        store
-            .set_member("native-join", &agent.id, true, 0)
-            .await
-            .unwrap();
         let mut connection = store.catalog().await.unwrap().connections.remove(0);
         connection.url = format!("http://127.0.0.1:{}/v1", address.port());
         store.save_connection(connection.clone()).await.unwrap();
         setting.connection_revision = 2;
         setting.spec.capabilities.expires_at_ms = 10_000;
         setting.spec.estimation.evidence.expires_at_ms = 10_000;
-        if let PricingDto::FixedRequest { evidence, .. } = &mut setting.spec.pricing {
+        let price = if residents > 1 { 1 } else { 3 };
+        if let PricingDto::FixedRequest {
+            evidence,
+            money_per_request,
+        } = &mut setting.spec.pricing
+        {
             evidence.expires_at_ms = 10_000;
+            *money_per_request = format!("0.00000000{price}");
         }
         store
             .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 0)
@@ -686,17 +727,16 @@ mod tests {
         } else if pause_at == Some(0) {
             1
         } else {
-            2
+            residents + 1
         };
         let server = tokio::spawn(async move {
-            for (index, text) in [
-                r#"{"wantsToSpeak":true,"speakingDesire":100,"reason":"fictional"}"#,
-                "青い鳥が庭を歩いているね。",
-            ]
-            .into_iter()
-            .enumerate()
-            .take(expected_requests)
-            {
+            let mut decision_names = std::collections::BTreeSet::new();
+            for index in 0..expected_requests {
+                let text = if index < residents {
+                    r#"{"wantsToSpeak":true,"speakingDesire":100,"reason":"fictional"}"#
+                } else {
+                    "青い鳥が庭を歩いているね。"
+                };
                 let (mut stream, _) =
                     tokio::time::timeout(Duration::from_secs(5), listener.accept())
                         .await
@@ -729,6 +769,29 @@ mod tests {
                             assert_eq!(body["max_tokens"], 512);
                             let payload = body["messages"][1]["content"].as_str().unwrap();
                             assert!(!payload.contains("agent_id"));
+                            if residents > 1 {
+                                let data: serde_json::Value =
+                                    serde_json::from_str(payload).unwrap();
+                                let own_soul = data["data"]["soul"].as_str().unwrap();
+                                assert_eq!(
+                                    (0..residents)
+                                        .filter(|n| payload
+                                            .contains(&format!("private-soul-marker-{n}")))
+                                        .count(),
+                                    1
+                                );
+                                assert!(own_soul.starts_with("private-soul-marker-"));
+                                assert_eq!(
+                                    data["data"]["participants"].as_array().unwrap().len(),
+                                    residents
+                                );
+                                if index < residents {
+                                    assert!(decision_names
+                                        .insert(data["data"]["name"].as_str().unwrap().to_owned()));
+                                } else {
+                                    assert_eq!(decision_names.len(), residents);
+                                }
+                            }
                             break;
                         }
                     }
@@ -786,20 +849,28 @@ mod tests {
         );
         let state = driver.state.lock().await;
         let executions = expected_requests as i64;
-        assert_eq!(
-            state.store.balance(IDS[0]).await.unwrap(),
-            (10, executions, 0)
-        );
+        let mut total_activity = 0;
+        for account in &accounts {
+            let (grant, consumed, held) = state.store.balance(account).await.unwrap();
+            assert_eq!((grant, held), (10, 0));
+            if residents > 1 {
+                assert!((1..=2).contains(&consumed));
+            }
+            total_activity += consumed;
+        }
+        assert_eq!(total_activity, executions);
         for id in &IDS[1..] {
             assert_eq!(
                 state.store.balance(id).await.unwrap(),
-                (10, 3 * executions, 0)
+                (10, price * executions, 0)
             );
         }
-        assert_eq!(
-            state.store.mock_budget(&agent.id).await.unwrap().consumed,
-            0
-        );
+        for agent in &agents {
+            assert_eq!(
+                state.store.mock_budget(&agent.id).await.unwrap().consumed,
+                0
+            );
+        }
         drop(state);
         server.await.unwrap();
         if blocked_context {
