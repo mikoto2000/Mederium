@@ -1,1 +1,27 @@
 //! Application use cases and runtime independent ports.
+pub mod gateway;
+use mederium_domain::{
+    configuration::{Agent, Place, World},
+    Error,
+};
+
+pub trait Clock {
+    fn monotonic_millis(&self) -> u64;
+    fn accounting_utc_seconds(&self) -> i64;
+}
+pub trait RandomSource {
+    fn next_u64(&mut self) -> u64;
+}
+
+#[allow(async_fn_in_trait)]
+pub trait ConfigurationStore {
+    async fn save_world(&self, world: &World) -> Result<(), Error>;
+    async fn save_place(&self, place: &Place) -> Result<(), Error>;
+    async fn save_agent(&self, agent: &Agent) -> Result<(), Error>;
+}
+
+/// Domain validation remains shared by native and fake stores.
+pub async fn save_world<S: ConfigurationStore>(store: &S, world: &World) -> Result<(), Error> {
+    world.validate()?;
+    store.save_world(world).await
+}

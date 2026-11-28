@@ -1,4 +1,5 @@
 //! Pure rules. No runtime, serialization, OS, clock, or random generator dependency.
+pub mod configuration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -9,6 +10,8 @@ pub enum Error {
     AccountingReviewRequired,
     AlreadySent,
     Storage,
+    CredentialUnavailable,
+    GateClosed,
 }
 
 pub fn energy(capacity: i64, grant: i64, consumed: i64, held: i64, debt: i64) -> Result<u8, Error> {
