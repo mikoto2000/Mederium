@@ -49,8 +49,13 @@ impl mederium_engine::gateway::ExecutionStore for SqliteStore {
         for (account, target) in &response.account_targets {
             self.settle(id, account, 1, *target).await?;
         }
-        sqlx::query("UPDATE executions SET transport_status='Responded',result_status='Valid',usage_status='Partial' WHERE id=?")
-            .bind(id).execute(&self.pool).await.map_err(storage)?;
+        sqlx::query(
+            "UPDATE executions SET transport_status='Responded',usage_status='Partial' WHERE id=?",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(storage)?;
         Ok(())
     }
 }
@@ -103,6 +108,7 @@ impl SqliteStore {
             include_str!("../migrations/0003_open_marker.sql"),
             include_str!("../migrations/0004_turns.sql"),
             include_str!("../migrations/0005_management.sql"),
+            include_str!("../migrations/0006_controls.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -170,6 +176,22 @@ impl SqliteStore {
         }
     }
     pub async fn reserve(&self, id: &str, amounts: &[(&str, i64)]) -> Result<(), Error> {
+        self.reserve_scoped(id, amounts, None).await
+    }
+    pub(crate) async fn reserve_for_turn(
+        &self,
+        id: &str,
+        amounts: &[(&str, i64)],
+        turn: &str,
+    ) -> Result<(), Error> {
+        self.reserve_scoped(id, amounts, Some(turn)).await
+    }
+    async fn reserve_scoped(
+        &self,
+        id: &str,
+        amounts: &[(&str, i64)],
+        turn: Option<&str>,
+    ) -> Result<(), Error> {
         let ids: BTreeSet<_> = amounts.iter().map(|(a, _)| a).collect();
         if id.is_empty()
             || amounts.is_empty()
@@ -197,6 +219,14 @@ impl SqliteStore {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
+        if let Some(turn) = turn {
+            sqlx::query("INSERT INTO simulation_executions VALUES(?,?)")
+                .bind(id)
+                .bind(turn)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
         for (account, amount) in amounts {
             let (grant, consumed, held): (i64, i64, i64) =
                 sqlx::query_as("SELECT grant_total,consumed,held FROM budget_accounts WHERE id=?")

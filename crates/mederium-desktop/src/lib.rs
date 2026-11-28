@@ -3,6 +3,7 @@
 mod application;
 pub mod catalog;
 pub mod credentials;
+pub mod driver;
 pub mod management;
 pub mod process_lock;
 pub mod storage;

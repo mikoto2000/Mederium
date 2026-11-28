@@ -270,6 +270,11 @@ impl TurnMachine {
     pub fn outcome(&self) -> Option<Outcome> {
         self.outcome
     }
+    pub fn all_decisions_failed(&self) -> bool {
+        !self.selected.is_empty()
+            && self.evaluations.len() == self.selected.len()
+            && self.evaluations.values().all(|e| e.decision.is_none())
+    }
     pub fn utterance(&self) -> Option<(&str, &str)> {
         Some((self.winner.as_deref()?, self.utterance.as_deref()?))
     }

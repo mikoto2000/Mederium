@@ -29,3 +29,9 @@ SQLiteターン保存: 未実装methodのRedを確認。テーマ/入退出の�
 参加/退出/テーマ/モック補充はChange variant不在のRed→Green。管理境界だけで適用し、公開は実turnまで待つ。初回の明示参加はmock専用口座へ100回を付与し、退出/再参加では増やさない。補充は正の有限deltaで、基本容量/保留を変更しない。誤ったagent IDが境界全体をStorageエラーにするRedを追加し、当該操作だけRejectedにする修正後、management6/turn_storage3 PASS。
 
 乱数portは失敗を返せる型へ変更。範囲抽選の未実装/型不一致Redを確認後、rejection samplingを追加して1 PASS。範囲0・OS失敗・偏りを生む値の棄却・故障源の有限128回打切り・bound1を検証。固定値やUUIDへ自動fallbackしない。
+
+native driver: Driver/Control不在のRed→Greenで、明示モック1turn、公開直後のテーマを含む本人context、100→98の回数精算、同Step IDの再生抑止、推論待機中のpause受理と次送信禁止の2 PASS。追加の準備失敗/全判断不正は2 FAILEDを確認し、実行例外でError/intent=false・未完turn終端化、全判断不正はPaused、結果本文とValid/Invalidの原子的保存へ修正して4 PASS。予約とturn/execution参照も同transactionで記録し、失敗時はそのturnに属する未送信だけ解放、送信意図ありはUnknownを保つ。
+
+このdriverは現時点でheadless試験のみ。実Tauri shell/Windows power callback/連続実行/UIは未接続。テストのcontinuous gate注入はRust cfg(test)内だけで、製品IPCは追加していない。実キー・実LLMは0回のまま。
+
+driver追加後の`cargo test --workspace --offline --locked`: 53 PASS/OS dummy1 ignored、Clippy workspace全target `-D warnings`: PASS。P1の会計/プロセス終了/排他/設定/Fake Gatewayも回帰成功。実Windows power通知の登録はまだなく、headlessの成功をG2達成としない。
