@@ -3,6 +3,7 @@ mod demo;
 #[cfg(all(test, windows))]
 mod hardware;
 use crate::{
+    budget_calendar_storage::BudgetCalendarSession,
     budget_management::{ActivityBudgetDto, GlobalBudgetDto},
     budget_overview::BudgetOverview,
     catalog::Catalog,
@@ -12,6 +13,7 @@ use crate::{
 };
 pub use demo::DemoGateway;
 use mederium_domain::{
+    budget::{ClockReading, ClockStatus},
     energy,
     turn::{Lifecycle, Scheduler},
     Error,
@@ -62,6 +64,7 @@ struct Active {
 }
 struct State {
     store: SqliteStore,
+    calendar: BudgetCalendarSession,
     scheduler: Scheduler,
     random: Box<dyn RandomSource + Send>,
     active: Option<Active>,
@@ -92,6 +95,7 @@ pub struct AgentView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub budget_calendar: BudgetCalendarView,
     pub budgets: BudgetOverview,
     pub editing_global_budget: Option<GlobalBudgetDto>,
     pub editing_activity_budgets: Vec<ActivityBudgetDto>,
@@ -109,6 +113,15 @@ pub struct DriverSnapshot {
     pub timeline: Vec<PublishedEvent>,
     pub continuous_enabled: bool,
     pub allowed_controls: Vec<Control>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetCalendarView {
+    pub review: Option<String>,
+    pub high_water_ms: Option<i64>,
+    pub revision: i64,
+    pub observed_utc_ms: i64,
+    pub can_confirm: bool,
 }
 #[derive(Default)]
 struct Budget {
@@ -159,6 +172,16 @@ impl Driver {
             .checked_mul(1000)
             .ok_or(Error::Overflow)?;
         store.apply_management_boundary_at(Some(utc_ms)).await?;
+        let mut calendar = store.budget_calendar_session().await?;
+        store
+            .observe_budget_calendar(
+                &mut calendar,
+                ClockReading {
+                    utc_ms,
+                    monotonic_ms: clock.monotonic_millis(),
+                },
+            )
+            .await?;
         let interval = u64::from(
             store
                 .catalog()
@@ -185,6 +208,7 @@ impl Driver {
             _datastore_lock: None,
             state: Mutex::new(State {
                 store,
+                calendar,
                 scheduler,
                 random,
                 active: None,
@@ -303,6 +327,29 @@ impl Driver {
         Ok(())
     }
     async fn boundary(&self, state: &mut State) -> Result<(), Error> {
+        let reading = ClockReading {
+            utc_ms: self
+                .clock
+                .accounting_utc_seconds()?
+                .checked_mul(1000)
+                .ok_or(Error::Overflow)?,
+            monotonic_ms: self.clock.monotonic_millis(),
+        };
+        let status = {
+            let State {
+                store, calendar, ..
+            } = state;
+            store.observe_budget_calendar(calendar, reading).await?
+        };
+        if matches!(status, ClockStatus::Review(_)) {
+            state.scheduler.pause();
+            state.manual_step = false;
+            self.permit_epoch.store(0, Ordering::SeqCst);
+            state
+                .store
+                .save_lifecycle(state.scheduler.lifecycle(), false)
+                .await?;
+        }
         if state.active.is_some() || state.scheduler.lifecycle() == Lifecycle::Error {
             return Ok(());
         }
@@ -415,6 +462,50 @@ impl Driver {
             self.permit_epoch.store(permit, Ordering::SeqCst);
         }
         result
+    }
+    pub async fn confirm_budget_calendar(
+        &self,
+        command: &str,
+        expected_revision: i64,
+        approved_utc_ms: i64,
+    ) -> Result<(), Error> {
+        let mut state = self.state.lock().await;
+        self.observe_power(&mut state).await?;
+        let p = *self.power.borrow();
+        if p.suspended || p.closing {
+            return Err(Error::GateClosed);
+        }
+        let reading = ClockReading {
+            utc_ms: self
+                .clock
+                .accounting_utc_seconds()?
+                .checked_mul(1000)
+                .ok_or(Error::Overflow)?,
+            monotonic_ms: self.clock.monotonic_millis(),
+        };
+        {
+            let State {
+                store, calendar, ..
+            } = &mut *state;
+            store
+                .confirm_budget_calendar(
+                    calendar,
+                    command,
+                    expected_revision,
+                    approved_utc_ms,
+                    reading,
+                )
+                .await?;
+        }
+        if state.scheduler.lifecycle() != Lifecycle::Stopped {
+            state.scheduler.pause();
+        }
+        state.manual_step = false;
+        self.permit_epoch.store(0, Ordering::SeqCst);
+        state
+            .store
+            .save_lifecycle(state.scheduler.lifecycle(), false)
+            .await
     }
     pub async fn snapshot(&self) -> Result<DriverSnapshot, Error> {
         let mut state = self.state.lock().await;
@@ -530,7 +621,28 @@ impl Driver {
             plan_control(&state, *action, eligibility, self.clock.monotonic_millis()).is_ok()
         })
         .collect();
+        let calendar = state.store.budget_calendar_status().await?;
+        let observed_utc_ms = self
+            .clock
+            .accounting_utc_seconds()?
+            .checked_mul(1000)
+            .ok_or(Error::Overflow)?;
+        let p = *self.power.borrow();
+        let can_confirm = calendar.review.is_some()
+            && state.active.is_none()
+            && !p.suspended
+            && !p.closing
+            && calendar
+                .high_water_ms
+                .is_none_or(|water| observed_utc_ms >= water);
         Ok(DriverSnapshot {
+            budget_calendar: BudgetCalendarView {
+                review: calendar.review,
+                high_water_ms: calendar.high_water_ms,
+                revision: calendar.revision,
+                observed_utc_ms,
+                can_confirm,
+            },
             budgets,
             editing_global_budget,
             editing_activity_budgets,
@@ -1169,6 +1281,98 @@ mod tests {
         assert_eq!(period.window.unwrap().start_ms(), 0);
         assert_eq!(period.balance.granted(), 10);
         assert!(!state.scheduler.run_intent());
+    }
+
+    #[tokio::test]
+    async fn budget_clock_review_pauses_dispatch_and_confirmation_never_restores_run_intent() {
+        use std::sync::atomic::AtomicI64;
+        struct AdjustableClock {
+            utc: Arc<AtomicI64>,
+            mono: Arc<AtomicU64>,
+        }
+        impl Clock for AdjustableClock {
+            fn monotonic_millis(&self) -> u64 {
+                self.mono.load(Ordering::SeqCst)
+            }
+            fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+                Ok(self.utc.load(Ordering::SeqCst))
+            }
+        }
+        let store = SqliteStore::memory().await.unwrap();
+        store.load_samples().await.unwrap();
+        let agent = store.catalog().await.unwrap().agents[0].id.clone();
+        store.set_member("join", &agent, true, 0).await.unwrap();
+        let account = uuid::Uuid::new_v4().to_string();
+        store
+            .accept_management(
+                "budget",
+                Change::ActivityBudget(ActivityBudgetDto {
+                    id: agent,
+                    account_id: account.clone(),
+                    unit: "requests".into(),
+                    refill: "daily".into(),
+                    capacity: "10".into(),
+                    timezone: "UTC".into(),
+                    new_account: true,
+                    revision: 0,
+                }),
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+        let utc = Arc::new(AtomicI64::new(0));
+        let mono = Arc::new(AtomicU64::new(0));
+        let driver = Arc::new(
+            Driver::new(
+                store,
+                Box::new(AdjustableClock {
+                    utc: utc.clone(),
+                    mono: mono.clone(),
+                }),
+                Box::new(FixedRandom),
+            )
+            .await
+            .unwrap(),
+        );
+        driver.state.lock().await.continuous_verified = true;
+        driver.control("resume", Control::Resume).await.unwrap();
+        utc.store(172800, Ordering::SeqCst);
+        mono.store(1, Ordering::SeqCst);
+        let snapshot = driver.snapshot().await.unwrap();
+        assert!(snapshot.budget_calendar.review.is_some());
+        assert_eq!(snapshot.lifecycle, "Paused");
+        assert!(!snapshot.run_intent);
+        assert!(!snapshot.allowed_controls.contains(&Control::Resume));
+        let mut fake = FakeLlm::default();
+        assert!(!driver.run_one(&mut fake).await.unwrap());
+        assert!(fake.requests.is_empty());
+        driver
+            .confirm_budget_calendar(
+                "approve",
+                snapshot.budget_calendar.revision,
+                snapshot.budget_calendar.observed_utc_ms,
+            )
+            .await
+            .unwrap();
+        let after = driver.snapshot().await.unwrap();
+        assert!(after.budget_calendar.review.is_none());
+        assert_eq!(after.lifecycle, "Paused");
+        assert!(!after.run_intent);
+        assert!(!driver.run_one(&mut fake).await.unwrap());
+        assert!(fake.requests.is_empty());
+        assert_eq!(
+            driver
+                .state
+                .lock()
+                .await
+                .store
+                .current_budget_period(&account)
+                .await
+                .unwrap()
+                .sequence,
+            2
+        );
     }
 
     #[tokio::test]

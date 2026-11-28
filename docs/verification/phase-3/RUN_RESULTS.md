@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## 時計をworld driverへ接続
+
+時計view/承認methodの未実装E0609/E0599をRed確認後、actor所有のcalendar sessionをdriverへ接続した。起動/Paused/turn中にも注入時計を観測し、確認待ちならguardと合わせてrun intent・送信permitを落とす。隣接期間は正当なrevision変更として扱い、設定管理の次ターン適用と混同しない。承認操作も同じactorへ直列化し、native時計だけを使う。
+
+新規driver testで固定モックの再開後にUTCだけ2日進めるとPaused/intentfalse・次request0になり、確認後も明示再開までrequest0・現在期への一回更新となることを確認した。試験準備で復旧後PausedへStartを指定してConflictになった実行は不合格とし、既存の再開契約に合わせResumeへ修正して再確認した。desktop lib38 PASS / 3 ignored、native lib Clippy成功。時計の公開操作/有限付与preview・画面表示は次工程。
+
 ## 時計確認と飛越期間の承認
 
 未実装の承認済みrollover関数E0432、native承認/statusメソッドE0599をRed確認後、明示確認された飛越だけ現在期間へ一回移る処理を追加した。既存の隣接更新は飛越を許さないまま分ける。追加migration13のreceiptにcommand ID・承認した時計snapshot・期待revision・適用時刻/revisionだけを保存し、秘密を持たない。actorが渡す現在時計と承認snapshotが60秒超ずれた場合や古いrevisionを拒否し、UTC高水位の後退を認めない。
