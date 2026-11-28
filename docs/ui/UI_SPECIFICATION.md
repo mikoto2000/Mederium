@@ -178,7 +178,7 @@ Rust snapshotのstate/revisionから活性を決める。Loadingは読取のみ�
 | 最大出力 / temperature | 1〜モデル上限 / 能力profileの範囲。非対応パラメータは送信せず非活性 |
 | 同時数 | 整数1〜8、初期1。app/world/connectionの最小 |
 | timeout | 接続/読取/全体を区別。数値はLLM_INTEGRATIONの候補、P0後確定 |
-| 金銭 / token / 回数予算 | 非負の厳密10進 / 非負整数。0は活動不可。暗黙の無制限値なし |
+| 金銭 / token / 回数予算 | 非負の厳密10進 / 非負整数。AGENT活動予算0は不可。app/world金銭0はVerifiedNoCharge・予約0・本人余力あり・負残高/guardなしなら許可。暗黙の無制限値なし |
 | URL / 認証 | SECURITY準拠。HTTPS標準、loopback/LAN HTTPはSECURITYの明示許可/別キー例外確認 |
 | 言語 / 外観 | 日本語・英語、system/light/darkを候補。Q04承認まで確定扱いしない |
 
@@ -214,7 +214,7 @@ UIとRust双方で検証し、Rustを最終判定にする。整数overflow・Na
 | D04 | 対象/単位一致、正量、overflowなし | 基本容量Bを変えず補充する前後の残量/Eと全体上限を表示。二重補充防止 |
 | D05 | 対象名と削除範囲を確認、未解決executionなし | 管理安全境界で退席/記憶削除（予算待ち/停止/一時停止は即時）。公開履歴と会計を保持、取消可 |
 | D06 | 参照数0かつ実行中0 | OSキー削除結果も確認。参照中ならM04誘導、強制削除なし |
-| D07 | ZIP検証成功、digest/revision一致、backup成功、停止 | 置換・再認証・予算非復元を確認。失敗時rollback。未解決archiveはdefinitionsのみ |
+| D07 | ZIP検証成功、digest/revision一致、backup成功、停止 | 置換・再認証・予算非復元を確認。失敗時rollback。未解決会計を含むfullも閲覧復元可、永続会計guardで開始/全推論を禁止 |
 | D08 | 保存先とfull/definitions選択 | 秘密除外と本文機密を説明。進捗、取消、上書き確認。不完全品を公開しない |
 | D09 | 対象名の確認入力、停止、backup成功 | 世界のみ初期化、app会計は保持。backup失敗なら実行不可 |
 | D10 | 確定操作なしでも閉じられる | safe code/ID/会計状態/可能な復旧。コピーにも秘密なし。汎用再送なし。要約結果Missingのみ対象/旧hold/新費用を確認する管理復旧 |
