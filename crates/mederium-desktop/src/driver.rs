@@ -3,6 +3,8 @@ mod demo;
 #[cfg(all(test, windows))]
 mod hardware;
 use crate::{
+    budget_management::{ActivityBudgetDto, GlobalBudgetDto},
+    budget_overview::BudgetOverview,
     catalog::Catalog,
     management::{Change, PendingView, TargetView},
     storage::SqliteStore,
@@ -90,6 +92,9 @@ pub struct AgentView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub budgets: BudgetOverview,
+    pub editing_global_budget: Option<GlobalBudgetDto>,
+    pub editing_activity_budgets: Vec<ActivityBudgetDto>,
     pub catalog: Catalog,
     pub editing_catalog: Catalog,
     pub memberships: Vec<Membership>,
@@ -417,6 +422,31 @@ impl Driver {
         self.boundary(&mut state).await?;
         let catalog = state.store.catalog().await?;
         let targets = state.store.management_targets().await?;
+        let budgets = state.store.budget_overview().await?;
+        let mut editing_global_budget = budgets.global.clone();
+        let mut editing_activity_budgets = budgets.activities.clone();
+        for target in &targets {
+            match &target.preview {
+                Some(Change::GlobalBudget(value)) => {
+                    let mut value = value.clone();
+                    value.apply_current = false;
+                    editing_global_budget = Some(value);
+                }
+                Some(Change::ActivityBudget(value)) => {
+                    let mut value = value.clone();
+                    value.new_account = false;
+                    if let Some(existing) = editing_activity_budgets
+                        .iter_mut()
+                        .find(|v| v.id == value.id)
+                    {
+                        *existing = value;
+                    } else {
+                        editing_activity_budgets.push(value);
+                    }
+                }
+                _ => {}
+            }
+        }
         let mut editing_catalog = catalog.clone();
         for target in &targets {
             if let Some(change) = &target.preview {
@@ -501,6 +531,9 @@ impl Driver {
         })
         .collect();
         Ok(DriverSnapshot {
+            budgets,
+            editing_global_budget,
+            editing_activity_budgets,
             catalog,
             editing_catalog,
             memberships,

@@ -49,6 +49,9 @@ fn main() {
                 )
                 .app_manifest(tauri_build::AppManifest::new().commands(&[
                     "snapshot",
+                    "save_global_budget",
+                    "save_activity_budget",
+                    "grant_activity_budget",
                     "save_world",
                     "save_place",
                     "save_agent",

@@ -11,6 +11,54 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("budget edits keep decimal strings and command target revisions without retry", async () => {
+  const writes = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    if (cmd === "snapshot") {
+      const v = raw();
+      v.targets.push({
+        target: `activity-budget:${world.id}`,
+        acceptedRevision: 4,
+        appliedRevision: 2,
+        preview: null,
+      });
+      return v;
+    }
+    writes.push({ cmd, args });
+  });
+  await adapter.snapshot();
+  const value = {
+    id: world.id,
+    accountId: world.id,
+    unit: "money",
+    refill: "manual",
+    capacity: "9223372036.854775807",
+    timezone: "UTC",
+    newAccount: false,
+    revision: 2,
+  };
+  await adapter.saveActivityBudget(value);
+  assert.equal(writes[0].cmd, "save_activity_budget");
+  assert.equal(writes[0].args.value.capacity, "9223372036.854775807");
+  assert.equal(writes[0].args.expectedAccepted, 4);
+  assert.equal(writes[0].args.expectedApplied, 2);
+  await adapter.saveGlobalBudget({
+    id: world.id,
+    revision: 0,
+    appDaily: "0.000000001",
+  });
+  assert.equal(writes[1].cmd, "save_global_budget");
+  assert.equal(writes[1].args.value.appDaily, "0.000000001");
+  await adapter.grantActivityBudget({
+    id: world.id,
+    unit: "requests",
+    amount: "9007199254740993",
+    revision: 0,
+  });
+  assert.equal(writes[2].cmd, "grant_activity_budget");
+  assert.equal(writes[2].args.value.amount, "9007199254740993");
+  assert.equal(new Set(writes.map((v) => v.args.commandId)).size, 3);
+});
 function raw(accepted = 3, applied = 1) {
   return {
     catalog: { world, place: null, agents: [], connections: [], profiles: [] },

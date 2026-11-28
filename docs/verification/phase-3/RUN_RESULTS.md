@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 予算overview・公開IPC・最小フォーム（検証中）
+
+R05/R11/AC05/AC25: 未実装overviewのE0599をRed確認後、一つの読取transactionで適用済み設定と各口座のB/G/C/H/D・Unknown内訳・吸収/返金/未吸収・負残量を返すnative DTOを追加。モック枠を混ぜず、旧inactive口座も残す。2 integration testsで最大整数境界のJSON文字列、単位変更後の旧口座表示、旧UnknownのD/遅延実績と横断債務/現期間の負残量を確認した。
+
+adapterメソッド欠落、予算component欠落、実Tauri registryで未登録commandの拒否をそれぞれRed確認。ApplicationService/platform adapterを通じ、全体・活動設定・活動補充だけの3 IPCを登録/manifest/ACL/境界検査へ同時追加した。任意口座作成・期間更新・秘密取得のbridgeは追加しない。adapterは十進文字列と両target revisionを渡し、fresh command IDのみで自動再試行しない。フォームはnativeの残量/元気を表示し、Reactで会計計算を行わない。
+
+UI9 tests/build/format、native overview2 tests、通常feature全target Clippy、実command registry（mock runtime）1 testが成功。その後GUI構成を含むworkspace149 PASS / 3 ignored、doc test・GUI構成全target Clippy・Rust format・文書90/境界検査・diff検査も成功。起動中の実WebView表示/操作と最新CIはこれから確認する。G1の本番release WebView検証・G3送信・時計異常/自動補充は未完了であり、Playable Alpha完成とは区別する。
+
 ## 活動口座の設定と補充
 
 R05/C25: ActivityBudgetDto/BudgetGrantDtoと管理Changeの未実装をE0432/E0599でRed確認後、追加migration11で本人活動口座の設定を管理queueへ接続。容量変更はBだけ、補充は正量をGへ一度だけ加え、C/H/Dを消さない。単位または補充方式を変える場合は停止中の新accountを要求し、旧accountの定義をinactiveにして数量・実績・Unknown予約を残す。旧残量を新口座へ移さず、旧口座へ新規推論を予約しない。

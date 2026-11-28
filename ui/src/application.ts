@@ -48,6 +48,67 @@ export type Catalog = {
   connections: Connection[];
   profiles: Profile[];
 };
+export type ActivityBudget = {
+  id: string;
+  accountId: string;
+  unit: string;
+  refill: string;
+  capacity: string;
+  timezone: string;
+  newAccount: boolean;
+  revision: number;
+};
+export type BudgetGrant = {
+  id: string;
+  unit: string;
+  amount: string;
+  revision: number;
+};
+export type GlobalBudget = {
+  id: string;
+  appDailyId: string;
+  appMonthlyId: string;
+  worldDailyId: string;
+  worldMonthlyId: string;
+  appDaily: string;
+  appMonthly: string;
+  worldDaily: string;
+  worldMonthly: string;
+  linked: boolean;
+  applyCurrent: boolean;
+  timezone: string;
+  revision: number;
+};
+export type BudgetAccount = {
+  id: string;
+  scope: string;
+  ownerKind: string;
+  agentId: string | null;
+  worldId: string | null;
+  unit: string;
+  refill: string;
+  timezone: string;
+  active: boolean;
+  period: number;
+  startsMs: number | null;
+  endsMs: number | null;
+  capacity: string;
+  granted: string;
+  consumed: string;
+  held: string;
+  carriedHolds: string;
+  unknown: string;
+  absorbedDebt: string;
+  refundedDebt: string;
+  unpaidDebt: string;
+  available: string;
+  energy: number;
+};
+export type BudgetOverview = {
+  global: GlobalBudget | null;
+  activities: ActivityBudget[];
+  accounts: BudgetAccount[];
+};
 export type ControlAction = "start" | "resume" | "pause" | "stop" | "step";
 export type SimulationSnapshot = {
   lifecycle: string;
@@ -76,6 +137,9 @@ export type SimulationSnapshot = {
   }[];
 };
 export type Snapshot = {
+  budgets?: BudgetOverview;
+  editingGlobalBudget?: GlobalBudget | null;
+  editingActivityBudgets?: ActivityBudget[];
   catalog: Catalog;
   editingCatalog?: Catalog;
   simulation?: SimulationSnapshot;
@@ -101,6 +165,9 @@ export type Membership = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  saveGlobalBudget(value: GlobalBudget): Promise<void>;
+  saveActivityBudget(value: ActivityBudget): Promise<void>;
+  grantActivityBudget(value: BudgetGrant): Promise<void>;
   snapshot(): Promise<Snapshot>;
   loadSamples(): Promise<void>;
   saveWorld(value: World): Promise<void>;

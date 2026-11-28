@@ -29,6 +29,9 @@
           "windows": ["main"],
           "permissions": [
             "allow-snapshot",
+            "allow-save-global-budget",
+            "allow-save-activity-budget",
+            "allow-grant-activity-budget",
             "allow-save-world",
             "allow-save-place",
             "allow-save-agent",

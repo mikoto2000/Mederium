@@ -71,6 +71,18 @@ impl Balance {
     pub fn consumed(&self) -> i64 {
         self.consumed
     }
+    pub fn held(&self) -> i64 {
+        self.held
+    }
+    pub fn carried_holds(&self) -> i64 {
+        self.carried_holds
+    }
+    pub fn absorbed_debt(&self) -> i64 {
+        self.absorbed_debt
+    }
+    pub fn refunded_debt(&self) -> i64 {
+        self.refunded_debt
+    }
 
     fn available_wide(&self) -> i128 {
         i128::from(self.granted)

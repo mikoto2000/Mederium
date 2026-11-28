@@ -7,6 +7,7 @@ pub mod budget_calendar;
 mod budget_debt;
 pub mod budget_definitions;
 pub mod budget_management;
+pub mod budget_overview;
 pub mod budget_periods;
 pub mod catalog;
 pub mod credentials;

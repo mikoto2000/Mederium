@@ -322,3 +322,19 @@ footer {
     padding-right: 1.25rem;
   }
 }
+.budget-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.budget-facts div {
+  min-width: 0;
+}
+.budget-facts dt {
+  font-size: 0.85rem;
+}
+.budget-facts dd {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}

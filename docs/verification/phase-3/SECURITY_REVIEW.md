@@ -25,4 +25,6 @@
 
 管理設定はcommand receiptと同じtransactionへ保存する。全体上限は4口座同時更新し、独立worldを明示relinkなしで上書きしない。活動口座の単位/補充方式切替は停止中の新accountとし、旧Unknown・数量を保持する。旧残高の移動・消費リセット・同じcommandでの追加付与は行わない。金額/累積数量のwire形式は十進文字列で、JS数値精度に依存しない。これらの管理経路を公開IPC/画面へ接続する検証は未完了。
 
+予算設定/本人補充の3 IPCをmanifest/handler/local ACLへ同時追加し、実registryのmock runtimeでlocal許可・外部origin拒否・大きい数量の文字列/一回補充を検証した。UI9 testsは十進文字列の保存・両target revision・fresh command ID、負残量/旧口座表示・本文のescapeを確認する。任意期間更新や資格情報read commandは追加しない。この検証だけで本番release WebViewのG1合格とは扱わない。
+
 G1のrelease WebView/IPC/CSP・資格情報のprivate reader/binding・OS失敗、G3の全IP分類とpin/HTTPS検証/明示HTTP/redirect・proxy・retry禁止/timer/body上限、口座別usageと結果の独立保存、旧債務/coverageの原子化と再構成、実UIの費用・送信先表示を残す。sample3人のFake操作試験後、別途明示許可を得た範囲だけで製品の実LLM試験を行う。現時点でPlayable Alphaは未完成。

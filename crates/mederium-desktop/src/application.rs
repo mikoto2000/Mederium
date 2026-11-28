@@ -1,4 +1,5 @@
 use crate::{
+    budget_management::{ActivityBudgetDto, BudgetGrantDto, GlobalBudgetDto},
     catalog::*,
     driver::{Control, Driver, DriverSnapshot},
     management::Change,
@@ -60,6 +61,63 @@ async fn save_world(
         .accept_change(
             &command_id,
             Change::World(value),
+            expected_accepted,
+            expected_applied,
+        )
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
+async fn save_global_budget(
+    state: State<'_, ApplicationService>,
+    value: GlobalBudgetDto,
+    command_id: String,
+    expected_accepted: i64,
+    expected_applied: i64,
+) -> Result<(), String> {
+    state
+        .driver
+        .accept_change(
+            &command_id,
+            Change::GlobalBudget(value),
+            expected_accepted,
+            expected_applied,
+        )
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
+async fn save_activity_budget(
+    state: State<'_, ApplicationService>,
+    value: ActivityBudgetDto,
+    command_id: String,
+    expected_accepted: i64,
+    expected_applied: i64,
+) -> Result<(), String> {
+    state
+        .driver
+        .accept_change(
+            &command_id,
+            Change::ActivityBudget(value),
+            expected_accepted,
+            expected_applied,
+        )
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
+async fn grant_activity_budget(
+    state: State<'_, ApplicationService>,
+    value: BudgetGrantDto,
+    command_id: String,
+    expected_accepted: i64,
+    expected_applied: i64,
+) -> Result<(), String> {
+    state
+        .driver
+        .accept_change(
+            &command_id,
+            Change::BudgetGrant(value),
             expected_accepted,
             expected_applied,
         )
@@ -327,6 +385,9 @@ pub fn run() {
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        save_global_budget,
+        save_activity_budget,
+        grant_activity_budget,
         save_world,
         save_place,
         save_agent,
@@ -401,6 +462,24 @@ mod tests {
             .deserialize::<serde_json::Value>()
             .unwrap();
         let agent = sample["catalog"]["agents"][0]["id"].as_str().unwrap();
+        let world = sample["catalog"]["world"]["id"].as_str().unwrap();
+        let ids: Vec<String> = (0..5).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        assert!(invoke("save_global_budget",serde_json::json!({"commandId":"ipc-global","expectedAccepted":0,"expectedApplied":0,"value":{
+            "id":world,"appDailyId":ids[0],"appMonthlyId":ids[1],"worldDailyId":ids[2],"worldMonthlyId":ids[3],"appDaily":"0","appMonthly":"0","worldDaily":"0","worldMonthly":"0","linked":true,"applyCurrent":false,"timezone":"UTC","revision":0
+        }}),local).is_ok());
+        let activity = serde_json::json!({"commandId":"ipc-activity","expectedAccepted":0,"expectedApplied":0,"value":{
+            "id":agent,"accountId":ids[4],"unit":"requests","refill":"manual","capacity":"9007199254740993","timezone":"UTC","newAccount":true,"revision":0
+        }});
+        assert!(invoke(
+            "save_activity_budget",
+            activity.clone(),
+            "https://untrusted.invalid"
+        )
+        .is_err());
+        assert!(invoke("save_activity_budget", activity, local).is_ok());
+        let grant = serde_json::json!({"commandId":"ipc-activity-grant","expectedAccepted":0,"expectedApplied":0,"value":{"id":ids[4],"unit":"requests","amount":"1","revision":0}});
+        assert!(invoke("grant_activity_budget", grant.clone(), local).is_ok());
+        assert!(invoke("grant_activity_budget", grant, local).is_ok());
         assert!(invoke("set_member", serde_json::json!({"commandId":"ipc-join", "agentId":agent, "present":true, "revision":0, "expectedAccepted":0, "expectedApplied":0}), local).is_ok());
         assert!(invoke(
             "introduce_theme",
@@ -434,6 +513,15 @@ mod tests {
         assert_eq!(updated["agents"][0]["remainingRequests"], 105);
         assert_eq!(updated["runIntent"], false);
         assert_eq!(updated["automaticRunEnabled"], false);
+        let actual = updated["budgets"]["accounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"].as_str() == Some(ids[4].as_str()))
+            .unwrap();
+        assert_eq!(actual["granted"].as_str(), Some("9007199254740994"));
+        assert_eq!(actual["consumed"].as_str(), Some("0"));
+        assert_eq!(updated["editingActivityBudgets"][0]["newAccount"], false);
         let secret = "IPC-PRODUCT-DUMMY-NOT-A-KEY";
         let result=invoke("set_credential",serde_json::json!({"connectionId":"11111111-1111-4111-8111-111111111111","secret":secret}),local).unwrap_err();
         assert_eq!(result, serde_json::json!("GateClosed"));

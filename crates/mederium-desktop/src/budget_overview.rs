@@ -1,0 +1,130 @@
+use crate::{
+    budget_amounts::format_budget_amount,
+    budget_definitions::unit_value,
+    budget_management::{ActivityBudgetDto, GlobalBudgetDto},
+    storage::SqliteStore,
+};
+use mederium_domain::Error;
+use serde::Serialize;
+use sqlx::Row;
+
+fn storage(_: sqlx::Error) -> Error {
+    Error::Storage
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetAccountView {
+    pub id: String,
+    pub scope: String,
+    pub owner_kind: String,
+    pub agent_id: Option<String>,
+    pub world_id: Option<String>,
+    pub unit: String,
+    pub refill: String,
+    pub timezone: String,
+    pub active: bool,
+    pub period: i64,
+    pub starts_ms: Option<i64>,
+    pub ends_ms: Option<i64>,
+    pub capacity: String,
+    pub granted: String,
+    pub consumed: String,
+    pub held: String,
+    pub carried_holds: String,
+    pub unknown: String,
+    pub absorbed_debt: String,
+    pub refunded_debt: String,
+    pub unpaid_debt: String,
+    pub available: String,
+    pub energy: u8,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetOverview {
+    pub global: Option<GlobalBudgetDto>,
+    pub activities: Vec<ActivityBudgetDto>,
+    pub accounts: Vec<BudgetAccountView>,
+}
+
+impl SqliteStore {
+    /// All settings and quantities come from one read transaction. Mock accounts
+    /// are intentionally absent. The four money constraints are never summed as
+    /// an invoice or exposed as four separate provider charges.
+    pub async fn budget_overview(&self) -> Result<BudgetOverview, Error> {
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let global: Option<String> =
+            sqlx::query_scalar("SELECT data FROM budget_global_settings WHERE singleton=1")
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let global = global
+            .map(|v| serde_json::from_str(&v).map_err(|_| Error::Storage))
+            .transpose()?;
+        let activity_data: Vec<String> =
+            sqlx::query_scalar("SELECT data FROM budget_activity_settings ORDER BY agent_id")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let activities = activity_data
+            .into_iter()
+            .map(|data| {
+                let mut value: ActivityBudgetDto =
+                    serde_json::from_str(&data).map_err(|_| Error::Storage)?;
+                value.new_account = false;
+                Ok(value)
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let rows=sqlx::query("SELECT account_id,scope,owner_kind,agent_id,world_id,unit,refill,timezone,active FROM budget_account_definitions ORDER BY scope,account_id").fetch_all(&mut *tx).await.map_err(storage)?;
+        let mut accounts = Vec::with_capacity(rows.len());
+        for row in rows {
+            let id: String = row.get(0);
+            let unit_name: String = row.get(5);
+            let unit = unit_value(&unit_name)?;
+            let current = Self::current_period_in(&mut tx, &id).await?;
+            let b = current.balance;
+            let unknown: Vec<i64> = sqlx::query_scalar(
+                "SELECT held_remaining FROM reservations WHERE account_id=? AND state='Unknown'",
+            )
+            .bind(&id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(storage)?;
+            let unknown = unknown
+                .into_iter()
+                .try_fold(0i64, |sum, v| sum.checked_add(v).ok_or(Error::Overflow))?;
+            accounts.push(BudgetAccountView {
+                id: id.clone(),
+                scope: row.get(1),
+                owner_kind: row.get(2),
+                agent_id: row.get(3),
+                world_id: row.get(4),
+                unit: unit_name,
+                refill: row.get(6),
+                timezone: row.get(7),
+                active: row.get::<i64, _>(8) == 1,
+                period: current.sequence,
+                starts_ms: current.window.map(|w| w.start_ms()),
+                ends_ms: current.window.map(|w| w.end_ms()),
+                capacity: format_budget_amount(unit, b.capacity()),
+                granted: format_budget_amount(unit, b.granted()),
+                consumed: format_budget_amount(unit, b.consumed()),
+                held: format_budget_amount(unit, b.held()),
+                carried_holds: format_budget_amount(unit, b.carried_holds()),
+                unknown: format_budget_amount(unit, unknown),
+                absorbed_debt: format_budget_amount(unit, b.absorbed_debt()),
+                refunded_debt: format_budget_amount(unit, b.refunded_debt()),
+                unpaid_debt: format_budget_amount(unit, Self::unpaid_debt_in(&mut tx, &id).await?),
+                available: format_budget_amount(unit, b.available()?),
+                energy: b.energy(),
+            });
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(BudgetOverview {
+            global,
+            activities,
+            accounts,
+        })
+    }
+}

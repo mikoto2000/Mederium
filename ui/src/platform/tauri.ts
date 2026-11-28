@@ -10,6 +10,9 @@ import type {
   ControlAction,
   SimulationSnapshot,
   Membership,
+  GlobalBudget,
+  ActivityBudget,
+  BudgetGrant,
 } from "../application.js";
 
 type TargetVersion = {
@@ -57,6 +60,21 @@ export class TauriPlatformAdapter implements ApplicationService {
   }
   saveWorld(value: World) {
     return this.save("save_world", `world:${value.id}`, value);
+  }
+  saveGlobalBudget(value: GlobalBudget) {
+    return this.save("save_global_budget", `global-budget:${value.id}`, value);
+  }
+  saveActivityBudget(value: ActivityBudget) {
+    return this.save(
+      "save_activity_budget",
+      `activity-budget:${value.id}`,
+      value,
+    );
+  }
+  grantActivityBudget(value: BudgetGrant) {
+    const target = `activity-grant:${value.id}`;
+    const revision = this.targets.get(target)?.preview?.value.revision ?? 0;
+    return this.save("grant_activity_budget", target, { ...value, revision });
   }
   savePlace(value: Place) {
     return this.save("save_place", `place:${value.id}`, value);

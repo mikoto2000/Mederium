@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SimulationPanel } from "./SimulationPanel.js";
+import { BudgetPanel } from "./BudgetPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -11,7 +12,7 @@ import type {
   Profile,
 } from "./application.js";
 
-type Tab = "観察" | "世界と場" | "住人" | "接続先";
+type Tab = "観察" | "世界と場" | "住人" | "接続先" | "予算";
 const messages: Record<string, string> = {
   Conflict: "ほかの変更と競合しました。最新の設定を読み込み直してください。",
   InvalidInput: "入力内容を確認してください。",
@@ -128,7 +129,7 @@ export function App({
         <p>壁になって推しを愛でる。</p>
       </header>
       <nav aria-label="メインナビゲーション">
-        {(["観察", "世界と場", "住人", "接続先"] as Tab[]).map((t) => (
+        {(["観察", "世界と場", "住人", "接続先", "予算"] as Tab[]).map((t) => (
           <button
             key={t}
             aria-current={tab === t ? "page" : undefined}
@@ -191,6 +192,30 @@ export function App({
           <p>設定を読み込んでいます…</p>
         ) : (
           <>
+            {tab === "予算" && world && snapshot.budgets && (
+              <BudgetPanel
+                overview={snapshot.budgets}
+                worldId={world.id}
+                agents={catalog?.agents ?? []}
+                editingGlobal={snapshot.editingGlobalBudget}
+                editingActivities={snapshot.editingActivityBudgets}
+                busy={
+                  busy ||
+                  !!snapshot.pending?.some(
+                    (p) =>
+                      p.status === "Accepted" &&
+                      (p.target.startsWith("global-budget:") ||
+                        p.target.startsWith("activity-budget:") ||
+                        p.target.startsWith("activity-grant:")),
+                  )
+                }
+                onGlobal={(v) => void run(() => service.saveGlobalBudget(v))}
+                onActivity={(v) =>
+                  void run(() => service.saveActivityBudget(v))
+                }
+                onGrant={(v) => void run(() => service.grantActivityBudget(v))}
+              />
+            )}
             {!world && (
               <section className="welcome card">
                 <div className="eyebrow">はじめての Mederium</div>

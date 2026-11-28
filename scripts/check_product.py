@@ -19,6 +19,7 @@ assert "*" not in security["csp"] and "unsafe-eval" not in security["csp"]
 assert "http:" not in security["csp"].replace("http://ipc.localhost", "")
 permissions = set(security["capabilities"][0]["permissions"])
 expected = {"snapshot", "save-world", "save-place", "save-agent", "save-connection", "save-profile", "load-samples", "set-credential", "delete-credential", "simulation-control", "set-member", "introduce-theme", "grant-mock-requests"}
+expected.update({"save-global-budget", "save-activity-budget", "grant-activity-budget"})
 assert permissions == {f"allow-{name}" for name in expected}
 for path in (root / "crates").glob("*/src/**/*.rs"):
     text = path.read_text(encoding="utf-8")
