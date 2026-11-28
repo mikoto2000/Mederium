@@ -2,6 +2,10 @@
 
 ## Phase 3の追加feature
 
+native transportにreqwest `=0.13.5`を直接採用し、default featureを無効化、`rustls`だけを選択する。JSONは既存serde_jsonで作り、reqwestのJSON helper/圧縮/cookie/system-proxy/http2/http3等を要求しない。Tokio `=1.54.1`へnative loopback/HTTPの`net`/`io-util`を追加。reqwestの取得済みmanifest/LICENSEでMIT OR Apache-2.0・MSRV 1.85.0を確認し、Windows toolchain 1.99.1に収まる。HTTP直前の安全制約と長いheaders待ち/本文idle/全体期限の分離が必要なため、汎用Tauri HTTP pluginを公開する代替を採らない。
+
+[追加lock棚卸し](../verification/phase-3/transport-dependencies.json)に45件のTLS/関連packageのlicense/MSRV/同梱LICENSE名を記録。既存versionの削除/更新なし。AWS-LCのISC/Apache/MIT/BSD等の複合条件、webpki rootのCDLA-Permissive-2.0、subtleのBSD-3-Clauseを製品MITと混同しない。Android/JNIや他OS等のlock記載はWindows実行時の到達性・検証合格を意味せず、配布NOTICE全体はPhase 6で確定する。[OSV結果](../verification/phase-3/transport-advisories.json)はreqwestと追加45件の公開名/版のみ46件を照会し、2026-11-29時点の既知指摘0件。既存460件や全OSの無欠陥保証とは区別する。全packageは既存cacheからoffline解決し、Windows compileを確認した。
+
 2026-11-29: native応答解析に既存serde_json `=1.0.154`の`raw_value`を追加。JSONの数値表現と重複keyをtyped検証まで保持し、無関係なchoiceの型不正でusageを失わないために使う。取得済みcrate manifest/LICENSEでMIT OR Apache-2.0、MSRV 1.71、featureの追加依存なしを確認。新package・lock版・native依存は増やさない。通常/GUI構成の検証結果はPhase 3記録へ残す。一般の脆弱性監査やprovider互換性の保証とは区別する。
 
 ## Phase 1製品の固定版（2026-11-28）

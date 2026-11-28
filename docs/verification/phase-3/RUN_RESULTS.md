@@ -1,5 +1,17 @@
 # Phase 3 実行記録（作業中）
 
+## 一回限りの固定経路HTTPと有限上限
+
+R03/R07/R08/C16: transportの4先行testsがGateClosedで全失敗することをRed確認。承認済み経路からChat Completionsのpathだけを作るnative transportを追加。resolve_to_addrsで検証済み集合へ固定し、受信peerを確認する。no_proxy・redirect拒否・retry never・HTTP1・idle接続再利用なしを明示し、transportは一回で消費する。BearerはまだGateClosed。汎用HTTP IPC/送信先を選ぶagent機能は追加しない。
+
+request 1 MiB/response最大2 MiBを強制し、Content-Lengthだけでなくchunkedの実読取量も検査する。connect limit、headersを含む全体deadline、headers受領後だけのbody idle、送信前/中のcancelを分ける。採用版の既定read/total timeoutはNoneであることをsourceで確認し、短いread_timeoutをheaders待ちへ適用しない。timeout/切断等のsafe codeは無課金の証拠ではなく、送信意図後の未確定holdを解放しない。
+
+最初のloopback接続はsandboxの10013 PermissionDeniedで失敗し、dummy限定の診断でsocket拒否と特定した。検証権限を得た127.0.0.1の架空JSONだけで6 testsをGreen確認: 存在しないhostnameのIP固定、headers待ちがbody idleより長くても成功、redirect/503の送信回数1、idle停止と継続受信の全体期限、事前/受信中cancel、両方向の上限とchunked、別processのproxy環境変数無視。実LLM/LAN/実資格情報は0。診断用raw error出力は削除し、製品はsanitizeしたenumだけを返す。
+
+現時点はauth-none transportの単体経路。OS network/mDNS/interface再観測、証明書拒否/hostname/TLS handshake timerの実接続試験、private credential lease/echo除去、承認の永続化/UI、profile/料金の実行binding、共通会計gateway/driverは未接続。TLS有効化のWindows buildは成功したが、これだけでTLS試験合格やG3/Playable Alpha完成とは扱わない。
+
+通信依存追加後の通常構成workspace206 PASS / 3 ignored、doc test・全target Clippy・format・文書90/境界/PR全差分検査が成功。最新GUI全体回帰は先行会計headの196件で、通信追加後のGUI検証とは区別する。追加依存のlicenseとOSV46件の確認は[依存方針](../../development/DEPENDENCY_POLICY.md)に記録する。
+
 ## 接続承認と解決済み経路の照合
 
 head `449812175615571b832f906297fcb27286d7d9ac`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46160770111)は成功、[文書/Windows検証CI](https://github.com/mikoto2000/Mederium/actions/runs/46160770150)はWindows probe成功・docs空白検査失敗。新規共通fixture末尾の余分な空行が原因で、ローカルの未コミット差分検査だけでは見落としていた。末尾を修正し、以降はCIと同じ`git show --format= --check HEAD`とPR全差分の検査も行う。後続headのCIを改めて確認する。

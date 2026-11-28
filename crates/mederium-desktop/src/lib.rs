@@ -23,6 +23,7 @@ pub mod response_contract;
 pub mod route_policy;
 pub mod runtime;
 pub mod storage;
+pub mod transport;
 pub mod turns;
 #[cfg(feature = "desktop-shell")]
 pub use application::run;

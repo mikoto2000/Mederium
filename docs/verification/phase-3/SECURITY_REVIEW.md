@@ -4,6 +4,8 @@
 
 ## 予算の純粋計算
 
+auth-none HTTPは承認snapshotを照合し、IP固定/実peer照合、proxy/redirect/retry禁止と有限のconnect/idle/total/body上限を使う。結果にraw reqwest error/headerを含めず、status/bodyはnative内だけで、Serialize/Debugを持たない。一回限りのtransport消費は同一execution IDを新しく送れる許可ではなく、durable送信意図とactorのguard再確認が別途必要。Bearer/実gatewayは閉鎖中。OS経路再観測・TLS証明書実接続試験・secret lease/echo除去が揃うまでG3合格にしない。
+
 経路policyは全候補のclass/port/literal一致を検査し、特殊宛先をLAN例外へ広げない。mapped IPv6を正規化し、link-localのscope/interfaceを固定する。承認はURL全体・IP集合・network/interface・auth/revisionに結び付け、公衆HTTPを許可するoverrideを持たない。network/interfaceはnative observerの入力でなければならず、UIの自己申告を根拠にしない。現在は副作用なしのpolicyだけで、resolver/実peer/DNS pin/TLS/承認UIの統合は未完了、G3は閉じたまま。
 
 実行単位の金銭記録を4つの制約口座のusageと分ける。新schema16は数量・検証状態だけを許可リストJSONへ記録し、raw本文/header/秘密/秘密hashを持たない。証拠・金銭差分・5口座の精算は同一transactionで、最終口座失敗の全rollbackを検証する。再送/古いrevision/未送信精算を拒否し、Unknownは証拠なしに解放しない。新経路はまだnative内部だけで、固定価格/profile/期限と実行IDのbinding・用途別結果検証・HTTPへの接続が完了するまで実gatewayを開放しない。
