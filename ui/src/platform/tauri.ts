@@ -16,6 +16,7 @@ import type {
   BudgetTimezone,
   RouteReview,
   PlaintextConsent,
+  ModelContractSetting,
 } from "../application.js";
 
 type TargetVersion = {
@@ -29,6 +30,12 @@ type NativeSnapshot = Snapshot &
 
 /** Only this adapter knows Tauri. No HTTP, filesystem or secret read bridge. */
 export class TauriPlatformAdapter implements ApplicationService {
+  saveModelContract(value: ModelContractSetting) {
+    return this.call<void>("save_model_contract", {
+      commandId: crypto.randomUUID(),
+      value,
+    });
+  }
   reviewConnectionRoute(
     connectionId: string,
     connectionRevision: number,

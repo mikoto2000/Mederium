@@ -29,6 +29,7 @@
           "windows": ["main"],
           "permissions": [
             "allow-snapshot",
+            "allow-save-model-contract",
             "allow-review-connection-route",
             "allow-approve-connection-route",
             "allow-save-budget-timezone",

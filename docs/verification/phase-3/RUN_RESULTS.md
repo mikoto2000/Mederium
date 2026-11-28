@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## モデル能力・料金の停止中編集UIと実IPC
+
+R03/R05/R07/C16/C28: 新component未実装のmodule-not-foundと実command registryのCommand not foundをRed確認後、能力/API形式/出力parameter・確認元/日時/期限・無課金/固定/従量料金・未検証UTF-8見積りを画面から編集する導線を追加した。料金未確認を無課金へ変換せず、固定料金はエラーを含む応答ごとの契約に限定と表示する。上限保証のない見積りで厳密token/従量課金を開放しない。
+
+ApplicationService/platform adapter経由の専用save_model_contractを追加し、manifest/handler/ACL/検査を21 commandで一致させた。native actorが停止中・run_intent=false・power/activeを確認し、3 revision CASと根拠の期限をstorageで検証する。snapshotには料金/能力のmetadataだけを返す。実IPCでremote origin拒否・不正ID拒否・USD 9007199.254740993の正確な保存/再読込・同一command replayを確認し、実推論flag=falseを保持した。
+
+UI20 tests/build/format、実IPC registry test・GUI全target Clippy（警告拒否）が成功。GUI構成workspace289 PASS / 8 ignored、doc test・format・文書90/境界/PR差分検査も成功。実Wryでのフォーム操作とG1/G3/実gatewayの公開は未完了で、保存をEndpointTested/Playable Alphaの達成と扱わない。新依存なし、実API/実キー/有料利用は0。
+
 ## 接続保留の明示新ID・追加予約による復旧
 
 R03/R05/R07/R08/C16/C28: 未実装review/approve/execute_recoveryのE0599をRed確認後、migration25へ復旧承認metadata/結果receiptを追加した。nativeが固定の架空本文・新UUID・最大1024出力で短期quoteを作り、追加金銭1実行分と5scopeの予約数量を十進文字列で返す。quoteは送信権限ではない。明示承認後に、保留revision・profile/契約/接続/同意・予算snapshot/時計を再照合して、承認と新予約/archiveを同一transactionへ保存する。旧executionとUnknownは変更しない。

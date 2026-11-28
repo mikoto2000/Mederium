@@ -1,4 +1,5 @@
 //! A single native world driver. Locks cover state/DB steps, never LLM waits.
+mod contracts;
 mod demo;
 #[cfg(all(test, windows))]
 mod hardware;
@@ -119,6 +120,7 @@ pub struct AgentView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub model_contracts: Vec<crate::model_contract_storage::ModelContractSettingDto>,
     pub editing_budget_timezone: Option<crate::budget_timezone::BudgetTimezoneDto>,
     pub budget_calendar: BudgetCalendarView,
     pub budgets: BudgetOverview,
@@ -562,6 +564,12 @@ impl Driver {
         self.observe_power(&mut state).await?;
         self.boundary(&mut state).await?;
         let catalog = state.store.catalog().await?;
+        let mut model_contracts = vec![];
+        for profile in &catalog.profiles {
+            if let Some(setting) = state.store.model_contract_setting(&profile.id).await? {
+                model_contracts.push(setting);
+            }
+        }
         let targets = state.store.management_targets().await?;
         let mut budgets = state.store.budget_overview().await?;
         let budget_power = *self.power.borrow();
@@ -719,6 +727,7 @@ impl Driver {
         };
         let can_confirm = calendar.review.is_some() && cannot_confirm.is_none();
         Ok(DriverSnapshot {
+            model_contracts,
             editing_budget_timezone,
             budget_calendar: BudgetCalendarView {
                 review: calendar.review,

@@ -41,6 +41,50 @@ export type Profile = {
   confirmedAt: string;
   revision: number;
 };
+export type ContractEvidence = {
+  source: string;
+  confirmedAtMs: number;
+  expiresAtMs: number;
+};
+export type ContractPricing =
+  | { kind: "Unknown" }
+  | { kind: "VerifiedNoCharge"; evidence: ContractEvidence }
+  | {
+      kind: "FixedRequest";
+      moneyPerRequest: string;
+      evidence: ContractEvidence;
+    }
+  | {
+      kind: "Tokens";
+      inputPerMillion: string;
+      outputPerMillion: string;
+      cache:
+        | { kind: "NoDiscount" | "UnknownDiscount" }
+        | { kind: "Discount"; moneyPerMillion: string };
+      requestFee: string;
+      rounding: string;
+      allChargedComponentsKnown: boolean;
+      evidence: ContractEvidence;
+    };
+export type ModelContractSetting = {
+  id: string;
+  profileRevision: number;
+  connectionRevision: number;
+  revision: number;
+  spec: {
+    adapter: string;
+    outputParameter: string;
+    capabilities: ContractEvidence;
+    estimation: {
+      policy: string;
+      bytesPerToken: number;
+      fixedOverheadTokens: number;
+      safetyMarginTokens: number;
+      evidence: ContractEvidence;
+    };
+    pricing: ContractPricing;
+  };
+};
 export type Catalog = {
   world: World | null;
   place: Place | null;
@@ -166,6 +210,7 @@ export type SimulationSnapshot = {
   }[];
 };
 export type Snapshot = {
+  modelContracts?: ModelContractSetting[];
   editingBudgetTimezone?: BudgetTimezone | null;
   budgetCalendar?: BudgetCalendar;
   budgets?: BudgetOverview;
@@ -210,6 +255,7 @@ export type RouteReview = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  saveModelContract(value: ModelContractSetting): Promise<void>;
   reviewConnectionRoute(
     connectionId: string,
     connectionRevision: number,

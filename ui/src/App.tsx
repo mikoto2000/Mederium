@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SimulationPanel } from "./SimulationPanel.js";
 import { BudgetPanel } from "./BudgetPanel.js";
 import { RouteConsentPanel } from "./RouteConsentPanel.js";
+import { ModelContractForm } from "./ModelContractPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -17,9 +18,10 @@ type Tab = "観察" | "世界と場" | "住人" | "接続先" | "予算";
 const messages: Record<string, string> = {
   Conflict: "ほかの変更と競合しました。最新の設定を読み込み直してください。",
   InvalidInput: "入力内容を確認してください。",
-  GateClosed: "安全性の検証が完了するまで、この機能は利用できません。",
+  GateClosed:
+    "設定・承認・確認期限を確認してください。未検証の経路は利用できません。",
   Storage: "保存できませんでした。保存先を確認してください。",
-  BudgetInsufficient: "参加者とモック予算を確認してください。",
+  BudgetInsufficient: "活動予算と全体上限、未確定の予約を確認してください。",
   AccountingReviewRequired: "利用記録の確認が終わるまで開始できません。",
 };
 const text = (data: FormData, key: string) => String(data.get(key) ?? "");
@@ -455,6 +457,29 @@ export function App({
                     />
                   </details>
                 )}
+                {catalog?.profiles.map((profile) => (
+                  <ModelContractForm
+                    key={`${profile.id}:${profile.revision}:${snapshot?.modelContracts?.find((c) => c.id === profile.id)?.revision ?? 0}`}
+                    profile={profile}
+                    connectionRevision={
+                      catalog.connections.find(
+                        (c) => c.id === profile.connectionId,
+                      )?.revision ?? 0
+                    }
+                    setting={snapshot?.modelContracts?.find(
+                      (c) => c.id === profile.id,
+                    )}
+                    busy={busy}
+                    canConfigure={
+                      !!snapshot &&
+                      !snapshot.runIntent &&
+                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                    }
+                    save={(value) =>
+                      void run(() => service.saveModelContract(value))
+                    }
+                  />
+                ))}
               </section>
             )}
           </>

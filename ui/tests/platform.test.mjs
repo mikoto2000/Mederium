@@ -11,6 +11,33 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("model contract saves native revisions and exact decimal metadata once", async () => {
+  const calls = [];
+  const value = {
+    id: "profile",
+    profileRevision: 3,
+    connectionRevision: 2,
+    revision: 5,
+    spec: {
+      pricing: { kind: "FixedRequest", moneyPerRequest: "9007199.254740993" },
+    },
+  };
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    calls.push({ cmd, args });
+  });
+  await adapter.saveModelContract(value);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, "save_model_contract");
+  assert.deepEqual(calls[0].args.value, value);
+  assert.match(calls[0].args.commandId, /^[0-9a-f-]{36}$/);
+  let attempts = 0;
+  const rejected = new TauriPlatformAdapter(async () => {
+    attempts++;
+    throw "Conflict";
+  });
+  await assert.rejects(rejected.saveModelContract(value));
+  assert.equal(attempts, 1);
+});
 
 test("route consent passes native handles and explicit plaintext choice without route injection or retry", async () => {
   const calls = [];

@@ -40,6 +40,18 @@ fn safe(error: Error) -> String {
     .into()
 }
 #[tauri::command]
+async fn save_model_contract(
+    state: State<'_, ApplicationService>,
+    command_id: String,
+    value: crate::model_contract_storage::ModelContractSettingDto,
+) -> Result<crate::model_contract_storage::ModelContractReceipt, String> {
+    state
+        .driver
+        .save_model_contract(&command_id, &value)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn review_connection_route(
     state: State<'_, ApplicationService>,
     connection_id: String,
@@ -451,6 +463,7 @@ pub fn run() {
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        save_model_contract,
         review_connection_route,
         approve_connection_route,
         save_budget_timezone,
@@ -538,6 +551,17 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot["realInferenceEnabled"], false);
         assert_eq!(snapshot["credentialStorageEnabled"], false);
+        let invalid_contract = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"value":{"id":"invalid","profileRevision":1,"connectionRevision":1,"revision":0,"spec":{"adapter":"CompatibleChatCompletions","outputParameter":"max_tokens","capabilities":{"source":"fixture","confirmedAtMs":0,"expiresAtMs":1000},"estimation":{"policy":"UnverifiedUtf8Bytes","bytesPerToken":4,"fixedOverheadTokens":128,"safetyMarginTokens":256,"evidence":{"source":"fixture","confirmedAtMs":0,"expiresAtMs":1000}},"pricing":{"kind":"Unknown"}}}});
+        assert_eq!(
+            invoke("save_model_contract", invalid_contract.clone(), local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+        assert!(invoke(
+            "save_model_contract",
+            invalid_contract,
+            "https://remote.invalid"
+        )
+        .is_err());
         assert_eq!(invoke("review_connection_route",serde_json::json!({"connectionId":"invalid","connectionRevision":1,"interface":null}),local).unwrap_err(),serde_json::json!("InvalidInput"));
         let forged = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"reviewId":uuid::Uuid::new_v4().to_string(),"plaintext":"BodyOnly","addresses":["127.0.0.1:8888"]});
         assert_eq!(
@@ -558,10 +582,37 @@ mod tests {
         )
         .is_ok());
         assert!(invoke("load_samples", serde_json::json!({}), local).is_ok());
+        let contract_connection = uuid::Uuid::new_v4().to_string();
+        let contract_profile = uuid::Uuid::new_v4().to_string();
+        assert!(invoke("save_connection", serde_json::json!({"commandId":"ipc-contract-connection","expectedAccepted":0,"expectedApplied":0,"value":{"id":contract_connection,"name":"fixture","url":"http://localhost:8888/v1","authMode":"none","revision":0}}),local).is_ok());
+        assert!(invoke("save_profile", serde_json::json!({"commandId":"ipc-contract-profile","expectedAccepted":0,"expectedApplied":0,"value":{"id":contract_profile,"connectionId":contract_connection,"modelId":"fixture","contextLimit":8192,"maxOutput":1024,"billingClass":"Paid","verification":"Manual","source":"manual fixture","confirmedAt":"1970-01-01T00:00:00Z","revision":0}}),local).is_ok());
+        let basis = serde_json::json!({"source":"manual fictitious contract","confirmedAtMs":0,"expiresAtMs":86400000});
+        let contract_command = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"value":{"id":contract_profile,"profileRevision":1,"connectionRevision":1,"revision":0,"spec":{"adapter":"CompatibleChatCompletions","outputParameter":"max_tokens","capabilities":basis,"estimation":{"policy":"UnverifiedUtf8Bytes","bytesPerToken":4,"fixedOverheadTokens":128,"safetyMarginTokens":256,"evidence":basis},"pricing":{"kind":"FixedRequest","moneyPerRequest":"9007199.254740993","evidence":basis}}}});
+        assert!(invoke(
+            "save_model_contract",
+            contract_command.clone(),
+            "https://remote.invalid"
+        )
+        .is_err());
+        let saved = invoke("save_model_contract", contract_command.clone(), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(saved["revision"], 1);
+        let replayed = invoke("save_model_contract", contract_command, local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(replayed["replayed"], true);
         let sample = invoke("snapshot", serde_json::json!({}), local)
             .unwrap()
             .deserialize::<serde_json::Value>()
             .unwrap();
+        assert_eq!(
+            sample["modelContracts"][0]["spec"]["pricing"]["moneyPerRequest"],
+            "9007199.254740993"
+        );
+        assert_eq!(sample["realInferenceEnabled"], false);
         let agent = sample["catalog"]["agents"][0]["id"].as_str().unwrap();
         let world = sample["catalog"]["world"]["id"].as_str().unwrap();
         let ids: Vec<String> = (0..5).map(|_| uuid::Uuid::new_v4().to_string()).collect();
