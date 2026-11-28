@@ -12,6 +12,7 @@ use crate::{
     catalog::Catalog,
     dispatch_permit::{DispatchPermit, PermitSignal, SignalPermit},
     management::{Change, PendingView, TargetView},
+    purpose_contract::parse_decision,
     storage::SqliteStore,
     turns::{Membership, PublishedEvent},
 };
@@ -24,7 +25,7 @@ use mederium_domain::{
 };
 use mederium_engine::{
     gateway::{self, ExecutionStore, LlmGateway, Purpose, Request, Response},
-    turn::{AgentContext, AgentInput, Decision, TurnMachine, TurnSnapshot},
+    turn::{AgentContext, AgentInput, TurnMachine, TurnSnapshot},
     Clock, RandomSource,
 };
 use serde::{Deserialize, Serialize};
@@ -1086,23 +1087,6 @@ fn request(context: &AgentContext, purpose: Purpose) -> Result<Request, Error> {
         input,
         max_output: 1024,
     })
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DecisionBody {
-    wants_to_speak: bool,
-    speaking_desire: u8,
-    reason: String,
-}
-pub(crate) fn parse_decision(text: &str) -> Result<Decision, Error> {
-    let d: DecisionBody = serde_json::from_str(text).map_err(|_| Error::InvalidInput)?;
-    let d = Decision {
-        wants: d.wants_to_speak,
-        desire: d.speaking_desire,
-        reason: d.reason,
-    };
-    d.validate()?;
-    Ok(d)
 }
 struct ActorStore {
     driver: Arc<Driver>,

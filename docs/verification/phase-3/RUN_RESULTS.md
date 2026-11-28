@@ -1,5 +1,9 @@
 # Phase 3 実行記録（作業中）
 
+## 所有者からの承認経路選択
+
+共通gatewayのprepareはnativeの所有者/profile/connectionから最新の保存済み承認snapshotを読み、全bindingを改めて検証する。呼び出し側からURL/IP/承認revisionを受け取らず、実HTTP直前の再観測は維持する。新method未実装のE0599をRed確認後、gateway integration4（接続revision変更時の旧承認拒否を含む）・driver19・native全target Clippy（警告拒否）が成功。判断JSON parserをdriverから共通native moduleへ移した。新migration/依存なし。全体276件は直前head e2e4fa2の結果で、後続headのCIと区別する。
+
 ## 共通native gatewayの単発実行
 
 R03/R05/R07/R08/C16/C28: 未実装moduleのE0432をRed確認後、nativeのprepare済みsnapshotから予約・private credential lease・全候補再観測・intent・一回限定claim・HTTP進捗保存・用途別検証・最終精算を接続した。単一の実行IDを消費し、自動retryや失敗時の別adapterへの切替は持たない。未送信段階の失敗は元予約を0精算し、送信後の取消は証拠に応じてUnknownを保つ。

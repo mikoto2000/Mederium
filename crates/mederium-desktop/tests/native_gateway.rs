@@ -47,6 +47,28 @@ fn limits() -> TransportLimits {
     }
 }
 #[tokio::test]
+async fn changed_connection_cannot_reuse_the_old_approval_seed() {
+    let (store, world, profile_id, _, _, route, activity) = binding_fixture().await;
+    let before = freeze(&store).await;
+    let mut connection = store.catalog().await.unwrap().connections.remove(0);
+    connection.url = "http://localhost:9999/v1".into();
+    store.save_connection(connection).await.unwrap();
+    let resolver = Resolver(route.addresses()[0]);
+    let network = Network("fixture");
+    let clock = || Ok(100);
+    let gateway = NativeGateway::new(&store, &resolver, &network, &clock, limits());
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    assert!(matches!(
+        gateway.prepare(&test_request(), &owner).await,
+        Err(GatewayFailure::Admission(Error::GateClosed))
+    ));
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
+    assert_eq!(freeze(&store).await, before);
+}
+#[tokio::test]
 async fn invalidated_or_changed_network_releases_only_proven_unsent_reservations() {
     for (allowed, network) in [(false, "fixture"), (true, "changed")] {
         let (store, world, profile_id, _, _, route, activity) = binding_fixture().await;
@@ -56,14 +78,11 @@ async fn invalidated_or_changed_network_releases_only_proven_unsent_reservations
             profile_id,
         };
         let request = test_request();
-        let prepared = store
-            .prepare_inference(&request, &owner, &route, 100)
-            .await
-            .unwrap();
         let resolver = Resolver(route.addresses()[0]);
         let network = Network(network);
         let clock = || Ok(100);
         let gateway = NativeGateway::new(&store, &resolver, &network, &clock, limits());
+        let prepared = gateway.prepare(&request, &owner).await.unwrap();
         let (_send, cancel) = watch::channel(false);
         assert_eq!(
             gateway.execute(prepared, &Permit(allowed), cancel).await,
@@ -132,10 +151,6 @@ async fn loopback_gateway_records_fee_even_when_purpose_output_is_rejected_and_n
             world_id: world,
             profile_id,
         };
-        let prepared = store
-            .prepare_inference(&request, &owner, &route, 100)
-            .await
-            .unwrap();
         let text = if valid {
             "fixture".to_owned()
         } else {
@@ -163,6 +178,7 @@ async fn loopback_gateway_records_fee_even_when_purpose_output_is_rejected_and_n
         let network = Network("fixture");
         let clock = || Ok(100);
         let gateway = NativeGateway::new(&store, &resolver, &network, &clock, limits());
+        let prepared = gateway.prepare(&request, &owner).await.unwrap();
         let (_send, cancel) = watch::channel(false);
         let result = gateway
             .execute(prepared, &Permit(true), cancel.clone())

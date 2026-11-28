@@ -373,6 +373,24 @@ impl SqliteStore {
             execution_id: execution.into(),
         })
     }
+    pub async fn prepare_approved_inference(
+        &self,
+        request: &Request,
+        owner: &InferenceOwner,
+        now_ms: i64,
+    ) -> Result<PreparedInference, Error> {
+        ConnectionId::parse(&request.execution_id)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        clock_guard_in(&mut tx, now_ms).await?;
+        let resolved = resolve_owner_in(&mut tx, owner, purpose_name(&request.purpose)).await?;
+        let profile = profile_in(&mut tx, &resolved.profile_id).await?;
+        let connection = connection_in(&mut tx, &profile.connection_id).await?;
+        let route = Self::approved_route_in(&mut tx, &connection.id, connection.revision).await?;
+        tx.commit().await.map_err(storage)?;
+        // Read the complete binding afresh; neither this seed nor a stale owner
+        // lookup can authorize a reservation or bypass a concurrent edit.
+        self.prepare_inference(request, owner, &route, now_ms).await
+    }
     pub async fn prepare_inference(
         &self,
         request: &Request,

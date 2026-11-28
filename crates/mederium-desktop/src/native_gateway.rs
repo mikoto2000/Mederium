@@ -2,7 +2,7 @@
 //! publishes only after its own final lifecycle/turn commit fence.
 use crate::{
     dispatch_permit::{self, DispatchPermit},
-    inference_binding::PreparedInference,
+    inference_binding::{InferenceOwner, PreparedInference},
     network_observation::{observe_route, AddressResolver, NetworkSource},
     response_contract::ResultFailure,
     route_policy::AuthMode,
@@ -11,6 +11,7 @@ use crate::{
     transport_evidence::BoundHeaderObserver,
 };
 use mederium_domain::Error;
+use mederium_engine::gateway::Request;
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -51,6 +52,16 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             now_ms,
             limits,
         }
+    }
+    pub async fn prepare(
+        &self,
+        request: &Request,
+        owner: &InferenceOwner,
+    ) -> Result<PreparedInference, GatewayFailure> {
+        self.store
+            .prepare_approved_inference(request, owner, (self.now_ms)()?)
+            .await
+            .map_err(Into::into)
     }
     async fn transport(
         &self,
@@ -156,7 +167,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
 }
 fn valid_purpose(purpose: &str, text: &str) -> bool {
     match purpose {
-        "Decision" => crate::driver::parse_decision(text).is_ok(),
+        "Decision" => crate::purpose_contract::parse_decision(text).is_ok(),
         "Utterance" | "ConnectionTest" => mederium_domain::turn::validated_utterance(text).is_ok(),
         // Coverage and atomic adoption of a summary are Phase 4 concerns.
         "Summary" => !text.trim().is_empty() && text.len() <= 65536,

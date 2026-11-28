@@ -363,6 +363,20 @@ impl SqliteStore {
         approval.revalidate(observed, auth, consent_revision)?;
         Ok(approval)
     }
+    /// Native persisted seed only. The gateway must still reobserve before HTTP.
+    pub(crate) async fn approved_route_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        config_revision: i64,
+    ) -> Result<RouteSnapshot, Error> {
+        let row = sqlx::query("SELECT revision,route_json FROM connection_route_approvals WHERE connection_id=? ORDER BY revision DESC LIMIT 1")
+            .bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        let record: RouteRecord =
+            serde_json::from_str(&row.get::<String, _>(1)).map_err(|_| Error::Storage)?;
+        let route = record.snapshot()?;
+        Self::connection_route_approval_in(tx, id, config_revision, row.get(0), &route).await?;
+        Ok(route)
+    }
 }
 
 #[cfg(test)]
