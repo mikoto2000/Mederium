@@ -1,6 +1,6 @@
 # 設計資料索引
 
-状態: 初期基本設計用ベースライン v0.3（2026-11-28）。「確定」は会議で合意した方針、「提案」はレビュー対象。具体的な未決事項は product/OPEN_ISSUES.md を参照。
+状態: 企画改訂・基本設計ベースライン v0.4（2026-11-28）。「確定」は会議で合意した方針、「提案」はレビュー対象。具体的な未決事項は product/OPEN_ISSUES.md を参照。
 
 | 分類 | 正本 |
 |---|---|
@@ -26,3 +26,13 @@
 - [テスト計画](quality/TEST_PLAN.md)、[要件対応表](quality/REQUIREMENTS_TRACEABILITY.md)
 - [フェーズ別実装計画](development/IMPLEMENTATION_PLAN.md)、[依存方針](development/DEPENDENCY_POLICY.md)、[配布計画](development/RELEASE_PLAN.md)
 - [未決事項・推奨理由](product/OPEN_ISSUES.md)、[今回の検証記録](quality/DESIGN_REVIEW.md)
+
+## 改訂の正本と読み順
+
+1. [企画v0.4](product/PROPOSAL.md)がTauri MVP/将来Web・任意同期/開始容易性の提供範囲を定める。
+2. [ADR0009](adr/0009-platform-independence.md)が実行環境分離の採用判断、[要件](product/REQUIREMENTS.md)のNFR01/NFR02が検証対象を定める。Web/同期の技術候補は実装確定ではない。
+3. [アーキテクチャ](design/ARCHITECTURE.md)は依存境界、[予算](simulation/BUDGET_ACCOUNTING.md)/[記憶](simulation/MEMORY_MANAGEMENT.md)は業務規則、[データ](design/DATA_MODEL.md)はSQLite保存、[ZIP](design/EXPORT_FORMAT.md)はportable形式の正本。
+4. [UI仕様](ui/UI_SPECIFICATION.md)/[UX](ui/UX_GUIDELINES.md)は通常/高度設定、[HTML/PNGの版差](ui/wireframes/README.md)は参考資料の扱いを定める。キャッチコピーは「壁になって推しを愛でる。」。PNGは利用者指示で旧版のまま保持。
+5. [Phase 0計画](verification/PHASE_0_PLAN.md)はMVP検証と将来調査の切分け、[実装計画](development/IMPLEMENTATION_PLAN.md)は依存/成果物/安全/移行ゲート、[追跡表](quality/REQUIREMENTS_TRACEABILITY.md)はR/NFR/ACと試験の対応。
+
+今回もTauriひな形/アプリ本実装は追加しない。設計方針の採用と、技術検証成功/実装許可を区別する。
