@@ -2,6 +2,8 @@
 
 企画会議で選択した方針の理由。詳細は各仕様を正本とする。
 
+- [0012 Phase 0 実測範囲と解放gate](0012-phase-zero-evidence-and-gates.md)（CONDITIONAL GO、Phase1未開始）
+
 - [0001 Tauri v2](0001-adopt-tauri.md)
 - [0002 Local-first](0002-local-first.md)
 - [0003 BYOK](0003-byok.md)

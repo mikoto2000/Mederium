@@ -42,7 +42,7 @@ Q23〜Q25→NFR01/R08/R10、Q26→R08/R09、Q27/Q28→将来構想（MVP実装�
 | R11 | AC25 | M-03 | UI_SPECIFICATION/BUDGET_ACCOUNTING | C25 V09 | P3/5 |
 | R05 | AC26 | M-06 | BUDGET_ACCOUNTING/ERROR_HANDLING | C28 V03 | P2/3 |
 
-H-02はR08/R13/AC13、C17とPHASE_0_PLANの専用有料probeゲートに対応。通常回帰課金なしは不変。R09/AC09、R10/AC10、NFR01/AC14、NFR02/AC15も新境界/復元/UIに横断適用する。全追加アプリ試験/実API/V01〜V12は未実施。
+H-02はR08/R13/AC13、C17とPHASE_0_PLANの専用有料probeゲートに対応。通常回帰課金なしは不変。R09/AC09、R10/AC10、NFR01/AC14、NFR02/AC15も新境界/復元/UIに横断適用する。後続依頼でV01〜V12の隔離probeを部分実測した。[結果索引](../verification/phase-0/README.md)を参照。製品統合試験/実LLMは未実施。C35はNFR01/R09・AC14/09の段階解放gateを検証する。
 
 ## 第2回レビュー
 

@@ -1,6 +1,12 @@
 # フェーズ別実装計画
 
-状態: 基本設計レビュー用、2026-11-28。**Phase 0を含め、実装開始は次の明示許可後**。今回の成果物は文書のみ。関連全R/AC、対応は [REQUIREMENTS_TRACEABILITY](../quality/REQUIREMENTS_TRACEABILITY.md)。
+状態: 2026-11-28の後続依頼でPhase0隔離検証を実施。[総合報告](../verification/phase-0/SUMMARY.md)はCONDITIONAL GO、Phase1製品実装は未開始・別依頼後。関連全R/AC、対応は [REQUIREMENTS_TRACEABILITY](../quality/REQUIREMENTS_TRACEABILITY.md)。
+
+## Phase 0 後の実装ゲート
+
+[ADR0012](../adr/0012-phase-zero-evidence-and-gates.md)とSUMMARY G1〜G6を追加する。P1の先行可能範囲は純粋domain/ports/fake/Windows最小基盤。G1の秘密/永続guard/atomic intent/IPC release試験まで実キー保管・実送信は不可。G2実sleep/多重起動/異常復旧まで自動連続実行を解放しない。P3 G3で全会計行列/TLS/DNS/proxy/鍵bindingを通すまでLAN例外/未検証provider/有料送信を解放しない。P2/P4 G4で記憶統合、P5 G5でportable全行列。P6前のG6でLinux glib/NOTICE/各OS実機を解決する。Linux native実行もG6の依存問題解消を先行条件とする。
+
+有料API未検証だけでP1全体は止めない。重大機構を未検証のまま有効化することも認めない。前回AC16〜26/C16〜29に加えAC27〜31/C30〜35を所有phaseで検証する。P1 H-08/H-09の永続基盤、P3 M-08/M-09、P5 M-10の導入UXを担当。P0のprobeを製品へ無審査コピーしない。
 
 ## 順序と安全ゲート
 
@@ -38,7 +44,7 @@ P1で予約・不明保持・秘密・最小永続化を先行し、P3で補充/
 
 | Phase | 目的 / 成果物 | 当該phaseの対象外 | セキュリティ確認 | 完了・次phase移行 |
 |---|---|---|---|---|
-| P0 | 実現性判定、V01〜V09結果・依存tag/license・改訂ADR/未決事項 | 製品ひな形/本機能。隔離実API probeは専用gate、Web試作なし | store秘密/IPC/予約/復旧、probeの秘密掃除 | Phase 0計画のblocking判定、レビュー/CI/merge後検査。成立しない安全境界はP1へ持込まず判断 |
+| P0 | 実現性判定、V01〜V12結果・依存tag/license・改訂ADR/未決事項 | 製品ひな形/本機能。隔離実API probeは専用gate、Web試作なし | store秘密/IPC/予約/復旧、probeの秘密掃除 | Phase 0計画のblocking判定、レビュー/CI/merge後検査。成立しない安全境界はP1へ持込まず判断 |
 | P1 | 製品Tauriひな形、3Crate/driver/ports、ApplicationService、fake adapter、定義/永続/キー/予約基盤 | 本格ターン/要約/全UI/同期 | native依存がdomain/engine公開型/feature componentへ漏れない、set-only秘密、保存前送信なし | 前表ACとAC14の基礎contract、commit復旧・秘密検査。P2はこの基盤でmock実行できる |
 | P2 | 同一snapshotのターン/イベント/抽選、安全停止の試験群 | 予算周期全仕様、累積要約、完成UI | 私的情報の投影、最大1発話、停止後送信禁止 | AC02〜04、固定乱数/時計と異常系合格、P3用実行会計参照が追える |
 | P3 | 3方式会計、周期/全体上限、補充/不明精算、会計fixture | 品質用実API実験の自動実行 | 原子予約、Unknown/価格不明/跨期間、手動精算の監査 | AC05と有料API安全ゲートの全前提。P4要約が同gatewayを使える |

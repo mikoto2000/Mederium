@@ -1,5 +1,11 @@
 # セキュリティ要求・基本方針
 
+## Phase 0 実測と未解放範囲
+
+Windows dummy keystore CRUD、Tauri custom command権限/不正引数/IPC拒否/CSP/外部遷移の12項目を確認した。Windows storeの既定Enterpriseを暗黙使用せず、明示target・Local保存・同一entry直列化を候補にする。Tauri AppManifest::commandsで生成したpermissionのうち業務allowlistだけをcapabilityへ許可し、fs/http/shell pluginは追加しない。script/img/connectの遮断はCSPイベントを観測した。raw HTML無効と外部画像/リンクrenderer制限を別に保つ。
+
+製品の実キー再取得/漏洩全行列・release bridge不存在、TLS/DNS race/LAN、sleep/排他、Linux依存の解消は未検証。[V01/V04/V07/V10](../verification/phase-0/README.md)と[ADR0012](../adr/0012-phase-zero-evidence-and-gates.md)のgateを満たすまで該当操作は無効。OSメモリfallbackは明示セッション保持をP1で試験し、保存失敗で平文永続化しない。probeのreport/forbiddenコマンドを製品へ組み込まない。
+
 脅威: WebView XSS、悪意ある Markdown/LLM 出力、資格情報漏洩、不正課金、任意URLへのキー送信、ZIP Slip/爆弾、依存関係・配布改ざん、DB破損・多重実行。
 
 - Rust 側のみで API キーを使用。OS キーストア（Windows Credential Manager / macOS Keychain / Linux Secret Service）候補を検証する。利用不可時は明示的メモリ保持のみ。平文への自動フォールバック禁止。

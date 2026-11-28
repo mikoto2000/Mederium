@@ -1,5 +1,20 @@
 # 状態遷移（基本設計案）
 
+第2回レビューの管理境界規則は末尾節を正本とする。「次境界」は管理安全境界を指し、次turn開始を必要としない。
+
+| BudgetWaiting中の操作 | 安全境界の処理と再評価 |
+|---|---|
+| 活動可能agent追加 | 所属/設定を適用、公開内容を保留、本人のモデル/記憶/全予算/guardを検査 |
+| 予算補充 | 付与と債務吸収を原子的に反映し余力再計算。Unknown/guardを解除しない |
+| 基本活動容量変更 | 分母変更、付与額は増やさず元気を再計算 |
+| モデル/接続変更 | profile/接続先binding/文脈を再検証。変更だけで接続テスト・有料推論を起動しない |
+| 記憶圧縮不能の解消 | 文脈/出力/元本文範囲を再検証。guard/予約/新ID承認規則を維持 |
+| agent退出 | 参加集合から除外、公開は次実turn。全退出はStopped/run_intent=false |
+| 複数保留操作 | accept_sequence FIFO、対象別revision/依存失敗を同commit、無関係targetは継続 |
+| 異常終了後 | Appliedを再適用せずpending再構成、Paused/intent=falseで管理適用。明示再開まで推論禁止 |
+
+上記適用後も自動再開は元のrun_intent=trueかつ活動可能かつ全guard解除時だけ。Paused/Stoppedを編集でRunningにしない。
+
 ```mermaid
 stateDiagram-v2
     [*] --> Stopped

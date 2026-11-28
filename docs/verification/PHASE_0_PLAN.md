@@ -1,5 +1,7 @@
 # Phase 0 技術検証計画
 
+実施結果: [Phase0索引](phase-0/README.md)、[総合報告](phase-0/SUMMARY.md)。全Vを評価しPARTIAL、内訳に実測PASS/未検証/DOCを記録。以下は計画の正本で、計画に列挙した全試験を実施済みという意味ではない。製品機能はADR0012のgateに従う。
+
 状態: 第2回レビュー修正後、2026-11-28の明示依頼でPhase 0を実施。製品ひな形/実装/WASM buildは対象外、有料APIは別許可なし。目的はTauri MVPの実現性と依存境界を判定し、Webを実装することではない。
 
 ## 実施条件と成果物
@@ -48,13 +50,13 @@ provider側の上限も設定可能なら併用し、実績と請求画面/照�
 - [IndexedDB仕様](https://www.w3.org/TR/IndexedDB/): record/index/transactionの候補。参照版はWorking Draftで、browser互換/容量を保証しない。
 - [Worker仕様](https://html.spec.whatwg.org/multipage/workers.html): UIとは独立した処理環境の候補。常時実行・sleep継続を保証しない。
 - [OpenRouter PKCE](https://openrouter.ai/docs/guides/overview/auth/oauth): ユーザーのAPIキー取得フローがある。Mederiumからの利用・認可/費用/秘密保持は未検証。
-- [Tauri capabilities](https://v2.tauri.app/security/capabilities/)、[Tauri E2E](https://v2.tauri.app/develop/tests/webdriver/)、[keyring-core](https://docs.rs/keyring-core/latest/keyring_core/): 機能/構成の候補を確認。native動作の実測は未実施。license調査は[DEPENDENCY_POLICY](../development/DEPENDENCY_POLICY.md)。
+- [Tauri capabilities](https://v2.tauri.app/security/capabilities/)、[Tauri E2E](https://v2.tauri.app/develop/tests/webdriver/)、[keyring-core](https://docs.rs/keyring-core/latest/keyring_core/): 機能/構成の候補を確認。後続のWindows部分実測は[結果索引](phase-0/README.md)、license調査は[DEPENDENCY_POLICY](../development/DEPENDENCY_POLICY.md)。
 
 ## P0完了判定
 
 V01〜V12それぞれに合否/未実施理由/後続phaseのblocking有無を記録し、Q03/05/08/14/15/17/23〜30へ反映する。秘密/予約/復旧/最小権限に重大な不成立があればP1着手を保留し、代替案と必要仕様変更をレビューする。有料/将来Webの未実施だけを失敗扱いしないが、未検証として残す。PR/レビュー/CI/merge後検査と清掃は[実装計画](../development/IMPLEMENTATION_PLAN.md)に従う。
 
-## 外部レビュー追加検証（P0開始後、今回未実施）
+## 外部レビュー追加検証（実施範囲・未実施は結果記録を参照）
 
 | ID | 対象・方法 | 合格 / Phase 1移行阻害 |
 |---|---|---|

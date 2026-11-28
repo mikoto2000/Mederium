@@ -1,5 +1,21 @@
 # 企画改訂・基本設計レビュー記録
 
+## 第2回レビュー・Phase 0 の最終自己レビュー（2026-11-28）
+
+追加5件を設計commit先行で対応し、[全結果](../verification/phase-0/SUMMARY.md)を確認。以下は自己レビューで外部承認ではない。以前の「今回未実施」は当時の履歴、現在は部分実測。
+
+| 観点 | 所見・処理 |
+|---|---|
+| 企画/前14件/過剰設計 | 180/100/20、3crate、会計軸分離/新ID復旧/本人記憶/portableを維持。製品ひな形なし |
+| 追加5件/状態/予算 | H08安全境界と人間intent、H09永続guard、債務A/B/C、無料0を明確化。旧pending適用文とevent公開文の矛盾を修正 |
+| 記憶/異常復旧/情報分離 | scalar coverage/CAS/有限停止を実測、製品統合・品質はG4。元本文・旧hold保全 |
+| キー/network/IPC | Windows dummy CRUD/loopback pin/WebView12項目PASS。全失敗/実TLS/LAN/race/releaseはG1/G3 |
+| 可搬性/互換性/開始容易さ | 悪性archive/profile候補/サンプル入力測定、完全portableとUXはP5、実モデル品質未評価 |
+| OS/依存/license | Windows最小probeのみ。glib問題を隠さずLinux gate、NOTICE未完、保守停止と脆弱性を区別 |
+| 将来Web/テスト/整合/Phase1 | Web/WASM未着手。Red/Green・ID維持、checker拡張。ADR0012の条件付き移行、今回P1未開始 |
+
+重大残件は操作gateを閉じた状態で記録。人間判断・未検証はSUMMARY G1〜G6/Q36〜40。PR/CIと最終main回帰は最終Git報告へ記録する。
+
 日付: 2026-11-28。状態: 改訂依頼の文書作成/ローカルレビュー済み、PR/CI/mergeの実行状況は最終報告とGitで確認する。将来機能の実現性・アプリ動作の合格記録ではない。
 
 ## 確認した資料と差分

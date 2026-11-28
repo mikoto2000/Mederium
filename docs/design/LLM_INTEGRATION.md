@@ -1,5 +1,11 @@
 # 基本設計: LLM接続
 
+## Phase 0 の反映
+
+[V02/V10](../verification/phase-0/README.md): reqwest0.13.5のloopback Chat Completions形状/usage、resolve固定/no_proxy/redirect拒否/全体timeoutを実測。実provider・実LLM品質は全て未検証。有料API0回。[同梱候補](../../verification/phase-0/model-profiles.json)はMock/Docとnullを明示し全例製品利用無効。OpenAI例は出典付き能力/価格で、料金再確認・token上界・予算承認の代替ではない。
+
+接続先/承認revisionごとにclientを構築し全解決IP検査とpinを固定、redirect/proxy自動利用なし。HTTPS/各timer/LAN例外はP3で実測するまで無効。600/1800/7200秒は候補維持、100ms試験を実LLM長時間負荷の検証と見なさない。
+
 状態: 2026-11-28 外部レビュー修正版、接続未実施。関連R03/R05〜R09、H-01〜H-03/M-07。MVPはRust/reqwest/OS store、HTTP/認証型をdomainへ渡さない。Provider Adapterとtransport/credentialsをmodule分離、3Crateを維持。
 
 ## 共通契約

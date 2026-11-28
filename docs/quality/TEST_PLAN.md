@@ -1,5 +1,13 @@
 # 基本設計: テスト計画
 
+## Phase 0 実測の扱い
+
+[結果索引](../verification/phase-0/README.md)の18 Python/4 native/1 boundary/2 SSRとWebView12項目は隔離probeの実測。C16〜34の製品統合合格ではない。テストIDを維持し、各phaseで製品のRed→Green→Refactorを行う。実sleep/電源断/全provider/他OSは未検証、通常CIは有料APIを呼ばない。
+
+| ID | 要件/受入 | 追加テスト |
+|---|---|---|
+| C35 | NFR01/R09 AC14/09 | G1〜G6の解放判定、製品bridge不存在、Linux依存問題の解消根拠、未確認経路の無効化。probe成功だけで製品featureを解放しない |
+
 状態: レビュー用提案。通常回帰は課金APIへのネットワークを遮断する。今回実施するのは文書整合検査であり、以下のアプリテストは未実施。
 
 ## 層と実行方針

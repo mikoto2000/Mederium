@@ -1,5 +1,9 @@
 # 基本設計: アーキテクチャ
 
+## Phase 0 の反映（2026-11-28）
+
+[ADR0012](../adr/0012-phase-zero-evidence-and-gates.md)によりWindows基盤からCONDITIONAL GO。3crate最小probeのdomain依存0/fake Store交換、React service SSR、Tauriの業務permission/CSPを実測。製品API/非同期effect全体は未検証。native依存をdomain/engine公開型へ漏らさず、P1でgraphとcontractを機械検査する。probeを製品workspaceへ昇格しない。解放条件は[SUMMARY G1〜G6](../verification/phase-0/SUMMARY.md)。
+
 状態: レビュー用提案、2026-11-28 改訂。企画 v0.4 と [ADR0009](../adr/0009-platform-independence.md) の採用方針を前提とする。設計上の選択・数値は承認前であり、実装済み・実機検証済みではない。関連: R01〜R13、NFR01/NFR02、AC01〜AC15。
 
 ## 範囲と根拠

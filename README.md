@@ -4,7 +4,7 @@
 
 マルチエージェント・テキスト箱庭シミュレーター。愛でる（Mederu）と Terrarium を組み合わせた名称。
 
-このリポジトリは開発準備段階です。Tauri v2 のひな形・実装コードはまだありません。
+このリポジトリは開発準備段階です。製品用 Tauri v2 のひな形・本実装はまだありません。Phase 0 の隔離検証は verification/phase-0 に配置し、[結果と制限](docs/verification/phase-0/SUMMARY.md)を記録しています。Phase 1 は条件付き移行可能と判定し、今回は開始していません。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)

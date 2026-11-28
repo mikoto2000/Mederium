@@ -1,5 +1,9 @@
 # リリース方針
 
+## Phase 0 の制限
+
+[V06/V07](../verification/phase-0/README.md)はWindows debug最小probeのbuild/runのみ。installer/署名/公証/native E2E/他OS/ARM64/実releaseは未実施。Linuxのglib問題をG6で解決するまでLinux native実行・配布禁止。対応OSの企画は維持し、未検証OSを対応済みと公表しない。署名資格と費用は調達時に判断する。
+
 確定: MIT、無料、Tauri の対応デスクトップ OS（Windows/macOS/Linux）のビルド済み成果物を GitHub Releases で配布。利用者の推論費用は自己負担。モバイルは MVP 対象外の提案。
 
 候補: Windows MSI/NSIS、macOS DMG/App、Linux AppImage/deb/rpm。x86_64/ARM64 の対応範囲、ランナー、OSキーストア互換性、署名・公証費用、未署名警告、実機検証を基本設計で確認。無償配布が全OSで円滑に行えることは未検証。
