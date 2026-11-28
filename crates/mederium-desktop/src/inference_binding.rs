@@ -68,6 +68,16 @@ pub struct PreparedInference {
     route: RouteSnapshot,
     approval: RouteApproval,
 }
+/// One native dispatch opportunity, never reconstructable from IPC or cloned.
+/// Claim commit precedes every HTTP attempt, even when no bytes later leave.
+pub struct DispatchClaim {
+    execution_id: String,
+}
+impl DispatchClaim {
+    pub fn execution_id(&self) -> &str {
+        &self.execution_id
+    }
+}
 impl PreparedInference {
     pub fn body(&self) -> &[u8] {
         &self.body
@@ -238,7 +248,106 @@ fn payload(request: &Request, contract: &ValidatedModelContract) -> Result<Vec<u
     }
     Ok(body)
 }
+async fn check_frozen_facts_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    frozen: &BindingSnapshot,
+    now_ms: i64,
+) -> Result<ResolvedOwner, Error> {
+    clock_guard_in(tx, now_ms).await?;
+    let resolved = resolve_owner_in(tx, &frozen.owner, &frozen.purpose).await?;
+    let world_revision: Option<i64> = sqlx::query_scalar("SELECT revision FROM worlds WHERE id=?")
+        .bind(&frozen.world_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
+    let profile = profile_in(tx, &frozen.profile.id).await?;
+    let connection = connection_in(tx, &profile.connection_id).await?;
+    let contract=sqlx::query("SELECT revision,spec_json FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1").bind(&profile.id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::StaleBudgetSnapshot)?;
+    let current_spec: ModelContractDto =
+        serde_json::from_str(&contract.get::<String, _>(1)).map_err(|_| Error::Storage)?;
+    if resolved.profile_id != frozen.profile.id
+        || resolved.world_id != frozen.world_id
+        || resolved.agent_revision != frozen.agent_revision
+        || world_revision != Some(frozen.world_revision)
+        || !same_json(&profile, &frozen.profile)?
+        || !same_json(&connection, &frozen.connection)?
+        || contract.get::<i64, _>(0) != frozen.contract_revision
+        || !same_json(&current_spec, &frozen.spec)?
+        || consent_revision_in(tx, &connection.id).await? != frozen.consent_revision
+        || credential_revision_in(tx, &connection)
+            .await
+            .map_err(|error| match error {
+                Error::CredentialUnavailable | Error::GateClosed => Error::StaleBudgetSnapshot,
+                other => other,
+            })?
+            != frozen.credential_revision
+    {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    ValidatedModelContract::new(&frozen.profile, &frozen.spec, now_ms)
+        .map_err(|_| Error::StaleBudgetSnapshot)?;
+    Ok(resolved)
+}
 impl SqliteStore {
+    pub async fn claim_bound_dispatch(
+        &self,
+        execution: &str,
+        observed: &RouteSnapshot,
+        now_ms: i64,
+    ) -> Result<DispatchClaim, Error> {
+        ConnectionId::parse(execution)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let attempted: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM native_dispatch_attempts WHERE execution_id=?",
+        )
+        .bind(execution)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if attempted != 0 {
+            return Err(Error::AlreadySent);
+        }
+        let row=sqlx::query("SELECT b.snapshot_json,b.profile_id,b.contract_revision,e.transport_status FROM native_execution_bindings b JOIN executions e ON e.id=b.execution_id WHERE b.execution_id=?").bind(execution).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        if row.get::<String, _>(3) != "SendIntentRecorded" {
+            return Err(Error::GateClosed);
+        }
+        let snapshot: BindingSnapshot =
+            serde_json::from_str(&row.get::<String, _>(0)).map_err(|_| Error::Storage)?;
+        if snapshot.version != 1
+            || snapshot.execution_id != execution
+            || snapshot.profile.id != row.get::<String, _>(1)
+            || snapshot.contract_revision != row.get::<i64, _>(2)
+        {
+            return Err(Error::Storage);
+        }
+        check_frozen_facts_in(&mut tx, &snapshot, now_ms).await?;
+        let (count,held):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(CASE WHEN r.state='Held' AND r.held_remaining=r.reserved_amount AND r.accounted_total=0 AND r.settlement_revision=0 AND d.active=1 THEN 1 ELSE 0 END),0) FROM reservations r JOIN budget_account_definitions d ON d.account_id=r.account_id WHERE r.execution_id=?").bind(execution).fetch_one(&mut *tx).await.map_err(storage)?;
+        if count != 5 || held != 5 {
+            return Err(Error::GateClosed);
+        }
+        Self::connection_route_approval_in(
+            &mut tx,
+            &snapshot.connection.id,
+            snapshot.connection.revision,
+            snapshot.consent_revision,
+            observed,
+        )
+        .await?;
+        sqlx::query("INSERT INTO native_dispatch_attempts VALUES(?,?)")
+            .bind(execution)
+            .bind(now_ms)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(DispatchClaim {
+            execution_id: execution.into(),
+        })
+    }
     pub async fn prepare_inference(
         &self,
         request: &Request,
@@ -332,37 +441,7 @@ impl SqliteStore {
         if exists != 0 {
             return Err(Error::Conflict);
         }
-        clock_guard_in(&mut tx, now_ms).await?;
-        let resolved = resolve_owner_in(&mut tx, &frozen.owner, &frozen.purpose).await?;
-        let world_revision: Option<i64> =
-            sqlx::query_scalar("SELECT revision FROM worlds WHERE id=?")
-                .bind(&frozen.world_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(storage)?;
-        let profile = profile_in(&mut tx, &frozen.profile.id).await?;
-        let connection = connection_in(&mut tx, &profile.connection_id).await?;
-        let contract=sqlx::query("SELECT revision,spec_json FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1").bind(&profile.id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::StaleBudgetSnapshot)?;
-        let current_spec: ModelContractDto =
-            serde_json::from_str(&contract.get::<String, _>(1)).map_err(|_| Error::Storage)?;
-        if resolved.profile_id != frozen.profile.id
-            || resolved.world_id != frozen.world_id
-            || resolved.agent_revision != frozen.agent_revision
-            || world_revision != Some(frozen.world_revision)
-            || !same_json(&profile, &frozen.profile)?
-            || !same_json(&connection, &frozen.connection)?
-            || contract.get::<i64, _>(0) != frozen.contract_revision
-            || !same_json(&current_spec, &frozen.spec)?
-            || consent_revision_in(&mut tx, &connection.id).await? != frozen.consent_revision
-            || credential_revision_in(&mut tx, &connection)
-                .await
-                .map_err(|_| Error::StaleBudgetSnapshot)?
-                != frozen.credential_revision
-        {
-            return Err(Error::StaleBudgetSnapshot);
-        }
-        ValidatedModelContract::new(&frozen.profile, &frozen.spec, now_ms)
-            .map_err(|_| Error::StaleBudgetSnapshot)?;
+        let resolved = check_frozen_facts_in(&mut tx, frozen, now_ms).await?;
         if resolved.turn_id.is_none() {
             let active:i64=sqlx::query_scalar("SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')").fetch_one(&mut *tx).await.map_err(storage)?;
             if active != 0 {
@@ -396,7 +475,7 @@ impl SqliteStore {
         let encoded = serde_json::to_string(&archive).map_err(|_| Error::Storage)?;
         sqlx::query("INSERT INTO native_execution_bindings VALUES(?,?,?,?)")
             .bind(&frozen.execution_id)
-            .bind(&profile.id)
+            .bind(&frozen.profile.id)
             .bind(frozen.contract_revision)
             .bind(encoded)
             .execute(&mut *tx)

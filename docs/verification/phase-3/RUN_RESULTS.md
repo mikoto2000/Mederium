@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 送信直前の再照合と一回限りのdurable claim
+
+R03/R07/R08/C16: 未実装claim_bound_dispatchのE0599をRed確認後、追加migration21にexecution ID一意のdispatch claimを保存する入口を追加した。send intentが記録済みで、5scopeすべてが未精算Heldのまま・定義activeであること、owner/turn・モデル/接続/契約/credential版・期限・時計確認・guard、再観測経路と最新の永続承認を同じwriter transactionで再確認する。commit後だけ、Serialize/Debug/Cloneのない所有tokenを返す。
+
+同じ実行IDのclaimは常にAlreadySentとし、recover後に許可を復活させない。claim前のモデル/経路の正当な変化ではHTTPを開始せず、元Hを勝手に解放しない。資格情報の利用不可/版変更はStale、ストレージ障害はStorageとして分離した。既存の凍結条件照合と承認読取をtransaction内helperへ共有した。
+
+binding integration6とroute consent4に加え、通常workspace263 PASS / 8 ignored、doc test・全target Clippy（警告拒否）・format・文書90/境界/PR差分検査が成功。送信意図前の拒否・durableな同ID再取得拒否・再起動後Unknown保持、send intent後の経路/モデル変更を確認した。このclaimを共通HTTP gatewayへ必須接続する工程と、未送信証拠/通信/usage/口座別の結果保存・接続保留/明示復旧は後続で、低レベルtransportの単体試験を製品の全gateway完成とは扱わない。実API/実LLMの新たな呼出しは0。
+
 ## 実行条件と5scope予約の同一transaction保存
 
 R03/R05/R07/R08/C16/C28: 未実装module/methodのE0432/E0599をRed確認後、追加migration20で不変の実行snapshotを予約と同じwriter transactionへ保存した。nativeから取得したowner/参加turn、model/profile/connection/契約/承認/資格情報の版、料金/出力限度/prompt版/根拠と元検証時点を固定する。外部から価格/口座targetやsnapshot JSONを受け取らない。保存前に全設定・owner・停止/実行条件・時計確認状態・期間/口座revisionを再照合し、正当な変更はStaleBudgetSnapshotで全中断する。

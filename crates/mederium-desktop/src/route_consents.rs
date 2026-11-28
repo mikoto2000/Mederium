@@ -329,8 +329,26 @@ impl SqliteStore {
             return Err(Error::InvalidInput);
         }
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let auth = connection_in(&mut tx, id, config_revision, observed).await?;
-        let row=sqlx::query("SELECT revision,config_revision,route_json,plaintext FROM connection_route_approvals WHERE connection_id=? ORDER BY revision DESC LIMIT 1").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        let approval = Self::connection_route_approval_in(
+            &mut tx,
+            id,
+            config_revision,
+            consent_revision,
+            observed,
+        )
+        .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(approval)
+    }
+    pub(crate) async fn connection_route_approval_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        config_revision: i64,
+        consent_revision: i64,
+        observed: &RouteSnapshot,
+    ) -> Result<RouteApproval, Error> {
+        let auth = connection_in(tx, id, config_revision, observed).await?;
+        let row=sqlx::query("SELECT revision,config_revision,route_json,plaintext FROM connection_route_approvals WHERE connection_id=? ORDER BY revision DESC LIMIT 1").bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         if row.get::<i64, _>(0) != consent_revision || row.get::<i64, _>(1) != config_revision {
             return Err(Error::GateClosed);
         }
@@ -343,7 +361,6 @@ impl SqliteStore {
             consent_revision,
         )?;
         approval.revalidate(observed, auth, consent_revision)?;
-        tx.commit().await.map_err(storage)?;
         Ok(approval)
     }
 }

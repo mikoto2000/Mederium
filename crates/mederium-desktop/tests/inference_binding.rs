@@ -201,3 +201,104 @@ async fn agent_profile_and_frozen_turn_membership_choose_the_activity_owner() {
     assert_eq!(store.balance(IDS[0]).await.unwrap(), (10, 0, 1));
     assert_eq!(store.balance(&test_activity).await.unwrap(), (10, 0, 0));
 }
+
+#[tokio::test]
+async fn dispatch_claim_is_durable_once_only_and_recovery_never_resends_it() {
+    let (store, world, profile_id, _, _, route, activity) = binding_fixture().await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let request = test_request();
+    let prepared = store
+        .prepare_inference(&request, &owner, &route, 100)
+        .await
+        .unwrap();
+    store
+        .reserve_prepared_inference(&prepared, 100)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store
+            .claim_bound_dispatch(&request.execution_id, &route, 100)
+            .await,
+        Err(Error::GateClosed)
+    ));
+    store
+        .record_send_intent(&request.execution_id)
+        .await
+        .unwrap();
+    let claim = store
+        .claim_bound_dispatch(&request.execution_id, &route, 100)
+        .await
+        .unwrap();
+    assert_eq!(claim.execution_id(), request.execution_id);
+    assert!(matches!(
+        store
+            .claim_bound_dispatch(&request.execution_id, &route, 100)
+            .await,
+        Err(Error::AlreadySent)
+    ));
+    store.recover().await.unwrap();
+    assert!(matches!(
+        store
+            .claim_bound_dispatch(&request.execution_id, &route, 100)
+            .await,
+        Err(Error::AlreadySent)
+    ));
+    assert_eq!(
+        store
+            .reservation_state(&request.execution_id, &activity)
+            .await
+            .unwrap(),
+        "Unknown"
+    );
+    assert_eq!(store.balance(&activity).await.unwrap().2, 1);
+}
+
+#[tokio::test]
+async fn profile_and_network_are_rechecked_after_send_intent_without_releasing_unknowns() {
+    let (store, world, profile_id, mut profile, _, route, activity) = binding_fixture().await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let request = test_request();
+    let prepared = store
+        .prepare_inference(&request, &owner, &route, 100)
+        .await
+        .unwrap();
+    store
+        .reserve_prepared_inference(&prepared, 100)
+        .await
+        .unwrap();
+    store
+        .record_send_intent(&request.execution_id)
+        .await
+        .unwrap();
+    let changed = RouteSnapshot::new(
+        route.base_url(),
+        route.addresses(),
+        "different-network",
+        route.interface(),
+    )
+    .unwrap();
+    assert!(matches!(
+        store
+            .claim_bound_dispatch(&request.execution_id, &changed, 100)
+            .await,
+        Err(Error::GateClosed)
+    ));
+    profile.model_id = "edited-after-intent".into();
+    store.save_profile(profile).await.unwrap();
+    assert!(matches!(
+        store
+            .claim_bound_dispatch(&request.execution_id, &route, 100)
+            .await,
+        Err(Error::StaleBudgetSnapshot)
+    ));
+    assert_eq!(store.balance(&activity).await.unwrap().2, 1);
+    for id in &IDS[1..] {
+        assert_eq!(store.balance(id).await.unwrap().2, 3);
+    }
+}
