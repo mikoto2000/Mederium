@@ -55,3 +55,7 @@ Windowsダミー資格情報テストを明示的に実行しPASS（Local persis
 [PR #5](https://github.com/mikoto2000/Mederium/pull/5)。初回head `2b25fdd`のCIで、親Cargo workspace追加によるP0 native/tauri-securityの所属誤認と、初期commitのCargo.toml末尾空行を検出した。root workspaceのexcludeに隔離probeを明記し、不要空行を除去。両probeのlocked/offline metadataと、main基準の全PR差分whitespaceを確認し、新headでCIを再確認する。検査をskip/無効化していない。
 
 次head `edb60ef`では製品Rust全回帰/Reactと文書検証がCIでPASSし、Windows checkoutのCRLF変換によるPrettier差を検出した。.gitattributesでtextのLFを明示し、PNG等のbinaryを除外した。formatterの検査条件は緩和しない。
+
+head `6e06c62`ではDocumentation/windows-probes/windows-foundationがすべてPASS。製品のrelease最適化でも実コマンド登録のMockRuntime試験は4 PASS/1 ignored（OS dummyは別実施）だった。実release WebViewの全行列とは区別する。
+
+資格情報エラーの追加TDD: `os_result`不在のコンパイル失敗を確認後、OS errorを一律`CredentialUnavailable`へ変換する共通関数を実装。PlatformFailure/NoStorageAccess/NoEntry/BadEncoding/BadDataFormat/BadStoreFormat/TooLong/Invalid/Ambiguous/NoDefaultStore/NotSupportedByStoreの11分類へdummy sentinelを注入し、詳細が戻らないことを確認。不正revisionのdeleteもOS呼出し前に拒否。通常実行3 PASS/OS dummy 1 ignored。この注入試験は実OSをlock/拒否状態にした実測の代用ではなく、その残条件と製品gateは維持する。

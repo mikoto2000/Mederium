@@ -22,8 +22,18 @@ impl CredentialVault {
     }
     pub fn delete(&self, connection: &str, revision: i64) -> Result<(), Error> {
         ConnectionId::parse(connection)?;
+        if revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
         native_delete(connection, revision)
     }
+}
+
+#[cfg(windows)]
+fn os_result<T>(result: keyring_core::Result<T>) -> Result<T, Error> {
+    // Even encoding/validation errors may contain input bytes. Never forward
+    // their Display/Debug/source to IPC, logs or persistence.
+    result.map_err(|_| Error::CredentialUnavailable)
 }
 
 #[cfg(windows)]
@@ -33,23 +43,21 @@ fn entry(connection: &str, revision: i64) -> Result<keyring_core::Entry, Error> 
     let target = format!("Mederium.Desktop.{connection}.{revision}");
     let modifiers =
         std::collections::HashMap::from([("target", target.as_str()), ("persistence", "Local")]);
-    let store =
-        windows_native_keyring_store::Store::new().map_err(|_| Error::CredentialUnavailable)?;
+    let store = os_result(windows_native_keyring_store::Store::new())?;
     keyring_core::set_default_store(store);
-    keyring_core::Entry::new_with_modifiers("Mederium.Desktop", connection, &modifiers)
-        .map_err(|_| Error::CredentialUnavailable)
+    os_result(keyring_core::Entry::new_with_modifiers(
+        "Mederium.Desktop",
+        connection,
+        &modifiers,
+    ))
 }
 #[cfg(windows)]
 fn native_set(connection: &str, revision: i64, secret: &str) -> Result<(), Error> {
-    entry(connection, revision)?
-        .set_password(secret)
-        .map_err(|_| Error::CredentialUnavailable)
+    os_result(entry(connection, revision)?.set_password(secret))
 }
 #[cfg(windows)]
 fn native_delete(connection: &str, revision: i64) -> Result<(), Error> {
-    entry(connection, revision)?
-        .delete_credential()
-        .map_err(|_| Error::CredentialUnavailable)
+    os_result(entry(connection, revision)?.delete_credential())
 }
 #[cfg(not(windows))]
 fn native_set(_: &str, _: i64, _: &str) -> Result<(), Error> {
@@ -63,6 +71,39 @@ fn native_delete(_: &str, _: i64) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn deleting_invalid_revision_never_reaches_os_store() {
+        assert_eq!(
+            CredentialVault.delete("11111111-1111-4111-8111-111111111111", 0),
+            Err(Error::InvalidInput)
+        );
+    }
+    #[test]
+    #[cfg(windows)]
+    fn all_os_failure_details_are_discarded() {
+        use keyring_core::Error as OsError;
+        let marker = "DUMMY-SECRET-IN-OS-ERROR";
+        let platform =
+            || Box::new(std::io::Error::other(marker)) as Box<dyn std::error::Error + Send + Sync>;
+        let failures = [
+            OsError::PlatformFailure(platform()),
+            OsError::NoStorageAccess(platform()),
+            OsError::NoEntry,
+            OsError::BadEncoding(marker.as_bytes().to_vec()),
+            OsError::BadDataFormat(marker.as_bytes().to_vec(), platform()),
+            OsError::BadStoreFormat(marker.into()),
+            OsError::TooLong(marker.into(), 1),
+            OsError::Invalid(marker.into(), marker.into()),
+            OsError::Ambiguous(vec![]),
+            OsError::NoDefaultStore,
+            OsError::NotSupportedByStore(marker.into()),
+        ];
+        for failure in failures {
+            let result = os_result::<()>(Err(failure));
+            assert_eq!(result, Err(Error::CredentialUnavailable));
+            assert!(!format!("{result:?}").contains(marker));
+        }
+    }
     #[test]
     fn invalid_secret_never_reaches_os_store() {
         assert_eq!(
