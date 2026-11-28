@@ -30,7 +30,7 @@
 | V02 | LLM | PARTIAL | reqwest loopback mock | JSON/usage/model指定、実LLM0回 | provider実対応はP3 gate |
 | V03 | 会計 | PARTIAL | Python SQLite/SQLx | 並行原子予約/部分精算/債務A〜C | 製品crash行列まで有料送信禁止 |
 | V04 | IPC/WebView | PARTIAL | Windows Tauri2 | 12項目PASS、SSR安全Markdown | 製品build/bridge検査必須 |
-| V05 | scheduler | PARTIAL | fake clock | 600秒中重複なし、780秒開始 | 実sleep/排他前は自動実行不可 |
+| V05 | scheduler | PARTIAL | fake clock | max(前開始+180,前完了)、600秒完了なら600で次開始、埋合せなし | 実sleep/排他前は自動実行不可 |
 | V06 | OS/配布 | PARTIAL | Windows debug | 最小Tauri build/run | 未確認OS/配布を保証しない |
 | V07 | 依存 | PARTIAL | lock/OSV/npm | Rust3package通知、npm既知0 | Linux実行gate、NOTICE審査 |
 | V08 | 境界 | PARTIAL | Rust3crate/React SSR | domain依存0、fake交換 | 製品graph/contractをP1に追加 |
