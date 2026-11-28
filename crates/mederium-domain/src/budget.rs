@@ -4,6 +4,11 @@ use crate::Error;
 
 mod debt;
 pub use debt::{CarriedDebt, DebtAbsorption, DebtCorrection};
+mod plan;
+pub use plan::{
+    plan_inference, AccountSnapshot, BillingClass, BudgetScope, BudgetUnit, InferenceEstimate,
+    MoneyBound, PlannedReservation,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Balance {

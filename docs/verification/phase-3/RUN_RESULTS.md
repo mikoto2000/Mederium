@@ -23,3 +23,9 @@ base: `253739c5177e4e03a9fc8340e89566688600c70d`。最初にREADME・資料索�
 `CarriedDebt`未実装のE0432をRedとして確認後、旧予約の超過target・吸収allocation・未吸収を分離。仕様の2→一回控除、25→10/10/5/0、減額時の未吸収優先・最新allocation逆順refundを3 testsでGreen。根拠revisionの再適用はrefund0、同revision別値/古いrevision/期間巻戻りはConflict、負値を拒否、i64最大値も確認。domain/engine全27 tests・ClippyがPASS。
 
 この値は閉じたoriginの横断調整専用であり、同一originへの適用を拒否する。請求実績はactual、残量調整はabsorption/refundで区別し、同一期間のCを再控除する用途には使わない。台帳との原子commit、複数債務のFIFO、period一意性はまだ未接続。依存/IPC/実送信の変更なし。
+
+## 全scopeの送信計画
+
+未実装importのE0432をRed確認後、本人とapp/world日月の5口座を必須とする純粋な計画を追加。金銭（USD 10^-9整数）/token/回数、全体各scope不足、重複・欠落・単位不整合、context、period/revision、無料0上限、元気0/負残量/未吸収債務/guard、見積りoverflowを6 testsでGreen。domain/engine全33 tests・ClippyがPASS。hard-link警告回避には小さい純粋crate用targetだけincrementalを無効化した。
+
+token単価型の課金上界と固定回数料金の上界を区別し、後者はtoken上界がなくても金銭の有限予約を許す。厳格token方式はどちらでも上界が必要。価格欠落を無料へ変換せず、VerifiedNoChargeだけ料金情報なしの金銭0計画を許す。未保証token推定による無課金回数方式はcontext見積りの制限を残す。計画は口座period/revisionを固定するが、DBでの再検査・全口座atomic予約は次工程。従来mock経路の置換・ゲート解放はまだ行っていない。
