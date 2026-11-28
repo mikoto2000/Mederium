@@ -1,0 +1,203 @@
+include!("support/inference_fixture.rs");
+use mederium_desktop::response_contract::parse_chat_response;
+#[tokio::test]
+async fn profile_or_tariff_change_makes_the_whole_reservation_stale() {
+    let (store, world, profile_id, _, mut setting, route, activity) = binding_fixture().await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let request = test_request();
+    let prepared = store
+        .prepare_inference(&request, &owner, &route, 100)
+        .await
+        .unwrap();
+    setting.spec.pricing = PricingDto::FixedRequest {
+        money_per_request: "0.000000008".into(),
+        evidence: basis(),
+    };
+    store
+        .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.reserve_prepared_inference(&prepared, 100).await,
+        Err(Error::StaleBudgetSnapshot)
+    ));
+    assert_eq!(store.balance(&activity).await.unwrap().2, 0);
+    for entry in freeze(&store).await {
+        assert_eq!(store.balance(&entry.account_id).await.unwrap().2, 0);
+    }
+}
+#[tokio::test]
+async fn archived_fee_survives_unknown_recovery_new_model_tariff_and_expiry() {
+    let (store, world, profile_id, mut profile, mut setting, route, activity) =
+        binding_fixture().await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let request = test_request();
+    let prepared = store
+        .prepare_inference(&request, &owner, &route, 100)
+        .await
+        .unwrap();
+    store
+        .reserve_prepared_inference(&prepared, 100)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.reserve_prepared_inference(&prepared, 100).await,
+        Err(Error::Conflict)
+    ));
+    store
+        .record_send_intent(&request.execution_id)
+        .await
+        .unwrap();
+    store.recover().await.unwrap();
+    profile.model_id = "edited".into();
+    store.save_profile(profile).await.unwrap();
+    setting.profile_revision = 2;
+    setting.spec.pricing = PricingDto::FixedRequest {
+        money_per_request: "0.000000008".into(),
+        evidence: basis(),
+    };
+    store
+        .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.load_validated_model_contract(&setting.id, 2000).await,
+        Err(Error::GateClosed)
+    ));
+    assert_eq!(
+        store
+            .frozen_execution_pricing(&request.execution_id)
+            .await
+            .unwrap(),
+        mederium_domain::budget::Pricing::FixedRequest(3)
+    );
+    let response=parse_chat_response(br#"{"choices":[{"index":0,"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#);
+    store
+        .record_bound_inference_evidence(&request.execution_id, 1, &response, true)
+        .await
+        .unwrap();
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 1, 0));
+    for id in &IDS[1..] {
+        assert_eq!(store.balance(id).await.unwrap(), (10, 3, 0));
+    }
+    assert_eq!(
+        store
+            .execution_money_total(&request.execution_id)
+            .await
+            .unwrap(),
+        Some(3)
+    );
+}
+#[tokio::test]
+async fn new_consent_invalidates_a_prepared_execution_and_owner_purpose_cannot_be_swapped() {
+    let (store, world, profile_id, profile, _, route, activity) = binding_fixture().await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let mut request = test_request();
+    let prepared = store
+        .prepare_inference(&request, &owner, &route, 100)
+        .await
+        .unwrap();
+    let service = RouteConsentService::new();
+    let review = service
+        .review(&store, &profile.connection_id, 1, &route, 2)
+        .await
+        .unwrap();
+    service
+        .approve(
+            &store,
+            &uuid::Uuid::new_v4().to_string(),
+            &review.review_id,
+            PlaintextConsent::BodyOnly,
+            &route,
+            3,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.reserve_prepared_inference(&prepared, 100).await,
+        Err(Error::StaleBudgetSnapshot)
+    ));
+    request.purpose = Purpose::Decision;
+    assert!(matches!(
+        store.prepare_inference(&request, &owner, &route, 100).await,
+        Err(Error::InvalidInput)
+    ));
+    assert_eq!(store.balance(&activity).await.unwrap().2, 0);
+}
+
+#[tokio::test]
+async fn agent_profile_and_frozen_turn_membership_choose_the_activity_owner() {
+    use mederium_domain::turn::Lifecycle;
+    use mederium_engine::turn::{AgentInput, TurnSnapshot};
+    let (store, _, profile_id, _, _, route, test_activity) = binding_fixture().await;
+    let mut agents = store.catalog().await.unwrap().agents;
+    let first = agents[0].id.clone();
+    let other = agents[1].id.clone();
+    for agent in &mut agents[..2] {
+        agent.model_profile_id = Some(profile_id.clone());
+        store.save_agent_dto(agent.clone()).await.unwrap();
+    }
+    store
+        .set_member("join-fixture", &first, true, 0)
+        .await
+        .unwrap();
+    store
+        .save_lifecycle(Lifecycle::Running, true)
+        .await
+        .unwrap();
+    let turn = uuid::Uuid::new_v4().to_string();
+    store
+        .begin_simulation_turn(
+            &turn,
+            &TurnSnapshot {
+                world: "fictional world".into(),
+                place: "fictional place".into(),
+                agents: vec![AgentInput {
+                    id: first.clone(),
+                    name: "fixture".into(),
+                    soul: "fictional soul".into(),
+                    energy: 100,
+                    can_decide: true,
+                    can_speak: true,
+                    experiences: vec![],
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    let mut request = test_request();
+    request.purpose = Purpose::Decision;
+    let inactive = InferenceOwner::Agent {
+        agent_id: other,
+        turn_id: Some(turn.clone()),
+    };
+    assert!(matches!(
+        store
+            .prepare_inference(&request, &inactive, &route, 100)
+            .await,
+        Err(Error::GateClosed)
+    ));
+    let active = InferenceOwner::Agent {
+        agent_id: first,
+        turn_id: Some(turn),
+    };
+    let prepared = store
+        .prepare_inference(&request, &active, &route, 100)
+        .await
+        .unwrap();
+    store
+        .reserve_prepared_inference(&prepared, 100)
+        .await
+        .unwrap();
+    assert_eq!(store.balance(IDS[0]).await.unwrap(), (10, 0, 1));
+    assert_eq!(store.balance(&test_activity).await.unwrap(), (10, 0, 0));
+}

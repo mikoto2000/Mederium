@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## 実行条件と5scope予約の同一transaction保存
+
+R03/R05/R07/R08/C16/C28: 未実装module/methodのE0432/E0599をRed確認後、追加migration20で不変の実行snapshotを予約と同じwriter transactionへ保存した。nativeから取得したowner/参加turn、model/profile/connection/契約/承認/資格情報の版、料金/出力限度/prompt版/根拠と元検証時点を固定する。外部から価格/口座targetやsnapshot JSONを受け取らない。保存前に全設定・owner・停止/実行条件・時計確認状態・期間/口座revisionを再照合し、正当な変更はStaleBudgetSnapshotで全中断する。
+
+既存予約をtransaction内helperへ抽出し、財務のCAS/不変条件障害・origin保存・guardを共有した。モデル契約読取も同じread transactionへまとめた。HTTP payloadは固定した用途別promptと選択済みmodel/output parameterから生成し、全serialized bodyのbyte長で未保証推定と1 MiB上限を評価する。実行archiveはmetadataだけで、本文/認証header/キー/キーhashを保存しない。
+
+integration4とunit1で、新料金・新承認の直前変更による全H=0、同ID予約拒否、本人のprofileと凍結参加者による正しいActivity選択、非参加者の拒否、最後のarchive保存失敗で実行/予約/全口座revisionまで全rollback、保存済みsnapshotのUPDATE拒否、raw入力のarchive不在を確認した。旧Unknownはmodel/料金変更・期限切れ後も当時のコピーから料金3を復元し、4つの金銭制約は各3、請求台帳は合計12ではなく1実行3だけ、活動回数1として精算する。
+
+通常workspace261 PASS / 8 ignored、doc test・全target Clippy（警告拒否）、format・文書90/境界/PR差分検査が成功。1〜19は変更せず、一時DBだけで20を適用した。HTTP前の最終再観測/dispatch許可、接続保留と明示復旧、実driver/共通gateway/資格情報UI、release WebViewはまだ未接続。Summaryの実圧縮/coverage検証はPhase 4であり、このmetadata対応を完成済みの圧縮と扱わない。実API/実キー/有料利用は0。
+
 ## モデル契約の追記保存と設定revision CAS
 
 R03/R05/R08/C16: 未実装module E0432をRed確認後、追加migration19に契約versionとcommand receiptを分けて保存した。profile/connection/契約の3 revisionを停止中の同一transactionで照合し、契約の実数値・期限をnativeで検証する。金額表記を正規化してreceiptのinputと比較し、同ID再適用で新しい設定を巻き戻さない。契約loadも現在profile/connectionと最新契約を一つのread transactionで確認し、設定変更や期限切れでGateClosedとなる。

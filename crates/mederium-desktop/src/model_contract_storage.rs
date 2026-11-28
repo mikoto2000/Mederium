@@ -206,11 +206,20 @@ impl SqliteStore {
     ) -> Result<LoadedModelContract, Error> {
         ModelProfileId::parse(id)?;
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let profile = profile_in(&mut tx, id).await?;
-        let row=sqlx::query("SELECT revision,profile_revision,connection_revision,spec_json FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        let loaded = Self::load_validated_model_contract_in(&mut tx, id, now_ms).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(loaded)
+    }
+    pub(crate) async fn load_validated_model_contract_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        now_ms: i64,
+    ) -> Result<LoadedModelContract, Error> {
+        let profile = profile_in(tx, id).await?;
+        let row=sqlx::query("SELECT revision,profile_revision,connection_revision,spec_json FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1").bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         let connection_revision: i64 = row.get(2);
         if row.get::<i64, _>(1) != profile.revision
-            || connection_revision_in(&mut tx, &profile.connection_id).await? != connection_revision
+            || connection_revision_in(tx, &profile.connection_id).await? != connection_revision
         {
             return Err(Error::GateClosed);
         }
@@ -222,7 +231,6 @@ impl SqliteStore {
             connection_revision,
             contract,
         };
-        tx.commit().await.map_err(storage)?;
         Ok(loaded)
     }
 }

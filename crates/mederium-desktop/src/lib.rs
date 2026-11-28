@@ -17,6 +17,7 @@ mod credential_lease;
 pub mod credentials;
 pub mod dispatch_permit;
 pub mod driver;
+pub mod inference_binding;
 pub mod inference_evidence;
 pub mod management;
 pub mod model_contract;

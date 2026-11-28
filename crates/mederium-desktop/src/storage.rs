@@ -144,6 +144,7 @@ impl SqliteStore {
             include_str!("../migrations/0017_credential_operations.sql"),
             include_str!("../migrations/0018_route_consents.sql"),
             include_str!("../migrations/0019_model_contracts.sql"),
+            include_str!("../migrations/0020_inference_bindings.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -242,6 +243,16 @@ impl SqliteStore {
         turn: Option<&str>,
         frozen: Option<&[mederium_domain::budget::PlannedReservation]>,
     ) -> Result<(), Error> {
+        Self::validate_reservation_amounts(id, amounts)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        Self::reserve_scoped_in(&mut tx, id, amounts, turn, frozen).await?;
+        tx.commit().await.map_err(storage)
+    }
+    fn validate_reservation_amounts(id: &str, amounts: &[(&str, i64)]) -> Result<(), Error> {
         let ids: BTreeSet<_> = amounts.iter().map(|(a, _)| a).collect();
         if id.is_empty()
             || amounts.is_empty()
@@ -250,33 +261,38 @@ impl SqliteStore {
         {
             return Err(Error::InvalidInput);
         }
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        Self::check_guard(&mut tx).await?;
+        Ok(())
+    }
+    pub(crate) async fn reserve_scoped_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        amounts: &[(&str, i64)],
+        turn: Option<&str>,
+        frozen: Option<&[mederium_domain::budget::PlannedReservation]>,
+    ) -> Result<(), Error> {
+        Self::validate_reservation_amounts(id, amounts)?;
+        Self::check_guard(tx).await?;
         let exists: i64 = sqlx::query_scalar("SELECT count(*) FROM executions WHERE id=?")
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
         if exists != 0 {
             return Err(Error::Conflict);
         }
         if let Some(plan) = frozen {
-            Self::check_budget_bindings_in(&mut tx, plan).await?;
+            Self::check_budget_bindings_in(tx, plan).await?;
         }
         sqlx::query("INSERT INTO executions(id,transport_status) VALUES(?,'NotSent')")
             .bind(id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         if let Some(turn) = turn {
             sqlx::query("INSERT INTO simulation_executions VALUES(?,?)")
                 .bind(id)
                 .bind(turn)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
         }
@@ -286,14 +302,14 @@ impl SqliteStore {
                     "SELECT count(*) FROM budget_account_definitions WHERE account_id=?",
                 )
                 .bind(account)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(storage)?;
                 if defined > 0 {
                     return Err(Error::GateClosed);
                 }
             }
-            let current = Self::current_period_in(&mut tx, account).await?;
+            let current = Self::current_period_in(tx, account).await?;
             if let Some(plan) = frozen {
                 let expected = plan
                     .iter()
@@ -305,7 +321,7 @@ impl SqliteStore {
                     return Err(Error::StaleBudgetSnapshot);
                 }
             }
-            if Self::unpaid_debt_in(&mut tx, account).await? > 0 {
+            if Self::unpaid_debt_in(tx, account).await? > 0 {
                 return Err(Error::AccountingReviewRequired);
             }
             if current.balance.available()? < *amount {
@@ -317,20 +333,20 @@ impl SqliteStore {
             }
             let held: i64 = sqlx::query_scalar("SELECT held FROM budget_accounts WHERE id=?")
                 .bind(account)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(storage)?;
             let new_held = held.checked_add(*amount).ok_or(Error::Overflow)?;
             sqlx::query("UPDATE budget_accounts SET held=?,revision=revision+1 WHERE id=?")
                 .bind(new_held)
                 .bind(account)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
             sqlx::query("INSERT INTO reservations(execution_id,account_id,reserved_amount,held_remaining,state) VALUES(?,?,?,?,'Held')")
-                .bind(id).bind(account).bind(amount).bind(amount).execute(&mut *tx).await.map_err(storage)?;
+                .bind(id).bind(account).bind(amount).bind(amount).execute(&mut **tx).await.map_err(storage)?;
         }
-        tx.commit().await.map_err(storage)
+        Ok(())
     }
     pub async fn balance(&self, id: &str) -> Result<(i64, i64, i64), Error> {
         sqlx::query_as("SELECT grant_total,consumed,held FROM budget_accounts WHERE id=?")

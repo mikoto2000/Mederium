@@ -252,7 +252,7 @@ impl SqliteStore {
         })
     }
 
-    async fn owned_scopes_in(
+    pub(crate) async fn owned_scopes_in(
         tx: &mut Transaction<'_, Sqlite>,
         world: &str,
         agent: Option<&str>,
