@@ -1,5 +1,17 @@
 # Phase 3 実行記録（作業中）
 
+## 接続確認の専用排他leaseとpower/経路permit
+
+R03/R07/R08/C16/C28: 未実装begin/operation fieldのE0599/E0609と、接続確認中表示のSSR失敗をRed確認。世界停止中の非simulation操作に専用leaseを設け、モデル/経路/管理編集・二重開始・新turn・時計承認をnativeで拒否する。取消しても処理が終わるまでleaseを保持し、dropで確実に解放する。power/終了で同期無効化し、復帰や次leaseで古いpermitを復活させない。確認中は時計異常の監視を続け、管理queueの適用だけ止める。
+
+承認済み新ID復旧のnative入口は、このleaseとWindows network notificationの両permitを共通gatewayへ渡す。開始前失敗では未送信の新予約だけを解放し、旧Unknownを残す。DB/不変条件・進捗保存失敗はdriverをfail closedにする。HTTP待機中にactor lockを保持せず、接続確認が終わるまで終了待機も完了扱いにしない。公開HTTP/復旧IPCはまだ追加していない。
+
+新規driver2 testsで排他・取消後保持・power復帰/次leaseでの旧許可無効化と、拒否した開始command IDの後日replayでも開始しないことを確認。UI21 tests/buildが成功。driver21・通常workspace289 PASS / 8 ignored、doc test・通常/GUI全target Clippy（警告拒否）、実IPC registry test・文書90/境界/format/差分検査が成功。新依存なし、製品実API/実キー/有料利用は0。
+
+### 直近CIの状態
+
+head dcdbd5dまではProduct/Documentationとも成功。後続3a3392dの[Product](https://github.com/mikoto2000/Mederium/actions/runs/46187237760)・[Documentation](https://github.com/mikoto2000/Mederium/actions/runs/46187237790)は全jobが約4秒・steps空で失敗し、ログ取得もBlobNotFound。テスト開始前の失敗として扱い、ローカル成功をCI成功へ置換しない。注記APIはコネクタ対象外で、非ログインbrowserからprivate repoの注記は読めず、原因は利用者から、private repositoryのGitHub Actions無料枠枯渇と確認された。アカウント/支払設定は変更せず、CIを未完了として維持する。
+
 ## モデル能力・料金の停止中編集UIと実IPC
 
 R03/R05/R07/C16/C28: 新component未実装のmodule-not-foundと実command registryのCommand not foundをRed確認後、能力/API形式/出力parameter・確認元/日時/期限・無課金/固定/従量料金・未検証UTF-8見積りを画面から編集する導線を追加した。料金未確認を無課金へ変換せず、固定料金はエラーを含む応答ごとの契約に限定と表示する。上限保証のない見積りで厳密token/従量課金を開放しない。
@@ -399,3 +411,5 @@ R05/R11/C25: 容量変更メソッドのE0599、全体DTO/Change variantのE0432
 native integration3 testsで4scope一回適用/receipt冪等、独立worldを保つapp更新/現在Gの未承認変更なし、pending FIFOと注入時計なしの初期期間作成拒否を確認。unit2 testsで4口座目の保存失敗による全限度・リンク状態・適用revisionのrollback、i64最大値のJSON文字列/保存数量の一致を確認した。actorはClock portからUTCを渡し、ストレージがOS時計を直接読まない。
 
 最終回帰 **140 PASS / 3 ignored**、doc test・通常feature全target Clippy成功。format・文書/境界検査を確認する。これはRust管理経路の検証で、公開IPC・フォーム・停止中の単位切替・自動補充・clock/TZ変更・G1/G3/実LLMは未完了。実用定義head `64d6ca024a45edb291e9b0c499cf3140ead98ad7`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46144880107)・[文書/Windows probe CI](https://github.com/mikoto2000/Mederium/actions/runs/46144880082)も全成功。後続local変更のCIと区別する。
+
+利用者は2026-11-29、無料枠枯渇に対応してworkflowの一時停止と、実装完了・レビュー・ローカルCI一式の合格を条件とする通常マージを明示許可した。hosted CI未実行を成功に置換せず、この利用者指定のマージ条件として扱う。workflow停止のnative Firefox操作は環境のURL制御未対応で停止され、無効化は未実施。未停止の状態で新たなpushは行わず、この単位はlocal commitに保存する。Phase 3のLive/公開HTTP・資格情報/実WebView・不明実績照合等の残件を完了するまでPRをマージしない。

@@ -15,7 +15,8 @@ impl Driver {
         if power.suspended || power.closing {
             return Err(Error::GateClosed);
         }
-        if state.active.is_some()
+        if self.operations.is_busy()
+            || state.active.is_some()
             || state.scheduler.run_intent()
             || !matches!(
                 state.scheduler.lifecycle(),

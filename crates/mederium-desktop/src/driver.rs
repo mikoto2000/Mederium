@@ -1,5 +1,7 @@
 //! A single native world driver. Locks cover state/DB steps, never LLM waits.
 mod contracts;
+mod operations;
+use operations::OperationSlot;
 mod demo;
 #[cfg(all(test, windows))]
 mod hardware;
@@ -86,6 +88,7 @@ pub struct Driver {
     permit_epoch: AtomicU64,
     dispatch_signal: Arc<PermitSignal>,
     route_consents: crate::route_consents::RouteConsentService,
+    operations: Arc<OperationSlot>,
 }
 /// Captures one lifecycle generation. Resume can issue a fresh permit but can
 /// never make an older one valid again. Power state is checked on every poll.
@@ -120,6 +123,7 @@ pub struct AgentView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub connection_operation_active: bool,
     pub model_contracts: Vec<crate::model_contract_storage::ModelContractSettingDto>,
     pub editing_budget_timezone: Option<crate::budget_timezone::BudgetTimezoneDto>,
     pub budget_calendar: BudgetCalendarView,
@@ -250,6 +254,7 @@ impl Driver {
             permit_epoch: AtomicU64::new(0),
             dispatch_signal: Arc::new(PermitSignal::new()),
             route_consents: crate::route_consents::RouteConsentService::new(),
+            operations: Arc::new(OperationSlot::new()),
         })
     }
     pub async fn with_datastore_lock(
@@ -322,7 +327,7 @@ impl Driver {
         self.power.borrow().closing
     }
     pub async fn wait_idle(&self) {
-        while self.state.lock().await.active.is_some() {
+        while self.state.lock().await.active.is_some() || self.operations.is_busy() {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     }
@@ -348,6 +353,7 @@ impl Driver {
         }
     }
     fn revoke_dispatch(&self) {
+        self.operations.cancel();
         self.permit_epoch.store(0, Ordering::SeqCst);
         self.dispatch_signal.close();
     }
@@ -394,7 +400,10 @@ impl Driver {
                 .save_lifecycle(state.scheduler.lifecycle(), false)
                 .await?;
         }
-        if state.active.is_some() || state.scheduler.lifecycle() == Lifecycle::Error {
+        if state.active.is_some()
+            || self.operations.is_busy()
+            || state.scheduler.lifecycle() == Lifecycle::Error
+        {
             return Ok(());
         }
         let pending: i64 =
@@ -448,6 +457,9 @@ impl Driver {
     ) -> Result<(), Error> {
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
+        if self.operations.is_busy() {
+            return Err(Error::Conflict);
+        }
         state
             .store
             .accept_management(id, change, accepted, applied)
@@ -456,7 +468,7 @@ impl Driver {
     }
     pub async fn load_samples(&self) -> Result<(), Error> {
         let mut state = self.state.lock().await;
-        if state.active.is_some() {
+        if state.active.is_some() || self.operations.is_busy() {
             return Err(Error::Conflict);
         }
         state.store.load_samples().await?;
@@ -482,6 +494,13 @@ impl Driver {
             } else {
                 Err(Error::Conflict)
             };
+        }
+        if self.operations.is_busy() {
+            state
+                .store
+                .save_control(id, &action_name, Err(Error::Conflict), &state.scheduler)
+                .await?;
+            return Err(Error::Conflict);
         }
         if matches!(action, Control::Pause | Control::Stop) {
             self.revoke_dispatch();
@@ -520,6 +539,9 @@ impl Driver {
     ) -> Result<(), Error> {
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
+        if self.operations.is_busy() {
+            return Err(Error::Conflict);
+        }
         let p = *self.power.borrow();
         if p.suspended || p.closing {
             return Err(Error::GateClosed);
@@ -573,7 +595,7 @@ impl Driver {
         let targets = state.store.management_targets().await?;
         let mut budgets = state.store.budget_overview().await?;
         let budget_power = *self.power.borrow();
-        if budget_power.suspended || budget_power.closing {
+        if budget_power.suspended || budget_power.closing || self.operations.is_busy() {
             budgets.can_configure = false;
         }
         let mut editing_global_budget = budgets.global.clone();
@@ -692,7 +714,8 @@ impl Driver {
         ]
         .into_iter()
         .filter(|action| {
-            plan_control(&state, *action, eligibility, self.clock.monotonic_millis()).is_ok()
+            !self.operations.is_busy()
+                && plan_control(&state, *action, eligibility, self.clock.monotonic_millis()).is_ok()
         })
         .collect();
         let calendar = state.store.budget_calendar_status().await?;
@@ -725,8 +748,10 @@ impl Driver {
         } else {
             preview_error
         };
-        let can_confirm = calendar.review.is_some() && cannot_confirm.is_none();
+        let can_confirm =
+            calendar.review.is_some() && cannot_confirm.is_none() && !self.operations.is_busy();
         Ok(DriverSnapshot {
+            connection_operation_active: self.operations.is_busy(),
             model_contracts,
             editing_budget_timezone,
             budget_calendar: BudgetCalendarView {
@@ -799,6 +824,7 @@ impl Driver {
             self.observe_power(&mut state).await?;
             self.boundary(&mut state).await?;
             if !self.authorized()
+                || self.operations.is_busy()
                 || state.active.is_some()
                 || !state.scheduler.begin(self.clock.monotonic_millis())?
             {
@@ -1315,6 +1341,50 @@ mod tests {
         (Arc::new(driver), id)
     }
 
+    #[tokio::test]
+    async fn connection_operation_owns_exclusion_until_finish_and_power_never_revives_its_permit() {
+        let (driver, _) = fixture().await;
+        let operation = driver.begin_connection_operation().await.unwrap();
+        assert!(operation.permit.is_current());
+        assert!(matches!(
+            driver.begin_connection_operation().await,
+            Err(Error::Conflict)
+        ));
+        assert_eq!(driver.load_samples().await, Err(Error::Conflict));
+        assert_eq!(
+            driver.control("while-connection-test", Control::Step).await,
+            Err(Error::Conflict)
+        );
+        let snapshot = driver.snapshot().await.unwrap();
+        assert!(snapshot.connection_operation_active);
+        assert!(snapshot.allowed_controls.is_empty());
+        driver.notify_power(PowerEvent::Suspend);
+        driver.notify_power(PowerEvent::Resume);
+        assert!(!operation.permit.is_current());
+        assert!(driver.operations.is_busy());
+        drop(operation);
+        assert!(!driver.operations.is_busy());
+        assert_eq!(
+            driver.control("while-connection-test", Control::Step).await,
+            Err(Error::Conflict)
+        );
+        assert!(driver.begin_connection_operation().await.is_ok());
+    }
+    #[tokio::test]
+    async fn cancelling_a_connection_operation_keeps_exclusion_until_lease_drop() {
+        let (driver, _) = fixture().await;
+        let operation = driver.begin_connection_operation().await.unwrap();
+        driver.cancel_connection_operation();
+        assert!(!operation.permit.is_current());
+        assert!(driver.operations.is_busy());
+        assert!(matches!(
+            driver.begin_connection_operation().await,
+            Err(Error::Conflict)
+        ));
+        drop(operation);
+        let next = driver.begin_connection_operation().await.unwrap();
+        assert!(next.permit.is_current());
+    }
     #[tokio::test]
     async fn lifecycle_dispatch_permits_never_revive_after_pause_or_power() {
         use crate::dispatch_permit::DispatchPermit;

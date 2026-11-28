@@ -70,7 +70,8 @@ export function App({
 }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const [tab, setTab] = useState<Tab>("観察");
-  const [busy, setBusy] = useState(false);
+  const [commandBusy, setBusy] = useState(false);
+  const busy = commandBusy || !!snapshot?.connectionOperationActive;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const requestSequence = useRef(0);
@@ -143,6 +144,9 @@ export function App({
         ))}
       </nav>
       <main>
+        {snapshot?.connectionOperationActive && (
+          <p role="status">接続確認中です。完了まで設定を変更できません。</p>
+        )}
         <div className="safety">
           <strong>実LLM・APIキー保管は未解放</strong>
           <span>

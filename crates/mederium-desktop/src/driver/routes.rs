@@ -29,7 +29,8 @@ impl Driver {
         if !matches!(
             state.scheduler.lifecycle(),
             Lifecycle::Stopped | Lifecycle::Paused
-        ) || state.scheduler.run_intent()
+        ) || self.operations.is_busy()
+            || state.scheduler.run_intent()
             || state.active.is_some()
         {
             return Err(Error::Conflict);

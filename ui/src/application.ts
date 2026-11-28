@@ -210,6 +210,7 @@ export type SimulationSnapshot = {
   }[];
 };
 export type Snapshot = {
+  connectionOperationActive?: boolean;
   modelContracts?: ModelContractSetting[];
   editingBudgetTimezone?: BudgetTimezone | null;
   budgetCalendar?: BudgetCalendar;
