@@ -1,0 +1,109 @@
+"""Validate design documents without application dependencies or network calls."""
+
+from pathlib import Path
+import re
+import sys
+from urllib.parse import unquote
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ERRORS = []
+
+
+def check(condition, message):
+    if not condition:
+        ERRORS.append(message)
+
+
+def read(name):
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+files = [ROOT / "AGENTS.md", ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md")),
+         *sorted((ROOT / "examples").rglob("*.md"))]
+for path in files:
+    text = path.read_text(encoding="utf-8")
+    label = path.relative_to(ROOT).as_posix()
+    check(text.count("```") % 2 == 0, f"{label}: unmatched code fence")
+    for target in re.findall(r"\]\(([^)]+)\)", text):
+        target = target.strip("<>")
+        if re.match(r"[a-zA-Z][\w+.-]*:|#", target):
+            continue
+        target = unquote(target.split("#", 1)[0])
+        check((path.parent / target).exists(), f"{label}: missing link {target}")
+    # Check Markdown table shape, ignoring pipes inside inline-code spans.
+    widths = None
+    fenced = False
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("```"):
+            fenced = not fenced
+        if not fenced and line.startswith("|"):
+            cleaned = re.sub(r"`[^`]*`", "CODE", line)
+            width = len(re.findall(r"(?<!\\)\|", cleaned)) - 1
+            if widths is None:
+                widths = width
+            check(width == widths, f"{label}:{number}: table columns {width} != {widths}")
+        else:
+            widths = None
+
+requirements = read("docs/product/REQUIREMENTS.md")
+acceptance = read("docs/quality/ACCEPTANCE_CRITERIA.md")
+trace = read("docs/quality/REQUIREMENTS_TRACEABILITY.md")
+for number in range(1, 14):
+    requirement, criterion = f"R{number:02}", f"AC{number:02}"
+    check(f"| {requirement} |" in requirements, f"missing requirement {requirement}")
+    check(f"| {criterion} | {requirement} |" in acceptance, f"missing acceptance {criterion}")
+    check(f"| {requirement} | {criterion} |" in trace, f"missing trace {requirement}")
+for number, criterion in [(1, "AC14"), (2, "AC15")]:
+    requirement = f"NFR{number:02}"
+    check(f"| {requirement} |" in requirements, f"missing {requirement}")
+    check(f"| {criterion} | {requirement} |" in acceptance, f"missing {criterion}")
+    check(f"| {requirement} | {criterion} |" in trace, f"missing trace {requirement}")
+
+html = read("docs/ui/wireframes/index.html")
+screens = re.findall(r'<main id="([OMID]\d{2})"', html)
+screen_list = read("docs/ui/SCREEN_LIST.md")
+ui = read("docs/ui/UI_SPECIFICATION.md")
+check(len(screens) == len(set(screens)) == 26, "expected 26 unique wireframe IDs")
+pngs = {p.stem for p in (ROOT / "docs/ui/wireframes/screenshots").glob("*.png")}
+check(pngs == set(screens), "PNG/wireframe IDs differ")
+for screen in screens:
+    check(f"| {screen} |" in screen_list, f"missing screen-list entry {screen}")
+    check(f"| {screen} |" in ui, f"missing UI detail row {screen}")
+for target in re.findall(r'data-go="([OMID]\d{2})"', html):
+    check(target in screens, f"unknown wireframe navigation target {target}")
+
+issues = read("docs/product/OPEN_ISSUES.md")
+for number in range(1, 31):
+    check(f"| Q{number:02} |" in issues, f"missing Q{number:02}")
+verification = read("docs/verification/PHASE_0_PLAN.md")
+for prefix, count in [("V", 9), ("F", 6)]:
+    for number in range(1, count + 1):
+        check(f"| {prefix}{number:02} |" in verification, f"missing {prefix}{number:02}")
+
+expected = [
+    "design/ARCHITECTURE.md", "design/DATA_MODEL.md", "design/LLM_INTEGRATION.md",
+    "design/PROMPT_SPECIFICATION.md", "design/ERROR_HANDLING.md", "design/EXPORT_FORMAT.md",
+    "design/SECURITY.md", "simulation/STATE_TRANSITIONS.md", "simulation/EVENT_CATALOG.md",
+    "simulation/BUDGET_ACCOUNTING.md", "simulation/MEMORY_MANAGEMENT.md",
+    "ui/UI_SPECIFICATION.md", "quality/TEST_PLAN.md", "quality/REQUIREMENTS_TRACEABILITY.md",
+    "development/IMPLEMENTATION_PLAN.md", "development/DEPENDENCY_POLICY.md",
+    "development/RELEASE_PLAN.md", "verification/PHASE_0_PLAN.md",
+    "adr/0009-platform-independence.md",
+]
+for name in expected:
+    check((ROOT / "docs" / name).is_file(), f"missing deliverable {name}")
+for name in ["README.md", "docs/product/PROPOSAL.md", "docs/ui/UI_SPECIFICATION.md",
+             "docs/ui/wireframes/index.html"]:
+    content = read(name)
+    check("壁になって推しを愛でる。" in content, f"{name}: missing current copy")
+    check("壁になって推しを眺める。" not in content, f"{name}: stale copy")
+for forbidden in ["src-tauri", "Cargo.toml", "package.json"]:
+    check(not (ROOT / forbidden).exists(), f"application scaffold outside current scope: {forbidden}")
+
+if ERRORS:
+    print("FAIL\n" + "\n".join(ERRORS))
+    sys.exit(1)
+print(f"PASS: {len(files)} Markdown files; 15 requirement/acceptance pairs; "
+      "26 screens/PNGs; 30 issues; 9 MVP probes/6 future investigations; "
+      "19 deliverables; links/tables/fences/copy/scope.")

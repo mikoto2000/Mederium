@@ -43,4 +43,20 @@
 
 推奨一次対象は Windows 11 x64、macOS Apple Silicon、Linux Ubuntu LTS x64。macOS Intel / Windows ARM64 / Linux ARM64はQ03で別判定。OS最小版・WebView/runtime版・CPU・store実装・installer署名状態を結果に必須記録。Windows Credential Manager、macOS Keychain、Linux Secret Serviceのロック/未提供/拒否と明示メモリ保持、実sleep/wake、2プロセス、disk full、非ASCII保存先を各OSで確認する。
 
-結果の保存先は `verification/phase-N/` を実装時に作る。各結果に要件/AC/ケースID、commit、OS/版、コマンド、期待/実測、Red/Green、未検証、セキュリティ所見を付ける。実APIはプロバイダー/モデル/用途/最大金額/最大回数/期限が明示承認されるまで実施しない。
+結果の保存先は `docs/verification/phase-N/` を実装時に作る。各結果に要件/AC/ケースID、commit、OS/版、コマンド、期待/実測、Red/Green、未検証、セキュリティ所見を付ける。実APIはプロバイダー/モデル/用途/最大金額/最大回数/期限が明示承認されるまで実施しない。
+
+## 改訂追加: 依存境界と利用開始
+
+| ID | 層 | 判定 |
+|---|---|---|
+| T12 | architecture/contract | domain/engineの公開型・依存graphとfeaturesのimportを検査。native型に依存せずfake ports/serviceでも同じ規則を利用。WASM buildはMVP条件にしない |
+
+| ケース | 手順・期待結果 |
+|---|---|
+| C13 | componentからTauri moduleの直接importを禁止。native driverにTokio/reqwest/SQLx/OS型を限定、fakeで予算/抽選/記憶の同じdomain関数を評価（AC14） |
+| C14 | サンプル選択→接続/モデル/予算確認→O01開始。全Markdown手書き/cloud/account/高度設定不要、費用承認前推論0、180/100/20を維持（AC15） |
+| C15 | portable recordをDB dumpなしでcodec往復し、未知版拒否、全種のAPI/OAuth/storage秘密sentinel/credential_ref/pathを出力しない（AC14） |
+
+Phase 0の方法/合否/安全ゲートは[専用計画](../verification/PHASE_0_PLAN.md)。F01〜F06/S10〜S13は将来候補でMVPの実装試験ではない。PNG全26枚は配置の資料確認を実施し、利用者指示で再生成しない。HTMLとPNGの版差はwireframes/READMEへ記録する。文書変更はリンク/ID/表/図/正本参照を検証し、アプリのRed/Green実績へ換算しない。
+
+文書CIは `python scripts/check_docs.py` を課金API/アプリ依存なしで実行し、PRとmainの対象SHAに対する結果を確認する。checkout Actionは固定SHA、contents:read、secrets不要。アプリCI/OS検証の代替にしない。
