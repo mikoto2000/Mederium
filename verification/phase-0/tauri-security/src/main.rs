@@ -30,8 +30,10 @@ fn main() {
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("probe-navigation")
                 .on_navigation(|_, url| {
-                    let allowed =
-                        url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost");
+                    let allowed = (url.scheme() == "tauri"
+                        && url.host_str() == Some("localhost")
+                        && url.port().is_none())
+                        || url.origin().ascii_serialization() == "http://tauri.localhost";
                     if !allowed {
                         DENIED_NAVIGATIONS.fetch_add(1, Ordering::SeqCst);
                     }
