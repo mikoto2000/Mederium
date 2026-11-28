@@ -143,6 +143,7 @@ impl SqliteStore {
             include_str!("../migrations/0016_inference_evidence.sql"),
             include_str!("../migrations/0017_credential_operations.sql"),
             include_str!("../migrations/0018_route_consents.sql"),
+            include_str!("../migrations/0019_model_contracts.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);

@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## モデル契約の追記保存と設定revision CAS
+
+R03/R05/R08/C16: 未実装module E0432をRed確認後、追加migration19に契約versionとcommand receiptを分けて保存した。profile/connection/契約の3 revisionを停止中の同一transactionで照合し、契約の実数値・期限をnativeで検証する。金額表記を正規化してreceiptのinputと比較し、同ID再適用で新しい設定を巻き戻さない。契約loadも現在profile/connectionと最新契約を一つのread transactionで確認し、設定変更や期限切れでGateClosedとなる。
+
+integration3とunit1で契約1→2後の旧fee copy保持、期限切れ後の旧receiptのmetadata再取得/再有効化なし、設定変更による利用不可、並行更新の一件だけ成功、実行中/未完了send intentの更新拒否、receipt失敗時のversion全rollbackを確認した。通常workspace256 PASS / 8 ignored、doc test・全target Clippy（警告拒否）、format・文書90/境界/PR差分検査が成功。source/金額/確認時点/revisionだけを保存し、キーやprompt本文は含めない。既存1〜18は変更せず、一時DB以外へは適用しない。
+
+これはモデル設定のCASで、5scope予約と同一transactionで行う実行binding、過去実行用の不変profile/purpose/料金snapshot、共通gateway/設定UIはまだ未接続。新たな契約保存を実API試験の許可とは扱わない。
+
 ## モデル・料金の根拠と未保証推定のnative契約
 
 R03/R05/R08/AC16/C16: 未実装module E0432をRed確認後、nativeのModelContractDtoと所有コピーのValidatedModelContractを追加した。Chat Completionsの明示adapter/出力上限parameter、能力・見積り・料金の各source/確認時点/期限を別々に検証する。Manual/DocVerifiedは設定の検証区分として保持し、モデル実測済みとは扱わない。Unknown価格・期限切れ・未来確認・billing classと価格種別の矛盾は利用不可。認証なし/LAN/金額欠落から無料を推定しない。
