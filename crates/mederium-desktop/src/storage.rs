@@ -132,6 +132,7 @@ impl SqliteStore {
             include_str!("../migrations/0005_management.sql"),
             include_str!("../migrations/0006_controls.sql"),
             include_str!("../migrations/0007_budget_periods.sql"),
+            include_str!("../migrations/0008_budget_debt.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -251,6 +252,9 @@ impl SqliteStore {
                 .map_err(storage)?;
         }
         for (account, amount) in amounts {
+            if Self::unpaid_debt_in(&mut tx, account).await? > 0 {
+                return Err(Error::AccountingReviewRequired);
+            }
             let current = Self::current_period_in(&mut tx, account).await?;
             if current.balance.available()? < *amount {
                 return Err(Error::BudgetInsufficient);
@@ -308,7 +312,7 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let r = sqlx::query("SELECT r.state,r.settlement_revision,r.accounted_total,r.held_remaining,p.consumed,p.held,e.transport_status,rp.origin_sequence,c.current_sequence,r.reserved_amount FROM reservations r JOIN reservation_periods rp USING(execution_id,account_id) JOIN budget_periods p ON p.account_id=r.account_id AND p.sequence=rp.origin_sequence JOIN budget_account_periods c ON c.account_id=r.account_id JOIN executions e ON e.id=r.execution_id WHERE r.execution_id=? AND r.account_id=?")
+        let r = sqlx::query("SELECT r.state,r.settlement_revision,r.accounted_total,r.held_remaining,p.consumed,p.held,e.transport_status,rp.origin_sequence,c.current_sequence,r.reserved_amount,rp.origin_coverage FROM reservations r JOIN reservation_periods rp USING(execution_id,account_id) JOIN budget_periods p ON p.account_id=r.account_id AND p.sequence=rp.origin_sequence JOIN budget_account_periods c ON c.account_id=r.account_id JOIN executions e ON e.id=r.execution_id WHERE r.execution_id=? AND r.account_id=?")
             .bind(id).bind(account).fetch_one(&mut *tx).await.map_err(storage)?;
         let old_revision: i64 = r.get(1);
         let accounted: i64 = r.get(2);
@@ -325,11 +329,15 @@ impl SqliteStore {
         }
         let origin: i64 = r.get(7);
         let current: i64 = r.get(8);
-        // Cross-period overage remains closed until debt events/effects are
-        // integrated. Never release its hold while losing an unpaid excess.
-        if origin != current && target > r.get::<i64, _>(9) {
-            return Err(Error::GateClosed);
-        }
+        let seed = crate::budget_debt::DebtSeed {
+            execution: id.into(),
+            account: account.into(),
+            origin,
+            reserved: r.get(9),
+            actual: accounted,
+            coverage: r.get(10),
+            revision: old_revision,
+        };
         let reservation_hold: i64 = r.get(3);
         let plan = settlement(r.get(4), r.get(5), reservation_hold, accounted, target)?;
         if origin == current {
@@ -367,6 +375,19 @@ impl SqliteStore {
         if n.rows_affected() != 1 {
             return Err(Error::Conflict);
         }
+        if origin != current {
+            Self::settle_late_debt_in(&mut tx, &seed, target, revision, current).await?;
+        } else {
+            let revised = mederium_domain::budget::OriginOverage::new(
+                seed.reserved,
+                seed.actual,
+                seed.coverage,
+            )?
+            .revise(target)?;
+            Self::write_origin_coverage_in(&mut tx, &seed, revised.covered(), revision).await?;
+        }
+        Self::absorb_budget_debt_in(&mut tx, account).await?;
+        Self::fund_current_origin_in(&mut tx, account).await?;
         tx.commit().await.map_err(storage)
     }
     pub async fn recover(&self) -> Result<(), Error> {

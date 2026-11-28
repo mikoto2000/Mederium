@@ -16,7 +16,8 @@
 - active-period互換投影とorigin-periodを分離。SQL triggerは投影コピーと差分記録のみで、補充・精算の判断はdomain/applicationに置く。
 - 送信意図のない予約だけを元期間から解放する。旧Unknownを新期間へ移動したり、期間更新だけで解除したりしない。
 - 新規期間・pointer・付与・差分journal・command receiptは同じtransactionで保存する。期間切替の公開IPCは追加していない。
-- 現時点では負残量の期間更新と旧期間の超過精算を閉じている。債務台帳・並行訂正・照合経路の実装/回帰後に置換する。
+- migration8で期間切替前にorigin coverage/未払いを記録し、旧超過・吸収・訂正/返金を同じtransactionへ統合。未吸収債務が残る口座は無料を含め新規予約を止める。既知usageを債務effectと二重に請求集計しない。
+- 債務effect保存失敗の注入、別接続の同時精算・古い訂正revision、commit後の実process強制終了と再起動を確認。一般のOS強制終了の全タイミングや製品実送信の合格をこのDB試験だけで主張しない。
 
 ## 以後の必須確認
 

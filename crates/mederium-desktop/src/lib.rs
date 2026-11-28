@@ -2,6 +2,7 @@
 #[cfg(feature = "desktop-shell")]
 mod application;
 pub mod budget_calendar;
+mod budget_debt;
 pub mod budget_periods;
 pub mod catalog;
 pub mod credentials;

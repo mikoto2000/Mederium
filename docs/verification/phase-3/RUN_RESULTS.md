@@ -51,3 +51,13 @@ coverage計算はCに既に含まれる実績を再控除しない。元の負�
 途中のfixtureコンパイルで`&&str`がSQLxの静的SQL型に合わず、`iter().copied()`へ修正した。安全検査を迂回するAssertSqlSafeは導入していない。その後の実行中にsourceを更新したためdoc testで旧buildとの版不整合が起きた実行は不合格として扱い、変更を止めて再実行。最終はworkspace **98 PASS / 3 ignored**（doc testも成功）、全target通常feature Clippy（警告拒否）、format、文書90/境界検査PASS。incremental copy warningによる遅延を避け、共有targetを保持したままworkspace crateのincrementalだけ無効化して検証した。
 
 適用済み1〜6はmainと同一bytes/LFを別途照合。7は一時DBで検証し、実アプリDBは未更新。既存連続mock/保存/部分精算/並行精算/実process crash・lockも回帰成功。現在の期間保存APIは承認済み境界の内部永続化だけで、時計異常承認・timezone変更・自動補充・全scope設定は未接続。負残量rolloverと旧期間の予約超過targetは暫定的に拒否し、次の債務台帳統合までholdを保持する。[セキュリティ自己レビュー](SECURITY_REVIEW.md)を追加。P3全完了・G1/G3達成・実API利用はまだ未実施。
+
+## 債務台帳の統合
+
+直前の暫定拒否を5件の失敗テスト（旧超過GateClosed/現在負残量BudgetInsufficient）でRed確認後、追加migration8でOpened/Evidence/Absorbed・期間effect・origin coverage journalを導入。元期間C/Hとcurrent D、訂正revision/usage差分、未吸収/吸収/返金を同じtransactionへ保存する。旧予約超過2の一度だけ吸収、25の10/10/5/0繰越、未吸収優先の減額、現在refundの冪等性、期間内支払済み分の再控除なし、現在不足の次期への引継ぎがGreen。純粋なrollover planは未払いoriginを明示し、保存前にCを捨てない。
+
+補充も共通のgrant処理へ寄せ、Gだけを増やし、古い債務の吸収と現在Cのcoverageを更新する。複数債務はorigin/実行のdurable作成順（ID字句順ではない）で吸収し、refundで得た原資も未吸収へ配賦する。回数精算済み等の別口座には影響させない。未吸収がある口座では0額予約も拒否する。
+
+追加確認: debt effect保存時の失敗で旧C/H・現在D・根拠・effect・usageを全rollback、独立接続の重複精算/競合revisionで二重吸収・refundなし、実processがcommit後にdestructorを通さず終了してもreopen/recoverで残量8・旧実績5・Paused/intentfalseを維持。invoice集計とbudget journal/effectを合算しない。migration6 fixtureから8へのupgrade/reopenも成功。migration7は変更せず、実アプリDBへはまだ適用していない。
+
+最終回帰: workspace **110 PASS / 3 ignored**、doc test・全target通常feature Clippy（警告拒否）成功。format・文書90/境界検査も確認する。実キー/ネットワーク/G1 release WebView・時計異常承認・timezone設定変更・口座設定/全scope/発話予約への統合・最小UIは引き続き未完了。P3完了とは報告しない。

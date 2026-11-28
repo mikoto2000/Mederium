@@ -1,6 +1,6 @@
 use crate::storage::SqliteStore;
 use mederium_domain::{
-    budget::{roll_period, Balance, PeriodWindow},
+    budget::{Balance, PeriodWindow},
     Error,
 };
 use sqlx::{Row, Sqlite, Transaction};
@@ -35,6 +35,17 @@ impl SqliteStore {
         let carried = earlier.into_iter().try_fold(0i64, |sum, amount| {
             sum.checked_add(amount).ok_or(Error::Overflow)
         })?;
+        let effects: Vec<(i64,i64)> = sqlx::query_as("SELECT f.absorption,f.refund FROM budget_debt_effects f JOIN budget_debt_entries e ON e.sequence=f.entry_sequence WHERE e.account_id=? AND e.at_sequence=?")
+            .bind(account).bind(sequence).fetch_all(&mut **tx).await.map_err(storage)?;
+        let (absorbed, refunded) =
+            effects
+                .into_iter()
+                .try_fold((0i64, 0i64), |(a, r), (da, dr)| {
+                    Ok::<_, Error>((
+                        a.checked_add(da).ok_or(Error::Overflow)?,
+                        r.checked_add(dr).ok_or(Error::Overflow)?,
+                    ))
+                })?;
         let start: Option<i64> = row.get(0);
         let end: Option<i64> = row.get(1);
         let window = match (start, end) {
@@ -52,8 +63,8 @@ impl SqliteStore {
                 row.get(4),
                 row.get(5),
                 carried,
-                0,
-                0,
+                absorbed,
+                refunded,
             )?,
         })
     }
@@ -98,7 +109,7 @@ impl SqliteStore {
 
     /// Persistence for a previously authorized calendar boundary, not an IPC
     /// operation or timer. Calendar/clock/config policy must approve it first.
-    /// Negative balances remain closed until the debt integration is complete.
+    /// Origin coverage and unpaid debt are persisted before replacing C.
     pub async fn advance_budget_period(
         &self,
         command: &str,
@@ -130,7 +141,7 @@ impl SqliteStore {
         if current.revision != expected_revision {
             return Err(Error::Conflict);
         }
-        let next = roll_period(current.balance, current.window, window)?;
+        let next = Self::prepare_period_debt_in(&mut tx, account, &current, window).await?;
         let sequence = current.sequence.checked_add(1).ok_or(Error::Overflow)?;
         let revision = current.revision.checked_add(1).ok_or(Error::Overflow)?;
         sqlx::query("INSERT INTO budget_periods VALUES(?,?,?,?,?,?,0,0,?)")
@@ -169,6 +180,7 @@ impl SqliteStore {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
+        Self::absorb_budget_debt_in(&mut tx, account).await?;
         let view = Self::period_in(&mut tx, account, sequence).await?;
         tx.commit().await.map_err(storage)?;
         Ok(view)
@@ -272,7 +284,7 @@ mod tests {
                     .fetch_all(&s.pool)
                     .await
                     .unwrap();
-            assert_eq!(stored.len(), 7);
+            assert_eq!(stored.len(), 8);
             assert_eq!(&stored[..6], sources);
             s.recover().await.unwrap();
             assert_eq!(

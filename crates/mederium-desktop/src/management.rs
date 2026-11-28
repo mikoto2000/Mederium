@@ -238,21 +238,7 @@ impl Change {
                 .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
-                let grant: i64 =
-                    sqlx::query_scalar("SELECT grant_total FROM budget_accounts WHERE id=?")
-                        .bind(&account)
-                        .fetch_one(&mut **tx)
-                        .await
-                        .map_err(storage)?;
-                let updated = grant.checked_add(*amount).ok_or(Error::Overflow)?;
-                sqlx::query(
-                    "UPDATE budget_accounts SET grant_total=?,revision=revision+1 WHERE id=?",
-                )
-                .bind(updated)
-                .bind(account)
-                .execute(&mut **tx)
-                .await
-                .map_err(storage)?;
+                SqliteStore::grant_budget_in(tx, &account, *amount).await?;
                 Ok(())
             }
             _ => {

@@ -1,4 +1,4 @@
-use super::Balance;
+use super::{fund_origin_overages, Balance, OriginFunding, OriginOverage};
 use crate::Error;
 
 /// Only an adjacent authorized period may replenish. Skipped/changed calendars
@@ -16,6 +16,28 @@ pub fn roll_period(
         return Err(Error::BudgetInsufficient);
     }
     balance.next_period()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeriodRollover {
+    pub balance: Balance,
+    /// Persist every remaining unfunded origin as debt before replacing C.
+    pub funding: OriginFunding,
+}
+
+pub fn roll_period_with_origin(
+    balance: Balance,
+    origins: &[OriginOverage],
+    current: Option<PeriodWindow>,
+    next: PeriodWindow,
+) -> Result<PeriodRollover, Error> {
+    if current.is_some_and(|old| old.end_ms() != next.start_ms()) {
+        return Err(Error::Conflict);
+    }
+    Ok(PeriodRollover {
+        balance: balance.next_period()?,
+        funding: fund_origin_overages(balance, origins)?,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

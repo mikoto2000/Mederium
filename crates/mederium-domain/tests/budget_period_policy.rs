@@ -1,5 +1,5 @@
 use mederium_domain::{
-    budget::{roll_period, Balance, PeriodWindow},
+    budget::{roll_period, roll_period_with_origin, Balance, OriginOverage, PeriodWindow},
     Error,
 };
 
@@ -15,6 +15,30 @@ fn a_period_grants_fixed_capacity_and_keeps_only_unresolved_holds() {
     assert_eq!(next, Balance::new(10, 10, 0, 0, 5, 0, 0).unwrap());
     assert_eq!(balance.granted(), 25);
     assert_eq!(balance.consumed(), 4);
+}
+
+#[test]
+fn rollover_carries_an_explicit_unfunded_origin_plan_without_hiding_the_deficit() {
+    let balance = Balance::new(3, 3, 5, 0, 0, 0, 0).unwrap();
+    let plan = roll_period_with_origin(
+        balance,
+        &[OriginOverage::new(3, 5, 0).unwrap()],
+        None,
+        PeriodWindow::new(100, 200).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(plan.funding.overages[0].unfunded(), 2);
+    assert_eq!(plan.balance.granted(), 3);
+    assert_eq!(balance.available(), Ok(-2));
+    assert_eq!(
+        plan.funding.overages[0]
+            .to_carried(1, 1)
+            .unwrap()
+            .absorb(3, 2)
+            .unwrap()
+            .absorbed,
+        2
+    );
 }
 
 #[test]

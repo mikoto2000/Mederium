@@ -12,7 +12,9 @@ Phase 1のbudget_accountsは手動単期の予約/部分精算基盤。日次/�
 
 `budget_period_entries`は初期数量と差分から期間投影を再構成するための台帳であり、`usage_entries`の請求実績へ合算しない。triggerの責務はコピーと差分記録で、元気・補充・期間遷移・精算の判断を実装しない。旧期間のHはその期間へ残し、現在のDを過去期間Hの合計から求める。旧予約の実績は旧Cへ計上し、現在Cへ移さない。旧Hが変わったときは現在のbudget revisionも更新し、古い予約計画を無効化する。
 
-新期間の数量、current pointer、互換投影、差分台帳、period command receiptは一つの`BEGIN IMMEDIATE`で保存する。receiptはcommand ID・対象・期待revision・新期間・境界だけで、キーや秘密のhashを持たない。これは承認済み境界を保存する内部APIであり、任意の期間更新IPCや補充timerを公開しない。時計異常・timezone設定・債務吸収/訂正・全scope設定との統合は[Phase 3の記録](../verification/phase-3/RUN_RESULTS.md)に従って後続検証する。負残量の新期間更新と旧期間超過精算は統合まで閉じる。
+新期間の数量、current pointer、互換投影、差分台帳、period command receiptは一つの`BEGIN IMMEDIATE`で保存する。receiptはcommand ID・対象・期待revision・新期間・境界だけで、キーや秘密のhashを持たない。これは承認済み境界を保存する内部APIであり、任意の期間更新IPCや補充timerを公開しない。時計異常・timezone設定・全scope設定との統合は[Phase 3の記録](../verification/phase-3/RUN_RESULTS.md)に従って後続検証する。
+
+追加migration8の`budget_debt_entries`はOpened/Evidence/Absorbedを追記し、`budget_debt_effects`は同じentryに対応する期間内の吸収/返金を持つ。effectのaccount/periodはentryから参照し、別accountへ重複指定しない。replayは純粋なCarriedDebtのrevision・target・allocationとeffectを照合する。`budget_origin_coverage_entries`は既にorigin Cで賄った超過の追記記録で、`reservation_periods.origin_coverage`が現在投影。Cの訂正・coverage・債務根拠・effect・usage・予約状態は同じtransactionで保存し、既知請求の正本は引き続きusage_entriesだけとする。期間を閉じる前に未払いoriginを債務へ保存し、旧期間から現在への二重控除を避ける。無料を含む新規予約は未吸収債務があれば拒否する。期間開始・精算・補充で既存債務をorigin/実行作成順に吸収し、holdを原資にしない。
 
 状態: レビュー用提案。関連 R01/R04〜R10、AC01/04〜10。実行可能 migration は今回作成しない。
 
