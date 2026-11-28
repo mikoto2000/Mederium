@@ -6,6 +6,8 @@ R05/C25: ActivityBudgetDto/BudgetGrantDtoと管理Changeの未実装をE0432/E05
 
 新規integration3 testsで容量変更後の実績保持/補充receipt冪等、実行中の切替拒否/停止後の新口座と旧Unknown保全、偽単位・全体口座への本人補充拒否がGreen。追加の障害注入testでは最終設定保存の失敗により旧口座のinactive化・新口座の初回付与・管理revisionを全rollbackすることを確認した。全体144 PASS / 3 ignored、doc test・通常feature全target Clippy・format・文書90/境界検査が成功。公開IPC/UI・自動補充・clock/TZ変更・実LLMとの接続は引き続き未完了。
 
+再起動時の受付済み新口座設定がGateClosedになる失敗を追加testでRed確認。Driver初期化でも注入ClockのUTCを管理境界へ渡すよう修正し、日次口座の初期期間/一回付与・自動再開なしをGreen確認した。desktop lib34 PASS / 3 ignored。OS時計の直接参照やepoch0へのfallbackは追加していない。
+
 base: `253739c5177e4e03a9fc8340e89566688600c70d`。最初にREADME・資料索引・DESIGN_TASK・AGENTSを再確認し、後続のALPHA_TASKによる実装許可と過去の設計限定記録を区別した。実LLM/実キー/有料APIは使わず、G1/G3の未達経路は閉じる。
 
 ## Phase 2の終了確認

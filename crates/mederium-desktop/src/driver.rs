@@ -149,7 +149,11 @@ impl Driver {
         random: Box<dyn RandomSource + Send>,
     ) -> Result<Self, Error> {
         store.recover().await?;
-        store.apply_management_boundary().await?;
+        let utc_ms = clock
+            .accounting_utc_seconds()?
+            .checked_mul(1000)
+            .ok_or(Error::Overflow)?;
+        store.apply_management_boundary_at(Some(utc_ms)).await?;
         let interval = u64::from(
             store
                 .catalog()
@@ -1086,6 +1090,52 @@ mod tests {
         .await
         .unwrap();
         (Arc::new(driver), id)
+    }
+
+    #[tokio::test]
+    async fn recovery_applies_accepted_budget_setup_using_the_injected_accounting_clock() {
+        let store = SqliteStore::memory().await.unwrap();
+        store.load_samples().await.unwrap();
+        let agent = store.catalog().await.unwrap().agents[0].id.clone();
+        let account = uuid::Uuid::new_v4().to_string();
+        store
+            .accept_management(
+                "accepted-before-restart",
+                Change::ActivityBudget(crate::budget_management::ActivityBudgetDto {
+                    id: agent.clone(),
+                    account_id: account.clone(),
+                    unit: "requests".into(),
+                    refill: "daily".into(),
+                    capacity: "10".into(),
+                    timezone: "UTC".into(),
+                    new_account: true,
+                    revision: 0,
+                }),
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+        let driver = Driver::new(
+            store,
+            Box::new(FixedClock(Arc::new(AtomicU64::new(0)))),
+            Box::new(FixedRandom),
+        )
+        .await
+        .unwrap();
+        let state = driver.state.lock().await;
+        assert_eq!(
+            state
+                .store
+                .management_status("accepted-before-restart")
+                .await
+                .unwrap(),
+            "Applied"
+        );
+        let period = state.store.current_budget_period(&account).await.unwrap();
+        assert_eq!(period.window.unwrap().start_ms(), 0);
+        assert_eq!(period.balance.granted(), 10);
+        assert!(!state.scheduler.run_intent());
     }
 
     #[tokio::test]
