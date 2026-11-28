@@ -7,9 +7,12 @@ import type {
   BudgetOverview,
   GlobalBudget,
   BudgetCalendar,
+  BudgetTimezone,
 } from "./application.js";
 
 type Props = {
+  editingTimezone?: BudgetTimezone | null;
+  onTimezone?: (value: BudgetTimezone) => void;
   calendar?: BudgetCalendar;
   onConfirmClock?: (revision: number, utcMs: number) => void;
   overview: BudgetOverview;
@@ -150,6 +153,8 @@ const scopes: Record<string, string> = {
   world_monthly: "世界の月次上限",
 };
 export function BudgetPanel({
+  editingTimezone,
+  onTimezone,
   calendar,
   onConfirmClock,
   overview,
@@ -166,6 +171,7 @@ export function BudgetPanel({
     Array.from({ length: 4 }, () => crypto.randomUUID()),
   );
   const global = editingGlobal ?? overview.global;
+  const timezone = editingTimezone ?? overview.timezone;
   return (
     <section>
       <h1>予算</h1>
@@ -260,7 +266,10 @@ export function BudgetPanel({
               worldMonthly: text(d, "worldMonthly"),
               linked: d.has("linked"),
               applyCurrent: d.has("applyCurrent"),
-              timezone: global?.timezone ?? text(d, "timezone"),
+              timezone:
+                global?.timezone ??
+                overview.timezone?.timezone ??
+                text(d, "timezone"),
               revision: global?.revision ?? 0,
             }),
           )
@@ -318,8 +327,12 @@ export function BudgetPanel({
               <input
                 name="timezone"
                 required
-                disabled={!!global}
-                defaultValue={global?.timezone ?? "Asia/Tokyo"}
+                disabled={!!global || !!overview.timezone}
+                defaultValue={
+                  global?.timezone ??
+                  overview.timezone?.timezone ??
+                  "Asia/Tokyo"
+                }
               />
             </Field>
             <label className="checkbox-field">
@@ -333,6 +346,58 @@ export function BudgetPanel({
           <button type="submit">全体予算を保存する</button>
         </fieldset>
       </form>
+      {timezone && (
+        <details className="card">
+          <summary>共通タイムゾーンの変更</summary>
+          <p>
+            共通設定：{overview.timezone?.timezone ?? timezone.timezone}
+            。各口座の現在期間と切替予定は下に表示します。
+          </p>
+          <form
+            key={`timezone:${timezone.revision}`}
+            onSubmit={(e) =>
+              submit(e, (d) =>
+                onTimezone?.({ ...timezone, timezone: text(d, "newTimezone") }),
+              )
+            }
+          >
+            <fieldset disabled={busy || !overview.canConfigure}>
+              <Field label="新しい共通タイムゾーン（IANA）">
+                <input
+                  name="newTimezone"
+                  required
+                  defaultValue={timezone.timezone}
+                />
+              </Field>
+              <p>
+                停止・一時停止中に保存し、各口座の次の境界から適用します。同じ暦日・月の二重付与を避けるため、移行期間が長くなる場合があります。現在の付与・実績・保留は変えず、会話を自動再開しません。
+              </p>
+              <button type="submit">停止中に、次の境界から適用する</button>
+            </fieldset>
+          </form>
+        </details>
+      )}
+      {!!overview.timezoneTransitions?.length && (
+        <section className="card">
+          <h2>タイムゾーンの切替予定</h2>
+          <ul>
+            {overview.timezoneTransitions.map((t) => {
+              const account = overview.accounts.find(
+                (a) => a.id === t.accountId,
+              );
+              return (
+                <li key={t.accountId}>
+                  {account
+                    ? (scopes[account.scope] ?? account.scope)
+                    : "予算口座"}{" "}
+                  → {t.timezone}（旧期間の終了：
+                  {new Date(t.afterMs).toISOString()} UTC）
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {agents.map((agent) => {
         const value = (editingActivities ?? overview.activities).find(
           (v) => v.id === agent.id,
@@ -342,7 +407,9 @@ export function BudgetPanel({
             key={`${agent.id}:${value?.revision ?? 0}`}
             agent={agent}
             value={value}
-            timezone={overview.global?.timezone ?? null}
+            timezone={
+              overview.timezone?.timezone ?? overview.global?.timezone ?? null
+            }
             busy={busy}
             onSave={onActivity}
             onGrant={onGrant}

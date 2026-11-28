@@ -1,5 +1,6 @@
 use crate::{
     budget_management::{ActivityBudgetDto, BudgetGrantDto, GlobalBudgetDto},
+    budget_timezone::BudgetTimezoneDto,
     catalog::*,
     driver::{Control, Driver, DriverSnapshot},
     management::Change,
@@ -61,6 +62,25 @@ async fn save_world(
         .accept_change(
             &command_id,
             Change::World(value),
+            expected_accepted,
+            expected_applied,
+        )
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
+async fn save_budget_timezone(
+    state: State<'_, ApplicationService>,
+    value: BudgetTimezoneDto,
+    command_id: String,
+    expected_accepted: i64,
+    expected_applied: i64,
+) -> Result<(), String> {
+    state
+        .driver
+        .accept_change(
+            &command_id,
+            Change::BudgetTimezone(value),
             expected_accepted,
             expected_applied,
         )
@@ -398,6 +418,7 @@ pub fn run() {
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        save_budget_timezone,
         confirm_budget_clock,
         save_global_budget,
         save_activity_budget,
@@ -596,6 +617,22 @@ mod tests {
         assert!(confirmed["budgetCalendar"]["review"].is_null());
         assert_eq!(confirmed["runIntent"], false);
         assert_eq!(confirmed["lifecycle"], "Paused");
+        let zone = serde_json::json!({"commandId":"ipc-timezone","expectedAccepted":0,"expectedApplied":0,"value":{"id":world,"timezone":"Asia/Tokyo","revision":0}});
+        assert!(invoke(
+            "save_budget_timezone",
+            zone.clone(),
+            "https://untrusted.invalid"
+        )
+        .is_err());
+        assert!(invoke("save_budget_timezone", zone.clone(), local).is_ok());
+        assert!(invoke("save_budget_timezone", zone, local).is_ok());
+        let changed = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(changed["budgets"]["timezone"]["timezone"], "Asia/Tokyo");
+        assert_eq!(changed["budgets"]["timezone"]["revision"], 1);
+        assert_eq!(changed["runIntent"], false);
         drop(window);
         drop(app);
         // The mock runtime may keep managed state until shutdown, so retain only

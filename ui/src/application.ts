@@ -105,12 +105,20 @@ export type BudgetAccount = {
   energy: number;
 };
 export type BudgetOverview = {
+  canConfigure?: boolean;
+  timezone?: BudgetTimezone | null;
+  timezoneTransitions?: {
+    accountId: string;
+    timezone: string;
+    afterMs: number;
+  }[];
   global: GlobalBudget | null;
   effectiveDaily: string | null;
   effectiveMonthly: string | null;
   activities: ActivityBudget[];
   accounts: BudgetAccount[];
 };
+export type BudgetTimezone = { id: string; timezone: string; revision: number };
 export type BudgetCalendar = {
   review: string | null;
   highWaterMs: number | null;
@@ -158,6 +166,7 @@ export type SimulationSnapshot = {
   }[];
 };
 export type Snapshot = {
+  editingBudgetTimezone?: BudgetTimezone | null;
   budgetCalendar?: BudgetCalendar;
   budgets?: BudgetOverview;
   editingGlobalBudget?: GlobalBudget | null;
@@ -187,6 +196,7 @@ export type Membership = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  saveBudgetTimezone(value: BudgetTimezone): Promise<void>;
   confirmBudgetClock(
     expectedRevision: number,
     approvedUtcMs: number,

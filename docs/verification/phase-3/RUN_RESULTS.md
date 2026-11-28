@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## 共通timezoneの公開操作とフォーム
+
+adapter method欠落・共通変更フォーム欠落・実Tauri registryでの未登録command拒否をRed確認後、ApplicationServiceと専用のsave_budget_timezone IPCへ接続した。handler/manifest/local ACL/静的検査を同時に追加し、設定可能かどうかはnativeの停止条件を返す。画面でIANA境界を再計算せず、共通設定と口座別の切替予定UTCを表示する。初期全体設定と個別活動の入力から、共通設定を上書きする別導線を作らない。
+
+GUI構成のworkspace177 PASS / 3 ignored、doc test・全target Clippy、UI14 tests/build/format、Rust format・文書90/境界/diff検査が成功。実registryで外部origin拒否、local保存、同IDの冪等性・共通revision一回・intentfalse維持を確認した。これによりQ06の設定主体の不一致を解決した。実WebViewで共通設定/時計確認の条件付き表示を操作する試験は残し、実LLM/実キーのgateを開かない。実アプリDBは11のままである。
+
 ## APPLICATION共通timezoneの保存と次境界適用
 
 R05/R11/AC19/C21/C25: timezone DTO/Change/getterのE0432/E0599をRed確認後、追加migration15で共通設定・各口座の次境界への移行予定・各期間のIANA snapshotを保存する。通常の予算DTOは共通設定の投影とし、旧管理payloadに含まれるzoneで設定画面を巻き戻さない。古いtimezoneを表示するdriver testもRed確認して修正した。活動フォームの独立入力を取り除き、全体設定前の活動口座作成を画面では無効にした。

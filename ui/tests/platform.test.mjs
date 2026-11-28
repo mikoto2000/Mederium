@@ -12,6 +12,33 @@ const world = {
   compressionPercent: 20,
 };
 
+test("application timezone saves through its own revision target", async () => {
+  const writes = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    if (cmd === "snapshot") {
+      const value = raw();
+      value.targets.push({
+        target: `budget-timezone:${world.id}`,
+        acceptedRevision: 3,
+        appliedRevision: 1,
+        preview: null,
+      });
+      return value;
+    }
+    writes.push({ cmd, args });
+  });
+  await adapter.snapshot();
+  await adapter.saveBudgetTimezone({
+    id: world.id,
+    timezone: "Asia/Tokyo",
+    revision: 1,
+  });
+  assert.equal(writes[0].cmd, "save_budget_timezone");
+  assert.equal(writes[0].args.expectedAccepted, 3);
+  assert.equal(writes[0].args.expectedApplied, 1);
+  assert.equal(writes[0].args.value.timezone, "Asia/Tokyo");
+});
+
 test("clock confirmation sends the native review revision and observed instant once", async () => {
   const writes = [];
   const adapter = new TauriPlatformAdapter(async (cmd, args) => {

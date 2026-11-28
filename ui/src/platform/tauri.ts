@@ -13,6 +13,7 @@ import type {
   GlobalBudget,
   ActivityBudget,
   BudgetGrant,
+  BudgetTimezone,
 } from "../application.js";
 
 type TargetVersion = {
@@ -63,6 +64,13 @@ export class TauriPlatformAdapter implements ApplicationService {
   }
   saveGlobalBudget(value: GlobalBudget) {
     return this.save("save_global_budget", `global-budget:${value.id}`, value);
+  }
+  saveBudgetTimezone(value: BudgetTimezone) {
+    return this.save(
+      "save_budget_timezone",
+      `budget-timezone:${value.id}`,
+      value,
+    );
   }
   confirmBudgetClock(expectedRevision: number, approvedUtcMs: number) {
     return this.call<void>("confirm_budget_clock", {

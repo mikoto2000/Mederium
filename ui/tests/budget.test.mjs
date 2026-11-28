@@ -4,6 +4,35 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BudgetPanel } from "../../.test-build/BudgetPanel.js";
 
+test("shared timezone editor shows native transition plans and respects stopped availability", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(BudgetPanel, {
+      overview: {
+        global: null,
+        activities: [],
+        accounts: [],
+        canConfigure: false,
+        timezone: { id: "w", timezone: "Asia/Tokyo", revision: 2 },
+        timezoneTransitions: [
+          { accountId: "a", timezone: "Asia/Tokyo", afterMs: 172800000 },
+        ],
+      },
+      agents: [],
+      worldId: "w",
+      busy: false,
+      onGlobal: () => {},
+      onActivity: () => {},
+      onGrant: () => {},
+      onTimezone: () => {},
+    }),
+  );
+  assert.match(html, /共通タイムゾーンの変更/);
+  assert.match(html, /次の境界/);
+  assert.match(html, /切替予定/);
+  assert.match(html, /Asia\/Tokyo/);
+  assert.match(html, /disabled=""/);
+});
+
 test("activity uses the application timezone and waits for global setup", () => {
   const html = renderToStaticMarkup(
     React.createElement(BudgetPanel, {

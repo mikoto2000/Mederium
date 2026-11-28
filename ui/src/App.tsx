@@ -201,6 +201,10 @@ export function App({
             {tab === "予算" && world && snapshot.budgets && (
               <BudgetPanel
                 overview={snapshot.budgets}
+                editingTimezone={snapshot.editingBudgetTimezone}
+                onTimezone={(value) =>
+                  void run(() => service.saveBudgetTimezone(value))
+                }
                 calendar={snapshot.budgetCalendar}
                 onConfirmClock={(revision, utc) =>
                   void run(() => service.confirmBudgetClock(revision, utc))
@@ -215,6 +219,7 @@ export function App({
                     (p) =>
                       p.status === "Accepted" &&
                       (p.target.startsWith("global-budget:") ||
+                        p.target.startsWith("budget-timezone:") ||
                         p.target.startsWith("activity-budget:") ||
                         p.target.startsWith("activity-grant:")),
                   )
