@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## driverの制御状態と送信permit
+
+R07/R08/C16: 未実装dispatch_permitのE0599をRed確認し、driverのPause/Stop・時計確認・異常・電源・終了の既存失効箇所に単調な世代signalを接続した。再開は新しい世代を発行する。DriverPermitはsignalと毎pollの実power/closing状態を併せて検査し、制御処理との競合でも古い電源世代を有効としない。旧permitがPause→再開、Suspend→Resume→再開、終了で復活しないことを確認した。
+
+別途CombinedPermit未実装E0433をRed確認後、独立した2許可の両方を要求する合成を追加。どちらの通知でもpending HTTPを起こして失効し、両側のwakerをRAII解除する。driver18 tests・permit6 testsとnative全target Clippy、format・文書/境界検査が成功。network watcherの製品所有と失効後のPaused保存、実gatewayはまだ未接続。mock以外の送信や実APIを有効化していない。
+
 ## HTTP中断時の通信根拠
 
 R03/R07/R08/R11/C16: 本文timeoutで応答根拠を取得できない先行testのE0609をRed確認。TransportErrorに安全なcodeとNotDispatched/Unknown/ResponseHeaders(status)を分離し、本文のidle/total timeout、取消、permit失効、redirect/上限超過でも取得済みstatusを保持する。send future開始直前からUnknownとし、connect/TLS拒否というcodeだけで未課金と推定しない。キー照合失敗/入力echo/失効済みpermit等の送信前だけNotDispatchedとする。raw error/body/認証headerは含めない。

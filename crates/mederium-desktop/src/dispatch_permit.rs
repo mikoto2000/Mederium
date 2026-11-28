@@ -13,6 +13,30 @@ pub trait DispatchPermit: Send + Sync {
     fn register_waker(&self, waker: &Waker);
     fn clear_waker(&self) {}
 }
+/// Both immutable generations must remain valid. Each source can wake a pending
+/// HTTP future independently; registration cleanup covers both sources.
+pub struct CombinedPermit<A, B> {
+    first: A,
+    second: B,
+}
+impl<A: DispatchPermit, B: DispatchPermit> CombinedPermit<A, B> {
+    pub fn new(first: A, second: B) -> Self {
+        Self { first, second }
+    }
+}
+impl<A: DispatchPermit, B: DispatchPermit> DispatchPermit for CombinedPermit<A, B> {
+    fn is_current(&self) -> bool {
+        self.first.is_current() && self.second.is_current()
+    }
+    fn register_waker(&self, waker: &Waker) {
+        self.first.register_waker(waker);
+        self.second.register_waker(waker);
+    }
+    fn clear_waker(&self) {
+        self.first.clear_waker();
+        self.second.clear_waker();
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Invalidated;
 pub struct SignalPermit {
@@ -124,6 +148,40 @@ pub async fn guard<P: DispatchPermit, F: Future>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn either_composed_source_invalidates_and_wakes_dispatch() {
+        for change_first in [true, false] {
+            let first = Arc::new(PermitSignal::new());
+            let second = Arc::new(PermitSignal::new());
+            first.activate();
+            second.activate();
+            let permit = CombinedPermit::new(first.permit(), second.permit());
+            let changed = if change_first {
+                first.clone()
+            } else {
+                second.clone()
+            };
+            let task = tokio::spawn(async move {
+                tokio::task::yield_now().await;
+                changed.invalidate();
+            });
+            assert_eq!(
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(1),
+                    guard(&permit, std::future::pending::<()>())
+                )
+                .await,
+                Ok(Err(Invalidated))
+            );
+            task.await.unwrap();
+            first.activate();
+            second.activate();
+            assert!(!permit.is_current());
+            assert!(first.waker.lock().unwrap().is_none());
+            assert!(second.waker.lock().unwrap().is_none());
+        }
+    }
     use std::sync::atomic::{AtomicBool, Ordering};
     #[test]
     fn prior_permits_stay_invalid_after_changes_close_and_new_tokens() {

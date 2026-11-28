@@ -9,6 +9,7 @@ use crate::{
     budget_management::{ActivityBudgetDto, GlobalBudgetDto},
     budget_overview::BudgetOverview,
     catalog::Catalog,
+    dispatch_permit::{DispatchPermit, PermitSignal, SignalPermit},
     management::{Change, PendingView, TargetView},
     storage::SqliteStore,
     turns::{Membership, PublishedEvent},
@@ -80,6 +81,24 @@ pub struct Driver {
     clock: Box<dyn Clock + Send + Sync>,
     power: watch::Sender<PowerState>,
     permit_epoch: AtomicU64,
+    dispatch_signal: Arc<PermitSignal>,
+}
+/// Captures one lifecycle generation. Resume can issue a fresh permit but can
+/// never make an older one valid again. Power state is checked on every poll.
+pub struct DriverPermit {
+    driver: Arc<Driver>,
+    signal: SignalPermit,
+}
+impl DispatchPermit for DriverPermit {
+    fn is_current(&self) -> bool {
+        self.signal.is_current() && self.driver.authorized()
+    }
+    fn register_waker(&self, waker: &std::task::Waker) {
+        self.signal.register_waker(waker);
+    }
+    fn clear_waker(&self) {
+        self.signal.clear_waker();
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -224,6 +243,7 @@ impl Driver {
             clock,
             power,
             permit_epoch: AtomicU64::new(0),
+            dispatch_signal: Arc::new(PermitSignal::new()),
         })
     }
     pub async fn with_datastore_lock(
@@ -276,7 +296,7 @@ impl Driver {
                 PowerEvent::Resume => p.resume_events = p.resume_events.saturating_add(1),
             }
         });
-        self.permit_epoch.store(0, Ordering::SeqCst);
+        self.revoke_dispatch();
     }
     pub fn request_shutdown(&self) -> bool {
         let mut fresh = false;
@@ -288,7 +308,7 @@ impl Driver {
             }
         });
         if fresh {
-            self.permit_epoch.store(0, Ordering::SeqCst);
+            self.revoke_dispatch();
         }
         fresh
     }
@@ -311,7 +331,19 @@ impl Driver {
     }
     fn authorized(&self) -> bool {
         let p = *self.power.borrow();
-        !p.suspended && p.epoch.checked_add(1) == Some(self.permit_epoch.load(Ordering::SeqCst))
+        !p.suspended
+            && !p.closing
+            && p.epoch.checked_add(1) == Some(self.permit_epoch.load(Ordering::SeqCst))
+    }
+    pub fn dispatch_permit(self: &Arc<Self>) -> DriverPermit {
+        DriverPermit {
+            driver: self.clone(),
+            signal: self.dispatch_signal.permit(),
+        }
+    }
+    fn revoke_dispatch(&self) {
+        self.permit_epoch.store(0, Ordering::SeqCst);
+        self.dispatch_signal.close();
     }
     async fn observe_power(&self, state: &mut State) -> Result<(), Error> {
         let p = *self.power.borrow();
@@ -322,7 +354,7 @@ impl Driver {
                 state.scheduler.sleep();
             }
             state.manual_step = false;
-            self.permit_epoch.store(0, Ordering::SeqCst);
+            self.revoke_dispatch();
             state
                 .store
                 .save_lifecycle(state.scheduler.lifecycle(), false)
@@ -349,7 +381,7 @@ impl Driver {
         if matches!(status, ClockStatus::Review(_)) {
             state.scheduler.pause();
             state.manual_step = false;
-            self.permit_epoch.store(0, Ordering::SeqCst);
+            self.revoke_dispatch();
             state
                 .store
                 .save_lifecycle(state.scheduler.lifecycle(), false)
@@ -389,7 +421,7 @@ impl Driver {
         }
         if state.store.has_guard().await? {
             state.scheduler.pause();
-            self.permit_epoch.store(0, Ordering::SeqCst);
+            self.revoke_dispatch();
         } else {
             state
                 .scheduler
@@ -445,7 +477,7 @@ impl Driver {
             };
         }
         if matches!(action, Control::Pause | Control::Stop) {
-            self.permit_epoch.store(0, Ordering::SeqCst);
+            self.revoke_dispatch();
         }
         self.boundary(&mut state).await?;
         let eligibility = self.eligibility(&state.store).await?;
@@ -465,6 +497,11 @@ impl Driver {
                 0
             };
             self.permit_epoch.store(permit, Ordering::SeqCst);
+            if permit != 0 {
+                self.dispatch_signal.activate();
+            } else {
+                self.dispatch_signal.close();
+            }
         }
         result
     }
@@ -509,7 +546,7 @@ impl Driver {
             state.scheduler.pause();
         }
         state.manual_step = false;
-        self.permit_epoch.store(0, Ordering::SeqCst);
+        self.revoke_dispatch();
         state
             .store
             .save_lifecycle(state.scheduler.lifecycle(), false)
@@ -725,7 +762,7 @@ impl Driver {
         }
     }
     async fn fail_closed(&self) {
-        self.permit_epoch.store(0, Ordering::SeqCst);
+        self.revoke_dispatch();
         let mut state = self.state.lock().await;
         state.scheduler.fail();
         state.manual_step = false;
@@ -921,7 +958,7 @@ impl Driver {
         }
         state.manual_step = false;
         if !state.scheduler.may_dispatch() {
-            self.permit_epoch.store(0, Ordering::SeqCst);
+            self.revoke_dispatch();
         }
         state
             .store
@@ -1279,6 +1316,38 @@ mod tests {
         .await
         .unwrap();
         (Arc::new(driver), id)
+    }
+
+    #[tokio::test]
+    async fn lifecycle_dispatch_permits_never_revive_after_pause_or_power() {
+        use crate::dispatch_permit::DispatchPermit;
+        let (driver, _) = fixture().await;
+        assert!(!driver.dispatch_permit().is_current());
+        driver.control("step-permit", Control::Step).await.unwrap();
+        let before_pause = driver.dispatch_permit();
+        assert!(before_pause.is_current());
+        driver
+            .control("pause-permit", Control::Pause)
+            .await
+            .unwrap();
+        assert!(!before_pause.is_current());
+        driver.control("step-again", Control::Step).await.unwrap();
+        assert!(!before_pause.is_current());
+        let before_sleep = driver.dispatch_permit();
+        assert!(before_sleep.is_current());
+        driver.notify_power(PowerEvent::Suspend);
+        assert!(!before_sleep.is_current());
+        driver.notify_power(PowerEvent::Resume);
+        driver.snapshot().await.unwrap();
+        driver
+            .control("step-after-sleep", Control::Step)
+            .await
+            .unwrap();
+        assert!(!before_sleep.is_current());
+        let before_shutdown = driver.dispatch_permit();
+        assert!(before_shutdown.is_current());
+        driver.request_shutdown();
+        assert!(!before_shutdown.is_current());
     }
 
     #[tokio::test]
