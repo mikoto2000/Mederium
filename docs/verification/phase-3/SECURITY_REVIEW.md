@@ -4,6 +4,8 @@
 
 ## 予算の純粋計算
 
+資格情報操作はsecret/secret hashを持たない専用receiptとし、管理queueのChangeへsecretを入れない。OS操作前にdisabled/Preparedをcommitし、未確定操作の同IDを自動再実行しない。適用済み同IDでsecretを比較/上書きしない。actor停止条件/metadata CAS/新slot世代/process内直列化を使い、URL/auth等のconfig版変更をRequiresRebindとする。旧OS entryは新binding commitまで保持し、cleanupの未完了を先に記録して隠さない。旧secretへの自動fallback・平文永続化・UI返却経路はない。Fakeのみ10 testsとschema6→17を検証し、実OS/reader/lease/実WebView/IPCへの接続は未完了なのでG1を開放しない。
+
 auth-none HTTPは承認snapshotを照合し、IP固定/実peer照合、proxy/redirect/retry禁止と有限のconnect/idle/total/body上限を使う。結果にraw reqwest error/headerを含めず、status/bodyはnative内だけで、Serialize/Debugを持たない。一回限りのtransport消費は同一execution IDを新しく送れる許可ではなく、durable送信意図とactorのguard再確認が別途必要。Bearer/実gatewayは閉鎖中。OS経路再観測・TLS証明書実接続試験・secret lease/echo除去が揃うまでG3合格にしない。
 
 経路policyは全候補のclass/port/literal一致を検査し、特殊宛先をLAN例外へ広げない。mapped IPv6を正規化し、link-localのscope/interfaceを固定する。承認はURL全体・IP集合・network/interface・auth/revisionに結び付け、公衆HTTPを許可するoverrideを持たない。network/interfaceはnative observerの入力でなければならず、UIの自己申告を根拠にしない。現在は副作用なしのpolicyだけで、resolver/実peer/DNS pin/TLS/承認UIの統合は未完了、G3は閉じたまま。

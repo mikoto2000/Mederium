@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## 資格情報操作の秘密を持たないreceipt
+
+R03/R07/C16: 5先行testsの全失敗をRed確認後、追加migration17にcredential state/operationのmetadataだけを保存する経路を追加。secret本体/そのhash/長さは保存しない。Stopped/Paused・intentfalse・未完了turn0と接続先/資格情報revisionを確認し、新しいOS slot世代を割り当て、Indeterminate/Preparedを先にcommitする。OS保存とDB更新の途中で落ちても利用を許可しない。準備/失敗中の同IDでOS操作を自動再実行せず、明示的な新ID/新世代で復旧する。適用済み同IDに別secretが届いても比較/hash化/書き直しをせず、入力は公開wrapperのZeroizingで破棄する。
+
+全OS効果とmetadata commitをprocess内で直列化し、接続先configの版が変わればRequiresRebindを返す。削除済みOS entryはidempotentな成功とする。新しいキーのOS保存または有効化DB commitが失敗した時に旧entryを消す不具合をRed確認し、旧entryの削除を新しいbindingのcommit後へ移動した。旧キーへ自動fallbackしない。旧entry削除の意図をCleanupPendingとして先に永続化し、失敗/中断なら新しい保存の成功と旧削除未完了を区別する。明示削除は当該connectionに記録したslotだけを処理し、旧receiptの再送で後のキーを消さない。
+
+追加10 testsはvolatile Fake OS storeの架空値だけを使う。同ID/別secret、OS失敗と新ID復旧、OS成功後のDB失敗、置換失敗時の旧entry保全、古い削除receipt、同時操作、URL変更、invalid input、削除未完了を確認。native lib50 PASS / 3 ignored、schema6→17 upgrade/reopen、native全target Clippy、format・文書/境界/PR全差分検査を確認する。実OS storeへの新規書込/読取はこの変更では行わず、private reader/lease・実WebView/IPC・UIへはまだ未接続。G1は引き続き閉じる。workspace全体の最新回帰は先行transport headの206件で、本変更を含む全体回帰と混同しない。
+
+先行head `40fe61a4c86f228995ef0e70a3c55f19144e817d`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46162769505)・[文書/Windows検証CI](https://github.com/mikoto2000/Mederium/actions/runs/46162769589)は全成功。fixture空行を直したhead `8a2564ed37c950c773b22165291c0d5a6a1701ae`も[製品](https://github.com/mikoto2000/Mederium/actions/runs/46161981750)/[文書](https://github.com/mikoto2000/Mederium/actions/runs/46161981762)とも成功し、先の空白失敗は解消した。
+
 ## 一回限りの固定経路HTTPと有限上限
 
 R03/R07/R08/C16: transportの4先行testsがGateClosedで全失敗することをRed確認。承認済み経路からChat Completionsのpathだけを作るnative transportを追加。resolve_to_addrsで検証済み集合へ固定し、受信peerを確認する。no_proxy・redirect拒否・retry never・HTTP1・idle接続再利用なしを明示し、transportは一回で消費する。BearerはまだGateClosed。汎用HTTP IPC/送信先を選ぶagent機能は追加しない。

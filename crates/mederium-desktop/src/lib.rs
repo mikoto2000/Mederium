@@ -12,6 +12,7 @@ pub mod budget_overview;
 pub mod budget_periods;
 pub mod budget_timezone;
 pub mod catalog;
+pub mod credential_commands;
 pub mod credentials;
 pub mod driver;
 pub mod inference_evidence;

@@ -38,8 +38,9 @@ fn os_result<T>(result: keyring_core::Result<T>) -> Result<T, Error> {
 
 #[cfg(windows)]
 fn entry(connection: &str, revision: i64) -> Result<keyring_core::Entry, Error> {
-    // A revision binds a key to one exact normalized URL/auth configuration.
-    // The application actor serializes entry operations, including delete.
+    // The slot identifies one OS entry. Credential-operation metadata binds
+    // its generation to a connection configuration revision. The credential
+    // service and application actor serialize entry operations, including delete.
     let target = format!("Mederium.Desktop.{connection}.{revision}");
     let modifiers =
         std::collections::HashMap::from([("target", target.as_str()), ("persistence", "Local")]);
@@ -57,7 +58,10 @@ fn native_set(connection: &str, revision: i64, secret: &str) -> Result<(), Error
 }
 #[cfg(windows)]
 fn native_delete(connection: &str, revision: i64) -> Result<(), Error> {
-    os_result(entry(connection, revision)?.delete_credential())
+    match entry(connection, revision)?.delete_credential() {
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+        Err(_) => Err(Error::CredentialUnavailable),
+    }
 }
 #[cfg(not(windows))]
 fn native_set(_: &str, _: i64, _: &str) -> Result<(), Error> {

@@ -141,6 +141,7 @@ impl SqliteStore {
             include_str!("../migrations/0014_budget_calendar_proposal.sql"),
             include_str!("../migrations/0015_budget_timezones.sql"),
             include_str!("../migrations/0016_inference_evidence.sql"),
+            include_str!("../migrations/0017_credential_operations.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
