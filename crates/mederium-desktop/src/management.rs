@@ -1,5 +1,5 @@
 use crate::{catalog::*, storage::SqliteStore};
-use mederium_domain::Error;
+use mederium_domain::{configuration::AgentId, Error};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Row, Sqlite, Transaction};
@@ -16,13 +16,31 @@ fn decode(v: &str) -> Result<Change, Error> {
 
 /// Secret registration is deliberately outside this durable command format.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum Change {
     World(WorldDto),
     Place(PlaceDto),
     Agent(AgentDto),
     Connection(ConnectionDto),
     Profile(ProfileDto),
+    Member {
+        agent_id: String,
+        present: bool,
+        revision: i64,
+    },
+    Theme {
+        text: String,
+    },
+    GrantMock {
+        agent_id: String,
+        amount: i64,
+        revision: i64,
+    },
 }
 impl Change {
     fn normalize(self) -> Result<Self, Error> {
@@ -32,6 +50,43 @@ impl Change {
             Self::Agent(v) => Self::Agent(normalize_agent(v)?),
             Self::Connection(v) => Self::Connection(normalize_connection(v)?),
             Self::Profile(v) => Self::Profile(normalize_profile(v)?),
+            Self::Member {
+                agent_id,
+                present,
+                revision,
+            } => {
+                AgentId::parse(&agent_id)?;
+                if revision < 0 {
+                    return Err(Error::InvalidInput);
+                }
+                Self::Member {
+                    agent_id,
+                    present,
+                    revision,
+                }
+            }
+            Self::Theme { text } => {
+                let text = text.trim().to_owned();
+                if text.is_empty() || text.chars().count() > 4000 || text.len() > 16384 {
+                    return Err(Error::InvalidInput);
+                }
+                Self::Theme { text }
+            }
+            Self::GrantMock {
+                agent_id,
+                amount,
+                revision,
+            } => {
+                AgentId::parse(&agent_id)?;
+                if amount <= 0 || revision < 0 {
+                    return Err(Error::InvalidInput);
+                }
+                Self::GrantMock {
+                    agent_id,
+                    amount,
+                    revision,
+                }
+            }
         })
     }
     fn record(&self) -> Result<Value, Error> {
@@ -41,17 +96,39 @@ impl Change {
             Self::Agent(v) => serde_json::to_value(v),
             Self::Connection(v) => serde_json::to_value(v),
             Self::Profile(v) => serde_json::to_value(v),
+            Self::Member {
+                agent_id,
+                present,
+                revision,
+            } => Ok(json!({"id":agent_id,"present":present,"revision":revision})),
+            Self::Theme { text } => Ok(json!({"id":"append","text":text,"revision":0})),
+            Self::GrantMock {
+                agent_id,
+                amount,
+                revision,
+            } => Ok(json!({"id":agent_id,"amount":amount,"revision":revision})),
         }
         .map_err(|_| Error::InvalidInput)
     }
-    fn table(&self) -> (Table, &'static str, &'static str) {
+    fn table(&self) -> Option<(Table, &'static str)> {
         match self {
-            Self::World(_) => (Table::World, "worlds", "world"),
-            Self::Place(_) => (Table::Place, "places", "place"),
-            Self::Agent(_) => (Table::Agent, "agents", "agent"),
-            Self::Connection(_) => (Table::Connection, "connections", "connection"),
-            Self::Profile(_) => (Table::Profile, "model_profiles", "profile"),
+            Self::World(_) => Some((Table::World, "world")),
+            Self::Place(_) => Some((Table::Place, "place")),
+            Self::Agent(_) => Some((Table::Agent, "agent")),
+            Self::Connection(_) => Some((Table::Connection, "connection")),
+            Self::Profile(_) => Some((Table::Profile, "profile")),
+            _ => None,
         }
+    }
+    fn target(&self, command: &str) -> Result<String, Error> {
+        let record = self.record()?;
+        let id = record["id"].as_str().ok_or(Error::InvalidInput)?;
+        Ok(match self {
+            Self::Member { .. } => format!("membership:{id}"),
+            Self::Theme { .. } => format!("theme:{command}"),
+            Self::GrantMock { .. } => format!("mock-budget:{id}"),
+            _ => format!("{}:{id}", self.table().ok_or(Error::InvalidInput)?.1),
+        })
     }
     fn with_revision(&self, revision: i64) -> Self {
         let mut copy = self.clone();
@@ -61,10 +138,48 @@ impl Change {
             Self::Agent(v) => v.revision = revision,
             Self::Connection(v) => v.revision = revision,
             Self::Profile(v) => v.revision = revision,
+            Self::Member {
+                revision: value, ..
+            }
+            | Self::GrantMock {
+                revision: value, ..
+            } => *value = revision,
+            Self::Theme { .. } => {}
         };
         copy
     }
     async fn initial(&self, tx: &mut Transaction<'_, Sqlite>) -> Result<(i64, String), Error> {
+        match self {
+            Self::Member { agent_id, .. } => {
+                let current: Option<(bool, i64)> =
+                    sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
+                        .bind(agent_id)
+                        .fetch_optional(&mut **tx)
+                        .await
+                        .map_err(storage)?;
+                let (present, revision) = current.unwrap_or((false, 0));
+                return Ok((
+                    revision,
+                    encode(&Self::Member {
+                        agent_id: agent_id.clone(),
+                        present,
+                        revision,
+                    })?,
+                ));
+            }
+            Self::Theme { .. } => return Ok((0, encode(self)?)),
+            Self::GrantMock { agent_id, .. } => {
+                return Ok((
+                    0,
+                    encode(&Self::GrantMock {
+                        agent_id: agent_id.clone(),
+                        amount: 0,
+                        revision: 0,
+                    })?,
+                ))
+            }
+            _ => {}
+        }
         let record = self.record()?;
         let id = record["id"].as_str().ok_or(Error::InvalidInput)?;
         let query = match self {
@@ -73,6 +188,7 @@ impl Change {
             Self::Agent(_) => "SELECT revision,data FROM agents WHERE id=?",
             Self::Connection(_) => "SELECT revision,data FROM connections WHERE id=?",
             Self::Profile(_) => "SELECT revision,data FROM model_profiles WHERE id=?",
+            _ => return Err(Error::InvalidInput),
         };
         let existing: Option<(i64, String)> = sqlx::query_as(query)
             .bind(id)
@@ -88,6 +204,66 @@ impl Change {
                 Ok((revision, encode(&tagged)?))
             }
             None => Ok((0, encode(&self.with_revision(0))?)),
+        }
+    }
+    async fn apply(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        command: &str,
+        next: i64,
+    ) -> Result<(), Error> {
+        match self {
+            Self::Member {
+                agent_id,
+                present,
+                revision,
+            } => crate::turns::apply_member(tx, command, agent_id, *present, *revision, next).await,
+            Self::Theme { text } => crate::turns::apply_theme(tx, command, text).await,
+            Self::GrantMock {
+                agent_id, amount, ..
+            } => {
+                let exists: i64 = sqlx::query_scalar("SELECT count(*) FROM agents WHERE id=?")
+                    .bind(agent_id)
+                    .fetch_one(&mut **tx)
+                    .await
+                    .map_err(storage)?;
+                if exists != 1 {
+                    return Err(Error::InvalidInput);
+                }
+                let account = format!("mock:{agent_id}");
+                sqlx::query(
+                    "INSERT INTO budget_accounts VALUES(?,100,0,0,0,1) ON CONFLICT(id) DO NOTHING",
+                )
+                .bind(&account)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
+                let grant: i64 =
+                    sqlx::query_scalar("SELECT grant_total FROM budget_accounts WHERE id=?")
+                        .bind(&account)
+                        .fetch_one(&mut **tx)
+                        .await
+                        .map_err(storage)?;
+                let updated = grant.checked_add(*amount).ok_or(Error::Overflow)?;
+                sqlx::query(
+                    "UPDATE budget_accounts SET grant_total=?,revision=revision+1 WHERE id=?",
+                )
+                .bind(updated)
+                .bind(account)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
+                Ok(())
+            }
+            _ => {
+                write_record_at(
+                    tx,
+                    self.table().ok_or(Error::InvalidInput)?.0,
+                    &self.record()?,
+                    next,
+                )
+                .await
+            }
         }
     }
 }
@@ -142,11 +318,7 @@ impl SqliteStore {
         }
         let change = change.normalize()?;
         let record = change.record()?;
-        let target = format!(
-            "{}:{}",
-            change.table().2,
-            record["id"].as_str().ok_or(Error::InvalidInput)?
-        );
+        let target = change.target(id)?;
         let (initial, payload) = change.initial(&mut tx).await?;
         sqlx::query(
             "INSERT INTO management_targets VALUES(?,?,?,?,?) ON CONFLICT(target) DO NOTHING",
@@ -231,7 +403,7 @@ impl SqliteStore {
                     .await
                     .map_err(storage)?;
                 let change = decode(&payload)?;
-                match write_record_at(&mut tx, change.table().0, &change.record()?, next).await {
+                match change.apply(&mut tx, &id, next).await {
                     Ok(()) => {
                         sqlx::query("UPDATE management_targets SET applied_revision=?,applied_payload=? WHERE target=?")
                             .bind(next).bind(encode(&change.with_revision(next))?).bind(&target).execute(&mut *tx).await.map_err(storage)?;
@@ -241,7 +413,7 @@ impl SqliteStore {
                             .map_err(storage)?;
                         ("Applied", None)
                     }
-                    Err(Error::Conflict | Error::InvalidInput) => {
+                    Err(Error::Conflict | Error::InvalidInput | Error::Overflow) => {
                         sqlx::raw_sql("ROLLBACK TO apply_command; RELEASE apply_command")
                             .execute(&mut *tx)
                             .await
@@ -266,7 +438,7 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)
     }
     pub async fn management_targets(&self) -> Result<Vec<TargetView>, Error> {
-        let rows=sqlx::query("SELECT target,accepted_revision,applied_revision,preview FROM management_targets ORDER BY target").fetch_all(&self.pool).await.map_err(storage)?;
+        let rows=sqlx::query("SELECT target,accepted_revision,applied_revision,preview FROM management_targets WHERE target NOT LIKE 'theme:%' ORDER BY target").fetch_all(&self.pool).await.map_err(storage)?;
         rows.iter()
             .map(|r| {
                 Ok(TargetView {

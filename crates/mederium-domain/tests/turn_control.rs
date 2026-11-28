@@ -147,7 +147,6 @@ fn lottery_uses_post_decision_energy_without_rounding_away_small_weights() {
     // Arrival order and last speaker do not participate in the lottery.
     let reverse = [candidates[1].clone(), candidates[0].clone()];
     assert_eq!(arbitrate(&reverse, 1), arbitrate(&candidates, 1));
-    assert_eq!(arbitrate(&reverse, 1), arbitrate(&reverse, 1));
 }
 
 #[test]

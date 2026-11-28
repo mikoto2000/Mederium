@@ -174,3 +174,118 @@ async fn active_turn_accepts_configuration_but_only_its_terminal_boundary_applie
         "apply after terminal"
     );
 }
+
+#[tokio::test]
+async fn membership_theme_and_finite_mock_refill_apply_at_management_boundary_without_a_turn() {
+    let s = SqliteStore::memory().await.unwrap();
+    s.load_samples().await.unwrap();
+    let agent = s.catalog().await.unwrap().agents.remove(0).id;
+    s.accept_management(
+        "join",
+        Change::Member {
+            agent_id: agent.clone(),
+            present: true,
+            revision: 0,
+        },
+        0,
+        0,
+    )
+    .await
+    .unwrap();
+    s.accept_management(
+        "theme",
+        Change::Theme {
+            text: "庭の花".into(),
+        },
+        0,
+        0,
+    )
+    .await
+    .unwrap();
+    s.accept_management(
+        "refill",
+        Change::GrantMock {
+            agent_id: agent.clone(),
+            amount: 10,
+            revision: 0,
+        },
+        0,
+        0,
+    )
+    .await
+    .unwrap();
+    assert!(s.memberships().await.unwrap().is_empty());
+    s.apply_management_boundary().await.unwrap();
+    assert!(s.memberships().await.unwrap()[0].present);
+    assert_eq!(
+        s.balance(&format!("mock:{agent}")).await.unwrap(),
+        (110, 0, 0)
+    );
+    assert!(s.simulation_timeline(100).await.unwrap().is_empty());
+    s.apply_management_boundary().await.unwrap();
+    assert_eq!(
+        s.balance(&format!("mock:{agent}")).await.unwrap(),
+        (110, 0, 0)
+    );
+    s.accept_management(
+        "leave",
+        Change::Member {
+            agent_id: agent.clone(),
+            present: false,
+            revision: 1,
+        },
+        1,
+        1,
+    )
+    .await
+    .unwrap();
+    s.apply_management_boundary().await.unwrap();
+    s.accept_management(
+        "join-again",
+        Change::Member {
+            agent_id: agent.clone(),
+            present: true,
+            revision: 2,
+        },
+        2,
+        2,
+    )
+    .await
+    .unwrap();
+    s.apply_management_boundary().await.unwrap();
+    assert_eq!(
+        s.balance(&format!("mock:{agent}")).await.unwrap(),
+        (110, 0, 0)
+    );
+}
+
+#[tokio::test]
+async fn invalid_membership_rejects_only_that_command_and_does_not_hide_an_unrelated_theme() {
+    let s = SqliteStore::memory().await.unwrap();
+    s.load_samples().await.unwrap();
+    s.accept_management(
+        "bad-member",
+        Change::Member {
+            agent_id: "99999999-9999-4999-8999-999999999999".into(),
+            present: true,
+            revision: 0,
+        },
+        0,
+        0,
+    )
+    .await
+    .unwrap();
+    s.accept_management(
+        "theme",
+        Change::Theme {
+            text: "unrelated".into(),
+        },
+        0,
+        0,
+    )
+    .await
+    .unwrap();
+    s.apply_management_boundary().await.unwrap();
+    assert_eq!(s.management_status("bad-member").await.unwrap(), "Rejected");
+    assert_eq!(s.management_status("theme").await.unwrap(), "Applied");
+}

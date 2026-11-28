@@ -25,3 +25,7 @@ SQLiteターン保存: 未実装methodのRedを確認。テーマ/入退出の�
 設定の永続FIFO: 未実装Change/queueのRedを確認し、5種類の設定変更についてaccepted/applied revision・preview・command結果を保存。最初はpendingだけがあるDBを初回起動扱いする1件が失敗し、pending履歴も復旧条件へ追加後、queue統合4 PASS/既存configuration4 PASS。active turn中の受理と適用禁止、再open後Pausedでの適用、同ID同内容の冪等/別内容拒否、対象別競合、失敗chainと無関係targetの続行、明示rebaseでrevision1→4を確認。SQLは閉じた列挙から選ぶ静的文字列とbindだけとし、任意SQLを受け付けない。キー登録はdurable payloadに含めない。
 
 間隔編集は`set_interval`不在のRed→Green後、Scheduler9 PASS。active中の編集を拒否し、適用後の待機はmax(前開始+新間隔,前完了)、Pausedは再開しない。Clippy全target（desktop-shellなし）はPASS。native command/UIはまだPhase 1のままで、これらの内部経路は未接続。
+
+参加/退出/テーマ/モック補充はChange variant不在のRed→Green。管理境界だけで適用し、公開は実turnまで待つ。初回の明示参加はmock専用口座へ100回を付与し、退出/再参加では増やさない。補充は正の有限deltaで、基本容量/保留を変更しない。誤ったagent IDが境界全体をStorageエラーにするRedを追加し、当該操作だけRejectedにする修正後、management6/turn_storage3 PASS。
+
+乱数portは失敗を返せる型へ変更。範囲抽選の未実装/型不一致Redを確認後、rejection samplingを追加して1 PASS。範囲0・OS失敗・偏りを生む値の棄却・故障源の有限128回打切り・bound1を検証。固定値やUUIDへ自動fallbackしない。

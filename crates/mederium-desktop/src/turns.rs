@@ -98,73 +98,29 @@ impl SqliteStore {
         present: bool,
         revision: i64,
     ) -> Result<(), Error> {
-        AgentId::parse(agent)?;
-        if revision < 0 || command.is_empty() {
-            return Err(Error::InvalidInput);
-        }
-        let fingerprint = encoded(&json!({"agent":agent,"present":present,"revision":revision}))?;
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        if receipt_exists(&mut tx, command, &fingerprint).await? {
-            return Ok(());
-        }
-        no_active_turn(&mut tx).await?;
-        let row: Option<(bool, i64)> =
-            sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
-                .bind(agent)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(storage)?;
-        if row.map(|r| r.1).unwrap_or(0) != revision {
-            return Err(Error::Conflict);
-        }
-        let name: String =
-            sqlx::query_scalar("SELECT json_extract(data,'$.name') FROM agents WHERE id=?")
-                .bind(agent)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(storage)?;
-        let next = revision.checked_add(1).ok_or(Error::Overflow)?;
-        sqlx::query("INSERT INTO memberships VALUES(?,?,?) ON CONFLICT(agent_id) DO UPDATE SET present=excluded.present,revision=excluded.revision")
-            .bind(agent).bind(present).bind(next).execute(&mut *tx).await.map_err(storage)?;
-        save_receipt(&mut tx, command, &fingerprint).await?;
-        if row.map(|r| r.0).unwrap_or(false) != present {
-            sqlx::query("INSERT INTO publication_pending(command_id,kind,text,subject_agent_id) VALUES(?,?,?,?)")
-                .bind(command).bind(if present {"AgentJoined"} else {"AgentLeft"}).bind(name).bind(agent).execute(&mut *tx).await.map_err(storage)?;
-        }
+        apply_member(
+            &mut tx,
+            command,
+            agent,
+            present,
+            revision,
+            revision.checked_add(1).ok_or(Error::Overflow)?,
+        )
+        .await?;
         tx.commit().await.map_err(storage)
     }
     pub async fn queue_theme(&self, command: &str, text: &str) -> Result<(), Error> {
-        let text = text.trim();
-        if command.is_empty()
-            || text.is_empty()
-            || text.chars().count() > 4000
-            || text.len() > 16384
-        {
-            return Err(Error::InvalidInput);
-        }
-        let fingerprint = encoded(&json!({"theme":text}))?;
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        if receipt_exists(&mut tx, command, &fingerprint).await? {
-            return Ok(());
-        }
-        // Themes enter the publication queue even while no turn can run.
-        save_receipt(&mut tx, command, &fingerprint).await?;
-        sqlx::query(
-            "INSERT INTO publication_pending(command_id,kind,text) VALUES(?,'ThemeIntroduced',?)",
-        )
-        .bind(command)
-        .bind(text)
-        .execute(&mut *tx)
-        .await
-        .map_err(storage)?;
+        apply_theme(&mut tx, command, text).await?;
         tx.commit().await.map_err(storage)
     }
     pub async fn begin_simulation_turn(
@@ -426,6 +382,87 @@ impl SqliteStore {
             .collect()
     }
 }
+pub(crate) async fn apply_member(
+    tx: &mut Transaction<'_, Sqlite>,
+    command: &str,
+    agent: &str,
+    present: bool,
+    revision: i64,
+    next: i64,
+) -> Result<(), Error> {
+    AgentId::parse(agent)?;
+    if revision < 0 || command.is_empty() {
+        return Err(Error::InvalidInput);
+    }
+    let fingerprint =
+        encoded(&json!({"agent":agent,"present":present,"revision":revision,"next":next}))?;
+    if receipt_exists(tx, command, &fingerprint).await? {
+        return Ok(());
+    }
+    no_active_turn(tx).await?;
+    let row: Option<(bool, i64)> =
+        sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
+            .bind(agent)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
+    if row.map(|r| r.1).unwrap_or(0) != revision {
+        return Err(Error::Conflict);
+    }
+    let name: String =
+        sqlx::query_scalar("SELECT json_extract(data,'$.name') FROM agents WHERE id=?")
+            .bind(agent)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?
+            .ok_or(Error::InvalidInput)?;
+    if next <= revision {
+        return Err(Error::Conflict);
+    }
+    sqlx::query("INSERT INTO memberships VALUES(?,?,?) ON CONFLICT(agent_id) DO UPDATE SET present=excluded.present,revision=excluded.revision")
+            .bind(agent).bind(present).bind(next).execute(&mut **tx).await.map_err(storage)?;
+    if present {
+        sqlx::query(
+            "INSERT INTO budget_accounts VALUES(?,100,100,0,0,1) ON CONFLICT(id) DO NOTHING",
+        )
+        .bind(format!("mock:{agent}"))
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    }
+    save_receipt(tx, command, &fingerprint).await?;
+    if row.map(|r| r.0).unwrap_or(false) != present {
+        sqlx::query("INSERT INTO publication_pending(command_id,kind,text,subject_agent_id) VALUES(?,?,?,?)")
+                .bind(command).bind(if present {"AgentJoined"} else {"AgentLeft"}).bind(name).bind(agent).execute(&mut **tx).await.map_err(storage)?;
+    }
+    Ok(())
+}
+pub(crate) async fn apply_theme(
+    tx: &mut Transaction<'_, Sqlite>,
+    command: &str,
+    text: &str,
+) -> Result<(), Error> {
+    let text = text.trim();
+    if command.is_empty() || text.is_empty() || text.chars().count() > 4000 || text.len() > 16384 {
+        return Err(Error::InvalidInput);
+    }
+    let fingerprint = encoded(&json!({"theme":text}))?;
+    if receipt_exists(tx, command, &fingerprint).await? {
+        return Ok(());
+    }
+    // Themes enter the publication queue even while no turn can run.
+    save_receipt(tx, command, &fingerprint).await?;
+    sqlx::query(
+        "INSERT INTO publication_pending(command_id,kind,text) VALUES(?,'ThemeIntroduced',?)",
+    )
+    .bind(command)
+    .bind(text)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    Ok(())
+}
+
 async fn no_active_turn(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
     let active: i64 =
         sqlx::query_scalar("SELECT count(*) FROM simulation_turns WHERE outcome IS NULL")
