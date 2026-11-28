@@ -16,7 +16,7 @@ type TargetVersion = {
   target: string;
   acceptedRevision: number;
   appliedRevision: number;
-  preview: { kind: string; value: { revision?: number } };
+  preview: { kind: string; value: { revision?: number } } | null;
 };
 type NativeSnapshot = Snapshot &
   SimulationSnapshot & { targets: TargetVersion[]; memberships: Membership[] };
@@ -79,7 +79,7 @@ export class TauriPlatformAdapter implements ApplicationService {
   setMember(agentId: string, present: boolean) {
     const target = `membership:${agentId}`;
     const revision =
-      this.targets.get(target)?.preview.value.revision ??
+      this.targets.get(target)?.preview?.value.revision ??
       this.memberRevisions.get(agentId) ??
       0;
     return this.call<void>("set_member", {
@@ -98,7 +98,7 @@ export class TauriPlatformAdapter implements ApplicationService {
   }
   grantMockRequests(agentId: string, amount: number) {
     const target = `mock-budget:${agentId}`;
-    const revision = this.targets.get(target)?.preview.value.revision ?? 0;
+    const revision = this.targets.get(target)?.preview?.value.revision ?? 0;
     return this.call<void>("grant_mock_requests", {
       commandId: crypto.randomUUID(),
       agentId,

@@ -47,7 +47,7 @@ pub struct PublishedEvent {
     pub text: String,
     pub speaker: Option<String>,
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Membership {
     pub agent_id: String,

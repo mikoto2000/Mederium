@@ -20,6 +20,10 @@ test("observation identifies mock responses, finite requests, silence and closed
             name: "Alice",
             energy: 98,
             remainingRequests: 98,
+            grantedRequests: 100,
+            consumedRequests: 1,
+            heldRequests: 1,
+            unknownRequests: 1,
             activity: "待機",
           },
         ],
@@ -41,6 +45,7 @@ test("observation identifies mock responses, finite requests, silence and closed
   assert.match(html, /モック/);
   assert.match(html, /本物のAI/);
   assert.match(html, /残り98リクエスト/);
+  assert.match(html, /不明1リクエスト/);
   assert.match(html, /沈黙/);
   assert.match(html, /<button[^>]*disabled=""[^>]*>開始<\/button>/);
   assert.match(html, /1ターン進める（モック）/);

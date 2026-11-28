@@ -128,6 +128,12 @@ export function SimulationPanel({
                   元気 {a.energy}%<meter min={0} max={100} value={a.energy} />
                 </label>
                 <small>残り{a.remainingRequests}リクエスト（モック）</small>
+                {a.grantedRequests !== undefined && (
+                  <small>
+                    付与{a.grantedRequests} / 消費{a.consumedRequests} / 保留
+                    {a.heldRequests}（不明{a.unknownRequests}リクエスト）
+                  </small>
+                )}
               </article>
             ))}
           </aside>

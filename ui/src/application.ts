@@ -61,6 +61,10 @@ export type SimulationSnapshot = {
     name: string;
     energy: number;
     remainingRequests: number;
+    grantedRequests?: number;
+    consumedRequests?: number;
+    heldRequests?: number;
+    unknownRequests?: number;
     activity: string;
   }[];
   timeline: {

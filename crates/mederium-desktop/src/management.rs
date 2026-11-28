@@ -203,7 +203,7 @@ impl Change {
                 tagged["value"] = value;
                 Ok((revision, encode(&tagged)?))
             }
-            None => Ok((0, encode(&self.with_revision(0))?)),
+            None => Ok((0, "null".into())),
         }
     }
     async fn apply(
@@ -273,7 +273,7 @@ pub struct TargetView {
     pub target: String,
     pub accepted_revision: i64,
     pub applied_revision: i64,
-    pub preview: Change,
+    pub preview: Option<Change>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -445,7 +445,8 @@ impl SqliteStore {
                     target: r.get(0),
                     accepted_revision: r.get(1),
                     applied_revision: r.get(2),
-                    preview: decode(&r.get::<String, _>(3))?,
+                    preview: serde_json::from_str(&r.get::<String, _>(3))
+                        .map_err(|_| Error::Storage)?,
                 })
             })
             .collect()

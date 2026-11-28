@@ -41,3 +41,9 @@ driver追加後の`cargo test --workspace --offline --locked`: 53 PASS/OS dummy1
 合成power通知2件は最初2 FAILED（sleep後の未公開発話の採用、明示再開へ旧deadlineが再適用）を確認。ターン開始時epochと公開transaction直前を照合して未公開提案をInterruptedへ変更し、明示開始は旧runの待機履歴を切るよう修正後、driver6/Scheduler10 PASS、Clippy PASS。判明済みの利用実績と結果artifactは保持し、取消後のUnknownを保持したまま、新しい明示Stepだけが新IDで動く。これらは注入試験であり、実OS sleep/commit通知の証明ではない。公開transactionを先に開始した場合のatomic完了と、その後の自動再開禁止も実機確認を残す。
 
 UI platform adapter: 注入invokeを使わない旧実装のRedを確認後、業務commandだけを呼ぶDI・accepted/applied両revision・操作ごとの新command ID・リトライなしを実装。古いsnapshotの遅延完了が新しいrevision cacheを巻き戻さない試験も追加し、npm6 tests PASS。注入は通常のコンストラクター引数で、製品へテストIPC commandを追加していない。Rust側の新command/DTO接続はこの時点では未完了。
+
+操作可否DTO/lock寿命はAPI不在のRed→Green。実commandと同じplan関数からallowedControlsを作り、production用constructorはdatastore lockを要求し最後のDriver参照まで保持する。追加の新規設定拒否はediting側だけ4人格になるRedを確認し、未作成targetの有効previewをNoneにして解消。停止commandの保存失敗でdispatch許可が残るRedも確認し、保存障害時はError/新規送信禁止とする。最新native library16 PASS/OS dummy1 ignored、management6 PASS、Clippy PASS。
+
+Appに観察パネル・参加/退出/補充・theme・pollingと最新snapshot優先を接続。未接続AppのRed、および不明hold表示不在のRedを確認後、UI7 tests/format/build PASS。残数・付与・消費・保留・不明はnative値だけを表示し、Reactで予算/抽選を再計算しない。Tauri側handler/Windows adapterの接続と実画面試験はまだ残る。
+
+`powercfg /a`の読取だけを実施し、現在のWindowsはS3利用可、S0/休止は不可と確認。電源設定は変更せず、スリープ操作は未実施。

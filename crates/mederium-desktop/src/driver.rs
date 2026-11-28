@@ -3,7 +3,7 @@ use crate::{
     catalog::Catalog,
     management::{Change, PendingView, TargetView},
     storage::SqliteStore,
-    turns::PublishedEvent,
+    turns::{Membership, PublishedEvent},
 };
 use mederium_domain::{
     energy,
@@ -59,6 +59,7 @@ struct State {
     observed_power: u64,
 }
 pub struct Driver {
+    _datastore_lock: Option<crate::process_lock::DatastoreLock>,
     state: Mutex<State>,
     clock: Box<dyn Clock + Send + Sync>,
     power: watch::Sender<PowerState>,
@@ -71,6 +72,10 @@ pub struct AgentView {
     pub name: String,
     pub energy: u8,
     pub remaining_requests: i64,
+    pub granted_requests: i64,
+    pub consumed_requests: i64,
+    pub held_requests: i64,
+    pub unknown_requests: i64,
     pub activity: String,
 }
 #[derive(Serialize)]
@@ -78,6 +83,8 @@ pub struct AgentView {
 pub struct DriverSnapshot {
     pub catalog: Catalog,
     pub editing_catalog: Catalog,
+    pub memberships: Vec<Membership>,
+    pub editing_memberships: Vec<Membership>,
     pub targets: Vec<TargetView>,
     pub pending: Vec<PendingView>,
     pub lifecycle: String,
@@ -87,10 +94,16 @@ pub struct DriverSnapshot {
     pub agents: Vec<AgentView>,
     pub timeline: Vec<PublishedEvent>,
     pub continuous_enabled: bool,
+    pub allowed_controls: Vec<Control>,
 }
+#[derive(Default)]
 struct Budget {
     energy: u8,
     remaining: i64,
+    granted: i64,
+    consumed: i64,
+    held: i64,
+    unknown: i64,
 }
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
@@ -117,7 +130,7 @@ fn receipt_result(value: &str) -> Result<(), Error> {
     }
 }
 impl Driver {
-    pub async fn new(
+    async fn new(
         store: SqliteStore,
         clock: Box<dyn Clock + Send + Sync>,
         random: Box<dyn RandomSource + Send>,
@@ -142,6 +155,7 @@ impl Driver {
             suspended: false,
         });
         Ok(Self {
+            _datastore_lock: None,
             state: Mutex::new(State {
                 store,
                 scheduler,
@@ -154,6 +168,34 @@ impl Driver {
             clock,
             power,
             permit_epoch: AtomicU64::new(0),
+        })
+    }
+    pub async fn with_datastore_lock(
+        store: SqliteStore,
+        clock: Box<dyn Clock + Send + Sync>,
+        random: Box<dyn RandomSource + Send>,
+        lock: crate::process_lock::DatastoreLock,
+    ) -> Result<Self, Error> {
+        let mut driver = Self::new(store, clock, random).await?;
+        driver._datastore_lock = Some(lock);
+        Ok(driver)
+    }
+    async fn eligibility(&self, state: &State) -> Result<Eligibility, Error> {
+        let c = state.store.catalog().await?;
+        let mut has_budget = false;
+        for member in state
+            .store
+            .memberships()
+            .await?
+            .into_iter()
+            .filter(|m| m.present)
+        {
+            has_budget |= state.store.mock_budget(&member.agent_id).await?.remaining >= 1;
+        }
+        Ok(Eligibility {
+            ready: c.world.is_some() && c.place.is_some() && has_budget,
+            guarded: state.store.has_guard().await?,
+            suspended: self.power.borrow().suspended,
         })
     }
     /// Native power adapter only; there is no IPC command for this signal.
@@ -244,6 +286,13 @@ impl Driver {
         self.boundary(&mut state).await
     }
     pub async fn control(&self, id: &str, action: Control) -> Result<(), Error> {
+        let result = self.control_inner(id, action).await;
+        if result == Err(Error::Storage) {
+            self.fail_closed().await;
+        }
+        result
+    }
+    async fn control_inner(&self, id: &str, action: Control) -> Result<(), Error> {
         if id.is_empty() || id.len() > 100 {
             return Err(Error::InvalidInput);
         }
@@ -257,63 +306,14 @@ impl Driver {
                 Err(Error::Conflict)
             };
         }
+        if matches!(action, Control::Pause | Control::Stop) {
+            self.permit_epoch.store(0, Ordering::SeqCst);
+        }
         self.boundary(&mut state).await?;
-        let mut next = state.scheduler.clone();
-        let mut manual = state.manual_step;
-        let result = match action {
-            Control::Start | Control::Resume | Control::Step => {
-                let expected = if action == Control::Start {
-                    Lifecycle::Stopped
-                } else {
-                    Lifecycle::Paused
-                };
-                if action != Control::Step && !state.continuous_verified {
-                    Err(Error::GateClosed)
-                } else if action != Control::Step && next.lifecycle() != expected {
-                    Err(Error::Conflict)
-                } else if self.power.borrow().suspended {
-                    Err(Error::GateClosed)
-                } else {
-                    let c = state.store.catalog().await?;
-                    let mut ready = c.world.is_some() && c.place.is_some();
-                    let mut has_budget = false;
-                    for member in state
-                        .store
-                        .memberships()
-                        .await?
-                        .into_iter()
-                        .filter(|m| m.present)
-                    {
-                        has_budget |=
-                            state.store.mock_budget(&member.agent_id).await?.remaining >= 1;
-                    }
-                    ready &= has_budget;
-                    manual = action == Control::Step;
-                    next.start(
-                        self.clock.monotonic_millis(),
-                        ready,
-                        state.store.has_guard().await?,
-                    )
-                }
-            }
-            Control::Pause => {
-                if !matches!(
-                    next.lifecycle(),
-                    Lifecycle::Running | Lifecycle::BudgetWaiting | Lifecycle::Pausing
-                ) {
-                    Err(Error::Conflict)
-                } else {
-                    next.pause();
-                    manual = false;
-                    Ok(())
-                }
-            }
-            Control::Stop => {
-                next.stop();
-                manual = false;
-                Ok(())
-            }
-        };
+        let eligibility = self.eligibility(&state).await?;
+        let plan = plan_control(&state, action, eligibility, self.clock.monotonic_millis());
+        let result = plan.as_ref().map(|_| ()).map_err(|e| *e);
+        let (next, manual) = plan.unwrap_or_else(|_| (state.scheduler.clone(), state.manual_step));
         state
             .store
             .save_control(id, &action_name, result, &next)
@@ -338,7 +338,36 @@ impl Driver {
         let targets = state.store.management_targets().await?;
         let mut editing_catalog = catalog.clone();
         for target in &targets {
-            project_edit(&mut editing_catalog, &target.preview);
+            if let Some(change) = &target.preview {
+                project_edit(&mut editing_catalog, change);
+            }
+        }
+        let memberships = state.store.memberships().await?;
+        let mut editing_memberships = memberships.clone();
+        for target in &targets {
+            if let Some(Change::Member {
+                agent_id,
+                present,
+                revision,
+            }) = &target.preview
+            {
+                if !catalog.agents.iter().any(|a| a.id == *agent_id) {
+                    continue;
+                }
+                let value = Membership {
+                    agent_id: agent_id.clone(),
+                    present: *present,
+                    revision: *revision,
+                };
+                if let Some(old) = editing_memberships
+                    .iter_mut()
+                    .find(|m| m.agent_id == *agent_id)
+                {
+                    *old = value;
+                } else {
+                    editing_memberships.push(value);
+                }
+            }
         }
         let mut agents = vec![];
         for member in state
@@ -365,6 +394,10 @@ impl Driver {
                 name: a.name.clone(),
                 energy: budget.energy,
                 remaining_requests: budget.remaining,
+                granted_requests: budget.granted,
+                consumed_requests: budget.consumed,
+                held_requests: budget.held,
+                unknown_requests: budget.unknown,
                 activity: activity.into(),
             });
         }
@@ -373,9 +406,24 @@ impl Driver {
             .as_ref()
             .map(|a| a.number)
             .unwrap_or(state.store.last_turn_number().await?);
+        let eligibility = self.eligibility(&state).await?;
+        let allowed_controls = [
+            Control::Start,
+            Control::Resume,
+            Control::Pause,
+            Control::Stop,
+            Control::Step,
+        ]
+        .into_iter()
+        .filter(|action| {
+            plan_control(&state, *action, eligibility, self.clock.monotonic_millis()).is_ok()
+        })
+        .collect();
         Ok(DriverSnapshot {
             catalog,
             editing_catalog,
+            memberships,
+            editing_memberships,
             targets,
             pending: state.store.pending_management().await?,
             lifecycle: format!("{:?}", state.scheduler.lifecycle()),
@@ -394,6 +442,7 @@ impl Driver {
             agents,
             timeline: state.store.simulation_timeline(200).await?,
             continuous_enabled: state.continuous_verified,
+            allowed_controls,
         })
     }
     pub async fn run_one<G: LlmGateway>(self: &Arc<Self>, gateway: &mut G) -> Result<bool, Error> {
@@ -624,6 +673,57 @@ impl Driver {
             && state.active.as_ref().is_some_and(|a| a.id == id))
     }
 }
+#[derive(Clone, Copy)]
+struct Eligibility {
+    ready: bool,
+    guarded: bool,
+    suspended: bool,
+}
+fn plan_control(
+    state: &State,
+    action: Control,
+    eligibility: Eligibility,
+    now: u64,
+) -> Result<(Scheduler, bool), Error> {
+    let mut next = state.scheduler.clone();
+    let manual;
+    match action {
+        Control::Start | Control::Resume | Control::Step => {
+            let expected = if action == Control::Start {
+                Lifecycle::Stopped
+            } else {
+                Lifecycle::Paused
+            };
+            if action != Control::Step && !state.continuous_verified {
+                return Err(Error::GateClosed);
+            }
+            if action != Control::Step && next.lifecycle() != expected {
+                return Err(Error::Conflict);
+            }
+            if eligibility.suspended {
+                return Err(Error::GateClosed);
+            }
+            manual = action == Control::Step;
+            next.start(now, eligibility.ready, eligibility.guarded)?;
+        }
+        Control::Pause => {
+            if !matches!(
+                next.lifecycle(),
+                Lifecycle::Running | Lifecycle::BudgetWaiting | Lifecycle::Pausing
+            ) {
+                return Err(Error::Conflict);
+            }
+            next.pause();
+            manual = false;
+        }
+        Control::Stop => {
+            next.stop();
+            manual = false;
+        }
+    }
+    Ok((next, manual))
+}
+
 fn project_edit(c: &mut Catalog, change: &Change) {
     macro_rules! replace {
         ($items:expr,$v:expr) => {
@@ -766,18 +866,9 @@ impl SqliteStore {
         Ok(count > 0)
     }
     async fn mock_budget(&self, agent: &str) -> Result<Budget, Error> {
-        let row = sqlx::query(
-            "SELECT base_capacity,grant_total,consumed,held FROM budget_accounts WHERE id=?",
-        )
-        .bind(format!("mock:{agent}"))
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(storage)?;
+        let row=sqlx::query("SELECT a.base_capacity,a.grant_total,a.consumed,a.held,COALESCE((SELECT sum(r.held_remaining) FROM reservations r WHERE r.account_id=a.id AND r.state='Unknown'),0) FROM budget_accounts a WHERE a.id=?").bind(format!("mock:{agent}")).fetch_optional(&self.pool).await.map_err(storage)?;
         let Some(row) = row else {
-            return Ok(Budget {
-                energy: 0,
-                remaining: 0,
-            });
+            return Ok(Budget::default());
         };
         let (base, grant, consumed, held): (i64, i64, i64, i64) =
             (row.get(0), row.get(1), row.get(2), row.get(3));
@@ -785,6 +876,10 @@ impl SqliteStore {
         Ok(Budget {
             energy: energy(base, grant, consumed, held, 0)?,
             remaining: i64::try_from(remaining).unwrap_or(i64::MIN),
+            granted: grant,
+            consumed,
+            held,
+            unknown: row.get(4),
         })
     }
     async fn last_turn_number(&self) -> Result<i64, Error> {
@@ -1105,6 +1200,10 @@ mod tests {
             id: None,
         };
         driver.run_one(&mut canceled).await.unwrap();
+        let snapshot = driver.snapshot().await.unwrap();
+        assert_eq!(snapshot.agents[0].held_requests, 1);
+        assert_eq!(snapshot.agents[0].unknown_requests, 1);
+        assert_eq!(snapshot.agents[0].consumed_requests, 0);
         let old = canceled.id.unwrap();
         assert_eq!(
             driver
@@ -1138,5 +1237,85 @@ mod tests {
                 .unwrap(),
             "Unknown"
         );
+    }
+    #[tokio::test]
+    async fn available_controls_follow_the_same_transition_checks_as_commands() {
+        let (driver, _) = fixture().await;
+        let s = driver.snapshot().await.unwrap();
+        assert!(s.allowed_controls.contains(&Control::Step));
+        assert!(!s.allowed_controls.contains(&Control::Start));
+        driver.control("step", Control::Step).await.unwrap();
+        let s = driver.snapshot().await.unwrap();
+        assert!(s.allowed_controls.contains(&Control::Pause));
+        assert!(!s.allowed_controls.contains(&Control::Step));
+        driver.control("pause", Control::Pause).await.unwrap();
+        assert!(driver
+            .snapshot()
+            .await
+            .unwrap()
+            .allowed_controls
+            .contains(&Control::Step));
+    }
+    #[tokio::test]
+    async fn native_datastore_lock_survives_until_the_last_driver_reference_drops() {
+        use crate::process_lock::DatastoreLock;
+        let dir =
+            std::env::temp_dir().join(format!("mederium-driver-lock-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let lock = DatastoreLock::acquire(&dir).unwrap();
+        let driver = Arc::new(
+            Driver::with_datastore_lock(
+                crate::storage::SqliteStore::memory().await.unwrap(),
+                Box::new(FixedClock(Arc::new(AtomicU64::new(0)))),
+                Box::new(FixedRandom),
+                lock,
+            )
+            .await
+            .unwrap(),
+        );
+        let retained = driver.clone();
+        drop(driver);
+        assert!(DatastoreLock::acquire(&dir).is_err());
+        drop(retained);
+        drop(DatastoreLock::acquire(&dir).unwrap());
+        std::fs::remove_file(dir.join("mederium.lock")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+    #[tokio::test]
+    async fn rejected_new_configuration_does_not_appear_as_an_effective_editing_record() {
+        let (driver, _) = fixture().await;
+        let original = driver.snapshot().await.unwrap().catalog;
+        let mut draft = original.agents[0].clone();
+        draft.id = String::new();
+        draft.revision = 0;
+        draft.name = "must not appear".into();
+        draft.world_id = "99999999-9999-4999-8999-999999999999".into();
+        driver
+            .accept_change("bad-new-agent", Change::Agent(draft), 0, 0)
+            .await
+            .unwrap();
+        let snapshot = driver.snapshot().await.unwrap();
+        assert_eq!(
+            snapshot.editing_catalog.agents.len(),
+            snapshot.catalog.agents.len()
+        );
+        assert!(snapshot.pending.iter().any(|p| p.status == "Rejected"));
+    }
+    #[tokio::test]
+    async fn stop_persistence_failure_still_disables_new_dispatch() {
+        let (driver, _) = fixture().await;
+        driver.control("step", Control::Step).await.unwrap();
+        {
+            let state = driver.state.lock().await;
+            sqlx::raw_sql("CREATE TRIGGER fail_control BEFORE INSERT ON control_receipts BEGIN SELECT RAISE(ABORT,'injected'); END;").execute(&state.store.pool).await.unwrap();
+        }
+        assert_eq!(
+            driver.control("stop", Control::Stop).await,
+            Err(Error::Storage)
+        );
+        assert!(!driver.authorized());
+        let mut fake = FakeLlm::default();
+        assert!(!driver.run_one(&mut fake).await.unwrap());
+        assert!(fake.requests.is_empty());
     }
 }

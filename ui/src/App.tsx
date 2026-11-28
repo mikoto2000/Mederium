@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { SimulationPanel } from "./SimulationPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -16,6 +17,8 @@ const messages: Record<string, string> = {
   InvalidInput: "入力内容を確認してください。",
   GateClosed: "安全性の検証が完了するまで、この機能は利用できません。",
   Storage: "保存できませんでした。保存先を確認してください。",
+  BudgetInsufficient: "参加者とモック予算を確認してください。",
+  AccountingReviewRequired: "利用記録の確認が終わるまで開始できません。",
 };
 const text = (data: FormData, key: string) => String(data.get(key) ?? "");
 const number = (data: FormData, key: string) => Number(text(data, key));
@@ -66,9 +69,16 @@ export function App({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const requestSequence = useRef(0);
+  const working = useRef(false);
+  async function readSnapshot() {
+    const request = ++requestSequence.current;
+    const value = await service.snapshot();
+    if (request === requestSequence.current) setSnapshot(value);
+  }
   async function refresh() {
     try {
-      setSnapshot(await service.snapshot());
+      await readSnapshot();
     } catch {
       setError(
         "デスクトップ版から起動してください。設定を読み込めませんでした。",
@@ -77,33 +87,43 @@ export function App({
   }
   useEffect(() => {
     if (!initialSnapshot) void refresh();
-  }, []);
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
+    const timer = setInterval(() => void refresh(), 1000);
+    return () => {
+      clearInterval(timer);
+      requestSequence.current++;
+    };
+  }, [service]);
+  async function run(action: () => Promise<void>): Promise<boolean> {
+    if (working.current) return false;
+    working.current = true;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       await action();
-      setSnapshot(await service.snapshot());
-      setNotice("保存しました。");
+      await readSnapshot();
+      setNotice("操作を受け付けました。");
+      return true;
     } catch (e) {
       setError(
         typeof e === "string" && messages[e]
           ? messages[e]
           : "操作に失敗しました。デスクトップ版の起動と保存先を確認してください。",
       );
+      return false;
     } finally {
+      working.current = false;
       setBusy(false);
     }
   }
-  const catalog = snapshot?.catalog;
+  const effectiveCatalog = snapshot?.catalog;
+  const catalog = snapshot?.editingCatalog ?? effectiveCatalog;
   const world = catalog?.world;
   return (
     <div className="layout">
       <header>
         <div className="brand">
-          Mederium <span>開発版 · Phase 1</span>
+          Mederium <span>開発版 · Phase 2</span>
         </div>
         <p>壁になって推しを愛でる。</p>
       </header>
@@ -122,7 +142,7 @@ export function App({
         <div className="safety">
           <strong>実LLM・APIキー保管は未解放</strong>
           <span>
-            設定の保存で推論は始まりません。会話の観察機能は次の段階で追加します。
+            設定の保存で推論は始まりません。モックは架空のリクエスト枠で動きます。
           </span>
         </div>
         {error && (
@@ -139,6 +159,34 @@ export function App({
           </div>
         )}
         {notice && <p role="status">{notice}</p>}
+        {snapshot?.pending?.some((p) => p.status !== "Applied") && (
+          <details className="pending card">
+            <summary>直近の保留・確認が必要な操作</summary>
+            <ul>
+              {snapshot.pending
+                .filter((p) => p.status !== "Applied")
+                .map((p) => (
+                  <li key={p.id}>
+                    {p.target.startsWith("theme:")
+                      ? "テーマ"
+                      : p.target.startsWith("membership:")
+                        ? "参加・退出"
+                        : p.target.startsWith("mock-budget:")
+                          ? "モック予算"
+                          : "設定変更"}{" "}
+                    ·{" "}
+                    {{
+                      Accepted: "適用待ち",
+                      Rejected: "拒否（入力を確認して再編集してください）",
+                      DependencyFailed:
+                        "先行変更の失敗（最新の値から再編集してください）",
+                    }[p.status] ?? "確認が必要"}
+                  </li>
+                ))}
+            </ul>
+          </details>
+        )}
+
         {!snapshot ? (
           <p>設定を読み込んでいます…</p>
         ) : (
@@ -166,28 +214,41 @@ export function App({
               <section className="observation">
                 <div className="eyebrow">O01 · 場の観察</div>
                 <h1>
-                  {catalog?.place?.name ??
-                    world?.name ??
+                  {effectiveCatalog?.place?.name ??
+                    effectiveCatalog?.world?.name ??
                     "まだ、誰もいない場所。"}
                 </h1>
-                <p>
-                  {snapshot.lifecycle === "Stopped" ? "停止中" : "一時停止中"} ·
-                  自動再開なし
-                </p>
-                <div className="empty">
-                  <span>◌</span>
-                  <h2>日常の準備をしましょう。</h2>
-                  <p>世界と人格、利用したい接続先を設定できます。</p>
-                  <p>この段階では会話は生成されません。</p>
-                </div>
-                <aside className="residents">
-                  {catalog?.agents.map((a) => (
-                    <article key={a.id}>
-                      <strong>{a.name}</strong>
-                      <span>未参加</span>
-                    </article>
-                  ))}
-                </aside>
+                {snapshot.simulation ? (
+                  <SimulationPanel
+                    snapshot={snapshot.simulation}
+                    busy={busy}
+                    onControl={(action) => run(() => service.control(action))}
+                    onTheme={(text) => run(() => service.introduceTheme(text))}
+                  />
+                ) : (
+                  <>
+                    <p>
+                      {snapshot.lifecycle === "Stopped"
+                        ? "停止中"
+                        : "一時停止中"}{" "}
+                      · 自動再開なし
+                    </p>
+                    <div className="empty">
+                      <span>◌</span>
+                      <h2>日常の準備をしましょう。</h2>
+                      <p>世界と人格、利用したい接続先を設定できます。</p>
+                      <p>この段階では会話は生成されません。</p>
+                    </div>
+                    <aside className="residents">
+                      {catalog?.agents.map((a) => (
+                        <article key={a.id}>
+                          <strong>{a.name}</strong>
+                          <span>未参加</span>
+                        </article>
+                      ))}
+                    </aside>
+                  </>
+                )}
               </section>
             )}
             {tab === "世界と場" && (
@@ -218,16 +279,61 @@ export function App({
                 ) : (
                   <>
                     <div className="two-columns">
-                      {catalog?.agents.map((a) => (
-                        <AgentEditor
-                          key={a.id + ":" + a.revision}
-                          value={a}
-                          worldId={world.id}
-                          profiles={catalog.profiles}
-                          busy={busy}
-                          save={(v) => void run(() => service.saveAgent(v))}
-                        />
-                      ))}
+                      {catalog?.agents.map((a) => {
+                        const present =
+                          snapshot.memberships?.find((m) => m.agentId === a.id)
+                            ?.present ?? false;
+                        const planned =
+                          snapshot.editingMemberships?.find(
+                            (m) => m.agentId === a.id,
+                          )?.present ?? present;
+                        return (
+                          <article
+                            className="resident-editor"
+                            key={a.id + ":" + a.revision}
+                          >
+                            {snapshot.simulation && (
+                              <div className="membership card">
+                                <strong>
+                                  {present ? "参加中" : "未参加"}
+                                  {planned !== present && "（変更の適用待ち）"}
+                                </strong>
+                                <div>
+                                  <button
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void run(() =>
+                                        service.setMember(a.id, !planned),
+                                      )
+                                    }
+                                  >
+                                    {planned
+                                      ? "場から退出"
+                                      : "場に参加（初回モック100回）"}
+                                  </button>
+                                  <button
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void run(() =>
+                                        service.grantMockRequests(a.id, 100),
+                                      )
+                                    }
+                                  >
+                                    モック枠を100回補充
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                            <AgentEditor
+                              value={a}
+                              worldId={world.id}
+                              profiles={catalog.profiles}
+                              busy={busy}
+                              save={(v) => void run(() => service.saveAgent(v))}
+                            />
+                          </article>
+                        );
+                      })}
                     </div>
                     <details>
                       <summary>新しい住人を登録する</summary>
