@@ -4,6 +4,8 @@
 
 ## 予算の純粋計算
 
+TLSは通常builderの未信頼CA拒否、テストCAをメモリ内だけで信頼したpositive、不一致hostnameでHTTP未送信、handshake接続期限をloopbackで確認した。root追加はcfg(test) helperだけで、OS信頼ストアを変更せず製品設定/IPCを設けない。製品はTLS 1.2以上/SNIを使い、session key logを明示無効にする。HTTP3/early dataを有効にしない。テスト用process起動はtests/supportのcfg(test)だけで、通常binaryへのshell bridgeではない。実provider/他OSとnetwork観測の合格はこの4ケースだけから主張しない。
+
 private readerはnative crate内だけで、config/credential revision・URL/auth/Stored状態を照合し、Sensitive headerだけを作るleaseを返す。Serialize/Debug/CloneやIPC getterはない。literal/JSON escape/内側の判断JSONのechoを有限検査し、入力なら接続前拒否、応答なら本文を消去して数量/statusを独立保全する。OS dummy2 tests、Fake/native/loopback回帰を確認した。製品のIPC/driverへの接続・実WebView・最終dispatch permit・timeout/cancelの通信根拠保存は未完了でG1/G3を開放しない。
 
 資格情報操作はsecret/secret hashを持たない専用receiptとし、管理queueのChangeへsecretを入れない。OS操作前にdisabled/Preparedをcommitし、未確定操作の同IDを自動再実行しない。適用済み同IDでsecretを比較/上書きしない。actor停止条件/metadata CAS/新slot世代/process内直列化を使い、URL/auth等のconfig版変更をRequiresRebindとする。旧OS entryは新binding commitまで保持し、cleanupの未完了を先に記録して隠さない。旧secretへの自動fallback・平文永続化・UI返却経路はない。Fakeのみ10 testsとschema6→17を検証し、実OS/reader/lease/実WebView/IPCへの接続は未完了なのでG1を開放しない。

@@ -130,19 +130,7 @@ impl PinnedTransport {
         }
         let endpoint = url::Url::parse(&format!("{}/chat/completions", route.base_url()))
             .map_err(|_| TransportFailure::InvalidConfiguration)?;
-        let host = endpoint
-            .host_str()
-            .ok_or(TransportFailure::InvalidConfiguration)?;
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .http1_only()
-            .pool_max_idle_per_host(0)
-            .connect_timeout(limits.connect)
-            // No read_timeout: it also covers headers wait. Body idle starts
-            // only after headers arrive, under the separate total deadline.
-            .resolve_to_addrs(host, route.addresses())
+        let client = Self::client_builder(&endpoint, route, limits)?
             .build()
             .map_err(|_| TransportFailure::InvalidConfiguration)?;
         Ok(Self {
@@ -153,6 +141,28 @@ impl PinnedTransport {
             credential: None,
             consent_revision,
         })
+    }
+    fn client_builder(
+        endpoint: &url::Url,
+        route: &RouteSnapshot,
+        limits: TransportLimits,
+    ) -> Result<reqwest::ClientBuilder, TransportFailure> {
+        let host = endpoint
+            .host_str()
+            .ok_or(TransportFailure::InvalidConfiguration)?;
+        Ok(reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .http1_only()
+            .pool_max_idle_per_host(0)
+            .tls_sslkeylogfile(false)
+            .tls_sni(true)
+            .tls_version_min(reqwest::tls::Version::TLS_1_2)
+            .connect_timeout(limits.connect)
+            // No read_timeout: it also covers headers wait. Body idle starts
+            // only after headers arrive, under the separate total deadline.
+            .resolve_to_addrs(host, route.addresses()))
     }
     /// Failure codes are sanitized diagnostics, never proof of no charge.
     /// After durable send intent, unresolved quantities must retain their hold.
@@ -266,6 +276,10 @@ fn normalized_peer(address: SocketAddr) -> SocketAddr {
     }
     address
 }
+
+#[cfg(all(test, windows))]
+#[path = "../tests/support/tls_contract.rs"]
+mod tls_contract;
 
 #[cfg(test)]
 mod tests {

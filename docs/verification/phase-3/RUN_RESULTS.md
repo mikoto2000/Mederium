@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## loopback TLSの検証と接続deadline
+
+R03/R07/R08/C16: 一時CA/leaf証明書と127.0.0.1のPython TLS fixtureを準備し、メモリ内のテストCAをまだ加えないpositive caseがConnectで失敗することをRed確認した。製品のclient builderを共通関数へrefactorし、cfg(test, windows)のprivate moduleだけで同builderへテストCAを追加した。製品のroot追加設定/IPC・TLS検証無効化は導入しない。通常builderはTLS 1.2以上・SNIあり・TLS session key logなしを明示する。HTTP3はfeatureを要求せず、early dataの経路も使わない。
+
+`cargo test -p mederium-desktop --lib windows_loopback_tls_verification --locked --quiet -- --ignored --test-threads=1`が1 PASS（4ケース）: 信頼したテストCA+一致hostnameは200、通常builderの未信頼CAと、CAを信頼しても不一致hostnameはHTTP本文未送信で拒否。TLS handshakeだけを停滞させるcaseは50ms connect limitでConnectとなり、5秒の全体期限より先に中断した。DNS pinを使ったまま元hostnameの検証を維持する。一時証明書/鍵/CSR等を削除し、OS信頼ストアは変更しない。
+
+観測済みGit OpenSSL/Pythonが必要な明示testとして通常実行から除外し、helperはtests/supportとcfg(test)内だけに置く。製品binaryへprocess起動/テストroot/report bridgeを含めない。native lib59 PASS / 5 ignored、HTTP6 tests・native全target Clippy・format・文書/境界/差分検査が成功。直前の通常workspace225件はTLS refactor前の結果として区別する。実providerのHTTPS/OS全root集合・他OS互換を一般化せず、OS network/interface/mDNS/最終permitと承認UI/共通gatewayの残件を継続する。
+
 ## private credential leaseとechoの独立会計
 
 R03/R07/C16: private leaseの先行3 testsで2失敗をRed確認し、OS readerをnative crate内に限定して接続した。接続先config/credential revision・Stored状態・auth・正規化URLをOS読取前後で照合し、leaseは承認経路全体/consent revisionへ結び付ける。secret型にSerialize/Debug/Cloneを付けず、HTTPにはSensitiveなAuthorization headerだけを作る。公開IPC getterは追加しない。非simulationの接続テストを含むNotSent/SendIntentRecorded中のキー変更も拒否する。
