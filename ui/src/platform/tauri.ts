@@ -7,35 +7,110 @@ import type {
   Agent,
   Connection,
   Profile,
+  ControlAction,
+  SimulationSnapshot,
+  Membership,
 } from "../application.js";
+
+type TargetVersion = {
+  target: string;
+  acceptedRevision: number;
+  appliedRevision: number;
+  preview: { kind: string; value: { revision?: number } };
+};
+type NativeSnapshot = Snapshot &
+  SimulationSnapshot & { targets: TargetVersion[]; memberships: Membership[] };
 
 /** Only this adapter knows Tauri. No HTTP, filesystem or secret read bridge. */
 export class TauriPlatformAdapter implements ApplicationService {
-  snapshot() {
-    return invoke<Snapshot>("snapshot");
+  private sequence = 0;
+  private targets = new Map<string, TargetVersion>();
+  private memberRevisions = new Map<string, number>();
+  constructor(private readonly call: typeof invoke = invoke) {}
+  async snapshot(): Promise<Snapshot> {
+    const sequence = ++this.sequence;
+    const raw = await this.call<NativeSnapshot>("snapshot");
+    if (sequence === this.sequence) {
+      this.targets = new Map(raw.targets.map((v) => [v.target, v]));
+      this.memberRevisions = new Map(
+        raw.memberships.map((v) => [v.agentId, v.revision]),
+      );
+    }
+    return { ...raw, simulation: raw };
+  }
+  private versions(target: string, revision: number) {
+    const value = this.targets.get(target);
+    return {
+      expectedAccepted: value?.acceptedRevision ?? revision,
+      expectedApplied: value?.appliedRevision ?? revision,
+    };
+  }
+  private save(command: string, target: string, value: { revision: number }) {
+    return this.call<void>(command, {
+      value,
+      commandId: crypto.randomUUID(),
+      ...this.versions(target, value.revision),
+    });
   }
   loadSamples() {
-    return invoke<void>("load_samples");
+    return this.call<void>("load_samples");
   }
   saveWorld(value: World) {
-    return invoke<void>("save_world", { value });
+    return this.save("save_world", `world:${value.id}`, value);
   }
   savePlace(value: Place) {
-    return invoke<void>("save_place", { value });
+    return this.save("save_place", `place:${value.id}`, value);
   }
   saveAgent(value: Agent) {
-    return invoke<void>("save_agent", { value });
+    return this.save("save_agent", `agent:${value.id}`, value);
   }
   saveConnection(value: Connection) {
-    return invoke<void>("save_connection", { value });
+    return this.save("save_connection", `connection:${value.id}`, value);
   }
   saveProfile(value: Profile) {
-    return invoke<void>("save_profile", { value });
+    return this.save("save_profile", `profile:${value.id}`, value);
+  }
+  control(action: ControlAction) {
+    return this.call<void>("simulation_control", {
+      commandId: crypto.randomUUID(),
+      action,
+    });
+  }
+  setMember(agentId: string, present: boolean) {
+    const target = `membership:${agentId}`;
+    const revision =
+      this.targets.get(target)?.preview.value.revision ??
+      this.memberRevisions.get(agentId) ??
+      0;
+    return this.call<void>("set_member", {
+      commandId: crypto.randomUUID(),
+      agentId,
+      present,
+      revision,
+      ...this.versions(target, revision),
+    });
+  }
+  introduceTheme(text: string) {
+    return this.call<void>("introduce_theme", {
+      commandId: crypto.randomUUID(),
+      text,
+    });
+  }
+  grantMockRequests(agentId: string, amount: number) {
+    const target = `mock-budget:${agentId}`;
+    const revision = this.targets.get(target)?.preview.value.revision ?? 0;
+    return this.call<void>("grant_mock_requests", {
+      commandId: crypto.randomUUID(),
+      agentId,
+      amount,
+      revision,
+      ...this.versions(target, revision),
+    });
   }
   setCredential(connectionId: string, secret: string) {
-    return invoke<void>("set_credential", { connectionId, secret });
+    return this.call<void>("set_credential", { connectionId, secret });
   }
   deleteCredential(connectionId: string) {
-    return invoke<void>("delete_credential", { connectionId });
+    return this.call<void>("delete_credential", { connectionId });
   }
 }

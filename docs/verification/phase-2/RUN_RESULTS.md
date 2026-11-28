@@ -39,3 +39,5 @@ driver追加後の`cargo test --workspace --offline --locked`: 53 PASS/OS dummy1
 観察パネル単体: module不在のRed→Green。モック/固定応答の明示、有限残数・元気、backendから渡された操作可否、沈黙、テーマ公開待ち、発話HTMLのescapeをSSRで確認。npm4 tests/format/build PASS。timelineは閲覧位置が末尾の場合だけ追従する。まだAppへimportしておらず、実画面の動作確認とは区別する。
 
 合成power通知2件は最初2 FAILED（sleep後の未公開発話の採用、明示再開へ旧deadlineが再適用）を確認。ターン開始時epochと公開transaction直前を照合して未公開提案をInterruptedへ変更し、明示開始は旧runの待機履歴を切るよう修正後、driver6/Scheduler10 PASS、Clippy PASS。判明済みの利用実績と結果artifactは保持し、取消後のUnknownを保持したまま、新しい明示Stepだけが新IDで動く。これらは注入試験であり、実OS sleep/commit通知の証明ではない。公開transactionを先に開始した場合のatomic完了と、その後の自動再開禁止も実機確認を残す。
+
+UI platform adapter: 注入invokeを使わない旧実装のRedを確認後、業務commandだけを呼ぶDI・accepted/applied両revision・操作ごとの新command ID・リトライなしを実装。古いsnapshotの遅延完了が新しいrevision cacheを巻き戻さない試験も追加し、npm6 tests PASS。注入は通常のコンストラクター引数で、製品へテストIPC commandを追加していない。Rust側の新command/DTO接続はこの時点では未完了。
