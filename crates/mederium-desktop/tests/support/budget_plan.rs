@@ -94,4 +94,3 @@ async fn freeze(s: &SqliteStore) -> Vec<PlannedReservation> {
     )
     .unwrap()
 }
-

@@ -2,6 +2,8 @@
 
 ## 接続承認と解決済み経路の照合
 
+head `449812175615571b832f906297fcb27286d7d9ac`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46160770111)は成功、[文書/Windows検証CI](https://github.com/mikoto2000/Mederium/actions/runs/46160770150)はWindows probe成功・docs空白検査失敗。新規共通fixture末尾の余分な空行が原因で、ローカルの未コミット差分検査だけでは見落としていた。末尾を修正し、以降はCIと同じ`git show --format= --check HEAD`とPR全差分の検査も行う。後続headのCIを改めて確認する。
+
 R03/R07/R08/C16: 6つの先行testで4失敗をRed確認し、副作用を持たないnative経路policyを追加。全解決候補を同じclassへ制限し、IPv4-mapped IPv6を正規化、localhost/.localの期待class・literal IP・portも照合する。特殊宛先/metadata/IPv4 link-local/CGNAT/translation/tunnel等は保守的に拒否する。IPv6 link-localは非0のscopeと観測interfaceの一致を要求する。公衆HTTPは例外承認でも拒否し、ローカルHTTPは本文、Bearerは専用キーと本文の別承認を必要とする。
 
 URL全体・解決IP集合・native network context/interface・認証方式・承認revisionのいずれが変わっても再照合はGateClosed。同じ集合の順序/重複と標準port表記だけは正規化する。6 testsで30種以上のIPv4/IPv6分類、混在/未解決、誤interface、URL path/DNS集合/network/auth/revision変更、HTTP承認を確認する。外部通信/実DNS問合せ/実LLMは実行しない。
