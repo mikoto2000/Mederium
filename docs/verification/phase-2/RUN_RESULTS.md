@@ -35,3 +35,5 @@ native driver: Driver/Control不在のRed→Greenで、明示モック1turn、�
 このdriverは現時点でheadless試験のみ。実Tauri shell/Windows power callback/連続実行/UIは未接続。テストのcontinuous gate注入はRust cfg(test)内だけで、製品IPCは追加していない。実キー・実LLMは0回のまま。
 
 driver追加後の`cargo test --workspace --offline --locked`: 53 PASS/OS dummy1 ignored、Clippy workspace全target `-D warnings`: PASS。P1の会計/プロセス終了/排他/設定/Fake Gatewayも回帰成功。実Windows power通知の登録はまだなく、headlessの成功をG2達成としない。
+
+観察パネル単体: module不在のRed→Green。モック/固定応答の明示、有限残数・元気、backendから渡された操作可否、沈黙、テーマ公開待ち、発話HTMLのescapeをSSRで確認。npm4 tests/format/build PASS。timelineは閲覧位置が末尾の場合だけ追従する。まだAppへimportしておらず、実画面の動作確認とは区別する。

@@ -48,6 +48,29 @@ export type Catalog = {
   connections: Connection[];
   profiles: Profile[];
 };
+export type ControlAction = "start" | "resume" | "pause" | "stop" | "step";
+export type SimulationSnapshot = {
+  lifecycle: string;
+  runIntent: boolean;
+  turnNumber: number;
+  waitingMillis: number | null;
+  continuousEnabled: boolean;
+  allowedControls: ControlAction[];
+  agents: {
+    id: string;
+    name: string;
+    energy: number;
+    remainingRequests: number;
+    activity: string;
+  }[];
+  timeline: {
+    sequence: number;
+    turnNumber: number;
+    kind: string;
+    text: string;
+    speaker: string | null;
+  }[];
+};
 export type Snapshot = {
   catalog: Catalog;
   lifecycle: string;
