@@ -1,5 +1,9 @@
 # リリース方針
 
+## 開発用Alpha
+
+Phase 3のPlayable Alpha、Phase 4のMemory AlphaはWindows先行の開発用アプリと再現可能なbuild/起動/初期設定/遊び方/体験評価手順を成果物とする。一般公開・installer・署名・公証は今回対象外。バイナリや秘密はGitへ追加しない。mock/実接続/対応確認済みモデル/未解放gateを明記し、未検証の実LLM互換性を対応済みと表示しない。全体UIはP5、公開品質はP6を維持する。
+
 ## Phase 0 の制限
 
 [V06/V07](../verification/phase-0/README.md)はWindows debug最小probeのbuild/runのみ。installer/署名/公証/native E2E/他OS/ARM64/実releaseは未実施。Linuxのglib問題をG6で解決するまでLinux native実行・配布禁止。対応OSの企画は維持し、未検証OSを対応済みと公表しない。署名資格と費用は調達時に判断する。

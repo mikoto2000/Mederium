@@ -12,7 +12,10 @@ pub enum Error {
 }
 
 pub fn energy(capacity: i64, grant: i64, consumed: i64, held: i64, debt: i64) -> Result<u8, Error> {
-    if [capacity, grant, consumed, held, debt].iter().any(|v| *v < 0) {
+    if [capacity, grant, consumed, held, debt]
+        .iter()
+        .any(|v| *v < 0)
+    {
         return Err(Error::InvalidInput);
     }
     if capacity == 0 {
@@ -20,6 +23,36 @@ pub fn energy(capacity: i64, grant: i64, consumed: i64, held: i64, debt: i64) ->
     }
     let available = i128::from(grant) - i128::from(consumed) - i128::from(held) - i128::from(debt);
     Ok((100 * available / i128::from(capacity)).clamp(0, 100) as u8)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Settlement {
+    pub consumed: i64,
+    pub held: i64,
+    pub delta: i64,
+}
+
+pub fn settlement(
+    consumed: i64,
+    held: i64,
+    reservation_hold: i64,
+    accounted: i64,
+    target: i64,
+) -> Result<Settlement, Error> {
+    if [consumed, held, reservation_hold, accounted, target]
+        .iter()
+        .any(|v| *v < 0)
+        || held < reservation_hold
+        || consumed < accounted
+    {
+        return Err(Error::InvalidInput);
+    }
+    let delta = target.checked_sub(accounted).ok_or(Error::Overflow)?;
+    Ok(Settlement {
+        consumed: consumed.checked_add(delta).ok_or(Error::Overflow)?,
+        held: held - reservation_hold,
+        delta,
+    })
 }
 
 #[cfg(test)]

@@ -140,8 +140,19 @@ for name in ["README.md", "docs/product/PROPOSAL.md", "docs/ui/UI_SPECIFICATION.
     content = read(name)
     check("壁になって推しを愛でる。" in content, f"{name}: missing current copy")
     check("壁になって推しを眺める。" not in content, f"{name}: stale copy")
-for forbidden in ["src-tauri", "Cargo.toml", "package.json"]:
-    check(not (ROOT / forbidden).exists(), f"application scaffold outside current scope: {forbidden}")
+# Phase 1–4 explicitly authorized on 2026-11-28. Preserve native boundaries
+# rather than the previous design-only scaffold prohibition.
+import tomllib
+workspace = tomllib.loads(read("Cargo.toml"))
+check(len(workspace["workspace"]["members"]) == 3, "expected three product crates")
+domain_manifest = tomllib.loads(read("crates/mederium-domain/Cargo.toml"))
+engine_manifest = tomllib.loads(read("crates/mederium-engine/Cargo.toml"))
+check(not domain_manifest.get("dependencies"), "domain must have no external dependencies")
+check(set(engine_manifest.get("dependencies", {})) == {"mederium-domain"},
+      "engine must depend only on domain")
+for issue in ["M-11", "M-12", "M-13", "M-14"]:
+    check(f"| {issue} | Accepted:" in read("docs/quality/reviews/2026-11-28-third-review.md"),
+          f"missing third review issue {issue}")
 
 if ERRORS:
     print("FAIL\n" + "\n".join(ERRORS))
