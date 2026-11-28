@@ -49,3 +49,7 @@ Windowsダミー資格情報テストを明示的に実行しPASS（Local persis
 自己レビューは[SECURITY_REVIEW](SECURITY_REVIEW.md)。外部承認/全gateの達成宣言とはしない。現在の成果はWindowsの設定・永続・安全な基盤であり、実キー保管/実送信/連続ターン/全会計/記憶/Alphaは未解放・後続phase。P2へはfake経路を追加できるが、G2未達の自動連続実行は解放しない。
 
 許可された無課金LANの3推論は[Phase 0補完](../phase-0/LAN_SUPPLEMENT.md)に分離。製品からの実LLM呼出しは0回、製品gateは未解放。
+
+## PR/CIの追跡
+
+[PR #5](https://github.com/mikoto2000/Mederium/pull/5)。初回head `2b25fdd`のCIで、親Cargo workspace追加によるP0 native/tauri-securityの所属誤認と、初期commitのCargo.toml末尾空行を検出した。root workspaceのexcludeに隔離probeを明記し、不要空行を除去。両probeのlocked/offline metadataと、main基準の全PR差分whitespaceを確認し、新headでCIを再確認する。検査をskip/無効化していない。
