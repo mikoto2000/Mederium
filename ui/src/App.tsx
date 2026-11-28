@@ -124,7 +124,7 @@ export function App({
     <div className="layout">
       <header>
         <div className="brand">
-          Mederium <span>開発版 · Phase 2</span>
+          Mederium <span>開発版 · Phase 3 開発中</span>
         </div>
         <p>壁になって推しを愛でる。</p>
       </header>

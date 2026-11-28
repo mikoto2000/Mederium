@@ -97,7 +97,7 @@ function ActivityEditor({
               required
             />
           </Field>
-          <label>
+          <label className="checkbox-field">
             <input
               name="newAccount"
               type="checkbox"
@@ -215,7 +215,7 @@ export function BudgetPanel({
           </p>
           <details>
             <summary>全体予算の高度な設定</summary>
-            <label>
+            <label className="checkbox-field">
               <input
                 type="checkbox"
                 name="linked"
@@ -247,7 +247,7 @@ export function BudgetPanel({
                 defaultValue={global?.timezone ?? "Asia/Tokyo"}
               />
             </Field>
-            <label>
+            <label className="checkbox-field">
               <input type="checkbox" name="applyCurrent" />
               上限の変更差分を現在期間の付与量にも反映する
             </label>

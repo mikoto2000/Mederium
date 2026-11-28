@@ -8,6 +8,8 @@ adapterメソッド欠落、予算component欠落、実Tauri registryで未登�
 
 UI9 tests/build/format、native overview2 tests、通常feature全target Clippy、実command registry（mock runtime）1 testが成功。その後GUI構成を含むworkspace149 PASS / 3 ignored、doc test・GUI構成全target Clippy・Rust format・文書90/境界検査・diff検査も成功。起動中の実WebView表示/操作と最新CIはこれから確認する。G1の本番release WebView検証・G3送信・時計異常/自動補充は未完了であり、Playable Alpha完成とは区別する。
 
+Windows x64の開発buildを実起動し、WebViewの予算タブ・全体高度設定・3人の活動フォームを目視確認。チェックボックスが中央へ離れる表示を修正し、再build/再起動でラベル左側の配置を確認した。UI9 testsとbuildも再成功。実アプリDBはschema6から凍結済み11へ移行し、既存ターン5・履歴・Alice95/Luna92・hold0・Pausedを保持、推論を自動開始しない。フォームの保存は行わず、読取専用SQLite確認で実用口座数0を確認した。設定保存/冪等性は一時DBの実IPC registry試験と分けて記録する。ウィンドウは通常の終了操作で閉じる。実LLM/実キーの利用0。
+
 ## 活動口座の設定と補充
 
 R05/C25: ActivityBudgetDto/BudgetGrantDtoと管理Changeの未実装をE0432/E0599でRed確認後、追加migration11で本人活動口座の設定を管理queueへ接続。容量変更はBだけ、補充は正量をGへ一度だけ加え、C/H/Dを消さない。単位または補充方式を変える場合は停止中の新accountを要求し、旧accountの定義をinactiveにして数量・実績・Unknown予約を残す。旧残量を新口座へ移さず、旧口座へ新規推論を予約しない。
