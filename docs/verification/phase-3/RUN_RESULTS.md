@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 料金とusageの純粋契約
+
+R05/C03〜05/C32: 未実装料金/usage型のE0432をRed確認後、入力/出力とcache/reasoningの内訳を分ける不変型を追加。cacheは入力の一部、reasoningは総出力の一部として検証し、再加算しない。料金不明/無課金確認済み/固定回数/トークン課金を区別し、トークン料金は保証上界がない見積りを拒否する。cache割引を予約へ先取りせず、実績の内訳・価格が足りない場合は金銭Unknownを返す。
+
+USD nanoの整数とi128中間値で、明示したbucketごとの切上げ契約を計算する。分割したcache/非cache両方の端数により実績が見積りを1 nano超える失敗も組合せtestでRed確認し、必要な端数余裕を予約へ含めた。6 testsで各cache分割/出力範囲に対する上界、単価負値/曖昧な0/overflow、固定料金の送信確証、無料と価格欠落の区別がGreen。これは計算契約であり、providerごとの丸め・価格根拠/期限・usage形状と永続化への接続は未完了。実APIを利用していない。
+
+domain/engine全65 tests、doc test・全target Clippy・format成功。cache単価が未判明でも、許された割引範囲の各実績が予約上界以下となることを同じ組合せtestで確認した。新しい外部依存は追加していない。
+
 ## 共通timezoneの公開操作とフォーム
 
 adapter method欠落・共通変更フォーム欠落・実Tauri registryでの未登録command拒否をRed確認後、ApplicationServiceと専用のsave_budget_timezone IPCへ接続した。handler/manifest/local ACL/静的検査を同時に追加し、設定可能かどうかはnativeの停止条件を返す。画面でIANA境界を再計算せず、共通設定と口座別の切替予定UTCを表示する。初期全体設定と個別活動の入力から、共通設定を上書きする別導線を作らない。
