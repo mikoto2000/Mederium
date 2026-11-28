@@ -36,6 +36,7 @@ export function SimulationPanel({
   onControl: (action: ControlAction) => Promise<boolean>;
   onTheme: (text: string) => Promise<boolean>;
 }) {
+  const native = snapshot.inferenceMode?.mode === "Native";
   const history = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   useEffect(() => {
@@ -51,8 +52,16 @@ export function SimulationPanel({
   return (
     <section className="simulation">
       <div className="mock-notice">
-        <strong>モック LLM · 固定のサンプル応答</strong>
-        <p>本物のAIによる生成ではありません。外部への推論送信は行いません。</p>
+        <strong>
+          {native
+            ? "実 LLM · 承認した接続先へ送信"
+            : "モック LLM · 固定のサンプル応答"}
+        </strong>
+        <p>
+          {native
+            ? "開始・再開すると、参加人格の情報と本人の経験を送信します。予算・送信先は設定画面で確認できます。"
+            : "本物のAIによる生成ではありません。外部への推論送信は行いません。"}
+        </p>
       </div>
       <div className="simulation-status" role="status">
         <strong>{states[snapshot.lifecycle] ?? snapshot.lifecycle}</strong>
@@ -70,7 +79,7 @@ export function SimulationPanel({
             disabled={busy || !snapshot.allowedControls.includes(action)}
             onClick={() => void onControl(action)}
           >
-            {label}
+            {native && action === "step" ? "1ターン進める（実LLM）" : label}
           </button>
         ))}
       </div>
@@ -81,7 +90,9 @@ export function SimulationPanel({
       )}
       {snapshot.lifecycle === "BudgetWaiting" && (
         <p className="notice">
-          活動できるモック予算がありません。住人画面から有限のリクエスト枠を補充できます。
+          {native
+            ? "活動可能な実LLMの設定・予算を確認してください。不明な実績の保留は自動解除しません。"
+            : "活動できるモック予算がありません。住人画面から有限のリクエスト枠を補充できます。"}
         </p>
       )}
       <div className="simulation-workspace">
@@ -127,8 +138,20 @@ export function SimulationPanel({
                 <label>
                   元気 {a.energy}%<meter min={0} max={100} value={a.energy} />
                 </label>
-                <small>残り{a.remainingRequests}リクエスト（モック）</small>
-                {a.grantedRequests !== undefined && (
+                {native ? (
+                  a.nativeActivity ? (
+                    <small>
+                      活動残量 {a.nativeActivity.available}{" "}
+                      {a.nativeActivity.unit} / 保留 {a.nativeActivity.held}
+                      （不明 {a.nativeActivity.unknown}）
+                    </small>
+                  ) : (
+                    <small>実LLMの活動予算が未設定です。</small>
+                  )
+                ) : (
+                  <small>残り{a.remainingRequests}リクエスト（モック）</small>
+                )}
+                {!native && a.grantedRequests !== undefined && (
                   <small>
                     付与{a.grantedRequests} / 消費{a.consumedRequests} / 保留
                     {a.heldRequests}（不明{a.unknownRequests}リクエスト）
@@ -139,7 +162,9 @@ export function SimulationPanel({
           </aside>
           {snapshot.agents.length === 0 && (
             <p>
-              住人画面で人格を場に参加させてください。最初の参加時に各100回のモック枠を用意します。
+              {native
+                ? "住人画面で人格を参加させ、実LLMのモデル・活動予算を設定してください。"
+                : "住人画面で人格を場に参加させてください。最初の参加時に各100回のモック枠を用意します。"}
             </p>
           )}
           <form

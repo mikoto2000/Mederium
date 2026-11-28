@@ -441,3 +441,13 @@ native integration3 testsで4scope一回適用/receipt冪等、独立worldを保
 正常本文でも保留が残る場合は共通gatewayから成功を返さない。確認済み無課金の0料金は従来どおり区別する。binding14・既存evidence6とnative全target Clippyが成功。追加再回帰もTauriを含むworkspaceと全target Clippyが成功した。UI25件・build・format、製品境界・文書90件・差分検査も成功。
 
 利用者による両workflowの停止完了を確認済み。以後のpushは通常どおり行い、Phase 3全体の完了・レビュー・ローカルCIをマージ条件とする。hosted CIの枠不足は成功とは記録しない。
+
+### 明示モードと実口座による活動判定
+
+追加migration28でMock/Native選択とrevision/command receiptを保存する。既存DBの既定はMockで、選択だけでは開始しない。停止/一時停止中のCAS変更だけ許可し、旧receiptは後の選択や明示開始を復元・取り消さない。未実装module/method、Nativeに対するmock runner許可、receipt再実行による新permit失効をそれぞれRed確認し修正した。
+
+Nativeの活動可否は本人の実活動口座と全体4scope、料金根拠、モデルrevision、保存した経路承認、接続保留から判定する。mockの100回は参照しない。元気100→予約90→実績70、実行3回の各全体上限9/10で次の固定料金3を予約できないことを確認した。送信直前の完全本文・全revision検査と予約は引き続き共通gatewayが行う。
+
+観察用snapshotには実活動口座の正確な十進文字列を載せ、Native表示でmock残高・リクエスト単位へ誤変換しない。UI26件/build/formatとTauriを含むworkspace回帰・全target Clippyが成功。追加レビュー修正のreceipt再実行/実口座テストと通常Clippyも成功。localhost通信の初回sandbox拒否は権限を分けて再実行し、通信許可後は全成功した。外部LLM/実キー/有料利用は0。
+
+公開モード選択とNative turn driverはまだ接続していない。製品の実推論gateは閉じたまま、Live経路・実WebView・不明実績照合・全体レビューを続ける。両workflowの内容をWindowsで再現しClippyも含む `scripts/local_ci.ps1` を用意した。cleanなcommitを要求し対象SHAと各stepのログ/JSON結果をignored領域へ記録する。構文/引数束縛は確認済みだが、この一式の実行はフェーズ最終検証で行う。

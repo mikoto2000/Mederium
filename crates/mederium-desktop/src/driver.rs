@@ -1,6 +1,7 @@
 //! A single native world driver. Locks cover state/DB steps, never LLM waits.
 mod connection_tests;
 mod contracts;
+mod live;
 pub use connection_tests::ConnectionTestReceipt;
 mod operations;
 use operations::OperationSlot;
@@ -114,6 +115,7 @@ impl DispatchPermit for DriverPermit {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentView {
+    pub native_activity: Option<crate::budget_overview::BudgetAccountView>,
     pub id: String,
     pub name: String,
     pub energy: u8,
@@ -127,6 +129,7 @@ pub struct AgentView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub inference_mode: crate::inference_mode::InferenceModeSetting,
     pub connection_operation_active: bool,
     pub model_contracts: Vec<crate::model_contract_storage::ModelContractSettingDto>,
     pub editing_budget_timezone: Option<crate::budget_timezone::BudgetTimezoneDto>,
@@ -163,6 +166,7 @@ pub struct BudgetCalendarView {
 }
 #[derive(Default)]
 struct Budget {
+    ready: bool,
     energy: u8,
     remaining: i64,
     granted: i64,
@@ -291,7 +295,7 @@ impl Driver {
         let c = store.catalog().await?;
         let mut has_budget = false;
         for member in store.memberships().await?.into_iter().filter(|m| m.present) {
-            has_budget |= store.mock_budget(&member.agent_id).await?.remaining >= 1;
+            has_budget |= self.budget_for_agent(store, &member.agent_id).await?.ready;
         }
         Ok(Eligibility {
             ready: c.world.is_some() && c.place.is_some() && has_budget,
@@ -440,7 +444,10 @@ impl Driver {
         let present: Vec<_> = members.iter().filter(|m| m.present).collect();
         let mut ready = false;
         for member in &present {
-            ready |= state.store.mock_budget(&member.agent_id).await?.remaining >= 1;
+            ready |= self
+                .budget_for_agent(&state.store, &member.agent_id)
+                .await?
+                .ready;
         }
         if state.store.has_guard().await? {
             state.scheduler.pause();
@@ -691,6 +698,8 @@ impl Driver {
             }
         }
         let mut agents = vec![];
+        let inference_mode = state.store.inference_mode().await?;
+        let native = inference_mode.mode == crate::inference_mode::InferenceMode::Native;
         for member in state
             .store
             .memberships()
@@ -703,22 +712,39 @@ impl Driver {
                 .iter()
                 .find(|a| a.id == member.agent_id)
                 .ok_or(Error::Storage)?;
-            let budget = state.store.mock_budget(&a.id).await?;
+            let budget = self.budget_for_agent(&state.store, &a.id).await?;
+            let native_activity = if native {
+                budgets
+                    .accounts
+                    .iter()
+                    .find(|account| {
+                        account.active
+                            && account.agent_id.as_deref() == Some(&a.id)
+                            && account.scope == "activity"
+                    })
+                    .cloned()
+            } else {
+                None
+            };
             let activity = match &state.active {
                 Some(active) if active.agent.as_deref() == Some(&a.id) => active.stage,
                 Some(_) => "傾聴",
-                None if budget.remaining < 1 => "予算待ち",
+                None if !budget.ready => "予算待ち",
                 _ => "待機",
             };
             agents.push(AgentView {
+                energy: native_activity
+                    .as_ref()
+                    .map(|a| a.energy)
+                    .unwrap_or(budget.energy),
+                native_activity,
                 id: a.id.clone(),
                 name: a.name.clone(),
-                energy: budget.energy,
-                remaining_requests: budget.remaining,
-                granted_requests: budget.granted,
-                consumed_requests: budget.consumed,
-                held_requests: budget.held,
-                unknown_requests: budget.unknown,
+                remaining_requests: if native { 0 } else { budget.remaining },
+                granted_requests: if native { 0 } else { budget.granted },
+                consumed_requests: if native { 0 } else { budget.consumed },
+                held_requests: if native { 0 } else { budget.held },
+                unknown_requests: if native { 0 } else { budget.unknown },
                 activity: activity.into(),
             });
         }
@@ -774,6 +800,7 @@ impl Driver {
         let can_confirm =
             calendar.review.is_some() && cannot_confirm.is_none() && !self.operations.is_busy();
         Ok(DriverSnapshot {
+            inference_mode,
             connection_operation_active: self.operations.is_busy(),
             model_contracts,
             editing_budget_timezone,
@@ -816,6 +843,11 @@ impl Driver {
         })
     }
     pub async fn run_one<G: LlmGateway>(self: &Arc<Self>, gateway: &mut G) -> Result<bool, Error> {
+        if self.state.lock().await.store.inference_mode().await?.mode
+            != crate::inference_mode::InferenceMode::Mock
+        {
+            return Err(Error::GateClosed);
+        }
         match self.run_one_inner(gateway).await {
             Ok(result) => Ok(result),
             Err(error) => {
@@ -845,6 +877,11 @@ impl Driver {
     ) -> Result<bool, Error> {
         let (id, turn_epoch, mut machine) = {
             let mut state = self.state.lock().await;
+            if state.store.inference_mode().await?.mode
+                != crate::inference_mode::InferenceMode::Mock
+            {
+                return Err(Error::GateClosed);
+            }
             self.observe_power(&mut state).await?;
             self.boundary(&mut state).await?;
             if !self.authorized()
@@ -1237,6 +1274,7 @@ impl SqliteStore {
             (row.get(0), row.get(1), row.get(2), row.get(3));
         let remaining = i128::from(grant) - i128::from(consumed) - i128::from(held);
         Ok(Budget {
+            ready: remaining >= 1,
             energy: energy(base, grant, consumed, held, 0)?,
             remaining: i64::try_from(remaining).unwrap_or(i64::MIN),
             granted: grant,
@@ -1363,6 +1401,49 @@ mod tests {
         .await
         .unwrap();
         (Arc::new(driver), id)
+    }
+
+    #[tokio::test]
+    async fn native_mode_never_uses_the_mock_turn_runner_or_mock_credit() {
+        use crate::inference_mode::InferenceMode;
+        let (driver, _) = fixture().await;
+        driver
+            .state
+            .lock()
+            .await
+            .store
+            .set_inference_mode("native", 0, InferenceMode::Native)
+            .await
+            .unwrap();
+        let mut fake = FakeLlm::default();
+        assert_eq!(driver.run_one(&mut fake).await, Err(Error::GateClosed));
+        assert!(fake.requests.is_empty());
+        // The fixture has mock credit, but no native five-scope budgets/model.
+        assert!(!driver
+            .snapshot()
+            .await
+            .unwrap()
+            .allowed_controls
+            .contains(&Control::Step));
+    }
+
+    #[tokio::test]
+    async fn mode_receipt_replay_does_not_revoke_a_later_explicit_start() {
+        use crate::inference_mode::InferenceMode;
+        let (driver, _) = fixture().await;
+        driver
+            .set_inference_mode("mock-choice", 0, InferenceMode::Mock)
+            .await
+            .unwrap();
+        driver.control("new-step", Control::Step).await.unwrap();
+        let permit = driver.dispatch_permit();
+        assert!(permit.is_current());
+        driver
+            .set_inference_mode("mock-choice", 0, InferenceMode::Mock)
+            .await
+            .unwrap();
+        assert!(permit.is_current());
+        assert!(driver.snapshot().await.unwrap().run_intent);
     }
 
     #[tokio::test]

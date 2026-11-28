@@ -16,7 +16,7 @@ fn storage(_: sqlx::Error) -> Error {
     Error::Storage
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BudgetAccountView {
     pub id: String,

@@ -89,3 +89,8 @@ HTTP直前用のclaimはsend intent/未精算5scope/全frozen設定/新しいrou
 接続確認/復旧の承認はnative process内のopaque quoteを消費し、UIが返した宛先/金額/本文を採用しない。native生成の固定本文だけを送る。同意の根拠・owner・全revision・期間/時計/保留を予約時と送信前に再照合する。process再起動・power・TTL・profile再確認で古いhandleは使用不可。同一command replayは記録だけを返し、実行capabilityを再構成しない。返却本文は既存のcredential echo/用途別検証を通し、React textで表示する。実行IPCはG1/G3完了までnative flagで閉じる。
 
 レビュー修正: 未対応の有料課金項目を観測した場合、金銭Unknownの保持だけで次の送信を許可しない。元profile/contract revisionをarchive+evidenceから停止判定し、料金根拠の再確認までprepare/予約/intent/claimを拒否する。connectionの復旧だけで問題のtariffを復活させない。共通gatewayも保留の残る正常本文を成功として返さず、既知回数・旧Unknown・当時の料金は保持する。未対応課金の0推測による解放や、有料送信の自動fallbackは設けない。
+## 明示推論モードと活動判定の追加レビュー
+
+Mock/Nativeは追加migrationのCAS設定とし、モード変更や旧receiptで実行を開始しない。mock runnerはactor lock内でもNativeを拒否し、別モードの架空資金へfallbackしない。Native活動可否は実5scopeだけで計算する。設定receiptの再実行が後の明示開始を失効させる問題をRed/Greenで修正した。実金額/数量は正確な十進文字列で返し、従来のmock用JS数値欄にはNative数量を流さない。
+
+公開IPC/実HTTP gateはこの単位では開放しない。依存追加なし、既存migration1〜27は不変。実際のユーザーDBは起動・移行せず、temp DBで検証した。ローカルCI補助scriptは手動sleep/ignored probe/実LLM承認済みcampaignを実行しない。Phase 3全体の安全レビューは未完了。

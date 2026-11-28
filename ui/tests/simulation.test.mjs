@@ -4,6 +4,45 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SimulationPanel } from "../../.test-build/SimulationPanel.js";
 
+test("native observation shows exact activity amounts and identifies real transmission", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SimulationPanel, {
+      snapshot: {
+        inferenceMode: { mode: "Native", revision: 1 },
+        lifecycle: "Paused",
+        runIntent: false,
+        turnNumber: 0,
+        waitingMillis: null,
+        continuousEnabled: false,
+        allowedControls: [],
+        timeline: [],
+        agents: [
+          {
+            id: "a",
+            name: "Alice",
+            energy: 70,
+            remainingRequests: 0,
+            activity: "待機",
+            nativeActivity: {
+              unit: "money",
+              available: "9007199.254740993",
+              held: "0.000000003",
+              unknown: "0.000000001",
+            },
+          },
+        ],
+      },
+      busy: false,
+      onControl: async () => true,
+      onTheme: async () => true,
+    }),
+  );
+  assert.match(html, /実 LLM/);
+  assert.match(html, /9007199\.254740993/);
+  assert.match(html, /0\.000000001/);
+  assert.doesNotMatch(html, /モック|外部への推論送信は行いません/);
+});
+
 test("observation identifies mock responses, finite requests, silence and closed continuous controls", () => {
   const html = renderToStaticMarkup(
     React.createElement(SimulationPanel, {

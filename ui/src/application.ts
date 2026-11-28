@@ -208,6 +208,7 @@ export type BudgetCalendar = {
 };
 export type ControlAction = "start" | "resume" | "pause" | "stop" | "step";
 export type SimulationSnapshot = {
+  inferenceMode?: { mode: "Mock" | "Native"; revision: number };
   lifecycle: string;
   runIntent: boolean;
   turnNumber: number;
@@ -224,6 +225,12 @@ export type SimulationSnapshot = {
     heldRequests?: number;
     unknownRequests?: number;
     activity: string;
+    nativeActivity?: {
+      unit: string;
+      available: string;
+      held: string;
+      unknown: string;
+    } | null;
   }[];
   timeline: {
     sequence: number;
