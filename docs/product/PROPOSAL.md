@@ -34,3 +34,5 @@ MVP には Web 版、WASM ビルド、IndexedDB、OAuth PKCE、クラウド接�
 Rust + Tokio / React + TypeScript + Vite / SQLite / OS キーストア / Rust HTTP クライアント。具体的なライブラリと Crate 分割は基本設計で検証する。開発は t_wada の TDD とフェーズ別 worktree / PR。
 
 実行環境からの分離は採用方針。将来候補の実装は先取りせず、ドメインと副作用、UI と platform adapter を分ける。[ADR 0009](../adr/0009-platform-independence.md) が設計判断、[ARCHITECTURE](../design/ARCHITECTURE.md) が責務境界、[Phase 0計画](../verification/PHASE_0_PLAN.md) が技術検証の正本。
+
+設計修正補足: 任意OpenAI互換には明示登録したLAN上の自己管理LLMも含む。リスクを承認したHTTP/手動能力profileの条件はSECURITY/LLM_INTEGRATION、定義を直接共有できる独立Markdown+metadata ZIPとUnknownを含む閲覧復元はEXPORT_FORMATを正本とする。容量固定の補充と新ID復旧はADR0010、形式比較はADR0011。これらはMVPの既存機能の安全/復旧細則で、クラウドやツール権限を追加しない。

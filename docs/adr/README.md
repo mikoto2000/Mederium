@@ -11,3 +11,6 @@
 - [0007 個別記憶](0007-agent-specific-memory.md)
 - [0008 情報の非対称性](0008-information-boundaries.md)
 - [0009 Tauri MVP と実行環境分離](0009-platform-independence.md)（採用方針、Web/同期の方式は未検証）
+
+- [0010 口座別精算・基本容量・新実行復旧](0010-budget-settlement-and-recovery.md)（外部レビュー修正の設計採用案）
+- [0011 独立Markdownと可搬アーカイブ](0011-portable-markdown-archive.md)（同上、未実装）
