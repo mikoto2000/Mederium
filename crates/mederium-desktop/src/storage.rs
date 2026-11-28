@@ -200,7 +200,21 @@ impl SqliteStore {
         }
     }
     pub async fn reserve(&self, id: &str, amounts: &[(&str, i64)]) -> Result<(), Error> {
-        self.reserve_scoped(id, amounts, None).await
+        self.reserve_scoped(id, amounts, None, None).await
+    }
+    /// Internal financial plan; configuration/profile binding is supplied by
+    /// the application planner, never by an IPC caller or model output.
+    pub async fn reserve_budget_plan(
+        &self,
+        id: &str,
+        plan: &[mederium_domain::budget::PlannedReservation],
+    ) -> Result<(), Error> {
+        mederium_domain::budget::validate_reservation_plan(plan)?;
+        let amounts: Vec<_> = plan
+            .iter()
+            .map(|r| (r.account_id.as_str(), r.amount))
+            .collect();
+        self.reserve_scoped(id, &amounts, None, Some(plan)).await
     }
     pub(crate) async fn reserve_for_turn(
         &self,
@@ -208,13 +222,14 @@ impl SqliteStore {
         amounts: &[(&str, i64)],
         turn: &str,
     ) -> Result<(), Error> {
-        self.reserve_scoped(id, amounts, Some(turn)).await
+        self.reserve_scoped(id, amounts, Some(turn), None).await
     }
     async fn reserve_scoped(
         &self,
         id: &str,
         amounts: &[(&str, i64)],
         turn: Option<&str>,
+        frozen: Option<&[mederium_domain::budget::PlannedReservation]>,
     ) -> Result<(), Error> {
         let ids: BTreeSet<_> = amounts.iter().map(|(a, _)| a).collect();
         if id.is_empty()
@@ -252,12 +267,27 @@ impl SqliteStore {
                 .map_err(storage)?;
         }
         for (account, amount) in amounts {
+            let current = Self::current_period_in(&mut tx, account).await?;
+            if let Some(plan) = frozen {
+                let expected = plan
+                    .iter()
+                    .find(|r| r.account_id == *account)
+                    .ok_or(Error::InvalidInput)?;
+                if u64::try_from(current.sequence).map_err(|_| Error::Storage)? != expected.period
+                    || current.revision != expected.revision
+                {
+                    return Err(Error::StaleBudgetSnapshot);
+                }
+            }
             if Self::unpaid_debt_in(&mut tx, account).await? > 0 {
                 return Err(Error::AccountingReviewRequired);
             }
-            let current = Self::current_period_in(&mut tx, account).await?;
             if current.balance.available()? < *amount {
-                return Err(Error::BudgetInsufficient);
+                return Err(if frozen.is_some() {
+                    Error::InvariantViolation
+                } else {
+                    Error::BudgetInsufficient
+                });
             }
             let held: i64 = sqlx::query_scalar("SELECT held FROM budget_accounts WHERE id=?")
                 .bind(account)

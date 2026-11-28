@@ -28,6 +28,8 @@ fn safe(error: Error) -> String {
     match error {
         Error::InvalidInput => "InvalidInput",
         Error::Conflict => "Conflict",
+        Error::StaleBudgetSnapshot => "StaleBudgetSnapshot",
+        Error::InvariantViolation => "InvariantViolation",
         Error::GateClosed => "GateClosed",
         Error::BudgetInsufficient => "BudgetInsufficient",
         Error::AccountingReviewRequired => "AccountingReviewRequired",

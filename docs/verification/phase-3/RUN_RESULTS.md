@@ -61,3 +61,11 @@ coverage計算はCに既に含まれる実績を再控除しない。元の負�
 追加確認: debt effect保存時の失敗で旧C/H・現在D・根拠・effect・usageを全rollback、独立接続の重複精算/競合revisionで二重吸収・refundなし、実processがcommit後にdestructorを通さず終了してもreopen/recoverで残量8・旧実績5・Paused/intentfalseを維持。invoice集計とbudget journal/effectを合算しない。migration6 fixtureから8へのupgrade/reopenも成功。migration7は変更せず、実アプリDBへはまだ適用していない。
 
 最終回帰: workspace **110 PASS / 3 ignored**、doc test・全target通常feature Clippy（警告拒否）成功。format・文書90/境界検査も確認する。実キー/ネットワーク/G1 release WebView・時計異常承認・timezone設定変更・口座設定/全scope/発話予約への統合・最小UIは引き続き未完了。P3完了とは報告しない。
+
+## 凍結した口座計画の原子予約と中断
+
+R05/C28: 未実装メソッド/エラー型のE0599をRed確認後、純粋な5scope計画のperiod/revisionを同じ予約transactionで再確認する内部APIを追加。正当な変更はStaleBudgetSnapshot、同条件なのに不足する場合はInvariantViolationとし、全口座の途中更新をrollbackする。scope/IDの一意性・必須数等はdomainの共通検証に集約。4 testsで5scope同時予約・実行ID重複・最後のscope変更による全rollback・同条件不足・欠落/重複/guard拒否をGreen。
+
+driverの新規2 testsは当初、Invariantで世界が止まらず、Staleがfailed扱いになることをRed確認。判断/発話の両段階でInvariantを世界Error、Staleをinterrupted/Paused・intentfalseへ変更し、次のrequest・再抽選・架空沈黙・発話公開がないことをGreen確認した。safeなエラーcodeだけを返し、provider本文や秘密を混ぜない。
+
+最終回帰はworkspace **116 PASS / 3 ignored**、doc test・全target通常feature Clippyが成功。実LLM用の口座定義/単位binding、profile/price/estimate revision、当選者をこのAPIへ結ぶ製品経路はまだ残る。既存mock専用gatewayを実LLMへ暗黙転用していない。draft [PR #7](https://github.com/mikoto2000/Mederium/pull/7)を作成し、会計基盤head `862ca95`の文書job/通常製品test/JS/UI buildはCI成功、Tauri registry/build・isolated Windows probe jobは進行中で確認する。

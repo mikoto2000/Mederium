@@ -63,6 +63,32 @@ pub struct PlannedReservation {
     pub amount: i64,
 }
 
+fn valid_scope_set<'a>(entries: impl Iterator<Item = (&'a str, BudgetScope)>) -> bool {
+    let mut scopes = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    let mut count = 0;
+    for (id, scope) in entries {
+        if id.is_empty() || count == 5 {
+            return false;
+        }
+        count += 1;
+        ids.insert(id);
+        scopes.insert(scope);
+    }
+    count == 5 && ids.len() == 5 && scopes.len() == 5
+}
+
+pub fn validate_reservation_plan(plan: &[PlannedReservation]) -> Result<(), Error> {
+    if !valid_scope_set(plan.iter().map(|r| (r.account_id.as_str(), r.scope)))
+        || plan
+            .iter()
+            .any(|r| r.period == 0 || r.revision <= 0 || r.amount < 0)
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
+}
+
 /// Pure admission only. Storage must revalidate these frozen revisions and
 /// reserve every row atomically before any send intent or network call.
 pub fn plan_inference(
@@ -73,11 +99,7 @@ pub fn plan_inference(
     if accounting_guard {
         return Err(Error::AccountingReviewRequired);
     }
-    let scopes: BTreeSet<_> = accounts.iter().map(|a| a.scope).collect();
-    let ids: BTreeSet<_> = accounts.iter().map(|a| &a.id).collect();
-    if accounts.len() != 5
-        || scopes.len() != 5
-        || ids.len() != 5
+    if !valid_scope_set(accounts.iter().map(|a| (a.id.as_str(), a.scope)))
         || accounts.iter().any(|a| {
             a.id.is_empty()
                 || a.period == 0

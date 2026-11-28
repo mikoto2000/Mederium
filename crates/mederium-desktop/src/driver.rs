@@ -121,6 +121,8 @@ fn error_name(e: Error) -> &'static str {
     match e {
         Error::GateClosed => "GateClosed",
         Error::Conflict => "Conflict",
+        Error::StaleBudgetSnapshot => "StaleBudgetSnapshot",
+        Error::InvariantViolation => "InvariantViolation",
         Error::BudgetInsufficient => "BudgetInsufficient",
         Error::AccountingReviewRequired => "AccountingReviewRequired",
         Error::InvalidInput => "InvalidInput",
@@ -132,6 +134,8 @@ fn receipt_result(value: &str) -> Result<(), Error> {
         "Ok" => Ok(()),
         "GateClosed" => Err(Error::GateClosed),
         "Conflict" => Err(Error::Conflict),
+        "StaleBudgetSnapshot" => Err(Error::StaleBudgetSnapshot),
+        "InvariantViolation" => Err(Error::InvariantViolation),
         "BudgetInsufficient" => Err(Error::BudgetInsufficient),
         "AccountingReviewRequired" => Err(Error::AccountingReviewRequired),
         "InvalidInput" => Err(Error::InvalidInput),
@@ -604,6 +608,7 @@ impl Driver {
             turn_id: id.clone(),
         };
         let mut fatal = None;
+        let mut stale_budget = false;
         for context in machine.decision_contexts() {
             if !self.stage(&id, &context.agent_id, "判断中").await? {
                 machine.interrupt();
@@ -622,9 +627,10 @@ impl Driver {
                 }
                 Err(error) => {
                     handle.interrupt(&request.execution_id).await?;
-                    if error == Error::Storage {
+                    if matches!(error, Error::Storage | Error::InvariantViolation) {
                         fatal = Some(error);
                     }
+                    stale_budget |= error == Error::StaleBudgetSnapshot;
                     Err(error)
                 }
             };
@@ -638,7 +644,7 @@ impl Driver {
                 budget.energy,
                 budget.remaining >= 1,
             )?;
-            if fatal.is_some() || !self.can_continue(&id).await? {
+            if fatal.is_some() || stale_budget || !self.can_continue(&id).await? {
                 machine.interrupt();
                 break;
             }
@@ -679,8 +685,12 @@ impl Driver {
                         Err(error) => {
                             handle.interrupt(&request.execution_id).await?;
                             machine.finish_utterance(Err(error))?;
-                            if error == Error::Storage {
+                            if matches!(error, Error::Storage | Error::InvariantViolation) {
                                 fatal = Some(error);
+                            }
+                            stale_budget |= error == Error::StaleBudgetSnapshot;
+                            if fatal.is_some() || stale_budget {
+                                machine.interrupt_unpublished();
                             }
                         }
                     }
@@ -705,7 +715,7 @@ impl Driver {
         state.active = None;
         if fatal.is_some() {
             state.scheduler.fail();
-        } else if state.manual_step || machine.all_decisions_failed() {
+        } else if state.manual_step || stale_budget || machine.all_decisions_failed() {
             state.scheduler.pause();
         }
         state.manual_step = false;
@@ -1068,6 +1078,69 @@ mod tests {
         .await
         .unwrap();
         (Arc::new(driver), id)
+    }
+
+    #[tokio::test]
+    async fn budget_failure_invariant_stops_the_world_without_reroll_or_another_request() {
+        for during_utterance in [false, true] {
+            let (driver, id) = fixture().await;
+            driver.state.lock().await.continuous_verified = true;
+            let mut fake = FakeLlm::default();
+            if during_utterance {
+                fake.script.push_back(Ok(Response {
+                    text: r#"{"wantsToSpeak":true,"speakingDesire":50,"reason":"話したい"}"#.into(),
+                    account_targets: vec![(format!("mock:{id}"), 1)],
+                }));
+            }
+            fake.script.push_back(Err(Error::InvariantViolation));
+            driver.control("start", Control::Start).await.unwrap();
+            assert_eq!(
+                driver.run_one(&mut fake).await,
+                Err(Error::InvariantViolation)
+            );
+            let snapshot = driver.snapshot().await.unwrap();
+            assert_eq!(snapshot.lifecycle, "Error");
+            assert!(!snapshot.run_intent);
+            assert!(!driver.run_one(&mut fake).await.unwrap());
+            assert_eq!(fake.requests.len(), if during_utterance { 2 } else { 1 });
+            assert!(!snapshot
+                .timeline
+                .iter()
+                .any(|e| e.kind == "UtterancePublished" || e.kind == "SilenceRecorded"));
+        }
+    }
+
+    #[tokio::test]
+    async fn budget_failure_stale_snapshot_interrupts_and_pauses_without_inventing_silence() {
+        for during_utterance in [false, true] {
+            let (driver, id) = fixture().await;
+            driver.state.lock().await.continuous_verified = true;
+            let mut fake = FakeLlm::default();
+            if during_utterance {
+                fake.script.push_back(Ok(Response {
+                    text: r#"{"wantsToSpeak":true,"speakingDesire":50,"reason":"話したい"}"#.into(),
+                    account_targets: vec![(format!("mock:{id}"), 1)],
+                }));
+            }
+            fake.script.push_back(Err(Error::StaleBudgetSnapshot));
+            driver.control("start", Control::Start).await.unwrap();
+            assert!(driver.run_one(&mut fake).await.unwrap());
+            let snapshot = driver.snapshot().await.unwrap();
+            assert_eq!(snapshot.lifecycle, "Paused");
+            assert!(!snapshot.run_intent);
+            assert!(!driver.run_one(&mut fake).await.unwrap());
+            assert_eq!(fake.requests.len(), if during_utterance { 2 } else { 1 });
+            let state = driver.state.lock().await;
+            let outcome: String = sqlx::query_scalar("SELECT outcome FROM simulation_turns")
+                .fetch_one(&state.store.pool)
+                .await
+                .unwrap();
+            assert_eq!(outcome, "interrupted");
+            assert!(!snapshot
+                .timeline
+                .iter()
+                .any(|e| e.kind == "UtterancePublished" || e.kind == "SilenceRecorded"));
+        }
     }
     #[tokio::test]
     async fn explicit_mock_step_uses_new_publication_context_and_stops_after_one_finite_turn() {

@@ -6,8 +6,8 @@ mod debt;
 pub use debt::{CarriedDebt, DebtAbsorption, DebtCorrection};
 mod plan;
 pub use plan::{
-    plan_inference, AccountSnapshot, BillingClass, BudgetScope, BudgetUnit, InferenceEstimate,
-    MoneyBound, PlannedReservation,
+    plan_inference, validate_reservation_plan, AccountSnapshot, BillingClass, BudgetScope,
+    BudgetUnit, InferenceEstimate, MoneyBound, PlannedReservation,
 };
 mod period;
 pub use period::{roll_period, roll_period_with_origin, PeriodRollover, PeriodWindow, RefillKind};

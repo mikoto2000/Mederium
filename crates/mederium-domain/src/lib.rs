@@ -9,6 +9,8 @@ pub enum Error {
     Overflow,
     Conflict,
     BudgetInsufficient,
+    StaleBudgetSnapshot,
+    InvariantViolation,
     AccountingReviewRequired,
     AlreadySent,
     Storage,
