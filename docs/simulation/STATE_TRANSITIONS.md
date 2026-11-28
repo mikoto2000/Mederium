@@ -45,7 +45,7 @@ AGENT: 未参加 / 待機 / 要約中 / 判断中 / 傾聴 / 発話中 / 予算�
 | Error | 整合性確認と手動復旧 | Paused | 自動再送しない |
 | 起動 | 前回状態復元 | Paused（初回はStopped） | 未完turnをInterrupted、送信意図あり通信をInterrupted、未確定口座をUnknown |
 
-同じ start/pause/stop command ID は冪等。同内容でも別startをRunning中に送れば AlreadyRunning。Pausing/Stopping中resumeはBusy。管理画面への遷移は稼働に影響しない。設定/テーマ/所属変更はキューへ受理し、停止中は即時安全境界、稼働中は次turnのPreparingで適用する。
+同じ start/pause/stop command ID は冪等。同内容でも別startをRunning中に送れば AlreadyRunning。Pausing/Stopping中resumeはBusy。管理画面への遷移は稼働に影響しない。設定/テーマ/所属変更はキューへ受理し、実行turn中は終端、turn間待機/Stopped/Paused/BudgetWaitingは管理安全境界で適用する。
 
 ## ターン遷移
 
@@ -79,8 +79,18 @@ AGENT 状態は当該turnと在席/記憶/予算から導出する。未参加�
 
 保留操作はAccepted→Applied/Rejected/DependencyFailed。対象別accepted/applied revisionとFIFOをDATA_MODELに従い管理し、同じtargetの失敗依存だけ止める。停止中は安全境界で適用、再起動直後はPausedでpendingを提示し自動送信しない。
 
-復元会計guard AccountingReviewRequiredがあるPausedでは履歴/記憶閲覧と精算/設定を許し、start/resume/自動補充による稼働再開を拒否する。解決・再認証・必要予算の確認後にガード解除、明示再開。通常稼働のUnknown保持と、archive復元直後の開始許可は別条件。
+ライフサイクル独立の復元会計guard AccountingReviewRequiredがある場合は履歴/記憶閲覧と精算/設定を許し、start/resume/自動補充による稼働再開を拒否する。解決・再認証・必要予算の確認後にガード解除、明示再開。通常稼働のUnknown保持と、archive復元直後の開始許可は別条件。
 
 ## 実行環境との境界
 
 状態/遷移可否/再入規則はdomain、sleep/終了/時計/送信結果を観測する処理はnative driverに分離する（NFR01）。Tokio/Tauriのsignal型を遷移の公開型へ含めない。将来のtab終了/Worker破棄をnative sleepと同じ通知保証としない。Web版の追加状態・同期による自動再開は未採用であり、MVPの明示開始/Paused復元/同IDのUnknown自動再送禁止を維持する。
+
+## 第2回レビュー: 管理安全境界と実行許可（H-08/H-09）
+
+ターン境界と管理安全境界を分離する。Runningの実turn中は終端、turn間待機/Stopped/Paused/BudgetWaitingは即時の管理安全境界でFIFO適用し、Errorでは復旧に必要な操作だけを許す。管理適用に架空turnを作らない。accepted/applied対象revision・依存失敗・冪等性は維持。テーマ/入退出の公開内容はpublication_pendingへ積み、次の実turnで順序通り公開し在席経験を確定する。
+
+追加/退出/補充/容量変更/モデル接続変更/圧縮不能解消後に活動可能性を再評価。容量変更だけでgrantは増やさない。全員退出ならStopped。run_intentは人間start/resumeでtrue、pause/stop/終了/sleep/crash復元でfalse。BudgetWaitingからの自動再開はrun_intent=true、参加者/活動条件成立、全guard解除に限定。人間Paused/Stoppedの編集だけで再開しない。crash後pendingを再検証/管理適用してもrun_intent=falseでPaused。
+
+AccountingReviewRequiredはライフサイクル独立の永続guard。scope(app/world/account)、blocker証拠、revisionを持ち、stop/restart/補充/設定/退出/初期化では消えない。start/resumeと共通gatewayの計画/予約/送信意図commit/HTTP直前にscopeとguard revisionを検証する。途中guard追加なら未送信を止め予約解放、送信済みの結果/精算は記録する。Decision/Utterance/Summary/ConnectionTest/承認新ID復旧、無料推論も全対象。
+
+world guardはそのworldと関連口座、app金銭口座に未解決義務を復元した場合はapp guardを全世界/接続テストへ適用。帰属不明はapp scopeにする。worldを外した接続テストでもapp guardは残る。解除は根拠付き照合で全blocker解決、account/guard revision一致、必要な再認証/予算確認を満たす専用transactionだけ。無料かつ非推論と確認されたusage照会/外部画面の手動照合は許可、guard中の課金付き結果照会はMVP禁止。汎用迂回なし、履歴/記憶閲覧・exportは許可する。

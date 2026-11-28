@@ -60,3 +60,19 @@ MVPでは通常UIに一つの「全体予算」日/月入力を表示し、app�
 ## 不明のまま新規実行する復旧（H-07）
 
 同じexecution IDの自動再送は禁止。管理者が失われた段階を明示選択し、旧hold/追加最大費用/新ID/対象範囲を確認した場合のみ、新しい予約とexecutionを作れる。旧Unknownは維持し、新規予約も全scopeへ適用する。holdで残量不足なら先に根拠付き精算/本人補充/全体上限変更が必要で、確認だけでholdを解除しない。圧縮結果の採用制御は[MEMORY_MANAGEMENT](MEMORY_MANAGEMENT.md)。
+
+## 第2回レビュー: 債務の吸収・繰越・訂正（M-08）
+
+請求実績はoriginで一回だけ集計、債務target=max(0,origin実績-元予約額)、debt ID=(execution,account)。追記台帳のDebtIssued/Assigned/Absorbed/Reversed/Refundedで、target=net_absorbed+unabsorbedを維持する。各期のavailable=G-C-H-D-debt_absorption+debt_refund。債務控除を請求総額へ合算しない。
+
+期間開始/根拠確定/補充時に古いdebt順で未吸収分を現在の非負残量の範囲だけ割当/吸収し、一transactionで一意keyを記録する。H/未確定Dを原資にせず、吸収済みを再控除しない。残りだけ次期carry、未吸収ありの有料新規送信は禁止。
+
+ケースA: 旧予約3/実績5でtarget2、新G10から2吸収しavailable8、次G10では再控除0/available10。ケースB: target25/各G10→吸収10/10/5/0、未吸収15/5/0/0、available0/0/5/10。ケースC: 実績5→4ならtarget2→1、差1は先に未吸収を減らし、足りない部分だけ最新吸収allocationから逆順に減額して現在期間へrefundする。過去periodを開き直さず、同証拠revisionの二重refundなし。増額訂正は差額を未吸収へ追加。
+
+過去だけ訂正する案は過大控除が残り、全額現在還元は未吸収までcreditするため不採用。未吸収優先減額+吸収済み分のみ現在還元を採用。refundは実吸収額以下、請求総額はorigin訂正のみでrefundをマイナス請求にしない。既存usage_entriesへdebt/period/evidence keyを追加し汎用会計を作らない。
+
+## 第2回レビュー: 0 USDと無課金（M-09）
+
+app/world金銭cap0・残量0・予約0かつVerifiedNoChargeなら、本人回数/token予算とEが正で活動条件成立時に実行可能。0は無制限でなく有料予約>0を拒否する上限。local/無認証/価格欠落だけでは無料にしない。本人予算0、guard有効なら実行不可。
+
+全体金銭口座が負残高/未吸収債務ありの場合は、MVPでは無料も停止する案を採用。無料だけ許可は自由度に利点があるが、既存の負残高安全停止・照合との一貫性を優先し、補充/照合を案内する。これは0残量の正当利用とは別。全送信のguardはSTATE_TRANSITIONSの状態横断規則に従う。

@@ -57,3 +57,11 @@ URL/IPv4/IPv6/mDNS/LAN/redirect/proxy/credential bindingの正本は[SECURITY](S
 要約の分割/再圧縮/明示新規実行は[MEMORY_MANAGEMENT](../simulation/MEMORY_MANAGEMENT.md)。providerにusage照会/結果復元がある場合は能力profileと根拠に従い既executionへ関連付ける。利用可能性はproviderごと未検証で、取得不能でも新ID復旧を可能にする。
 
 将来Fetch/OAuth PKCEはMVP外。CORS/loopback/LAN/中止/ブラウザ保管は別評価し、運営proxyやWeb Storage平文保管を暗黙の解決策にしない。
+
+## 第2回レビュー: 送信guardと同梱profile
+
+STATE_TRANSITIONSの永続scope guardを全推論経路のplan/予約/送信意図/HTTP直前に検証する。ConnectionTest/承認新ID要約も例外なし、課金なし非推論照会だけを別操作にする。金銭枠0でもVerifiedNoCharge/予約0/本人活動余力ありなら許可し、負残高/guardはBUDGET_ACCOUNTINGの停止規則を優先する。
+
+同梱profileはprovider/model ID/context/output/parameter/JSON形式/token見積り/usage/価格・通貨/出典/確認日時/検証状態/revisionを持つ。EndpointTested/MockContractTested/DocVerified/Manual/Unknownを区別。bundled、明示取得したAPI metadata、manualを利用者が選択し、暗黙上書きしない。通常は接続先/モデル選択と認証・無課金/予算確認だけ、欠落項目のみ高度設定へ。独自配信server/大規模カタログ/pluginなし。
+
+価格が古ければ再確認まで有料利用不可、更新は新revisionで過去executionのprofile/priceを不変に保つ。P0に実接続できなければ同梱例はMock/Docであり実モデルVerifiedにしない。

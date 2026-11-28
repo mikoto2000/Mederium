@@ -250,3 +250,5 @@ PNG全26枚で、O01の中央会話+参加者カード+補助情報、O02/O03の
 - 全保存: snapshotRevisionでなく対象別accepted revisionを使い、現在の有効値/pending値/順番を表示。同対象の古いdraftはConflict、テーマappendや別対象は競合しない。受理後の失敗/DependencyFailedも通知しdraftを保持、適用されるまで完了と誤表示しない。
 
 既存15画面/11dialog内の操作として扱い、新しいログイン/同期画面を増やさない。PNGは旧版参照のまま、LAN/能力/復旧/予算リンク/Markdown形式の差分は本節を正本とする。
+
+第2回レビュー補足: BudgetWaiting/turn間待機でも管理変更は安全境界で反映され、適用待ちのための架空turnなし。人間Paused/Stoppedは編集で再開しない。全scope guardを全stateに表示し、stop/startや接続テスト/新ID復旧による迂回を禁止。無料確認済みで金銭0/予約0なら本人活動余力で開始可、負残高/guardなら不可。I02/M06は同梱profile選択→出典/状態/価格期限確認、必要欠落だけ高度入力。実接続未検証profileは実接続済みと表示しない。

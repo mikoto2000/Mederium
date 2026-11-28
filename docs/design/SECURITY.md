@@ -91,3 +91,5 @@ TauriはRust/OS store/set-onlyのまま。運営serverへ秘密を送信/保存�
 将来候補の「セッション保持」は短命なprocess/Workerメモリ等を評価する意味で、localStorage/sessionStorageへの平文キー保存を標準としない。OWASPのWeb Storage/XSS注意を踏まえ、静的Web完結とBFF等の代替が両立しない場合も独断で運営serverを追加せず別設計判断とする。
 
 アドレス/名前の分類根拠は[RFC1918](https://www.rfc-editor.org/rfc/rfc1918)（IPv4私用）、[RFC4193](https://www.rfc-editor.org/rfc/rfc4193)（IPv6 ULA）、[RFC4291](https://www.rfc-editor.org/rfc/rfc4291)（IPv6/loopback/link-local）、[RFC6762](https://www.rfc-editor.org/rfc/rfc6762)（mDNS）を参照（2026-11-28）。分類規格の存在とOS/HTTPライブラリが安全に経路固定できることは別で、V10は未実施。
+
+第2回レビュー補足: AccountingReviewRequiredは状態横断の永続scope guard。ライフサイクル変更/再起動/補充/別接続テスト/要約新IDで迂回不可、全gateway送信前にrevision検査。非推論無課金照会だけを区別し、guard中の課金付き結果照会はMVP禁止。詳細はSTATE_TRANSITIONS。

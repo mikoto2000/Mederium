@@ -13,5 +13,5 @@
 - Web/WASM/IndexedDB/Fetch/OAuth PKCE/任意クラウド同期/BYOS は将来候補。今回も MVP でも実装しない。全依存の WASM 対応、同期プロトコル、プラグイン基盤を先取りせず、現在の差替えテストに必要な境界だけ設ける。
 - ローカル保存とサンプルから開始できる導線を標準にし、Markdown 全手書き・クラウド設定を必須にしない。高度な設定は段階表示し、料金・送信先・安全制約は隠さない。
 
-- 外部レビュー修正の正本は docs/quality/reviews/2026-11-28-basic-design-review.md。P0の隔離probeと製品の有料利用gateを区別し、実APIはどちらも別途明示許可が必要。今回の設計修正ではprobeも実行しない。
+- 外部レビュー修正の正本は docs/quality/reviews/2026-11-28-basic-design-review.md。P0の隔離probeと製品の有料利用gateを区別し、実APIはどちらも別途明示許可が必要。設計修正のみの依頼ではprobeを実行しない。後続の2026-11-28依頼でPhase 0の隔離probe/テストは許可、製品ひな形/本実装・有料API包括利用は未許可。
 - 同一execution IDの自動再送を禁止し、承認付き新ID/新予約の復旧と区別する。通信/結果/usageと口座別精算を分離し、Unknown保持や元記憶保全を迂回しない。

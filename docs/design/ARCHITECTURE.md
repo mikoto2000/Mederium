@@ -96,3 +96,5 @@ Tauri の capabilities は WebView ごとに権限を制約できるが、独自
 保留キューの受理/適用revision・FIFO・対象依存失敗・crash復旧は[DATA_MODEL](DATA_MODEL.md)が正本。すべての製品課金入口は同actorへ直列化し、予算の候補snapshot一致条件は[BUDGET_ACCOUNTING](../simulation/BUDGET_ACCOUNTING.md)。課金と結果の状態は口座別に独立し、集約Unknownを実行の唯一stateにしない。
 
 set_secretは永続payload/hash照合の例外。同commandIdは秘密内容に関係なく保存済みstatusを返して再書込せず、変更したキーは新commandIdで登録する。キー本文/hashを冪等台帳へ保存しない。
+
+第2回レビュー補足: 管理適用は実turnと独立する安全境界を使い、BudgetWaitingでもFIFO適用してrun_intent/guard付き再評価をする。架空turnなし。ApplicationServiceの開始/接続テスト/新ID復旧も永続scope guardへ到達し、UIの非活性表示だけで強制しない。正本はSTATE_TRANSITIONS。

@@ -36,3 +36,7 @@ AGENTS.md と docs/README.md に従い全資料を確認する。**今回は基�
 ## 外部レビュー修正の範囲
 
 H-01〜H-07/M-01〜M-07の妥当性・横断修正・再レビューを[対応記録](../quality/reviews/2026-11-28-basic-design-review.md)へ記録する。今回は設計/計画だけで、P0技術probe・実API・migration・ひな形・製品Rust/Reactコード・Web等を作成/実行しない。既存構造3Crate/actor/ApplicationService/OS store/BYOKと確定シミュレーション規則を維持する。
+
+## 第2回レビュー後のPhase 0許可
+
+H-08/H-09/M-08〜M-10を修正後、後続依頼により隔離probe/テストを実施する。以前の「今回未実施」は過去記録。製品workspace/ひな形/本実装・有料API無許可利用は禁止。結果はdocs/verification/phase-0、コードはverification/phase-0へ分離する。
