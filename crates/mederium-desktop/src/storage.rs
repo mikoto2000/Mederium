@@ -101,6 +101,7 @@ impl SqliteStore {
             include_str!("../migrations/0001_foundation.sql"),
             include_str!("../migrations/0002_configuration.sql"),
             include_str!("../migrations/0003_open_marker.sql"),
+            include_str!("../migrations/0004_turns.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -300,6 +301,8 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        sqlx::query("UPDATE simulation_turns SET outcome='interrupted',terminal_result='recovery' WHERE outcome IS NULL")
+            .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE budget_accounts SET held=held-COALESCE((SELECT sum(r.held_remaining) FROM reservations r JOIN executions e ON e.id=r.execution_id WHERE r.account_id=budget_accounts.id AND e.transport_status='NotSent' AND r.state='Held'),0)")
             .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE reservations SET state='Released',held_remaining=0 WHERE state='Held' AND execution_id IN (SELECT id FROM executions WHERE transport_status='NotSent')")
@@ -308,7 +311,7 @@ impl SqliteStore {
             .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE executions SET transport_status=CASE WHEN transport_status='NotSent' THEN 'CancelledBeforeSend' ELSE 'Interrupted' END, result_status=CASE WHEN result_status='Pending' THEN 'Missing' ELSE result_status END WHERE transport_status IN ('NotSent','SendIntentRecorded')")
             .execute(&mut *tx).await.map_err(storage)?;
-        sqlx::query("UPDATE checkpoint SET lifecycle=CASE WHEN opened_once=0 AND NOT EXISTS(SELECT 1 FROM executions) THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1")
+        sqlx::query("UPDATE checkpoint SET lifecycle=CASE WHEN opened_once=0 AND NOT EXISTS(SELECT 1 FROM executions) AND NOT EXISTS(SELECT 1 FROM simulation_turns) THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1")
             .execute(&mut *tx)
             .await
             .map_err(storage)?;

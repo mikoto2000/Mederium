@@ -5,5 +5,6 @@ pub mod catalog;
 pub mod credentials;
 pub mod process_lock;
 pub mod storage;
+pub mod turns;
 #[cfg(feature = "desktop-shell")]
 pub use application::run;

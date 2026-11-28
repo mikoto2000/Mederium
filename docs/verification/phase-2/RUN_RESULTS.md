@@ -17,3 +17,7 @@ base: `4abea33`、専用branch `codex/phase-2-turn-driver`。実LLM/実キー/�
 `cargo test -p mederium-engine --test turn_machine --offline`: `turn` module不在のRedを確認後、凍結snapshot・本人投影・判断結果確定・一回の抽選/一回の生成を実装して6 PASS。応答到着順反転、他者SOUL/経験sentinel、判断/生成失敗と沈黙の区別、budget0、interrupt後の生成禁止を確認。技術失敗から本人の理由を生成しない。
 
 Phase 1の終了確認: [PR #5](https://github.com/mikoto2000/Mederium/pull/5)は通常merge `4abea33`。同commitのWindows製品CI・P0回帰・文書CIと、local mainのRust/React/format/build/文書/境界検査がPASS。専用worktreeとlocal branchは削除済み。G1/G2残条件は維持する。
+
+SQLiteターン保存: 未実装methodのRedを確認。テーマ/入退出の公開待ち、実turn開始、公開経験/本人経験、確定結果を実装。最初は「LLM executionなしの途中turn」を初回扱いでStoppedへ復元する1件が失敗し、turn履歴も検査するよう修正後、統合3 PASS。terminal commitの同結果冪等/異結果拒否、重複ID/重複active turn拒否、在席budget0の公開経験、不在者へ経験を渡さないことを確認。
+
+追加のDB trigger障害試験1 PASS: 私的判断eventを挿入した後の公開event保存で失敗させ、本人経験・公開・turn終端のすべてがrollbackされる。先に確定した公開待ち移送は保全される。P2/P3の直近本人経験は最大100経験turnへ有限に限定する暫定経路で、P4のactive memory/圧縮範囲にはまだ対応しない。
