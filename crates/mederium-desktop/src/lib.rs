@@ -1,6 +1,7 @@
 //! Native storage, credentials, transport and composition.
 #[cfg(feature = "desktop-shell")]
 mod application;
+pub mod budget_amounts;
 pub mod budget_calendar;
 mod budget_debt;
 pub mod budget_definitions;
