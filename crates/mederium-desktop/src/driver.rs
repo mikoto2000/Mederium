@@ -424,7 +424,7 @@ impl Driver {
         self: &Arc<Self>,
         gateway: &mut G,
     ) -> Result<bool, Error> {
-        let (id, mut machine) = {
+        let (id, turn_epoch, mut machine) = {
             let mut state = self.state.lock().await;
             self.observe_power(&mut state).await?;
             self.boundary(&mut state).await?;
@@ -483,7 +483,7 @@ impl Driver {
                 agent: None,
                 stage: "準備",
             });
-            (id, machine)
+            (id, state.observed_power, machine)
         };
         let handle = ActorStore {
             driver: self.clone(),
@@ -579,6 +579,9 @@ impl Driver {
         self.observe_power(&mut state).await?;
         if state.active.as_ref().map(|a| a.id.as_str()) != Some(&id) {
             return Err(Error::Conflict);
+        }
+        if self.power.borrow().epoch != turn_epoch {
+            machine.interrupt_unpublished();
         }
         state.store.commit_simulation_turn(&id, &machine).await?;
         state.scheduler.finish(self.clock.monotonic_millis())?;
@@ -1042,5 +1045,98 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(artifact, "not-json");
+    }
+    #[tokio::test]
+    async fn injected_sleep_before_publication_keeps_known_usage_but_does_not_publish_or_resume() {
+        struct SleepOnUtterance {
+            driver: Arc<Driver>,
+            account: String,
+        }
+        impl LlmGateway for SleepOnUtterance {
+            async fn infer(&mut self, r: &Request) -> Result<Response, Error> {
+                let text = if r.purpose == Purpose::Decision {
+                    r#"{"wantsToSpeak":true,"speakingDesire":100,"reason":"話したい"}"#.into()
+                } else {
+                    self.driver.notify_power(PowerEvent::Suspend);
+                    self.driver.notify_power(PowerEvent::Resume);
+                    "must not be published after sleep".into()
+                };
+                Ok(Response {
+                    text,
+                    account_targets: vec![(self.account.clone(), 1)],
+                })
+            }
+        }
+        let (driver, id) = fixture().await;
+        let mut gateway = SleepOnUtterance {
+            driver: driver.clone(),
+            account: format!("mock:{id}"),
+        };
+        driver.control("step", Control::Step).await.unwrap();
+        driver.run_one(&mut gateway).await.unwrap();
+        let snapshot = driver.snapshot().await.unwrap();
+        assert_eq!(snapshot.lifecycle, "Paused");
+        assert!(!snapshot.run_intent);
+        assert_eq!(snapshot.agents[0].remaining_requests, 98);
+        assert!(!snapshot
+            .timeline
+            .iter()
+            .any(|e| e.kind == "UtterancePublished"));
+        assert!(!driver.run_one(&mut gateway).await.unwrap());
+    }
+    #[tokio::test]
+    async fn injected_sleep_cancellation_retains_unknown_and_only_new_explicit_step_uses_new_ids() {
+        struct Canceled {
+            driver: Arc<Driver>,
+            id: Option<String>,
+        }
+        impl LlmGateway for Canceled {
+            async fn infer(&mut self, r: &Request) -> Result<Response, Error> {
+                self.id = Some(r.execution_id.clone());
+                self.driver.notify_power(PowerEvent::Suspend);
+                self.driver.notify_power(PowerEvent::Resume);
+                Err(Error::GateClosed)
+            }
+        }
+        let (driver, id) = fixture().await;
+        driver.control("step", Control::Step).await.unwrap();
+        let mut canceled = Canceled {
+            driver: driver.clone(),
+            id: None,
+        };
+        driver.run_one(&mut canceled).await.unwrap();
+        let old = canceled.id.unwrap();
+        assert_eq!(
+            driver
+                .state
+                .lock()
+                .await
+                .store
+                .reservation_state(&old, &format!("mock:{id}"))
+                .await
+                .unwrap(),
+            "Unknown"
+        );
+        let mut fake = FakeLlm::default();
+        assert!(!driver.run_one(&mut fake).await.unwrap());
+        driver.control("new-step", Control::Step).await.unwrap();
+        fake.script.push_back(Ok(Response {
+            text: r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"聞いていたい"}"#.into(),
+            account_targets: vec![(format!("mock:{id}"), 1)],
+        }));
+        driver.run_one(&mut fake).await.unwrap();
+        assert_eq!(fake.requests.len(), 1);
+        assert_ne!(fake.requests[0].execution_id, old);
+        assert_eq!(
+            driver
+                .state
+                .lock()
+                .await
+                .store
+                .reservation_state(&old, &format!("mock:{id}"))
+                .await
+                .unwrap(),
+            "Unknown"
+        );
     }
 }

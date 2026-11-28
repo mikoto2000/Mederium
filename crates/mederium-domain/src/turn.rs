@@ -100,6 +100,7 @@ impl Scheduler {
         self.lifecycle = Lifecycle::Running;
         self.run_intent = true;
         self.next_due = now;
+        self.last_completion = None;
         Ok(())
     }
     pub fn begin(&mut self, now: u64) -> Result<bool, Error> {

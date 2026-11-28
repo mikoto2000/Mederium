@@ -263,9 +263,15 @@ impl TurnMachine {
     }
     pub fn interrupt(&mut self) {
         if self.stage != Stage::Complete {
-            self.stage = Stage::Complete;
-            self.outcome = Some(Outcome::Interrupted);
+            self.interrupt_unpublished();
         }
+    }
+    /// A ready result is still unpublished until the store commits it. A terminal
+    /// store receipt rejects any later attempt to replace an already committed result.
+    pub fn interrupt_unpublished(&mut self) {
+        self.stage = Stage::Complete;
+        self.outcome = Some(Outcome::Interrupted);
+        self.utterance = None;
     }
     pub fn outcome(&self) -> Option<Outcome> {
         self.outcome

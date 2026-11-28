@@ -122,6 +122,19 @@ fn interval_edits_use_last_start_and_completion_without_restarting_a_paused_worl
     assert_eq!(s.lifecycle(), Lifecycle::Paused);
 }
 
+#[test]
+fn explicit_resume_does_not_restore_the_previous_runs_wait_deadline() {
+    let mut s = Scheduler::new(180_000).unwrap();
+    s.start(0, true, false).unwrap();
+    s.begin(0).unwrap();
+    s.finish(100).unwrap();
+    s.pause();
+    s.start(200, true, false).unwrap();
+    s.set_interval(180_000, 200).unwrap();
+    assert_eq!(s.next_due(), 200);
+    assert!(s.begin(200).unwrap());
+}
+
 fn candidate(id: &str, desire: u8, energy: u8) -> Candidate {
     Candidate {
         agent_id: id.into(),
