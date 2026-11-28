@@ -40,4 +40,6 @@ object、必須3 key、additionalProperties=false。wantsToSpeak=boolean、speak
 
 ## 版管理・検証
 
+プロンプト契約はnative/将来Web共通の論理入力・出力を対象にする。Tauri IPC、SQL row、OAuth/storageの認証材料を入力型に含めない。将来のruntime別adapterでも同じ本人投影・sentinel検査を適用するが、WASM実装やWebでの品質検証は今回行わない。
+
 template version、出力 schema version、template hash、model/adapter revision、入力範囲 hash を execution に記録。全文プロンプトの通常ログ保存はしない。再現調査はローカルの参照範囲から構成し、ユーザー本文の外部送信を追加しない。版変更は fixture による入力契約、境界 sentinel、schema validation、token 計算の回帰を通す。実 API の品質評価は別の明示許可と上限予算を要する。

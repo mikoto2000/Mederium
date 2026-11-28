@@ -2,6 +2,8 @@
 
 状態: 提案、接続未実施。関連 R03/R05〜R09、AC03/05〜09。
 
+実行環境分離: MVPはRust/reqwestとOSキーストアを使用する。Provider Adapterのモデル能力/出力/usage正規化と、transport/資格情報の取出しをmoduleで分離し、HTTP型・認証材料をdomainへ渡さない。将来のFetchは同じ論理request/result契約を満たす候補であり、MVPには実装しない。
+
 ## Adapter とモデル能力
 
 engine は `plan → reserve → invoke → settle` の Gateway を経由し、用途 Decision / Utterance / Summary / ConnectionTest を区別する。共通 request は execution ID、モデル revision、出力上限、型付き本人入力。共通 response は検証済み内容、normalized usage、provider request ID、利用量確度。HTTP の raw response、キー、provider error 本文を engine/UI に流さない。
@@ -30,18 +32,14 @@ usage が揃っても価格計算不能なら金銭分は Unknown。usage 欠落
 
 ## 出力・失敗
 
+将来Webの接続候補ではCORS/preflight/必要header、HTTPS pageからのloopback HTTP、redirect、abort後の課金不明を再評価する。CORS無効化や運営proxyを既定解決策にしない。OpenRouter OAuth PKCEは[公式ガイド](https://openrouter.ai/docs/guides/overview/auth/oauth)にフローが示されるが、Mederiumでのcallback・state/PKCE verifier・認可範囲・失効・ブラウザ保管・費用上限は未検証。MVPのログイン/認証方式へ追加しない。
+
 判断は [PROMPT_SPECIFICATION](PROMPT_SPECIFICATION.md) の JSON を厳格検証。発話・要約は UTF-8 text、空白のみ/長さ超過/途中切れ/ツール要求を拒否。usage が確定した失敗も精算する。余計な JSON key、文字列 bool、範囲外 Desire を補正しない。修復のための追加 LLM 呼出しはしない。
 
 提案初期値: connect 10秒、全体120秒（設定10〜600秒）、response body 2 MiB。出力目安は判断256、発話512、要約1024 token だが、各用途上限は AGENT の最大出力とモデル能力以下に制限する。上限不足なら設定不整合として検出。値は Q17 の検証待ち。
 
 HTTP 自動再試行なし。DNS/TLS/認証/429/5xx/timeout を分類し、送信済みか不明なら Unknown。明確な未送信の失敗のみ予約解放可。429 の待機中もターン多重化なし。次ターンの新しい判断は再送と区別し、接続障害は一度の失敗後対象を保留し、手動確認で解除する。timeout で中止しても課金取消を保証しない。
 
-## 記憶圧縮と文脈容量
+## 記憶圧縮
 
-既定100ターンに到達した時点で古い20ターンを圧縮し80を直接記憶として保持する。処理順は次の判断前の圧縮とターン確定直後の上限検出で実現し、100到達後に新たな判断へ100のまま渡さない。沈黙を含め本人が経験したターンの組で数え、不在期間は数えない。
-
-文脈計算は system + SOUL + WORLD + PLACE + 参加者名 + 本人 E + summary + raw experiences + output reservation + adapter overhead。安全 margin を確保する。推奨は raw=min(8192,利用可能文脈の50%)、summary=min(2048,20%)を初期表示し、固定部分と出力を差引いた合計検証を優先する。固定部分だけで収まらなければ定義の短縮/モデル変更を案内し、黙って切捨てない（Q08）。
-
-20%対象が一回で入らない場合は古い経験順に token 上限で分割し、staging 要約へ累積統合。中間 staging と処理範囲を保存するが active head は置換しない。全対象成功時だけ head を比較更新。失敗/Unknown は元範囲維持、手動または補充後の再開で確定済み段階の続きから進む。未知の job 段階を再送しない。
-
-予算待ちでも在席者は全公開経験を蓄積する。上限超過は保存上限ではなく**次 LLM 入力を禁止する境界**。圧縮完了まで当人の判断を止め、他の活動可能者は続行。全員圧縮待ちなら BudgetWaiting または Paused（非予算エラー）。容量不足は世界停止、経験を自動削除しない。
+業務規則と文脈計算の正本は [MEMORY_MANAGEMENT](../simulation/MEMORY_MANAGEMENT.md)。Adapterは能力profileとtoken見積り・課金上限を供給し、分割対象やhead切替を独自に変更しない。

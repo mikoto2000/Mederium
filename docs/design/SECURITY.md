@@ -43,3 +43,16 @@ capabilitiesはmain windowの必要commandだけ許可、remote URLを許可し�
 ローカルHTTPはloopbackだけを推奨する（Q21）。hostnameだけでなく解決先の全IPを送信前に確認し、loopback以外へ変化した場合は拒否する。IPv4/IPv6、再解決、proxy経由の送信先変化をPhase 0で検証し、環境proxyで秘密が意図しない相手へ送られないよう明示設定とする。認証なしローカル接続にも同じURL検証を適用する。
 
 2026-11-28 文書レビュー: S01〜S09 に対策と検証経路を定義。情報境界、会計、import、秘密の設計上の検査を実施したが、コード・侵入試験・OS実機・依存監査は未実施。APIキーを含む実データは扱っていない。会話本文へ利用者自身が書いた秘密の完全検出は保証せず、export/送信時に説明する。リリース判定には TEST_PLAN の実測記録が必要。
+
+## 将来Web/クラウドで再評価する境界（MVP対象外）
+
+OSキーストア/Rust通信/Tauri権限はデスクトップMVPの要件。将来Webを同等に安全とみなさず、[ADR0009](../adr/0009-platform-independence.md)の分離方針を適用する。
+
+| ID | 将来の脅威 | 方針・未検証事項 |
+|---|---|---|
+| S10 | browser XSS/拡張/共有端末から秘密を取得 | セッション保持を出発点に永続保管可否を別判断。暗号化だけでXSSを防げるとしない |
+| S11 | OAuth callback差替え・リプレイ・キー流出 | PKCE S256、state/redirect検証、code/verifierの短命化、失効を試験。取得したキーの漏洩リスクは残る |
+| S12 | cloud認可過大/共有漏洩/改ざん・旧版復元 | 最小scope/失効/暗号化と鍵管理/整合性/rollbackを将来決定。私的記憶・会話の機密も対象 |
+| S13 | 2端末が同一checkpointを実行し二重課金 | 実行所有者/競合/会計統合の合否までライブ同期/同時実行を許可しない。MVPへ分散lockを先取りしない |
+
+[OpenRouter公式OAuth PKCE説明](https://openrouter.ai/docs/guides/overview/auth/oauth)は利用者のAPIキーを取得するフローを示す（2026-11-28）。独自アカウント不要とprovider認可は別概念で、キー不要になる仕組みとは扱わない。MVPは手動キー登録を維持。運営proxy/常駐serverを将来方式の暗黙の前提にしない。APIキー・アクセストークン・ストレージ資格情報は世界データ/ログ/ZIP/LLM入力へ含めず、世界データ同期と別ライフサイクルとする。

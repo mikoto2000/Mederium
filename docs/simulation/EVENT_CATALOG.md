@@ -43,3 +43,7 @@
 補助管理イベント: `UsageReconciled(executionId,entryId,evidenceRef)`、`ImportCompleted(archiveId,digest)`、`AgentDeleted(agentId,retainedScope)`。記憶/公開イベントへ投影しない。予約の解放はusage_entriesのreleaseと関連予約状態で追跡する。
 
 配信の正本はDB commit、UI通知は再取得可能なsequence付き差分。重複event IDを拒否し、経験PKで二重配布を防ぐ。SelfとManagementは公開履歴検索から除外、Selfは本人経験以外へ混ぜない。failed/interrupted turnも本人が実際に経験した公開・本人イベントの範囲を保持する。公開イベントに存在しない管理失敗をLLMの出来事に捏造しない。
+
+## 可搬イベントの境界
+
+イベントはdomain型とschema versionを持ち、Tauri Eventそのものを永続化形式にしない。UUID/sequence/visibilityとpayloadをJSON recordへ写像し、SQLite rowid/OS path/credential参照を公開契約から除く。UI配送・DB保存・将来Worker配送でも意味と情報境界を共通にする。同期の競合順序・分散sequence・イベントmergeはMVPには追加しない（NFR01、Q27）。

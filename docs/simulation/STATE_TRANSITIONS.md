@@ -78,3 +78,7 @@ AGENT 状態は当該turnと在席/記憶/予算から導出する。未参加�
 | Settled / Released | 終端 | 二重精算拒否、訂正は追記entry |
 
 UnknownをReservedへ戻さない。actor以外の課金テストも同じgateway/DB予約を利用する。補充境界・二重応答・重複コマンドは TEST_PLAN の障害注入対象。
+
+## 実行環境との境界
+
+状態/遷移可否/再入規則はdomain、sleep/終了/時計/送信結果を観測する処理はnative driverに分離する（NFR01）。Tokio/Tauriのsignal型を遷移の公開型へ含めない。将来のtab終了/Worker破棄をnative sleepと同じ通知保証としない。Web版の追加状態・同期による自動再開は未採用であり、MVPの明示開始/Paused復元/Unknown再送禁止を維持する。

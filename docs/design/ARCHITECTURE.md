@@ -1,6 +1,6 @@
 # 基本設計: アーキテクチャ
 
-状態: レビュー用提案、2026-11-28。企画ベースライン v0.3 の確定仕様を前提とする。設計上の選択・数値は承認前であり、実装済み・実機検証済みではない。関連: R01〜R13、AC01〜AC13。
+状態: レビュー用提案、2026-11-28 改訂。企画 v0.4 と [ADR0009](../adr/0009-platform-independence.md) の採用方針を前提とする。設計上の選択・数値は承認前であり、実装済み・実機検証済みではない。関連: R01〜R13、NFR01/NFR02、AC01〜AC15。
 
 ## 範囲と根拠
 
@@ -12,7 +12,9 @@
 
 ```mermaid
 flowchart TD
-  UI[React features] --> IPC[Tauri Commands / DTO]
+  UI[React features] --> SERVICE[ApplicationService contract]
+  PLATFORM[TauriPlatformAdapter] --> SERVICE
+  PLATFORM --> IPC[Tauri Commands / DTO]
   IPC --> APP[mederium-desktop: composition / application]
   APP --> ENGINE[mederium-engine: use cases / ports]
   ENGINE --> DOMAIN[mederium-domain: pure rules]
@@ -20,7 +22,7 @@ flowchart TD
   ADAPTER --> ENGINE
 ```
 
-矢印はコンパイル依存。domain は Tauri/Tokio/HTTP/SQL に依存しない。engine は ports とターン調停を所有し、desktop が具象を注入する。credentials は HTTP アダプターだけに秘密を渡し、engine には渡さない。
+矢印はコンパイル参照方向。ApplicationServiceはUIの参照する契約、composition rootがTauri実装を注入する。featuresは具象adapterをimportしない。domain は Tauri/Tokio/HTTP/SQL に依存しない。engine は ports とターン調停を所有し、desktop が具象を注入する。credentials は HTTP アダプターだけに秘密を渡し、engine には渡さない。
 
 | 層 | 責務 | 禁止する責務 |
 |---|---|---|
@@ -35,6 +37,20 @@ flowchart TD
 ports は `LlmGateway`, `Clock`（単調時計と会計時計を分離）, `RandomSource`, `Store`, `CredentialStatus`。通常テストは fake を注入。domain の関数に乱数値・時刻・スナップショットを渡す。テスト用 seed を運用秘密として扱う必要はないが、モデルの出力再現は保証しない。
 
 ## 実行・スナップショット
+
+engineはコマンド/外部結果から状態と次の効果（LoadSnapshot/Reserve/Infer/Commit/Wait）を決める。Tokioのspawn/sleep/channel、reqwest応答、SQLx transaction、ファイルpathを公開型に含めない。native driverが効果を実行して結果を返す単純な調停とし、汎用effect frameworkは導入しない。actorは直列処理モデルの呼称であり、actorライブラリを必須にしない。将来のWorker driverはMVPで作らない。
+
+| 現在必要な責務/契約 | Tauri MVP | 将来候補（未実装・未検証） |
+|---|---|---|
+| Store: reserveAll/settle/commitTurn/commitMemory/importAtomic | SQLite/SQLx。CRUDでなく原子的な業務単位 | IndexedDB transaction。SQL構造の模倣は要求しない |
+| LlmGateway: plan/result/usage/failure | reqwest。秘密はadapter内で取得 | Fetch API。CORS/headers/ローカル接続は別検証 |
+| CredentialStatus + adapter内部のsecret利用 | OS store、明示メモリ保持 | ブラウザ資格情報方針。OS同等の保護は未保証 |
+| Clock/RandomSource、Wait/実行キャンセル | native時計/RNG、Tokio driver | browser時計/RNG、Worker driver。停止/寿命を再評価 |
+| package byte stream + user-selected file handle | nativeファイルdialog/OS FS | File API。共通論理ZIP契約を利用 |
+| ApplicationService: query/command/subscription | Tauri adapterだけがinvoke/Channel/Eventをimport | WASM/Worker message adapter。service契約の版を確認 |
+| 任意の外部同期 | MVPには契約も実装も追加しない | Storage Provider候補を将来評価 |
+
+予算・記憶・公開範囲の不変条件はdomainが計画/検証し、Storeが同一revision条件で原子的に永続化する。nativeのSQL設計だけにルールを隠さない。
 
 一つの actor がターンと管理キューを直列化する。推論タスクは制限付き並列、結果は AGENT ID 順に集約し、応答到着順で抽選しない。境界で設定 revision、参加者、公開イベント上限 sequence を固定する。途中編集・テーマは次境界まで pending。停止要求は別の制御経路で actor に伝え、新規送信を止める。
 
@@ -61,6 +77,14 @@ Channel は操作進捗・状態差分用、Events は秘密なしの `snapshot_
 ## React 構成
 
 features: observation（O01/O03/O04）, history（O02）, world/place, agents, connections, budget, settings/data, onboarding。shared は IPC client、フォーム、accessibility、無害化 Markdown。Zustand 候補は snapshot cache・選択・フォーム状態のみ。予算・抽選・時計・記憶範囲の正本は Rust/DB。管理画面遷移で actor を unmount/停止しない。IPC DTO と LLM 入力 DTO を共有しない。
+
+UIのApplicationServiceは業務command/queryと購読解除可能なsubscribeを提供し、transport型（Channel/Event/WASM pointer）を返さない。`platform/tauri`だけにTauri依存を許し、起動点で注入する。component testはfake serviceを使い、import境界検査で直接invokeを拒否する。browser adapter/factoryや汎用plugin registryを今から実装しない。
+
+## 将来拡張と保証範囲
+
+MVPではnative driverだけを作り、domainにOS依存が入らないことを検証する。Rust/WASMはドメイン再利用候補で、全crateをWASM化しない。[Rust公式target資料](https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html)はOS相当機能の制約を示しており、そのままの移植は保証できない（2026-11-28参照）。Web構想の正本は[企画書](../product/PROPOSAL.md)。
+
+世界データの可搬性は手動ZIPに限定し、同期/多端末lease/merge/vector clockは固定しない。外部provider上のバックアップとライブ共有は別機能。MVPの上限/排他は端末間の合算を保証しない。Web/sync導入前に未確定実行の復旧、所有者、秘密、料金、競合の受け入れ条件を別途決める。
 
 ## 設計レビューの優先点
 

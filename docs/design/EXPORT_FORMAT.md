@@ -35,3 +35,9 @@ fullの設定revisionは過去履歴から参照される分も含める。pendi
 app ledger は世界の置換/初期化から独立して存続する。**インポート実績は参照用で、現在の利用可能予算を増やさない**。同一installationの旧世界復元では保存済みorigin accountの実績/holdを維持し、未知のoriginや別installationは AGENT budget grant=0、接続未認証、Paused で復元。利用者が新予算とapp上限を設定するまで推論不可。コピー先での未把握の外部請求を保証できない旨を表示する。複数端末間で上限共有する仕組みは設けない。
 
 export は整合 read snapshot から一時 ZIP に書き、検証後に選択先へ atomic rename。同名上書きは明示確認、失敗時に不完全ファイルを完成品として残さない。backup/restore の電源断・容量・権限検証は Phase 5。
+
+## 実行環境非依存の契約（NFR01）
+
+SQLite table dumpではなく論理recordを定義する。参照はUUID、Markdown本文はUTF-8 JSON stringとして格納し、pragma/rowid/DDL/Tauri pathを形式に含めない。APIキーに加えOAuthのcode/verifier/token、ストレージ資格情報、署名付きURLも出力allowlistから除く。
+
+ZIP codec/検証とファイル選択を分離し、nativeはOSファイル、将来WebはFile APIを候補にする。formatVersionとDB migration/schemaVersionを独立管理し、旧版変換はstagingで検証する。MVPは手動移送で、同期protocolや排他leaseへ流用しない。将来の進行状態共有も確定checkpointと未確定taskを区別し、送信中推論の複製実行を禁止する方針から評価する（Q27/Q28）。

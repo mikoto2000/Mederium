@@ -19,3 +19,22 @@
 採用PRに名前/厳密version/feature/公式URL/license SPDX/必要性/代替/ネイティブ依存/脆弱性所見を記録。実行時不要なdefault featureを無効化し、SQLiteのみ・TLS検証必須・OS storeのみなどに限定する。Cargo.lockとJS lockをcommitし、CIはlocked/frozenで解決する。フォント/アイコン/サンプル/installer同梱runtimeもlicense対象。
 
 MIT/Apache等の通知義務を満たし、unknown/license不明や配布条件に衝突する依存は保留する。license文字列だけで判断せずLICENSE/NOTICEを確認。cargo audit/denyとJS監査を候補とし、脆弱性の影響・対策・期限を記録。無関係な大量更新を混ぜない。SBOMとTHIRD_PARTY_NOTICESをreleaseへ添付し、CI Actionsもcommit SHAで固定する。採用版の監査が未完了ならリリースしない。
+
+## 今回の一次資料調査と移植性の扱い
+
+2026-11-28に下記公式LICENSE/manifest/API資料を参照した。採用版を固定した依存監査ではなく、採用時は厳密tag/feature/transitiveを再照合する。依存更新を今回インストール/実行してはいない。
+
+| 候補 | 一次資料で確認した範囲 | 残件 |
+|---|---|---|
+| React | [公式LICENSE](https://github.com/facebook/react/blob/main/LICENSE): MIT | 採用tag/推移依存 |
+| TypeScript | [公式LICENSE](https://github.com/microsoft/TypeScript/blob/main/LICENSE.txt): Apache-2.0 | toolchain整合 |
+| Vite / Zustand | [Vite LICENSE](https://github.com/vitejs/vite/blob/main/LICENSE) / [Zustand LICENSE](https://github.com/pmndrs/zustand/blob/main/LICENSE): MIT | build/Node互換、Zustand必要性 |
+| Tokio / reqwest / Serde | [Tokio manifest](https://github.com/tokio-rs/tokio/blob/master/tokio/Cargo.toml): MIT、[reqwest manifest](https://github.com/seanmonstar/reqwest/blob/master/Cargo.toml)/[Serde manifest](https://github.com/serde-rs/serde/blob/master/serde/Cargo.toml): MIT OR Apache-2.0 | TLS/RNG/native featureを含む採用版の検証 |
+| Tauri | [公式crate資料](https://docs.rs/crate/tauri/latest)のlicense節と対応構成を確認 | codeとlogoの条件は別。採用tag/plugin/native runtimeのlicense/最小OS/CPU |
+| keyring-core | [公式manifest](https://github.com/open-source-cooperative/keyring-core/blob/main/Cargo.toml): MIT OR Apache-2.0、[公式資料](https://docs.rs/crate/keyring-core/latest)のstore構成 | mock/sampleのファイル保管はproduction不可。OS store別crateを検証 |
+| Testing Library / wiremock | [React Testing Library LICENSE](https://github.com/testing-library/react-testing-library/blob/main/LICENSE): MIT、[wiremock manifest](https://github.com/LukeMathWalker/wiremock-rs/blob/main/Cargo.toml): MIT/Apache-2.0 | test用native依存/対象版を確認 |
+| Vitest / E2E service / codec等未選定依存 | 一部LICENSE取得失敗または未選定のため未確認を維持 | P0 V07でsource/tag/licenseを確定、推測で採用しない |
+
+Tokio/reqwest/SQLx/OS storeはnative adapter/driverへ閉じ込める。domain/engine公開型とReact featuresへ依存を漏らさない。全依存のWASM互換を要求せず、WASM/Worker/IndexedDB/Fetch/Storage Provider用packageはMVPへ導入しない。将来の再利用判断はNFR01の依存境界とF01〜F06から行う。
+
+文書検証の追加依存はGitHub公式 actions/checkout（MIT）だけ。v6参照をAPIで確認したcommit `d23441a48e516b6c34aea4fa41551a30e30af803` に固定。検証scriptはPython標準ライブラリのみでネットワーク/実APIを使わない。アプリ依存の採用ではない。

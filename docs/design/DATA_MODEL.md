@@ -10,6 +10,8 @@ ID は UUID v4 文字列（domain では別 newtype）。順序は ID で推定�
 
 ## SQLite 論理スキーマ
 
+ここはMVP用の物理永続化案。WORLD/PLACE/AGENT、event、experience、budget、executionの意味と不変条件はdomainに置き、SQLx row型をengineへ公開しない。可搬形式は [EXPORT_FORMAT](EXPORT_FORMAT.md) を正本とし、SQL schema versionとarchive versionを独立管理する。
+
 表記: PK 主キー、FK 外部キー、UQ 一意。全表に必要な schema version を付ける。列の JSON は型別 schema で検証し、SQL 制約の代用にしない。
 
 | テーブル | 主な列・制約 |
@@ -56,13 +58,9 @@ SQLite は WAL + synchronous=FULL を候補とし、1 writer と短い `BEGIN IM
 5. 要約: LLM成功後、memory_heads.revision 一致時だけ summary と参照範囲を同時更新。料金は生成結果の採否とは独立に精算。競合した結果の料金も消さない。
 6. 公開: 完成発話または正常な SilenceRecorded、本人結果、在席者 experience、turn 終了、checkpoint を一つで commit。その後 UI 通知。生成失敗なら outcome=failed、公開沈黙に偽装しない。境界で既に公開したテーマは失敗でも保持する。
 
-## 会計期間・補充（Q06/Q07/Q18）
+## 会計期間・補充
 
-`available = grant - consumed - held - previous_period_unresolved_hold`。繰越なし、新期間の grant は allowance。旧期間で送信した Unknown の held は元期間に残し、新期間にも横断負債として控除する（二重加算はしない）。解決すれば元期間の実績へ転記し、横断 hold を除く。実績超過は現在期間に超過債務を持ち越して新規推論を止め、負値を表示する。
-
-日次は現地0時、月次は現地月初0時。DST は timezone database に従い境界 UTC を保存、期間生成は一意キーで一回だけ。時計巻戻りで過去期間へ戻さず、再起動時は現在までの期間を必要分だけ作る。時計大幅前進や timezone 変更は Paused で確認し、新 revision 以後に適用して二重補充を避ける。
-
-手動補充は期間の grant に正の差分を監査付きで追加。許容予算（元気分母）も同額増やす提案とし、元気は100上限。app/world 上限は増えない。通常の allowance 変更は次期間、方式/通貨変更は停止中に新 account を作り、旧予約と実績は移動・削除しない。減額が hold を下回れば活動不能。詳細な会計例を TEST_PLAN で検証する。
+業務規則の正本は [BUDGET_ACCOUNTING](../simulation/BUDGET_ACCOUNTING.md)。Storeはそこに定義した期間・横断hold・補充・訂正の計画を原子的に適用する。
 
 ## 復旧・削除・migration
 
@@ -71,3 +69,9 @@ SQLite は WAL + synchronous=FULL を候補とし、1 writer と短い `BEGIN IM
 削除は境界で退席、agent tombstone 化、SOUL/個別記憶・private 内容を削除する案。公開発話と課金・識別最小情報は保持。未解決推論がある間は削除を拒否。connection も参照/実行中なら削除不可。初期化・インポートでも app の会計と unresolved hold は残す。
 
 migration は forward-only、version/checksum 付き。停止・バックアップ・容量確認→transaction→FK/integrity 検証。未来版は読取りも開始せず拒否。失敗時は元 DB を保ち、安全な復元を提示。WAL のある DB ファイル単純コピーを避け、SQLite backup API または整合 snapshot を使う。保存先変更も停止・排他・検証後に切替。電源断耐性・Linux ファイルシステム差は未検証。
+
+## 将来のデータ共有との境界
+
+portable recordは版付きUUID/論理revision/明示参照を持つ。OS credential_ref・保存先path・DB lock・推論中socketは世界データでない。checkpointの確定turn/イベント位置と「実行中の送信を別端末で再開すること」を区別し、MVPの取込はPausedへ復元する。将来の進行状態共有でも送信済み推論を自動再送しない方針を出発点とする。
+
+sourceInstallationIdとexecution originはZIP重複防止の手掛かりであり、分散排他/改ざん防止/全端末予算合算の証明にはしない。クラウドへの保存/同期は任意の将来機能で、worldデータとAPI/OAuth/storage秘密のライフサイクルを分離する。同期用table/lease/競合解決schemaは未採用（Q27/Q28）。

@@ -25,3 +25,7 @@ Phase 6完了→対象commitの通常回帰/3OS実機→依存/秘密/脅威レ�
 PRのCIはread権限を基本とし、外部PRから署名secretやrelease権限に到達させない。公開jobだけcontents:write等の必要権限を与える。checksumだけで改ざん耐性を完成とせず、署名状態・既知制約・復元互換性・全実機環境をrelease notesに記載する。
 
 障害時は配布停止/既知問題掲示/修正版を作る。DB downgradeは行わず、更新前backupからの復元と旧版起動可否を案内する。旧archiveから予算を復元しない制約はEXPORT_FORMATを維持する。今回、ビルド・署名・公証・公開は全て未実施。
+
+## 初期配布と将来提供の区別
+
+今回の初期出荷対象はTauriデスクトップ3OSのみ。Web静的hosting/ブラウザ実行/WASM/PWA/任意cloud同期は企画候補で、native releaseに含めない。[ADR0001](../adr/0001-adopt-tauri.md)を撤回せず、依存境界は[ADR0009](../adr/0009-platform-independence.md)を適用する。Webのbrowser/security/hosting方針は将来別release gateで決定する。

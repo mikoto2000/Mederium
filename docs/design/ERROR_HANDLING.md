@@ -27,4 +27,6 @@ pause/stop は新規送信を直ちに禁止。送信済みだけ応答または
 
 ## 復旧の順序
 
+復旧規則はdomain/applicationの論理契約、OS/store errorの分類はnative adapterの責務とする。将来Webのtab終了・Worker破棄・容量/永続許可喪失は別の障害源で、nativeと同じsignalが得られると仮定しない。将来同期では取得したcheckpointを自動実行命令にせず、未確定推論を再送しない。ブラウザ障害コードや同期recovery機構はMVPへ追加しない。
+
 排他→DB整合性→migration→未確定execution隔離→turn中断確定→snapshot再構成→Paused。DBを変更できない場合は推論停止の診断画面とバックアップ案内のみ。外部照会で得た usage は旧executionへ訂正 entry を追記し、操作 command ID で精算重複を防ぐ。手動精算は実績根拠・数量・操作者の明示確認を記録し、「請求なし」と「不明」を混同しない。
