@@ -68,3 +68,23 @@ Windows実画面の初回起動に成功。Phase1のサンプル世界/場/3人�
 手動Windows power試験のignored harnessを追加。実HWND/実power adapterと一時ファイルSQLiteだけを使い、idle/preparing/inference/commitの1caseを選び、READY後の人間のS3操作を待つ。人工のpower message/スリープAPI/製品test IPC/外部送信は追加しない。native libraryは21 PASS/3 ignored（harness含む）まで確認。実S3各caseはまだ0回で、G2は閉鎖を維持する。
 
 checked commit/hardware harnessを含む最新treeのworkspace全target Clippy（desktop-shell/custom-protocol/tauri-test、locked/offline、-D warnings）はPASS。文書87 files/製品13 permission/format/whitespaceもPASS。全workspace回帰を再実行中。
+
+
+実Windows S3の1/4 idleをcommit `1ffd62840c9ddf7d18d4b8fa8ef921f1c4bc13f9`で実施。依頼者が手動スリープ・復帰・ロック解除し、実native callbackのSuspend/Resume双方を確認して1 PASS（83.47秒）。復帰Paused/intent=false、追加tick3回で新turn/新送信なし。人工power message・OSスリープAPI・LLM通信は0。preparing/inference/commitはまだ未判定。
+
+最新全workspace回帰の再実行は、実画面確認で起動したmederium.exeを閉じ忘れ、Windowsが実行ファイル上書きを拒否してビルド失敗。製品コードのテストFAILとは区別するが、成功扱いにしない。通常closeとwindow消失を確認し、全体回帰を改めて実行する。
+
+PR #6のhead `1ffd628`の初回Windows CIは通常（desktop-shellなし）テストの起動時にSTATUS_ENTRYPOINT_NOT_FOUNDで失敗。新しいpower adapterのCommon Controls参照に対し、GUI feature以外のtest exeへmanifestをまだ付けていなかった。GUI feature回帰だけでは検出できず、normal feature経路の検証漏れを修正する。G2の手動試験はmanifest付きGUI-feature test exeで別に記録し、CI成功とは混同しない。
+
+
+実S3残り3caseも同じhead `1ffd628`で各1 PASS。preparing 48.41秒、inference 46.32秒、commit 84.47秒。各READYを実window titleで確認し、依頼者が手動スリープ・復帰・ロック解除、返信で完了確認。人工通知・OS設定変更・自動sleep・実LLMなし。
+
+- preparing: 準備中のDB取得待ちで通知後、新turn/LLM呼出し0。
+- inference: 永続送信意図後のmock待機からInterrupted、未確定1枠をUnknownとして保持・消費確定0、同ID再送0。
+- commit: 実SQLiteの公開write境界取得待ちで通知後、未公開候補をInterruptedへ変更、発話非公開・新dispatch0。ディスクcommit命令の最中を人手で狙った試験ではなく、atomic rollback試験と組み合わせて評価する。
+
+対象OS表示はMicrosoft Windows 10.0.26300、x64/S3。全case復帰Paused/intent=false、新tick3回で追加送信なし。一意の一時fixtureだけを後片付けした。実ユーザーappdataの履歴は保持。G2の実OS部分4caseは確認済みだが、CI修正・再回帰・native連続mock経路を確認してから製品の連続実行flagを解放する。
+
+CIのheadless entrypoint failureを受け、Common Controls v6 manifestのlink指定をdesktop-shell条件からWindows条件へ移動。既存のGUI manifest/権限を弱めず、通常テストexeにも同じmanifestを適用する。
+
+manifest修正後の通常feature `cargo test --workspace --locked --offline` は64 PASS/3 ignored。headless test exeが正常起動し、会計/実process終了/排他/管理queue/公開/Scheduler/情報境界まで成功した。GUI featureの全体回帰とCIは次のheadで確認する。

@@ -1,5 +1,15 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    #[cfg(windows)]
+    {
+        // Power notifications use Common Controls even without the Tauri feature.
+        // Embed v6 in every Windows executable, including headless test exes.
+        let manifest = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
+            .join("windows-app.manifest");
+        println!("cargo:rerun-if-changed={}", manifest.display());
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+    }
     #[cfg(feature = "desktop-shell")]
     {
         let icon =
@@ -54,13 +64,5 @@ fn main() {
                 ])),
         )
         .expect("Tauri application manifest");
-        // tauri-winres embeds its manifest only into binary targets. Tauri's
-        // common-controls imports also need v6 when linked into Rust test exes.
-        // Let the linker merge the same manifest into every executable target.
-        let manifest = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
-            .join("windows-app.manifest");
-        println!("cargo:rerun-if-changed={}", manifest.display());
-        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
     }
 }
