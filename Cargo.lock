@@ -2013,6 +2013,7 @@ dependencies = [
 name = "mederium-desktop"
 version = "0.1.0"
 dependencies = [
+ "jiff 1.0.3",
  "keyring-core",
  "mederium-domain",
  "mederium-engine",

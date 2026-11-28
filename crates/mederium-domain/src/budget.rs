@@ -9,6 +9,8 @@ pub use plan::{
     plan_inference, AccountSnapshot, BillingClass, BudgetScope, BudgetUnit, InferenceEstimate,
     MoneyBound, PlannedReservation,
 };
+mod period;
+pub use period::{PeriodWindow, RefillKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Balance {

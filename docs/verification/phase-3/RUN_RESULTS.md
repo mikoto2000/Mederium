@@ -29,3 +29,9 @@ base: `253739c5177e4e03a9fc8340e89566688600c70d`。最初にREADME・資料索�
 未実装importのE0432をRed確認後、本人とapp/world日月の5口座を必須とする純粋な計画を追加。金銭（USD 10^-9整数）/token/回数、全体各scope不足、重複・欠落・単位不整合、context、period/revision、無料0上限、元気0/負残量/未吸収債務/guard、見積りoverflowを6 testsでGreen。domain/engine全33 tests・ClippyがPASS。hard-link警告回避には小さい純粋crate用targetだけincrementalを無効化した。
 
 token単価型の課金上界と固定回数料金の上界を区別し、後者はtoken上界がなくても金銭の有限予約を許す。厳格token方式はどちらでも上界が必要。価格欠落を無料へ変換せず、VerifiedNoChargeだけ料金情報なしの金銭0計画を許す。未保証token推定による無課金回数方式はcontext見積りの制限を残す。計画は口座period/revisionを固定するが、DBでの再検査・全口座atomic予約は次工程。従来mock経路の置換・ゲート解放はまだ行っていない。
+
+## IANA calendar adapter
+
+native module/RefillKind/Jiffの未実装import E0432/E0433をRed確認後、UTC半開区間とnative calendar変換を追加。NYの23/25時間日、東京の現地0時、うるう月/月替り/年替り、São Pauloの深夜gap、Apiaの欠落日、未知zone/固定offset/不正timestamp/manualの自動補充拒否を4 testsでGreen。workspace全82 PASS/3 ignored、全target通常featureのClippy・format・文書89/境界検査PASS。GUI-feature全体の再検証はP3統合後に行う。
+
+直接依存は既存lockのJiff1.0.3のみ追加し、package集合/版の差分なし。必要性・MIT選択・MSRV・既定featureは[依存方針](../../development/DEPENDENCY_POLICY.md)へ記録。OSV照会はsandbox内DNS失敗後、公開名/版4件だけの許可済み外部照会で完了し、既知指摘0。LLM・LAN・実キーへの接続ではない。calendar変換は設定timezoneを読み、OS設定を変更せず、clockや補充承認を自動取得しない。period一意性とclock変更判定は次工程であり、この4 testsだけで完了扱いしない。

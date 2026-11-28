@@ -27,6 +27,12 @@ Phase 2では既存lock内の`windows-sys = 0.61.2`をnativeの直接依存へ�
 
 一次資料: [Windows bindings 0.61.2](https://docs.rs/windows-sys/0.61.2/windows_sys/)、[suspend/resume登録](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registersuspendresumenotification)、[WM_POWERBROADCAST](https://learn.microsoft.com/en-us/windows/win32/power/wm-powerbroadcast)。通知仕様の参照と、現在の実機で通知を受信する実測は別である。Linux gateは維持する。
 
+## Phase 3 IANA calendar adapter
+
+Phase 3のカレンダー境界変換にはnativeだけで`jiff = 1.0.3`を直接利用する。日/月を固定秒数で扱わず、設定IANA zoneの現地日付からUTC境界へ変換するために必要。domainにはUTC整数境界だけを渡す。既存lock内の同版を使い、package集合・版は変更しない。chronoへの新規直接依存を避ける。Jiffの既定featureはstd/tz-system/tz-fat/tzdb-bundle-platform/tzdb-zoneinfo/tzdb-concatenated/perf-inlineで、Windowsには既存lockのjiff-tzdb 1.0.0が同梱される。OSのtimezone設定は変更しない。
+
+registry同梱manifest/COPYING/LICENSE-MITとruntimeのjiff-core 1.0.2・jiff-tzdb/platform 1.0.0のMIT本文を照合し、Unlicense OR MITのMIT枝を選ぶ。MSRV1.85は製品toolchain1.99.1以内。既存[機械棚卸し](../verification/phase-1/licenses.json)にも各同版がある。公開名/版だけの[差分OSV照会](../verification/phase-3/calendar-advisories.json)は4packageで既知指摘0。これは全依存・全OSの安全保証ではなく、既存Linux gateと配布NOTICEの残件は維持する。一次資料は[Jiff 1.0.3](https://docs.rs/jiff/1.0.3/jiff/)、同版sourceのDate/ZonedDateTime/TimeZone API。UTC境界は保存し、timezone/DBの変更を既存periodへ遡及しない。時計異常・period一意性・設定変更の承認はcalendar adapterだけでは解決しない。
+
 ## Phase 0 棚卸し
 
 実測版・feature・MSRV/推移licenseは[V07](../verification/phase-0/V07-DEPENDENCIES.md)と[結果表](../verification/phase-0/SUMMARY.md)。OSVでglib0.18.5のunsoundness、chrono/proc-macro-errorの保守停止通知を検出。Linux nativeはADR0012のgateを閉じる。脆弱性と保守停止、lock記載と実targetの到達性を区別し、機械的に全て許容しない。MPL2/Unicode等のlicense/NOTICEを製品のMIT表記から除外しない。

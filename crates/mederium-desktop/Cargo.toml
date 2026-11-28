@@ -28,6 +28,7 @@ sqlx.workspace = true
 uuid = { version = "=1.29.3", features = ["v4"] }
 url = "=2.5.9"
 zeroize = "=1.9.2"
+jiff = "=1.0.3"
 tauri = { version = "=2.12.7", optional = true }
 
 [target.'cfg(windows)'.dependencies]
