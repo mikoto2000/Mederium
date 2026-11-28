@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 接続承認と解決済み経路の照合
+
+R03/R07/R08/C16: 6つの先行testで4失敗をRed確認し、副作用を持たないnative経路policyを追加。全解決候補を同じclassへ制限し、IPv4-mapped IPv6を正規化、localhost/.localの期待class・literal IP・portも照合する。特殊宛先/metadata/IPv4 link-local/CGNAT/translation/tunnel等は保守的に拒否する。IPv6 link-localは非0のscopeと観測interfaceの一致を要求する。公衆HTTPは例外承認でも拒否し、ローカルHTTPは本文、Bearerは専用キーと本文の別承認を必要とする。
+
+URL全体・解決IP集合・native network context/interface・認証方式・承認revisionのいずれが変わっても再照合はGateClosed。同じ集合の順序/重複と標準port表記だけは正規化する。6 testsで30種以上のIPv4/IPv6分類、混在/未解決、誤interface、URL path/DNS集合/network/auth/revision変更、HTTP承認を確認する。外部通信/実DNS問合せ/実LLMは実行しない。
+
+2026-11-29に[IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/)/[IANA IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/)と[AWS metadata IPv6一次資料](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html)を確認。特殊用途の一部には到達可能な例外もあるが、今回はその範囲を一律に開放しない。これはpolicyの単体確認であり、OS resolver/mDNS/interface/network観測、subnetのdirected broadcast検査、実peer照合・DNS pin・TLS・timer/proxy/redirect/retry禁止・承認UI/永続化はまだ未接続。G3合格を意味しない。
+
 ## 実行単位の料金記録と口座別精算
 
 R05/R07/C03〜05/C28/C32: 3つの先行testのGateClosed失敗をRed確認し、追加migration16へ許可リスト化したusage証拠と実行単位の金銭差分を保存する経路を追加。既存精算を同じtransaction内で呼べる形へrefactorし、本文の合否と別に既知の金銭/token/回数だけを5scopeへ適用する。不明口座のholdはUnknownとして保持し、4つの金銭制約の記録をprovider請求の合計にしない。同execution/revisionの同内容は再適用せず、異なる内容・古いrevision・未送信を拒否する。後続の確認/訂正revisionは同じ実行の証拠更新であり、推論の再送ではない。

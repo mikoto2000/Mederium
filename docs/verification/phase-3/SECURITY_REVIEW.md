@@ -4,6 +4,8 @@
 
 ## 予算の純粋計算
 
+経路policyは全候補のclass/port/literal一致を検査し、特殊宛先をLAN例外へ広げない。mapped IPv6を正規化し、link-localのscope/interfaceを固定する。承認はURL全体・IP集合・network/interface・auth/revisionに結び付け、公衆HTTPを許可するoverrideを持たない。network/interfaceはnative observerの入力でなければならず、UIの自己申告を根拠にしない。現在は副作用なしのpolicyだけで、resolver/実peer/DNS pin/TLS/承認UIの統合は未完了、G3は閉じたまま。
+
 実行単位の金銭記録を4つの制約口座のusageと分ける。新schema16は数量・検証状態だけを許可リストJSONへ記録し、raw本文/header/秘密/秘密hashを持たない。証拠・金銭差分・5口座の精算は同一transactionで、最終口座失敗の全rollbackを検証する。再送/古いrevision/未送信精算を拒否し、Unknownは証拠なしに解放しない。新経路はまだnative内部だけで、固定価格/profile/期限と実行IDのbinding・用途別結果検証・HTTPへの接続が完了するまで実gatewayを開放しない。
 
 応答解析は結果とusageを分離し、失敗本文の課金根拠を消さない。重複key・型変換・overflow・subset逸脱を拒否し、usage欠落を0へ変換しない。raw error/非公開reasoningは戻さず、解析結果にSerialize/Debugを実装しない。未知のusage項目や未対応の有料cache write/audio等は既知tokenでの金銭確定を禁止する。2 MiBの解析上限はHTTP読取時の上限の代替ではなく、transport・秘密echo除去・保存/精算との統合は未完了。
