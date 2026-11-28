@@ -182,6 +182,31 @@ impl TurnMachine {
         );
         Ok(())
     }
+    /// Re-read shared financial availability after all decisions, before drawing.
+    /// This cannot alter a decision or revive an already arbitrated lottery.
+    pub fn refresh_candidate_budget(
+        &mut self,
+        id: &str,
+        energy: u8,
+        can_speak: bool,
+    ) -> Result<(), Error> {
+        if self.stage != Stage::Evaluating || self.evaluations.len() != self.selected.len() {
+            return Err(Error::Conflict);
+        }
+        if energy > 100 {
+            return Err(Error::InvalidInput);
+        }
+        let initial = self
+            .snapshot
+            .agents
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or(Error::InvalidInput)?;
+        let evaluation = self.evaluations.get_mut(id).ok_or(Error::Conflict)?;
+        evaluation.energy = energy;
+        evaluation.can_speak = initial.can_speak && can_speak;
+        Ok(())
+    }
     fn candidates(&self) -> Result<Vec<Candidate>, Error> {
         if self.evaluations.len() != self.selected.len() {
             return Err(Error::Conflict);

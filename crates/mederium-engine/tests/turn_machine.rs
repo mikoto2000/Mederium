@@ -36,6 +36,35 @@ fn yes(reason: &str) -> Decision {
 }
 
 #[test]
+fn shared_limits_are_rechecked_before_lottery_without_repeating_decisions_or_rerolling() {
+    let mut machine = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+    machine
+        .record_decision("a", Ok(yes("a")), 90, true)
+        .unwrap();
+    machine
+        .record_decision("b", Ok(yes("b")), 80, true)
+        .unwrap();
+    // Later decisions spent the shared limit which A previously could afford.
+    machine.refresh_candidate_budget("a", 70, false).unwrap();
+    machine.refresh_candidate_budget("b", 60, true).unwrap();
+    assert_eq!(machine.total_weight().unwrap(), 3000);
+    machine.arbitrate(0).unwrap();
+    assert_eq!(
+        machine.refresh_candidate_budget("a", 100, true),
+        Err(Error::Conflict)
+    );
+    let winner = machine.take_utterance().unwrap().unwrap();
+    assert_eq!(winner.agent_id, "b");
+    assert_eq!(winner.energy, 60);
+    assert_eq!(winner.own_decision.unwrap().reason, "b");
+    machine
+        .finish_utterance(Err(Error::BudgetInsufficient))
+        .unwrap();
+    assert!(machine.take_utterance().is_err());
+    assert_eq!(machine.outcome(), Some(Outcome::Failed));
+}
+
+#[test]
 fn contexts_are_frozen_and_contain_only_the_owners_experience() {
     let mut source = snapshot();
     let machine = TurnMachine::new(source.clone(), &[0, 0]).unwrap();

@@ -457,3 +457,9 @@ Nativeの活動可否は本人の実活動口座と全体4scope、料金根拠�
 STATE_TRANSITIONSの「新規LLM禁止、送信中完了を反映」に合わせ、共通gatewayに新規送信のadmissionと送信開始後のflight permitを分けた経路を追加した。最初のtransport pollもadmissionを要求する。通常の一時停止後はflightが有効な送信済み処理だけ完了でき、電源/ネットワーク/明示中断はflightも失効させる。従来の単一permitと接続テスト復旧APIは同じpermitを両方に用い、挙動を維持する。
 
 新APIの未実装E0599をRed確認後、localhostでリクエスト到着後にadmissionを失効させ、正常応答・活動1回・各全体3・請求合計3を保持するテストをGreen。共通gateway全7件と通常全target Clippyが成功。実LLM/有料API/実キー/OS設定変更は0。Native turnへの配線と実際の電源/ネットワークflight fenceは次工程。
+
+### 全判断完了後の抽選予算再確認
+
+R03/R05/R11: ある人格の判断後に他人格が共有予算を使うため、抽選候補の活動可否と元気を全判断完了後に再読する境界を純粋TurnMachineへ追加した。Decision本文・希望・理由は変えず、抽選前にだけ予算情報を更新する。抽選済みの候補変更や再抽選は禁止する。
+
+未実装method E0599をRed確認後、先に判断したAが共有上限不足で外れ、最新元気60のBの重み3000だけが残ること、理由を保ち、当選後の予算不足で失敗しても再抽選しないことをGreen。engineのturn全7件が成功し、runtime/SQL/Tauri依存は追加していない。
