@@ -305,7 +305,15 @@ impl Driver {
         if pending == 0 && !state.scheduler.run_intent() {
             return Ok(());
         }
-        state.store.apply_management_boundary().await?;
+        let utc_ms = self
+            .clock
+            .accounting_utc_seconds()?
+            .checked_mul(1000)
+            .ok_or(Error::Overflow)?;
+        state
+            .store
+            .apply_management_boundary_at(Some(utc_ms))
+            .await?;
         let c = state.store.catalog().await?;
         let now = self.clock.monotonic_millis();
         state.scheduler.set_interval(

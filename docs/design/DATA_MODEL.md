@@ -20,6 +20,8 @@ Phase 1のbudget_accountsは手動単期の予約/部分精算基盤。日次/�
 
 実用口座の作成は世界がRunningでなく未完了turnもない場合に限る内部API。新規付与・period・定義は同じtransactionで保存し、定義失敗時の初回付与もrollbackする。保存した定義から5scope snapshotを読み、凍結予約時にもscope/owner/activeを再検証する。実用口座はlegacy/mock予約経路を拒否する。未登録agentの接続テストは別の活動口座と同じapp/world4口座を使う。画面からの管理receipt・リンク設定・停止中の単位切替・timezone変更の次境界適用・実接続目的とのbindingは後続工程であり、汎用設定IPCは公開していない。
 
+追加migration10の`budget_global_settings`はworldと4口座のFK・リンク状態・設定revision・検証済みDTOを保持する。`Change::GlobalBudget`は既存の管理queue/receiptを使い、4scopeの更新とリンク状態・適用revisionを同じtransactionへ保存する。金額はDTO/JSONでも十進文字列。リンク中のworld基本容量はdomainでappに揃え、独立後のworld値はapp編集で勝手に上書きしない。既存Gは原則保持し、現在期間にも適用する明示指定がある場合だけ基本容量の変更差分をGへ加減する。C/H/旧D/債務を消さず、過去の追加付与も保つ。時計はactorからUTC入力を受け、初期期間作成を時計なし/仮の0時刻で実行しない。公開IPC/画面・timezone切替・活動口座切替は引き続き後続工程とする。
+
 状態: レビュー用提案。関連 R01/R04〜R10、AC01/04〜10。実行可能 migration は今回作成しない。
 
 ## 型・所属

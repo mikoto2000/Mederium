@@ -18,6 +18,17 @@ pub struct BudgetAccountSpec {
 }
 
 impl BudgetAccountSpec {
+    pub fn apply_to_existing(
+        &self,
+        balance: Balance,
+        apply_current_limit_delta: bool,
+    ) -> Result<Balance, Error> {
+        self.validate()?;
+        if self.scope == BudgetScope::Activity && apply_current_limit_delta {
+            return Err(Error::InvalidInput);
+        }
+        balance.reconfigure_capacity(self.capacity, apply_current_limit_delta)
+    }
     pub fn validate_owner(&self, owner: BudgetOwnerKind) -> Result<(), Error> {
         self.validate()?;
         let valid = match self.scope {
@@ -54,6 +65,26 @@ impl BudgetAccountSpec {
     pub fn new_account_balance(&self) -> Result<Balance, Error> {
         self.validate()?;
         Balance::new(self.capacity, self.capacity, 0, 0, 0, 0, 0)
+    }
+}
+
+impl Balance {
+    /// Explicit global-limit delta approval is distinct from activity capacity
+    /// edits and positive grants. Preserve every prior consumption and hold.
+    pub fn reconfigure_capacity(
+        self,
+        capacity: i64,
+        apply_current_limit_delta: bool,
+    ) -> Result<Self, Error> {
+        let mut next = self.with_capacity(capacity)?;
+        if apply_current_limit_delta {
+            let grant = i128::from(self.granted) + i128::from(capacity) - i128::from(self.capacity);
+            if grant < 0 {
+                return Err(Error::InvalidInput);
+            }
+            next.granted = i64::try_from(grant).map_err(|_| Error::Overflow)?;
+        }
+        Ok(next)
     }
 }
 

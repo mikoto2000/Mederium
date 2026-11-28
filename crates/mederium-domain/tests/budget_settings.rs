@@ -1,6 +1,7 @@
 use mederium_domain::{
     budget::{
-        BudgetAccountSpec, BudgetOwnerKind, BudgetScope, BudgetUnit, GlobalLimits, RefillKind,
+        Balance, BudgetAccountSpec, BudgetOwnerKind, BudgetScope, BudgetUnit, GlobalLimits,
+        RefillKind,
     },
     Error,
 };
@@ -41,6 +42,60 @@ fn activity_budget_supports_each_unit_and_refill_without_turning_zero_into_unlim
             );
         }
     }
+}
+
+#[test]
+fn changing_capacity_without_current_approval_keeps_grants_consumption_and_holds() {
+    let before = Balance::new(100, 200, 80, 10, 5, 2, 1).unwrap();
+    let after = before.reconfigure_capacity(50, false).unwrap();
+    assert_eq!(after, Balance::new(50, 200, 80, 10, 5, 2, 1).unwrap());
+    assert_eq!(before.capacity(), 100);
+    let activity = BudgetAccountSpec {
+        scope: BudgetScope::Activity,
+        unit: BudgetUnit::Requests,
+        refill: RefillKind::Manual,
+        capacity: 50,
+    };
+    assert_eq!(activity.apply_to_existing(before, false), Ok(after));
+    assert_eq!(
+        activity.apply_to_existing(before, true),
+        Err(Error::InvalidInput)
+    );
+}
+
+#[test]
+fn an_approved_current_limit_change_applies_only_the_base_delta_and_preserves_extra_grants() {
+    let before = Balance::new(100, 200, 80, 10, 5, 2, 1).unwrap();
+    assert_eq!(
+        before.reconfigure_capacity(150, true),
+        Ok(Balance::new(150, 250, 80, 10, 5, 2, 1).unwrap())
+    );
+    assert_eq!(
+        before.reconfigure_capacity(50, true),
+        Ok(Balance::new(50, 150, 80, 10, 5, 2, 1).unwrap())
+    );
+    let overdrawn = Balance::new(100, 100, 80, 0, 0, 0, 0)
+        .unwrap()
+        .reconfigure_capacity(50, true)
+        .unwrap();
+    assert_eq!(overdrawn.available(), Ok(-30));
+    assert_eq!(overdrawn.energy(), 0);
+}
+
+#[test]
+fn limit_delta_overflow_or_negative_grants_do_not_revoke_or_create_unrepresentable_funds() {
+    let full = Balance::new(1, i64::MAX, 0, 0, 0, 0, 0).unwrap();
+    assert_eq!(full.reconfigure_capacity(2, true), Err(Error::Overflow));
+    assert_eq!(
+        full.reconfigure_capacity(-1, false),
+        Err(Error::InvalidInput)
+    );
+    let missing = Balance::new(100, 0, 0, 0, 0, 0, 0).unwrap();
+    assert_eq!(
+        missing.reconfigure_capacity(0, true),
+        Err(Error::InvalidInput)
+    );
+    assert_eq!(full.granted(), i64::MAX);
 }
 
 #[test]

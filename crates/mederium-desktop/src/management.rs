@@ -1,4 +1,4 @@
-use crate::{catalog::*, storage::SqliteStore};
+use crate::{budget_management::GlobalBudgetDto, catalog::*, storage::SqliteStore};
 use mederium_domain::{configuration::AgentId, Error};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -23,6 +23,7 @@ fn decode(v: &str) -> Result<Change, Error> {
     deny_unknown_fields
 )]
 pub enum Change {
+    GlobalBudget(GlobalBudgetDto),
     World(WorldDto),
     Place(PlaceDto),
     Agent(AgentDto),
@@ -45,6 +46,7 @@ pub enum Change {
 impl Change {
     fn normalize(self) -> Result<Self, Error> {
         Ok(match self {
+            Self::GlobalBudget(v) => Self::GlobalBudget(v.normalize()?),
             Self::World(v) => Self::World(normalize_world(v)?),
             Self::Place(v) => Self::Place(normalize_place(v)?),
             Self::Agent(v) => Self::Agent(normalize_agent(v)?),
@@ -91,6 +93,7 @@ impl Change {
     }
     fn record(&self) -> Result<Value, Error> {
         match self {
+            Self::GlobalBudget(v) => serde_json::to_value(v),
             Self::World(v) => serde_json::to_value(v),
             Self::Place(v) => serde_json::to_value(v),
             Self::Agent(v) => serde_json::to_value(v),
@@ -124,6 +127,7 @@ impl Change {
         let record = self.record()?;
         let id = record["id"].as_str().ok_or(Error::InvalidInput)?;
         Ok(match self {
+            Self::GlobalBudget(_) => format!("global-budget:{id}"),
             Self::Member { .. } => format!("membership:{id}"),
             Self::Theme { .. } => format!("theme:{command}"),
             Self::GrantMock { .. } => format!("mock-budget:{id}"),
@@ -133,6 +137,7 @@ impl Change {
     fn with_revision(&self, revision: i64) -> Self {
         let mut copy = self.clone();
         match &mut copy {
+            Self::GlobalBudget(v) => v.revision = revision,
             Self::World(v) => v.revision = revision,
             Self::Place(v) => v.revision = revision,
             Self::Agent(v) => v.revision = revision,
@@ -150,6 +155,13 @@ impl Change {
     }
     async fn initial(&self, tx: &mut Transaction<'_, Sqlite>) -> Result<(i64, String), Error> {
         match self {
+            Self::GlobalBudget(v) => {
+                let current = SqliteStore::global_budget_in(tx, &v.id).await?;
+                return match current {
+                    Some(current) => Ok((current.revision, encode(&Self::GlobalBudget(current))?)),
+                    None => Ok((0, "null".into())),
+                };
+            }
             Self::Member { agent_id, .. } => {
                 let current: Option<(bool, i64)> =
                     sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
@@ -211,8 +223,10 @@ impl Change {
         tx: &mut Transaction<'_, Sqlite>,
         command: &str,
         next: i64,
+        utc_ms: Option<i64>,
     ) -> Result<(), Error> {
         match self {
+            Self::GlobalBudget(v) => SqliteStore::apply_global_budget_in(tx, v, next, utc_ms).await,
             Self::Member {
                 agent_id,
                 present,
@@ -354,6 +368,9 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)
     }
     pub async fn apply_management_boundary(&self) -> Result<(), Error> {
+        self.apply_management_boundary_at(None).await
+    }
+    pub async fn apply_management_boundary_at(&self, utc_ms: Option<i64>) -> Result<(), Error> {
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -389,7 +406,7 @@ impl SqliteStore {
                     .await
                     .map_err(storage)?;
                 let change = decode(&payload)?;
-                match change.apply(&mut tx, &id, next).await {
+                match change.apply(&mut tx, &id, next, utc_ms).await {
                     Ok(()) => {
                         sqlx::query("UPDATE management_targets SET applied_revision=?,applied_payload=? WHERE target=?")
                             .bind(next).bind(encode(&change.with_revision(next))?).bind(&target).execute(&mut *tx).await.map_err(storage)?;

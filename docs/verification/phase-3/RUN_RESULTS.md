@@ -91,3 +91,13 @@ PRの会計基盤head `862ca952802d5c5b3ad59d33817e3b0375cf9c93`は[Product Foun
 未実装import E0432をRed確認後、native境界でUSDをnano USDへ正確に変換し、token/回数は整数文字列のまま扱う関数を追加した。JS浮動小数点を経ず、入力精度超過を切り捨てて0へ変換しない。負値は入力では拒否し、利用可能残量の表示では保持する。
 
 4 testsで1 nano USD/i64最大・JS安全整数を超えた数量の往復、JSON文字列、i64最小負残量、非数/指数/全角/桁区切り/小数精度超過/長大入力の拒否をGreen。全target通常feature Clippy・format・文書90/境界検査PASS。新しいDTOと画面のフォームがこの境界を使うことは次工程で統合検証する。この変更でまだUIや実接続を有効化していない。
+
+## 全体4scopeの管理queue統合
+
+R05/R11/C25: 容量変更メソッドのE0599、全体DTO/Change variantのE0432/E0599をRed確認。追加migration10とGlobalBudgetDtoでapp/worldの日/月を同時に設定し、既存queueのtarget revision・pending preview・command receiptへ接続した。入力金額をnativeの十進文字列境界で正規化し、linked中のworld値をdomainへ委譲して揃える。独立worldと過去Gの追加承認を保持する。
+
+現在期間のGは明示指定がなければ変更しない。指定時も新B−旧Bの差分だけをGへ反映し、C/H/D・債務を消さない。Activityの容量変更でこの操作を使ってGを増やすことはspecが拒否する。負残量は隠さず停止条件として残し、負G・overflowを拒否する。新規domain3 testsがGreen。
+
+native integration3 testsで4scope一回適用/receipt冪等、独立worldを保つapp更新/現在Gの未承認変更なし、pending FIFOと注入時計なしの初期期間作成拒否を確認。unit2 testsで4口座目の保存失敗による全限度・リンク状態・適用revisionのrollback、i64最大値のJSON文字列/保存数量の一致を確認した。actorはClock portからUTCを渡し、ストレージがOS時計を直接読まない。
+
+最終回帰 **140 PASS / 3 ignored**、doc test・通常feature全target Clippy成功。format・文書/境界検査を確認する。これはRust管理経路の検証で、公開IPC・フォーム・停止中の単位切替・自動補充・clock/TZ変更・G1/G3/実LLMは未完了。実用定義head `64d6ca024a45edb291e9b0c499cf3140ead98ad7`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46144880107)・[文書/Windows probe CI](https://github.com/mikoto2000/Mederium/actions/runs/46144880082)も全成功。後続local変更のCIと区別する。
