@@ -29,4 +29,3 @@ MIT/Apache系の選択肢とUnicode/ISC/BSD/Zlib等の通知、MPL2 file単位�
 Linux native実行・配布はglib対応（上流修正版/検証済patch/到達性と緩和の審査）まで禁止。P1純粋domainの着手は阻害しない。保守停止依存は新規直接採用せず、release前に推移依存解消を評価。
 
 入力条件はテスト内の架空本文/ダミー/一時DBのみ。完全な製品機能や実サービス互換性の合格とはしない。
-

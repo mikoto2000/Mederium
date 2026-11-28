@@ -29,4 +29,3 @@ Windows NSIS/MSI、macOS app/DMG、Linux deb/AppImageを候補として維持。
 Windows native基盤のみ条件付き。Linuxの依存unsoundness解消ゲートをV07に追加。他OSの実機を確保し、配布前にinstall/sleep/keystore/E2Eを実施。
 
 入力条件はテスト内の架空本文/ダミー/一時DBのみ。完全な製品機能や実サービス互換性の合格とはしない。
-

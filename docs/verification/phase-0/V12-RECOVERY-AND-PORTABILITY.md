@@ -29,4 +29,3 @@ FIFO実queue/依存失敗/kill復旧、full/definitions/別installation/重複im
 P1 guard基盤・P3会計・P5完全portable機能のそれぞれで統合試験必須。製品import/export実装はPhase5のまま。
 
 入力条件はテスト内の架空本文/ダミー/一時DBのみ。完全な製品機能や実サービス互換性の合格とはしない。
-

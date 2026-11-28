@@ -87,6 +87,7 @@ for number in range(1, 13):
     check(len(matches) == 1, f"expected one result file V{number:02}")
     if matches:
         content = matches[0].read_text(encoding="utf-8")
+        check(not content.endswith("\n\n"), f"{matches[0].name}: extra blank line at EOF")
         for field in ["判定:", "対象コミット", "未検証", "Phase 1", "期待結果と実測"]:
             check(field in content, f"{matches[0].name}: missing {field}")
 check("CONDITIONAL GO" in read("docs/verification/phase-0/SUMMARY.md"), "missing Phase 1 decision")

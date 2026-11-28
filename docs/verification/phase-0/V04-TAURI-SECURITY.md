@@ -29,4 +29,3 @@ AppManifest::commandsでcustom command permissionを生成しcapabilityへ許可
 P1 製品の最小権限試験必須。test report bridge はverificationだけ、製品へのcopy禁止。製品buildにbridgeなしをP1/Releaseで機械検査。
 
 入力条件はテスト内の架空本文/ダミー/一時DBのみ。完全な製品機能や実サービス互換性の合格とはしない。
-

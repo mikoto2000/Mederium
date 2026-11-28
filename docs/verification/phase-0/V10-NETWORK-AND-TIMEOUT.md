@@ -29,4 +29,3 @@ reqwest clientはendpoint/承認revisionごとに構築、redirectなし/no_prox
 未検証LAN経路は製品で無効。P3のDNS/IP/資格情報/HTTPS/全timer行列が通るまで有効化不可。ネットワーク構成変更なし。
 
 入力条件はテスト内の架空本文/ダミー/一時DBのみ。完全な製品機能や実サービス互換性の合格とはしない。
-
