@@ -12,7 +12,7 @@ LLM 専用 `AgentContext` を Store の本人用読出しから作る。観察 D
 | 本人 SOUL / WORLD / 現在 PLACE / 参加者名 | 可 | 可 | SOUL、経験に必要な背景のみ |
 | 本人元気 0..100（単位・金額なし） | 可 | 可 | 不要 |
 | 本人 active summary | 可 | 可 | 既存 summary |
-| 本人未圧縮経験 | 保持範囲 | 判断時と同じ範囲 | 指定圧縮対象のみ |
+| 本人未圧縮経験（技術情報除外投影後） | 保持範囲 | 判断時と同じ範囲 | 指定圧縮対象のみ |
 | 今回本人の判断・当選 | なし | 本人分のみ | 対象経験内のみ |
 | 他者 SOUL/要約/理由/意欲/予算 | 不可 | 不可 | 不可 |
 | 不在時/圧縮済み元経験/観察者全履歴 | 不可 | 不可 | 不在不可、未圧縮対象だけ |
@@ -43,3 +43,9 @@ object、必須3 key、additionalProperties=false。wantsToSpeak=boolean、speak
 プロンプト契約はnative/将来Web共通の論理入力・出力を対象にする。Tauri IPC、SQL row、OAuth/storageの認証材料を入力型に含めない。将来のruntime別adapterでも同じ本人投影・sentinel検査を適用するが、WASM実装やWebでの品質検証は今回行わない。
 
 template version、出力 schema version、template hash、model/adapter revision、入力範囲 hash を execution に記録。全文プロンプトの通常ログ保存はしない。再現調査はローカルの参照範囲から構成し、ユーザー本文の外部送信を追加しない。版変更は fixture による入力契約、境界 sentinel、schema validation、token 計算の回帰を通す。実 API の品質評価は別の明示許可と上限予算を要する。
+
+## 技術情報とfragment要約の追加契約
+
+Selfイベントでも技術payloadはAgentContextへ入れない。本人用投影は[INFORMATION_BOUNDARIES](../simulation/INFORMATION_BOUNDARIES.md)のallowlistを使い、Budget/Memory/Connection、execution ID、timeout/料金/予約/要約処理等の管理情報を経験としない。行動理由や感情を技術障害から生成しない。
+
+Summaryは巨大な累積要約/単一イベントのfragmentも扱う。各入力に「本人が経験した同一出来事の連続部分」という役割、発話者/順序/継続flagを与え、source ID/hash/byte offset等の管理情報はLLMへ渡さずengineが追跡する。中間出力も本文上限/安全表示/本人境界/縮小条件を検証する。分割/coverage/CAS/新ID復旧の正本は[MEMORY_MANAGEMENT](../simulation/MEMORY_MANAGEMENT.md)。

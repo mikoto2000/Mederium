@@ -30,3 +30,20 @@ R01〜R13 と既存 AC01〜AC13 は維持する。以下は MVP の構造と導�
 | NFR02 | サンプル・既定値で初期準備でき、全Markdown手書き/独自アカウント/クラウドストレージ準備を必須としない。高度設定を段階表示し、有料利用前に費用を認識できる | MVPのI01/I02/M04/M06/O01。OAuth PKCEの実装は要求しない |
 
 仕様の正本は [PROPOSAL](PROPOSAL.md)、設計判断は [ADR0009](../adr/0009-platform-independence.md)、検証は [AC14/AC15](../quality/ACCEPTANCE_CRITERIA.md)。
+
+## 外部レビューによる既存要求の具体化
+
+要求IDと既存本文は維持し、以下を受け入れ条件へ追加する。
+
+| 既存ID | 具体化（2026-11-28） |
+|---|---|
+| R01 | 設定対象ごとのpending accepted/applied revision、定義.md単体取込、無関係な管理変更の競合回避 |
+| R05 | 口座別部分精算/訂正、基本容量固定の補充、同snapshot予約検証、内部app/world制約と単一全体予算UI |
+| R06 | 単一経験/累積summaryのUnicode安全分割、有限圧縮、未知課金保持の明示新ID復旧 |
+| R07 | 保存visibilityと本人LLM投影を分離、技術事情を経験へ入れず感情/出来事を捏造しない |
+| R08/R09 | 明示LAN HTTP/mDNS/IPv4/IPv6信頼境界、認証例外別承認、方式別能力・手動補完、長時間推論 |
+| R10/NFR01 | Unknownを含むfullのPaused閲覧復元、会計guard、Markdown+metadataのportable形式 |
+| R11/NFR02 | 全体予算を通常1組で設定、復旧/手動能力/部分精算を既存画面内で管理 |
+| R13 | P0隔離実API probeの専用許可/予算/秘密破棄を計画可能。通常回帰は有料API不使用 |
+
+基礎構造/180秒/100ターン/20%/一発話/沈黙/個別記憶の確定方針は変更しない。元気の許容予算を基本容量と定義した理由はADR0010、形式比較はADR0011を参照。

@@ -35,3 +35,7 @@ Git基点main b50412a、前回設計9800ee0、改訂branch codex/platform-indepe
 非追跡の作業記録は共通Gitディレクトリの codex-workflows/platform-design/state.md（作業中の一時記録は.workspace内へ退避する場合がある）。merge後はmainで文書検査を実施し、PRに含まれたcleanな専用worktreeだけを通常削除する。前回設計worktreeも包含/clean/保存先を確認した場合のみ清掃する。
 
 次に依頼すべき作業はPhase 0技術検証の開始。今回のmergeはTauriひな形・アプリ・WASM・Web/同期実装の許可ではない。
+
+## 外部レビュー修正の検証
+
+High7/Medium7を全件評価し設計上対応。詳細判定/対象/理由/試験/残余リスク/Phase0条件は上記対応記録。今回もP0/実API/アプリ試験未実施。文書検証は59 Markdown/26要求-AC対応/14指摘/35未決事項/12検証計画についてPASS、diff --checkもPASS。実測と再レビューの詳細は上記対応記録に保存。

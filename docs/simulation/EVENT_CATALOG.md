@@ -6,10 +6,10 @@
 | AgentJoined / AgentLeft | PLACE | 参加変更確定 |
 | UtterancePublished | PLACE | 完成発話の確定 |
 | SilenceRecorded | PLACE | 発話なしのターン（失敗と区別） |
-| ActivitySkipped | 本人/観察者 | 参加抽選不参加・予算不足 |
+| ActivitySkipped | 管理/観察者 | 参加抽選不参加・予算不足 |
 | SpeakingIntentDeclared | 本人/観察者 | 検証済み判断結果 |
 | SpeakingRightGranted / Denied | 本人/観察者 | 抽選結果（本人分のみ） |
-| MemoryCompacted | 本人/観察者 | 要約・参照範囲確定 |
+| MemoryCompacted | 管理/観察者 | 要約・参照範囲確定 |
 | TurnStarted / Completed / Failed | 管理 | ターン処理の状態変化 |
 | BudgetReserved / UsageRecorded / UsageUnknown / BudgetReplenished | 管理 | 会計状態変化 |
 | WorldPaused / Resumed / Stopped | 管理 | ライフサイクル変更 |
@@ -25,17 +25,17 @@
 | AgentJoined / AgentLeft | membershipId, displayName | 所属変更と同commit。境界参加集合に配る |
 | UtterancePublished | speakerId, displayName, text, executionId | turnごと一意、完成検証後だけ公開 |
 | SilenceRecorded | cause=NoParticipation/NoPositiveIntent | 正常沈黙。失敗原因・他者内面を公開しない |
-| ActivitySkipped | cause=ParticipationLottery/Budget/Memory/Connection | Self、原因は本人分だけ |
+| ActivitySkipped | cause=ParticipationLottery/Budget/Memory/Connection | Management、観察者の本人別表示のみ。LLM入力不可 |
 | SpeakingIntentDeclared | wantsToSpeak:bool, speakingDesire:int0..100, reason:string | Self、検証済みJSONだけ |
 | SpeakingRightGranted | ownDesire, ownEnergy, ownWeight | Self、他者の数値/名前/理由なし |
 | SpeakingRightDenied | cause=NotCandidate/Lost/Unavailable, ownWeight | Self、他者の抽選情報なし |
-| MemoryCompacted | previousSummaryId?, summaryId, range, revision | Self、head更新と同commit。本文はsummary参照 |
+| MemoryCompacted | previousSummaryId?, summaryId, range, revision | Management、head更新と同commit。本文はsummary参照 |
 | TurnStarted | snapshotRevision, participantIds, publicCutoff | Management、snapshot保存時 |
 | TurnCompleted | outcome=spoken/silent | Management、公開/経験と同commit |
 | TurnFailed | stage, safeCode, outcome=failed/interrupted | Management、正常沈黙とは別 |
 | BudgetReserved | executionId, reservationIds, priceRevision | Management、全口座予約と同commit |
-| UsageRecorded | executionId, usageEntryId, certainty | Management、精算と同commit |
-| UsageUnknown | executionId, safeCode, heldReservationIds | Management、hold継続と同commit |
+| UsageRecorded | executionId, accountId, usageEntryId, evidenceRevision, certainty, settlementStatus | Management、当該口座の部分/訂正精算と同commit |
+| UsageUnknown | executionId, accountIds, safeCode, heldReservationIds | Management、未解決口座だけhold継続、既精算口座は変更なし |
 | BudgetReplenished | accountId, periodId, grantDelta, cause, commandId? | Management、補充と同commit |
 | WorldPaused / Resumed / Stopped | cause, previousState, revision | Management、checkpointと同commit |
 | SettingsChanged | ownerType, ownerId, previousRevision, revision, commandId | Management、秘密本文を含めない |
@@ -47,3 +47,5 @@
 ## 可搬イベントの境界
 
 イベントはdomain型とschema versionを持ち、Tauri Eventそのものを永続化形式にしない。UUID/sequence/visibilityとpayloadをJSON recordへ写像し、SQLite rowid/OS path/credential参照を公開契約から除く。UI配送・DB保存・将来Worker配送でも意味と情報境界を共通にする。同期の競合順序・分散sequence・イベントmergeはMVPには追加しない（NFR01、Q27）。
+
+LLM入力は保存visibilityから直接決めず、INFORMATION_BOUNDARIESの投影allowlistを使う。SpeakingRightGranted/DeniedのownWeight等も管理詳細に留め、本人へは当落だけ。管理イベント `MemoryRecoveryAuthorized(jobId,stepId,oldExecutionId,newExecutionId,generation)` と `PendingCommandResolved(commandId,target,acceptedRevision,appliedRevision?,status,safeCode?)` を追加し、課金/圧縮/保留操作を追跡する。どちらもManagementで世界内経験にしない。

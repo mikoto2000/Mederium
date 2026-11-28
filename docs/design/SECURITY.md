@@ -34,13 +34,13 @@ Windows Credential Manager、macOS Keychain、Linux Secret Service を候補と�
 
 storeロック/未提供/拒否時は推論を止め、利用者が明示選択した場合だけプロセスメモリに保持。再起動で失効、平文fallbackなし。キー保存とDB設定は跨ストアtransactionにできないため、新キー保存→DB参照切替→旧キー削除。失敗時は旧参照保持、orphanは所有prefixに限定して後で清掃する。削除失敗は成功と偽らず通知。
 
-URLはuserinfo/query/fragmentを拒否し、外部HTTPSを基本とする。HTTPは明示許可したlocalhost/127.0.0.0/8/::1に限定する案。LANのHTTPはMVPでは拒否、必要性はQ21で審議。認証有無を問わず任意転送/リンク先自動取得なし。TLS検証無効化不可、認証headerをリダイレクト・proxyログへ渡さない。DNS/IPv6/OS proxyの挙動もPhase 0で確認する。
+接続先は人間がM06で明示登録する。HTTPSを標準、loopback/LAN HTTPの許可条件は下表。URLのuserinfo/query/fragment、外部リンク自動取得、LLM出力からのURL登録/変更は拒否する。TLS検証無効化/HTTP redirect追従は禁止。
 
 capabilitiesはmain windowの必要commandだけ許可、remote URLを許可しない。CSP候補は default-src 'self'、connect-srcはIPCに必要な最小値、object-src 'none'、frame-src 'none'、script inline/eval禁止。Tauri/WebViewの必要schemeは検証して列挙し、`*`で回避しない。独自commandも引数/状態/対象を必ず検証する。[Tauri capabilities](https://v2.tauri.app/security/capabilities/)。
 
 ## レビュー結果と残件
 
-ローカルHTTPはloopbackだけを推奨する（Q21）。hostnameだけでなく解決先の全IPを送信前に確認し、loopback以外へ変化した場合は拒否する。IPv4/IPv6、再解決、proxy経由の送信先変化をPhase 0で検証し、環境proxyで秘密が意図しない相手へ送られないよう明示設定とする。認証なしローカル接続にも同じURL検証を適用する。
+ネットワーク許可判定は下記の接続先分類・解決結果・実接続を一体で検証する。LANを安全な経路とみなさず、本文やキーが平文になる残余リスクを示す。V10/C16で実測するまでmDNS/OS resolverの互換性を保証しない。
 
 2026-11-28 文書レビュー: S01〜S09 に対策と検証経路を定義。情報境界、会計、import、秘密の設計上の検査を実施したが、コード・侵入試験・OS実機・依存監査は未実施。APIキーを含む実データは扱っていない。会話本文へ利用者自身が書いた秘密の完全検出は保証せず、export/送信時に説明する。リリース判定には TEST_PLAN の実測記録が必要。
 
@@ -56,3 +56,38 @@ OSキーストア/Rust通信/Tauri権限はデスクトップMVPの要件。将�
 | S13 | 2端末が同一checkpointを実行し二重課金 | 実行所有者/競合/会計統合の合否までライブ同期/同時実行を許可しない。MVPへ分散lockを先取りしない |
 
 [OpenRouter公式OAuth PKCE説明](https://openrouter.ai/docs/guides/overview/auth/oauth)は利用者のAPIキーを取得するフローを示す（2026-11-28）。独自アカウント不要とprovider認可は別概念で、キー不要になる仕組みとは扱わない。MVPは手動キー登録を維持。運営proxy/常駐serverを将来方式の暗黙の前提にしない。APIキー・アクセストークン・ストレージ資格情報は世界データ/ログ/ZIP/LLM入力へ含めず、世界データ同期と別ライフサイクルとする。
+
+## 接続先の信頼境界（H-01）
+
+| 接続方式 | 許可条件 |
+|---|---|
+| HTTPS | 明示登録したURLへ標準許可、証明書/hostname検証必須 |
+| Loopback HTTP | localhost/127.0.0.0/8/::1の実解決先を確認し明示許可 |
+| LAN HTTP・認証なし | URL/解決IP/利用networkを示し、SOUL/記憶/会話の盗聴・改ざんリスクを承認した接続だけ許可 |
+| LAN HTTP・キーあり | HTTPS推奨。例外は上記に加え対象ローカルserver専用の制限キー、平文キー送信の別確認、URL+IP集合へのcredential bindingを必須にする。provider用汎用キーを流用しない |
+| 公衆HTTP | 原則拒否、全体で許可するoverrideなし |
+| TLS検証無効/redirect | 禁止、例外承認で解除しない |
+
+LAN候補はIPv4 RFC1918、IPv6 ULA、明示interfaceに限定したIPv6 link-local（zoneはOSで選択したinterfaceと照合）。IPv4-mapped IPv6はIPv4へ正規化し、loopback/LAN/globalを分類。multicast/unspecified/broadcast/metadata等の特殊宛先は拒否。IPv4 link-local/CGNAT等を勝手にLANへ拡大しない。private address自体は相手の信頼/暗号化を保証しない。
+
+`.local`はOS mDNS解決候補とし、gx10-707e.local:11434/v1等をV10で検証する。hostname文字列だけで許可せず、解決全候補が許可classか確認する。global混在/未解決/別interfaceは送信前拒否。利用者が確認した正規化scheme/host/port/base path、解決IP集合、network context、auth mode、consent revisionを保存する。
+
+許可済みIP集合を実接続へpinし、検証後に別resolverへ再問合せして接続しない。実peer IPを確認、再接続/新解決で集合やnetworkが変われば再許可。DNS rebinding、同じ.local名の別端末、IPv6 scope変更を検出して停止する。HTTPSのTLS hostname検証はIP pinでも元hostnameで維持する。native APIでこの保証ができない場合はV10不合格として接続機能を保留する。
+
+LAN HTTPはproxyを使用せず、MVPは環境proxyの暗黙利用を禁止。HTTPSでproxyを必要とする場合もアプリの明示設定と経路/資格情報の再レビューを要し、実装未検証。redirectは同originでも追従せずcredentialsを転送しない。
+
+URLのpathだけの変更でも既存の送信許可を失効し、キーの送信先再確認前は使用しない。旧secretをUIへ返さず、再bind/新キー入力を明示する。データ取込でもHTTP許可/credential bindingを持込まず再登録する。LLM自身には接続設定権限なし。
+
+LAN例外を採る理由は自己管理serverの利用自由度、残余リスクはLAN盗聴/悪意端末/誤設定・キー用途を技術的に証明できない点。承認UIで秘密だけでなく人格/記憶/会話の平文送信を説明し、信頼できないnetworkではHTTPSを使う。
+
+## 資格情報に関する追加根拠（2026-11-28参照）
+
+- [OWASP Secrets Management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html): secretの最小権限、寿命、ローテーション/失効を重視。専用probeキーもログ/fixture/CI/ZIPへ保存せず、終了後メモリ破棄とprovider側失効を計画する。
+- [OWASP HTML5 Security](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html): Web Storageに機密を置くリスクとXSS境界を考慮する。将来Webの平文APIキー永続保存を標準にしない。
+- [OWASP Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html): tokenの露出/寿命/終了時の扱いを参考にする。MVPへ独自ログイン/session serverを導入する根拠ではない。
+
+TauriはRust/OS store/set-onlyのまま。運営serverへ秘密を送信/保存しない。Web資格情報方式は将来、provider公式ガイド/利用規約の確認とsecurity review後に決める。PKCEは取得後キーの漏洩を解消しない。
+
+将来候補の「セッション保持」は短命なprocess/Workerメモリ等を評価する意味で、localStorage/sessionStorageへの平文キー保存を標準としない。OWASPのWeb Storage/XSS注意を踏まえ、静的Web完結とBFF等の代替が両立しない場合も独断で運営serverを追加せず別設計判断とする。
+
+アドレス/名前の分類根拠は[RFC1918](https://www.rfc-editor.org/rfc/rfc1918)（IPv4私用）、[RFC4193](https://www.rfc-editor.org/rfc/rfc4193)（IPv6 ULA）、[RFC4291](https://www.rfc-editor.org/rfc/rfc4291)（IPv6/loopback/link-local）、[RFC6762](https://www.rfc-editor.org/rfc/rfc6762)（mDNS）を参照（2026-11-28）。分類規格の存在とOS/HTTPライブラリが安全に経路固定できることは別で、V10は未実施。

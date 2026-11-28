@@ -1,43 +1,56 @@
-# 基本設計: ZIP 形式・復元
+# 基本設計: ZIP形式・復元
 
-状態: 提案。関連 R09/R10、AC09/10、Q16/Q20。形式名 `mederium-archive`、formatVersion=1。秘密を除く可搬データで、DBの直接置換形式にはしない。
+状態: 2026-11-28 外部レビュー修正版。関連R01/R09/R10/NFR01、M-04/M-05。形式名mederium-archive、formatVersion=1（まだ実装・配布データなし、旧JSON本文案をこの設計版で置換）。DB schemaVersionとarchive versionは独立。SQLiteは実行時正本、ZIPは論理可搬形式でDBファイル/DDL/rowid/Tauri pathを含めない。
 
-## 内容
+## Markdown+metadataの採用
+
+JSON本文案は単一schema/エスケープ処理が簡単だが、直接閲覧/共有/編集しにくい。独立Markdown案は通常のeditorで扱え、WORLD/PLACE/SOULの企画と合うため採用。ただしmetadata参照/hash/revision整合の検証が増える。[ADR0011](../adr/0011-portable-markdown-archive.md)に比較と理由を記録。
 
 ```text
 manifest.json
-definitions/world.json, place.json, agents.json, connections.json
-definitions/revisions.jsonl, model_profiles.jsonl
-history/turns.jsonl, turn_agents.jsonl, events.jsonl, experiences.jsonl, memberships.jsonl
-memory/summaries.jsonl, heads.jsonl
+WORLD.md
+world-settings.json
+places/<uuid>/PLACE.md
+places/<uuid>/place-settings.json
+agents/<uuid>/SOUL.md
+agents/<uuid>/agent-settings.json
+agents/<uuid>/MEMORY.md                 # full、active summaryがある場合だけ
+history/turns.jsonl, turn-agents.jsonl, events.jsonl, experiences.jsonl, memberships.jsonl
+revisions/index.jsonl
+revisions/<owner-type>/<uuid>/<revision>.md
+memory/summaries.jsonl, heads.jsonl, jobs.jsonl, steps.jsonl
+memory/bodies/<summary-uuid>.md         # active以外の確定/中間要約
 accounting/accounts.jsonl, periods.jsonl, executions.jsonl, usage.jsonl, reservations.jsonl, prices.jsonl
+connections.json, model-profiles.jsonl
 ```
 
-manifest 必須: format、formatVersion、archiveId、sourceInstallationId、createdAt（管理情報）、appVersion、schemaVersion、mode（full/definitions）、files[]（path/bytes/sha256/recordCount）、counts、containsSecrets=false。UUID/日時/整数は JSON schema で検証。金額は decimal 整数文字列。SHA-256 は破損検知であって送信元の真正性は保証しない。
+WORLD/PLACE/SOULの現在本文は所定.mdを唯一の本文正本とし、settingsはID/revision/markdownPath/hash等のmetadataだけ。過去revisionはrevisions/indexと.mdに保持し、現在revisionの重複本文を作らない。summary metadataも本文を重複保存せずbodyPathで参照。active summaryの本文はMEMORY.md、履歴/成功済みstagingはmemory/bodiesへ保存し、head/previous/range/execution参照を維持する。MEMORY.mdは編集用の記憶入力ではなく閲覧用、full編集後の無条件head置換は不可。
 
-allowlist DTO のみを出力。キー・credential_ref・OS保存名・任意ファイル・raw response・プロンプトログは除く。connections は認証要否と秘密なし接続設定だけ。会話本文や私的記憶自体の機密は自動除去できないため D08 で説明。full は復元整合性に必要な全履歴・記憶・会計を含める。履歴を除く場合は definitions として記憶・旧残高も除き、完全バックアップと呼ばない。
+fullは確定履歴、個別経験/記憶、過去定義、会計全状態、成功済み要約step/coverageとMissing段階を含む。socket/実行可能task/資格情報/未適用pending commandは含めず、未完turnはinterrupted snapshotとする。definitionsは現在WORLD/PLACE/SOULと設定のみ、記憶/履歴/実績/旧grantはなし。model能力は出典を保持しても取込後再検証、接続は再認証/送信先確認。
 
-fullの設定revisionは過去履歴から参照される分も含める。pending管理操作・未確定turn・staging要約・実行中タスクは再実行対象として出力しない。確定済みexperienceから再計算する圧縮待ち状態は保持する。definitionsモードは現在有効な定義だけで、過去revision/モデル検証済み状態/所属履歴/会計残高を持ち込まない。取込んだモデル能力は再検証するまで未検証扱い。
+## manifestと検証
 
-## 検証上限（Q05、暫定）
+必須: format/formatVersion/archiveId/sourceInstallationId/createdAt/appVersion/schemaVersion/mode、files[]のpath/bytes/sha256/recordCount（Markdownはnull）、counts、containsSecrets=false。MarkdownはUTF-8厳密decode、byte hashは改行も含めそのまま計算。UUID/版/整数/金額10進文字列/参照/visibilityをschema検証。hashは破損検知で真正性の証明ではない。
 
-圧縮ファイル256 MiB、展開合計1 GiB、各 entry 128 MiB、1024 entries、最大圧縮比100、JSONL一行2 MiB、合計100万 records を候補とする。stream で実測し中央directory申告を信用しない。超過は一部復元せず拒否し、利用者の手動上限解除を提供しない。大規模な実データで Phase 5 に再評価する。
+fullは全hash/件数/FK/revision/step coverage/1turn最大1発話/口座projectionを一致検証し、一件でも不正なら拒否。definitionsを手動編集した場合は新しい定義として再取込する手順を使う。通常ZIP取込のhash不一致を黙認せず「編集した定義を新規取込」で本文/metadataを再検証し、旧archiveId/receiptを流用せず新しいID/revisionとmanifestを生成する。fullでこの編集モードは使えない。
 
-絶対/UNC/drive/`..`/バックスラッシュ/空要素/非正規化 path、symlink/hardlink、重複・大小文字衝突、暗号化 ZIP、未宣言entry、未知のtype/schema/未来版を拒否。想定文字列の厳密な path allowlist を使い、展開先に任意 path を作らない。hash、件数、ID一意、FK、イベント公開範囲、turn一発話、summary参照、会計単位を全件検証。
+単独WORLD.md/PLACE.md/SOUL.mdはM01/M02/M04の「定義を読み込む」でユーザー選択→UTF-8/サイズ/preview→対象への明示保存とする。ファイル名から任意path/所属/予算/接続を推測せず、front matterも実行しない。単独MEMORY.mdの取込はMVP非提供。ZIP内の定義編集でも新規推論/自動モデル変更/記憶編集はしない。
 
-## Import transaction と会計
+上限候補: 圧縮256 MiB、展開合計1 GiB、各entry128 MiB、4096 entries（独立.md増加を考慮し旧1024案から変更）、比100、JSONL一行2 MiB、100万records。stream実測で制限し、P5大規模検証で確定。動的pathは検証済みUUID/整数revisionと列挙したpatternだけ。絶対/UNC/drive/..、backslash、非正規化path、symlink/hardlink、大小文字衝突/重複、暗号化ZIP、未宣言/未知entryを拒否。任意pathへ展開しない。
 
-1. 停止・全送信終了を確認。検証用 staging へ読込み、既存DBは未変更。未解決の execution がある full archive は世界復元不可とし、definitions のみ選択可能にする案。
-2. D07 に件数、接続再認証、履歴置換、予算が戻らないことを表示。digest と current revision を確認対象に固定。
-3. 整合バックアップ成功後、一つの transaction で世界データを置換し import receipt を記録。commit直前にも停止・revision・digest を再確認。障害時は rollback、キーを同時更新しない。
-4. 同一 archiveId+digest は二重import拒否。archiveId同一・digest違いは不正。world/agent の内部IDは map を作って衝突回避し、会計origin IDは保持して実績を重複加算しない。
+キー/credential_ref/OS保管名/OAuth code-verifier-token/storage資格情報/署名付きURL/raw response/プロンプトログをallowlistから除く。本文へ利用者自身が書いた機密は自動除去できずD08で確認する。ファイル選択とcodecを分離し、将来File APIでも同じ論理契約を使う。
 
-app ledger は世界の置換/初期化から独立して存続する。**インポート実績は参照用で、現在の利用可能予算を増やさない**。同一installationの旧世界復元では保存済みorigin accountの実績/holdを維持し、未知のoriginや別installationは AGENT budget grant=0、接続未認証、Paused で復元。利用者が新予算とapp上限を設定するまで推論不可。コピー先での未把握の外部請求を保証できない旨を表示する。複数端末間で上限共有する仕組みは設けない。
+## 復元と実行許可を分離（M-04）
 
-export は整合 read snapshot から一時 ZIP に書き、検証後に選択先へ atomic rename。同名上書きは明示確認、失敗時に不完全ファイルを完成品として残さない。backup/restore の電源断・容量・権限検証は Phase 5。
+1. ローカルの新規送信を停止し送信済み終了/Unknown確定まで保存、既存DBは保持したままstaging全検証。不明課金があること自体は拒否理由にしない。
+2. D07で世界/記憶/会計未解決/再認証/残高非復元を表示し、digestと対象revisionを確認。整合backup成功後に一transactionで世界・会計参照・receiptを取込む。
+3. 復元は必ずPaused、未解決会計ありはAccountingReviewRequiredガードを付ける。公開履歴/記憶閲覧は可能、開始/再開と推論は拒否する。Unknownを根拠付き解決するまで自動稼働/新規実行なし、結果Missingは管理復旧可能。
+4. 同じarchiveId+digestは二重取込拒否、同ID/digest違いも通常fullでは拒否。world/agent ID衝突は内部map、会計は(origin installation,execution,account)で重複排除し、古いreceipt/精算行を消さない。
 
-## 実行環境非依存の契約（NFR01）
+同一installationで既存会計があれば現在の実績/hold/訂正revisionを優先し、古いarchiveのgrantや未解決状態で巻戻さない。archiveにしかないorigin実績/holdはappendして残量へ反映する。片方が新しいと証明できない矛盾は両根拠を隔離し、厳しい方の負債を保持、照合前は再開不可。
 
-SQLite table dumpではなく論理recordを定義する。参照はUUID、Markdown本文はUTF-8 JSON stringとして格納し、pragma/rowid/DDL/Tauri pathを形式に含めない。APIキーに加えOAuthのcode/verifier/token、ストレージ資格情報、署名付きURLも出力allowlistから除く。
+別installation/未知originは、履歴会計を参照と未解決負債として保持し、活動用accountのgrant=0、旧残高を使わない。現在のapp/world予算と同単位の旧Unknownは**0 grantへ減算して活動不能にするのではなく**復元会計guardで開始を止める。根拠付き照合で解決後、再認証/送信先確認/新しい本人容量・予算/全体予算を明示設定して新accountを開く。履歴の実績を新accountへ二重消費せず、元の請求と新予算は別と説明する。端末間の合算上限/旧端末停止を保証しない。
 
-ZIP codec/検証とファイル選択を分離し、nativeはOSファイル、将来WebはFile APIを候補にする。formatVersionとDB migration/schemaVersionを独立管理し、旧版変換はstagingで検証する。MVPは手動移送で、同期protocolや排他leaseへ流用しない。将来の進行状態共有も確定checkpointと未確定taskを区別し、送信中推論の複製実行を禁止する方針から評価する（Q27/Q28）。
+世界の置換/初期化でも既存app台帳は独立保持し、Unknownを削除しない。exportは整合snapshotから一時ZIP→検証→選択先へatomic rename、未完成品を完成扱いしない。将来同期protocol/分散lease/ライブ再開はMVP外。
+
+archiveのsourceInstallationIdは署名された本人証明でない。取込データだけを根拠に既存消費/holdを減額する訂正や追加grantを承認せず、既存台帳への減額はM07の独立した根拠付き照合が必要。同originの偽装/古いarchiveでも現在の義務を削除できない。

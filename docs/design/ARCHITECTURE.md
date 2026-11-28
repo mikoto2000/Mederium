@@ -54,13 +54,13 @@ engineはコマンド/外部結果から状態と次の効果（LoadSnapshot/Res
 
 一つの actor がターンと管理キューを直列化する。推論タスクは制限付き並列、結果は AGENT ID 順に集約し、応答到着順で抽選しない。境界で設定 revision、参加者、公開イベント上限 sequence を固定する。途中編集・テーマは次境界まで pending。停止要求は別の制御経路で actor に伝え、新規送信を止める。
 
-参加抽選の E は要約精算後・判断前。発話重みの E は全判断精算後のスナップショットで計算する案。候補の発話費用を読み取り評価し、当選者だけ原子的に予約する。競合や全体上限で予約不能なら発話失敗として終了し、再抽選しない。乱数消費順は参加者 ID 順、参加ごと1回、正重み候補があれば発話抽選1回。重みは整数/有理数で計算し境界の丸めを固定する。
+参加抽選の E は要約精算後・判断前。発話重みの E は全判断精算後のスナップショットで計算する案。候補の発話費用を読み取り評価し、当選者だけ原子的に予約する。予算period/対象口座/price/見積りrevisionを条件として当選者だけ原子予約し、正当なrevision変化はStaleBudgetSnapshot、同条件で不可能ならInvariantViolation、保存失敗はStorageFatalとする。再抽選しない。乱数消費順は参加者 ID 順、参加ごと1回、正重み候補があれば発話抽選1回。重みは整数/有理数で計算し境界の丸めを固定する。
 
 既定180秒。次開始は `max(前開始+間隔, 前完了)`、経過分をループ実行しない。スリープ検知時は新規送信を禁止、復帰は Paused。検知遅延や時計差の扱いは Phase 0 実機ゲート。会計時刻はプロンプトに含めない。
 
 ## IPC 契約案
 
-全変更コマンドに `commandId`, `expectedRevision`、返却に `revision`, `accepted/pending`, `requestId`。同じ commandId の再送は同じ結果、異なる本文は拒否。旧 revision は Conflict。金額・大きな整数は10進文字列で送り JS の精度損失を防ぐ。
+変更コマンドはcommandIdと対象keyごとのexpectedTargetRevisionを持ち、acceptedTargetRevision/appliedRevision/status/requestIdを返す。テーマappendは対象revision不要。snapshotRevisionは通知再同期専用。同じcommandIdは同じ受理結果と最新status、異なるpayloadは拒否。pending投影に対する旧対象revisionはConflict。金額・大きな整数は10進文字列で送り JS の精度損失を防ぐ。
 
 | Command 群 | 入力と出力 | 制約 |
 |---|---|---|
@@ -69,7 +69,8 @@ engineはコマンド/外部結果から状態と次の効果（LoadSnapshot/Res
 | save_world/place/agent, set_members, enqueue_theme | 型付き定義 → pending revision | actor 境界で適用 |
 | save_connection / set_secret / delete_connection | URL設定 / 一時秘密 → 状態のみ | secret の取得コマンドなし |
 | list_history / get_turn / get_agent_memory / list_usage | filter / cursor → 観察者 DTO | 範囲上限とページング、LLM には流用しない |
-| replenish / reconcile_usage | 対象・数量・根拠 → ledger revision | 不明解放の明示確認、監査記録 |
+| replenish / reconcile_usage | 対象口座・数量・evidence key/revision・根拠 → ledger revision | 残holdと既accounted差分をpreview、監査記録 |
+| recover_memory_step | job/step/generation、旧execution、追加費用承認 → 新execution/status | actor経由、新ID/新予約、旧hold保持、CASで一attemptのみ採用 |
 | validate_import / commit_import / export / reset | ダイアログ由来 handle → 検証結果/進捗 | 停止状態、検証 digest 一致、パス任意指定禁止 |
 
 Channel は操作進捗・状態差分用、Events は秘密なしの `snapshot_invalidated` 通知に限定。通知は配送保証の正本にせず SQLite から再取得。未完成発話は永続公開せず、MVP は本文ストリーミングを避け「生成中」を表示する推奨。
@@ -91,3 +92,7 @@ MVPではnative driverだけを作り、domainにOS依存が入らないこと�
 予算予約と公開 commit、本人限定プロンプト、復元後会計を先にレビューする。以降は [DATA_MODEL](DATA_MODEL.md)、[LLM_INTEGRATION](LLM_INTEGRATION.md)、[IMPLEMENTATION_PLAN](../development/IMPLEMENTATION_PLAN.md) を参照。
 
 Tauri の capabilities は WebView ごとに権限を制約できるが、独自コマンド内部の検証も必要。[公式資料](https://v2.tauri.app/security/capabilities/)（2026-11-28 参照）。版・feature の固定は Phase 0 で行う。
+
+保留キューの受理/適用revision・FIFO・対象依存失敗・crash復旧は[DATA_MODEL](DATA_MODEL.md)が正本。すべての製品課金入口は同actorへ直列化し、予算の候補snapshot一致条件は[BUDGET_ACCOUNTING](../simulation/BUDGET_ACCOUNTING.md)。課金と結果の状態は口座別に独立し、集約Unknownを実行の唯一stateにしない。
+
+set_secretは永続payload/hash照合の例外。同commandIdは秘密内容に関係なく保存済みstatusを返して再書込せず、変更したキーは新commandIdで登録する。キー本文/hashを冪等台帳へ保存しない。

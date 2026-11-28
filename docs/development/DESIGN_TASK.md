@@ -14,7 +14,7 @@ AGENTS.md と docs/README.md に従い全資料を確認する。**今回は基�
 
 技術候補: Tauri v2、React/TS/Vite、Zustand、Rust/Tokio/reqwest/Serde、SQLite/SQLx、OS keyring、Vitest/Testing Library/wiremock。Tauri Commands/Channels/Events。ドメインは外部I/Oに依存させない。プロンプトは独立Markdown案。フロントエンドは状態の正本ではない。ライブラリ版やOS互換性は未検証。Tauri実機E2Eは適切な方法を調査する。
 
-実装計画案: Phase 0 技術検証（キー管理、LLM互換、利用量、権限、スリープ、配布）、1 ひな形・ドメイン・接続、2 ターン・抽選、3 予算、4 記憶、5 UI・永続化・入出力、6 統合・安全性・配布。予算/秘密/永続化の安全基盤は最初の実API使用前に完成させる。各フェーズの依存関係、完了条件と worktree/PR を定義する。
+実装計画案: Phase 0 技術検証（キー管理、LLM互換、利用量、権限、スリープ、配布）、1 ひな形・ドメイン・接続、2 ターン・抽選、3 予算、4 記憶、5 UI・永続化・入出力、6 統合・安全性・配布。製品での有料API利用は予算/秘密/永続化の安全基盤完成後。P0の隔離された最小probeはPHASE_0_PLANの別gateで計画し、製品基盤完成を前提にしない。各フェーズの依存関係、完了条件と worktree/PR を定義する。
 
 設計結果をレビューできる形で報告し、実装へ進む許可を待つ。未検証事項を成功と報告しない。
 
@@ -32,3 +32,7 @@ AGENTS.md と docs/README.md に従い全資料を確認する。**今回は基�
 - 専用worktreeで前回設計を保全し、base最新化、意味のあるcommit、PR、対象SHAのCI/レビュー/条件確認、通常merge、merge後検査、worktree削除まで進める。権限/重大指摘が不足なら未完了報告、強制操作なし。
 
 最終報告は実施内容、変更文書一覧、設計判断/理由、旧企画との差分、Web拡張方針、懸念、未決推奨案、Phase 0、phase計画、文書検証/設計レビュー、PR URL、CI/merge/清掃、次依頼を含める。アプリ/ひな形未着手を確認する。
+
+## 外部レビュー修正の範囲
+
+H-01〜H-07/M-01〜M-07の妥当性・横断修正・再レビューを[対応記録](../quality/reviews/2026-11-28-basic-design-review.md)へ記録する。今回は設計/計画だけで、P0技術probe・実API・migration・ひな形・製品Rust/Reactコード・Web等を作成/実行しない。既存構造3Crate/actor/ApplicationService/OS store/BYOKと確定シミュレーション規則を維持する。

@@ -1,45 +1,59 @@
-# 基本設計: LLM 接続
+# 基本設計: LLM接続
 
-状態: 提案、接続未実施。関連 R03/R05〜R09、AC03/05〜09。
+状態: 2026-11-28 外部レビュー修正版、接続未実施。関連R03/R05〜R09、H-01〜H-03/M-07。MVPはRust/reqwest/OS store、HTTP/認証型をdomainへ渡さない。Provider Adapterとtransport/credentialsをmodule分離、3Crateを維持。
 
-実行環境分離: MVPはRust/reqwestとOSキーストアを使用する。Provider Adapterのモデル能力/出力/usage正規化と、transport/資格情報の取出しをmoduleで分離し、HTTP型・認証材料をdomainへ渡さない。将来のFetchは同じ論理request/result契約を満たす候補であり、MVPには実装しない。
+## 共通契約
 
-## Adapter とモデル能力
+`plan→reserve→record_send_intent→invoke→record_result/usage→settle_accounts`。用途はDecision/Utterance/Summary/ConnectionTest。requestはexecution ID、本人入力、model/profile/price/prompt revision、出力限度。responseは検証結果、usage各成分と出典/確度、provider request ID、通信状態。raw応答/認証header/provider error本文はUI/domainへ返さない。
 
-engine は `plan → reserve → invoke → settle` の Gateway を経由し、用途 Decision / Utterance / Summary / ConnectionTest を区別する。共通 request は execution ID、モデル revision、出力上限、型付き本人入力。共通 response は検証済み内容、normalized usage、provider request ID、利用量確度。HTTP の raw response、キー、provider error 本文を engine/UI に流さない。
+OpenAI/OpenRouter/任意の明示登録OpenAI互換を対象候補にする。Chat Completionsを共通候補とし、Responses専用機能はadapter合否まで未対応。[OpenRouter公式](https://openrouter.ai/docs/api_reference/overview)を参照（2026-11-28）、名称上の互換だけでモデル能力を保証しない。JSON Schema APIは必須ではなく、plain JSONも同じRust schemaで厳格検証する。
 
-OpenAI、OpenRouter、明示登録 OpenAI 互換の adapter を候補とする。MVP は非 streaming の Chat Completions を共通候補とし、Responses 専用モデルは Phase 0 の追加 adapter 合否まで利用不可。API 互換という名称だけで能力を保証しない。[OpenRouter 公式仕様](https://openrouter.ai/docs/api_reference/overview) は Chat Completions と Responses の双方を記載するが、モデル差の確認が必要（2026-11-28）。
+## 課金特性と必要能力（H-03）
 
-| 能力プロファイル | 記録・利用規則 |
-|---|---|
-| context / output | 総文脈、可視/非可視出力、モデル ID 固定。未確認なら開始不可 |
-| structured output | strict JSON schema / JSON mode / plain JSON。plain でも同じ Rust schema で検証 |
-| parameters | temperature 可否・値域、max_tokens 等の対応。非対応項目を黙って無視しない |
-| tokenizer | exact または実証済み安全上限。入力・system overhead を含む |
-| usage | input/output/cached/reasoning、欠落・遅延・取得照会可否 |
-| price | 単価の出典・通貨・時点・課金対象上限・無料根拠 |
-| cancellation | timeout、応答サイズ、リダイレクト、再試行・照会特性 |
+| 能力 | 金銭方式 | token方式 | 回数方式 |
+|---|---|---|---|
+| 料金 | 必須 | 有料接続は全体枠に必須 | 有料接続は全体枠に必須 |
+| token利用量 | 課金方式で必要 | 実測または安全な上界推定 | 活動計数には不要。課金見積り用は別 |
+| 回数 | 全送信を追跡 | 全送信を追跡 | 1送信=1回が必須 |
+| 文脈/最大出力 | API取得または手動設定必須 | 同左 | 同左 |
+| strict JSON Schema | 不要（plain JSON検証可） | 同左 | 同左 |
 
-同一 AGENT は判断/発話/要約に同じモデル設定を使う。自動モデル fallback や provider routing による価格上限変化は許可しない。プロファイルの検証日・adapter 版を保存する。
+profileはcontext_limit/max_output、tokenizer_policy（exact/保守上界/未保証推定）、model単価と課金項目、usage/結果照会能力、parameters、output_mode、billing_classを保持する。各値にsource=provider/manual/test、設定時点/revision/根拠/検証状態を付ける。手動設定でAPI metadata欠落を補える。API取得で上書きする時もpreview/承認し、既存実行の条件を変えない。
 
-## 予算と使用量
+billing_classはPaid/VerifiedNoCharge/Unknown。無課金ローカルは利用者が管理/契約根拠を明示して確認し、金銭0を設定できる。認証なし・localhost・価格欠落だけでは無課金認定しない。Unknown/Paidで有限の最大課金見積りを構成できなければ有料送信は拒否するが、無課金確認済みの回数方式までusage/exact tokenizer不足で拒否しない。
 
-入力全体の上限 token + 最大課金出力 token に単価を掛けて切上げ予約。reasoning 等が別計上ならそれも含む。モデルの厳密な課金上限を構成できなければ有料呼出しを拒否する。cached 値引きを予約に先取りしない。無料は料金データ欠落と区別し、明示0単価に根拠を付ける。認証なしローカルもトークン/回数予約を通す。
+文脈容量は全用途で必要。tokenizerがない場合は利用者が保守的見積り・固定overhead・余裕を設定できる。数学的/実証的な上界を示せない推定は「未保証」と表示し、token予算の厳格管理と有料課金上限の根拠には使えない。無課金回数方式ではその制約を明示して利用可能、context拒否が起きれば設定修正へ誘導する。入力サイズhard cap/最大出力も別に強制する。実token数やprovider請求をユーザー設定だけから保証しない。
 
-usage が揃っても価格計算不能なら金銭分は Unknown。usage 欠落は推定を実績と偽らず hold を保持。回数方式は送信済み1回を消費できるが、金銭/トークンの Unknown は残る。provider の無料エラーが保証される場合のみ根拠付き解放。プロバイダー照会またはユーザーの根拠付き手動精算を M07 から行い、変更履歴を残す。料金改定が判明したら停止して revision 更新、過去実績の追記訂正を行う。
+金銭見積りは入力・出力・reasoning等の最大課金と単価、丸め/通貨を固定する。安全な上界またはprovider固定回数料金等で有限予約が可能ならexact tokenizer自体は必須でない。cache値引きを先取りしない。部分精算・推定利用と実績の区別は[BUDGET_ACCOUNTING](../simulation/BUDGET_ACCOUNTING.md)。
 
-接続先の無料 metadata 取得は明示操作のみ。推論接続テストは用途・最大額・回数を示し、明示同意と app/world 予算の予約を通す。agent 未登録時は専用テスト用回数/token account を作る。初期設定終了やキー保存だけでは推論しない。
+## 判断・生成・要約
 
-## 出力・失敗
+同一AGENTは同じモデル設定を全用途で使う。自動fallback/未知のprovider routingで条件を変えない。Decision必須3key、bool/int0..100/string、extra key/型変換/fence/不正JSONは拒否。発話/要約はUTF-8、空/上限超過/途中切れ/tool要求を拒否。補修LLMは自動呼出しせず、失敗出力も課金精算する。[PROMPT_SPECIFICATION](PROMPT_SPECIFICATION.md)が契約の正本。
 
-将来Webの接続候補ではCORS/preflight/必要header、HTTPS pageからのloopback HTTP、redirect、abort後の課金不明を再評価する。CORS無効化や運営proxyを既定解決策にしない。OpenRouter OAuth PKCEは[公式ガイド](https://openrouter.ai/docs/guides/overview/auth/oauth)にフローが示されるが、Mederiumでのcallback・state/PKCE verifier・認可範囲・失効・ブラウザ保管・費用上限は未検証。MVPのログイン/認証方式へ追加しない。
+## 時間制御（M-07、数値は検証候補）
 
-判断は [PROMPT_SPECIFICATION](PROMPT_SPECIFICATION.md) の JSON を厳格検証。発話・要約は UTF-8 text、空白のみ/長さ超過/途中切れ/ツール要求を拒否。usage が確定した失敗も精算する。余計な JSON key、文字列 bool、範囲外 Desire を補正しない。修復のための追加 LLM 呼出しはしない。
+ターン間隔180秒は制限時間でない。遅い推論中もターン排他を維持する。
 
-提案初期値: connect 10秒、全体120秒（設定10〜600秒）、response body 2 MiB。出力目安は判断256、発話512、要約1024 token だが、各用途上限は AGENT の最大出力とモデル能力以下に制限する。上限不足なら設定不整合として検出。値は Q17 の検証待ち。
+| 限度 | 責務/候補値 | 設定/検証 |
+|---|---|---|
+| 接続（DNS/TCP/TLS/HTTP接続確立） | native transport、10秒候補、1〜120秒候補 | runtime APIが包含する範囲をV02/V10で実測 |
+| 応答開始/headers待ち | 非streaming推論の長時間待ち | 全体deadlineで覆い、別の短い120秒制限を置かない |
+| 読取/idle | 応答body読取の進捗停止、120秒候補 | streaming/非streamingで何を進捗と数えるか検証。headers待ちと混同しない |
+| 全体 | remote 600秒/local 1800秒候補、範囲30〜7200秒候補 | 高度設定、無限待ちは不可。120/600を確定値としない |
+| response body | 2 MiB候補 | token/文字数限度も別適用 |
 
-HTTP 自動再試行なし。DNS/TLS/認証/429/5xx/timeout を分類し、送信済みか不明なら Unknown。明確な未送信の失敗のみ予約解放可。429 の待機中もターン多重化なし。次ターンの新しい判断は再送と区別し、接続障害は一度の失敗後対象を保留し、手動確認で解除する。timeout で中止しても課金取消を保証しない。
+reqwestのread_timeoutはread操作単位であり、非streamingのheaders待ちまで短く切らないよう、そのままbody専用timerと見なさない。必要ならheaders受領後のbody streamをdriverで計時する。非streamingでもtransport内部ではheaders取得後のbody読取だけをwatchdog対象とする。短いread timeoutをrequest全体へ設定してheaders待ちを120秒で中断しない。採用reqwestのread_timeoutが初回応答待ちまで覆うなら無効化し、native driverのbody-read watchdogと全体deadlineで分ける。画面への本文streamingを追加する意味ではない。
 
-## 記憶圧縮
+設定値はP0の低速local/長文/並列推論の実測後確定し、検証前は候補と明示。不適切なら調整を案内、時間切れを無課金としない。reqwestの[ClientBuilder公式API](https://docs.rs/reqwest/latest/reqwest/struct.ClientBuilder.html)でconnect/read/total等を確認したが、応答開始timerとの対応は実機未検証。
 
-業務規則と文脈計算の正本は [MEMORY_MANAGEMENT](../simulation/MEMORY_MANAGEMENT.md)。Adapterは能力profileとtoken見積り・課金上限を供給し、分割対象やhead切替を独自に変更しない。
+cancelは利用者の制御、HTTP打切りは課金取消ではない。pause/stopは新規送信を止め、既送信待ちの進捗を表示。「待って保存」または「送信済み打切り（課金不明）」を選べる。後者は未確定口座hold保持、未完成発話非公開、checkpoint保存後終了。OS強制終了も同じ安全側復旧、詳しくは[ERROR_HANDLING](ERROR_HANDLING.md)。
+
+## 接続と再実行
+
+URL/IPv4/IPv6/mDNS/LAN/redirect/proxy/credential bindingの正本は[SECURITY](SECURITY.md)。LLMにURL指定/設定変更権限を与えない。HTTP自動retryなし、送信後timeout/切断は取得済み根拠に応じ口座別Unknown。HTTP429/5xxも無課金の根拠なしに解放しない。接続障害を一度検出した対象は保留し、無限次ターンretryをしない。
+
+無料metadata取得は明示操作、製品の推論接続テストは同じgateway/actorの会計入口を使い、用途/最大費用を確認する。未登録agentのテストは専用回数/token口座と全体上限を使う。初期設定やキー保存だけでは推論しない。P0の隔離probeは製品gatewayとは別の明示許可ゲートを持つ：[PHASE_0_PLAN](../verification/PHASE_0_PLAN.md)。
+
+要約の分割/再圧縮/明示新規実行は[MEMORY_MANAGEMENT](../simulation/MEMORY_MANAGEMENT.md)。providerにusage照会/結果復元がある場合は能力profileと根拠に従い既executionへ関連付ける。利用可能性はproviderごと未検証で、取得不能でも新ID復旧を可能にする。
+
+将来Fetch/OAuth PKCEはMVP外。CORS/loopback/LAN/中止/ブラウザ保管は別評価し、運営proxyやWeb Storage平文保管を暗黙の解決策にしない。

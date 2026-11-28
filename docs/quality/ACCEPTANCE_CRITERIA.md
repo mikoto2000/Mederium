@@ -28,3 +28,21 @@ AC01〜AC13は不変。以下はNFR01/NFR02の追加条件であり、Web/同期
 |---|---|---|
 | AC14 | NFR01 | native構成とfake構成をレビュー/テストすると、domain/engine公開型にTauri/Tokio/SQLx/OS型がなく、画面はApplicationServiceを使い、同じ予算/記憶/抽選規則を使える。portable recordに全種の認証秘密/DB固有命令を含めない。WASM build成功は条件にしない |
 | AC15 | NFR02 | 初回にサンプルを選び、接続/モデル/予算を確認すると、全Markdown手書き/クラウド準備/独自アカウントなしでO01へ進める。高度設定は必須でなく、費用負担/開始条件を示し、明示開始前有料推論は0回 |
+
+## 外部レビュー修正の追加条件
+
+既存AC01〜AC15の要求は維持し、以下で不足した境界を具体化する。P0実APIの専用ゲートはAC13の有料API非依存回帰と併存する計画で、今回は実施しない。
+
+| ID | 要件 | Given / When / Then |
+|---|---|---|
+| AC16 | R08 | LANの無認証HTTP/mDNS/IPv4/IPv6を登録すると、明示許可した経路だけへ送信する。キー例外は別承認、redirect/public HTTP/TLS無効は拒否し、URL/DNS/proxy変化で既存キーを流用しない |
+| AC17 | R08 | metadata欠落の互換endpointへ手動profileを設定すると、無課金回数方式は厳密usage/JSON Schemaなしでも厳格JSON検証で使える。必要能力不足の有料/厳格tokenは拒否し、長時間推論でもturnは重複しない |
+| AC18 | R05 | 回数だけ/usageだけ/価格だけ遅延の応答を処理すると、確定口座のみ精算し残holdを保持する。重複/訂正/補充跨ぎ/crash後でも二重消費・解放なし |
+| AC19 | R05 | B=100/G=100/C=100へ100補充するとB=100/G=200/E=100。hold20ならE=80。容量変更/周期更新/全体上限増額を別操作とし実績不変 |
+| AC20 | R06 | 一turn/一event/累積summaryが文脈を超えてもUnicode安全fragmentと有限段階統合で処理し、失敗では元記憶/head不変。固定contextだけ過大なら設定修正を案内する |
+| AC21 | R06 | 要約結果Missingに対して利用者が追加費用を承認すると、旧実行/holdを保持した新ID/新予約で失われた段階だけ復旧できる。旧遅延応答は二重headを作らない |
+| AC22 | R07 | 技術障害/予算/要約管理イベントを保存しても、全用途の本人入力に技術sentinelを含めず、障害から架空の感情/出来事を作らない |
+| AC23 | R10 | 独立Markdown+metadataのfull/definitionsを検証し、Unknownを含むfullもPausedで履歴/記憶を閲覧復元できる。会計guard解除前推論0、実績/hold非巻戻し、別installationはgrant=0 |
+| AC24 | R01 | 同turnでテーマ/所属/SOUL/予算変更を保留しても対象別revisionとFIFOで適用でき、同対象競合/失敗依存/同command再送/crash復旧を重複なしで扱う |
+| AC25 | R11 | 初期設定で全体予算日/月1組を確認するとapp/world制約を同額リンクで設定できる。高度独立後は差を表示し、無制限化/本人補充による全体解除なし |
+| AC26 | R05 | 当選予約時にsnapshot変化/保存失敗/不変条件違反を注入すると、それぞれ中断/StorageFatal/InvariantViolationとして扱い、再抽選や障害隠蔽なし |
