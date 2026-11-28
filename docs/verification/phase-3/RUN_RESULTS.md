@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## 永続接続保留とintent直前の再検証
+
+通信/HTTP拒否/資格情報echoの保留を、executionごとの重複しないeventとconnectionごとの単調revisionで保存する。migration24を追加し、旧1〜23は変更しない。通常prepare・予約・native intent commit・claimがactive保留と固定revisionを照合し、設定変更/停止/再起動では消さない。未完了native通信を復旧した場合も保留を作り、自動再送を止める。取消/permit失効はライフサイクル側の明示再開と区別し、機械的な接続障害へ変換しない。
+
+未実装hold読取/intent入口のE0599をRed確認。binding13・保留保存失敗のrollback unit1・gateway4が成功。保留INSERT失敗では今回のheader/回数・金銭・保留event・最終receiptまで全rollback、既存Hを保つ。追加復旧行列と通常workspace281 PASS / 8 ignored、doc test・全target Clippy（警告拒否）・文書90/境界/差分検査が成功。明示新ID/追加予約・費用承認による保留復旧は未接続で、製品UI/gatewayを有効化しない。
+
 ## 所有者からの承認経路選択
 
 共通gatewayのprepareはnativeの所有者/profile/connectionから最新の保存済み承認snapshotを読み、全bindingを改めて検証する。呼び出し側からURL/IP/承認revisionを受け取らず、実HTTP直前の再観測は維持する。新method未実装のE0599をRed確認後、gateway integration4（接続revision変更時の旧承認拒否を含む）・driver19・native全target Clippy（警告拒否）が成功。判断JSON parserをdriverから共通native moduleへ移した。新migration/依存なし。全体276件は直前head e2e4fa2の結果で、後続headのCIと区別する。

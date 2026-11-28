@@ -12,6 +12,7 @@ pub mod budget_overview;
 pub mod budget_periods;
 pub mod budget_timezone;
 pub mod catalog;
+pub mod connection_holds;
 pub mod credential_commands;
 mod credential_lease;
 pub mod credentials;

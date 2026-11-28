@@ -148,6 +148,7 @@ impl SqliteStore {
             include_str!("../migrations/0021_dispatch_attempts.sql"),
             include_str!("../migrations/0022_native_header_receipts.sql"),
             include_str!("../migrations/0023_native_final_receipts.sql"),
+            include_str!("../migrations/0024_connection_holds.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -492,6 +493,16 @@ impl SqliteStore {
         sqlx::query("UPDATE executions SET transport_status=CASE WHEN transport_status='NotSent' THEN 'CancelledBeforeSend' ELSE 'Interrupted' END, result_status=CASE WHEN result_status='Pending' THEN 'Missing' ELSE result_status END WHERE transport_status IN ('NotSent','SendIntentRecorded')")
             .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE executions SET result_status='Missing' WHERE result_status='Pending' AND transport_status='Responded' AND id IN (SELECT execution_id FROM native_dispatch_attempts)").execute(&mut *tx).await.map_err(storage)?;
+        let missing: Vec<String> = sqlx::query_scalar("SELECT b.execution_id FROM native_execution_bindings b JOIN executions e ON e.id=b.execution_id WHERE e.transport_status IN ('Interrupted','Responded') AND NOT EXISTS(SELECT 1 FROM native_final_receipts f WHERE f.execution_id=b.execution_id) ORDER BY b.execution_id")
+            .fetch_all(&mut *tx).await.map_err(storage)?;
+        for execution in missing {
+            Self::hold_connection_in(
+                &mut tx,
+                &execution,
+                crate::connection_holds::HoldReason::RecoveredUnknown,
+            )
+            .await?;
+        }
         sqlx::query("UPDATE checkpoint SET lifecycle=CASE WHEN opened_once=0 AND NOT EXISTS(SELECT 1 FROM executions) AND NOT EXISTS(SELECT 1 FROM simulation_turns) AND NOT EXISTS(SELECT 1 FROM pending_commands) THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1")
             .execute(&mut *tx)
             .await

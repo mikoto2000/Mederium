@@ -1,6 +1,178 @@
 include!("support/inference_fixture.rs");
 use mederium_desktop::response_contract::parse_chat_response;
 #[tokio::test]
+async fn recovering_unfinished_native_dispatch_holds_the_connection_only_once() {
+    let (store, world, profile_id, profile, _, route, activity) = binding_fixture().await;
+    let before = freeze(&store).await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let request = test_request();
+    let prepared = store
+        .prepare_inference(&request, &owner, &route, 100)
+        .await
+        .unwrap();
+    store
+        .reserve_prepared_inference(&prepared, 100)
+        .await
+        .unwrap();
+    store
+        .record_bound_send_intent(&prepared, 100)
+        .await
+        .unwrap();
+    store
+        .claim_bound_dispatch(&request.execution_id, &route, 100)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        store.recover().await.unwrap();
+        let hold = store
+            .connection_hold(&profile.connection_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(hold.revision, 1);
+        assert_eq!(hold.reason, "RecoveredUnknown");
+        assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 1));
+        assert!(matches!(
+            store
+                .prepare_approved_inference(&test_request(), &owner, 100)
+                .await,
+            Err(Error::GateClosed)
+        ));
+    }
+    for account in before.into_iter().skip(1) {
+        assert_eq!(
+            store.balance(&account.account_id).await.unwrap(),
+            (10, 0, 3)
+        );
+    }
+}
+#[tokio::test]
+async fn credential_preflight_failure_is_known_zero_but_keeps_a_durable_connection_hold() {
+    use mederium_desktop::transport::TransportFailure;
+    let (store, world, profile_id, profile, _, route, activity) = binding_fixture().await;
+    let before = freeze(&store).await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let request = test_request();
+    let prepared = store
+        .prepare_inference(&request, &owner, &route, 100)
+        .await
+        .unwrap();
+    store
+        .reserve_prepared_inference(&prepared, 100)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        store
+            .record_native_preflight_failure(&prepared, TransportFailure::CredentialUnavailable)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        store.cancel_bound_before_claim(&prepared).await,
+        Err(Error::Conflict)
+    );
+    let hold = store
+        .connection_hold(&profile.connection_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hold.revision, 1);
+    assert_eq!(hold.reason, "CredentialUnavailable");
+    assert_eq!(
+        store.record_bound_send_intent(&prepared, 100).await,
+        Err(Error::GateClosed)
+    );
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
+    assert_eq!(
+        store
+            .execution_money_total(&request.execution_id)
+            .await
+            .unwrap(),
+        Some(0)
+    );
+    for account in before {
+        assert_eq!(
+            store.balance(&account.account_id).await.unwrap(),
+            (10, 0, 0)
+        );
+    }
+}
+#[tokio::test]
+async fn transport_hold_survives_recovery_and_blocks_prepared_and_new_executions() {
+    use mederium_desktop::transport::{RequestEvidence, TransportError, TransportFailure};
+    let (store, world, profile_id, profile, _, route, _) = binding_fixture().await;
+    let before = freeze(&store).await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let first = test_request();
+    let next = test_request();
+    let prepared = store
+        .prepare_inference(&first, &owner, &route, 100)
+        .await
+        .unwrap();
+    let pending = store
+        .prepare_inference(&next, &owner, &route, 100)
+        .await
+        .unwrap();
+    store
+        .reserve_prepared_inference(&prepared, 100)
+        .await
+        .unwrap();
+    store
+        .record_bound_send_intent(&prepared, 100)
+        .await
+        .unwrap();
+    let claim = store
+        .claim_bound_dispatch(&first.execution_id, &route, 100)
+        .await
+        .unwrap();
+    let failure = TransportError {
+        kind: TransportFailure::Connect,
+        evidence: RequestEvidence::Unknown,
+    };
+    store.record_native_failure(&claim, &failure).await.unwrap();
+    let hold = store
+        .connection_hold(&profile.connection_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(hold.active);
+    assert_eq!(hold.revision, 1);
+    store.record_native_failure(&claim, &failure).await.unwrap();
+    store.recover().await.unwrap();
+    assert_eq!(
+        store
+            .connection_hold(&profile.connection_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .revision,
+        1
+    );
+    assert!(matches!(
+        store.prepare_approved_inference(&next, &owner, 100).await,
+        Err(Error::GateClosed)
+    ));
+    assert_eq!(
+        store.reserve_prepared_inference(&pending, 100).await,
+        Err(Error::GateClosed)
+    );
+    for account in before.into_iter().skip(1) {
+        assert_eq!(
+            store.balance(&account.account_id).await.unwrap(),
+            (10, 0, 3)
+        );
+    }
+}
+#[tokio::test]
 async fn profile_or_tariff_change_makes_the_whole_reservation_stale() {
     let (store, world, profile_id, _, mut setting, route, activity) = binding_fixture().await;
     let owner = InferenceOwner::ConnectionTest {

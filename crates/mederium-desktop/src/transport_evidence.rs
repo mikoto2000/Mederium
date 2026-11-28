@@ -1,5 +1,6 @@
 //! Verified HTTP progress facts. Never persist raw headers, bodies or keys.
 use crate::{
+    connection_holds::HoldReason,
     inference_binding::{DispatchClaim, PreparedInference},
     response_contract::{ParsedResponse, ResultFailure, UsageEvidence},
     storage::SqliteStore,
@@ -122,6 +123,11 @@ impl SqliteStore {
         let pricing = Self::frozen_execution_pricing_in(&mut tx, execution).await?;
         Self::record_inference_evidence_in(&mut tx, execution, 1, response, pricing, true).await?;
         if !replayed {
+            if response.result == Err(ResultFailure::HttpStatus) {
+                Self::hold_connection_in(&mut tx, execution, HoldReason::ProviderRejected).await?;
+            } else if response.result == Err(ResultFailure::CredentialEcho) {
+                Self::hold_connection_in(&mut tx, execution, HoldReason::SecurityRejected).await?;
+            }
             write_final_in(&mut tx, execution, &fact).await?;
         }
         tx.commit().await.map_err(storage)
@@ -132,14 +138,32 @@ impl SqliteStore {
         &self,
         prepared: &PreparedInference,
     ) -> Result<(), Error> {
+        self.cancel_bound_before_claim_inner(prepared, None).await
+    }
+    pub async fn record_native_preflight_failure(
+        &self,
+        prepared: &PreparedInference,
+        kind: TransportFailure,
+    ) -> Result<(), Error> {
+        self.cancel_bound_before_claim_inner(prepared, HoldReason::for_transport(kind))
+            .await
+    }
+    async fn cancel_bound_before_claim_inner(
+        &self,
+        prepared: &PreparedInference,
+        reason: Option<HoldReason>,
+    ) -> Result<(), Error> {
         let execution = prepared.execution_id();
-        let fact = r#"{"kind":"BeforeClaim","evidence":"NotDispatched"}"#;
+        let fact = match &reason {
+            None => r#"{"kind":"BeforeClaim","evidence":"NotDispatched"}"#.to_owned(),
+            Some(reason) => serde_json::json!({"kind":"BeforeClaim","evidence":"NotDispatched","hold":reason.name()}).to_string(),
+        };
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        if prior_final_in(&mut tx, execution, fact).await? {
+        if prior_final_in(&mut tx, execution, &fact).await? {
             tx.commit().await.map_err(storage)?;
             return Ok(());
         }
@@ -154,7 +178,10 @@ impl SqliteStore {
             return Err(Error::Conflict);
         }
         zero_unsent_in(&mut tx, execution).await?;
-        write_final_in(&mut tx, execution, fact).await?;
+        if let Some(reason) = reason {
+            Self::hold_connection_in(&mut tx, execution, reason).await?;
+        }
+        write_final_in(&mut tx, execution, &fact).await?;
         tx.commit().await.map_err(storage)
     }
     pub async fn record_native_failure(
@@ -209,6 +236,10 @@ impl SqliteStore {
             };
             Self::record_inference_evidence_in(&mut tx, execution, 1, &response, pricing, known)
                 .await?;
+        }
+        let reason = HoldReason::for_transport(error.kind);
+        if let Some(reason) = reason {
+            Self::hold_connection_in(&mut tx, execution, reason).await?;
         }
         write_final_in(&mut tx, execution, &fact).await?;
         tx.commit().await.map_err(storage)

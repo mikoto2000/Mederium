@@ -58,6 +58,8 @@ struct BindingSnapshot {
     consent_revision: i64,
     credential_revision: Option<i64>,
     validated_at_ms: i64,
+    #[serde(default)]
+    connection_hold_revision: i64,
 }
 /// The only constructor reads native state. No Serialize/Debug/Clone and no
 /// public account/price/owner setters or client supplied reservation targets.
@@ -287,10 +289,13 @@ async fn check_frozen_facts_in(
         .map_err(storage)?;
     let profile = profile_in(tx, &frozen.profile.id).await?;
     let connection = connection_in(tx, &profile.connection_id).await?;
+    let connection_hold_revision =
+        SqliteStore::connection_hold_revision_in(tx, &connection.id).await?;
     let contract=sqlx::query("SELECT revision,spec_json FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1").bind(&profile.id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::StaleBudgetSnapshot)?;
     let current_spec: ModelContractDto =
         serde_json::from_str(&contract.get::<String, _>(1)).map_err(|_| Error::Storage)?;
-    if resolved.profile_id != frozen.profile.id
+    if connection_hold_revision != frozen.connection_hold_revision
+        || resolved.profile_id != frozen.profile.id
         || resolved.world_id != frozen.world_id
         || resolved.agent_revision != frozen.agent_revision
         || world_revision != Some(frozen.world_revision)
@@ -314,6 +319,24 @@ async fn check_frozen_facts_in(
     Ok(resolved)
 }
 impl SqliteStore {
+    pub async fn record_bound_send_intent(
+        &self,
+        prepared: &PreparedInference,
+        now_ms: i64,
+    ) -> Result<(), Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        check_frozen_facts_in(&mut tx, &prepared.snapshot, now_ms).await?;
+        let updated = sqlx::query("UPDATE executions SET transport_status='SendIntentRecorded' WHERE id=? AND transport_status='NotSent' AND EXISTS(SELECT 1 FROM native_execution_bindings b WHERE b.execution_id=executions.id)")
+            .bind(prepared.execution_id()).execute(&mut *tx).await.map_err(storage)?;
+        if updated.rows_affected() != 1 {
+            return Err(Error::AlreadySent);
+        }
+        tx.commit().await.map_err(storage)
+    }
     pub async fn claim_bound_dispatch(
         &self,
         execution: &str,
@@ -420,6 +443,8 @@ impl SqliteStore {
             return Err(Error::GateClosed);
         }
         let credential_revision = credential_revision_in(&mut tx, &connection).await?;
+        let connection_hold_revision =
+            Self::connection_hold_revision_in(&mut tx, &connection.id).await?;
         let body = payload(request, &loaded.contract)?;
         let estimate = loaded.contract.estimate(body.len(), request.max_output)?;
         let accounts =
@@ -452,6 +477,7 @@ impl SqliteStore {
             consent_revision,
             credential_revision,
             validated_at_ms: now_ms,
+            connection_hold_revision,
         };
         tx.commit().await.map_err(storage)?;
         let approval = self

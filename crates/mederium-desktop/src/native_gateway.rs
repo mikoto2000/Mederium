@@ -122,7 +122,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
                 return Err(GatewayFailure::Invalidated);
             }
             self.store
-                .record_send_intent(prepared.execution_id())
+                .record_bound_send_intent(&prepared, (self.now_ms)()?)
                 .await?;
             let claim = self
                 .store
@@ -134,7 +134,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         let (transport, claim) = match before_claim {
             Ok(ready) => ready,
             Err(failure) => {
-                self.store.cancel_bound_before_claim(&prepared).await?;
+                if let GatewayFailure::Transport(kind) = failure {
+                    self.store
+                        .record_native_preflight_failure(&prepared, kind)
+                        .await?;
+                } else {
+                    self.store.cancel_bound_before_claim(&prepared).await?;
+                }
                 return Err(failure);
             }
         };
