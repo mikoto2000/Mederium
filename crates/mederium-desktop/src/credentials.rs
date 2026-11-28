@@ -4,6 +4,17 @@ use zeroize::Zeroizing;
 /// Set/delete only. No Serialize, Debug, return-secret or plaintext fallback.
 pub struct CredentialVault;
 impl CredentialVault {
+    pub(crate) fn read_for_dispatch(
+        &self,
+        connection: &str,
+        generation: i64,
+    ) -> Result<Zeroizing<String>, Error> {
+        ConnectionId::parse(connection)?;
+        if generation <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        native_read(connection, generation)
+    }
     pub fn set(
         &self,
         connection: &str,
@@ -51,6 +62,14 @@ fn entry(connection: &str, revision: i64) -> Result<keyring_core::Entry, Error> 
         connection,
         &modifiers,
     ))
+}
+#[cfg(windows)]
+fn native_read(connection: &str, generation: i64) -> Result<Zeroizing<String>, Error> {
+    os_result(entry(connection, generation)?.get_password()).map(Zeroizing::new)
+}
+#[cfg(not(windows))]
+fn native_read(_: &str, _: i64) -> Result<Zeroizing<String>, Error> {
+    Err(Error::CredentialUnavailable)
 }
 #[cfg(windows)]
 fn native_set(connection: &str, revision: i64, secret: &str) -> Result<(), Error> {

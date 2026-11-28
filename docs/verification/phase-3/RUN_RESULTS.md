@@ -1,5 +1,17 @@
 # Phase 3 実行記録（作業中）
 
+## private credential leaseとechoの独立会計
+
+R03/R07/C16: private leaseの先行3 testsで2失敗をRed確認し、OS readerをnative crate内に限定して接続した。接続先config/credential revision・Stored状態・auth・正規化URLをOS読取前後で照合し、leaseは承認経路全体/consent revisionへ結び付ける。secret型にSerialize/Debug/Cloneを付けず、HTTPにはSensitiveなAuthorization headerだけを作る。公開IPC getterは追加しない。非simulationの接続テストを含むNotSent/SendIntentRecorded中のキー変更も拒否する。
+
+送信JSON中の既知キーは接続前に拒否。応答のliteral/JSON escape/判断JSONを含む多段decodeを検出し、本文を消去して公開しない。通常のJSON検証に加え、JSONを含むstringは有限4段まで検査する。二段目のreasonでキーが現れる失敗をRed確認し修正した。echo拒否でも検証済みusageとHTTP statusは別に保持し、transport responseのinto_contractでCredentialEcho/HttpStatusと安全な数量だけを渡す。raw body/error/headerを会計/ドメイン/UIへ保存・返却しない。入力echoはInputCredentialEchoとし、HTTPを実行しない。
+
+追加9 tests（private lease4・metadata読取/接続テスト排他2・HTTP wire/入力拒否/status独立3）を含め、通常workspace225 PASS / 4 ignored、doc test・全target Clippy・format・文書/境界/PR差分検査が成功。loopback wireは架空キーのliteral/Unicode escape/内側の判断JSONを使い、本文拒否後も総token2を保持した。
+
+Windowsの明示dummy検証は`cargo test -p mederium-desktop --lib windows_dummy --locked --quiet -- --ignored --test-threads=1`で2 PASS。新規ランダムUUIDの自分のentryだけを使い、Local保存属性と保存/読取/置換/削除・metadataからの非露出を確認し、終了時削除した。既存利用者entryの列挙/読取・実APIキー・実LLM・LAN送信は行わない。OS dummyを通常testへ含めない。
+
+これはnative経路の検証。製品のset/delete IPC/driver/UI、release実WebView、OS network/approval再検証、profile/price/用途/実行bindingは未接続。HTTP開始後のtimeout/cancel等でも取得済み通信根拠を共通gatewayへ渡す統合を残し、G1/G3とPlayable Alphaの完成を主張しない。先行head `bf64c806ce34d39b7dc4def641d87f79c2558b5d`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46164202259)・[文書/Windows検証CI](https://github.com/mikoto2000/Mederium/actions/runs/46164202200)は全成功。
+
 ## 資格情報操作の秘密を持たないreceipt
 
 R03/R07/C16: 5先行testsの全失敗をRed確認後、追加migration17にcredential state/operationのmetadataだけを保存する経路を追加。secret本体/そのhash/長さは保存しない。Stopped/Paused・intentfalse・未完了turn0と接続先/資格情報revisionを確認し、新しいOS slot世代を割り当て、Indeterminate/Preparedを先にcommitする。OS保存とDB更新の途中で落ちても利用を許可しない。準備/失敗中の同IDでOS操作を自動再実行せず、明示的な新ID/新世代で復旧する。適用済み同IDに別secretが届いても比較/hash化/書き直しをせず、入力は公開wrapperのZeroizingで破棄する。

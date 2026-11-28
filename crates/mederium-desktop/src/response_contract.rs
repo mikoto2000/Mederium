@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResultFailure {
+    CredentialEcho,
+    HttpStatus,
     Malformed,
     Truncated,
     ToolRequested,

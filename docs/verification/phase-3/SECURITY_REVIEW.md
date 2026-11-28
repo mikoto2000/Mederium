@@ -1,8 +1,10 @@
 # Phase 3 セキュリティ自己レビュー（作業中）
 
-実LLM・実キー保管・Paid送信は未解放。Phase 2のWindows x64固定mock連続運転だけを引き継ぐ。G1/G3の完成や外部レビュー承認を主張しない。通常テストはFake/一時SQLite/IANA変換のみで、旧LAN試験の許可・期限・残回数を再利用しない。
+実LLM・利用者キーの製品操作・Paid送信は未解放。Phase 2のWindows x64固定mock連続運転だけを引き継ぐ。G1/G3の完成や外部レビュー承認を主張しない。通常テストはFake/一時SQLite/IANA変換/loopbackの架空HTTPを使い、旧LAN試験の許可・期限・残回数を再利用しない。実OS dummyは新規UUIDの自分のentryだけを別途検証し、通常testへ含めない。
 
 ## 予算の純粋計算
+
+private readerはnative crate内だけで、config/credential revision・URL/auth/Stored状態を照合し、Sensitive headerだけを作るleaseを返す。Serialize/Debug/CloneやIPC getterはない。literal/JSON escape/内側の判断JSONのechoを有限検査し、入力なら接続前拒否、応答なら本文を消去して数量/statusを独立保全する。OS dummy2 tests、Fake/native/loopback回帰を確認した。製品のIPC/driverへの接続・実WebView・最終dispatch permit・timeout/cancelの通信根拠保存は未完了でG1/G3を開放しない。
 
 資格情報操作はsecret/secret hashを持たない専用receiptとし、管理queueのChangeへsecretを入れない。OS操作前にdisabled/Preparedをcommitし、未確定操作の同IDを自動再実行しない。適用済み同IDでsecretを比較/上書きしない。actor停止条件/metadata CAS/新slot世代/process内直列化を使い、URL/auth等のconfig版変更をRequiresRebindとする。旧OS entryは新binding commitまで保持し、cleanupの未完了を先に記録して隠さない。旧secretへの自動fallback・平文永続化・UI返却経路はない。Fakeのみ10 testsとschema6→17を検証し、実OS/reader/lease/実WebView/IPCへの接続は未完了なのでG1を開放しない。
 

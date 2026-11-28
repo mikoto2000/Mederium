@@ -1,5 +1,8 @@
 //! Credential operation metadata only. Secrets never enter a durable command.
-use crate::{credentials::CredentialVault, storage::SqliteStore};
+use crate::{
+    credential_lease::CredentialLease, credentials::CredentialVault, route_policy::RouteSnapshot,
+    storage::SqliteStore,
+};
 use mederium_domain::{configuration::ConnectionId, Error};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -21,6 +24,14 @@ pub struct CredentialMutation {
     pub connection_revision: i64,
     pub credential_revision: i64,
 }
+/// Frozen native metadata only, never a secret-bearing prompt or UI response.
+#[derive(Clone, Debug)]
+pub struct DispatchCredentialRef {
+    pub connection_id: String,
+    pub connection_revision: i64,
+    pub credential_revision: i64,
+    pub consent_revision: i64,
+}
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CredentialReceipt {
@@ -38,10 +49,14 @@ pub struct CredentialState {
 }
 
 trait CredentialBackend {
+    fn read(&self, connection: &str, generation: i64) -> Result<Zeroizing<String>, Error>;
     fn store(&self, connection: &str, generation: i64, secret: &str) -> Result<(), Error>;
     fn delete(&self, connection: &str, generation: i64) -> Result<(), Error>;
 }
 impl CredentialBackend for CredentialVault {
+    fn read(&self, connection: &str, generation: i64) -> Result<Zeroizing<String>, Error> {
+        self.read_for_dispatch(connection, generation)
+    }
     fn store(&self, connection: &str, generation: i64, secret: &str) -> Result<(), Error> {
         self.set(connection, generation, Zeroizing::new(secret.into()))
     }
@@ -50,6 +65,56 @@ impl CredentialBackend for CredentialVault {
     }
 }
 impl SqliteStore {
+    pub(crate) async fn dispatch_credential(
+        &self,
+        reference: &DispatchCredentialRef,
+        route: &RouteSnapshot,
+    ) -> Result<CredentialLease, Error> {
+        self.lease_with(reference, route, &CredentialVault).await
+    }
+    async fn lease_with<B: CredentialBackend>(
+        &self,
+        reference: &DispatchCredentialRef,
+        route: &RouteSnapshot,
+        backend: &B,
+    ) -> Result<CredentialLease, Error> {
+        ConnectionId::parse(&reference.connection_id)?;
+        if reference.connection_revision <= 0
+            || reference.credential_revision <= 0
+            || reference.consent_revision <= 0
+        {
+            return Err(Error::InvalidInput);
+        }
+        let _operation = CREDENTIAL_OPERATIONS.lock().await;
+        let row=sqlx::query("SELECT c.revision,json_extract(c.data,'$.url'),json_extract(c.data,'$.authMode'),s.config_revision,s.revision,s.generation,s.state FROM connections c JOIN credential_states s ON s.connection_id=c.id WHERE c.id=?")
+            .bind(&reference.connection_id).fetch_optional(&self.pool).await.map_err(storage)?.ok_or(Error::CredentialUnavailable)?;
+        if row.get::<i64, _>(0) != reference.connection_revision
+            || row.get::<i64, _>(3) != reference.connection_revision
+            || row.get::<i64, _>(4) != reference.credential_revision
+        {
+            return Err(Error::Conflict);
+        }
+        if row.get::<String, _>(1) != route.base_url() || row.get::<String, _>(2) != "bearer" {
+            return Err(Error::GateClosed);
+        }
+        if row.get::<String, _>(6) != "Stored" {
+            return Err(Error::CredentialUnavailable);
+        }
+        let generation: Option<i64> = row.get(5);
+        let secret = backend.read(
+            &reference.connection_id,
+            generation.ok_or(Error::CredentialUnavailable)?,
+        )?;
+        // Config edits are actor-serialized. Recheck after the OS call as a
+        // defensive CAS for independent native storage users as well.
+        let unchanged:i64=sqlx::query_scalar("SELECT count(*) FROM connections c JOIN credential_states s ON s.connection_id=c.id WHERE c.id=? AND c.revision=? AND s.config_revision=? AND s.revision=? AND s.generation=? AND s.state='Stored'")
+            .bind(&reference.connection_id).bind(reference.connection_revision).bind(reference.connection_revision)
+            .bind(reference.credential_revision).bind(generation).fetch_one(&self.pool).await.map_err(storage)?;
+        if unchanged != 1 {
+            return Err(Error::Conflict);
+        }
+        CredentialLease::new(secret, route.clone(), reference.consent_revision)
+    }
     pub async fn store_credential(
         &self,
         command: &CredentialMutation,
@@ -107,6 +172,11 @@ impl SqliteStore {
             };
         }
         Self::ensure_budget_stopped_in(&mut tx).await?;
+        let active:i64=sqlx::query_scalar("SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')")
+            .fetch_one(&mut *tx).await.map_err(storage)?;
+        if active != 0 {
+            return Err(Error::Conflict);
+        }
         let connection: Option<(i64, String)> = sqlx::query_as(
             "SELECT revision,json_extract(data,'$.authMode') FROM connections WHERE id=?",
         )
@@ -276,6 +346,7 @@ mod tests {
     #[derive(Default)]
     struct Contents {
         writes: usize,
+        reads: usize,
         fail: bool,
         fail_delete: bool,
         keys: BTreeMap<(String, i64), Zeroizing<String>>,
@@ -283,6 +354,14 @@ mod tests {
     #[derive(Default)]
     struct Fake(Mutex<Contents>);
     impl CredentialBackend for Fake {
+        fn read(&self, c: &str, g: i64) -> Result<Zeroizing<String>, Error> {
+            let mut data = self.0.lock().unwrap();
+            data.reads += 1;
+            data.keys
+                .get(&(c.into(), g))
+                .map(|value| Zeroizing::new(value.to_string()))
+                .ok_or(Error::CredentialUnavailable)
+        }
         fn store(&self, c: &str, g: i64, s: &str) -> Result<(), Error> {
             let mut data = self.0.lock().unwrap();
             data.writes += 1;
@@ -540,6 +619,9 @@ mod tests {
             entered: tokio::sync::Notify,
         }
         impl CredentialBackend for Delayed {
+            fn read(&self, c: &str, g: i64) -> Result<Zeroizing<String>, Error> {
+                self.base.read(c, g)
+            }
             fn store(&self, c: &str, g: i64, s: &str) -> Result<(), Error> {
                 if g == 1 {
                     self.entered.notify_one();
@@ -638,5 +720,124 @@ mod tests {
         assert_eq!(view.state, "Empty");
         assert!(!view.cleanup_pending);
         assert!(b.0.lock().unwrap().keys.is_empty());
+    }
+
+    #[tokio::test]
+    async fn private_lease_checks_metadata_and_url_before_reading_the_os() {
+        let (s, c, b) = fixture().await;
+        s.mutate_credential(&c, Some("DUMMY-ONE"), &b)
+            .await
+            .unwrap();
+        let r = RouteSnapshot::new(
+            "https://api.example/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "fixture",
+            None,
+        )
+        .unwrap();
+        let reference = DispatchCredentialRef {
+            connection_id: c.connection_id.clone(),
+            connection_revision: 1,
+            credential_revision: 1,
+            consent_revision: 3,
+        };
+        let lease = s
+            .lease_with(&reference, &r, &b)
+            .await
+            .unwrap_or_else(|_| panic!("fixture lease rejected"));
+        assert!(lease.authorization(&r, 3).unwrap().is_sensitive());
+        assert_eq!(b.0.lock().unwrap().reads, 1);
+        let wrong = RouteSnapshot::new(
+            "https://api.example/v2",
+            &["8.8.8.8:443".parse().unwrap()],
+            "fixture",
+            None,
+        )
+        .unwrap();
+        assert!(s.lease_with(&reference, &wrong, &b).await.is_err());
+        let mut stale = reference.clone();
+        stale.credential_revision = 2;
+        assert!(s.lease_with(&stale, &r, &b).await.is_err());
+        assert_eq!(b.0.lock().unwrap().reads, 1);
+    }
+
+    #[tokio::test]
+    async fn non_simulation_inflight_execution_blocks_key_mutation() {
+        let (s, c, b) = fixture().await;
+        sqlx::query("INSERT INTO executions(id,transport_status) VALUES('connection-test','SendIntentRecorded')").execute(&s.pool).await.unwrap();
+        assert_eq!(
+            s.mutate_credential(&c, Some("DUMMY-ONE"), &b).await.err(),
+            Some(Error::Conflict)
+        );
+        assert_eq!(b.0.lock().unwrap().writes, 0);
+        sqlx::query("UPDATE executions SET transport_status='Interrupted'")
+            .execute(&s.pool)
+            .await
+            .unwrap();
+        assert!(s.mutate_credential(&c, Some("DUMMY-ONE"), &b).await.is_ok());
+    }
+
+    #[tokio::test]
+    #[cfg(windows)]
+    #[ignore = "Own random UUID dummy only; explicit OS credential validation"]
+    async fn windows_dummy_credential_metadata_and_private_lease() {
+        let (s, c, _) = fixture().await;
+        struct Cleanup(String);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                for generation in [1, 2] {
+                    let _ = CredentialVault.delete(&self.0, generation);
+                }
+            }
+        }
+        let _cleanup = Cleanup(c.connection_id.clone());
+        const DUMMY: &str = "MEDERIUM-PRODUCT-DUMMY-NOT-A-REAL-API-KEY";
+        s.store_credential(&c, Zeroizing::new(DUMMY.into()))
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            "https://api.example/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "fixture-no-network",
+            None,
+        )
+        .unwrap();
+        let reference = DispatchCredentialRef {
+            connection_id: c.connection_id.clone(),
+            connection_revision: 1,
+            credential_revision: 1,
+            consent_revision: 1,
+        };
+        let lease = s
+            .dispatch_credential(&reference, &route)
+            .await
+            .unwrap_or_else(|_| panic!("dummy OS lease failed"));
+        let header = lease.authorization(&route, 1).unwrap();
+        assert!(header.is_sensitive());
+        assert!(header.as_bytes() == format!("Bearer {DUMMY}").as_bytes());
+        assert!(
+            !serde_json::to_string(&s.credential_state(&c.connection_id).await.unwrap())
+                .unwrap()
+                .contains(DUMMY)
+        );
+        drop(header);
+        drop(lease);
+        s.store_credential(
+            &next(&c, 1),
+            Zeroizing::new("MEDERIUM-PRODUCT-SECOND-DUMMY-NOT-A-KEY".into()),
+        )
+        .await
+        .unwrap();
+        assert!(s.dispatch_credential(&reference, &route).await.is_err());
+        s.remove_credential(&next(&c, 2)).await.unwrap();
+        assert_eq!(
+            s.credential_state(&c.connection_id).await.unwrap().state,
+            "Empty"
+        );
+        let updated = DispatchCredentialRef {
+            credential_revision: 3,
+            ..reference
+        };
+        assert!(s.dispatch_credential(&updated, &route).await.is_err());
     }
 }
