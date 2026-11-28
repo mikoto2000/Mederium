@@ -158,83 +158,24 @@ impl SqliteStore {
         }
         tx.commit().await.map_err(|_| Error::Storage)
     }
-    pub async fn save_world_dto(&self, mut value: WorldDto) -> Result<(), Error> {
-        value.id = identifier(&value.id)?;
-        let world = World {
-            id: WorldId::parse(&value.id)?,
-            definition: definition(&value.name, &value.markdown, value.revision),
-            interval_seconds: value.interval_seconds,
-            memory_turns: value.memory_turns,
-            compression_percent: value.compression_percent,
-        };
-        mederium_engine::save_world(self, &world).await
+    pub async fn save_world_dto(&self, value: WorldDto) -> Result<(), Error> {
+        let value = normalize_world(value)?;
+        self.save_record(Table::World, &value).await
     }
-    pub async fn save_place_dto(&self, mut value: PlaceDto) -> Result<(), Error> {
-        value.id = identifier(&value.id)?;
-        let place = Place {
-            id: PlaceId::parse(&value.id)?,
-            world_id: WorldId::parse(&value.world_id)?,
-            definition: definition(&value.name, &value.markdown, value.revision),
-        };
-        place.definition.validate()?;
-        mederium_engine::ConfigurationStore::save_place(self, &place).await
+    pub async fn save_place_dto(&self, value: PlaceDto) -> Result<(), Error> {
+        let value = normalize_place(value)?;
+        self.save_record(Table::Place, &value).await
     }
-    pub async fn save_agent_dto(&self, mut value: AgentDto) -> Result<(), Error> {
-        value.id = identifier(&value.id)?;
-        let agent = Agent {
-            id: AgentId::parse(&value.id)?,
-            world_id: WorldId::parse(&value.world_id)?,
-            definition: definition(&value.name, &value.markdown, value.revision),
-            model_profile_id: value
-                .model_profile_id
-                .as_deref()
-                .map(ModelProfileId::parse)
-                .transpose()?,
-        };
-        agent.definition.validate()?;
-        mederium_engine::ConfigurationStore::save_agent(self, &agent).await
+    pub async fn save_agent_dto(&self, value: AgentDto) -> Result<(), Error> {
+        let value = normalize_agent(value)?;
+        self.save_record(Table::Agent, &value).await
     }
-    pub async fn save_connection(&self, mut value: ConnectionDto) -> Result<(), Error> {
-        value.id = identifier(&value.id)?;
-        ConnectionId::parse(&value.id)?;
-        definition(&value.name, "", value.revision).validate()?;
-        let url = url::Url::parse(&value.url).map_err(|_| Error::InvalidInput)?;
-        if !matches!(url.scheme(), "http" | "https")
-            || url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || !matches!(value.auth_mode.as_str(), "none" | "bearer")
-        {
-            return Err(Error::InvalidInput);
-        }
-        value.url = url.to_string().trim_end_matches('/').into();
+    pub async fn save_connection(&self, value: ConnectionDto) -> Result<(), Error> {
+        let value = normalize_connection(value)?;
         self.save_record(Table::Connection, &value).await
     }
-    pub async fn save_profile(&self, mut value: ProfileDto) -> Result<(), Error> {
-        value.id = identifier(&value.id)?;
-        ModelProfileId::parse(&value.id)?;
-        ConnectionId::parse(&value.connection_id)?;
-        if value.model_id.trim().is_empty()
-            || value.model_id.len() > 200
-            || value.context_limit == 0
-            || value.max_output == 0
-            || value.max_output >= value.context_limit
-            || value.source.trim().is_empty()
-            || value.source.len() > 1000
-            || value.confirmed_at.len() > 40
-            || !matches!(
-                value.billing_class.as_str(),
-                "Paid" | "VerifiedNoCharge" | "Unknown"
-            )
-            || !matches!(
-                value.verification.as_str(),
-                "Manual" | "Unknown" | "DocVerified"
-            )
-        {
-            return Err(Error::InvalidInput);
-        }
+    pub async fn save_profile(&self, value: ProfileDto) -> Result<(), Error> {
+        let value = normalize_profile(value)?;
         self.save_record(Table::Profile, &value).await
     }
     async fn save_record<T: Serialize>(&self, table: Table, value: &T) -> Result<(), Error> {
@@ -246,6 +187,91 @@ impl SqliteStore {
         write_record(&mut tx, table, value).await?;
         tx.commit().await.map_err(|_| Error::Storage)
     }
+}
+
+pub(crate) fn normalize_world(mut value: WorldDto) -> Result<WorldDto, Error> {
+    value.id = identifier(&value.id)?;
+    let world = World {
+        id: WorldId::parse(&value.id)?,
+        definition: definition(&value.name, &value.markdown, value.revision),
+        interval_seconds: value.interval_seconds,
+        memory_turns: value.memory_turns,
+        compression_percent: value.compression_percent,
+    };
+    world.validate()?;
+    Ok(value)
+}
+
+pub(crate) fn normalize_place(mut value: PlaceDto) -> Result<PlaceDto, Error> {
+    value.id = identifier(&value.id)?;
+    let place = Place {
+        id: PlaceId::parse(&value.id)?,
+        world_id: WorldId::parse(&value.world_id)?,
+        definition: definition(&value.name, &value.markdown, value.revision),
+    };
+    place.definition.validate()?;
+    Ok(value)
+}
+
+pub(crate) fn normalize_agent(mut value: AgentDto) -> Result<AgentDto, Error> {
+    value.id = identifier(&value.id)?;
+    let agent = Agent {
+        id: AgentId::parse(&value.id)?,
+        world_id: WorldId::parse(&value.world_id)?,
+        definition: definition(&value.name, &value.markdown, value.revision),
+        model_profile_id: value
+            .model_profile_id
+            .as_deref()
+            .map(ModelProfileId::parse)
+            .transpose()?,
+    };
+    agent.definition.validate()?;
+    Ok(value)
+}
+
+pub(crate) fn normalize_connection(mut value: ConnectionDto) -> Result<ConnectionDto, Error> {
+    value.id = identifier(&value.id)?;
+    ConnectionId::parse(&value.id)?;
+    definition(&value.name, "", value.revision).validate()?;
+    let url = url::Url::parse(&value.url).map_err(|_| Error::InvalidInput)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !matches!(value.auth_mode.as_str(), "none" | "bearer")
+    {
+        return Err(Error::InvalidInput);
+    }
+    value.url = url.to_string().trim_end_matches('/').into();
+    Ok(value)
+}
+
+pub(crate) fn normalize_profile(mut value: ProfileDto) -> Result<ProfileDto, Error> {
+    value.id = identifier(&value.id)?;
+    ModelProfileId::parse(&value.id)?;
+    ConnectionId::parse(&value.connection_id)?;
+    if value.model_id.trim().is_empty()
+        || value.model_id.len() > 200
+        || value.context_limit == 0
+        || value.max_output == 0
+        || value.max_output >= value.context_limit
+        || value.source.trim().is_empty()
+        || value.source.len() > 1000
+        || value.confirmed_at.len() > 40
+        || !matches!(
+            value.billing_class.as_str(),
+            "Paid" | "VerifiedNoCharge" | "Unknown"
+        )
+        || !matches!(
+            value.verification.as_str(),
+            "Manual" | "Unknown" | "DocVerified"
+        )
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(value)
 }
 
 fn identifier(value: &str) -> Result<String, Error> {
@@ -277,17 +303,34 @@ async fn read_rows<T: DeserializeOwned>(
         .collect()
 }
 #[derive(Clone, Copy)]
-enum Table {
+pub(crate) enum Table {
     World,
     Place,
     Agent,
     Connection,
     Profile,
 }
-async fn write_record<T: Serialize>(
+pub(crate) async fn write_record<T: Serialize>(
     tx: &mut Transaction<'_, Sqlite>,
     table: Table,
     value: &T,
+) -> Result<(), Error> {
+    let revision = serde_json::to_value(value).map_err(|_| Error::InvalidInput)?["revision"]
+        .as_i64()
+        .ok_or(Error::InvalidInput)?;
+    write_record_at(
+        tx,
+        table,
+        value,
+        revision.checked_add(1).ok_or(Error::Overflow)?,
+    )
+    .await
+}
+pub(crate) async fn write_record_at<T: Serialize>(
+    tx: &mut Transaction<'_, Sqlite>,
+    table: Table,
+    value: &T,
+    next: i64,
 ) -> Result<(), Error> {
     let mut json = serde_json::to_value(value).map_err(|_| Error::InvalidInput)?;
     let id = json["id"].as_str().ok_or(Error::InvalidInput)?.to_string();
@@ -295,7 +338,9 @@ async fn write_record<T: Serialize>(
     if revision < 0 {
         return Err(Error::InvalidInput);
     }
-    let next = revision.checked_add(1).ok_or(Error::Overflow)?;
+    if next <= revision {
+        return Err(Error::Conflict);
+    }
     json["revision"] = next.into();
     let data = serde_json::to_string(&json).map_err(|_| Error::InvalidInput)?;
     let world = json["worldId"].as_str().unwrap_or("");

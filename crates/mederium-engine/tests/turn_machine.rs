@@ -1,0 +1,162 @@
+use mederium_domain::Error;
+use mederium_engine::turn::{AgentInput, Decision, Experience, Outcome, TurnMachine, TurnSnapshot};
+
+fn snapshot() -> TurnSnapshot {
+    TurnSnapshot {
+        world: "world".into(),
+        place: "place".into(),
+        agents: vec![
+            AgentInput {
+                id: "a".into(),
+                name: "Alice".into(),
+                soul: "ALICE-PRIVATE".into(),
+                energy: 100,
+                can_decide: true,
+                can_speak: true,
+                experiences: vec![Experience::Public("Alice heard this".into())],
+            },
+            AgentInput {
+                id: "b".into(),
+                name: "Bob".into(),
+                soul: "BOB-PRIVATE".into(),
+                energy: 100,
+                can_decide: true,
+                can_speak: true,
+                experiences: vec![Experience::Public("Bob was here earlier".into())],
+            },
+        ],
+    }
+}
+fn yes(reason: &str) -> Decision {
+    Decision {
+        wants: true,
+        desire: 50,
+        reason: reason.into(),
+    }
+}
+
+#[test]
+fn contexts_are_frozen_and_contain_only_the_owners_experience() {
+    let mut source = snapshot();
+    let machine = TurnMachine::new(source.clone(), &[0, 0]).unwrap();
+    source.world = "later edit".into();
+    let contexts = machine.decision_contexts();
+    assert_eq!(contexts.len(), 2);
+    let a = &contexts[0];
+    assert_eq!(a.world, "world");
+    assert_eq!(a.names, vec!["Alice", "Bob"]);
+    let a_text = format!("{a:?}");
+    assert!(a_text.contains("ALICE-PRIVATE"));
+    assert!(a_text.contains("Alice heard this"));
+    assert!(!a_text.contains("BOB-PRIVATE"));
+    assert!(!a_text.contains("Bob was here earlier"));
+    assert!(!a_text.contains("later edit"));
+}
+
+#[test]
+fn response_order_does_not_change_weighted_selection_and_only_one_generation_is_allowed() {
+    let run = |reverse: bool| {
+        let mut m = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+        let order = if reverse { ["b", "a"] } else { ["a", "b"] };
+        for id in order {
+            m.record_decision(id, Ok(yes(id)), 90, true).unwrap();
+        }
+        assert_eq!(m.total_weight().unwrap(), 9000);
+        m.arbitrate(0).unwrap();
+        let ctx = m.take_utterance().unwrap().unwrap();
+        assert_eq!(ctx.agent_id, "a");
+        assert_eq!(ctx.own_decision.unwrap().reason, "a");
+        assert!(m.take_utterance().is_err());
+        m.finish_utterance(Ok("hello".into())).unwrap();
+        assert_eq!(m.outcome(), Some(Outcome::Spoken));
+        assert_eq!(m.utterance(), Some(("a", "hello")));
+        assert!(m.arbitrate(0).is_err());
+        assert!(m.finish_utterance(Ok("second".into())).is_err());
+        m
+    };
+    assert_eq!(run(false).utterance(), run(true).utterance());
+}
+
+#[test]
+fn silence_and_failed_generation_are_distinct_and_no_reroll_occurs() {
+    let mut silent = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+    for id in ["a", "b"] {
+        silent
+            .record_decision(
+                id,
+                Ok(Decision {
+                    wants: false,
+                    desire: 100,
+                    reason: "listen".into(),
+                }),
+                99,
+                true,
+            )
+            .unwrap();
+    }
+    silent.arbitrate(0).unwrap();
+    assert_eq!(silent.outcome(), Some(Outcome::Silent));
+    assert!(silent.take_utterance().unwrap().is_none());
+
+    let mut failed = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+    for id in ["a", "b"] {
+        failed.record_decision(id, Ok(yes(id)), 99, true).unwrap();
+    }
+    failed.arbitrate(0).unwrap();
+    failed.take_utterance().unwrap();
+    failed.finish_utterance(Err(Error::Storage)).unwrap();
+    assert_eq!(failed.outcome(), Some(Outcome::Failed));
+    assert!(failed.utterance().is_none());
+    assert!(failed.take_utterance().is_err());
+    assert!(failed.arbitrate(1).is_err());
+}
+
+#[test]
+fn failed_decisions_do_not_become_silence_or_invented_personal_reasons() {
+    let mut m = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+    assert!(m.arbitrate(0).is_err());
+    for id in ["a", "b"] {
+        m.record_decision(id, Err(Error::Storage), 100, true)
+            .unwrap();
+    }
+    m.arbitrate(0).unwrap();
+    assert_eq!(m.outcome(), Some(Outcome::Failed));
+    assert!(m.private_experiences().is_empty());
+}
+
+#[test]
+fn no_participation_is_silent_and_budget_zero_does_not_receive_a_request() {
+    let mut s = snapshot();
+    s.agents[0].energy = 0;
+    s.agents[1].can_decide = false;
+    let mut m = TurnMachine::new(s, &[0, 0]).unwrap();
+    assert!(m.decision_contexts().is_empty());
+    m.arbitrate(0).unwrap();
+    assert_eq!(m.outcome(), Some(Outcome::Silent));
+}
+
+#[test]
+fn invalid_decisions_are_rejected_and_interrupt_prevents_later_generation() {
+    let mut m = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+    m.record_decision(
+        "a",
+        Ok(Decision {
+            wants: true,
+            desire: 101,
+            reason: "bad".into(),
+        }),
+        99,
+        true,
+    )
+    .unwrap();
+    m.record_decision("b", Ok(yes("valid")), 99, true).unwrap();
+    assert!(m
+        .record_decision("b", Ok(yes("duplicate")), 99, true)
+        .is_err());
+    assert_eq!(m.total_weight().unwrap(), 4950);
+    m.interrupt();
+    assert_eq!(m.outcome(), Some(Outcome::Interrupted));
+    assert!(m.arbitrate(0).is_err());
+    assert!(m.take_utterance().is_err());
+    assert!(m.utterance().is_none());
+}

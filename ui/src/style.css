@@ -3,6 +3,113 @@
   color: #27342f;
   background: #f5f3ed;
 }
+.mock-notice {
+  border-left: 3px solid #8f6740;
+  padding: 0.6rem 1rem;
+  background: #f5eedf;
+  font-size: 0.85rem;
+}
+.mock-notice p {
+  margin: 0.3rem 0;
+}
+.simulation-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.2rem;
+  margin: 1rem 0 0.6rem;
+  font-size: 0.9rem;
+}
+.simulation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+}
+.hint {
+  font-size: 0.8rem;
+  color: #627168;
+}
+.simulation-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 1.3rem;
+  margin-top: 1.2rem;
+  align-items: start;
+}
+.timeline {
+  background: #fcfbf7;
+  border: 1px solid #dcded4;
+  border-radius: 10px;
+  padding: 1.5rem;
+  min-height: 380px;
+  max-height: 65vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.timeline article {
+  margin: 0 0 1.3rem;
+}
+.timeline article:last-child {
+  margin-bottom: 0;
+}
+.timeline small {
+  display: block;
+  color: #627168;
+  font-size: 0.72rem;
+  margin-bottom: 0.3rem;
+}
+.timeline p {
+  white-space: pre-wrap;
+  margin: 0.3rem 0;
+}
+.timeline .utterance {
+  border-left: 2px solid #7e9984;
+  padding-left: 1rem;
+}
+.timeline .event {
+  color: #627168;
+  font-size: 0.88rem;
+}
+.simulation .residents {
+  display: grid;
+  grid-template-columns: 1fr;
+  margin: 0 0 1rem;
+  gap: 0.6rem;
+}
+.simulation .residents article {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.3rem 0.6rem;
+  padding: 0.85rem;
+  background: #fcfbf7;
+  border: 1px solid #dcded4;
+  border-radius: 8px;
+}
+.simulation .residents label,
+.simulation .residents small {
+  grid-column: 1/-1;
+  font-size: 0.8rem;
+}
+.simulation .residents meter {
+  display: block;
+  width: 100%;
+}
+.theme-editor {
+  padding: 1rem;
+}
+.theme-editor small {
+  display: block;
+  margin-top: 0.7rem;
+  color: #627168;
+  font-size: 0.75rem;
+}
+@media (max-width: 900px) {
+  .simulation-workspace {
+    grid-template-columns: 1fr;
+  }
+  .simulation .residents {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  }
+}
 body {
   margin: 0;
 }

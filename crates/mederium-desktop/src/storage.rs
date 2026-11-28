@@ -49,15 +49,36 @@ impl mederium_engine::gateway::ExecutionStore for SqliteStore {
         for (account, target) in &response.account_targets {
             self.settle(id, account, 1, *target).await?;
         }
-        sqlx::query("UPDATE executions SET transport_status='Responded',result_status='Valid',usage_status='Partial' WHERE id=?")
-            .bind(id).execute(&self.pool).await.map_err(storage)?;
+        sqlx::query(
+            "UPDATE executions SET transport_status='Responded',usage_status='Partial' WHERE id=?",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(storage)?;
         Ok(())
     }
 }
 
 impl SqliteStore {
     pub async fn memory() -> Result<Self, Error> {
-        Self::connect(SqliteConnectOptions::new().in_memory(true), 1).await
+        Self::connect(
+            SqliteConnectOptions::new().in_memory(true),
+            1,
+            Duration::from_secs(30),
+        )
+        .await
+    }
+    #[cfg(all(test, windows))]
+    pub(crate) async fn hardware_fixture(path: &Path) -> Result<Self, Error> {
+        Self::connect(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true),
+            1,
+            Duration::from_secs(660),
+        )
+        .await
     }
     pub async fn open(path: &Path) -> Result<Self, Error> {
         Self::connect(
@@ -65,12 +86,18 @@ impl SqliteStore {
                 .filename(path)
                 .create_if_missing(true),
             4,
+            Duration::from_secs(30),
         )
         .await
     }
-    async fn connect(options: SqliteConnectOptions, connections: u32) -> Result<Self, Error> {
+    async fn connect(
+        options: SqliteConnectOptions,
+        connections: u32,
+        acquire_wait: Duration,
+    ) -> Result<Self, Error> {
         let pool = SqlitePoolOptions::new()
             .max_connections(connections)
+            .acquire_timeout(acquire_wait)
             .connect_with(
                 options
                     .foreign_keys(true)
@@ -101,6 +128,9 @@ impl SqliteStore {
             include_str!("../migrations/0001_foundation.sql"),
             include_str!("../migrations/0002_configuration.sql"),
             include_str!("../migrations/0003_open_marker.sql"),
+            include_str!("../migrations/0004_turns.sql"),
+            include_str!("../migrations/0005_management.sql"),
+            include_str!("../migrations/0006_controls.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -168,6 +198,22 @@ impl SqliteStore {
         }
     }
     pub async fn reserve(&self, id: &str, amounts: &[(&str, i64)]) -> Result<(), Error> {
+        self.reserve_scoped(id, amounts, None).await
+    }
+    pub(crate) async fn reserve_for_turn(
+        &self,
+        id: &str,
+        amounts: &[(&str, i64)],
+        turn: &str,
+    ) -> Result<(), Error> {
+        self.reserve_scoped(id, amounts, Some(turn)).await
+    }
+    async fn reserve_scoped(
+        &self,
+        id: &str,
+        amounts: &[(&str, i64)],
+        turn: Option<&str>,
+    ) -> Result<(), Error> {
         let ids: BTreeSet<_> = amounts.iter().map(|(a, _)| a).collect();
         if id.is_empty()
             || amounts.is_empty()
@@ -195,6 +241,14 @@ impl SqliteStore {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
+        if let Some(turn) = turn {
+            sqlx::query("INSERT INTO simulation_executions VALUES(?,?)")
+                .bind(id)
+                .bind(turn)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
         for (account, amount) in amounts {
             let (grant, consumed, held): (i64, i64, i64) =
                 sqlx::query_as("SELECT grant_total,consumed,held FROM budget_accounts WHERE id=?")
@@ -300,6 +354,8 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        sqlx::query("UPDATE simulation_turns SET outcome='interrupted',terminal_result='recovery' WHERE outcome IS NULL")
+            .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE budget_accounts SET held=held-COALESCE((SELECT sum(r.held_remaining) FROM reservations r JOIN executions e ON e.id=r.execution_id WHERE r.account_id=budget_accounts.id AND e.transport_status='NotSent' AND r.state='Held'),0)")
             .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE reservations SET state='Released',held_remaining=0 WHERE state='Held' AND execution_id IN (SELECT id FROM executions WHERE transport_status='NotSent')")
@@ -308,7 +364,7 @@ impl SqliteStore {
             .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE executions SET transport_status=CASE WHEN transport_status='NotSent' THEN 'CancelledBeforeSend' ELSE 'Interrupted' END, result_status=CASE WHEN result_status='Pending' THEN 'Missing' ELSE result_status END WHERE transport_status IN ('NotSent','SendIntentRecorded')")
             .execute(&mut *tx).await.map_err(storage)?;
-        sqlx::query("UPDATE checkpoint SET lifecycle=CASE WHEN opened_once=0 AND NOT EXISTS(SELECT 1 FROM executions) THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1")
+        sqlx::query("UPDATE checkpoint SET lifecycle=CASE WHEN opened_once=0 AND NOT EXISTS(SELECT 1 FROM executions) AND NOT EXISTS(SELECT 1 FROM simulation_turns) AND NOT EXISTS(SELECT 1 FROM pending_commands) THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1")
             .execute(&mut *tx)
             .await
             .map_err(storage)?;

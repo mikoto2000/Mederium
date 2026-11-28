@@ -1,5 +1,8 @@
 //! Application use cases and runtime independent ports.
 pub mod gateway;
+pub mod management;
+pub mod random;
+pub mod turn;
 use mederium_domain::{
     configuration::{Agent, Place, World},
     Error,
@@ -7,10 +10,10 @@ use mederium_domain::{
 
 pub trait Clock {
     fn monotonic_millis(&self) -> u64;
-    fn accounting_utc_seconds(&self) -> i64;
+    fn accounting_utc_seconds(&self) -> Result<i64, Error>;
 }
 pub trait RandomSource {
-    fn next_u64(&mut self) -> u64;
+    fn next_u64(&mut self) -> Result<u64, Error>;
 }
 
 #[allow(async_fn_in_trait)]

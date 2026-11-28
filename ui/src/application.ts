@@ -48,13 +48,55 @@ export type Catalog = {
   connections: Connection[];
   profiles: Profile[];
 };
+export type ControlAction = "start" | "resume" | "pause" | "stop" | "step";
+export type SimulationSnapshot = {
+  lifecycle: string;
+  runIntent: boolean;
+  turnNumber: number;
+  waitingMillis: number | null;
+  continuousEnabled: boolean;
+  allowedControls: ControlAction[];
+  agents: {
+    id: string;
+    name: string;
+    energy: number;
+    remainingRequests: number;
+    grantedRequests?: number;
+    consumedRequests?: number;
+    heldRequests?: number;
+    unknownRequests?: number;
+    activity: string;
+  }[];
+  timeline: {
+    sequence: number;
+    turnNumber: number;
+    kind: string;
+    text: string;
+    speaker: string | null;
+  }[];
+};
 export type Snapshot = {
   catalog: Catalog;
+  editingCatalog?: Catalog;
+  simulation?: SimulationSnapshot;
+  memberships?: Membership[];
+  editingMemberships?: Membership[];
+  pending?: {
+    id: string;
+    target: string;
+    status: string;
+    safeCode: string | null;
+  }[];
   lifecycle: string;
   runIntent: boolean;
   realInferenceEnabled: boolean;
   credentialStorageEnabled: boolean;
   automaticRunEnabled: boolean;
+};
+export type Membership = {
+  agentId: string;
+  present: boolean;
+  revision: number;
 };
 
 /** Screens depend on this contract; native IPC is injected at composition. */
@@ -66,6 +108,10 @@ export interface ApplicationService {
   saveAgent(value: Agent): Promise<void>;
   saveConnection(value: Connection): Promise<void>;
   saveProfile(value: Profile): Promise<void>;
+  control(action: ControlAction): Promise<void>;
+  setMember(agentId: string, present: boolean): Promise<void>;
+  introduceTheme(text: string): Promise<void>;
+  grantMockRequests(agentId: string, amount: number): Promise<void>;
   setCredential(connectionId: string, secret: string): Promise<void>;
   deleteCredential(connectionId: string): Promise<void>;
 }
