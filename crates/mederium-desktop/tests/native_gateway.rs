@@ -8,6 +8,109 @@ use mederium_desktop::{
 use std::{net::SocketAddr, time::Duration};
 use tokio::sync::watch;
 struct Permit(bool);
+struct AtomicPermit(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl DispatchPermit for AtomicPermit {
+    fn is_current(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn register_waker(&self, _: &std::task::Waker) {}
+}
+
+#[tokio::test]
+async fn pause_after_request_keeps_the_sent_response_and_financial_facts() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (store, world, profile_id, profile, mut setting, _, activity) = binding_fixture().await;
+    let mut connection = store.catalog().await.unwrap().connections.remove(0);
+    connection.url = format!("http://localhost:{}/v1", address.port());
+    store.save_connection(connection.clone()).await.unwrap();
+    setting.connection_revision = 2;
+    store
+        .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+        .await
+        .unwrap();
+    let route = RouteSnapshot::new(&connection.url, &[address], "fixture", Some(1)).unwrap();
+    let consents = RouteConsentService::new();
+    let review = consents
+        .review(&store, &profile.connection_id, 2, &route, 2)
+        .await
+        .unwrap();
+    consents
+        .approve(
+            &store,
+            &uuid::Uuid::new_v4().to_string(),
+            &review.review_id,
+            PlaintextConsent::BodyOnly,
+            &route,
+            3,
+        )
+        .await
+        .unwrap();
+    let admission = Arc::new(AtomicBool::new(true));
+    let paused = admission.clone();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut input = [0; 16384];
+        assert!(stream.read(&mut input).await.unwrap() > 0);
+        // The actor has requested pause after this request was received.
+        paused.store(false, Ordering::SeqCst);
+        let body = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#;
+        stream
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+    });
+    let request = test_request();
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let resolver = Resolver(address);
+    let network = Network("fixture");
+    let clock = || Ok(100);
+    let gateway = NativeGateway::new(&store, &resolver, &network, &clock, limits());
+    let prepared = gateway.prepare(&request, &owner).await.unwrap();
+    let (_keepalive, cancel) = watch::channel(false);
+    assert_eq!(
+        gateway
+            .execute_with_flight_permit(
+                prepared,
+                &AtomicPermit(admission.clone()),
+                &Permit(true),
+                cancel
+            )
+            .await,
+        Ok("fixture".into())
+    );
+    assert!(!admission.load(Ordering::SeqCst));
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 1, 0));
+    for id in &IDS[1..] {
+        assert_eq!(store.balance(id).await.unwrap(), (10, 3, 0));
+    }
+    assert_eq!(
+        store
+            .execution_money_total(&request.execution_id)
+            .await
+            .unwrap(),
+        Some(3)
+    );
+    server.await.unwrap();
+}
 #[tokio::test]
 async fn ordinary_connection_test_requires_quote_approval_and_has_no_recovery_bypass() {
     let (store, world, profile_id, _, _, route, activity) = binding_fixture().await;

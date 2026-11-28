@@ -12,6 +12,7 @@ use crate::{
 };
 use mederium_domain::Error;
 use mederium_engine::gateway::Request;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -98,7 +99,23 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         self.store
             .reserve_prepared_inference(&prepared, (self.now_ms)()?)
             .await?;
-        self.execute_reserved(prepared, permit, cancel).await
+        self.execute_reserved(prepared, permit, permit, cancel)
+            .await
+    }
+    /// Pause closes admission while an already-started HTTP attempt may finish.
+    /// Power/network/abort must also invalidate `flight`; usage is still saved.
+    pub async fn execute_with_flight_permit<A: DispatchPermit, F: DispatchPermit>(
+        &self,
+        prepared: PreparedInference,
+        admission: &A,
+        flight: &F,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<String, GatewayFailure> {
+        self.store
+            .reserve_prepared_inference(&prepared, (self.now_ms)()?)
+            .await?;
+        self.execute_reserved(prepared, admission, flight, cancel)
+            .await
     }
     pub async fn execute_recovery<P: DispatchPermit>(
         &self,
@@ -106,24 +123,29 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         permit: &P,
         cancel: watch::Receiver<bool>,
     ) -> Result<String, GatewayFailure> {
-        self.execute_reserved(approved.into_prepared(), permit, cancel)
+        self.execute_reserved(approved.into_prepared(), permit, permit, cancel)
             .await
     }
-    async fn execute_reserved<P: DispatchPermit>(
+    async fn execute_reserved<A: DispatchPermit, F: DispatchPermit>(
         &self,
         prepared: PreparedInference,
-        permit: &P,
+        admission: &A,
+        flight: &F,
         mut cancel: watch::Receiver<bool>,
     ) -> Result<String, GatewayFailure> {
         // All failures in this block precede the durable one-shot claim. No
         // send future exists yet, so the original reservation can be released.
         let before_claim = async {
-            if !permit.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
+            if !admission.is_current()
+                || !flight.is_current()
+                || *cancel.borrow()
+                || cancel.has_changed().is_err()
+            {
                 return Err(GatewayFailure::Invalidated);
             }
             let transport = self.transport(&prepared).await?;
             let fresh = dispatch_permit::guard(
-                permit,
+                admission,
                 observe_route(
                     self.resolver,
                     self.network,
@@ -135,7 +157,11 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             .await
             .map_err(|_| GatewayFailure::Invalidated)?
             .map_err(|_| GatewayFailure::Admission(Error::GateClosed))?;
-            if !permit.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
+            if !admission.is_current()
+                || !flight.is_current()
+                || *cancel.borrow()
+                || cancel.has_changed().is_err()
+            {
                 return Err(GatewayFailure::Invalidated);
             }
             self.store
@@ -162,8 +188,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             }
         };
         let observer = BoundHeaderObserver::new(self.store, &claim);
+        let permit = StartedFlight {
+            admission,
+            flight,
+            started: AtomicBool::new(false),
+        };
         let response = match transport
-            .post_chat_observed(prepared.body(), &mut cancel, permit, &observer)
+            .post_chat_observed(prepared.body(), &mut cancel, &permit, &observer)
             .await
         {
             Ok(response) => response,
@@ -190,10 +221,37 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         {
             return Err(Error::GateClosed.into());
         }
-        if !permit.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
+        if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(GatewayFailure::Invalidated);
         }
         parsed.result.map_err(GatewayFailure::Result)
+    }
+}
+// The first transport poll must still be admitted. Once it starts, a normal
+// pause does not discard a completion; the immutable flight fence remains.
+struct StartedFlight<'a, A, F> {
+    admission: &'a A,
+    flight: &'a F,
+    started: AtomicBool,
+}
+impl<A: DispatchPermit, F: DispatchPermit> DispatchPermit for StartedFlight<'_, A, F> {
+    fn is_current(&self) -> bool {
+        if !self.flight.is_current() {
+            return false;
+        }
+        if !self.started.load(Ordering::Acquire) {
+            if !self.admission.is_current() {
+                return false;
+            }
+            self.started.store(true, Ordering::Release);
+        }
+        true
+    }
+    fn register_waker(&self, waker: &std::task::Waker) {
+        self.flight.register_waker(waker);
+    }
+    fn clear_waker(&self) {
+        self.flight.clear_waker();
     }
 }
 fn valid_purpose(purpose: &str, text: &str) -> bool {

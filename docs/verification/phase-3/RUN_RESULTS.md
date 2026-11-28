@@ -451,3 +451,9 @@ Nativeの活動可否は本人の実活動口座と全体4scope、料金根拠�
 観察用snapshotには実活動口座の正確な十進文字列を載せ、Native表示でmock残高・リクエスト単位へ誤変換しない。UI26件/build/formatとTauriを含むworkspace回帰・全target Clippyが成功。追加レビュー修正のreceipt再実行/実口座テストと通常Clippyも成功。localhost通信の初回sandbox拒否は権限を分けて再実行し、通信許可後は全成功した。外部LLM/実キー/有料利用は0。
 
 公開モード選択とNative turn driverはまだ接続していない。製品の実推論gateは閉じたまま、Live経路・実WebView・不明実績照合・全体レビューを続ける。両workflowの内容をWindowsで再現しClippyも含む `scripts/local_ci.ps1` を用意した。cleanなcommitを要求し対象SHAと各stepのログ/JSON結果をignored領域へ記録する。構文/引数束縛は確認済みだが、この一式の実行はフェーズ最終検証で行う。
+
+### 一時停止と送信済み処理の許可を分離
+
+STATE_TRANSITIONSの「新規LLM禁止、送信中完了を反映」に合わせ、共通gatewayに新規送信のadmissionと送信開始後のflight permitを分けた経路を追加した。最初のtransport pollもadmissionを要求する。通常の一時停止後はflightが有効な送信済み処理だけ完了でき、電源/ネットワーク/明示中断はflightも失効させる。従来の単一permitと接続テスト復旧APIは同じpermitを両方に用い、挙動を維持する。
+
+新APIの未実装E0599をRed確認後、localhostでリクエスト到着後にadmissionを失効させ、正常応答・活動1回・各全体3・請求合計3を保持するテストをGreen。共通gateway全7件と通常全target Clippyが成功。実LLM/有料API/実キー/OS設定変更は0。Native turnへの配線と実際の電源/ネットワークflight fenceは次工程。
