@@ -154,7 +154,13 @@ export function App({
           </p>
         )}
         <div className="safety">
-          <strong>実LLM・APIキー保管は未解放</strong>
+          <strong>
+            {snapshot?.realInferenceEnabled
+              ? "実LLM接続を利用できます"
+              : snapshot?.credentialStorageEnabled
+                ? "実LLMは未解放 · APIキーはOS保管"
+                : "実LLM・APIキー保管は未解放"}
+          </strong>
           <span>
             設定の保存で推論は始まりません。モックは架空のリクエスト枠で動きます。
           </span>

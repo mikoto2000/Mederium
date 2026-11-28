@@ -504,3 +504,15 @@ G1: Windows所有UI threadのwith_webview callbackから、WebView2 Settings4の
 未実装function E0425をRed確認後、初期trueの2設定を無効化できたケースと、4つのsetter/getter失敗・設定が無視されるケースを2 testsでGreen。実registryではOS保管検証bitだけtrueにしてもbrowser bit未確認ならGateClosedとなることを確認した。Windows COM adapterはdesktop-shellでcompile・実registry1件・GUI全target Clippy成功。新規直接依存の必要性、厳密版、MIT本文、OSV2件の既知指摘0は[依存方針](../../development/DEPENDENCY_POLICY.md)へ記録した。
 
 [Microsoftの契約](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2settings4)ではpassword新規保存がfalseでも既存passwordの候補表示は残り得る。password autofill全体が無効になったとは扱わない。既存保存データの閲覧/消去は行っていない。実Wry/新しい隔離profileでのG1実測はまだ未完了で、モックruntimeの成功を代用しない。user DBも起動/移行していない。
+
+### G1 release Wry・ダミーOS保管の製品境界試験
+
+Windows x64で任意の新規絶対ディレクトリに専用DB/browser profileを作り、製品と同じCargo.lock・コマンド登録・CSP/navigation guard・raw decoder・OS credential serviceを実行する[明示検証binary](../../../verification/product-secret-boundary/README.md)を追加した。通常構成に追加IPC/report/evaluatorを登録せず、fixture実行をverification sourceのoptional binaryへ閉じ込める。3crate・製品のeval/shell bridge禁止を維持する。複数binary追加後も通常のcargo runがmederiumを選ぶdefault-runを指定した。
+
+feature未実装の失敗を確認後、release binaryをbuildし、新規profileで2回実行した。[結果とbinary SHA256](g1-release-wry.json)は、実Wry・browser設定readback・raw型違い/未知項目/不正secret/JSON bodyの固定エラー、OS保管・snapshotに秘密なし・同commandの別dummy値で再書換えなし・getter拒否・削除/cleanup成功を記録する。初回は実ウィンドウのPASSをUIAとforeground screenshotでも観察した。再実行は判定後に正常終了した。
+
+readonly SQLite検査は2回とも、dummy文字列なし、credential操作2件、Empty/revision2、推論0件だった。OS entryは試験が作ったUUIDだけで、cleanup完了を確認した。既存の利用DB/profile/実キーは開かず、実LLM・有料呼出しは0。出力は合否/metadataだけで、生error/秘密/hashを記録しない。終了時にWebView2のwindow class解放に関する非致命logが出た再実行も、exit0・cleanup/SQLite検査は成功した。
+
+追加レビューでnavigation guardのhost一致だけでは非標準port/userinfoを許すことを確認し、E0425のRed後にexactなembedded originと明示dev originだけを許す純粋predicateへ統一した。WebView安全性3 tests、optional proofを含む全target GUI Clippy、実registry1件、UI29件/build/format・製品/文書/差分検査が成功した。
+
+G1のこのWindows x64構成に基づき、productionのOS保管検証bitを同archだけで有効化した。公開set/deleteは引き続きbrowser readbackとのAND・停止状態・排他lease・revision CASを要求する。未対応/失敗runtimeでは保管gateが閉じたまま。native_inference_readyはfalseを維持し、公開モード選択・Unknown照合・3人格Nativeシナリオ・最終CI/レビュー/マージは続行する。

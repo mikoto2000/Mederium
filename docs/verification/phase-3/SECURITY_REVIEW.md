@@ -118,3 +118,11 @@ OS操作は非simulationのleaseを所有し、本人のStopped/Paused状態とr
 Settings4の一般autofill/password新規保存の2つをfalseへ設定し、readbackの両方がfalseの場合だけAtomicBoolをtrueにする。失敗・未対応・setter無視では初期値にかかわらずfalse。所有UI callback内だけでCOMを扱い、UI threadを待機させない。秘密や既存passwordをreadbackせず、読むのは設定boolだけ。公開保管可否は別のOS/G1検証bitとのANDであり、rendererから変更するcommandはない。
 
 2 testsで5失敗ケースと成功を検証し、実registryではOS検証bitを立ててもbrowser確認前は拒否されること、GUI Clippyで所有thread/typed APIがcompileすることを確認した。直接化したwebview2-com0.39.1は既存lockと同版、正本MIT本文照合/OSV2件指摘0を記録済み。全体の脆弱性なしを意味しない。Microsoftの説明どおり既存passwordの候補表示までの無効化は保証せず、保存データも消去していない。実Wry proof、G1全体判定とproduction gate解放は未完了。
+
+## G1実Wry proofの判定
+
+新しい専用DB/profileと所有UUIDのdummy OS entryで、製品handler/CSP/native decoder/OS serviceのrelease Wry試験を2回成功させた。[機械記録](g1-release-wry.json)と[再現手順](../../../verification/product-secret-boundary/README.md)を参照。browser readback前の保管拒否、秘密を含む不正型の固定エラー、正常OS保管、metadataのみのsnapshot、同command replayでOS再書換えなし、getterなし、削除完了を確認した。readonly DBでもdummy literalなし・操作2件・Empty/revision2・推論0。実キー/実LLMは使っていない。
+
+検証featureは固定fixtureを実行する専用binaryを選ぶ。通常の製品には追加IPC/report/evaluatorを入れず、製品crateのeval禁止を維持した。context/command registryを共有し、製品と別lockの試験ではない。通常のAppDataや既存passwordに触れず、browser profileは新規だけ許す。初回の実画面PASSと、最終binaryの自動終了/cleanupを観察・記録した。OS保存flagはWindows x64だけ有効化し、browser gate・停止/排他/CASは常に要求する。実推論flagは閉じている。
+
+navigationのuserinfo/非標準portを追加レビューで拒否する形へ修正した。embedded originとdev1426の限定は3 testsで確認し、optional proofを含む全target Clippy/実registryが成功。新たな依存/migrationはない。G1はこのWindows x64構成でGO、他arch/OSと既存password autofillの挙動へ一般化しない。Phase 3全体のGO/Playable Alpha判定は、残る実績照合・複数人格・実推論経路の検証後に行う。

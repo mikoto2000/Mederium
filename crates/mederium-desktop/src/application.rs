@@ -466,23 +466,48 @@ async fn delete_credential(
     state.driver.remove_credential(&command).await.map_err(safe)
 }
 
+fn navigation_guard() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
+        .on_navigation(|_, url| {
+            crate::webview_security::allowed_navigation(url, cfg!(debug_assertions))
+        })
+        .build()
+}
+
+// Developer verification binary only. No extra IPC handler or renderer bridge.
+#[cfg(feature = "secret-boundary-proof")]
+pub fn secret_verification_builder(
+    driver: Arc<Driver>,
+    browser_storage_disabled: Arc<std::sync::atomic::AtomicBool>,
+) -> tauri::Builder<tauri::Wry> {
+    with_commands(tauri::Builder::default())
+        .plugin(navigation_guard())
+        .manage(ApplicationService {
+            driver,
+            native_inference_ready: false,
+            credential_storage_ready: true,
+            browser_storage_disabled,
+        })
+}
+#[cfg(feature = "secret-boundary-proof")]
+pub fn secret_verification_context() -> tauri::Context<tauri::Wry> {
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows.clear();
+    context
+}
+#[cfg(all(feature = "secret-boundary-proof", windows))]
+pub fn configure_secret_verification_webview(
+    window: &tauri::WebviewWindow,
+    browser_storage_disabled: Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), Error> {
+    crate::webview_security::install(window, browser_storage_disabled)
+}
+
 pub fn run() {
     #[cfg(not(windows))]
     compile_error!("Native execution is Windows-only until G6 is satisfied");
     let result = with_commands(tauri::Builder::default())
-        .plugin(
-            tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
-                .on_navigation(|_, url| {
-                    let embedded = url.scheme() == "tauri" && url.host_str() == Some("localhost")
-                        || url.scheme() == "http" && url.host_str() == Some("tauri.localhost");
-                    let dev = cfg!(debug_assertions)
-                        && url.scheme() == "http"
-                        && url.host_str() == Some("127.0.0.1")
-                        && url.port() == Some(1426);
-                    embedded || dev
-                })
-                .build(),
-        )
+        .plugin(navigation_guard())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -544,7 +569,8 @@ pub fn run() {
             app.manage(ApplicationService {
                 driver: driver.clone(),
                 native_inference_ready: false,
-                credential_storage_ready: false,
+                // G1 release Wry/dummy OS evidence is Windows x64 only.
+                credential_storage_ready: cfg!(all(windows, target_arch = "x86_64")),
                 browser_storage_disabled,
             });
             tauri::async_runtime::spawn(driver.run_background());

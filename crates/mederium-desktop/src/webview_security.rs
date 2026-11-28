@@ -8,6 +8,16 @@ trait Settings {
     fn general_autofill_enabled(&self) -> Result<bool, Error>;
     fn password_saving_enabled(&self) -> Result<bool, Error>;
 }
+pub(crate) fn allowed_navigation(url: &url::Url, development: bool) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match (url.scheme(), url.host_str(), url.port()) {
+        ("tauri", Some("localhost"), None) | ("http", Some("tauri.localhost"), None) => true,
+        ("http", Some("127.0.0.1"), Some(1426)) => development,
+        _ => false,
+    }
+}
 fn disable_browser_storage(settings: &impl Settings, gate: &AtomicBool) -> Result<(), Error> {
     gate.store(false, Ordering::Release);
     settings.disable_general_autofill()?;
@@ -154,5 +164,27 @@ mod tests {
             Err(Error::GateClosed)
         );
         assert!(!gate.load(Ordering::Acquire));
+    }
+    #[test]
+    fn navigation_allows_only_the_exact_embedded_origin_and_explicit_development_origin() {
+        for value in ["tauri://localhost/", "http://tauri.localhost/index.html"] {
+            assert!(allowed_navigation(&url::Url::parse(value).unwrap(), false));
+        }
+        for value in [
+            "tauri://localhost:1337/",
+            "http://tauri.localhost:1337/",
+            "http://user@tauri.localhost/",
+            "http://user:password@tauri.localhost/",
+            "https://tauri.localhost/",
+            "https://remote.invalid/",
+            "file:///test.html",
+            "http://127.0.0.1:1420/",
+        ] {
+            assert!(!allowed_navigation(&url::Url::parse(value).unwrap(), false));
+            assert!(!allowed_navigation(&url::Url::parse(value).unwrap(), true));
+        }
+        let dev = url::Url::parse("http://127.0.0.1:1426/").unwrap();
+        assert!(allowed_navigation(&dev, true));
+        assert!(!allowed_navigation(&dev, false));
     }
 }

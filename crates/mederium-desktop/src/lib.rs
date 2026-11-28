@@ -44,5 +44,9 @@ pub mod transport_evidence;
 pub mod turns;
 #[cfg(any(feature = "desktop-shell", test))]
 mod webview_security;
+#[cfg(all(windows, feature = "desktop-shell", feature = "secret-boundary-proof"))]
+pub use application::configure_secret_verification_webview;
 #[cfg(feature = "desktop-shell")]
 pub use application::run;
+#[cfg(all(feature = "desktop-shell", feature = "secret-boundary-proof"))]
+pub use application::{secret_verification_builder, secret_verification_context};

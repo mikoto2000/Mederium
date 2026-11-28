@@ -1,0 +1,35 @@
+{
+  "date": "2026-11-29",
+  "platform": "Windows AMD64",
+  "runtime": "release Wry",
+  "passed": true,
+  "dummyOnly": true,
+  "binarySha256": "034d2c43c8270df590173947e0246d3a56a7123ebc57c088ad176736dbb94880",
+  "scope": "Product command registry/CSP/exact navigation guard/native credential service; fresh database/browser profile and owned dummy OS slot, no extra IPC. Optional release verification binary.",
+  "checks": {
+    "browserStorageReadback": true,
+    "malformedRawInputGenericErrors": true,
+    "jsonBodyRejected": true,
+    "nativeStoreReceipt": true,
+    "replayWithoutSecondOSWrite": true,
+    "noSecretReaderCommand": true,
+    "nativeDeleteAndCleanup": true,
+    "noLiteralDummySecretInSnapshotOrSqlite": true,
+    "credentialOperationRows": 2,
+    "credentialState": "Empty",
+    "credentialRevision": 2,
+    "llmExecutionRows": 0
+  },
+  "limitations": [
+    "No real API key or external LLM used.",
+    "No new actual OS sleep or network change.",
+    "Password autosave disabled/read back; previously saved passwords are not inspected or erased.",
+    "Production inference remains closed; OS key storage is Windows x64 plus successful browser settings readback."
+  ],
+  "visualObservation": {
+    "binarySha256": "35421452a4d1f4f24a9f3bd5d2dc70a7d3e954ab77a2add716db0ddc4b4e7090",
+    "windowTitle": "Mederium G1 PASS ﾂｷ dummy only",
+    "method": "Sky accessibility and matching foreground screenshot of initial release run"
+  },
+  "repeatRunPassed": true
+}
