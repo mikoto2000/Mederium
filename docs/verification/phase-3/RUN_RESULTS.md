@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 最終結果・未送信証拠・Unknownの原子精算
+
+R03/R05/R07/R08/C16/C28: 未実装cancel/failure/response入口のE0599をRed確認後、migration23へnativeの最終通信receiptを追加した。claim未取得かつ生存中のNotSent/SendIntent、または元の所有claimとtransportのNotDispatched証拠がある場合だけ、CancelledBeforeSendへ単調に進め、全originのHを解放して既知0の実績/一実行費用を保存する。statusを一時的にもNotSentへ戻さず、Interrupted/Unknownや既知headerからの未送信化を禁止する。
+
+最終応答/失敗receiptと、保持したrequest-time料金・独立usage/結果・5scope精算を同一transactionへまとめた。header確認済みなら回数1を再計上せず、不明な通信はHを残す。結果本文が未取得のMissingを、不正な本文Invalidと分けた。最終事実の異なる再適用はConflict、同一証拠と数量のDB再適用は冪等とし、HTTPを再送しない。
+
+新規integration3とunit1が成功。intent前/claim前の取消、claim後に未送信だった取消、Unknown/headerの未送信への偽装拒否、成功応答と取消の相互排他、最終receipt失敗時の全rollbackを確認した。既に別transactionで確定したheader/回数はrollbackせず維持し、未確定金銭H3も保持する。binding integration10・会計evidence6とnative全target Clippy（警告拒否）が成功。通常workspace273 PASS / 8 ignored、doc test・全target Clippy（警告拒否）が成功。共通gateway/driver/接続保留・新ID復旧UIへはまだ未接続で、実API/実キー/有料利用は0。
+
 ## 本文待機中のHTTP事実と回数の独立保存
 
 R03/R05/R07/R08/C16: HeaderObserver未実装E0405/E0425とrecord_native_headers未実装E0599をRed確認。実peer照合後、本文/redirect/長さ判定の前にnative observerをawaitする入口を追加し、migration22へstatus数値だけのreceiptを保存する。所有claimを要求し、HTTP事実と回数口座の実績1を同じtransactionで確定する。金銭/tokenは本文の根拠がそろうまでHを残し、ヘッダーだけで全口座を確定しない。raw header/body/key/hashは保存しない。

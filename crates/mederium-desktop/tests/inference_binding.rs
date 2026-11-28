@@ -378,3 +378,204 @@ async fn verified_header_fact_settles_only_the_known_request_and_survives_recove
         Some(3)
     );
 }
+
+#[tokio::test]
+async fn proven_cancellation_before_a_claim_releases_all_origins_and_records_zero_fee() {
+    for record_intent in [false, true] {
+        let (store, world, profile_id, _, _, route, activity) = binding_fixture().await;
+        let owner = InferenceOwner::ConnectionTest {
+            world_id: world,
+            profile_id,
+        };
+        let request = test_request();
+        let prepared = store
+            .prepare_inference(&request, &owner, &route, 100)
+            .await
+            .unwrap();
+        store
+            .reserve_prepared_inference(&prepared, 100)
+            .await
+            .unwrap();
+        if record_intent {
+            store
+                .record_send_intent(&request.execution_id)
+                .await
+                .unwrap();
+        }
+        store.cancel_bound_before_claim(&prepared).await.unwrap();
+        store.cancel_bound_before_claim(&prepared).await.unwrap();
+        assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
+        for id in &IDS[1..] {
+            assert_eq!(store.balance(id).await.unwrap(), (10, 0, 0));
+        }
+        assert_eq!(
+            store
+                .execution_money_total(&request.execution_id)
+                .await
+                .unwrap(),
+            Some(0)
+        );
+        assert!(matches!(
+            store
+                .claim_bound_dispatch(&request.execution_id, &route, 100)
+                .await,
+            Err(Error::GateClosed)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn unknown_transport_cannot_be_downgraded_to_unsent_and_headers_preserve_known_quantities() {
+    use mederium_desktop::transport::{RequestEvidence, TransportError, TransportFailure};
+    for has_headers in [false, true] {
+        let (store, world, profile_id, _, _, route, activity) = binding_fixture().await;
+        let owner = InferenceOwner::ConnectionTest {
+            world_id: world,
+            profile_id,
+        };
+        let request = test_request();
+        let prepared = store
+            .prepare_inference(&request, &owner, &route, 100)
+            .await
+            .unwrap();
+        store
+            .reserve_prepared_inference(&prepared, 100)
+            .await
+            .unwrap();
+        store
+            .record_send_intent(&request.execution_id)
+            .await
+            .unwrap();
+        let claim = store
+            .claim_bound_dispatch(&request.execution_id, &route, 100)
+            .await
+            .unwrap();
+        if has_headers {
+            store.record_native_headers(&claim, 200).await.unwrap();
+        }
+        let failure = TransportError {
+            kind: TransportFailure::BodyIdleTimeout,
+            evidence: if has_headers {
+                RequestEvidence::ResponseHeaders { status: 200 }
+            } else {
+                RequestEvidence::Unknown
+            },
+        };
+        store.record_native_failure(&claim, &failure).await.unwrap();
+        store.record_native_failure(&claim, &failure).await.unwrap();
+        let false_unsent = TransportError {
+            kind: TransportFailure::Cancelled,
+            evidence: RequestEvidence::NotDispatched,
+        };
+        assert!(matches!(
+            store.record_native_failure(&claim, &false_unsent).await,
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            store.cancel_bound_before_claim(&prepared).await,
+            Err(Error::Conflict)
+        ));
+        if has_headers {
+            assert_eq!(store.balance(&activity).await.unwrap(), (10, 1, 0));
+            for id in &IDS[1..] {
+                assert_eq!(store.balance(id).await.unwrap(), (10, 3, 0));
+            }
+            assert_eq!(
+                store
+                    .execution_money_total(&request.execution_id)
+                    .await
+                    .unwrap(),
+                Some(3)
+            );
+        } else {
+            assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 1));
+            for id in &IDS[1..] {
+                assert_eq!(store.balance(id).await.unwrap(), (10, 0, 3));
+            }
+            assert_eq!(
+                store
+                    .execution_money_total(&request.execution_id)
+                    .await
+                    .unwrap(),
+                None
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn final_response_and_claimed_unsent_proof_are_idempotent_and_mutually_exclusive() {
+    use mederium_desktop::transport::{RequestEvidence, TransportError, TransportFailure};
+    for unsent in [false, true] {
+        let (store, world, profile_id, _, _, route, activity) = binding_fixture().await;
+        let owner = InferenceOwner::ConnectionTest {
+            world_id: world,
+            profile_id,
+        };
+        let request = test_request();
+        let prepared = store
+            .prepare_inference(&request, &owner, &route, 100)
+            .await
+            .unwrap();
+        store
+            .reserve_prepared_inference(&prepared, 100)
+            .await
+            .unwrap();
+        store
+            .record_send_intent(&request.execution_id)
+            .await
+            .unwrap();
+        let claim = store
+            .claim_bound_dispatch(&request.execution_id, &route, 100)
+            .await
+            .unwrap();
+        let response=parse_chat_response(br#"{"choices":[{"index":0,"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#);
+        let cancellation = TransportError {
+            kind: TransportFailure::Cancelled,
+            evidence: RequestEvidence::NotDispatched,
+        };
+        if unsent {
+            store
+                .record_native_failure(&claim, &cancellation)
+                .await
+                .unwrap();
+            store
+                .record_native_failure(&claim, &cancellation)
+                .await
+                .unwrap();
+            assert!(matches!(
+                store.record_native_response(&claim, 200, &response).await,
+                Err(Error::Conflict)
+            ));
+            assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
+            assert_eq!(
+                store
+                    .execution_money_total(&request.execution_id)
+                    .await
+                    .unwrap(),
+                Some(0)
+            );
+        } else {
+            store
+                .record_native_response(&claim, 200, &response)
+                .await
+                .unwrap();
+            store
+                .record_native_response(&claim, 200, &response)
+                .await
+                .unwrap();
+            assert!(matches!(
+                store.record_native_failure(&claim, &cancellation).await,
+                Err(Error::Conflict)
+            ));
+            assert_eq!(store.balance(&activity).await.unwrap(), (10, 1, 0));
+            assert_eq!(
+                store
+                    .execution_money_total(&request.execution_id)
+                    .await
+                    .unwrap(),
+                Some(3)
+            );
+        }
+    }
+}

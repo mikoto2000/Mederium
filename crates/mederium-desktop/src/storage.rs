@@ -147,6 +147,7 @@ impl SqliteStore {
             include_str!("../migrations/0020_inference_bindings.sql"),
             include_str!("../migrations/0021_dispatch_attempts.sql"),
             include_str!("../migrations/0022_native_header_receipts.sql"),
+            include_str!("../migrations/0023_native_final_receipts.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);

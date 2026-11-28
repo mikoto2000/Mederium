@@ -238,7 +238,7 @@ impl SqliteStore {
         tx: &mut Transaction<'_, Sqlite>,
         execution: Option<&str>,
     ) -> Result<(), Error> {
-        let rows = sqlx::query("SELECT r.execution_id,r.account_id,r.held_remaining,p.origin_sequence,c.current_sequence,b.held FROM reservations r JOIN executions e ON e.id=r.execution_id JOIN reservation_periods p USING(execution_id,account_id) JOIN budget_account_periods c USING(account_id) JOIN budget_periods b ON b.account_id=r.account_id AND b.sequence=p.origin_sequence WHERE e.transport_status='NotSent' AND r.state='Held' AND (? IS NULL OR r.execution_id=?)")
+        let rows = sqlx::query("SELECT r.execution_id,r.account_id,r.held_remaining,p.origin_sequence,c.current_sequence,b.held FROM reservations r JOIN executions e ON e.id=r.execution_id JOIN reservation_periods p USING(execution_id,account_id) JOIN budget_account_periods c USING(account_id) JOIN budget_periods b ON b.account_id=r.account_id AND b.sequence=p.origin_sequence WHERE e.transport_status IN ('NotSent','CancelledBeforeSend') AND r.state='Held' AND (? IS NULL OR r.execution_id=?)")
             .bind(execution).bind(execution).fetch_all(&mut **tx).await.map_err(storage)?;
         for row in rows {
             let id: String = row.get(0);
@@ -332,7 +332,7 @@ mod tests {
                     .fetch_all(&s.pool)
                     .await
                     .unwrap();
-            assert_eq!(stored.len(), 22);
+            assert_eq!(stored.len(), 23);
             assert_eq!(&stored[..6], sources);
             s.recover().await.unwrap();
             assert_eq!(

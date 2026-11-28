@@ -1,11 +1,11 @@
 //! Allowlisted usage evidence. No provider text, headers or credentials.
 use crate::{
-    response_contract::{ParsedResponse, UsageEvidence},
+    response_contract::{ParsedResponse, ResultFailure, UsageEvidence},
     storage::SqliteStore,
 };
 use mederium_domain::{budget::Pricing, Error};
 use serde_json::json;
-use sqlx::Row;
+use sqlx::{Row, Sqlite, Transaction};
 
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
@@ -16,6 +16,33 @@ impl SqliteStore {
     /// tariff and transport evidence, never a model-selected account target.
     pub async fn record_inference_evidence(
         &self,
+        execution: &str,
+        revision: i64,
+        response: &ParsedResponse,
+        pricing: Pricing,
+        transport_confirmed: bool,
+    ) -> Result<(), Error> {
+        if revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        Self::record_inference_evidence_in(
+            &mut tx,
+            execution,
+            revision,
+            response,
+            pricing,
+            transport_confirmed,
+        )
+        .await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub(crate) async fn record_inference_evidence_in(
+        tx: &mut Transaction<'_, Sqlite>,
         execution: &str,
         revision: i64,
         response: &ParsedResponse,
@@ -39,7 +66,9 @@ impl SqliteStore {
             UsageEvidence::Invalid => "invalid",
             UsageEvidence::Complete(_) => "complete",
         };
-        let result_status = if !transport_confirmed {
+        let result_status = if !transport_confirmed
+            || response.result.as_ref().err() == Some(&ResultFailure::Missing)
+        {
             "Missing"
         } else if response.result.is_ok() {
             "Valid"
@@ -55,17 +84,12 @@ impl SqliteStore {
             "money":money,"transportConfirmed":transport_confirmed,
             "result":result_status,"unsupportedBilling":response.unsupported_billing})
         .to_string();
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
         let prior: Option<String> = sqlx::query_scalar(
             "SELECT evidence_json FROM inference_evidence WHERE execution_id=? AND revision=?",
         )
         .bind(execution)
         .bind(revision)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(storage)?;
         if let Some(prior) = prior {
@@ -79,7 +103,7 @@ impl SqliteStore {
             "SELECT COALESCE(max(revision),0) FROM inference_evidence WHERE execution_id=?",
         )
         .bind(execution)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
         if revision <= last {
@@ -88,7 +112,7 @@ impl SqliteStore {
         let transport: Option<String> =
             sqlx::query_scalar("SELECT transport_status FROM executions WHERE id=?")
                 .bind(execution)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut **tx)
                 .await
                 .map_err(storage)?;
         if !matches!(
@@ -98,7 +122,7 @@ impl SqliteStore {
             return Err(Error::Conflict);
         }
         let accounts = sqlx::query("SELECT r.account_id,d.unit,d.scope FROM reservations r JOIN budget_account_definitions d ON d.account_id=r.account_id WHERE r.execution_id=? ORDER BY d.scope")
-            .bind(execution).fetch_all(&mut *tx).await.map_err(storage)?;
+            .bind(execution).fetch_all(&mut **tx).await.map_err(storage)?;
         let scopes: std::collections::BTreeSet<String> =
             accounts.iter().map(|r| r.get(2)).collect();
         if accounts.len() != 5 || scopes.len() != 5 {
@@ -108,12 +132,12 @@ impl SqliteStore {
             .bind(execution)
             .bind(revision)
             .bind(evidence)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         if let Some(target) = money {
             let previous: Option<i64> = sqlx::query_scalar("SELECT target FROM execution_money_entries WHERE execution_id=? ORDER BY revision DESC LIMIT 1")
-                .bind(execution).fetch_optional(&mut *tx).await.map_err(storage)?;
+                .bind(execution).fetch_optional(&mut **tx).await.map_err(storage)?;
             let delta = target
                 .checked_sub(previous.unwrap_or(0))
                 .ok_or(Error::Overflow)?;
@@ -122,7 +146,7 @@ impl SqliteStore {
                 .bind(revision)
                 .bind(target)
                 .bind(delta)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
         }
@@ -136,19 +160,19 @@ impl SqliteStore {
                 _ => return Err(Error::Storage),
             };
             if let Some(target) = target {
-                Self::settle_in(&mut tx, execution, &id, revision, target).await?;
+                Self::settle_in(tx, execution, &id, revision, target).await?;
             } else {
                 sqlx::query("UPDATE reservations SET state='Unknown' WHERE execution_id=? AND account_id=? AND state='Held'")
-                    .bind(execution).bind(id).execute(&mut *tx).await.map_err(storage)?;
+                    .bind(execution).bind(id).execute(&mut **tx).await.map_err(storage)?;
             }
         }
         let unknown: i64 = sqlx::query_scalar("SELECT count(*) FROM reservations WHERE execution_id=? AND state IN ('Held','Unknown')")
-            .bind(execution).fetch_one(&mut *tx).await.map_err(storage)?;
+            .bind(execution).fetch_one(&mut **tx).await.map_err(storage)?;
         sqlx::query("UPDATE executions SET transport_status=CASE WHEN transport_status='Responded' THEN transport_status ELSE ? END,result_status=CASE WHEN result_status IN ('Pending','Missing') THEN ? ELSE result_status END,usage_status=? WHERE id=?")
             .bind(if transport_confirmed { "Responded" } else { "Interrupted" })
             .bind(result_status).bind(if unknown==0 { "Complete" } else { "Partial" })
-            .bind(execution).execute(&mut *tx).await.map_err(storage)?;
-        tx.commit().await.map_err(storage)
+            .bind(execution).execute(&mut **tx).await.map_err(storage)?;
+        Ok(())
     }
     /// The one execution fee, not the sum of four constraint ledgers.
     pub async fn execution_money_total(&self, execution: &str) -> Result<Option<i64>, Error> {

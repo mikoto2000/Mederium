@@ -1,13 +1,89 @@
 //! Verified HTTP progress facts. Never persist raw headers, bodies or keys.
 use crate::{
-    inference_binding::DispatchClaim,
+    inference_binding::{DispatchClaim, PreparedInference},
+    response_contract::{ParsedResponse, ResultFailure, UsageEvidence},
     storage::SqliteStore,
-    transport::{HeaderObservationFailure, HeaderObserver},
+    transport::{
+        HeaderObservationFailure, HeaderObserver, RequestEvidence, TransportError, TransportFailure,
+    },
 };
 use mederium_domain::Error;
-use sqlx::Row;
+use sqlx::{Row, Sqlite, Transaction};
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
+}
+async fn prior_final_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    execution: &str,
+    fact: &str,
+) -> Result<bool, Error> {
+    let prior: Option<String> =
+        sqlx::query_scalar("SELECT fact_json FROM native_final_receipts WHERE execution_id=?")
+            .bind(execution)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
+    match prior {
+        Some(prior) if prior == fact => Ok(true),
+        Some(_) => Err(Error::Conflict),
+        None => Ok(false),
+    }
+}
+async fn write_final_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    execution: &str,
+    fact: &str,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO native_final_receipts VALUES(?,?)")
+        .bind(execution)
+        .bind(fact)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    Ok(())
+}
+async fn zero_unsent_in(tx: &mut Transaction<'_, Sqlite>, execution: &str) -> Result<(), Error> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT transport_status FROM executions WHERE id=?")
+            .bind(execution)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
+    let headers: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM native_header_receipts WHERE execution_id=?")
+            .bind(execution)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    let uncertain:i64=sqlx::query_scalar("SELECT count(*) FROM reservations WHERE execution_id=? AND (state!='Held' OR settlement_revision!=0 OR accounted_total!=0)").bind(execution).fetch_one(&mut **tx).await.map_err(storage)?;
+    let bound: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM native_execution_bindings WHERE execution_id=?")
+            .bind(execution)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    if bound != 1
+        || headers != 0
+        || uncertain != 0
+        || !matches!(status.as_deref(), Some("NotSent" | "SendIntentRecorded"))
+    {
+        return Err(Error::Conflict);
+    }
+    sqlx::query("UPDATE executions SET transport_status='CancelledBeforeSend',result_status='Missing',usage_status='Complete' WHERE id=?").bind(execution).execute(&mut **tx).await.map_err(storage)?;
+    SqliteStore::release_unsent_in(tx, Some(execution)).await?;
+    let evidence=serde_json::json!({"source":"NativeNotDispatched","usage":"complete","input":0,"output":0,"money":0,"transportConfirmed":false,"result":"Missing"}).to_string();
+    sqlx::query("INSERT INTO inference_evidence VALUES(?,1,?)")
+        .bind(execution)
+        .bind(evidence)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    sqlx::query("INSERT INTO execution_money_entries VALUES(?,1,0,0)")
+        .bind(execution)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    Ok(())
 }
 
 pub struct BoundHeaderObserver<'a> {
@@ -28,8 +104,130 @@ impl HeaderObserver for BoundHeaderObserver<'_> {
     }
 }
 impl SqliteStore {
+    pub async fn record_native_response(
+        &self,
+        claim: &DispatchClaim,
+        status: u16,
+        response: &ParsedResponse,
+    ) -> Result<(), Error> {
+        let execution = claim.execution_id();
+        let fact = serde_json::json!({"kind":"Response","status":status}).to_string();
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let replayed = prior_final_in(&mut tx, execution, &fact).await?;
+        Self::record_native_headers_in(&mut tx, claim, status).await?;
+        let pricing = Self::frozen_execution_pricing_in(&mut tx, execution).await?;
+        Self::record_inference_evidence_in(&mut tx, execution, 1, response, pricing, true).await?;
+        if !replayed {
+            write_final_in(&mut tx, execution, &fact).await?;
+        }
+        tx.commit().await.map_err(storage)
+    }
+    /// The absence of a durable claim proves this active native reservation
+    /// never entered HTTP. Interrupted/recovered executions are not eligible.
+    pub async fn cancel_bound_before_claim(
+        &self,
+        prepared: &PreparedInference,
+    ) -> Result<(), Error> {
+        let execution = prepared.execution_id();
+        let fact = r#"{"kind":"BeforeClaim","evidence":"NotDispatched"}"#;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        if prior_final_in(&mut tx, execution, fact).await? {
+            tx.commit().await.map_err(storage)?;
+            return Ok(());
+        }
+        let claims: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM native_dispatch_attempts WHERE execution_id=?",
+        )
+        .bind(execution)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if claims != 0 {
+            return Err(Error::Conflict);
+        }
+        zero_unsent_in(&mut tx, execution).await?;
+        write_final_in(&mut tx, execution, fact).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub async fn record_native_failure(
+        &self,
+        claim: &DispatchClaim,
+        error: &TransportError,
+    ) -> Result<(), Error> {
+        let execution = claim.execution_id();
+        let (kind, status) = match error.evidence {
+            RequestEvidence::NotDispatched => ("NotDispatched", None),
+            RequestEvidence::Unknown => ("Unknown", None),
+            RequestEvidence::ResponseHeaders { status } => ("ResponseHeaders", Some(status)),
+        };
+        let fact=serde_json::json!({"kind":"Failure","evidence":kind,"status":status,"code":format!("{:?}",error.kind)}).to_string();
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        if prior_final_in(&mut tx, execution, &fact).await? {
+            tx.commit().await.map_err(storage)?;
+            return Ok(());
+        }
+        let claims: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM native_dispatch_attempts WHERE execution_id=?",
+        )
+        .bind(execution)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if claims != 1 {
+            return Err(Error::Conflict);
+        }
+        if error.evidence == RequestEvidence::NotDispatched {
+            zero_unsent_in(&mut tx, execution).await?;
+        } else {
+            if let Some(status) = status.filter(|_| error.kind != TransportFailure::PeerMismatch) {
+                Self::record_native_headers_in(&mut tx, claim, status).await?;
+            }
+            let known: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM native_header_receipts WHERE execution_id=?)",
+            )
+            .bind(execution)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
+            let pricing = Self::frozen_execution_pricing_in(&mut tx, execution).await?;
+            let response = ParsedResponse {
+                result: Err(ResultFailure::Missing),
+                usage: UsageEvidence::Missing,
+                unsupported_billing: false,
+            };
+            Self::record_inference_evidence_in(&mut tx, execution, 1, &response, pricing, known)
+                .await?;
+        }
+        write_final_in(&mut tx, execution, &fact).await?;
+        tx.commit().await.map_err(storage)
+    }
     pub async fn record_native_headers(
         &self,
+        claim: &DispatchClaim,
+        status: u16,
+    ) -> Result<(), Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        Self::record_native_headers_in(&mut tx, claim, status).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub(crate) async fn record_native_headers_in(
+        tx: &mut Transaction<'_, Sqlite>,
         claim: &DispatchClaim,
         status: u16,
     ) -> Result<(), Error> {
@@ -37,25 +235,19 @@ impl SqliteStore {
             return Err(Error::InvalidInput);
         }
         let execution = claim.execution_id();
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
         let prior: Option<i64> =
             sqlx::query_scalar("SELECT status FROM native_header_receipts WHERE execution_id=?")
                 .bind(execution)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut **tx)
                 .await
                 .map_err(storage)?;
         if let Some(prior) = prior {
             if prior != i64::from(status) {
                 return Err(Error::Conflict);
             }
-            tx.commit().await.map_err(storage)?;
             return Ok(());
         }
-        let transport:Option<String>=sqlx::query_scalar("SELECT e.transport_status FROM executions e JOIN native_dispatch_attempts a ON a.execution_id=e.id WHERE e.id=?").bind(execution).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let transport:Option<String>=sqlx::query_scalar("SELECT e.transport_status FROM executions e JOIN native_dispatch_attempts a ON a.execution_id=e.id WHERE e.id=?").bind(execution).fetch_optional(&mut **tx).await.map_err(storage)?;
         if !matches!(
             transport.as_deref(),
             Some("SendIntentRecorded" | "Responded" | "Interrupted")
@@ -65,22 +257,22 @@ impl SqliteStore {
         sqlx::query("INSERT INTO native_header_receipts VALUES(?,?)")
             .bind(execution)
             .bind(i64::from(status))
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
-        let requests=sqlx::query("SELECT r.account_id,r.settlement_revision,r.accounted_total,r.state FROM reservations r JOIN budget_account_definitions d ON d.account_id=r.account_id WHERE r.execution_id=? AND d.unit='requests'").bind(execution).fetch_all(&mut *tx).await.map_err(storage)?;
+        let requests=sqlx::query("SELECT r.account_id,r.settlement_revision,r.accounted_total,r.state FROM reservations r JOIN budget_account_definitions d ON d.account_id=r.account_id WHERE r.execution_id=? AND d.unit='requests'").bind(execution).fetch_all(&mut **tx).await.map_err(storage)?;
         for request in requests {
             let revision: i64 = request.get(1);
             let target: i64 = request.get(2);
             let state: String = request.get(3);
             if revision == 0 {
-                Self::settle_in(&mut tx, execution, &request.get::<String, _>(0), 1, 1).await?;
+                Self::settle_in(tx, execution, &request.get::<String, _>(0), 1, 1).await?;
             } else if target != 1 || state != "Settled" {
                 return Err(Error::InvariantViolation);
             }
         }
-        sqlx::query("UPDATE executions SET transport_status='Responded',usage_status=CASE WHEN usage_status='Complete' THEN usage_status ELSE 'Partial' END WHERE id=?").bind(execution).execute(&mut *tx).await.map_err(storage)?;
-        tx.commit().await.map_err(storage)
+        sqlx::query("UPDATE executions SET transport_status='Responded',usage_status=CASE WHEN usage_status='Complete' THEN usage_status ELSE 'Partial' END WHERE id=?").bind(execution).execute(&mut **tx).await.map_err(storage)?;
+        Ok(())
     }
 }
 
@@ -262,5 +454,74 @@ mod tests {
             assert_eq!(store.balance(id).await.unwrap(), (10, 0, 3));
         }
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn final_receipt_failure_rolls_back_new_facts_but_keeps_prior_header_progress() {
+        use crate::response_contract::parse_chat_response;
+        for headers in [false, true] {
+            let (store, world, profile_id, _, _, route, activity) = binding_fixture().await;
+            let owner = InferenceOwner::ConnectionTest {
+                world_id: world,
+                profile_id,
+            };
+            let request = test_request();
+            let prepared = store
+                .prepare_inference(&request, &owner, &route, 100)
+                .await
+                .unwrap();
+            store
+                .reserve_prepared_inference(&prepared, 100)
+                .await
+                .unwrap();
+            store
+                .record_send_intent(&request.execution_id)
+                .await
+                .unwrap();
+            let claim = store
+                .claim_bound_dispatch(&request.execution_id, &route, 100)
+                .await
+                .unwrap();
+            if headers {
+                store.record_native_headers(&claim, 200).await.unwrap();
+            }
+            sqlx::raw_sql("CREATE TRIGGER fail_final_receipt BEFORE INSERT ON native_final_receipts BEGIN SELECT RAISE(ABORT,'fixture'); END").execute(&store.pool).await.unwrap();
+            let response=parse_chat_response(br#"{"choices":[{"index":0,"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#);
+            assert!(matches!(
+                store.record_native_response(&claim, 200, &response).await,
+                Err(Error::Storage)
+            ));
+            let counts:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM native_final_receipts),(SELECT count(*) FROM inference_evidence),(SELECT count(*) FROM execution_money_entries)").fetch_one(&store.pool).await.unwrap();
+            assert_eq!(counts, (0, 0, 0));
+            let header_count: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM native_header_receipts")
+                    .fetch_one(&store.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(header_count, i64::from(headers));
+            assert_eq!(
+                store.balance(&activity).await.unwrap(),
+                if headers { (10, 1, 0) } else { (10, 0, 1) }
+            );
+            for id in &IDS[1..] {
+                assert_eq!(store.balance(id).await.unwrap(), (10, 0, 3));
+            }
+            sqlx::raw_sql("DROP TRIGGER fail_final_receipt")
+                .execute(&store.pool)
+                .await
+                .unwrap();
+            store
+                .record_native_response(&claim, 200, &response)
+                .await
+                .unwrap();
+            assert_eq!(
+                store
+                    .execution_money_total(&request.execution_id)
+                    .await
+                    .unwrap(),
+                Some(3)
+            );
+            assert_eq!(store.balance(&activity).await.unwrap(), (10, 1, 0));
+        }
     }
 }

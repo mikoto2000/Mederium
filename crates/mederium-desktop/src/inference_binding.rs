@@ -79,6 +79,9 @@ impl DispatchClaim {
     }
 }
 impl PreparedInference {
+    pub fn execution_id(&self) -> &str {
+        &self.snapshot.execution_id
+    }
     pub fn body(&self) -> &[u8] {
         &self.body
     }
@@ -486,7 +489,16 @@ impl SqliteStore {
     /// Late usage uses the immutable request-time profile/spec and original
     /// validation instant, including after expiry or a new model configuration.
     pub async fn frozen_execution_pricing(&self, execution: &str) -> Result<Pricing, Error> {
-        let row=sqlx::query("SELECT snapshot_json,profile_id,contract_revision FROM native_execution_bindings WHERE execution_id=?").bind(execution).fetch_optional(&self.pool).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let pricing = Self::frozen_execution_pricing_in(&mut tx, execution).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(pricing)
+    }
+    pub(crate) async fn frozen_execution_pricing_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        execution: &str,
+    ) -> Result<Pricing, Error> {
+        let row=sqlx::query("SELECT snapshot_json,profile_id,contract_revision FROM native_execution_bindings WHERE execution_id=?").bind(execution).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         let snapshot: BindingSnapshot =
             serde_json::from_str(&row.get::<String, _>(0)).map_err(|_| Error::Storage)?;
         if snapshot.version != 1
