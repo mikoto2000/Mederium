@@ -74,6 +74,7 @@ struct Active {
     stage: &'static str,
 }
 struct State {
+    native_session: Option<live::NativeSession>,
     store: SqliteStore,
     calendar: BudgetCalendarSession,
     scheduler: Scheduler,
@@ -90,6 +91,7 @@ pub struct Driver {
     power: watch::Sender<PowerState>,
     permit_epoch: AtomicU64,
     dispatch_signal: Arc<PermitSignal>,
+    flight_signal: Arc<PermitSignal>,
     route_consents: crate::route_consents::RouteConsentService,
     operations: Arc<OperationSlot>,
     connection_test_reviews:
@@ -249,6 +251,7 @@ impl Driver {
         Ok(Self {
             _datastore_lock: None,
             state: Mutex::new(State {
+                native_session: None,
                 store,
                 calendar,
                 scheduler,
@@ -262,6 +265,7 @@ impl Driver {
             power,
             permit_epoch: AtomicU64::new(0),
             dispatch_signal: Arc::new(PermitSignal::new()),
+            flight_signal: Arc::new(PermitSignal::new()),
             route_consents: crate::route_consents::RouteConsentService::new(),
             operations: Arc::new(OperationSlot::new()),
             connection_test_reviews: Mutex::new(Default::default()),
@@ -308,6 +312,7 @@ impl Driver {
     }
     /// Native power adapter only; there is no IPC command for this signal.
     pub fn notify_power(&self, event: PowerEvent) {
+        self.flight_signal.close();
         self.power.send_modify(|p| {
             p.epoch = p.epoch.saturating_add(1);
             p.suspended = matches!(event, PowerEvent::Suspend);
@@ -320,6 +325,7 @@ impl Driver {
         self.revoke_dispatch();
     }
     pub fn request_shutdown(&self) -> bool {
+        self.flight_signal.close();
         let mut fresh = false;
         self.power.send_modify(|p| {
             if !p.closing {
@@ -344,7 +350,18 @@ impl Driver {
     pub async fn run_background(self: Arc<Self>) {
         let mut gateway = DemoGateway::new(self.clone());
         while !self.is_closing() {
-            if self.run_one(&mut gateway).await.is_err() {
+            let mode = self.state.lock().await.store.inference_mode().await;
+            let result = match mode {
+                Ok(mode) if mode.mode == crate::inference_mode::InferenceMode::Native => {
+                    self.run_one_native().await
+                }
+                Ok(_) => self.run_one(&mut gateway).await,
+                Err(error) => {
+                    self.fail_closed().await;
+                    Err(error)
+                }
+            };
+            if result.is_err() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
@@ -388,6 +405,7 @@ impl Driver {
         Ok(())
     }
     async fn boundary(&self, state: &mut State) -> Result<(), Error> {
+        self.observe_native_network(state).await?;
         let reading = ClockReading {
             utc_ms: self
                 .clock
@@ -489,13 +507,28 @@ impl Driver {
         self.boundary(&mut state).await
     }
     pub async fn control(&self, id: &str, action: Control) -> Result<(), Error> {
-        let result = self.control_inner(id, action).await;
+        self.control_with_native_gate(id, action, true).await
+    }
+    /// The public application service supplies its verified native safety gate.
+    /// This value is never an IPC argument supplied by the renderer.
+    pub async fn control_with_native_gate(
+        &self,
+        id: &str,
+        action: Control,
+        native_allowed: bool,
+    ) -> Result<(), Error> {
+        let result = self.control_inner(id, action, native_allowed).await;
         if result == Err(Error::Storage) {
             self.fail_closed().await;
         }
         result
     }
-    async fn control_inner(&self, id: &str, action: Control) -> Result<(), Error> {
+    async fn control_inner(
+        &self,
+        id: &str,
+        action: Control,
+        native_allowed: bool,
+    ) -> Result<(), Error> {
         if id.is_empty() || id.len() > 100 {
             return Err(Error::InvalidInput);
         }
@@ -516,19 +549,45 @@ impl Driver {
                 .await?;
             return Err(Error::Conflict);
         }
+        if !native_allowed
+            && matches!(action, Control::Start | Control::Resume | Control::Step)
+            && state.store.inference_mode().await?.mode
+                == crate::inference_mode::InferenceMode::Native
+        {
+            state
+                .store
+                .save_control(id, &action_name, Err(Error::GateClosed), &state.scheduler)
+                .await?;
+            return Err(Error::GateClosed);
+        }
         if matches!(action, Control::Pause | Control::Stop) {
             self.revoke_dispatch();
         }
         self.boundary(&mut state).await?;
         let eligibility = self.eligibility(&state.store).await?;
         let plan = plan_control(&state, action, eligibility, self.clock.monotonic_millis());
-        let result = plan.as_ref().map(|_| ()).map_err(|e| *e);
-        let (next, manual) = plan.unwrap_or_else(|_| (state.scheduler.clone(), state.manual_step));
+        let mut result = plan.as_ref().map(|_| ()).map_err(|e| *e);
+        let mut session = None;
+        if result.is_ok() {
+            match self.prepare_native_control(&mut state, action).await {
+                Ok(prepared) => session = prepared,
+                Err(error) => result = Err(error),
+            }
+        }
+        let (next, manual) = if result.is_ok() {
+            plan?
+        } else {
+            (state.scheduler.clone(), state.manual_step)
+        };
         state
             .store
             .save_control(id, &action_name, result, &next)
             .await?;
         if result.is_ok() {
+            if let Some(session) = session {
+                state.native_session = Some(session);
+                self.flight_signal.activate();
+            }
             state.scheduler = next;
             state.manual_step = manual;
             let permit = if state.scheduler.may_dispatch() {
@@ -848,7 +907,13 @@ impl Driver {
         {
             return Err(Error::GateClosed);
         }
-        match self.run_one_inner(gateway).await {
+        self.run_backend(&mut live::RunBackend::Mock(gateway)).await
+    }
+    async fn run_backend<G: LlmGateway>(
+        self: &Arc<Self>,
+        backend: &mut live::RunBackend<'_, G>,
+    ) -> Result<bool, Error> {
+        match self.run_one_inner(backend).await {
             Ok(result) => Ok(result),
             Err(error) => {
                 self.fail_closed().await;
@@ -857,6 +922,7 @@ impl Driver {
         }
     }
     async fn fail_closed(&self) {
+        self.flight_signal.close();
         self.revoke_dispatch();
         let mut state = self.state.lock().await;
         state.scheduler.fail();
@@ -873,14 +939,15 @@ impl Driver {
     }
     async fn run_one_inner<G: LlmGateway>(
         self: &Arc<Self>,
-        gateway: &mut G,
+        backend: &mut live::RunBackend<'_, G>,
     ) -> Result<bool, Error> {
-        let (id, turn_epoch, mut machine) = {
+        let (id, turn_epoch, mut machine, preflight_blocked) = {
             let mut state = self.state.lock().await;
-            if state.store.inference_mode().await?.mode
-                != crate::inference_mode::InferenceMode::Mock
+            if (state.store.inference_mode().await?.mode
+                == crate::inference_mode::InferenceMode::Native)
+                != backend.is_native()
             {
-                return Err(Error::GateClosed);
+                return Ok(false);
             }
             self.observe_power(&mut state).await?;
             self.boundary(&mut state).await?;
@@ -904,13 +971,13 @@ impl Driver {
                 .collect();
             let mut agents = vec![];
             for a in c.agents.into_iter().filter(|a| members.contains(&a.id)) {
-                let b = state.store.mock_budget(&a.id).await?;
+                let b = self.budget_for_agent(&state.store, &a.id).await?;
                 agents.push(AgentInput {
                     id: a.id,
                     name: a.name,
                     soul: a.markdown,
                     energy: b.energy,
-                    can_decide: b.remaining >= 1,
+                    can_decide: b.ready,
                     can_speak: true,
                     experiences: vec![],
                 });
@@ -929,43 +996,46 @@ impl Driver {
                     .agent_experiences(&a.id, world.memory_turns)
                     .await?;
             }
+            let now = self
+                .clock
+                .accounting_utc_seconds()?
+                .checked_mul(1000)
+                .ok_or(Error::Overflow)?;
+            backend
+                .preflight(&state.store, &id, &mut snapshot, now)
+                .await?;
             let mut draws = vec![];
             for _ in &snapshot.agents {
                 draws.push(mederium_engine::random::uniform_below(&mut *state.random, 100)? as u8);
             }
-            let machine = TurnMachine::new(snapshot, &draws)?;
+            let preflight_blocked =
+                backend.is_native() && !snapshot.agents.iter().any(|agent| agent.can_decide);
+            let mut machine = TurnMachine::new(snapshot, &draws)?;
+            if preflight_blocked {
+                machine.interrupt();
+            }
             state.active = Some(Active {
                 id: id.clone(),
                 number,
                 agent: None,
                 stage: "準備",
             });
-            (id, state.observed_power, machine)
-        };
-        let handle = ActorStore {
-            driver: self.clone(),
-            turn_id: id.clone(),
+            (id, state.observed_power, machine, preflight_blocked)
         };
         let mut fatal = None;
         let mut stale_budget = false;
+        let mut evaluated = vec![];
         for context in machine.decision_contexts() {
             if !self.stage(&id, &context.agent_id, "判断中").await? {
                 machine.interrupt();
                 break;
             }
-            let request = request(&context, Purpose::Decision)?;
-            let account = format!("mock:{}", context.agent_id);
-            let response = gateway::execute(&handle, gateway, &request, &[(account, 1)]).await;
+            let response = backend
+                .execute(self, &id, &context, Purpose::Decision)
+                .await;
             let decision = match response {
-                Ok(response) => {
-                    let decision = parse_decision(&response.text);
-                    handle
-                        .result_status(&request.execution_id, &response.text, decision.is_ok())
-                        .await?;
-                    decision
-                }
+                Ok(response) => parse_decision(&response),
                 Err(error) => {
-                    handle.interrupt(&request.execution_id).await?;
                     if matches!(error, Error::Storage | Error::InvariantViolation) {
                         fatal = Some(error);
                     }
@@ -973,22 +1043,48 @@ impl Driver {
                     Err(error)
                 }
             };
-            let budget = {
+            let (budget, can_speak) = {
                 let state = self.state.lock().await;
-                state.store.mock_budget(&context.agent_id).await?
+                let budget = self
+                    .budget_for_agent(&state.store, &context.agent_id)
+                    .await?;
+                let now = self
+                    .clock
+                    .accounting_utc_seconds()?
+                    .checked_mul(1000)
+                    .ok_or(Error::Overflow)?;
+                let can_speak = budget.ready
+                    && backend
+                        .can_speak(&state.store, &id, &context, &decision, budget.energy, now)
+                        .await?;
+                (budget, can_speak)
             };
-            machine.record_decision(
-                &context.agent_id,
-                decision,
-                budget.energy,
-                budget.remaining >= 1,
-            )?;
+            evaluated.push((context.clone(), decision.clone()));
+            machine.record_decision(&context.agent_id, decision, budget.energy, can_speak)?;
             if fatal.is_some() || stale_budget || !self.can_continue(&id).await? {
                 machine.interrupt();
                 break;
             }
         }
         if machine.outcome().is_none() {
+            if backend.is_native() {
+                let state = self.state.lock().await;
+                let now = self
+                    .clock
+                    .accounting_utc_seconds()?
+                    .checked_mul(1000)
+                    .ok_or(Error::Overflow)?;
+                for (context, decision) in &evaluated {
+                    let budget = self
+                        .budget_for_agent(&state.store, &context.agent_id)
+                        .await?;
+                    let ready = budget.ready
+                        && backend
+                            .can_speak(&state.store, &id, context, decision, budget.energy, now)
+                            .await?;
+                    machine.refresh_candidate_budget(&context.agent_id, budget.energy, ready)?;
+                }
+            }
             let weight = machine.total_weight()?;
             let draw = {
                 let mut state = self.state.lock().await;
@@ -1002,27 +1098,14 @@ impl Driver {
             if machine.outcome().is_none() {
                 let context = machine.take_utterance()?.ok_or(Error::Conflict)?;
                 if self.stage(&id, &context.agent_id, "発話中").await? {
-                    let request = request(&context, Purpose::Utterance)?;
-                    let response = gateway::execute(
-                        &handle,
-                        gateway,
-                        &request,
-                        &[(format!("mock:{}", context.agent_id), 1)],
-                    )
-                    .await;
+                    let response = backend
+                        .execute(self, &id, &context, Purpose::Utterance)
+                        .await;
                     match response {
                         Ok(response) => {
-                            machine.finish_utterance(Ok(response.text.clone()))?;
-                            handle
-                                .result_status(
-                                    &request.execution_id,
-                                    &response.text,
-                                    machine.utterance().is_some(),
-                                )
-                                .await?;
+                            machine.finish_utterance(Ok(response))?;
                         }
                         Err(error) => {
-                            handle.interrupt(&request.execution_id).await?;
                             machine.finish_utterance(Err(error))?;
                             if matches!(error, Error::Storage | Error::InvariantViolation) {
                                 fatal = Some(error);
@@ -1043,10 +1126,17 @@ impl Driver {
         if state.active.as_ref().map(|a| a.id.as_str()) != Some(&id) {
             return Err(Error::Conflict);
         }
+        let network = if backend.is_native() {
+            state.native_session.as_ref().map(|s| s.network.clone())
+        } else {
+            None
+        };
+        let native = backend.is_native();
         state
             .store
             .commit_simulation_turn_checked(&id, &mut machine, || {
                 self.power.borrow().epoch == turn_epoch
+                    && (!native || network.as_ref().is_some_and(|n| n.is_current()))
             })
             .await?;
         self.observe_power(&mut state).await?;
@@ -1054,7 +1144,11 @@ impl Driver {
         state.active = None;
         if fatal.is_some() {
             state.scheduler.fail();
-        } else if state.manual_step || stale_budget || machine.all_decisions_failed() {
+        } else if preflight_blocked
+            || state.manual_step
+            || stale_budget
+            || machine.all_decisions_failed()
+        {
             state.scheduler.pause();
         }
         state.manual_step = false;
@@ -1071,6 +1165,7 @@ impl Driver {
     async fn stage(&self, id: &str, agent: &str, stage: &'static str) -> Result<bool, Error> {
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
+        self.observe_native_network(&mut state).await?;
         if !self.authorized() || !state.scheduler.may_dispatch() {
             return Ok(false);
         }
@@ -1085,6 +1180,7 @@ impl Driver {
     async fn can_continue(&self, id: &str) -> Result<bool, Error> {
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
+        self.observe_native_network(&mut state).await?;
         Ok(self.authorized()
             && state.scheduler.may_dispatch()
             && state.active.as_ref().is_some_and(|a| a.id == id))
@@ -1444,6 +1540,29 @@ mod tests {
             .unwrap();
         assert!(permit.is_current());
         assert!(driver.snapshot().await.unwrap().run_intent);
+    }
+
+    #[tokio::test]
+    async fn closed_public_gate_cannot_start_a_persisted_native_mode() {
+        use crate::inference_mode::InferenceMode;
+        let (driver, _) = fixture().await;
+        driver
+            .set_inference_mode("native-choice", 0, InferenceMode::Native)
+            .await
+            .unwrap();
+        assert_eq!(
+            driver
+                .control_with_native_gate("closed-start", Control::Step, false)
+                .await,
+            Err(Error::GateClosed)
+        );
+        assert_eq!(
+            driver
+                .control_with_native_gate("closed-start", Control::Step, true)
+                .await,
+            Err(Error::GateClosed)
+        );
+        assert!(!driver.snapshot().await.unwrap().run_intent);
     }
 
     #[tokio::test]

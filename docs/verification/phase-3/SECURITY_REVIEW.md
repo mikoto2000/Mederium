@@ -94,3 +94,11 @@ HTTP直前用のclaimはsend intent/未精算5scope/全frozen設定/新しいrou
 Mock/Nativeは追加migrationのCAS設定とし、モード変更や旧receiptで実行を開始しない。mock runnerはactor lock内でもNativeを拒否し、別モードの架空資金へfallbackしない。Native活動可否は実5scopeだけで計算する。設定receiptの再実行が後の明示開始を失効させる問題をRed/Greenで修正した。実金額/数量は正確な十進文字列で返し、従来のmock用JS数値欄にはNative数量を流さない。
 
 公開IPC/実HTTP gateはこの単位では開放しない。依存追加なし、既存migration1〜27は不変。実際のユーザーDBは起動・移行せず、temp DBで検証した。ローカルCI補助scriptは手動sleep/ignored probe/実LLM承認済みcampaignを実行しない。Phase 3全体の安全レビューは未完了。
+
+## Native turnの配線レビュー
+
+R03/R05/R11・C25: native backendは所有者、profile、最大出力、経路、5口座を保存状態から解決する。rendererがHTTP本文・実行ID/口座/料金を選ぶ橋は追加しない。共通gatewayが本文/usage/課金を検証・保存し、mock用の応答精算を再適用しない。決定論的HTTP試験で実2回/各全体6、mock消費0を確認した。初期全文、判断後、抽選前、発話直前の検査を分け、共有上限を消費した前の候補を再抽選で救済しない。
+
+G2/G3: 明示操作で作ったnetwork/flight世代だけを使い、背景pollで失効を解除しない。通常pauseとOS/network中断を分離し、送信済み完了は精算するが失効した電源/network世代からの公開をwriter境界で止める。合成通知/世代注入と実localhostの4ケースで確認した。OS設定変更や新しい実S3試験は行っていない。
+
+全員の本文事前検査失敗で偽の沈黙を生成し続ける問題をRed/Greenで修正した。公開サービスはnative_inference_ready=falseの間Native開始をactor lock内で拒否し、拒否receiptも後から開始へ変わらない。実Tauri registryでrendererによるflag注入が無効であることを確認した。依存・migration追加なし（1〜28不変）。資格情報の公開解放、実WebView/G1、Unknown照合、製品実LLM・最終全体レビューは引き続き未完了。

@@ -463,3 +463,24 @@ STATE_TRANSITIONSの「新規LLM禁止、送信中完了を反映」に合わせ
 R03/R05/R11: ある人格の判断後に他人格が共有予算を使うため、抽選候補の活動可否と元気を全判断完了後に再読する境界を純粋TurnMachineへ追加した。Decision本文・希望・理由は変えず、抽選前にだけ予算情報を更新する。抽選済みの候補変更や再抽選は禁止する。
 
 未実装method E0599をRed確認後、先に判断したAが共有上限不足で外れ、最新元気60のBの重み3000だけが残ること、理由を保ち、当選後の予算不足で失敗しても再抽選しないことをGreen。engineのturn全7件が成功し、runtime/SQL/Tauri依存は追加していない。
+
+### 自律ターンのNative経路
+
+Mock/Nativeのbackendを明示し、同じTurnMachine・情報allowlist・抽選・公開commitを使う。Nativeは本人の保存済みprofileから最大出力を読み、完全な判断本文を事前検査し、共通gatewayで5scopeを予約・送信・精算する。判断後と全判断完了後に予算を再読し、当選後も発話直前に再検査・原子的予約を行う。mockのExecutionStore/財務処理をNative応答へ二重適用せず、失敗をmockへ置換しない。
+
+Windowsでは明示開始ごとに所有するnetwork watchと不変のflight世代を作る。ネットワーク変更で待機中もPaused/intent=falseへ移り、送信中はflightが失効する。電源通知・終了もflightを同期失効し、再開で旧世代を復活させない。通常の一時停止は新規admissionだけを止め、送信済み完了と実績を反映する。公開commitはwriter取得後に電源epochとnetwork世代を再確認する。
+
+`run_one_native`の未実装E0599をRed確認後、Windows localhostのscripted HTTPで以下の4ケースを実行した（ignored testを名前指定して明示実行、1 test / 4 cases PASS）。外部LLM、実キー、有料API、OS設定変更は0。
+
+| ケース | HTTP/活動実績 | 全体4上限それぞれ | 公開/終端 |
+|---|---|---|---|
+| 通常の判断→発話 | 2回 | 6 nano USD | 1発話、Paused |
+| 判断送信後に一時停止 | 1回 | 3 nano USD | 発話なし、Paused |
+| 発話送信後に一時停止 | 2回 | 6 nano USD | 送信済みの1発話、Paused |
+| 全員の本文が文脈上限を超える | 0回 | 0 | Interrupted、Paused、架空の沈黙なし |
+
+実際の最大出力512がHTTP本文に入ること、mock消費0も確認した。ネットワーク失効は保持したwatchの境界にテストsignalを注入し、待機中の停止・古いcontrol receiptで再開しないことを検査した。電源通知はDriverへ合成イベントを渡し、明示再開後も旧flightが無効なままであることを確認した。実際のOSスリープはPhase 2の4ケースを参照し、今回それを再実行したとは扱わない。
+
+本文事前検査で全員が実行不可の時に、continuous runがRunningのまま架空の沈黙を繰り返す問題を追加ケースでRed確認して修正した。Tauriを含むworkspace回帰・全target Clippy、追加のNative 4ケース・driver24件・engine turn7件、実コマンド登録試験とGUI Clippyが成功した。
+
+製品側のG1/G3解放はまだ行わない。公開simulation_controlは保存済みNativeモードでもRust側の未解放gateで拒否し、rendererのnativeAllowed=trueでは変更できないことを実registryで検証した。公開モード選択、秘密のraw IPC/実WebView、明示Unknown照合、3人格の全体シナリオ、最終ローカルCI/レビューと通常マージは残る。実LLM許可は旧隔離campaignから再利用しない。

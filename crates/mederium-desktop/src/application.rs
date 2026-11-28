@@ -138,7 +138,15 @@ async fn approve_connection_route(
 }
 #[tauri::command]
 async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, String> {
-    let simulation = state.driver.snapshot().await.map_err(safe)?;
+    let mut simulation = state.driver.snapshot().await.map_err(safe)?;
+    if !state.native_inference_ready
+        && simulation.inference_mode.mode == crate::inference_mode::InferenceMode::Native
+    {
+        simulation
+            .allowed_controls
+            .retain(|action| matches!(action, Control::Pause | Control::Stop));
+        simulation.continuous_enabled = false;
+    }
     Ok(Snapshot {
         automatic_run_enabled: simulation.continuous_enabled,
         simulation,
@@ -342,7 +350,7 @@ async fn simulation_control(
 ) -> Result<(), String> {
     state
         .driver
-        .control(&command_id, action)
+        .control_with_native_gate(&command_id, action, state.native_inference_ready)
         .await
         .map_err(safe)
 }
@@ -814,6 +822,26 @@ mod tests {
         assert_eq!(changed["budgets"]["timezone"]["timezone"], "Asia/Tokyo");
         assert_eq!(changed["budgets"]["timezone"]["revision"], 1);
         assert_eq!(changed["runIntent"], false);
+        let managed = app.state::<ApplicationService>();
+        tauri::async_runtime::block_on(managed.driver.set_inference_mode(
+            "registry-native",
+            0,
+            crate::inference_mode::InferenceMode::Native,
+        ))
+        .unwrap();
+        assert_eq!(invoke("simulation_control",serde_json::json!({"commandId":"renderer-cannot-open-gate","action":"step","nativeAllowed":true}),local).unwrap_err(),serde_json::json!("GateClosed"));
+        let closed_native = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(closed_native["inferenceMode"]["mode"], "Native");
+        assert_eq!(closed_native["runIntent"], false);
+        assert_eq!(closed_native["realInferenceEnabled"], false);
+        assert!(!closed_native["allowedControls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|action| matches!(action.as_str(), Some("start" | "resume" | "step"))));
         drop(window);
         drop(app);
         // The mock runtime may keep managed state until shutdown, so retain only

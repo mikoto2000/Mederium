@@ -3,7 +3,356 @@ use super::*;
 use crate::inference_mode::InferenceMode;
 use mederium_domain::budget::{plan_inference, BudgetScope};
 
+pub(super) struct NativeSession {
+    pub(super) network: SignalPermit,
+    #[cfg(windows)]
+    _watch: crate::network_watch::NetworkWatch,
+}
+impl NativeSession {
+    fn start() -> Result<Self, Error> {
+        #[cfg(windows)]
+        {
+            let watch =
+                crate::network_watch::NetworkWatch::start().map_err(|_| Error::GateClosed)?;
+            Ok(Self {
+                network: watch.permit(),
+                _watch: watch,
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            Err(Error::GateClosed)
+        }
+    }
+    pub(super) fn is_current(&self) -> bool {
+        self.network.is_current()
+    }
+}
+#[cfg(windows)]
+struct NativeFlight {
+    driver: Arc<Driver>,
+    epoch: u64,
+    signal: SignalPermit,
+    network: SignalPermit,
+}
+#[cfg(windows)]
+impl DispatchPermit for NativeFlight {
+    fn is_current(&self) -> bool {
+        let power = *self.driver.power.borrow();
+        self.signal.is_current()
+            && self.network.is_current()
+            && power.epoch == self.epoch
+            && !power.suspended
+            && !power.closing
+    }
+    fn register_waker(&self, waker: &std::task::Waker) {
+        self.signal.register_waker(waker);
+        self.network.register_waker(waker);
+    }
+    fn clear_waker(&self) {
+        self.signal.clear_waker();
+        self.network.clear_waker();
+    }
+}
+pub(super) enum RunBackend<'a, G> {
+    Mock(&'a mut G),
+    Native,
+}
+impl<G: LlmGateway> RunBackend<'_, G> {
+    pub(super) fn is_native(&self) -> bool {
+        matches!(self, Self::Native)
+    }
+    pub(super) async fn execute(
+        &mut self,
+        driver: &Arc<Driver>,
+        turn: &str,
+        context: &AgentContext,
+        purpose: Purpose,
+    ) -> Result<String, Error> {
+        match self {
+            Self::Native => {
+                driver
+                    .execute_native_turn_request(turn, context, purpose)
+                    .await
+            }
+            Self::Mock(gateway) => {
+                let handle = ActorStore {
+                    driver: driver.clone(),
+                    turn_id: turn.to_owned(),
+                };
+                let request = request(context, purpose.clone())?;
+                match gateway::execute(
+                    &handle,
+                    *gateway,
+                    &request,
+                    &[(format!("mock:{}", context.agent_id), 1)],
+                )
+                .await
+                {
+                    Ok(response) => {
+                        let valid = match purpose {
+                            Purpose::Decision => parse_decision(&response.text).is_ok(),
+                            Purpose::Utterance => {
+                                mederium_domain::turn::validated_utterance(&response.text).is_ok()
+                            }
+                            _ => false,
+                        };
+                        handle
+                            .result_status(&request.execution_id, &response.text, valid)
+                            .await?;
+                        Ok(response.text)
+                    }
+                    Err(error) => {
+                        handle.interrupt(&request.execution_id).await?;
+                        Err(error)
+                    }
+                }
+            }
+        }
+    }
+    pub(super) async fn preflight(
+        &self,
+        store: &SqliteStore,
+        turn: &str,
+        snapshot: &mut TurnSnapshot,
+        now: i64,
+    ) -> Result<(), Error> {
+        if !self.is_native() {
+            return Ok(());
+        }
+        // Use the engine's own information allowlist and participation rule.
+        // These zero draws consume no RNG and select every eligible agent.
+        let all = TurnMachine::new(snapshot.clone(), &vec![0; snapshot.agents.len()])?;
+        for context in all.decision_contexts() {
+            let ready = can_prepare(store, turn, &context, Purpose::Decision, now).await?;
+            snapshot
+                .agents
+                .iter_mut()
+                .find(|a| a.id == context.agent_id)
+                .ok_or(Error::InvariantViolation)?
+                .can_decide = ready;
+        }
+        Ok(())
+    }
+    pub(super) async fn can_speak(
+        &self,
+        store: &SqliteStore,
+        turn: &str,
+        context: &AgentContext,
+        decision: &Result<mederium_engine::turn::Decision, Error>,
+        energy: u8,
+        now: i64,
+    ) -> Result<bool, Error> {
+        if !self.is_native() {
+            return Ok(true);
+        }
+        let Ok(decision) = decision else {
+            return Ok(false);
+        };
+        let mut context = context.clone();
+        context.own_decision = Some(decision.clone());
+        context.energy = energy;
+        can_prepare(store, turn, &context, Purpose::Utterance, now).await
+    }
+}
+async fn native_request(
+    store: &SqliteStore,
+    context: &AgentContext,
+    purpose: Purpose,
+) -> Result<Request, Error> {
+    let catalog = store.catalog().await?;
+    let profile = catalog
+        .agents
+        .iter()
+        .find(|a| a.id == context.agent_id)
+        .and_then(|a| a.model_profile_id.as_ref())
+        .ok_or(Error::GateClosed)?;
+    let max = catalog
+        .profiles
+        .iter()
+        .find(|p| p.id == *profile)
+        .ok_or(Error::GateClosed)?
+        .max_output;
+    let mut request = request(context, purpose)?;
+    request.max_output = max;
+    Ok(request)
+}
+async fn can_prepare(
+    store: &SqliteStore,
+    turn: &str,
+    context: &AgentContext,
+    purpose: Purpose,
+    now: i64,
+) -> Result<bool, Error> {
+    let result = async {
+        let request = native_request(store, context, purpose).await?;
+        store
+            .prepare_approved_inference(
+                &request,
+                &crate::inference_binding::InferenceOwner::Agent {
+                    agent_id: context.agent_id.clone(),
+                    turn_id: Some(turn.to_owned()),
+                },
+                now,
+            )
+            .await
+    }
+    .await;
+    match result {
+        Ok(_) => Ok(true),
+        Err(error @ (Error::Storage | Error::InvariantViolation | Error::Overflow)) => Err(error),
+        Err(_) => Ok(false),
+    }
+}
+
 impl Driver {
+    pub(super) async fn observe_native_network(&self, state: &mut State) -> Result<(), Error> {
+        if state.scheduler.run_intent()
+            && state.store.inference_mode().await?.mode == InferenceMode::Native
+            && !state
+                .native_session
+                .as_ref()
+                .is_some_and(|s| s.is_current())
+        {
+            state.scheduler.pause();
+            state.manual_step = false;
+            self.revoke_dispatch();
+            state
+                .store
+                .save_lifecycle(state.scheduler.lifecycle(), false)
+                .await?;
+        }
+        Ok(())
+    }
+    pub(super) async fn prepare_native_control(
+        &self,
+        state: &mut State,
+        action: Control,
+    ) -> Result<Option<NativeSession>, Error> {
+        if matches!(action, Control::Start | Control::Resume | Control::Step)
+            && state.store.inference_mode().await?.mode == InferenceMode::Native
+        {
+            NativeSession::start().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+    pub(super) async fn run_one_native(self: &Arc<Self>) -> Result<bool, Error> {
+        let mut backend: RunBackend<'_, DemoGateway> = RunBackend::Native;
+        self.run_backend(&mut backend).await
+    }
+    async fn execute_native_turn_request(
+        self: &Arc<Self>,
+        turn: &str,
+        context: &AgentContext,
+        purpose: Purpose,
+    ) -> Result<String, Error> {
+        #[cfg(not(windows))]
+        {
+            let _ = (turn, context, purpose);
+            Err(Error::GateClosed)
+        }
+        #[cfg(windows)]
+        {
+            let (store, flight) = {
+                let mut state = self.state.lock().await;
+                self.observe_power(&mut state).await?;
+                if !self.authorized()
+                    || !state.scheduler.may_dispatch()
+                    || !state.active.as_ref().is_some_and(|a| a.id == turn)
+                {
+                    return Err(Error::GateClosed);
+                }
+                let session = state.native_session.as_ref().ok_or(Error::GateClosed)?;
+                let power = *self.power.borrow();
+                (
+                    SqliteStore {
+                        pool: state.store.pool.clone(),
+                    },
+                    NativeFlight {
+                        driver: self.clone(),
+                        epoch: power.epoch,
+                        signal: self.flight_signal.permit(),
+                        network: session.network.clone(),
+                    },
+                )
+            };
+            let now = || {
+                self.clock
+                    .accounting_utc_seconds()?
+                    .checked_mul(1000)
+                    .ok_or(Error::Overflow)
+            };
+            let gateway = crate::native_gateway::NativeGateway::new(
+                &store,
+                &crate::network_observation::OsAddressResolver,
+                &crate::network_observation::NativeNetworkSource,
+                &now,
+                crate::transport::TransportLimits {
+                    connect: std::time::Duration::from_secs(10),
+                    body_idle: std::time::Duration::from_secs(60),
+                    total: std::time::Duration::from_secs(180),
+                    max_body: 2 * 1024 * 1024,
+                },
+            );
+            let request = native_request(&store, context, purpose).await?;
+            let owner = crate::inference_binding::InferenceOwner::Agent {
+                agent_id: context.agent_id.clone(),
+                turn_id: Some(turn.to_owned()),
+            };
+            let prepared = gateway.prepare(&request, &owner).await;
+            let result = match prepared {
+                Ok(prepared) => {
+                    let (_keepalive, cancel) = watch::channel(false);
+                    gateway
+                        .execute_with_flight_permit(
+                            prepared,
+                            &self.dispatch_permit(),
+                            &flight,
+                            cancel,
+                        )
+                        .await
+                }
+                Err(error) => Err(error),
+            };
+            use crate::native_gateway::GatewayFailure;
+            use crate::transport::TransportFailure;
+            match result {
+                Ok(text) => Ok(text),
+                Err(GatewayFailure::Admission(error)) => {
+                    let connection = gateway_connection(&store, &context.agent_id).await?;
+                    if store
+                        .connection_hold(&connection)
+                        .await?
+                        .is_some_and(|h| h.active)
+                    {
+                        self.pause_native_failure().await?;
+                    }
+                    Err(error)
+                }
+                Err(GatewayFailure::Transport(TransportFailure::ProgressPersistence)) => {
+                    Err(Error::Storage)
+                }
+                Err(GatewayFailure::Transport(_) | GatewayFailure::Invalidated) => {
+                    self.pause_native_failure().await?;
+                    Err(Error::GateClosed)
+                }
+                Err(GatewayFailure::Result(_)) => Err(Error::InvalidInput),
+            }
+        }
+    }
+    #[cfg(windows)]
+    async fn pause_native_failure(&self) -> Result<(), Error> {
+        let mut state = self.state.lock().await;
+        self.observe_power(&mut state).await?;
+        state.scheduler.pause();
+        state.manual_step = false;
+        self.revoke_dispatch();
+        state
+            .store
+            .save_lifecycle(state.scheduler.lifecycle(), false)
+            .await
+    }
     pub async fn set_inference_mode(
         &self,
         command: &str,
@@ -56,6 +405,10 @@ impl Driver {
         }
     }
 }
+#[cfg(windows)]
+async fn gateway_connection(store: &SqliteStore, agent: &str) -> Result<String, Error> {
+    sqlx::query_scalar("SELECT p.connection_id FROM agents a JOIN model_profiles p ON p.id=a.model_profile_id WHERE a.id=?").bind(agent).fetch_one(&store.pool).await.map_err(storage)
+}
 impl SqliteStore {
     async fn native_agent_budget(&self, agent: &str, now: i64) -> Result<Budget, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
@@ -78,6 +431,15 @@ impl SqliteStore {
         )
         .await?;
         let accounts = Self::owned_scopes_in(&mut tx, &world, Some(agent)).await?;
+        for account in &accounts {
+            if Self::current_period_in(&mut tx, &account.id)
+                .await?
+                .window
+                .is_some_and(|window| !window.contains(now))
+            {
+                return Err(Error::StaleBudgetSnapshot);
+            }
+        }
         let activity = accounts
             .iter()
             .find(|a| a.scope == BudgetScope::Activity)
@@ -215,6 +577,272 @@ mod tests {
         assert_eq!(store.balance(IDS[0]).await.unwrap(), (10, 3, 0));
         for id in &IDS[1..] {
             assert_eq!(store.balance(id).await.unwrap(), (10, 9, 0));
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Windows read-only route/notifications and localhost scripted turn; no real LLM"]
+    async fn windows_native_turn_uses_real_scopes_and_publishes_a_scripted_utterance() {
+        for pause_at in [None, Some(0), Some(1)] {
+            native_turn_case(pause_at, false).await;
+        }
+        native_turn_case(None, true).await;
+    }
+    #[cfg(windows)]
+    async fn native_turn_case(pause_at: Option<usize>, blocked_context: bool) {
+        use super::*;
+        use crate::network_observation::{observe_route, NativeNetworkSource, OsAddressResolver};
+        use std::time::Duration;
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::TcpListener,
+        };
+        struct Clock;
+        impl mederium_engine::Clock for Clock {
+            fn monotonic_millis(&self) -> u64 {
+                0
+            }
+            fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+                Ok(1)
+            }
+        }
+        struct Random;
+        impl mederium_engine::RandomSource for Random {
+            fn next_u64(&mut self) -> Result<u64, Error> {
+                Ok(u64::MAX)
+            }
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (store, _, profile, _, mut setting, _, _) = binding_fixture().await;
+        let mut profile_setting = store.catalog().await.unwrap().profiles.remove(0);
+        profile_setting.max_output = 512;
+        if blocked_context {
+            profile_setting.context_limit = 800;
+        }
+        store.save_profile(profile_setting).await.unwrap();
+        setting.profile_revision = 2;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        if blocked_context {
+            agent.markdown = "fictional garden ".repeat(500);
+        }
+        agent.model_profile_id = Some(profile);
+        store.save_agent_dto(agent.clone()).await.unwrap();
+        store
+            .set_member("native-join", &agent.id, true, 0)
+            .await
+            .unwrap();
+        let mut connection = store.catalog().await.unwrap().connections.remove(0);
+        connection.url = format!("http://127.0.0.1:{}/v1", address.port());
+        store.save_connection(connection.clone()).await.unwrap();
+        setting.connection_revision = 2;
+        setting.spec.capabilities.expires_at_ms = 10_000;
+        setting.spec.estimation.evidence.expires_at_ms = 10_000;
+        if let PricingDto::FixedRequest { evidence, .. } = &mut setting.spec.pricing {
+            evidence.expires_at_ms = 10_000;
+        }
+        store
+            .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 0)
+            .await
+            .unwrap();
+        let route = observe_route(
+            &OsAddressResolver,
+            &NativeNetworkSource,
+            &connection.url,
+            None,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        let consents = RouteConsentService::new();
+        let review = consents
+            .review(&store, &connection.id, 2, &route, 0)
+            .await
+            .unwrap();
+        consents
+            .approve(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                PlaintextConsent::BodyOnly,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        store
+            .set_inference_mode("native-mode", 0, InferenceMode::Native)
+            .await
+            .unwrap();
+        let driver = Arc::new(
+            Driver::new(store, Box::new(Clock), Box::new(Random))
+                .await
+                .unwrap(),
+        );
+        let peer_driver = driver.clone();
+        let expected_requests = if blocked_context {
+            0
+        } else if pause_at == Some(0) {
+            1
+        } else {
+            2
+        };
+        let server = tokio::spawn(async move {
+            for (index, text) in [
+                r#"{"wantsToSpeak":true,"speakingDesire":100,"reason":"fictional"}"#,
+                "青い鳥が庭を歩いているね。",
+            ]
+            .into_iter()
+            .enumerate()
+            .take(expected_requests)
+            {
+                let (mut stream, _) =
+                    tokio::time::timeout(Duration::from_secs(5), listener.accept())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                let mut input = Vec::new();
+                loop {
+                    let mut chunk = [0; 8192];
+                    let read =
+                        tokio::time::timeout(Duration::from_secs(5), stream.read(&mut chunk))
+                            .await
+                            .unwrap()
+                            .unwrap();
+                    assert!(read > 0);
+                    input.extend_from_slice(&chunk[..read]);
+                    assert!(input.len() < 65536);
+                    if let Some(end) = input.windows(4).position(|p| p == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&input[..end]).to_ascii_lowercase();
+                        let length: usize = headers
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length:"))
+                            .unwrap()
+                            .trim()
+                            .parse()
+                            .unwrap();
+                        if input.len() >= end + 4 + length {
+                            let body: serde_json::Value =
+                                serde_json::from_slice(&input[end + 4..end + 4 + length]).unwrap();
+                            assert_eq!(body["model"], "fixture");
+                            assert_eq!(body["max_tokens"], 512);
+                            let payload = body["messages"][1]["content"].as_str().unwrap();
+                            assert!(!payload.contains("agent_id"));
+                            break;
+                        }
+                    }
+                }
+                if pause_at == Some(index) {
+                    peer_driver
+                        .control("pause-sent", Control::Pause)
+                        .await
+                        .unwrap();
+                }
+                let body=serde_json::json!({"choices":[{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}).to_string();
+                stream
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                if pause_at == Some(0) {
+                    break;
+                }
+            }
+            assert!(
+                tokio::time::timeout(Duration::from_millis(150), listener.accept())
+                    .await
+                    .is_err()
+            );
+        });
+        let action = if blocked_context {
+            driver.state.lock().await.continuous_verified = true;
+            Control::Start
+        } else {
+            Control::Step
+        };
+        driver.control("native-step", action).await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(15), driver.run_one_native())
+                .await
+                .unwrap()
+                .unwrap()
+        );
+        let snapshot = driver.snapshot().await.unwrap();
+        assert_eq!(snapshot.lifecycle, "Paused");
+        assert!(!snapshot.run_intent);
+        assert_eq!(
+            snapshot
+                .timeline
+                .iter()
+                .any(|e| e.kind == "UtterancePublished" && e.text == "青い鳥が庭を歩いているね。"),
+            !blocked_context && pause_at != Some(0)
+        );
+        let state = driver.state.lock().await;
+        let executions = expected_requests as i64;
+        assert_eq!(
+            state.store.balance(IDS[0]).await.unwrap(),
+            (10, executions, 0)
+        );
+        for id in &IDS[1..] {
+            assert_eq!(
+                state.store.balance(id).await.unwrap(),
+                (10, 3 * executions, 0)
+            );
+        }
+        assert_eq!(
+            state.store.mock_budget(&agent.id).await.unwrap().consumed,
+            0
+        );
+        drop(state);
+        server.await.unwrap();
+        if blocked_context {
+            assert!(!snapshot
+                .timeline
+                .iter()
+                .any(|e| e.kind == "SilenceRecorded"));
+        }
+        if pause_at.is_none() && !blocked_context {
+            driver.control("network-step", Control::Step).await.unwrap();
+            let changed = Arc::new(PermitSignal::new());
+            changed.activate();
+            let old_network = changed.permit();
+            driver
+                .state
+                .lock()
+                .await
+                .native_session
+                .as_mut()
+                .unwrap()
+                .network = changed.permit();
+            changed.close();
+            let snapshot = driver.snapshot().await.unwrap();
+            assert_eq!(snapshot.lifecycle, "Paused");
+            assert!(!snapshot.run_intent);
+            assert!(!driver.run_one_native().await.unwrap());
+            driver.control("network-step", Control::Step).await.unwrap();
+            assert!(!driver.snapshot().await.unwrap().run_intent);
+            let old_flight = driver.flight_signal.permit();
+            driver.notify_power(PowerEvent::Suspend);
+            driver.notify_power(PowerEvent::Resume);
+            assert!(!old_flight.is_current());
+            assert_eq!(driver.snapshot().await.unwrap().lifecycle, "Paused");
+            driver
+                .control("new-native-step", Control::Step)
+                .await
+                .unwrap();
+            assert!(!old_network.is_current());
+            assert!(!old_flight.is_current());
+            driver
+                .control("stop-before-http", Control::Stop)
+                .await
+                .unwrap();
         }
     }
 }

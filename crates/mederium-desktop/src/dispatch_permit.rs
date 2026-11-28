@@ -39,6 +39,7 @@ impl<A: DispatchPermit, B: DispatchPermit> DispatchPermit for CombinedPermit<A, 
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Invalidated;
+#[derive(Clone)]
 pub struct SignalPermit {
     source: Arc<PermitSignal>,
     epoch: u64,
