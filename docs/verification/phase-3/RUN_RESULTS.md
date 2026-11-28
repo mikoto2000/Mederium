@@ -10,6 +10,8 @@ UI9 tests/build/format、native overview2 tests、通常feature全target Clippy�
 
 Windows x64の開発buildを実起動し、WebViewの予算タブ・全体高度設定・3人の活動フォームを目視確認。チェックボックスが中央へ離れる表示を修正し、再build/再起動でラベル左側の配置を確認した。UI9 testsとbuildも再成功。実アプリDBはschema6から凍結済み11へ移行し、既存ターン5・履歴・Alice95/Luna92・hold0・Pausedを保持、推論を自動開始しない。フォームの保存は行わず、読取専用SQLite確認で実用口座数0を確認した。設定保存/冪等性は一時DBの実IPC registry試験と分けて記録する。ウィンドウは通常の終了操作で閉じる。実LLM/実キーの利用0。
 
+実効上限の未実装field E0609をRed確認後、native overviewからdomainのGlobalLimitsへ委譲し、app/worldの小さい方を十進文字列で表示する。リンク解除後のapp20/world4では4を返し、同額リンクを二倍へ合算しない。関連native5 tests・UI9 tests/build/format・native lib Clippy・文書/diff検査成功。OS timezone設定を変更せず、実ウィンドウは終了済みである。
+
 ## 活動口座の設定と補充
 
 R05/C25: ActivityBudgetDto/BudgetGrantDtoと管理Changeの未実装をE0432/E0599でRed確認後、追加migration11で本人活動口座の設定を管理queueへ接続。容量変更はBだけ、補充は正量をGへ一度だけ加え、C/H/Dを消さない。単位または補充方式を変える場合は停止中の新accountを要求し、旧accountの定義をinactiveにして数量・実績・Unknown予約を残す。旧残量を新口座へ移さず、旧口座へ新規推論を予約しない。

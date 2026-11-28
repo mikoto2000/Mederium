@@ -85,6 +85,9 @@ async fn app_updates_preserve_independent_world_limits_and_unapproved_current_gr
     assert!(!current.linked);
     assert_eq!(current.world_daily, "4");
     assert_eq!(current.world_monthly, "50");
+    let overview = s.budget_overview().await.unwrap();
+    assert_eq!(overview.effective_daily.as_deref(), Some("4"));
+    assert_eq!(overview.effective_monthly.as_deref(), Some("50"));
     let app = s.current_budget_period(&d.app_daily_id).await.unwrap();
     assert_eq!(app.balance.capacity(), 20_000_000_000);
     assert_eq!(app.balance.granted(), 10_000_000_000);

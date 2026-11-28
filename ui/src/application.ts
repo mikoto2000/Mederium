@@ -106,6 +106,8 @@ export type BudgetAccount = {
 };
 export type BudgetOverview = {
   global: GlobalBudget | null;
+  effectiveDaily: string | null;
+  effectiveMonthly: string | null;
   activities: ActivityBudget[];
   accounts: BudgetAccount[];
 };

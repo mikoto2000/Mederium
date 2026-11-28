@@ -1,10 +1,13 @@
 use crate::{
-    budget_amounts::format_budget_amount,
+    budget_amounts::{format_budget_amount, parse_budget_amount},
     budget_definitions::unit_value,
     budget_management::{ActivityBudgetDto, GlobalBudgetDto},
     storage::SqliteStore,
 };
-use mederium_domain::Error;
+use mederium_domain::{
+    budget::{BudgetUnit, GlobalLimits},
+    Error,
+};
 use serde::Serialize;
 use sqlx::Row;
 
@@ -44,6 +47,8 @@ pub struct BudgetAccountView {
 #[serde(rename_all = "camelCase")]
 pub struct BudgetOverview {
     pub global: Option<GlobalBudgetDto>,
+    pub effective_daily: Option<String>,
+    pub effective_monthly: Option<String>,
     pub activities: Vec<ActivityBudgetDto>,
     pub accounts: Vec<BudgetAccountView>,
 }
@@ -59,8 +64,26 @@ impl SqliteStore {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let global = global
+        let global: Option<GlobalBudgetDto> = global
             .map(|v| serde_json::from_str(&v).map_err(|_| Error::Storage))
+            .transpose()?;
+        let effective = global
+            .as_ref()
+            .map(|v| {
+                let unit = BudgetUnit::MoneyNanoUsd;
+                let limits = GlobalLimits::new(
+                    parse_budget_amount(unit, &v.app_daily)?,
+                    parse_budget_amount(unit, &v.app_monthly)?,
+                    parse_budget_amount(unit, &v.world_daily)?,
+                    parse_budget_amount(unit, &v.world_monthly)?,
+                    v.linked,
+                )?;
+                let (daily, monthly) = limits.effective_caps();
+                Ok::<_, Error>((
+                    format_budget_amount(unit, daily),
+                    format_budget_amount(unit, monthly),
+                ))
+            })
             .transpose()?;
         let activity_data: Vec<String> =
             sqlx::query_scalar("SELECT data FROM budget_activity_settings ORDER BY agent_id")
@@ -123,6 +146,8 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)?;
         Ok(BudgetOverview {
             global,
+            effective_daily: effective.as_ref().map(|v| v.0.clone()),
+            effective_monthly: effective.map(|v| v.1),
             activities,
             accounts,
         })

@@ -274,6 +274,12 @@ export function BudgetPanel({
         );
       })}
       <h2>適用済みの残量・保留</h2>
+      {overview.global && (
+        <p>
+          適用済みの実効上限：日次 {overview.effectiveDaily} USD / 月次{" "}
+          {overview.effectiveMonthly} USD
+        </p>
+      )}
       <p>
         表示は保存済み会計から取得します。全体4口座は利用制約であり、請求額として合算しません。
       </p>
