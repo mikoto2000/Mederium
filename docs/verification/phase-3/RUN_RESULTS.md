@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## 失効済みpermitのタスク参照解放
+
+R07/R08/C16: すでにinvalidate済みのguardをpollした後、呼出し側taskが解放されない失敗をWeak参照でRed確認。古いepochがwake後にwakerを再登録し、世代別cleanupでは消せないことが原因だった。登録lock内で有効世代を確認し、失効済みtaskを保持しないよう修正した。新世代のwakerを旧guardのDropで消さない既存条件は保持する。
+
+permit7 tests・fenced HTTP5 tests・native全target Clippy（警告拒否）成功。Clippyのno-op waker指摘は実際のwake有無も記録する寿命追跡testへ修正し、検査を緩めていない。直前の全体263件はclaim実装時点の結果で、本修正後の全体回帰とは区別する。実API/実キー利用は0。
+
 ## 送信直前の再照合と一回限りのdurable claim
 
 R03/R07/R08/C16: 未実装claim_bound_dispatchのE0599をRed確認後、追加migration21にexecution ID一意のdispatch claimを保存する入口を追加した。send intentが記録済みで、5scopeすべてが未精算Heldのまま・定義activeであること、owner/turn・モデル/接続/契約/credential版・期限・時計確認・guard、再観測経路と最新の永続承認を同じwriter transactionで再確認する。commit後だけ、Serialize/Debug/Cloneのない所有tokenを返す。

@@ -102,6 +102,13 @@ impl DispatchPermit for SignalPermit {
             .waker
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // An invalidation may already have completed its wake/cleanup before
+        // this old guard registers. Never retain a task from a stale epoch.
+        // Holding this lock makes a concurrent invalidation clean up any
+        // registration that wins the race immediately before it.
+        if !self.is_current() {
+            return;
+        }
         if current
             .as_ref()
             .is_none_or(|current| !current.will_wake(waker))
@@ -253,5 +260,36 @@ mod tests {
         )
         .await;
         assert!(source.waker.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn an_already_stale_guard_does_not_keep_its_calling_task_alive() {
+        struct Task(AtomicBool);
+        impl std::task::Wake for Task {
+            fn wake(self: Arc<Self>) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        let source = Arc::new(PermitSignal::new());
+        source.activate();
+        let permit = source.permit();
+        source.invalidate();
+        let task = Arc::new(Task(AtomicBool::new(false)));
+        let weak = Arc::downgrade(&task);
+        let waker = std::task::Waker::from(task.clone());
+        let mut context = std::task::Context::from_waker(&waker);
+        let mut dispatch = Box::pin(guard(&permit, std::future::pending::<()>()));
+        assert_eq!(
+            dispatch.as_mut().poll(&mut context),
+            Poll::Ready(Err(Invalidated))
+        );
+        assert!(!task.0.load(Ordering::Relaxed));
+        drop(dispatch);
+        drop(waker);
+        drop(task);
+        assert!(
+            weak.upgrade().is_none(),
+            "stale registration retained the task"
+        );
     }
 }
