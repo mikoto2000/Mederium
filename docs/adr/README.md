@@ -1,0 +1,12 @@
+# ADR 索引
+
+企画会議で選択した方針の理由。詳細は各仕様を正本とする。
+
+- [0001 Tauri v2](0001-adopt-tauri.md)
+- [0002 Local-first](0002-local-first.md)
+- [0003 BYOK](0003-byok.md)
+- [0004 純粋ターン制](0004-turn-based-simulation.md)
+- [0005 WORLD / PLACE / AGENT 分離](0005-world-place-agent.md)
+- [0006 予算由来の元気](0006-budget-based-energy.md)
+- [0007 個別記憶](0007-agent-specific-memory.md)
+- [0008 情報の非対称性](0008-information-boundaries.md)
