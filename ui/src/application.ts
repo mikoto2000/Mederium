@@ -149,6 +149,7 @@ export type BudgetAccount = {
   energy: number;
 };
 export type BudgetOverview = {
+  connectionTests?: ActivityBudget[];
   canConfigure?: boolean;
   timezone?: BudgetTimezone | null;
   timezoneTransitions?: {
@@ -210,6 +211,7 @@ export type SimulationSnapshot = {
   }[];
 };
 export type Snapshot = {
+  editingConnectionTestBudgets?: ActivityBudget[];
   connectionOperationActive?: boolean;
   modelContracts?: ModelContractSetting[];
   editingBudgetTimezone?: BudgetTimezone | null;
@@ -256,6 +258,7 @@ export type RouteReview = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  saveConnectionTestBudget(value: ActivityBudget): Promise<void>;
   saveModelContract(value: ModelContractSetting): Promise<void>;
   reviewConnectionRoute(
     connectionId: string,

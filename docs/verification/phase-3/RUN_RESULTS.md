@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## 接続確認専用の活動予算・管理UI
+
+R03/R05/R07/C16/C28: ConnectionTestBudget variant/読取/overview未実装のE0599/E0609と専用フォームSSR失敗をRed確認後、追加migration26でworld所有の接続確認活動口座を管理queueへ接続した。通常AGENTの口座とは所有者・設定table・revision targetを分け、容量変更/単位・補充方式変更/初回付与の規則は共通処理へ集約した。専用口座と全体4scopeで計画し、mock100を流用しない。
+
+integration2 testsで重複コマンドの付与なし・容量編集だけではGを増やさない・別操作の有限補充・金銭0の全体4scopeを伴う無課金回数予約・旧Unknownを保った単位切替・AGENT口座への非干渉を確認。unitでは最終設定UPDATE失敗で、旧active/revisionと新口座/初回付与まで全rollbackした。既存AGENT活動予算3 tests/rollback unitも成功。
+
+ApplicationService/platform経由のsave_connection_test_budgetを追加し、manifest/handler/ACLを22 commandで一致させる。予算画面から共通timezoneに従う有限の初期10回を設定でき、停止条件をnativeで検証する。UI23 tests/build・通常全target Clippy成功。デスクトップworkspace294 PASS / 8 ignored、doc test・GUI全target Clippy（警告拒否）・実IPCの保存/replay/remote拒否が成功。新依存なし、実API/実キー/有料利用は0。
+
+利用者によりProduct Foundation/Documentationの2 workflowは一時停止済み。Phase 3完了・レビュー・ローカルCI合格による通常マージの許可を採用し、hosted CIの未実行を成功扱いにはしない。
+
 ## 接続確認の専用排他leaseとpower/経路permit
 
 R03/R07/R08/C16/C28: 未実装begin/operation fieldのE0599/E0609と、接続確認中表示のSSR失敗をRed確認。世界停止中の非simulation操作に専用leaseを設け、モデル/経路/管理編集・二重開始・新turn・時計承認をnativeで拒否する。取消しても処理が終わるまでleaseを保持し、dropで確実に解放する。power/終了で同期無効化し、復帰や次leaseで古いpermitを復活させない。確認中は時計異常の監視を続け、管理queueの適用だけ止める。

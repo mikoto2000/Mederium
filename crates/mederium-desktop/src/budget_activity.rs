@@ -5,7 +5,7 @@ use crate::{
 };
 use mederium_domain::{
     budget::{BudgetAccountSpec, BudgetOwnerKind, BudgetScope},
-    configuration::{AgentId, BudgetAccountId},
+    configuration::{AgentId, BudgetAccountId, WorldId},
     Error,
 };
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,68 @@ fn storage(_: sqlx::Error) -> Error {
 mod tests {
     use super::*;
     use crate::management::Change;
+    #[tokio::test]
+    async fn failed_connection_test_switch_restores_old_definition_and_removes_new_account() {
+        let store = SqliteStore::memory().await.unwrap();
+        store.load_samples().await.unwrap();
+        let world = store.catalog().await.unwrap().world.unwrap().id;
+        let value = ActivityBudgetDto {
+            id: world.clone(),
+            account_id: uuid::Uuid::new_v4().to_string(),
+            unit: "requests".into(),
+            refill: "manual".into(),
+            capacity: "10".into(),
+            timezone: "UTC".into(),
+            new_account: true,
+            revision: 0,
+        };
+        store
+            .accept_management("first", Change::ConnectionTestBudget(value.clone()), 0, 0)
+            .await
+            .unwrap();
+        store.apply_management_boundary_at(Some(0)).await.unwrap();
+        let mut changed = store
+            .connection_test_budget_settings(&world)
+            .await
+            .unwrap()
+            .unwrap();
+        let new_id = uuid::Uuid::new_v4().to_string();
+        changed.account_id = new_id.clone();
+        changed.unit = "tokens".into();
+        changed.new_account = true;
+        store
+            .accept_management("switch", Change::ConnectionTestBudget(changed), 1, 1)
+            .await
+            .unwrap();
+        sqlx::raw_sql("CREATE TRIGGER fail_connection_settings BEFORE UPDATE ON budget_connection_test_settings BEGIN SELECT RAISE(ABORT,'fixture'); END").execute(&store.pool).await.unwrap();
+        assert_eq!(
+            store.apply_management_boundary_at(Some(0)).await,
+            Err(Error::Storage)
+        );
+        assert_eq!(
+            store
+                .connection_test_budget_settings(&world)
+                .await
+                .unwrap()
+                .unwrap()
+                .account_id,
+            value.account_id
+        );
+        let active: i64 =
+            sqlx::query_scalar("SELECT active FROM budget_account_definitions WHERE account_id=?")
+                .bind(&value.account_id)
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(active, 1);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM budget_accounts WHERE id=?")
+            .bind(new_id)
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+        assert_eq!(store.balance(&value.account_id).await.unwrap(), (10, 0, 0));
+    }
 
     #[tokio::test]
     async fn failed_unit_switch_restores_old_active_account_and_removes_new_grant() {
@@ -99,8 +161,15 @@ pub struct ActivityBudgetDto {
 }
 
 impl ActivityBudgetDto {
-    pub(crate) fn normalize(mut self) -> Result<Self, Error> {
+    pub(crate) fn normalize(self) -> Result<Self, Error> {
         AgentId::parse(&self.id)?;
+        self.normalize_fields()
+    }
+    pub(crate) fn normalize_connection_test(self) -> Result<Self, Error> {
+        WorldId::parse(&self.id)?;
+        self.normalize_fields()
+    }
+    fn normalize_fields(mut self) -> Result<Self, Error> {
         BudgetAccountId::parse(&self.account_id)?;
         let unit = unit_value(&self.unit).map_err(|_| Error::InvalidInput)?;
         refill_value(&self.refill).map_err(|_| Error::InvalidInput)?;
@@ -140,12 +209,31 @@ impl SqliteStore {
         tx: &mut Transaction<'_, Sqlite>,
         agent: &str,
     ) -> Result<Option<ActivityBudgetDto>, Error> {
-        let data: Option<String> =
-            sqlx::query_scalar("SELECT data FROM budget_activity_settings WHERE agent_id=?")
-                .bind(agent)
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(storage)?;
+        Self::owned_activity_budget_in(tx, agent, BudgetOwnerKind::Agent).await
+    }
+    pub(crate) async fn connection_test_budget_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        world: &str,
+    ) -> Result<Option<ActivityBudgetDto>, Error> {
+        Self::owned_activity_budget_in(tx, world, BudgetOwnerKind::ConnectionTest).await
+    }
+    async fn owned_activity_budget_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        owner: BudgetOwnerKind,
+    ) -> Result<Option<ActivityBudgetDto>, Error> {
+        let query = match owner {
+            BudgetOwnerKind::Agent => "SELECT data FROM budget_activity_settings WHERE agent_id=?",
+            BudgetOwnerKind::ConnectionTest => {
+                "SELECT data FROM budget_connection_test_settings WHERE world_id=?"
+            }
+            _ => return Err(Error::InvalidInput),
+        };
+        let data: Option<String> = sqlx::query_scalar(query)
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
         let mut result: Option<ActivityBudgetDto> = data
             .map(|d| serde_json::from_str(&d).map_err(|_| Error::Storage))
             .transpose()?;
@@ -168,6 +256,19 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)?;
         Ok(value)
     }
+    pub async fn connection_test_budget_settings(
+        &self,
+        world: &str,
+    ) -> Result<Option<ActivityBudgetDto>, Error> {
+        WorldId::parse(world)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let mut value = Self::connection_test_budget_in(&mut tx, world).await?;
+        if let Some(value) = &mut value {
+            value.new_account = false;
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(value)
+    }
 
     pub(crate) async fn apply_activity_budget_in(
         tx: &mut Transaction<'_, Sqlite>,
@@ -175,17 +276,48 @@ impl SqliteStore {
         next: i64,
         utc_ms: Option<i64>,
     ) -> Result<(), Error> {
+        Self::apply_owned_activity_budget_in(tx, value, next, utc_ms, BudgetOwnerKind::Agent).await
+    }
+    pub(crate) async fn apply_connection_test_budget_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        value: &ActivityBudgetDto,
+        next: i64,
+        utc_ms: Option<i64>,
+    ) -> Result<(), Error> {
+        Self::apply_owned_activity_budget_in(
+            tx,
+            value,
+            next,
+            utc_ms,
+            BudgetOwnerKind::ConnectionTest,
+        )
+        .await
+    }
+    async fn apply_owned_activity_budget_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        value: &ActivityBudgetDto,
+        next: i64,
+        utc_ms: Option<i64>,
+        owner: BudgetOwnerKind,
+    ) -> Result<(), Error> {
         if Self::budget_timezone_in(tx)
             .await?
             .is_some_and(|z| z.timezone != value.timezone)
         {
             return Err(Error::InvalidInput);
         }
-        let previous = Self::activity_budget_in(tx, &value.id).await?;
+        let previous = Self::owned_activity_budget_in(tx, &value.id, owner).await?;
         if previous.as_ref().map(|p| p.revision).unwrap_or(0) != value.revision {
             return Err(Error::Conflict);
         }
-        let world: String = sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
+        let (world_query, owner_name) = match owner {
+            BudgetOwnerKind::Agent => ("SELECT world_id FROM agents WHERE id=?", "agent"),
+            BudgetOwnerKind::ConnectionTest => {
+                ("SELECT id FROM worlds WHERE id=?", "connection_test")
+            }
+            _ => return Err(Error::InvalidInput),
+        };
+        let world: String = sqlx::query_scalar(world_query)
             .bind(&value.id)
             .fetch_optional(&mut **tx)
             .await
@@ -209,8 +341,8 @@ impl SqliteStore {
                 {
                     return Err(Error::Conflict);
                 }
-                let changed=sqlx::query("UPDATE budget_account_definitions SET active=0,revision=revision+1 WHERE account_id=? AND active=1 AND owner_kind='agent' AND agent_id=?")
-                    .bind(&old.account_id).bind(&value.id).execute(&mut **tx).await.map_err(storage)?;
+                let changed=sqlx::query("UPDATE budget_account_definitions SET active=0,revision=revision+1 WHERE account_id=? AND active=1 AND owner_kind=? AND COALESCE(agent_id,world_id)=?")
+                    .bind(&old.account_id).bind(owner_name).bind(&value.id).execute(&mut **tx).await.map_err(storage)?;
                 if changed.rows_affected() != 1 {
                     return Err(Error::Conflict);
                 }
@@ -233,9 +365,9 @@ impl SqliteStore {
                 tx,
                 &BudgetDefinition {
                     id: value.account_id.clone(),
-                    owner_kind: BudgetOwnerKind::Agent,
+                    owner_kind: owner,
                     world_id: Some(world),
-                    agent_id: Some(value.id.clone()),
+                    agent_id: (owner == BudgetOwnerKind::Agent).then(|| value.id.clone()),
                     spec,
                     timezone: value.timezone.clone(),
                 },
@@ -243,8 +375,8 @@ impl SqliteStore {
             )
             .await?;
         } else {
-            let belongs:i64=sqlx::query_scalar("SELECT count(*) FROM budget_account_definitions WHERE account_id=? AND scope='activity' AND owner_kind='agent' AND agent_id=? AND unit=? AND refill=? AND active=1")
-                .bind(&value.account_id).bind(&value.id).bind(&value.unit).bind(&value.refill).fetch_one(&mut **tx).await.map_err(storage)?;
+            let belongs:i64=sqlx::query_scalar("SELECT count(*) FROM budget_account_definitions WHERE account_id=? AND scope='activity' AND owner_kind=? AND COALESCE(agent_id,world_id)=? AND unit=? AND refill=? AND active=1")
+                .bind(&value.account_id).bind(owner_name).bind(&value.id).bind(&value.unit).bind(&value.refill).fetch_one(&mut **tx).await.map_err(storage)?;
             if belongs != 1 {
                 return Err(Error::Conflict);
             }
@@ -271,8 +403,19 @@ impl SqliteStore {
         let mut saved = value.clone();
         saved.revision = next;
         let data = serde_json::to_string(&saved).map_err(|_| Error::InvalidInput)?;
-        sqlx::query("INSERT INTO budget_activity_settings VALUES(?,?,?,?) ON CONFLICT(agent_id) DO UPDATE SET account_id=excluded.account_id,revision=excluded.revision,data=excluded.data")
-            .bind(&value.id).bind(&value.account_id).bind(next).bind(data).execute(&mut **tx).await.map_err(storage)?;
+        let save_query = match owner {
+            BudgetOwnerKind::Agent => "INSERT INTO budget_activity_settings VALUES(?,?,?,?) ON CONFLICT(agent_id) DO UPDATE SET account_id=excluded.account_id,revision=excluded.revision,data=excluded.data",
+            BudgetOwnerKind::ConnectionTest => "INSERT INTO budget_connection_test_settings VALUES(?,?,?,?) ON CONFLICT(world_id) DO UPDATE SET account_id=excluded.account_id,revision=excluded.revision,data=excluded.data",
+            _ => return Err(Error::InvalidInput),
+        };
+        sqlx::query(save_query)
+            .bind(&value.id)
+            .bind(&value.account_id)
+            .bind(next)
+            .bind(data)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
         Ok(())
     }
 

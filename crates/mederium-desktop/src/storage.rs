@@ -150,6 +150,7 @@ impl SqliteStore {
             include_str!("../migrations/0023_native_final_receipts.sql"),
             include_str!("../migrations/0024_connection_holds.sql"),
             include_str!("../migrations/0025_connection_recoveries.sql"),
+            include_str!("../migrations/0026_connection_test_budget_settings.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);

@@ -30,6 +30,7 @@ fn decode(v: &str) -> Result<Change, Error> {
 pub enum Change {
     BudgetTimezone(BudgetTimezoneDto),
     ActivityBudget(ActivityBudgetDto),
+    ConnectionTestBudget(ActivityBudgetDto),
     BudgetGrant(BudgetGrantDto),
     GlobalBudget(GlobalBudgetDto),
     World(WorldDto),
@@ -56,6 +57,9 @@ impl Change {
         Ok(match self {
             Self::BudgetTimezone(v) => Self::BudgetTimezone(v.normalize()?),
             Self::ActivityBudget(v) => Self::ActivityBudget(v.normalize()?),
+            Self::ConnectionTestBudget(v) => {
+                Self::ConnectionTestBudget(v.normalize_connection_test()?)
+            }
             Self::BudgetGrant(v) => Self::BudgetGrant(v.normalize()?),
             Self::GlobalBudget(v) => Self::GlobalBudget(v.normalize()?),
             Self::World(v) => Self::World(normalize_world(v)?),
@@ -106,6 +110,7 @@ impl Change {
         match self {
             Self::BudgetTimezone(v) => serde_json::to_value(v),
             Self::ActivityBudget(v) => serde_json::to_value(v),
+            Self::ConnectionTestBudget(v) => serde_json::to_value(v),
             Self::BudgetGrant(v) => serde_json::to_value(v),
             Self::GlobalBudget(v) => serde_json::to_value(v),
             Self::World(v) => serde_json::to_value(v),
@@ -143,6 +148,7 @@ impl Change {
         Ok(match self {
             Self::BudgetTimezone(_) => format!("budget-timezone:{id}"),
             Self::ActivityBudget(_) => format!("activity-budget:{id}"),
+            Self::ConnectionTestBudget(_) => format!("connection-test-budget:{id}"),
             Self::BudgetGrant(_) => format!("activity-grant:{id}"),
             Self::GlobalBudget(_) => format!("global-budget:{id}"),
             Self::Member { .. } => format!("membership:{id}"),
@@ -156,6 +162,7 @@ impl Change {
         match &mut copy {
             Self::BudgetTimezone(v) => v.revision = revision,
             Self::ActivityBudget(v) => v.revision = revision,
+            Self::ConnectionTestBudget(v) => v.revision = revision,
             Self::BudgetGrant(v) => v.revision = revision,
             Self::GlobalBudget(v) => v.revision = revision,
             Self::World(v) => v.revision = revision,
@@ -186,6 +193,15 @@ impl Change {
                     Some(current) => {
                         Ok((current.revision, encode(&Self::ActivityBudget(current))?))
                     }
+                    None => Ok((0, "null".into())),
+                };
+            }
+            Self::ConnectionTestBudget(v) => {
+                return match SqliteStore::connection_test_budget_in(tx, &v.id).await? {
+                    Some(current) => Ok((
+                        current.revision,
+                        encode(&Self::ConnectionTestBudget(current))?,
+                    )),
                     None => Ok((0, "null".into())),
                 };
             }
@@ -269,6 +285,9 @@ impl Change {
             Self::BudgetTimezone(v) => SqliteStore::apply_budget_timezone_in(tx, v, next).await,
             Self::ActivityBudget(v) => {
                 SqliteStore::apply_activity_budget_in(tx, v, next, utc_ms).await
+            }
+            Self::ConnectionTestBudget(v) => {
+                SqliteStore::apply_connection_test_budget_in(tx, v, next, utc_ms).await
             }
             Self::BudgetGrant(v) => SqliteStore::apply_activity_grant_in(tx, v).await,
             Self::GlobalBudget(v) => SqliteStore::apply_global_budget_in(tx, v, next, utc_ms).await,

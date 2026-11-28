@@ -3,6 +3,30 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BudgetPanel } from "../../.test-build/BudgetPanel.js";
+test("connection test budget has its own finite request capacity and native stopped gate", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(BudgetPanel, {
+      overview: {
+        global: null,
+        activities: [],
+        connectionTests: [],
+        accounts: [],
+        canConfigure: false,
+        timezone: { id: "w", timezone: "UTC", revision: 1 },
+      },
+      agents: [],
+      worldId: "w",
+      busy: false,
+      onGlobal: () => {},
+      onActivity: () => {},
+      onGrant: () => {},
+      onConnectionTest: () => {},
+    }),
+  );
+  assert.match(html, /接続確認の活動予算/);
+  assert.match(html, /value="10"/);
+  assert.match(html, /disabled=""/);
+});
 
 test("shared timezone editor shows native transition plans and respects stopped availability", () => {
   const html = renderToStaticMarkup(

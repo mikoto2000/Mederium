@@ -40,6 +40,25 @@ fn safe(error: Error) -> String {
     .into()
 }
 #[tauri::command]
+async fn save_connection_test_budget(
+    state: State<'_, ApplicationService>,
+    value: ActivityBudgetDto,
+    command_id: String,
+    expected_accepted: i64,
+    expected_applied: i64,
+) -> Result<(), String> {
+    state
+        .driver
+        .accept_change(
+            &command_id,
+            Change::ConnectionTestBudget(value),
+            expected_accepted,
+            expected_applied,
+        )
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn save_model_contract(
     state: State<'_, ApplicationService>,
     command_id: String,
@@ -464,6 +483,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
         save_model_contract,
+        save_connection_test_budget,
         review_connection_route,
         approve_connection_route,
         save_budget_timezone,
@@ -619,6 +639,15 @@ mod tests {
         assert!(invoke("save_global_budget",serde_json::json!({"commandId":"ipc-global","expectedAccepted":0,"expectedApplied":0,"value":{
             "id":world,"appDailyId":ids[0],"appMonthlyId":ids[1],"worldDailyId":ids[2],"worldMonthlyId":ids[3],"appDaily":"0","appMonthly":"0","worldDaily":"0","worldMonthly":"0","linked":true,"applyCurrent":false,"timezone":"UTC","revision":0
         }}),local).is_ok());
+        let test_budget = serde_json::json!({"commandId":"ipc-test-budget","expectedAccepted":0,"expectedApplied":0,"value":{"id":world,"accountId":uuid::Uuid::new_v4().to_string(),"unit":"requests","refill":"manual","capacity":"10","timezone":"UTC","newAccount":true,"revision":0}});
+        assert!(invoke(
+            "save_connection_test_budget",
+            test_budget.clone(),
+            "https://remote.invalid"
+        )
+        .is_err());
+        assert!(invoke("save_connection_test_budget", test_budget.clone(), local).is_ok());
+        assert!(invoke("save_connection_test_budget", test_budget, local).is_ok());
         let activity = serde_json::json!({"commandId":"ipc-activity","expectedAccepted":0,"expectedApplied":0,"value":{
             "id":agent,"accountId":ids[4],"unit":"requests","refill":"manual","capacity":"9007199254740993","timezone":"UTC","newAccount":true,"revision":0
         }});
@@ -674,6 +703,11 @@ mod tests {
         assert_eq!(actual["granted"].as_str(), Some("9007199254740994"));
         assert_eq!(actual["consumed"].as_str(), Some("0"));
         assert_eq!(updated["editingActivityBudgets"][0]["newAccount"], false);
+        assert_eq!(updated["budgets"]["connectionTests"][0]["capacity"], "10");
+        assert_eq!(
+            updated["editingConnectionTestBudgets"][0]["newAccount"],
+            false
+        );
         let secret = "IPC-PRODUCT-DUMMY-NOT-A-KEY";
         let result=invoke("set_credential",serde_json::json!({"connectionId":"11111111-1111-4111-8111-111111111111","secret":secret}),local).unwrap_err();
         assert_eq!(result, serde_json::json!("GateClosed"));

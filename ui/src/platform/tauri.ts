@@ -113,6 +113,13 @@ export class TauriPlatformAdapter implements ApplicationService {
       value,
     );
   }
+  saveConnectionTestBudget(value: ActivityBudget) {
+    return this.save(
+      "save_connection_test_budget",
+      `connection-test-budget:${value.id}`,
+      value,
+    );
+  }
   grantActivityBudget(value: BudgetGrant) {
     const target = `activity-grant:${value.id}`;
     const revision = this.targets.get(target)?.preview?.value.revision ?? 0;

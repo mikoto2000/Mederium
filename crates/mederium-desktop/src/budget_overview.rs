@@ -54,6 +54,7 @@ pub struct BudgetOverview {
     pub effective_daily: Option<String>,
     pub effective_monthly: Option<String>,
     pub activities: Vec<ActivityBudgetDto>,
+    pub connection_tests: Vec<ActivityBudgetDto>,
     pub accounts: Vec<BudgetAccountView>,
 }
 
@@ -105,6 +106,24 @@ impl SqliteStore {
                 .await
                 .map_err(storage)?;
         let activities = activity_data
+            .into_iter()
+            .map(|data| {
+                let mut value: ActivityBudgetDto =
+                    serde_json::from_str(&data).map_err(|_| Error::Storage)?;
+                value.new_account = false;
+                if let Some(zone) = &timezone {
+                    value.timezone = zone.timezone.clone();
+                }
+                Ok(value)
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let connection_data: Vec<String> = sqlx::query_scalar(
+            "SELECT data FROM budget_connection_test_settings ORDER BY world_id",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let connection_tests = connection_data
             .into_iter()
             .map(|data| {
                 let mut value: ActivityBudgetDto =
@@ -169,6 +188,7 @@ impl SqliteStore {
             effective_daily: effective.as_ref().map(|v| v.0.clone()),
             effective_monthly: effective.map(|v| v.1),
             activities,
+            connection_tests,
             accounts,
         })
     }

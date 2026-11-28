@@ -130,6 +130,7 @@ pub struct DriverSnapshot {
     pub budgets: BudgetOverview,
     pub editing_global_budget: Option<GlobalBudgetDto>,
     pub editing_activity_budgets: Vec<ActivityBudgetDto>,
+    pub editing_connection_test_budgets: Vec<ActivityBudgetDto>,
     pub catalog: Catalog,
     pub editing_catalog: Catalog,
     pub memberships: Vec<Membership>,
@@ -600,6 +601,7 @@ impl Driver {
         }
         let mut editing_global_budget = budgets.global.clone();
         let mut editing_activity_budgets = budgets.activities.clone();
+        let mut editing_connection_test_budgets = budgets.connection_tests.clone();
         let mut editing_budget_timezone = budgets.timezone.clone();
         for target in &targets {
             match &target.preview {
@@ -623,6 +625,18 @@ impl Driver {
                         editing_activity_budgets.push(value);
                     }
                 }
+                Some(Change::ConnectionTestBudget(value)) => {
+                    let mut value = value.clone();
+                    value.new_account = false;
+                    if let Some(existing) = editing_connection_test_budgets
+                        .iter_mut()
+                        .find(|v| v.id == value.id)
+                    {
+                        *existing = value;
+                    } else {
+                        editing_connection_test_budgets.push(value);
+                    }
+                }
                 _ => {}
             }
         }
@@ -630,7 +644,10 @@ impl Driver {
             if let Some(value) = &mut editing_global_budget {
                 value.timezone = zone.timezone.clone();
             }
-            for value in &mut editing_activity_budgets {
+            for value in editing_activity_budgets
+                .iter_mut()
+                .chain(editing_connection_test_budgets.iter_mut())
+            {
                 value.timezone = zone.timezone.clone();
             }
         }
@@ -766,6 +783,7 @@ impl Driver {
             budgets,
             editing_global_budget,
             editing_activity_budgets,
+            editing_connection_test_budgets,
             catalog,
             editing_catalog,
             memberships,

@@ -220,6 +220,10 @@ export function App({
                 agents={catalog?.agents ?? []}
                 editingGlobal={snapshot.editingGlobalBudget}
                 editingActivities={snapshot.editingActivityBudgets}
+                editingConnectionTests={snapshot.editingConnectionTestBudgets}
+                onConnectionTest={(value) =>
+                  void run(() => service.saveConnectionTestBudget(value))
+                }
                 busy={
                   busy ||
                   !!snapshot.pending?.some(
@@ -228,6 +232,7 @@ export function App({
                       (p.target.startsWith("global-budget:") ||
                         p.target.startsWith("budget-timezone:") ||
                         p.target.startsWith("activity-budget:") ||
+                        p.target.startsWith("connection-test-budget:") ||
                         p.target.startsWith("activity-grant:")),
                   )
                 }

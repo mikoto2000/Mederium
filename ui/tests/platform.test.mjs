@@ -11,6 +11,27 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("connection test budget uses a separate management target and string capacity", async () => {
+  const calls = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    calls.push({ cmd, args });
+  });
+  const value = {
+    id: "world",
+    accountId: "account",
+    unit: "requests",
+    refill: "manual",
+    capacity: "9007199254740993",
+    timezone: "UTC",
+    newAccount: true,
+    revision: 0,
+  };
+  await adapter.saveConnectionTestBudget(value);
+  assert.equal(calls[0].cmd, "save_connection_test_budget");
+  assert.deepEqual(calls[0].args.value, value);
+  assert.equal(calls[0].args.expectedAccepted, 0);
+  assert.equal(calls[0].args.expectedApplied, 0);
+});
 test("model contract saves native revisions and exact decimal metadata once", async () => {
   const calls = [];
   const value = {

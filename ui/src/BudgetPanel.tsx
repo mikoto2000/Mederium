@@ -21,6 +21,8 @@ type Props = {
   busy: boolean;
   editingGlobal?: GlobalBudget | null;
   editingActivities?: ActivityBudget[];
+  editingConnectionTests?: ActivityBudget[];
+  onConnectionTest?: (v: ActivityBudget) => void;
   onGlobal: (v: GlobalBudget) => void;
   onActivity: (v: ActivityBudget) => void;
   onGrant: (v: BudgetGrant) => void;
@@ -45,6 +47,7 @@ function ActivityEditor({
   busy,
   onSave,
   onGrant,
+  initialCapacity = "100",
 }: {
   agent: Pick<Agent, "id" | "name">;
   value?: ActivityBudget;
@@ -52,6 +55,7 @@ function ActivityEditor({
   busy: boolean;
   onSave: Props["onActivity"];
   onGrant: Props["onGrant"];
+  initialCapacity?: string;
 }) {
   const [newId] = useState(() => crypto.randomUUID());
   return (
@@ -88,7 +92,7 @@ function ActivityEditor({
               name="capacity"
               inputMode="decimal"
               required
-              defaultValue={value?.capacity ?? "100"}
+              defaultValue={value?.capacity ?? initialCapacity}
             />
           </Field>
           <Field label="補充方式">
@@ -163,6 +167,8 @@ export function BudgetPanel({
   busy,
   editingGlobal,
   editingActivities,
+  editingConnectionTests,
+  onConnectionTest,
   onGlobal,
   onActivity,
   onGrant,
@@ -416,6 +422,22 @@ export function BudgetPanel({
           />
         );
       })}
+      {onConnectionTest && (
+        <ActivityEditor
+          key={`connection-test:${worldId}:${(editingConnectionTests ?? overview.connectionTests)?.find((v) => v.id === worldId)?.revision ?? 0}`}
+          agent={{ id: worldId, name: "接続確認" }}
+          value={(editingConnectionTests ?? overview.connectionTests)?.find(
+            (v) => v.id === worldId,
+          )}
+          timezone={
+            overview.timezone?.timezone ?? overview.global?.timezone ?? null
+          }
+          initialCapacity="10"
+          busy={busy || !overview.canConfigure}
+          onSave={onConnectionTest}
+          onGrant={onGrant}
+        />
+      )}
       <h2>適用済みの残量・保留</h2>
       {overview.global && (
         <p>
