@@ -2,6 +2,10 @@
 
 ## Phase 3の追加feature
 
+WindowsのWebView設定確認に、既存lock内の`webview2-com =0.39.1`をdesktop-shell限定のoptional直接依存として使う。Tauri/Wryのgeneral autofill設定だけではpasswordの新規保存設定を確認できないため、所有UI threadでICoreWebView2Settings4の2設定をfalseにし、両方を読み戻す。手書きCOM vtable/ブラウザー引数へ依存する代替を避ける。既存package/版は変えず、新しい推移依存も追加しない。Rust domain/engine/ReactへCOM型を出さない。
+
+同梱manifestのMIT宣言と、crateのvcs情報が指すcommit `edc2caf886175ccaebe86078c9cfe1ae2a187328` の[公式MIT本文](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE)を照合した。[OSV差分照会](../verification/phase-3/webview-advisories.json)は既存のwebview2-com/sys 0.39.1の公開名/版だけ2件、2026-11-29時点で指摘0。Microsoft APIの[Settings4](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2settings4)に従い、新規password保存の抑止と、既に保存されたpasswordの候補表示は区別する。既存browser保存内容を調べたり削除したりせず、実WebView/G1と配布NOTICEの確認は残す。
+
 WindowsのNLM/IP Helper adapterに、既存lock内の`windows =0.62.2`をWindows targetだけで直接使用する。featureはNetworkListManager/IpHelper/Ndis/WinSock/System Comに限定。手動COM vtableやshell経由のnetwork設定照会を避けるための型付きAPIであり、OS設定を書き換えない。取得済みmanifestでMIT OR Apache-2.0・MSRV 1.82を確認した。新package/既存version変更はなく、Windows compile/観測と対象test・Clippyを確認する。domain/engineへWindows型を渡さず、他OS実装は追加しない。
 
 native transportにreqwest `=0.13.5`を直接採用し、default featureを無効化、`rustls`だけを選択する。JSONは既存serde_jsonで作り、reqwestのJSON helper/圧縮/cookie/system-proxy/http2/http3等を要求しない。Tokio `=1.54.1`へnative loopback/HTTPの`net`/`io-util`を追加。reqwestの取得済みmanifest/LICENSEでMIT OR Apache-2.0・MSRV 1.85.0を確認し、Windows toolchain 1.99.1に収まる。HTTP直前の安全制約と長いheaders待ち/本文idle/全体期限の分離が必要なため、汎用Tauri HTTP pluginを公開する代替を採らない。

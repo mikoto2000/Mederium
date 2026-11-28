@@ -496,3 +496,11 @@ UIにはOS保管状態・再登録必要・後片付け待ちと、password欄/�
 実Tauri registryで、JSON形式はInvalidInput、正しいraw入力は未解放GateClosed、不正型へdummy secretを入れても固定エラー、remote originの拒否、秘密取得commandが存在しないことを確認した。追加レビューでUUID形の秘密をcommand/connection IDへ重複させるとmetadataになり得るケースをRed再現し、新規操作のdecoder/service両方で拒否した。既存Applied receiptでは引き続き秘密を読み比べず、OS操作を繰り返さない。
 
 Tauriを含むworkspace回帰とGUI全target Clippyが成功（詳細はignored `.workflow-state/evidence/phase3-credential-workspace.log`）。最後のmetadata重複拒否もcredential系20 PASS/1 ignored・実registry1 PASS・GUI Clippyで再検証した。driverのOS操作前排他1件、UI29件/build/format、製品境界/文書90/差分検査も成功。実キー・外部LLM・有料呼出しは0。実WebViewのG1、browser password/autofill抑止確認、Native gate解放、Unknown照合、3人格シナリオ・最終CI/レビューは未完了。
+
+### WebViewの新規password保存と一般autofill
+
+G1: Windows所有UI threadのwith_webview callbackから、WebView2 Settings4のpassword新規保存と一般autofillを明示falseにし、両方の値がfalseと読めた時だけ内部のbrowser gateを開く。UI threadでcallbackを待つblocking処理は置かない。失敗・未対応・値がtrueのままの場合はgateをfalseに保つ。OS保管検証flagとのANDが、公開set/deleteとsnapshotの保管可否を決める。productionのOS保管/実推論検証flagは引き続きfalse。
+
+未実装function E0425をRed確認後、初期trueの2設定を無効化できたケースと、4つのsetter/getter失敗・設定が無視されるケースを2 testsでGreen。実registryではOS保管検証bitだけtrueにしてもbrowser bit未確認ならGateClosedとなることを確認した。Windows COM adapterはdesktop-shellでcompile・実registry1件・GUI全target Clippy成功。新規直接依存の必要性、厳密版、MIT本文、OSV2件の既知指摘0は[依存方針](../../development/DEPENDENCY_POLICY.md)へ記録した。
+
+[Microsoftの契約](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2settings4)ではpassword新規保存がfalseでも既存passwordの候補表示は残り得る。password autofill全体が無効になったとは扱わない。既存保存データの閲覧/消去は行っていない。実Wry/新しい隔離profileでのG1実測はまだ未完了で、モックruntimeの成功を代用しない。user DBも起動/移行していない。

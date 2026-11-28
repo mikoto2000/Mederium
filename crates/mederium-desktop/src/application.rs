@@ -17,10 +17,20 @@ struct ApplicationService {
     driver: Arc<Driver>,
     native_inference_ready: bool,
     credential_storage_ready: bool,
+    browser_storage_disabled: Arc<std::sync::atomic::AtomicBool>,
+}
+impl ApplicationService {
+    fn credentials_enabled(&self) -> bool {
+        self.credential_storage_ready
+            && self
+                .browser_storage_disabled
+                .load(std::sync::atomic::Ordering::Acquire)
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
+    browser_storage_disabled: bool,
     #[serde(flatten)]
     simulation: DriverSnapshot,
     real_inference_enabled: bool,
@@ -149,10 +159,13 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
         simulation.continuous_enabled = false;
     }
     Ok(Snapshot {
+        browser_storage_disabled: state
+            .browser_storage_disabled
+            .load(std::sync::atomic::Ordering::Acquire),
         automatic_run_enabled: simulation.continuous_enabled,
         simulation,
         real_inference_enabled: state.native_inference_ready,
-        credential_storage_enabled: state.credential_storage_ready,
+        credential_storage_enabled: state.credentials_enabled(),
     })
 }
 #[tauri::command]
@@ -427,7 +440,7 @@ async fn set_credential(
         _ => return Err(safe(Error::InvalidInput)),
     };
     let input = crate::credential_input::decode_set(bytes).map_err(safe)?;
-    if !state.credential_storage_ready {
+    if !state.credentials_enabled() {
         return Err(safe(Error::GateClosed));
     }
     let (command, secret) = input.into_parts();
@@ -447,7 +460,7 @@ async fn delete_credential(
         _ => return Err(safe(Error::InvalidInput)),
     };
     let command = crate::credential_input::decode_delete(bytes).map_err(safe)?;
-    if !state.credential_storage_ready {
+    if !state.credentials_enabled() {
         return Err(safe(Error::GateClosed));
     }
     state.driver.remove_credential(&command).await.map_err(safe)
@@ -491,6 +504,10 @@ pub fn run() {
             let window = app
                 .get_webview_window("main")
                 .ok_or_else(|| std::io::Error::other("MainWindowMissing"))?;
+            let browser_storage_disabled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            #[cfg(windows)]
+            crate::webview_security::install(&window, browser_storage_disabled.clone())
+                .map_err(|_| std::io::Error::other("BrowserStorageGateClosed"))?;
             #[cfg(windows)]
             {
                 let hwnd = window.hwnd()?;
@@ -528,6 +545,7 @@ pub fn run() {
                 driver: driver.clone(),
                 native_inference_ready: false,
                 credential_storage_ready: false,
+                browser_storage_disabled,
             });
             tauri::async_runtime::spawn(driver.run_background());
             Ok(())
@@ -593,7 +611,9 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let state = ApplicationService {
             native_inference_ready: false,
-            credential_storage_ready: false,
+            // Even a verified OS-store path cannot bypass browser readback.
+            credential_storage_ready: true,
+            browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             driver: Arc::new(tauri::async_runtime::block_on(async {
                 Driver::with_datastore_lock(
                     SqliteStore::memory().await.unwrap(),

@@ -1,0 +1,16 @@
+{
+  "source": "https://api.osv.dev/v1/querybatch",
+  "date": "2026-11-29",
+  "scope": "Existing locked Windows WebView2 bindings promoted to direct optional dependency; public package metadata only",
+  "packages": [
+    {
+      "name": "webview2-com",
+      "version": "0.39.1"
+    },
+    {
+      "name": "webview2-com-sys",
+      "version": "0.39.1"
+    }
+  ],
+  "findings": []
+}

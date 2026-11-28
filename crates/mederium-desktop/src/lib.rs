@@ -42,5 +42,7 @@ pub mod storage;
 pub mod transport;
 pub mod transport_evidence;
 pub mod turns;
+#[cfg(any(feature = "desktop-shell", test))]
+mod webview_security;
 #[cfg(feature = "desktop-shell")]
 pub use application::run;

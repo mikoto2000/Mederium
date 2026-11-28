@@ -7,7 +7,7 @@ publish.workspace = true
 build = "build.rs"
 
 [features]
-desktop-shell = ["dep:tauri", "dep:tauri-build"]
+desktop-shell = ["dep:tauri", "dep:tauri-build", "dep:webview2-com"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [[bin]]
@@ -33,6 +33,7 @@ jiff = "=1.0.3"
 tauri = { version = "=2.12.7", optional = true }
 
 [target.'cfg(windows)'.dependencies]
+webview2-com = { version = "=0.39.1", optional = true }
 windows = { version = "=0.62.2", features = ["Win32_Networking_NetworkListManager", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_System_Com"] }
 keyring-core = "=1.1.0"
 windows-native-keyring-store = "=1.1.0"
