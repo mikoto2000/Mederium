@@ -1,32 +1,37 @@
 # 基本設計: エラー・復旧
 
-状態: 提案。関連 R02/R05/R06/R08〜R10/R13。
+状態: 2026-11-28 外部レビュー修正版。関連R02/R05/R06/R08〜R10/R13。safe DTOはcode/safeMessage/requestId/executionId?/targetRevision/recoveryAction/口座別確度のみ。raw provider body/header/URL query/プロンプト/秘密を返さず、ログもallowlistに限定。
 
-エラー DTO は `code, safeMessage, requestId, executionId?, retryAction, billingCertainty, stateRevision` のみ。provider の raw body/認証 header/URL query/入力本文/プロンプトを含めない。ログも同じ allowlist による。UI の汎用「再試行」は推論再送に結び付けない。
+| 分類 | 会計 | 世界/本人状態と復旧 |
+|---|---|---|
+| Validation/Conflict | 未送信・新予約なし | 対象draft保持、対象revision再取得 |
+| BudgetDenied | 事前判定不足で送信なし | 本人/全体待ち、補充/精算。普通の不足 |
+| StaleBudgetSnapshot | 候補判定後の正当なperiod/価格/口座revision変化 | 当該turn interrupted/保留、再抽選なし、次安全境界で再計画 |
+| InvariantViolation | 同じ予算snapshotなのに予約不能、二重解放等 | 世界Error、新規送信禁止、単なる発話失敗へ隠さない |
+| TransportUnsent | 送信意図前または未送信が証明された分だけ解放 | 接続修正、本人保留 |
+| ProviderRejected/TransportLost | 根拠がある口座だけ精算、残りUnknown保持 | 接続保留、無条件retryなし |
+| OutputInvalid/ResultMissing | 本文採否と無関係に口座別精算 | 判断失敗/生成失敗。要約本文喪失は新ID復旧経路 |
+| MemoryNoProgress/ConfigurationBlocked | 消費済み料金は保持 | 設定/モデル/分割上限を修正、active head維持 |
+| StorageFatal | 既存hold/台帳保持 | 世界Error、送信禁止、保存できない成功を返さない |
+| SecurityRejected | 新規送信なし | URL/ZIP/IPC操作拒否、既存データ維持 |
+| Sleep/Interrupted | 取得済み口座は保持、未確定だけUnknown | Paused復元、埋合せ/未確定再送なし |
 
-| 分類 | 例 | 会計 | 状態・操作 |
-|---|---|---|---|
-| Validation / Conflict | 入力不正、旧 revision | 送信なし | フォーム修正/再取得 |
-| NotReady / BudgetDenied | キーなし、能力未確認、上限不足 | 予約なし | 開始拒否/対象予算待ち |
-| TransportUnsent | 送信前に証明可能な失敗 | 全予約解放 | 接続設定確認、対象保留 |
-| ProviderRejected | 認証/429/5xx | 無課金根拠ありのみ解放、それ以外Unknown | 対象保留、認証/上限確認 |
-| OutputInvalid | JSON不正、空、切断 | usage精算、欠落はUnknown | 本人判断失敗/発話失敗、補修呼出しなし |
-| UnknownUsage | timeout/送信後cancel/crash | hold維持 | 照会/手動精算、再送なし |
-| MemoryBlocked | 要約失敗/文脈不足 | usage別管理 | active head維持、対象停止 |
-| StorageFatal | disk full、DB破損、commit失敗 | 既存予約維持 | 世界Error、新規送信禁止 |
-| SecurityRejected | URL/ZIP/IPC違反 | 送信なし | 操作拒否、既存データ維持 |
-| Sleep / Interrupted | OS休止、異常終了 | Sent→Unknown | Paused復元、埋合せなし |
+部分精算の正本は[BUDGET_ACCOUNTING](../simulation/BUDGET_ACCOUNTING.md)。課金不明を「請求なし」に変換しない。判断の一部失敗者は候補除外、全判断失敗はTurnFailed、正常な不参加/希望なしはSilenceRecorded。発話生成失敗は再抽選しない。
 
-判断の部分失敗はその者を候補から除き、正常者で抽選する。全判断失敗は TurnFailed、正常な不参加/希望なしは SilenceRecorded。発話失敗はその turn を failed にし再抽選しない。接続エラーは自動無限再試行せず対象の保留を解除するまで新規送信しない。未知実績があっても残予算で進めるかは、保留理由と予約制約を確認した明示再開に限る。
+## 安全停止と時間制御
 
-## 停止・再入
+pause/stop/終了は新規送信を禁止し、送信済みを待つ間は進捗と設定deadlineを表示。「待って安全保存」か「送信済み処理を打切り」を利用者が選べる。打切りは追加送信せず、取得済み本文だけ検証、未完成発話非公開、未確定口座はUnknownとして保存する。timeout/cancelは課金取消でない。記憶stagingも保存する。
 
-pause/stop は新規送信を直ちに禁止。送信済みだけ応答または timeout を待ち、検証済み結果の公開と保存までを安全境界とする。pause は Paused、stop は Stopped。未開始キューは保持。cancel は送信前のみ release、送信後は Unknown。停止要求後の次段階 LLM は開始しないため、その turn は interrupted で確定できる。送信中の発話が正常完了すれば停止前に公開可能であることを UI に示す。
+安全境界保存後にPaused/Stopped、保存失敗時はErrorで終了成功を返さない。pause/stopはcommandIdで冪等、Pausing中resumeはBusy、stop優先。強制終了では送信意図から課金不明に倒す。ターン180秒を超えても多重turnを開始しない。各timer候補は[LLM_INTEGRATION](LLM_INTEGRATION.md)を参照。
 
-二重 stop/pause は冪等。Pausing 中の resume は Busy、stop は停止へ優先。保存完了前に終了成功を返さない。OS強制終了では復旧規則を適用し、ネットワーク応答との完全な原子性を約束しない。
+## 結果と課金の独立した復旧
 
-## 復旧の順序
+排他→DB整合性/migration→transport/口座別状態の復元→未完turn中断→pending操作再検証→snapshot→Paused。既精算口座は変えず、送信意図があり通信が終端でないものはInterrupted、未解決口座だけUnknown。確定event/経験を二重配布しない。
 
-復旧規則はdomain/applicationの論理契約、OS/store errorの分類はnative adapterの責務とする。将来Webのtab終了・Worker破棄・容量/永続許可喪失は別の障害源で、nativeと同じsignalが得られると仮定しない。将来同期では取得したcheckpointを自動実行命令にせず、未確定推論を再送しない。ブラウザ障害コードや同期recovery機構はMVPへ追加しない。
+usage/価格照会は旧executionへ根拠付き追記、既精算の差分訂正も二重計上しない。要約本文がない場合は[MEMORY_MANAGEMENT](../simulation/MEMORY_MANAGEMENT.md)の管理操作を提供する。同一executionの自動再送は不可だが、旧holdを保持して新ID/新予算予約/追加費用確認で失われた段階だけ実行できる。課金の解決と本文の復元は別の完了条件。
 
-排他→DB整合性→migration→未確定execution隔離→turn中断確定→snapshot再構成→Paused。DBを変更できない場合は推論停止の診断画面とバックアップ案内のみ。外部照会で得た usage は旧executionへ訂正 entry を追記し、操作 command ID で精算重複を防ぐ。手動精算は実績根拠・数量・操作者の明示確認を記録し、「請求なし」と「不明」を混同しない。
+## Import復旧
+
+不明課金を含む整合full archiveもPaused/復元確認待ちで取り込み、公開履歴と記憶を閲覧可能にする。未知実行を復元しただけで送信せず、会計解決/再認証/予算設定と明示再開まで開始を拒否する。同じ台帳originを重複計上/巻戻ししない。[EXPORT_FORMAT](EXPORT_FORMAT.md)が手順の正本。
+
+将来Webのtab/Worker消滅、storage容量喪失はnative同等の通知保証としない。同期の自動再開・ブラウザ復旧実装はMVPに追加しない。
