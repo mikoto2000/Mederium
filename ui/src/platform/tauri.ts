@@ -162,6 +162,13 @@ export class TauriPlatformAdapter implements ApplicationService {
       action,
     });
   }
+  setInferenceMode(mode: "Mock" | "Native", expectedRevision: number) {
+    return this.call<void>("set_inference_mode", {
+      commandId: crypto.randomUUID(),
+      expectedRevision,
+      mode,
+    });
+  }
   setMember(agentId: string, present: boolean) {
     const target = `membership:${agentId}`;
     const revision =

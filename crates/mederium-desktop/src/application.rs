@@ -357,6 +357,19 @@ async fn load_samples(state: State<'_, ApplicationService>) -> Result<(), String
     state.driver.load_samples().await.map_err(safe)
 }
 #[tauri::command]
+async fn set_inference_mode(
+    state: State<'_, ApplicationService>,
+    command_id: String,
+    expected_revision: i64,
+    mode: crate::inference_mode::InferenceMode,
+) -> Result<(), String> {
+    state
+        .driver
+        .set_inference_mode(&command_id, expected_revision, mode)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn simulation_control(
     state: State<'_, ApplicationService>,
     command_id: String,
@@ -607,6 +620,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         set_credential,
         delete_credential,
         simulation_control,
+        set_inference_mode,
         set_member,
         introduce_theme,
         grant_mock_requests
@@ -938,13 +952,14 @@ mod tests {
         assert_eq!(changed["budgets"]["timezone"]["timezone"], "Asia/Tokyo");
         assert_eq!(changed["budgets"]["timezone"]["revision"], 1);
         assert_eq!(changed["runIntent"], false);
-        let managed = app.state::<ApplicationService>();
-        tauri::async_runtime::block_on(managed.driver.set_inference_mode(
-            "registry-native",
-            0,
-            crate::inference_mode::InferenceMode::Native,
-        ))
-        .unwrap();
+        let mode_command = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"expectedRevision":0,"mode":"Native"});
+        assert!(invoke(
+            "set_inference_mode",
+            mode_command.clone(),
+            "https://untrusted.invalid"
+        )
+        .is_err());
+        assert!(invoke("set_inference_mode", mode_command, local).is_ok());
         assert_eq!(invoke("simulation_control",serde_json::json!({"commandId":"renderer-cannot-open-gate","action":"step","nativeAllowed":true}),local).unwrap_err(),serde_json::json!("GateClosed"));
         let closed_native = invoke("snapshot", serde_json::json!({}), local)
             .unwrap()

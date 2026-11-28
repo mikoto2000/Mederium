@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { ControlAction, SimulationSnapshot } from "./application.js";
 
@@ -25,16 +25,73 @@ const kinds: Record<string, string> = {
   UtterancePublished: "発話",
   SilenceRecorded: "沈黙",
 };
+export function InferenceModeForm({
+  setting,
+  busy,
+  canConfigure,
+  nativeReady,
+  onSave,
+}: {
+  setting: NonNullable<SimulationSnapshot["inferenceMode"]>;
+  busy: boolean;
+  canConfigure: boolean;
+  nativeReady: boolean;
+  onSave: (mode: "Mock" | "Native") => Promise<boolean>;
+}) {
+  const [mode, setMode] = useState(setting.mode);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onSave(mode);
+      }}
+    >
+      <label>
+        実行モード
+        <select
+          value={mode}
+          disabled={busy || !canConfigure}
+          onChange={(event) =>
+            setMode(event.currentTarget.value as "Mock" | "Native")
+          }
+        >
+          <option value="Mock">固定モック · 外部送信なし</option>
+          <option value="Native" disabled={!nativeReady}>
+            実LLM · 承認した接続先へ送信
+          </option>
+        </select>
+      </label>
+      <p>
+        保存しても開始しません。実LLMでは開始・再開後に人格と本人の経験を送信します。
+      </p>
+      {!nativeReady && <p>実LLMの開始は安全性の確認中です。</p>}
+      <button
+        disabled={
+          busy ||
+          !canConfigure ||
+          mode === setting.mode ||
+          (mode === "Native" && !nativeReady)
+        }
+      >
+        モードを保存
+      </button>
+    </form>
+  );
+}
 export function SimulationPanel({
   snapshot,
   busy,
   onControl,
   onTheme,
+  onMode,
+  nativeReady = false,
 }: {
   snapshot: SimulationSnapshot;
   busy: boolean;
   onControl: (action: ControlAction) => Promise<boolean>;
   onTheme: (text: string) => Promise<boolean>;
+  onMode?: (mode: "Mock" | "Native") => Promise<boolean>;
+  nativeReady?: boolean;
 }) {
   const native = snapshot.inferenceMode?.mode === "Native";
   const history = useRef<HTMLDivElement>(null);
@@ -51,6 +108,19 @@ export function SimulationPanel({
   }
   return (
     <section className="simulation">
+      {onMode && snapshot.inferenceMode && (
+        <InferenceModeForm
+          key={`${snapshot.inferenceMode.mode}:${snapshot.inferenceMode.revision}`}
+          setting={snapshot.inferenceMode}
+          busy={busy}
+          canConfigure={
+            !snapshot.runIntent &&
+            ["Stopped", "Paused"].includes(snapshot.lifecycle)
+          }
+          nativeReady={nativeReady}
+          onSave={onMode}
+        />
+      )}
       <div className="mock-notice">
         <strong>
           {native

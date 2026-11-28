@@ -50,6 +50,7 @@
             "allow-set-credential",
             "allow-delete-credential",
             "allow-simulation-control",
+            "allow-set-inference-mode",
             "allow-set-member",
             "allow-introduce-theme",
             "allow-grant-mock-requests"

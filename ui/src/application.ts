@@ -339,6 +339,10 @@ export interface ApplicationService {
   saveConnection(value: Connection): Promise<void>;
   saveProfile(value: Profile): Promise<void>;
   control(action: ControlAction): Promise<void>;
+  setInferenceMode(
+    mode: "Mock" | "Native",
+    expectedRevision: number,
+  ): Promise<void>;
   setMember(agentId: string, present: boolean): Promise<void>;
   introduceTheme(text: string): Promise<void>;
   grantMockRequests(agentId: string, amount: number): Promise<void>;

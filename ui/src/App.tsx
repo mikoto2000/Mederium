@@ -286,6 +286,15 @@ export function App({
                   <SimulationPanel
                     snapshot={snapshot.simulation}
                     busy={busy}
+                    nativeReady={snapshot.realInferenceEnabled}
+                    onMode={(mode) =>
+                      run(() =>
+                        service.setInferenceMode(
+                          mode,
+                          snapshot.simulation?.inferenceMode?.revision ?? 0,
+                        ),
+                      )
+                    }
                     onControl={(action) => run(() => service.control(action))}
                     onTheme={(text) => run(() => service.introduceTheme(text))}
                   />

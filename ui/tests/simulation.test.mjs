@@ -3,6 +3,23 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SimulationPanel } from "../../.test-build/SimulationPanel.js";
+import { InferenceModeForm } from "../../.test-build/SimulationPanel.js";
+
+test("mode selector names actual transmission and closes native choice before readiness", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(InferenceModeForm, {
+      setting: { mode: "Mock", revision: 4 },
+      busy: false,
+      canConfigure: true,
+      nativeReady: false,
+      onSave: async () => true,
+    }),
+  );
+  assert.match(html, /実行モード/);
+  assert.match(html, /保存しても開始/);
+  assert.match(html, /<option value="Native" disabled="">/);
+  assert.match(html, /固定モック/);
+});
 
 test("native observation shows exact activity amounts and identifies real transmission", () => {
   const html = renderToStaticMarkup(

@@ -516,3 +516,9 @@ readonly SQLite検査は2回とも、dummy文字列なし、credential操作2件
 追加レビューでnavigation guardのhost一致だけでは非標準port/userinfoを許すことを確認し、E0425のRed後にexactなembedded originと明示dev originだけを許す純粋predicateへ統一した。WebView安全性3 tests、optional proofを含む全target GUI Clippy、実registry1件、UI29件/build/format・製品/文書/差分検査が成功した。
 
 G1のこのWindows x64構成に基づき、productionのOS保管検証bitを同archだけで有効化した。公開set/deleteは引き続きbrowser readbackとのAND・停止状態・排他lease・revision CASを要求する。未対応/失敗runtimeでは保管gateが閉じたまま。native_inference_readyはfalseを維持し、公開モード選択・Unknown照合・3人格Nativeシナリオ・最終CI/レビュー/マージは続行する。
+
+### 公開モード選択（R02/R03・G1/G3）
+
+set_inference_modeを最小IPCへ追加し、停止/一時停止・run intentなし・排他lease・revision CASの既存native入口へ委譲する。モード保存は送信権限も開始操作も付与しない。画面は実送信の有無を明示し、native readiness未達時には実LLMの選択を無効にする。開始時のRust側gateは画面の値から変更できない。
+
+adapter未実装・フォーム未export・実registryのcommand不在をRed確認後、UI31件、実registry1件、UI build、製品境界・差分検査が成功した。Native推論の全体解放とUnknown照合・3人格シナリオ・最終ローカルCI/レビューは引き続き未完了。

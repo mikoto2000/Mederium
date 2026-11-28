@@ -11,6 +11,18 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("mode selection only saves a native revision without starting or retrying", async () => {
+  const calls = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    calls.push({ cmd, args });
+  });
+  await adapter.setInferenceMode("Native", 4);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, "set_inference_mode");
+  assert.equal(calls[0].args.mode, "Native");
+  assert.equal(calls[0].args.expectedRevision, 4);
+  assert.match(calls[0].args.commandId, /^[0-9a-f-]{36}$/);
+});
 test("credential writes use raw native revision envelopes and clear their byte buffer without retry", async () => {
   const target = {
     connectionId: "c",

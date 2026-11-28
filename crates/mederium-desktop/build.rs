@@ -70,6 +70,7 @@ fn main() {
                     "set_credential",
                     "delete_credential",
                     "simulation_control",
+                    "set_inference_mode",
                     "set_member",
                     "introduce_theme",
                     "grant_mock_requests",
