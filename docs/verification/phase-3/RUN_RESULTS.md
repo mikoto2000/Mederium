@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## HTTP中断時の通信根拠
+
+R03/R07/R08/R11/C16: 本文timeoutで応答根拠を取得できない先行testのE0609をRed確認。TransportErrorに安全なcodeとNotDispatched/Unknown/ResponseHeaders(status)を分離し、本文のidle/total timeout、取消、permit失効、redirect/上限超過でも取得済みstatusを保持する。send future開始直前からUnknownとし、connect/TLS拒否というcodeだけで未課金と推定しない。キー照合失敗/入力echo/失効済みpermit等の送信前だけNotDispatchedとする。raw error/body/認証headerは含めない。
+
+通常workspace238 PASS / 8 ignored、doc test・全target Clippy、format・文書/境界/全PR差分検査が成功。loopbackのnative unit5とHTTP integration6、明示TLS test1（4ケース）も成功。送信前の失効と応答受信中の失効を異なる根拠で返し、通常のusage/結果の分離も保持する。durableな送信意図の後でこの戻り値をどの口座へ適用するかは共通gatewayの工程であり、NotDispatchedを受けた自動再送やUnknown解放を追加していない。通信根拠のDB保存、profile/料金binding、driver/UIは未接続。
+
 ## network変更通知と失効する送信permit
 
 R03/R07/R08/C16: 3先行testsの全失敗をRed確認後、単一world actor用の送信permitを追加し、HTTPの各future pollの直前に検査する経路を必須にした。登録後のinvalidate/closeで旧tokenを使えず、待機futureは通知wakerで起こして中断する。epoch飽和も許可を復活させない。完了/取消後のwaker保持と、close→activateで古いtokenが復活する失敗をそれぞれRed確認し、RAII解除とactivate時の新世代で修正した。

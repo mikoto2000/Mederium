@@ -55,3 +55,5 @@ APPLICATION共通timezoneだけを変更できる専用IPCへ接続し、native�
 予算設定/本人補充の3 IPCをmanifest/handler/local ACLへ同時追加し、実registryのmock runtimeでlocal許可・外部origin拒否・大きい数量の文字列/一回補充を検証した。UI9 testsは十進文字列の保存・両target revision・fresh command ID、負残量/旧口座表示・本文のescapeを確認する。任意期間更新や資格情報read commandは追加しない。この検証だけで本番release WebViewのG1合格とは扱わない。
 
 G1のrelease WebView/IPC/CSP・資格情報のprivate reader/binding・OS失敗、G3の全IP分類とpin/HTTPS検証/明示HTTP/redirect・proxy・retry禁止/timer/body上限、口座別usageと結果の独立保存、旧債務/coverageの原子化と再構成、実UIの費用・送信先表示を残す。sample3人のFake操作試験後、別途明示許可を得た範囲だけで製品の実LLM試験を行う。現時点でPlayable Alphaは未完成。
+
+HTTP中断の診断codeは課金なしの証拠にしない。送信future開始後はUnknown、応答headers取得後はstatusの事実を保持し、本文timeout/cancel/permit失効で既知の通信根拠を破棄しない。TransportErrorは秘密/本文を持たない。durable送信意図後の保留・部分精算は共通gatewayで接続するまで未完了。

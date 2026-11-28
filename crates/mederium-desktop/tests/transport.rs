@@ -97,7 +97,7 @@ async fn redirect_and_service_errors_never_trigger_another_request() {
         let (address,task)=server(headers,b"",Duration::ZERO,Duration::ZERO).await;
         let client=transport(address,limits()); let (_send,mut cancel)=watch::channel(false);
         let response=client.post_chat(b"{}",&mut cancel,&CurrentPermit).await;
-        if headers[9..12]==*b"307" { assert!(matches!(response,Err(TransportFailure::Redirect))); }
+        if headers[9..12]==*b"307" { assert!(matches!(response,Err(TransportError { kind: TransportFailure::Redirect, .. }))); }
         else { assert_eq!(response.unwrap_or_else(|e|panic!("{e:?}")).status,503); }
         assert_eq!(task.await.unwrap(),1);
     }
@@ -129,7 +129,7 @@ async fn stalled_body_and_continuously_progressing_body_have_different_deadlines
         let client = transport(address, config);
         let (_send, mut cancel) = watch::channel(false);
         assert!(
-            matches!(client.post_chat(b"{}",&mut cancel,&CurrentPermit).await,Err(e) if e==expected)
+            matches!(client.post_chat(b"{}",&mut cancel,&CurrentPermit).await,Err(e) if e.kind==expected)
         );
         assert_eq!(task.await.unwrap(), 1);
     }
@@ -150,7 +150,10 @@ async fn response_and_request_hard_caps_and_pre_send_cancel_are_enforced() {
     let (_send, mut cancel) = watch::channel(false);
     assert!(matches!(
         client.post_chat(b"{}", &mut cancel, &CurrentPermit).await,
-        Err(TransportFailure::BodyTooLarge)
+        Err(TransportError {
+            kind: TransportFailure::BodyTooLarge,
+            ..
+        })
     ));
     assert_eq!(task.await.unwrap(), 1);
     let (address, task) = server(b"", b"", Duration::ZERO, Duration::ZERO).await;
@@ -158,7 +161,10 @@ async fn response_and_request_hard_caps_and_pre_send_cancel_are_enforced() {
     let (_send, mut cancel) = watch::channel(true);
     assert!(matches!(
         client.post_chat(b"{}", &mut cancel, &CurrentPermit).await,
-        Err(TransportFailure::Cancelled)
+        Err(TransportError {
+            kind: TransportFailure::Cancelled,
+            ..
+        })
     ));
     assert_eq!(task.await.unwrap(), 0);
     let (address, task) = server(b"", b"", Duration::ZERO, Duration::ZERO).await;
@@ -168,7 +174,10 @@ async fn response_and_request_hard_caps_and_pre_send_cancel_are_enforced() {
         client
             .post_chat(&vec![b'x'; 1024 * 1024 + 1], &mut cancel, &CurrentPermit)
             .await,
-        Err(TransportFailure::BodyTooLarge)
+        Err(TransportError {
+            kind: TransportFailure::BodyTooLarge,
+            ..
+        })
     ));
     assert_eq!(task.await.unwrap(), 0);
 }
@@ -188,7 +197,10 @@ async fn chunked_body_cannot_bypass_the_limit_and_inflight_cancel_stops_reading(
     let (_send, mut cancel) = watch::channel(false);
     assert!(matches!(
         client.post_chat(b"{}", &mut cancel, &CurrentPermit).await,
-        Err(TransportFailure::BodyTooLarge)
+        Err(TransportError {
+            kind: TransportFailure::BodyTooLarge,
+            ..
+        })
     ));
     assert_eq!(task.await.unwrap(), 1);
     let (address, task) = server(
@@ -208,7 +220,10 @@ async fn chunked_body_cannot_bypass_the_limit_and_inflight_cancel_stops_reading(
     });
     assert!(matches!(
         client.post_chat(b"{}", &mut cancel, &CurrentPermit).await,
-        Err(TransportFailure::Cancelled)
+        Err(TransportError {
+            kind: TransportFailure::Cancelled,
+            ..
+        })
     ));
     signal.await.unwrap();
     assert_eq!(task.await.unwrap(), 1);

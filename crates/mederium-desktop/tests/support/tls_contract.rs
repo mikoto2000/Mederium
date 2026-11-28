@@ -217,7 +217,13 @@ async fn windows_loopback_tls_verification_and_handshake_deadline() {
         if expect_http {
             assert_eq!(result.unwrap_or_else(|e| panic!("{e:?}")).status, 200);
         } else {
-            assert!(matches!(result, Err(TransportFailure::Connect)));
+            assert!(matches!(
+                result,
+                Err(TransportError {
+                    kind: TransportFailure::Connect,
+                    evidence: RequestEvidence::Unknown
+                })
+            ));
         }
         server.finish(expect_http);
     }
@@ -236,7 +242,10 @@ async fn windows_loopback_tls_verification_and_handshake_deadline() {
         transport
             .post_chat(b"{}", &mut cancel, &CurrentPermit)
             .await,
-        Err(TransportFailure::Connect)
+        Err(TransportError {
+            kind: TransportFailure::Connect,
+            evidence: RequestEvidence::Unknown
+        })
     ));
     assert!(started.elapsed() < Duration::from_secs(2));
     stall.await.unwrap();

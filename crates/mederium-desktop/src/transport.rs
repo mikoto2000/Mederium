@@ -9,6 +9,7 @@ use crate::{
 };
 use std::{
     net::{IpAddr, SocketAddr},
+    sync::atomic::{AtomicBool, AtomicU16, Ordering},
     time::Duration,
 };
 use tokio::sync::watch;
@@ -29,6 +30,35 @@ pub enum TransportFailure {
     CredentialUnavailable,
     InputCredentialEcho,
     DispatchInvalidated,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestEvidence {
+    NotDispatched,
+    Unknown,
+    ResponseHeaders { status: u16 },
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransportError {
+    pub kind: TransportFailure,
+    pub evidence: RequestEvidence,
+}
+#[derive(Default)]
+struct DispatchTrace {
+    may_have_sent: AtomicBool,
+    header_status: AtomicU16,
+}
+impl DispatchTrace {
+    fn error(&self, kind: TransportFailure) -> TransportError {
+        let status = self.header_status.load(Ordering::Acquire);
+        let evidence = if status != 0 {
+            RequestEvidence::ResponseHeaders { status }
+        } else if self.may_have_sent.load(Ordering::Acquire) {
+            RequestEvidence::Unknown
+        } else {
+            RequestEvidence::NotDispatched
+        };
+        TransportError { kind, evidence }
+    }
 }
 #[derive(Clone, Copy)]
 pub struct TransportLimits {
@@ -173,23 +203,29 @@ impl PinnedTransport {
         body: &[u8],
         cancel: &mut watch::Receiver<bool>,
         permit: &P,
-    ) -> Result<TransportResponse, TransportFailure> {
+    ) -> Result<TransportResponse, TransportError> {
+        let trace = DispatchTrace::default();
         if body.len() > 1024 * 1024 {
-            return Err(TransportFailure::BodyTooLarge);
+            return Err(trace.error(TransportFailure::BodyTooLarge));
         }
         let dispatch = async {
-            dispatch_permit::guard(permit, self.send_inner(body))
+            dispatch_permit::guard(permit, self.send_inner(body, &trace))
                 .await
                 .map_err(|_| TransportFailure::DispatchInvalidated)?
         };
-        tokio::select! {
+        let result = tokio::select! {
             biased;
             _ = cancel.wait_for(|cancelled|*cancelled) => Err(TransportFailure::Cancelled),
             result = tokio::time::timeout(self.limits.total,dispatch) =>
                 result.unwrap_or(Err(TransportFailure::TotalTimeout)),
-        }
+        };
+        result.map_err(|kind| trace.error(kind))
     }
-    async fn send_inner(&self, body: &[u8]) -> Result<TransportResponse, TransportFailure> {
+    async fn send_inner(
+        &self,
+        body: &[u8],
+        trace: &DispatchTrace,
+    ) -> Result<TransportResponse, TransportFailure> {
         if self
             .credential
             .as_ref()
@@ -208,10 +244,16 @@ impl PinnedTransport {
                 .map_err(|_| TransportFailure::CredentialUnavailable)?;
             request = request.header(reqwest::header::AUTHORIZATION, header);
         }
+        // Once the send future starts, an error cannot prove that no bytes or
+        // billable work reached the peer (including TLS/connect failures).
+        trace.may_have_sent.store(true, Ordering::Release);
         let mut response = request
             .send()
             .await
             .map_err(|_| TransportFailure::Connect)?;
+        trace
+            .header_status
+            .store(response.status().as_u16(), Ordering::Release);
         let peer = response
             .remote_addr()
             .ok_or(TransportFailure::PeerMismatch)?;
@@ -386,7 +428,13 @@ mod tests {
                 &CurrentPermit,
             )
             .await;
-        assert!(matches!(result, Err(TransportFailure::InputCredentialEcho)));
+        assert!(matches!(
+            result,
+            Err(TransportError {
+                kind: TransportFailure::InputCredentialEcho,
+                evidence: RequestEvidence::NotDispatched
+            })
+        ));
         assert!(
             tokio::time::timeout(Duration::from_millis(100), listener.accept())
                 .await
@@ -418,7 +466,13 @@ mod tests {
         let result = dummy_authenticated(listener.local_addr().unwrap())
             .post_chat(b"{}", &mut cancel, &permit)
             .await;
-        assert!(matches!(result, Err(TransportFailure::DispatchInvalidated)));
+        assert!(matches!(
+            result,
+            Err(TransportError {
+                kind: TransportFailure::DispatchInvalidated,
+                evidence: RequestEvidence::NotDispatched
+            })
+        ));
         assert!(
             tokio::time::timeout(Duration::from_millis(100), listener.accept())
                 .await
@@ -445,8 +499,44 @@ mod tests {
         let result = dummy_authenticated(address)
             .post_chat(b"{}", &mut cancel, &permit)
             .await;
-        assert!(matches!(result, Err(TransportFailure::DispatchInvalidated)));
+        assert!(matches!(
+            result,
+            Err(TransportError {
+                kind: TransportFailure::DispatchInvalidated,
+                evidence: RequestEvidence::ResponseHeaders { status: 200 }
+            })
+        ));
         invalidate.await.unwrap();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn request_evidence_survives_a_body_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request).await;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        });
+        let mut transport = dummy_authenticated(address);
+        transport.limits.body_idle = Duration::from_millis(50);
+        let (_send, mut cancel) = watch::channel(false);
+        match transport
+            .post_chat(b"{}", &mut cancel, &CurrentPermit)
+            .await
+        {
+            Ok(_) => panic!("stalled fixture unexpectedly succeeded"),
+            Err(error) => assert_eq!(
+                error.evidence,
+                RequestEvidence::ResponseHeaders { status: 200 }
+            ),
+        }
         server.await.unwrap();
     }
 }
