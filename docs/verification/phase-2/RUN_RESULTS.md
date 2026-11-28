@@ -13,3 +13,7 @@ base: `4abea33`、専用branch `codex/phase-2-turn-driver`。実LLM/実キー/�
 - 判断後energyで重みを計算。100で割って切り捨てず正の小重量を保持し、agent ID順で応答到着順に依存しない。候補重複/値域拒否、ゼロ重みは沈黙。
 
 この段階は純粋ルールのみ。native actor/DB/実OS sleep/UIは未検証・未実装であり、G2達成や自動連続実行解放を意味しない。
+
+`cargo test -p mederium-engine --test turn_machine --offline`: `turn` module不在のRedを確認後、凍結snapshot・本人投影・判断結果確定・一回の抽選/一回の生成を実装して6 PASS。応答到着順反転、他者SOUL/経験sentinel、判断/生成失敗と沈黙の区別、budget0、interrupt後の生成禁止を確認。技術失敗から本人の理由を生成しない。
+
+Phase 1の終了確認: [PR #5](https://github.com/mikoto2000/Mederium/pull/5)は通常merge `4abea33`。同commitのWindows製品CI・P0回帰・文書CIと、local mainのRust/React/format/build/文書/境界検査がPASS。専用worktreeとlocal branchは削除済み。G1/G2残条件は維持する。
