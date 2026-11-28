@@ -15,4 +15,35 @@
 | WorldPaused / Resumed / Stopped | 管理 | ライフサイクル変更 |
 | SettingsChanged | 管理 | 設定リビジョン確定 |
 
-共通項目案: event ID、world ID、place ID（該当時）、turn ID、sequence、agent ID（該当時）、visibility、schema version、payload、管理用記録時刻。管理時刻をエージェントに見せない。公開発話はターンごと最大1件。失敗・未完成の発話は公開イベントにしない。完全なイベントスキーマと原子性は基本設計で確定する。
+## 共通 envelope（レビュー用提案）
+
+`id:UUID, worldId:UUID?, placeId:UUID?, turnId:UUID?, sequence:u64, subjectAgentId:UUID?, visibility:Place|Self|Management, schemaVersion:1, payload:typed, recordedAt:UTC`。app会計はworldIdなし可、Placeはworld/place必須、SelfはsubjectAgentId必須。sequenceはDBが単調割当。記録時刻・内部ID・schemaは管理情報でLLMへは渡さず、順序と必要な経験内容だけ投影する。
+
+| type | payload 必須フィールド（共通ID以外） | 制約/原子性 |
+|---|---|---|
+| ThemeIntroduced | commandId, text | pending適用と経験追加を同commit |
+| AgentJoined / AgentLeft | membershipId, displayName | 所属変更と同commit。境界参加集合に配る |
+| UtterancePublished | speakerId, displayName, text, executionId | turnごと一意、完成検証後だけ公開 |
+| SilenceRecorded | cause=NoParticipation/NoPositiveIntent | 正常沈黙。失敗原因・他者内面を公開しない |
+| ActivitySkipped | cause=ParticipationLottery/Budget/Memory/Connection | Self、原因は本人分だけ |
+| SpeakingIntentDeclared | wantsToSpeak:bool, speakingDesire:int0..100, reason:string | Self、検証済みJSONだけ |
+| SpeakingRightGranted | ownDesire, ownEnergy, ownWeight | Self、他者の数値/名前/理由なし |
+| SpeakingRightDenied | cause=NotCandidate/Lost/Unavailable, ownWeight | Self、他者の抽選情報なし |
+| MemoryCompacted | previousSummaryId?, summaryId, range, revision | Self、head更新と同commit。本文はsummary参照 |
+| TurnStarted | snapshotRevision, participantIds, publicCutoff | Management、snapshot保存時 |
+| TurnCompleted | outcome=spoken/silent | Management、公開/経験と同commit |
+| TurnFailed | stage, safeCode, outcome=failed/interrupted | Management、正常沈黙とは別 |
+| BudgetReserved | executionId, reservationIds, priceRevision | Management、全口座予約と同commit |
+| UsageRecorded | executionId, usageEntryId, certainty | Management、精算と同commit |
+| UsageUnknown | executionId, safeCode, heldReservationIds | Management、hold継続と同commit |
+| BudgetReplenished | accountId, periodId, grantDelta, cause, commandId? | Management、補充と同commit |
+| WorldPaused / Resumed / Stopped | cause, previousState, revision | Management、checkpointと同commit |
+| SettingsChanged | ownerType, ownerId, previousRevision, revision, commandId | Management、秘密本文を含めない |
+
+補助管理イベント: `UsageReconciled(executionId,entryId,evidenceRef)`、`ImportCompleted(archiveId,digest)`、`AgentDeleted(agentId,retainedScope)`。記憶/公開イベントへ投影しない。予約の解放はusage_entriesのreleaseと関連予約状態で追跡する。
+
+配信の正本はDB commit、UI通知は再取得可能なsequence付き差分。重複event IDを拒否し、経験PKで二重配布を防ぐ。SelfとManagementは公開履歴検索から除外、Selfは本人経験以外へ混ぜない。failed/interrupted turnも本人が実際に経験した公開・本人イベントの範囲を保持する。公開イベントに存在しない管理失敗をLLMの出来事に捏造しない。
+
+## 可搬イベントの境界
+
+イベントはdomain型とschema versionを持ち、Tauri Eventそのものを永続化形式にしない。UUID/sequence/visibilityとpayloadをJSON recordへ写像し、SQLite rowid/OS path/credential参照を公開契約から除く。UI配送・DB保存・将来Worker配送でも意味と情報境界を共通にする。同期の競合順序・分散sequence・イベントmergeはMVPには追加しない（NFR01、Q27）。

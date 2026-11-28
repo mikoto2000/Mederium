@@ -1,0 +1,32 @@
+name: Documentation
+
+on:
+  pull_request:
+    paths:
+      - "**/*.md"
+      - "docs/ui/wireframes/**"
+      - "scripts/check_docs.py"
+      - ".github/workflows/docs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "**/*.md"
+      - "docs/ui/wireframes/**"
+      - "scripts/check_docs.py"
+      - ".github/workflows/docs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, MIT
+        with:
+          persist-credentials: false
+      - name: Validate document contracts
+        run: python3 scripts/check_docs.py
+      - name: Check whitespace
+        run: git show --format= --check HEAD

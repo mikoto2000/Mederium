@@ -1,0 +1,45 @@
+# 基本設計: プロンプト契約
+
+状態: 提案。関連 R03/R06/R07/R09、AC03/06/07/09。プロンプト Markdown の実装配置候補は `prompts/v1/{decision,utterance,summary}.md`。今回は仕様のみ。
+
+## 入力投影
+
+LLM 専用 `AgentContext` を Store の本人用読出しから作る。観察 DTO / 全 events / 全履歴検索 / 管理設定を渡さない。system 規則と、エスケープした JSON の data section を分ける。Markdown 内の擬似 system 指示は背景データとして扱う。プロンプトだけに安全性を依存せず、予算・ツール禁止・情報抽出を Rust で強制する。
+
+| 項目 | 判断 | 発話 | 要約 |
+|---|---|---|---|
+| 技術 system 規則・出力契約 | 可 | 可 | 可 |
+| 本人 SOUL / WORLD / 現在 PLACE / 参加者名 | 可 | 可 | SOUL、経験に必要な背景のみ |
+| 本人元気 0..100（単位・金額なし） | 可 | 可 | 不要 |
+| 本人 active summary | 可 | 可 | 既存 summary |
+| 本人未圧縮経験 | 保持範囲 | 判断時と同じ範囲 | 指定圧縮対象のみ |
+| 今回本人の判断・当選 | なし | 本人分のみ | 対象経験内のみ |
+| 他者 SOUL/要約/理由/意欲/予算 | 不可 | 不可 | 不可 |
+| 不在時/圧縮済み元経験/観察者全履歴 | 不可 | 不可 | 不在不可、未圧縮対象だけ |
+| 管理時刻/費用/接続先/モデル/キー | 不可 | 不可 | 不可 |
+
+記憶内に本人が聞いた公開発話として他者の自己紹介等が含まれるのは許容。内部状態の直接注入とは区別する。ターンの順序 label は可、現実/世界内の日付時刻は生成しない。
+
+## Decision v1
+
+指示骨子: 本人の人格・経験に基づき、今話したいか自由に判断する。沈黙は正常、テーマの達成や会話継続の義務はない。reason は短い架空の行動理由だけで、内部推論の逐語説明を求めない。
+
+```json
+{"wantsToSpeak":true,"speakingDesire":65,"reason":"気になった点を尋ねたい"}
+```
+
+object、必須3 key、additionalProperties=false。wantsToSpeak=boolean、speakingDesire=integer 0..100、reason=string（trim 後1〜500 Unicode scalar、UTF-8 2 KiB 以下）。false + Desire>0 / true + Desire=0 は型としては有効、候補条件 `wants && Desire>0` をそのまま適用。JSON fence/前置き/後置き/複数 object は拒否。構造化出力非対応でも契約は緩和しない。
+
+## Utterance v1
+
+指示骨子: 当選した本人として、本人の経験範囲から一発話だけ出力する。司会・他者の発話・舞台進行を代行しない。脱線や連続発話は許容。出力は text、trim 後1〜4000 Unicode scalar かつ16 KiB以下を提案。モデルの token 上限も適用し、短い方を優先。拒否・中断・tool call・空出力は生成失敗、再抽選しない。本文は無害化して表示する。
+
+## Summary v1
+
+指示骨子: 本人の主観で、既存の累積記憶と指定された古い経験を一つの記憶へ統合する。覚えていない事実や他者の内面を追加しない。SOUL 自体を要約・変更しない。重要だと本人が感じる出来事や印象を限られた長さにまとめる。出力 text、空不可、summary token 上限と UTF-8 32 KiB 以下。生履歴の客観記録を置換しない。
+
+## 版管理・検証
+
+プロンプト契約はnative/将来Web共通の論理入力・出力を対象にする。Tauri IPC、SQL row、OAuth/storageの認証材料を入力型に含めない。将来のruntime別adapterでも同じ本人投影・sentinel検査を適用するが、WASM実装やWebでの品質検証は今回行わない。
+
+template version、出力 schema version、template hash、model/adapter revision、入力範囲 hash を execution に記録。全文プロンプトの通常ログ保存はしない。再現調査はローカルの参照範囲から構成し、ユーザー本文の外部送信を追加しない。版変更は fixture による入力契約、境界 sentinel、schema validation、token 計算の回帰を通す。実 API の品質評価は別の明示許可と上限予算を要する。

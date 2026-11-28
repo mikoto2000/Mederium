@@ -10,3 +10,4 @@
 - [0006 予算由来の元気](0006-budget-based-energy.md)
 - [0007 個別記憶](0007-agent-specific-memory.md)
 - [0008 情報の非対称性](0008-information-boundaries.md)
+- [0009 Tauri MVP と実行環境分離](0009-platform-independence.md)（採用方針、Web/同期の方式は未検証）

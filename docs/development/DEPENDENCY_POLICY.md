@@ -1,0 +1,40 @@
+# 依存関係の方針
+
+状態: 候補の必要性・ライセンス確認計画。今回パッケージ追加/lock生成はしていない。版・推移依存・OS互換性は未検証、実装前Phase 0で固定する。MITアプリであることと依存のlicenseを混同しない。
+
+| 候補 | 必要性 / 簡素化判断 | ライセンスの確認対象 |
+|---|---|---|
+| Tauri v2 / 必要最小plugins | native shell/IPC/package。採用方針、fs/http/shell汎用pluginは公開しない | MIT OR Apache-2.0を想定、採用tagで公式LICENSE再確認 |
+| React / TypeScript / Vite | 観察・管理UIと型/開発build | MIT / Apache-2.0 / MIT想定、各tagとbuild依存を確認 |
+| Zustand | snapshot cacheが複雑なら採用、不要ならReact state | MIT想定、採用の必要性をP1で再判定 |
+| Tokio / reqwest / Serde | 非同期actor/HTTP/typed serialization | MIT / MIT OR Apache-2.0 / MIT OR Apache-2.0想定。reqwestのTLS featureとtransitiveを確認 |
+| SQLite / SQLx | transaction/永続化、asyncとmigration。SQLite以外DB driverは無効 | SQLiteはpublic domain、SQLxは公式repoのMIT/Apache系licenseをtagで確認 |
+| keyring-core / OS store | 秘密のOS保存。現行APIはstore単位の構成を検証 | 各crateのLICENSE/feature/OS native依存を個別確認 |
+| UUID / RNG / timezone / ZIP / SHA / Markdown renderer | ID/決定的抽選/補充境界/可搬形式/破損検知/安全表示 | 具体crate/package未選定。安全性とlicense両方が決まるまで採用しない |
+| Vitest / Testing Library / wiremock | UI/adapterの課金なし検証 | 各packageのMIT/Apache等を採用tagで確認 |
+| WebdriverIO / @wdio/tauri-service | native E2E候補、productionにtest bridgeを入れない | 採用版・関連plugin/license・追加native依存をP0で調査 |
+
+2026-11-28参照: [SQLiteのpublic domain説明](https://www.sqlite.org/copyright.html)、[SQLx公式リポジトリ](https://github.com/transact-rs/sqlx)、[keyring公式API](https://docs.rs/keyring/latest/keyring/)。上表の「想定」は採用版の法務確認完了を意味しない。SQLxの参照先移転とkeyring構成変更もあるため、古い依存表をそのまま固定しない。
+
+採用PRに名前/厳密version/feature/公式URL/license SPDX/必要性/代替/ネイティブ依存/脆弱性所見を記録。実行時不要なdefault featureを無効化し、SQLiteのみ・TLS検証必須・OS storeのみなどに限定する。Cargo.lockとJS lockをcommitし、CIはlocked/frozenで解決する。フォント/アイコン/サンプル/installer同梱runtimeもlicense対象。
+
+MIT/Apache等の通知義務を満たし、unknown/license不明や配布条件に衝突する依存は保留する。license文字列だけで判断せずLICENSE/NOTICEを確認。cargo audit/denyとJS監査を候補とし、脆弱性の影響・対策・期限を記録。無関係な大量更新を混ぜない。SBOMとTHIRD_PARTY_NOTICESをreleaseへ添付し、CI Actionsもcommit SHAで固定する。採用版の監査が未完了ならリリースしない。
+
+## 今回の一次資料調査と移植性の扱い
+
+2026-11-28に下記公式LICENSE/manifest/API資料を参照した。採用版を固定した依存監査ではなく、採用時は厳密tag/feature/transitiveを再照合する。依存更新を今回インストール/実行してはいない。
+
+| 候補 | 一次資料で確認した範囲 | 残件 |
+|---|---|---|
+| React | [公式LICENSE](https://github.com/facebook/react/blob/main/LICENSE): MIT | 採用tag/推移依存 |
+| TypeScript | [公式LICENSE](https://github.com/microsoft/TypeScript/blob/main/LICENSE.txt): Apache-2.0 | toolchain整合 |
+| Vite / Zustand | [Vite LICENSE](https://github.com/vitejs/vite/blob/main/LICENSE) / [Zustand LICENSE](https://github.com/pmndrs/zustand/blob/main/LICENSE): MIT | build/Node互換、Zustand必要性 |
+| Tokio / reqwest / Serde | [Tokio manifest](https://github.com/tokio-rs/tokio/blob/master/tokio/Cargo.toml): MIT、[reqwest manifest](https://github.com/seanmonstar/reqwest/blob/master/Cargo.toml)/[Serde manifest](https://github.com/serde-rs/serde/blob/master/serde/Cargo.toml): MIT OR Apache-2.0 | TLS/RNG/native featureを含む採用版の検証 |
+| Tauri | [公式crate資料](https://docs.rs/crate/tauri/latest)のlicense節と対応構成を確認 | codeとlogoの条件は別。採用tag/plugin/native runtimeのlicense/最小OS/CPU |
+| keyring-core | [公式manifest](https://github.com/open-source-cooperative/keyring-core/blob/main/Cargo.toml): MIT OR Apache-2.0、[公式資料](https://docs.rs/crate/keyring-core/latest)のstore構成 | mock/sampleのファイル保管はproduction不可。OS store別crateを検証 |
+| Testing Library / wiremock | [React Testing Library LICENSE](https://github.com/testing-library/react-testing-library/blob/main/LICENSE): MIT、[wiremock manifest](https://github.com/LukeMathWalker/wiremock-rs/blob/main/Cargo.toml): MIT/Apache-2.0 | test用native依存/対象版を確認 |
+| Vitest / E2E service / codec等未選定依存 | 一部LICENSE取得失敗または未選定のため未確認を維持 | P0 V07でsource/tag/licenseを確定、推測で採用しない |
+
+Tokio/reqwest/SQLx/OS storeはnative adapter/driverへ閉じ込める。domain/engine公開型とReact featuresへ依存を漏らさない。全依存のWASM互換を要求せず、WASM/Worker/IndexedDB/Fetch/Storage Provider用packageはMVPへ導入しない。将来の再利用判断はNFR01の依存境界とF01〜F06から行う。
+
+文書検証の追加依存はGitHub公式 actions/checkout（MIT）だけ。v6参照をAPIで確認したcommit `d23441a48e516b6c34aea4fa41551a30e30af803` に固定。検証scriptはPython標準ライブラリのみでネットワーク/実APIを使わない。アプリ依存の採用ではない。

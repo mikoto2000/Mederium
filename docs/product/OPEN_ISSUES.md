@@ -23,3 +23,58 @@
 | Q17 | 発話長・構造化出力・タイムアウト | モデル検証で決定 |
 | Q18 | 世界全体とアプリ全体の予算重複 | 両方の制約を適用する案。単一世界ではUI簡素化可 |
 | Q19 | 記憶要約待ちの全員停止・再開 | 予算補充後再開を提案、無限エラー再試行禁止 |
+
+## 基本設計レビューの推奨案（2026-11-28）
+
+以下は合意済み仕様の変更ではなく、承認/検証待ちの設計提案。Q01/Q02を含め、未実施の調査を完了としない。
+
+| ID | 推奨案・判断根拠 | 決定/検証ゲート |
+|---|---|---|
+| Q01 | 名称は維持、公開前に主要地域/OSS/ドメインの重複調査。名称変更コストを公開前に抑える | P6公開前、人による権利判断。調査未実施 |
+| Q02 | 識別子案は仮置き、著作権/同梱素材確認。利用者指定のGitHubリポジトリは mikoto2000/Mederium | リポジトリ確認済み、識別子/素材権利はP0/P6 |
+| Q03 | Windows11 x64/macOS ARM64/Ubuntu LTS x64を一次候補、追加CPUは別評価。3OS方針を守り検証負荷を限定 | P0で最小OS/runner/署名費用、P6実機。無署名の警告/固定費ゼロとの緊張を評価 |
+| Q04 | 日英、system/light/dark、ミニマル観察UI。言語差を初期構造に織込むが範囲は未承認 | P5 UIレビュー、翻訳/contrast/拡大 |
+| Q05 | UI_SPECIFICATIONの値域/ZIP上限を初期候補。既定180/100/20は維持 | P0 token/人数性能、P5大規模データ。数値は暫定 |
+| Q06 | USD整数、IANA timezone、繰越なし、旧Unknownは新期間にもhold。手動補充はgrant/分母同額追加 | P3 DST/時計変更/跨期間、DATA_MODELの会計例レビュー |
+| Q07 | 不明を0実績にせずhold、根拠付き追記精算。無料0価格と価格欠落を分離 | P1/P3/P0能力検証。上限推定はprovider課金保証ではない |
+| Q08 | 文脈全体算定、100到達時20圧縮、段階staging、全成功でhead更新。元経験無断削除なし | P4小文脈/失敗/滞留、LLM_INTEGRATION |
+| Q09 | 一人独り言/テーマなし許容、ゼロ人は開始拒否/境界停止。発話強制を避ける | P2 C01/02、UXレビュー |
+| Q10 | 編集/退出は次境界、人格/モデル変更でも記憶維持、在席予算枯渇中も経験記録 | P2/P4 snapshot/所属/文脈の検証 |
+| Q11 | 同梱3人格と2背景は選択式、接続/予算は明示。世界初期化前backup必須、app会計維持 | P5初回導線/復元/失敗時非破壊 |
+| Q12 | 新規送信即停止、送信済みだけ安全完了、再起動Paused、Unknown再送なし | P0 sleep、P2停止競合、STATE_TRANSITIONS |
+| Q13 | WORLD所有、参加E/100・重みDesire×E/100固定、判断精算後E。設定階層なし | P2固定RNG、UI固定表示 |
+| Q14 | 3Crate、I/Oはdesktop内modules、Commands+Channel、Eventsはinvalidateのみ。過剰分割を避ける | P0依存/IPC検証、ARCHITECTURE |
+| Q15 | 無料metadata優先、有料テストは費用/回数の明示許可とgateway予約。価格不明は拒否 | P0/P1接続contract、P3有料ゲート |
+| Q16 | allowlist ZIP/staging、receiptで重複拒否、app台帳維持、別installation grant=0 | P5 C10、EXPORT_FORMAT |
+| Q17 | 判断厳格JSON、発話text、timeout120秒候補、補修LLM/自動retryなし。非互換を曖昧に隠さない | P0 model能力/usage/出力上限、P2 mock |
+| Q18 | agent方式にかかわらずapp/worldの日次/月次金銭上限を一括予約。M07で所有者を明示 | P3並列/全scope rollback |
+| Q19 | 当人だけ活動停止、他者継続、全員予算不足ならBudgetWaiting、補充後再開。非予算エラーは手動確認 | P4 C07、無限retryなし |
+
+## 設計で明確化した不整合・追加判断
+
+| ID | 原資料の緊張/未定義 | 推奨解決・根拠・検証 |
+|---|---|---|
+| Q20 | D08の履歴選択と、記憶参照/会計を含む完全復元の整合。D09の「すべて初期化」と会計巻戻し防止 | fullとdefinitionsを分離、履歴なしは記憶/旧残高なし。初期化でもapp台帳保持。文言はUI仕様で明記、wireframeは例のまま。P5 round-tripと旧archive試験 |
+| Q21 | ローカルHTTPの範囲がloopbackかLANか未定義。LANは盗聴と送信先誤認の危険 | MVPは明示許可loopback HTTP、その他HTTPSを推奨。LAN HTTPは保留/拒否。P0 URL/DNS/IPv6実機試験、証明書検証無効化禁止 |
+| Q22 | 100到達時80保持と、圧縮をturn先頭で行う順序の解釈。予算待ちで100超過を保存できるか | 100到達後に要約必要を記録、次判断前に古20圧縮。予算不足なら生経験は保持し入力停止。「保存上限」と解釈しない。P4 AC06/C06/07、承認まで該当細則を確定しない |
+
+設計案の採否は本表の追記で記録し、確定要件を変える場合は担当仕様とADRを同時更新する。現時点で全Qは未解決または検証待ち。
+
+## 改訂方針に関する技術上の未決事項
+
+実行環境分離/容易な開始/Tauri MVP維持は今回の依頼で採用。下記具体方式は未検証で、将来機能の採用決定ではない。検証IDは[Phase 0](../verification/PHASE_0_PLAN.md)。
+
+| ID | 未決事項 | 推奨案・判断根拠 | 検証/決定時期 |
+|---|---|---|---|
+| Q23 | engine/runtime境界とport粒度 | command/result/effectの小さな調停、native driverにTokio限定。fakeテストに必要なportのみで汎用frameworkなし | V08、P0/P1。分離方針は採用、具体形はレビュー待ち |
+| Q24 | Rust/WASM再利用範囲 | まずdomainを候補、全crateのWASM対応を要求しない。OS/RNG/数値制約を将来検証 | F01、Web版前。MVPでWASM buildなし |
+| Q25 | Fetch/IndexedDB/Worker/File APIの差 | 原子的業務Store/serviceを共有し、CORS/容量/寿命/停止は別合否。native同等保証を主張しない | F01〜03、Web版前。proxy追加は別判断 |
+| Q26 | PKCE/browser資格情報 | S256/state/redirectを検証、セッション保持から評価。永続保管/失効/XSSを別審査 | F04、Web版前。MVPは手動BYOK |
+| Q27 | 任意cloud/BYOSのprovider・暗号化・認可・費用 | local標準、cloud不要で開始。Drive/OneDriveの容易さとS3/R2/WebDAV等の準備負担/CORS/権限を比較。registryなし | F05、同期前。provider未選定 |
+| Q28 | 共有状態・端末間排他/競合/会計 | ZIPはPaused復元、同時稼働/合算上限を保証しない。所有者/Unknownを解決するまでライブ同期なし | F06、同期前。MVPに分散lockなし |
+| Q29 | 通常/高度設定と料金既定 | サンプル/180秒/100/20を使用、予算は未承認0で開始不可、見積り承認後に設定。費用認識を省略しない | V09、P5 AC15/UX評価 |
+| Q30 | portable形式とDB互換・復元範囲 | UUID/明示参照のJSON/JSONL、Markdown、独立version。全種の認証秘密/OS参照を除きcheckpointを再送命令にしない | V08/P5、F03/F06は将来。未知版/旧版変換試験 |
+
+文書整合の解決: 予算業務規則をBUDGET_ACCOUNTING、圧縮/文脈規則をMEMORY_MANAGEMENTへ集約し、DATA_MODEL/LLM_INTEGRATIONは参照する。HTML/PNGの旧導線と改訂UI仕様を区別する。将来技術の未検証をMVPの重大未解決バグと混同しない。
+
+今回の会話でキャッチコピーを「壁になって推しを愛でる。」へ改訂。PNGは利用者の明示指示で変更しない。名称Mederiumや観察主体のルールは不変。
