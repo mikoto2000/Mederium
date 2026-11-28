@@ -130,7 +130,15 @@ pub struct AgentView {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ConnectionCredentialState {
+    pub connection_id: String,
+    #[serde(flatten)]
+    pub metadata: crate::credential_commands::CredentialState,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub credential_states: Vec<ConnectionCredentialState>,
     pub inference_mode: crate::inference_mode::InferenceModeSetting,
     pub connection_operation_active: bool,
     pub model_contracts: Vec<crate::model_contract_storage::ModelContractSettingDto>,
@@ -659,6 +667,13 @@ impl Driver {
         self.observe_power(&mut state).await?;
         self.boundary(&mut state).await?;
         let catalog = state.store.catalog().await?;
+        let mut credential_states = vec![];
+        for connection in &catalog.connections {
+            credential_states.push(ConnectionCredentialState {
+                connection_id: connection.id.clone(),
+                metadata: state.store.credential_state(&connection.id).await?,
+            });
+        }
         let mut model_contracts = vec![];
         for profile in &catalog.profiles {
             if let Some(setting) = state.store.model_contract_setting(&profile.id).await? {
@@ -859,6 +874,7 @@ impl Driver {
         let can_confirm =
             calendar.review.is_some() && cannot_confirm.is_none() && !self.operations.is_busy();
         Ok(DriverSnapshot {
+            credential_states,
             inference_mode,
             connection_operation_active: self.operations.is_busy(),
             model_contracts,
@@ -1563,6 +1579,49 @@ mod tests {
             Err(Error::GateClosed)
         );
         assert!(!driver.snapshot().await.unwrap().run_intent);
+    }
+
+    #[tokio::test]
+    async fn credentials_cannot_mutate_during_turn_intent_or_a_connection_operation() {
+        let (driver, _) = fixture().await;
+        let command = crate::credential_commands::CredentialMutation {
+            command_id: uuid::Uuid::new_v4().to_string(),
+            connection_id: uuid::Uuid::new_v4().to_string(),
+            connection_revision: 1,
+            credential_revision: 0,
+        };
+        let operation = driver.begin_connection_operation().await.unwrap();
+        assert!(matches!(
+            driver
+                .store_credential(&command, zeroize::Zeroizing::new("DUMMY-NOT-A-KEY".into()))
+                .await,
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            driver.remove_credential(&command).await,
+            Err(Error::Conflict)
+        ));
+        drop(operation);
+        driver
+            .control("start-before-credential", Control::Step)
+            .await
+            .unwrap();
+        assert!(matches!(
+            driver
+                .store_credential(&command, zeroize::Zeroizing::new("DUMMY-NOT-A-KEY".into()))
+                .await,
+            Err(Error::Conflict)
+        ));
+        assert!(matches!(
+            driver.remove_credential(&command).await,
+            Err(Error::Conflict)
+        ));
+        let state = driver.state.lock().await;
+        let operations: i64 = sqlx::query_scalar("SELECT count(*) FROM credential_operations")
+            .fetch_one(&state.store.pool)
+            .await
+            .unwrap();
+        assert_eq!(operations, 0);
     }
 
     #[tokio::test]

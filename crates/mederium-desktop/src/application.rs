@@ -12,11 +12,11 @@ use mederium_domain::Error;
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::{Manager, State};
-use zeroize::Zeroizing;
 
 struct ApplicationService {
     driver: Arc<Driver>,
     native_inference_ready: bool,
+    credential_storage_ready: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +36,7 @@ fn safe(error: Error) -> String {
         Error::GateClosed => "GateClosed",
         Error::BudgetInsufficient => "BudgetInsufficient",
         Error::AccountingReviewRequired => "AccountingReviewRequired",
+        Error::CredentialUnavailable => "CredentialUnavailable",
         _ => "Storage",
     }
     .into()
@@ -151,7 +152,7 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
         automatic_run_enabled: simulation.continuous_enabled,
         simulation,
         real_inference_enabled: state.native_inference_ready,
-        credential_storage_enabled: false,
+        credential_storage_enabled: state.credential_storage_ready,
     })
 }
 #[tauri::command]
@@ -418,22 +419,38 @@ async fn grant_mock_requests(
 }
 #[tauri::command]
 async fn set_credential(
-    _state: State<'_, ApplicationService>,
-    connection_id: String,
-    secret: String,
-) -> Result<(), String> {
-    let _secret = Zeroizing::new(secret);
-    let _ = connection_id;
-    // G1 remains closed until product secret/IPC verification completes.
-    Err(safe(Error::GateClosed))
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<crate::credential_commands::CredentialReceipt, String> {
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes,
+        _ => return Err(safe(Error::InvalidInput)),
+    };
+    let input = crate::credential_input::decode_set(bytes).map_err(safe)?;
+    if !state.credential_storage_ready {
+        return Err(safe(Error::GateClosed));
+    }
+    let (command, secret) = input.into_parts();
+    state
+        .driver
+        .store_credential(&command, secret)
+        .await
+        .map_err(safe)
 }
 #[tauri::command]
 async fn delete_credential(
-    _state: State<'_, ApplicationService>,
-    connection_id: String,
-) -> Result<(), String> {
-    let _ = connection_id;
-    Err(safe(Error::GateClosed))
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<crate::credential_commands::CredentialReceipt, String> {
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes,
+        _ => return Err(safe(Error::InvalidInput)),
+    };
+    let command = crate::credential_input::decode_delete(bytes).map_err(safe)?;
+    if !state.credential_storage_ready {
+        return Err(safe(Error::GateClosed));
+    }
+    state.driver.remove_credential(&command).await.map_err(safe)
 }
 
 pub fn run() {
@@ -510,6 +527,7 @@ pub fn run() {
             app.manage(ApplicationService {
                 driver: driver.clone(),
                 native_inference_ready: false,
+                credential_storage_ready: false,
             });
             tauri::async_runtime::spawn(driver.run_background());
             Ok(())
@@ -575,6 +593,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let state = ApplicationService {
             native_inference_ready: false,
+            credential_storage_ready: false,
             driver: Arc::new(tauri::async_runtime::block_on(async {
                 Driver::with_datastore_lock(
                     SqliteStore::memory().await.unwrap(),
@@ -596,7 +615,7 @@ mod tests {
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
-        let invoke = |cmd: &str, body: serde_json::Value, origin: &str| {
+        let invoke_body = |cmd: &str, body: tauri::ipc::InvokeBody, origin: &str| {
             tauri::test::get_ipc_response(
                 &window,
                 tauri::webview::InvokeRequest {
@@ -604,11 +623,17 @@ mod tests {
                     callback: tauri::ipc::CallbackFn(0),
                     error: tauri::ipc::CallbackFn(1),
                     url: origin.parse().unwrap(),
-                    body: tauri::ipc::InvokeBody::Json(body),
+                    body,
                     headers: Default::default(),
                     invoke_key: tauri::test::INVOKE_KEY.into(),
                 },
             )
+        };
+        let invoke = |cmd: &str, body: serde_json::Value, origin: &str| {
+            invoke_body(cmd, tauri::ipc::InvokeBody::Json(body), origin)
+        };
+        let invoke_raw = |cmd: &str, body: Vec<u8>, origin: &str| {
+            invoke_body(cmd, tauri::ipc::InvokeBody::Raw(body), origin)
         };
         let local = "http://tauri.localhost";
         let snapshot = invoke("snapshot", serde_json::json!({}), local)
@@ -767,7 +792,52 @@ mod tests {
         );
         let secret = "IPC-PRODUCT-DUMMY-NOT-A-KEY";
         let result=invoke("set_credential",serde_json::json!({"connectionId":"11111111-1111-4111-8111-111111111111","secret":secret}),local).unwrap_err();
-        assert_eq!(result, serde_json::json!("GateClosed"));
+        assert_eq!(result, serde_json::json!("InvalidInput"));
+        let raw_set = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"connectionId":"11111111-1111-4111-8111-111111111111","connectionRevision":1,"credentialRevision":0,"secret":secret});
+        assert_eq!(
+            invoke_raw(
+                "set_credential",
+                serde_json::to_vec(&raw_set).unwrap(),
+                local
+            )
+            .unwrap_err(),
+            serde_json::json!("GateClosed")
+        );
+        for field in [
+            "commandId",
+            "connectionId",
+            "connectionRevision",
+            "credentialRevision",
+        ] {
+            let mut malformed = raw_set.clone();
+            malformed[field] = secret.into();
+            let error = invoke_raw(
+                "set_credential",
+                serde_json::to_vec(&malformed).unwrap(),
+                local,
+            )
+            .unwrap_err();
+            assert_eq!(error, serde_json::json!("InvalidInput"));
+            assert!(!error.to_string().contains(secret));
+        }
+        let remote = invoke_raw(
+            "set_credential",
+            serde_json::to_vec(&raw_set).unwrap(),
+            "https://untrusted.invalid",
+        )
+        .unwrap_err();
+        assert!(!remote.to_string().contains(secret));
+        let mut raw_delete = raw_set.clone();
+        raw_delete.as_object_mut().unwrap().remove("secret");
+        assert_eq!(
+            invoke_raw(
+                "delete_credential",
+                serde_json::to_vec(&raw_delete).unwrap(),
+                local
+            )
+            .unwrap_err(),
+            serde_json::json!("GateClosed")
+        );
         let after_secret = invoke("snapshot", serde_json::json!({}), local)
             .unwrap()
             .deserialize::<serde_json::Value>()

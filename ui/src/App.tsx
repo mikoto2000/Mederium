@@ -4,6 +4,7 @@ import { BudgetPanel } from "./BudgetPanel.js";
 import { RouteConsentPanel } from "./RouteConsentPanel.js";
 import { ModelContractForm } from "./ModelContractPanel.js";
 import { ConnectionTestPanel } from "./ConnectionTestPanel.js";
+import { CredentialPanel } from "./CredentialPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -24,6 +25,8 @@ const messages: Record<string, string> = {
   Storage: "保存できませんでした。保存先を確認してください。",
   BudgetInsufficient: "活動予算と全体上限、未確定の予約を確認してください。",
   AccountingReviewRequired: "利用記録の確認が終わるまで開始できません。",
+  CredentialUnavailable:
+    "OSの資格情報ストアを利用できません。ロック状態とアクセス権を確認してください。",
 };
 const text = (data: FormData, key: string) => String(data.get(key) ?? "");
 const number = (data: FormData, key: string) => Number(text(data, key));
@@ -146,7 +149,9 @@ export function App({
       </nav>
       <main>
         {snapshot?.connectionOperationActive && (
-          <p role="status">接続確認中です。完了まで設定を変更できません。</p>
+          <p role="status">
+            接続確認中、またはAPIキー処理中です。完了まで設定を変更できません。
+          </p>
         )}
         <div className="safety">
           <strong>実LLM・APIキー保管は未解放</strong>
@@ -441,6 +446,31 @@ export function App({
                     />
                   ))}
                 </div>
+                {snapshot?.catalog.connections.map((connection) => (
+                  <CredentialPanel
+                    key={`credential:${connection.id}:${connection.revision}`}
+                    connection={connection}
+                    metadata={snapshot.credentialStates?.find(
+                      (state) => state.connectionId === connection.id,
+                    )}
+                    enabled={snapshot.credentialStorageEnabled}
+                    canConfigure={
+                      !snapshot.runIntent &&
+                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                    }
+                    busy={busy}
+                    onStore={(target, secret) =>
+                      run(async () => {
+                        await service.setCredential(target, secret);
+                      })
+                    }
+                    onDelete={(target) =>
+                      run(async () => {
+                        await service.deleteCredential(target);
+                      })
+                    }
+                  />
+                ))}
                 <h2>モデルプロファイル</h2>
                 <p>
                   能力と確認元を記録します。未検証のモデルは利用可能にはなりません。

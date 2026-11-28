@@ -64,6 +64,29 @@ pub(super) struct ConnectionOperation {
     pub(super) permit: ConnectionOperationPermit,
 }
 impl Driver {
+    pub async fn store_credential(
+        self: &Arc<Self>,
+        command: &crate::credential_commands::CredentialMutation,
+        secret: zeroize::Zeroizing<String>,
+    ) -> Result<crate::credential_commands::CredentialReceipt, Error> {
+        let operation = self.begin_connection_operation().await?;
+        if !operation.permit.is_current() {
+            return Err(Error::GateClosed);
+        }
+        // The durable credential service retains PreparedIndeterminate if an
+        // OS effect cannot be confirmed. Cancellation is never proof of undo.
+        operation.store.store_credential(command, secret).await
+    }
+    pub async fn remove_credential(
+        self: &Arc<Self>,
+        command: &crate::credential_commands::CredentialMutation,
+    ) -> Result<crate::credential_commands::CredentialReceipt, Error> {
+        let operation = self.begin_connection_operation().await?;
+        if !operation.permit.is_current() {
+            return Err(Error::GateClosed);
+        }
+        operation.store.remove_credential(command).await
+    }
     pub(super) async fn begin_connection_operation(
         self: &Arc<Self>,
     ) -> Result<ConnectionOperation, Error> {

@@ -484,3 +484,15 @@ Windowsでは明示開始ごとに所有するnetwork watchと不変のflight世
 本文事前検査で全員が実行不可の時に、continuous runがRunningのまま架空の沈黙を繰り返す問題を追加ケースでRed確認して修正した。Tauriを含むworkspace回帰・全target Clippy、追加のNative 4ケース・driver24件・engine turn7件、実コマンド登録試験とGUI Clippyが成功した。
 
 製品側のG1/G3解放はまだ行わない。公開simulation_controlは保存済みNativeモードでもRust側の未解放gateで拒否し、rendererのnativeAllowed=trueでは変更できないことを実registryで検証した。公開モード選択、秘密のraw IPC/実WebView、明示Unknown照合、3人格の全体シナリオ、最終ローカルCI/レビューと通常マージは残る。実LLM許可は旧隔離campaignから再利用しない。
+
+### 資格情報のraw IPCと入力欄
+
+NFR03/G1: 秘密を含むIPCはTauriの引数ごとのserde変換を使わず、boundedなraw byte bodyをnative decoderへ渡す。secretを含み得るserdeエラーは全て固定InvalidInputへ置き換える。未知/重複/欠落/型違い/非UTF8/過大body、キーのCRLF/非ASCII/長さ超過を拒否し、owned secretはZeroizingへ分ける。操作metadataだけがSerialize可能で、秘密・秘密hashをcommand receiptへ加えない。
+
+decoder未実装E0425、driver資格情報操作のE0599、adapterのraw body未対応、フォームのmodule未実装をRed確認後に実装した。資格情報操作は非simulationの排他leaseを使い、run intent/turn/接続確認との並行変更をOS操作前に拒否する。snapshotの保管状態/revision/cleanup pendingはSQLite metadataだけから読み、OSのキー本文を取り出さない。
+
+UIにはOS保管状態・再登録必要・後片付け待ちと、password欄/削除確認を追加した。入力欄をnative await前とfinallyで空にし、adapterの送信byte bufferもfinallyで消去する。JS/Tauri内部の全copyがzeroizeされるとは主張しない。削除確認はcredential revisionに結び、登録し直したキーへ旧確認を流用しない。Nativeのcredential_storage_ready=falseは維持する。
+
+実Tauri registryで、JSON形式はInvalidInput、正しいraw入力は未解放GateClosed、不正型へdummy secretを入れても固定エラー、remote originの拒否、秘密取得commandが存在しないことを確認した。追加レビューでUUID形の秘密をcommand/connection IDへ重複させるとmetadataになり得るケースをRed再現し、新規操作のdecoder/service両方で拒否した。既存Applied receiptでは引き続き秘密を読み比べず、OS操作を繰り返さない。
+
+Tauriを含むworkspace回帰とGUI全target Clippyが成功（詳細はignored `.workflow-state/evidence/phase3-credential-workspace.log`）。最後のmetadata重複拒否もcredential系20 PASS/1 ignored・実registry1 PASS・GUI Clippyで再検証した。driverのOS操作前排他1件、UI29件/build/format、製品境界/文書90/差分検査も成功。実キー・外部LLM・有料呼出しは0。実WebViewのG1、browser password/autofill抑止確認、Native gate解放、Unknown照合、3人格シナリオ・最終CI/レビューは未完了。

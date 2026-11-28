@@ -19,6 +19,8 @@ import type {
   ModelContractSetting,
   ConnectionTestReview,
   ConnectionTestReceipt,
+  CredentialTarget,
+  CredentialReceipt,
 } from "../application.js";
 
 type TargetVersion = {
@@ -191,10 +193,28 @@ export class TauriPlatformAdapter implements ApplicationService {
       ...this.versions(target, revision),
     });
   }
-  setCredential(connectionId: string, secret: string) {
-    return this.call<void>("set_credential", { connectionId, secret });
+  private async writeCredential(
+    command: "set_credential" | "delete_credential",
+    target: CredentialTarget,
+    secret?: string,
+  ) {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        ...target,
+        commandId: crypto.randomUUID(),
+        ...(secret === undefined ? {} : { secret }),
+      }),
+    );
+    try {
+      return await this.call<CredentialReceipt>(command, bytes);
+    } finally {
+      bytes.fill(0);
+    }
   }
-  deleteCredential(connectionId: string) {
-    return this.call<void>("delete_credential", { connectionId });
+  setCredential(target: CredentialTarget, secret: string) {
+    return this.writeCredential("set_credential", target, secret);
+  }
+  deleteCredential(target: CredentialTarget) {
+    return this.writeCredential("delete_credential", target);
   }
 }

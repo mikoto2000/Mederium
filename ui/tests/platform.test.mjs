@@ -11,6 +11,43 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("credential writes use raw native revision envelopes and clear their byte buffer without retry", async () => {
+  const target = {
+    connectionId: "c",
+    connectionRevision: 2,
+    credentialRevision: 3,
+  };
+  const seen = [];
+  const buffers = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    assert.ok(args instanceof Uint8Array);
+    buffers.push(args);
+    seen.push({ cmd, value: JSON.parse(new TextDecoder().decode(args)) });
+    return { revision: 4, replayed: false, cleanupPending: false };
+  });
+  await adapter.setCredential(target, "DUMMY-UI-KEY");
+  await adapter.deleteCredential(target);
+  assert.deepEqual(
+    seen.map((x) => x.cmd),
+    ["set_credential", "delete_credential"],
+  );
+  assert.equal(seen[0].value.secret, "DUMMY-UI-KEY");
+  assert.equal(seen[0].value.connectionRevision, 2);
+  assert.equal(seen[0].value.credentialRevision, 3);
+  assert.match(seen[0].value.commandId, /^[0-9a-f-]{36}$/);
+  assert.equal(Object.hasOwn(seen[1].value, "secret"), false);
+  assert.ok(buffers.every((bytes) => bytes.every((byte) => byte === 0)));
+  let attempts = 0;
+  let rejectedBuffer;
+  const failing = new TauriPlatformAdapter(async (_cmd, args) => {
+    attempts++;
+    rejectedBuffer = args;
+    throw "CredentialUnavailable";
+  });
+  await assert.rejects(failing.setCredential(target, "DUMMY-UI-KEY"));
+  assert.equal(attempts, 1);
+  assert.ok(rejectedBuffer.every((byte) => byte === 0));
+});
 test("connection test sends only native owner IDs and review handle, without HTTP payload or retry", async () => {
   const calls = [];
   const adapter = new TauriPlatformAdapter(async (cmd, args) => {

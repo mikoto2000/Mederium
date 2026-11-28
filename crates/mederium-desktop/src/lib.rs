@@ -14,6 +14,8 @@ pub mod budget_timezone;
 pub mod catalog;
 pub mod connection_holds;
 pub mod credential_commands;
+#[cfg(any(feature = "desktop-shell", test))]
+mod credential_input;
 mod credential_lease;
 pub mod credentials;
 pub mod dispatch_permit;

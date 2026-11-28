@@ -102,3 +102,13 @@ R03/R05/R11・C25: native backendは所有者、profile、最大出力、経路�
 G2/G3: 明示操作で作ったnetwork/flight世代だけを使い、背景pollで失効を解除しない。通常pauseとOS/network中断を分離し、送信済み完了は精算するが失効した電源/network世代からの公開をwriter境界で止める。合成通知/世代注入と実localhostの4ケースで確認した。OS設定変更や新しい実S3試験は行っていない。
 
 全員の本文事前検査失敗で偽の沈黙を生成し続ける問題をRed/Greenで修正した。公開サービスはnative_inference_ready=falseの間Native開始をactor lock内で拒否し、拒否receiptも後から開始へ変わらない。実Tauri registryでrendererによるflag注入が無効であることを確認した。依存・migration追加なし（1〜28不変）。資格情報の公開解放、実WebView/G1、Unknown照合、製品実LLM・最終全体レビューは引き続き未完了。
+
+## 秘密のraw decoderとOS操作排他
+
+Tauri Requestのraw bodyを独立decoderで検査し、serde/OSのDisplay・Debug・sourceをIPCへ返さない。入力DTO/SecretTextにDebug/Serialize/Cloneを実装せず、部分decode後のowned secretもZeroizingで扱う。型違い・未知項目名・欠落・重複・UTF8・body/キー上限・CRLF等の固定エラーをunit/実registryで確認した。正しいraw envelopeも未解放gateで止まり、rendererのJSONへ秘密が反映されない。新しいgetter/任意HTTP/任意実行commandは追加しない（既存25 commandsを維持）。
+
+OS操作は非simulationのleaseを所有し、本人のStopped/Paused状態とrevision CASに従う。キー保管/削除のsnapshotはmetadataだけで、snapshot pollingでOS secretを読まない。入力欄は送信前/失敗後に消去し、送信byte bufferはfinallyで消去する。JS/IPC runtime内部copyまでの完全zeroizationは保証していない。削除確認はrevisionに固定し、新規登録後のキーへ流用しない。
+
+レビューで、UUID形の秘密を操作IDへ重複させた入力が永続metadataへ入り得る問題を発見した。in-memory fake OSのRed後、新規操作ではdecoder/service両方で拒否し、credential metadata/OS effectが0であることを確認した。Applied receiptの旧秘密との比較・hash生成・OS再実行は加えていない。依存/migration追加なし、1〜28は不変。credential系20件/registry/UI29件・全体回帰/Clippyは成功したが、credential_storage_readyとnative_inference_readyはfalseのまま。
+
+残るG1では実WebViewでの入力/エラーとOS dummy操作を確認する。固定版Tauri 2.12.7/Wry 0.57.4のsourceを確認したところ、general_autofill_enabledはpassword autofillを無効化しない。HTML autocompleteだけで完了とは扱わず、Windows WebView2のpassword保存/自動入力を抑止・確認してからキー保管gateを開く。

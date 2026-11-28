@@ -193,6 +193,8 @@ impl SqliteStore {
                 || secret.is_empty()
                 || secret.len() > 16384
                 || !secret.bytes().all(|b| b.is_ascii_graphic())
+                || secret == command.command_id
+                || secret == command.connection_id
             {
                 return Err(Error::InvalidInput);
             }
@@ -591,7 +593,13 @@ mod tests {
     #[tokio::test]
     async fn invalid_secret_is_rejected_without_durable_metadata_or_os_effects() {
         let (s, c, b) = fixture().await;
-        for invalid in ["", "DUMMY\r\nINJECTION", "DUMMY non-ascii:あ"] {
+        for invalid in [
+            "",
+            "DUMMY\r\nINJECTION",
+            "DUMMY non-ascii:あ",
+            c.command_id.as_str(),
+            c.connection_id.as_str(),
+        ] {
             assert_eq!(
                 s.mutate_credential(&c, Some(invalid), &b).await.err(),
                 Some(Error::InvalidInput)

@@ -115,6 +115,23 @@ export type Catalog = {
   connections: Connection[];
   profiles: Profile[];
 };
+export type CredentialTarget = {
+  connectionId: string;
+  connectionRevision: number;
+  credentialRevision: number;
+};
+export type CredentialReceipt = {
+  revision: number;
+  replayed: boolean;
+  cleanupPending: boolean;
+};
+export type CredentialState = {
+  connectionId: string;
+  connectionRevision: number;
+  revision: number;
+  state: string;
+  cleanupPending: boolean;
+};
 export type ActivityBudget = {
   id: string;
   accountId: string;
@@ -241,6 +258,7 @@ export type SimulationSnapshot = {
   }[];
 };
 export type Snapshot = {
+  credentialStates?: CredentialState[];
   editingConnectionTestBudgets?: ActivityBudget[];
   connectionOperationActive?: boolean;
   modelContracts?: ModelContractSetting[];
@@ -324,6 +342,9 @@ export interface ApplicationService {
   setMember(agentId: string, present: boolean): Promise<void>;
   introduceTheme(text: string): Promise<void>;
   grantMockRequests(agentId: string, amount: number): Promise<void>;
-  setCredential(connectionId: string, secret: string): Promise<void>;
-  deleteCredential(connectionId: string): Promise<void>;
+  setCredential(
+    target: CredentialTarget,
+    secret: string,
+  ): Promise<CredentialReceipt>;
+  deleteCredential(target: CredentialTarget): Promise<CredentialReceipt>;
 }
