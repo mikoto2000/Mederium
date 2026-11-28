@@ -1,8 +1,8 @@
 use crate::{budget_periods::BudgetPeriodView, storage::SqliteStore};
 use mederium_domain::{
     budget::{
-        fund_origin_overages, roll_period_with_origin, Balance, CarriedDebt, OriginOverage,
-        PeriodWindow,
+        fund_origin_overages, roll_confirmed_period_with_origin, roll_period_with_origin, Balance,
+        CarriedDebt, OriginOverage, PeriodWindow,
     },
     Error,
 };
@@ -201,13 +201,18 @@ impl SqliteStore {
         account: &str,
         current: &BudgetPeriodView,
         window: PeriodWindow,
+        confirmed: bool,
     ) -> Result<Balance, Error> {
         let seeds = Self::origin_seeds_in(tx, account, current.sequence).await?;
         let origins: Vec<_> = seeds
             .iter()
             .map(|s| OriginOverage::new(s.reserved, s.actual, s.coverage))
             .collect::<Result<_, _>>()?;
-        let plan = roll_period_with_origin(current.balance, &origins, current.window, window)?;
+        let plan = if confirmed {
+            roll_confirmed_period_with_origin(current.balance, &origins, current.window, window)?
+        } else {
+            roll_period_with_origin(current.balance, &origins, current.window, window)?
+        };
         for (mut seed, funded) in seeds.into_iter().zip(plan.funding.overages) {
             Self::write_origin_coverage_in(tx, &seed, funded.covered(), seed.revision).await?;
             seed.coverage = funded.covered();

@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## 時計確認と飛越期間の承認
+
+未実装の承認済みrollover関数E0432、native承認/statusメソッドE0599をRed確認後、明示確認された飛越だけ現在期間へ一回移る処理を追加した。既存の隣接更新は飛越を許さないまま分ける。追加migration13のreceiptにcommand ID・承認した時計snapshot・期待revision・適用時刻/revisionだけを保存し、秘密を持たない。actorが渡す現在時計と承認snapshotが60秒超ずれた場合や古いrevisionを拒否し、UTC高水位の後退を認めない。
+
+targeted native5 testsで同じ承認IDの冪等性/異なるpayloadの拒否、飛越後も一回の付与、別guardの保持、古い/未確認の時刻で解除できないことを確認した。旧Unknownをoriginへ残しDへ反映する追加integrationと、receipt保存失敗で期間・guard・sessionの全rollbackを行う注入試験も成功。workspace161 PASS / 3 ignored、doc test・通常feature全target Clippy・format・文書/境界検査が成功。承認後もrun intentを復元しない。公開IPC/UI/driverの直列化とTimezone変更はまだ未接続で、実アプリDB11へ13は適用していない。
+
 ## 時計と隣接期間更新の永続化
 
 未実装nativeメソッドE0599をRed確認後、追加migration12へUTC高水位・確認理由・revisionを保存する。actor所有の時計sessionをCASで検査し、古いsessionによる巻戻しを拒否する。隣接期間だけ既存の債務/保留処理を再利用して一transactionで更新し、飛越期は付与しない。異常時はguardとPaused/intentfalseを同じtransactionへ保存し、restart後も時刻を戻すだけでは解除しない。

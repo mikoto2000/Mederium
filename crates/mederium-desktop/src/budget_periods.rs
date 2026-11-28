@@ -136,6 +136,41 @@ impl SqliteStore {
         expected_revision: i64,
         window: PeriodWindow,
     ) -> Result<BudgetPeriodView, Error> {
+        Self::advance_budget_period_authorized_in(
+            tx,
+            command,
+            account,
+            expected_revision,
+            window,
+            false,
+        )
+        .await
+    }
+    pub(crate) async fn advance_confirmed_budget_period_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        command: &str,
+        account: &str,
+        expected_revision: i64,
+        window: PeriodWindow,
+    ) -> Result<BudgetPeriodView, Error> {
+        Self::advance_budget_period_authorized_in(
+            tx,
+            command,
+            account,
+            expected_revision,
+            window,
+            true,
+        )
+        .await
+    }
+    async fn advance_budget_period_authorized_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        command: &str,
+        account: &str,
+        expected_revision: i64,
+        window: PeriodWindow,
+        confirmed: bool,
+    ) -> Result<BudgetPeriodView, Error> {
         if command.is_empty() || account.is_empty() || expected_revision <= 0 {
             return Err(Error::InvalidInput);
         }
@@ -155,7 +190,7 @@ impl SqliteStore {
         if current.revision != expected_revision {
             return Err(Error::Conflict);
         }
-        let next = Self::prepare_period_debt_in(tx, account, &current, window).await?;
+        let next = Self::prepare_period_debt_in(tx, account, &current, window, confirmed).await?;
         let sequence = current.sequence.checked_add(1).ok_or(Error::Overflow)?;
         let revision = current.revision.checked_add(1).ok_or(Error::Overflow)?;
         sqlx::query("INSERT INTO budget_periods VALUES(?,?,?,?,?,?,0,0,?)")
@@ -296,7 +331,7 @@ mod tests {
                     .fetch_all(&s.pool)
                     .await
                     .unwrap();
-            assert_eq!(stored.len(), 12);
+            assert_eq!(stored.len(), 13);
             assert_eq!(&stored[..6], sources);
             s.recover().await.unwrap();
             assert_eq!(

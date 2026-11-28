@@ -4,10 +4,11 @@ use crate::{
 use mederium_domain::{
     budget::{
         plan_calendar_refill, BudgetClock, ClockReading, ClockReview, ClockStatus, RefillDecision,
-        RefillKind,
+        RefillKind, CLOCK_SKEW_TOLERANCE_MS,
     },
     Error,
 };
+use serde::Serialize;
 use sqlx::Row;
 
 fn storage(_: sqlx::Error) -> Error {
@@ -47,7 +48,133 @@ pub struct BudgetCalendarSession {
     revision: i64,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BudgetCalendarStatus {
+    pub high_water_ms: Option<i64>,
+    pub review: Option<String>,
+    pub revision: i64,
+}
+
 impl SqliteStore {
+    pub async fn budget_calendar_status(&self) -> Result<BudgetCalendarStatus, Error> {
+        let (high_water_ms, review, revision): (Option<i64>, Option<String>, i64) = sqlx::query_as(
+            "SELECT high_water_ms,review,revision FROM budget_calendar_state WHERE singleton=1",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(storage)?;
+        Ok(BudgetCalendarStatus {
+            high_water_ms,
+            review,
+            revision,
+        })
+    }
+
+    /// The actor supplies its live clock; the UI approves only a snapshot and
+    /// revision. This is not a generic grant, period setter or guard reset.
+    pub async fn confirm_budget_calendar(
+        &self,
+        session: &mut BudgetCalendarSession,
+        command: &str,
+        expected_revision: i64,
+        approved_utc_ms: i64,
+        reading: ClockReading,
+    ) -> Result<(), Error> {
+        if command.is_empty() || command.len() > 100 || expected_revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let (water, review, revision): (Option<i64>, Option<String>, i64) = sqlx::query_as(
+            "SELECT high_water_ms,review,revision FROM budget_calendar_state WHERE singleton=1",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let receipt:Option<(i64,i64)>=sqlx::query_as("SELECT expected_revision,approved_utc_ms FROM budget_calendar_approvals WHERE command_id=?").bind(command).fetch_optional(&mut *tx).await.map_err(storage)?;
+        if let Some(old) = receipt {
+            if old != (expected_revision, approved_utc_ms) {
+                return Err(Error::Conflict);
+            }
+            tx.commit().await.map_err(storage)?;
+            if session.revision != revision {
+                session.clock = BudgetClock::restore(water, review_value(review.as_deref())?);
+                session.revision = revision;
+            }
+            return Ok(());
+        }
+        if revision != expected_revision
+            || session.revision != revision
+            || review.is_none()
+            || (i128::from(reading.utc_ms) - i128::from(approved_utc_ms)).abs()
+                > i128::from(CLOCK_SKEW_TOLERANCE_MS)
+        {
+            return Err(Error::Conflict);
+        }
+        let active: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM simulation_turns WHERE outcome IS NULL")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if active > 0 {
+            return Err(Error::Conflict);
+        }
+        let mut next = session.clock.clone();
+        next.confirm(reading)?;
+        let rows=sqlx::query("SELECT account_id,refill,timezone FROM budget_account_definitions WHERE active=1 ORDER BY account_id").fetch_all(&mut *tx).await.map_err(storage)?;
+        for row in rows {
+            let account: String = row.get(0);
+            let refill = refill_value(&row.get::<String, _>(1))?;
+            if refill == RefillKind::Manual {
+                continue;
+            }
+            let current = Self::current_period_in(&mut tx, &account).await?;
+            let old = current.window.ok_or(Error::Storage)?;
+            let window = calendar_window(refill, &row.get::<String, _>(2), reading.utc_ms)?;
+            if old.end_ms() == window.end_ms() && window.start_ms() <= old.start_ms() {
+                continue;
+            }
+            Self::advance_confirmed_budget_period_in(
+                &mut tx,
+                &format!("calendar-approval:{command}:{account}"),
+                &account,
+                current.revision,
+                window,
+            )
+            .await?;
+        }
+        let removed = sqlx::query(
+            "DELETE FROM accounting_guards WHERE scope='budget-calendar' AND revision=?",
+        )
+        .bind(expected_revision)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if removed.rows_affected() != 1 {
+            return Err(Error::Conflict);
+        }
+        let after = revision.checked_add(1).ok_or(Error::Overflow)?;
+        sqlx::query("UPDATE budget_calendar_state SET high_water_ms=?,review=NULL,revision=? WHERE singleton=1 AND revision=?").bind(next.high_water_utc_ms()).bind(after).bind(revision).execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("INSERT INTO budget_calendar_approvals VALUES(?,?,?,?,?)")
+            .bind(command)
+            .bind(expected_revision)
+            .bind(approved_utc_ms)
+            .bind(reading.utc_ms)
+            .bind(after)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        // Confirmation never restores run intent. Other guards and lifecycle
+        // errors retain their own reconciliation and resume requirements.
+        tx.commit().await.map_err(storage)?;
+        session.clock = next;
+        session.revision = after;
+        Ok(())
+    }
     pub async fn budget_calendar_session(&self) -> Result<BudgetCalendarSession, Error> {
         let (water, review, revision): (Option<i64>, Option<String>, i64) = sqlx::query_as(
             "SELECT high_water_ms,review,revision FROM budget_calendar_state WHERE singleton=1",
@@ -148,6 +275,85 @@ impl SqliteStore {
 mod tests {
     use super::*;
     use crate::{budget_management::ActivityBudgetDto, management::Change};
+
+    #[tokio::test]
+    async fn approval_receipt_failure_keeps_clock_review_old_period_guard_and_session() {
+        let s = SqliteStore::memory().await.unwrap();
+        s.load_samples().await.unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        let agent = s.catalog().await.unwrap().agents[0].id.clone();
+        s.accept_management(
+            "initial",
+            Change::ActivityBudget(ActivityBudgetDto {
+                id: agent,
+                account_id: id.clone(),
+                unit: "requests".into(),
+                refill: "daily".into(),
+                capacity: "10".into(),
+                timezone: "UTC".into(),
+                new_account: true,
+                revision: 0,
+            }),
+            0,
+            0,
+        )
+        .await
+        .unwrap();
+        s.apply_management_boundary_at(Some(0)).await.unwrap();
+        let mut session = s.budget_calendar_session().await.unwrap();
+        s.observe_budget_calendar(
+            &mut session,
+            ClockReading {
+                utc_ms: 0,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+        s.observe_budget_calendar(
+            &mut session,
+            ClockReading {
+                utc_ms: 172800000,
+                monotonic_ms: 1,
+            },
+        )
+        .await
+        .unwrap();
+        let review = s.budget_calendar_status().await.unwrap();
+        sqlx::raw_sql("CREATE TRIGGER fail_approval BEFORE INSERT ON budget_calendar_approvals BEGIN SELECT RAISE(ABORT,'injected'); END;").execute(&s.pool).await.unwrap();
+        let reading = ClockReading {
+            utc_ms: 172800000,
+            monotonic_ms: 2,
+        };
+        assert_eq!(
+            s.confirm_budget_calendar(&mut session, "approve", review.revision, 172800000, reading)
+                .await,
+            Err(Error::Storage)
+        );
+        assert_eq!(session.revision, review.revision);
+        assert_eq!(
+            session.clock.status(),
+            ClockStatus::Review(ClockReview::Forward)
+        );
+        assert_eq!(s.current_budget_period(&id).await.unwrap().sequence, 1);
+        assert_eq!(
+            s.budget_calendar_status().await.unwrap().review,
+            Some("forward".into())
+        );
+        assert_eq!(
+            s.reserve("blocked", &[(&id, 1)]).await,
+            Err(Error::AccountingReviewRequired)
+        );
+        sqlx::raw_sql("DROP TRIGGER fail_approval")
+            .execute(&s.pool)
+            .await
+            .unwrap();
+        s.confirm_budget_calendar(&mut session, "approve", review.revision, 172800000, reading)
+            .await
+            .unwrap();
+        assert_eq!(s.current_budget_period(&id).await.unwrap().sequence, 2);
+        assert_eq!(s.balance(&id).await.unwrap(), (10, 0, 0));
+    }
 
     #[tokio::test]
     async fn failed_last_period_rolls_back_all_grants_high_water_and_session_state() {

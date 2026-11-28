@@ -34,6 +34,21 @@ pub fn roll_period_with_origin(
     if current.is_some_and(|old| old.end_ms() != next.start_ms()) {
         return Err(Error::Conflict);
     }
+    roll_confirmed_period_with_origin(balance, origins, current, next)
+}
+
+/// One current grant after an explicit native approval. A skipped interval
+/// neither repeats grants nor transfers unused funds. Earlier/overlapping
+/// windows are rejected even when the user confirmed a clock review.
+pub fn roll_confirmed_period_with_origin(
+    balance: Balance,
+    origins: &[OriginOverage],
+    current: Option<PeriodWindow>,
+    next: PeriodWindow,
+) -> Result<PeriodRollover, Error> {
+    if current.is_some_and(|old| old.end_ms() > next.start_ms()) {
+        return Err(Error::Conflict);
+    }
     Ok(PeriodRollover {
         balance: balance.next_period()?,
         funding: fund_origin_overages(balance, origins)?,

@@ -23,6 +23,8 @@
 
 ## 以後の必須確認
 
+時計確認は専用receiptとsnapshot revisionを要求し、native clockと60秒超ずれる承認を拒否する。過去UTCへ高水位を戻さず、飛越時も現在期一回だけ。削除できるguardは対応revisionのbudget-calendarだけで、他の照合待ちは保持する。承認receipt保存失敗で期間/guard/sessionを全rollbackし、旧Unknownの元期間/持越控除も保持することを確認した。公開IPC/driverへの接続・実操作は後続検証とする。
+
 時計UTC高水位/確認理由を保存し、復旧で確認を消さない。単調時計の固定anchorとの差を評価し、小さい時刻変更の累積も検出する。隣接期間の全口座・receipt・高水位と、異常時のguard/Pausedをatomic保存する。最終口座の保存失敗でメモリsessionも進めない。未設定のmockへ実用時計の制約を流用しない。承認操作によるguard限定解除/飛越更新とtimezone変更は未完了であり、汎用解除や期間更新IPCをまだ公開しない。
 
 管理設定はcommand receiptと同じtransactionへ保存する。全体上限は4口座同時更新し、独立worldを明示relinkなしで上書きしない。活動口座の単位/補充方式切替は停止中の新accountとし、旧Unknown・数量を保持する。旧残高の移動・消費リセット・同じcommandでの追加付与は行わない。金額/累積数量のwire形式は十進文字列で、JS数値精度に依存しない。これらの管理経路を公開IPC/画面へ接続する検証は未完了。

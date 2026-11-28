@@ -15,7 +15,10 @@ pub use plan::{
     BudgetUnit, InferenceEstimate, MoneyBound, PlannedReservation,
 };
 mod period;
-pub use period::{roll_period, roll_period_with_origin, PeriodRollover, PeriodWindow, RefillKind};
+pub use period::{
+    roll_confirmed_period_with_origin, roll_period, roll_period_with_origin, PeriodRollover,
+    PeriodWindow, RefillKind,
+};
 mod origin;
 pub use origin::{fund_origin_overages, OriginFunding, OriginOverage};
 mod settings;

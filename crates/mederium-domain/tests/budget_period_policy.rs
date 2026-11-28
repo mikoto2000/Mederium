@@ -4,6 +4,19 @@ use mederium_domain::{
 };
 
 #[test]
+fn an_explicitly_confirmed_gap_opens_only_one_period_and_preserves_unresolved_holds() {
+    use mederium_domain::budget::roll_confirmed_period_with_origin;
+    let balance = Balance::new(10, 10, 0, 3, 2, 0, 0).unwrap();
+    let old = PeriodWindow::new(0, 10).unwrap();
+    let current = PeriodWindow::new(100, 110).unwrap();
+    let rollover = roll_confirmed_period_with_origin(balance, &[], Some(old), current).unwrap();
+    assert_eq!(rollover.balance.granted(), 10);
+    assert_eq!(rollover.balance.available().unwrap(), 5);
+    assert!(roll_confirmed_period_with_origin(balance, &[], Some(old), old).is_err());
+    assert!(roll_confirmed_period_with_origin(balance, &[], Some(current), old).is_err());
+}
+
+#[test]
 fn a_period_grants_fixed_capacity_and_keeps_only_unresolved_holds() {
     let balance = Balance::new(10, 25, 4, 3, 2, 1, 0).unwrap();
     let next = roll_period(

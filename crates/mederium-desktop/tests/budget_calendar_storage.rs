@@ -27,6 +27,220 @@ async fn fixture() -> (SqliteStore, String) {
 }
 
 #[tokio::test]
+async fn confirmed_gap_keeps_old_unknown_in_its_origin_and_late_settlement_does_not_consume_new_grants(
+) {
+    use mederium_desktop::budget_management::GlobalBudgetDto;
+    use mederium_domain::budget::{plan_inference, BillingClass, InferenceEstimate};
+    let (s, id) = fixture().await;
+    let c = s.catalog().await.unwrap();
+    let agent = c.agents[0].id.clone();
+    let global = GlobalBudgetDto {
+        id: c.world.unwrap().id,
+        app_daily_id: uuid::Uuid::new_v4().to_string(),
+        app_monthly_id: uuid::Uuid::new_v4().to_string(),
+        world_daily_id: uuid::Uuid::new_v4().to_string(),
+        world_monthly_id: uuid::Uuid::new_v4().to_string(),
+        app_daily: "0".into(),
+        app_monthly: "0".into(),
+        world_daily: "0".into(),
+        world_monthly: "0".into(),
+        linked: true,
+        apply_current: false,
+        timezone: "UTC".into(),
+        revision: 0,
+    };
+    s.accept_management("globals", Change::GlobalBudget(global), 0, 0)
+        .await
+        .unwrap();
+    s.apply_management_boundary_at(Some(0)).await.unwrap();
+    let plan = plan_inference(
+        &s.budget_accounts_for_agent(&agent).await.unwrap(),
+        &InferenceEstimate {
+            input_tokens: 1,
+            max_output_tokens: 1,
+            context_limit: 10,
+            token_bound_guaranteed: false,
+            billing: BillingClass::VerifiedNoCharge,
+            max_money_nano_usd: None,
+        },
+        false,
+    )
+    .unwrap();
+    s.reserve_budget_plan("old-unknown", &plan).await.unwrap();
+    s.record_send_intent("old-unknown").await.unwrap();
+    s.recover().await.unwrap();
+    let mut session = s.budget_calendar_session().await.unwrap();
+    s.observe_budget_calendar(
+        &mut session,
+        ClockReading {
+            utc_ms: 0,
+            monotonic_ms: 0,
+        },
+    )
+    .await
+    .unwrap();
+    s.observe_budget_calendar(
+        &mut session,
+        ClockReading {
+            utc_ms: 172800000,
+            monotonic_ms: 1,
+        },
+    )
+    .await
+    .unwrap();
+    let review = s.budget_calendar_status().await.unwrap();
+    s.confirm_budget_calendar(
+        &mut session,
+        "approve",
+        review.revision,
+        172800000,
+        ClockReading {
+            utc_ms: 172800000,
+            monotonic_ms: 2,
+        },
+    )
+    .await
+    .unwrap();
+    let period = s.current_budget_period(&id).await.unwrap();
+    assert_eq!(period.sequence, 2);
+    assert_eq!(period.balance.carried_holds(), 1);
+    assert_eq!(period.balance.available().unwrap(), 9);
+    assert_eq!(
+        s.reservation_state("old-unknown", &id).await.unwrap(),
+        "Unknown"
+    );
+    assert_eq!(
+        s.reserve("guard-probe", &[(&id, 1)]).await,
+        Err(Error::GateClosed)
+    );
+    s.settle("old-unknown", &id, 1, 1).await.unwrap();
+    let period = s.current_budget_period(&id).await.unwrap();
+    assert_eq!(period.balance.available().unwrap(), 10);
+    assert_eq!(period.balance.consumed(), 0);
+    assert_eq!(s.budget_period(&id, 1).await.unwrap().balance.consumed(), 1);
+}
+
+#[tokio::test]
+async fn explicit_clock_confirmation_grants_only_current_period_once_and_preserves_other_guards() {
+    let (s, id) = fixture().await;
+    let mut session = s.budget_calendar_session().await.unwrap();
+    s.observe_budget_calendar(
+        &mut session,
+        ClockReading {
+            utc_ms: 0,
+            monotonic_ms: 0,
+        },
+    )
+    .await
+    .unwrap();
+    s.observe_budget_calendar(
+        &mut session,
+        ClockReading {
+            utc_ms: 172800000,
+            monotonic_ms: 1,
+        },
+    )
+    .await
+    .unwrap();
+    let review = s.budget_calendar_status().await.unwrap();
+    assert!(review.review.is_some());
+    s.set_guard("independent-review", true).await.unwrap();
+    let reading = ClockReading {
+        utc_ms: 172800000,
+        monotonic_ms: 2,
+    };
+    s.confirm_budget_calendar(&mut session, "approve", review.revision, 172800000, reading)
+        .await
+        .unwrap();
+    s.confirm_budget_calendar(&mut session, "approve", review.revision, 172800000, reading)
+        .await
+        .unwrap();
+    assert_eq!(
+        s.confirm_budget_calendar(&mut session, "approve", review.revision, 172800001, reading)
+            .await,
+        Err(Error::Conflict)
+    );
+    let p = s.current_budget_period(&id).await.unwrap();
+    assert_eq!(p.sequence, 2);
+    assert_eq!(p.window.unwrap().start_ms(), 172800000);
+    assert_eq!(p.balance.granted(), 10);
+    assert!(s.budget_calendar_status().await.unwrap().review.is_none());
+    assert_eq!(
+        s.reserve("still-blocked", &[(&id, 1)]).await,
+        Err(Error::AccountingReviewRequired)
+    );
+    assert_eq!(s.lifecycle().await.unwrap(), ("Paused".into(), false));
+}
+
+#[tokio::test]
+async fn stale_or_unseen_clock_confirmation_cannot_clear_a_guard_or_create_a_period() {
+    let (s, id) = fixture().await;
+    let mut session = s.budget_calendar_session().await.unwrap();
+    s.observe_budget_calendar(
+        &mut session,
+        ClockReading {
+            utc_ms: 0,
+            monotonic_ms: 0,
+        },
+    )
+    .await
+    .unwrap();
+    s.observe_budget_calendar(
+        &mut session,
+        ClockReading {
+            utc_ms: 172800000,
+            monotonic_ms: 1,
+        },
+    )
+    .await
+    .unwrap();
+    let review = s.budget_calendar_status().await.unwrap();
+    assert_eq!(
+        s.confirm_budget_calendar(
+            &mut session,
+            "stale",
+            review.revision - 1,
+            172800000,
+            ClockReading {
+                utc_ms: 172800000,
+                monotonic_ms: 2
+            }
+        )
+        .await,
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        s.confirm_budget_calendar(
+            &mut session,
+            "unseen",
+            review.revision,
+            172800000,
+            ClockReading {
+                utc_ms: 172900000,
+                monotonic_ms: 2
+            }
+        )
+        .await,
+        Err(Error::Conflict)
+    );
+    assert!(s
+        .confirm_budget_calendar(
+            &mut session,
+            "backdated",
+            review.revision,
+            -1,
+            ClockReading {
+                utc_ms: -1,
+                monotonic_ms: 2
+            }
+        )
+        .await
+        .is_err());
+    assert!(s.budget_calendar_status().await.unwrap().review.is_some());
+    assert_eq!(s.current_budget_period(&id).await.unwrap().sequence, 1);
+}
+
+#[tokio::test]
 async fn observed_adjacent_days_replenish_once_and_reopening_does_not_regrant() {
     let (s, id) = fixture().await;
     let mut session = s.budget_calendar_session().await.unwrap();
