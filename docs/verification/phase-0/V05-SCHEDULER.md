@@ -12,7 +12,9 @@
 
 期待: 必要な不変条件を満たし、欠落根拠があれば安全停止し元データ・予約・秘密を保全する。
 
-fake monotonic clockで推論600秒中の180秒tickを無視し、完了+180=780で次回開始。埋合せなし。BudgetWaiting+開始意図ありのみ管理変更後再開、Pausedは不変、参加者0はStopped。
+fake monotonic clockで推論600秒中の180秒tickを無視し、次開始はmax(前開始0+180,前完了600)=600。短い推論の完了100なら次開始180。600で一回だけ開始し、遅れた180/360/540の埋合せはしない。BudgetWaiting+開始意図ありのみ管理変更後再開、Pausedは不変、参加者0はStopped。
+
+初版probeの「完了+180=780」は正本との不一致。マージ後の照合で検出し、後続PRでRed（旧780が期待600に失敗）→Greenを確認して訂正した。[ARCHITECTURE](../../design/ARCHITECTURE.md)と[SIMULATION_RULES](../../simulation/SIMULATION_RULES.md)の仕様は変更していない。
 
 ## 未検証・残余リスク
 

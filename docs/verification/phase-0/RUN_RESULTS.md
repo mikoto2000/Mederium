@@ -29,3 +29,9 @@ WebView終了時にclass unregister警告1412が出た。securityの自己検査
 最終自己レビューでキャンセル検証を補強した。mockがリクエスト受信した後、応答待ちのHTTPクライアントtaskをabortしてJoinError::is_cancelledを直接確認する。サーバーtaskのabortだけをHTTPキャンセル成功とはしない。中止は利用者側待機の終了で、provider処理停止・無課金の証拠にはならない。
 
 記憶triggerの定数比較も実際のprobe関数へ置換。99/100turn、20%選択、100未満のtoken超過、固定部分過大を入力して判定を確認。Red1失敗→Green。例示値の算術比較だけを判定ロジックの検証に数えない。
+
+PR #3マージ後の正本照合でschedulerの期待値誤りを検出。正本はmax(前開始+間隔,前完了)であり、完了後にさらに180秒待つ仕様ではない。後続PRでhelperと期待値を訂正。Redでは旧780が期待600に失敗、Greenでは600秒推論なら600で次開始・100秒推論なら180で開始を確認。全18件PASS、確定R02/AC02/既存設計は変更なし。
+
+同じ照合でH-08の旧表も修正。管理適用のcommitと公開/経験のcommitを同一視せず、EVENT_CATALOGのThemeIntroduced/AgentJoined/Leftはpublication_pending消費時の原子性と明記。ARCHITECTURE/UIの「次境界」も管理安全境界と明示し、予算待ちで即時適用する確定済み対応へ揃えた。
+
+横断照合ではUI値域表の「予算0は活動不可」をAGENT活動予算0と確認済無料のapp/world金銭0へ分離。D07の旧definitions限定も、前回承認されたfull閲覧復元＋永続guardへ整合した。checkerにこれら旧表現の再混入検査を追加。Q22も承認済み設計と未検証品質を区別した。新たなプロダクト仕様変更ではない。

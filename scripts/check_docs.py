@@ -97,6 +97,13 @@ html = read("docs/ui/wireframes/index.html")
 screens = re.findall(r'<main id="([OMID]\d{2})"', html)
 screen_list = read("docs/ui/SCREEN_LIST.md")
 ui = read("docs/ui/UI_SPECIFICATION.md")
+check(not re.search(r"^\| 金銭 / token / 回数予算 \|.*0は活動不可", ui, re.MULTILINE),
+      "UI must distinguish zero activity budget from verified-free zero money cap")
+restore_row = next((line for line in ui.splitlines() if line.startswith("| D07 |")), "")
+check("full" in restore_row and "guard" in restore_row, "D07 must permit guarded full viewing restore")
+catalog = read("docs/simulation/EVENT_CATALOG.md")
+for stale in ["所属変更と同commit", "pending適用と経験追加を同commit"]:
+    check(stale not in catalog, "public event commit must be separate from management application")
 check(len(screens) == len(set(screens)) == 26, "expected 26 unique wireframe IDs")
 pngs = {p.stem for p in (ROOT / "docs/ui/wireframes/screenshots").glob("*.png")}
 check(pngs == set(screens), "PNG/wireframe IDs differ")

@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from safety import reserve, compression_plan
+from safety import reserve, compression_plan, next_start
 
 class Runtime(unittest.TestCase):
     def test_concurrent_reservation_and_reopen(self):
@@ -33,14 +33,16 @@ class Runtime(unittest.TestCase):
             db.close()
 
     def test_scheduler_no_overlap_or_catchup(self):
-        # Single actor model: monotonic deadline is completion+180, never wall time.
+        # Start interval is canonical: max(previous start+180, completion).
         now=0; deadline=0; running=False; starts=[]
         for time in (0,180,181,600,601,780):
             now=time
-            if time==600: running=False; deadline=now+180
+            if time==600: running=False; deadline=next_start(0,now,180)
             if not running and now>=deadline:
                 starts.append(now); running=True
-        self.assertEqual(starts,[0,780])
+        self.assertEqual(starts,[0,600])
+        self.assertEqual(next_start(0,100,180),180)
+        self.assertEqual(next_start(0,600,180),600)
         # A sleep event always clears user run intent; refill cannot wake it.
         from probe import management_state
         self.assertEqual(management_state('Paused',False,3,False),'Paused')

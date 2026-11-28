@@ -4,6 +4,9 @@ import io
 import sqlite3
 import zipfile
 
+def next_start(started, completed, interval):
+    return max(started+interval,completed)
+
 def compression_plan(turns, fixed, raw, output, context):
     if min(turns,fixed,raw,output,context)<0: raise ValueError('negative capacity')
     if fixed+output>=context: return 'configuration-blocked',0

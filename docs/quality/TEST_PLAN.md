@@ -2,6 +2,8 @@
 
 ## Phase 0 実測の扱い
 
+R02/AC02の開始間隔はARCHITECTURE/SIMULATION_RULESの`max(前開始+180,前完了)`。V05/C02では短い100秒完了→180秒開始、長い600秒完了→600秒開始、重複/埋合せなしを確認する。初版probeの完了+180という誤期待は後続PRで訂正した。
+
 [結果索引](../verification/phase-0/README.md)の18 Python/4 native/1 boundary/2 SSRとWebView12項目は隔離probeの実測。C16〜34の製品統合合格ではない。テストIDを維持し、各phaseで製品のRed→Green→Refactorを行う。実sleep/電源断/全provider/他OSは未検証、通常CIは有料APIを呼ばない。
 
 | ID | 要件/受入 | 追加テスト |
