@@ -59,6 +59,9 @@ for number, criterion in [(1, "AC14"), (2, "AC15")]:
     check(f"| {requirement} |" in requirements, f"missing {requirement}")
     check(f"| {criterion} | {requirement} |" in acceptance, f"missing {criterion}")
     check(f"| {requirement} | {criterion} |" in trace, f"missing trace {requirement}")
+for criterion, requirement in [("AC32", "R11"), ("AC33", "R08"), ("AC34", "R06")]:
+    check(f"| {criterion} | {requirement} |" in acceptance, f"missing {criterion}")
+    check(f"| {requirement} | {criterion} |" in trace, f"missing trace {criterion}")
 
 supplemental = {
     16: "R08", 17: "R08", 18: "R05", 19: "R05", 20: "R06", 21: "R06",
@@ -75,7 +78,7 @@ for prefix in ["H", "M"]:
     for number in range(1, 8):
         issue = f"{prefix}-{number:02}"
         check(re.search(rf"^\| {issue} \| (Accepted|Partially Accepted|Rejected|Already Resolved|Decision Required|Deferred):", review, re.MULTILINE), f"missing review decision {issue}")
-for number in range(16, 36):
+for number in range(16, 39):
     check(f"| C{number:02} |" in test_plan, f"missing review test C{number:02}")
 re_review = read("docs/quality/reviews/2026-11-28-basic-design-re-review.md")
 for issue in ["H-08", "H-09", "M-08", "M-09", "M-10"]:
@@ -157,6 +160,6 @@ for issue in ["M-11", "M-12", "M-13", "M-14"]:
 if ERRORS:
     print("FAIL\n" + "\n".join(ERRORS))
     sys.exit(1)
-print(f"PASS: {len(files)} Markdown files; 31 requirement/acceptance pairs; "
+print(f"PASS: {len(files)} Markdown files; 34 requirement/acceptance pairs; "
       "26 screens/PNGs; 40 issues; 12 probe plans/results; 6 future investigations; "
-      "19 review findings; C16-C35; links/tables/fences/copy/product scope.")
+      "23 review findings; C16-C38; links/tables/fences/copy/product boundaries.")

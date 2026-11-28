@@ -1,5 +1,26 @@
 # 依存関係の方針
 
+## Phase 1製品の固定版（2026-11-28）
+
+採用lockはリポジトリ直下のCargo.lock/package-lock.json。probe lockはコピーせず、最小のdirect dependenciesから再解決した。[機械棚卸し](../verification/phase-1/licenses.json)にRust460packageとJS lockのlicense/MSRVを記録。全項目の宣言license取得済み、全NOTICE配布適合の判定はPhase 6に残す。MIT/ApacheのORは許諾可能な枝を選び、MPL2/Unicode等の独立条件を維持する。
+
+| 直接依存 | 固定版 | 必要性・license |
+|---|---|---|
+| Tauri / tauri-build | 2.12.7 / 2.7.6 | Windows shell/権限生成、MIT OR Apache-2.0。desktop-shell featureのみ |
+| SQLx / Tokio | 0.9.1 / 1.54.1 | SQLiteのみ（macros/他DBなし）/native async、MIT OR Apache-2.0 / MIT |
+| Serde / serde_json | 1.0.229 / 1.0.154 | native DTOのみ、MIT OR Apache-2.0。domain/engineにSerialize依存なし |
+| keyring-core / Windows store | 1.1.0 / 1.1.0 | OS storeのみ、MIT OR Apache-2.0。平文fallbackなし |
+| uuid / url / zeroize | 1.29.3 / 2.5.9 / 1.9.2 | native ID生成/URL検証/秘密buffer消去、Apache-2.0 OR MIT / MIT OR Apache-2.0 / Apache-2.0 OR MIT。manifestの宣言をローカルregistryで確認 |
+| React / react-dom | 19.3.1 | UI、MIT |
+| TypeScript / Vite | 7.0.2 / 8.4.0 | 型検査/build、Apache-2.0 / MIT |
+| Tauri JS API / CLI | 2.12.0 / 2.12.2 | platform adapter/build、Apache-2.0 OR MIT |
+| React types / DOM types | 19.2.14 / 19.2.3 | 開発時型、MIT |
+| Prettier | 3.10.1 | UI/設定sourceの読みやすさと整形再現性、開発時のみ、MIT。runtimeには含めない |
+
+Zustand、ZIP、汎用agent framework、追加UI test runnerは未導入。node:test+React SSRを初期確認に使用し、実操作/非同期UIの検証とは区別する。UUID/URL/OS storeの型はnativeから外へ出さない。
+
+[OSV監査](../verification/phase-1/advisories.json)はRust460packageの公開名/版だけを照会し、glib0.18.5の既知問題、chrono/proc-macro-error保守停止通知を検出。Phase 0と同じ3packageで、Windows逆依存到達性を別途確認する。Linux native gateは閉じたまま。npm install監査は既知0、[runtime監査](../verification/phase-1/npm-runtime-audit.json)も既知0。監査時点の既知情報であり将来の安全性保証ではない。
+
 ## Phase 0 棚卸し
 
 実測版・feature・MSRV/推移licenseは[V07](../verification/phase-0/V07-DEPENDENCIES.md)と[結果表](../verification/phase-0/SUMMARY.md)。OSVでglib0.18.5のunsoundness、chrono/proc-macro-errorの保守停止通知を検出。Linux nativeはADR0012のgateを閉じる。脆弱性と保守停止、lock記載と実targetの到達性を区別し、機械的に全て許容しない。MPL2/Unicode等のlicense/NOTICEを製品のMIT表記から除外しない。

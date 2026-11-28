@@ -14,6 +14,47 @@ fn storage(_: sqlx::Error) -> Error {
     Error::Storage
 }
 
+impl mederium_engine::gateway::ExecutionStore for SqliteStore {
+    async fn reserve(&self, id: &str, amounts: &[(String, i64)]) -> Result<(), Error> {
+        let amounts: Vec<_> = amounts.iter().map(|(id, v)| (id.as_str(), *v)).collect();
+        SqliteStore::reserve(self, id, &amounts).await
+    }
+    async fn record_send_intent(&self, id: &str) -> Result<(), Error> {
+        SqliteStore::record_send_intent(self, id).await
+    }
+    async fn authorize_dispatch(&self, id: &str) -> Result<(), Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        Self::check_guard(&mut tx).await?;
+        let status: String =
+            sqlx::query_scalar("SELECT transport_status FROM executions WHERE id=?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if status != "SendIntentRecorded" {
+            return Err(Error::AlreadySent);
+        }
+        tx.commit().await.map_err(storage)
+    }
+    async fn record_response(
+        &self,
+        id: &str,
+        response: &mederium_engine::gateway::Response,
+    ) -> Result<(), Error> {
+        // Each account is independently durable. Missing targets retain their holds.
+        for (account, target) in &response.account_targets {
+            self.settle(id, account, 1, *target).await?;
+        }
+        sqlx::query("UPDATE executions SET transport_status='Responded',result_status='Valid',usage_status='Partial' WHERE id=?")
+            .bind(id).execute(&self.pool).await.map_err(storage)?;
+        Ok(())
+    }
+}
+
 impl SqliteStore {
     pub async fn memory() -> Result<Self, Error> {
         Self::connect(SqliteConnectOptions::new().in_memory(true), 1).await
@@ -56,26 +97,45 @@ impl SqliteStore {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let source = include_str!("../migrations/0001_foundation.sql");
-        if versions.is_empty() {
-            sqlx::raw_sql(source)
-                .execute(&mut *tx)
-                .await
-                .map_err(storage)?;
-            // Exact source equality is stronger than a checksum collision check.
-            sqlx::query("INSERT INTO schema_migrations VALUES(1,?)")
-                .bind(source)
-                .execute(&mut *tx)
-                .await
-                .map_err(storage)?;
-        } else if versions != vec![(1, source.into())] {
+        let sources = [
+            include_str!("../migrations/0001_foundation.sql"),
+            include_str!("../migrations/0002_configuration.sql"),
+            include_str!("../migrations/0003_open_marker.sql"),
+        ];
+        if versions.len() > sources.len() {
             return Err(Error::Conflict);
+        }
+        for (index, source) in sources.into_iter().enumerate() {
+            let version = (index + 1) as i64;
+            if let Some(existing) = versions.get(index) {
+                if existing != &(version, source.into()) {
+                    return Err(Error::Conflict);
+                }
+            } else {
+                sqlx::raw_sql(source)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+                sqlx::query("INSERT INTO schema_migrations VALUES(?,?)")
+                    .bind(version)
+                    .bind(source)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            }
         }
         let result: String = sqlx::query_scalar("PRAGMA quick_check")
             .fetch_one(&mut *tx)
             .await
             .map_err(storage)?;
         if result != "ok" {
+            return Err(Error::Storage);
+        }
+        let foreign_keys = sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(storage)?;
+        if !foreign_keys.is_empty() {
             return Err(Error::Storage);
         }
         tx.commit().await.map_err(storage)
@@ -248,7 +308,7 @@ impl SqliteStore {
             .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE executions SET transport_status=CASE WHEN transport_status='NotSent' THEN 'CancelledBeforeSend' ELSE 'Interrupted' END, result_status=CASE WHEN result_status='Pending' THEN 'Missing' ELSE result_status END WHERE transport_status IN ('NotSent','SendIntentRecorded')")
             .execute(&mut *tx).await.map_err(storage)?;
-        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0 WHERE singleton=1")
+        sqlx::query("UPDATE checkpoint SET lifecycle=CASE WHEN opened_once=0 AND NOT EXISTS(SELECT 1 FROM executions) THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1")
             .execute(&mut *tx)
             .await
             .map_err(storage)?;

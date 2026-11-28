@@ -1,2 +1,9 @@
 //! Native storage, credentials, transport and composition.
+#[cfg(feature = "desktop-shell")]
+mod application;
+pub mod catalog;
+pub mod credentials;
+pub mod process_lock;
 pub mod storage;
+#[cfg(feature = "desktop-shell")]
+pub use application::run;

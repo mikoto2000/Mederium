@@ -1,5 +1,7 @@
 # 設計資料索引
 
+現在の作業: [Phase 1〜4依頼](development/ALPHA_TASK.md)による製品実装。[実装計画](development/IMPLEMENTATION_PLAN.md)のPlayable/Memory Alphaへ段階的に進める。[Phase 1テストリスト](verification/phase-1/TEST_LIST.md)、[第3回指摘追跡](quality/reviews/2026-11-28-third-review.md)。以下の設計/Phase 0時点の「今回未開始」は履歴であり、現依頼の実装許可とは区別する。実API許可と安全ゲート達成は別。
+
 状態: 基本設計ベースライン v0.5 / Phase0部分実測（2026-11-28）。[結果索引](verification/phase-0/README.md)・[総合報告](verification/phase-0/SUMMARY.md)・[第2回レビュー](quality/reviews/2026-11-28-basic-design-re-review.md)・[ADR0012](adr/0012-phase-zero-evidence-and-gates.md)。Phase1はCONDITIONAL GO、今回は未開始。「確定」は合意方針、「提案/候補」は検証状態を区別。未決は product/OPEN_ISSUES.md。
 
 | 分類 | 正本 |

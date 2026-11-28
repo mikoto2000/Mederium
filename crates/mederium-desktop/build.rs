@@ -1,0 +1,62 @@
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    #[cfg(feature = "desktop-shell")]
+    {
+        let icon =
+            std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("mederium.ico");
+        let side = 32u32;
+        let mut image = Vec::new();
+        image.extend_from_slice(&40u32.to_le_bytes());
+        image.extend_from_slice(&side.to_le_bytes());
+        image.extend_from_slice(&(side * 2).to_le_bytes());
+        image.extend_from_slice(&1u16.to_le_bytes());
+        image.extend_from_slice(&32u16.to_le_bytes());
+        image.extend_from_slice(&[0; 24]);
+        for y in 0..side {
+            for x in 0..side {
+                let marked = (6..26).contains(&y)
+                    && ((6..10).contains(&x)
+                        || (22..26).contains(&x)
+                        || (y > 14 && x.abs_diff(16) < 3));
+                image.extend_from_slice(if marked {
+                    &[230, 237, 240, 255]
+                } else {
+                    &[74, 89, 53, 255]
+                });
+            }
+        }
+        image.extend_from_slice(&[0; 128]);
+        let mut bytes = vec![0, 0, 1, 0, 1, 0, 32, 32, 0, 0, 1, 0, 32, 0];
+        bytes.extend_from_slice(&(image.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&22u32.to_le_bytes());
+        bytes.extend(image);
+        std::fs::write(&icon, bytes).expect("application icon");
+        tauri_build::try_build(
+            tauri_build::Attributes::new()
+                .windows_attributes(
+                    tauri_build::WindowsAttributes::new_without_app_manifest()
+                        .window_icon_path(icon),
+                )
+                .app_manifest(tauri_build::AppManifest::new().commands(&[
+                    "snapshot",
+                    "save_world",
+                    "save_place",
+                    "save_agent",
+                    "save_connection",
+                    "save_profile",
+                    "load_samples",
+                    "set_credential",
+                    "delete_credential",
+                ])),
+        )
+        .expect("Tauri application manifest");
+        // tauri-winres embeds its manifest only into binary targets. Tauri's
+        // common-controls imports also need v6 when linked into Rust test exes.
+        // Let the linker merge the same manifest into every executable target.
+        let manifest = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
+            .join("windows-app.manifest");
+        println!("cargo:rerun-if-changed={}", manifest.display());
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+    }
+}
