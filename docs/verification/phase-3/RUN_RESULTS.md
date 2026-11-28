@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## 経路確認のdriver・IPC・最小UI
+
+R03/R07/R08/AC16/C16: driverの未実装method E0599、adapterのmissing method/画面module、実command registryのCommandNotFoundを順にRed確認。ApplicationService/platform adapterから20個の明示IPCのうち確認・承認2個へ接続した。URL/IPをUI引数で受け取らず、適用済みの接続ID/版からnativeがOS解決と経路観測を行う。DNS待機中はactor lockを保持せず、復帰後のpower epochと停止条件を再確認する。確認時にも全経路を再観測し、電源イベントでprocess内の未承認reviewを破棄する。非Windowsは観測前にGateClosedとなるadapterを使い、対応済みと扱わない。
+
+新規fake driver testはOS/HTTPなしで観測2回（表示・承認）と途中Suspend→Resume時の拒否を確認。実registryは不正ID/偽reviewとIP注入、外部origin拒否をGreen確認した。manifest/ACL/handler/構造検査のcommand集合を同時更新し、汎用HTTP/キー読取は追加しない。
+
+UIは適用済み接続のURL/全IP/利用network/interface/認証を表示。HTTPのSOUL・記憶・会話の盗聴/改ざんと、専用制限キーの平文送信を別checkboxで確認する。TLS無効/public HTTPの例外は追加せず、interface番号は高度設定とした。期限切れ/競合/失敗時は確認し直し、自動再試行しない。Reactは本文をtextとして描画する。UI17 tests・本番build・format・文書/境界/PR全差分検査が成功。
+
+本工程のTauri feature込み全体249 PASS / 8 ignored・doc test・全target Clippy（警告拒否）が成功。実release WebViewの描画/操作は未検証で、最小承認UIと実推論gateway・資格情報UI・pricing bindingの接続は別工程。OSのDNS/mDNS個別read-only検証と混同しない。実API・実キー・有料推論は0のまま。
+
 ## 接続経路の承認receiptと再検証
 
 R03/R07/R08/AC16/C16: 未実装module E0432をRed確認後、追加migration18へ承認履歴とcommand receiptを分離保存した。nativeでmintする確認handleは2分・process内だけで、UIからIP集合/network snapshotを受け取らない。確認時に新たな全経路観測と一致、設定revision/最新承認revision、停止・未完了送信なしを同一transactionで確認する。送信時用getterも最新承認と現在設定・全IP/network/interfaceの一致を要求し、古い承認を指定して迂回できない。

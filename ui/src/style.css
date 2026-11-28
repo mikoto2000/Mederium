@@ -349,3 +349,7 @@ footer {
   flex: none;
   margin: 0;
 }
+
+.route-network {
+  overflow-wrap: anywhere;
+}

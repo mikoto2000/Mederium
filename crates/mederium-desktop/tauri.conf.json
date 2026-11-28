@@ -29,6 +29,8 @@
           "windows": ["main"],
           "permissions": [
             "allow-snapshot",
+            "allow-review-connection-route",
+            "allow-approve-connection-route",
             "allow-save-budget-timezone",
             "allow-confirm-budget-clock",
             "allow-save-global-budget",

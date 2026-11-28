@@ -40,6 +40,39 @@ fn safe(error: Error) -> String {
     .into()
 }
 #[tauri::command]
+async fn review_connection_route(
+    state: State<'_, ApplicationService>,
+    connection_id: String,
+    connection_revision: i64,
+    interface: Option<u32>,
+) -> Result<crate::route_consents::RouteReviewDto, String> {
+    state
+        .driver
+        .review_connection_route(&connection_id, connection_revision, interface)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
+async fn approve_connection_route(
+    state: State<'_, ApplicationService>,
+    command_id: String,
+    review_id: String,
+    plaintext: String,
+) -> Result<crate::route_consents::RouteConsentReceipt, String> {
+    use crate::route_policy::PlaintextConsent;
+    let consent = match plaintext.as_str() {
+        "Denied" => PlaintextConsent::Denied,
+        "BodyOnly" => PlaintextConsent::BodyOnly,
+        "DedicatedKeyAndBody" => PlaintextConsent::DedicatedKeyAndBody,
+        _ => return Err(safe(Error::InvalidInput)),
+    };
+    state
+        .driver
+        .approve_connection_route(&command_id, &review_id, consent)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, String> {
     let simulation = state.driver.snapshot().await.map_err(safe)?;
     Ok(Snapshot {
@@ -418,6 +451,8 @@ pub fn run() {
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        review_connection_route,
+        approve_connection_route,
         save_budget_timezone,
         confirm_budget_clock,
         save_global_budget,
@@ -503,6 +538,18 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot["realInferenceEnabled"], false);
         assert_eq!(snapshot["credentialStorageEnabled"], false);
+        assert_eq!(invoke("review_connection_route",serde_json::json!({"connectionId":"invalid","connectionRevision":1,"interface":null}),local).unwrap_err(),serde_json::json!("InvalidInput"));
+        let forged = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"reviewId":uuid::Uuid::new_v4().to_string(),"plaintext":"BodyOnly","addresses":["127.0.0.1:8888"]});
+        assert_eq!(
+            invoke("approve_connection_route", forged.clone(), local).unwrap_err(),
+            serde_json::json!("GateClosed")
+        );
+        assert!(invoke(
+            "approve_connection_route",
+            forged,
+            "https://untrusted.invalid"
+        )
+        .is_err());
         assert_eq!(invoke("confirm_budget_clock",serde_json::json!({"commandId":"clock-without-review","expectedRevision":1,"approvedUtcMs":0}),local).unwrap_err(),serde_json::json!("Conflict"));
         assert!(invoke(
             "simulation_control",

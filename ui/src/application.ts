@@ -193,9 +193,32 @@ export type Membership = {
   present: boolean;
   revision: number;
 };
+export type PlaintextConsent = "Denied" | "BodyOnly" | "DedicatedKeyAndBody";
+export type RouteReview = {
+  reviewId: string;
+  connectionId: string;
+  connectionRevision: number;
+  approvalRevision: number;
+  url: string;
+  addresses: string[];
+  network: string;
+  interface: number | null;
+  authMode: string;
+  plaintext: boolean;
+  expiresInMs: number;
+};
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  reviewConnectionRoute(
+    connectionId: string,
+    connectionRevision: number,
+    selectedInterface: number | null,
+  ): Promise<RouteReview>;
+  approveConnectionRoute(
+    reviewId: string,
+    plaintext: PlaintextConsent,
+  ): Promise<void>;
   saveBudgetTimezone(value: BudgetTimezone): Promise<void>;
   confirmBudgetClock(
     expectedRevision: number,

@@ -14,6 +14,8 @@ import type {
   ActivityBudget,
   BudgetGrant,
   BudgetTimezone,
+  RouteReview,
+  PlaintextConsent,
 } from "../application.js";
 
 type TargetVersion = {
@@ -27,6 +29,24 @@ type NativeSnapshot = Snapshot &
 
 /** Only this adapter knows Tauri. No HTTP, filesystem or secret read bridge. */
 export class TauriPlatformAdapter implements ApplicationService {
+  reviewConnectionRoute(
+    connectionId: string,
+    connectionRevision: number,
+    selectedInterface: number | null,
+  ) {
+    return this.call<RouteReview>("review_connection_route", {
+      connectionId,
+      connectionRevision,
+      interface: selectedInterface,
+    });
+  }
+  approveConnectionRoute(reviewId: string, plaintext: PlaintextConsent) {
+    return this.call<void>("approve_connection_route", {
+      commandId: crypto.randomUUID(),
+      reviewId,
+      plaintext,
+    });
+  }
   private sequence = 0;
   private targets = new Map<string, TargetVersion>();
   private memberRevisions = new Map<string, number>();

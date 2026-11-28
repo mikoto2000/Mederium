@@ -49,6 +49,8 @@ fn main() {
                 )
                 .app_manifest(tauri_build::AppManifest::new().commands(&[
                     "snapshot",
+                    "review_connection_route",
+                    "approve_connection_route",
                     "save_budget_timezone",
                     "confirm_budget_clock",
                     "save_global_budget",

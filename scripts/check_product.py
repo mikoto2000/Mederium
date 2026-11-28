@@ -22,6 +22,7 @@ expected = {"snapshot", "save-world", "save-place", "save-agent", "save-connecti
 expected.update({"save-global-budget", "save-activity-budget", "grant-activity-budget"})
 expected.add("confirm-budget-clock")
 expected.add("save-budget-timezone")
+expected.update({"review-connection-route", "approve-connection-route"})
 assert permissions == {f"allow-{name}" for name in expected}
 for path in (root / "crates").glob("*/src/**/*.rs"):
     text = path.read_text(encoding="utf-8")

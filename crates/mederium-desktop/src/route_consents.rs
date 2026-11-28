@@ -145,6 +145,22 @@ impl RouteConsentService {
     pub fn new() -> Self {
         Self::default()
     }
+    pub(crate) async fn pending_context(
+        &self,
+        review: &str,
+    ) -> Result<(String, i64, RouteSnapshot), Error> {
+        ConnectionId::parse(review)?;
+        let pending = self.pending.lock().await;
+        let frozen = pending.get(review).ok_or(Error::GateClosed)?;
+        Ok((
+            frozen.connection_id.clone(),
+            frozen.config_revision,
+            frozen.route.clone(),
+        ))
+    }
+    pub(crate) async fn clear_pending(&self) {
+        self.pending.lock().await.clear();
+    }
     /// `route` comes from native observation; `now_ms` from the session's
     /// monotonic clock. Neither value is accepted from a WebView request.
     pub async fn review(
@@ -286,6 +302,19 @@ impl RouteConsentService {
     }
 }
 impl SqliteStore {
+    pub(crate) async fn route_consent_replay(
+        &self,
+        command: &str,
+        review: &str,
+        consent: PlaintextConsent,
+    ) -> Result<Option<RouteConsentReceipt>, Error> {
+        ConnectionId::parse(command)?;
+        ConnectionId::parse(review)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let receipt = replay_in(&mut tx, command, review, consent).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
+    }
     /// No client supplied approval object. Always require the latest persisted
     /// consent, current connection revision and freshly observed route.
     pub async fn connection_route_approval(

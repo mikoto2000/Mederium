@@ -12,6 +12,33 @@ const world = {
   compressionPercent: 20,
 };
 
+test("route consent passes native handles and explicit plaintext choice without route injection or retry", async () => {
+  const calls = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    calls.push({ cmd, args });
+    return { reviewId: "native-review" };
+  });
+  await adapter.reviewConnectionRoute("connection", 3, null);
+  await adapter.approveConnectionRoute("native-review", "BodyOnly");
+  assert.equal(calls[0].cmd, "review_connection_route");
+  assert.deepEqual(calls[0].args, {
+    connectionId: "connection",
+    connectionRevision: 3,
+    interface: null,
+  });
+  assert.equal(calls[1].cmd, "approve_connection_route");
+  assert.equal(calls[1].args.reviewId, "native-review");
+  assert.equal(calls[1].args.plaintext, "BodyOnly");
+  assert.match(calls[1].args.commandId, /^[0-9a-f-]{36}$/);
+  assert.equal(Object.hasOwn(calls[1].args, "addresses"), false);
+  const rejected = new TauriPlatformAdapter(async () => {
+    throw "GateClosed";
+  });
+  await assert.rejects(
+    rejected.approveConnectionRoute("native-review", "BodyOnly"),
+  );
+});
+
 test("application timezone saves through its own revision target", async () => {
   const writes = [];
   const adapter = new TauriPlatformAdapter(async (cmd, args) => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SimulationPanel } from "./SimulationPanel.js";
 import { BudgetPanel } from "./BudgetPanel.js";
+import { RouteConsentPanel } from "./RouteConsentPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -394,7 +395,7 @@ export function App({
                 <div className="eyebrow">M05 / M06 · 接続とモデル</div>
                 <h1>LLM の接続先</h1>
                 <p>
-                  登録した接続先への通信はまだ行いません。対応モデルと送信経路は検証後に解放します。
+                  送信経路の確認と承認を先に行えます。実LLMへの本文送信は、残る利用条件の検証後に解放します。
                 </p>
                 <div className="two-columns">
                   {catalog?.connections.map((c) => (
@@ -414,6 +415,20 @@ export function App({
                     save={(v) => void run(() => service.saveConnection(v))}
                   />
                 </details>
+                <div className="two-columns">
+                  {snapshot?.catalog.connections.map((c) => (
+                    <RouteConsentPanel
+                      key={c.id + ":" + c.revision}
+                      connection={c}
+                      service={service}
+                      busy={busy}
+                      canConfigure={
+                        !snapshot.runIntent &&
+                        ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                      }
+                    />
+                  ))}
+                </div>
                 <h2>モデルプロファイル</h2>
                 <p>
                   能力と確認元を記録します。未検証のモデルは利用可能にはなりません。

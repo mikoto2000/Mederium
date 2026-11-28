@@ -10,6 +10,23 @@ use url::Host;
 mod windows_source;
 #[cfg(windows)]
 pub use windows_source::WindowsNetworkSource;
+#[cfg(windows)]
+pub use windows_source::WindowsNetworkSource as NativeNetworkSource;
+#[cfg(not(windows))]
+pub struct NativeNetworkSource;
+#[cfg(not(windows))]
+impl NetworkSource for NativeNetworkSource {
+    async fn epoch(&self) -> Result<String, ObservationFailure> {
+        Err(ObservationFailure::NetworkUnavailable)
+    }
+    async fn observe(
+        &self,
+        _: &[SocketAddr],
+        _: Option<u32>,
+    ) -> Result<ObservedNetwork, ObservationFailure> {
+        Err(ObservationFailure::NetworkUnavailable)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObservationFailure {

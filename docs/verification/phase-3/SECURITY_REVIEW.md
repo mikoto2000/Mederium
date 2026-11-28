@@ -4,9 +4,9 @@
 
 ## 予算の純粋計算
 
-HTTPはDispatchPermitを必須にし、native通知で同期失効するepochとwake登録をfuture pollごとに検査する。再activateで旧tokenを復活させず、終了/取消でwakerを解除する。Windows変更callbackはOS rowを解放/参照せず、登録全成功後だけ有効にする。取消をcallback内/依存lock保持中に呼ばず、失敗時はdisabled contextを保全してUAFを避ける。実登録/取消とFake callback/fenced loopbackを確認したが、driverのpower/control合成・Paused遷移と共通gateway/承認への接続は未完了でG3を開放しない。
+HTTPはDispatchPermitを必須にし、native通知で同期失効するepochとwake登録をfuture pollごとに検査する。再activateで旧tokenを復活させず、終了/取消でwakerを解除する。Windows変更callbackはOS rowを解放/参照せず、登録全成功後だけ有効にする。取消をcallback内/依存lock保持中に呼ばず、失敗時はdisabled contextを保全してUAFを避ける。実登録/取消とFake callback/fenced loopbackを確認したが、driverのpower/control失効signalと合成型は接続・検証済みだが、network失効後のPaused遷移と共通gatewayへの適用は未完了でG3を開放しない。
 
-DNS全候補とOS route/NLM identityをnativeで観測し、前/中/後のepoch・単一interface・scope・既知prefixのbroadcastを検証する。Windows APIはread-onlyで、COM objectをthread境界へ渡さず、safeな数量/IDだけを返す。OS mDNSと指定LAN名をread-only確認したがHTTP/LLM/本文/実キー送信は行わない。送信直前の再検証/permit・network変更通知・永続承認/UIの統合は未完了であり、単なる観測をG3完成と混同しない。
+DNS全候補とOS route/NLM identityをnativeで観測し、前/中/後のepoch・単一interface・scope・既知prefixのbroadcastを検証する。Windows APIはread-onlyで、COM objectをthread境界へ渡さず、safeな数量/IDだけを返す。OS mDNSと指定LAN名をread-only確認したがHTTP/LLM/本文/実キー送信は行わない。永続承認と最小UIはnative再観測へ接続した。送信直前の再検証/permit・network変更通知を共通gatewayへ適用する工程とrelease実WebViewは未検証で、単なる観測をG3完成と混同しない。
 
 TLSは通常builderの未信頼CA拒否、テストCAをメモリ内だけで信頼したpositive、不一致hostnameでHTTP未送信、handshake接続期限をloopbackで確認した。root追加はcfg(test) helperだけで、OS信頼ストアを変更せず製品設定/IPCを設けない。製品はTLS 1.2以上/SNIを使い、session key logを明示無効にする。HTTP3/early dataを有効にしない。テスト用process起動はtests/supportのcfg(test)だけで、通常binaryへのshell bridgeではない。実provider/他OSとnetwork観測の合格はこの4ケースだけから主張しない。
 
@@ -59,3 +59,5 @@ G1のrelease WebView/IPC/CSP・資格情報のprivate reader/binding・OS失敗�
 HTTP中断の診断codeは課金なしの証拠にしない。送信future開始後はUnknown、応答headers取得後はstatusの事実を保持し、本文timeout/cancel/permit失効で既知の通信根拠を破棄しない。TransportErrorは秘密/本文を持たない。durable送信意図後の保留・部分精算は共通gatewayで接続するまで未完了。
 
 接続承認の確認handleはnative mint・2分・process内上限32。UIに経路を指定させず、confirmとdispatch用取得で観測済みIP集合/network/interface/設定版と最新承認版を照合する。HTTP本文とキーの例外は区別し、public HTTP/TLS無効を承認で開けない。停止と未完了send intentをtransactionで検査する。旧receipt再取得は新しい承認を変更しない。保存するnetwork identity/承認は将来のexport/importから除外する（ZIPは今回未実装）。
+
+確認・承認のIPCは接続ID/版とnative発行handleだけを受け付ける。DNS待機をactor lock外に置き、復帰後のpower epoch・停止条件を再検査する。電源イベントは未承認handleを破棄。UIの任意IP注入で承認を作れないこと、外部originの拒否を実command registryで確認した。real inference/credential gateは引き続きfalse。

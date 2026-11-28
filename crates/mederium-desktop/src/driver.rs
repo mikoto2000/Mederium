@@ -2,6 +2,7 @@
 mod demo;
 #[cfg(all(test, windows))]
 mod hardware;
+mod routes;
 use crate::{
     budget_calendar_storage::{
         BudgetCalendarSession, CalendarApprovalOutcome, CalendarRefillPreview,
@@ -82,6 +83,7 @@ pub struct Driver {
     power: watch::Sender<PowerState>,
     permit_epoch: AtomicU64,
     dispatch_signal: Arc<PermitSignal>,
+    route_consents: crate::route_consents::RouteConsentService,
 }
 /// Captures one lifecycle generation. Resume can issue a fresh permit but can
 /// never make an older one valid again. Power state is checked on every poll.
@@ -244,6 +246,7 @@ impl Driver {
             power,
             permit_epoch: AtomicU64::new(0),
             dispatch_signal: Arc::new(PermitSignal::new()),
+            route_consents: crate::route_consents::RouteConsentService::new(),
         })
     }
     pub async fn with_datastore_lock(
@@ -348,6 +351,7 @@ impl Driver {
     async fn observe_power(&self, state: &mut State) -> Result<(), Error> {
         let p = *self.power.borrow();
         if p.epoch != state.observed_power || p.suspended || p.closing {
+            self.route_consents.clear_pending().await;
             if p.closing {
                 state.scheduler.stop();
             } else {
@@ -1348,6 +1352,106 @@ mod tests {
         assert!(before_shutdown.is_current());
         driver.request_shutdown();
         assert!(!before_shutdown.is_current());
+    }
+
+    #[tokio::test]
+    async fn native_route_review_reobserves_without_model_http_and_rejects_power_change() {
+        use crate::{network_observation::*, route_policy::PlaintextConsent};
+        struct Resolver(Arc<AtomicU64>);
+        impl AddressResolver for Resolver {
+            async fn resolve(
+                &self,
+                _: &str,
+                port: u16,
+            ) -> Result<Vec<std::net::SocketAddr>, ObservationFailure> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))])
+            }
+        }
+        struct Network(Option<Arc<Driver>>);
+        impl NetworkSource for Network {
+            async fn epoch(&self) -> Result<String, ObservationFailure> {
+                Ok("fixture".into())
+            }
+            async fn observe(
+                &self,
+                _: &[std::net::SocketAddr],
+                _: Option<u32>,
+            ) -> Result<ObservedNetwork, ObservationFailure> {
+                if let Some(driver) = &self.0 {
+                    driver.notify_power(PowerEvent::Suspend);
+                    driver.notify_power(PowerEvent::Resume);
+                }
+                Ok(ObservedNetwork {
+                    identity: "fixture".into(),
+                    epoch: "fixture".into(),
+                    interface: Some(1),
+                    prefixes: vec![],
+                })
+            }
+        }
+        let (driver, _) = fixture().await;
+        let id = uuid::Uuid::new_v4().to_string();
+        driver
+            .state
+            .lock()
+            .await
+            .store
+            .save_connection(crate::catalog::ConnectionDto {
+                id: id.clone(),
+                name: "fixture".into(),
+                url: "http://fixture.invalid:8888/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        let calls = Arc::new(AtomicU64::new(0));
+        let resolver = Resolver(calls.clone());
+        let review = driver
+            .review_connection_route_with(&id, 1, None, &resolver, &Network(None))
+            .await
+            .unwrap();
+        driver
+            .approve_connection_route_with(
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                PlaintextConsent::BodyOnly,
+                &resolver,
+                &Network(None),
+            )
+            .await
+            .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert!(matches!(
+            driver
+                .review_connection_route_with(
+                    &id,
+                    1,
+                    None,
+                    &resolver,
+                    &Network(Some(driver.clone()))
+                )
+                .await,
+            Err(Error::GateClosed)
+        ));
+        assert!(!driver.snapshot().await.unwrap().run_intent);
+        let review = driver
+            .review_connection_route_with(&id, 1, None, &resolver, &Network(None))
+            .await
+            .unwrap();
+        assert!(matches!(
+            driver
+                .approve_connection_route_with(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &review.review_id,
+                    PlaintextConsent::BodyOnly,
+                    &resolver,
+                    &Network(Some(driver.clone()))
+                )
+                .await,
+            Err(Error::GateClosed)
+        ));
     }
 
     #[tokio::test]
