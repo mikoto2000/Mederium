@@ -69,3 +69,9 @@ R05/C28: 未実装メソッド/エラー型のE0599をRed確認後、純粋な5s
 driverの新規2 testsは当初、Invariantで世界が止まらず、Staleがfailed扱いになることをRed確認。判断/発話の両段階でInvariantを世界Error、Staleをinterrupted/Paused・intentfalseへ変更し、次のrequest・再抽選・架空沈黙・発話公開がないことをGreen確認した。safeなエラーcodeだけを返し、provider本文や秘密を混ぜない。
 
 最終回帰はworkspace **116 PASS / 3 ignored**、doc test・全target通常feature Clippyが成功。実LLM用の口座定義/単位binding、profile/price/estimate revision、当選者をこのAPIへ結ぶ製品経路はまだ残る。既存mock専用gatewayを実LLMへ暗黙転用していない。draft [PR #7](https://github.com/mikoto2000/Mederium/pull/7)を作成し、会計基盤head `862ca95`の文書job/通常製品test/JS/UI buildはCI成功、Tauri registry/build・isolated Windows probe jobは進行中で確認する。
+
+## 口座設定と全体上限のリンク計算
+
+R05/R11/C25: 未実装import E0432をRed確認後、Activityの金銭/token/回数・日/月/手動補充、全体4scopeの金銭専用/日月対応、0と負値の区別を純粋specへ集約した。新口座の初回付与と既存容量変更を分け、既存口座の編集で初回付与関数を呼ばない契約にする。
+
+リンクしたapp/world日月の更新、独立worldを保つapp更新、明示unlink/relink、実効上限は合計ではなく各cadenceの小さい方、0/i64最大/矛盾したリンク値の拒否を新規5 testsでGreen。domain/engine全49 tests・Clippy成功。native設定保存・同時commit・画面表示への接続は次工程であり、UIの仕様合格はまだ主張しない。
