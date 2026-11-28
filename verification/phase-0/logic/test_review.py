@@ -2,6 +2,8 @@ import unittest
 from probe import can_send, management_state, absorb, reduce_debt
 
 class ReviewContracts(unittest.TestCase):
+    def test_unabsorbed_debt_stops_even_verified_free(self):
+        self.assertFalse(can_send(0,0,0,True,100,False,debt=1))
     def test_free_zero_money_is_finite_valid_budget(self):
         self.assertTrue(can_send(0, 0, 0, True, 100, False))
         for args in [(0,0,1,False,100,False),(0,0,0,False,100,False),

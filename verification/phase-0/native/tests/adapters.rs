@@ -79,7 +79,7 @@ async fn total_timeout_and_cancellation() {
 }
 
 #[tokio::test]
-async fn sqlx_atomic_rollback_and_persistent_intent() {
+async fn sqlx_atomic_rollback() {
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(1)
         .connect("sqlite::memory:")

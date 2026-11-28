@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mederium Phase0 Disposable Probe",
+  "version": "0.0.0",
+  "identifier": "dev.mederium.phase0probe",
+  "build": { "frontendDist": "web" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "label": "probe", "visible": false, "devtools": false }],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'",
+      "capabilities": [{ "identifier": "probe", "windows": ["probe"], "permissions": ["allow-status", "allow-report"] }]
+    }
+  },
+  "bundle": { "active": false }
+}

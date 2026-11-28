@@ -1,6 +1,6 @@
 """Disposable arithmetic/state contract probes; never imported by product code."""
-def can_send(cap, balance, reservation, verified_free, agent_left, guarded):
-    if guarded or agent_left <= 0 or balance < 0 or cap < 0 or reservation < 0:
+def can_send(cap, balance, reservation, verified_free, agent_left, guarded, debt=0):
+    if guarded or debt != 0 or agent_left <= 0 or balance < 0 or cap < 0 or reservation < 0:
         return False
     if reservation == 0:
         return verified_free
