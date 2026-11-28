@@ -1,5 +1,9 @@
 # Phase 3 実行記録（作業中）
 
+## 新口座作成の明示停止条件
+
+予算待ちのrun intentを残したまま新口座を作れる失敗をRed確認。新口座・単位切替に共用する停止条件をStopped/Pausedかつintentfalse・未完了turn0に限定した。BudgetWaitingのまま初回付与を受けて自動再考へ進む経路を作らない。容量変更/補充の通常の安全境界は維持する。関連native11 tests・native lib Clippyが成功。timezone変更でも同じ停止条件を使う。
+
 ## 時計確認の有限付与preview・公開操作
 
 native previewの未実装E0599、adapter method欠落、時計画面表示欠落、実Tauri registryの未登録command拒否をRed確認。nativeで口座ごとの有限付与/持越保留/対象期間を読み取り計算し、UIでは数字を計算せず十進文字列で表示する。時計のsnapshot revisionと観測UTCだけを渡す専用IPCを追加し、実際の適用時刻はnative Clock portから取得する。全画面に確認待ちを表示し、承認後も自動再開しない。

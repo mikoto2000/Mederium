@@ -40,6 +40,22 @@ fn definition(scope: BudgetScope, world: &str, agent: &str) -> BudgetDefinition 
 }
 
 #[tokio::test]
+async fn new_accounts_require_an_explicitly_stopped_world_even_during_budget_waiting() {
+    use mederium_domain::turn::Lifecycle;
+    let s = SqliteStore::memory().await.unwrap();
+    s.load_samples().await.unwrap();
+    let c = s.catalog().await.unwrap();
+    let d = definition(BudgetScope::Activity, &c.world.unwrap().id, &c.agents[0].id);
+    s.save_lifecycle(Lifecycle::BudgetWaiting, true)
+        .await
+        .unwrap();
+    assert_eq!(s.create_budget_account(&d, 0).await, Err(Error::Conflict));
+    s.save_lifecycle(Lifecycle::Paused, false).await.unwrap();
+    let account = s.create_budget_account(&d, 0).await.unwrap();
+    assert_eq!(account.balance.granted(), 10);
+}
+
+#[tokio::test]
 async fn owned_budget_definitions_supply_all_scopes_and_keep_real_accounts_out_of_legacy_reservations(
 ) {
     let s = SqliteStore::memory().await.unwrap();
