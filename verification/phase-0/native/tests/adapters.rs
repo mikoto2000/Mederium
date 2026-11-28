@@ -40,6 +40,7 @@ async fn pinned_loopback_json_and_redirect_denied() {
         .await
         .unwrap();
     let json: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(json["choices"][0]["message"]["content"], "推し");
     assert_eq!(json["usage"]["completion_tokens"], 2);
     assert_eq!(
         client
@@ -76,6 +77,36 @@ async fn total_timeout_and_cancellation() {
         .is_timeout());
     server.abort();
     assert!(server.await.unwrap_err().is_cancelled());
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (accepted, received) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = [0; 8192];
+        assert!(socket.read(&mut request).await.unwrap() > 0);
+        accepted.send(()).unwrap();
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    });
+    let request = tokio::spawn(async move {
+        reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap()
+            .get(format!("http://{address}"))
+            .send()
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(2), received)
+        .await
+        .unwrap()
+        .unwrap();
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    // Caller cancellation is observable; it does not prove the provider did not bill.
+    server.abort();
+    let _ = server.await;
 }
 
 #[tokio::test]

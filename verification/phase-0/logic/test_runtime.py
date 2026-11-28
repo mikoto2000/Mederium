@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from safety import reserve
+from safety import reserve, compression_plan
 
 class Runtime(unittest.TestCase):
     def test_concurrent_reservation_and_reopen(self):
@@ -61,8 +61,9 @@ class Runtime(unittest.TestCase):
         def prompt(agent): return {'public':['theme'],'self':agents[agent]}
         self.assertNotIn('only-b',str(prompt('a')))
         self.assertNotIn('private-b',str(prompt('a')))
-        self.assertEqual((100*20+99)//100,20)
-        self.assertTrue(100>=100)
-        self.assertTrue(9000+1000>8192) # token limit may trigger before 100 turns
+        self.assertEqual(compression_plan(99,100,1000,100,8192),('ready',0))
+        self.assertEqual(compression_plan(100,100,1000,100,8192),('compact',20))
+        self.assertEqual(compression_plan(10,100,8000,100,8192),('compact',2))
+        self.assertEqual(compression_plan(10,8100,1,100,8192),('configuration-blocked',0))
 
 if __name__=='__main__': unittest.main()

@@ -4,6 +4,14 @@ import io
 import sqlite3
 import zipfile
 
+def compression_plan(turns, fixed, raw, output, context):
+    if min(turns,fixed,raw,output,context)<0: raise ValueError('negative capacity')
+    if fixed+output>=context: return 'configuration-blocked',0
+    if turns>=100 or fixed+raw+output>context:
+        if turns==0: return 'configuration-blocked',0
+        return 'compact',max(1,(turns*20+99)//100)
+    return 'ready',0
+
 def commit_head(db, attempt, expected_revision):
     with db:
         body=db.execute('SELECT body FROM staging WHERE attempt=?',(attempt,)).fetchone()

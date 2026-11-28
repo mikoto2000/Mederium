@@ -25,3 +25,7 @@ Gitの最初のtest commitにPython cacheが入り、直後の `1592264` で削�
 WebView終了時にclass unregister警告1412が出た。securityの自己検査終了コードとは区別し、配布時の終了処理品質は未確認。hardlink非対応によるincremental cacheコピー警告も機能試験不合格には数えない。
 
 初回PR CIは追加した12結果ファイルのEOF余分空行でwhitespace失敗。文書末尾を修正しcheckerにも追加した。未commit差分だけの検査に加え、`git diff --check origin/main`でPR全体を確認する。製品機能の不合格とは区別する。
+
+最終自己レビューでキャンセル検証を補強した。mockがリクエスト受信した後、応答待ちのHTTPクライアントtaskをabortしてJoinError::is_cancelledを直接確認する。サーバーtaskのabortだけをHTTPキャンセル成功とはしない。中止は利用者側待機の終了で、provider処理停止・無課金の証拠にはならない。
+
+記憶triggerの定数比較も実際のprobe関数へ置換。99/100turn、20%選択、100未満のtoken超過、固定部分過大を入力して判定を確認。Red1失敗→Green。例示値の算術比較だけを判定ロジックの検証に数えない。
