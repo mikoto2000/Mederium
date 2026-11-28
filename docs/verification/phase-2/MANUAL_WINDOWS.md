@@ -38,3 +38,5 @@ cargo test -p mederium-desktop --lib --features desktop-shell,custom-protocol,ta
 4. caseごとのPASS/FAILED、対象commit、Windows/S3、未検証事項をRUN_RESULTSへ記録する。
 
 4caseが未実施/失敗の間はG2を達成扱いにせず、製品の連続実行flagを解放しない。実OS通知の成功だけでもG1/G3/実LLMの許可を兼ねない。
+
+実機確認後のnative連続mock経路も検証した。power登録後のcapability有効化だけでは開始せず、明示Resumeで複数turnへ自動進行し、Pauseで止まる。試験で短くした間隔は180秒へ戻し、通常終了・再起動Paused/turn5/同履歴・同残数と間隔180秒を実画面で確認した。

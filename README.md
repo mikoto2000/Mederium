@@ -4,7 +4,7 @@
 
 マルチエージェント・テキスト箱庭シミュレーター。愛でる（Mederu）と Terrarium を組み合わせた名称。
 
-Phase 1 のWindows製品基盤は[PR #5](https://github.com/mikoto2000/Mederium/pull/5)でマージ済みです。Phase 2では固定モックによる手動ターン観察を実装中です。実LLM推論・実キー保管・自動連続実行は安全ゲート達成まで未解放で、まだPlayable Alphaではありません。[Phase 2の検証と残件](docs/verification/phase-2/RUN_RESULTS.md)、[Phase 1〜4の依頼](docs/development/ALPHA_TASK.md)を参照してください。Phase 0の隔離検証はverification/phase-0に分離したまま維持し、[結果と制限](docs/verification/phase-0/SUMMARY.md)を製品の合格と混同しません。
+Phase 1の製品基盤に続き、Phase 2のWindows x64版で固定モックの連続ターン観察を実装しました。Tauri v2 / Rust / React / TypeScript / SQLiteを使い、設定・履歴・予算をローカル保存します。実LLM推論・実キー保管は未解放で、まだPlayable Alphaではありません。[Phase 2の検証と残件](docs/verification/phase-2/RUN_RESULTS.md)、[Phase 1〜4の依頼](docs/development/ALPHA_TASK.md)を参照してください。Phase 0の隔離検証はverification/phase-0に分離したまま維持し、[結果と制限](docs/verification/phase-0/SUMMARY.md)を製品の合格と混同しません。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)
@@ -14,7 +14,7 @@ Phase 1 のWindows製品基盤は[PR #5](https://github.com/mikoto2000/Mederium/
 
 Codex にはまず AGENTS.md と基本設計依頼、現在の実装依頼を読ませてください。実LLMの利用には利用者自身の接続先と送信許可が必要です。運営者のサーバー・認証・決済は設けません。
 
-## Windows開発版の準備
+## Windows x64開発版の準備
 
 Node.js 24、Rust 1.99.1、MSVC C++ build tools、WebView2が必要です。リポジトリ直下で以下を実行します。
 
@@ -26,7 +26,7 @@ cargo run -p mederium-desktop --features desktop-shell,custom-protocol --locked
 
 `custom-protocol`はbuild済み画面を埋め込み、別プロジェクトの開発serverへ接続しません。画面からサンプル世界・場・3人格の作成、各定義と接続先/モデルの登録・編集ができます。接続先登録は通信許可ではなく、人格のモデル選択だけでも推論は始まりません。SQLiteはOSのアプリデータディレクトリへ保存し、再起動時に自動実行しません。
 
-Phase 2の開発ブランチでは、住人画面からサンプル人格を参加させ、観察画面の「1ターン進める（モック）」で固定応答を観察できます。初回参加ごとに各100回の架空枠を付与し、住人画面から有限の100回を追加できます。外部LLMへ送信しません。テーマは次の実ターンで公開され、履歴を消しません。実スリープ試験が残る間は連続実行できません。
+住人画面からサンプル人格を参加させ、観察画面の「開始」または「再開」で固定モックの会話を観察できます。「1ターン進める（モック）」では1回だけ確認できます。初回参加ごとに各100回の架空枠を付与し、住人画面から有限の100回を追加できます。外部LLMへ送信しません。テーマは次の実ターンで公開され、履歴を消しません。初期ターン間隔は180秒で、高度な進行設定から編集できます。電源通知の登録に失敗した場合は起動を中止し、自動再開はしません。
 
 通常回帰は `cargo test --workspace --locked`、`npm test`、`python scripts/check_product.py`、`python scripts/check_docs.py`。実LLMの隔離probeは通常テストから呼びません。macOSは未検証、Linux nativeは既知依存問題の解消まで無効です。一般公開用installerはまだ作成しません。
 

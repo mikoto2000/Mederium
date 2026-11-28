@@ -283,6 +283,9 @@ pub fn run() {
                 // window destroys the owned subscription in WM_NCDESTROY.
                 unsafe { crate::power::install(hwnd.0.cast(), driver.clone()) }
                     .map_err(|_| std::io::Error::other("PowerNotificationUnavailable"))?;
+                #[cfg(target_arch = "x86_64")]
+                tauri::async_runtime::block_on(driver.enable_verified_windows_mock_continuous())
+                    .map_err(|_| std::io::Error::other("PowerSafetyGateClosed"))?;
             }
             let closing = driver.clone();
             let handle = app.handle().clone();

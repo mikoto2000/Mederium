@@ -2,6 +2,12 @@
 
 base: `4abea33`、専用branch `codex/phase-2-turn-driver`。実LLM/実キー/有料APIは使用しない。
 
+## 現在の結果
+
+Windows x64の固定mock連続観察・S3 4case・通常終了/再起動の経路を確認。実LLM/実キーは閉鎖のままで、Alphaは未完成。ローカル回帰は通常64 PASS/3 ignored、GUI-feature66 PASS/3 ignored、UI7 tests、Clippy/build/format/文書/境界検査PASS。実S3の4 PASSはignored試験を個別に明示実行した結果として分けて扱う。
+
+[PR #6](https://github.com/mikoto2000/Mederium/pull/6)のmanifest修正head `7564422fd02e8911e0707861fdf5691a4c1a3968`では、[Windows製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46134250298)と[文書CI](https://github.com/mikoto2000/Mederium/actions/runs/46134250296)がともに成功。最終の連続mock接続と実画面記録を含むheadのCI・merge・merge後確認は別途追跡する。以下は実装順の履歴で、過去の「未実施」を現在の結果へ読み替えない。
+
 ## 最初のRed→Green
 
 `cargo test -p mederium-domain --test turn_control --offline`は未実装の`turn` module不在で失敗。純粋なScheduler/参加抽選/発話者選定を実装して8 PASS。
@@ -88,3 +94,10 @@ PR #6のhead `1ffd628`の初回Windows CIは通常（desktop-shellなし）テ�
 CIのheadless entrypoint failureを受け、Common Controls v6 manifestのlink指定をdesktop-shell条件からWindows条件へ移動。既存のGUI manifest/権限を弱めず、通常テストexeにも同じmanifestを適用する。
 
 manifest修正後の通常feature `cargo test --workspace --locked --offline` は64 PASS/3 ignored。headless test exeが正常起動し、会計/実process終了/排他/管理queue/公開/Scheduler/情報境界まで成功した。GUI featureの全体回帰とCIは次のheadで確認する。
+
+連続mockの起動接続: enable method不在のRedを確認後、Windows x64のnative setupでpower登録成功後・worker起動前だけcapabilityを有効にする経路を追加。通常のDriver/MockRuntimeはclosedのまま。追加試験は有効化自体でrun_intent/turn番号/dispatchが変わらないことを確認し、native library22 PASS/3 ignored。最新GUI-feature全workspaceは66 PASS/3 ignored、全target ClippyもPASS。実LLM/資格情報のflagはfalseのまま。native連続観察UIの検証を残す。
+
+
+連続mockの実画面: test bridgeを含まないdesktop-shell/custom-protocolビルドPASS後に起動。初期Paused/turn2/再開enabledのままで自動実行なし。世界名・Markdown・記憶100/20%を保ったまま間隔を180→1秒へ一時変更してnative save成功。明示Resumeだけでturn3、続いて自動のturn4へ進むこと、最大1発話/turn、native値による残数/活動/保留を確認。Pause要求時にPausingを表示し、turn5/Pausedで停止した。turn5に発話/沈黙を捏造せず、アリス残95/消費5、ルナ残92/消費8、保留/不明0を確認。1秒設定を180秒へ復元保存し、通常close→再起動Paused/turn5/同履歴/同残数、世界設定180秒/記憶100/20%の永続化を実画面で再確認。再度通常closeしwindow消失を確認した。実LLM/有料API/実キーは使用していない。
+
+この結果に基づき、G2のWindows x64/S3・固定mock連続実行の範囲を確認済みとする。電源通知登録成功後だけnative capabilityを開き、起動/復旧だけではrun_intentを立てない。G1（release秘密/IPC全行列）、G3（実HTTP/全scope・全会計）、G4（記憶圧縮）、G5/G6は引き続き別条件。Phase 3/4・Playable/Memory Alphaの完成は主張しない。最新PR headのCI、merge、merge後確認を終えるまでPhase 2のGit運用は未完了。

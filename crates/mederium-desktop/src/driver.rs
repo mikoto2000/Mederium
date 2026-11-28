@@ -194,6 +194,20 @@ impl Driver {
         driver._datastore_lock = Some(lock);
         Ok(driver)
     }
+    /// Native composition calls this only after the owned-window power adapter
+    /// has registered successfully. G2's Windows x64/S3 matrix is recorded in
+    /// docs/verification/phase-2. This enables the fixed mock only, never real HTTP.
+    #[cfg(all(feature = "desktop-shell", windows, target_arch = "x86_64"))]
+    pub(crate) async fn enable_verified_windows_mock_continuous(&self) -> Result<(), Error> {
+        let mut state = self.state.lock().await;
+        let power = *self.power.borrow();
+        if power.suspended || power.closing {
+            return Err(Error::GateClosed);
+        }
+        state.continuous_verified = true;
+        // No scheduler transition, run intent or dispatch permission is changed.
+        Ok(())
+    }
     async fn eligibility(&self, store: &SqliteStore) -> Result<Eligibility, Error> {
         let c = store.catalog().await?;
         let mut has_budget = false;
@@ -1292,6 +1306,28 @@ mod tests {
             "Unknown"
         );
     }
+    #[cfg(all(feature = "desktop-shell", windows, target_arch = "x86_64"))]
+    #[tokio::test]
+    async fn verified_native_mock_activation_changes_availability_without_starting_work() {
+        let (driver, _) = fixture().await;
+        let before = driver.snapshot().await.unwrap();
+        assert!(!before.continuous_enabled);
+        assert!(!before.allowed_controls.contains(&Control::Start));
+        driver
+            .enable_verified_windows_mock_continuous()
+            .await
+            .unwrap();
+        let after = driver.snapshot().await.unwrap();
+        assert!(after.continuous_enabled);
+        assert!(after.allowed_controls.contains(&Control::Start));
+        assert_eq!(after.lifecycle, before.lifecycle);
+        assert!(!after.run_intent);
+        assert_eq!(after.turn_number, 0);
+        let mut fake = FakeLlm::default();
+        assert!(!driver.run_one(&mut fake).await.unwrap());
+        assert!(fake.requests.is_empty());
+    }
+
     #[tokio::test]
     async fn available_controls_follow_the_same_transition_checks_as_commands() {
         let (driver, _) = fixture().await;
