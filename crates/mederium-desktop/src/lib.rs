@@ -5,7 +5,10 @@ pub mod catalog;
 pub mod credentials;
 pub mod driver;
 pub mod management;
+#[cfg(windows)]
+pub mod power;
 pub mod process_lock;
+pub mod runtime;
 pub mod storage;
 pub mod turns;
 #[cfg(feature = "desktop-shell")]

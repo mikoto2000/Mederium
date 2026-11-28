@@ -1,10 +1,12 @@
 //! A single native world driver. Locks cover state/DB steps, never LLM waits.
+mod demo;
 use crate::{
     catalog::Catalog,
     management::{Change, PendingView, TargetView},
     storage::SqliteStore,
     turns::{Membership, PublishedEvent},
 };
+pub use demo::DemoGateway;
 use mederium_domain::{
     energy,
     turn::{Lifecycle, Scheduler},
@@ -42,6 +44,7 @@ pub enum PowerEvent {
 struct PowerState {
     epoch: u64,
     suspended: bool,
+    closing: bool,
 }
 struct Active {
     id: String,
@@ -153,6 +156,7 @@ impl Driver {
         let (power, _) = watch::channel(PowerState {
             epoch: 0,
             suspended: false,
+            closing: false,
         });
         Ok(Self {
             _datastore_lock: None,
@@ -180,22 +184,19 @@ impl Driver {
         driver._datastore_lock = Some(lock);
         Ok(driver)
     }
-    async fn eligibility(&self, state: &State) -> Result<Eligibility, Error> {
-        let c = state.store.catalog().await?;
+    async fn eligibility(&self, store: &SqliteStore) -> Result<Eligibility, Error> {
+        let c = store.catalog().await?;
         let mut has_budget = false;
-        for member in state
-            .store
-            .memberships()
-            .await?
-            .into_iter()
-            .filter(|m| m.present)
-        {
-            has_budget |= state.store.mock_budget(&member.agent_id).await?.remaining >= 1;
+        for member in store.memberships().await?.into_iter().filter(|m| m.present) {
+            has_budget |= store.mock_budget(&member.agent_id).await?.remaining >= 1;
         }
         Ok(Eligibility {
             ready: c.world.is_some() && c.place.is_some() && has_budget,
-            guarded: state.store.has_guard().await?,
-            suspended: self.power.borrow().suspended,
+            guarded: store.has_guard().await?,
+            suspended: {
+                let p = *self.power.borrow();
+                p.suspended || p.closing
+            },
         })
     }
     /// Native power adapter only; there is no IPC command for this signal.
@@ -206,14 +207,49 @@ impl Driver {
         });
         self.permit_epoch.store(0, Ordering::SeqCst);
     }
+    pub fn request_shutdown(&self) -> bool {
+        let mut fresh = false;
+        self.power.send_modify(|p| {
+            if !p.closing {
+                fresh = true;
+                p.closing = true;
+                p.epoch = p.epoch.saturating_add(1);
+            }
+        });
+        if fresh {
+            self.permit_epoch.store(0, Ordering::SeqCst);
+        }
+        fresh
+    }
+    pub fn is_closing(&self) -> bool {
+        self.power.borrow().closing
+    }
+    pub async fn wait_idle(&self) {
+        while self.state.lock().await.active.is_some() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+    pub async fn run_background(self: Arc<Self>) {
+        let mut gateway = DemoGateway::new(self.clone());
+        while !self.is_closing() {
+            if self.run_one(&mut gateway).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    }
     fn authorized(&self) -> bool {
         let p = *self.power.borrow();
         !p.suspended && p.epoch.checked_add(1) == Some(self.permit_epoch.load(Ordering::SeqCst))
     }
     async fn observe_power(&self, state: &mut State) -> Result<(), Error> {
         let p = *self.power.borrow();
-        if p.epoch != state.observed_power || p.suspended {
-            state.scheduler.sleep();
+        if p.epoch != state.observed_power || p.suspended || p.closing {
+            if p.closing {
+                state.scheduler.stop();
+            } else {
+                state.scheduler.sleep();
+            }
             state.manual_step = false;
             self.permit_epoch.store(0, Ordering::SeqCst);
             state
@@ -310,7 +346,7 @@ impl Driver {
             self.permit_epoch.store(0, Ordering::SeqCst);
         }
         self.boundary(&mut state).await?;
-        let eligibility = self.eligibility(&state).await?;
+        let eligibility = self.eligibility(&state.store).await?;
         let plan = plan_control(&state, action, eligibility, self.clock.monotonic_millis());
         let result = plan.as_ref().map(|_| ()).map_err(|e| *e);
         let (next, manual) = plan.unwrap_or_else(|_| (state.scheduler.clone(), state.manual_step));
@@ -406,7 +442,7 @@ impl Driver {
             .as_ref()
             .map(|a| a.number)
             .unwrap_or(state.store.last_turn_number().await?);
-        let eligibility = self.eligibility(&state).await?;
+        let eligibility = self.eligibility(&state.store).await?;
         let allowed_controls = [
             Control::Start,
             Control::Resume,
@@ -633,6 +669,7 @@ impl Driver {
             machine.interrupt_unpublished();
         }
         state.store.commit_simulation_turn(&id, &machine).await?;
+        self.observe_power(&mut state).await?;
         state.scheduler.finish(self.clock.monotonic_millis())?;
         state.active = None;
         if fatal.is_some() {
@@ -974,8 +1011,8 @@ mod tests {
         fn monotonic_millis(&self) -> u64 {
             self.0.load(Ordering::SeqCst)
         }
-        fn accounting_utc_seconds(&self) -> i64 {
-            0
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            Ok(0)
         }
     }
     struct FixedRandom;
@@ -1316,6 +1353,38 @@ mod tests {
         assert!(!driver.authorized());
         let mut fake = FakeLlm::default();
         assert!(!driver.run_one(&mut fake).await.unwrap());
+        assert!(fake.requests.is_empty());
+    }
+    #[tokio::test]
+    async fn native_demo_gateway_uses_only_reserved_mock_accounts_and_finite_known_costs() {
+        let (driver, _) = fixture().await;
+        driver.control("step", Control::Step).await.unwrap();
+        let mut demo = DemoGateway::immediate(driver.clone());
+        driver.run_one(&mut demo).await.unwrap();
+        let snapshot = driver.snapshot().await.unwrap();
+        assert_eq!(snapshot.agents[0].consumed_requests, 2);
+        assert_eq!(snapshot.agents[0].held_requests, 0);
+        assert!(snapshot
+            .timeline
+            .iter()
+            .any(|e| e.kind == "UtterancePublished"));
+    }
+    #[tokio::test]
+    async fn shutdown_is_one_way_and_never_allows_a_new_turn() {
+        let (driver, _) = fixture().await;
+        driver.control("step", Control::Step).await.unwrap();
+        assert!(driver.request_shutdown());
+        assert!(!driver.request_shutdown());
+        assert!(driver.is_closing());
+        let mut fake = FakeLlm::default();
+        assert!(!driver.run_one(&mut fake).await.unwrap());
+        let snapshot = driver.snapshot().await.unwrap();
+        assert_eq!(snapshot.lifecycle, "Stopped");
+        assert!(!snapshot.run_intent);
+        assert_eq!(
+            driver.control("new-step", Control::Step).await,
+            Err(Error::GateClosed)
+        );
         assert!(fake.requests.is_empty());
     }
 }

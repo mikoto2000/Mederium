@@ -47,6 +47,10 @@ fn main() {
                     "load_samples",
                     "set_credential",
                     "delete_credential",
+                    "simulation_control",
+                    "set_member",
+                    "introduce_theme",
+                    "grant_mock_requests",
                 ])),
         )
         .expect("Tauri application manifest");

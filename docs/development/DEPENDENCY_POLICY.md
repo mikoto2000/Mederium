@@ -21,6 +21,12 @@ Zustand、ZIP、汎用agent framework、追加UI test runnerは未導入。node:
 
 [OSV監査](../verification/phase-1/advisories.json)はRust460packageの公開名/版だけを照会し、glib0.18.5の既知問題、chrono/proc-macro-error保守停止通知を検出。Phase 0と同じ3packageで、Windows逆依存到達性を別途確認する。Linux native gateは閉じたまま。npm install監査は既知0、[runtime監査](../verification/phase-1/npm-runtime-audit.json)も既知0。監査時点の既知情報であり将来の安全性保証ではない。
 
+## Phase 2 Windows adapter
+
+Phase 2では既存lock内の`windows-sys = 0.61.2`をnativeの直接依存へ追加する。WindowsのCSPRNG（BCryptGenRandom）とsuspend/resume通知の登録・window subclassだけに使い、agentへOS APIを公開しない。featureはFoundation/Security_Cryptography/System_Power/UI_Shell/UI_WindowsAndMessaging。registry同梱manifestとMIT/Apache-2.0本文を照合済みで、lockのpackage集合/版は増減しない。既存のlicense棚卸しを引き継ぎ、unsafe境界・Windows実機確認をPhase 2で追加する。
+
+一次資料: [Windows bindings 0.61.2](https://docs.rs/windows-sys/0.61.2/windows_sys/)、[suspend/resume登録](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registersuspendresumenotification)、[WM_POWERBROADCAST](https://learn.microsoft.com/en-us/windows/win32/power/wm-powerbroadcast)。通知仕様の参照と、現在の実機で通知を受信する実測は別である。Linux gateは維持する。
+
 ## Phase 0 棚卸し
 
 実測版・feature・MSRV/推移licenseは[V07](../verification/phase-0/V07-DEPENDENCIES.md)と[結果表](../verification/phase-0/SUMMARY.md)。OSVでglib0.18.5のunsoundness、chrono/proc-macro-errorの保守停止通知を検出。Linux nativeはADR0012のgateを閉じる。脆弱性と保守停止、lock記載と実targetの到達性を区別し、機械的に全て許容しない。MPL2/Unicode等のlicense/NOTICEを製品のMIT表記から除外しない。

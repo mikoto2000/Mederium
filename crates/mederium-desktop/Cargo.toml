@@ -33,3 +33,4 @@ tauri = { version = "=2.12.7", optional = true }
 [target.'cfg(windows)'.dependencies]
 keyring-core = "=1.1.0"
 windows-native-keyring-store = "=1.1.0"
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

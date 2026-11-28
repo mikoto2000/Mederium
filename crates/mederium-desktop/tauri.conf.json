@@ -36,7 +36,11 @@
             "allow-save-profile",
             "allow-load-samples",
             "allow-set-credential",
-            "allow-delete-credential"
+            "allow-delete-credential",
+            "allow-simulation-control",
+            "allow-set-member",
+            "allow-introduce-theme",
+            "allow-grant-mock-requests"
           ]
         }
       ]

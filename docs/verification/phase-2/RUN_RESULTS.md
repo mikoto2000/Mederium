@@ -47,3 +47,16 @@ UI platform adapter: 注入invokeを使わない旧実装のRedを確認後、�
 Appに観察パネル・参加/退出/補充・theme・pollingと最新snapshot優先を接続。未接続AppのRed、および不明hold表示不在のRedを確認後、UI7 tests/format/build PASS。残数・付与・消費・保留・不明はnative値だけを表示し、Reactで予算/抽選を再計算しない。Tauri側handler/Windows adapterの接続と実画面試験はまだ残る。
 
 `powercfg /a`の読取だけを実施し、現在のWindowsはS3利用可、S0/休止は不可と確認。電源設定は変更せず、スリープ操作は未実施。
+
+
+Windows adapter接続前の追加確認: SystemClockは起動後単調時刻と会計UTCを分離し、UTC変換失敗はError。SystemRandomはBCryptGenRandomだけを使い、失敗時の疑似乱数fallbackなし。Windows実clock/RNGの明示ignored smokeを実行してPASS（乱数値は保存しない）。power messageの分類はRed→Green 1 PASSで、focus/show/電池変更をsleepと取り違えない。これは実HWND登録や実sleepの試験ではない。
+
+固定Mock adapterとclose中断: headless driver12 PASS。mock口座の送信意図と予約を照合し、5秒の固定待機中もpause/stop/power/closeを受理する。closeは新dispatchを禁止し、未判明usageは保持する。OS実sleepは未実施、連続実行gateは閉鎖のまま。
+
+実command registry: simulation_controlの未登録でFAILEDを確認後、全13業務commandと静的permissionを接続。最初のコンパイルで読み取りeligibilityが非Syncな乱数源を含むState全体をawait越しに借用していたためSendエラーとなり、必要なSqliteStore参照だけへ限定して修正。MockRuntime 1 PASSでsample/参加/theme/有限補充/Step/Stopを呼び、連続StartのGateClosed、実キーGateClosed、getter/report/shell/remote origin拒否と操作後snapshotへのdummy非混入を確認。これは実WebView/release検証とは区別する。
+
+この時点のUI7 tests/format/build、docs85 files、製品境界13 permission、git diff whitespaceはPASS。新しいWindows power subscriptionとnative workerは実画面での確認を残す。SQLite migration4〜6は初回Phase2実画面openまで未適用であり、適用後は既存migration SQLを編集しない。
+
+ネイティブ接続後の全workspace回帰（desktop-shell/custom-protocol/tauri-test featuresあり、locked/offline）は64 PASS・明示OS試験2 ignored。送信後の実process終了、別process排他、原子予約/口座別精算、設定復旧、管理FIFO、公開rollback、Scheduler/TurnMachine/情報境界まで回帰成功。明示OS clock/RNG smokeの個別PASSと、通常回帰でignoredであることは分けて数える。
+
+Windows実画面の初回起動に成功。Phase1のサンプル世界/場/3人格と保存済み接続先を保持してschema4〜6を適用した。以後、適用済みmigration SQLは変更しない。起動時Paused/turn0、連続Start/Resumeと未参加Stepのdisabledを確認。実画面でアリス・ルナを明示参加させ、各100回付与/消費0/保留0。テーマ入力だけでは履歴を公開せずturn0を維持し、明示Stepでturn1の参加2件とテーマ1件を公開すること、判断/発話の活動表示と有限残数/保留表示を確認。実OS sleepとrelease実WebView検証とは区別する。
