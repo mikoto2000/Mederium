@@ -36,3 +36,11 @@
 5. [Phase 0計画](verification/PHASE_0_PLAN.md)はMVP検証と将来調査の切分け、[実装計画](development/IMPLEMENTATION_PLAN.md)は依存/成果物/安全/移行ゲート、[追跡表](quality/REQUIREMENTS_TRACEABILITY.md)はR/NFR/ACと試験の対応。
 
 今回もTauriひな形/アプリ本実装は追加しない。設計方針の採用と、技術検証成功/実装許可を区別する。
+
+## 外部レビュー修正の参照
+
+- [全14指摘の判定・対応・再レビュー](quality/reviews/2026-11-28-basic-design-review.md)
+- [ADR0010: 部分精算・基本容量・承認新実行](adr/0010-budget-settlement-and-recovery.md)
+- [ADR0011: 独立Markdownと可搬archive](adr/0011-portable-markdown-archive.md)
+
+予算/記憶/接続/ZIPの正本を更新し、従来の分母加算・loopback限定・Unknown full拒否・JSON本文一体の提案は置換済み。旧作業記録/PNGは履歴として扱う。P0は計画のみで未実施。

@@ -60,3 +60,26 @@
 Phase 0の方法/合否/安全ゲートは[専用計画](../verification/PHASE_0_PLAN.md)。F01〜F06/S10〜S13は将来候補でMVPの実装試験ではない。PNG全26枚は配置の資料確認を実施し、利用者指示で再生成しない。HTMLとPNGの版差はwireframes/READMEへ記録する。文書変更はリンク/ID/表/図/正本参照を検証し、アプリのRed/Green実績へ換算しない。
 
 文書CIは `python scripts/check_docs.py` を課金API/アプリ依存なしで実行し、PRとmainの対象SHAに対する結果を確認する。checkout Actionは固定SHA、contents:read、secrets不要。アプリCI/OS検証の代替にしない。
+
+## 外部レビュー追加ケース（アプリ/技術検証は全件未実施）
+
+既存T01〜T12/C01〜C15を維持。以下を各層のテストリストへ追加し、実装時に小さいRed→Green→Refactoringで確認する。今回の実行結果は文書検査だけ。
+
+| ケース | 指摘 | 要件 | AC | 期待・異常/境界 |
+|---|---|---|---|---|
+| C16 | H-01 | R08/R09 | AC16 | LAN無認証/キー別承認、.local mDNS、RFC1918/ULA/link-local interface/IPv4-mapped IPv6、混在DNS/rebinding/pin後変化/proxy/redirect/TLS拒否。許可外へ本文/秘密送信0 |
+| C17 | H-02 | R08/R13 | AC13 | P0隔離probeの明示許可/専用キー/回数・出力・想定費用/期限/実usage請求/失効を点検。不許可はmock/localだけ、製品gateは別。今回は計画検査のみ |
+| C18 | H-03 | R05/R08 | AC17 | metadata欠落→手動context/output/見積り/price/free/output形式/params。無課金回数はusage不要、価格不明有料は拒否、plain JSONもRust検証、未保証推定の用途制限 |
+| C19 | H-04 | R06 | AC20 | 一turn/一event/一本文/既存summary超過、小モデル変更、結合文字/絵文字のscalar境界、coverage一致、中間保存/予算中断/crash、depth/step上限/no-progressで有限停止、失敗head不変 |
+| C20 | H-05 | R05/R10 | AC18 | 回数のみ確定/usage確定価格不明/後日usage-price/既精算重複/差分訂正/期間跨ぎ/部分commit後crash。C/H/Dと台帳再構成一致、二重加算/解放なし |
+| C21 | H-06 | R05 | AC19 | B100全消費→100補充=E100、繰返し同じ、hold20で80、余剰clamp/B0、B変更とG別、日/月更新、全体残量0は本人補充でも送信不可 |
+| C22 | H-07 | R05/R06 | AC21 | 本文Missing/料金だけ解決/結果照会ありなし、新ID承認/追加予約/旧hold保持/成功step再利用、旧遅延応答/同承認重複/crash。head CAS一回、予算不足なら拒否、元記憶保持 |
+| C23 | M-01 | R07 | AC22 | Budget/Memory/Connection/timeout/usage/ID sentinelをSelf/Managementへ格納、Decision/Utterance/Summary/fragment入力不在。他者/不在sentinelも維持。技術失敗から感情捏造なし |
+| C24 | M-02 | R01/R04 | AC24 | 同turn4種保留、同target新旧pending revision、無関係操作、multi-target atomic、先行失敗と依存/独立後続、commandId hash衝突、適用commit直前直後crash復旧 |
+| C25 | M-03 | R05/R11 | AC25 | 通常1組でapp/world日月同額commit、片側失敗rollback、リンク解除後差表示、予算確認前送信0、両scope並列制約、本人補充の全体解除なし |
+| C26 | M-04 | R10 | AC23 | Unknown full→Paused閲覧/記憶表示、会計guard前推論0、同/別installationの実績/hold/receipt/新account grant0、過去archive再取込/訂正競合/旧実行再送0 |
+| C27 | M-05 | R01/R10/NFR01 | AC23 | Markdown本文とmetadataの一意性、過去revision/active MEMORY/staging参照/hash件数、full編集拒否/definitions新ID再取込/単独.md preview/MEMORY取込拒否、ZIP悪性path/entry上限/秘密不在 |
+| C28 | M-06 | R05 | AC26 | 候補snapshotと予約の間にperiod切替/別ConnectionTest/価格・見積りrevision/補充を注入→Stale中断。同条件不足→InvariantViolation、disk→StorageFatal、予算事前不足候補外、全件再抽選0 |
+| C29 | M-07 | R02/R08 | AC17 | connect/headers待ち/body idle/totalをfakeで分離、180/600秒超の低速local/長文/並列、timer調整/取消/終了待ちと打切り、未確定口座hold維持/turn重複0 |
+
+C16/18/29はT04/T07/T09、C19/22はT02/T03/T05、C20/21/28はT01/T02/T03、C23はT05、C24/25はT02/T03/T06、C26/27はT03/T06/T08へ割当。C17は計画/承認ゲート検査、P0実API試験と通常CIを分ける。製品UIの実動作合格を文書検査で主張しない。

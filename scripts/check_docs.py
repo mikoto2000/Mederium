@@ -60,6 +60,23 @@ for number, criterion in [(1, "AC14"), (2, "AC15")]:
     check(f"| {criterion} | {requirement} |" in acceptance, f"missing {criterion}")
     check(f"| {requirement} | {criterion} |" in trace, f"missing trace {requirement}")
 
+supplemental = {
+    16: "R08", 17: "R08", 18: "R05", 19: "R05", 20: "R06", 21: "R06",
+    22: "R07", 23: "R10", 24: "R01", 25: "R11", 26: "R05",
+}
+for number, requirement in supplemental.items():
+    criterion = f"AC{number:02}"
+    check(f"| {criterion} | {requirement} |" in acceptance, f"missing {criterion}")
+    check(f"| {requirement} | {criterion} |" in trace, f"missing trace {criterion}")
+review = read("docs/quality/reviews/2026-11-28-basic-design-review.md")
+test_plan = read("docs/quality/TEST_PLAN.md")
+for prefix in ["H", "M"]:
+    for number in range(1, 8):
+        issue = f"{prefix}-{number:02}"
+        check(re.search(rf"^\| {issue} \| (Accepted|Partially Accepted|Rejected|Already Resolved|Decision Required|Deferred):", review, re.MULTILINE), f"missing review decision {issue}")
+for number in range(16, 30):
+    check(f"| C{number:02} |" in test_plan, f"missing review test C{number:02}")
+
 html = read("docs/ui/wireframes/index.html")
 screens = re.findall(r'<main id="([OMID]\d{2})"', html)
 screen_list = read("docs/ui/SCREEN_LIST.md")
@@ -74,10 +91,10 @@ for target in re.findall(r'data-go="([OMID]\d{2})"', html):
     check(target in screens, f"unknown wireframe navigation target {target}")
 
 issues = read("docs/product/OPEN_ISSUES.md")
-for number in range(1, 31):
+for number in range(1, 36):
     check(f"| Q{number:02} |" in issues, f"missing Q{number:02}")
 verification = read("docs/verification/PHASE_0_PLAN.md")
-for prefix, count in [("V", 9), ("F", 6)]:
+for prefix, count in [("V", 12), ("F", 6)]:
     for number in range(1, count + 1):
         check(f"| {prefix}{number:02} |" in verification, f"missing {prefix}{number:02}")
 
@@ -90,6 +107,8 @@ expected = [
     "development/IMPLEMENTATION_PLAN.md", "development/DEPENDENCY_POLICY.md",
     "development/RELEASE_PLAN.md", "verification/PHASE_0_PLAN.md",
     "adr/0009-platform-independence.md",
+    "adr/0010-budget-settlement-and-recovery.md", "adr/0011-portable-markdown-archive.md",
+    "quality/reviews/2026-11-28-basic-design-review.md",
 ]
 for name in expected:
     check((ROOT / "docs" / name).is_file(), f"missing deliverable {name}")
@@ -104,6 +123,6 @@ for forbidden in ["src-tauri", "Cargo.toml", "package.json"]:
 if ERRORS:
     print("FAIL\n" + "\n".join(ERRORS))
     sys.exit(1)
-print(f"PASS: {len(files)} Markdown files; 15 requirement/acceptance pairs; "
-      "26 screens/PNGs; 30 issues; 9 MVP probes/6 future investigations; "
-      "19 deliverables; links/tables/fences/copy/scope.")
+print(f"PASS: {len(files)} Markdown files; 26 requirement/acceptance pairs; "
+      "26 screens/PNGs; 35 issues; 12 MVP probes/6 future investigations; "
+      "22 deliverables; 14 review findings/tests; links/tables/fences/copy/scope.")
