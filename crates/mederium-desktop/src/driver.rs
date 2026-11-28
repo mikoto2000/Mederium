@@ -1094,7 +1094,7 @@ struct DecisionBody {
     speaking_desire: u8,
     reason: String,
 }
-fn parse_decision(text: &str) -> Result<Decision, Error> {
+pub(crate) fn parse_decision(text: &str) -> Result<Decision, Error> {
     let d: DecisionBody = serde_json::from_str(text).map_err(|_| Error::InvalidInput)?;
     let d = Decision {
         wants: d.wants_to_speak,

@@ -79,6 +79,28 @@ impl DispatchClaim {
     }
 }
 impl PreparedInference {
+    pub(crate) fn purpose(&self) -> &str {
+        &self.snapshot.purpose
+    }
+    pub(crate) fn connection(&self) -> &ConnectionDto {
+        &self.snapshot.connection
+    }
+    pub(crate) fn consent_revision(&self) -> i64 {
+        self.snapshot.consent_revision
+    }
+    pub(crate) fn credential_reference(
+        &self,
+    ) -> Result<crate::credential_commands::DispatchCredentialRef, Error> {
+        Ok(crate::credential_commands::DispatchCredentialRef {
+            connection_id: self.snapshot.connection.id.clone(),
+            connection_revision: self.snapshot.connection.revision,
+            credential_revision: self
+                .snapshot
+                .credential_revision
+                .ok_or(Error::CredentialUnavailable)?,
+            consent_revision: self.snapshot.consent_revision,
+        })
+    }
     pub fn execution_id(&self) -> &str {
         &self.snapshot.execution_id
     }

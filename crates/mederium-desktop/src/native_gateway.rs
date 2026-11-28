@@ -1,0 +1,165 @@
+//! Native single-attempt composition. The actor owns the immutable permit and
+//! publishes only after its own final lifecycle/turn commit fence.
+use crate::{
+    dispatch_permit::{self, DispatchPermit},
+    inference_binding::PreparedInference,
+    network_observation::{observe_route, AddressResolver, NetworkSource},
+    response_contract::ResultFailure,
+    route_policy::AuthMode,
+    storage::SqliteStore,
+    transport::{PinnedTransport, TransportFailure, TransportLimits},
+    transport_evidence::BoundHeaderObserver,
+};
+use mederium_domain::Error;
+use std::time::Duration;
+use tokio::sync::watch;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GatewayFailure {
+    Admission(Error),
+    Transport(TransportFailure),
+    Result(ResultFailure),
+    Invalidated,
+}
+impl From<Error> for GatewayFailure {
+    fn from(error: Error) -> Self {
+        Self::Admission(error)
+    }
+}
+/// Clock is injected in milliseconds; the gateway never reads an OS clock.
+pub struct NativeGateway<'a, R, N, C> {
+    store: &'a SqliteStore,
+    resolver: &'a R,
+    network: &'a N,
+    now_ms: &'a C,
+    limits: TransportLimits,
+}
+impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
+    NativeGateway<'a, R, N, C>
+{
+    pub fn new(
+        store: &'a SqliteStore,
+        resolver: &'a R,
+        network: &'a N,
+        now_ms: &'a C,
+        limits: TransportLimits,
+    ) -> Self {
+        Self {
+            store,
+            resolver,
+            network,
+            now_ms,
+            limits,
+        }
+    }
+    async fn transport(
+        &self,
+        prepared: &PreparedInference,
+    ) -> Result<PinnedTransport, GatewayFailure> {
+        match prepared.connection().auth_mode.as_str() {
+            "none" => PinnedTransport::new(
+                prepared.approval(),
+                prepared.route(),
+                AuthMode::None,
+                prepared.consent_revision(),
+                self.limits,
+            ),
+            "bearer" => {
+                PinnedTransport::authenticated(
+                    self.store,
+                    prepared.approval(),
+                    prepared.route(),
+                    &prepared.credential_reference()?,
+                    self.limits,
+                )
+                .await
+            }
+            _ => return Err(Error::GateClosed.into()),
+        }
+        .map_err(GatewayFailure::Transport)
+    }
+    pub async fn execute<P: DispatchPermit>(
+        &self,
+        prepared: PreparedInference,
+        permit: &P,
+        mut cancel: watch::Receiver<bool>,
+    ) -> Result<String, GatewayFailure> {
+        self.store
+            .reserve_prepared_inference(&prepared, (self.now_ms)()?)
+            .await?;
+        // All failures in this block precede the durable one-shot claim. No
+        // send future exists yet, so the original reservation can be released.
+        let before_claim = async {
+            if !permit.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
+                return Err(GatewayFailure::Invalidated);
+            }
+            let transport = self.transport(&prepared).await?;
+            let fresh = dispatch_permit::guard(
+                permit,
+                observe_route(
+                    self.resolver,
+                    self.network,
+                    prepared.route().base_url(),
+                    prepared.route().interface(),
+                    Duration::from_secs(10),
+                ),
+            )
+            .await
+            .map_err(|_| GatewayFailure::Invalidated)?
+            .map_err(|_| GatewayFailure::Admission(Error::GateClosed))?;
+            if !permit.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
+                return Err(GatewayFailure::Invalidated);
+            }
+            self.store
+                .record_send_intent(prepared.execution_id())
+                .await?;
+            let claim = self
+                .store
+                .claim_bound_dispatch(prepared.execution_id(), &fresh, (self.now_ms)()?)
+                .await?;
+            Ok((transport, claim))
+        }
+        .await;
+        let (transport, claim) = match before_claim {
+            Ok(ready) => ready,
+            Err(failure) => {
+                self.store.cancel_bound_before_claim(&prepared).await?;
+                return Err(failure);
+            }
+        };
+        let observer = BoundHeaderObserver::new(self.store, &claim);
+        let response = match transport
+            .post_chat_observed(prepared.body(), &mut cancel, permit, &observer)
+            .await
+        {
+            Ok(response) => response,
+            Err(failure) => {
+                self.store.record_native_failure(&claim, &failure).await?;
+                return Err(GatewayFailure::Transport(failure.kind));
+            }
+        };
+        let status = response.status;
+        let mut parsed = response.into_contract();
+        if let Ok(text) = &parsed.result {
+            if !valid_purpose(prepared.purpose(), text) {
+                parsed.result = Err(ResultFailure::PurposeContract);
+            }
+        }
+        self.store
+            .record_native_response(&claim, status, &parsed)
+            .await?;
+        if !permit.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
+            return Err(GatewayFailure::Invalidated);
+        }
+        parsed.result.map_err(GatewayFailure::Result)
+    }
+}
+fn valid_purpose(purpose: &str, text: &str) -> bool {
+    match purpose {
+        "Decision" => crate::driver::parse_decision(text).is_ok(),
+        "Utterance" | "ConnectionTest" => mederium_domain::turn::validated_utterance(text).is_ok(),
+        // Coverage and atomic adoption of a summary are Phase 4 concerns.
+        "Summary" => !text.trim().is_empty() && text.len() <= 65536,
+        _ => false,
+    }
+}

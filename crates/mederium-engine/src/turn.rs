@@ -249,10 +249,11 @@ impl TurnMachine {
         if self.stage != Stage::Generating {
             return Err(Error::Conflict);
         }
-        self.utterance = result
-            .ok()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty() && s.len() <= 16384 && s.chars().count() <= 4000);
+        self.utterance = result.ok().and_then(|s| {
+            mederium_domain::turn::validated_utterance(&s)
+                .map(str::to_owned)
+                .ok()
+        });
         self.outcome = Some(if self.utterance.is_some() {
             Outcome::Spoken
         } else {

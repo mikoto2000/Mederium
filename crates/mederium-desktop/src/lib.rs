@@ -22,6 +22,7 @@ pub mod inference_evidence;
 pub mod management;
 pub mod model_contract;
 pub mod model_contract_storage;
+pub mod native_gateway;
 pub mod network_observation;
 #[cfg(windows)]
 pub mod network_watch;

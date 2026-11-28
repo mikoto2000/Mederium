@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 共通native gatewayの単発実行
+
+R03/R05/R07/R08/C16/C28: 未実装moduleのE0432をRed確認後、nativeのprepare済みsnapshotから予約・private credential lease・全候補再観測・intent・一回限定claim・HTTP進捗保存・用途別検証・最終精算を接続した。単一の実行IDを消費し、自動retryや失敗時の別adapterへの切替は持たない。未送信段階の失敗は元予約を0精算し、送信後の取消は証拠に応じてUnknownを保つ。
+
+native integration3 testsが成功。無効permit/変化したnetworkでは未送信0、localhostの正常本文と4001文字の用途不適合本文は両方とも回数1/一実行金額3を確定し、4金銭制約へ各3を反映する。同一IDの再実行は接続前Conflict。送信をserverが観測した後の取消では回数H1/各金銭H3と費用未確定を復旧後も保持する。判断JSONは既存のnative parser、発話のtrim/byte/scalar上限はdomainの共通規則を使う。HTTP/usage確定は本文採否や最終permit失効で取り消さない。
+
+通常workspace276 PASS / 8 ignored、doc test・全target Clippy（警告拒否）、format・文書90/境界/差分検査が成功。これはnative内部の接続で、driver/公開IPC/実用UI・永続接続保留/新ID承認復旧には未接続。Summaryのcoverage/head採用はPhase 4であり、この本文検査だけで圧縮成功としない。実API/実キー/有料利用は0。
+
 ## 最終結果・未送信証拠・Unknownの原子精算
 
 R03/R05/R07/R08/C16/C28: 未実装cancel/failure/response入口のE0599をRed確認後、migration23へnativeの最終通信receiptを追加した。claim未取得かつ生存中のNotSent/SendIntent、または元の所有claimとtransportのNotDispatched証拠がある場合だけ、CancelledBeforeSendへ単調に進め、全originのHを解放して既知0の実績/一実行費用を保存する。statusを一時的にもNotSentへ戻さず、Interrupted/Unknownや既知headerからの未送信化を禁止する。

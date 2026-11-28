@@ -2,6 +2,14 @@
 use crate::Error;
 use std::collections::BTreeSet;
 
+pub fn validated_utterance(text: &str) -> Result<&str, Error> {
+    let text = text.trim();
+    if text.is_empty() || text.len() > 16384 || text.chars().count() > 4000 {
+        return Err(Error::InvalidInput);
+    }
+    Ok(text)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {
     Stopped,
