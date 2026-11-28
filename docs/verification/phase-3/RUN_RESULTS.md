@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## network変更通知と失効する送信permit
+
+R03/R07/R08/C16: 3先行testsの全失敗をRed確認後、単一world actor用の送信permitを追加し、HTTPの各future pollの直前に検査する経路を必須にした。登録後のinvalidate/closeで旧tokenを使えず、待機futureは通知wakerで起こして中断する。epoch飽和も許可を復活させない。完了/取消後のwaker保持と、close→activateで古いtokenが復活する失敗をそれぞれRed確認し、RAII解除とactivate時の新世代で修正した。
+
+Windowsのinterface/route/unicast addressの3通知を登録し、callbackはOS rowを読取/解放せずepoch失効だけを実行する。初期通知を実変更と扱わない設定とし、全登録成功後だけ有効化する。解除はcallback外かつ依存lockを保持しない場所で実行し、取消失敗ならOS参照中contextを解放せずdisabledのままprocess終了まで保全する。API根拠は[NotifyIpInterfaceChange](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-notifyipinterfacechange)・[CancelMibChangeNotify2](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-cancelmibchangenotify2)と採用版生成定義（2026-11-29）。
+
+追加7 tests（permit5/callback1/HTTP fence1）を含む通常workspace237 PASS / 8 ignored、doc test・全target Clippy、format・文書/境界/PR差分検査が成功。loopbackで失効済みの未接続と、受信待ち中の即中断を確認した。別途`windows_network_notifications_register_and_cancel`が1 PASS: 実Windows APIの登録3/解除と旧permit失効を確認。adapter状態は変更しない。permit必須化後のTLS明示testも1 PASS（4ケース）。通常testへOS/外部tool検証を混ぜない。
+
+driverのpower/controlとnetwork permitの合成・失効後Pausedへの反映・HTTP通信根拠の永続化/会計への接続・承認UIは引き続き残る。この部品だけでG2/G3完成とは扱わない。先行head `3ceb5430cc27aec70ceb702ac6d9854b944ff15d`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46170000407)・[文書/Windows検証CI](https://github.com/mikoto2000/Mederium/actions/runs/46170000355)は全成功。
+
 ## OSのDNS/mDNSとnetwork/interface観測
 
 R03/R07/R08/C16: 4先行testsの全失敗をRed確認後、差替え可能なAddressResolver/NetworkSourceと有限deadlineでnative routeを採る共通経路を追加。literal IPはresolverへ渡さず、hostnameはOS resolverの全候補を取得する。33番目の候補を保持して上限超過を拒否し、安全な一部だけに絞らない。解決前・route観測時・後のnetwork epochを比較し、変化/別interface/既知prefixのdirected broadcastを拒否する。/31-/32をbroadcastと誤認しない。複数interfaceのNoneを受け入れる失敗もRed確認し、一つの観測interfaceを必須とした。

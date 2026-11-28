@@ -15,10 +15,13 @@ pub mod catalog;
 pub mod credential_commands;
 mod credential_lease;
 pub mod credentials;
+pub mod dispatch_permit;
 pub mod driver;
 pub mod inference_evidence;
 pub mod management;
 pub mod network_observation;
+#[cfg(windows)]
+pub mod network_watch;
 #[cfg(windows)]
 pub mod power;
 pub mod process_lock;

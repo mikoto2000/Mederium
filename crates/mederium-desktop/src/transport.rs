@@ -2,6 +2,7 @@
 use crate::{
     credential_commands::DispatchCredentialRef,
     credential_lease::CredentialLease,
+    dispatch_permit::{self, DispatchPermit},
     response_contract::{parse_chat_response, ParsedResponse, ResultFailure, UsageEvidence},
     route_policy::{AuthMode, RouteApproval, RouteSnapshot},
     storage::SqliteStore,
@@ -27,6 +28,7 @@ pub enum TransportFailure {
     PeerMismatch,
     CredentialUnavailable,
     InputCredentialEcho,
+    DispatchInvalidated,
 }
 #[derive(Clone, Copy)]
 pub struct TransportLimits {
@@ -166,18 +168,24 @@ impl PinnedTransport {
     }
     /// Failure codes are sanitized diagnostics, never proof of no charge.
     /// After durable send intent, unresolved quantities must retain their hold.
-    pub async fn post_chat(
+    pub async fn post_chat<P: DispatchPermit>(
         self,
         body: &[u8],
         cancel: &mut watch::Receiver<bool>,
+        permit: &P,
     ) -> Result<TransportResponse, TransportFailure> {
         if body.len() > 1024 * 1024 {
             return Err(TransportFailure::BodyTooLarge);
         }
+        let dispatch = async {
+            dispatch_permit::guard(permit, self.send_inner(body))
+                .await
+                .map_err(|_| TransportFailure::DispatchInvalidated)?
+        };
         tokio::select! {
             biased;
             _ = cancel.wait_for(|cancelled|*cancelled) => Err(TransportFailure::Cancelled),
-            result = tokio::time::timeout(self.limits.total,self.send_inner(body)) =>
+            result = tokio::time::timeout(self.limits.total,dispatch) =>
                 result.unwrap_or(Err(TransportFailure::TotalTimeout)),
         }
     }
@@ -282,6 +290,16 @@ fn normalized_peer(address: SocketAddr) -> SocketAddr {
 mod tls_contract;
 
 #[cfg(test)]
+struct CurrentPermit;
+#[cfg(test)]
+impl DispatchPermit for CurrentPermit {
+    fn is_current(&self) -> bool {
+        true
+    }
+    fn register_waker(&self, _: &std::task::Waker) {}
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use tokio::{
@@ -343,7 +361,7 @@ mod tests {
             });
             let (_send, mut cancel) = watch::channel(false);
             let response = dummy_authenticated(address)
-                .post_chat(b"{}", &mut cancel)
+                .post_chat(b"{}", &mut cancel, &CurrentPermit)
                 .await
                 .unwrap_or_else(|e| panic!("{e:?}"));
             assert_eq!(response.status, 200);
@@ -362,7 +380,11 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (_send, mut cancel) = watch::channel(false);
         let result = dummy_authenticated(listener.local_addr().unwrap())
-            .post_chat(br#"{"text":"\u0044UMMY-AUTH-KEY"}"#, &mut cancel)
+            .post_chat(
+                br#"{"text":"\u0044UMMY-AUTH-KEY"}"#,
+                &mut cancel,
+                &CurrentPermit,
+            )
             .await;
         assert!(matches!(result, Err(TransportFailure::InputCredentialEcho)));
         assert!(
@@ -382,5 +404,49 @@ mod tests {
         let parsed = response.into_contract();
         assert_eq!(parsed.result, Err(ResultFailure::HttpStatus));
         assert!(matches!(parsed.usage, UsageEvidence::Complete(_)));
+    }
+
+    #[tokio::test]
+    async fn invalidated_dispatch_does_not_connect_or_resume_a_pending_read() {
+        use crate::dispatch_permit::PermitSignal;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let signal = std::sync::Arc::new(PermitSignal::new());
+        signal.activate();
+        let permit = signal.permit();
+        signal.invalidate();
+        let (_send, mut cancel) = watch::channel(false);
+        let result = dummy_authenticated(listener.local_addr().unwrap())
+            .post_chat(b"{}", &mut cancel, &permit)
+            .await;
+        assert!(matches!(result, Err(TransportFailure::DispatchInvalidated)));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), listener.accept())
+                .await
+                .is_err()
+        );
+
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request).await;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        });
+        let permit = signal.permit();
+        let changed = signal.clone();
+        let invalidate = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            changed.invalidate();
+        });
+        let result = dummy_authenticated(address)
+            .post_chat(b"{}", &mut cancel, &permit)
+            .await;
+        assert!(matches!(result, Err(TransportFailure::DispatchInvalidated)));
+        invalidate.await.unwrap();
+        server.await.unwrap();
     }
 }

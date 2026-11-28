@@ -4,6 +4,8 @@
 
 ## 予算の純粋計算
 
+HTTPはDispatchPermitを必須にし、native通知で同期失効するepochとwake登録をfuture pollごとに検査する。再activateで旧tokenを復活させず、終了/取消でwakerを解除する。Windows変更callbackはOS rowを解放/参照せず、登録全成功後だけ有効にする。取消をcallback内/依存lock保持中に呼ばず、失敗時はdisabled contextを保全してUAFを避ける。実登録/取消とFake callback/fenced loopbackを確認したが、driverのpower/control合成・Paused遷移と共通gateway/承認への接続は未完了でG3を開放しない。
+
 DNS全候補とOS route/NLM identityをnativeで観測し、前/中/後のepoch・単一interface・scope・既知prefixのbroadcastを検証する。Windows APIはread-onlyで、COM objectをthread境界へ渡さず、safeな数量/IDだけを返す。OS mDNSと指定LAN名をread-only確認したがHTTP/LLM/本文/実キー送信は行わない。送信直前の再検証/permit・network変更通知・永続承認/UIの統合は未完了であり、単なる観測をG3完成と混同しない。
 
 TLSは通常builderの未信頼CA拒否、テストCAをメモリ内だけで信頼したpositive、不一致hostnameでHTTP未送信、handshake接続期限をloopbackで確認した。root追加はcfg(test) helperだけで、OS信頼ストアを変更せず製品設定/IPCを設けない。製品はTLS 1.2以上/SNIを使い、session key logを明示無効にする。HTTP3/early dataを有効にしない。テスト用process起動はtests/supportのcfg(test)だけで、通常binaryへのshell bridgeではない。実provider/他OSとnetwork観測の合格はこの4ケースだけから主張しない。

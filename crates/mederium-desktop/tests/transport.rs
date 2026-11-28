@@ -1,4 +1,12 @@
+use mederium_desktop::dispatch_permit::DispatchPermit;
 use mederium_desktop::{route_policy::*, transport::*};
+struct CurrentPermit;
+impl DispatchPermit for CurrentPermit {
+    fn is_current(&self) -> bool {
+        true
+    }
+    fn register_waker(&self, _: &std::task::Waker) {}
+}
 use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -75,7 +83,7 @@ async fn pinned_request_case() {
     let client = transport(address, limits());
     let (_send, mut cancel) = watch::channel(false);
     let response = client
-        .post_chat(b"{}", &mut cancel)
+        .post_chat(b"{}", &mut cancel, &CurrentPermit)
         .await
         .unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(response.status, 200);
@@ -88,7 +96,7 @@ async fn redirect_and_service_errors_never_trigger_another_request() {
     for headers in [b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice(),b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".as_slice()] {
         let (address,task)=server(headers,b"",Duration::ZERO,Duration::ZERO).await;
         let client=transport(address,limits()); let (_send,mut cancel)=watch::channel(false);
-        let response=client.post_chat(b"{}",&mut cancel).await;
+        let response=client.post_chat(b"{}",&mut cancel,&CurrentPermit).await;
         if headers[9..12]==*b"307" { assert!(matches!(response,Err(TransportFailure::Redirect))); }
         else { assert_eq!(response.unwrap_or_else(|e|panic!("{e:?}")).status,503); }
         assert_eq!(task.await.unwrap(),1);
@@ -120,7 +128,9 @@ async fn stalled_body_and_continuously_progressing_body_have_different_deadlines
         config.total = total;
         let client = transport(address, config);
         let (_send, mut cancel) = watch::channel(false);
-        assert!(matches!(client.post_chat(b"{}",&mut cancel).await,Err(e) if e==expected));
+        assert!(
+            matches!(client.post_chat(b"{}",&mut cancel,&CurrentPermit).await,Err(e) if e==expected)
+        );
         assert_eq!(task.await.unwrap(), 1);
     }
 }
@@ -139,7 +149,7 @@ async fn response_and_request_hard_caps_and_pre_send_cancel_are_enforced() {
     let client = transport(address, config);
     let (_send, mut cancel) = watch::channel(false);
     assert!(matches!(
-        client.post_chat(b"{}", &mut cancel).await,
+        client.post_chat(b"{}", &mut cancel, &CurrentPermit).await,
         Err(TransportFailure::BodyTooLarge)
     ));
     assert_eq!(task.await.unwrap(), 1);
@@ -147,7 +157,7 @@ async fn response_and_request_hard_caps_and_pre_send_cancel_are_enforced() {
     let client = transport(address, limits());
     let (_send, mut cancel) = watch::channel(true);
     assert!(matches!(
-        client.post_chat(b"{}", &mut cancel).await,
+        client.post_chat(b"{}", &mut cancel, &CurrentPermit).await,
         Err(TransportFailure::Cancelled)
     ));
     assert_eq!(task.await.unwrap(), 0);
@@ -156,7 +166,7 @@ async fn response_and_request_hard_caps_and_pre_send_cancel_are_enforced() {
     let (_send, mut cancel) = watch::channel(false);
     assert!(matches!(
         client
-            .post_chat(&vec![b'x'; 1024 * 1024 + 1], &mut cancel)
+            .post_chat(&vec![b'x'; 1024 * 1024 + 1], &mut cancel, &CurrentPermit)
             .await,
         Err(TransportFailure::BodyTooLarge)
     ));
@@ -177,7 +187,7 @@ async fn chunked_body_cannot_bypass_the_limit_and_inflight_cancel_stops_reading(
     let client = transport(address, config);
     let (_send, mut cancel) = watch::channel(false);
     assert!(matches!(
-        client.post_chat(b"{}", &mut cancel).await,
+        client.post_chat(b"{}", &mut cancel, &CurrentPermit).await,
         Err(TransportFailure::BodyTooLarge)
     ));
     assert_eq!(task.await.unwrap(), 1);
@@ -197,7 +207,7 @@ async fn chunked_body_cannot_bypass_the_limit_and_inflight_cancel_stops_reading(
         send.send(true).unwrap();
     });
     assert!(matches!(
-        client.post_chat(b"{}", &mut cancel).await,
+        client.post_chat(b"{}", &mut cancel, &CurrentPermit).await,
         Err(TransportFailure::Cancelled)
     ));
     signal.await.unwrap();

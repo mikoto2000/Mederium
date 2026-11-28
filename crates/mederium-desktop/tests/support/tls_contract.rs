@@ -211,7 +211,9 @@ async fn windows_loopback_tls_verification_and_handshake_deadline() {
         let route = route(server.address, host);
         let transport = client(&route, trust.then(|| certificates.root()), limits());
         let (_send, mut cancel) = watch::channel(false);
-        let result = transport.post_chat(b"{}", &mut cancel).await;
+        let result = transport
+            .post_chat(b"{}", &mut cancel, &CurrentPermit)
+            .await;
         if expect_http {
             assert_eq!(result.unwrap_or_else(|e| panic!("{e:?}")).status, 200);
         } else {
@@ -231,7 +233,9 @@ async fn windows_loopback_tls_verification_and_handshake_deadline() {
     let (_send, mut cancel) = watch::channel(false);
     let started = std::time::Instant::now();
     assert!(matches!(
-        transport.post_chat(b"{}", &mut cancel).await,
+        transport
+            .post_chat(b"{}", &mut cancel, &CurrentPermit)
+            .await,
         Err(TransportFailure::Connect)
     ));
     assert!(started.elapsed() < Duration::from_secs(2));
