@@ -46,3 +46,13 @@ AC01〜AC13は不変。以下はNFR01/NFR02の追加条件であり、Web/同期
 | AC24 | R01 | 同turnでテーマ/所属/SOUL/予算変更を保留しても対象別revisionとFIFOで適用でき、同対象競合/失敗依存/同command再送/crash復旧を重複なしで扱う |
 | AC25 | R11 | 初期設定で全体予算日/月1組を確認するとapp/world制約を同額リンクで設定できる。高度独立後は差を表示し、無制限化/本人補充による全体解除なし |
 | AC26 | R05 | 当選予約時にsnapshot変化/保存失敗/不変条件違反を注入すると、それぞれ中断/StorageFatal/InvariantViolationとして扱い、再抽選や障害隠蔽なし |
+
+## 第2回レビュー追加条件
+
+| ID | 要件 | 条件 |
+|---|---|---|
+| AC27 | R02 | BudgetWaiting/turn間の管理安全境界でFIFOと対象revisionを適用し、run_intent/guard条件付きで再評価、架空turnなし/人間pause後自動再開なし |
+| AC28 | R09 | 永続scope guardが全state/restart/全推論入口で強制され、stop/start/接続test/新ID要約で迂回せず、無料非推論照会/閲覧だけ許可 |
+| AC29 | R05 | 債務ケースA/B/Cで吸収済みを再控除せず未吸収だけcarry、訂正は未吸収優先・吸収済み差分だけ現在還元、請求総額と二重計上なし |
+| AC30 | R05 | VerifiedNoCharge/金銭cap0/予約0は本人活動余力で実行可、有料/料金不明/本人予算0/負残高/guardは拒否 |
+| AC31 | NFR02 | 出典/日時/検証区分/revision付き同梱profile選択で既知能力を補完し、不足だけ手動入力、古い価格と未検証を区別し過去実績不変 |

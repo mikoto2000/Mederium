@@ -1,5 +1,11 @@
 # 依存関係の方針
 
+## Phase 0 棚卸し
+
+実測版・feature・MSRV/推移licenseは[V07](../verification/phase-0/V07-DEPENDENCIES.md)と[結果表](../verification/phase-0/SUMMARY.md)。OSVでglib0.18.5のunsoundness、chrono/proc-macro-errorの保守停止通知を検出。Linux nativeはADR0012のgateを閉じる。脆弱性と保守停止、lock記載と実targetの到達性を区別し、機械的に全て許容しない。MPL2/Unicode等のlicense/NOTICEを製品のMIT表記から除外しない。
+
+npm公式auditは今回のSSR lockで既知0件。全依存/全OSの安全保証ではない。TS7.0.2/Vite8.4.0/WebdriverIO10.2.0はregistry調査候補のみ、製品組合せ未検証。Zustand/Vitest/ZIP Rust crateは必要性確認まで追加しない。製品toolchain/lockをP1で別に固定し、probe lockを無審査で流用しない。
+
 状態: 候補の必要性・ライセンス確認計画。今回パッケージ追加/lock生成はしていない。版・推移依存・OS互換性は未検証、実装前Phase 0で固定する。MITアプリであることと依存のlicenseを混同しない。
 
 | 候補 | 必要性 / 簡素化判断 | ライセンスの確認対象 |

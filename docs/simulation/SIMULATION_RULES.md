@@ -18,3 +18,5 @@ WORLD と PLACE を区別する。MVP は各1つ。AGENT は場から独立。�
 世界への介入はテーマ投入、将来の場移動のみ。登録・設定・参加/退出・予算補充・停止は管理操作。司会者、脚本、他者の内面の直接参照、全履歴検索を AGENT に提供しない。詳細は INFORMATION_BOUNDARIES、BUDGET_ACCOUNTING、MEMORY_MANAGEMENT を参照。
 
 抽選後の予約失敗はBUDGET_ACCOUNTINGの分類に従い、正当なrevision変化は中断/保留、同snapshotでの不一致は整合性エラー、保存失敗は世界Error。再抽選しない。元気式の許容予算は基本容量B、補充は付与総量Gへ加算する。技術事情の経験化/要約復旧/口座部分精算は各担当仕様を正本とする。
+
+第2回レビュー補足: 管理安全境界はturn開始境界と別で、待機中/BudgetWaitingでも設定を反映できる。run_intent/全scope guardに従い活動を再評価、公開テーマ/入退出は次の実turnへ積み、架空turnで進行しない。

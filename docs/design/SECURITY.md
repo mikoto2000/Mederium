@@ -1,5 +1,11 @@
 # セキュリティ要求・基本方針
 
+## Phase 0 実測と未解放範囲
+
+Windows dummy keystore CRUD、Tauri custom command権限/不正引数/IPC拒否/CSP/外部遷移の12項目を確認した。Windows storeの既定Enterpriseを暗黙使用せず、明示target・Local保存・同一entry直列化を候補にする。Tauri AppManifest::commandsで生成したpermissionのうち業務allowlistだけをcapabilityへ許可し、fs/http/shell pluginは追加しない。script/img/connectの遮断はCSPイベントを観測した。raw HTML無効と外部画像/リンクrenderer制限を別に保つ。
+
+製品の実キー再取得/漏洩全行列・release bridge不存在、TLS/DNS race/LAN、sleep/排他、Linux依存の解消は未検証。[V01/V04/V07/V10](../verification/phase-0/README.md)と[ADR0012](../adr/0012-phase-zero-evidence-and-gates.md)のgateを満たすまで該当操作は無効。OSメモリfallbackは明示セッション保持をP1で試験し、保存失敗で平文永続化しない。probeのreport/forbiddenコマンドを製品へ組み込まない。
+
 脅威: WebView XSS、悪意ある Markdown/LLM 出力、資格情報漏洩、不正課金、任意URLへのキー送信、ZIP Slip/爆弾、依存関係・配布改ざん、DB破損・多重実行。
 
 - Rust 側のみで API キーを使用。OS キーストア（Windows Credential Manager / macOS Keychain / Linux Secret Service）候補を検証する。利用不可時は明示的メモリ保持のみ。平文への自動フォールバック禁止。
@@ -91,3 +97,5 @@ TauriはRust/OS store/set-onlyのまま。運営serverへ秘密を送信/保存�
 将来候補の「セッション保持」は短命なprocess/Workerメモリ等を評価する意味で、localStorage/sessionStorageへの平文キー保存を標準としない。OWASPのWeb Storage/XSS注意を踏まえ、静的Web完結とBFF等の代替が両立しない場合も独断で運営serverを追加せず別設計判断とする。
 
 アドレス/名前の分類根拠は[RFC1918](https://www.rfc-editor.org/rfc/rfc1918)（IPv4私用）、[RFC4193](https://www.rfc-editor.org/rfc/rfc4193)（IPv6 ULA）、[RFC4291](https://www.rfc-editor.org/rfc/rfc4291)（IPv6/loopback/link-local）、[RFC6762](https://www.rfc-editor.org/rfc/rfc6762)（mDNS）を参照（2026-11-28）。分類規格の存在とOS/HTTPライブラリが安全に経路固定できることは別で、V10は未実施。
+
+第2回レビュー補足: AccountingReviewRequiredは状態横断の永続scope guard。ライフサイクル変更/再起動/補充/別接続テスト/要約新IDで迂回不可、全gateway送信前にrevision検査。非推論無課金照会だけを区別し、guard中の課金付き結果照会はMVP禁止。詳細はSTATE_TRANSITIONS。

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    {
+      "provider": "phase0-loopback-mock", "model": "mock", "revision": 1,
+      "context": 8192, "maxOutput": 1024, "parameters": [],
+      "structuredOutput": "fixture-json-only", "tokenEstimator": "none",
+      "usage": "prompt_tokens+completion_tokens fixture", "pricing": {"currency":"USD","input":0,"output":0},
+      "billing": "VerifiedNoCharge", "status": "MockContractTested", "checkedAt": "2026-11-28",
+      "source": "native/tests/adapters.rs", "productionEnabled": false
+    },
+    {
+      "provider": "openai", "model": "gpt-4.1-mini", "revision": 1,
+      "context": 1047576, "maxOutput": 32768, "parameters": null,
+      "structuredOutput": "json_schema documented", "tokenEstimator": "unverified; paid reservation blocked",
+      "usage": "Chat Completions documented; not measured",
+      "pricing": {"currency":"USD","perTokens":1000000,"input":0.4,"cachedInput":0.1,"output":1.6},
+      "billing": "PaidRequiresConfirmation", "status": "DocVerified", "checkedAt": "2026-11-28",
+      "source": "https://developers.openai.com/api/docs/models/gpt-4.1-mini", "productionEnabled": false
+    },
+    {
+      "provider": "ollama-local", "model": "gpt-oss:20b", "revision": 1,
+      "context": null, "maxOutput": null, "parameters": null,
+      "structuredOutput": "endpoint/model verification required", "tokenEstimator": "unknown",
+      "usage": "unknown for selected deployment", "pricing": null,
+      "billing": "UnknownUntilLocalExecutionConfirmed", "status": "DocVerified", "checkedAt": "2026-11-28",
+      "source": "https://docs.ollama.com/api/openai-compatibility", "productionEnabled": false
+    }
+  ]
+}

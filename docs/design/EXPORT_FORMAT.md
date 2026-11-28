@@ -54,3 +54,5 @@ fullは全hash/件数/FK/revision/step coverage/1turn最大1発話/口座project
 世界の置換/初期化でも既存app台帳は独立保持し、Unknownを削除しない。exportは整合snapshotから一時ZIP→検証→選択先へatomic rename、未完成品を完成扱いしない。将来同期protocol/分散lease/ライブ再開はMVP外。
 
 archiveのsourceInstallationIdは署名された本人証明でない。取込データだけを根拠に既存消費/holdを減額する訂正や追加grantを承認せず、既存台帳への減額はM07の独立した根拠付き照合が必要。同originの偽装/古いarchiveでも現在の義務を削除できない。
+
+第2回レビュー補足: 復元guardはPaused専用でなくapp/world/account scopeで永続。Stoppedや再起動でも保持し、start/resume/ConnectionTest/新ID要約の全送信を拒否する。archiveのguardを捨てず現行blockerと和集合にし、根拠付き照合CASでのみ解除する。

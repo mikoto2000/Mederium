@@ -6,6 +6,7 @@ on:
       - "**/*.md"
       - "docs/ui/wireframes/**"
       - "scripts/check_docs.py"
+      - "verification/phase-0/**"
       - ".github/workflows/docs.yml"
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - "**/*.md"
       - "docs/ui/wireframes/**"
       - "scripts/check_docs.py"
+      - "verification/phase-0/**"
       - ".github/workflows/docs.yml"
 
 permissions:
@@ -30,3 +32,25 @@ jobs:
         run: python3 scripts/check_docs.py
       - name: Check whitespace
         run: git show --format= --check HEAD
+      - name: Deterministic disposable safety models
+        run: python3 -m unittest discover -s verification/phase-0/logic -v
+      - name: Isolated React contract dependencies
+        run: npm ci --ignore-scripts --prefix verification/phase-0/ui-contract --registry https://registry.npmjs.org
+      - name: Isolated React contracts
+        run: npm test --prefix verification/phase-0/ui-contract
+
+  windows-probes:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, MIT
+        with:
+          persist-credentials: false
+      - name: Probe toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Pure boundary contract
+        run: cargo +1.99.1 test --manifest-path verification/phase-0/boundaries/Cargo.toml --locked
+      - name: Native adapters with dummy credentials and loopback only
+        run: cargo +1.99.1 test --manifest-path verification/phase-0/native/Cargo.toml --locked
+      - name: Disposable Tauri compilation
+        run: cargo +1.99.1 build --manifest-path verification/phase-0/tauri-security/Cargo.toml --locked

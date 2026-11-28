@@ -1,6 +1,6 @@
 # 設計資料索引
 
-状態: 企画改訂・基本設計ベースライン v0.4（2026-11-28）。「確定」は会議で合意した方針、「提案」はレビュー対象。具体的な未決事項は product/OPEN_ISSUES.md を参照。
+状態: 基本設計ベースライン v0.5 / Phase0部分実測（2026-11-28）。[結果索引](verification/phase-0/README.md)・[総合報告](verification/phase-0/SUMMARY.md)・[第2回レビュー](quality/reviews/2026-11-28-basic-design-re-review.md)・[ADR0012](adr/0012-phase-zero-evidence-and-gates.md)。Phase1はCONDITIONAL GO、今回は未開始。「確定」は合意方針、「提案/候補」は検証状態を区別。未決は product/OPEN_ISSUES.md。
 
 | 分類 | 正本 |
 |---|---|
@@ -43,4 +43,4 @@
 - [ADR0010: 部分精算・基本容量・承認新実行](adr/0010-budget-settlement-and-recovery.md)
 - [ADR0011: 独立Markdownと可搬archive](adr/0011-portable-markdown-archive.md)
 
-予算/記憶/接続/ZIPの正本を更新し、従来の分母加算・loopback限定・Unknown full拒否・JSON本文一体の提案は置換済み。旧作業記録/PNGは履歴として扱う。P0は計画のみで未実施。
+予算/記憶/接続/ZIPの正本を更新し、従来の分母加算・loopback限定・Unknown full拒否・JSON本文一体の提案は置換済み。旧作業記録/PNGは履歴として扱う。後続依頼のP0部分実測は冒頭の結果索引へ記録。

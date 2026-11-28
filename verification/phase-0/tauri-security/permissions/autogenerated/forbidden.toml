@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forbidden"
+description = "Enables the forbidden command without any pre-configured scope."
+commands.allow = ["forbidden"]
+
+[[permission]]
+identifier = "deny-forbidden"
+description = "Denies the forbidden command without any pre-configured scope."
+commands.deny = ["forbidden"]

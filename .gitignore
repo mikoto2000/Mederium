@@ -9,3 +9,8 @@ target/
 *.db-shm
 *.log
 .DS_Store
+
+__pycache__/
+*.pyc
+verification/phase-0/**/gen/
+verification/phase-0/**/evidence-local/

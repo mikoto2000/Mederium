@@ -20,7 +20,7 @@ def read(name):
 
 
 files = [ROOT / "AGENTS.md", ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md")),
-         *sorted((ROOT / "examples").rglob("*.md"))]
+         *sorted((ROOT / "examples").rglob("*.md")), ROOT / "verification/phase-0/README.md"]
 for path in files:
     text = path.read_text(encoding="utf-8")
     label = path.relative_to(ROOT).as_posix()
@@ -63,6 +63,7 @@ for number, criterion in [(1, "AC14"), (2, "AC15")]:
 supplemental = {
     16: "R08", 17: "R08", 18: "R05", 19: "R05", 20: "R06", 21: "R06",
     22: "R07", 23: "R10", 24: "R01", 25: "R11", 26: "R05",
+    27: "R02", 28: "R09", 29: "R05", 30: "R05", 31: "NFR02",
 }
 for number, requirement in supplemental.items():
     criterion = f"AC{number:02}"
@@ -74,8 +75,23 @@ for prefix in ["H", "M"]:
     for number in range(1, 8):
         issue = f"{prefix}-{number:02}"
         check(re.search(rf"^\| {issue} \| (Accepted|Partially Accepted|Rejected|Already Resolved|Decision Required|Deferred):", review, re.MULTILINE), f"missing review decision {issue}")
-for number in range(16, 30):
+for number in range(16, 36):
     check(f"| C{number:02} |" in test_plan, f"missing review test C{number:02}")
+re_review = read("docs/quality/reviews/2026-11-28-basic-design-re-review.md")
+for issue in ["H-08", "H-09", "M-08", "M-09", "M-10"]:
+    check(f"| {issue} | Accepted:" in re_review, f"missing second review decision {issue}")
+results = ROOT / "docs/verification/phase-0"
+check((results / "RUN_RESULTS.md").is_file(), "missing Phase 0 execution evidence")
+for number in range(1, 13):
+    matches = list(results.glob(f"V{number:02}-*.md"))
+    check(len(matches) == 1, f"expected one result file V{number:02}")
+    if matches:
+        content = matches[0].read_text(encoding="utf-8")
+        check(not content.endswith("\n\n"), f"{matches[0].name}: extra blank line at EOF")
+        for field in ["判定:", "対象コミット", "未検証", "Phase 1", "期待結果と実測"]:
+            check(field in content, f"{matches[0].name}: missing {field}")
+check("CONDITIONAL GO" in read("docs/verification/phase-0/SUMMARY.md"), "missing Phase 1 decision")
+check((ROOT / "docs/adr/0012-phase-zero-evidence-and-gates.md").is_file(), "missing Phase 0 ADR")
 
 html = read("docs/ui/wireframes/index.html")
 screens = re.findall(r'<main id="([OMID]\d{2})"', html)
@@ -91,7 +107,7 @@ for target in re.findall(r'data-go="([OMID]\d{2})"', html):
     check(target in screens, f"unknown wireframe navigation target {target}")
 
 issues = read("docs/product/OPEN_ISSUES.md")
-for number in range(1, 36):
+for number in range(1, 41):
     check(f"| Q{number:02} |" in issues, f"missing Q{number:02}")
 verification = read("docs/verification/PHASE_0_PLAN.md")
 for prefix, count in [("V", 12), ("F", 6)]:
@@ -123,6 +139,6 @@ for forbidden in ["src-tauri", "Cargo.toml", "package.json"]:
 if ERRORS:
     print("FAIL\n" + "\n".join(ERRORS))
     sys.exit(1)
-print(f"PASS: {len(files)} Markdown files; 26 requirement/acceptance pairs; "
-      "26 screens/PNGs; 35 issues; 12 MVP probes/6 future investigations; "
-      "22 deliverables; 14 review findings/tests; links/tables/fences/copy/scope.")
+print(f"PASS: {len(files)} Markdown files; 31 requirement/acceptance pairs; "
+      "26 screens/PNGs; 40 issues; 12 probe plans/results; 6 future investigations; "
+      "19 review findings; C16-C35; links/tables/fences/copy/product scope.")

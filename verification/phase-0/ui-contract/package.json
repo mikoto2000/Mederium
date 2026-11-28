@@ -1,0 +1,9 @@
+{
+  "name": "mederium-phase0-ui-contract",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {"test": "node --test contract.test.mjs"},
+  "dependencies": {"react": "19.3.1", "react-dom": "19.3.1", "react-markdown": "10.1.0"}
+}

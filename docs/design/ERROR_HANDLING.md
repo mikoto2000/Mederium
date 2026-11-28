@@ -35,3 +35,5 @@ usage/価格照会は旧executionへ根拠付き追記、既精算の差分訂�
 不明課金を含む整合full archiveもPaused/復元確認待ちで取り込み、公開履歴と記憶を閲覧可能にする。未知実行を復元しただけで送信せず、会計解決/再認証/予算設定と明示再開まで開始を拒否する。同じ台帳originを重複計上/巻戻ししない。[EXPORT_FORMAT](EXPORT_FORMAT.md)が手順の正本。
 
 将来Webのtab/Worker消滅、storage容量喪失はnative同等の通知保証としない。同期の自動再開・ブラウザ復旧実装はMVPに追加しない。
+
+第2回レビュー補足: BudgetWaiting中も管理安全境界で補充/設定を反映し再評価するが、run_intent=falseやscope guardありでは自動再開しない。guardはPaused→Stopped→start/restart/接続テストでも存続する。非推論無課金照会と課金結果照会の扱いはSTATE_TRANSITIONSを正本とする。

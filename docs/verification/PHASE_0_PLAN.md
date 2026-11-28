@@ -1,6 +1,8 @@
 # Phase 0 技術検証計画
 
-状態: 計画のみ、2026-11-28。**技術試作・ひな形作成・実API・WASM buildは今回未実施**。P0開始は次の明示依頼後。目的はTauri MVPの実現性と依存境界を判定し、Webを実装することではない。
+実施結果: [Phase0索引](phase-0/README.md)、[総合報告](phase-0/SUMMARY.md)。全Vを評価しPARTIAL、内訳に実測PASS/未検証/DOCを記録。以下は計画の正本で、計画に列挙した全試験を実施済みという意味ではない。製品機能はADR0012のgateに従う。
+
+状態: 第2回レビュー修正後、2026-11-28の明示依頼でPhase 0を実施。製品ひな形/実装/WASM buildは対象外、有料APIは別許可なし。目的はTauri MVPの実現性と依存境界を判定し、Webを実装することではない。
 
 ## 実施条件と成果物
 
@@ -24,7 +26,7 @@ P0は製品と分離した単発/直列の最小LLM probeを計画する。製�
 
 製品DBや本実装へprobeを埋め込まず、専用一時領域で実行記録（実行ID、用途、想定/実usage/実費用、根拠、結果status、provider request IDの安全部分）を保存する。本文には架空のサンプルだけ、ログはallowlistでheader/秘密/生エラーを保存しない。実キーはリポジトリ/CI/fixture/世界/ZIPへ置かず、OS storeまたは短命メモリから取得、終了時に保管/メモリを破棄しprovider側でも失効する。失効不可は未完了と記録する。
 
-provider側の上限も設定可能なら併用し、実績と請求画面/照会の数値を照合する。遅延/未知費用は不明として記録して停止し、残枠を無条件再利用しない。probeの想定費用は実請求の厳密上限保証でない。許可/専用キーが得られなければmock/無課金localでV02を行い、有料互換性は未検証とする。今回の作業ではprobe作成/呼出し自体を行わない。
+provider側の上限も設定可能なら併用し、実績と請求画面/照会の数値を照合する。遅延/未知費用は不明として記録して停止し、残枠を無条件再利用しない。probeの想定費用は実請求の厳密上限保証でない。許可/専用キーが得られなければmock/無課金localでV02を行い、有料互換性は未検証とする。今回は隔離probeを作成/実行するが、有料API呼出しは別許可なしで行わない。
 
 製品の有料推論は従来どおりP1/P3の秘密/原子予約/部分精算/永続復旧基盤が完成してから。P0 probeの許可は製品稼働への許可に流用しない。
 
@@ -48,13 +50,13 @@ provider側の上限も設定可能なら併用し、実績と請求画面/照�
 - [IndexedDB仕様](https://www.w3.org/TR/IndexedDB/): record/index/transactionの候補。参照版はWorking Draftで、browser互換/容量を保証しない。
 - [Worker仕様](https://html.spec.whatwg.org/multipage/workers.html): UIとは独立した処理環境の候補。常時実行・sleep継続を保証しない。
 - [OpenRouter PKCE](https://openrouter.ai/docs/guides/overview/auth/oauth): ユーザーのAPIキー取得フローがある。Mederiumからの利用・認可/費用/秘密保持は未検証。
-- [Tauri capabilities](https://v2.tauri.app/security/capabilities/)、[Tauri E2E](https://v2.tauri.app/develop/tests/webdriver/)、[keyring-core](https://docs.rs/keyring-core/latest/keyring_core/): 機能/構成の候補を確認。native動作の実測は未実施。license調査は[DEPENDENCY_POLICY](../development/DEPENDENCY_POLICY.md)。
+- [Tauri capabilities](https://v2.tauri.app/security/capabilities/)、[Tauri E2E](https://v2.tauri.app/develop/tests/webdriver/)、[keyring-core](https://docs.rs/keyring-core/latest/keyring_core/): 機能/構成の候補を確認。後続のWindows部分実測は[結果索引](phase-0/README.md)、license調査は[DEPENDENCY_POLICY](../development/DEPENDENCY_POLICY.md)。
 
 ## P0完了判定
 
 V01〜V12それぞれに合否/未実施理由/後続phaseのblocking有無を記録し、Q03/05/08/14/15/17/23〜30へ反映する。秘密/予約/復旧/最小権限に重大な不成立があればP1着手を保留し、代替案と必要仕様変更をレビューする。有料/将来Webの未実施だけを失敗扱いしないが、未検証として残す。PR/レビュー/CI/merge後検査と清掃は[実装計画](../development/IMPLEMENTATION_PLAN.md)に従う。
 
-## 外部レビュー追加検証（P0開始後、今回未実施）
+## 外部レビュー追加検証（実施範囲・未実施は結果記録を参照）
 
 | ID | 対象・方法 | 合格 / Phase 1移行阻害 |
 |---|---|---|
@@ -63,3 +65,5 @@ V01〜V12それぞれに合否/未実施理由/後続phaseのblocking有無を�
 | V12 | H-05/M-02/M-04/M-05: 回数のみ/usageのみ/価格遅延の部分精算、対象別pending FIFO/失敗依存、Unknown full復元、独立Markdown/revision/hash | 台帳非巻戻し、閲覧復元と開始guard、二重精算/保留重複なし、full改変拒否と定義新規取込の分離。データ損失/課金迂回はblocking |
 
 有料互換性未検証でも、無課金local/mock経路と安全境界が成立すればP1のnative基盤へ進める。未確認のproviderを製品対応済みにせず、そのprovider有料利用のgateを閉じる。検証未実施OS/低速モデルの値も成功扱いしない。具体的な結果と残件をレビューしてphase移行を判断する。
+
+H-08管理境界/run_intent、H-09全経路guard、M-08債務A/B/C、M-09ゼロ枠、M-10profile選択をV03/V05/V09/V12へ追加。設計修正を先にcommitしてからprobe開始。

@@ -1,5 +1,13 @@
 # 基本設計: テスト計画
 
+## Phase 0 実測の扱い
+
+[結果索引](../verification/phase-0/README.md)の18 Python/4 native/1 boundary/2 SSRとWebView12項目は隔離probeの実測。C16〜34の製品統合合格ではない。テストIDを維持し、各phaseで製品のRed→Green→Refactorを行う。実sleep/電源断/全provider/他OSは未検証、通常CIは有料APIを呼ばない。
+
+| ID | 要件/受入 | 追加テスト |
+|---|---|---|
+| C35 | NFR01/R09 AC14/09 | G1〜G6の解放判定、製品bridge不存在、Linux依存問題の解消根拠、未確認経路の無効化。probe成功だけで製品featureを解放しない |
+
 状態: レビュー用提案。通常回帰は課金APIへのネットワークを遮断する。今回実施するのは文書整合検査であり、以下のアプリテストは未実施。
 
 ## 層と実行方針
@@ -83,3 +91,15 @@ Phase 0の方法/合否/安全ゲートは[専用計画](../verification/PHASE_0
 | C29 | M-07 | R02/R08 | AC17 | connect/headers待ち/body idle/totalをfakeで分離、180/600秒超の低速local/長文/並列、timer調整/取消/終了待ちと打切り、未確定口座hold維持/turn重複0 |
 
 C16/18/29はT04/T07/T09、C19/22はT02/T03/T05、C20/21/28はT01/T02/T03、C23はT05、C24/25はT02/T03/T06、C26/27はT03/T06/T08へ割当。C17は計画/承認ゲート検査、P0実API試験と通常CIを分ける。製品UIの実動作合格を文書検査で主張しない。
+
+## 第2回レビューのテストリスト
+
+| ケース | 振舞い |
+|---|---|
+| C30 | BudgetWaiting/turn間の管理安全境界でFIFOと対象revisionを適用し、run_intent/guard条件付きで再評価、架空turnなし/人間pause後自動再開なし |
+| C31 | 永続scope guardが全state/restart/全推論入口で強制され、stop/start/接続test/新ID要約で迂回せず、無料非推論照会/閲覧だけ許可 |
+| C32 | 債務ケースA/B/Cで吸収済みを再控除せず未吸収だけcarry、訂正は未吸収優先・吸収済み差分だけ現在還元、請求総額と二重計上なし |
+| C33 | VerifiedNoCharge/金銭cap0/予約0は本人活動余力で実行可、有料/料金不明/本人予算0/負残高/guardは拒否 |
+| C34 | 出典/日時/検証区分/revision付き同梱profile選択で既知能力を補完し、不足だけ手動入力、古い価格と未検証を区別し過去実績不変 |
+
+Phase0はverification/phase-0の隔離テストでRed→Greenを確認し、製品の受け入れ試験と区別する。
