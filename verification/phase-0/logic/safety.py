@@ -4,6 +4,20 @@ import io
 import sqlite3
 import zipfile
 
+def commit_head(db, attempt, expected_revision):
+    with db:
+        body=db.execute('SELECT body FROM staging WHERE attempt=?',(attempt,)).fetchone()
+        if not body or not body[0]: return False
+        result=db.execute('UPDATE memory SET head=?,revision=revision+1 '
+                          'WHERE id=1 AND revision=? AND selected_attempt=?',
+                          (body[0],expected_revision,attempt))
+        return result.rowcount==1
+
+def next_stage(before_bytes, after_bytes, depth, calls):
+    if depth>=16 or calls>=128: return 'stop-limit'
+    if after_bytes>=before_bytes: return 'stop-no-progress'
+    return 'continue'
+
 def reserve(db, op, amounts):
     try:
         with db:
