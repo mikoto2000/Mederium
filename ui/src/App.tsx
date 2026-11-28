@@ -1,0 +1,604 @@
+import { useEffect, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import type {
+  ApplicationService,
+  Snapshot,
+  World,
+  Place,
+  Agent,
+  Connection,
+  Profile,
+} from "./application.js";
+
+type Tab = "観察" | "世界と場" | "住人" | "接続先";
+const messages: Record<string, string> = {
+  Conflict: "ほかの変更と競合しました。最新の設定を読み込み直してください。",
+  InvalidInput: "入力内容を確認してください。",
+  GateClosed: "安全性の検証が完了するまで、この機能は利用できません。",
+  Storage: "保存できませんでした。保存先を確認してください。",
+};
+const text = (data: FormData, key: string) => String(data.get(key) ?? "");
+const number = (data: FormData, key: string) => Number(text(data, key));
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+function Editor({
+  title,
+  busy,
+  onSave,
+  children,
+}: {
+  title: string;
+  busy: boolean;
+  onSave: (data: FormData) => void;
+  children: ReactNode;
+}) {
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    onSave(new FormData(e.currentTarget));
+  }
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>{title}</h2>
+      <fieldset disabled={busy}>
+        {children}
+        <button className="primary" type="submit">
+          保存する
+        </button>
+      </fieldset>
+    </form>
+  );
+}
+export function App({
+  service,
+  initialSnapshot,
+}: {
+  service: ApplicationService;
+  initialSnapshot?: Snapshot;
+}) {
+  const [snapshot, setSnapshot] = useState(initialSnapshot);
+  const [tab, setTab] = useState<Tab>("観察");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  async function refresh() {
+    try {
+      setSnapshot(await service.snapshot());
+    } catch {
+      setError(
+        "デスクトップ版から起動してください。設定を読み込めませんでした。",
+      );
+    }
+  }
+  useEffect(() => {
+    if (!initialSnapshot) void refresh();
+  }, []);
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+      setSnapshot(await service.snapshot());
+      setNotice("保存しました。");
+    } catch (e) {
+      setError(
+        typeof e === "string" && messages[e]
+          ? messages[e]
+          : "操作に失敗しました。デスクトップ版の起動と保存先を確認してください。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const catalog = snapshot?.catalog;
+  const world = catalog?.world;
+  return (
+    <div className="layout">
+      <header>
+        <div className="brand">
+          Mederium <span>開発版 · Phase 1</span>
+        </div>
+        <p>壁になって推しを愛でる。</p>
+      </header>
+      <nav aria-label="メインナビゲーション">
+        {(["観察", "世界と場", "住人", "接続先"] as Tab[]).map((t) => (
+          <button
+            key={t}
+            aria-current={tab === t ? "page" : undefined}
+            onClick={() => setTab(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </nav>
+      <main>
+        <div className="safety">
+          <strong>実LLM・APIキー保管は未解放</strong>
+          <span>
+            設定の保存で推論は始まりません。会話の観察機能は次の段階で追加します。
+          </span>
+        </div>
+        {error && (
+          <div role="alert" className="error">
+            {error}
+            <button
+              onClick={() => {
+                setError("");
+                void refresh();
+              }}
+            >
+              読み込み直す
+            </button>
+          </div>
+        )}
+        {notice && <p role="status">{notice}</p>}
+        {!snapshot ? (
+          <p>設定を読み込んでいます…</p>
+        ) : (
+          <>
+            {!world && (
+              <section className="welcome card">
+                <div className="eyebrow">はじめての Mederium</div>
+                <h1>推したちの日常を、ここから。</h1>
+                <p>
+                  世界・場・3人の人格をサンプルから用意できます。自分で世界と人格を登録することもできます。
+                </p>
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => void run(() => service.loadSamples())}
+                >
+                  サンプルの世界・場・3人を読み込む
+                </button>
+                <button onClick={() => setTab("世界と場")}>
+                  自分で世界を作る
+                </button>
+              </section>
+            )}
+            {tab === "観察" && (
+              <section className="observation">
+                <div className="eyebrow">O01 · 場の観察</div>
+                <h1>
+                  {catalog?.place?.name ??
+                    world?.name ??
+                    "まだ、誰もいない場所。"}
+                </h1>
+                <p>
+                  {snapshot.lifecycle === "Stopped" ? "停止中" : "一時停止中"} ·
+                  自動再開なし
+                </p>
+                <div className="empty">
+                  <span>◌</span>
+                  <h2>日常の準備をしましょう。</h2>
+                  <p>世界と人格、利用したい接続先を設定できます。</p>
+                  <p>この段階では会話は生成されません。</p>
+                </div>
+                <aside className="residents">
+                  {catalog?.agents.map((a) => (
+                    <article key={a.id}>
+                      <strong>{a.name}</strong>
+                      <span>未参加</span>
+                    </article>
+                  ))}
+                </aside>
+              </section>
+            )}
+            {tab === "世界と場" && (
+              <div className="two-columns">
+                <WorldEditor
+                  key={world?.revision ?? 0}
+                  value={world ?? undefined}
+                  busy={busy}
+                  save={(v) => void run(() => service.saveWorld(v))}
+                />
+                {world && (
+                  <PlaceEditor
+                    key={catalog?.place?.revision ?? 0}
+                    worldId={world.id}
+                    value={catalog?.place ?? undefined}
+                    busy={busy}
+                    save={(v) => void run(() => service.savePlace(v))}
+                  />
+                )}
+              </div>
+            )}
+            {tab === "住人" && (
+              <section>
+                <div className="eyebrow">M03 / M04 · 人格の管理</div>
+                <h1>この世界の住人</h1>
+                {!world ? (
+                  <p>最初に世界を作ってください。</p>
+                ) : (
+                  <>
+                    <div className="two-columns">
+                      {catalog?.agents.map((a) => (
+                        <AgentEditor
+                          key={a.id + ":" + a.revision}
+                          value={a}
+                          worldId={world.id}
+                          profiles={catalog.profiles}
+                          busy={busy}
+                          save={(v) => void run(() => service.saveAgent(v))}
+                        />
+                      ))}
+                    </div>
+                    <details>
+                      <summary>新しい住人を登録する</summary>
+                      <AgentEditor
+                        key={catalog?.agents.length ?? 0}
+                        worldId={world.id}
+                        profiles={catalog?.profiles ?? []}
+                        busy={busy}
+                        save={(v) => void run(() => service.saveAgent(v))}
+                      />
+                    </details>
+                  </>
+                )}
+              </section>
+            )}
+            {tab === "接続先" && (
+              <section>
+                <div className="eyebrow">M05 / M06 · 接続とモデル</div>
+                <h1>LLM の接続先</h1>
+                <p>
+                  登録した接続先への通信はまだ行いません。対応モデルと送信経路は検証後に解放します。
+                </p>
+                <div className="two-columns">
+                  {catalog?.connections.map((c) => (
+                    <ConnectionEditor
+                      key={c.id + ":" + c.revision}
+                      value={c}
+                      busy={busy}
+                      save={(v) => void run(() => service.saveConnection(v))}
+                    />
+                  ))}
+                </div>
+                <details>
+                  <summary>接続先を登録する</summary>
+                  <ConnectionEditor
+                    key={catalog?.connections.length ?? 0}
+                    busy={busy}
+                    save={(v) => void run(() => service.saveConnection(v))}
+                  />
+                </details>
+                <h2>モデルプロファイル</h2>
+                <p>
+                  能力と確認元を記録します。未検証のモデルは利用可能にはなりません。
+                </p>
+                <div className="two-columns">
+                  {catalog?.profiles.map((p) => (
+                    <ProfileEditor
+                      key={p.id + ":" + p.revision}
+                      value={p}
+                      connections={catalog.connections}
+                      busy={busy}
+                      save={(v) => void run(() => service.saveProfile(v))}
+                    />
+                  ))}
+                </div>
+                {!!catalog?.connections.length && (
+                  <details>
+                    <summary>モデルを登録する</summary>
+                    <ProfileEditor
+                      key={catalog.profiles.length}
+                      connections={catalog.connections}
+                      busy={busy}
+                      save={(v) => void run(() => service.saveProfile(v))}
+                    />
+                  </details>
+                )}
+              </section>
+            )}
+          </>
+        )}
+      </main>
+      <footer>ローカル保存 · 利用者の明示的な開始まで推論なし</footer>
+    </div>
+  );
+}
+function WorldEditor({
+  value,
+  busy,
+  save,
+}: {
+  value?: World;
+  busy: boolean;
+  save: (v: World) => void;
+}) {
+  return (
+    <Editor
+      title="M01 · 世界"
+      busy={busy}
+      onSave={(d) =>
+        save({
+          id: value?.id ?? "",
+          revision: value?.revision ?? 0,
+          name: text(d, "name"),
+          markdown: text(d, "markdown"),
+          intervalSeconds: number(d, "interval"),
+          memoryTurns: number(d, "memory"),
+          compressionPercent: number(d, "ratio"),
+        })
+      }
+    >
+      <Field label="世界の名前">
+        <input
+          name="name"
+          defaultValue={value?.name}
+          required
+          maxLength={100}
+        />
+      </Field>
+      <Field label="WORLD.md">
+        <textarea name="markdown" rows={10} defaultValue={value?.markdown} />
+      </Field>
+      <details>
+        <summary>進行と記憶の設定</summary>
+        <Field label="ターン間隔（秒）">
+          <input
+            name="interval"
+            type="number"
+            min="1"
+            max="86400"
+            required
+            defaultValue={value?.intervalSeconds ?? 180}
+          />
+        </Field>
+        <Field label="最大記憶ターン数">
+          <input
+            name="memory"
+            type="number"
+            min="1"
+            required
+            defaultValue={value?.memoryTurns ?? 100}
+          />
+        </Field>
+        <Field label="記憶圧縮割合（%）">
+          <input
+            name="ratio"
+            type="number"
+            min="1"
+            max="100"
+            required
+            defaultValue={value?.compressionPercent ?? 20}
+          />
+        </Field>
+      </details>
+    </Editor>
+  );
+}
+function PlaceEditor({
+  value,
+  worldId,
+  busy,
+  save,
+}: {
+  value?: Place;
+  worldId: string;
+  busy: boolean;
+  save: (v: Place) => void;
+}) {
+  return (
+    <Editor
+      title="M02 · 場"
+      busy={busy}
+      onSave={(d) =>
+        save({
+          id: value?.id ?? "",
+          worldId,
+          revision: value?.revision ?? 0,
+          name: text(d, "name"),
+          markdown: text(d, "markdown"),
+        })
+      }
+    >
+      <Field label="場の名前">
+        <input
+          name="name"
+          required
+          maxLength={100}
+          defaultValue={value?.name}
+        />
+      </Field>
+      <Field label="PLACE.md">
+        <textarea name="markdown" rows={10} defaultValue={value?.markdown} />
+      </Field>
+    </Editor>
+  );
+}
+function AgentEditor({
+  value,
+  worldId,
+  profiles,
+  busy,
+  save,
+}: {
+  value?: Agent;
+  worldId: string;
+  profiles: Profile[];
+  busy: boolean;
+  save: (v: Agent) => void;
+}) {
+  return (
+    <Editor
+      title={value?.name ?? "新しい住人"}
+      busy={busy}
+      onSave={(d) =>
+        save({
+          id: value?.id ?? "",
+          worldId,
+          revision: value?.revision ?? 0,
+          name: text(d, "name"),
+          markdown: text(d, "markdown"),
+          modelProfileId: text(d, "profile") || null,
+        })
+      }
+    >
+      <Field label="名前">
+        <input
+          name="name"
+          required
+          maxLength={100}
+          defaultValue={value?.name}
+        />
+      </Field>
+      <Field label="SOUL.md">
+        <textarea name="markdown" rows={8} defaultValue={value?.markdown} />
+      </Field>
+      <Field label="利用モデル">
+        <select name="profile" defaultValue={value?.modelProfileId ?? ""}>
+          <option value="">未設定</option>
+          {profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.modelId}（{p.verification}）
+            </option>
+          ))}
+        </select>
+      </Field>
+    </Editor>
+  );
+}
+function ConnectionEditor({
+  value,
+  busy,
+  save,
+}: {
+  value?: Connection;
+  busy: boolean;
+  save: (v: Connection) => void;
+}) {
+  return (
+    <Editor
+      title={value?.name ?? "新しい接続先"}
+      busy={busy}
+      onSave={(d) =>
+        save({
+          id: value?.id ?? "",
+          revision: value?.revision ?? 0,
+          name: text(d, "name"),
+          url: text(d, "url"),
+          authMode: text(d, "auth"),
+        })
+      }
+    >
+      <Field label="接続先の名前">
+        <input
+          name="name"
+          required
+          maxLength={100}
+          defaultValue={value?.name}
+        />
+      </Field>
+      <Field label="API ベース URL">
+        <input
+          name="url"
+          type="url"
+          required
+          placeholder="https://example.com/v1"
+          defaultValue={value?.url}
+        />
+      </Field>
+      <Field label="認証方式">
+        <select name="auth" defaultValue={value?.authMode ?? "none"}>
+          <option value="none">認証なし</option>
+          <option value="bearer">API キー（保管は未解放）</option>
+        </select>
+      </Field>
+      <p className="hint">
+        HTTP 接続の登録は送信許可ではありません。API キーは URL
+        に含めないでください。
+      </p>
+    </Editor>
+  );
+}
+function ProfileEditor({
+  value,
+  connections,
+  busy,
+  save,
+}: {
+  value?: Profile;
+  connections: Connection[];
+  busy: boolean;
+  save: (v: Profile) => void;
+}) {
+  return (
+    <Editor
+      title={value?.modelId ?? "新しいモデル"}
+      busy={busy}
+      onSave={(d) =>
+        save({
+          id: value?.id ?? "",
+          revision: value?.revision ?? 0,
+          connectionId: text(d, "connection"),
+          modelId: text(d, "model"),
+          contextLimit: number(d, "context"),
+          maxOutput: number(d, "output"),
+          billingClass: text(d, "billing"),
+          verification: "Manual",
+          source: text(d, "source"),
+          confirmedAt: new Date().toISOString(),
+        })
+      }
+    >
+      <Field label="接続先">
+        <select
+          name="connection"
+          defaultValue={value?.connectionId ?? connections[0]?.id}
+          disabled={!!value}
+        >
+          {connections.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        {value && (
+          <input type="hidden" name="connection" value={value.connectionId} />
+        )}
+      </Field>
+      <Field label="モデル ID">
+        <input name="model" required defaultValue={value?.modelId} />
+      </Field>
+      <Field label="課金特性">
+        <select name="billing" defaultValue={value?.billingClass ?? "Unknown"}>
+          <option value="Unknown">料金不明</option>
+          <option value="Paid">有料（未解放）</option>
+          <option value="VerifiedNoCharge">自己管理・無課金を確認済み</option>
+        </select>
+      </Field>
+      <details open={!value}>
+        <summary>能力と確認元</summary>
+        <Field label="コンテキスト上限（token）">
+          <input
+            name="context"
+            type="number"
+            required
+            min="1"
+            defaultValue={value?.contextLimit}
+          />
+        </Field>
+        <Field label="最大出力（token）">
+          <input
+            name="output"
+            type="number"
+            required
+            min="1"
+            defaultValue={value?.maxOutput}
+          />
+        </Field>
+        <Field label="確認元・無課金の根拠">
+          <textarea name="source" required defaultValue={value?.source} />
+        </Field>
+        <p>手動設定。実 LLM の互換性は未検証です。</p>
+      </details>
+    </Editor>
+  );
+}

@@ -15,3 +15,5 @@
 
 - 外部レビュー修正の正本は docs/quality/reviews/2026-11-28-basic-design-review.md。P0の隔離probeと製品の有料利用gateを区別し、実APIはどちらも別途明示許可が必要。設計修正のみの依頼ではprobeを実行しない。後続の2026-11-28依頼でPhase 0の隔離probe/テストは許可、製品ひな形/本実装・有料API包括利用は未許可。
 - 同一execution IDの自動再送を禁止し、承認付き新ID/新予約の復旧と区別する。通信/結果/usageと口座別精算を分離し、Unknown保持や元記憶保全を迂回しない。
+
+- 2026-11-28の後続依頼 [ALPHA_TASK](docs/development/ALPHA_TASK.md) によりPhase 1〜4の製品実装は許可された。上記の過去の未許可範囲をこの依頼内では置換する。実LLM/有料API利用許可は別であり未取得。G1〜G6の未達経路を解放しない。

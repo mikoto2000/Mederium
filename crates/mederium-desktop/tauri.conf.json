@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mederium",
+  "version": "0.1.0",
+  "identifier": "dev.mederium.desktop",
+  "build": {
+    "frontendDist": "../../dist",
+    "devUrl": "http://127.0.0.1:1426",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mederium — 壁になって推しを愛でる。",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 860,
+        "minHeight": 620,
+        "devtools": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+      "capabilities": [
+        {
+          "identifier": "main",
+          "windows": ["main"],
+          "permissions": [
+            "allow-snapshot",
+            "allow-save-world",
+            "allow-save-place",
+            "allow-save-agent",
+            "allow-save-connection",
+            "allow-save-profile",
+            "allow-load-samples",
+            "allow-set-credential",
+            "allow-delete-credential"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": { "active": false }
+}

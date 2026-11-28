@@ -1,6 +1,26 @@
 # フェーズ別実装計画
 
-状態: 2026-11-28の後続依頼でPhase0隔離検証を実施。[総合報告](../verification/phase-0/SUMMARY.md)はCONDITIONAL GO、Phase1製品実装は未開始・別依頼後。関連全R/AC、対応は [REQUIREMENTS_TRACEABILITY](../quality/REQUIREMENTS_TRACEABILITY.md)。
+状態: 2026-11-28のPhase 1〜4依頼により製品実装を開始する。[総合報告](../verification/phase-0/SUMMARY.md)のCONDITIONAL GOとG1〜G6は維持する。実API利用の包括許可はない。関連全R/AC、対応は [REQUIREMENTS_TRACEABILITY](../quality/REQUIREMENTS_TRACEABILITY.md)。
+
+## 利用者のマイルストーン（今回の承認範囲）
+
+| Phase | 主要成果物 | 利用者ができること |
+|---|---|---|
+| 0 | 隔離技術検証 | 技術的実現可能性の部分確認 |
+| 1 | 製品基盤 | Windows起動、世界・場・人格・接続先・モデル設定と保存 |
+| 2 | ターン制御・最小O01 | モックと明示した自律会話の観察・テーマ投入・停止 |
+| 3 | 会計・通信・最小観察UI | Playable Alpha。許可・安全ゲートを満たした実LLMで観察 |
+| 4 | 個別記憶・圧縮・最小O04 | Memory Alpha。主観的な記憶と継続する日常の観察 |
+| 5 | 全体UI・データ管理 | 日常利用可能なBeta |
+| 6 | 品質保証・配布 | 一般公開可能な製品 |
+
+各phaseでUI→ApplicationService→native→domain→SQLiteの動く最小経路を作る。P3はM01〜M07/I01/I02/O01/D01〜04/D10の必要部分、P4はO04と必要なO03を前倒しする。全26画面、ZIP、検索、詳細意匠はP5に残す。画面ID/既存R・AC・Cは削除・再採番しない。
+
+P2は本人が在席中に経験した直近の公開イベントを有限範囲で読み出す。P4の累積記憶を世界全体の要約で代用しない。全履歴、他者SOUL・内面・管理情報はLLMへ渡さない。
+
+第3回レビューはM-11をP5へ引継ぎ（probeのvalidate_zipを製品に転用しない）、M-12をP1/P3の同一transaction内の口座・予約・revision・差分更新、M-13をP4のモデル別token計測、M-14をP4のfloor端数処理で対応する。記録は[第3回対応](../quality/reviews/2026-11-28-third-review.md)。
+
+実装・自動テスト・実接続検証・人間の体験評価を別に判定する。実接続先の候補URLは利用許可ではない。自動テストはFake/loopbackのみ。有料API、許可未確認local、Linux nativeは未解放を維持する。
 
 ## Phase 0 後の実装ゲート
 

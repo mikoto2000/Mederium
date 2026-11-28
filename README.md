@@ -4,7 +4,7 @@
 
 マルチエージェント・テキスト箱庭シミュレーター。愛でる（Mederu）と Terrarium を組み合わせた名称。
 
-このリポジトリは開発準備段階です。製品用 Tauri v2 のひな形・本実装はまだありません。Phase 0 の隔離検証は verification/phase-0 に配置し、[結果と制限](docs/verification/phase-0/SUMMARY.md)を記録しています。Phase 1 は条件付き移行可能と判定し、今回は開始していません。
+Phase 1 のWindows製品基盤を実装中です。Tauri v2 / Rust / React / TypeScript / SQLite の設定経路を構築し、実LLM推論・実キー保管・自動連続実行は安全ゲート達成まで未解放です。まだPlayable Alphaではありません。[現在の検証と残件](docs/verification/phase-1/RUN_RESULTS.md)、[Phase 1〜4の依頼](docs/development/ALPHA_TASK.md)を参照してください。Phase 0 の隔離検証は verification/phase-0 に分離したまま維持し、[結果と制限](docs/verification/phase-0/SUMMARY.md)を製品の合格と混同しません。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)
@@ -12,7 +12,21 @@
 - [UI モック](docs/ui/wireframes/index.html)（ローカルブラウザで開く）
 - [MIT License](LICENSE)
 
-Codex にはまず AGENTS.md と基本設計依頼を読ませ、設計をレビューしてから実装を開始してください。実行には利用者自身の LLM 接続先が必要になる予定です。運営者のサーバー・認証・決済は設けません。
+Codex にはまず AGENTS.md と基本設計依頼、現在の実装依頼を読ませてください。実LLMの利用には利用者自身の接続先と送信許可が必要です。運営者のサーバー・認証・決済は設けません。
+
+## Windows開発版の準備
+
+Node.js 24、Rust 1.99.1、MSVC C++ build tools、WebView2が必要です。リポジトリ直下で以下を実行します。
+
+```powershell
+npm ci --ignore-scripts
+npm run build
+cargo run -p mederium-desktop --features desktop-shell,custom-protocol --locked
+```
+
+`custom-protocol`はbuild済み画面を埋め込み、別プロジェクトの開発serverへ接続しません。画面からサンプル世界・場・3人格の作成、各定義と接続先/モデルの登録・編集ができます。接続先登録は通信許可ではなく、人格のモデル選択だけでも推論は始まりません。SQLiteはOSのアプリデータディレクトリへ保存し、再起動時に自動実行しません。
+
+通常回帰は `cargo test --workspace --locked`、`npm test`、`python scripts/check_product.py`、`python scripts/check_docs.py`。実LLMの隔離probeは通常テストから呼びません。macOSは未検証、Linux nativeは既知依存問題の解消まで無効です。一般公開用installerはまだ作成しません。
 
 MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です。サンプルの世界・場・住人を選んで始められる設計とし、すべての Markdown を手書きする必要はありません。
 

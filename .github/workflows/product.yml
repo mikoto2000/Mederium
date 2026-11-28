@@ -1,0 +1,39 @@
+name: Product Foundation
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows-foundation:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6, MIT
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+      - name: Format
+        run: cargo +1.99.1 fmt --all -- --check
+      - name: Deterministic product tests (no real LLM)
+        run: cargo +1.99.1 test --workspace --locked
+      - name: Frontend dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts --registry https://registry.npmjs.org
+      - name: Service and UI tests
+        run: npm test
+      - name: UI format
+        run: npm run format:check
+      - name: Frontend production build
+        run: npm run build
+      - name: Actual product command registry with mock runtime
+        run: cargo +1.99.1 test -p mederium-desktop --lib --features desktop-shell,custom-protocol,tauri/test --locked
+      - name: Windows Tauri compilation
+        run: cargo +1.99.1 build -p mederium-desktop --features desktop-shell,custom-protocol --locked
+      - name: Product boundaries and permissions
+        run: python scripts/check_product.py
+      - name: Documentation
+        run: python scripts/check_docs.py
+      - name: Offline isolated probe safety
+        run: python -m unittest discover -s verification/phase-0/supplemental -v

@@ -1,5 +1,15 @@
 # 要件・受け入れ基準の追跡
 
+## Alpha追加追跡
+
+| 要件 | AC | 対象 | 試験 | 実測 |
+|---|---|---|---|---|
+| R11 | AC32 | P2のmock観察最小UI | T02/03/06/09 | 各phaseのverificationで判定 |
+| R08 | AC33 | P3のPlayable Alpha | T02〜07/09、C36 | 実装と実接続を分離 |
+| R06 | AC34 | P4のMemory Alpha | T01〜06/09、C37/38 | 人間による体験評価は別 |
+
+M-11はP5/C27、M-12はP1/3/C36、M-13/14はP4/C37/38へ割当。過去の「未実施」は設計時点の記録であり、後続の実測を上書きしない。
+
 状態: 2026-11-28 設計対応。R01〜R13/AC01〜AC13は維持し、NFR01/NFR02とAC14/AC15を追加。全行のテスト実績は未実施。試験IDは [TEST_PLAN](TEST_PLAN.md)、Pは [IMPLEMENTATION_PLAN](../development/IMPLEMENTATION_PLAN.md)。
 
 | 要件 | AC | 主な根拠 | 設計 | 検証 | フェーズ |
