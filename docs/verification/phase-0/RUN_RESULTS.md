@@ -31,3 +31,5 @@ WebView終了時にclass unregister警告1412が出た。securityの自己検査
 記憶triggerの定数比較も実際のprobe関数へ置換。99/100turn、20%選択、100未満のtoken超過、固定部分過大を入力して判定を確認。Red1失敗→Green。例示値の算術比較だけを判定ロジックの検証に数えない。
 
 PR #3マージ後の正本照合でschedulerの期待値誤りを検出。正本はmax(前開始+間隔,前完了)であり、完了後にさらに180秒待つ仕様ではない。後続PRでhelperと期待値を訂正。Redでは旧780が期待600に失敗、Greenでは600秒推論なら600で次開始・100秒推論なら180で開始を確認。全18件PASS、確定R02/AC02/既存設計は変更なし。
+
+同じ照合でH-08の旧表も修正。管理適用のcommitと公開/経験のcommitを同一視せず、EVENT_CATALOGのThemeIntroduced/AgentJoined/Leftはpublication_pending消費時の原子性と明記。ARCHITECTURE/UIの「次境界」も管理安全境界と明示し、予算待ちで即時適用する確定済み対応へ揃えた。

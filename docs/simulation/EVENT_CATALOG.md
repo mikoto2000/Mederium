@@ -6,8 +6,8 @@ M-08補足: `DebtIssued/Assigned/Absorbed/Reversed/Refunded`はManagementの追�
 
 | イベント | 公開範囲 | 発生条件 |
 |---|---|---|
-| ThemeIntroduced | PLACE | テーマをターン境界で反映 |
-| AgentJoined / AgentLeft | PLACE | 参加変更確定 |
+| ThemeIntroduced | PLACE | 管理で受理・適用したテーマを次実turnで公開 |
+| AgentJoined / AgentLeft | PLACE | 管理で確定した参加変更を次実turnで公開 |
 | UtterancePublished | PLACE | 完成発話の確定 |
 | SilenceRecorded | PLACE | 発話なしのターン（失敗と区別） |
 | ActivitySkipped | 管理/観察者 | 参加抽選不参加・予算不足 |
@@ -25,8 +25,8 @@ M-08補足: `DebtIssued/Assigned/Absorbed/Reversed/Refunded`はManagementの追�
 
 | type | payload 必須フィールド（共通ID以外） | 制約/原子性 |
 |---|---|---|
-| ThemeIntroduced | commandId, text | pending適用と経験追加を同commit |
-| AgentJoined / AgentLeft | membershipId, displayName | 所属変更と同commit。境界参加集合に配る |
+| ThemeIntroduced | commandId, text | publication_pending消費・公開・経験追加を同commit。管理適用済み設定は再変更しない |
+| AgentJoined / AgentLeft | membershipId, displayName | publication_pending消費・公開・境界参加集合への経験配布を同commit。所属設定は管理安全境界で適用済み |
 | UtterancePublished | speakerId, displayName, text, executionId | turnごと一意、完成検証後だけ公開 |
 | SilenceRecorded | cause=NoParticipation/NoPositiveIntent | 正常沈黙。失敗原因・他者内面を公開しない |
 | ActivitySkipped | cause=ParticipationLottery/Budget/Memory/Connection | Management、観察者の本人別表示のみ。LLM入力不可 |

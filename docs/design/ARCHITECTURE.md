@@ -56,7 +56,7 @@ engineはコマンド/外部結果から状態と次の効果（LoadSnapshot/Res
 
 予算・記憶・公開範囲の不変条件はdomainが計画/検証し、Storeが同一revision条件で原子的に永続化する。nativeのSQL設計だけにルールを隠さない。
 
-一つの actor がターンと管理キューを直列化する。推論タスクは制限付き並列、結果は AGENT ID 順に集約し、応答到着順で抽選しない。境界で設定 revision、参加者、公開イベント上限 sequence を固定する。途中編集・テーマは次境界まで pending。停止要求は別の制御経路で actor に伝え、新規送信を止める。
+一つの actor がターンと管理キューを直列化する。推論タスクは制限付き並列、結果は AGENT ID 順に集約し、応答到着順で抽選しない。実turn開始で設定 revision、参加者、公開イベント上限 sequence を固定する。途中編集・テーマは管理安全境界まで pending、Stopped/Paused/BudgetWaitingでは即時適用できる。公開内容はpublication_pendingへ分けて次実turnで経験化し、管理適用だけのturnを作らない。停止要求は別の制御経路で actor に伝え、新規送信を止める。
 
 参加抽選の E は要約精算後・判断前。発話重みの E は全判断精算後のスナップショットで計算する案。候補の発話費用を読み取り評価し、当選者だけ原子的に予約する。予算period/対象口座/price/見積りrevisionを条件として当選者だけ原子予約し、正当なrevision変化はStaleBudgetSnapshot、同条件で不可能ならInvariantViolation、保存失敗はStorageFatalとする。再抽選しない。乱数消費順は参加者 ID 順、参加ごと1回、正重み候補があれば発話抽選1回。重みは整数/有理数で計算し境界の丸めを固定する。
 
