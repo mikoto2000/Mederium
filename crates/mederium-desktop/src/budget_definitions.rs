@@ -217,6 +217,12 @@ impl SqliteStore {
             .await
             .map_err(storage)?;
         }
+        sqlx::query("INSERT INTO budget_period_calendars VALUES(?,1,?)")
+            .bind(&definition.id)
+            .bind(&definition.timezone)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
         Self::account_snapshot_in(tx, &definition.id).await
     }
 

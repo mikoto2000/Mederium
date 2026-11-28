@@ -38,12 +38,14 @@ function submit(e: FormEvent<HTMLFormElement>, save: (d: FormData) => void) {
 function ActivityEditor({
   agent,
   value,
+  timezone,
   busy,
   onSave,
   onGrant,
 }: {
   agent: Pick<Agent, "id" | "name">;
   value?: ActivityBudget;
+  timezone: string | null;
   busy: boolean;
   onSave: Props["onActivity"];
   onGrant: Props["onGrant"];
@@ -55,6 +57,7 @@ function ActivityEditor({
       <form
         onSubmit={(e) =>
           submit(e, (d) => {
+            if (!timezone) return;
             const fresh = d.has("newAccount");
             onSave({
               id: agent.id,
@@ -62,14 +65,14 @@ function ActivityEditor({
               unit: text(d, "unit"),
               refill: text(d, "refill"),
               capacity: text(d, "capacity"),
-              timezone: value?.timezone ?? text(d, "timezone"),
+              timezone,
               newAccount: fresh,
               revision: value?.revision ?? 0,
             });
           })
         }
       >
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy || !timezone}>
           <Field label="方式">
             <select name="unit" defaultValue={value?.unit ?? "requests"}>
               <option value="requests">回数</option>
@@ -92,14 +95,10 @@ function ActivityEditor({
               <option value="monthly">月次</option>
             </select>
           </Field>
-          <Field label="予算のタイムゾーン">
-            <input
-              name="timezone"
-              defaultValue={value?.timezone ?? "Asia/Tokyo"}
-              disabled={!!value}
-              required
-            />
-          </Field>
+          <p>
+            補充の共通タイムゾーン：
+            {timezone ?? "先に全体予算で設定してください。"}
+          </p>
           <label className="checkbox-field">
             <input
               name="newAccount"
@@ -343,6 +342,7 @@ export function BudgetPanel({
             key={`${agent.id}:${value?.revision ?? 0}`}
             agent={agent}
             value={value}
+            timezone={overview.global?.timezone ?? null}
             busy={busy}
             onSave={onActivity}
             onGrant={onGrant}

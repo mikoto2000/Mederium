@@ -4,6 +4,22 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BudgetPanel } from "../../.test-build/BudgetPanel.js";
 
+test("activity uses the application timezone and waits for global setup", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(BudgetPanel, {
+      overview: { global: null, activities: [], accounts: [] },
+      agents: [{ id: "a", name: "アリス" }],
+      worldId: "w",
+      busy: false,
+      onGlobal: () => {},
+      onActivity: () => {},
+      onGrant: () => {},
+    }),
+  );
+  assert.equal((html.match(/name="timezone"/g) ?? []).length, 1);
+  assert.match(html, /先に全体予算/);
+});
+
 test("clock review shows finite native grants and disables unapproved confirmation", () => {
   const html = renderToStaticMarkup(
     React.createElement(BudgetPanel, {

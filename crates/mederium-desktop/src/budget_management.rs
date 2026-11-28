@@ -111,8 +111,13 @@ impl SqliteStore {
                 .fetch_optional(&mut **tx)
                 .await
                 .map_err(storage)?;
-        data.map(|v| serde_json::from_str(&v).map_err(|_| Error::Storage))
-            .transpose()
+        let mut result: Option<GlobalBudgetDto> = data
+            .map(|v| serde_json::from_str(&v).map_err(|_| Error::Storage))
+            .transpose()?;
+        if let (Some(value), Some(zone)) = (&mut result, Self::budget_timezone_in(tx).await?) {
+            value.timezone = zone.timezone;
+        }
+        Ok(result)
     }
 
     pub async fn global_budget_settings(
@@ -133,6 +138,7 @@ impl SqliteStore {
         utc_ms: Option<i64>,
     ) -> Result<(), Error> {
         let utc_ms = utc_ms.ok_or(Error::GateClosed)?;
+        Self::bootstrap_budget_timezone_in(tx, &value.id, &value.timezone).await?;
         let previous = Self::global_budget_in(tx, &value.id).await?;
         if previous.as_ref().map(|p| p.revision).unwrap_or(0) != value.revision {
             return Err(Error::Conflict);
@@ -184,7 +190,7 @@ impl SqliteStore {
                 )
                 .await?;
             } else {
-                let row=sqlx::query("SELECT scope,world_id,active,timezone FROM budget_account_definitions WHERE account_id=?")
+                let row=sqlx::query("SELECT d.scope,d.world_id,d.active,COALESCE(t.timezone,d.timezone) FROM budget_account_definitions d LEFT JOIN budget_timezone_transitions t ON t.account_id=d.account_id WHERE d.account_id=?")
                     .bind(id).fetch_one(&mut **tx).await.map_err(storage)?;
                 let owner_world: Option<String> = row.get(1);
                 if row.get::<String, _>(0) != scope_name(scope)
@@ -198,12 +204,13 @@ impl SqliteStore {
                 let changed = spec.apply_to_existing(current.balance, value.apply_current)?;
                 sqlx::query("UPDATE budget_accounts SET base_capacity=?,grant_total=?,revision=revision+1 WHERE id=?")
                     .bind(changed.capacity()).bind(changed.granted()).bind(id).execute(&mut **tx).await.map_err(storage)?;
-                sqlx::query("UPDATE budget_account_definitions SET revision=? WHERE account_id=?")
-                    .bind(next)
-                    .bind(id)
-                    .execute(&mut **tx)
-                    .await
-                    .map_err(storage)?;
+                sqlx::query(
+                    "UPDATE budget_account_definitions SET revision=revision+1 WHERE account_id=?",
+                )
+                .bind(id)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
                 Self::absorb_budget_debt_in(tx, id).await?;
                 Self::fund_current_origin_in(tx, id).await?;
             }

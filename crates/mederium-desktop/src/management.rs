@@ -1,5 +1,6 @@
 use crate::{
     budget_management::{ActivityBudgetDto, BudgetGrantDto, GlobalBudgetDto},
+    budget_timezone::BudgetTimezoneDto,
     catalog::*,
     storage::SqliteStore,
 };
@@ -27,6 +28,7 @@ fn decode(v: &str) -> Result<Change, Error> {
     deny_unknown_fields
 )]
 pub enum Change {
+    BudgetTimezone(BudgetTimezoneDto),
     ActivityBudget(ActivityBudgetDto),
     BudgetGrant(BudgetGrantDto),
     GlobalBudget(GlobalBudgetDto),
@@ -52,6 +54,7 @@ pub enum Change {
 impl Change {
     fn normalize(self) -> Result<Self, Error> {
         Ok(match self {
+            Self::BudgetTimezone(v) => Self::BudgetTimezone(v.normalize()?),
             Self::ActivityBudget(v) => Self::ActivityBudget(v.normalize()?),
             Self::BudgetGrant(v) => Self::BudgetGrant(v.normalize()?),
             Self::GlobalBudget(v) => Self::GlobalBudget(v.normalize()?),
@@ -101,6 +104,7 @@ impl Change {
     }
     fn record(&self) -> Result<Value, Error> {
         match self {
+            Self::BudgetTimezone(v) => serde_json::to_value(v),
             Self::ActivityBudget(v) => serde_json::to_value(v),
             Self::BudgetGrant(v) => serde_json::to_value(v),
             Self::GlobalBudget(v) => serde_json::to_value(v),
@@ -137,6 +141,7 @@ impl Change {
         let record = self.record()?;
         let id = record["id"].as_str().ok_or(Error::InvalidInput)?;
         Ok(match self {
+            Self::BudgetTimezone(_) => format!("budget-timezone:{id}"),
             Self::ActivityBudget(_) => format!("activity-budget:{id}"),
             Self::BudgetGrant(_) => format!("activity-grant:{id}"),
             Self::GlobalBudget(_) => format!("global-budget:{id}"),
@@ -149,6 +154,7 @@ impl Change {
     fn with_revision(&self, revision: i64) -> Self {
         let mut copy = self.clone();
         match &mut copy {
+            Self::BudgetTimezone(v) => v.revision = revision,
             Self::ActivityBudget(v) => v.revision = revision,
             Self::BudgetGrant(v) => v.revision = revision,
             Self::GlobalBudget(v) => v.revision = revision,
@@ -169,6 +175,12 @@ impl Change {
     }
     async fn initial(&self, tx: &mut Transaction<'_, Sqlite>) -> Result<(i64, String), Error> {
         match self {
+            Self::BudgetTimezone(_) => {
+                return match SqliteStore::budget_timezone_in(tx).await? {
+                    Some(value) => Ok((value.revision, encode(&Self::BudgetTimezone(value))?)),
+                    None => Ok((0, "null".into())),
+                };
+            }
             Self::ActivityBudget(v) => {
                 return match SqliteStore::activity_budget_in(tx, &v.id).await? {
                     Some(current) => {
@@ -254,6 +266,7 @@ impl Change {
         utc_ms: Option<i64>,
     ) -> Result<(), Error> {
         match self {
+            Self::BudgetTimezone(v) => SqliteStore::apply_budget_timezone_in(tx, v, next).await,
             Self::ActivityBudget(v) => {
                 SqliteStore::apply_activity_budget_in(tx, v, next, utc_ms).await
             }

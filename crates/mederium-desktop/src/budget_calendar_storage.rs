@@ -1,11 +1,10 @@
 use crate::{
-    budget_amounts::format_budget_amount, budget_calendar::calendar_window,
-    budget_definitions::refill_value, storage::SqliteStore,
+    budget_amounts::format_budget_amount, budget_definitions::refill_value,
+    budget_timezone::CalendarPeriodDecision, storage::SqliteStore,
 };
 use mederium_domain::{
     budget::{
-        plan_calendar_refill, BudgetClock, ClockReading, ClockReview, ClockStatus, RefillDecision,
-        RefillKind, CLOCK_SKEW_TOLERANCE_MS,
+        BudgetClock, ClockReading, ClockReview, ClockStatus, RefillKind, CLOCK_SKEW_TOLERANCE_MS,
     },
     Error,
 };
@@ -105,14 +104,12 @@ impl SqliteStore {
             let unit_name: String = row.get(3);
             let unit = crate::budget_definitions::unit_value(&unit_name)?;
             let current = Self::current_period_in(tx, &id).await?;
-            let old = current.window.ok_or(Error::Storage)?;
-            let window = calendar_window(refill, &row.get::<String, _>(5), utc_ms)?;
-            if plan_calendar_refill(old, window) == RefillDecision::Keep {
-                continue;
-            }
-            if window.start_ms() < old.end_ms() {
-                return Err(Error::Conflict);
-            }
+            let window =
+                match Self::calendar_period_decision_in(tx, &id, &current, utc_ms, true).await? {
+                    CalendarPeriodDecision::Keep => continue,
+                    CalendarPeriodDecision::Advance(window) => window,
+                    CalendarPeriodDecision::Review => return Err(Error::Conflict),
+                };
             result.push(CalendarRefillPreview {
                 account_id: id,
                 revision: current.revision,
@@ -224,11 +221,19 @@ impl SqliteStore {
                 continue;
             }
             let current = Self::current_period_in(&mut tx, &account).await?;
-            let old = current.window.ok_or(Error::Storage)?;
-            let window = calendar_window(refill, &row.get::<String, _>(2), reading.utc_ms)?;
-            if old.end_ms() == window.end_ms() && window.start_ms() <= old.start_ms() {
-                continue;
-            }
+            let window = match Self::calendar_period_decision_in(
+                &mut tx,
+                &account,
+                &current,
+                reading.utc_ms,
+                true,
+            )
+            .await?
+            {
+                CalendarPeriodDecision::Keep => continue,
+                CalendarPeriodDecision::Advance(window) => window,
+                CalendarPeriodDecision::Review => return Err(Error::Conflict),
+            };
             Self::advance_confirmed_budget_period_in(
                 &mut tx,
                 &format!("calendar-approval:{command}:{account}"),
@@ -316,11 +321,20 @@ impl SqliteStore {
                     continue;
                 }
                 let current = Self::current_period_in(&mut tx, &account).await?;
-                let window = calendar_window(refill, &row.get::<String, _>(2), reading.utc_ms)?;
-                match plan_calendar_refill(current.window.ok_or(Error::Storage)?, window) {
-                    RefillDecision::Keep => {}
-                    RefillDecision::Advance => plans.push((account, current.revision, window)),
-                    RefillDecision::Review => {
+                match Self::calendar_period_decision_in(
+                    &mut tx,
+                    &account,
+                    &current,
+                    reading.utc_ms,
+                    false,
+                )
+                .await?
+                {
+                    CalendarPeriodDecision::Keep => {}
+                    CalendarPeriodDecision::Advance(window) => {
+                        plans.push((account, current.revision, window))
+                    }
+                    CalendarPeriodDecision::Review => {
                         next.require_review(ClockReview::PeriodGap);
                         plans.clear();
                         break;

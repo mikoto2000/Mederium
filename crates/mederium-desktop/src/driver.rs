@@ -97,6 +97,7 @@ pub struct AgentView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub editing_budget_timezone: Option<crate::budget_timezone::BudgetTimezoneDto>,
     pub budget_calendar: BudgetCalendarView,
     pub budgets: BudgetOverview,
     pub editing_global_budget: Option<GlobalBudgetDto>,
@@ -520,11 +521,19 @@ impl Driver {
         self.boundary(&mut state).await?;
         let catalog = state.store.catalog().await?;
         let targets = state.store.management_targets().await?;
-        let budgets = state.store.budget_overview().await?;
+        let mut budgets = state.store.budget_overview().await?;
+        let budget_power = *self.power.borrow();
+        if budget_power.suspended || budget_power.closing {
+            budgets.can_configure = false;
+        }
         let mut editing_global_budget = budgets.global.clone();
         let mut editing_activity_budgets = budgets.activities.clone();
+        let mut editing_budget_timezone = budgets.timezone.clone();
         for target in &targets {
             match &target.preview {
+                Some(Change::BudgetTimezone(value)) => {
+                    editing_budget_timezone = Some(value.clone())
+                }
                 Some(Change::GlobalBudget(value)) => {
                     let mut value = value.clone();
                     value.apply_current = false;
@@ -543,6 +552,14 @@ impl Driver {
                     }
                 }
                 _ => {}
+            }
+        }
+        if let Some(zone) = &budgets.timezone {
+            if let Some(value) = &mut editing_global_budget {
+                value.timezone = zone.timezone.clone();
+            }
+            for value in &mut editing_activity_budgets {
+                value.timezone = zone.timezone.clone();
             }
         }
         let mut editing_catalog = catalog.clone();
@@ -660,6 +677,7 @@ impl Driver {
         };
         let can_confirm = calendar.review.is_some() && cannot_confirm.is_none();
         Ok(DriverSnapshot {
+            editing_budget_timezone,
             budget_calendar: BudgetCalendarView {
                 review: calendar.review,
                 high_water_ms: calendar.high_water_ms,
@@ -1417,6 +1435,62 @@ mod tests {
                 .unwrap()
                 .sequence,
             2
+        );
+    }
+
+    #[tokio::test]
+    async fn shared_timezone_overrides_old_budget_payloads_in_applied_and_editing_views() {
+        let store = SqliteStore::memory().await.unwrap();
+        store.load_samples().await.unwrap();
+        let world = store.catalog().await.unwrap().world.unwrap().id;
+        store
+            .accept_management(
+                "global",
+                Change::GlobalBudget(GlobalBudgetDto {
+                    id: world.clone(),
+                    app_daily_id: uuid::Uuid::new_v4().to_string(),
+                    app_monthly_id: uuid::Uuid::new_v4().to_string(),
+                    world_daily_id: uuid::Uuid::new_v4().to_string(),
+                    world_monthly_id: uuid::Uuid::new_v4().to_string(),
+                    app_daily: "0".into(),
+                    app_monthly: "0".into(),
+                    world_daily: "0".into(),
+                    world_monthly: "0".into(),
+                    linked: true,
+                    apply_current: false,
+                    timezone: "UTC".into(),
+                    revision: 0,
+                }),
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+        let driver = Driver::new(
+            store,
+            Box::new(FixedClock(Arc::new(AtomicU64::new(0)))),
+            Box::new(FixedRandom),
+        )
+        .await
+        .unwrap();
+        driver
+            .accept_change(
+                "timezone",
+                Change::BudgetTimezone(crate::budget_timezone::BudgetTimezoneDto {
+                    id: world,
+                    timezone: "Asia/Tokyo".into(),
+                    revision: 0,
+                }),
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+        let snapshot = driver.snapshot().await.unwrap();
+        assert_eq!(snapshot.budgets.global.unwrap().timezone, "Asia/Tokyo");
+        assert_eq!(
+            snapshot.editing_global_budget.unwrap().timezone,
+            "Asia/Tokyo"
         );
     }
 

@@ -146,8 +146,13 @@ impl SqliteStore {
                 .fetch_optional(&mut **tx)
                 .await
                 .map_err(storage)?;
-        data.map(|d| serde_json::from_str(&d).map_err(|_| Error::Storage))
-            .transpose()
+        let mut result: Option<ActivityBudgetDto> = data
+            .map(|d| serde_json::from_str(&d).map_err(|_| Error::Storage))
+            .transpose()?;
+        if let (Some(value), Some(zone)) = (&mut result, Self::budget_timezone_in(tx).await?) {
+            value.timezone = zone.timezone;
+        }
+        Ok(result)
     }
 
     pub async fn activity_budget_settings(
@@ -170,6 +175,12 @@ impl SqliteStore {
         next: i64,
         utc_ms: Option<i64>,
     ) -> Result<(), Error> {
+        if Self::budget_timezone_in(tx)
+            .await?
+            .is_some_and(|z| z.timezone != value.timezone)
+        {
+            return Err(Error::InvalidInput);
+        }
         let previous = Self::activity_budget_in(tx, &value.id).await?;
         if previous.as_ref().map(|p| p.revision).unwrap_or(0) != value.revision {
             return Err(Error::Conflict);
@@ -198,8 +209,8 @@ impl SqliteStore {
                 {
                     return Err(Error::Conflict);
                 }
-                let changed=sqlx::query("UPDATE budget_account_definitions SET active=0,revision=? WHERE account_id=? AND active=1 AND owner_kind='agent' AND agent_id=?")
-                    .bind(next).bind(&old.account_id).bind(&value.id).execute(&mut **tx).await.map_err(storage)?;
+                let changed=sqlx::query("UPDATE budget_account_definitions SET active=0,revision=revision+1 WHERE account_id=? AND active=1 AND owner_kind='agent' AND agent_id=?")
+                    .bind(&old.account_id).bind(&value.id).execute(&mut **tx).await.map_err(storage)?;
                 if changed.rows_affected() != 1 {
                     return Err(Error::Conflict);
                 }
@@ -248,12 +259,15 @@ impl SqliteStore {
             .await
             .map_err(storage)?;
         }
-        sqlx::query("UPDATE budget_account_definitions SET revision=? WHERE account_id=?")
-            .bind(next)
+        if !value.new_account {
+            sqlx::query(
+                "UPDATE budget_account_definitions SET revision=revision+1 WHERE account_id=?",
+            )
             .bind(&value.account_id)
             .execute(&mut **tx)
             .await
             .map_err(storage)?;
+        }
         let mut saved = value.clone();
         saved.revision = next;
         let data = serde_json::to_string(&saved).map_err(|_| Error::InvalidInput)?;

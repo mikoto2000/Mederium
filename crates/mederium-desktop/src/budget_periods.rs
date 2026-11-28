@@ -229,6 +229,7 @@ impl SqliteStore {
             .execute(&mut **tx)
             .await
             .map_err(storage)?;
+        Self::activate_budget_timezone_in(tx, account, &current, window).await?;
         Self::absorb_budget_debt_in(tx, account).await?;
         Self::period_in(tx, account, sequence).await
     }
@@ -331,7 +332,7 @@ mod tests {
                     .fetch_all(&s.pool)
                     .await
                     .unwrap();
-            assert_eq!(stored.len(), 14);
+            assert_eq!(stored.len(), 15);
             assert_eq!(&stored[..6], sources);
             s.recover().await.unwrap();
             assert_eq!(

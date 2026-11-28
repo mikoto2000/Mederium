@@ -2,6 +2,7 @@ use crate::{
     budget_amounts::{format_budget_amount, parse_budget_amount},
     budget_definitions::unit_value,
     budget_management::{ActivityBudgetDto, GlobalBudgetDto},
+    budget_timezone::{BudgetTimezoneDto, TimezoneTransition},
     storage::SqliteStore,
 };
 use mederium_domain::{
@@ -46,6 +47,9 @@ pub struct BudgetAccountView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BudgetOverview {
+    pub can_configure: bool,
+    pub timezone: Option<BudgetTimezoneDto>,
+    pub timezone_transitions: Vec<TimezoneTransition>,
     pub global: Option<GlobalBudgetDto>,
     pub effective_daily: Option<String>,
     pub effective_monthly: Option<String>,
@@ -59,14 +63,24 @@ impl SqliteStore {
     /// an invoice or exposed as four separate provider charges.
     pub async fn budget_overview(&self) -> Result<BudgetOverview, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
+        let can_configure = match Self::ensure_budget_stopped_in(&mut tx).await {
+            Ok(()) => true,
+            Err(Error::Conflict) => false,
+            Err(error) => return Err(error),
+        };
         let global: Option<String> =
             sqlx::query_scalar("SELECT data FROM budget_global_settings WHERE singleton=1")
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let global: Option<GlobalBudgetDto> = global
+        let mut global: Option<GlobalBudgetDto> = global
             .map(|v| serde_json::from_str(&v).map_err(|_| Error::Storage))
             .transpose()?;
+        let timezone = Self::budget_timezone_in(&mut tx).await?;
+        let timezone_transitions = Self::budget_timezone_transitions_in(&mut tx).await?;
+        if let (Some(value), Some(zone)) = (&mut global, &timezone) {
+            value.timezone = zone.timezone.clone();
+        }
         let effective = global
             .as_ref()
             .map(|v| {
@@ -96,6 +110,9 @@ impl SqliteStore {
                 let mut value: ActivityBudgetDto =
                     serde_json::from_str(&data).map_err(|_| Error::Storage)?;
                 value.new_account = false;
+                if let Some(zone) = &timezone {
+                    value.timezone = zone.timezone.clone();
+                }
                 Ok(value)
             })
             .collect::<Result<Vec<_>, Error>>()?;
@@ -145,6 +162,9 @@ impl SqliteStore {
         }
         tx.commit().await.map_err(storage)?;
         Ok(BudgetOverview {
+            can_configure,
+            timezone,
+            timezone_transitions,
             global,
             effective_daily: effective.as_ref().map(|v| v.0.clone()),
             effective_monthly: effective.map(|v| v.1),

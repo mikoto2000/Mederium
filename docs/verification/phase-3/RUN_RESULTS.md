@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## APPLICATION共通timezoneの保存と次境界適用
+
+R05/R11/AC19/C21/C25: timezone DTO/Change/getterのE0432/E0599をRed確認後、追加migration15で共通設定・各口座の次境界への移行予定・各期間のIANA snapshotを保存する。通常の予算DTOは共通設定の投影とし、旧管理payloadに含まれるzoneで設定画面を巻き戻さない。古いtimezoneを表示するdriver testもRed確認して修正した。活動フォームの独立入力を取り除き、全体設定前の活動口座作成を画面では無効にした。
+
+native integration5 testsでUTC→NYの日/月の移行と5時間後の二重補充なし、停止意図必須/凍結計画Stale、Unknownと遅延精算の保全、予定上書きで追加付与なし、個別zoneの拒否、予定中/切替後の容量変更と設定revisionの非後退、手動口座の付与・期間保持を確認した。unit testで期間のIANA snapshot保存失敗によるactive zone・予定・全資金/期間/高水位のrollbackと、再実行後の旧UTC/新NY両履歴を確認した。
+
+workspace175 PASS / 3 ignored、doc test・通常feature全target Clippy成功。nativeの設定可能条件を画面へ渡す読取field追加後もlib40 PASS / 3 ignored・関連integration5・lib Clippy成功。活動フォームの独立zone入力2個→共通1個をSSRでRed確認後、UI12 tests/buildが成功した。共通zone変更の公開IPC・フォーム・切替予定の表示は続行中で、Q06実装整合の最終解決とGUI全体回帰はその接続後に判定する。実アプリDBは11のまま、migration15を適用していない。
+
 ## timezone移行期の変換と選択
 
 未実装のnative変換/domain期間選択をE0432でRed確認。旧期の最終暦日/月の次を新zoneへ変換し、その暦期間を下限としてUTC移行期を選ぶ。UTC→NYの月初では5時間後に同じ12月枠を再付与せず、旧境界から新zoneの12月終了までを一回の移行期にする。飛越の無承認適用と旧境界前の適用を拒否する。IANA変換はnative、UTC期間の採用規則はdomainに分けた。native calendar5 tests、domain/engine全tests・Clippy、native lib Clippyが成功。設定保存/次境界適用と共通timezone UIの統合は続行する。
