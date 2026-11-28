@@ -1,5 +1,7 @@
 //! A single native world driver. Locks cover state/DB steps, never LLM waits.
+mod connection_tests;
 mod contracts;
+pub use connection_tests::ConnectionTestReceipt;
 mod operations;
 use operations::OperationSlot;
 mod demo;
@@ -89,6 +91,8 @@ pub struct Driver {
     dispatch_signal: Arc<PermitSignal>,
     route_consents: crate::route_consents::RouteConsentService,
     operations: Arc<OperationSlot>,
+    connection_test_reviews:
+        Mutex<std::collections::BTreeMap<String, connection_tests::PendingConnectionReview>>,
 }
 /// Captures one lifecycle generation. Resume can issue a fresh permit but can
 /// never make an older one valid again. Power state is checked on every poll.
@@ -256,6 +260,7 @@ impl Driver {
             dispatch_signal: Arc::new(PermitSignal::new()),
             route_consents: crate::route_consents::RouteConsentService::new(),
             operations: Arc::new(OperationSlot::new()),
+            connection_test_reviews: Mutex::new(Default::default()),
         })
     }
     pub async fn with_datastore_lock(
@@ -362,6 +367,7 @@ impl Driver {
         let p = *self.power.borrow();
         if p.epoch != state.observed_power || p.suspended || p.closing {
             self.route_consents.clear_pending().await;
+            self.connection_test_reviews.lock().await.clear();
             if p.closing {
                 state.scheduler.stop();
             } else {

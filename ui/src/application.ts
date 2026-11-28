@@ -46,6 +46,29 @@ export type ContractEvidence = {
   confirmedAtMs: number;
   expiresAtMs: number;
 };
+export type ConnectionTestReview = {
+  reviewId: string;
+  newExecutionId: string;
+  previousExecutionId: string | null;
+  connectionId: string;
+  profileId: string;
+  worldId: string;
+  modelId: string;
+  url: string;
+  maxOutput: number;
+  sample: string;
+  holdRevision: number | null;
+  expiresAtMs: number;
+  additionalMoney: string;
+  reservations: { scope: string; unit: string; amount: string }[];
+};
+export type ConnectionTestReceipt = {
+  executionId: string;
+  replayed: boolean;
+  result: string;
+  response: string | null;
+  code: string | null;
+};
 export type ContractPricing =
   | { kind: "Unknown" }
   | { kind: "VerifiedNoCharge"; evidence: ContractEvidence }
@@ -258,6 +281,12 @@ export type RouteReview = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  reviewConnectionTest(
+    worldId: string,
+    profileId: string,
+  ): Promise<ConnectionTestReview>;
+  approveConnectionTest(reviewId: string): Promise<ConnectionTestReceipt>;
+  cancelConnectionTest(): Promise<void>;
   saveConnectionTestBudget(value: ActivityBudget): Promise<void>;
   saveModelContract(value: ModelContractSetting): Promise<void>;
   reviewConnectionRoute(

@@ -17,6 +17,8 @@ import type {
   RouteReview,
   PlaintextConsent,
   ModelContractSetting,
+  ConnectionTestReview,
+  ConnectionTestReceipt,
 } from "../application.js";
 
 type TargetVersion = {
@@ -30,6 +32,21 @@ type NativeSnapshot = Snapshot &
 
 /** Only this adapter knows Tauri. No HTTP, filesystem or secret read bridge. */
 export class TauriPlatformAdapter implements ApplicationService {
+  reviewConnectionTest(worldId: string, profileId: string) {
+    return this.call<ConnectionTestReview>("review_connection_test", {
+      worldId,
+      profileId,
+    });
+  }
+  approveConnectionTest(reviewId: string) {
+    return this.call<ConnectionTestReceipt>("approve_connection_test", {
+      commandId: crypto.randomUUID(),
+      reviewId,
+    });
+  }
+  cancelConnectionTest() {
+    return this.call<void>("cancel_connection_test");
+  }
   saveModelContract(value: ModelContractSetting) {
     return this.call<void>("save_model_contract", {
       commandId: crypto.randomUUID(),

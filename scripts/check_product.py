@@ -25,6 +25,7 @@ expected.add("save-budget-timezone")
 expected.update({"review-connection-route", "approve-connection-route"})
 expected.add("save-model-contract")
 expected.add("save-connection-test-budget")
+expected.update({"review-connection-test", "approve-connection-test", "cancel-connection-test"})
 assert permissions == {f"allow-{name}" for name in expected}
 for path in (root / "crates").glob("*/src/**/*.rs"):
     text = path.read_text(encoding="utf-8")

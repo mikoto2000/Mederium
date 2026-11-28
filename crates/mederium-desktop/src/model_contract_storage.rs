@@ -226,12 +226,27 @@ impl SqliteStore {
         let spec: ModelContractDto =
             serde_json::from_str(&row.get::<String, _>(3)).map_err(|_| Error::Storage)?;
         let contract = ValidatedModelContract::new(&profile, &spec, now_ms)?;
+        Self::check_model_billing_in(tx, id, row.get(0)).await?;
         let loaded = LoadedModelContract {
             revision: row.get(0),
             connection_revision,
             contract,
         };
         Ok(loaded)
+    }
+    /// An observed unknown paid component invalidates that tariff revision.
+    /// Another model's successful connection test cannot silently restore it.
+    pub(crate) async fn check_model_billing_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        profile: &str,
+        revision: i64,
+    ) -> Result<(), Error> {
+        let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_execution_bindings b JOIN inference_evidence e ON e.execution_id=b.execution_id WHERE b.profile_id=? AND b.contract_revision>=? AND json_extract(b.snapshot_json,'$.profile.billingClass')='Paid' AND json_extract(e.evidence_json,'$.unsupportedBilling')=1)")
+            .bind(profile).bind(revision).fetch_one(&mut **tx).await.map_err(storage)?;
+        if blocked {
+            return Err(Error::GateClosed);
+        }
+        Ok(())
     }
 }
 

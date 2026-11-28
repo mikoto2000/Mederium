@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 
 struct ApplicationService {
     driver: Arc<Driver>,
+    native_inference_ready: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +39,38 @@ fn safe(error: Error) -> String {
         _ => "Storage",
     }
     .into()
+}
+#[tauri::command]
+async fn review_connection_test(
+    state: State<'_, ApplicationService>,
+    world_id: String,
+    profile_id: String,
+) -> Result<crate::inference_binding::ConnectionTestReview, String> {
+    state
+        .driver
+        .review_connection_test(&world_id, &profile_id)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
+async fn approve_connection_test(
+    state: State<'_, ApplicationService>,
+    command_id: String,
+    review_id: String,
+) -> Result<crate::driver::ConnectionTestReceipt, String> {
+    if !state.native_inference_ready {
+        return Err(safe(Error::GateClosed));
+    }
+    state
+        .driver
+        .approve_connection_test(&command_id, &review_id)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
+async fn cancel_connection_test(state: State<'_, ApplicationService>) -> Result<(), String> {
+    state.driver.cancel_connection_operation();
+    Ok(())
 }
 #[tauri::command]
 async fn save_connection_test_budget(
@@ -109,7 +142,7 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
     Ok(Snapshot {
         automatic_run_enabled: simulation.continuous_enabled,
         simulation,
-        real_inference_enabled: false,
+        real_inference_enabled: state.native_inference_ready,
         credential_storage_enabled: false,
     })
 }
@@ -468,6 +501,7 @@ pub fn run() {
             });
             app.manage(ApplicationService {
                 driver: driver.clone(),
+                native_inference_ready: false,
             });
             tauri::async_runtime::spawn(driver.run_background());
             Ok(())
@@ -484,6 +518,9 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         snapshot,
         save_model_contract,
         save_connection_test_budget,
+        review_connection_test,
+        approve_connection_test,
+        cancel_connection_test,
         review_connection_route,
         approve_connection_route,
         save_budget_timezone,
@@ -529,6 +566,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mederium-ipc-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         let state = ApplicationService {
+            native_inference_ready: false,
             driver: Arc::new(tauri::async_runtime::block_on(async {
                 Driver::with_datastore_lock(
                     SqliteStore::memory().await.unwrap(),
@@ -571,6 +609,17 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot["realInferenceEnabled"], false);
         assert_eq!(snapshot["credentialStorageEnabled"], false);
+        assert_eq!(
+            invoke(
+                "review_connection_test",
+                serde_json::json!({"worldId":"invalid","profileId":"invalid"}),
+                local
+            )
+            .unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+        assert_eq!(invoke("approve_connection_test",serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"reviewId":uuid::Uuid::new_v4().to_string()}),local).unwrap_err(),serde_json::json!("GateClosed"));
+        assert!(invoke("cancel_connection_test", serde_json::json!({}), local).is_ok());
         let invalid_contract = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"value":{"id":"invalid","profileRevision":1,"connectionRevision":1,"revision":0,"spec":{"adapter":"CompatibleChatCompletions","outputParameter":"max_tokens","capabilities":{"source":"fixture","confirmedAtMs":0,"expiresAtMs":1000},"estimation":{"policy":"UnverifiedUtf8Bytes","bytesPerToken":4,"fixedOverheadTokens":128,"safetyMarginTokens":256,"evidence":{"source":"fixture","confirmedAtMs":0,"expiresAtMs":1000}},"pricing":{"kind":"Unknown"}}}});
         assert_eq!(
             invoke("save_model_contract", invalid_contract.clone(), local).unwrap_err(),

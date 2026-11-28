@@ -182,6 +182,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         self.store
             .record_native_response(&claim, status, &parsed)
             .await?;
+        if self
+            .store
+            .connection_hold(&prepared.connection().id)
+            .await?
+            .is_some_and(|hold| hold.active)
+        {
+            return Err(Error::GateClosed.into());
+        }
         if !permit.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(GatewayFailure::Invalidated);
         }

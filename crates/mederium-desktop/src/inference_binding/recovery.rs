@@ -8,21 +8,27 @@ use crate::{
 use mederium_domain::budget::{BudgetScope, BudgetUnit};
 pub(super) const FICTIONAL_SAMPLE: &str =
     "架空の接続確認です。青い鳥が庭を歩いています。短い一文で答えてください。";
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecoveryReservationView {
     pub scope: String,
     pub unit: String,
     pub amount: String,
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecoveryQuoteView {
     pub review_id: String,
     pub new_execution_id: String,
-    pub previous_execution_id: String,
+    pub previous_execution_id: Option<String>,
     pub connection_id: String,
-    pub hold_revision: i64,
+    pub hold_revision: Option<i64>,
+    pub profile_id: String,
+    pub world_id: String,
+    pub model_id: String,
+    pub url: String,
+    pub max_output: u32,
+    pub sample: String,
     pub expires_at_ms: i64,
     pub additional_money: String,
     pub reservations: Vec<RecoveryReservationView>,
@@ -125,6 +131,20 @@ impl SqliteStore {
         profile_id: &str,
         now_ms: i64,
     ) -> Result<RecoveryQuote, Error> {
+        let quote = self
+            .review_connection_test(world_id, profile_id, now_ms)
+            .await?;
+        if quote.prepared.snapshot.recovery_hold_revision.is_none() {
+            return Err(Error::GateClosed);
+        }
+        Ok(quote)
+    }
+    pub async fn review_connection_test(
+        &self,
+        world_id: &str,
+        profile_id: &str,
+        now_ms: i64,
+    ) -> Result<RecoveryQuote, Error> {
         WorldId::parse(world_id)?;
         ModelProfileId::parse(profile_id)?;
         let mut tx = self.pool.begin().await.map_err(storage)?;
@@ -133,9 +153,9 @@ impl SqliteStore {
         let loaded = Self::load_validated_model_contract_in(&mut tx, profile_id, now_ms).await?;
         let connection = connection_in(&mut tx, &loaded.contract.profile().connection_id).await?;
         let hold = sqlx::query("SELECT revision,execution_id FROM native_connection_holds WHERE connection_id=? AND active=1")
-            .bind(&connection.id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
-        let revision: i64 = hold.get(0);
-        let previous_execution_id = hold.get(1);
+            .bind(&connection.id).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let revision: Option<i64> = hold.as_ref().map(|row| row.get(0));
+        let previous_execution_id = hold.as_ref().map(|row| row.get(1));
         let route = Self::approved_route_in(&mut tx, &connection.id, connection.revision).await?;
         let max_output = loaded.contract.profile().max_output.min(1024);
         let spec = loaded.contract.spec();
@@ -163,7 +183,7 @@ impl SqliteStore {
             max_output,
         };
         let prepared = self
-            .prepare_inference_inner(&request, &owner, &route, now_ms, Some(revision))
+            .prepare_inference_inner(&request, &owner, &route, now_ms, revision)
             .await?;
         let mut reservations = vec![];
         for entry in &prepared.plan {
@@ -194,6 +214,12 @@ impl SqliteStore {
             new_execution_id: request.execution_id,
             previous_execution_id,
             connection_id: connection.id,
+            profile_id: profile_id.into(),
+            world_id: world_id.into(),
+            model_id: prepared.snapshot.profile.model_id.clone(),
+            url: connection.url,
+            max_output,
+            sample: FICTIONAL_SAMPLE.into(),
             hold_revision: revision,
             expires_at_ms,
             additional_money,
@@ -213,6 +239,18 @@ impl SqliteStore {
         quote: RecoveryQuote,
         now_ms: i64,
     ) -> Result<ApprovedRecovery, Error> {
+        if quote.prepared.snapshot.recovery_hold_revision.is_none() {
+            return Err(Error::GateClosed);
+        }
+        self.approve_connection_test(command_id, quote, now_ms)
+            .await
+    }
+    pub async fn approve_connection_test(
+        &self,
+        command_id: &str,
+        quote: RecoveryQuote,
+        now_ms: i64,
+    ) -> Result<ApprovedRecovery, Error> {
         ConnectionId::parse(command_id)?;
         if now_ms < quote.created_at_ms || now_ms >= quote.view.expires_at_ms {
             return Err(Error::GateClosed);
@@ -222,23 +260,36 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_connection_recoveries WHERE command_id=? OR review_id=?)").bind(command_id).bind(&quote.view.review_id).fetch_one(&mut *tx).await.map_err(storage)?;
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_connection_recoveries WHERE command_id=? OR review_id=? UNION ALL SELECT 1 FROM native_connection_test_approvals WHERE command_id=? OR review_id=?)").bind(command_id).bind(&quote.view.review_id).bind(command_id).bind(&quote.view.review_id).fetch_one(&mut *tx).await.map_err(storage)?;
         if exists {
             return Err(Error::Conflict);
         }
         let snapshot =
             serde_json::to_string(&quote.prepared.snapshot).map_err(|_| Error::Storage)?;
-        sqlx::query("INSERT INTO native_connection_recoveries VALUES(?,?,?,?,?,?,?)")
-            .bind(command_id)
-            .bind(&quote.view.review_id)
-            .bind(&quote.view.new_execution_id)
-            .bind(&quote.view.connection_id)
-            .bind(quote.view.hold_revision)
-            .bind(snapshot)
-            .bind(quote.view.expires_at_ms)
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
+        if let Some(hold_revision) = quote.prepared.snapshot.recovery_hold_revision {
+            sqlx::query("INSERT INTO native_connection_recoveries VALUES(?,?,?,?,?,?,?)")
+                .bind(command_id)
+                .bind(&quote.view.review_id)
+                .bind(&quote.view.new_execution_id)
+                .bind(&quote.view.connection_id)
+                .bind(hold_revision)
+                .bind(snapshot)
+                .bind(quote.view.expires_at_ms)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        } else {
+            sqlx::query("INSERT INTO native_connection_test_approvals VALUES(?,?,?,?,?,?)")
+                .bind(command_id)
+                .bind(&quote.view.review_id)
+                .bind(&quote.view.new_execution_id)
+                .bind(&quote.view.connection_id)
+                .bind(snapshot)
+                .bind(quote.view.expires_at_ms)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
         Self::reserve_prepared_inference_in(&mut tx, &quote.prepared, now_ms).await?;
         tx.commit().await.map_err(storage)?;
         Ok(ApprovedRecovery {
@@ -254,8 +305,9 @@ impl SqliteStore {
         ConnectionId::parse(command_id)?;
         ConnectionId::parse(review_id)?;
         let row: Option<(String, String)> = sqlx::query_as(
-            "SELECT review_id,execution_id FROM native_connection_recoveries WHERE command_id=?",
+            "SELECT review_id,execution_id FROM native_connection_recoveries WHERE command_id=? UNION ALL SELECT review_id,execution_id FROM native_connection_test_approvals WHERE command_id=?",
         )
+        .bind(command_id)
         .bind(command_id)
         .fetch_optional(&self.pool)
         .await
@@ -303,6 +355,50 @@ mod tests {
         response_contract::parse_chat_response,
         transport::{RequestEvidence, TransportError, TransportFailure},
     };
+    #[tokio::test]
+    async fn ordinary_approval_failure_rolls_back_receipt_binding_and_every_reservation() {
+        let (store, world, profile, _, _, _, activity) = binding_fixture().await;
+        let before = freeze(&store).await;
+        let quote = store
+            .review_connection_test(&world, &profile, 100)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store
+                .approve_connection_recovery(&uuid::Uuid::new_v4().to_string(), quote, 100)
+                .await,
+            Err(Error::GateClosed)
+        ));
+        let quote = store
+            .review_connection_test(&world, &profile, 100)
+            .await
+            .unwrap();
+        sqlx::raw_sql("CREATE TRIGGER fail_normal_scope BEFORE INSERT ON reservations WHEN NEW.account_id='00000000-0000-4000-8000-000000000005' BEGIN SELECT RAISE(ABORT,'fixture'); END").execute(&store.pool).await.unwrap();
+        assert!(matches!(
+            store
+                .approve_connection_test(&uuid::Uuid::new_v4().to_string(), quote, 100)
+                .await,
+            Err(Error::Storage)
+        ));
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM native_connection_test_approvals")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 0);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM native_execution_bindings")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+        assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
+        for account in before {
+            assert_eq!(
+                store.balance(&account.account_id).await.unwrap(),
+                (10, 0, 0)
+            );
+        }
+    }
     async fn failed_fixture() -> (
         SqliteStore,
         String,

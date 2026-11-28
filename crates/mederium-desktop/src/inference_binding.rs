@@ -14,6 +14,10 @@ use mederium_domain::{
     Error,
 };
 use mederium_engine::gateway::{Purpose, Request};
+pub use recovery::{
+    ApprovedRecovery as ApprovedConnectionTest, RecoveryQuote as ConnectionTestQuote,
+    RecoveryQuoteView as ConnectionTestReview,
+};
 pub use recovery::{ApprovedRecovery, RecoveryQuote, RecoveryQuoteView, RecoveryReceipt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -322,6 +326,7 @@ async fn check_frozen_facts_in(
     }
     ValidatedModelContract::new(&frozen.profile, &frozen.spec, now_ms)
         .map_err(|_| Error::StaleBudgetSnapshot)?;
+    SqliteStore::check_model_billing_in(tx, &frozen.profile.id, frozen.contract_revision).await?;
     Ok(resolved)
 }
 impl SqliteStore {

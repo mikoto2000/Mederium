@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## 通常接続確認と復旧の確認画面・承認handle
+
+R03/R05/R07/R08/C16/C28: 通常review/approve未実装のE0599、確認画面module-not-found、実IPCのCommand not foundをRed確認後、migration27に通常接続確認の承認receiptを追加した。通常/復旧で同じ固定架空本文・新ID・短期quoteを使い、追加予約とreceipt/archiveを原子保存する。復旧は元保留revisionを照合し、通常quoteを復旧capabilityとして承認しない。失敗時の全rollbackと、metadata replayに送信権限を付けないことを検証した。
+
+UIは宛先/model/最大出力/固定本文/1実行の金銭と5scopeの数量を示し、別のcheckbox承認後に1回だけ実行する。body/価格/経路をIPCから受けず、native owner IDとprocess内handleだけを受ける。handleは最大32・同一profile置換・単調時計120秒/根拠の期限・power epochで失効する。古い/置換済み/期限切れ/スリープ前のhandleと、承認コマンドreplayが新予約/再送を作らないことをdriver unit2で確認した。
+
+review_connection_test/approve_connection_test/cancel_connection_testを加えて25 commandのmanifest/handler/ACLを一致させた。確認中は専用leaseを持ち、取消しても進捗/会計保存が終わるまで排他を解かない。実行結果のbodyは検証済みの短文だけで、provider error/headerは返さない。GUIのnative_inference_readyはG1/G3全検証までfalseを保持し、承認IPCをGateClosedにする。
+
+Windows明示testでは、実OSのloopback経路/通知と一時SQLite・127.0.0.1仮serverを通してnative driverのreview→承認→HTTP→header/5scope精算→replayを検証し、1 PASS。活動C1・4金銭制約の各C3・請求台帳1実行3、2回目はmetadataのみ・TCP追加接続なしを確認。通常gateway6・quote/復旧unit6・migration/reopen1・driver handle2・実IPC registry1、UI25 tests/build・全target Clippyが成功。この時点のデスクトップ全体298 PASS / 9 ignoredを確認。後述の有料課金項目guard修正後に再回帰する。実Wry/G1と世界のLive進行・資格情報/不明実績照合は次工程で、Playable Alpha完了とは扱わない。新依存なし、実API/実キー/有料利用は0。
+
 ## 接続確認専用の活動予算・管理UI
 
 R03/R05/R07/C16/C28: ConnectionTestBudget variant/読取/overview未実装のE0599/E0609と専用フォームSSR失敗をRed確認後、追加migration26でworld所有の接続確認活動口座を管理queueへ接続した。通常AGENTの口座とは所有者・設定table・revision targetを分け、容量変更/単位・補充方式変更/初回付与の規則は共通処理へ集約した。専用口座と全体4scopeで計画し、mock100を流用しない。
@@ -423,3 +433,11 @@ native integration3 testsで4scope一回適用/receipt冪等、独立worldを保
 最終回帰 **140 PASS / 3 ignored**、doc test・通常feature全target Clippy成功。format・文書/境界検査を確認する。これはRust管理経路の検証で、公開IPC・フォーム・停止中の単位切替・自動補充・clock/TZ変更・G1/G3/実LLMは未完了。実用定義head `64d6ca024a45edb291e9b0c499cf3140ead98ad7`の[製品CI](https://github.com/mikoto2000/Mederium/actions/runs/46144880107)・[文書/Windows probe CI](https://github.com/mikoto2000/Mederium/actions/runs/46144880082)も全成功。後続local変更のCIと区別する。
 
 利用者は2026-11-29、無料枠枯渇に対応してworkflowの一時停止と、実装完了・レビュー・ローカルCI一式の合格を条件とする通常マージを明示許可した。hosted CI未実行を成功に置換せず、この利用者指定のマージ条件として扱う。workflow停止のnative Firefox操作は環境のURL制御未対応で停止され、無効化は未実施。未停止の状態で新たなpushは行わず、この単位はlocal commitに保存する。Phase 3のLive/公開HTTP・資格情報/実WebView・不明実績照合等の残件を完了するまでPRをマージしない。
+
+### レビューで発見した有料の未対応課金項目
+
+有料応答に未対応の課金項目があった場合、既存処理は金銭をUnknownへ残すが、本文Validだけで接続成功を返し得た。新integrationの失敗で再現後、同じtransactionで接続を保留し、Unknownな金銭Hを維持するよう修正した。モデル/料金revisionも不変のarchive・evidenceから停止判定し、別モデルの接続成功や接続保留解除で同じ未確認tariffが復活しないようにする。新しい根拠付きcontract revisionの保存は許すが、旧Unknownと接続保留は消さない。既に送信済みの精算はこの新規送信guardで妨げない。
+
+正常本文でも保留が残る場合は共通gatewayから成功を返さない。確認済み無課金の0料金は従来どおり区別する。binding14・既存evidence6とnative全target Clippyが成功。追加再回帰もTauriを含むworkspaceと全target Clippyが成功した。UI25件・build・format、製品境界・文書90件・差分検査も成功。
+
+利用者による両workflowの停止完了を確認済み。以後のpushは通常どおり行い、Phase 3全体の完了・レビュー・ローカルCIをマージ条件とする。hosted CIの枠不足は成功とは記録しない。

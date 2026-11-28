@@ -8,7 +8,7 @@ use crate::{
         HeaderObservationFailure, HeaderObserver, RequestEvidence, TransportError, TransportFailure,
     },
 };
-use mederium_domain::Error;
+use mederium_domain::{budget::Pricing, Error};
 use sqlx::{Row, Sqlite, Transaction};
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
@@ -121,12 +121,17 @@ impl SqliteStore {
         let replayed = prior_final_in(&mut tx, execution, &fact).await?;
         Self::record_native_headers_in(&mut tx, claim, status).await?;
         let pricing = Self::frozen_execution_pricing_in(&mut tx, execution).await?;
+        let billing_blocked =
+            response.unsupported_billing && !matches!(pricing, Pricing::VerifiedNoCharge);
         Self::record_inference_evidence_in(&mut tx, execution, 1, response, pricing, true).await?;
         if !replayed {
-            if (200..300).contains(&status) && response.result.is_ok() {
+            if (200..300).contains(&status) && response.result.is_ok() && !billing_blocked {
                 Self::resolve_connection_recovery_in(&mut tx, execution).await?;
             }
-            if !(200..300).contains(&status) || response.result == Err(ResultFailure::HttpStatus) {
+            if !(200..300).contains(&status)
+                || response.result == Err(ResultFailure::HttpStatus)
+                || billing_blocked
+            {
                 Self::hold_connection_in(&mut tx, execution, HoldReason::ProviderRejected).await?;
             } else if response.result == Err(ResultFailure::CredentialEcho) {
                 Self::hold_connection_in(&mut tx, execution, HoldReason::SecurityRejected).await?;

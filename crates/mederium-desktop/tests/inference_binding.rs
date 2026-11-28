@@ -1,6 +1,73 @@
 include!("support/inference_fixture.rs");
 use mederium_desktop::response_contract::parse_chat_response;
 #[tokio::test]
+async fn unsupported_paid_billing_keeps_money_unknown_and_blocks_the_connection() {
+    let (store, world, profile_id, profile, mut setting, route, activity) = binding_fixture().await;
+    let _before = freeze(&store).await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let request = test_request();
+    let prepared = store
+        .prepare_inference(&request, &owner, &route, 100)
+        .await
+        .unwrap();
+    store
+        .reserve_prepared_inference(&prepared, 100)
+        .await
+        .unwrap();
+    store
+        .record_bound_send_intent(&prepared, 100)
+        .await
+        .unwrap();
+    let claim = store
+        .claim_bound_dispatch(&request.execution_id, &route, 100)
+        .await
+        .unwrap();
+    let response=parse_chat_response(br#"{"choices":[{"index":0,"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"new_billed_component":1}}"#);
+    assert!(response.unsupported_billing);
+    store
+        .record_native_response(&claim, 200, &response)
+        .await
+        .unwrap();
+    assert!(store
+        .connection_hold(&profile.connection_id)
+        .await
+        .unwrap()
+        .is_some_and(|hold| hold.active));
+    assert!(matches!(
+        store.load_validated_model_contract(&profile.id, 100).await,
+        Err(Error::GateClosed)
+    ));
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 1, 0));
+    for id in &IDS[1..] {
+        assert_eq!(store.balance(id).await.unwrap(), (10, 0, 3));
+    }
+    assert_eq!(
+        store
+            .execution_money_total(&request.execution_id)
+            .await
+            .unwrap(),
+        None
+    );
+    setting.spec.capabilities.source = "manual fixture reconfirmed after billing failure".into();
+    store
+        .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+        .await
+        .unwrap();
+    store
+        .load_validated_model_contract(&profile.id, 100)
+        .await
+        .unwrap();
+    assert_eq!(store.balance(IDS[1]).await.unwrap(), (10, 0, 3));
+    assert!(store
+        .connection_hold(&profile.connection_id)
+        .await
+        .unwrap()
+        .is_some_and(|hold| hold.active));
+}
+#[tokio::test]
 async fn recovering_unfinished_native_dispatch_holds_the_connection_only_once() {
     let (store, world, profile_id, profile, _, route, activity) = binding_fixture().await;
     let before = freeze(&store).await;

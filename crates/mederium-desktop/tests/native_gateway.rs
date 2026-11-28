@@ -8,6 +8,48 @@ use mederium_desktop::{
 use std::{net::SocketAddr, time::Duration};
 use tokio::sync::watch;
 struct Permit(bool);
+#[tokio::test]
+async fn ordinary_connection_test_requires_quote_approval_and_has_no_recovery_bypass() {
+    let (store, world, profile_id, _, _, route, activity) = binding_fixture().await;
+    let _before = freeze(&store).await;
+    let quote = store
+        .review_connection_test(&world, &profile_id, 100)
+        .await
+        .unwrap();
+    assert!(quote.view().previous_execution_id.is_none());
+    assert!(quote.view().hold_revision.is_none());
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
+    let review_id = quote.view().review_id.clone();
+    let command_id = uuid::Uuid::new_v4().to_string();
+    let approved = store
+        .approve_connection_test(&command_id, quote, 100)
+        .await
+        .unwrap();
+    let id = approved.execution_id().to_owned();
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 1));
+    assert_eq!(
+        store
+            .connection_recovery_receipt(&command_id, &review_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .execution_id,
+        id
+    );
+    let resolver = Resolver(route.addresses()[0]);
+    let network = Network("fixture");
+    let clock = || Ok(100);
+    let gateway = NativeGateway::new(&store, &resolver, &network, &clock, limits());
+    let (_send, cancel) = watch::channel(false);
+    assert_eq!(
+        gateway
+            .execute_recovery(approved, &Permit(false), cancel)
+            .await,
+        Err(GatewayFailure::Invalidated)
+    );
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
+    assert_eq!(store.execution_money_total(&id).await.unwrap(), Some(0));
+}
 impl DispatchPermit for Permit {
     fn is_current(&self) -> bool {
         self.0

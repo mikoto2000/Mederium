@@ -3,6 +3,7 @@ import { SimulationPanel } from "./SimulationPanel.js";
 import { BudgetPanel } from "./BudgetPanel.js";
 import { RouteConsentPanel } from "./RouteConsentPanel.js";
 import { ModelContractForm } from "./ModelContractPanel.js";
+import { ConnectionTestPanel } from "./ConnectionTestPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -489,6 +490,23 @@ export function App({
                     }
                   />
                 ))}
+                {world &&
+                  catalog?.profiles.map((profile) => (
+                    <ConnectionTestPanel
+                      key={`test:${profile.id}:${profile.revision}:${snapshot?.modelContracts?.find((c) => c.id === profile.id)?.revision ?? 0}`}
+                      service={service}
+                      worldId={world.id}
+                      profile={profile}
+                      busy={busy}
+                      canConfigure={
+                        !!snapshot &&
+                        !snapshot.runIntent &&
+                        ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                      }
+                      canExecute={!!snapshot?.realInferenceEnabled}
+                      operationActive={!!snapshot?.connectionOperationActive}
+                    />
+                  ))}
               </section>
             )}
           </>

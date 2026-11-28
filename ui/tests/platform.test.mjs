@@ -11,6 +11,26 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("connection test sends only native owner IDs and review handle, without HTTP payload or retry", async () => {
+  const calls = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    calls.push({ cmd, args });
+    return {};
+  });
+  await adapter.reviewConnectionTest("world", "profile");
+  await adapter.approveConnectionTest("native-review");
+  await adapter.cancelConnectionTest();
+  assert.deepEqual(calls[0], {
+    cmd: "review_connection_test",
+    args: { worldId: "world", profileId: "profile" },
+  });
+  assert.equal(calls[1].cmd, "approve_connection_test");
+  assert.deepEqual(Object.keys(calls[1].args).sort(), [
+    "commandId",
+    "reviewId",
+  ]);
+  assert.equal(calls[2].cmd, "cancel_connection_test");
+});
 test("connection test budget uses a separate management target and string capacity", async () => {
   const calls = [];
   const adapter = new TauriPlatformAdapter(async (cmd, args) => {
