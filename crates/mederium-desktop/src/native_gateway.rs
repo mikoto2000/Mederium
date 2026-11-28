@@ -2,7 +2,7 @@
 //! publishes only after its own final lifecycle/turn commit fence.
 use crate::{
     dispatch_permit::{self, DispatchPermit},
-    inference_binding::{InferenceOwner, PreparedInference},
+    inference_binding::{ApprovedRecovery, InferenceOwner, PreparedInference},
     network_observation::{observe_route, AddressResolver, NetworkSource},
     response_contract::ResultFailure,
     route_policy::AuthMode,
@@ -93,11 +93,28 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         &self,
         prepared: PreparedInference,
         permit: &P,
-        mut cancel: watch::Receiver<bool>,
+        cancel: watch::Receiver<bool>,
     ) -> Result<String, GatewayFailure> {
         self.store
             .reserve_prepared_inference(&prepared, (self.now_ms)()?)
             .await?;
+        self.execute_reserved(prepared, permit, cancel).await
+    }
+    pub async fn execute_recovery<P: DispatchPermit>(
+        &self,
+        approved: ApprovedRecovery,
+        permit: &P,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<String, GatewayFailure> {
+        self.execute_reserved(approved.into_prepared(), permit, cancel)
+            .await
+    }
+    async fn execute_reserved<P: DispatchPermit>(
+        &self,
+        prepared: PreparedInference,
+        permit: &P,
+        mut cancel: watch::Receiver<bool>,
+    ) -> Result<String, GatewayFailure> {
         // All failures in this block precede the durable one-shot claim. No
         // send future exists yet, so the original reservation can be released.
         let before_claim = async {

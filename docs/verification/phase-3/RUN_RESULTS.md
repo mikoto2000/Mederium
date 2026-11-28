@@ -1,5 +1,13 @@
 # Phase 3 実行記録（作業中）
 
+## 接続保留の明示新ID・追加予約による復旧
+
+R03/R05/R07/R08/C16/C28: 未実装review/approve/execute_recoveryのE0599をRed確認後、migration25へ復旧承認metadata/結果receiptを追加した。nativeが固定の架空本文・新UUID・最大1024出力で短期quoteを作り、追加金銭1実行分と5scopeの予約数量を十進文字列で返す。quoteは送信権限ではない。明示承認後に、保留revision・profile/契約/接続/同意・予算snapshot/時計を再照合して、承認と新予約/archiveを同一transactionへ保存する。旧executionとUnknownは変更しない。
+
+native integrationでは旧H3に新H3を追加し、送信前に新実行を取り消した後も旧H3だけを保持する。unitでは成功確認時だけ対象保留をCAS解除し、費用C3と旧H3を並存させる。期限切れ/設定変更のquoteは承認・新予約なし。最終scope保存失敗は承認/新archive/全新Hまでrollbackする。応答待ちのprofile変更後は、費用を確定しても保留を解除しない。command receiptの再読込はmetadataだけで、HTTP実行権限を返さない。
+
+復旧unit5・gateway integration5が成功。復旧結果receiptの保存失敗でも、保留解除/新金銭だけをrollbackして先行header/回数と旧Unknownを維持し、HTTPを呼ばないDB再適用で一度だけ確定した。通常workspace287 PASS / 8 ignored、doc test・全target Clippy（警告拒否）、format・文書90/境界/差分検査が成功。公開IPC/実用UIへのreview handle管理・同意確認/Driverへの接続は未完了で、製品実LLM利用は未開放。旧隔離LLM許可を再利用せず、実API/実キー/有料利用は0。Summaryの本文喪失復旧はPhase 4で別に扱う。
+
 ## 永続接続保留とintent直前の再検証
 
 通信/HTTP拒否/資格情報echoの保留を、executionごとの重複しないeventとconnectionごとの単調revisionで保存する。migration24を追加し、旧1〜23は変更しない。通常prepare・予約・native intent commit・claimがactive保留と固定revisionを照合し、設定変更/停止/再起動では消さない。未完了native通信を復旧した場合も保留を作り、自動再送を止める。取消/permit失効はライフサイクル側の明示再開と区別し、機械的な接続障害へ変換しない。

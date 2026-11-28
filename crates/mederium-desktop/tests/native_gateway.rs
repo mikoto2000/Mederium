@@ -14,6 +14,95 @@ impl DispatchPermit for Permit {
     }
     fn register_waker(&self, _: &std::task::Waker) {}
 }
+#[tokio::test]
+async fn explicit_recovery_uses_new_id_and_additional_reservation_without_releasing_old_unknown() {
+    use mederium_desktop::transport::{RequestEvidence, TransportError, TransportFailure};
+    let (store, world, profile_id, profile, _, route, activity) = binding_fixture().await;
+    let before = freeze(&store).await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world.clone(),
+        profile_id: profile_id.clone(),
+    };
+    let original = test_request();
+    let prepared = store
+        .prepare_inference(&original, &owner, &route, 100)
+        .await
+        .unwrap();
+    store
+        .reserve_prepared_inference(&prepared, 100)
+        .await
+        .unwrap();
+    store
+        .record_bound_send_intent(&prepared, 100)
+        .await
+        .unwrap();
+    let claim = store
+        .claim_bound_dispatch(&original.execution_id, &route, 100)
+        .await
+        .unwrap();
+    store
+        .record_native_failure(
+            &claim,
+            &TransportError {
+                kind: TransportFailure::Connect,
+                evidence: RequestEvidence::Unknown,
+            },
+        )
+        .await
+        .unwrap();
+    let quote = store
+        .review_connection_recovery(&world, &profile_id, 100)
+        .await
+        .unwrap();
+    assert_ne!(quote.view().new_execution_id, original.execution_id);
+    assert_eq!(quote.view().additional_money, "0.000000003");
+    let approved = store
+        .approve_connection_recovery(&uuid::Uuid::new_v4().to_string(), quote, 100)
+        .await
+        .unwrap();
+    let new_id = approved.execution_id().to_owned();
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 2));
+    for account in &before[1..] {
+        assert_eq!(
+            store.balance(&account.account_id).await.unwrap(),
+            (10, 0, 6)
+        );
+    }
+    let resolver = Resolver(route.addresses()[0]);
+    let network = Network("fixture");
+    let clock = || Ok(100);
+    let gateway = NativeGateway::new(&store, &resolver, &network, &clock, limits());
+    let (_send, cancel) = watch::channel(false);
+    assert_eq!(
+        gateway
+            .execute_recovery(approved, &Permit(false), cancel)
+            .await,
+        Err(GatewayFailure::Invalidated)
+    );
+    assert_eq!(store.execution_money_total(&new_id).await.unwrap(), Some(0));
+    assert_eq!(
+        store
+            .execution_money_total(&original.execution_id)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 1));
+    for account in &before[1..] {
+        assert_eq!(
+            store.balance(&account.account_id).await.unwrap(),
+            (10, 0, 3)
+        );
+    }
+    assert!(
+        store
+            .connection_hold(&profile.connection_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .active
+    );
+}
 struct Resolver(SocketAddr);
 impl AddressResolver for Resolver {
     async fn resolve(&self, _: &str, _: u16) -> Result<Vec<SocketAddr>, ObservationFailure> {

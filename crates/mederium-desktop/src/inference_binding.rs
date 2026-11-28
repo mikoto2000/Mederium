@@ -1,4 +1,5 @@
 //! Native-owned execution facts and atomic financial admission. No HTTP here.
+mod recovery;
 use crate::{
     catalog::{ConnectionDto, ProfileDto},
     model_contract::{ModelContractDto, ValidatedModelContract},
@@ -13,6 +14,7 @@ use mederium_domain::{
     Error,
 };
 use mederium_engine::gateway::{Purpose, Request};
+pub use recovery::{ApprovedRecovery, RecoveryQuote, RecoveryQuoteView, RecoveryReceipt};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, Sqlite, Transaction};
@@ -60,6 +62,8 @@ struct BindingSnapshot {
     validated_at_ms: i64,
     #[serde(default)]
     connection_hold_revision: i64,
+    #[serde(default)]
+    recovery_hold_revision: Option<i64>,
 }
 /// The only constructor reads native state. No Serialize/Debug/Clone and no
 /// public account/price/owner setters or client supplied reservation targets.
@@ -289,8 +293,10 @@ async fn check_frozen_facts_in(
         .map_err(storage)?;
     let profile = profile_in(tx, &frozen.profile.id).await?;
     let connection = connection_in(tx, &profile.connection_id).await?;
-    let connection_hold_revision =
-        SqliteStore::connection_hold_revision_in(tx, &connection.id).await?;
+    let connection_hold_revision = match frozen.recovery_hold_revision {
+        Some(_) => recovery::check_approval_in(tx, frozen, now_ms).await?,
+        None => SqliteStore::connection_hold_revision_in(tx, &connection.id).await?,
+    };
     let contract=sqlx::query("SELECT revision,spec_json FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1").bind(&profile.id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::StaleBudgetSnapshot)?;
     let current_spec: ModelContractDto =
         serde_json::from_str(&contract.get::<String, _>(1)).map_err(|_| Error::Storage)?;
@@ -421,6 +427,17 @@ impl SqliteStore {
         route: &RouteSnapshot,
         now_ms: i64,
     ) -> Result<PreparedInference, Error> {
+        self.prepare_inference_inner(request, owner, route, now_ms, None)
+            .await
+    }
+    async fn prepare_inference_inner(
+        &self,
+        request: &Request,
+        owner: &InferenceOwner,
+        route: &RouteSnapshot,
+        now_ms: i64,
+        review_hold: Option<i64>,
+    ) -> Result<PreparedInference, Error> {
         ConnectionId::parse(&request.execution_id)?;
         let purpose = purpose_name(&request.purpose);
         let mut tx = self.pool.begin().await.map_err(storage)?;
@@ -443,8 +460,15 @@ impl SqliteStore {
             return Err(Error::GateClosed);
         }
         let credential_revision = credential_revision_in(&mut tx, &connection).await?;
-        let connection_hold_revision =
-            Self::connection_hold_revision_in(&mut tx, &connection.id).await?;
+        let connection_hold_revision = match review_hold {
+            Some(expected) => {
+                if purpose != "ConnectionTest" || request.input != recovery::FICTIONAL_SAMPLE {
+                    return Err(Error::GateClosed);
+                }
+                recovery::held_revision_in(&mut tx, &connection.id, expected).await?
+            }
+            None => Self::connection_hold_revision_in(&mut tx, &connection.id).await?,
+        };
         let body = payload(request, &loaded.contract)?;
         let estimate = loaded.contract.estimate(body.len(), request.max_output)?;
         let accounts =
@@ -478,6 +502,7 @@ impl SqliteStore {
             credential_revision,
             validated_at_ms: now_ms,
             connection_hold_revision,
+            recovery_hold_revision: review_hold,
         };
         tx.commit().await.map_err(storage)?;
         let approval = self
@@ -496,29 +521,37 @@ impl SqliteStore {
         prepared: &PreparedInference,
         now_ms: i64,
     ) -> Result<(), Error> {
-        let frozen = &prepared.snapshot;
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        Self::reserve_prepared_inference_in(&mut tx, prepared, now_ms).await?;
+        tx.commit().await.map_err(storage)
+    }
+    async fn reserve_prepared_inference_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        prepared: &PreparedInference,
+        now_ms: i64,
+    ) -> Result<(), Error> {
+        let frozen = &prepared.snapshot;
         let exists: i64 = sqlx::query_scalar("SELECT count(*) FROM executions WHERE id=?")
             .bind(&frozen.execution_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
         if exists != 0 {
             return Err(Error::Conflict);
         }
-        let resolved = check_frozen_facts_in(&mut tx, frozen, now_ms).await?;
+        let resolved = check_frozen_facts_in(tx, frozen, now_ms).await?;
         if resolved.turn_id.is_none() {
-            let active:i64=sqlx::query_scalar("SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')").fetch_one(&mut *tx).await.map_err(storage)?;
+            let active:i64=sqlx::query_scalar("SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')").fetch_one(&mut **tx).await.map_err(storage)?;
             if active != 0 {
                 return Err(Error::Conflict);
             }
         }
         for entry in &prepared.plan {
-            if Self::current_period_in(&mut tx, &entry.account_id)
+            if Self::current_period_in(tx, &entry.account_id)
                 .await?
                 .window
                 .is_some_and(|window| !window.contains(now_ms))
@@ -532,7 +565,7 @@ impl SqliteStore {
             .map(|entry| (entry.account_id.as_str(), entry.amount))
             .collect();
         Self::reserve_scoped_in(
-            &mut tx,
+            tx,
             &frozen.execution_id,
             &amounts,
             resolved.turn_id.as_deref(),
@@ -547,10 +580,10 @@ impl SqliteStore {
             .bind(&frozen.profile.id)
             .bind(frozen.contract_revision)
             .bind(encoded)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
-        tx.commit().await.map_err(storage)
+        Ok(())
     }
     /// Late usage uses the immutable request-time profile/spec and original
     /// validation instant, including after expiry or a new model configuration.

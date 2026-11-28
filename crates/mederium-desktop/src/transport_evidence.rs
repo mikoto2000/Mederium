@@ -123,7 +123,10 @@ impl SqliteStore {
         let pricing = Self::frozen_execution_pricing_in(&mut tx, execution).await?;
         Self::record_inference_evidence_in(&mut tx, execution, 1, response, pricing, true).await?;
         if !replayed {
-            if response.result == Err(ResultFailure::HttpStatus) {
+            if (200..300).contains(&status) && response.result.is_ok() {
+                Self::resolve_connection_recovery_in(&mut tx, execution).await?;
+            }
+            if !(200..300).contains(&status) || response.result == Err(ResultFailure::HttpStatus) {
                 Self::hold_connection_in(&mut tx, execution, HoldReason::ProviderRejected).await?;
             } else if response.result == Err(ResultFailure::CredentialEcho) {
                 Self::hold_connection_in(&mut tx, execution, HoldReason::SecurityRejected).await?;
