@@ -14,6 +14,7 @@ pub mod budget_timezone;
 pub mod catalog;
 pub mod credentials;
 pub mod driver;
+pub mod inference_evidence;
 pub mod management;
 #[cfg(windows)]
 pub mod power;

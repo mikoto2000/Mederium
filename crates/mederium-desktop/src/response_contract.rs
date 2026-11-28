@@ -163,8 +163,10 @@ pub fn parse_chat_response(body: &[u8]) -> ParsedResponse {
         };
     };
     let (usage, unsupported_billing) = usage(envelope.usage);
+    let result = result(envelope.choices);
+    let unsupported_billing = unsupported_billing || result == Err(ResultFailure::Unsupported);
     ParsedResponse {
-        result: result(envelope.choices),
+        result,
         usage,
         unsupported_billing,
     }

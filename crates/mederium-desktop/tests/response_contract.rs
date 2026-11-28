@@ -142,3 +142,15 @@ fn invalid_json_and_multiple_choices_do_not_publish_a_result() {
         assert!(parse_chat_response(&body).result.is_err());
     }
 }
+
+#[test]
+fn unsupported_audio_result_also_prevents_text_only_money_calculation() {
+    let choice = GOOD.replace(
+        "\"content\":\"hello\"",
+        "\"content\":\"hello\",\"audio\":{\"data\":\"not-text\"}",
+    );
+    let parsed = parse_chat_response(&envelope(&choice, USAGE));
+    assert_eq!(parsed.result, Err(ResultFailure::Unsupported));
+    assert!(matches!(parsed.usage, UsageEvidence::Complete(_)));
+    assert!(parsed.unsupported_billing);
+}

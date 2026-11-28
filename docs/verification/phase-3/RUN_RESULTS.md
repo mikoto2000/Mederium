@@ -1,5 +1,15 @@
 # Phase 3 実行記録（作業中）
 
+## 実行単位の料金記録と口座別精算
+
+R05/R07/C03〜05/C28/C32: 3つの先行testのGateClosed失敗をRed確認し、追加migration16へ許可リスト化したusage証拠と実行単位の金銭差分を保存する経路を追加。既存精算を同じtransaction内で呼べる形へrefactorし、本文の合否と別に既知の金銭/token/回数だけを5scopeへ適用する。不明口座のholdはUnknownとして保持し、4つの金銭制約の記録をprovider請求の合計にしない。同execution/revisionの同内容は再適用せず、異なる内容・古いrevision・未送信を拒否する。後続の確認/訂正revisionは同じ実行の証拠更新であり、推論の再送ではない。
+
+新規6 testsで不正本文の既知料金、usage欠落時の回数のみ精算、後続usageでの解決/差分訂正、一回だけの金銭記録、最終口座の保存失敗による証拠/金銭/全口座のrollbackと再起動、未対応課金項目の保留、cache/reasoningを足し直さないtoken口座を確認する。後続の不完全な証拠で確認済みRespondedをInterruptedへ戻す不具合をRed確認し、既知通信状態を後退させない修正を行った。
+
+この経路はnative内部APIで、公開IPC/実gatewayへは未接続。渡す料金は予約時に固定したtariffである必要があり、profile/priceの根拠・期限・実行bindingの保存/照合と用途別本文schemaの最終検証は後続。未接続の状態で有料送信やG1/G3達成を主張しない。raw本文・header・provider error・資格情報/そのfingerprintを新schemaへ保存しない。
+
+GUI構成のworkspace196 PASS / 3 ignored、doc test・全target Clippy・format・文書90/境界/diff検査が成功。実schema6から16への移行/reopenでも旧Unknownとmigration1〜6のbytesを保持する。適用済み1〜15は変更せず、実アプリDBはまだ11のまま。未対応audioがusage内訳なしで返った場合にも金銭保留となることを新規parser testでRed/Green確認し、解析は計7 tests。GUI試験のtauri/test featureは検証時だけ指定し、通常製品buildへ追加しない。
+
 ## 応答本文とusageの独立した検証
 
 R03/R05〜09/C03〜05/C32: nativeのChat Completions解析に6 testsを先置きし、5失敗をRed確認。choicesとusageを別のtyped境界で検証し、途中切れ・ツール要求・拒否・空本文・複数候補・重複key・不正usageを拒否する。結果が不正でも、検証済みの入力/総出力/cache/reasoningは保持し、cache/reasoningを二重加算しない。usage欠落/不正を0へ変換しない。非公開reasoning本文を返さず、raw provider errorを返す経路も作らない。6 testsがGreen。

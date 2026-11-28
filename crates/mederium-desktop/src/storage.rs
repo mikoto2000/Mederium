@@ -140,6 +140,7 @@ impl SqliteStore {
             include_str!("../migrations/0013_budget_calendar_approvals.sql"),
             include_str!("../migrations/0014_budget_calendar_proposal.sql"),
             include_str!("../migrations/0015_budget_timezones.sql"),
+            include_str!("../migrations/0016_inference_evidence.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -364,8 +365,21 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        Self::settle_in(&mut tx, id, account, revision, target).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub(crate) async fn settle_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        account: &str,
+        revision: i64,
+        target: i64,
+    ) -> Result<(), Error> {
+        if revision <= 0 || target < 0 {
+            return Err(Error::InvalidInput);
+        }
         let r = sqlx::query("SELECT r.state,r.settlement_revision,r.accounted_total,r.held_remaining,p.consumed,p.held,e.transport_status,rp.origin_sequence,c.current_sequence,r.reserved_amount,rp.origin_coverage FROM reservations r JOIN reservation_periods rp USING(execution_id,account_id) JOIN budget_periods p ON p.account_id=r.account_id AND p.sequence=rp.origin_sequence JOIN budget_account_periods c ON c.account_id=r.account_id JOIN executions e ON e.id=r.execution_id WHERE r.execution_id=? AND r.account_id=?")
-            .bind(id).bind(account).fetch_one(&mut *tx).await.map_err(storage)?;
+            .bind(id).bind(account).fetch_one(&mut **tx).await.map_err(storage)?;
         let old_revision: i64 = r.get(1);
         let accounted: i64 = r.get(2);
         let transport: String = r.get(6);
@@ -399,16 +413,16 @@ impl SqliteStore {
             .bind(plan.consumed)
             .bind(plan.held)
             .bind(account)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         } else {
             sqlx::query("UPDATE budget_periods SET consumed=?,held=?,revision=revision+1 WHERE account_id=? AND sequence=?")
                 .bind(plan.consumed).bind(plan.held).bind(account).bind(origin)
-                .execute(&mut *tx).await.map_err(storage)?;
+                .execute(&mut **tx).await.map_err(storage)?;
             sqlx::query("UPDATE budget_accounts SET revision=revision+1 WHERE id=?")
                 .bind(account)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
         }
@@ -419,16 +433,16 @@ impl SqliteStore {
             .bind(plan.delta)
             .bind(reservation_hold)
             .bind(target)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         let n=sqlx::query("UPDATE reservations SET state='Settled',held_remaining=0,accounted_total=?,settlement_revision=? WHERE execution_id=? AND account_id=? AND settlement_revision=?")
-            .bind(target).bind(revision).bind(id).bind(account).bind(old_revision).execute(&mut *tx).await.map_err(storage)?;
+            .bind(target).bind(revision).bind(id).bind(account).bind(old_revision).execute(&mut **tx).await.map_err(storage)?;
         if n.rows_affected() != 1 {
             return Err(Error::Conflict);
         }
         if origin != current {
-            Self::settle_late_debt_in(&mut tx, &seed, target, revision, current).await?;
+            Self::settle_late_debt_in(tx, &seed, target, revision, current).await?;
         } else {
             let revised = mederium_domain::budget::OriginOverage::new(
                 seed.reserved,
@@ -436,11 +450,11 @@ impl SqliteStore {
                 seed.coverage,
             )?
             .revise(target)?;
-            Self::write_origin_coverage_in(&mut tx, &seed, revised.covered(), revision).await?;
+            Self::write_origin_coverage_in(tx, &seed, revised.covered(), revision).await?;
         }
-        Self::absorb_budget_debt_in(&mut tx, account).await?;
-        Self::fund_current_origin_in(&mut tx, account).await?;
-        tx.commit().await.map_err(storage)
+        Self::absorb_budget_debt_in(tx, account).await?;
+        Self::fund_current_origin_in(tx, account).await?;
+        Ok(())
     }
     pub async fn recover(&self) -> Result<(), Error> {
         let mut tx = self
