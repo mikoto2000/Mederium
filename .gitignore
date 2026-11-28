@@ -12,5 +12,8 @@ target/
 
 __pycache__/
 *.pyc
+.worktrees/
+.workflow-state/
+crates/mederium-desktop/gen/
 verification/phase-0/**/gen/
 verification/phase-0/**/evidence-local/
