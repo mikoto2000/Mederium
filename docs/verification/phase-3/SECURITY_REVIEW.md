@@ -18,6 +18,8 @@
 - 新規期間・pointer・付与・差分journal・command receiptは同じtransactionで保存する。期間切替の公開IPCは追加していない。
 - migration8で期間切替前にorigin coverage/未払いを記録し、旧超過・吸収・訂正/返金を同じtransactionへ統合。未吸収債務が残る口座は無料を含め新規予約を止める。既知usageを債務effectと二重に請求集計しない。
 - 債務effect保存失敗の注入、別接続の同時精算・古い訂正revision、commit後の実process強制終了と再起動を確認。一般のOS強制終了の全タイミングや製品実送信の合格をこのDB試験だけで主張しない。
+- migration9で実用口座のscope/unit/refill/owner/world/agentを固定し、登録済み設定からsnapshotを作る。定義のない実用計画をmock枠へfallbackしない。実用口座はlegacy予約経路を拒否し、5scope計画にも保存したscope/owner/activeを照合する。
+- 接続テスト用活動口座を本人活動と分け、未登録agentでも全体4上限を省略しない。初回定義の保存失敗で付与/period/journalもrollbackし、既存履歴の単位・所有者を再ラベルできないことを確認。公開IPC・実接続目的/profile/priceとのbindingはまだ未接続。
 
 ## 以後の必須確認
 

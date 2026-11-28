@@ -1,53 +1,82 @@
-use mederium_desktop::storage::SqliteStore;
+use mederium_desktop::{
+    budget_calendar::calendar_window, budget_definitions::BudgetDefinition, storage::SqliteStore,
+};
 use mederium_domain::{
     budget::{
-        plan_inference, AccountSnapshot, BillingClass, BudgetScope, BudgetUnit, InferenceEstimate,
-        MoneyBound, PlannedReservation,
+        plan_inference, BillingClass, BudgetAccountSpec, BudgetOwnerKind, BudgetScope, BudgetUnit,
+        InferenceEstimate, MoneyBound, PlannedReservation, RefillKind,
     },
     Error,
 };
 
 const IDS: [&str; 5] = [
-    "activity",
-    "app-day",
-    "app-month",
-    "world-day",
-    "world-month",
+    "00000000-0000-4000-8000-000000000001",
+    "00000000-0000-4000-8000-000000000002",
+    "00000000-0000-4000-8000-000000000003",
+    "00000000-0000-4000-8000-000000000004",
+    "00000000-0000-4000-8000-000000000005",
 ];
 
 async fn fixture() -> SqliteStore {
     let s = SqliteStore::memory().await.unwrap();
-    for id in IDS {
-        s.create_account(id, 10).await.unwrap();
-    }
-    s
-}
-
-async fn freeze(s: &SqliteStore) -> Vec<PlannedReservation> {
-    let scopes = [
+    s.load_samples().await.unwrap();
+    let catalog = s.catalog().await.unwrap();
+    let world = catalog.world.unwrap().id;
+    let agent = catalog.agents[0].id.clone();
+    for (index, scope) in [
         BudgetScope::Activity,
         BudgetScope::AppDaily,
         BudgetScope::AppMonthly,
         BudgetScope::WorldDaily,
         BudgetScope::WorldMonthly,
-    ];
-    let mut accounts = Vec::new();
-    for (index, id) in IDS.into_iter().enumerate() {
-        let p = s.current_budget_period(id).await.unwrap();
-        accounts.push(AccountSnapshot {
-            id: id.into(),
-            scope: scopes[index],
-            unit: if index == 0 {
-                BudgetUnit::Requests
-            } else {
-                BudgetUnit::MoneyNanoUsd
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let app = matches!(scope, BudgetScope::AppDaily | BudgetScope::AppMonthly);
+        s.create_budget_account(
+            &BudgetDefinition {
+                id: IDS[index].into(),
+                owner_kind: if index == 0 {
+                    BudgetOwnerKind::Agent
+                } else if app {
+                    BudgetOwnerKind::App
+                } else {
+                    BudgetOwnerKind::World
+                },
+                world_id: if app { None } else { Some(world.clone()) },
+                agent_id: if index == 0 {
+                    Some(agent.clone())
+                } else {
+                    None
+                },
+                timezone: "UTC".into(),
+                spec: BudgetAccountSpec {
+                    scope,
+                    unit: if index == 0 {
+                        BudgetUnit::Requests
+                    } else {
+                        BudgetUnit::MoneyNanoUsd
+                    },
+                    capacity: 10,
+                    refill: match scope {
+                        BudgetScope::Activity => RefillKind::Manual,
+                        BudgetScope::AppDaily | BudgetScope::WorldDaily => RefillKind::Daily,
+                        _ => RefillKind::Monthly,
+                    },
+                },
             },
-            period: p.sequence as u64,
-            revision: p.revision,
-            balance: p.balance,
-            unabsorbed_debt: 0,
-        });
+            0,
+        )
+        .await
+        .unwrap();
     }
+    s
+}
+
+async fn freeze(s: &SqliteStore) -> Vec<PlannedReservation> {
+    let agent = s.catalog().await.unwrap().agents[0].id.clone();
+    let accounts = s.budget_accounts_for_agent(&agent).await.unwrap();
     plan_inference(
         &accounts,
         &InferenceEstimate {
@@ -86,7 +115,12 @@ async fn frozen_five_scope_reservation_is_atomic_and_never_reuses_an_execution()
 async fn a_legitimate_change_in_the_last_scope_rolls_back_every_earlier_hold() {
     let s = fixture().await;
     let plan = freeze(&s).await;
-    s.reserve("competing", &[(IDS[4], 1)]).await.unwrap();
+    let old = s.current_budget_period(IDS[4]).await.unwrap();
+    let following =
+        calendar_window(RefillKind::Monthly, "UTC", old.window.unwrap().end_ms()).unwrap();
+    s.advance_budget_period("legitimate-month-boundary", IDS[4], old.revision, following)
+        .await
+        .unwrap();
     assert_eq!(
         s.reserve_budget_plan("stale", &plan).await,
         Err(Error::StaleBudgetSnapshot)
@@ -94,7 +128,7 @@ async fn a_legitimate_change_in_the_last_scope_rolls_back_every_earlier_hold() {
     for id in &IDS[..4] {
         assert_eq!(s.balance(id).await.unwrap(), (10, 0, 0));
     }
-    assert_eq!(s.balance(IDS[4]).await.unwrap(), (10, 0, 1));
+    assert_eq!(s.balance(IDS[4]).await.unwrap(), (10, 0, 0));
     let current = freeze(&s).await;
     s.reserve_budget_plan("stale", &current).await.unwrap(); // No row survived the failed transaction.
 }

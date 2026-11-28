@@ -75,3 +75,13 @@ driverの新規2 testsは当初、Invariantで世界が止まらず、Staleがfa
 R05/R11/C25: 未実装import E0432をRed確認後、Activityの金銭/token/回数・日/月/手動補充、全体4scopeの金銭専用/日月対応、0と負値の区別を純粋specへ集約した。新口座の初回付与と既存容量変更を分け、既存口座の編集で初回付与関数を呼ばない契約にする。
 
 リンクしたapp/world日月の更新、独立worldを保つapp更新、明示unlink/relink、実効上限は合計ではなく各cadenceの小さい方、0/i64最大/矛盾したリンク値の拒否を新規5 testsでGreen。domain/engine全49 tests・Clippy成功。native設定保存・同時commit・画面表示への接続は次工程であり、UIの仕様合格はまだ主張しない。
+
+## 実用口座の定義と所有者binding
+
+未実装module/method E0432/E0599と所有者kindの未実装をRed確認後、追加migration9でscope/unit/refill/IANA timezoneとagent/接続テスト/app/worldの所有者を固定した。初回付与と設定は同一transactionで保存し、重複scope/owner・不正ID/所属/単位/zoneは付与前に拒否する。既存mock口座はbackfillして実用化せず、設定のない実用計画はGateClosed。保存した定義から5scopeを読み、予約時にscope/world/activeも再確認する。実用口座のlegacy/mock予約経路は閉じる。
+
+新規native integration4 testsで0金銭上限の5scope、誤設定拒否/重複初回付与なし、mock残100を流用しない未設定gate、未登録agent用接続テストの専用活動口座と全体4上限を確認。unit2 testsで定義保存失敗時の付与/period/journal rollbackと履歴単位/所有者の不変性を確認。domain1 testで所有者kindとscopeの対応をGreen。既存CAS4 testsも実用定義を使い、最後の月次scopeの正当な期間切替で全rollbackする形に更新した。
+
+最終回帰: workspace **128 PASS / 3 ignored**、doc test・全target通常feature Clippy成功。実schema6から9のupgrade/reopenも成功、1〜8は変更しない。UI用のi64金額/累積数量は精度を落とさない十進文字列で実装する予定で、既存mockの固定100回以外の資金入力をJS浮動小数点へ依存させない。管理queue/receipt・リンクした4scopeの一括設定・単位切替・clock/TZポリシー・profile/price/実接続目的とのbinding・最小UIは未完了。
+
+PRの会計基盤head `862ca952802d5c5b3ad59d33817e3b0375cf9c93`は[Product Foundation](https://github.com/mikoto2000/Mederium/actions/runs/46142626267)と[Documentation/Windows probes](https://github.com/mikoto2000/Mederium/actions/runs/46142626258)が全成功。これはそのheadの証拠であり、後続のlocal変更のCI成功やPlayable Alpha完成を意味しない。

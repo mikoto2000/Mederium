@@ -133,6 +133,7 @@ impl SqliteStore {
             include_str!("../migrations/0006_controls.sql"),
             include_str!("../migrations/0007_budget_periods.sql"),
             include_str!("../migrations/0008_budget_debt.sql"),
+            include_str!("../migrations/0009_budget_definitions.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -253,6 +254,9 @@ impl SqliteStore {
         if exists != 0 {
             return Err(Error::Conflict);
         }
+        if let Some(plan) = frozen {
+            Self::check_budget_bindings_in(&mut tx, plan).await?;
+        }
         sqlx::query("INSERT INTO executions(id,transport_status) VALUES(?,'NotSent')")
             .bind(id)
             .execute(&mut *tx)
@@ -267,6 +271,18 @@ impl SqliteStore {
                 .map_err(storage)?;
         }
         for (account, amount) in amounts {
+            if frozen.is_none() {
+                let defined: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM budget_account_definitions WHERE account_id=?",
+                )
+                .bind(account)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+                if defined > 0 {
+                    return Err(Error::GateClosed);
+                }
+            }
             let current = Self::current_period_in(&mut tx, account).await?;
             if let Some(plan) = frozen {
                 let expected = plan

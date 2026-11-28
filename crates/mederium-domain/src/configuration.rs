@@ -33,6 +33,7 @@ identifier!(PlaceId);
 identifier!(AgentId);
 identifier!(ConnectionId);
 identifier!(ModelProfileId);
+identifier!(BudgetAccountId);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Definition {

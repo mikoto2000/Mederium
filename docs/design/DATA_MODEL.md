@@ -16,6 +16,10 @@ Phase 1のbudget_accountsは手動単期の予約/部分精算基盤。日次/�
 
 追加migration8の`budget_debt_entries`はOpened/Evidence/Absorbedを追記し、`budget_debt_effects`は同じentryに対応する期間内の吸収/返金を持つ。effectのaccount/periodはentryから参照し、別accountへ重複指定しない。replayは純粋なCarriedDebtのrevision・target・allocationとeffectを照合する。`budget_origin_coverage_entries`は既にorigin Cで賄った超過の追記記録で、`reservation_periods.origin_coverage`が現在投影。Cの訂正・coverage・債務根拠・effect・usage・予約状態は同じtransactionで保存し、既知請求の正本は引き続きusage_entriesだけとする。期間を閉じる前に未払いoriginを債務へ保存し、旧期間から現在への二重控除を避ける。無料を含む新規予約は未吸収債務があれば拒否する。期間開始・精算・補充で既存債務をorigin/実行作成順に吸収し、holdを原資にしない。
 
+追加migration9の`budget_account_definitions`は実用口座のscope/unit/refill/IANA timezone・所有者種別・world/agent参照・active/config revisionを持つ。本人活動と接続テストの所有者を区別し、app/worldの日/月を必須とする。agent/worldの複合FKとactiveなscope/ownerの一意性で対応を固定する。単位/所有者/scope/refillを既存履歴へ上書きせず、新口座への切替を管理操作として実装する。既存mock口座を実用残量へ流用しない。
+
+実用口座の作成は世界がRunningでなく未完了turnもない場合に限る内部API。新規付与・period・定義は同じtransactionで保存し、定義失敗時の初回付与もrollbackする。保存した定義から5scope snapshotを読み、凍結予約時にもscope/owner/activeを再検証する。実用口座はlegacy/mock予約経路を拒否する。未登録agentの接続テストは別の活動口座と同じapp/world4口座を使う。画面からの管理receipt・リンク設定・停止中の単位切替・timezone変更の次境界適用・実接続目的とのbindingは後続工程であり、汎用設定IPCは公開していない。
+
 状態: レビュー用提案。関連 R01/R04〜R10、AC01/04〜10。実行可能 migration は今回作成しない。
 
 ## 型・所属

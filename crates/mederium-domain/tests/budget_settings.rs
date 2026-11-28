@@ -1,5 +1,7 @@
 use mederium_domain::{
-    budget::{BudgetAccountSpec, BudgetScope, BudgetUnit, GlobalLimits, RefillKind},
+    budget::{
+        BudgetAccountSpec, BudgetOwnerKind, BudgetScope, BudgetUnit, GlobalLimits, RefillKind,
+    },
     Error,
 };
 
@@ -39,6 +41,49 @@ fn activity_budget_supports_each_unit_and_refill_without_turning_zero_into_unlim
             );
         }
     }
+}
+
+#[test]
+fn scope_owners_distinguish_agent_activity_connection_tests_app_and_world() {
+    let activity = BudgetAccountSpec {
+        scope: BudgetScope::Activity,
+        unit: BudgetUnit::Requests,
+        refill: RefillKind::Manual,
+        capacity: 10,
+    };
+    assert_eq!(activity.validate_owner(BudgetOwnerKind::Agent), Ok(()));
+    assert_eq!(
+        activity.validate_owner(BudgetOwnerKind::ConnectionTest),
+        Ok(())
+    );
+    assert_eq!(
+        activity.validate_owner(BudgetOwnerKind::App),
+        Err(Error::InvalidInput)
+    );
+    let app = BudgetAccountSpec {
+        scope: BudgetScope::AppDaily,
+        unit: BudgetUnit::MoneyNanoUsd,
+        refill: RefillKind::Daily,
+        capacity: 0,
+    };
+    assert_eq!(app.validate_owner(BudgetOwnerKind::App), Ok(()));
+    assert_eq!(
+        app.validate_owner(BudgetOwnerKind::Agent),
+        Err(Error::InvalidInput)
+    );
+    assert_eq!(
+        app.validate_owner(BudgetOwnerKind::ConnectionTest),
+        Err(Error::InvalidInput)
+    );
+    let world = BudgetAccountSpec {
+        scope: BudgetScope::WorldDaily,
+        ..app
+    };
+    assert_eq!(world.validate_owner(BudgetOwnerKind::World), Ok(()));
+    assert_eq!(
+        world.validate_owner(BudgetOwnerKind::App),
+        Err(Error::InvalidInput)
+    );
 }
 
 #[test]

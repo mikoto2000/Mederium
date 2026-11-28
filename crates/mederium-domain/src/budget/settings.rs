@@ -2,6 +2,14 @@ use super::{Balance, BudgetScope, BudgetUnit, RefillKind};
 use crate::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BudgetOwnerKind {
+    Agent,
+    ConnectionTest,
+    App,
+    World,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BudgetAccountSpec {
     pub scope: BudgetScope,
     pub unit: BudgetUnit,
@@ -10,6 +18,22 @@ pub struct BudgetAccountSpec {
 }
 
 impl BudgetAccountSpec {
+    pub fn validate_owner(&self, owner: BudgetOwnerKind) -> Result<(), Error> {
+        self.validate()?;
+        let valid = match self.scope {
+            BudgetScope::Activity => matches!(
+                owner,
+                BudgetOwnerKind::Agent | BudgetOwnerKind::ConnectionTest
+            ),
+            BudgetScope::AppDaily | BudgetScope::AppMonthly => owner == BudgetOwnerKind::App,
+            BudgetScope::WorldDaily | BudgetScope::WorldMonthly => owner == BudgetOwnerKind::World,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(Error::InvalidInput)
+        }
+    }
     pub fn validate(&self) -> Result<(), Error> {
         if self.capacity < 0 {
             return Err(Error::InvalidInput);
