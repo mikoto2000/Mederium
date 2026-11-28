@@ -1,5 +1,6 @@
 //! Application use cases and runtime independent ports.
 pub mod gateway;
+pub mod management;
 pub mod turn;
 use mederium_domain::{
     configuration::{Agent, Place, World},

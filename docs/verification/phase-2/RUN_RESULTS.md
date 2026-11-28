@@ -21,3 +21,7 @@ Phase 1の終了確認: [PR #5](https://github.com/mikoto2000/Mederium/pull/5)�
 SQLiteターン保存: 未実装methodのRedを確認。テーマ/入退出の公開待ち、実turn開始、公開経験/本人経験、確定結果を実装。最初は「LLM executionなしの途中turn」を初回扱いでStoppedへ復元する1件が失敗し、turn履歴も検査するよう修正後、統合3 PASS。terminal commitの同結果冪等/異結果拒否、重複ID/重複active turn拒否、在席budget0の公開経験、不在者へ経験を渡さないことを確認。
 
 追加のDB trigger障害試験1 PASS: 私的判断eventを挿入した後の公開event保存で失敗させ、本人経験・公開・turn終端のすべてがrollbackされる。先に確定した公開待ち移送は保全される。P2/P3の直近本人経験は最大100経験turnへ有限に限定する暫定経路で、P4のactive memory/圧縮範囲にはまだ対応しない。
+
+設定の永続FIFO: 未実装Change/queueのRedを確認し、5種類の設定変更についてaccepted/applied revision・preview・command結果を保存。最初はpendingだけがあるDBを初回起動扱いする1件が失敗し、pending履歴も復旧条件へ追加後、queue統合4 PASS/既存configuration4 PASS。active turn中の受理と適用禁止、再open後Pausedでの適用、同ID同内容の冪等/別内容拒否、対象別競合、失敗chainと無関係targetの続行、明示rebaseでrevision1→4を確認。SQLは閉じた列挙から選ぶ静的文字列とbindだけとし、任意SQLを受け付けない。キー登録はdurable payloadに含めない。
+
+間隔編集は`set_interval`不在のRed→Green後、Scheduler9 PASS。active中の編集を拒否し、適用後の待機はmax(前開始+新間隔,前完了)、Pausedは再開しない。Clippy全target（desktop-shellなし）はPASS。native command/UIはまだPhase 1のままで、これらの内部経路は未接続。

@@ -21,6 +21,7 @@ pub struct Scheduler {
     interval: u64,
     last_observed: u64,
     last_start: u64,
+    last_completion: Option<u64>,
     next_due: u64,
 }
 impl Scheduler {
@@ -35,6 +36,7 @@ impl Scheduler {
             interval,
             last_observed: 0,
             last_start: 0,
+            last_completion: None,
             next_due: 0,
         })
     }
@@ -54,6 +56,24 @@ impl Scheduler {
     }
     pub fn next_due(&self) -> u64 {
         self.next_due
+    }
+    pub fn set_interval(&mut self, interval: u64, now: u64) -> Result<(), Error> {
+        if self.active {
+            return Err(Error::Conflict);
+        }
+        if interval == 0 {
+            return Err(Error::InvalidInput);
+        }
+        self.observe(now)?;
+        if let Some(completed) = self.last_completion {
+            let Some(due) = self.last_start.checked_add(interval) else {
+                self.fail();
+                return Err(Error::Overflow);
+            };
+            self.next_due = due.max(completed);
+        }
+        self.interval = interval;
+        Ok(())
     }
     pub fn may_dispatch(&self) -> bool {
         self.lifecycle == Lifecycle::Running && self.run_intent
@@ -97,6 +117,7 @@ impl Scheduler {
         }
         self.observe(now)?;
         self.active = false;
+        self.last_completion = Some(now);
         match self.lifecycle {
             Lifecycle::Running => {
                 let Some(due) = self.last_start.checked_add(self.interval) else {

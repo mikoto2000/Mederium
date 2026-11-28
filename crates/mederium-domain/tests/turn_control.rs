@@ -105,6 +105,23 @@ fn invalid_clocks_and_interval_overflow_fail_closed() {
     assert!(!s.may_dispatch());
 }
 
+#[test]
+fn interval_edits_use_last_start_and_completion_without_restarting_a_paused_world() {
+    let mut s = Scheduler::new(180_000).unwrap();
+    s.start(0, true, false).unwrap();
+    s.begin(0).unwrap();
+    assert_eq!(s.set_interval(60_000, 10), Err(Error::Conflict));
+    s.finish(100_000).unwrap();
+    s.set_interval(60_000, 100_000).unwrap();
+    assert_eq!(s.next_due(), 100_000);
+    s.set_interval(240_000, 100_000).unwrap();
+    assert_eq!(s.next_due(), 240_000);
+    s.pause();
+    s.set_interval(1, 100_001).unwrap();
+    assert!(!s.begin(100_001).unwrap());
+    assert_eq!(s.lifecycle(), Lifecycle::Paused);
+}
+
 fn candidate(id: &str, desire: u8, energy: u8) -> Candidate {
     Candidate {
         agent_id: id.into(),
