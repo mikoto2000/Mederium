@@ -1,5 +1,9 @@
 # Phase 3 実行記録（作業中）
 
+## timezone移行期の変換と選択
+
+未実装のnative変換/domain期間選択をE0432でRed確認。旧期の最終暦日/月の次を新zoneへ変換し、その暦期間を下限としてUTC移行期を選ぶ。UTC→NYの月初では5時間後に同じ12月枠を再付与せず、旧境界から新zoneの12月終了までを一回の移行期にする。飛越の無承認適用と旧境界前の適用を拒否する。IANA変換はnative、UTC期間の採用規則はdomainに分けた。native calendar5 tests、domain/engine全tests・Clippy、native lib Clippyが成功。設定保存/次境界適用と共通timezone UIの統合は続行する。
+
 ## 新口座作成の明示停止条件
 
 予算待ちのrun intentを残したまま新口座を作れる失敗をRed確認。新口座・単位切替に共用する停止条件をStopped/Pausedかつintentfalse・未完了turn0に限定した。BudgetWaitingのまま初回付与を受けて自動再考へ進む経路を作らない。容量変更/補充の通常の安全境界は維持する。関連native11 tests・native lib Clippyが成功。timezone変更でも同じ停止条件を使う。

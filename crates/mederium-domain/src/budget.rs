@@ -16,8 +16,8 @@ pub use plan::{
 };
 mod period;
 pub use period::{
-    roll_confirmed_period_with_origin, roll_period, roll_period_with_origin, PeriodRollover,
-    PeriodWindow, RefillKind,
+    roll_confirmed_period_with_origin, roll_period, roll_period_with_origin,
+    timezone_transition_window, PeriodRollover, PeriodWindow, RefillKind,
 };
 mod origin;
 pub use origin::{fund_origin_overages, OriginFunding, OriginOverage};

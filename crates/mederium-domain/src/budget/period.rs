@@ -25,6 +25,33 @@ pub struct PeriodRollover {
     pub funding: OriginFunding,
 }
 
+/// The calendar adapter supplies the first new-zone civil period after the
+/// old label, and the period containing observed UTC. Never grant a repeated
+/// label. A longer transition keeps its original one grant until its end.
+pub fn timezone_transition_window(
+    current: PeriodWindow,
+    minimum_next: PeriodWindow,
+    observed: PeriodWindow,
+    utc_ms: i64,
+    confirmed_gap: bool,
+) -> Result<PeriodWindow, Error> {
+    if utc_ms < current.end_ms()
+        || (!confirmed_gap && observed.start_ms() > minimum_next.start_ms())
+    {
+        return Err(Error::Conflict);
+    }
+    let start = if confirmed_gap && observed.end_ms() >= minimum_next.end_ms() {
+        current.end_ms().max(observed.start_ms())
+    } else {
+        current.end_ms()
+    };
+    let result = PeriodWindow::new(start, minimum_next.end_ms().max(observed.end_ms()))?;
+    if !result.contains(utc_ms) {
+        return Err(Error::Conflict);
+    }
+    Ok(result)
+}
+
 pub fn roll_period_with_origin(
     balance: Balance,
     origins: &[OriginOverage],

@@ -6,6 +6,30 @@ fn ms(value: &str) -> i64 {
 }
 
 #[test]
+fn timezone_transition_minimum_never_reuses_the_previous_civil_day_or_month() {
+    use mederium_desktop::budget_calendar::minimum_timezone_period;
+    let next = minimum_timezone_period(
+        RefillKind::Monthly,
+        "UTC",
+        "America/New_York",
+        ms("2026-12-01T00:00:00Z"),
+    )
+    .unwrap();
+    assert_eq!(next.start_ms(), ms("2026-12-01T05:00:00Z"));
+    assert_eq!(next.end_ms(), ms("2027-01-01T05:00:00Z"));
+    let next = minimum_timezone_period(
+        RefillKind::Daily,
+        "Asia/Tokyo",
+        "UTC",
+        ms("2026-11-28T15:00:00Z"),
+    )
+    .unwrap();
+    assert_eq!(next.start_ms(), ms("2026-11-29T00:00:00Z"));
+    assert_eq!(next.end_ms(), ms("2026-11-30T00:00:00Z"));
+    assert!(minimum_timezone_period(RefillKind::Manual, "UTC", "Asia/Tokyo", 0).is_err());
+}
+
+#[test]
 fn local_midnight_is_half_open_and_daily_dst_periods_are_not_fixed_24_hours() {
     for (instant, start, end, hours) in [
         (
