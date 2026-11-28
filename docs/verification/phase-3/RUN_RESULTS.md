@@ -35,3 +35,9 @@ token単価型の課金上界と固定回数料金の上界を区別し、後者
 native module/RefillKind/Jiffの未実装import E0432/E0433をRed確認後、UTC半開区間とnative calendar変換を追加。NYの23/25時間日、東京の現地0時、うるう月/月替り/年替り、São Pauloの深夜gap、Apiaの欠落日、未知zone/固定offset/不正timestamp/manualの自動補充拒否を4 testsでGreen。workspace全82 PASS/3 ignored、全target通常featureのClippy・format・文書89/境界検査PASS。GUI-feature全体の再検証はP3統合後に行う。
 
 直接依存は既存lockのJiff1.0.3のみ追加し、package集合/版の差分なし。必要性・MIT選択・MSRV・既定featureは[依存方針](../../development/DEPENDENCY_POLICY.md)へ記録。OSV照会はsandbox内DNS失敗後、公開名/版4件だけの許可済み外部照会で完了し、既知指摘0。LLM・LAN・実キーへの接続ではない。calendar変換は設定timezoneを読み、OS設定を変更せず、clockや補充承認を自動取得しない。period一意性とclock変更判定は次工程であり、この4 testsだけで完了扱いしない。
+
+## Q06の期間内coverage
+
+期間内のCと横断債務の二重控除になる未規定ケースを具体例付きでOPEN_ISSUESへ提示し、利用者が「期間内で賄えた分は再控除せず、不足分だけ繰り越す」を採用した。会計正本へ反映。未実装E0599/E0432のRed後、origin coverageを引いた旧債務target、期間内補充時のcoverage、既存H/Dを借りないFIFO funding、訂正時の旧Cと将来吸収refundの分離を新規7 testsでGreen。domain/engine全40 tests・Clippy・format・文書/境界検査PASS。
+
+coverage計算はCに既に含まれる実績を再控除しない。元の負残量も保持する。coveredはUI入力から受けず、台帳を根拠に渡す必要がある。DBへの永続化・同時精算・全体口座の統合は未完了で、これらの純粋テストをゲート達成と混同しない。この採用は実APIの新たな利用許可ではない。

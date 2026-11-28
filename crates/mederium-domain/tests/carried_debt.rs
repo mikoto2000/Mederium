@@ -87,3 +87,41 @@ fn debt_rejects_stale_conflicting_invalid_and_same_origin_updates() {
     assert_eq!(maximum.debt.net_absorbed(), i64::MAX);
     assert_eq!(maximum.debt.unabsorbed(), 0);
 }
+
+#[test]
+fn origin_funded_overage_is_not_reissued_or_refunded_as_cross_period_debt() {
+    let paid = CarriedDebt::from_closed_period(1, 3, 5, 2, 1).unwrap();
+    assert_eq!(paid.target(), 0);
+    assert_eq!(paid.absorb(10, 2).unwrap().absorbed, 0);
+    let higher = paid.revise(6, 2, 2).unwrap();
+    assert_eq!(higher.debt.target(), 1);
+    assert_eq!(higher.debt.absorb(10, 2).unwrap().absorbed, 1);
+    let lower = paid.revise(4, 2, 2).unwrap();
+    assert_eq!(lower.debt.target(), 0);
+    assert_eq!(lower.refund, 0); // Unused origin funds do not carry forward.
+    assert_eq!(lower.debt.origin_coverage(), 1);
+    assert_eq!(lower.debt.revise(6, 3, 3).unwrap().debt.target(), 2);
+
+    // G3 could fund the reserved3 but not the overage2.
+    let unpaid = CarriedDebt::from_closed_period(1, 3, 5, 0, 1).unwrap();
+    assert_eq!(unpaid.absorb(10, 2).unwrap().absorbed, 2);
+    // A grant during origin funded one of the two excess units.
+    let partial = CarriedDebt::from_closed_period(1, 3, 5, 1, 1).unwrap();
+    assert_eq!(partial.absorb(10, 2).unwrap().absorbed, 1);
+    // Correcting after cross-period absorption refunds only that absorption.
+    let absorbed = partial.absorb(10, 2).unwrap().debt;
+    let reduced = absorbed.revise(3, 2, 3).unwrap();
+    assert_eq!(reduced.refund, 1);
+    assert_eq!(reduced.debt.origin_coverage(), 0);
+    assert_eq!(reduced.debt.target(), 0);
+}
+
+#[test]
+fn impossible_origin_coverage_cannot_erase_debt() {
+    for (actual, covered, revision) in [(5, 3, 1), (5, -1, 1), (-1, 0, 1), (5, 2, 0)] {
+        assert_eq!(
+            CarriedDebt::from_closed_period(1, 3, actual, covered, revision),
+            Err(Error::InvalidInput)
+        );
+    }
+}

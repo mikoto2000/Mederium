@@ -63,13 +63,21 @@ MVPでは通常UIに一つの「全体予算」日/月入力を表示し、app�
 
 ## 第2回レビュー: 債務の吸収・繰越・訂正（M-08）
 
-請求実績はoriginで一回だけ集計、債務target=max(0,origin実績-元予約額)、debt ID=(execution,account)。追記台帳のDebtIssued/Assigned/Absorbed/Reversed/Refundedで、target=net_absorbed+unabsorbedを維持する。各期のavailable=G-C-H-D-debt_absorption+debt_refund。債務控除を請求総額へ合算しない。
+請求実績はoriginで一回だけ集計。期間後に初めて確定する旧Unknownは債務target=max(0,origin実績-元予約額)、debt ID=(execution,account)。期間内に賄った超過がある場合は下記coverageを除き、target=max(0,origin実績-元予約額-origin_overage_coverage)とする。追記台帳のDebtIssued/Assigned/Absorbed/Reversed/Refundedで、target=net_absorbed+unabsorbedを維持する。各期のavailable=G-C-H-D-debt_absorption+debt_refund。債務控除を請求総額へ合算しない。
 
 期間開始/根拠確定/補充時に古いdebt順で未吸収分を現在の非負残量の範囲だけ割当/吸収し、一transactionで一意keyを記録する。H/未確定Dを原資にせず、吸収済みを再控除しない。残りだけ次期carry、未吸収ありの有料新規送信は禁止。
 
 ケースA: 旧予約3/実績5でtarget2、新G10から2吸収しavailable8、次G10では再控除0/available10。ケースB: target25/各G10→吸収10/10/5/0、未吸収15/5/0/0、available0/0/5/10。ケースC: 実績5→4ならtarget2→1、差1は先に未吸収を減らし、足りない部分だけ最新吸収allocationから逆順に減額して現在期間へrefundする。過去periodを開き直さず、同証拠revisionの二重refundなし。増額訂正は差額を未吸収へ追加。
 
 過去だけ訂正する案は過大控除が残り、全額現在還元は未吸収までcreditするため不採用。未吸収優先減額+吸収済み分のみ現在還元を採用。refundは実吸収額以下、請求総額はorigin訂正のみでrefundをマイナス請求にしない。既存usage_entriesへdebt/period/evidence keyを追加し汎用会計を作らない。
+
+### Phase 3: 期間内の実績とorigin coverage
+
+2026-11-28の利用者確認で[Q06補足](../product/OPEN_ISSUES.md)を採用。originが現期間なら実績全額をCに計上し、同じ超過をdebt_absorptionへ重ねない。元予約を超えた部分のうちその期間の原資で賄えた額をorigin_overage_coverageとして追記し、次期にも再控除しない。不足分は負残量として表示・停止し、未払いだけを次期へ移す。補充で期間内に賄えた場合もcoverageを追記し、Cを消したり同額を再控除したりしない。保留H/Dを原資としない。
+
+G10/予約3/期間内実績5ならC5・残5で、次G10から追加2を控除しない。G3/同実績なら残-2、次G10で不足2を吸収して残8。旧Unknown3が次期G10で実績5と判明する従来例はcoverage0のため債務2・残8のまま。期間内に5を賄い、期間後6へ増額訂正した場合は追加1だけを横断調整する。
+
+coverageと将来期のabsorptionを台帳で区別する。coverageの減額はorigin Cの差分訂正に対応し、未消費残の繰越を作らず現在refundを追加しない。将来期に実際に吸収した債務の減額は既存の未吸収優先・逆順allocation/current refundを維持する。訂正に合わせcoverageは確定した超過額以下へ調整し、同じ根拠revisionで二度返金しない。実装・並行/跨期間回帰の完了までは実LLMゲートを開かない。
 
 ## 第2回レビュー: 0 USDと無課金（M-09）
 
