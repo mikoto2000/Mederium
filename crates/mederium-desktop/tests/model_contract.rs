@@ -181,3 +181,83 @@ fn token_pricing_needs_all_components_and_never_uses_unverified_estimates_for_pa
     }
     assert!(ValidatedModelContract::new(&profile, &contract, 200).is_err());
 }
+
+#[test]
+fn exact_responses_policy_requires_native_count_and_never_uses_utf8_estimation() {
+    use mederium_desktop::input_token_count::parse_input_count;
+    let (mut profile, mut contract) = fixture();
+    profile.billing_class = "Paid".into();
+    contract.adapter = "OpenAIResponses".into();
+    contract.output_parameter = "max_output_tokens".into();
+    contract.estimation.policy = "OpenAIExactInputTokens".into();
+    contract.estimation.bytes_per_token = 0;
+    contract.estimation.fixed_overhead_tokens = 0;
+    contract.estimation.safety_margin_tokens = 0;
+    contract.pricing = PricingDto::Tokens {
+        input_per_million: "2".into(),
+        output_per_million: "8".into(),
+        cache: CachePricingDto::NoDiscount,
+        request_fee: "0".into(),
+        rounding: "PerBucketCeilingNanoUsd".into(),
+        all_charged_components_known: true,
+        evidence: evidence(),
+    };
+    let validated = ValidatedModelContract::new(&profile, &contract, 200).unwrap();
+    assert!(validated.requires_input_count());
+    assert!(validated.supports_exact_count_at("https://api.openai.com/v1"));
+    for unsupported in [
+        "http://api.openai.com/v1",
+        "https://proxy.example/v1",
+        "https://api.openai.com:8443/v1",
+        "https://api.openai.com/v1/elsewhere",
+        "https://api.openai.com.evil.example/v1",
+        "https://user@api.openai.com/v1",
+    ] {
+        assert!(!validated.supports_exact_count_at(unsupported));
+    }
+    assert!(matches!(
+        validated.estimate(1, 1024),
+        Err(Error::GateClosed)
+    ));
+    let count =
+        parse_input_count(br#"{"object":"response.input_tokens","input_tokens":300}"#).unwrap();
+    let estimate = validated.estimate_from_count(&count, 1024).unwrap();
+    assert_eq!(estimate.input_tokens, 300);
+    assert_eq!(estimate.max_output_tokens, 1024);
+    assert!(estimate.token_bound_guaranteed);
+    assert_eq!(
+        estimate.max_money_nano_usd,
+        Some(MoneyBound::Tokens(8_792_000))
+    );
+    assert!(validated.estimate_from_count(&count, 1025).is_err());
+    let overflow = parse_input_count(
+        br#"{"object":"response.input_tokens","input_tokens":9223372036854775807}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        validated.estimate_from_count(&overflow, 1),
+        Err(Error::Overflow)
+    ));
+    let too_large =
+        parse_input_count(br#"{"object":"response.input_tokens","input_tokens":8192}"#).unwrap();
+    assert!(matches!(
+        validated.estimate_from_count(&too_large, 1),
+        Err(Error::InvalidInput)
+    ));
+    for field in 0..5 {
+        let mut invalid = contract.clone();
+        match field {
+            0 => invalid.adapter = "CompatibleChatCompletions".into(),
+            1 => invalid.output_parameter = "max_tokens".into(),
+            2 => invalid.estimation.bytes_per_token = 4,
+            3 => invalid.estimation.fixed_overhead_tokens = 1,
+            _ => invalid.estimation.safety_margin_tokens = 1,
+        }
+        assert!(ValidatedModelContract::new(&profile, &invalid, 200).is_err());
+    }
+    let (profile, legacy) = fixture();
+    let legacy = ValidatedModelContract::new(&profile, &legacy, 200).unwrap();
+    assert!(!legacy.requires_input_count());
+    assert!(!legacy.supports_exact_count_at("https://api.openai.com/v1"));
+    assert!(legacy.estimate_from_count(&count, 1).is_err());
+}

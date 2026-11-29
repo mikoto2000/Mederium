@@ -1,6 +1,39 @@
 include!("support/inference_fixture.rs");
 use mederium_desktop::response_contract::parse_chat_response;
 #[tokio::test]
+async fn registering_exact_count_policy_alone_cannot_reserve_or_claim_an_execution() {
+    let (store, world, profile_id, _, mut setting, route, _) = binding_fixture().await;
+    setting.spec.adapter = "OpenAIResponses".into();
+    setting.spec.output_parameter = "max_output_tokens".into();
+    setting.spec.estimation.policy = "OpenAIExactInputTokens".into();
+    setting.spec.estimation.bytes_per_token = 0;
+    setting.spec.estimation.fixed_overhead_tokens = 0;
+    setting.spec.estimation.safety_margin_tokens = 0;
+    store
+        .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+        .await
+        .unwrap();
+    let before = freeze(&store).await;
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world,
+        profile_id,
+    };
+    let request = test_request();
+    assert!(matches!(
+        store.prepare_inference(&request, &owner, &route, 100).await,
+        Err(Error::GateClosed)
+    ));
+    assert_eq!(
+        store
+            .claim_bound_dispatch(&request.execution_id, &route, 100)
+            .await
+            .err(),
+        Some(Error::GateClosed)
+    );
+    assert_eq!(freeze(&store).await, before);
+    assert!(store.accounting_executions().await.unwrap().is_empty());
+}
+#[tokio::test]
 async fn unsupported_paid_billing_keeps_money_unknown_and_blocks_the_connection() {
     let (store, world, profile_id, profile, mut setting, route, activity) = binding_fixture().await;
     let _before = freeze(&store).await;

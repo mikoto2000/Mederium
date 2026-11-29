@@ -2,6 +2,7 @@
 use crate::{
     budget_amounts::parse_budget_amount,
     catalog::{normalize_profile, ProfileDto},
+    input_token_count::InputCountEvidence,
 };
 use mederium_domain::{
     budget::{BillingClass, BudgetUnit, CachePricing, InferenceEstimate, Pricing, TokenPrices},
@@ -166,20 +167,25 @@ impl ValidatedModelContract {
         if confirmed.as_millisecond() > now_ms {
             return Err(Error::GateClosed);
         }
-        if !matches!(
+        let exact = spec.adapter == "OpenAIResponses"
+            && spec.output_parameter == "max_output_tokens"
+            && spec.estimation.policy == "OpenAIExactInputTokens"
+            && spec.estimation.bytes_per_token == 0
+            && spec.estimation.fixed_overhead_tokens == 0
+            && spec.estimation.safety_margin_tokens == 0;
+        let legacy = matches!(
             spec.adapter.as_str(),
             "OpenAIChatCompletions" | "OpenRouterChatCompletions" | "CompatibleChatCompletions"
-        ) || !matches!(
+        ) && matches!(
             spec.output_parameter.as_str(),
             "max_tokens" | "max_completion_tokens"
-        ) {
+        ) && spec.estimation.policy == "UnverifiedUtf8Bytes"
+            && spec.estimation.bytes_per_token > 0;
+        if !exact && !legacy {
             return Err(Error::InvalidInput);
         }
         spec.capabilities.validate(now_ms)?;
         spec.estimation.evidence.validate(now_ms)?;
-        if spec.estimation.policy != "UnverifiedUtf8Bytes" || spec.estimation.bytes_per_token == 0 {
-            return Err(Error::InvalidInput);
-        }
         let pricing = spec.pricing.validated(&profile.billing_class, now_ms)?;
         Ok(Self {
             profile,
@@ -196,6 +202,45 @@ impl ValidatedModelContract {
     pub fn spec(&self) -> &ModelContractDto {
         &self.spec
     }
+    pub fn requires_input_count(&self) -> bool {
+        self.spec.estimation.policy == "OpenAIExactInputTokens"
+    }
+    /// Protocol support only; route consent, DNS/TLS, credentials and a single
+    /// durable claim must still be checked by native composition before HTTP.
+    pub fn supports_exact_count_at(&self, canonical_base_url: &str) -> bool {
+        self.requires_input_count() && canonical_base_url == "https://api.openai.com/v1"
+    }
+    /// Pure conditional arithmetic, not a payload proof or dispatch permit.
+    /// Native admission must bind this evidence to its own counted immutable
+    /// body, original model/route/revisions and a durable successful HTTP claim.
+    /// No IPC accepts a count as authority to call this method or reserve.
+    pub fn estimate_from_count(
+        &self,
+        count: &InputCountEvidence,
+        max_output: u32,
+    ) -> Result<InferenceEstimate, Error> {
+        if !self.requires_input_count() || max_output == 0 || max_output > self.profile.max_output {
+            return Err(Error::InvalidInput);
+        }
+        let input = count.input_tokens();
+        let output = i64::from(max_output);
+        if input.checked_add(output).ok_or(Error::Overflow)? > i64::from(self.profile.context_limit)
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(InferenceEstimate {
+            input_tokens: input,
+            max_output_tokens: output,
+            context_limit: i64::from(self.profile.context_limit),
+            token_bound_guaranteed: true,
+            billing: if self.pricing == Pricing::VerifiedNoCharge {
+                BillingClass::VerifiedNoCharge
+            } else {
+                BillingClass::Paid
+            },
+            max_money_nano_usd: self.pricing.reservation_bound(input, output, true)?,
+        })
+    }
     /// Estimate the entire serialized request, not just the conversational
     /// text. This heuristic never becomes a guaranteed token upper bound.
     pub fn estimate(
@@ -203,6 +248,11 @@ impl ValidatedModelContract {
         serialized_request_bytes: usize,
         max_output: u32,
     ) -> Result<InferenceEstimate, Error> {
+        // Registering the protocol is never enough to create a reservation.
+        // Until native count/proof composition supplies exact evidence, close.
+        if self.requires_input_count() {
+            return Err(Error::GateClosed);
+        }
         if serialized_request_bytes > 1024 * 1024
             || max_output == 0
             || max_output > self.profile.max_output
