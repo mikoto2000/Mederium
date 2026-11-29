@@ -357,6 +357,18 @@ async fn load_samples(state: State<'_, ApplicationService>) -> Result<(), String
     state.driver.load_samples().await.map_err(safe)
 }
 #[tauri::command]
+async fn reconcile_execution(
+    state: State<'_, ApplicationService>,
+    command_id: String,
+    value: crate::reconciliation::ReconciliationInput,
+) -> Result<(), String> {
+    state
+        .driver
+        .reconcile_execution(&command_id, &value)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn set_inference_mode(
     state: State<'_, ApplicationService>,
     command_id: String,
@@ -621,6 +633,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         delete_credential,
         simulation_control,
         set_inference_mode,
+        reconcile_execution,
         set_member,
         introduce_theme,
         grant_mock_requests

@@ -528,3 +528,13 @@ adapter未実装・フォーム未export・実registryのcommand不在をRed確�
 既存4ケースのfixtureを人格数で拡張し、3人格それぞれのSOULに固有の架空markerを置いた。各HTTP本文は本人のmarkerだけを含み、参加者名は3名、判断は各1回、発話は全判断後1件だけとなる。各人に独立した活動口座を作り、共有4口座は実際の固定料金を各executionごとに計上し、モック実績は0のままとする。
 
 不足するfixture引数のE0061を確認後に拡張し、明示的なwindows_native_試験3件（既存Native 4ケース・3人格1ケース・既存native OS試験）が成功した。ループバック応答とWindowsの読取専用経路/通知を使用し、実LLM・有料API・PCのsleep操作は行っていない。これは実モデルの会話品質や実接続試験の代用ではない。
+
+### 不明実績の明示精算（R03/R07/R08・AC18/19/25）
+
+利用者が提供元の利用記録・請求記録・実行も請求もない確認を選び、確認した累積回数/合計token/USDだけを入力する停止中の管理経路を追加した。入力はclosed enumとboundedな正確十進文字列のみで、提供元本文/ID/errorや自由文を保存しない。実行IDとrevision CASを固定し、5口座のorigin精算・1件の費用差分・根拠receiptを同一transactionへ追記する。未入力の単位は変更しない。元の本文採否/turn/記憶、送信claim、接続保留を復元/解除せず、同execution再送もしない。
+
+回数0は全単位0の「実行・請求なし」確認に限定し、HTTP headerや既知送信/手動確認1回の確証があれば拒否する。請求実額が元の無課金/固定料金契約と異なる場合は接続を保留し、そのモデル契約revisionを再利用不可にする。後日根拠による費用訂正は差分だけで、請求総額に4制約口座を合算しない。
+
+未実装のnative型/入口、adapter、画面moduleのRed確認後、基本の部分精算・receipt replay・stale CAS・0回への後退拒否、未入力金銭Unknown保持・書込み失敗rollback・増額/減額訂正・本文Missing保持の2 native testsが成功した。UI33件/build/format、製品/文書90/差分検査も成功。Tauriを含むworkspaceの48 test groupsが合格し、詳細はignored `.workflow-state/evidence/phase3-reconciliation-workspace.log`に保存した。新依存/既存migration変更なし。実LLM/有料呼出し0。追加の取消時rollbackと実行なし0精算、古い実行の参照導線、最終CI/レビューを続行する。
+
+追加2件も成功し、明示精算は計4 native testsが合格した。実行なしの明示確認では元claim/本文Missingを保持したまま、この実行の5口座だけを0で確定した。commit直前のpermit失効では費用・根拠・料金契約保留を全rollbackした。GUIを含む全target Clippy（警告拒否）も成功。

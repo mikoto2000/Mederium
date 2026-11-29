@@ -5,6 +5,7 @@ import { RouteConsentPanel } from "./RouteConsentPanel.js";
 import { ModelContractForm } from "./ModelContractPanel.js";
 import { ConnectionTestPanel } from "./ConnectionTestPanel.js";
 import { CredentialPanel } from "./CredentialPanel.js";
+import { ReconciliationPanel } from "./ReconciliationPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -253,6 +254,17 @@ export function App({
                   void run(() => service.saveActivityBudget(v))
                 }
                 onGrant={(v) => void run(() => service.grantActivityBudget(v))}
+              />
+            )}
+            {tab === "予算" && (
+              <ReconciliationPanel
+                records={snapshot.accountingExecutions ?? []}
+                busy={busy}
+                canConfigure={
+                  !snapshot.runIntent &&
+                  ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                }
+                onSave={(value) => run(() => service.reconcileExecution(value))}
               />
             )}
             {!world && (

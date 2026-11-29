@@ -21,6 +21,7 @@ import type {
   ConnectionTestReceipt,
   CredentialTarget,
   CredentialReceipt,
+  ReconciliationInput,
 } from "../application.js";
 
 type TargetVersion = {
@@ -34,6 +35,12 @@ type NativeSnapshot = Snapshot &
 
 /** Only this adapter knows Tauri. No HTTP, filesystem or secret read bridge. */
 export class TauriPlatformAdapter implements ApplicationService {
+  reconcileExecution(value: ReconciliationInput) {
+    return this.call<void>("reconcile_execution", {
+      commandId: crypto.randomUUID(),
+      value,
+    });
+  }
   reviewConnectionTest(worldId: string, profileId: string) {
     return this.call<ConnectionTestReview>("review_connection_test", {
       worldId,

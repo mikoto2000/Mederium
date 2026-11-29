@@ -138,6 +138,7 @@ pub struct ConnectionCredentialState {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub accounting_executions: Vec<crate::reconciliation::AccountingExecutionView>,
     pub credential_states: Vec<ConnectionCredentialState>,
     pub inference_mode: crate::inference_mode::InferenceModeSetting,
     pub connection_operation_active: bool,
@@ -874,6 +875,7 @@ impl Driver {
         let can_confirm =
             calendar.review.is_some() && cannot_confirm.is_none() && !self.operations.is_busy();
         Ok(DriverSnapshot {
+            accounting_executions: state.store.accounting_executions().await?,
             credential_states,
             inference_mode,
             connection_operation_active: self.operations.is_busy(),

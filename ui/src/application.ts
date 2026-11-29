@@ -258,6 +258,7 @@ export type SimulationSnapshot = {
   }[];
 };
 export type Snapshot = {
+  accountingExecutions?: AccountingExecution[];
   credentialStates?: CredentialState[];
   editingConnectionTestBudgets?: ActivityBudget[];
   connectionOperationActive?: boolean;
@@ -289,6 +290,28 @@ export type Membership = {
   present: boolean;
   revision: number;
 };
+export type AccountingExecution = {
+  executionId: string;
+  revision: number;
+  resultStatus: string;
+  usageStatus: string;
+  accounts: {
+    scope: string;
+    unit: string;
+    state: string;
+    reserved: string;
+    held: string;
+    accounted: string;
+  }[];
+};
+export type ReconciliationInput = {
+  executionId: string;
+  expectedRevision: number;
+  source: "ProviderUsage" | "BillingRecord" | "ConfirmedNoRequest";
+  requests: string | null;
+  tokens: string | null;
+  money: string | null;
+};
 export type PlaintextConsent = "Denied" | "BodyOnly" | "DedicatedKeyAndBody";
 export type RouteReview = {
   reviewId: string;
@@ -306,6 +329,7 @@ export type RouteReview = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  reconcileExecution(value: ReconciliationInput): Promise<void>;
   reviewConnectionTest(
     worldId: string,
     profileId: string,

@@ -11,6 +11,24 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("manual reconciliation sends only confirmed exact numeric facts once", async () => {
+  const calls = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    calls.push({ cmd, args });
+  });
+  const value = {
+    executionId: "e",
+    expectedRevision: 2,
+    source: "BillingRecord",
+    requests: null,
+    tokens: null,
+    money: "9007199.254740993",
+  };
+  await adapter.reconcileExecution(value);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, "reconcile_execution");
+  assert.deepEqual(calls[0].args.value, value);
+});
 test("mode selection only saves a native revision without starting or retrying", async () => {
   const calls = [];
   const adapter = new TauriPlatformAdapter(async (cmd, args) => {

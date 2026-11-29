@@ -64,6 +64,17 @@ pub(super) struct ConnectionOperation {
     pub(super) permit: ConnectionOperationPermit,
 }
 impl Driver {
+    pub async fn reconcile_execution(
+        self: &Arc<Self>,
+        command: &str,
+        input: &crate::reconciliation::ReconciliationInput,
+    ) -> Result<(), Error> {
+        let operation = self.begin_connection_operation().await?;
+        operation
+            .store
+            .reconcile_execution(command, input, &operation.permit)
+            .await
+    }
     pub async fn store_credential(
         self: &Arc<Self>,
         command: &crate::credential_commands::CredentialMutation,
