@@ -348,6 +348,7 @@ impl SqliteStore {
             && matches!(
                 failure,
                 MemoryFailure::BudgetWaiting
+                    | MemoryFailure::InputCountUnavailable
                     | MemoryFailure::Interrupted
                     | MemoryFailure::ProviderFailed
                     | MemoryFailure::ResultMissing

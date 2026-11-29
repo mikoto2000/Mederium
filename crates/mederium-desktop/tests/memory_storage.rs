@@ -690,3 +690,263 @@ async fn measurement_wait_preserves_received_candidate_but_no_progress_requires_
         assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
     }
 }
+
+struct SubjectiveMock<'a> {
+    store: &'a SqliteStore,
+    calls: usize,
+    measurements: usize,
+    source_limit: usize,
+    wait_once: bool,
+}
+impl mederium_desktop::memory::MemoryBackend for SubjectiveMock<'_> {
+    async fn measure(
+        &mut self,
+        _: &mederium_desktop::memory::MemoryJob,
+        text: &str,
+    ) -> Result<mederium_desktop::memory::MemoryMeasured, mederium_desktop::memory::MemoryWorkError>
+    {
+        self.measurements += 1;
+        if self.wait_once && text == "私は静かな庭を覚えている。" {
+            self.wait_once = false;
+            return Err(mederium_desktop::memory::MemoryWorkError::Blocked(
+                mederium_desktop::memory::MemoryFailure::InputCountUnavailable,
+            ));
+        }
+        Ok(mederium_desktop::memory::MemoryMeasured::mock(text))
+    }
+    async fn fits(
+        &mut self,
+        job: &mederium_desktop::memory::MemoryJob,
+        request: &mederium_engine::gateway::Request,
+    ) -> Result<bool, mederium_desktop::memory::MemoryWorkError> {
+        let body: serde_json::Value = serde_json::from_str(&request.input).unwrap();
+        let source_chars: usize = body["data"]["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["text"].as_str().unwrap().chars().count())
+            .sum();
+        Ok(request.input.chars().count() + request.max_output as usize
+            <= job.options().context_limit as usize
+            && source_chars <= self.source_limit)
+    }
+    async fn generate(
+        &mut self,
+        job: &mederium_desktop::memory::MemoryJob,
+        request: &mederium_engine::gateway::Request,
+    ) -> Result<String, mederium_desktop::memory::MemoryWorkError> {
+        self.calls += 1;
+        let text = "私は静かな庭を覚えている。"
+            .chars()
+            .take(request.max_output as usize)
+            .collect::<String>();
+        billed_mock(self.store, &job.agent_id, &request.execution_id, &text).await;
+        Ok(text)
+    }
+}
+
+#[tokio::test]
+async fn generic_memory_runner_commits_subjective_summary_with_one_billed_generation() {
+    use mederium_desktop::memory::{run_memory_job, MemoryRunOutcome};
+    let (store, agent) = history(100).await;
+    let job = store
+        .begin_memory_job("runner-job", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut backend = SubjectiveMock {
+        store: &store,
+        calls: 0,
+        measurements: 0,
+        source_limit: usize::MAX,
+        wait_once: false,
+    };
+    assert!(matches!(
+        run_memory_job(&store, &mut backend, &job.id).await.unwrap(),
+        MemoryRunOutcome::Committed
+    ));
+    assert_eq!(backend.calls, 1);
+    let head = store.memory_head(&agent).await.unwrap();
+    assert_eq!(head.compacted_through, 20);
+    assert_eq!(head.summary, "私は静かな庭を覚えている。");
+    assert_eq!(store.balance(&format!("mock:{agent}")).await.unwrap().1, 1);
+}
+
+#[tokio::test]
+async fn runner_rejects_stale_persona_before_any_model_operation() {
+    use mederium_desktop::memory::run_memory_job;
+    let (store, agent) = history(100).await;
+    let job = store
+        .begin_memory_job("stale-runner", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut changed = store
+        .catalog()
+        .await
+        .unwrap()
+        .agents
+        .into_iter()
+        .find(|a| a.id == agent)
+        .unwrap();
+    changed.markdown.push_str("\n新しい人格");
+    store.save_agent_dto(changed).await.unwrap();
+    let mut backend = SubjectiveMock {
+        store: &store,
+        calls: 0,
+        measurements: 0,
+        source_limit: usize::MAX,
+        wait_once: false,
+    };
+    assert!(matches!(
+        run_memory_job(&store, &mut backend, &job.id).await,
+        Err(mederium_domain::Error::Conflict)
+    ));
+    assert_eq!(backend.calls, 0);
+    assert_eq!(backend.measurements, 0);
+    assert_eq!(store.balance(&format!("mock:{agent}")).await.unwrap().1, 0);
+}
+
+#[tokio::test]
+async fn runner_advances_empty_interrupted_turns_without_generation() {
+    use mederium_desktop::memory::{run_memory_job, MemoryRunOutcome};
+    let path = std::env::temp_dir().join(format!("mederium-empty-{}.db", uuid::Uuid::new_v4()));
+    let (store, agent) = populate_history(SqliteStore::open(&path).await.unwrap(), 0).await;
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite:{}", path.display()))
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM publication_pending")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    store
+        .save_lifecycle(Lifecycle::Running, true)
+        .await
+        .unwrap();
+    for n in 0..100 {
+        let snapshot = TurnSnapshot {
+            world: "庭".into(),
+            place: "花壇".into(),
+            agents: vec![AgentInput {
+                id: agent.clone(),
+                name: "本人".into(),
+                soul: "人格".into(),
+                energy: 0,
+                can_decide: false,
+                can_speak: false,
+                experiences: vec![],
+            }],
+        };
+        let id = format!("interrupted-{n}");
+        store.begin_simulation_turn(&id, &snapshot).await.unwrap();
+        let mut turn = TurnMachine::new(snapshot, &[99]).unwrap();
+        turn.interrupt();
+        store.commit_simulation_turn(&id, &turn).await.unwrap();
+    }
+    store
+        .save_lifecycle(Lifecycle::Stopped, false)
+        .await
+        .unwrap();
+    let job = store
+        .begin_memory_job("empty-runner", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(job.sources.is_empty());
+    let mut backend = SubjectiveMock {
+        store: &store,
+        calls: 0,
+        measurements: 0,
+        source_limit: usize::MAX,
+        wait_once: false,
+    };
+    assert!(matches!(
+        run_memory_job(&store, &mut backend, &job.id).await.unwrap(),
+        MemoryRunOutcome::Committed
+    ));
+    assert_eq!(backend.calls, 0);
+    let head = store.memory_head(&agent).await.unwrap();
+    assert_eq!(head.compacted_through, 20);
+    assert_eq!(head.summary, "");
+    assert_eq!(
+        store.active_memory(&agent).await.unwrap().retained_turns,
+        80
+    );
+    store.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn runner_resumes_received_body_after_count_budget_wait_without_regeneration() {
+    use mederium_desktop::memory::{run_memory_job, MemoryFailure, MemoryRunOutcome};
+    let (store, agent) = history(100).await;
+    let job = store
+        .begin_memory_job("count-wait-runner", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut backend = SubjectiveMock {
+        store: &store,
+        calls: 0,
+        measurements: 0,
+        source_limit: usize::MAX,
+        wait_once: true,
+    };
+    assert!(matches!(
+        run_memory_job(&store, &mut backend, &job.id).await.unwrap(),
+        MemoryRunOutcome::Blocked(MemoryFailure::InputCountUnavailable)
+    ));
+    assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+    assert_eq!(backend.calls, 1);
+    assert!(matches!(
+        run_memory_job(&store, &mut backend, &job.id).await.unwrap(),
+        MemoryRunOutcome::Committed
+    ));
+    assert_eq!(backend.calls, 1);
+    assert_eq!(store.balance(&format!("mock:{agent}")).await.unwrap().1, 1);
+}
+
+#[tokio::test]
+async fn runner_splits_context_then_merges_but_never_renews_exhausted_step_cap() {
+    use mederium_desktop::memory::{run_memory_job, MemoryFailure, MemoryRunOutcome};
+    for cap in [1, 128] {
+        let (store, agent) = history(100).await;
+        let mut options = MemoryJobOptions::mock(false);
+        options.max_steps = cap;
+        let job = store
+            .begin_memory_job("bounded-runner", &agent, &options)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut backend = SubjectiveMock {
+            store: &store,
+            calls: 0,
+            measurements: 0,
+            source_limit: 100,
+            wait_once: false,
+        };
+        let outcome = run_memory_job(&store, &mut backend, &job.id).await.unwrap();
+        if cap == 1 {
+            assert!(matches!(
+                outcome,
+                MemoryRunOutcome::Blocked(MemoryFailure::LimitReached)
+            ));
+            let measurements = backend.measurements;
+            assert!(matches!(
+                run_memory_job(&store, &mut backend, &job.id).await.unwrap(),
+                MemoryRunOutcome::Blocked(MemoryFailure::LimitReached)
+            ));
+            assert_eq!(backend.calls, 1);
+            assert_eq!(backend.measurements, measurements);
+            assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+        } else {
+            assert!(matches!(outcome, MemoryRunOutcome::Committed));
+            assert!(backend.calls > 1);
+            assert_eq!(
+                store.memory_head(&agent).await.unwrap().compacted_through,
+                20
+            );
+        }
+    }
+}

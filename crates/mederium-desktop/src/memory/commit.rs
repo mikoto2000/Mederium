@@ -92,6 +92,58 @@ async fn coverage(
     Ok(())
 }
 impl SqliteStore {
+    /// No model work is needed for completed turns which added no experience.
+    /// Preserve the previous summary's immutable source, with the same head CAS.
+    pub(super) async fn commit_empty_memory_job(
+        &self,
+        job_id: &str,
+        generation: i64,
+    ) -> Result<(), Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let job = snapshot::job_in(&mut tx, job_id).await?;
+        steps::context_current(&mut tx, &job).await?;
+        let head = snapshot::head_in(&mut tx, &job.agent_id).await?;
+        let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
+            .bind(job_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
+        if generation != job.generation
+            || job.source_turn_count <= 0
+            || !matches!(
+                status.as_str(),
+                "Preparing" | "Running" | "Ready" | "BudgetWaiting"
+            )
+            || head.revision != job.expected_head_revision
+            || job.compacted_through <= head.compacted_through
+            || job.sources.iter().any(|s| s.kind != "PreviousSummary")
+            || job.sources.len() != usize::from(!head.summary.is_empty())
+            || job
+                .sources
+                .first()
+                .is_some_and(|s| s.text != head.summary || hash(&s.text) != s.content_hash)
+        {
+            return Err(Error::Conflict);
+        }
+        let changed = sqlx::query("UPDATE memory_heads SET revision=revision+1,compacted_through=? WHERE agent_id=? AND revision=?")
+            .bind(job.compacted_through).bind(&job.agent_id).bind(head.revision).execute(&mut *tx).await.map_err(storage)?.rows_affected();
+        if changed != 1 {
+            return Err(Error::Conflict);
+        }
+        sqlx::query(
+            "UPDATE memory_jobs SET status='Committed',failure=NULL WHERE id=? AND generation=?",
+        )
+        .bind(job_id)
+        .bind(generation)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        tx.commit().await.map_err(storage)
+    }
     pub async fn commit_memory_head(
         &self,
         job_id: &str,

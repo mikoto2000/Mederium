@@ -3,6 +3,8 @@
 mod candidates;
 mod commit;
 mod frontier;
+mod runner;
+pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkError};
 mod snapshot;
 mod steps;
 use mederium_domain::Error;
@@ -162,7 +164,7 @@ impl MemoryMeasured {
         self.tokens
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum MemoryFailure {
     ResultMissing,
     BudgetWaiting,
@@ -171,6 +173,7 @@ pub enum MemoryFailure {
     ConfigurationBlocked,
     Interrupted,
     ProviderFailed,
+    InputCountUnavailable,
 }
 impl MemoryFailure {
     pub fn code(self) -> &'static str {
@@ -182,11 +185,12 @@ impl MemoryFailure {
             Self::ConfigurationBlocked => "MemoryConfigurationBlocked",
             Self::Interrupted => "MemoryInterrupted",
             Self::ProviderFailed => "MemoryProviderFailed",
+            Self::InputCountUnavailable => "MemoryInputCountUnavailable",
         }
     }
     fn status(self) -> &'static str {
         match self {
-            Self::BudgetWaiting => "BudgetWaiting",
+            Self::BudgetWaiting | Self::InputCountUnavailable => "BudgetWaiting",
             Self::NoProgress => "NoProgress",
             Self::LimitReached => "LimitReached",
             Self::ConfigurationBlocked => "ConfigurationBlocked",
