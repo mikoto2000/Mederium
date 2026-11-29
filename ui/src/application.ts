@@ -1,3 +1,13 @@
+export type DiscoveredModel = {
+  id: string;
+  contextLimit: number | null;
+  maxOutput: number | null;
+};
+export type PlaySetupIssue = {
+  code: string;
+  target: "world" | "residents" | "connections" | "budget";
+  agentName: string | null;
+};
 export type World = {
   id: string;
   name: string;
@@ -269,55 +279,30 @@ export type SimulationSnapshot = {
     speaker: string | null;
   }[];
 };
-export type MemoryStatus = {
+export type MemoryNotice = {
   agentId: string;
-  headRevision: number;
-  retainedTurns: number;
-  compactedThrough: number;
   jobId: string | null;
-  status: string;
-  startedSteps: number;
-  failure: string | null;
+  kind: string;
 };
-export type MemoryRecoveryChoice =
-  { action: "Continue"; maxSteps: number } | { action: "Reevaluate" };
+export type MemoryRecoveryChoice = { action: "Continue" | "Reevaluate" };
 export type MemoryRecoveryReview = {
-  sourceTurnCount: number;
-  fromThrough: number;
-  targetThrough: number;
   reviewId: string;
-  jobId: string;
   agentId: string;
   action: "Continue" | "Reevaluate";
-  generation: number;
-  maxSteps: number;
-  maxDepth: number;
-  maxMeasurements: number;
+  maxRequests: number;
   maxAuxiliaryRequests: number;
   worstMoneyNanoUsd: string | null;
   activityUnit: string;
   activityBound: string;
-  keptStages: number;
-  oldHolds: {
-    executionId: string;
-    accountId: string;
-    amount: string;
-    state: string;
-    unit: string;
-  }[];
-  expiresAtMs: number;
+  oldHolds: { amount: string; state: string; unit: string }[];
   recipient: string | null;
   model: string | null;
 };
-export type MemoryRecoveryReceipt = {
-  reviewId: string;
-  jobId: string;
-  action: string;
-  generation: number;
-  replayed: boolean;
-};
+export type MemoryRecoveryReceipt = { reviewId: string; replayed: boolean };
 export type Snapshot = {
-  memoryStatuses?: MemoryStatus[];
+  appVersion?: string;
+  playSetup?: PlaySetupIssue[];
+  memoryNotices?: MemoryNotice[];
   accountingExecutions?: AccountingExecution[];
   credentialStates?: CredentialState[];
   editingConnectionTestBudgets?: ActivityBudget[];
@@ -400,6 +385,10 @@ export type RouteReview = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  listConnectionModels(
+    connectionId: string,
+    connectionRevision: number,
+  ): Promise<DiscoveredModel[]>;
   reviewMemoryRecovery(
     jobId: string,
     choice: MemoryRecoveryChoice,
@@ -441,13 +430,8 @@ export interface ApplicationService {
   saveConnection(value: Connection): Promise<void>;
   saveProfile(value: Profile): Promise<void>;
   control(action: ControlAction): Promise<void>;
-  setInferenceMode(
-    mode: "Mock" | "Native",
-    expectedRevision: number,
-  ): Promise<void>;
   setMember(agentId: string, present: boolean): Promise<void>;
   introduceTheme(text: string): Promise<void>;
-  grantMockRequests(agentId: string, amount: number): Promise<void>;
   setCredential(
     target: CredentialTarget,
     secret: string,

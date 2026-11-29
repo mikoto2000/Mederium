@@ -1,3 +1,4 @@
+import { ActionDialog } from "./ActionDialog.js";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type {
@@ -54,8 +55,11 @@ export function ModelContractForm({
     (setting.profileRevision !== profile.revision ||
       setting.connectionRevision !== connectionRevision);
   return (
-    <details className="editor">
-      <summary>{profile.modelId}：料金・能力の確認</summary>
+    <ActionDialog
+      title={`${profile.modelId}：料金・能力を設定`}
+      busy={busy}
+      disabled={!canConfigure}
+    >
       <p>
         資料または自己管理構成で確認した内容を記録します。保存だけでは実接続の検証済みになりません。
       </p>
@@ -124,9 +128,15 @@ export function ModelContractForm({
                 policy: exact
                   ? "OpenAIExactInputTokens"
                   : "UnverifiedUtf8Bytes",
-                bytesPerToken: exact ? 0 : Number(text("bytesPerToken")),
-                fixedOverheadTokens: exact ? 0 : Number(text("overhead")),
-                safetyMarginTokens: exact ? 0 : Number(text("margin")),
+                bytesPerToken: exact
+                  ? 0
+                  : setting?.spec.estimation.bytesPerToken || 4,
+                fixedOverheadTokens: exact
+                  ? 0
+                  : (setting?.spec.estimation.fixedOverheadTokens ?? 128),
+                safetyMarginTokens: exact
+                  ? 0
+                  : (setting?.spec.estimation.safetyMarginTokens ?? 256),
                 evidence: basis,
               },
               pricing: price,
@@ -271,12 +281,12 @@ export function ModelContractForm({
               )}
               <label>
                 <input type="checkbox" name="componentsKnown" required />
-                reasoningなどを含む全課金項目と、区分ごとのnano
-                USD切上げを確認した
+                内部推論などを含む全課金項目を確認した（料金は項目ごとに10億分の1
+                USD単位で切り上げて予約します）
               </label>
             </>
           )}
-          <Field label="能力・料金・見積りの確認元">
+          <Field label="能力・料金の確認元（1,000バイト以内）">
             <input
               name="source"
               required
@@ -305,46 +315,9 @@ export function ModelContractForm({
             />
           </Field>
           {!exact && (
-            <details>
-              <summary>入力tokenの見積り</summary>
-              <p>
-                UTF-8のbyte数からの未検証見積りです。上限保証ではありません。現在、この方式で厳密token口座や従量課金モデルの実行は許可されません。
-              </p>
-              <Field label="1tokenあたりのbyte数">
-                <input
-                  name="bytesPerToken"
-                  type="number"
-                  min="1"
-                  step="1"
-                  required
-                  defaultValue={setting?.spec.estimation.bytesPerToken ?? 4}
-                />
-              </Field>
-              <Field label="固定の追加token">
-                <input
-                  name="overhead"
-                  type="number"
-                  min="0"
-                  step="1"
-                  required
-                  defaultValue={
-                    setting?.spec.estimation.fixedOverheadTokens ?? 128
-                  }
-                />
-              </Field>
-              <Field label="余裕として加えるtoken">
-                <input
-                  name="margin"
-                  type="number"
-                  min="0"
-                  step="1"
-                  required
-                  defaultValue={
-                    setting?.spec.estimation.safetyMarginTokens ?? 256
-                  }
-                />
-              </Field>
-            </details>
+            <p>
+              この接続方式では入力トークン数の上限保証が未確認のため、厳密なトークン予算と従量課金は利用できません。
+            </p>
           )}
           {exact && (
             <label>
@@ -364,6 +337,6 @@ export function ModelContractForm({
           </button>
         </fieldset>
       </form>
-    </details>
+    </ActionDialog>
   );
 }

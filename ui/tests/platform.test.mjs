@@ -40,18 +40,12 @@ test("manual reconciliation sends only confirmed exact numeric facts once", asyn
   assert.equal(calls[0].cmd, "reconcile_execution");
   assert.deepEqual(calls[0].args.value, value);
 });
-test("mode selection only saves a native revision without starting or retrying", async () => {
-  const calls = [];
-  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
-    calls.push({ cmd, args });
-  });
-  await adapter.setInferenceMode("Native", 4);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].cmd, "set_inference_mode");
-  assert.equal(calls[0].args.mode, "Native");
-  assert.equal(calls[0].args.expectedRevision, 4);
-  assert.match(calls[0].args.commandId, /^[0-9a-f-]{36}$/);
+test("player adapter has no mock or mode management surface", () => {
+  const adapter = new TauriPlatformAdapter(async () => {});
+  assert.equal(adapter.setInferenceMode, undefined);
+  assert.equal(adapter.grantMockRequests, undefined);
 });
+
 test("credential writes use raw native revision envelopes and clear their byte buffer without retry", async () => {
   const target = {
     connectionId: "c",
@@ -374,12 +368,11 @@ test("memory recovery uses native metadata handles without a payload, token coun
   });
   await adapter.reviewMemoryRecovery("job", {
     action: "Continue",
-    maxSteps: 8,
   });
   await adapter.approveMemoryRecovery("r");
   assert.deepEqual(calls[0], {
     cmd: "review_memory_recovery",
-    args: { jobId: "job", choice: { action: "Continue", maxSteps: 8 } },
+    args: { jobId: "job", choice: { action: "Continue" } },
   });
   assert.equal(calls[1].cmd, "approve_memory_recovery");
   assert.equal(calls[1].args.reviewId, "r");

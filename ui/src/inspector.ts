@@ -16,6 +16,9 @@ export type InspectorSource = {
   producerStepId: string | null;
 };
 export type InspectorJob = {
+  maxSteps: number;
+  maxDepth: number;
+  maxMeasurements: number;
   id: string;
   generation: number;
   status: string;

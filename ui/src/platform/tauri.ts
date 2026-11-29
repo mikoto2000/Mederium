@@ -39,6 +39,12 @@ type NativeSnapshot = Snapshot &
 
 /** Only this adapter knows Tauri. No HTTP, filesystem or secret read bridge. */
 export class TauriPlatformAdapter implements ApplicationService {
+  listConnectionModels(connectionId: string, connectionRevision: number) {
+    return this.call<import("../application.js").DiscoveredModel[]>(
+      "list_connection_models",
+      { connectionId, connectionRevision },
+    );
+  }
   reviewMemoryRecovery(jobId: string, choice: MemoryRecoveryChoice) {
     return this.call<MemoryRecoveryReview>("review_memory_recovery", {
       jobId,
@@ -195,13 +201,6 @@ export class TauriPlatformAdapter implements ApplicationService {
       action,
     });
   }
-  setInferenceMode(mode: "Mock" | "Native", expectedRevision: number) {
-    return this.call<void>("set_inference_mode", {
-      commandId: crypto.randomUUID(),
-      expectedRevision,
-      mode,
-    });
-  }
   setMember(agentId: string, present: boolean) {
     const target = `membership:${agentId}`;
     const revision =
@@ -220,17 +219,6 @@ export class TauriPlatformAdapter implements ApplicationService {
     return this.call<void>("introduce_theme", {
       commandId: crypto.randomUUID(),
       text,
-    });
-  }
-  grantMockRequests(agentId: string, amount: number) {
-    const target = `mock-budget:${agentId}`;
-    const revision = this.targets.get(target)?.preview?.value.revision ?? 0;
-    return this.call<void>("grant_mock_requests", {
-      commandId: crypto.randomUUID(),
-      agentId,
-      amount,
-      revision,
-      ...this.versions(target, revision),
     });
   }
   private async writeCredential(

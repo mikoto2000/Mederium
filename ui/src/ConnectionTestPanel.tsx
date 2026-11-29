@@ -1,3 +1,4 @@
+import { ActionDialog } from "./ActionDialog.js";
 import { useState } from "react";
 import type {
   ApplicationService,
@@ -149,8 +150,11 @@ export function ConnectionTestPanel({
     }
   }
   return (
-    <details className="editor">
-      <summary>{profile.modelId}：接続確認</summary>
+    <ActionDialog
+      title={`${profile.modelId}：接続確認`}
+      busy={busy || working}
+      disabled={!canConfigure}
+    >
       {counting && !canExecute && (
         <p role="status">
           公式入力計数の製品経路は実API検証待ちです。設定の登録だけでは計数・生成を開始できません。
@@ -223,9 +227,8 @@ export function ConnectionTestPanel({
                 : "接続確認は完了しませんでした。利用記録と保留を確認してください。"}
           </p>
           {receipt.response && <blockquote>{receipt.response}</blockquote>}
-          {receipt.code && <p>状態：{receipt.code}</p>}
         </div>
       )}
-    </details>
+    </ActionDialog>
   );
 }

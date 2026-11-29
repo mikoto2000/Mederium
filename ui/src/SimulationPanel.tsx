@@ -1,3 +1,5 @@
+import { ActionDialog } from "./ActionDialog.js";
+import { EnergyBadge } from "./EnergyBadge.js";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { ControlAction, SimulationSnapshot } from "./application.js";
@@ -13,15 +15,15 @@ const states: Record<string, string> = {
 };
 const pauseReasons: Record<string, string> = {
   MemoryReviewRequired:
-    "記憶の整理を続けられません。予算画面で整理の運用情報と利用明細を確認してください。",
+    "記憶の整理を続けられません。表示されたお知らせと、予算画面の利用明細を確認してください。",
   NativePreflightUnavailable:
     "実行できる人格がありません。モデル設定・送信先の承認・予算・入力サイズを確認してください。",
   NativeInferenceFailed:
     "接続または応答の確認で停止しました。接続保留と実績を確認してください。未確定の費用は保留します。",
   NativeAllDecisionsFailed:
-    "全員の判断を採用できず停止しました。モデルのJSON応答と入力設定を確認してください。",
+    "住人の応答を読み取れなかったため停止しました。接続先やモデルの設定を確認してください。",
   NativeBudgetChanged:
-    "処理中に予算条件が変わったため停止しました。再抽選は行いません。予算を確認して明示的に再開してください。",
+    "処理中に予算条件が変わったため停止しました。予算を確認して明示的に再開してください。",
   NetworkChanged:
     "ネットワークの変更を検出して停止しました。送信先と経路の承認を確認し、明示的に再開してください。",
   PowerInterrupted:
@@ -31,13 +33,6 @@ const pauseReasons: Record<string, string> = {
   AccountingFailure:
     "安全に記録できなかったため停止しました。不明な実績を確認してください。",
 };
-const controls: [ControlAction, string][] = [
-  ["start", "開始"],
-  ["pause", "一時停止"],
-  ["resume", "再開"],
-  ["stop", "停止"],
-  ["step", "1ターン進める（モック）"],
-];
 const kinds: Record<string, string> = {
   ThemeIntroduced: "テーマ",
   AgentJoined: "参加",
@@ -45,59 +40,6 @@ const kinds: Record<string, string> = {
   UtterancePublished: "発話",
   SilenceRecorded: "沈黙",
 };
-export function InferenceModeForm({
-  setting,
-  busy,
-  canConfigure,
-  nativeReady,
-  onSave,
-}: {
-  setting: NonNullable<SimulationSnapshot["inferenceMode"]>;
-  busy: boolean;
-  canConfigure: boolean;
-  nativeReady: boolean;
-  onSave: (mode: "Mock" | "Native") => Promise<boolean>;
-}) {
-  const [mode, setMode] = useState(setting.mode);
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void onSave(mode);
-      }}
-    >
-      <label>
-        実行モード
-        <select
-          value={mode}
-          disabled={busy || !canConfigure}
-          onChange={(event) =>
-            setMode(event.currentTarget.value as "Mock" | "Native")
-          }
-        >
-          <option value="Mock">固定モック · 外部送信なし</option>
-          <option value="Native" disabled={!nativeReady}>
-            実LLM · 承認した接続先へ送信
-          </option>
-        </select>
-      </label>
-      <p>
-        保存しても開始しません。実LLMでは開始・再開後に人格と本人の経験を送信します。公式入力計数方式では、判断・発話候補の同じ本文を計数APIにも送ります。計数HTTPは無課金ですが有限の接続確認枠を1回ずつ消費し、選ばれなかった発話候補も計数する場合があります。生成の料金・活動予算は別に精算し、自動再送はしません。
-      </p>
-      {!nativeReady && <p>実LLMの開始は安全性の確認中です。</p>}
-      <button
-        disabled={
-          busy ||
-          !canConfigure ||
-          mode === setting.mode ||
-          (mode === "Native" && !nativeReady)
-        }
-      >
-        モードを保存
-      </button>
-    </form>
-  );
-}
 export function SimulationPanel({
   snapshot,
   busy,
@@ -109,7 +51,17 @@ export function SimulationPanel({
   onControl: (action: ControlAction) => Promise<boolean>;
   onTheme: (text: string) => Promise<boolean>;
 }) {
-  const native = snapshot.inferenceMode?.mode === "Native";
+  const playing = ["Running", "BudgetWaiting"].includes(snapshot.lifecycle);
+  const playAction: ControlAction = playing
+    ? "pause"
+    : snapshot.lifecycle === "Stopped"
+      ? "start"
+      : "resume";
+  const playLabel = playing
+    ? "一時停止"
+    : snapshot.turnNumber === 0 || playAction === "start"
+      ? "開始"
+      : "再開";
   const history = useRef<HTMLDivElement>(null);
   const envelope = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -133,7 +85,7 @@ export function SimulationPanel({
         form.reset();
         dialog.current?.close();
         setThemeStatus(
-          "話題の種を受け付けました。公開は次の実ターンです。応答は強制しません。",
+          "話題の種を受け付けました。公開は次の会話です。応答は強制しません。",
         );
       } else {
         setThemeError(
@@ -148,24 +100,12 @@ export function SimulationPanel({
   }
   return (
     <section className="simulation">
-      <details className="mock-notice">
-        <summary>
-          {native
-            ? "実 LLM · 承認した接続先へ送信"
-            : "モック LLM · 固定のサンプル応答"}
-        </summary>
-        <p>
-          {native
-            ? "開始・再開すると、参加人格の情報と本人の経験を送信します。公式入力計数方式では同じ本文を計数APIにも送り、有限の接続確認枠を別に消費します。予算・送信先は設定画面で確認できます。"
-            : "本物のAIによる生成ではありません。外部への推論送信は行いません。"}
-        </p>
-      </details>
       <div className="simulation-status" role="status">
         <strong>{states[snapshot.lifecycle] ?? snapshot.lifecycle}</strong>
         <span>ターン {snapshot.turnNumber}</span>
         {snapshot.waitingMillis !== null && (
           <span>
-            次の処理まで 約{Math.ceil(snapshot.waitingMillis / 1000)}秒
+            次の会話まで 約{Math.ceil(snapshot.waitingMillis / 1000)}秒
           </span>
         )}
       </div>
@@ -174,16 +114,9 @@ export function SimulationPanel({
           {pauseReasons[snapshot.pauseReason]}
         </p>
       )}
-      {!snapshot.continuousEnabled && (
-        <p className="hint">
-          連続実行は安全性の確認中です。手動で1ターンずつ観察できます。
-        </p>
-      )}
       {snapshot.lifecycle === "BudgetWaiting" && (
         <p className="notice">
-          {native
-            ? "活動可能な実LLMの設定・予算を確認してください。不明な実績の保留は自動解除しません。"
-            : "活動できるモック予算がありません。住人画面から有限のリクエスト枠を補充できます。"}
+          活動予算と全体上限を確認してください。不明な実績の保留は自動解除しません。
         </p>
       )}
       <ul className="observer-participants" aria-label="参加中の住人">
@@ -191,11 +124,12 @@ export function SimulationPanel({
           <li key={agent.id}>
             <span aria-hidden="true">{Array.from(agent.name)[0]}</span>
             {agent.name}
+            <EnergyBadge name={agent.name} value={agent.energy} />
           </li>
         ))}
       </ul>
       {snapshot.agents.length === 0 && (
-        <p>住人画面から人格を場に招いてください。</p>
+        <p>箱庭の管理から住人を場に招いてください。</p>
       )}
       <div className="simulation-workspace">
         <div
@@ -234,15 +168,36 @@ export function SimulationPanel({
       </div>
       <div className="observer-toolbar">
         <div className="simulation-controls" aria-label="ターンの操作">
-          {controls.map(([action, label]) => (
-            <button
-              key={action}
-              disabled={busy || !snapshot.allowedControls.includes(action)}
-              onClick={() => void onControl(action)}
+          <button
+            className="primary play-button"
+            disabled={busy || !snapshot.allowedControls.includes(playAction)}
+            onClick={() => void onControl(playAction)}
+          >
+            <span aria-hidden="true">{playing ? "Ⅱ" : "▶"}</span> {playLabel}
+          </button>
+          {snapshot.lifecycle !== "Stopped" && (
+            <ActionDialog
+              title="会話を停止しますか？"
+              buttonLabel="停止"
+              busy={busy}
+              disabled={!snapshot.allowedControls.includes("stop")}
             >
-              {native && action === "step" ? "1ターン進める（実LLM）" : label}
-            </button>
-          ))}
+              <p>
+                確定済みの会話と記憶は残ります。未確定の利用実績がある場合、予算の保留も残します。
+              </p>
+              <button
+                onClick={(event) => {
+                  const modal = event.currentTarget.closest("dialog");
+                  void onControl("stop").then((ok) => {
+                    if (ok) modal?.close();
+                  });
+                }}
+                disabled={busy}
+              >
+                会話を停止する
+              </button>
+            </ActionDialog>
+          )}
         </div>
         <div className="observer-mail">
           <button
@@ -289,7 +244,7 @@ export function SimulationPanel({
         <form className="theme-editor" onSubmit={(event) => void theme(event)}>
           <h2 id="theme-title">話題の種</h2>
           <p id="theme-description">
-            受け付けた話題は次の実ターンで公開します。住人の応答は強制しません。
+            受け付けた話題は次の会話で公開します。住人の応答は強制しません。
           </p>
           <label className="field">
             <span>届ける話題</span>

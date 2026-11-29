@@ -1,3 +1,4 @@
+import { ActionDialog } from "./ActionDialog.js";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type {
@@ -90,8 +91,16 @@ export function CredentialPanel({
     }
   }
   return (
-    <details className="card">
-      <summary>{connection.name}：APIキーのOS保管</summary>
+    <ActionDialog
+      title={`${connection.name}：APIキー`}
+      buttonLabel="APIキーを登録・変更"
+      busy={busy || pending}
+      disabled={!enabled || !canConfigure}
+      onClosed={() => {
+        if (input.current) input.current.value = "";
+        setConfirmedRevision(null);
+      }}
+    >
       <p>
         キーはOSの資格情報ストアに保管します。送信先は接続設定で確認してください。入力欄は送信時に空になります。
       </p>
@@ -99,7 +108,9 @@ export function CredentialPanel({
       {metadata?.cleanupPending && (
         <p className="notice">古いキーの後片付けが残っています。</p>
       )}
-      {!enabled && <p className="notice">APIキー保管は安全性の確認中です。</p>}
+      {!enabled && (
+        <p className="notice">この環境ではAPIキーを保管できません。</p>
+      )}
       {!canConfigure && (
         <p className="hint">停止または一時停止してから編集してください。</p>
       )}
@@ -149,6 +160,6 @@ export function CredentialPanel({
           APIキーを削除する
         </button>
       </fieldset>
-    </details>
+    </ActionDialog>
   );
 }

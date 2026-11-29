@@ -1,3 +1,4 @@
+import { ActionDialog } from "./ActionDialog.js";
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type {
@@ -48,6 +49,7 @@ function ActivityEditor({
   onSave,
   onGrant,
   initialCapacity = "100",
+  requestsOnly = false,
 }: {
   agent: Pick<Agent, "id" | "name">;
   value?: ActivityBudget;
@@ -56,95 +58,96 @@ function ActivityEditor({
   onSave: Props["onActivity"];
   onGrant: Props["onGrant"];
   initialCapacity?: string;
+  requestsOnly?: boolean;
 }) {
   const [newId] = useState(() => crypto.randomUUID());
   return (
-    <section className="card">
+    <section className="card activity-budget-card">
       <h3>{agent.name}の活動予算</h3>
-      <form
-        onSubmit={(e) =>
-          submit(e, (d) => {
-            if (!timezone) return;
-            const fresh = d.has("newAccount");
-            onSave({
-              id: agent.id,
-              accountId: fresh ? newId : value!.accountId,
-              unit: text(d, "unit"),
-              refill: text(d, "refill"),
-              capacity: text(d, "capacity"),
-              timezone,
-              newAccount: fresh,
-              revision: value?.revision ?? 0,
-            });
-          })
-        }
-      >
-        <fieldset disabled={busy || !timezone}>
-          <Field label="方式">
-            <select name="unit" defaultValue={value?.unit ?? "requests"}>
-              <option value="requests">回数</option>
-              <option value="tokens">入力＋出力トークン</option>
-              <option value="money">金額（USD）</option>
-            </select>
-          </Field>
-          <Field label="基本容量">
-            <input
-              name="capacity"
-              inputMode="decimal"
-              required
-              defaultValue={value?.capacity ?? initialCapacity}
-            />
-          </Field>
-          <Field label="補充方式">
-            <select name="refill" defaultValue={value?.refill ?? "manual"}>
-              <option value="manual">手動</option>
-              <option value="daily">日次</option>
-              <option value="monthly">月次</option>
-            </select>
-          </Field>
-          <p>
-            補充の共通タイムゾーン：
-            {timezone ?? "先に全体予算で設定してください。"}
-          </p>
-          <label className="checkbox-field">
-            <input
-              name="newAccount"
-              type="checkbox"
-              defaultChecked={!value}
-              required={!value}
-            />
-            {value
-              ? "方式・補充方式を変えて新しい口座を作る（停止中のみ）"
-              : "新しい口座を作る"}
-          </label>
-          <p>
-            容量の編集では付与済みの量を増やしません。方式変更後も旧口座の実績・保留を残します。
-          </p>
-          <button type="submit">活動予算を保存する</button>
-        </fieldset>
-      </form>
-      {value && (
+      <ActionDialog title={`${agent.name}の予算を設定`} busy={busy}>
         <form
           onSubmit={(e) =>
-            submit(e, (d) =>
-              onGrant({
-                id: value.accountId,
-                unit: value.unit,
-                amount: text(d, "amount"),
-                revision: 0,
-              }),
-            )
+            submit(e, (d) => {
+              if (!timezone) return;
+              const fresh =
+                !value ||
+                value.unit !== text(d, "unit") ||
+                value.refill !== text(d, "refill");
+              onSave({
+                id: agent.id,
+                accountId: fresh ? newId : value!.accountId,
+                unit: text(d, "unit"),
+                refill: text(d, "refill"),
+                capacity: text(d, "capacity"),
+                timezone,
+                newAccount: fresh,
+                revision: value?.revision ?? 0,
+              });
+            })
           }
         >
-          <fieldset disabled={busy}>
-            <Field
-              label={`追加する量（${{ money: "USD", requests: "回", tokens: "トークン" }[value.unit] ?? value.unit}）`}
-            >
-              <input name="amount" inputMode="decimal" required />
+          <fieldset disabled={busy || !timezone}>
+            <Field label="方式">
+              <select name="unit" defaultValue={value?.unit ?? "requests"}>
+                <option value="requests">回数</option>
+                {!requestsOnly && (
+                  <>
+                    <option value="tokens">入力＋出力トークン</option>
+                    <option value="money">金額（USD）</option>
+                  </>
+                )}
+              </select>
             </Field>
-            <button type="submit">活動予算を追加する</button>
+            <Field label="基本容量">
+              <input
+                name="capacity"
+                inputMode="decimal"
+                required
+                defaultValue={value?.capacity ?? initialCapacity}
+              />
+            </Field>
+            <Field label="補充方式">
+              <select name="refill" defaultValue={value?.refill ?? "manual"}>
+                <option value="manual">手動</option>
+                <option value="daily">日次</option>
+                <option value="monthly">月次</option>
+              </select>
+            </Field>
+            <p>
+              補充の共通タイムゾーン：
+              {timezone ?? "先に全体予算で設定してください。"}
+            </p>
+            <p>
+              容量の編集では付与済みの量を増やしません。方式を変えると別の予算枠を作成し、以前の実績・保留を残します。
+            </p>
+            <button type="submit">活動予算を保存する</button>
           </fieldset>
         </form>
+      </ActionDialog>
+      {value && (
+        <ActionDialog title={`${agent.name}の活動予算を追加`} busy={busy}>
+          <form
+            onSubmit={(e) =>
+              submit(e, (d) =>
+                onGrant({
+                  id: value.accountId,
+                  unit: value.unit,
+                  amount: text(d, "amount"),
+                  revision: 0,
+                }),
+              )
+            }
+          >
+            <fieldset disabled={busy}>
+              <Field
+                label={`追加する量（${{ money: "USD", requests: "回", tokens: "トークン" }[value.unit] ?? value.unit}）`}
+              >
+                <input name="amount" inputMode="decimal" required />
+              </Field>
+              <button type="submit">活動予算を追加する</button>
+            </fieldset>
+          </form>
+        </ActionDialog>
       )}
     </section>
   );
@@ -252,107 +255,108 @@ export function BudgetPanel({
           </button>
         </section>
       )}
-      <p>実LLM用の予算設定です。モックの架空枠とは別に保存します。</p>
-      <form
-        className="card"
-        key={`global:${global?.revision ?? 0}`}
-        onSubmit={(e) =>
-          submit(e, (d) =>
-            onGlobal({
-              id: worldId,
-              appDailyId: global?.appDailyId ?? ids[0]!,
-              appMonthlyId: global?.appMonthlyId ?? ids[1]!,
-              worldDailyId: global?.worldDailyId ?? ids[2]!,
-              worldMonthlyId: global?.worldMonthlyId ?? ids[3]!,
-              appDaily: text(d, "daily"),
-              appMonthly: text(d, "monthly"),
-              worldDaily: text(d, "worldDaily"),
-              worldMonthly: text(d, "worldMonthly"),
-              linked: d.has("linked"),
-              applyCurrent: d.has("applyCurrent"),
-              timezone:
-                global?.timezone ??
-                overview.timezone?.timezone ??
-                text(d, "timezone"),
-              revision: global?.revision ?? 0,
-            }),
-          )
-        }
-      >
-        <h2>全体予算（USD）</h2>
-        <fieldset disabled={busy}>
-          <Field label="日次上限">
-            <input
-              name="daily"
-              inputMode="decimal"
-              required
-              defaultValue={global?.appDaily ?? "0"}
-            />
-          </Field>
-          <Field label="月次上限">
-            <input
-              name="monthly"
-              inputMode="decimal"
-              required
-              defaultValue={global?.appMonthly ?? "0"}
-            />
-          </Field>
-          <p>
-            0
-            USDは無制限ではありません。無課金確認済みの接続に限り、金銭予約0で利用できます。
-          </p>
-          <details>
-            <summary>全体予算の高度な設定</summary>
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                name="linked"
-                defaultChecked={global?.linked ?? true}
-              />
-              世界の上限をアプリと同額で更新する
-            </label>
-            <Field label="世界の日次上限（リンク解除時・USD）">
-              <input
-                name="worldDaily"
-                inputMode="decimal"
-                required
-                defaultValue={global?.worldDaily ?? "0"}
-              />
-            </Field>
-            <Field label="世界の月次上限（リンク解除時・USD）">
-              <input
-                name="worldMonthly"
-                inputMode="decimal"
-                required
-                defaultValue={global?.worldMonthly ?? "0"}
-              />
-            </Field>
-            <Field label="予算のタイムゾーン">
-              <input
-                name="timezone"
-                required
-                disabled={!!global || !!overview.timezone}
-                defaultValue={
+      <p>会話と記憶整理の利用量を、同じ活動予算で管理します。</p>
+      <ActionDialog title="全体予算を設定" busy={busy}>
+        <form
+          className="card"
+          key={`global:${global?.revision ?? 0}`}
+          onSubmit={(e) =>
+            submit(e, (d) =>
+              onGlobal({
+                id: worldId,
+                appDailyId: global?.appDailyId ?? ids[0]!,
+                appMonthlyId: global?.appMonthlyId ?? ids[1]!,
+                worldDailyId: global?.worldDailyId ?? ids[2]!,
+                worldMonthlyId: global?.worldMonthlyId ?? ids[3]!,
+                appDaily: text(d, "daily"),
+                appMonthly: text(d, "monthly"),
+                worldDaily: text(d, "worldDaily"),
+                worldMonthly: text(d, "worldMonthly"),
+                linked: d.has("linked"),
+                applyCurrent: d.has("applyCurrent"),
+                timezone:
                   global?.timezone ??
                   overview.timezone?.timezone ??
-                  "Asia/Tokyo"
-                }
+                  text(d, "timezone"),
+                revision: global?.revision ?? 0,
+              }),
+            )
+          }
+        >
+          <h2>全体予算（USD）</h2>
+          <fieldset disabled={busy}>
+            <Field label="日次上限">
+              <input
+                name="daily"
+                inputMode="decimal"
+                required
+                defaultValue={global?.appDaily ?? "0"}
               />
             </Field>
-            <label className="checkbox-field">
-              <input type="checkbox" name="applyCurrent" />
-              上限の変更差分を現在期間の付与量にも反映する
-            </label>
+            <Field label="月次上限">
+              <input
+                name="monthly"
+                inputMode="decimal"
+                required
+                defaultValue={global?.appMonthly ?? "0"}
+              />
+            </Field>
             <p>
-              アプリと世界の両上限を満たす必要があります。両口座を足した金額が使えるわけではありません。
+              0
+              USDは無制限ではありません。無課金確認済みの接続に限り、金銭予約0で利用できます。
             </p>
-          </details>
-          <button type="submit">全体予算を保存する</button>
-        </fieldset>
-      </form>
+            <section className="config-group">
+              <h3>世界ごとの上限</h3>
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  name="linked"
+                  defaultChecked={global?.linked ?? true}
+                />
+                世界の上限をアプリと同額で更新する
+              </label>
+              <Field label="世界の日次上限（リンク解除時・USD）">
+                <input
+                  name="worldDaily"
+                  inputMode="decimal"
+                  required
+                  defaultValue={global?.worldDaily ?? "0"}
+                />
+              </Field>
+              <Field label="世界の月次上限（リンク解除時・USD）">
+                <input
+                  name="worldMonthly"
+                  inputMode="decimal"
+                  required
+                  defaultValue={global?.worldMonthly ?? "0"}
+                />
+              </Field>
+              <Field label="予算のタイムゾーン">
+                <input
+                  name="timezone"
+                  required
+                  disabled={!!global || !!overview.timezone}
+                  defaultValue={
+                    global?.timezone ??
+                    overview.timezone?.timezone ??
+                    "Asia/Tokyo"
+                  }
+                />
+              </Field>
+              <label className="checkbox-field">
+                <input type="checkbox" name="applyCurrent" />
+                上限の変更差分を現在期間の付与量にも反映する
+              </label>
+              <p>
+                アプリと世界の両上限を満たす必要があります。両口座を足した金額が使えるわけではありません。
+              </p>
+            </section>
+            <button type="submit">全体予算を保存する</button>
+          </fieldset>
+        </form>
+      </ActionDialog>
       {timezone && (
-        <details className="card">
-          <summary>共通タイムゾーンの変更</summary>
+        <ActionDialog title="共通タイムゾーンを変更" busy={busy}>
           <p>
             共通設定：{overview.timezone?.timezone ?? timezone.timezone}
             。各口座の現在期間と切替予定は下に表示します。
@@ -379,7 +383,7 @@ export function BudgetPanel({
               <button type="submit">停止中に、次の境界から適用する</button>
             </fieldset>
           </form>
-        </details>
+        </ActionDialog>
       )}
       {!!overview.timezoneTransitions?.length && (
         <section className="card">
@@ -431,12 +435,13 @@ export function BudgetPanel({
             overview.timezone?.timezone ?? overview.global?.timezone ?? null
           }
           initialCapacity="10"
+          requestsOnly
           busy={busy || !overview.canConfigure}
           onSave={onConnectionTest}
           onGrant={onGrant}
         />
       )}
-      <h2>適用済みの残量・保留</h2>
+      <h2>残りの予算と利用実績</h2>
       {overview.global && (
         <p>
           適用済みの実効上限：日次 {overview.effectiveDaily} USD / 月次{" "}
@@ -444,7 +449,7 @@ export function BudgetPanel({
         </p>
       )}
       <p>
-        表示は保存済み会計から取得します。全体4口座は利用制約であり、請求額として合算しません。
+        全体上限と世界の上限は、同じ利用額に適用する上限です。合算した金額を使えるわけではありません。
       </p>
       {!overview.accounts.length && (
         <p>実LLM用の予算はまだ設定されていません。</p>
@@ -475,15 +480,8 @@ export function BudgetPanel({
           <dl className="budget-facts">
             {[
               ["利用可能残量", a.available],
-              ["基本容量", a.capacity],
-              ["期間内の付与", a.granted],
-              ["期間内の実績", a.consumed],
-              ["現在期間の保留", a.held],
-              ["旧期間からの保留", a.carriedHolds],
-              ["うちUnknown（再控除しない内訳）", a.unknown],
-              ["債務の吸収", a.absorbedDebt],
-              ["債務訂正の返金", a.refundedDebt],
-              ["未吸収債務", a.unpaidDebt],
+              ["利用済み", a.consumed],
+              ["保留中", a.held],
             ].map(([label, value]) => (
               <div key={label}>
                 <dt>{label}</dt>
@@ -491,6 +489,28 @@ export function BudgetPanel({
               </div>
             ))}
           </dl>
+          <details>
+            <summary>予算の内訳を確認</summary>
+            <dl className="budget-facts">
+              {[
+                ["利用可能残量", a.available],
+                ["基本容量", a.capacity],
+                ["期間内の付与", a.granted],
+                ["期間内の実績", a.consumed],
+                ["現在期間の保留", a.held],
+                ["旧期間からの保留", a.carriedHolds],
+                ["うち利用額が未確定（保留に含む）", a.unknown],
+                ["過去の超過利用への充当", a.absorbedDebt],
+                ["超過利用訂正の返金", a.refundedDebt],
+                ["未精算の超過利用", a.unpaidDebt],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
         </article>
       ))}
     </section>

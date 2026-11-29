@@ -429,7 +429,7 @@ button[aria-current="page"],
   gap: 6px;
   font-size: 0.8rem;
 }
-.observer-participants li span {
+.observer-participants li > span:first-child {
   display: grid;
   place-items: center;
   width: 48px;
@@ -651,4 +651,205 @@ nav {
   bottom: 0;
   z-index: 1;
   background: #f5eddf;
+}
+
+/* Player surfaces: operations are dialogs; the conversation owns the viewport. */
+.action-dialog {
+  width: min(900px, calc(100vw - 32px));
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid #b99a5e;
+  border-radius: 16px;
+  background: #fbf7ef;
+  color: #51443e;
+}
+.action-dialog::backdrop {
+  background: rgb(36 28 21 / 50%);
+}
+.dialog-heading,
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dialog-heading {
+  position: sticky;
+  top: -24px;
+  z-index: 1;
+  background: #fbf7ef;
+  padding: 8px 0;
+  border-bottom: 1px solid #ddcfb8;
+  margin-bottom: 16px;
+}
+.dialog-heading h2 {
+  font-size: 1.2rem;
+}
+.action-dialog .card {
+  margin: 0 0 16px;
+}
+.action-dialog fieldset {
+  min-width: 0;
+}
+.action-dialog input[type="password"] {
+  width: 100%;
+}
+.config-group {
+  margin: 16px 0;
+  padding: 16px;
+  background: #f4edde;
+  border-radius: 8px;
+}
+.world-cards {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+.resident-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+}
+.resident-card {
+  text-align: center;
+}
+.resident-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid #b99a5e;
+  border-radius: 50%;
+  color: #766345;
+  background: #fbf8ee;
+  font-size: 22px;
+}
+.management-links {
+  display: flex;
+  gap: 12px;
+  margin: 20px 0;
+  flex-wrap: wrap;
+}
+.setup-panel {
+  background: #fcfaf4;
+  border: 1px solid #d9cba9;
+  border-radius: 12px;
+  padding: 16px;
+  margin: 12px 0;
+}
+.setup-panel h2 {
+  font-size: 1.1rem;
+  margin: 0 0 8px;
+}
+.setup-panel ol {
+  padding-left: 24px;
+  margin: 0;
+}
+.setup-panel li {
+  padding: 8px 0;
+  border-top: 1px solid #e6dfcf;
+}
+.setup-panel li > div {
+  display: inline;
+}
+.setup-panel li button {
+  margin-left: 12px;
+  font-size: 0.85rem;
+}
+.model-registration input[aria-invalid="true"] {
+  border-color: #a54535;
+}
+.observing .timeline {
+  height: clamp(280px, calc(100dvh - 295px), 1100px);
+}
+.play-button {
+  min-width: 120px;
+}
+nav {
+  padding: 8px 20px;
+}
+footer {
+  padding: 8px 20px;
+  font-size: 0.75rem;
+  text-align: right;
+}
+@media (max-width: 600px) {
+  .world-cards {
+    grid-template-columns: 1fr;
+  }
+  .action-dialog {
+    padding: 16px;
+  }
+  .setup-panel li button {
+    display: block;
+    margin: 6px 0;
+  }
+}
+
+.layout {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.layout > main {
+  flex: 1;
+  width: 100%;
+  margin: 0 auto;
+}
+.energy-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+.energy-badge meter {
+  width: 60px;
+  height: 10px;
+  accent-color: #9682ad;
+}
+.world-cards article {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 16px 24px;
+}
+.world-cards article small,
+.world-cards article h2 {
+  grid-column: 1;
+  margin: 4px 0;
+}
+.world-cards article button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.model-limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.model-limits .field {
+  margin-bottom: 8px;
+}
+@media (max-width: 700px) {
+  .model-limits {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+.activity-budget-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 24px;
+}
+.activity-budget-card > h3 {
+  flex: 1;
+  margin: 0;
+  min-width: 180px;
 }

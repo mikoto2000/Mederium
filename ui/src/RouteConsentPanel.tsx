@@ -1,3 +1,4 @@
+import { ActionDialog } from "./ActionDialog.js";
 import { useRef, useState } from "react";
 import type {
   ApplicationService,
@@ -39,7 +40,7 @@ export function RouteReviewForm({
     >
       <h3>送信経路の確認</h3>
       <p>
-        この接続へSOUL・本人の記憶・会話を送信します。確認内容は2分で失効します。
+        この接続へ住人の人格・本人の記憶・会話を送信します。確認内容は2分で失効します。
       </p>
       <dl className="budget-facts">
         <dt>送信先</dt>
@@ -49,11 +50,9 @@ export function RouteReviewForm({
         <dt>認証</dt>
         <dd>{review.authMode === "bearer" ? "Bearerキー" : "認証なし"}</dd>
       </dl>
-      <details>
-        <summary>利用ネットワーク</summary>
-        <p className="route-network">{review.network}</p>
-        <p>インターフェース: {review.interface ?? "未確認"}</p>
-      </details>
+      <p>
+        現在のネットワークに限定して承認します。ネットワークが変わると送信を停止します。
+      </p>
       <fieldset disabled={busy}>
         {review.plaintext ? (
           <>
@@ -132,64 +131,58 @@ export function RouteConsentPanel({
     }
   }
   return (
-    <section className="card">
-      <h3>{connection.name}の送信経路</h3>
-      <p>
-        停止中に経路を確認・承認します。確認ではモデルへ本文を送信しません。
-      </p>
-      {!canConfigure && <p>一時停止または停止してから確認してください。</p>}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const value = String(
-            new FormData(e.currentTarget).get("interface") ?? "",
-          );
-          void perform(async () => {
-            setReview(null);
-            setReview(
-              await service.reviewConnectionRoute(
-                connection.id,
-                connection.revision,
-                value === "" ? null : Number(value),
-              ),
+    <ActionDialog
+      title={`${connection.name}：接続先の確認`}
+      buttonLabel="接続先を確認"
+      busy={busy || working}
+      disabled={!canConfigure}
+    >
+      <section className="card">
+        <h3>{connection.name}の接続先の確認</h3>
+        <p>
+          停止中に経路を確認・承認します。確認ではモデルへ本文を送信しません。
+        </p>
+        {!canConfigure && <p>一時停止または停止してから確認してください。</p>}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const value = String(
+              new FormData(e.currentTarget).get("interface") ?? "",
             );
-          });
-        }}
-      >
-        <fieldset disabled={busy || working || !canConfigure}>
-          <details>
-            <summary>高度な経路設定</summary>
-            <label className="field">
-              使用するインターフェース番号（省略時は自動）
-              <input
-                name="interface"
-                type="number"
-                min="1"
-                max="4294967295"
-                step="1"
-              />
-            </label>
-          </details>
-          <button type="submit">送信経路を確認する</button>
-        </fieldset>
-      </form>
-      {review && (
-        <RouteReviewForm
-          key={review.reviewId}
-          review={review}
-          busy={busy || working || !canConfigure}
-          onApprove={(consent) =>
             void perform(async () => {
-              await service.approveConnectionRoute(review.reviewId, consent);
               setReview(null);
-              setMessage(
-                "送信経路の承認を保存しました。実LLMの利用条件は別途確認します。",
+              setReview(
+                await service.reviewConnectionRoute(
+                  connection.id,
+                  connection.revision,
+                  value === "" ? null : Number(value),
+                ),
               );
-            })
-          }
-        />
-      )}
-      {message && <p role="status">{message}</p>}
-    </section>
+            });
+          }}
+        >
+          <fieldset disabled={busy || working || !canConfigure}>
+            <button type="submit">接続先を確認する</button>
+          </fieldset>
+        </form>
+        {review && (
+          <RouteReviewForm
+            key={review.reviewId}
+            review={review}
+            busy={busy || working || !canConfigure}
+            onApprove={(consent) =>
+              void perform(async () => {
+                await service.approveConnectionRoute(review.reviewId, consent);
+                setReview(null);
+                setMessage(
+                  "送信経路の承認を保存しました。実LLMの利用条件は別途確認します。",
+                );
+              })
+            }
+          />
+        )}
+        {message && <p role="status">{message}</p>}
+      </section>
+    </ActionDialog>
   );
 }

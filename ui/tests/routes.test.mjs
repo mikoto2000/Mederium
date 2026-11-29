@@ -25,7 +25,7 @@ test("HTTP review names the approved destination, body risk and separate key con
     }),
   );
   assert.match(html, /192\.168\.8\.2:8888/);
-  assert.match(html, /test-network/);
+  assert.doesNotMatch(html, /test-network|インターフェース/);
   assert.match(html, /盗聴・改ざん/);
   assert.match(html, /専用の制限キー/);
   assert.match(html, /平文/);
@@ -56,7 +56,7 @@ test("HTTPS review has no plaintext exception control and renders provider strin
     }),
   );
   assert.doesNotMatch(html, /name="bodyConsent"|name="keyConsent"|<img/);
-  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /&lt;img/);
   assert.match(html, /証明書/);
   assert.match(html, /2分/);
 });

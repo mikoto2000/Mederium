@@ -24,8 +24,12 @@ test("model contract requires explicit pricing and shows the unverified token bo
     }),
   );
   assert.match(html, /料金未確認/);
-  assert.match(html, /上限保証ではありません/);
+  assert.match(html, /上限保証が未確認/);
   assert.match(html, /name="source"/);
+  assert.doesNotMatch(
+    html,
+    /name="bytesPerToken"|name="overhead"|name="margin"/,
+  );
   assert.match(html, /name="expires"/);
   assert.match(html, /disabled=""/);
   assert.doesNotMatch(html, /type="password"/);
