@@ -6,12 +6,20 @@ pub struct PlaySetupIssue {
     pub code: String,
     pub target: &'static str,
     pub agent_name: Option<String>,
+    pub target_id: Option<String>,
+}
+impl PlaySetupIssue {
+    fn at(mut self, id: &str) -> Self {
+        self.target_id = Some(id.into());
+        self
+    }
 }
 fn issue(code: &str, target: &'static str, name: Option<&str>) -> PlaySetupIssue {
     PlaySetupIssue {
         code: code.into(),
         target,
         agent_name: name.map(str::to_owned),
+        target_id: None,
     }
 }
 impl Driver {
@@ -23,6 +31,17 @@ impl Driver {
         now: i64,
     ) -> Result<Vec<PlaySetupIssue>, Error> {
         let mut issues = vec![];
+        let clock_review = store.budget_calendar_status().await?.review.is_some();
+        let guarded = store.has_guard().await?;
+        if clock_review {
+            issues.push(issue("ClockReview", "budget", None));
+        } else if guarded {
+            issues.push(issue("AccountingReviewRequired", "budget", None));
+        }
+        let budgets = store.budget_overview().await?;
+        if catalog.world.is_some() && budgets.global.is_none() {
+            issues.push(issue("GlobalBudgetMissing", "budget", None));
+        }
         if catalog.world.is_none() {
             issues.push(issue("WorldMissing", "world", None));
         }
@@ -43,11 +62,11 @@ impl Driver {
         }
         for agent in present {
             let Some(profile_id) = &agent.model_profile_id else {
-                issues.push(issue("ModelMissing", "residents", Some(&agent.name)));
+                issues.push(issue("ModelMissing", "residents", Some(&agent.name)).at(&agent.id));
                 continue;
             };
             let Some(profile) = catalog.profiles.iter().find(|p| p.id == *profile_id) else {
-                issues.push(issue("ModelMissing", "residents", Some(&agent.name)));
+                issues.push(issue("ModelMissing", "residents", Some(&agent.name)).at(&agent.id));
                 continue;
             };
             let Some(connection) = catalog
@@ -55,13 +74,17 @@ impl Driver {
                 .iter()
                 .find(|c| c.id == profile.connection_id)
             else {
-                issues.push(issue("ConnectionMissing", "connections", Some(&agent.name)));
+                issues.push(
+                    issue("ConnectionMissing", "connections", Some(&agent.name)).at(&profile.id),
+                );
                 continue;
             };
             if connection.auth_mode == "bearer"
                 && store.credential_state(&connection.id).await?.state != "Stored"
             {
-                issues.push(issue("CredentialMissing", "connections", Some(&agent.name)));
+                issues.push(
+                    issue("CredentialMissing", "connections", Some(&agent.name)).at(&connection.id),
+                );
                 continue;
             }
             let mut tx = store.pool.begin().await.map_err(storage)?;
@@ -75,7 +98,9 @@ impl Driver {
                 ) {
                     return Err(error);
                 }
-                issues.push(issue("RouteMissing", "connections", Some(&agent.name)));
+                issues.push(
+                    issue("RouteMissing", "connections", Some(&agent.name)).at(&connection.id),
+                );
                 continue;
             }
             match store.load_validated_model_contract(profile_id, now).await {
@@ -89,17 +114,38 @@ impl Driver {
                     return Err(error)
                 }
                 Err(_) => {
-                    issues.push(issue(
-                        "ModelConditionsMissing",
-                        "connections",
-                        Some(&agent.name),
-                    ));
+                    issues.push(
+                        issue("ModelConditionsMissing", "connections", Some(&agent.name))
+                            .at(&profile.id),
+                    );
                     continue;
                 }
             }
+            if !budgets
+                .activities
+                .iter()
+                .any(|budget| budget.id == agent.id)
+            {
+                issues.push(
+                    issue("ActivityBudgetMissing", "budget", Some(&agent.name)).at(&agent.id),
+                );
+                continue;
+            }
+            if guarded || budgets.global.is_none() {
+                continue;
+            }
             match store.native_agent_budget(&agent.id, now).await {
                 Ok(budget) if budget.ready => {}
-                Ok(_) => issues.push(issue("BudgetUnavailable", "budget", Some(&agent.name))),
+                Ok(_) => issues.extend(
+                    store
+                        .native_budget_issues(&agent.id, &agent.name, now)
+                        .await?,
+                ),
+                Err(Error::AccountingReviewRequired) => issues.extend(
+                    store
+                        .native_budget_issues(&agent.id, &agent.name, now)
+                        .await?,
+                ),
                 Err(error)
                     if matches!(
                         error,
@@ -108,7 +154,8 @@ impl Driver {
                 {
                     return Err(error)
                 }
-                Err(_) => issues.push(issue("BudgetNeedsSetup", "budget", Some(&agent.name))),
+                Err(_) => issues
+                    .push(issue("BudgetNeedsSetup", "budget", Some(&agent.name)).at(&agent.id)),
             }
         }
         Ok(issues)
@@ -164,5 +211,121 @@ impl Driver {
             self.fail_closed().await;
         }
         result
+    }
+}
+
+impl SqliteStore {
+    /// Explains the same necessary budget constraints as native admission;
+    /// this never creates reservations or changes the canonical readiness result.
+    async fn native_budget_issues(
+        &self,
+        agent: &str,
+        name: &str,
+        now: i64,
+    ) -> Result<Vec<PlaySetupIssue>, Error> {
+        use mederium_domain::budget::{
+            counted_blocking_scopes, free_request_blocking_scopes, inference_blocking_scopes,
+            BudgetScope,
+        };
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let (world, profile): (String, String) =
+            sqlx::query_as("SELECT world_id,model_profile_id FROM agents WHERE id=?")
+                .bind(agent)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let contract = Self::load_validated_model_contract_in(&mut tx, &profile, now).await?;
+        let accounts = Self::owned_scopes_in(&mut tx, &world, Some(agent)).await?;
+        let mut scopes = if contract.contract.requires_input_count() {
+            counted_blocking_scopes(
+                &accounts,
+                i64::from(contract.contract.profile().max_output),
+                contract.contract.pricing(),
+                false,
+            )?
+        } else {
+            inference_blocking_scopes(
+                &accounts,
+                &contract
+                    .contract
+                    .estimate(0, contract.contract.profile().max_output)?,
+                false,
+            )?
+        };
+        let mut auxiliary = false;
+        if scopes.is_empty() && contract.contract.requires_input_count() {
+            auxiliary = true;
+            let accounts = Self::owned_scopes_in(&mut tx, &world, None).await?;
+            scopes = free_request_blocking_scopes(&accounts, false)?;
+        }
+        let result = scopes
+            .into_iter()
+            .map(|scope| match scope {
+                BudgetScope::Activity if auxiliary => {
+                    issue("CountBudgetUnavailable", "budget", Some(name)).at(&world)
+                }
+                BudgetScope::Activity => issue("BudgetUnavailable", "budget", Some(name)).at(agent),
+                BudgetScope::AppDaily => issue("AppDailyBudgetUnavailable", "budget", Some(name)),
+                BudgetScope::AppMonthly => {
+                    issue("AppMonthlyBudgetUnavailable", "budget", Some(name))
+                }
+                BudgetScope::WorldDaily => {
+                    issue("WorldDailyBudgetUnavailable", "budget", Some(name))
+                }
+                BudgetScope::WorldMonthly => {
+                    issue("WorldMonthlyBudgetUnavailable", "budget", Some(name))
+                }
+            })
+            .collect();
+        tx.commit().await.map_err(storage)?;
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inference_binding::InferenceOwner;
+    #[tokio::test]
+    async fn native_budget_guidance_names_the_failed_global_scope_without_sending() {
+        let (store, owner, _, _) = crate::inference_binding::exact_fixture().await;
+        let InferenceOwner::ConnectionTest { profile_id, .. } = owner else {
+            unreachable!()
+        };
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile_id);
+        store.save_agent_dto(agent.clone()).await.unwrap();
+        let mut tx = store.pool.begin().await.unwrap();
+        let scopes = SqliteStore::owned_scopes_in(&mut tx, &agent.world_id, Some(&agent.id))
+            .await
+            .unwrap();
+        let account = scopes
+            .iter()
+            .find(|scope| scope.scope == mederium_domain::budget::BudgetScope::AppMonthly)
+            .unwrap()
+            .id
+            .clone();
+        tx.commit().await.unwrap();
+        sqlx::query("UPDATE budget_accounts SET consumed=grant_total WHERE id=?")
+            .bind(account)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        assert!(
+            !store
+                .native_agent_budget(&agent.id, 100)
+                .await
+                .unwrap()
+                .ready
+        );
+        let issues = store
+            .native_budget_issues(&agent.id, &agent.name, 100)
+            .await
+            .unwrap();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "AppMonthlyBudgetUnavailable");
+        assert_eq!(issues[0].target, "budget");
+        assert!(issues[0].target_id.is_none());
+        assert!(store.accounting_executions().await.unwrap().is_empty());
     }
 }

@@ -4,6 +4,7 @@ export type DiscoveredModel = {
   maxOutput: number | null;
 };
 export type PlaySetupIssue = {
+  targetId?: string | null;
   code: string;
   target: "world" | "residents" | "connections" | "budget";
   agentName: string | null;

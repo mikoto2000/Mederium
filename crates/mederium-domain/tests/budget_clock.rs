@@ -86,3 +86,36 @@ fn recovery_preserves_high_water_and_cannot_silently_credit_offline_time() {
     clock.confirm(reading(200001, 1)).unwrap();
     assert_eq!(clock.high_water_utc_ms(), Some(200001));
 }
+
+#[test]
+fn same_period_restart_can_reanchor_without_credit_but_other_anomalies_stay_sticky() {
+    let mut clock = BudgetClock::recover(100000);
+    assert_eq!(
+        clock.observe_same_period(reading(200001, 0)),
+        ClockStatus::Trusted
+    );
+    assert_eq!(clock.high_water_utc_ms(), Some(200001));
+    assert_eq!(clock.observe(reading(200002, 1)), ClockStatus::Trusted);
+    let mut old = BudgetClock::restore(Some(100000), Some(ClockReview::Unobserved));
+    assert_eq!(
+        old.observe_same_period(reading(200001, 0)),
+        ClockStatus::Trusted
+    );
+    for reason in [
+        ClockReview::Backward,
+        ClockReview::Forward,
+        ClockReview::Monotonic,
+        ClockReview::PeriodGap,
+    ] {
+        let mut clock = BudgetClock::restore(Some(100000), Some(reason));
+        assert_eq!(
+            clock.observe_same_period(reading(200001, 0)),
+            ClockStatus::Review(reason)
+        );
+    }
+    let mut backward = BudgetClock::recover(100000);
+    assert_eq!(
+        backward.observe_same_period(reading(99999, 0)),
+        ClockStatus::Review(ClockReview::Backward)
+    );
+}

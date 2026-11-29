@@ -311,7 +311,27 @@ impl SqliteStore {
             return Ok(session.clock.status());
         }
         let mut next = session.clock.clone();
-        next.observe(reading);
+        let mut same_period = true;
+        for row in &rows {
+            if refill_value(&row.get::<String, _>(1))? != RefillKind::Manual {
+                let current = Self::current_period_in(&mut tx, &row.get::<String, _>(0)).await?;
+                if !current
+                    .window
+                    .ok_or(Error::Storage)?
+                    .contains(reading.utc_ms)
+                {
+                    same_period = false;
+                    break;
+                }
+            }
+        }
+        if same_period
+            && (review.as_deref() != Some("unobserved") || proposal.as_deref() == Some("[]"))
+        {
+            next.observe_same_period(reading);
+        } else {
+            next.observe(reading);
+        }
         let mut plans = vec![];
         if next.status() == ClockStatus::Trusted {
             for row in rows {
@@ -355,6 +375,18 @@ impl SqliteStore {
         }
         let status = next.status();
         let reason = review_name(status);
+        if review.as_deref() == Some("unobserved") && reason.is_none() {
+            let removed = sqlx::query(
+                "DELETE FROM accounting_guards WHERE scope='budget-calendar' AND revision=?",
+            )
+            .bind(revision)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+            if removed.rows_affected() != 1 {
+                return Err(Error::Conflict);
+            }
+        }
         let next_proposal = if reason.is_some() {
             Some(Self::calendar_proposal_in(&mut tx, reading.utc_ms).await?)
         } else {
@@ -407,6 +439,87 @@ impl SqliteStore {
 mod tests {
     use super::*;
     use crate::{budget_management::ActivityBudgetDto, management::Change};
+
+    #[tokio::test]
+    async fn old_no_refill_review_recovers_atomically_and_keeps_other_guards() {
+        for fail_write in [false, true] {
+            let s = SqliteStore::memory().await.unwrap();
+            s.load_samples().await.unwrap();
+            let account = uuid::Uuid::new_v4().to_string();
+            let agent = s.catalog().await.unwrap().agents[0].id.clone();
+            s.accept_management(
+                "initial",
+                Change::ActivityBudget(ActivityBudgetDto {
+                    id: agent,
+                    account_id: account.clone(),
+                    unit: "requests".into(),
+                    refill: "daily".into(),
+                    capacity: "10".into(),
+                    timezone: "UTC".into(),
+                    new_account: true,
+                    revision: 0,
+                }),
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+            s.apply_management_boundary_at(Some(0)).await.unwrap();
+            let mut session = s.budget_calendar_session().await.unwrap();
+            s.observe_budget_calendar(
+                &mut session,
+                ClockReading {
+                    utc_ms: 0,
+                    monotonic_ms: 0,
+                },
+            )
+            .await
+            .unwrap();
+            // A no-refill Unobserved review written by the previous version.
+            sqlx::query("UPDATE budget_calendar_state SET review='unobserved',proposal='[]' WHERE singleton=1").execute(&s.pool).await.unwrap();
+            sqlx::query("INSERT INTO accounting_guards SELECT 'budget-calendar',revision,1 FROM budget_calendar_state WHERE singleton=1").execute(&s.pool).await.unwrap();
+            s.set_guard("independent-review", true).await.unwrap();
+            if fail_write {
+                sqlx::raw_sql("CREATE TRIGGER fail_clock BEFORE UPDATE ON budget_calendar_state BEGIN SELECT RAISE(ABORT,'injected'); END;").execute(&s.pool).await.unwrap();
+            }
+            let mut restored = s.budget_calendar_session().await.unwrap();
+            let result = s
+                .observe_budget_calendar(
+                    &mut restored,
+                    ClockReading {
+                        utc_ms: 120001,
+                        monotonic_ms: 0,
+                    },
+                )
+                .await;
+            if fail_write {
+                assert_eq!(result, Err(Error::Storage));
+                assert_eq!(
+                    s.budget_calendar_status().await.unwrap().review.as_deref(),
+                    Some("unobserved")
+                );
+                assert_eq!(
+                    restored.clock.status(),
+                    ClockStatus::Review(ClockReview::Unobserved)
+                );
+            } else {
+                assert_eq!(result, Ok(ClockStatus::Trusted));
+                assert!(s.budget_calendar_status().await.unwrap().review.is_none());
+            }
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM accounting_guards WHERE scope='budget-calendar'",
+            )
+            .fetch_one(&s.pool)
+            .await
+            .unwrap();
+            assert_eq!(count, i64::from(fail_write));
+            assert_eq!(s.balance(&account).await.unwrap(), (10, 0, 0));
+            assert_eq!(
+                s.reserve("independent-stays", &[(&account, 1)]).await,
+                Err(Error::AccountingReviewRequired)
+            );
+        }
+    }
 
     #[tokio::test]
     async fn approval_receipt_failure_keeps_clock_review_old_period_guard_and_session() {

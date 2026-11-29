@@ -865,3 +865,16 @@ footer {
 .control-guidance p {
   margin: 0 0 6px;
 }
+
+.setup-attention {
+  outline: 3px solid #9a6230;
+  outline-offset: 5px;
+  border-radius: 8px;
+  background: #fff3ce;
+  padding: 10px;
+}
+.setup-attention-label {
+  font-weight: bold;
+  color: #70451f;
+  margin: 0 0 8px;
+}

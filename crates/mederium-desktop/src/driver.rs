@@ -499,6 +499,8 @@ impl Driver {
                 .store
                 .save_lifecycle(state.scheduler.lifecycle(), false)
                 .await?;
+        } else if state.pause_reason == Some(PauseReason::ClockReview) {
+            state.pause_reason = None;
         }
         if state.active.is_some()
             || self.operations.is_busy()
@@ -973,6 +975,7 @@ impl Driver {
             Lifecycle::Stopped => Control::Start,
             _ => Control::Resume,
         };
+        let calendar = state.store.budget_calendar_status().await?;
         let play_blocker = if allowed_controls.contains(&primary) {
             None
         } else if self.operations.is_busy() {
@@ -985,6 +988,9 @@ impl Driver {
                     Some("ContinuousUnavailable")
                 }
                 Err(Error::GateClosed) if eligibility.suspended => Some("PowerUnavailable"),
+                Err(Error::AccountingReviewRequired) if calendar.review.is_some() => {
+                    Some("ClockReview")
+                }
                 Err(Error::AccountingReviewRequired) => Some("AccountingReviewRequired"),
                 Err(Error::BudgetInsufficient) => Some("PreparationRequired"),
                 Err(Error::Conflict) if state.scheduler.lifecycle() == Lifecycle::Error => {
@@ -995,7 +1001,6 @@ impl Driver {
                 _ => Some("Unavailable"),
             }
         };
-        let calendar = state.store.budget_calendar_status().await?;
         let observed_utc_ms = self
             .clock
             .accounting_utc_seconds()?
@@ -1872,6 +1877,16 @@ mod tests {
             .any(|item| item.code == "ModelMissing"
                 && item.agent_name.as_deref() == Some(agent.name.as_str())));
         assert!(joined.accounting_executions.is_empty());
+        let missing = joined
+            .play_setup
+            .iter()
+            .find(|item| item.code == "ModelMissing")
+            .unwrap();
+        assert_eq!(missing.target_id.as_deref(), Some(agent.id.as_str()));
+        assert!(joined
+            .play_setup
+            .iter()
+            .any(|item| item.code == "GlobalBudgetMissing"));
         assert_eq!(joined.turn_number, 0);
         assert!(!joined.run_intent);
         let text = serde_json::to_string(&joined.play_setup).unwrap();
@@ -2598,6 +2613,15 @@ mod tests {
         mono.store(1, Ordering::SeqCst);
         let snapshot = driver.snapshot().await.unwrap();
         assert!(snapshot.budget_calendar.review.is_some());
+        assert_eq!(snapshot.play_blocker, Some("ClockReview"));
+        assert!(snapshot
+            .play_setup
+            .iter()
+            .any(|issue| issue.code == "ClockReview"));
+        assert!(!snapshot
+            .play_setup
+            .iter()
+            .any(|issue| issue.code == "AccountingReviewRequired"));
         assert_eq!(snapshot.lifecycle, "Paused");
         assert!(!snapshot.run_intent);
         assert!(!snapshot.allowed_controls.contains(&Control::Resume));

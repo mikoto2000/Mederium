@@ -79,7 +79,7 @@ export function SimulationPanel({
   onTheme: (text: string) => Promise<boolean>;
   setupIssues?: PlaySetupIssue[];
   inferenceEnabled?: boolean;
-  onNavigate?: (target: SetupTarget) => void;
+  onNavigate?: (target: SetupTarget, issue?: PlaySetupIssue) => void;
 }) {
   const playing = ["Running", "BudgetWaiting"].includes(snapshot.lifecycle);
   const playAction: ControlAction = playing
@@ -215,11 +215,21 @@ export function SimulationPanel({
               onNavigate &&
               (snapshot.playBlocker === "AccountingReviewRequired" ||
                 snapshot.playBlocker === "ClockReview") && (
-                <button onClick={() => onNavigate("budget")}>
-                  予算・利用明細を確認
+                <button
+                  onClick={() =>
+                    onNavigate("budget", {
+                      code: snapshot.playBlocker!,
+                      target: "budget",
+                      agentName: null,
+                    })
+                  }
+                >
+                  {snapshot.playBlocker === "ClockReview"
+                    ? "予算の期間を確認"
+                    : "未確定の利用を確認"}
                 </button>
               )}
-            {!busy && onNavigate && needsSetup && (
+            {!busy && onNavigate && (needsSetup || setupIssues.length > 0) && (
               <ActionDialog title="会話を始める準備" buttonLabel="準備を確認">
                 <PlaySetupPanel
                   issues={setupIssues}

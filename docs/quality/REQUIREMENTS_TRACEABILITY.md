@@ -103,3 +103,5 @@ AC44の全JSONL/trace・3OS・実LLM品質をこの限定実装の合格へ含�
 採否は[全47画面レビュー](../ui/PLAYER_UI_REVIEW.md)、[実行記録](../verification/playable-ui/RUN_RESULTS.md)、[PR #13](https://github.com/mikoto2000/Mederium/pull/13)。元気の旧未決/非表示は最新の公開指示で置換し、記憶本文や気分の公開には広げない。
 
 R08/R16/NFR02・AC46の無効開始案内: `disabled_player_control_explains_the_canonical_gate_without_dispatch` と `ui/tests/simulation.test.mjs` が同一snapshotの理由、操作領域内の案内・設定導線・待機/会計確認・準備完了時の非表示を検証する。[開始案内検証](../verification/start-guidance/RUN_RESULTS.md)。
+
+R08/R16/NFR02・AC46: native PlaySetupIssueの対象ID、SetupFocus/PlaySetupPanelのモデル別移動/強調、nativeと共有する予算scope診断。R08/AC26: budget_clockとbudget_calendar_storageの同一期間再起動・旧保留・rollback・異常保持。[項目別案内の記録](../verification/setup-destinations/RUN_RESULTS.md)。

@@ -103,6 +103,23 @@ impl BudgetClock {
             ClockStatus::Trusted
         }
     }
+    /// The native caller must prove that every active budget stays in its
+    /// current period, with no refill or timezone transition. Only a missing
+    /// restart anchor may be recovered; detected clock anomalies stay sticky.
+    pub fn observe_same_period(&mut self, reading: ClockReading) -> ClockStatus {
+        if self.previous.is_none()
+            && matches!(self.review, None | Some(ClockReview::Unobserved))
+            && self.high_water.is_none_or(|water| reading.utc_ms >= water)
+        {
+            self.review = None;
+            self.high_water = Some(reading.utc_ms);
+            self.previous = Some(reading);
+            self.anchor = Some(reading);
+            ClockStatus::Trusted
+        } else {
+            self.observe(reading)
+        }
+    }
     /// Called only after the native layer records explicit approval. A wall
     /// clock older than the existing high water cannot reopen an old period.
     pub fn confirm(&mut self, reading: ClockReading) -> Result<(), Error> {
