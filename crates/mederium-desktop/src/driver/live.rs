@@ -738,7 +738,7 @@ async fn gateway_connection(store: &SqliteStore, agent: &str) -> Result<String, 
     sqlx::query_scalar("SELECT p.connection_id FROM agents a JOIN model_profiles p ON p.id=a.model_profile_id WHERE a.id=?").bind(agent).fetch_one(&store.pool).await.map_err(storage)
 }
 impl SqliteStore {
-    async fn native_agent_budget(&self, agent: &str, now: i64) -> Result<Budget, Error> {
+    pub(super) async fn native_agent_budget(&self, agent: &str, now: i64) -> Result<Budget, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
         Self::check_guard(&mut tx).await?;
         let (world, profile): (String, Option<String>) =

@@ -39,6 +39,9 @@ pub struct InspectorSource {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InspectorJob {
+    pub max_steps: u16,
+    pub max_depth: u8,
+    pub max_measurements: u16,
     pub id: String,
     pub generation: i64,
     pub status: String,
@@ -218,7 +221,14 @@ impl MemoryInspector {
         } else {
             None
         };
-        let jobs=sqlx::query("SELECT id,generation,status,started_steps,failure FROM memory_jobs WHERE agent_id=? ORDER BY rowid DESC LIMIT 100").bind(agent).fetch_all(&mut *tx).await.map_err(storage)?.into_iter().map(|r|InspectorJob{id:r.get(0),generation:r.get(1),status:r.get(2),started_steps:r.get(3),failure:r.get(4)}).collect::<Vec<_>>();
+        let jobs = sqlx::query("SELECT j.id,j.generation,j.status,j.started_steps,j.failure,j.context_json,(SELECT max_steps FROM memory_generation_receipts r WHERE r.job_id=j.id AND r.new_generation=j.generation) FROM memory_jobs j WHERE j.agent_id=? ORDER BY j.rowid DESC LIMIT 100")
+            .bind(agent).fetch_all(&mut *tx).await.map_err(storage)?
+            .into_iter().map(|r| {
+                let context: MemoryContext = serde_json::from_str(&r.get::<String,_>(5)).map_err(|_| Error::Storage)?;
+                let continued: Option<u16> = r.try_get(6).map_err(storage)?;
+                Ok(InspectorJob { id:r.get(0),generation:r.get(1),status:r.get(2),started_steps:r.get(3),failure:r.get(4),
+                    max_steps:continued.unwrap_or(context.options.max_steps),max_depth:context.options.max_depth,max_measurements:1024 })
+            }).collect::<Result<Vec<_>,Error>>()?;
         let selected = if let Some(id) = job_id {
             let owned: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE id=? AND agent_id=?)",
@@ -342,11 +352,34 @@ mod tests {
         let store = SqliteStore::open(&path).await.unwrap();
         store.load_samples().await.unwrap();
         let agent = store.catalog().await.unwrap().agents.remove(0);
+        let context = MemoryContext {
+            options: MemoryJobOptions::mock(false),
+            name: agent.name.clone(),
+            soul: agent.markdown.clone(),
+            world: "fixture".into(),
+            place: "fixture".into(),
+            participants: vec![],
+            agent_revision: 1,
+            world_revision: 1,
+            profile_id: None,
+            profile_revision: None,
+            contract_revision: None,
+            contract_semantics: None,
+            prompt_revision: SUMMARY_REVISION.into(),
+        };
+        sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,generation,started_steps,status,failure) VALUES('fixture-job',?,0,0,0,?,'fixture',2,3,'LimitReached','MemoryLimitReached')")
+            .bind(&agent.id).bind(serde_json::to_string(&context).unwrap()).execute(&store.pool).await.unwrap();
+        sqlx::query("INSERT INTO memory_generation_receipts VALUES('fixture-command','fixture-job',1,2,3,0,8,0,NULL,'[]','fixture')").execute(&store.pool).await.unwrap();
         store.close().await;
         let inspector = MemoryInspector::open_read_only(&path).await.unwrap();
         assert_eq!(inspector.agents().await.unwrap().len(), 3);
         let detail = inspector.detail(&agent.id, None, None, 0).await.unwrap();
         assert_eq!(detail.soul, agent.markdown);
+        assert_eq!(detail.jobs[0].status, "LimitReached");
+        assert_eq!(detail.jobs[0].started_steps, 3);
+        assert_eq!(detail.jobs[0].max_steps, 8);
+        assert_eq!(detail.jobs[0].max_depth, 16);
+        assert_eq!(detail.jobs[0].max_measurements, 1024);
         assert!(sqlx::query("UPDATE agents SET revision=revision+1")
             .execute(&inspector.pool)
             .await

@@ -6,6 +6,7 @@ mod frontier;
 #[cfg(feature = "memory-inspector")]
 pub mod inspector;
 pub(crate) mod native;
+pub mod player;
 mod recovery;
 mod runner;
 pub use recovery::{

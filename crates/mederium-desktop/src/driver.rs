@@ -12,6 +12,8 @@ mod memory;
 mod memory_recovery;
 #[cfg(test)]
 mod memory_scenario;
+mod model_catalog;
+mod play_setup;
 mod routes;
 use crate::{
     budget_calendar_storage::{
@@ -38,6 +40,7 @@ use mederium_engine::{
     turn::{AgentContext, AgentInput, TurnMachine, TurnSnapshot},
     Clock, RandomSource,
 };
+pub use play_setup::PlaySetupIssue;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
@@ -140,15 +143,20 @@ impl DispatchPermit for DriverPermit {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentView {
+    #[serde(skip_serializing)]
     pub native_activity: Option<crate::budget_overview::BudgetAccountView>,
     pub id: String,
     pub name: String,
-    #[serde(skip_serializing)]
     pub energy: u8,
+    #[serde(skip_serializing)]
     pub remaining_requests: i64,
+    #[serde(skip_serializing)]
     pub granted_requests: i64,
+    #[serde(skip_serializing)]
     pub consumed_requests: i64,
+    #[serde(skip_serializing)]
     pub held_requests: i64,
+    #[serde(skip_serializing)]
     pub unknown_requests: i64,
     #[serde(skip_serializing)]
     pub activity: String,
@@ -163,10 +171,14 @@ pub struct ConnectionCredentialState {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub play_setup: Vec<PlaySetupIssue>,
+    #[serde(skip_serializing)]
     pub memory_statuses: Vec<crate::memory::MemoryStatus>,
+    pub memory_notices: Vec<crate::memory::player::MemoryNotice>,
     pub pause_reason: Option<PauseReason>,
     pub accounting_executions: Vec<crate::reconciliation::AccountingExecutionView>,
     pub credential_states: Vec<ConnectionCredentialState>,
+    #[serde(skip_serializing)]
     pub inference_mode: crate::inference_mode::InferenceModeSetting,
     pub connection_operation_active: bool,
     pub model_contracts: Vec<crate::model_contract_storage::ModelContractSettingDto>,
@@ -596,7 +608,7 @@ impl Driver {
         action: Control,
         native_allowed: bool,
     ) -> Result<(), Error> {
-        let result = self.control_inner(id, action, native_allowed).await;
+        let result = self.control_inner(id, action, native_allowed, false).await;
         if result == Err(Error::Storage) {
             self.fail_closed().await;
         }
@@ -607,6 +619,7 @@ impl Driver {
         id: &str,
         action: Control,
         native_allowed: bool,
+        player: bool,
     ) -> Result<(), Error> {
         if id.is_empty() || id.len() > 100 {
             return Err(Error::InvalidInput);
@@ -627,6 +640,30 @@ impl Driver {
                 .save_control(id, &action_name, Err(Error::Conflict), &state.scheduler)
                 .await?;
             return Err(Error::Conflict);
+        }
+        if player && matches!(action, Control::Start | Control::Resume) {
+            if !native_allowed {
+                state
+                    .store
+                    .save_control(id, &action_name, Err(Error::GateClosed), &state.scheduler)
+                    .await?;
+                return Err(Error::GateClosed);
+            }
+            let setting = state.store.inference_mode().await?;
+            if setting.mode == crate::inference_mode::InferenceMode::Mock {
+                if state.active.is_some() || state.scheduler.run_intent() {
+                    return Err(Error::Conflict);
+                }
+                state
+                    .store
+                    .set_inference_mode(
+                        &uuid::Uuid::new_v4().to_string(),
+                        setting.revision,
+                        crate::inference_mode::InferenceMode::Native,
+                    )
+                    .await?;
+                self.revoke_dispatch();
+            }
         }
         if !native_allowed
             && matches!(action, Control::Start | Control::Resume | Control::Step)
@@ -738,6 +775,9 @@ impl Driver {
             .await
     }
     pub async fn snapshot(&self) -> Result<DriverSnapshot, Error> {
+        self.snapshot_with_policy(None).await
+    }
+    async fn snapshot_with_policy(&self, player: Option<bool>) -> Result<DriverSnapshot, Error> {
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
         self.boundary(&mut state).await?;
@@ -848,7 +888,8 @@ impl Driver {
         }
         let mut agents = vec![];
         let inference_mode = state.store.inference_mode().await?;
-        let native = inference_mode.mode == crate::inference_mode::InferenceMode::Native;
+        let native =
+            player.is_some() || inference_mode.mode == crate::inference_mode::InferenceMode::Native;
         for member in state
             .store
             .memberships()
@@ -882,10 +923,14 @@ impl Driver {
                 _ => "待機",
             };
             agents.push(AgentView {
-                energy: native_activity
-                    .as_ref()
-                    .map(|a| a.energy)
-                    .unwrap_or(budget.energy),
+                energy: if player.is_some() {
+                    native_activity.as_ref().map(|a| a.energy).unwrap_or(0)
+                } else {
+                    native_activity
+                        .as_ref()
+                        .map(|a| a.energy)
+                        .unwrap_or(budget.energy)
+                },
                 native_activity,
                 id: a.id.clone(),
                 name: a.name.clone(),
@@ -902,7 +947,11 @@ impl Driver {
             .as_ref()
             .map(|a| a.number)
             .unwrap_or(state.store.last_turn_number().await?);
-        let eligibility = self.eligibility(&state.store).await?;
+        let eligibility = if let Some(native_allowed) = player {
+            self.play_eligibility(&state.store, native_allowed).await?
+        } else {
+            self.eligibility(&state.store).await?
+        };
         let allowed_controls = [
             Control::Start,
             Control::Resume,
@@ -912,7 +961,7 @@ impl Driver {
         ]
         .into_iter()
         .filter(|action| {
-            !self.operations.is_busy()
+            !(self.operations.is_busy() || player.is_some() && *action == Control::Step)
                 && plan_control(&state, *action, eligibility, self.clock.monotonic_millis()).is_ok()
         })
         .collect();
@@ -948,8 +997,14 @@ impl Driver {
         };
         let can_confirm =
             calendar.review.is_some() && cannot_confirm.is_none() && !self.operations.is_busy();
+        let play_setup = self
+            .play_setup(&state.store, &catalog, &memberships, observed_utc_ms)
+            .await?;
+        let memory_statuses = state.store.memory_statuses().await?;
         Ok(DriverSnapshot {
-            memory_statuses: state.store.memory_statuses().await?,
+            play_setup,
+            memory_notices: crate::memory::player::notices(&memory_statuses),
+            memory_statuses,
             pause_reason: state.pause_reason,
             accounting_executions: state.store.accounting_executions().await?,
             credential_states,
@@ -1700,8 +1755,103 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn play_setup_explains_registration_membership_and_model_without_sending() {
+        let store = SqliteStore::memory().await.unwrap();
+        let driver = Driver::new(
+            store,
+            Box::new(FixedClock(Arc::new(AtomicU64::new(0)))),
+            Box::new(FixedRandom),
+        )
+        .await
+        .unwrap();
+        let initial = driver.snapshot().await.unwrap();
+        assert!(initial
+            .play_setup
+            .iter()
+            .any(|item| item.code == "WorldMissing"));
+        driver.load_samples().await.unwrap();
+        let loaded = driver.snapshot().await.unwrap();
+        assert!(!loaded
+            .play_setup
+            .iter()
+            .any(|item| item.code == "WorldMissing"));
+        assert!(loaded
+            .play_setup
+            .iter()
+            .any(|item| item.code == "ResidentsMissing"));
+        let agent = &loaded.catalog.agents[0];
+        driver
+            .state
+            .lock()
+            .await
+            .store
+            .set_member("play-join", &agent.id, true, 0)
+            .await
+            .unwrap();
+        let joined = driver.snapshot().await.unwrap();
+        assert!(!joined
+            .play_setup
+            .iter()
+            .any(|item| item.code == "ResidentsMissing"));
+        assert!(joined
+            .play_setup
+            .iter()
+            .any(|item| item.code == "ModelMissing"
+                && item.agent_name.as_deref() == Some(agent.name.as_str())));
+        assert!(joined.accounting_executions.is_empty());
+        assert_eq!(joined.turn_number, 0);
+        assert!(!joined.run_intent);
+        let text = serde_json::to_string(&joined.play_setup).unwrap();
+        assert!(!text.contains(&agent.markdown));
+        assert!(driver
+            .control_play("player-step", Control::Step, true)
+            .await
+            .is_err());
+        assert_eq!(
+            driver
+                .control_play("player-gate", Control::Start, false)
+                .await,
+            Err(Error::GateClosed)
+        );
+        assert_eq!(
+            driver
+                .control_play("player-gate", Control::Start, true)
+                .await,
+            Err(Error::GateClosed)
+        );
+        assert_eq!(
+            driver
+                .state
+                .lock()
+                .await
+                .store
+                .inference_mode()
+                .await
+                .unwrap()
+                .mode,
+            crate::inference_mode::InferenceMode::Mock
+        );
+        assert!(!driver
+            .snapshot_for_play(true)
+            .await
+            .unwrap()
+            .allowed_controls
+            .iter()
+            .any(|control| matches!(control, Control::Start | Control::Resume | Control::Step)));
+        assert!(driver
+            .control_play("player-missing", Control::Start, true)
+            .await
+            .is_err());
+        let stopped = driver.snapshot_for_play(true).await.unwrap();
+        assert!(!stopped.run_intent);
+        assert!(stopped.accounting_executions.is_empty());
+        let json = serde_json::to_value(stopped).unwrap();
+        assert!(json.get("memoryStatuses").is_none());
+        assert_eq!(json["memoryNotices"], serde_json::json!([]));
+    }
     #[test]
-    fn public_agent_view_omits_energy_and_candidate_processing_stage() {
+    fn public_agent_view_exposes_world_energy_but_never_candidate_processing_stage() {
         let value = serde_json::to_value(super::AgentView {
             native_activity: None,
             id: "fixture".into(),
@@ -1715,9 +1865,9 @@ mod tests {
             activity: "private candidate stage".into(),
         })
         .unwrap();
-        assert!(value.get("energy").is_none());
+        assert_eq!(value["energy"], 42);
         assert!(value.get("activity").is_none());
-        assert_eq!(value["heldRequests"], 1);
+        assert!(value.get("heldRequests").is_none());
     }
     use super::*;
     use mederium_domain::Error;

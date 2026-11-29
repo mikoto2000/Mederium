@@ -18,14 +18,14 @@ security = config["app"]["security"]
 assert "*" not in security["csp"] and "unsafe-eval" not in security["csp"]
 assert "http:" not in security["csp"].replace("http://ipc.localhost", "")
 permissions = set(security["capabilities"][0]["permissions"])
-expected = {"snapshot", "save-world", "save-place", "save-agent", "save-connection", "save-profile", "load-samples", "set-credential", "delete-credential", "simulation-control", "set-member", "introduce-theme", "grant-mock-requests"}
+expected = {"snapshot", "save-world", "save-place", "save-agent", "save-connection", "save-profile", "load-samples", "set-credential", "delete-credential", "simulation-control", "set-member", "introduce-theme"}
 expected.update({"save-global-budget", "save-activity-budget", "grant-activity-budget"})
 expected.add("confirm-budget-clock")
 expected.add("save-budget-timezone")
 expected.update({"review-connection-route", "approve-connection-route"})
 expected.add("save-model-contract")
+expected.add("list-connection-models")
 expected.add("save-connection-test-budget")
-expected.add("set-inference-mode")
 expected.add("reconcile-execution")
 expected.add("accounting-execution")
 expected.update({"review-memory-recovery", "approve-memory-recovery"})

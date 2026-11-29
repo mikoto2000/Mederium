@@ -79,6 +79,7 @@ fn main() {
         } else {
             &[
                 "snapshot",
+                "list_connection_models",
                 "review_memory_recovery",
                 "approve_memory_recovery",
                 "save_model_contract",
@@ -102,12 +103,10 @@ fn main() {
                 "set_credential",
                 "delete_credential",
                 "simulation_control",
-                "set_inference_mode",
                 "reconcile_execution",
                 "accounting_execution",
                 "set_member",
                 "introduce_theme",
-                "grant_mock_requests",
             ]
         };
         let attributes = if cfg!(feature = "memory-dev") {

@@ -33,6 +33,7 @@ impl ApplicationService {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
+    app_version: &'static str,
     browser_storage_disabled: bool,
     #[serde(flatten)]
     simulation: DriverSnapshot,
@@ -56,15 +57,31 @@ fn safe(error: Error) -> String {
     .into()
 }
 #[tauri::command]
+async fn list_connection_models(
+    state: State<'_, ApplicationService>,
+    connection_id: String,
+    connection_revision: i64,
+) -> Result<Vec<crate::model_catalog::DiscoveredModel>, String> {
+    if !state.credentials_enabled() {
+        return Err(safe(Error::GateClosed));
+    }
+    state
+        .driver
+        .list_connection_models(&connection_id, connection_revision)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn review_memory_recovery(
     state: State<'_, ApplicationService>,
     job_id: String,
-    choice: crate::memory::MemoryRecoveryChoice,
-) -> Result<crate::memory::MemoryRecoveryReview, String> {
+    choice: crate::memory::player::PlayerMemoryAction,
+) -> Result<crate::memory::player::PlayerMemoryReview, String> {
     state
         .driver
-        .review_memory_recovery(&job_id, choice)
+        .review_memory_recovery(&job_id, choice.choice())
         .await
+        .map(Into::into)
         .map_err(safe)
 }
 #[tauri::command]
@@ -72,11 +89,12 @@ async fn approve_memory_recovery(
     state: State<'_, ApplicationService>,
     command_id: String,
     review_id: String,
-) -> Result<crate::memory::MemoryRecoveryReceipt, String> {
+) -> Result<crate::memory::player::PlayerMemoryReceipt, String> {
     state
         .driver
         .approve_memory_recovery(&command_id, &review_id)
         .await
+        .map(Into::into)
         .map_err(safe)
 }
 #[tauri::command]
@@ -189,7 +207,11 @@ async fn approve_connection_route(
 }
 #[tauri::command]
 async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, String> {
-    let mut simulation = state.driver.snapshot().await.map_err(safe)?;
+    let mut simulation = state
+        .driver
+        .snapshot_for_play(state.inference_enabled())
+        .await
+        .map_err(safe)?;
     if !state.inference_enabled()
         && simulation.inference_mode.mode == crate::inference_mode::InferenceMode::Native
     {
@@ -199,6 +221,7 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
         simulation.continuous_enabled = false;
     }
     Ok(Snapshot {
+        app_version: env!("CARGO_PKG_VERSION"),
         browser_storage_disabled: state
             .browser_storage_disabled
             .load(std::sync::atomic::Ordering::Acquire),
@@ -422,19 +445,6 @@ async fn reconcile_execution(
         .map_err(safe)
 }
 #[tauri::command]
-async fn set_inference_mode(
-    state: State<'_, ApplicationService>,
-    command_id: String,
-    expected_revision: i64,
-    mode: crate::inference_mode::InferenceMode,
-) -> Result<(), String> {
-    state
-        .driver
-        .set_inference_mode(&command_id, expected_revision, mode)
-        .await
-        .map_err(safe)
-}
-#[tauri::command]
 async fn simulation_control(
     state: State<'_, ApplicationService>,
     command_id: String,
@@ -442,7 +452,7 @@ async fn simulation_control(
 ) -> Result<(), String> {
     state
         .driver
-        .control_with_native_gate(&command_id, action, state.inference_enabled())
+        .control_play(&command_id, action, state.inference_enabled())
         .await
         .map_err(safe)
 }
@@ -480,31 +490,6 @@ async fn introduce_theme(
     state
         .driver
         .accept_change(&command_id, Change::Theme { text }, 0, 0)
-        .await
-        .map_err(safe)
-}
-#[tauri::command]
-async fn grant_mock_requests(
-    state: State<'_, ApplicationService>,
-    command_id: String,
-    agent_id: String,
-    amount: i64,
-    revision: i64,
-    expected_accepted: i64,
-    expected_applied: i64,
-) -> Result<(), String> {
-    state
-        .driver
-        .accept_change(
-            &command_id,
-            Change::GrantMock {
-                agent_id,
-                amount,
-                revision,
-            },
-            expected_accepted,
-            expected_applied,
-        )
         .await
         .map_err(safe)
 }
@@ -703,6 +688,7 @@ fn application_context<R: tauri::Runtime>(
 
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
+        list_connection_models,
         snapshot,
         review_memory_recovery,
         approve_memory_recovery,
@@ -727,12 +713,10 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         set_credential,
         delete_credential,
         simulation_control,
-        set_inference_mode,
         reconcile_execution,
         accounting_execution,
         set_member,
-        introduce_theme,
-        grant_mock_requests
+        introduce_theme
     ])
 }
 
@@ -836,7 +820,13 @@ mod tests {
             invoke_body(cmd, tauri::ipc::InvokeBody::Raw(body), origin)
         };
         let local = "http://tauri.localhost";
-        for command in ["dev_memory_agents", "dev_memory_detail", "dev_memory_step"] {
+        for command in [
+            "dev_memory_agents",
+            "dev_memory_detail",
+            "dev_memory_step",
+            "set_inference_mode",
+            "grant_mock_requests",
+        ] {
             assert!(invoke(command, serde_json::json!({}), local).is_err());
         }
         let snapshot = invoke("snapshot", serde_json::json!({}), local)
@@ -954,7 +944,7 @@ mod tests {
             local
         )
         .is_ok());
-        assert!(invoke("grant_mock_requests", serde_json::json!({"commandId":"ipc-grant", "agentId":agent, "amount":5, "revision":0, "expectedAccepted":0, "expectedApplied":0}), local).is_ok());
+        assert!(invoke("grant_mock_requests", serde_json::json!({"commandId":"ipc-grant", "agentId":agent, "amount":5, "revision":0, "expectedAccepted":0, "expectedApplied":0}), local).is_err());
         assert!(invoke(
             "simulation_control",
             serde_json::json!({"commandId":"ipc-start", "action":"start"}),
@@ -966,7 +956,7 @@ mod tests {
             serde_json::json!({"commandId":"ipc-step", "action":"step"}),
             local
         )
-        .is_ok());
+        .is_err());
         assert!(invoke(
             "simulation_control",
             serde_json::json!({"commandId":"ipc-stop-again", "action":"stop"}),
@@ -977,7 +967,9 @@ mod tests {
             .unwrap()
             .deserialize::<serde_json::Value>()
             .unwrap();
-        assert_eq!(updated["agents"][0]["remainingRequests"], 105);
+        assert!(updated["agents"][0].get("remainingRequests").is_none());
+        assert!(updated.get("memoryStatuses").is_none());
+        assert_eq!(updated["memoryNotices"], serde_json::json!([]));
         assert_eq!(updated["runIntent"], false);
         assert_eq!(updated["automaticRunEnabled"], false);
         let actual = updated["budgets"]["accounts"]
@@ -1132,13 +1124,13 @@ mod tests {
             "https://untrusted.invalid"
         )
         .is_err());
-        assert!(invoke("set_inference_mode", mode_command, local).is_ok());
-        assert_eq!(invoke("simulation_control",serde_json::json!({"commandId":"renderer-cannot-open-gate","action":"step","nativeAllowed":true}),local).unwrap_err(),serde_json::json!("GateClosed"));
+        assert!(invoke("set_inference_mode", mode_command, local).is_err());
+        assert_eq!(invoke("simulation_control",serde_json::json!({"commandId":"renderer-cannot-open-gate","action":"step","nativeAllowed":true}),local).unwrap_err(),serde_json::json!("InvalidInput"));
         let closed_native = invoke("snapshot", serde_json::json!({}), local)
             .unwrap()
             .deserialize::<serde_json::Value>()
             .unwrap();
-        assert_eq!(closed_native["inferenceMode"]["mode"], "Native");
+        assert!(closed_native.get("inferenceMode").is_none());
         assert_eq!(closed_native["runIntent"], false);
         assert_eq!(closed_native["realInferenceEnabled"], false);
         assert!(!closed_native["allowedControls"]
