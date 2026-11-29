@@ -10,6 +10,12 @@ const scopes: Record<string, string> = {
   world_daily: "世界・日次",
   world_monthly: "世界・月次",
 };
+const purposes: Record<string, string> = {
+  Decision: "発話意思の判断",
+  Utterance: "発話生成",
+  Summary: "記憶の要約",
+  ConnectionTest: "接続確認",
+};
 const units: Record<string, string> = {
   money: "USD",
   tokens: "トークン",
@@ -51,7 +57,7 @@ export function ReconciliationPanel({
       ]
     : records;
   return (
-    <section>
+    <section className="accounting-records">
       <h2>実行ごとの実績と明示精算</h2>
       <p>
         未入力の口座は変更しません。通信を再送せず、失われた発話は復元しません。接続保留の解除は別の接続確認が必要です。
@@ -96,10 +102,27 @@ export function ReconciliationPanel({
       {shown.map((record) => (
         <details key={record.executionId}>
           <summary>
+            {record.actorName} ·{" "}
+            {record.purpose && (purposes[record.purpose] ?? record.purpose)} ·{" "}
             {record.executionId} ·{" "}
             {statuses[record.usageStatus] ?? record.usageStatus} · 本文{" "}
             {statuses[record.resultStatus] ?? record.resultStatus}
           </summary>
+          {record.reportedUsage ? (
+            <p>
+              提供元報告: 入力 {record.reportedUsage.input} / 出力{" "}
+              {record.reportedUsage.output} / 合計 {record.reportedUsage.total}{" "}
+              トークン
+              {record.reportedUsage.cachedInput !== null &&
+                `（入力のうちキャッシュ済み ${record.reportedUsage.cachedInput}）`}
+              {record.reportedUsage.reasoningOutput !== null &&
+                `（出力のうち内部推論 ${record.reportedUsage.reasoningOutput}）`}
+            </p>
+          ) : (
+            <p>
+              提供元のトークン報告は未確定です。回数・金銭の口座精算とは別に表示します。
+            </p>
+          )}
           <table>
             <thead>
               <tr>

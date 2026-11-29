@@ -42,11 +42,56 @@ pub struct AccountingAccountView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountingExecutionView {
+    pub actor_name: String,
+    pub purpose: String,
+    pub reported_usage: Option<ReportedUsageView>,
     pub execution_id: String,
     pub revision: i64,
     pub result_status: String,
     pub usage_status: String,
     pub accounts: Vec<AccountingAccountView>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedUsageView {
+    pub input: String,
+    pub output: String,
+    pub total: String,
+    pub cached_input: Option<String>,
+    pub reasoning_output: Option<String>,
+}
+async fn reported_usage_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    execution: &str,
+) -> Result<Option<ReportedUsageView>, Error> {
+    let raw:Option<String>=sqlx::query_scalar("SELECT evidence_json FROM inference_evidence WHERE execution_id=? AND json_extract(evidence_json,'$.usage')='complete' ORDER BY revision DESC LIMIT 1").bind(execution).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let Some(raw) = raw else { return Ok(None) };
+    let value: serde_json::Value = serde_json::from_str(&raw).map_err(|_| Error::Storage)?;
+    let counter = |name: &str| -> Result<i64, Error> {
+        value[name]
+            .as_i64()
+            .filter(|n| *n >= 0)
+            .ok_or(Error::Storage)
+    };
+    let optional = |name: &str| -> Result<Option<String>, Error> {
+        if value[name].is_null() {
+            Ok(None)
+        } else {
+            Ok(Some(counter(name)?.to_string()))
+        }
+    };
+    let input = counter("input")?;
+    let output = counter("output")?;
+    Ok(Some(ReportedUsageView {
+        input: input.to_string(),
+        output: output.to_string(),
+        total: input
+            .checked_add(output)
+            .ok_or(Error::Overflow)?
+            .to_string(),
+        cached_input: optional("cachedInput")?,
+        reasoning_output: optional("reasoningOutput")?,
+    }))
 }
 async fn revision_in(tx: &mut Transaction<'_, Sqlite>, execution: &str) -> Result<i64, Error> {
     sqlx::query_scalar("SELECT max(v) FROM (SELECT COALESCE(max(revision),0) v FROM inference_evidence WHERE execution_id=? UNION ALL SELECT COALESCE(max(settlement_revision),0) FROM reservations WHERE execution_id=?)")
@@ -70,7 +115,7 @@ impl SqliteStore {
         execution: Option<&str>,
     ) -> Result<Vec<AccountingExecutionView>, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let rows=sqlx::query("SELECT e.id,e.result_status,e.usage_status FROM executions e JOIN native_execution_bindings b ON b.execution_id=e.id WHERE (? IS NULL OR e.id=?) AND e.transport_status IN ('SendIntentRecorded','Interrupted','Responded') ORDER BY EXISTS(SELECT 1 FROM reservations r WHERE r.execution_id=e.id AND r.state IN ('Held','Unknown')) DESC,b.rowid DESC LIMIT 100").bind(execution).bind(execution).fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows=sqlx::query("SELECT e.id,e.result_status,e.usage_status,json_extract(b.snapshot_json,'$.purpose'),COALESCE(json_extract(a.data,'$.name'),CASE WHEN json_extract(b.snapshot_json,'$.owner.kind')='ConnectionTest' THEN '接続確認' ELSE '以前の住人' END) FROM executions e JOIN native_execution_bindings b ON b.execution_id=e.id LEFT JOIN agents a ON a.id=json_extract(b.snapshot_json,'$.owner.agentId') WHERE (? IS NULL OR e.id=?) AND e.transport_status IN ('SendIntentRecorded','Interrupted','Responded') ORDER BY EXISTS(SELECT 1 FROM reservations r WHERE r.execution_id=e.id AND r.state IN ('Held','Unknown')) DESC,b.rowid DESC LIMIT 100").bind(execution).bind(execution).fetch_all(&mut *tx).await.map_err(storage)?;
         let mut views = Vec::new();
         for row in rows {
             let execution: String = row.get(0);
@@ -89,6 +134,9 @@ impl SqliteStore {
                 });
             }
             views.push(AccountingExecutionView {
+                actor_name: row.get(4),
+                purpose: row.get(3),
+                reported_usage: reported_usage_in(&mut tx, &execution).await?,
                 revision: revision_in(&mut tx, &execution).await?,
                 execution_id: execution,
                 result_status: row.get(1),
@@ -259,6 +307,48 @@ mod tests {
     include!("../tests/support/inference_fixture.rs");
     use super::*;
     struct AlwaysPermit;
+    #[tokio::test]
+    async fn provider_token_report_is_exact_metadata_independent_from_request_accounts() {
+        let (store, world, profile_id, _, _, route, _) = binding_fixture().await;
+        let request = test_request();
+        let prepared = store
+            .prepare_inference(
+                &request,
+                &InferenceOwner::ConnectionTest {
+                    world_id: world,
+                    profile_id,
+                },
+                &route,
+                100,
+            )
+            .await
+            .unwrap();
+        store
+            .reserve_prepared_inference(&prepared, 100)
+            .await
+            .unwrap();
+        store
+            .record_bound_send_intent(&prepared, 100)
+            .await
+            .unwrap();
+        let response = crate::response_contract::parse_chat_response(
+            br#"{"choices":[],"usage":{"prompt_tokens":9007199254740993,"completion_tokens":2}}"#,
+        );
+        store
+            .record_bound_inference_evidence(&request.execution_id, 1, &response, true)
+            .await
+            .unwrap();
+        let view = store
+            .accounting_execution(&request.execution_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(view.purpose, "ConnectionTest");
+        let usage = view.reported_usage.unwrap();
+        assert_eq!(usage.input, "9007199254740993");
+        assert_eq!(usage.output, "2");
+        assert_eq!(usage.total, "9007199254740995");
+    }
     #[tokio::test]
     async fn lookup_reads_a_specific_native_execution_and_rejects_non_uuid_input() {
         let (store, world, profile_id, _, _, route, _) = binding_fixture().await;

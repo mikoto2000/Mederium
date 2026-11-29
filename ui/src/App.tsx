@@ -163,7 +163,9 @@ export function App({
                 : "実LLM・APIキー保管は未解放"}
           </strong>
           <span>
-            設定の保存で推論は始まりません。モックは架空のリクエスト枠で動きます。
+            {snapshot?.simulation?.inferenceMode?.mode === "Native"
+              ? "設定の保存で推論は始まりません。送信先・料金・予算を確認してから開始してください。"
+              : "設定の保存で推論は始まりません。モックは架空のリクエスト枠で動きます。"}
           </span>
         </div>
         {error && (

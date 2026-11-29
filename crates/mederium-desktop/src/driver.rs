@@ -306,9 +306,10 @@ impl Driver {
     }
     /// Native composition calls this only after the owned-window power adapter
     /// has registered successfully. G2's Windows x64/S3 matrix is recorded in
-    /// docs/verification/phase-2. This enables the fixed mock only, never real HTTP.
+    /// docs/verification/phase-2. Native HTTP additionally requires the public
+    /// G1/G3 gate and each model/route/budget contract; this flag never starts it.
     #[cfg(all(feature = "desktop-shell", windows, target_arch = "x86_64"))]
-    pub(crate) async fn enable_verified_windows_mock_continuous(&self) -> Result<(), Error> {
+    pub(crate) async fn enable_verified_windows_continuous(&self) -> Result<(), Error> {
         let mut state = self.state.lock().await;
         let power = *self.power.borrow();
         if power.suspended || power.closing {
@@ -2350,10 +2351,7 @@ mod tests {
         let before = driver.snapshot().await.unwrap();
         assert!(!before.continuous_enabled);
         assert!(!before.allowed_controls.contains(&Control::Start));
-        driver
-            .enable_verified_windows_mock_continuous()
-            .await
-            .unwrap();
+        driver.enable_verified_windows_continuous().await.unwrap();
         let after = driver.snapshot().await.unwrap();
         assert!(after.continuous_enabled);
         assert!(after.allowed_controls.contains(&Control::Start));

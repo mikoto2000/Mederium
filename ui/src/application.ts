@@ -301,6 +301,15 @@ export type Membership = {
   revision: number;
 };
 export type AccountingExecution = {
+  actorName?: string;
+  purpose?: string;
+  reportedUsage?: {
+    input: string;
+    output: string;
+    total: string;
+    cachedInput: string | null;
+    reasoningOutput: string | null;
+  } | null;
   executionId: string;
   revision: number;
   resultStatus: string;

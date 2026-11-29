@@ -1,0 +1,19 @@
+{
+  "recordingCopy": true,
+  "inferenceDisabled": true,
+  "credentialStorageDisabled": true,
+  "sourceUnchanged": true,
+  "dispatchClaimsAfterViewing": 2,
+  "credentialOperationsAfterViewing": 0,
+  "observedThemeAndJapaneseUtterance": true,
+  "observedEnergyZeroAndBudgetWaiting": true,
+  "observedOutputUsage": {
+    "input": "440",
+    "output": "106",
+    "total": "546",
+    "cachedInput": "0",
+    "reasoningOutput": "82"
+  },
+  "screenshotsAndUIATextObserved": true,
+  "originalDataDirectoryOpened": false
+}

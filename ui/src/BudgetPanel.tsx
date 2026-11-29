@@ -252,9 +252,7 @@ export function BudgetPanel({
           </button>
         </section>
       )}
-      <p>
-        実LLM用の予算設定です。推論はまだ未解放です。モックの架空枠とは別に保存します。
-      </p>
+      <p>実LLM用の予算設定です。モックの架空枠とは別に保存します。</p>
       <form
         className="card"
         key={`global:${global?.revision ?? 0}`}

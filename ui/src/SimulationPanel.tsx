@@ -11,6 +11,11 @@ const states: Record<string, string> = {
   BudgetWaiting: "予算待ち",
   Error: "エラーで停止",
 };
+const activityUnits: Record<string, string> = {
+  money: "USD",
+  tokens: "トークン",
+  requests: "回",
+};
 const pauseReasons: Record<string, string> = {
   NativePreflightUnavailable:
     "実行できる人格がありません。モデル設定・送信先の承認・予算・入力サイズを確認してください。",
@@ -127,17 +132,20 @@ export function SimulationPanel({
   return (
     <section className="simulation">
       {onMode && snapshot.inferenceMode && (
-        <InferenceModeForm
-          key={`${snapshot.inferenceMode.mode}:${snapshot.inferenceMode.revision}`}
-          setting={snapshot.inferenceMode}
-          busy={busy}
-          canConfigure={
-            !snapshot.runIntent &&
-            ["Stopped", "Paused"].includes(snapshot.lifecycle)
-          }
-          nativeReady={nativeReady}
-          onSave={onMode}
-        />
+        <details className="mode-settings">
+          <summary>実行モードを変更する</summary>
+          <InferenceModeForm
+            key={`${snapshot.inferenceMode.mode}:${snapshot.inferenceMode.revision}`}
+            setting={snapshot.inferenceMode}
+            busy={busy}
+            canConfigure={
+              !snapshot.runIntent &&
+              ["Stopped", "Paused"].includes(snapshot.lifecycle)
+            }
+            nativeReady={nativeReady}
+            onSave={onMode}
+          />
+        </details>
       )}
       <div className="mock-notice">
         <strong>
@@ -235,7 +243,9 @@ export function SimulationPanel({
                   a.nativeActivity ? (
                     <small>
                       活動残量 {a.nativeActivity.available}{" "}
-                      {a.nativeActivity.unit} / 保留 {a.nativeActivity.held}
+                      {activityUnits[a.nativeActivity.unit] ??
+                        a.nativeActivity.unit}{" "}
+                      / 保留 {a.nativeActivity.held}
                       （不明 {a.nativeActivity.unknown}）
                     </small>
                   ) : (

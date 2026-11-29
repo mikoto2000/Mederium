@@ -183,6 +183,9 @@ fn main() {
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.len() == 2 && args[0] == "--view-only" {
+        return recording_view(PathBuf::from(&args[1]));
+    }
     if !(args.len() == 2 || args.len() == 3)
         || !matches!(
             args[0].as_str(),
@@ -293,6 +296,76 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if result["completed"] != true {
         return Err("Campaign incomplete; accounting retained".into());
     }
+    Ok(())
+}
+fn recording_view(directory: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    if !directory.is_absolute() || !directory.is_dir() {
+        return Err("Recording copy directory required".into());
+    }
+    let marker: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(directory.join("view-only.json"))?)?;
+    if marker["recordingOnly"] != true {
+        return Err("Recording-only marker required".into());
+    }
+    let lock = DatastoreLock::acquire(&directory).map_err(|_| "Recording lock unavailable")?;
+    let driver = Arc::new(
+        tauri::async_runtime::block_on(async {
+            let store = SqliteStore::open(&directory.join("campaign.db")).await?;
+            Driver::with_datastore_lock(
+                store,
+                Box::<SystemClock>::default(),
+                Box::new(FixedRandom),
+                lock,
+            )
+            .await
+        })
+        .map_err(|_| "Recording unavailable")?,
+    );
+    let browser = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    mederium_desktop::recording_verification_builder(driver.clone(), browser.clone())
+        .setup(move |app| {
+            let window = tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("Mederium · Phase 3 記録のコピー（推論・キー保管は無効）")
+            .inner_size(1180.0, 800.0)
+            .data_directory(directory.join("browser"))
+            .devtools(false)
+            .build()?;
+            let hwnd = window.hwnd()?;
+            // SAFETY: the verification owns this window on its UI thread.
+            unsafe { mederium_desktop::power::install(hwnd.0.cast(), driver.clone()) }
+                .map_err(|_| "Power adapter unavailable")?;
+            mederium_desktop::configure_recording_verification_webview(&window, browser.clone())
+                .map_err(|_| "Browser settings unavailable")?;
+            let closing = driver.clone();
+            let handle = app.handle().clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    closing.request_shutdown();
+                    let driver = closing.clone();
+                    let handle = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        driver.wait_idle().await;
+                        handle.exit(0);
+                    });
+                }
+            });
+            let handle = app.handle().clone();
+            // No background actor is started; the service also closes all inference
+            // and credential commands, independently of the recording's budgets.
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(180)).await;
+                driver.request_shutdown();
+                driver.wait_idle().await;
+                handle.exit(0);
+            });
+            Ok(())
+        })
+        .run(mederium_desktop::recording_verification_context())?;
     Ok(())
 }
 async fn execute(

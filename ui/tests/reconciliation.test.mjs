@@ -9,6 +9,15 @@ test("explicit accounting shows exact held facts, source confirmation and stoppe
       records: [
         {
           executionId: "e",
+          actorName: "庭の住人1",
+          purpose: "Decision",
+          reportedUsage: {
+            input: "9007199254740993",
+            output: "2",
+            total: "9007199254740995",
+            cachedInput: null,
+            reasoningOutput: "1",
+          },
           revision: 3,
           resultStatus: "Missing",
           usageStatus: "Partial",
@@ -30,6 +39,8 @@ test("explicit accounting shows exact held facts, source confirmation and stoppe
     }),
   );
   assert.match(html, /9007199\.254740993/);
+  assert.match(html, /9007199254740995/);
+  assert.match(html, /提供元報告/);
   assert.match(html, /未入力の口座は変更しません/);
   assert.match(html, /発話は復元しません/);
   assert.match(html, /確認した根拠/);

@@ -1,6 +1,6 @@
 # Phase 3 の対応条件と未完了事項
 
-作業中。公開の実LLM開始gateはまだ閉じており、Playable Alpha完了・マージ済みとは扱わない。最終CI/レビューと製品経路の実LLM試験を残す。
+作業中。Windows x64の検証済み条件で、対応済み方式を公開操作へ接続する実装まで進めた。製品経路の許可済み実LLM試験は[10回で終了](product-campaign.json)した。厳密token/従量token方式、最終CI/レビューとPhase 3全体のマージは未完了で、Playable Alpha完了とは扱わない。
 
 ## 現在の互換条件
 

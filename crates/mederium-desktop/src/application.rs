@@ -20,6 +20,9 @@ struct ApplicationService {
     browser_storage_disabled: Arc<std::sync::atomic::AtomicBool>,
 }
 impl ApplicationService {
+    fn inference_enabled(&self) -> bool {
+        self.native_inference_ready && self.credentials_enabled()
+    }
     fn credentials_enabled(&self) -> bool {
         self.credential_storage_ready
             && self
@@ -69,7 +72,7 @@ async fn approve_connection_test(
     command_id: String,
     review_id: String,
 ) -> Result<crate::driver::ConnectionTestReceipt, String> {
-    if !state.native_inference_ready {
+    if !state.inference_enabled() {
         return Err(safe(Error::GateClosed));
     }
     state
@@ -150,7 +153,7 @@ async fn approve_connection_route(
 #[tauri::command]
 async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, String> {
     let mut simulation = state.driver.snapshot().await.map_err(safe)?;
-    if !state.native_inference_ready
+    if !state.inference_enabled()
         && simulation.inference_mode.mode == crate::inference_mode::InferenceMode::Native
     {
         simulation
@@ -164,7 +167,7 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
             .load(std::sync::atomic::Ordering::Acquire),
         automatic_run_enabled: simulation.continuous_enabled,
         simulation,
-        real_inference_enabled: state.native_inference_ready,
+        real_inference_enabled: state.inference_enabled(),
         credential_storage_enabled: state.credentials_enabled(),
     })
 }
@@ -400,7 +403,7 @@ async fn simulation_control(
 ) -> Result<(), String> {
     state
         .driver
-        .control_with_native_gate(&command_id, action, state.native_inference_ready)
+        .control_with_native_gate(&command_id, action, state.inference_enabled())
         .await
         .map_err(safe)
 }
@@ -531,12 +534,35 @@ pub fn secret_verification_context() -> tauri::Context<tauri::Wry> {
     context.config_mut().app.windows.clear();
     context
 }
-#[cfg(all(feature = "secret-boundary-proof", windows))]
+#[cfg(all(
+    any(feature = "secret-boundary-proof", feature = "playable-proof"),
+    windows
+))]
 pub fn configure_secret_verification_webview(
     window: &tauri::WebviewWindow,
     browser_storage_disabled: Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<(), Error> {
     crate::webview_security::install(window, browser_storage_disabled)
+}
+#[cfg(feature = "playable-proof")]
+pub fn recording_verification_builder(
+    driver: Arc<Driver>,
+    browser_storage_disabled: Arc<std::sync::atomic::AtomicBool>,
+) -> tauri::Builder<tauri::Wry> {
+    with_commands(tauri::Builder::default())
+        .plugin(navigation_guard())
+        .manage(ApplicationService {
+            driver,
+            native_inference_ready: false,
+            credential_storage_ready: false,
+            browser_storage_disabled,
+        })
+}
+#[cfg(feature = "playable-proof")]
+pub fn recording_verification_context() -> tauri::Context<tauri::Wry> {
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows.clear();
+    context
 }
 
 pub fn run() {
@@ -577,7 +603,7 @@ pub fn run() {
                 unsafe { crate::power::install(hwnd.0.cast(), driver.clone()) }
                     .map_err(|_| std::io::Error::other("PowerNotificationUnavailable"))?;
                 #[cfg(target_arch = "x86_64")]
-                tauri::async_runtime::block_on(driver.enable_verified_windows_mock_continuous())
+                tauri::async_runtime::block_on(driver.enable_verified_windows_continuous())
                     .map_err(|_| std::io::Error::other("PowerSafetyGateClosed"))?;
             }
             let closing = driver.clone();
@@ -604,7 +630,10 @@ pub fn run() {
             });
             app.manage(ApplicationService {
                 driver: driver.clone(),
-                native_inference_ready: false,
+                // G1/G2/G3 evidence and the authorized product campaign are
+                // Windows x64 only. Per-model admission still rejects unknown
+                // prices and unproven strict token bounds.
+                native_inference_ready: cfg!(all(windows, target_arch = "x86_64")),
                 // G1 release Wry/dummy OS evidence is Windows x64 only.
                 credential_storage_ready: cfg!(all(windows, target_arch = "x86_64")),
                 browser_storage_disabled,
@@ -674,7 +703,7 @@ mod tests {
         let test_mono = Arc::new(AtomicU64::new(0));
         let dir = std::env::temp_dir().join(format!("mederium-ipc-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
-        let state = ApplicationService {
+        let mut state = ApplicationService {
             native_inference_ready: false,
             // Even a verified OS-store path cannot bypass browser readback.
             credential_storage_ready: true,
@@ -693,6 +722,19 @@ mod tests {
                 .unwrap()
             })),
         };
+        state.native_inference_ready = true;
+        assert!(!state.inference_enabled());
+        state
+            .browser_storage_disabled
+            .store(true, Ordering::Release);
+        assert!(state.inference_enabled());
+        state.credential_storage_ready = false;
+        assert!(!state.inference_enabled());
+        state.native_inference_ready = false;
+        state.credential_storage_ready = true;
+        state
+            .browser_storage_disabled
+            .store(false, Ordering::Release);
         let app = with_commands(tauri::test::mock_builder())
             .manage(state)
             .build(tauri::generate_context!())

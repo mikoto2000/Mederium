@@ -47,7 +47,11 @@ pub mod turns;
 mod webview_security;
 #[cfg(all(windows, feature = "desktop-shell", feature = "secret-boundary-proof"))]
 pub use application::configure_secret_verification_webview;
+#[cfg(all(windows, feature = "desktop-shell", feature = "playable-proof"))]
+pub use application::configure_secret_verification_webview as configure_recording_verification_webview;
 #[cfg(feature = "desktop-shell")]
 pub use application::run;
+#[cfg(all(feature = "desktop-shell", feature = "playable-proof"))]
+pub use application::{recording_verification_builder, recording_verification_context};
 #[cfg(all(feature = "desktop-shell", feature = "secret-boundary-proof"))]
 pub use application::{secret_verification_builder, secret_verification_context};

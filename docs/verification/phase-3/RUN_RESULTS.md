@@ -576,3 +576,21 @@ feature不在の失敗を確認後、release buildとproof2種を含む全target
 承認付き継続は7推論（接続確認1+各人格判断3×2）で正常終了した。全人格の判断JSONが採用可能で、各turnはwantsToSpeak=falseの正常な沈黙だった。沈黙を架空の発話へ置き換えない。初回を合わせ実LLM8回、再送なし、専用DBと元記録を保持する。
 
 承認済み残枠2回には、架空テーマを投入した通常ターンを割り当てる。3人格は参加したまま活動枠を2/0/0、接続確認枠0として、予算のある本人だけ判断/発話できる状態を使う。宛先/モデル/無課金/各1024/元の09:58:25 JST期限は同じ。余分な要求が出るRedをlocalhostで確認後、2要求・1発話のテーマcaseと既存9要求caseの2 testsが成功した。追加の実LLM呼出しはまだ行っていない。
+
+### 製品実LLM結果と記録の画面確認
+
+[製品campaign結果](product-campaign.json): 初回1・継続7・通常テーマ2の合計10推論で終了した。全10件がResponded/Valid/Complete、口座Unknown/残hold0、費用0、実APIキー0。有効な判断JSONの2ターンの沈黙と、架空テーマ後の判断+日本語発話1件を取得した。継続は明示承認された新ID/新予約を使い、旧記録を削除せず、元の期限・各1024・直列・retryなしを維持した。10枠を消費したため、今回の許可でこれ以上送信しない。自然さ/楽しさの人間評価を機能合否へ置き換えない。
+
+元DBのreadonly backupで[記録コピーのUI確認](recording-ui.json)を行った。通常のhandler/CSP/画面を使うが、確認用serviceは推論とキー保管をfalseに固定しbackground actorも起動しない。実Wry画面とUIAで、3人格・架空テーマ・日本語発話・元気0/予算待ち、発話実績の入力440/出力106/合計546、cache0・reasoning82が出力内の内訳として表示されることを確認した。確認後もclaim2・credential操作0で、元の利用者DB/profileは開いていない。終了時の既知window class解放logはexit0のまま。
+
+Nativeの実行可否をWindows x64の検証bitとOS保管/browser readbackのANDへ接続した。未実装inference_enabledのE0599をRed確認し、実registryでbrowser未確認/OS bitなしを拒否、両方とnative bitが揃う場合だけ許可するBoolean条件を確認した。secret proof/記録viewerのNative gateはfalseのまま。モデルごとの価格・token上界・経路・5予算の判定は引き続き独立して要求する。
+
+利用実績に本人名/用途と提供元の入出力token報告を追加した。回数方式でもtoken報告を閲覧でき、提供元の入力/出力の合計とcache/reasoningの内訳を二重加算しない。JS safe integerを超える値のnative型/画面Red確認後、精算系6 tests/UI34/buildが成功した。画面確認で見つけた表示過密を受け、実行モード設定を段階表示し、単位/内訳を日本語にし、精算tableの余白を整えた。最終全体CIと厳密token方式は未完了。
+
+実registry1・proof2種類を含むGUI全target Clippyが再合格した。画面側はUI34/build/format・文書91/差分検査が成功。ここで対応済み方式の安全gateと記録表示を固定し、Q33の厳密token/従量token方式を残件として扱う。利用者からOpenAI接続情報の提供で足りるか質問があり、接続許可とは別に事前予約の実装が必要であることを説明した。完了範囲の縮小は採用していない。
+
+OpenAI公式のResponses入力計数APIは、構造を含めた正確なinput_tokensを返し、無料で通常の推論quotaを消費しないことを確認した（下記一次資料）。同一本文を固定し計数結果とmax_output_tokensから予約する候補を調査する。追加の計数通信にも有限枠・宛先/キーbinding・power/network/単一claimが必要で、既存Chat Completionsへ未検証の保証として流用しない。OpenAIの実API/キー/有料利用は未許可・未実施のままで、実装/モック検証を先に進める。
+
+- https://developers.openai.com/api/docs/guides/token-counting
+- https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens/methods/count
+- https://help.openai.com/en/articles/4936856-understanding-and-counting-tokens

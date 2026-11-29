@@ -353,3 +353,19 @@ footer {
 .route-network {
   overflow-wrap: anywhere;
 }
+
+.accounting-records table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+.accounting-records th,
+.accounting-records td {
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid #dddcd5;
+  overflow-wrap: anywhere;
+}
+.mode-settings {
+  margin-bottom: 1rem;
+}
