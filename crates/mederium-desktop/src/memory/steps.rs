@@ -75,7 +75,7 @@ pub(super) async fn step_in(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
 ) -> Result<MemoryStep, Error> {
-    let row=sqlx::query("SELECT job_id,generation,depth,status,ranges_json,output_source_id,input_hash FROM memory_steps WHERE id=?")
+    let row=sqlx::query("SELECT job_id,generation,depth,status,ranges_json,output_source_id,input_hash,output_limit FROM memory_steps WHERE id=?")
         .bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
     let job_id: String = row.get(0);
     let ranges: Vec<MemoryRange> =
@@ -84,6 +84,12 @@ pub(super) async fn step_in(
     if hash(&input) != row.get::<String, _>(6) {
         return Err(Error::Storage);
     }
+    let raw_limit: i64 = row.get(7);
+    let output_limit = if raw_limit == 0 {
+        snapshot::job_in(tx, &job_id).await?.options().target_tokens
+    } else {
+        u32::try_from(raw_limit).map_err(|_| Error::Storage)?
+    };
     Ok(MemoryStep {
         id: id.into(),
         job_id,
@@ -93,6 +99,7 @@ pub(super) async fn step_in(
         ranges,
         input,
         output_source: row.get(5),
+        output_limit,
     })
 }
 fn key(job: &MemoryJob) -> String {
@@ -128,19 +135,32 @@ impl SqliteStore {
         ranges: &[MemoryRange],
         depth: u8,
     ) -> Result<MemoryStep, Error> {
-        if id.is_empty() || id.len() > 128 {
-            return Err(Error::InvalidInput);
-        }
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let job = snapshot::job_in(&mut tx, job_id).await?;
-        context_current(&mut tx, &job).await?;
+        let step =
+            Self::plan_memory_step_in(&mut tx, id, job_id, generation, ranges, depth).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(step)
+    }
+    pub(super) async fn plan_memory_step_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        job_id: &str,
+        generation: i64,
+        ranges: &[MemoryRange],
+        depth: u8,
+    ) -> Result<MemoryStep, Error> {
+        if id.is_empty() || id.len() > 128 {
+            return Err(Error::InvalidInput);
+        }
+        let job = snapshot::job_in(tx, job_id).await?;
+        context_current(tx, &job).await?;
         let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
             .bind(job_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
         if job.generation != generation
@@ -150,16 +170,16 @@ impl SqliteStore {
         {
             return Err(Error::Conflict);
         }
-        let input = range_input(&mut tx, job_id, ranges).await?;
+        let input = range_input(tx, job_id, ranges).await?;
         for range in ranges {
             let producer: Option<String> =
                 sqlx::query_scalar("SELECT producer_step_id FROM memory_sources WHERE id=?")
                     .bind(&range.source_id)
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await
                     .map_err(storage)?;
             if let Some(parent) = producer {
-                let parent = step_in(&mut tx, &parent).await?;
+                let parent = step_in(tx, &parent).await?;
                 if parent.status != "Accepted" || parent.depth >= depth {
                     return Err(Error::Conflict);
                 }
@@ -167,17 +187,15 @@ impl SqliteStore {
         }
         let ordinal: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_steps WHERE job_id=?")
             .bind(job_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
         if ordinal >= 1024 {
             return Err(Error::GateClosed);
         }
         sqlx::query("INSERT INTO memory_steps(id,job_id,ordinal,depth,ranges_json,input_hash) VALUES(?,?,?,?,?,?)")
-            .bind(id).bind(job_id).bind(ordinal).bind(i64::from(depth)).bind(serde_json::to_string(ranges).map_err(|_|Error::InvalidInput)?).bind(hash(&input)).execute(&mut *tx).await.map_err(storage)?;
-        let step = step_in(&mut tx, id).await?;
-        tx.commit().await.map_err(storage)?;
-        Ok(step)
+            .bind(id).bind(job_id).bind(ordinal).bind(i64::from(depth)).bind(serde_json::to_string(ranges).map_err(|_|Error::InvalidInput)?).bind(hash(&input)).execute(&mut **tx).await.map_err(storage)?;
+        step_in(tx, id).await
     }
     pub async fn start_memory_attempt(
         &self,
@@ -227,6 +245,7 @@ impl SqliteStore {
         }
         Self::check_guard(&mut tx).await?;
         context_current(&mut tx, &job).await?;
+        frontier::validate_step_in(&mut tx, &job, &step).await?;
         let row: (String, i64) =
             sqlx::query_as("SELECT status,started_steps FROM memory_jobs WHERE id=?")
                 .bind(&job.id)
@@ -305,7 +324,7 @@ impl SqliteStore {
         lease: &MemoryAttempt,
         failure: MemoryFailure,
     ) -> Result<(), Error> {
-        if !lease.fresh {
+        if !lease.fresh && !lease.postprocess {
             return Err(Error::GateClosed);
         }
         let mut tx = self
@@ -318,10 +337,36 @@ impl SqliteStore {
         if selected != Some((lease.execution_id.clone(), lease.step_generation)) {
             return Err(Error::Conflict);
         }
-        sqlx::query("UPDATE memory_attempts SET state='ResultMissing',failure=? WHERE execution_id=? AND state='Prepared'")
-            .bind(failure.code()).bind(&lease.execution_id).execute(&mut *tx).await.map_err(storage)?;
+        let received: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM memory_candidates WHERE execution_id=?)",
+        )
+        .bind(&lease.execution_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let postprocess_wait = received
+            && matches!(
+                failure,
+                MemoryFailure::BudgetWaiting
+                    | MemoryFailure::Interrupted
+                    | MemoryFailure::ProviderFailed
+                    | MemoryFailure::ResultMissing
+            );
+        let attempt_state = if postprocess_wait {
+            "Prepared"
+        } else if received {
+            "Rejected"
+        } else {
+            "ResultMissing"
+        };
+        sqlx::query("UPDATE memory_attempts SET state=?,failure=? WHERE execution_id=? AND state='Prepared'")
+            .bind(attempt_state).bind(failure.code()).bind(&lease.execution_id).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE memory_steps SET status=? WHERE id=?")
-            .bind(failure.status())
+            .bind(if postprocess_wait {
+                "Prepared"
+            } else {
+                failure.status()
+            })
             .bind(&lease.step_id)
             .execute(&mut *tx)
             .await
@@ -386,7 +431,7 @@ impl SqliteStore {
             || after.key != job.measurement_key()
             || before.content_hash != hash(&step.input)
             || after.content_hash != hash(text)
-            || after.tokens > u64::from(job.options().target_tokens)
+            || after.tokens > u64::from(step.output_limit)
         {
             return Err(Error::InvalidInput);
         }
@@ -403,6 +448,7 @@ impl SqliteStore {
         let output_source = format!("{}:output", step.id);
         sqlx::query("INSERT INTO memory_sources(id,job_id,ordinal,kind,turn_number,text,content_hash,producer_step_id) VALUES(?,?,?,'Staging',0,?,?,?)")
             .bind(&output_source).bind(&job.id).bind(ordinal).bind(text).bind(hash(text)).bind(&step.id).execute(&mut *tx).await.map_err(storage)?;
+        frontier::adopt_in(&mut tx, &job, &step, &output_source, text.len()).await?;
         sqlx::query("UPDATE memory_steps SET status='Accepted',output_source_id=?,input_tokens=?,output_tokens=? WHERE id=?")
             .bind(output_source).bind(i64::try_from(before.tokens).map_err(|_|Error::Overflow)?).bind(i64::try_from(after.tokens).map_err(|_|Error::Overflow)?).bind(&step.id).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query(

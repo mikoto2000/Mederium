@@ -2,6 +2,7 @@
 //! status/IDs/counts only; source text has no Serialize or IPC surface.
 mod candidates;
 mod commit;
+mod frontier;
 mod snapshot;
 mod steps;
 use mederium_domain::Error;
@@ -95,7 +96,7 @@ impl MemoryJob {
         &self.context.options
     }
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemoryRange {
     pub source_id: String,
@@ -111,6 +112,17 @@ pub struct MemoryStep {
     pub ranges: Vec<MemoryRange>,
     pub input: String,
     pub output_source: Option<String>,
+    pub output_limit: u32,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct MemoryNode {
+    pub range: MemoryRange,
+    pub depth: u8,
+    pub ready: bool,
+}
+pub struct MemoryFrontier {
+    pub revision: i64,
+    pub nodes: Vec<MemoryNode>,
 }
 pub struct MemoryAttempt {
     job_id: String,

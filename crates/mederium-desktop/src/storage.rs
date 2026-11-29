@@ -157,6 +157,7 @@ impl SqliteStore {
             include_str!("../migrations/0030_memory_sources.sql"),
             include_str!("../migrations/0031_memory_attempts.sql"),
             include_str!("../migrations/0032_memory_candidates.sql"),
+            include_str!("../migrations/0033_memory_frontier.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);

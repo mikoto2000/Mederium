@@ -576,3 +576,117 @@ async fn received_candidate_survives_crash_without_a_second_generation() {
     reopened.close().await;
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn durable_frontier_split_and_stage_replacement_use_revision_cas() {
+    use mederium_desktop::memory::MemoryMeasured;
+    let (store, agent) = history(100).await;
+    let job = store
+        .begin_memory_job("frontier-job", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let frontier = store.memory_frontier(&job.id).await.unwrap();
+    assert_eq!(frontier.nodes.len(), job.sources.len());
+    store
+        .split_memory_node(&job.id, 1, frontier.revision, 0, None)
+        .await
+        .unwrap();
+    assert!(store
+        .split_memory_node(&job.id, 1, frontier.revision, 0, None)
+        .await
+        .is_err());
+    let next = store.memory_frontier(&job.id).await.unwrap();
+    assert_eq!(next.nodes.len(), frontier.nodes.len() + 1);
+    let step = store
+        .plan_frontier_step(
+            "frontier-step",
+            &job.id,
+            1,
+            next.revision,
+            0,
+            next.nodes.len(),
+            64,
+        )
+        .await
+        .unwrap();
+    let lease = store
+        .start_memory_attempt("frontier-command", &step.id, 0, "frontier-execution", None)
+        .await
+        .unwrap();
+    assert!(store
+        .split_memory_node(&job.id, 1, next.revision, 0, None)
+        .await
+        .is_err());
+    let text = "私には静かな庭だった。";
+    billed_mock(&store, &agent, lease.execution_id(), text).await;
+    store
+        .accept_memory_result(
+            &lease,
+            text,
+            MemoryMeasured::mock(&step.input),
+            MemoryMeasured::mock(text),
+        )
+        .await
+        .unwrap();
+    let finished = store.memory_frontier(&job.id).await.unwrap();
+    assert_eq!(finished.nodes.len(), 1);
+    assert!(finished.nodes[0].ready);
+    store
+        .commit_memory_head(&job.id, 1, &step.id)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn measurement_wait_preserves_received_candidate_but_no_progress_requires_new_attempt() {
+    use mederium_desktop::memory::{MemoryFailure, MemoryRange};
+    for failure in [MemoryFailure::BudgetWaiting, MemoryFailure::NoProgress] {
+        let (store, agent) = history(100).await;
+        let job = store
+            .begin_memory_job("wait-job", &agent, &MemoryJobOptions::mock(false))
+            .await
+            .unwrap()
+            .unwrap();
+        let ranges: Vec<_> = job
+            .sources
+            .iter()
+            .map(|s| MemoryRange {
+                source_id: s.id.clone(),
+                start: 0,
+                end: s.text.len(),
+            })
+            .collect();
+        let step = store
+            .plan_memory_step("wait-step", &job.id, 1, &ranges, 1)
+            .await
+            .unwrap();
+        let lease = store
+            .start_memory_attempt("wait-command", &step.id, 0, "wait-execution", None)
+            .await
+            .unwrap();
+        let text = "私は花を見た。";
+        billed_mock(&store, &agent, lease.execution_id(), text).await;
+        store.record_memory_candidate(&lease, text).await.unwrap();
+        store.fail_memory_attempt(&lease, failure).await.unwrap();
+        let candidate = store.resume_memory_candidate(&step.id).await.unwrap();
+        assert_eq!(
+            candidate.is_some(),
+            matches!(failure, MemoryFailure::BudgetWaiting)
+        );
+        if let Some(candidate) = candidate {
+            assert!(!candidate.attempt.is_fresh());
+            store
+                .fail_memory_attempt(&candidate.attempt, MemoryFailure::Interrupted)
+                .await
+                .unwrap();
+            assert!(store
+                .resume_memory_candidate(&step.id)
+                .await
+                .unwrap()
+                .is_some());
+        }
+        assert_eq!(store.balance(&format!("mock:{agent}")).await.unwrap().1, 1);
+        assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+    }
+}
