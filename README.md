@@ -42,7 +42,7 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 
 将来は、Tauri 版を維持したままブラウザ完結型 Web 版を追加する可能性があります。Web 版、Rust/WASM、任意クラウド同期・BYOS は未検証の将来構想です。ローカル保存を標準とし、独自アカウントやクラウド設定を利用条件にしません。詳細は [企画書](docs/product/PROPOSAL.md) と [実行環境分離の ADR](docs/adr/0009-platform-independence.md) を参照してください。
 
-開発起動の[修正・検証と制限](docs/verification/TAURI_DEV_STARTUP.md)。新しいフェーズで保存されたDBは、古いmainで開けない場合があります。既存DBは削除せず、対応する版で利用してください。Androidは将来対応であり、今回の起動修正で対応済みにはなりません。
+開発ビルドは[worktree別の保存先](docs/verification/DEVELOPMENT_STORAGE.md)を自動使用します。Windowsでは `%APPDATA%/dev.mederium.development/worktrees/<ID>` 配下に新しい箱庭を作成し、既存DBを開いたり移動したりしません。同じworktreeではデータを再利用し、別worktreeでは分離します。通常のリリースビルドは従来の保存先を維持します。Androidは将来対応であり、今回の修正で対応済みにはなりません。
 
 ## 次期設計・モック
 
