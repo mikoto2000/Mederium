@@ -1,7 +1,7 @@
 use mederium_domain::{
     budget::{
-        plan_inference, AccountSnapshot, Balance, BillingClass, BudgetScope, BudgetUnit,
-        InferenceEstimate, MoneyBound,
+        plan_inference, plan_verified_free_request, AccountSnapshot, Balance, BillingClass,
+        BudgetScope, BudgetUnit, InferenceEstimate, MoneyBound,
     },
     Error,
 };
@@ -44,6 +44,56 @@ fn estimate(billing: BillingClass) -> InferenceEstimate {
         } else {
             Some(MoneyBound::Tokens(7))
         },
+    }
+}
+
+#[test]
+fn free_metadata_request_uses_finite_request_activity_and_all_global_guards() {
+    let baseline = accounts(BudgetUnit::Requests, 0);
+    let plan = plan_verified_free_request(&baseline, false).unwrap();
+    assert_eq!(plan.len(), 5);
+    assert_eq!(plan[0].amount, 1);
+    assert!(plan[1..].iter().all(|entry| entry.amount == 0));
+    assert_eq!(
+        plan_verified_free_request(&baseline, true),
+        Err(Error::AccountingReviewRequired)
+    );
+    for index in 0..5 {
+        let mut bad = baseline.clone();
+        bad[index].unabsorbed_debt = 1;
+        assert_eq!(
+            plan_verified_free_request(&bad, false),
+            Err(Error::AccountingReviewRequired)
+        );
+        bad[index].unabsorbed_debt = 0;
+        bad[index].balance = Balance::new(100, 0, 1, 0, 0, 0, 0).unwrap();
+        assert_eq!(
+            plan_verified_free_request(&bad, false),
+            Err(Error::BudgetInsufficient)
+        );
+        let mut missing = baseline.clone();
+        missing.remove(index);
+        assert_eq!(
+            plan_verified_free_request(&missing, false),
+            Err(Error::InvalidInput)
+        );
+    }
+    for unit in [BudgetUnit::Tokens, BudgetUnit::MoneyNanoUsd] {
+        assert_eq!(
+            plan_verified_free_request(&accounts(unit, 0), false),
+            Err(Error::InvalidInput)
+        );
+    }
+    for balance in [
+        Balance::new(100, 0, 0, 0, 0, 0, 0).unwrap(),
+        Balance::new(1000, 1, 0, 0, 0, 0, 0).unwrap(),
+    ] {
+        let mut bad = baseline.clone();
+        bad[0].balance = balance;
+        assert_eq!(
+            plan_verified_free_request(&bad, false),
+            Err(Error::BudgetInsufficient)
+        );
     }
 }
 

@@ -96,21 +96,8 @@ pub fn plan_inference(
     estimate: &InferenceEstimate,
     accounting_guard: bool,
 ) -> Result<Vec<PlannedReservation>, Error> {
-    if accounting_guard {
-        return Err(Error::AccountingReviewRequired);
-    }
-    if !valid_scope_set(accounts.iter().map(|a| (a.id.as_str(), a.scope)))
-        || accounts.iter().any(|a| {
-            a.id.is_empty()
-                || a.period == 0
-                || a.revision <= 0
-                || a.unabsorbed_debt < 0
-                || (a.scope != BudgetScope::Activity && a.unit != BudgetUnit::MoneyNanoUsd)
-        })
-        || estimate.input_tokens < 0
-        || estimate.max_output_tokens <= 0
-        || estimate.context_limit <= 0
-    {
+    validate_accounts(accounts, accounting_guard)?;
+    if estimate.input_tokens < 0 || estimate.max_output_tokens <= 0 || estimate.context_limit <= 0 {
         return Err(Error::InvalidInput);
     }
     let tokens = estimate
@@ -130,13 +117,60 @@ pub fn plan_inference(
         (_, Some(MoneyBound::FixedRequest(value))) if value >= 0 => value,
         _ => return Err(Error::InvalidInput),
     };
+    plan_quantities(
+        accounts,
+        estimate.token_bound_guaranteed.then_some(tokens),
+        money,
+    )
+}
+
+/// A verified zero-fee metadata request is still one finite HTTP request.
+/// The native adapter must establish the free tariff and choose the dedicated
+/// request account; this projection does not authorize any network operation.
+/// No invented model output/context estimate is required for metadata.
+pub fn plan_verified_free_request(
+    accounts: &[AccountSnapshot],
+    accounting_guard: bool,
+) -> Result<Vec<PlannedReservation>, Error> {
+    validate_accounts(accounts, accounting_guard)?;
+    if accounts.iter().any(|account| {
+        account.scope == BudgetScope::Activity && account.unit != BudgetUnit::Requests
+    }) {
+        return Err(Error::InvalidInput);
+    }
+    plan_quantities(accounts, None, 0)
+}
+
+fn validate_accounts(accounts: &[AccountSnapshot], accounting_guard: bool) -> Result<(), Error> {
+    if accounting_guard {
+        return Err(Error::AccountingReviewRequired);
+    }
+    if !valid_scope_set(accounts.iter().map(|a| (a.id.as_str(), a.scope)))
+        || accounts.iter().any(|a| {
+            a.id.is_empty()
+                || a.period == 0
+                || a.revision <= 0
+                || a.unabsorbed_debt < 0
+                || (a.scope != BudgetScope::Activity && a.unit != BudgetUnit::MoneyNanoUsd)
+        })
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
+}
+
+fn plan_quantities(
+    accounts: &[AccountSnapshot],
+    guaranteed_tokens: Option<i64>,
+    money: i64,
+) -> Result<Vec<PlannedReservation>, Error> {
     let mut plan = Vec::with_capacity(5);
     for account in accounts {
         if account.unabsorbed_debt > 0 {
             return Err(Error::AccountingReviewRequired);
         }
         if account.scope == BudgetScope::Activity {
-            if account.unit == BudgetUnit::Tokens && !estimate.token_bound_guaranteed {
+            if account.unit == BudgetUnit::Tokens && guaranteed_tokens.is_none() {
                 return Err(Error::InvalidInput);
             }
             if account.balance.energy() == 0 {
@@ -145,7 +179,7 @@ pub fn plan_inference(
         }
         let amount = match account.unit {
             BudgetUnit::Requests => 1,
-            BudgetUnit::Tokens => tokens,
+            BudgetUnit::Tokens => guaranteed_tokens.ok_or(Error::InvalidInput)?,
             BudgetUnit::MoneyNanoUsd => money,
         };
         if account.balance.available()? < amount {
