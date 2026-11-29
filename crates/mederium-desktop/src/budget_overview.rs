@@ -41,6 +41,7 @@ pub struct BudgetAccountView {
     pub refunded_debt: String,
     pub unpaid_debt: String,
     pub available: String,
+    #[serde(skip_serializing)]
     pub energy: u8,
 }
 

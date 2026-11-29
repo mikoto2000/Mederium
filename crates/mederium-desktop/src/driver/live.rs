@@ -399,12 +399,12 @@ impl Driver {
                 agent_id: context.agent_id.clone(),
                 turn_id: Some(turn.to_owned()),
             };
-            // Keep product counting closed until its explicit consent UI and
-            // complete native integration checks are in place. Core arithmetic,
-            // claim and transport tests do not themselves open this gate.
-            if store
-                .request_requires_count(&request, &owner, now()?)
-                .await?
+            // ALPHA_TASK 8.8: retain the public gate until the new provider
+            // path has a scoped, explicitly authorized integration trial.
+            if !crate::native_gateway::COUNTED_PROVIDER_READY
+                && store
+                    .request_requires_count(&request, &owner, now()?)
+                    .await?
             {
                 return Err(Error::GateClosed);
             }

@@ -21,7 +21,7 @@ test("mode selector names actual transmission and closes native choice before re
   assert.match(html, /固定モック/);
 });
 
-test("native observation shows exact activity amounts and identifies real transmission", () => {
+test("native observation exposes public participants and transmission, keeping budget details in management", () => {
   const html = renderToStaticMarkup(
     React.createElement(SimulationPanel, {
       snapshot: {
@@ -57,8 +57,8 @@ test("native observation shows exact activity amounts and identifies real transm
   );
   assert.match(html, /実 LLM/);
   assert.match(html, /入力サイズ/);
-  assert.match(html, /9007199\.254740993/);
-  assert.match(html, /0\.000000001/);
+  assert.doesNotMatch(html, /9007199\.254740993|元気|<meter/);
+  assert.doesNotMatch(html, /0\.000000001/);
   assert.doesNotMatch(html, /モック|外部への推論送信は行いません/);
 });
 
@@ -102,12 +102,15 @@ test("observation identifies mock responses, finite requests, silence and closed
   );
   assert.match(html, /モック/);
   assert.match(html, /本物のAI/);
-  assert.match(html, /残り98リクエスト/);
-  assert.match(html, /不明1リクエスト/);
+  assert.doesNotMatch(html, /残り98リクエスト|元気|<meter/);
+  assert.doesNotMatch(html, /不明1リクエスト/);
   assert.match(html, /沈黙/);
   assert.match(html, /<button[^>]*disabled=""[^>]*>開始<\/button>/);
   assert.match(html, /1ターン進める（モック）/);
-  assert.match(html, /次のターンで公開/);
+  assert.match(html, /次の実ターンで公開/);
+  assert.match(html, /aria-label="話題の種を届ける"/);
+  assert.match(html, /<dialog(?=[^>]*aria-labelledby="theme-title")[^>]*>/);
+  assert.doesNotMatch(html, /simulation-sidebar/);
 });
 
 test("published text is escaped and cannot become a script or image handler", () => {

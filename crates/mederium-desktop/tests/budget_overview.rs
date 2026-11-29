@@ -65,6 +65,12 @@ async fn overview_distinguishes_current_holds_old_unknown_debt_and_negative_bala
     s.record_send_intent("unknown").await.unwrap();
     s.recover().await.unwrap();
     let before = s.budget_overview().await.unwrap();
+    let normal = serde_json::to_value(&before).unwrap();
+    assert!(normal["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|account| account.get("energy").is_none()));
     assert_eq!(before.effective_daily.as_deref(), Some("0.00000001"));
     assert_eq!(before.effective_monthly.as_deref(), Some("0.0000001"));
     let a = before

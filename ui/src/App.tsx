@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { SimulationPanel } from "./SimulationPanel.js";
+import { SimulationPanel, InferenceModeForm } from "./SimulationPanel.js";
 import { BudgetPanel } from "./BudgetPanel.js";
 import { RouteConsentPanel } from "./RouteConsentPanel.js";
 import { ModelContractForm } from "./ModelContractPanel.js";
@@ -130,7 +130,7 @@ export function App({
   const catalog = snapshot?.editingCatalog ?? effectiveCatalog;
   const world = catalog?.world;
   return (
-    <div className="layout">
+    <div className={tab === "観察" ? "layout observing" : "layout"}>
       <header>
         <div className="brand">
           Mederium <span>開発版 · Phase 3 開発中</span>
@@ -182,12 +182,13 @@ export function App({
           </div>
         )}
         {notice && <p role="status">{notice}</p>}
-        {snapshot?.budgetCalendar?.review && (
-          <div className="error" role="status">
-            予算の時計確認が必要なため、進行を停止しています。
-            <button onClick={() => setTab("予算")}>予算で確認する</button>
-          </div>
-        )}
+        {snapshot?.budgetCalendar?.review &&
+          snapshot.simulation?.pauseReason !== "ClockReview" && (
+            <div className="error" role="status">
+              予算の時計確認が必要なため、進行を停止しています。
+              <button onClick={() => setTab("予算")}>予算で確認する</button>
+            </div>
+          )}
         {snapshot?.pending?.some((p) => p.status !== "Applied") && (
           <details className="pending card">
             <summary>直近の保留・確認が必要な操作</summary>
@@ -301,15 +302,6 @@ export function App({
                   <SimulationPanel
                     snapshot={snapshot.simulation}
                     busy={busy}
-                    nativeReady={snapshot.realInferenceEnabled}
-                    onMode={(mode) =>
-                      run(() =>
-                        service.setInferenceMode(
-                          mode,
-                          snapshot.simulation?.inferenceMode?.revision ?? 0,
-                        ),
-                      )
-                    }
                     onControl={(action) => run(() => service.control(action))}
                     onTheme={(text) => run(() => service.introduceTheme(text))}
                   />
@@ -441,6 +433,27 @@ export function App({
               <section>
                 <div className="eyebrow">M05 / M06 · 接続とモデル</div>
                 <h1>LLM の接続先</h1>
+                {snapshot.simulation?.inferenceMode && (
+                  <InferenceModeForm
+                    key={`${snapshot.simulation.inferenceMode.mode}:${snapshot.simulation.inferenceMode.revision}`}
+                    setting={snapshot.simulation.inferenceMode}
+                    busy={busy}
+                    canConfigure={
+                      !snapshot.runIntent &&
+                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                    }
+                    nativeReady={snapshot.realInferenceEnabled}
+                    onSave={(mode) =>
+                      run(() =>
+                        service.setInferenceMode(
+                          mode,
+                          snapshot.simulation?.inferenceMode?.revision ?? 0,
+                        ),
+                      )
+                    }
+                  />
+                )}
+
                 <p>
                   送信経路の確認と承認を先に行えます。実LLMへの本文送信は、残る利用条件の検証後に解放します。
                 </p>
@@ -568,7 +581,13 @@ export function App({
                         !snapshot.runIntent &&
                         ["Stopped", "Paused"].includes(snapshot.lifecycle)
                       }
-                      canExecute={!!snapshot?.realInferenceEnabled}
+                      canExecute={
+                        snapshot.modelContracts?.find(
+                          (contract) => contract.id === profile.id,
+                        )?.spec.estimation.policy === "OpenAIExactInputTokens"
+                          ? !!snapshot.countedInferenceEnabled
+                          : !!snapshot.realInferenceEnabled
+                      }
                       operationActive={!!snapshot?.connectionOperationActive}
                     />
                   ))}

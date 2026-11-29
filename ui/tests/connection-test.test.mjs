@@ -38,3 +38,24 @@ test("connection test review names recipient, fixed sample and one fee without s
   assert.match(html, /disabled=""/);
   assert.doesNotMatch(html, /<img|type="password"/);
 });
+
+test("counted connection action explains its closed provider gate before collecting consent", async () => {
+  const { ConnectionTestPanel } =
+    await import("../../.test-build/ConnectionTestPanel.js");
+  const html = renderToStaticMarkup(
+    React.createElement(ConnectionTestPanel, {
+      service: {},
+      worldId: "w",
+      profile: { id: "p", modelId: "fictional" },
+      busy: false,
+      canConfigure: true,
+      canExecute: false,
+      operationActive: false,
+      counting: true,
+    }),
+  );
+  assert.match(html, /実API検証待ち/);
+  assert.match(html, /無課金/);
+  assert.match(html, /disabled/);
+  assert.doesNotMatch(html, /type="password"/);
+});

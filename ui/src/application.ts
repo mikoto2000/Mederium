@@ -187,7 +187,7 @@ export type BudgetAccount = {
   refundedDebt: string;
   unpaidDebt: string;
   available: string;
-  energy: number;
+  energy?: number;
 };
 export type BudgetOverview = {
   connectionTests?: ActivityBudget[];
@@ -246,7 +246,7 @@ export type SimulationSnapshot = {
   agents: {
     id: string;
     name: string;
-    energy: number;
+    energy?: number;
     remainingRequests: number;
     grantedRequests?: number;
     consumedRequests?: number;
@@ -293,6 +293,7 @@ export type Snapshot = {
   lifecycle: string;
   runIntent: boolean;
   realInferenceEnabled: boolean;
+  countedInferenceEnabled?: boolean;
   credentialStorageEnabled: boolean;
   automaticRunEnabled: boolean;
 };

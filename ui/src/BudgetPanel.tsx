@@ -491,7 +491,6 @@ export function BudgetPanel({
               </div>
             ))}
           </dl>
-          {a.scope === "activity" && <p>元気 {a.energy}%</p>}
         </article>
       ))}
     </section>

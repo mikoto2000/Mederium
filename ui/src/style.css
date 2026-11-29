@@ -369,3 +369,254 @@ footer {
 .mode-settings {
   margin-bottom: 1rem;
 }
+
+/* Latest O01/D01 reference: public conversation, round mail, central modal. */
+:root {
+  color: #51443e;
+  background: #f5eddf;
+}
+header {
+  background: #fbf7ef;
+  border-color: #d9c6a3;
+}
+.brand,
+h1,
+h2 {
+  color: #66523d;
+}
+button,
+input,
+textarea,
+select {
+  color: #51443e;
+}
+button {
+  border-color: #b99a5e;
+  background: #fffcf6;
+}
+button:hover {
+  background: #ede1cb;
+}
+button[aria-current="page"],
+.primary {
+  background: #66523d;
+  border-color: #66523d;
+  color: #fffcf6;
+}
+.observation {
+  max-width: 900px;
+  margin: auto;
+}
+.simulation-workspace {
+  display: block;
+}
+.timeline {
+  background: #fffcf6;
+  border-color: #d9c6a3;
+  min-height: min(380px, 45vh);
+  max-height: 60vh;
+}
+.observer-participants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 0;
+  list-style: none;
+}
+.observer-participants li {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+.observer-participants li span {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid #b99a5e;
+  background: #f8f2e7;
+  font-family: Georgia, serif;
+  font-size: 20px;
+}
+.observer-mail {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.envelope-button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  padding: 10px;
+  background: #ede4f2;
+  border: 1px solid #665478;
+  color: #665478;
+}
+.envelope-button svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.theme-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid #b99a5e;
+  border-radius: 16px;
+  padding: 28px;
+  background: #fbf7ef;
+  color: #51443e;
+}
+.theme-dialog::backdrop {
+  background: rgb(36 28 21 / 50%);
+}
+.theme-dialog .theme-editor {
+  padding: 0;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 600px) {
+  main {
+    padding: 1rem;
+  }
+  header,
+  nav {
+    padding: 1rem;
+  }
+  .timeline {
+    padding: 1rem;
+  }
+}
+
+header {
+  min-height: 65px;
+  padding: 12px 30px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+header p {
+  margin: 0;
+}
+nav {
+  padding: 6px 30px;
+  flex-wrap: wrap;
+}
+.observing main {
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+.observing .safety {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+}
+.observing h1 {
+  margin-top: 8px;
+  margin-bottom: 12px;
+}
+.observing .error {
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+.observing .hint {
+  margin: 4px 0;
+}
+.observing .simulation-status {
+  margin: 8px 0;
+}
+.observing .observer-participants {
+  margin: 10px 0;
+}
+.observing .timeline {
+  height: clamp(240px, calc(100dvh - 450px), 650px);
+  min-height: 200px;
+  max-height: none;
+}
+.observer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.observer-toolbar .observer-mail {
+  margin: 0 0 0 auto;
+}
+.theme-dialog:focus {
+  outline-offset: 4px;
+}
+
+/* Keep the controls reachable; only the public conversation scrolls. */
+.layout.observing {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.observing header,
+.observing nav,
+.observing footer {
+  flex: 0 0 auto;
+}
+.observing main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.observing .observation {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.observing .simulation {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.observing .simulation-workspace {
+  flex: 1;
+  min-height: 140px;
+  margin-top: 8px;
+}
+.observing .timeline {
+  height: 100%;
+  min-height: 140px;
+}
+.observing .observer-toolbar {
+  flex: 0 0 auto;
+}
+.observing footer {
+  padding: 8px;
+}
+.observing nav {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.observing .mock-notice {
+  padding: 6px 12px;
+}
+.observing .notice {
+  margin: 6px 0;
+}
+.observing .observer-toolbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: #f5eddf;
+}

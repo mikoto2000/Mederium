@@ -151,6 +151,11 @@ export function ConnectionTestPanel({
   return (
     <details className="editor">
       <summary>{profile.modelId}：接続確認</summary>
+      {counting && !canExecute && (
+        <p role="status">
+          公式入力計数の製品経路は実API検証待ちです。設定の登録だけでは計数・生成を開始できません。
+        </p>
+      )}
       <p>
         本文は固定の架空サンプル「架空の接続確認です。青い鳥が庭を歩いています。短い一文で答えてください。」だけです。人格や会話履歴は送信しません。送信先は登録した接続先、モデルは上記のIDです。
       </p>

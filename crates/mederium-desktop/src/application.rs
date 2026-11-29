@@ -37,6 +37,7 @@ struct Snapshot {
     #[serde(flatten)]
     simulation: DriverSnapshot,
     real_inference_enabled: bool,
+    counted_inference_enabled: bool,
     credential_storage_enabled: bool,
     automatic_run_enabled: bool,
 }
@@ -62,7 +63,7 @@ async fn review_connection_test(
     counting_command_id: Option<String>,
 ) -> Result<crate::inference_binding::ConnectionTestReview, String> {
     if let Some(command) = counting_command_id {
-        if !state.inference_enabled() {
+        if !state.inference_enabled() || !crate::native_gateway::COUNTED_PROVIDER_READY {
             return Err(safe(Error::GateClosed));
         }
         state
@@ -180,6 +181,8 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
         automatic_run_enabled: simulation.continuous_enabled,
         simulation,
         real_inference_enabled: state.inference_enabled(),
+        counted_inference_enabled: state.inference_enabled()
+            && crate::native_gateway::COUNTED_PROVIDER_READY,
         credential_storage_enabled: state.credentials_enabled(),
     })
 }
@@ -811,6 +814,7 @@ mod tests {
             .deserialize::<serde_json::Value>()
             .unwrap();
         assert_eq!(snapshot["realInferenceEnabled"], false);
+        assert_eq!(snapshot["countedInferenceEnabled"], false);
         assert_eq!(snapshot["credentialStorageEnabled"], false);
         assert_eq!(
             invoke(

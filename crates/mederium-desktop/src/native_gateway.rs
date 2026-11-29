@@ -16,6 +16,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 
+// ALPHA_TASK 8.8: a scoped real-provider trial must precede public admission.
+// A renderer flag or a capability checkbox cannot open this gate.
+pub(crate) const COUNTED_PROVIDER_READY: bool = false;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GatewayFailure {
     InputCountUnavailable,
