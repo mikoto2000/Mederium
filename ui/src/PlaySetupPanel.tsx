@@ -22,6 +22,8 @@ const messages: Record<string, string> = {
   ConnectionMissing: "モデルの接続先を登録してください。",
   CredentialMissing: "接続先のAPIキーを登録してください。",
   RouteMissing: "接続先への送信を確認・承認してください。",
+  ModelInputCapacityUnavailable:
+    "最大出力が大きすぎて、会話の入力が入りません。モデル設定で最大出力を推奨値に変更してください。",
   ModelConditionsMissing: "モデルの料金・能力を設定してください。",
   BudgetUnavailable: "活動予算が、会話に必要な利用量・条件を満たしていません。",
   BudgetNeedsSetup: "活動予算と全体上限、時計の確認を設定してください。",
@@ -74,6 +76,7 @@ export function PlaySetupPanel({
             <button onClick={() => onNavigate(issue.target, issue)}>
               {(
                 {
+                  ModelInputCapacityUnavailable: "モデルの最大出力を変更",
                   ModelConditionsMissing: "料金・能力を設定",
                   CredentialMissing: "APIキーを設定",
                   RouteMissing: "送信先を確認",

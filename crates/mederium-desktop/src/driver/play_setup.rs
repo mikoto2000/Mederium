@@ -22,6 +22,22 @@ fn issue(code: &str, target: &'static str, name: Option<&str>) -> PlaySetupIssue
         target_id: None,
     }
 }
+fn model_capacity_issue(
+    contract: &crate::model_contract::ValidatedModelContract,
+    name: &str,
+) -> Result<Option<PlaySetupIssue>, Error> {
+    if contract.requires_input_count() {
+        return Ok(None);
+    }
+    match contract.input_with_output(0, contract.profile().max_output) {
+        Ok(_) => Ok(None),
+        Err(Error::InvalidInput) => Ok(Some(
+            issue("ModelInputCapacityUnavailable", "connections", Some(name))
+                .at(&contract.profile().id),
+        )),
+        Err(error) => Err(error),
+    }
+}
 impl Driver {
     pub(super) async fn play_setup(
         &self,
@@ -103,8 +119,8 @@ impl Driver {
                 );
                 continue;
             }
-            match store.load_validated_model_contract(profile_id, now).await {
-                Ok(_) => {}
+            let contract = match store.load_validated_model_contract(profile_id, now).await {
+                Ok(contract) => contract,
                 Err(error)
                     if matches!(
                         error,
@@ -120,6 +136,10 @@ impl Driver {
                     );
                     continue;
                 }
+            };
+            if let Some(problem) = model_capacity_issue(&contract.contract, &agent.name)? {
+                issues.push(problem);
+                continue;
             }
             if !budgets
                 .activities
@@ -327,5 +347,164 @@ mod tests {
         assert_eq!(issues[0].target, "budget");
         assert!(issues[0].target_id.is_none());
         assert!(store.accounting_executions().await.unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+    struct FixedClock;
+    impl Clock for FixedClock {
+        fn monotonic_millis(&self) -> u64 {
+            1000
+        }
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            Ok(1)
+        }
+    }
+    struct UnusedRandom;
+    impl RandomSource for UnusedRandom {
+        fn next_u64(&mut self) -> Result<u64, Error> {
+            panic!("readiness must not draw randomness")
+        }
+    }
+    use crate::model_contract::ValidatedModelContract;
+    #[tokio::test]
+    async fn output_leaving_no_input_room_targets_the_model_not_the_budget() {
+        let (store, _, _, _) = crate::inference_binding::exact_fixture().await;
+        let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+        let mut spec = store
+            .model_contract_setting(&profile.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .spec;
+        spec.adapter = "CompatibleChatCompletions".into();
+        spec.output_parameter = "max_tokens".into();
+        spec.estimation.policy = "UnverifiedUtf8Bytes".into();
+        spec.estimation.bytes_per_token = 4;
+        spec.estimation.fixed_overhead_tokens = 128;
+        spec.estimation.safety_margin_tokens = 256;
+        profile.context_limit = u32::MAX;
+        profile.max_output = u32::MAX - 1;
+        let contract = ValidatedModelContract::new(&profile, &spec, 100).unwrap();
+        let problem = model_capacity_issue(&contract, "Alice").unwrap().unwrap();
+        assert_eq!(problem.code, "ModelInputCapacityUnavailable");
+        assert_eq!(problem.target, "connections");
+        assert_eq!(problem.target_id.as_deref(), Some(profile.id.as_str()));
+        assert!(matches!(
+            contract.estimate(0, profile.max_output),
+            Err(Error::InvalidInput)
+        ));
+        profile.max_output = 1024;
+        let contract = ValidatedModelContract::new(&profile, &spec, 100).unwrap();
+        assert!(model_capacity_issue(&contract, "Alice").unwrap().is_none());
+        assert!(contract.estimate(0, profile.max_output).is_ok());
+        // Reproduce the whole stopped snapshot, including actual request budgets.
+        profile.max_output = u32::MAX - 1;
+        store.save_profile(profile.clone()).await.unwrap();
+        let mut setting = store
+            .model_contract_setting(&profile.id)
+            .await
+            .unwrap()
+            .unwrap();
+        setting.profile_revision = profile.revision + 1;
+        setting.spec = spec;
+        store
+            .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+            .await
+            .unwrap();
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile.id.clone());
+        store.save_agent_dto(agent.clone()).await.unwrap();
+        store
+            .set_member("capacity-join", &agent.id, true, 0)
+            .await
+            .unwrap();
+        // Replace the low-level binding fixture's accounts with normal management settings.
+        sqlx::query("UPDATE budget_account_definitions SET active=0")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let global = GlobalBudgetDto {
+            id: agent.world_id.clone(),
+            app_daily_id: uuid::Uuid::new_v4().to_string(),
+            app_monthly_id: uuid::Uuid::new_v4().to_string(),
+            world_daily_id: uuid::Uuid::new_v4().to_string(),
+            world_monthly_id: uuid::Uuid::new_v4().to_string(),
+            app_daily: "1".into(),
+            app_monthly: "1".into(),
+            world_daily: "1".into(),
+            world_monthly: "1".into(),
+            linked: true,
+            apply_current: false,
+            timezone: "UTC".into(),
+            revision: 0,
+        };
+        store
+            .accept_management("capacity-global", Change::GlobalBudget(global), 0, 0)
+            .await
+            .unwrap();
+        store
+            .apply_management_boundary_at(Some(1000))
+            .await
+            .unwrap();
+        store
+            .accept_management(
+                "capacity-activity",
+                Change::ActivityBudget(ActivityBudgetDto {
+                    id: agent.id.clone(),
+                    account_id: uuid::Uuid::new_v4().to_string(),
+                    unit: "requests".into(),
+                    refill: "manual".into(),
+                    capacity: "100".into(),
+                    timezone: "UTC".into(),
+                    new_account: true,
+                    revision: 0,
+                }),
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+        store
+            .apply_management_boundary_at(Some(1000))
+            .await
+            .unwrap();
+        let driver = Driver::new(store, Box::new(FixedClock), Box::new(UnusedRandom))
+            .await
+            .unwrap();
+        driver.state.lock().await.continuous_verified = true;
+        let blocked = driver.snapshot_for_play(true).await.unwrap();
+        assert_eq!(blocked.play_blocker, Some("PreparationRequired"));
+        assert_eq!(
+            blocked.play_setup.len(),
+            1,
+            "{}",
+            serde_json::to_string(&blocked.play_setup).unwrap()
+        );
+        assert_eq!(blocked.play_setup[0].code, "ModelInputCapacityUnavailable");
+        {
+            let state = driver.state.lock().await;
+            let store = &state.store;
+            profile = store.catalog().await.unwrap().profiles.remove(0);
+            profile.max_output = 1024;
+            store.save_profile(profile.clone()).await.unwrap();
+            setting = store
+                .model_contract_setting(&profile.id)
+                .await
+                .unwrap()
+                .unwrap();
+            setting.profile_revision = profile.revision + 1;
+            store
+                .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 1000)
+                .await
+                .unwrap();
+        }
+        let ready = driver.snapshot_for_play(true).await.unwrap();
+        assert!(ready.play_setup.is_empty());
+        assert_eq!(ready.play_blocker, None);
+        assert!(!ready.run_intent);
+        assert!(ready.accounting_executions.is_empty());
     }
 }

@@ -46,3 +46,52 @@ test("model registration explains cross-field bounds and permits empty reference
   assert.doesNotMatch(html, /<textarea[^>]*required/);
   assert.match(html, /接続先からモデル一覧を取得/);
 });
+
+import { recommendedModelOutput } from "../../.test-build/ModelRegistration.js";
+test("new registrations start with a usable output default without inventing a context capability", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ModelRegistration, {
+      connections: [{ id: "c", name: "fixture", revision: 1 }],
+      busy: false,
+      listModels: async () => [],
+      save: () => {},
+    }),
+  );
+  assert.match(html, /name="output"[^>]*value="1024"/);
+  assert.match(html, /name="context"[^>]*value=""/);
+  assert.match(html, /推奨値/);
+  assert.equal(
+    recommendedModelOutput({ maxOutput: 512, contextLimit: 8192 }),
+    512,
+  );
+  assert.equal(
+    recommendedModelOutput({ maxOutput: 65536, contextLimit: 131072 }),
+    1024,
+  );
+  assert.equal(
+    recommendedModelOutput({ maxOutput: null, contextLimit: null }),
+    1024,
+  );
+});
+test("existing configured output is retained until the user explicitly applies the recommendation", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ModelRegistration, {
+      value: {
+        id: "p",
+        revision: 1,
+        connectionId: "c",
+        modelId: "m",
+        contextLimit: 4294967295,
+        maxOutput: 4294967294,
+        source: "",
+        billingClass: "VerifiedNoCharge",
+      },
+      connections: [{ id: "c", name: "fixture", revision: 1 }],
+      busy: false,
+      listModels: async () => [],
+      save: () => {},
+    }),
+  );
+  assert.match(html, /name="output"[^>]*value="4294967294"/);
+  assert.match(html, /推奨値/);
+});
