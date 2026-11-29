@@ -13,8 +13,9 @@ mod debt;
 pub use debt::{CarriedDebt, DebtAbsorption, DebtCorrection};
 mod plan;
 pub use plan::{
-    plan_inference, plan_verified_free_request, validate_reservation_plan, AccountSnapshot,
-    BillingClass, BudgetScope, BudgetUnit, InferenceEstimate, MoneyBound, PlannedReservation,
+    counted_request_may_fit, plan_inference, plan_verified_free_request, validate_reservation_plan,
+    AccountSnapshot, BillingClass, BudgetScope, BudgetUnit, InferenceEstimate, MoneyBound,
+    PlannedReservation,
 };
 mod period;
 pub use period::{

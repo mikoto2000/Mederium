@@ -48,6 +48,57 @@ fn estimate(billing: BillingClass) -> InferenceEstimate {
 }
 
 #[test]
+fn counted_request_eligibility_is_only_a_lower_cost_filter_and_cannot_reserve() {
+    use mederium_domain::budget::{counted_request_may_fit, CachePricing, Pricing, TokenPrices};
+    let pricing = Pricing::Tokens(
+        TokenPrices::new(2_000_000_000, 8_000_000_000, CachePricing::NoDiscount, 0).unwrap(),
+    );
+    for unit in [
+        BudgetUnit::Requests,
+        BudgetUnit::Tokens,
+        BudgetUnit::MoneyNanoUsd,
+    ] {
+        let mut input = accounts(unit, 1_000_000);
+        if unit == BudgetUnit::MoneyNanoUsd {
+            input[0].balance = Balance::new(1_000_000, 1_000_000, 0, 0, 0, 0, 0).unwrap();
+        }
+        assert_eq!(counted_request_may_fit(&input, 20, pricing, false), Ok(()));
+        let mut unproved = estimate(BillingClass::Paid);
+        unproved.token_bound_guaranteed = false;
+        assert_eq!(
+            plan_inference(&input, &unproved, false),
+            Err(Error::InvalidInput)
+        );
+        assert_eq!(
+            counted_request_may_fit(&input, 20, pricing, true),
+            Err(Error::AccountingReviewRequired)
+        );
+    }
+    assert_eq!(
+        counted_request_may_fit(
+            &accounts(BudgetUnit::Tokens, 1_000_000),
+            120,
+            pricing,
+            false
+        ),
+        Err(Error::BudgetInsufficient)
+    );
+    assert_eq!(
+        counted_request_may_fit(
+            &accounts(BudgetUnit::Requests, 0),
+            20,
+            Pricing::VerifiedNoCharge,
+            false
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        counted_request_may_fit(&accounts(BudgetUnit::Requests, 0), 20, pricing, false),
+        Err(Error::BudgetInsufficient)
+    );
+}
+
+#[test]
 fn free_metadata_request_uses_finite_request_activity_and_all_global_guards() {
     let baseline = accounts(BudgetUnit::Requests, 0);
     let plan = plan_verified_free_request(&baseline, false).unwrap();

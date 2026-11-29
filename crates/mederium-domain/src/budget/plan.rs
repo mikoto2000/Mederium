@@ -141,6 +141,27 @@ pub fn plan_verified_free_request(
     plan_quantities(accounts, None, 0)
 }
 
+/// Necessary conditions before obtaining an exact count. Assumes the smallest
+/// possible input only to reject budgets that cannot fit even that request.
+/// Returns no plan or estimate: success is never an admission authorization.
+pub fn counted_request_may_fit(
+    accounts: &[AccountSnapshot],
+    max_output_tokens: i64,
+    pricing: super::Pricing,
+    accounting_guard: bool,
+) -> Result<(), Error> {
+    validate_accounts(accounts, accounting_guard)?;
+    if max_output_tokens <= 0 {
+        return Err(Error::InvalidInput);
+    }
+    let money = match pricing.reservation_bound(0, max_output_tokens, true)? {
+        None if pricing == super::Pricing::VerifiedNoCharge => 0,
+        Some(MoneyBound::Tokens(value) | MoneyBound::FixedRequest(value)) if value >= 0 => value,
+        _ => return Err(Error::InvalidInput),
+    };
+    plan_quantities(accounts, Some(max_output_tokens), money).map(|_| ())
+}
+
 fn validate_accounts(accounts: &[AccountSnapshot], accounting_guard: bool) -> Result<(), Error> {
     if accounting_guard {
         return Err(Error::AccountingReviewRequired);
