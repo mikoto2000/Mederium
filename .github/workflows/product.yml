@@ -33,6 +33,8 @@ jobs:
         run: cargo +1.99.1 build -p mederium-desktop --features desktop-shell,custom-protocol --locked
       - name: Product boundaries and permissions
         run: python scripts/check_product.py
+      - name: Tauri startup and cross-target build-script regression
+        run: python scripts/test_tauri_startup.py
       - name: Documentation
         run: python scripts/check_docs.py
       - name: Offline isolated probe safety
