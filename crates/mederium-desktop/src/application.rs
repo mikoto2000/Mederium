@@ -241,6 +241,8 @@ async fn delete_credential(
 pub fn run() {
     #[cfg(not(windows))]
     compile_error!("Native execution is Windows-only until G6 is satisfied");
+    let context = application_context(tauri::generate_context!())
+        .expect("Development datastore isolation could not be configured");
     let result = with_commands(tauri::Builder::default())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
@@ -315,11 +317,23 @@ pub fn run() {
             tauri::async_runtime::spawn(driver.run_background());
             Ok(())
         })
-        .run(tauri::generate_context!());
+        .run(context);
     if result.is_err() {
         eprintln!("Mederium could not open its local datastore or window.");
         std::process::exit(1);
     }
+}
+
+fn application_context<R: tauri::Runtime>(
+    mut context: tauri::Context<R>,
+) -> std::io::Result<tauri::Context<R>> {
+    if let Some(root) = crate::development_storage::root(env!("MEDERIUM_WORKTREE_ID"))? {
+        // Configure before Builder creates any webviews, plugins or the DB lock.
+        context.config_mut().app.app_directories_override = Some(
+            tauri::utils::config::AppDirectoriesOverride::Root(root.into()),
+        );
+    }
+    Ok(context)
 }
 
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
@@ -343,6 +357,23 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[cfg(debug_assertions)]
+    fn development_context_isolates_db_lock_webview_cache_and_logs_before_setup() {
+        let app = tauri::test::mock_builder()
+            .build(application_context(tauri::generate_context!()).unwrap())
+            .unwrap();
+        let root = app.path().app_data_dir().unwrap();
+        assert_ne!(
+            root,
+            app.path().data_dir().unwrap().join("dev.mederium.desktop")
+        );
+        assert_eq!(app.path().app_config_dir().unwrap(), root);
+        assert_eq!(app.path().app_local_data_dir().unwrap(), root);
+        assert_eq!(app.path().app_cache_dir().unwrap(), root.join("caches"));
+        assert_eq!(app.path().app_log_dir().unwrap(), root.join("logs"));
+        assert!(root.to_string_lossy().contains("dev.mederium.development"));
+    }
     #[test]
     fn actual_command_registry_enforces_local_permissions_and_never_returns_a_secret() {
         let dir = std::env::temp_dir().join(format!("mederium-ipc-{}", uuid::Uuid::new_v4()));
