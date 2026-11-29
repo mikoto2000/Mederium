@@ -11,6 +11,7 @@ build = "build.rs"
 desktop-shell = ["dep:tauri", "dep:tauri-build", "dep:webview2-com"]
 custom-protocol = ["tauri/custom-protocol"]
 secret-boundary-proof = []
+playable-proof = []
 
 [[bin]]
 name = "mederium"
@@ -21,6 +22,11 @@ required-features = ["desktop-shell"]
 name = "mederium-secret-proof"
 path = "../../verification/product-secret-boundary/main.rs"
 required-features = ["desktop-shell", "secret-boundary-proof"]
+
+[[bin]]
+name = "mederium-playable-proof"
+path = "../../verification/product-playable/main.rs"
+required-features = ["desktop-shell", "playable-proof"]
 
 [build-dependencies]
 tauri-build = { version = "=2.7.6", optional = true }

@@ -550,3 +550,11 @@ lookup未実装E0599/adapter TypeErrorをRed確認後、精算系5 native tests�
 providerの生errorを使わず、closedなPauseReasonを現在processのsnapshotへ追加した。入力/モデル/予算の事前条件不足、全判断不採用、処理中予算変更、接続失敗、network/power変更、時計確認、記録失敗を区別して画面から対処先を案内する。新しい明示操作・実際のモード変更・新しい時計承認で対応する表示を解消し、古いreceipt replayでは状態を変えない。原因表示は会計正本ではなく、再起動時のPaused/Unknown復元は従来の永続記録に従う。
 
 PauseReason未定義/表示未実装のRed後、Native 4ケースで入力過大とnetwork変更時のreasonを確認した。UI34/buildとdriver29 PASS/4 ignored、GUI全target Clippyが成功した。実LLM/有料呼出し0。
+
+### 製品の架空実LLM campaign準備
+
+任意のplayable-proof feature/binaryに製品actor経路の専用試験を追加した。固定された候補endpoint/model、認証なし・確認済み無課金、本人だけのSOUL/経験、接続確認1回+2ターン（通常最大9推論）を使う。活動口座合計10回・全体4金銭口座0、各max_tokens1024、30分、直列・retryなし。実行時は隔離blank WebViewの所有windowで製品power通知を登録し、追加IPC/evalを置かない。通常製品/CIからは起動しない。
+
+feature不在の失敗を確認後、release buildとproof2種を含む全target GUI Clippyが成功。prepare-onlyの専用DBで、推論0・dispatch claim0・credential操作0、native定義の回数容量合計10・全体金銭4口座0・Mock初期状態をreadonly検査した。UI34/build・文書91/製品/差分検査も成功。新依存/既存migration変更なし。
+
+2026-11-29の利用者返信で、この新規campaignに対する指定endpoint/model・認証なし/有料転送なし・HTTP架空本文・合計10回/各1024/30分/直列/自動retryなしの許可を取得した。ここまでは製品実LLM0。これから独立した新規directoryで1回だけ開始し、旧隔離campaignと会計/結果を混同しない。公開Native開始gateはまだ閉じたまま。

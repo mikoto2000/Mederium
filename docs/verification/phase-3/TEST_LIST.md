@@ -2,6 +2,8 @@
 
 base: Phase 2 merge `253739c5177e4e03a9fc8340e89566688600c70d`。専用branch `codex/phase-3-budget`。R02/R03/R05/R07/R08/R09/R10/R11/NFR01、AC05/09/16/17/18/19/25/26/28/29/30/33、C03〜05/10/16/18/20/21/23/25/28/29/31/32/33/35/36を対象とする。
 
+[現在の対応条件・制限](LIMITATIONS.md)、[製品Native経路の架空campaign手順](../../../verification/product-playable/README.md)。実行記録は[RUN_RESULTS](RUN_RESULTS.md)を参照する。
+
 1. 純粋な残量/元気: B/G/C/H/D/債務吸収/refundを区別。補充はGだけ、B変更はGを変えない。B0、余剰、負残高、overflow、日月更新の未消費繰越なし。
 2. 口座と見積り: 金銭/token/回数、app/world日月の全scope原子予約。NoChargeの0上限、価格不明Paid拒否、負残高/未吸収債務/guardは無料も拒否。reasoningとcacheの重複計数なし。
 3. 期間と債務: IANAの現地日/月境界・DST・一意period、時計巻戻り/大幅前進/設定変更。旧holdはD、実績はorigin、債務のFIFO吸収/繰越/逆順訂正/refund。現在originの実績と債務調整の二重控除なし。

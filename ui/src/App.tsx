@@ -779,7 +779,7 @@ function ConnectionEditor({
       <Field label="認証方式">
         <select name="auth" defaultValue={value?.authMode ?? "none"}>
           <option value="none">認証なし</option>
-          <option value="bearer">API キー（保管は未解放）</option>
+          <option value="bearer">API キー（OSキーストア）</option>
         </select>
       </Field>
       <p className="hint">
@@ -841,7 +841,7 @@ function ProfileEditor({
       <Field label="課金特性">
         <select name="billing" defaultValue={value?.billingClass ?? "Unknown"}>
           <option value="Unknown">料金不明</option>
-          <option value="Paid">有料（未解放）</option>
+          <option value="Paid">有料（料金契約の確認が必要）</option>
           <option value="VerifiedNoCharge">自己管理・無課金を確認済み</option>
         </select>
       </Field>
