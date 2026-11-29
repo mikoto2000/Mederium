@@ -27,6 +27,13 @@ pub(super) async fn head_in(
     })
 }
 pub(super) async fn job_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<MemoryJob, Error> {
+    load_job_in(tx, id, true).await
+}
+pub(super) async fn load_job_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    sources_required: bool,
+) -> Result<MemoryJob, Error> {
     let row = sqlx::query("SELECT agent_id,generation,expected_head_revision,source_turn_count,compacted_through,context_json FROM memory_jobs WHERE id=?")
         .bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
     let mut context: MemoryContext =
@@ -42,10 +49,16 @@ pub(super) async fn job_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result
     if let Some(cap) = cap {
         context.options.max_steps = u16::try_from(cap).map_err(|_| Error::Storage)?;
     }
-    let sources = sqlx::query("SELECT id,kind,turn_number,text,content_hash FROM memory_sources WHERE job_id=? ORDER BY ordinal")
+    let sources = if sources_required {
+        let (count, bytes): (i64,i64) = sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(text AS BLOB))),0) FROM memory_sources WHERE job_id=?").bind(id).fetch_one(&mut **tx).await.map_err(storage)?;
+        check_resource_size(count, bytes)?;
+        sqlx::query("SELECT id,kind,turn_number,text,content_hash FROM memory_sources WHERE job_id=? ORDER BY ordinal")
         .bind(id).fetch_all(&mut **tx).await.map_err(storage)?.into_iter().map(|r| MemorySource {
             id: r.get(0), kind: r.get(1), turn_number: r.get(2), text: r.get(3), content_hash: r.get(4)
-        }).collect();
+        }).collect()
+    } else {
+        vec![]
+    };
     Ok(MemoryJob {
         id: id.into(),
         agent_id: row.get(0),
@@ -142,6 +155,8 @@ impl SqliteStore {
             .map_err(storage)?;
         let place: PlaceDto = serde_json::from_str(&place_json).map_err(|_| Error::Storage)?;
         let head = head_in(&mut tx, agent).await?;
+        let turn_count:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut *tx).await.map_err(storage)?;
+        check_resource_size(turn_count, 0)?;
         let turns: Vec<(String,i64)> = sqlx::query_as("SELECT t.id,t.number FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number")
             .bind(agent).bind(head.compacted_through).fetch_all(&mut *tx).await.map_err(storage)?;
         let count = compression_turn_count(
@@ -233,6 +248,7 @@ impl SqliteStore {
         if !head.summary.is_empty() {
             sources.push(("PreviousSummary".into(), None, 0, head.summary));
         }
+        check_experience_size(&mut tx, agent, head.compacted_through, through).await?;
         let rows=sqlx::query("SELECT e.id,t.number,e.visibility,e.kind,e.payload FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND t.outcome IS NOT NULL AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence")
             .bind(agent).bind(head.compacted_through).bind(through).bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
         for r in rows {
@@ -293,4 +309,22 @@ impl SqliteStore {
             })
             .collect())
     }
+}
+
+// Operational allocation limits, never token/fee evidence. Refuse, never truncate.
+pub(super) fn check_resource_size(count: i64, bytes: i64) -> Result<(), Error> {
+    if count > 65536 || bytes > 64 * 1024 * 1024 {
+        Err(Error::GateClosed)
+    } else {
+        Ok(())
+    }
+}
+pub(super) async fn check_experience_size(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    after: i64,
+    through: i64,
+) -> Result<(), Error> {
+    let (count,bytes):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(e.payload AS BLOB))),0) FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))").bind(agent).bind(after).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
+    check_resource_size(count, bytes)
 }

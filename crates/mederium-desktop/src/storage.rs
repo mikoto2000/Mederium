@@ -514,7 +514,7 @@ impl SqliteStore {
             )
             .await?;
         }
-        sqlx::query("UPDATE memory_attempts SET state='ResultMissing',failure='MemoryResultMissing' WHERE state='Prepared' AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=memory_attempts.execution_id) AND NOT (failure IS 'MemoryBudgetWaiting' AND NOT EXISTS(SELECT 1 FROM executions e WHERE e.id=memory_attempts.execution_id) AND NOT EXISTS(SELECT 1 FROM native_input_count_intents i WHERE i.generation_execution_id=memory_attempts.execution_id))").execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("UPDATE memory_attempts SET state='ResultMissing',failure='MemoryResultMissing' WHERE state='Prepared' AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=memory_attempts.execution_id) AND NOT (COALESCE(failure IN ('MemoryBudgetWaiting','MemoryInputCountUnavailable'),0) AND NOT EXISTS(SELECT 1 FROM executions e WHERE e.id=memory_attempts.execution_id) AND NOT EXISTS(SELECT 1 FROM native_input_count_intents i WHERE i.generation_execution_id=memory_attempts.execution_id))").execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE memory_steps SET status='ResultMissing' WHERE status='Prepared' AND EXISTS(SELECT 1 FROM memory_attempts a WHERE a.execution_id=memory_steps.selected_execution_id AND a.state='ResultMissing')")
             .execute(&mut *tx)
             .await

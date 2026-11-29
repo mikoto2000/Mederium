@@ -4,6 +4,16 @@ use crate::memory::{
     self as domain_memory, MemoryBackend, MemoryFailure, MemoryJob, MemoryJobOptions,
     MemoryMeasured, MemoryRunOutcome, MemoryWorkError,
 };
+use unicode_segmentation::UnicodeSegmentation;
+
+fn grapheme_cut(text: &str, start: usize, end: usize) -> Option<usize> {
+    text.get(start..end)?;
+    let middle = start + (end - start) / 2;
+    text.grapheme_indices(true)
+        .map(|(index, _)| index)
+        .filter(|index| *index > start && *index < end)
+        .min_by_key(|index| index.abs_diff(middle))
+}
 
 struct MemoryFence {
     stamp: LifecycleStamp,
@@ -162,6 +172,9 @@ impl<G: LlmGateway> Adapter<'_, '_, G> {
     }
 }
 impl<G: LlmGateway> MemoryBackend for Adapter<'_, '_, G> {
+    fn preferred_cut(&self, source: &str, start: usize, end: usize) -> Option<usize> {
+        grapheme_cut(source, start, end)
+    }
     fn is_current(&self) -> bool {
         self.fence.is_current()
     }
@@ -447,6 +460,32 @@ impl Driver {
             if !self.stage(turn, agent, "記憶の整理中").await? {
                 return Err(Error::GateClosed);
             }
+            if !self.budget_for_agent(&adapter.store, agent).await?.ready {
+                let (status, failure): (String, Option<String>) =
+                    sqlx::query_as("SELECT status,failure FROM memory_jobs WHERE id=?")
+                        .bind(&job_id)
+                        .fetch_one(&adapter.store.pool)
+                        .await
+                        .map_err(storage)?;
+                if matches!(status.as_str(), "Preparing" | "Running" | "BudgetWaiting")
+                    && (failure.is_none() || failure.as_deref() == Some("MemoryBudgetWaiting"))
+                {
+                    let candidate:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_steps s JOIN memory_candidates c ON c.execution_id=s.selected_execution_id WHERE s.job_id=? AND s.status='Prepared')").bind(&job_id).fetch_one(&adapter.store.pool).await.map_err(storage)?;
+                    let frontier = adapter.store.memory_frontier(&job_id).await?;
+                    if !candidate && !(frontier.nodes.len() == 1 && frontier.nodes[0].ready) {
+                        let job = adapter.store.memory_job(&job_id).await?;
+                        adapter
+                            .store
+                            .mark_memory_job_failure(
+                                &job_id,
+                                job.generation,
+                                MemoryFailure::BudgetWaiting,
+                            )
+                            .await?;
+                        return Ok(Some(MemoryFailure::BudgetWaiting));
+                    }
+                }
+            }
             let store = SqliteStore {
                 pool: adapter.store.pool.clone(),
             };
@@ -462,5 +501,25 @@ impl Driver {
             }
         }
         Ok(Some(MemoryFailure::LimitReached))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_refinement_prefers_complete_graphemes_and_leaves_giant_clusters_to_scalar_fallback() {
+        let text = "前👨‍👩‍👧‍👦e\u{301}後";
+        let cut = grapheme_cut(text, 0, text.len()).unwrap();
+        assert!(text.grapheme_indices(true).any(|(index, _)| index == cut));
+        let family = "👨‍👩‍👧‍👦";
+        assert!(grapheme_cut(family, 0, family.len()).is_none());
+        let fragment = mederium_domain::memory::Fragment {
+            start: 0,
+            end: family.len(),
+        };
+        let [first, second] = mederium_domain::memory::split_range(family, fragment, None).unwrap();
+        assert_eq!(first.end, second.start);
+        assert_eq!(second.end, family.len());
     }
 }

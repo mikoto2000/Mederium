@@ -2159,6 +2159,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tokio",
+ "unicode-segmentation",
  "url",
  "uuid",
  "webview2-com",

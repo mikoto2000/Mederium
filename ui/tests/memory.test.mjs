@@ -70,6 +70,9 @@ test("finite recovery dialog separates old Unknown from new exact bounds and nee
         activityUnit: "tokens",
         activityBound: "4096",
         keptStages: 2,
+        sourceTurnCount: 20,
+        fromThrough: 10,
+        targetThrough: 30,
         oldHolds: [
           {
             executionId: "old",

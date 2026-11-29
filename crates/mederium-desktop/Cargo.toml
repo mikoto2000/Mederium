@@ -14,6 +14,8 @@ desktop-shell = ["app-shell"]
 custom-protocol = ["tauri/custom-protocol"]
 secret-boundary-proof = []
 playable-proof = []
+memory-inspector = []
+memory-dev = ["memory-inspector", "dep:tauri", "dep:tauri-build", "dep:webview2-com"]
 
 [[bin]]
 name = "mederium"
@@ -24,6 +26,11 @@ required-features = ["app-shell"]
 name = "mederium-counted-proof"
 path = "../../verification/product-counted/main.rs"
 required-features = ["desktop-shell", "secret-boundary-proof"]
+
+[[bin]]
+name = "mederium-memory-dev"
+path = "src/memory_dev_main.rs"
+required-features = ["memory-dev"]
 
 [[bin]]
 name = "mederium-secret-proof"
@@ -53,6 +60,7 @@ zeroize = "=1.9.2"
 jiff = "=1.0.3"
 tauri = { version = "=2.12.7", optional = true, features = [] }
 sha2 = "=0.10.9"
+unicode-segmentation = "=1.13.3"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = { version = "=0.39.1", optional = true }

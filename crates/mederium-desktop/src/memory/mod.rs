@@ -3,6 +3,8 @@
 mod candidates;
 mod commit;
 mod frontier;
+#[cfg(feature = "memory-inspector")]
+pub mod inspector;
 pub(crate) mod native;
 mod recovery;
 mod runner;

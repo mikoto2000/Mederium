@@ -1447,3 +1447,44 @@ async fn failed_recovery_receipt_rolls_back_generation_limits_and_frontier() {
     store.close().await;
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn oversized_persisted_job_is_rejected_before_loading_but_can_be_reevaluated() {
+    use mederium_desktop::memory::MemoryRecoveryChoice;
+    let path =
+        std::env::temp_dir().join(format!("mederium-memory-bound-{}.db", uuid::Uuid::new_v4()));
+    let (store, agent) = populate_history(SqliteStore::open(&path).await.unwrap(), 1).await;
+    let job = store
+        .begin_memory_job("resource-bound", &agent, &MemoryJobOptions::mock(true))
+        .await
+        .unwrap()
+        .unwrap();
+    let pool =
+        sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO memory_sources(id,job_id,ordinal,kind,turn_number,text,content_hash) VALUES('oversized',?,65536,'Staging',0,CAST(zeroblob(67108865) AS TEXT),'fault-fixture')").bind(&job.id).execute(&pool).await.unwrap();
+    assert!(matches!(
+        store.memory_job(&job.id).await,
+        Err(mederium_domain::Error::GateClosed)
+    ));
+    let quote = store
+        .review_memory_recovery(&job.id, MemoryRecoveryChoice::Reevaluate, 0)
+        .await
+        .unwrap();
+    store
+        .approve_memory_recovery("bounded-reevaluation", quote, 0)
+        .await
+        .unwrap();
+    assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+    let length: i64 = sqlx::query_scalar(
+        "SELECT length(CAST(text AS BLOB)) FROM memory_sources WHERE id='oversized'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(length, 67108865);
+    pool.close().await;
+    store.close().await;
+    std::fs::remove_file(path).unwrap();
+}

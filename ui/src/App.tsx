@@ -134,7 +134,7 @@ export function App({
     <div className={tab === "観察" ? "layout observing" : "layout"}>
       <header>
         <div className="brand">
-          Mederium <span>開発版 · Phase 3 開発中</span>
+          Mederium <span>開発版 · Memory Alpha</span>
         </div>
         <p>壁になって推しを愛でる。</p>
       </header>

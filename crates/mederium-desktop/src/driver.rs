@@ -10,6 +10,8 @@ mod demo;
 mod hardware;
 mod memory;
 mod memory_recovery;
+#[cfg(test)]
+mod memory_scenario;
 mod routes;
 use crate::{
     budget_calendar_storage::{
@@ -527,9 +529,30 @@ impl Driver {
             state.scheduler.pause();
             self.revoke_dispatch();
         } else {
+            let was_waiting = state.scheduler.lifecycle() == Lifecycle::BudgetWaiting;
             state
                 .scheduler
                 .reconsider(now, present.len(), ready, false)?;
+            if was_waiting && state.scheduler.may_dispatch() {
+                let power = *self.power.borrow();
+                let native = state.store.inference_mode().await?.mode
+                    == crate::inference_mode::InferenceMode::Native;
+                if native
+                    && !state
+                        .native_session
+                        .as_ref()
+                        .is_some_and(|session| session.is_current())
+                {
+                    state.pause_reason = Some(PauseReason::NetworkChanged);
+                    state.scheduler.pause();
+                    self.revoke_dispatch();
+                } else if power.epoch == state.observed_power && !power.suspended && !power.closing
+                {
+                    let permit = power.epoch.checked_add(1).ok_or(Error::Overflow)?;
+                    self.permit_epoch.store(permit, Ordering::SeqCst);
+                    self.dispatch_signal.activate();
+                }
+            }
         }
         state
             .store
@@ -1071,12 +1094,18 @@ impl Driver {
             (id, state.observed_power, snapshot)
         };
         let mut memory_blocked = std::collections::BTreeSet::new();
+        let member_count = snapshot.agents.len();
+        let mut memory_budget_waiting = std::collections::BTreeSet::new();
         for agent in &snapshot.agents {
             if !self.can_continue(&id).await? {
                 break;
             }
             match self.maintain_memory(&id, &agent.id, backend, false).await {
                 Ok(None) => {}
+                Ok(Some(crate::memory::MemoryFailure::BudgetWaiting)) => {
+                    memory_budget_waiting.insert(agent.id.clone());
+                    memory_blocked.insert(agent.id.clone());
+                }
                 Ok(Some(_)) | Err(Error::GateClosed) => {
                     memory_blocked.insert(agent.id.clone());
                 }
@@ -1112,6 +1141,10 @@ impl Driver {
                             memory_blocked.insert(agent);
                         }
                     }
+                    Ok(Some(crate::memory::MemoryFailure::BudgetWaiting)) => {
+                        memory_budget_waiting.insert(agent.clone());
+                        memory_blocked.insert(agent);
+                    }
                     Ok(Some(_)) | Err(Error::GateClosed) => {
                         memory_blocked.insert(agent);
                     }
@@ -1120,10 +1153,12 @@ impl Driver {
             }
         }
         let can_continue = self.can_continue(&id).await?;
-        let (mut machine, preflight_blocked, memory_all_blocked) = {
+        let (mut machine, preflight_blocked, memory_all_blocked, memory_budget_only) = {
             let mut state = self.state.lock().await;
+            let mut any_budget_ready = false;
             for agent in &mut snapshot.agents {
                 let budget = self.budget_for_agent(&state.store, &agent.id).await?;
+                any_budget_ready |= budget.ready;
                 agent.can_decide &= budget.ready && !memory_blocked.contains(&agent.id);
                 agent.energy = budget.energy;
             }
@@ -1138,8 +1173,8 @@ impl Driver {
                     .await?;
             }
             let mut draws = vec![];
-            for _ in &snapshot.agents {
-                draws.push(if can_continue {
+            for agent in &snapshot.agents {
+                draws.push(if can_continue && agent.can_decide {
                     mederium_engine::random::uniform_below(&mut *state.random, 100)? as u8
                 } else {
                     0
@@ -1153,7 +1188,17 @@ impl Driver {
             if preflight_blocked || memory_all_blocked || !can_continue {
                 machine.interrupt();
             }
-            (machine, preflight_blocked, memory_all_blocked)
+            let memory_budget_only = memory_all_blocked
+                && !any_budget_ready
+                && memory_blocked
+                    .iter()
+                    .all(|agent| memory_budget_waiting.contains(agent));
+            (
+                machine,
+                preflight_blocked,
+                memory_all_blocked,
+                memory_budget_only,
+            )
         };
         let mut fatal = None;
         let mut stale_budget = false;
@@ -1310,6 +1355,17 @@ impl Driver {
         if fatal.is_some() {
             state.pause_reason = Some(PauseReason::AccountingFailure);
             state.scheduler.fail();
+        } else if memory_budget_only
+            && !state.manual_step
+            && state.scheduler.run_intent()
+            && !stale_budget
+        {
+            state.scheduler.reconsider(
+                self.clock.monotonic_millis(),
+                member_count,
+                false,
+                false,
+            )?;
         } else if memory_all_blocked
             || preflight_blocked
             || candidate_preparation_blocked

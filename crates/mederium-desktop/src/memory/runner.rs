@@ -269,6 +269,16 @@ pub async fn run_memory_job<B: MemoryBackend>(
                             MemoryWorkError::InputTooLarge => MemoryFailure::ConfigurationBlocked,
                         };
                         store.fail_memory_attempt(&lease, cause).await?;
+                        let cause = if matches!(
+                            cause,
+                            MemoryFailure::BudgetWaiting | MemoryFailure::InputCountUnavailable
+                        ) && store.memory_step(&step.id).await?.status
+                            == "ResultMissing"
+                        {
+                            MemoryFailure::ResultMissing
+                        } else {
+                            cause
+                        };
                         return match error {
                             MemoryWorkError::Blocked(_) => Ok(MemoryRunOutcome::Blocked(cause)),
                             MemoryWorkError::Infrastructure(error) => Err(error),

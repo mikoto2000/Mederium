@@ -746,6 +746,7 @@ mod tests {
             .build(application_context(tauri::generate_context!()).unwrap())
             .unwrap();
         let root = app.path().app_data_dir().unwrap();
+        assert_eq!(app.config().identifier, "dev.mederium.desktop");
         assert_ne!(
             root,
             app.path().data_dir().unwrap().join("dev.mederium.desktop")
@@ -835,6 +836,9 @@ mod tests {
             invoke_body(cmd, tauri::ipc::InvokeBody::Raw(body), origin)
         };
         let local = "http://tauri.localhost";
+        for command in ["dev_memory_agents", "dev_memory_detail", "dev_memory_step"] {
+            assert!(invoke(command, serde_json::json!({}), local).is_err());
+        }
         let snapshot = invoke("snapshot", serde_json::json!({}), local)
             .unwrap()
             .deserialize::<serde_json::Value>()

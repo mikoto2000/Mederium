@@ -73,6 +73,9 @@ impl Scheduler {
             return Err(Error::InvalidInput);
         }
         self.observe(now)?;
+        if interval == self.interval {
+            return Ok(());
+        }
         if let Some(completed) = self.last_completion {
             let Some(due) = self.last_start.checked_add(interval) else {
                 self.fail();

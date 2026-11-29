@@ -323,8 +323,20 @@ impl SqliteStore {
         )?;
         limits.start_step(step.depth)?;
         let next = expected.checked_add(1).ok_or(Error::Overflow)?;
+        let lineage = if let Some(old) = replaces {
+            Some(old.to_owned())
+        } else if job.generation > 1 {
+            let started:i64=sqlx::query_scalar("SELECT count(*) FROM memory_attempts WHERE job_generation=? AND step_id IN (SELECT id FROM memory_steps WHERE job_id=?)").bind(job.generation).bind(&job.id).fetch_one(&mut *tx).await.map_err(storage)?;
+            if started == 0 {
+                sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.id=a.step_id WHERE s.job_id=? AND a.job_generation<? AND s.selected_execution_id=a.execution_id AND a.state IN ('ResultMissing','Rejected') ORDER BY a.job_generation DESC,s.ordinal DESC LIMIT 1").bind(&job.id).bind(job.generation).fetch_optional(&mut *tx).await.map_err(storage)?
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         sqlx::query("INSERT INTO memory_attempts(execution_id,step_id,generation,replaces_execution_id,state,job_generation) VALUES(?,?,?,?,'Prepared',?)")
-            .bind(execution).bind(step_id).bind(next).bind(replaces).bind(job.generation).execute(&mut *tx).await.map_err(storage)?;
+            .bind(execution).bind(step_id).bind(next).bind(lineage).bind(job.generation).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE memory_steps SET generation=?,selected_execution_id=?,status='Prepared' WHERE id=? AND generation=?")
             .bind(next).bind(execution).bind(step_id).bind(expected).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query(
@@ -397,8 +409,22 @@ impl SqliteStore {
             );
         let unused:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM executions WHERE id=?)+(SELECT count(*) FROM native_input_count_intents WHERE generation_execution_id=?)")
             .bind(&lease.execution_id).bind(&lease.execution_id).fetch_one(&mut *tx).await.map_err(storage)?;
-        let unsent_wait =
-            !received && matches!(failure, MemoryFailure::BudgetWaiting) && unused == 0;
+        let failure = if !received
+            && unused > 0
+            && matches!(
+                failure,
+                MemoryFailure::BudgetWaiting | MemoryFailure::InputCountUnavailable
+            ) {
+            MemoryFailure::ResultMissing
+        } else {
+            failure
+        };
+        let unsent_wait = !received
+            && matches!(
+                failure,
+                MemoryFailure::BudgetWaiting | MemoryFailure::InputCountUnavailable
+            )
+            && unused == 0;
         let attempt_state = if postprocess_wait || unsent_wait {
             "Prepared"
         } else if received {
@@ -441,7 +467,7 @@ impl SqliteStore {
         }
         context_current(&mut tx, &job).await?;
         frontier::validate_step_in(&mut tx, &job, &step).await?;
-        let execution:Option<String>=sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.selected_execution_id=a.execution_id JOIN memory_jobs j ON j.id=s.job_id WHERE s.id=? AND s.status='Prepared' AND a.state='Prepared' AND a.generation=s.generation AND a.failure='MemoryBudgetWaiting' AND j.status='BudgetWaiting' AND j.failure='MemoryBudgetWaiting' AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM executions e WHERE e.id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM native_input_count_intents i WHERE i.generation_execution_id=a.execution_id)")
+        let execution:Option<String>=sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.selected_execution_id=a.execution_id JOIN memory_jobs j ON j.id=s.job_id WHERE s.id=? AND s.status='Prepared' AND a.state='Prepared' AND a.generation=s.generation AND a.failure IN ('MemoryBudgetWaiting','MemoryInputCountUnavailable') AND j.status='BudgetWaiting' AND j.failure=a.failure AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM executions e WHERE e.id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM native_input_count_intents i WHERE i.generation_execution_id=a.execution_id)")
             .bind(step_id).fetch_optional(&mut *tx).await.map_err(storage)?;
         let Some(execution_id) = execution else {
             return Ok(None);

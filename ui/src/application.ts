@@ -282,6 +282,9 @@ export type MemoryStatus = {
 export type MemoryRecoveryChoice =
   { action: "Continue"; maxSteps: number } | { action: "Reevaluate" };
 export type MemoryRecoveryReview = {
+  sourceTurnCount: number;
+  fromThrough: number;
+  targetThrough: number;
   reviewId: string;
   jobId: string;
   agentId: string;

@@ -1,4 +1,4 @@
-#[cfg(feature = "app-shell")]
+#[cfg(any(feature = "app-shell", feature = "memory-dev"))]
 #[path = "src/worktree_identity.rs"]
 mod worktree_identity;
 
@@ -15,8 +15,22 @@ fn main() {
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
     }
-    #[cfg(feature = "app-shell")]
+    #[cfg(any(feature = "app-shell", feature = "memory-dev"))]
     {
+        #[cfg(feature = "memory-dev")]
+        {
+            // tauri-build resolves the default filename inside config_path's
+            // parent. Pin its build-time merge to the same developer config
+            // used by generate_context; this is never a runtime selector.
+            println!("cargo:rerun-if-changed=tauri.memory-dev.conf.json");
+            let config = include_str!("tauri.memory-dev.conf.json")
+                .lines()
+                .collect::<String>();
+            std::env::set_var("TAURI_CONFIG", &config);
+            // tauri-codegen also resolves the default basename; pin the same
+            // merge in the compiler process, not only this build-script process.
+            println!("cargo:rustc-env=TAURI_CONFIG={config}");
+        }
         println!("cargo:rerun-if-changed=src/worktree_identity.rs");
         let id = worktree_identity::id(std::path::Path::new(
             &std::env::var("CARGO_MANIFEST_DIR").expect("Cargo source directory"),
@@ -60,8 +74,10 @@ fn main() {
         } else {
             attributes
         };
-        tauri_build::try_build(
-            attributes.app_manifest(tauri_build::AppManifest::new().commands(&[
+        let commands: &[&str] = if cfg!(feature = "memory-dev") {
+            &["dev_memory_agents", "dev_memory_detail", "dev_memory_step"]
+        } else {
+            &[
                 "snapshot",
                 "review_memory_recovery",
                 "approve_memory_recovery",
@@ -92,7 +108,15 @@ fn main() {
                 "set_member",
                 "introduce_theme",
                 "grant_mock_requests",
-            ])),
+            ]
+        };
+        let attributes = if cfg!(feature = "memory-dev") {
+            attributes.config_path("tauri.memory-dev.conf.json")
+        } else {
+            attributes
+        };
+        tauri_build::try_build(
+            attributes.app_manifest(tauri_build::AppManifest::new().commands(commands)),
         )
         .expect("Tauri application manifest");
     }

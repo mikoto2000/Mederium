@@ -1,4 +1,10 @@
 //! Native storage, credentials, transport and composition.
+#[cfg(all(feature = "app-shell", feature = "memory-inspector"))]
+compile_error!("Build the standard application and memory inspector separately");
+#[cfg(feature = "memory-dev")]
+mod memory_dev_application;
+#[cfg(feature = "memory-dev")]
+pub use memory_dev_application::run as run_memory_inspector;
 #[cfg(feature = "app-shell")]
 mod application;
 mod budget_activity;
@@ -50,7 +56,7 @@ pub mod storage;
 pub mod transport;
 pub mod transport_evidence;
 pub mod turns;
-#[cfg(any(feature = "app-shell", test))]
+#[cfg(any(feature = "app-shell", feature = "memory-dev", test))]
 mod webview_security;
 #[cfg(all(windows, feature = "app-shell", feature = "secret-boundary-proof"))]
 pub use application::configure_secret_verification_webview;

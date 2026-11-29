@@ -4,6 +4,19 @@ use mederium_domain::{
 };
 
 #[test]
+fn unchanged_interval_does_not_overwrite_a_budget_resume_deadline() {
+    let mut scheduler = Scheduler::new(180_000).unwrap();
+    scheduler.start(0, true, false).unwrap();
+    assert!(scheduler.begin(0).unwrap());
+    scheduler.finish(10).unwrap();
+    scheduler.reconsider(10, 1, false, false).unwrap();
+    scheduler.reconsider(20, 1, true, false).unwrap();
+    assert_eq!(scheduler.next_due(), 20);
+    scheduler.set_interval(180_000, 20).unwrap();
+    assert!(scheduler.begin(20).unwrap());
+}
+
+#[test]
 fn long_turns_never_overlap_or_create_catchup_turns() {
     let mut s = Scheduler::new(180_000).unwrap();
     s.start(0, true, false).unwrap();

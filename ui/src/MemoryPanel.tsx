@@ -48,6 +48,10 @@ export function MemoryRecoveryDialog({
           ? "記憶整理の有限継続を確認"
           : "設定を変えた後の再評価を確認"}
       </h2>
+      <p>
+        整理対象：{review.sourceTurnCount} 経験ターン（ターン{" "}
+        {review.fromThrough} より後、{review.targetThrough} まで）
+      </p>
       {review.action === "Continue" ? (
         <>
           <p>
@@ -131,7 +135,7 @@ export function MemoryRecoveryDialog({
 const states: Record<string, string> = {
   Ready: "待機",
   Preparing: "整理の準備中",
-  Running: "整理中",
+  Running: "整理を継続可能",
   BudgetWaiting: "予算・計数待ち",
   ResultMissing: "復旧の確認が必要",
   NoProgress: "整理の進捗を確認できません",
@@ -177,10 +181,17 @@ export function MemoryPanel({
   const [review, setReview] = useState<MemoryRecoveryReview | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const opener = useRef<HTMLButtonElement | null>(null);
+  function closeReview() {
+    setReview(null);
+    requestAnimationFrame(() => opener.current?.focus());
+  }
   async function prepare(jobId: string, choice: MemoryRecoveryChoice) {
     if (!onReview || working || busy || !canRecover) return;
     setWorking(true);
     setError("");
+    setNotice("");
     try {
       setReview(await onReview(jobId, choice));
     } catch {
@@ -200,12 +211,16 @@ export function MemoryPanel({
         setError(
           "復旧を確定できませんでした。現在の設定と利用明細を確認してください。",
         );
+      else
+        setNotice(
+          "復旧を保存しました。整理を始めるには観察画面で明示的に再開してください。",
+        );
     } catch {
       setError(
         "復旧を確定できませんでした。現在の設定と利用明細を確認してください。",
       );
     } finally {
-      setReview(null);
+      closeReview();
       setWorking(false);
     }
   }
@@ -228,6 +243,7 @@ export function MemoryPanel({
         </select>
       </label>
       {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       {records.length === 0 ? (
         <p>住人を登録すると整理の状態を確認できます。</p>
       ) : (
@@ -260,20 +276,22 @@ export function MemoryPanel({
               <div className="dialog-actions">
                 <button
                   disabled={busy || working || !canRecover || !onReview}
-                  onClick={() =>
+                  onClick={(event) => {
+                    opener.current = event.currentTarget;
                     void prepare(record.jobId!, {
                       action: "Continue",
                       maxSteps,
-                    })
-                  }
+                    });
+                  }}
                 >
                   有限継続の内容を確認
                 </button>
                 <button
                   disabled={busy || working || !canRecover || !onReview}
-                  onClick={() =>
-                    void prepare(record.jobId!, { action: "Reevaluate" })
-                  }
+                  onClick={(event) => {
+                    opener.current = event.currentTarget;
+                    void prepare(record.jobId!, { action: "Reevaluate" });
+                  }}
                 >
                   設定変更後の再評価を確認
                 </button>
@@ -287,7 +305,7 @@ export function MemoryPanel({
           key={review.reviewId}
           review={review}
           busy={busy || working || !canRecover}
-          onCancel={() => setReview(null)}
+          onCancel={closeReview}
           onApprove={() => void approve()}
         />
       )}

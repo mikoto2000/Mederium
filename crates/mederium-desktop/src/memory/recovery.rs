@@ -39,6 +39,9 @@ pub struct MemoryRecoveryReview {
     pub expires_at_ms: i64,
     pub recipient: Option<String>,
     pub model: Option<String>,
+    pub source_turn_count: i64,
+    pub from_through: i64,
+    pub target_through: i64,
 }
 pub struct MemoryRecoveryQuote {
     view: MemoryRecoveryReview,
@@ -69,7 +72,12 @@ async fn fingerprint(tx: &mut Transaction<'_, Sqlite>, job: &MemoryJob) -> Resul
     .await
     .map_err(storage)?;
     let head = snapshot::head_in(tx, &job.agent_id).await?;
-    let frontier = frontier::read_in(tx, job).await?;
+    let frontier: Option<i64> =
+        sqlx::query_scalar("SELECT revision FROM memory_frontiers WHERE job_id=?")
+            .bind(&job.id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
     let balances: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as(
         "SELECT id,revision,grant_total,consumed,held FROM budget_accounts ORDER BY id",
     )
@@ -90,7 +98,7 @@ async fn fingerprint(tx: &mut Transaction<'_, Sqlite>, job: &MemoryJob) -> Resul
     .fetch_all(&mut **tx)
     .await
     .map_err(storage)?;
-    Ok(hash(&serde_json::json!({"job":job_row,"head":[head.revision,head.compacted_through],"frontier":frontier.revision,"balances":balances,"revisions":revisions,"mode":mode,"steps":steps,"consents":consents,"credentials":credentials}).to_string()))
+    Ok(hash(&serde_json::json!({"job":job_row,"head":[head.revision,head.compacted_through],"frontier":frontier,"balances":balances,"revisions":revisions,"mode":mode,"steps":steps,"consents":consents,"credentials":credentials}).to_string()))
 }
 pub(super) fn money_bound(
     contract: &crate::model_contract::ValidatedModelContract,
@@ -133,7 +141,12 @@ impl SqliteStore {
             .await
             .map_err(storage)?;
         Self::ensure_budget_stopped_in(&mut tx).await?;
-        let job = snapshot::job_in(&mut tx, id).await?;
+        let job = snapshot::load_job_in(
+            &mut tx,
+            id,
+            !matches!(choice, MemoryRecoveryChoice::Reevaluate),
+        )
+        .await?;
         let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
             .bind(id)
             .fetch_one(&mut *tx)
@@ -173,6 +186,11 @@ impl SqliteStore {
             expires_at_ms: now.checked_add(300_000).ok_or(Error::Overflow)?,
             recipient: None,
             model: None,
+            source_turn_count: job.source_turn_count,
+            from_through: snapshot::head_in(&mut tx, &job.agent_id)
+                .await?
+                .compacted_through,
+            target_through: job.compacted_through,
         };
         let mut per_step_money = None;
         if action == "Continue" {
@@ -303,7 +321,12 @@ impl SqliteStore {
             return Err(Error::GateClosed);
         }
         Self::ensure_budget_stopped_in(&mut tx).await?;
-        let job = snapshot::job_in(&mut tx, &quote.view.job_id).await?;
+        let job = snapshot::load_job_in(
+            &mut tx,
+            &quote.view.job_id,
+            quote.view.action != "Reevaluate",
+        )
+        .await?;
         if fingerprint(&mut tx, &job).await? != quote.fingerprint {
             return Err(Error::Conflict);
         }
