@@ -246,3 +246,49 @@ fn responses_billing_rejection_has_only_closed_categories() {
         assert_eq!(parsed.unsupported_billing, usage || tier);
     }
 }
+
+#[test]
+fn responses_accepts_documented_zero_cache_writes_without_guessing_positive_fees() {
+    use mederium_desktop::response_contract::parse_responses_response;
+    let base = r#"{"status":"completed","service_tier":"default","output":[{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"fictional bird"}]}],"usage":{"input_tokens":70,"output_tokens":10,"total_tokens":80,"input_tokens_details":{"cached_tokens":0,CACHE},"output_tokens_details":{"reasoning_tokens":0}}}"#;
+    for details in [
+        r#""cache_write_tokens":0"#,
+        r#""cache_write_tokens":0,"cache_write_tokens_details":null"#,
+        r#""cache_write_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":0,"ttl_30m_tokens":0}"#,
+    ] {
+        let parsed = parse_responses_response(base.replace("CACHE", details).as_bytes());
+        assert!(parsed.result.is_ok());
+        assert!(matches!(parsed.usage, UsageEvidence::Complete(_)));
+        assert!(!parsed.unsupported_billing);
+    }
+    for details in [
+        r#""cache_write_tokens":1"#,
+        r#""cache_write_tokens":-1"#,
+        r#""cache_write_tokens":0.0"#,
+        r#""cache_write_tokens":null"#,
+        r#""cache_write_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":1,"ttl_30m_tokens":0}"#,
+        r#""cache_write_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":0,"ttl_30m_tokens":0,"unknown":0}"#,
+        r#""cache_write_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":1,"ttl_12h_tokens":0,"ttl_30m_tokens":0}"#,
+        r#""cache_write_tokens_details":{"ttl_12h_tokens":0,"ttl_30m_tokens":0}"#,
+        r#""cache_write_tokens":0,"unknown":0"#,
+    ] {
+        let parsed = parse_responses_response(base.replace("CACHE", details).as_bytes());
+        assert!(parsed.result.is_ok());
+        assert!(matches!(parsed.usage, UsageEvidence::Complete(_)));
+        assert!(parsed.unsupported_billing);
+    }
+    let duplicate = parse_responses_response(
+        base.replace("CACHE", r#""cache_write_tokens":1,"cache_write_tokens":0"#)
+            .as_bytes(),
+    );
+    assert!(duplicate.unsupported_billing);
+    assert_eq!(duplicate.usage, UsageEvidence::Invalid);
+    let chat = envelope(
+        GOOD,
+        &USAGE.replace(
+            "\"cached_tokens\":3",
+            "\"cached_tokens\":3,\"cache_write_tokens\":0",
+        ),
+    );
+    assert!(parse_chat_response(&chat).unsupported_billing);
+}

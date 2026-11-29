@@ -12,6 +12,14 @@
 
 関連: R05/R13、AC33、G3。旧試験の承認2通信枠は使用済みであり、追加実API試験には新しい承認と有限予算が必要。
 
+### 追加診断試験（18:05 JST）
+
+新たに明示承認された追加2通信・0.002 USD・30分の範囲を、clean HEAD `d6a35d20a1141661a67f8a284c668fdfcfffc4e4`・ローカルCI全25項目合格後に実行した。入力計数70と生成usage入力70・出力10・cached入力0・reasoning出力0・結果Validを確認した。固定診断分類は`unknownUsage=true`、`serviceTier/output/malformed=false`。金額精算は今回もUnknown、同一生成の予約0.0006285 USDを4制約に保持した。実料金は未確定。計数料金0/両通信の回数は精算済み。専用OSキー削除確認、retryなし。これまでの合計通信は4回で、今回の追加承認枠も使用済み。
+
+原応答は保存しておらず未知項目の具体名/値は確定できない。[公式Responses API例](https://developers.openai.com/api/reference/resources/responses/methods/create)と[公式SDK型](https://github.com/openai/openai-python/blob/main/src/openai/types/responses/response_usage.py)を2026-11-29に照合し、`input_tokens_details.cache_write_tokens: 0`でも従来parserがUnknownへ分岐する問題をローカルfixtureで再現した。これは今回の実応答にそのfieldが存在した証明ではない。
+
+後続修正はResponsesに限定し、文書化されたcache writeが厳密な整数0の場合だけ従来のtext料金で精算可能とする。任意の未知fieldを無視せず、正数/負数/小数/null・不一致の保持期間別内訳・重複field・未知の内訳は引き続き停止する。任意提供元のcache write料金や非ゼロのcache writeには対応しない。Chat Completionsの既存制約も維持する。旧試験のUnknownを後から精算/変更しない。追加実APIは未実行。
+
 | 項目 | 固定条件 |
 |---|---|
 | 宛先 | https://api.openai.com/v1。計数はresponses/input_tokens、生成はresponsesのみ |

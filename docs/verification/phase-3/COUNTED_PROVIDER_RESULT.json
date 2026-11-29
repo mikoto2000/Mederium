@@ -142,7 +142,144 @@
       "passed": false
     }
   ],
-  "totalHttpRequests": 2,
+  "totalHttpRequests": 4,
   "paidFeeConfirmed": false,
-  "publicCountedGateEnabled": false
+  "publicCountedGateEnabled": false,
+  "diagnosticTrial": {
+    "sourceHead": "d6a35d20a1141661a67f8a284c668fdfcfffc4e4",
+    "binarySha256": "E79EC1D375EB93699295BCEF1AC355354B789FD84160913D181E03812A23E7D9",
+    "result": {
+      "approvalId": "85558963-bcb7-4045-94ce-4e959c4e12aa",
+      "connectionId": "85246118-49de-49b6-814b-0cbea3527595",
+      "credentialCleanupConfirmed": true,
+      "endpoint": "https://api.openai.com/v1",
+      "executions": [
+        {
+          "accounts": [
+            {
+              "accounted": "1",
+              "held": "0",
+              "reserved": "1",
+              "scope": "activity",
+              "state": "Settled",
+              "unit": "requests"
+            },
+            {
+              "accounted": "0",
+              "held": "0.0006285",
+              "reserved": "0.0006285",
+              "scope": "app_daily",
+              "state": "Unknown",
+              "unit": "money"
+            },
+            {
+              "accounted": "0",
+              "held": "0.0006285",
+              "reserved": "0.0006285",
+              "scope": "app_monthly",
+              "state": "Unknown",
+              "unit": "money"
+            },
+            {
+              "accounted": "0",
+              "held": "0.0006285",
+              "reserved": "0.0006285",
+              "scope": "world_daily",
+              "state": "Unknown",
+              "unit": "money"
+            },
+            {
+              "accounted": "0",
+              "held": "0.0006285",
+              "reserved": "0.0006285",
+              "scope": "world_monthly",
+              "state": "Unknown",
+              "unit": "money"
+            }
+          ],
+          "actorName": "接続確認",
+          "countedInputTokens": "70",
+          "executionId": "26161c92-a8fc-4881-b242-6fdd935e6412",
+          "purpose": "ConnectionTest",
+          "reportedUsage": {
+            "cachedInput": "0",
+            "input": "70",
+            "output": "10",
+            "reasoningOutput": "0",
+            "total": "80"
+          },
+          "resultStatus": "Valid",
+          "revision": 1,
+          "usageStatus": "Partial"
+        },
+        {
+          "accounts": [
+            {
+              "accounted": "1",
+              "held": "0",
+              "reserved": "1",
+              "scope": "activity",
+              "state": "Settled",
+              "unit": "requests"
+            },
+            {
+              "accounted": "0",
+              "held": "0",
+              "reserved": "0",
+              "scope": "app_daily",
+              "state": "Settled",
+              "unit": "money"
+            },
+            {
+              "accounted": "0",
+              "held": "0",
+              "reserved": "0",
+              "scope": "app_monthly",
+              "state": "Settled",
+              "unit": "money"
+            },
+            {
+              "accounted": "0",
+              "held": "0",
+              "reserved": "0",
+              "scope": "world_daily",
+              "state": "Settled",
+              "unit": "money"
+            },
+            {
+              "accounted": "0",
+              "held": "0",
+              "reserved": "0",
+              "scope": "world_monthly",
+              "state": "Settled",
+              "unit": "money"
+            }
+          ],
+          "actorName": "接続確認",
+          "countedInputTokens": "70",
+          "executionId": "246fafe8-d629-454e-a0c5-399837ab2c60",
+          "purpose": "InputTokenCount",
+          "reportedUsage": null,
+          "resultStatus": "Valid",
+          "revision": 1,
+          "usageStatus": "Complete"
+        }
+      ],
+      "failure": "Provider result invalid; no retry",
+      "maxGenerations": 1,
+      "maxHttpRequests": 2,
+      "maxMoneyNanoUsd": 2000000,
+      "maxOutputTokens": 128,
+      "model": "gpt-5.4-mini-2026-03-17",
+      "passed": false
+    },
+    "billingRejections": [
+      {
+        "unknownUsage": true,
+        "serviceTier": false,
+        "output": false,
+        "malformed": false
+      }
+    ]
+  }
 }

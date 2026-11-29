@@ -1,5 +1,7 @@
 # Phase 3 セキュリティ自己レビュー（作業中）
 
+18:05追加診断の追記: 未対応usageの分類を確認したが原応答は保存せず、金額Unknown/キー削除を保持した。公式schemaのcache_write_tokens=0を許容する修正はResponses parserだけに限定する。cache fieldをRawValueで保持して整数0だけを確認し、明示null/小数/負数/正数を無料とみなさない。保持期間別内訳は既知2field・両方0のみ（内訳省略/null可）、重複/未知fieldを拒否する。未知のfieldを汎用的に除去する処理や非ゼロcache writeの推測料金は追加しない。API許可2通信は使い切り、追加送信なし。既存の会計事実を書き換えない。新しい依存/IPC/migrationなし。
+
 最新追記（2026-11-29）: [限定提供元試験](COUNTED_PROVIDER_TRIAL.md)で計数/生成は受信したが、料金の対応外条件を検出してUnknownを保持した。合格/製品gate解放は行わない。専用OSキー削除確認済み、送信済みIDの再送なし。後続修正は4個の固定boolean分類だけをnative会計証跡へ追加し、提供元の任意キー/値、原応答、認証情報を保存/返却しない。credential echoを消した後も分類だけは維持する。古い証跡に分類がなくても元の会計事実が全一致する場合だけ同一revisionを受理し、旧行は変更しない。明示nullのservice tierは標準料金として扱わない。依存/migration/IPC追加なし。未確認料金を0や既知額へ変更する経路は追加していない。
 
 実LLM・利用者キーの製品操作・Paid送信は未解放。Phase 2のWindows x64固定mock連続運転だけを引き継ぐ。G1/G3の完成や外部レビュー承認を主張しない。通常テストはFake/一時SQLite/IANA変換/loopbackの架空HTTPを使い、旧LAN試験の許可・期限・残回数を再利用しない。実OS dummyは新規UUIDの自分のentryだけを別途検証し、通常testへ含めない。

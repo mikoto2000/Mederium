@@ -47,7 +47,7 @@ with socket.socket() as listener:
                 assert value["max_output_tokens"] == 16
                 assert value["store"] is False and value["stream"] is False
                 assert value["service_tier"] == "default"
-                reply = {"status": "completed", "service_tier": "default", "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "架空の庭です。"}]}], "usage": {"input_tokens": 37, "output_tokens": 3, "total_tokens": 40}}
+                reply = {"status": "completed", "service_tier": "default", "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "架空の庭です。"}]}], "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}, "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
             encoded = json.dumps(reply, ensure_ascii=False).encode()
             stream.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(encoded)}\r\nConnection: close\r\n\r\n".encode() + encoded)
             print("REQUEST_OK", flush=True)

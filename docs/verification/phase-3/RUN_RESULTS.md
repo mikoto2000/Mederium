@@ -2,6 +2,8 @@
 
 ## 最新の限定提供元試験（2026-11-29）
 
+18:05 JSTの追加診断試験も計数/生成2通信で終了。入力70/出力10、結果Valid、固定分類unknownUsageのみtrue、精算Unknown、専用キー削除確認。全実試験の合計通信4回。公式Responsesのzero cache writeを従来parserが拒否する問題をローカルでRed確認し、Responsesだけ整数0と整合した内訳を受理する修正を追加した。既存のUnknownは変更しない。原応答がないため今回の具体的な未知fieldは断定しない。関連テストはresponse_contract 12 + inference_evidence 7が合格。詳細と数値証跡は[限定試験記録](COUNTED_PROVIDER_TRIAL.md)。
+
 clean HEAD `d56650e` のローカルCI全25項目合格後、明示許可された計数1＋生成1を実施。入力70の一致と生成結果Validを確認したが、対応外課金条件の検出により生成の金額精算はUnknownを保持し、試験は未合格。試験キー削除確認、追加通信なし。[数値証跡と制限](COUNTED_PROVIDER_TRIAL.md)を参照。通常の計数提供元gateは閉じ、Phase 3完了/マージは未実施。
 
 後続修正は対応外課金の固定boolean分類を追加し、原応答/任意field名/値を保存しない。旧receiptを上書きせず同一revisionの再確認を維持し、既知tokenとUnknown金額を保全する。明示nullのservice tierを標準料金確認に使わない。Red（分類未実装/明示nullの区別）→Green: response_contract 11、inference_evidence 7。通常ライブラリのrestricted実行では既知のloopback通信制限7件が失敗したため、最終ローカルCIは通信fixtureを許可した実行で確認する。

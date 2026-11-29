@@ -66,8 +66,40 @@ struct Message {
 #[derive(Default, Deserialize)]
 struct InputDetails {
     cached_tokens: Option<i64>,
+    #[serde(default, deserialize_with = "present_owned_raw")]
+    cache_write_tokens: Option<Box<RawValue>>,
+    #[serde(default, deserialize_with = "present_owned_raw")]
+    cache_write_tokens_details: Option<Box<RawValue>>,
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
+}
+fn present_owned_raw<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Box<RawValue>>, D::Error> {
+    Box::<RawValue>::deserialize(d).map(Some)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CacheWriteDetails {
+    ttl_12h_tokens: i64,
+    ttl_30m_tokens: i64,
+}
+impl InputDetails {
+    fn cache_writes_supported(&self, responses: bool) -> bool {
+        match (&self.cache_write_tokens, &self.cache_write_tokens_details) {
+            (None, None) => true,
+            (Some(count), details)
+                if responses && matches!(serde_json::from_str::<i64>(count.get()), Ok(0)) =>
+            {
+                details.as_ref().is_none_or(|details| {
+                    details.get().trim() == "null"
+                        || serde_json::from_str::<CacheWriteDetails>(details.get())
+                            .is_ok_and(|v| v.ttl_12h_tokens == 0 && v.ttl_30m_tokens == 0)
+                })
+            }
+            _ => false,
+        }
+    }
 }
 #[derive(Default, Deserialize)]
 struct OutputDetails {
@@ -133,9 +165,9 @@ fn usage(raw: Option<&RawValue>) -> (UsageEvidence, bool) {
     let Ok(usage) = serde_json::from_str::<Usage>(raw.get()) else {
         return (UsageEvidence::Invalid, true);
     };
-    usage_evidence(usage)
+    usage_evidence(usage, false)
 }
-fn usage_evidence(usage: Usage) -> (UsageEvidence, bool) {
+fn usage_evidence(usage: Usage, responses: bool) -> (UsageEvidence, bool) {
     let input_details = usage.prompt_tokens_details.unwrap_or_default();
     let output_details = usage.completion_tokens_details.unwrap_or_default();
     // Unknown quantities (including paid cache writes, audio and direct cost)
@@ -143,6 +175,7 @@ fn usage_evidence(usage: Usage) -> (UsageEvidence, bool) {
     // counters separately; do not assume unknown fields are free or subsets.
     let unsupported = !usage.other.is_empty()
         || !input_details.other.is_empty()
+        || !input_details.cache_writes_supported(responses)
         || !output_details.other.is_empty();
     let (Some(input), Some(output)) = (usage.prompt_tokens, usage.completion_tokens) else {
         return (UsageEvidence::Missing, unsupported);
@@ -308,14 +341,17 @@ pub fn parse_responses_response(body: &[u8]) -> ParsedResponse {
     let (usage, unsupported) = match envelope.usage {
         None => (UsageEvidence::Missing, false),
         Some(raw) => match serde_json::from_str::<ResponsesUsage>(raw.get()) {
-            Ok(v) => usage_evidence(Usage {
-                prompt_tokens: v.input_tokens,
-                completion_tokens: v.output_tokens,
-                total_tokens: v.total_tokens,
-                prompt_tokens_details: v.input_tokens_details,
-                completion_tokens_details: v.output_tokens_details,
-                other: v.other,
-            }),
+            Ok(v) => usage_evidence(
+                Usage {
+                    prompt_tokens: v.input_tokens,
+                    completion_tokens: v.output_tokens,
+                    total_tokens: v.total_tokens,
+                    prompt_tokens_details: v.input_tokens_details,
+                    completion_tokens_details: v.output_tokens_details,
+                    other: v.other,
+                },
+                true,
+            ),
             Err(_) => (UsageEvidence::Invalid, true),
         },
     };
