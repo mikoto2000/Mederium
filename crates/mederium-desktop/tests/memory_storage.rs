@@ -505,3 +505,74 @@ async fn failure_in_last_commit_rolls_back_head_but_retains_accepted_staging() {
     pool.close().await;
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn received_candidate_survives_crash_without_a_second_generation() {
+    use mederium_desktop::memory::{MemoryMeasured, MemoryRange};
+    let path = std::env::temp_dir().join(format!(
+        "mederium-memory-candidate-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (store, agent) = populate_history(SqliteStore::open(&path).await.unwrap(), 100).await;
+    let job = store
+        .begin_memory_job("candidate-job", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let ranges: Vec<_> = job
+        .sources
+        .iter()
+        .map(|s| MemoryRange {
+            source_id: s.id.clone(),
+            start: 0,
+            end: s.text.len(),
+        })
+        .collect();
+    let step = store
+        .plan_memory_step("candidate-step", &job.id, 1, &ranges, 1)
+        .await
+        .unwrap();
+    let lease = store
+        .start_memory_attempt(
+            "candidate-command",
+            &step.id,
+            0,
+            "candidate-execution",
+            None,
+        )
+        .await
+        .unwrap();
+    let text = "私は静かな庭にいた。";
+    billed_mock(&store, &agent, lease.execution_id(), text).await;
+    store.record_memory_candidate(&lease, text).await.unwrap();
+    store.close().await;
+    let reopened = SqliteStore::open(&path).await.unwrap();
+    reopened.recover().await.unwrap();
+    let candidate = reopened
+        .resume_memory_candidate(&step.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!candidate.attempt.is_fresh());
+    assert_eq!(candidate.text, text);
+    reopened
+        .accept_memory_result(
+            &candidate.attempt,
+            &candidate.text,
+            MemoryMeasured::mock(&step.input),
+            MemoryMeasured::mock(text),
+        )
+        .await
+        .unwrap();
+    reopened
+        .commit_memory_head(&job.id, 1, &step.id)
+        .await
+        .unwrap();
+    assert_eq!(reopened.memory_head(&agent).await.unwrap().summary, text);
+    assert_eq!(
+        reopened.balance(&format!("mock:{agent}")).await.unwrap().1,
+        1
+    );
+    reopened.close().await;
+    std::fs::remove_file(path).unwrap();
+}

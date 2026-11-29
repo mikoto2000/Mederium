@@ -156,6 +156,7 @@ impl SqliteStore {
             include_str!("../migrations/0029_input_count_receipts.sql"),
             include_str!("../migrations/0030_memory_sources.sql"),
             include_str!("../migrations/0031_memory_attempts.sql"),
+            include_str!("../migrations/0032_memory_candidates.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -510,8 +511,8 @@ impl SqliteStore {
             )
             .await?;
         }
-        sqlx::query("UPDATE memory_attempts SET state='ResultMissing',failure='MemoryResultMissing' WHERE state='Prepared'").execute(&mut *tx).await.map_err(storage)?;
-        sqlx::query("UPDATE memory_steps SET status='ResultMissing' WHERE status='Prepared'")
+        sqlx::query("UPDATE memory_attempts SET state='ResultMissing',failure='MemoryResultMissing' WHERE state='Prepared' AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=memory_attempts.execution_id)").execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("UPDATE memory_steps SET status='ResultMissing' WHERE status='Prepared' AND EXISTS(SELECT 1 FROM memory_attempts a WHERE a.execution_id=memory_steps.selected_execution_id AND a.state='ResultMissing')")
             .execute(&mut *tx)
             .await
             .map_err(storage)?;

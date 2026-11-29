@@ -1,5 +1,6 @@
 //! Private memory persistence and composition. Public management DTOs contain
 //! status/IDs/counts only; source text has no Serialize or IPC surface.
+mod candidates;
 mod commit;
 mod snapshot;
 mod steps;
@@ -118,6 +119,11 @@ pub struct MemoryAttempt {
     job_generation: i64,
     step_generation: i64,
     fresh: bool,
+    postprocess: bool,
+}
+pub struct MemoryCandidate {
+    pub text: String,
+    pub attempt: MemoryAttempt,
 }
 impl MemoryAttempt {
     pub fn execution_id(&self) -> &str {

@@ -76,3 +76,50 @@ fn every_job_has_finite_depth_steps_and_strict_token_progress() {
     assert!(JobLimits::new(17, 128).is_err());
     assert!(JobLimits::new(16, 129).is_err());
 }
+
+#[test]
+fn planner_preserves_turn_groups_before_refining_to_events_and_fragments() {
+    use mederium_domain::memory::{next_window, refine_window, NodeState};
+    let nodes = vec![
+        NodeState {
+            ready: false,
+            group: 1,
+            depth: 0,
+        },
+        NodeState {
+            ready: false,
+            group: 1,
+            depth: 0,
+        },
+        NodeState {
+            ready: false,
+            group: 1,
+            depth: 0,
+        },
+        NodeState {
+            ready: false,
+            group: 2,
+            depth: 0,
+        },
+    ];
+    let window = next_window(&nodes).unwrap().unwrap();
+    assert_eq!((window.start, window.length, window.depth), (0, 4, 1));
+    assert_eq!(refine_window(&nodes, 0, 4), Ok(Some(3)));
+    assert_eq!(refine_window(&nodes, 0, 3), Ok(Some(1)));
+    assert_eq!(refine_window(&nodes, 0, 1), Ok(None));
+    let finished = vec![NodeState {
+        ready: true,
+        group: 0,
+        depth: 2,
+    }];
+    assert!(next_window(&finished).unwrap().is_none());
+    let waiting = vec![
+        finished[0],
+        NodeState {
+            ready: false,
+            group: 2,
+            depth: 0,
+        },
+    ];
+    assert_eq!(next_window(&waiting).unwrap().unwrap().start, 1);
+}

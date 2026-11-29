@@ -222,6 +222,7 @@ impl SqliteStore {
                 job_generation: job.generation,
                 step_generation: step.generation,
                 fresh: false,
+                postprocess: false,
             });
         }
         Self::check_guard(&mut tx).await?;
@@ -296,6 +297,7 @@ impl SqliteStore {
             job_generation: job.generation,
             step_generation: next,
             fresh: true,
+            postprocess: false,
         })
     }
     pub async fn fail_memory_attempt(
@@ -335,8 +337,14 @@ impl SqliteStore {
         before: MemoryMeasured,
         after: MemoryMeasured,
     ) -> Result<(), Error> {
-        if !lease.fresh || text.trim().is_empty() || text.len() > 1024 * 1024 {
+        if (!lease.fresh && !lease.postprocess)
+            || text.trim().is_empty()
+            || text.len() > 1024 * 1024
+        {
             return Err(Error::InvalidInput);
+        }
+        if lease.fresh {
+            self.record_memory_candidate(lease, text).await?;
         }
         let mut tx = self
             .pool
@@ -365,6 +373,15 @@ impl SqliteStore {
         {
             return Err(Error::Conflict);
         }
+        let candidate_hash: Option<String> =
+            sqlx::query_scalar("SELECT content_hash FROM memory_candidates WHERE execution_id=?")
+                .bind(&lease.execution_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if candidate_hash.as_deref() != Some(hash(text).as_str()) {
+            return Err(Error::Conflict);
+        }
         if before.key != job.measurement_key()
             || after.key != job.measurement_key()
             || before.content_hash != hash(&step.input)
@@ -375,41 +392,7 @@ impl SqliteStore {
         }
         JobLimits::new(job.options().max_depth, job.options().max_steps)?
             .accept_progress(before.tokens, after.tokens)?;
-        let execution: (String, String) =
-            sqlx::query_as("SELECT transport_status,result_status FROM executions WHERE id=?")
-                .bind(&lease.execution_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(storage)?;
-        if execution.0 != "Responded" {
-            return Err(Error::GateClosed);
-        }
-        if job.options().mode == "Native" {
-            let owned:i64=sqlx::query_scalar("SELECT count(*) FROM native_execution_bindings WHERE execution_id=? AND json_extract(snapshot_json,'$.purpose')='Summary' AND json_extract(snapshot_json,'$.owner.agentId')=?")
-                .bind(&lease.execution_id).bind(&job.agent_id).fetch_one(&mut *tx).await.map_err(storage)?;
-            if execution.1 != "Valid" || owned != 1 {
-                return Err(Error::GateClosed);
-            }
-        } else {
-            let reservations: Vec<(String, String)> =
-                sqlx::query_as("SELECT account_id,state FROM reservations WHERE execution_id=?")
-                    .bind(&lease.execution_id)
-                    .fetch_all(&mut *tx)
-                    .await
-                    .map_err(storage)?;
-            if reservations.len() != 1
-                || reservations[0] != (format!("mock:{}", job.agent_id), "Settled".into())
-            {
-                return Err(Error::GateClosed);
-            }
-            sqlx::query(
-                "UPDATE executions SET result_status='Valid',usage_status='Complete' WHERE id=?",
-            )
-            .bind(&lease.execution_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
-        }
+        candidates::validate_execution(&mut tx, &job, &lease.execution_id).await?;
         let ordinal: i64 = sqlx::query_scalar(
             "SELECT COALESCE(max(ordinal),-1)+1 FROM memory_sources WHERE job_id=?",
         )

@@ -104,3 +104,67 @@ impl JobLimits {
         Ok(())
     }
 }
+
+#[derive(Clone, Copy)]
+pub struct NodeState {
+    pub ready: bool,
+    pub group: u64,
+    pub depth: u8,
+}
+pub struct WorkWindow {
+    pub start: usize,
+    pub length: usize,
+    pub depth: u8,
+}
+/// Finish uncompressed leaves before merging their durable summaries. This
+/// rule uses readiness and provenance only, never bytes as a token estimate.
+pub fn next_window(nodes: &[NodeState]) -> Result<Option<WorkWindow>, Error> {
+    if nodes.is_empty() || (nodes.len() == 1 && nodes[0].ready) {
+        return Ok(None);
+    }
+    let start = nodes.iter().position(|n| !n.ready).unwrap_or(0);
+    let length = if nodes[start].ready {
+        nodes.len()
+    } else {
+        nodes[start..].iter().take_while(|n| !n.ready).count()
+    };
+    let depth = nodes[start..start + length]
+        .iter()
+        .map(|n| n.depth)
+        .max()
+        .ok_or(Error::InvariantViolation)?
+        .checked_add(1)
+        .ok_or(Error::Overflow)?;
+    if depth > 16 {
+        return Err(Error::GateClosed);
+    }
+    Ok(Some(WorkWindow {
+        start,
+        length,
+        depth,
+    }))
+}
+/// Refine whole turns first, then events. None means the one remaining source
+/// needs scalar/grapheme splitting by split_range.
+pub fn refine_window(
+    nodes: &[NodeState],
+    start: usize,
+    length: usize,
+) -> Result<Option<usize>, Error> {
+    let end = start.checked_add(length).ok_or(Error::Overflow)?;
+    let window = nodes.get(start..end).ok_or(Error::InvalidInput)?;
+    if window.is_empty() {
+        return Err(Error::InvalidInput);
+    }
+    if length == 1 {
+        return Ok(None);
+    }
+    let cuts: Vec<_> = (1..length)
+        .filter(|i| window[*i - 1].group != window[*i].group)
+        .collect();
+    Ok(Some(if cuts.is_empty() {
+        length / 2
+    } else {
+        cuts[(cuts.len() - 1) / 2]
+    }))
+}

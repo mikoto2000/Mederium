@@ -332,7 +332,7 @@ mod tests {
                     .fetch_all(&s.pool)
                     .await
                     .unwrap();
-            assert_eq!(stored.len(), 31);
+            assert_eq!(stored.len(), 32);
             assert_eq!(&stored[..6], sources);
             s.recover().await.unwrap();
             assert_eq!(
