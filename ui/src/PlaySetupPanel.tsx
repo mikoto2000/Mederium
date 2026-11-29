@@ -21,6 +21,8 @@ const messages: Record<string, string> = {
   ModelMissing: "利用するモデルを住人に選んでください。",
   ConnectionMissing: "モデルの接続先を登録してください。",
   CredentialMissing: "接続先のAPIキーを登録してください。",
+  ConnectionRecoveryRequired:
+    "接続先または応答の問題で停止しています。接続先のURL（ポート番号を含む）とサーバーの起動状態を確認し、接続確認で復旧してください。未確定の利用は保留しています。",
   RouteMissing: "接続先への送信を確認・承認してください。",
   ModelInputCapacityUnavailable:
     "最大出力が大きすぎて、会話の入力が入りません。モデル設定で最大出力を推奨値に変更してください。",
@@ -79,6 +81,7 @@ export function PlaySetupPanel({
                   ModelInputCapacityUnavailable: "モデルの最大出力を変更",
                   ModelConditionsMissing: "料金・能力を設定",
                   CredentialMissing: "APIキーを設定",
+                  ConnectionRecoveryRequired: "接続確認で復旧",
                   RouteMissing: "送信先を確認",
                   GlobalBudgetMissing: "全体予算を設定",
                   ActivityBudgetMissing: "活動予算を設定",

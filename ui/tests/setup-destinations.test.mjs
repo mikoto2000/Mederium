@@ -79,3 +79,24 @@ test("insufficient input room guides the user to the model output setting", () =
   assert.match(html, /モデルの最大出力を変更/);
   assert.doesNotMatch(html, /予算を設定/);
 });
+
+test("connection failure names the connection recovery instead of budget setup", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(PlaySetupPanel, {
+      enabled: true,
+      onNavigate: () => {},
+      issues: [
+        {
+          code: "ConnectionRecoveryRequired",
+          target: "connections",
+          targetId: "p",
+          agentName: "Alice",
+        },
+      ],
+    }),
+  );
+  assert.match(html, /接続先のURL/);
+  assert.match(html, /ポート番号/);
+  assert.match(html, /接続確認で復旧/);
+  assert.doesNotMatch(html, /予算を設定/);
+});
