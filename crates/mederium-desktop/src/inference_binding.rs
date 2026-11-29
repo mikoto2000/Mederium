@@ -9,6 +9,8 @@ use crate::{
     route_policy::{RouteApproval, RouteSnapshot},
     storage::SqliteStore,
 };
+#[cfg(test)]
+pub(crate) use input_count::tests::exact_fixture;
 pub use input_count::{CountedResponsesDraft, PreparedInputCount};
 use mederium_domain::{
     budget::{plan_inference, PlannedReservation, Pricing},

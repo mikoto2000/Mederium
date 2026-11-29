@@ -187,7 +187,7 @@ async fn can_prepare(
     let result = async {
         let request = native_request(store, context, purpose).await?;
         store
-            .prepare_approved_inference(
+            .preflight_inference(
                 &request,
                 &crate::inference_binding::InferenceOwner::Agent {
                     agent_id: context.agent_id.clone(),
@@ -429,7 +429,7 @@ impl SqliteStore {
         let contract = Self::load_validated_model_contract_in(&mut tx, &profile, now).await?;
         Self::connection_hold_revision_in(&mut tx, &contract.contract.profile().connection_id)
             .await?;
-        Self::approved_route_in(
+        let route = Self::approved_route_in(
             &mut tx,
             &contract.contract.profile().connection_id,
             contract.connection_revision,
@@ -449,13 +449,38 @@ impl SqliteStore {
             .iter()
             .find(|a| a.scope == BudgetScope::Activity)
             .ok_or(Error::GateClosed)?;
-        // This is eligibility only. The complete serialized prompt is checked
-        // again by prepare_approved_inference before selection and reservation.
-        let estimate = contract
-            .contract
-            .estimate(0, contract.contract.profile().max_output)?;
-        let ready = match plan_inference(&accounts, &estimate, false) {
-            Ok(_) => true,
+        // Necessary checks only; no HTTP and no reservation capability. Every
+        // real generation still binds its full body and reserves exact costs.
+        let readiness = if contract.contract.requires_input_count() {
+            if !contract.contract.supports_exact_count_at(route.base_url()) {
+                return Err(Error::GateClosed);
+            }
+            let auxiliary = Self::owned_scopes_in(&mut tx, &world, None).await?;
+            for account in &auxiliary {
+                if Self::current_period_in(&mut tx, &account.id)
+                    .await?
+                    .window
+                    .is_some_and(|w| !w.contains(now))
+                {
+                    return Err(Error::StaleBudgetSnapshot);
+                }
+            }
+            mederium_domain::budget::plan_verified_free_request(&auxiliary, false).and_then(|_| {
+                mederium_domain::budget::counted_request_may_fit(
+                    &accounts,
+                    i64::from(contract.contract.profile().max_output),
+                    contract.contract.pricing(),
+                    false,
+                )
+            })
+        } else {
+            let estimate = contract
+                .contract
+                .estimate(0, contract.contract.profile().max_output)?;
+            plan_inference(&accounts, &estimate, false).map(|_| ())
+        };
+        let ready = match readiness {
+            Ok(()) => true,
             Err(Error::GateClosed | Error::BudgetInsufficient) => false,
             Err(error) => return Err(error),
         };
@@ -481,6 +506,23 @@ impl SqliteStore {
 mod tests {
     use crate as mederium_desktop;
     include!("../../tests/support/inference_fixture.rs");
+
+    #[tokio::test]
+    async fn native_counted_budget_checks_necessary_conditions_without_reserving() {
+        let (store, owner, _, _) = crate::inference_binding::exact_fixture().await;
+        let InferenceOwner::ConnectionTest { profile_id, .. } = owner else {
+            panic!("fixture owner")
+        };
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile_id);
+        store.save_agent_dto(agent.clone()).await.unwrap();
+        let before = freeze(&store).await;
+        let budget = store.native_agent_budget(&agent.id, 100).await.unwrap();
+        assert!(budget.ready);
+        assert_eq!(budget.energy, 100);
+        assert_eq!(freeze(&store).await, before);
+        assert!(store.accounting_executions().await.unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn native_energy_and_admission_follow_real_activity_and_global_holds() {

@@ -339,12 +339,12 @@ impl SqliteStore {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate as mederium_desktop;
     include!("../../tests/support/inference_fixture.rs");
 
-    async fn exact_fixture() -> (SqliteStore, InferenceOwner, RouteSnapshot, String) {
+    pub(crate) async fn exact_fixture() -> (SqliteStore, InferenceOwner, RouteSnapshot, String) {
         let (store, world, profile_id, profile, mut setting, _, activity) = binding_fixture().await;
         let mut connection = store
             .catalog()
