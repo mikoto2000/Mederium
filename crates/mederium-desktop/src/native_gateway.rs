@@ -64,6 +64,31 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             .await
             .map_err(Into::into)
     }
+    pub async fn prepare_with_count<A: DispatchPermit, F: DispatchPermit>(
+        &self,
+        request: &Request,
+        owner: &InferenceOwner,
+        admission: &A,
+        flight: &F,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<PreparedInference, GatewayFailure> {
+        if !self
+            .store
+            .request_requires_count(request, owner, (self.now_ms)()?)
+            .await?
+        {
+            return self.prepare(request, owner).await;
+        }
+        let count = self
+            .store
+            .prepare_approved_input_count(request, owner, (self.now_ms)()?)
+            .await?;
+        let counted = self.count_input(count, admission, flight, cancel).await?;
+        self.store
+            .prepare_counted_inference(counted, (self.now_ms)()?)
+            .await
+            .map_err(Into::into)
+    }
     async fn transport(
         &self,
         prepared: &PreparedInference,

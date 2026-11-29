@@ -164,11 +164,38 @@ impl SqliteStore {
         if prior != 0 {
             return Err(Error::AlreadySent);
         }
-        Ok(PreparedInputCount {
+        let prepared = PreparedInputCount {
             prepared: self
                 .prepare_inference_inner(request, owner, route, now_ms, None, true)
                 .await?,
-        })
+        };
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let resolved = check_frozen_facts_in(&mut tx, &prepared.prepared.snapshot, now_ms).await?;
+        let accounts =
+            Self::owned_scopes_in(&mut tx, &resolved.world_id, resolved.agent_id.as_deref())
+                .await?;
+        for account in &accounts {
+            if Self::current_period_in(&mut tx, &account.id)
+                .await?
+                .window
+                .is_some_and(|w| !w.contains(now_ms))
+            {
+                return Err(Error::StaleBudgetSnapshot);
+            }
+        }
+        let contract = ValidatedModelContract::new(
+            &prepared.prepared.snapshot.profile,
+            &prepared.prepared.snapshot.spec,
+            now_ms,
+        )?;
+        mederium_domain::budget::counted_request_may_fit(
+            &accounts,
+            i64::from(request.max_output),
+            contract.pricing(),
+            false,
+        )?;
+        tx.commit().await.map_err(storage)?;
+        Ok(prepared)
     }
     pub(crate) async fn is_input_count_in(
         tx: &mut Transaction<'_, Sqlite>,
@@ -560,6 +587,80 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(store.balance(&activity).await.unwrap(), (10, 2, 1));
+    }
+    struct NoIo;
+    impl crate::network_observation::AddressResolver for NoIo {
+        async fn resolve(
+            &self,
+            _: &str,
+            _: u16,
+        ) -> Result<Vec<std::net::SocketAddr>, crate::network_observation::ObservationFailure>
+        {
+            panic!("no DNS expected");
+        }
+    }
+    impl crate::network_observation::NetworkSource for NoIo {
+        async fn epoch(&self) -> Result<String, crate::network_observation::ObservationFailure> {
+            panic!("no observation expected");
+        }
+        async fn observe(
+            &self,
+            _: &[std::net::SocketAddr],
+            _: Option<u32>,
+        ) -> Result<
+            crate::network_observation::ObservedNetwork,
+            crate::network_observation::ObservationFailure,
+        > {
+            panic!("no observation expected");
+        }
+    }
+    struct Closed;
+    impl crate::dispatch_permit::DispatchPermit for Closed {
+        fn is_current(&self) -> bool {
+            false
+        }
+        fn register_waker(&self, _: &std::task::Waker) {}
+    }
+    #[tokio::test]
+    async fn counted_gateway_closed_admission_never_observes_dns_or_creates_generation() {
+        use crate::{
+            native_gateway::{GatewayFailure, NativeGateway},
+            transport::TransportLimits,
+        };
+        let (store, owner, _, activity) = exact_fixture().await;
+        let clock = || Ok(100);
+        let gateway = NativeGateway::new(
+            &store,
+            &NoIo,
+            &NoIo,
+            &clock,
+            TransportLimits {
+                connect: std::time::Duration::from_secs(1),
+                body_idle: std::time::Duration::from_secs(1),
+                total: std::time::Duration::from_secs(3),
+                max_body: 2048,
+            },
+        );
+        let (_keepalive, cancel) = tokio::sync::watch::channel(false);
+        let request = test_request();
+        assert!(matches!(
+            gateway
+                .prepare_with_count(&request, &owner, &Closed, &Closed, cancel)
+                .await,
+            Err(GatewayFailure::Invalidated)
+        ));
+        assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM native_input_count_receipts")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+        let generation: i64 = sqlx::query_scalar("SELECT count(*) FROM executions WHERE id=?")
+            .bind(&request.execution_id)
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(generation, 0);
     }
     #[tokio::test]
     async fn cancelled_count_cannot_silently_create_another_attempt_for_the_same_generation() {

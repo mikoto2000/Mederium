@@ -422,17 +422,71 @@ impl SqliteStore {
         owner: &InferenceOwner,
         now_ms: i64,
     ) -> Result<PreparedInference, Error> {
+        let (route, _) = self
+            .request_route_and_policy(request, owner, now_ms)
+            .await?;
+        self.prepare_inference(request, owner, &route, now_ms).await
+    }
+    async fn request_route_and_policy(
+        &self,
+        request: &Request,
+        owner: &InferenceOwner,
+        now_ms: i64,
+    ) -> Result<(RouteSnapshot, bool), Error> {
         ConnectionId::parse(&request.execution_id)?;
         let mut tx = self.pool.begin().await.map_err(storage)?;
         clock_guard_in(&mut tx, now_ms).await?;
         let resolved = resolve_owner_in(&mut tx, owner, purpose_name(&request.purpose)).await?;
-        let profile = profile_in(&mut tx, &resolved.profile_id).await?;
-        let connection = connection_in(&mut tx, &profile.connection_id).await?;
+        let loaded =
+            Self::load_validated_model_contract_in(&mut tx, &resolved.profile_id, now_ms).await?;
+        let connection = connection_in(&mut tx, &loaded.contract.profile().connection_id).await?;
         let route = Self::approved_route_in(&mut tx, &connection.id, connection.revision).await?;
+        let counted = loaded.contract.requires_input_count();
         tx.commit().await.map_err(storage)?;
-        // Read the complete binding afresh; neither this seed nor a stale owner
-        // lookup can authorize a reservation or bypass a concurrent edit.
-        self.prepare_inference(request, owner, &route, now_ms).await
+        Ok((route, counted))
+    }
+    pub async fn request_requires_count(
+        &self,
+        request: &Request,
+        owner: &InferenceOwner,
+        now_ms: i64,
+    ) -> Result<bool, Error> {
+        Ok(self
+            .request_route_and_policy(request, owner, now_ms)
+            .await?
+            .1)
+    }
+    pub async fn prepare_approved_input_count(
+        &self,
+        request: &Request,
+        owner: &InferenceOwner,
+        now_ms: i64,
+    ) -> Result<PreparedInputCount, Error> {
+        let (route, counted) = self
+            .request_route_and_policy(request, owner, now_ms)
+            .await?;
+        if !counted {
+            return Err(Error::GateClosed);
+        }
+        self.prepare_input_count(request, owner, &route, now_ms)
+            .await
+    }
+    /// Necessary local checks only. A successful result never reserves or sends.
+    pub async fn preflight_inference(
+        &self,
+        request: &Request,
+        owner: &InferenceOwner,
+        now_ms: i64,
+    ) -> Result<(), Error> {
+        if self.request_requires_count(request, owner, now_ms).await? {
+            self.prepare_approved_input_count(request, owner, now_ms)
+                .await
+                .map(|_| ())
+        } else {
+            self.prepare_approved_inference(request, owner, now_ms)
+                .await
+                .map(|_| ())
+        }
     }
     pub async fn prepare_inference(
         &self,
