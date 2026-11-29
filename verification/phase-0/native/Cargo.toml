@@ -15,3 +15,7 @@ sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-toki
 [target.'cfg(windows)'.dependencies]
 keyring-core = "=1.1.0"
 windows-native-keyring-store = "=1.1.0"
+
+# Keep the isolated probe independent even inside a nested Git worktree.
+[workspace]
+resolver = "2"
