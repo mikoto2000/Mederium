@@ -37,3 +37,9 @@ release（通常のdebug assertions無効）ではrootを上書きせず、従�
 - セキュリティ自己レビュー: root決定前のDB/WebView作成なし、既存へのfallbackなし、IDにパス区切りや任意パスを許さない。権限追加/再送/会計/記憶規則の変更なし。依頼範囲での阻害指摘なし。
 
 既存DB/db-wal/db-shmのSHA-256とPhase 3のHEAD/clean状態/manifest hashを前後比較する。実結果とPR/merge SHA/後片付けは `.workflow-state/dev-storage/state.md` に保存する。新規開発データは保全し、元データと区別する。
+
+## mainの開発サーバー監視範囲
+
+PR #10マージ後のmain実起動で、ウィンドウ/分離DB生成は成功したがHTTP配信がタイムアウトした。Viteが `.workflow-state/product-target` 内のTauri生成HTMLでpage reloadを発生させることを観測。Viteキャッシュの退避・再生成だけでは解消しなかった。
+
+一時設定で `.worktrees` / `.workflow-state` / `target` を監視対象から外し、依存探索の入口を製品の `index.html` に限定するとHTTP 200に回復したため、同設定を後続修正として採用する。別worktree・ビルド生成物を製品frontendの入力にしない。Rustのソース変更監視はTauri CLIが継続する。キャッシュの退避先は作業記録に保持し、既存DB/Phase 3/リリース保存先には触れない。
