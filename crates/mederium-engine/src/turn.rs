@@ -182,6 +182,31 @@ impl TurnMachine {
         );
         Ok(())
     }
+    /// Re-read shared financial availability after all decisions, before drawing.
+    /// This cannot alter a decision or revive an already arbitrated lottery.
+    pub fn refresh_candidate_budget(
+        &mut self,
+        id: &str,
+        energy: u8,
+        can_speak: bool,
+    ) -> Result<(), Error> {
+        if self.stage != Stage::Evaluating || self.evaluations.len() != self.selected.len() {
+            return Err(Error::Conflict);
+        }
+        if energy > 100 {
+            return Err(Error::InvalidInput);
+        }
+        let initial = self
+            .snapshot
+            .agents
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or(Error::InvalidInput)?;
+        let evaluation = self.evaluations.get_mut(id).ok_or(Error::Conflict)?;
+        evaluation.energy = energy;
+        evaluation.can_speak = initial.can_speak && can_speak;
+        Ok(())
+    }
     fn candidates(&self) -> Result<Vec<Candidate>, Error> {
         if self.evaluations.len() != self.selected.len() {
             return Err(Error::Conflict);
@@ -202,6 +227,24 @@ impl TurnMachine {
     }
     pub fn total_weight(&self) -> Result<u64, Error> {
         turn::total_weight(&self.candidates()?)
+    }
+    /// Native preparation may count each viable immutable input before drawing.
+    /// This does not choose a winner, consume randomness or publish anything.
+    pub fn prospective_utterances(&self) -> Result<Vec<AgentContext>, Error> {
+        if self.stage != Stage::Evaluating {
+            return Err(Error::Conflict);
+        }
+        let mut contexts = Vec::new();
+        for candidate in self.candidates()? {
+            if turn::candidate_weight(&candidate)? == 0 {
+                continue;
+            }
+            let evaluation = &self.evaluations[&candidate.agent_id];
+            let mut context = self.context(&candidate.agent_id, evaluation.decision.clone())?;
+            context.energy = evaluation.energy;
+            contexts.push(context);
+        }
+        Ok(contexts)
     }
     pub fn arbitrate(&mut self, draw: u64) -> Result<(), Error> {
         if self.stage != Stage::Evaluating {
@@ -249,10 +292,11 @@ impl TurnMachine {
         if self.stage != Stage::Generating {
             return Err(Error::Conflict);
         }
-        self.utterance = result
-            .ok()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty() && s.len() <= 16384 && s.chars().count() <= 4000);
+        self.utterance = result.ok().and_then(|s| {
+            mederium_domain::turn::validated_utterance(&s)
+                .map(str::to_owned)
+                .ok()
+        });
         self.outcome = Some(if self.utterance.is_some() {
             Outcome::Spoken
         } else {

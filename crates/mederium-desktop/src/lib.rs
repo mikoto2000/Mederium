@@ -1,19 +1,65 @@
 //! Native storage, credentials, transport and composition.
 #[cfg(feature = "app-shell")]
 mod application;
+mod budget_activity;
+pub mod budget_amounts;
+pub mod budget_calendar;
+pub mod budget_calendar_storage;
+mod budget_debt;
+pub mod budget_definitions;
+pub mod budget_management;
+pub mod budget_overview;
+pub mod budget_periods;
+pub mod budget_timezone;
 pub mod catalog;
+pub mod connection_holds;
+#[cfg(all(test, windows))]
+mod counted_tls_tests;
+pub mod credential_commands;
+#[cfg(any(feature = "app-shell", test))]
+mod credential_input;
+mod credential_lease;
 pub mod credentials;
 #[cfg(feature = "app-shell")]
 mod development_storage;
+pub mod dispatch_permit;
 pub mod driver;
+pub mod inference_binding;
+pub mod inference_evidence;
+pub mod inference_mode;
+pub mod input_token_count;
 pub mod management;
+pub mod model_contract;
+pub mod model_contract_storage;
+pub mod native_gateway;
+pub mod network_observation;
+#[cfg(windows)]
+pub mod network_watch;
 #[cfg(windows)]
 pub mod power;
 pub mod process_lock;
+mod purpose_contract;
+pub mod reconciliation;
+pub mod response_contract;
+pub mod responses_payload;
+pub mod route_consents;
+pub mod route_policy;
 pub mod runtime;
 pub mod storage;
+pub mod transport;
+pub mod transport_evidence;
 pub mod turns;
+#[cfg(any(feature = "app-shell", test))]
+mod webview_security;
+#[cfg(all(windows, feature = "app-shell", feature = "secret-boundary-proof"))]
+pub use application::configure_secret_verification_webview;
+#[cfg(all(windows, feature = "app-shell", feature = "playable-proof"))]
+pub use application::configure_secret_verification_webview as configure_recording_verification_webview;
 #[cfg(all(test, feature = "app-shell"))]
 mod worktree_identity;
 #[cfg(feature = "app-shell")]
 pub use application::run;
+#[cfg(all(feature = "app-shell", feature = "playable-proof"))]
+pub use application::{recording_verification_builder, recording_verification_context};
+#[cfg(all(feature = "app-shell", feature = "secret-boundary-proof"))]
+pub use application::{secret_verification_builder, secret_verification_context};

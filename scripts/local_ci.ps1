@@ -1,0 +1,83 @@
+[CmdletBinding()]
+param(
+    [string]$TargetDirectory,
+    [string]$ReportDirectory
+)
+
+# Local equivalent of Product Foundation + Documentation, with Clippy added.
+# Only named local fixtures use --ignored; no manual sleep or real provider request.
+$ErrorActionPreference = 'Stop'
+$repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+if (-not $TargetDirectory) { $TargetDirectory = Join-Path $repositoryRoot '.workflow-state/product-target' }
+if (-not $ReportDirectory) { $ReportDirectory = Join-Path $repositoryRoot '.workflow-state/local-ci' }
+$TargetDirectory = [IO.Path]::GetFullPath($TargetDirectory)
+$ReportDirectory = [IO.Path]::GetFullPath($ReportDirectory)
+$previousTarget = $env:CARGO_TARGET_DIR
+$previousIncremental = $env:CARGO_INCREMENTAL
+$results = [Collections.Generic.List[object]]::new()
+
+function Invoke-CiStep {
+    param([string]$Name, [string]$Command, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
+    $logPath = Join-Path $ReportDirectory "$Name.log"
+    Write-Host "RUN $Name"
+    $started = [DateTimeOffset]::UtcNow
+    & $Command @Arguments *> $logPath
+    $code = $LASTEXITCODE
+    $results.Add([pscustomobject]@{
+        name = $Name; exitCode = $code
+        seconds = ([DateTimeOffset]::UtcNow - $started).TotalSeconds
+        log = $logPath
+    })
+    if ($code -ne 0) { throw "$Name failed (exit $code). Log: $logPath" }
+    Write-Host "PASS $Name"
+}
+
+Push-Location $repositoryRoot
+try {
+    $headSha = & git rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot read Git HEAD.' }
+    $changes = & git status --porcelain
+    if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Commit the intended changes before running local CI.' }
+    New-Item -ItemType Directory -Force -Path $ReportDirectory | Out-Null
+    [pscustomobject]@{ head = $headSha; passed = $false; steps = @() } |
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $ReportDirectory 'summary.json') -Encoding utf8
+    $env:CARGO_TARGET_DIR = $TargetDirectory
+    $env:CARGO_INCREMENTAL = '0'
+    Invoke-CiStep 'rust-format' 'cargo' @('+1.99.1','fmt','--all','--','--check')
+    Invoke-CiStep 'product-tests' 'cargo' @('+1.99.1','test','--workspace','--locked')
+    Invoke-CiStep 'frontend-install' 'npm' @('ci','--ignore-scripts','--registry','https://registry.npmjs.org')
+    Invoke-CiStep 'frontend-tests' 'npm' @('test')
+    Invoke-CiStep 'frontend-format' 'npm' @('run','format:check')
+    Invoke-CiStep 'frontend-build' 'npm' @('run','build')
+    Invoke-CiStep 'campaign-fixture-tests' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--bin','mederium-playable-proof','--features','desktop-shell,custom-protocol,playable-proof','--locked')
+    Invoke-CiStep 'counted-proof-contracts' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--bin','mederium-counted-proof','--features','desktop-shell,custom-protocol,secret-boundary-proof','--locked')
+    Invoke-CiStep 'counted-proof-build' 'cargo' @('+1.99.1','build','-p','mederium-desktop','--bin','mederium-counted-proof','--features','desktop-shell,custom-protocol,secret-boundary-proof','--locked')
+    Invoke-CiStep 'tauri-registry' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','--features','desktop-shell,custom-protocol,tauri/test','--locked')
+    Invoke-CiStep 'tauri-production-build' 'cargo' @('+1.99.1','build','-p','mederium-desktop','--features','desktop-shell,custom-protocol','--locked')
+    Invoke-CiStep 'clippy' 'cargo' @('+1.99.1','clippy','--workspace','--all-targets','--features','mederium-desktop/desktop-shell,mederium-desktop/custom-protocol,mederium-desktop/secret-boundary-proof,mederium-desktop/playable-proof,tauri/test','--locked','--','-D','warnings')
+    Invoke-CiStep 'product-boundaries' 'python' @('scripts/check_product.py')
+    Invoke-CiStep 'tauri-startup-contracts' 'python' @('scripts/test_tauri_startup.py')
+    Invoke-CiStep 'local-counted-tls' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','counted_tls_tests','--locked','--','--ignored')
+    Invoke-CiStep 'local-native-turns' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','windows_native_','--locked','--','--ignored')
+    Invoke-CiStep 'documents' 'python' @('scripts/check_docs.py')
+    Invoke-CiStep 'head-whitespace' 'git' @('show','--format=','--check','HEAD')
+    Invoke-CiStep 'supplemental-safety' 'python' @('-m','unittest','discover','-s','verification/phase-0/supplemental','-v')
+    Invoke-CiStep 'pure-safety-models' 'python' @('-m','unittest','discover','-s','verification/phase-0/logic','-v')
+    Invoke-CiStep 'isolated-ui-install' 'npm' @('ci','--ignore-scripts','--prefix','verification/phase-0/ui-contract','--registry','https://registry.npmjs.org')
+    Invoke-CiStep 'isolated-ui-tests' 'npm' @('test','--prefix','verification/phase-0/ui-contract')
+    Invoke-CiStep 'isolated-boundaries' 'cargo' @('+1.99.1','test','--manifest-path','verification/phase-0/boundaries/Cargo.toml','--locked')
+    Invoke-CiStep 'isolated-native' 'cargo' @('+1.99.1','test','--manifest-path','verification/phase-0/native/Cargo.toml','--locked')
+    Invoke-CiStep 'isolated-tauri-build' 'cargo' @('+1.99.1','build','--manifest-path','verification/phase-0/tauri-security/Cargo.toml','--locked')
+    $finalSha = & git rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or $finalSha -ne $headSha) { throw 'HEAD changed during CI.' }
+    $changes = & git status --porcelain
+    if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Tracked/untracked changes appeared during CI.' }
+    [pscustomobject]@{ head = $headSha; passed = $true; steps = $results.ToArray() } |
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $ReportDirectory 'summary.json') -Encoding utf8
+    Write-Host "PASS local CI: $headSha"
+}
+finally {
+    $env:CARGO_TARGET_DIR = $previousTarget
+    $env:CARGO_INCREMENTAL = $previousIncremental
+    Pop-Location
+}

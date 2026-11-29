@@ -2,13 +2,15 @@
 
 調査日: 2026-11-29。設計対象の基点は最新取得済み main `253739c`。Phase 3の参照先は別worktreeのclean HEAD `329e365`、[draft PR #7](https://github.com/mikoto2000/Mederium/pull/7)。後者は未マージの参考実装であり、本PRへ取り込まない。以後の変更は実装開始時に再調査する。
 
+2026-11-29後続更新: native計数/生成のbinding・候補準備・見積り/承認/復旧と最新最小観察UIを[PR #7](https://github.com/mikoto2000/Mederium/pull/7)へ実装し、[公式計数/生成の限定実機試験](../verification/phase-3/COUNTED_PROVIDER_TRIAL.md)も精算/キー削除まで合格した。自己管理LLMの製品10推論とは別の証跡である。[実行記録](../verification/phase-3/RUN_RESULTS.md)と同PRの対象SHAで最終CI/レビュー/マージを追跡する。通常DTOから元気と個別の処理段階を除き、中央モーダル/円形封筒を反映。以下の329e365比較表は履歴であり、現在の未実装一覧とは区別する。Phase 4は未開始。
+
 ## 完了状況
 
 | Phase | 証拠 | 判定と残件 |
 |---|---|---|
 | 1 | main、PR #5、verification/phase-1/RUN_RESULTS.md | 製品基盤はマージ済み。対象OS/安全gateの制限は継続 |
 | 2 | main `253739c`、[PR #6](https://github.com/mikoto2000/Mederium/pull/6)、verification/phase-2/RUN_RESULTS.md | Windows x64の固定mock観察をマージ済み。実LLM/記憶Alphaの完成を意味しない |
-| 3 | PR #7、`329e365` のRUN_RESULTS/LIMITATIONS/TEST_LIST | 作業中。3方式の製品統合・最終回帰/レビュー/マージ未完。過去の限定実LLM許可を本依頼へ流用しない |
+| 3 | PR #7、最新RUN_RESULTS/LIMITATIONS/TEST_LIST、COUNTED_PROVIDER_RESULT | 3方式の製品統合と限定実接続検証を実施。最終SHAのCI/レビュー/マージはPRを参照。過去の限定許可を再利用しない |
 | 4 | mainにmemory head/jobの製品実装なし、PR #7もPhase 4未開始と明記 | 未開始。隔離probeの要約試験を製品実装と扱わない |
 
 依頼名の「Phase 4 完了後」は改訂の適用目標であり、現状の完了証明ではない。設計とモックは今作成できる。Phase 4.5の製品実装は先行Phase完了・採否・別依頼を条件とする。

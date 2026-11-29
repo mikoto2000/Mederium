@@ -1,4 +1,9 @@
-use crate::{catalog::*, storage::SqliteStore};
+use crate::{
+    budget_management::{ActivityBudgetDto, BudgetGrantDto, GlobalBudgetDto},
+    budget_timezone::BudgetTimezoneDto,
+    catalog::*,
+    storage::SqliteStore,
+};
 use mederium_domain::{configuration::AgentId, Error};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -23,6 +28,11 @@ fn decode(v: &str) -> Result<Change, Error> {
     deny_unknown_fields
 )]
 pub enum Change {
+    BudgetTimezone(BudgetTimezoneDto),
+    ActivityBudget(ActivityBudgetDto),
+    ConnectionTestBudget(ActivityBudgetDto),
+    BudgetGrant(BudgetGrantDto),
+    GlobalBudget(GlobalBudgetDto),
     World(WorldDto),
     Place(PlaceDto),
     Agent(AgentDto),
@@ -45,6 +55,13 @@ pub enum Change {
 impl Change {
     fn normalize(self) -> Result<Self, Error> {
         Ok(match self {
+            Self::BudgetTimezone(v) => Self::BudgetTimezone(v.normalize()?),
+            Self::ActivityBudget(v) => Self::ActivityBudget(v.normalize()?),
+            Self::ConnectionTestBudget(v) => {
+                Self::ConnectionTestBudget(v.normalize_connection_test()?)
+            }
+            Self::BudgetGrant(v) => Self::BudgetGrant(v.normalize()?),
+            Self::GlobalBudget(v) => Self::GlobalBudget(v.normalize()?),
             Self::World(v) => Self::World(normalize_world(v)?),
             Self::Place(v) => Self::Place(normalize_place(v)?),
             Self::Agent(v) => Self::Agent(normalize_agent(v)?),
@@ -91,6 +108,11 @@ impl Change {
     }
     fn record(&self) -> Result<Value, Error> {
         match self {
+            Self::BudgetTimezone(v) => serde_json::to_value(v),
+            Self::ActivityBudget(v) => serde_json::to_value(v),
+            Self::ConnectionTestBudget(v) => serde_json::to_value(v),
+            Self::BudgetGrant(v) => serde_json::to_value(v),
+            Self::GlobalBudget(v) => serde_json::to_value(v),
             Self::World(v) => serde_json::to_value(v),
             Self::Place(v) => serde_json::to_value(v),
             Self::Agent(v) => serde_json::to_value(v),
@@ -124,6 +146,11 @@ impl Change {
         let record = self.record()?;
         let id = record["id"].as_str().ok_or(Error::InvalidInput)?;
         Ok(match self {
+            Self::BudgetTimezone(_) => format!("budget-timezone:{id}"),
+            Self::ActivityBudget(_) => format!("activity-budget:{id}"),
+            Self::ConnectionTestBudget(_) => format!("connection-test-budget:{id}"),
+            Self::BudgetGrant(_) => format!("activity-grant:{id}"),
+            Self::GlobalBudget(_) => format!("global-budget:{id}"),
             Self::Member { .. } => format!("membership:{id}"),
             Self::Theme { .. } => format!("theme:{command}"),
             Self::GrantMock { .. } => format!("mock-budget:{id}"),
@@ -133,6 +160,11 @@ impl Change {
     fn with_revision(&self, revision: i64) -> Self {
         let mut copy = self.clone();
         match &mut copy {
+            Self::BudgetTimezone(v) => v.revision = revision,
+            Self::ActivityBudget(v) => v.revision = revision,
+            Self::ConnectionTestBudget(v) => v.revision = revision,
+            Self::BudgetGrant(v) => v.revision = revision,
+            Self::GlobalBudget(v) => v.revision = revision,
             Self::World(v) => v.revision = revision,
             Self::Place(v) => v.revision = revision,
             Self::Agent(v) => v.revision = revision,
@@ -150,6 +182,42 @@ impl Change {
     }
     async fn initial(&self, tx: &mut Transaction<'_, Sqlite>) -> Result<(i64, String), Error> {
         match self {
+            Self::BudgetTimezone(_) => {
+                return match SqliteStore::budget_timezone_in(tx).await? {
+                    Some(value) => Ok((value.revision, encode(&Self::BudgetTimezone(value))?)),
+                    None => Ok((0, "null".into())),
+                };
+            }
+            Self::ActivityBudget(v) => {
+                return match SqliteStore::activity_budget_in(tx, &v.id).await? {
+                    Some(current) => {
+                        Ok((current.revision, encode(&Self::ActivityBudget(current))?))
+                    }
+                    None => Ok((0, "null".into())),
+                };
+            }
+            Self::ConnectionTestBudget(v) => {
+                return match SqliteStore::connection_test_budget_in(tx, &v.id).await? {
+                    Some(current) => Ok((
+                        current.revision,
+                        encode(&Self::ConnectionTestBudget(current))?,
+                    )),
+                    None => Ok((0, "null".into())),
+                };
+            }
+            Self::BudgetGrant(v) => {
+                let mut initial = v.clone();
+                initial.amount = "0".into();
+                initial.revision = 0;
+                return Ok((0, encode(&Self::BudgetGrant(initial))?));
+            }
+            Self::GlobalBudget(v) => {
+                let current = SqliteStore::global_budget_in(tx, &v.id).await?;
+                return match current {
+                    Some(current) => Ok((current.revision, encode(&Self::GlobalBudget(current))?)),
+                    None => Ok((0, "null".into())),
+                };
+            }
             Self::Member { agent_id, .. } => {
                 let current: Option<(bool, i64)> =
                     sqlx::query_as("SELECT present,revision FROM memberships WHERE agent_id=?")
@@ -211,8 +279,18 @@ impl Change {
         tx: &mut Transaction<'_, Sqlite>,
         command: &str,
         next: i64,
+        utc_ms: Option<i64>,
     ) -> Result<(), Error> {
         match self {
+            Self::BudgetTimezone(v) => SqliteStore::apply_budget_timezone_in(tx, v, next).await,
+            Self::ActivityBudget(v) => {
+                SqliteStore::apply_activity_budget_in(tx, v, next, utc_ms).await
+            }
+            Self::ConnectionTestBudget(v) => {
+                SqliteStore::apply_connection_test_budget_in(tx, v, next, utc_ms).await
+            }
+            Self::BudgetGrant(v) => SqliteStore::apply_activity_grant_in(tx, v).await,
+            Self::GlobalBudget(v) => SqliteStore::apply_global_budget_in(tx, v, next, utc_ms).await,
             Self::Member {
                 agent_id,
                 present,
@@ -238,21 +316,7 @@ impl Change {
                 .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
-                let grant: i64 =
-                    sqlx::query_scalar("SELECT grant_total FROM budget_accounts WHERE id=?")
-                        .bind(&account)
-                        .fetch_one(&mut **tx)
-                        .await
-                        .map_err(storage)?;
-                let updated = grant.checked_add(*amount).ok_or(Error::Overflow)?;
-                sqlx::query(
-                    "UPDATE budget_accounts SET grant_total=?,revision=revision+1 WHERE id=?",
-                )
-                .bind(updated)
-                .bind(account)
-                .execute(&mut **tx)
-                .await
-                .map_err(storage)?;
+                SqliteStore::grant_budget_in(tx, &account, *amount).await?;
                 Ok(())
             }
             _ => {
@@ -368,6 +432,9 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)
     }
     pub async fn apply_management_boundary(&self) -> Result<(), Error> {
+        self.apply_management_boundary_at(None).await
+    }
+    pub async fn apply_management_boundary_at(&self, utc_ms: Option<i64>) -> Result<(), Error> {
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -403,7 +470,7 @@ impl SqliteStore {
                     .await
                     .map_err(storage)?;
                 let change = decode(&payload)?;
-                match change.apply(&mut tx, &id, next).await {
+                match change.apply(&mut tx, &id, next, utc_ms).await {
                     Ok(()) => {
                         sqlx::query("UPDATE management_targets SET applied_revision=?,applied_payload=? WHERE target=?")
                             .bind(next).bind(encode(&change.with_revision(next))?).bind(&target).execute(&mut *tx).await.map_err(storage)?;

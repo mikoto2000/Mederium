@@ -10,6 +10,19 @@ import type {
   ControlAction,
   SimulationSnapshot,
   Membership,
+  GlobalBudget,
+  ActivityBudget,
+  BudgetGrant,
+  BudgetTimezone,
+  RouteReview,
+  PlaintextConsent,
+  ModelContractSetting,
+  ConnectionTestReview,
+  ConnectionTestReceipt,
+  CredentialTarget,
+  CredentialReceipt,
+  ReconciliationInput,
+  AccountingExecution,
 } from "../application.js";
 
 type TargetVersion = {
@@ -23,6 +36,61 @@ type NativeSnapshot = Snapshot &
 
 /** Only this adapter knows Tauri. No HTTP, filesystem or secret read bridge. */
 export class TauriPlatformAdapter implements ApplicationService {
+  accountingExecution(executionId: string) {
+    return this.call<AccountingExecution | null>("accounting_execution", {
+      executionId,
+    });
+  }
+  reconcileExecution(value: ReconciliationInput) {
+    return this.call<void>("reconcile_execution", {
+      commandId: crypto.randomUUID(),
+      value,
+    });
+  }
+  reviewConnectionTest(
+    worldId: string,
+    profileId: string,
+    approveCounting = false,
+  ) {
+    return this.call<ConnectionTestReview>("review_connection_test", {
+      worldId,
+      profileId,
+      ...(approveCounting ? { countingCommandId: crypto.randomUUID() } : {}),
+    });
+  }
+  approveConnectionTest(reviewId: string) {
+    return this.call<ConnectionTestReceipt>("approve_connection_test", {
+      commandId: crypto.randomUUID(),
+      reviewId,
+    });
+  }
+  cancelConnectionTest() {
+    return this.call<void>("cancel_connection_test");
+  }
+  saveModelContract(value: ModelContractSetting) {
+    return this.call<void>("save_model_contract", {
+      commandId: crypto.randomUUID(),
+      value,
+    });
+  }
+  reviewConnectionRoute(
+    connectionId: string,
+    connectionRevision: number,
+    selectedInterface: number | null,
+  ) {
+    return this.call<RouteReview>("review_connection_route", {
+      connectionId,
+      connectionRevision,
+      interface: selectedInterface,
+    });
+  }
+  approveConnectionRoute(reviewId: string, plaintext: PlaintextConsent) {
+    return this.call<void>("approve_connection_route", {
+      commandId: crypto.randomUUID(),
+      reviewId,
+      plaintext,
+    });
+  }
   private sequence = 0;
   private targets = new Map<string, TargetVersion>();
   private memberRevisions = new Map<string, number>();
@@ -58,6 +126,42 @@ export class TauriPlatformAdapter implements ApplicationService {
   saveWorld(value: World) {
     return this.save("save_world", `world:${value.id}`, value);
   }
+  saveGlobalBudget(value: GlobalBudget) {
+    return this.save("save_global_budget", `global-budget:${value.id}`, value);
+  }
+  saveBudgetTimezone(value: BudgetTimezone) {
+    return this.save(
+      "save_budget_timezone",
+      `budget-timezone:${value.id}`,
+      value,
+    );
+  }
+  confirmBudgetClock(expectedRevision: number, approvedUtcMs: number) {
+    return this.call<void>("confirm_budget_clock", {
+      commandId: crypto.randomUUID(),
+      expectedRevision,
+      approvedUtcMs,
+    });
+  }
+  saveActivityBudget(value: ActivityBudget) {
+    return this.save(
+      "save_activity_budget",
+      `activity-budget:${value.id}`,
+      value,
+    );
+  }
+  saveConnectionTestBudget(value: ActivityBudget) {
+    return this.save(
+      "save_connection_test_budget",
+      `connection-test-budget:${value.id}`,
+      value,
+    );
+  }
+  grantActivityBudget(value: BudgetGrant) {
+    const target = `activity-grant:${value.id}`;
+    const revision = this.targets.get(target)?.preview?.value.revision ?? 0;
+    return this.save("grant_activity_budget", target, { ...value, revision });
+  }
   savePlace(value: Place) {
     return this.save("save_place", `place:${value.id}`, value);
   }
@@ -74,6 +178,13 @@ export class TauriPlatformAdapter implements ApplicationService {
     return this.call<void>("simulation_control", {
       commandId: crypto.randomUUID(),
       action,
+    });
+  }
+  setInferenceMode(mode: "Mock" | "Native", expectedRevision: number) {
+    return this.call<void>("set_inference_mode", {
+      commandId: crypto.randomUUID(),
+      expectedRevision,
+      mode,
     });
   }
   setMember(agentId: string, present: boolean) {
@@ -107,10 +218,28 @@ export class TauriPlatformAdapter implements ApplicationService {
       ...this.versions(target, revision),
     });
   }
-  setCredential(connectionId: string, secret: string) {
-    return this.call<void>("set_credential", { connectionId, secret });
+  private async writeCredential(
+    command: "set_credential" | "delete_credential",
+    target: CredentialTarget,
+    secret?: string,
+  ) {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        ...target,
+        commandId: crypto.randomUUID(),
+        ...(secret === undefined ? {} : { secret }),
+      }),
+    );
+    try {
+      return await this.call<CredentialReceipt>(command, bytes);
+    } finally {
+      bytes.fill(0);
+    }
   }
-  deleteCredential(connectionId: string) {
-    return this.call<void>("delete_credential", { connectionId });
+  setCredential(target: CredentialTarget, secret: string) {
+    return this.writeCredential("set_credential", target, secret);
+  }
+  deleteCredential(target: CredentialTarget) {
+    return this.writeCredential("delete_credential", target);
   }
 }

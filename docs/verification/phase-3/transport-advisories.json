@@ -1,0 +1,7 @@
+{
+  "source": "https://api.osv.dev/v1/querybatch",
+  "date": "2026-11-29",
+  "scope": "Reqwest and added TLS lock packages; public package metadata only",
+  "packages": 46,
+  "findings": []
+}

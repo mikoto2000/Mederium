@@ -4,6 +4,17 @@ use zeroize::Zeroizing;
 /// Set/delete only. No Serialize, Debug, return-secret or plaintext fallback.
 pub struct CredentialVault;
 impl CredentialVault {
+    pub(crate) fn read_for_dispatch(
+        &self,
+        connection: &str,
+        generation: i64,
+    ) -> Result<Zeroizing<String>, Error> {
+        ConnectionId::parse(connection)?;
+        if generation <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        native_read(connection, generation)
+    }
     pub fn set(
         &self,
         connection: &str,
@@ -38,8 +49,9 @@ fn os_result<T>(result: keyring_core::Result<T>) -> Result<T, Error> {
 
 #[cfg(windows)]
 fn entry(connection: &str, revision: i64) -> Result<keyring_core::Entry, Error> {
-    // A revision binds a key to one exact normalized URL/auth configuration.
-    // The application actor serializes entry operations, including delete.
+    // The slot identifies one OS entry. Credential-operation metadata binds
+    // its generation to a connection configuration revision. The credential
+    // service and application actor serialize entry operations, including delete.
     let target = format!("Mederium.Desktop.{connection}.{revision}");
     let modifiers =
         std::collections::HashMap::from([("target", target.as_str()), ("persistence", "Local")]);
@@ -52,12 +64,23 @@ fn entry(connection: &str, revision: i64) -> Result<keyring_core::Entry, Error> 
     ))
 }
 #[cfg(windows)]
+fn native_read(connection: &str, generation: i64) -> Result<Zeroizing<String>, Error> {
+    os_result(entry(connection, generation)?.get_password()).map(Zeroizing::new)
+}
+#[cfg(not(windows))]
+fn native_read(_: &str, _: i64) -> Result<Zeroizing<String>, Error> {
+    Err(Error::CredentialUnavailable)
+}
+#[cfg(windows)]
 fn native_set(connection: &str, revision: i64, secret: &str) -> Result<(), Error> {
     os_result(entry(connection, revision)?.set_password(secret))
 }
 #[cfg(windows)]
 fn native_delete(connection: &str, revision: i64) -> Result<(), Error> {
-    os_result(entry(connection, revision)?.delete_credential())
+    match entry(connection, revision)?.delete_credential() {
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+        Err(_) => Err(Error::CredentialUnavailable),
+    }
 }
 #[cfg(not(windows))]
 fn native_set(_: &str, _: i64, _: &str) -> Result<(), Error> {

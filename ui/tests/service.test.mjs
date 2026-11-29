@@ -3,6 +3,30 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../../.test-build/App.js";
+test("native connection operation reports its exclusive wait and disables editing", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(App, {
+      service: {},
+      initialSnapshot: {
+        catalog: {
+          world: null,
+          place: null,
+          agents: [],
+          connections: [],
+          profiles: [],
+        },
+        lifecycle: "Stopped",
+        runIntent: false,
+        connectionOperationActive: true,
+        realInferenceEnabled: false,
+        credentialStorageEnabled: false,
+        automaticRunEnabled: false,
+      },
+    }),
+  );
+  assert.match(html, /接続確認中/);
+  assert.match(html, /disabled=""/);
+});
 
 test("foundation UI identifies disabled real inference and offers sample setup", () => {
   const snapshot = {

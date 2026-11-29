@@ -1,0 +1,151 @@
+# Phase 3 セキュリティ自己レビュー
+
+## 公開前の最終判定（2026-11-29）
+
+Windows x64のG1 release Wry/OS保管、G2所有windowの4実sleepケース、G3 native TLS/経路/会計と自己管理10推論に加え、公式Responses固定snapshotの[限定試験](COUNTED_PROVIDER_TRIAL.md)が全5口座精算・保留0・キー削除まで合格した。計数付き公開gateをこの根拠で有効化する。G4の記憶統合、G5のportable形式全行列、G6の全OS/配布の達成へ一般化しない。全モデル/全課金成分の保証ではない。
+
+別名の更新が計数根拠へ混入しないよう日付付き固定snapshot形式をnative contractで要求し、[公式の版固定方針](https://developers.openai.com/api/reference/overview)と個別の能力/料金資料・期限を併用する。日付形式を能力証明へ置換せず、提供元名から能力一覧を推測しない。通常AgentViewは元気と人格別処理段階をSerializeしない。公開会話と復旧会計metadataは維持する。
+
+既知費用の追記精算と未知成分の保留、同一ID再送禁止、単一claim、本人情報境界、guard、元予約period、lifecycle/network失効、キーset-only/echo抑止は維持。適用済みmigration1〜29を変更せず、新規依存/IPC/migrationなし。最終clean HEADの全25ローカルCIとレビュー状態はPR #7へ記録し、通常マージ後に回帰確認する。以下の未完記述は各時点の作業履歴である。
+
+18:05追加診断の追記: 未対応usageの分類を確認したが原応答は保存せず、金額Unknown/キー削除を保持した。公式schemaのcache_write_tokens=0を許容する修正はResponses parserだけに限定する。cache fieldをRawValueで保持して整数0だけを確認し、明示null/小数/負数/正数を無料とみなさない。保持期間別内訳は既知2field・両方0のみ（内訳省略/null可）、重複/未知fieldを拒否する。未知のfieldを汎用的に除去する処理や非ゼロcache writeの推測料金は追加しない。API許可2通信は使い切り、追加送信なし。既存の会計事実を書き換えない。新しい依存/IPC/migrationなし。
+
+最新追記（2026-11-29）: [限定提供元試験](COUNTED_PROVIDER_TRIAL.md)で計数/生成は受信したが、料金の対応外条件を検出してUnknownを保持した。合格/製品gate解放は行わない。専用OSキー削除確認済み、送信済みIDの再送なし。後続修正は4個の固定boolean分類だけをnative会計証跡へ追加し、提供元の任意キー/値、原応答、認証情報を保存/返却しない。credential echoを消した後も分類だけは維持する。古い証跡に分類がなくても元の会計事実が全一致する場合だけ同一revisionを受理し、旧行は変更しない。明示nullのservice tierは標準料金として扱わない。依存/migration/IPC追加なし。未確認料金を0や既知額へ変更する経路は追加していない。
+
+実LLM・利用者キーの製品操作・Paid送信は未解放。Phase 2のWindows x64固定mock連続運転だけを引き継ぐ。G1/G3の完成や外部レビュー承認を主張しない。通常テストはFake/一時SQLite/IANA変換/loopbackの架空HTTPを使い、旧LAN試験の許可・期限・残回数を再利用しない。実OS dummyは新規UUIDの自分のentryだけを別途検証し、通常testへ含めない。
+
+## 予算の純粋計算
+
+HTTPはDispatchPermitを必須にし、native通知で同期失効するepochとwake登録をfuture pollごとに検査する。再activateで旧tokenを復活させず、終了/取消でwakerを解除する。Windows変更callbackはOS rowを解放/参照せず、登録全成功後だけ有効にする。取消をcallback内/依存lock保持中に呼ばず、失敗時はdisabled contextを保全してUAFを避ける。実登録/取消とFake callback/fenced loopbackを確認したが、driverのpower/control失効signalと合成型は接続・検証済みだが、network失効後のPaused遷移と共通gatewayへの適用は未完了でG3を開放しない。
+
+DNS全候補とOS route/NLM identityをnativeで観測し、前/中/後のepoch・単一interface・scope・既知prefixのbroadcastを検証する。Windows APIはread-onlyで、COM objectをthread境界へ渡さず、safeな数量/IDだけを返す。OS mDNSと指定LAN名をread-only確認したがHTTP/LLM/本文/実キー送信は行わない。永続承認と最小UIはnative再観測へ接続した。送信直前の再検証/permit・network変更通知を共通gatewayへ適用する工程とrelease実WebViewは未検証で、単なる観測をG3完成と混同しない。
+
+TLSは通常builderの未信頼CA拒否、テストCAをメモリ内だけで信頼したpositive、不一致hostnameでHTTP未送信、handshake接続期限をloopbackで確認した。root追加はcfg(test) helperだけで、OS信頼ストアを変更せず製品設定/IPCを設けない。製品はTLS 1.2以上/SNIを使い、session key logを明示無効にする。HTTP3/early dataを有効にしない。テスト用process起動はtests/supportのcfg(test)だけで、通常binaryへのshell bridgeではない。実provider/他OSとnetwork観測の合格はこの4ケースだけから主張しない。
+
+private readerはnative crate内だけで、config/credential revision・URL/auth/Stored状態を照合し、Sensitive headerだけを作るleaseを返す。Serialize/Debug/CloneやIPC getterはない。literal/JSON escape/内側の判断JSONのechoを有限検査し、入力なら接続前拒否、応答なら本文を消去して数量/statusを独立保全する。OS dummy2 tests、Fake/native/loopback回帰を確認した。製品のIPC/driverへの接続・実WebView・最終dispatch permit・timeout/cancelの通信根拠保存は未完了でG1/G3を開放しない。
+
+資格情報操作はsecret/secret hashを持たない専用receiptとし、管理queueのChangeへsecretを入れない。OS操作前にdisabled/Preparedをcommitし、未確定操作の同IDを自動再実行しない。適用済み同IDでsecretを比較/上書きしない。actor停止条件/metadata CAS/新slot世代/process内直列化を使い、URL/auth等のconfig版変更をRequiresRebindとする。旧OS entryは新binding commitまで保持し、cleanupの未完了を先に記録して隠さない。旧secretへの自動fallback・平文永続化・UI返却経路はない。Fakeのみ10 testsとschema6→17を検証し、実OS/reader/lease/実WebView/IPCへの接続は未完了なのでG1を開放しない。
+
+auth-none HTTPは承認snapshotを照合し、IP固定/実peer照合、proxy/redirect/retry禁止と有限のconnect/idle/total/body上限を使う。結果にraw reqwest error/headerを含めず、status/bodyはnative内だけで、Serialize/Debugを持たない。一回限りのtransport消費は同一execution IDを新しく送れる許可ではなく、durable送信意図とactorのguard再確認が別途必要。Bearer/実gatewayは閉鎖中。OS経路再観測・TLS証明書実接続試験・secret lease/echo除去が揃うまでG3合格にしない。
+
+経路policyは全候補のclass/port/literal一致を検査し、特殊宛先をLAN例外へ広げない。mapped IPv6を正規化し、link-localのscope/interfaceを固定する。承認はURL全体・IP集合・network/interface・auth/revisionに結び付け、公衆HTTPを許可するoverrideを持たない。network/interfaceはnative observerの入力でなければならず、UIの自己申告を根拠にしない。現在は副作用なしのpolicyだけで、resolver/実peer/DNS pin/TLS/承認UIの統合は未完了、G3は閉じたまま。
+
+実行単位の金銭記録を4つの制約口座のusageと分ける。新schema16は数量・検証状態だけを許可リストJSONへ記録し、raw本文/header/秘密/秘密hashを持たない。証拠・金銭差分・5口座の精算は同一transactionで、最終口座失敗の全rollbackを検証する。再送/古いrevision/未送信精算を拒否し、Unknownは証拠なしに解放しない。新経路はまだnative内部だけで、固定価格/profile/期限と実行IDのbinding・用途別結果検証・HTTPへの接続が完了するまで実gatewayを開放しない。
+
+応答解析は結果とusageを分離し、失敗本文の課金根拠を消さない。重複key・型変換・overflow・subset逸脱を拒否し、usage欠落を0へ変換しない。raw error/非公開reasoningは戻さず、解析結果にSerialize/Debugを実装しない。未知のusage項目や未対応の有料cache write/audio等は既知tokenでの金銭確定を禁止する。2 MiBの解析上限はHTTP読取時の上限の代替ではなく、transport・秘密echo除去・保存/精算との統合は未完了。
+
+- B/G/C/H/Dと債務吸収・refundを分離し、負残量を保持。overflowを無制限枠へ変換しない。
+- 5scopeを必須とし、guard・負残量・未吸収債務は無課金にも適用。料金欠落を無料と認定しない。
+- token単価型と固定回数型の上界を区別し、厳格token方式は保証上界を要求する。profile/priceの根拠・期限・bindingはまだnativeへ未接続。
+- origin coverageは利用者が採用した二重控除防止方針。台帳を根拠に入力し、UIでcovered値を指定させない。旧Cの訂正と現在refundを重ねない。
+- TokenUsageはcacheを入力内、reasoningを総出力内の内訳として扱い重複消費しない。価格/内訳が欠ける金銭精算はUnknownとし、無課金確認済み0と区別する。予約はcache割引を先取りせず、各bucketの切上げが生む差も含む。固定回数料金はtoken上界と独立だが、送信確証なしに有料実績を作らない。providerの丸め/料金根拠の適合と口座別永続化はまだ未接続。
+
+## 期間と永続化
+
+- IANA変換はnativeだけ。domainにはUTC半開区間を渡す。OS時刻・timezone・LLM server設定を変更しない。
+- 適用済みmigration1〜6はmainと同一bytes/LF。追加schemaは一時DBで先に検証し、実アプリのデータへ未確定migrationを当てない。
+- active-period互換投影とorigin-periodを分離。SQL triggerは投影コピーと差分記録のみで、補充・精算の判断はdomain/applicationに置く。
+- 送信意図のない予約だけを元期間から解放する。旧Unknownを新期間へ移動したり、期間更新だけで解除したりしない。
+- 新規期間・pointer・付与・差分journal・command receiptは同じtransactionで保存する。期間切替の公開IPCは追加していない。
+- migration8で期間切替前にorigin coverage/未払いを記録し、旧超過・吸収・訂正/返金を同じtransactionへ統合。未吸収債務が残る口座は無料を含め新規予約を止める。既知usageを債務effectと二重に請求集計しない。
+- 債務effect保存失敗の注入、別接続の同時精算・古い訂正revision、commit後の実process強制終了と再起動を確認。一般のOS強制終了の全タイミングや製品実送信の合格をこのDB試験だけで主張しない。
+- migration9で実用口座のscope/unit/refill/owner/world/agentを固定し、登録済み設定からsnapshotを作る。定義のない実用計画をmock枠へfallbackしない。実用口座はlegacy予約経路を拒否し、5scope計画にも保存したscope/owner/activeを照合する。
+- 接続テスト用活動口座を本人活動と分け、未登録agentでも全体4上限を省略しない。初回定義の保存失敗で付与/period/journalもrollbackし、既存履歴の単位・所有者を再ラベルできないことを確認。公開IPC・実接続目的/profile/priceとのbindingはまだ未接続。
+
+## 現時点の確認と残件
+
+APPLICATION共通timezoneだけを変更できる専用IPCへ接続し、nativeのStopped/Paused・intentfalse・未完了turn0条件を使う。活動フォームから独立zone入力を取り除き、保存時も共通値に一致しない指定を拒否する。予定変更で資金を増やさず、旧期間snapshot/保留を保持し、次境界のmetadata/期間/資金をatomic保存する。設定可能条件と切替予定はnativeからUIへ渡す。実registryの外部origin拒否/同ID冪等、関連UI14 testsとGUI全体177 testsを確認。条件付きの実WebView操作とG1/G3残件は別に扱う。
+
+時計確認の公開操作は専用の1 IPCだけとし、manifest/ACL/handlerの許可を同時に限定する。nativeの有限付与previewとclock revisionを表示し、入力時刻は承認snapshotに限る。追加migration14のcanonical proposalは口座/設定revision・金額/数量・期間を保持し、適用transactionで再計算して古い内容の承認を拒否する。キー/そのhashを含めない。表示後の容量変更と期間境界越えを拒否する試験を確認した。過去receiptの再送は新たな停止操作にもならないよう、Applied/Replayedを分ける。新たに明示再開した会話を旧承認IDで止め直す失敗をRed確認し、driverで再適用しない修正をGreen確認した。
+
+時計確認は専用receiptとsnapshot revisionを要求し、native clockと60秒超ずれる承認を拒否する。過去UTCへ高水位を戻さず、飛越時も現在期一回だけ。削除できるguardは対応revisionのbudget-calendarだけで、他の照合待ちは保持する。承認receipt保存失敗で期間/guard/sessionを全rollbackし、旧Unknownの元期間/持越控除も保持することを確認した。公開IPC/driverへ接続済みで、注入時計の実registryで検証した。実WebViewの確認待ち操作は後続検証とする。
+
+時計UTC高水位/確認理由を保存し、復旧で確認を消さない。単調時計の固定anchorとの差を評価し、小さい時刻変更の累積も検出する。隣接期間の全口座・receipt・高水位と、異常時のguard/Pausedをatomic保存する。最終口座の保存失敗でメモリsessionも進めない。未設定のmockへ実用時計の制約を流用しない。承認操作によるguard限定解除/飛越更新は専用receiptで検証し、timezone変更を残す。汎用解除や任意期間更新IPCは公開しない。
+
+管理設定はcommand receiptと同じtransactionへ保存する。全体上限は4口座同時更新し、独立worldを明示relinkなしで上書きしない。活動口座の単位/補充方式切替は停止中の新accountとし、旧Unknown・数量を保持する。旧残高の移動・消費リセット・同じcommandでの追加付与は行わない。金額/累積数量のwire形式は十進文字列で、JS数値精度に依存しない。管理経路は公開IPC/最小画面へ接続し、実registryとUIテストで検証済み。実LLMと本番release WebViewの残条件は分けて管理する。
+
+予算設定/本人補充の3 IPCをmanifest/handler/local ACLへ同時追加し、実registryのmock runtimeでlocal許可・外部origin拒否・大きい数量の文字列/一回補充を検証した。UI9 testsは十進文字列の保存・両target revision・fresh command ID、負残量/旧口座表示・本文のescapeを確認する。任意期間更新や資格情報read commandは追加しない。この検証だけで本番release WebViewのG1合格とは扱わない。
+
+G1のrelease WebView/IPC/CSP・資格情報のprivate reader/binding・OS失敗、G3の全IP分類とpin/HTTPS検証/明示HTTP/redirect・proxy・retry禁止/timer/body上限、口座別usageと結果の独立保存、旧債務/coverageの原子化と再構成、実UIの費用・送信先表示を残す。sample3人のFake操作試験後、別途明示許可を得た範囲だけで製品の実LLM試験を行う。現時点でPlayable Alphaは未完成。
+
+HTTP中断の診断codeは課金なしの証拠にしない。送信future開始後はUnknown、応答headers取得後はstatusの事実を保持し、本文timeout/cancel/permit失効で既知の通信根拠を破棄しない。TransportErrorは秘密/本文を持たない。durable送信意図後の保留・部分精算は共通gatewayで接続するまで未完了。
+
+接続承認の確認handleはnative mint・2分・process内上限32。UIに経路を指定させず、confirmとdispatch用取得で観測済みIP集合/network/interface/設定版と最新承認版を照合する。HTTP本文とキーの例外は区別し、public HTTP/TLS無効を承認で開けない。停止と未完了send intentをtransactionで検査する。旧receipt再取得は新しい承認を変更しない。保存するnetwork identity/承認は将来のexport/importから除外する（ZIPは今回未実装）。
+
+確認・承認のIPCは接続ID/版とnative発行handleだけを受け付ける。DNS待機をactor lock外に置き、復帰後のpower epoch・停止条件を再検査する。電源イベントは未承認handleを破棄。UIの任意IP注入で承認を作れないこと、外部originの拒否を実command registryで確認した。real inference/credential gateは引き続きfalse。
+
+モデル契約は能力/見積り/料金の根拠と期限を独立に検証し、Unknownを無料と認定しない。未保証byte推定をUIの保証flagで昇格させず、厳格token/Paid従量の予約はGateClosed。固定料金は全ての応答受信を1回と課金する明示契約に限り、一般のprovider挙動と同一視しない。旧実行用には所有コピーのPricingを保持し、設定編集で料金を差し替えない。永続bindingと原子予約への統合は未完了。
+
+契約保存はprofile/connection/契約revisionを同一writer transactionで比較し、停止・未完了send intentなしを要求する。履歴とreceiptは原子保存、旧receipt再取得は最新契約を変更しない。native loadも最新3 revisionと期限を再検証する。実行の5scope予約と同じtransactionでのbindingは次工程であり、この設定保存だけで送信権限を与えない。
+
+実行snapshotと5scopeの予約を同一writer transactionで固定する。ownerはnativeのagent/profile/worldと凍結turn参加者へ結び、model/connection/契約/承認/credential revision・時計review・口座/期間を再照合する。設定変更は全rollback。実行archiveは不変metadataだけで、入力body/キー/キーhash/headerを保存しない。旧Unknown精算には当時のprofile/specと元検証時点を使い、現在設定/期限で旧料金を再解釈しない。HTTP最終gateと接続保留/共通gatewayは依然未接続。
+
+HTTP直前用のclaimはsend intent/未精算5scope/全frozen設定/新しいroute観測/永続承認を同じwriter transactionで確認し、execution IDを一度だけ確保する。再起動で同IDを再送可能に戻さず、失敗した再確認でUnknown/Hを自動解放しない。共通gatewayでこの所有tokenを消費する工程と、通信事実に基づく精算/接続保留はまだ未接続。
+
+本文待機前のobserverは実peer照合後にstatus数値だけを渡す。claimに結ぶreceiptと回数1の確定を原子保存し、金銭/tokenの未確定Hは維持する。observer失敗で本文を処理せず、取得済みHTTP事実をsanitized errorへ保持する。回復で既知回数をUnknownへ戻さず、後の精算で再控除しない。実loopbackとの組合せとrollbackを確認した。共通gatewayでの必須利用と最終通信/接続保留は未接続。
+
+未送信0精算はclaim不在の生存予約か、元の所有claimに結ぶNotDispatched証拠だけを受理する。Unknown/Interrupted/既知headersから未送信へ戻さず、異なる最終証拠の上書きを拒否する。最終通信事実・不変料金からの数量・費用/口座差分を原子保存し、DB再適用でHTTPを再送しない。別途確定したheader回数を最終保存失敗で消さない。releaseは元期間Hを使い、時計/priceの現在値で旧予約を再解釈しない。共通gateway/手動復旧は未接続。
+
+共通native gatewayは元snapshotの料金・所有者/同意revision・一回限定claimを使い、認証lease構築と全DNS/経路再観測を実HTTPの前に行う。HTTP observerで先に確定した回数と最終会計を用途別本文採否から分離する。結果保存後もpermit/cancelを再確認し、不正本文や無効化された実行を公開結果として返さない。driverの最終commit fenceと永続接続保留/UIは次工程で、製品送信をまだ有効化しない。新依存なし。
+
+接続保留はconnection IDに結び、設定revisionやライフサイクルとは独立して保存する。raw provider errorを理由へ転記せず、閉じた理由コードと元executionのみ記録する。保留eventのexecution PKで復旧/同一事実再適用の重複を防ぐ。native intentは凍結事実・時計・会計guard・保留revisionをwriter内で再確認する。通信結果/料金と保留の保存は原子的で、保存不能時は成功を返さない。保留の汎用解除APIは作らず、別途新ID/追加予約承認による接続テスト復旧を実装するまで製品利用を閉じる。
+
+接続復旧は固定架空本文の新IDに限定し、opaque quote/approval capabilityをSerialize/Clone/Debugしない。承認snapshotには本文・キー・そのhashを含めず、現在の5scopeと独立した追加費用を示す。旧Unknownや元記憶を解放せず、replayはmetadataだけを返して同一IDの再送権限を再発行しない。成功時も最新connection/profile/契約/同意/credential revisionと保留revisionが一致する場合だけ保留をCAS解除し、古い応答で新設定の保留を消さない。新依存なし。native内部だけで公開IPC/製品UIは未接続。
+
+モデル能力/料金の公開操作はtyped metadata専用で、キー/本文/任意HTTPの引数を持たない。native actorとstorageが停止条件・revision・根拠の日時を検証し、UIのチェックだけで送信gateを開かない。USDは文字列のまま往復し、source/model文字列はReact text/valueでescapeする。実IPCでlocal許可/remote拒否と実推論flag=falseを確認した。秘密setter/G1の実Wry検証は別の残件として維持する。
+
+非simulation操作はactorとは別の単一leaseを持ち、取消だけでは排他を解かない。power epochと独立signal generationを両方検査し、resumeで旧送信権限を復活させない。Windowsの通知watchはHTTPを跨いで所有し、経路とpowerのどちらの変更もpending futureを起こして止める。保存失敗を正常結果へ変換せず、旧Unknownは残す。公開HTTP/復旧IPC/G1/G3は依然未接続で実送信を開放しない。
+
+接続確認の活動予算はworld所有とし、agent IDによる設定targetとは分離する。既存口座の容量変更で初回付与を呼ばず、単位/補充変更は別IDへ切り替えて旧台帳・Unknownを保持する。SQLは固定文とbindで所有者を照合し、任意table名や任意口座への更新をIPC引数として受けない。専用設定保存失敗の全rollback、remote origin拒否は会計/権限回帰で検証する。新依存なし。
+
+接続確認/復旧の承認はnative process内のopaque quoteを消費し、UIが返した宛先/金額/本文を採用しない。native生成の固定本文だけを送る。同意の根拠・owner・全revision・期間/時計/保留を予約時と送信前に再照合する。process再起動・power・TTL・profile再確認で古いhandleは使用不可。同一command replayは記録だけを返し、実行capabilityを再構成しない。返却本文は既存のcredential echo/用途別検証を通し、React textで表示する。実行IPCはG1/G3完了までnative flagで閉じる。
+
+レビュー修正: 未対応の有料課金項目を観測した場合、金銭Unknownの保持だけで次の送信を許可しない。元profile/contract revisionをarchive+evidenceから停止判定し、料金根拠の再確認までprepare/予約/intent/claimを拒否する。connectionの復旧だけで問題のtariffを復活させない。共通gatewayも保留の残る正常本文を成功として返さず、既知回数・旧Unknown・当時の料金は保持する。未対応課金の0推測による解放や、有料送信の自動fallbackは設けない。
+## 明示推論モードと活動判定の追加レビュー
+
+Mock/Nativeは追加migrationのCAS設定とし、モード変更や旧receiptで実行を開始しない。mock runnerはactor lock内でもNativeを拒否し、別モードの架空資金へfallbackしない。Native活動可否は実5scopeだけで計算する。設定receiptの再実行が後の明示開始を失効させる問題をRed/Greenで修正した。実金額/数量は正確な十進文字列で返し、従来のmock用JS数値欄にはNative数量を流さない。
+
+公開IPC/実HTTP gateはこの単位では開放しない。依存追加なし、既存migration1〜27は不変。実際のユーザーDBは起動・移行せず、temp DBで検証した。ローカルCI補助scriptは手動sleep/ignored probe/実LLM承認済みcampaignを実行しない。Phase 3全体の安全レビューは未完了。
+
+## Native turnの配線レビュー
+
+R03/R05/R11・C25: native backendは所有者、profile、最大出力、経路、5口座を保存状態から解決する。rendererがHTTP本文・実行ID/口座/料金を選ぶ橋は追加しない。共通gatewayが本文/usage/課金を検証・保存し、mock用の応答精算を再適用しない。決定論的HTTP試験で実2回/各全体6、mock消費0を確認した。初期全文、判断後、抽選前、発話直前の検査を分け、共有上限を消費した前の候補を再抽選で救済しない。
+
+G2/G3: 明示操作で作ったnetwork/flight世代だけを使い、背景pollで失効を解除しない。通常pauseとOS/network中断を分離し、送信済み完了は精算するが失効した電源/network世代からの公開をwriter境界で止める。合成通知/世代注入と実localhostの4ケースで確認した。OS設定変更や新しい実S3試験は行っていない。
+
+全員の本文事前検査失敗で偽の沈黙を生成し続ける問題をRed/Greenで修正した。公開サービスはnative_inference_ready=falseの間Native開始をactor lock内で拒否し、拒否receiptも後から開始へ変わらない。実Tauri registryでrendererによるflag注入が無効であることを確認した。依存・migration追加なし（1〜28不変）。資格情報の公開解放、実WebView/G1、Unknown照合、製品実LLM・最終全体レビューは引き続き未完了。
+
+## 秘密のraw decoderとOS操作排他
+
+Tauri Requestのraw bodyを独立decoderで検査し、serde/OSのDisplay・Debug・sourceをIPCへ返さない。入力DTO/SecretTextにDebug/Serialize/Cloneを実装せず、部分decode後のowned secretもZeroizingで扱う。型違い・未知項目名・欠落・重複・UTF8・body/キー上限・CRLF等の固定エラーをunit/実registryで確認した。正しいraw envelopeも未解放gateで止まり、rendererのJSONへ秘密が反映されない。新しいgetter/任意HTTP/任意実行commandは追加しない（既存25 commandsを維持）。
+
+OS操作は非simulationのleaseを所有し、本人のStopped/Paused状態とrevision CASに従う。キー保管/削除のsnapshotはmetadataだけで、snapshot pollingでOS secretを読まない。入力欄は送信前/失敗後に消去し、送信byte bufferはfinallyで消去する。JS/IPC runtime内部copyまでの完全zeroizationは保証していない。削除確認はrevisionに固定し、新規登録後のキーへ流用しない。
+
+レビューで、UUID形の秘密を操作IDへ重複させた入力が永続metadataへ入り得る問題を発見した。in-memory fake OSのRed後、新規操作ではdecoder/service両方で拒否し、credential metadata/OS effectが0であることを確認した。Applied receiptの旧秘密との比較・hash生成・OS再実行は加えていない。依存/migration追加なし、1〜28は不変。credential系20件/registry/UI29件・全体回帰/Clippyは成功したが、credential_storage_readyとnative_inference_readyはfalseのまま。
+
+残るG1では実WebViewでの入力/エラーとOS dummy操作を確認する。固定版Tauri 2.12.7/Wry 0.57.4のsourceを確認したところ、general_autofill_enabledはpassword autofillを無効化しない。HTML autocompleteだけで完了とは扱わず、Windows WebView2のpassword新規保存を明示無効化・確認してからキー保管gateを開く。
+
+## Browser保存のnative設定gate
+
+Settings4の一般autofill/password新規保存の2つをfalseへ設定し、readbackの両方がfalseの場合だけAtomicBoolをtrueにする。失敗・未対応・setter無視では初期値にかかわらずfalse。所有UI callback内だけでCOMを扱い、UI threadを待機させない。秘密や既存passwordをreadbackせず、読むのは設定boolだけ。公開保管可否は別のOS/G1検証bitとのANDであり、rendererから変更するcommandはない。
+
+2 testsで5失敗ケースと成功を検証し、実registryではOS検証bitを立ててもbrowser確認前は拒否されること、GUI Clippyで所有thread/typed APIがcompileすることを確認した。直接化したwebview2-com0.39.1は既存lockと同版、正本MIT本文照合/OSV2件指摘0を記録済み。全体の脆弱性なしを意味しない。Microsoftの説明どおり既存passwordの候補表示までの無効化は保証せず、保存データも消去していない。実Wry proof、G1全体判定とproduction gate解放は未完了。
+
+## G1実Wry proofの判定
+
+新しい専用DB/profileと所有UUIDのdummy OS entryで、製品handler/CSP/native decoder/OS serviceのrelease Wry試験を2回成功させた。[機械記録](g1-release-wry.json)と[再現手順](../../../verification/product-secret-boundary/README.md)を参照。browser readback前の保管拒否、秘密を含む不正型の固定エラー、正常OS保管、metadataのみのsnapshot、同command replayでOS再書換えなし、getterなし、削除完了を確認した。readonly DBでもdummy literalなし・操作2件・Empty/revision2・推論0。実キー/実LLMは使っていない。
+
+検証featureは固定fixtureを実行する専用binaryを選ぶ。通常の製品には追加IPC/report/evaluatorを入れず、製品crateのeval禁止を維持した。context/command registryを共有し、製品と別lockの試験ではない。通常のAppDataや既存passwordに触れず、browser profileは新規だけ許す。初回の実画面PASSと、最終binaryの自動終了/cleanupを観察・記録した。OS保存flagはWindows x64だけ有効化し、browser gate・停止/排他/CASは常に要求する。実推論flagは閉じている。
+
+navigationのuserinfo/非標準portを追加レビューで拒否する形へ修正した。embedded originとdev1426の限定は3 testsで確認し、optional proofを含む全target Clippy/実registryが成功。新たな依存/migrationはない。G1はこのWindows x64構成でGO、他arch/OSと既存password autofillの挙動へ一般化しない。Phase 3全体のGO/Playable Alpha判定は、残る実績照合・複数人格・実推論経路の検証後に行う。
+
+
+## 最新UI・計数接続の追加レビュー（2026-11-29）
+
+通常の計数付き接続確認にも提供元G3のgateを追加し、countedInferenceEnabledはnativeが返す。UIでモデル契約を登録したりboolを注入しても開かない。本人contextを計数へ送ること、別の有限回数消費、生成の別予約を明示する。新たなgetter/任意HTTP/実行commandはなく、IPCは既存28種類のまま。元気は通常DTOのSerializeから除き、private owned payloadはZeroizingで保持する。
+
+レビューで承認直後のsleep/resumeと新operationの競合を発見し、非復活の電源stampを見積りへ結んだ。正常/計数双方で旧stampを持つ送信は新permitでも再開できない。受信側watchだけを保持して自己Arc循環を避ける。計数操作のStorage/Invariant失敗は通常の生成と同じくdriverを閉じる。旧Unknown/料金事実は解除しない。
+
+限定実API binaryは固定モデル/公式HTTPS/最大2 HTTP/128出力/0.002 USD/30分・新規ディレクトリを検証する。キーは同じG1 set-only handlerから専用UUIDのOS slotへ入り、レポートへ渡さない。所有windowのG2通知と固定lifecycle、保持したnetwork watch、deadlineのsticky shutdownを組み合わせ、閉じた経路を新operationで復活させない。終了時cleanup未確認・usage不足は成功にしない。承認済みでもまだ実APIを実行していない。
+
+新規依存なし、既存のMIT/Apache等の依存台帳からの変更なし。全47画面/DEV実装や全OSの合格は主張しない。全体CI・新しい提供元実機試験・マージ後確認は残件。

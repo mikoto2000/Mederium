@@ -1,4 +1,5 @@
 //! Pure rules. No runtime, serialization, OS, clock, or random generator dependency.
+pub mod budget;
 pub mod configuration;
 pub mod turn;
 
@@ -8,6 +9,8 @@ pub enum Error {
     Overflow,
     Conflict,
     BudgetInsufficient,
+    StaleBudgetSnapshot,
+    InvariantViolation,
     AccountingReviewRequired,
     AlreadySent,
     Storage,
@@ -16,17 +19,7 @@ pub enum Error {
 }
 
 pub fn energy(capacity: i64, grant: i64, consumed: i64, held: i64, debt: i64) -> Result<u8, Error> {
-    if [capacity, grant, consumed, held, debt]
-        .iter()
-        .any(|v| *v < 0)
-    {
-        return Err(Error::InvalidInput);
-    }
-    if capacity == 0 {
-        return Ok(0);
-    }
-    let available = i128::from(grant) - i128::from(consumed) - i128::from(held) - i128::from(debt);
-    Ok((100 * available / i128::from(capacity)).clamp(0, 100) as u8)
+    Ok(budget::Balance::new(capacity, grant, consumed, held, debt, 0, 0)?.energy())
 }
 
 #[derive(Debug, PartialEq, Eq)]

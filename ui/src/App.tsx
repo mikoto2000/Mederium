@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { SimulationPanel } from "./SimulationPanel.js";
+import { SimulationPanel, InferenceModeForm } from "./SimulationPanel.js";
+import { BudgetPanel } from "./BudgetPanel.js";
+import { RouteConsentPanel } from "./RouteConsentPanel.js";
+import { ModelContractForm } from "./ModelContractPanel.js";
+import { ConnectionTestPanel } from "./ConnectionTestPanel.js";
+import { CredentialPanel } from "./CredentialPanel.js";
+import { ReconciliationPanel } from "./ReconciliationPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -11,14 +17,17 @@ import type {
   Profile,
 } from "./application.js";
 
-type Tab = "観察" | "世界と場" | "住人" | "接続先";
+type Tab = "観察" | "世界と場" | "住人" | "接続先" | "予算";
 const messages: Record<string, string> = {
   Conflict: "ほかの変更と競合しました。最新の設定を読み込み直してください。",
   InvalidInput: "入力内容を確認してください。",
-  GateClosed: "安全性の検証が完了するまで、この機能は利用できません。",
+  GateClosed:
+    "設定・承認・確認期限を確認してください。未検証の経路は利用できません。",
   Storage: "保存できませんでした。保存先を確認してください。",
-  BudgetInsufficient: "参加者とモック予算を確認してください。",
+  BudgetInsufficient: "活動予算と全体上限、未確定の予約を確認してください。",
   AccountingReviewRequired: "利用記録の確認が終わるまで開始できません。",
+  CredentialUnavailable:
+    "OSの資格情報ストアを利用できません。ロック状態とアクセス権を確認してください。",
 };
 const text = (data: FormData, key: string) => String(data.get(key) ?? "");
 const number = (data: FormData, key: string) => Number(text(data, key));
@@ -66,7 +75,8 @@ export function App({
 }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const [tab, setTab] = useState<Tab>("観察");
-  const [busy, setBusy] = useState(false);
+  const [commandBusy, setBusy] = useState(false);
+  const busy = commandBusy || !!snapshot?.connectionOperationActive;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const requestSequence = useRef(0);
@@ -120,15 +130,15 @@ export function App({
   const catalog = snapshot?.editingCatalog ?? effectiveCatalog;
   const world = catalog?.world;
   return (
-    <div className="layout">
+    <div className={tab === "観察" ? "layout observing" : "layout"}>
       <header>
         <div className="brand">
-          Mederium <span>開発版 · Phase 2</span>
+          Mederium <span>開発版 · Phase 3 開発中</span>
         </div>
         <p>壁になって推しを愛でる。</p>
       </header>
       <nav aria-label="メインナビゲーション">
-        {(["観察", "世界と場", "住人", "接続先"] as Tab[]).map((t) => (
+        {(["観察", "世界と場", "住人", "接続先", "予算"] as Tab[]).map((t) => (
           <button
             key={t}
             aria-current={tab === t ? "page" : undefined}
@@ -139,10 +149,23 @@ export function App({
         ))}
       </nav>
       <main>
+        {snapshot?.connectionOperationActive && (
+          <p role="status">
+            接続確認中、またはAPIキー処理中です。完了まで設定を変更できません。
+          </p>
+        )}
         <div className="safety">
-          <strong>実LLM・APIキー保管は未解放</strong>
+          <strong>
+            {snapshot?.realInferenceEnabled
+              ? "実LLM接続を利用できます"
+              : snapshot?.credentialStorageEnabled
+                ? "実LLMは未解放 · APIキーはOS保管"
+                : "実LLM・APIキー保管は未解放"}
+          </strong>
           <span>
-            設定の保存で推論は始まりません。モックは架空のリクエスト枠で動きます。
+            {snapshot?.simulation?.inferenceMode?.mode === "Native"
+              ? "設定の保存で推論は始まりません。送信先・料金・予算を確認してから開始してください。"
+              : "設定の保存で推論は始まりません。モックは架空のリクエスト枠で動きます。"}
           </span>
         </div>
         {error && (
@@ -159,6 +182,13 @@ export function App({
           </div>
         )}
         {notice && <p role="status">{notice}</p>}
+        {snapshot?.budgetCalendar?.review &&
+          snapshot.simulation?.pauseReason !== "ClockReview" && (
+            <div className="error" role="status">
+              予算の時計確認が必要なため、進行を停止しています。
+              <button onClick={() => setTab("予算")}>予算で確認する</button>
+            </div>
+          )}
         {snapshot?.pending?.some((p) => p.status !== "Applied") && (
           <details className="pending card">
             <summary>直近の保留・確認が必要な操作</summary>
@@ -191,6 +221,56 @@ export function App({
           <p>設定を読み込んでいます…</p>
         ) : (
           <>
+            {tab === "予算" && world && snapshot.budgets && (
+              <BudgetPanel
+                overview={snapshot.budgets}
+                editingTimezone={snapshot.editingBudgetTimezone}
+                onTimezone={(value) =>
+                  void run(() => service.saveBudgetTimezone(value))
+                }
+                calendar={snapshot.budgetCalendar}
+                onConfirmClock={(revision, utc) =>
+                  void run(() => service.confirmBudgetClock(revision, utc))
+                }
+                worldId={world.id}
+                agents={catalog?.agents ?? []}
+                editingGlobal={snapshot.editingGlobalBudget}
+                editingActivities={snapshot.editingActivityBudgets}
+                editingConnectionTests={snapshot.editingConnectionTestBudgets}
+                onConnectionTest={(value) =>
+                  void run(() => service.saveConnectionTestBudget(value))
+                }
+                busy={
+                  busy ||
+                  !!snapshot.pending?.some(
+                    (p) =>
+                      p.status === "Accepted" &&
+                      (p.target.startsWith("global-budget:") ||
+                        p.target.startsWith("budget-timezone:") ||
+                        p.target.startsWith("activity-budget:") ||
+                        p.target.startsWith("connection-test-budget:") ||
+                        p.target.startsWith("activity-grant:")),
+                  )
+                }
+                onGlobal={(v) => void run(() => service.saveGlobalBudget(v))}
+                onActivity={(v) =>
+                  void run(() => service.saveActivityBudget(v))
+                }
+                onGrant={(v) => void run(() => service.grantActivityBudget(v))}
+              />
+            )}
+            {tab === "予算" && (
+              <ReconciliationPanel
+                onLookup={(id) => service.accountingExecution(id)}
+                records={snapshot.accountingExecutions ?? []}
+                busy={busy}
+                canConfigure={
+                  !snapshot.runIntent &&
+                  ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                }
+                onSave={(value) => run(() => service.reconcileExecution(value))}
+              />
+            )}
             {!world && (
               <section className="welcome card">
                 <div className="eyebrow">はじめての Mederium</div>
@@ -353,8 +433,29 @@ export function App({
               <section>
                 <div className="eyebrow">M05 / M06 · 接続とモデル</div>
                 <h1>LLM の接続先</h1>
+                {snapshot.simulation?.inferenceMode && (
+                  <InferenceModeForm
+                    key={`${snapshot.simulation.inferenceMode.mode}:${snapshot.simulation.inferenceMode.revision}`}
+                    setting={snapshot.simulation.inferenceMode}
+                    busy={busy}
+                    canConfigure={
+                      !snapshot.runIntent &&
+                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                    }
+                    nativeReady={snapshot.realInferenceEnabled}
+                    onSave={(mode) =>
+                      run(() =>
+                        service.setInferenceMode(
+                          mode,
+                          snapshot.simulation?.inferenceMode?.revision ?? 0,
+                        ),
+                      )
+                    }
+                  />
+                )}
+
                 <p>
-                  登録した接続先への通信はまだ行いません。対応モデルと送信経路は検証後に解放します。
+                  送信経路の確認と承認を先に行えます。実LLMへの本文送信は、残る利用条件の検証後に解放します。
                 </p>
                 <div className="two-columns">
                   {catalog?.connections.map((c) => (
@@ -374,6 +475,45 @@ export function App({
                     save={(v) => void run(() => service.saveConnection(v))}
                   />
                 </details>
+                <div className="two-columns">
+                  {snapshot?.catalog.connections.map((c) => (
+                    <RouteConsentPanel
+                      key={c.id + ":" + c.revision}
+                      connection={c}
+                      service={service}
+                      busy={busy}
+                      canConfigure={
+                        !snapshot.runIntent &&
+                        ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                      }
+                    />
+                  ))}
+                </div>
+                {snapshot?.catalog.connections.map((connection) => (
+                  <CredentialPanel
+                    key={`credential:${connection.id}:${connection.revision}`}
+                    connection={connection}
+                    metadata={snapshot.credentialStates?.find(
+                      (state) => state.connectionId === connection.id,
+                    )}
+                    enabled={snapshot.credentialStorageEnabled}
+                    canConfigure={
+                      !snapshot.runIntent &&
+                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                    }
+                    busy={busy}
+                    onStore={(target, secret) =>
+                      run(async () => {
+                        await service.setCredential(target, secret);
+                      })
+                    }
+                    onDelete={(target) =>
+                      run(async () => {
+                        await service.deleteCredential(target);
+                      })
+                    }
+                  />
+                ))}
                 <h2>モデルプロファイル</h2>
                 <p>
                   能力と確認元を記録します。未検証のモデルは利用可能にはなりません。
@@ -400,6 +540,57 @@ export function App({
                     />
                   </details>
                 )}
+                {catalog?.profiles.map((profile) => (
+                  <ModelContractForm
+                    key={`${profile.id}:${profile.revision}:${snapshot?.modelContracts?.find((c) => c.id === profile.id)?.revision ?? 0}`}
+                    profile={profile}
+                    connectionRevision={
+                      catalog.connections.find(
+                        (c) => c.id === profile.connectionId,
+                      )?.revision ?? 0
+                    }
+                    setting={snapshot?.modelContracts?.find(
+                      (c) => c.id === profile.id,
+                    )}
+                    busy={busy}
+                    canConfigure={
+                      !!snapshot &&
+                      !snapshot.runIntent &&
+                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                    }
+                    save={(value) =>
+                      void run(() => service.saveModelContract(value))
+                    }
+                  />
+                ))}
+                {world &&
+                  catalog?.profiles.map((profile) => (
+                    <ConnectionTestPanel
+                      key={`test:${profile.id}:${profile.revision}:${snapshot?.modelContracts?.find((c) => c.id === profile.id)?.revision ?? 0}`}
+                      service={service}
+                      worldId={world.id}
+                      profile={profile}
+                      counting={
+                        snapshot.modelContracts?.find(
+                          (contract) => contract.id === profile.id,
+                        )?.spec.estimation.policy === "OpenAIExactInputTokens"
+                      }
+                      busy={busy}
+                      canConfigure={
+                        !!snapshot &&
+                        !snapshot.runIntent &&
+                        ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                      }
+                      canExecute={
+                        snapshot.modelContracts?.find(
+                          (contract) => contract.id === profile.id,
+                        )?.spec.estimation.policy === "OpenAIExactInputTokens"
+                          ? !!snapshot.countedInferenceEnabled
+                          : !!snapshot.realInferenceEnabled
+                      }
+                      operationActive={!!snapshot?.connectionOperationActive}
+                    />
+                  ))}
               </section>
             )}
           </>
@@ -614,7 +805,7 @@ function ConnectionEditor({
       <Field label="認証方式">
         <select name="auth" defaultValue={value?.authMode ?? "none"}>
           <option value="none">認証なし</option>
-          <option value="bearer">API キー（保管は未解放）</option>
+          <option value="bearer">API キー（OSキーストア）</option>
         </select>
       </Field>
       <p className="hint">
@@ -676,7 +867,7 @@ function ProfileEditor({
       <Field label="課金特性">
         <select name="billing" defaultValue={value?.billingClass ?? "Unknown"}>
           <option value="Unknown">料金不明</option>
-          <option value="Paid">有料（未解放）</option>
+          <option value="Paid">有料（料金契約の確認が必要）</option>
           <option value="VerifiedNoCharge">自己管理・無課金を確認済み</option>
         </select>
       </Field>

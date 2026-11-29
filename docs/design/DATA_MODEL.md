@@ -6,6 +6,32 @@
 
 Phase 1のbudget_accountsは手動単期の予約/部分精算基盤。日次/月次period・債務・全scope設定の完成はPhase 3であり、現時点で実送信を有効にしない。口座/予約/settlement_revision/差分台帳はBEGIN IMMEDIATE内で読み取り更新し、別接続による競合を直列化する。実際の検証範囲は[Phase 1実行記録](../verification/phase-1/RUN_RESULTS.md)。
 
+## Phase 3の期間投影（作業中）
+
+追加migration7は`budget_periods`へoriginごとのB/G/C/HとUTC境界を保存し、`budget_account_periods`が現在のsequenceを指す。既存`budget_accounts`は現期間の互換投影として残し、更新triggerは同じtransaction内で現期間へ数量をコピーする。`reservation_periods`は予約のoriginとorigin coverageを保持する。既存の定義/モック履歴/予約はperiod1へbackfillし、適用済みmigration1〜6は変更しない。
+
+`budget_period_entries`は初期数量と差分から期間投影を再構成するための台帳であり、`usage_entries`の請求実績へ合算しない。triggerの責務はコピーと差分記録で、元気・補充・期間遷移・精算の判断を実装しない。旧期間のHはその期間へ残し、現在のDを過去期間Hの合計から求める。旧予約の実績は旧Cへ計上し、現在Cへ移さない。旧Hが変わったときは現在のbudget revisionも更新し、古い予約計画を無効化する。
+
+新期間の数量、current pointer、互換投影、差分台帳、period command receiptは一つの`BEGIN IMMEDIATE`で保存する。receiptはcommand ID・対象・期待revision・新期間・境界だけで、キーや秘密のhashを持たない。これは承認済み境界を保存する内部APIであり、任意の期間更新IPCや補充timerを公開しない。時計異常・timezone設定・全scope設定との統合は[Phase 3の記録](../verification/phase-3/RUN_RESULTS.md)に従って後続検証する。
+
+追加migration8の`budget_debt_entries`はOpened/Evidence/Absorbedを追記し、`budget_debt_effects`は同じentryに対応する期間内の吸収/返金を持つ。effectのaccount/periodはentryから参照し、別accountへ重複指定しない。replayは純粋なCarriedDebtのrevision・target・allocationとeffectを照合する。`budget_origin_coverage_entries`は既にorigin Cで賄った超過の追記記録で、`reservation_periods.origin_coverage`が現在投影。Cの訂正・coverage・債務根拠・effect・usage・予約状態は同じtransactionで保存し、既知請求の正本は引き続きusage_entriesだけとする。期間を閉じる前に未払いoriginを債務へ保存し、旧期間から現在への二重控除を避ける。無料を含む新規予約は未吸収債務があれば拒否する。期間開始・精算・補充で既存債務をorigin/実行作成順に吸収し、holdを原資にしない。
+
+追加migration9の`budget_account_definitions`は実用口座のscope/unit/refill/IANA timezone・所有者種別・world/agent参照・active/config revisionを持つ。本人活動と接続テストの所有者を区別し、app/worldの日/月を必須とする。agent/worldの複合FKとactiveなscope/ownerの一意性で対応を固定する。単位/所有者/scope/refillを既存履歴へ上書きせず、新口座への切替を管理操作として実装する。既存mock口座を実用残量へ流用しない。
+
+追加migration10/11の`budget_global_settings`/`budget_activity_settings`は管理target revisionに対応する適用済み設定を持つ。全体4scopeの更新・リンク設定・現在期間への明示差分、活動新口座の初回付与/旧口座のinactive化をcommand receiptと同じtransactionへ保存する。設定失敗で旧口座の状態も戻す。旧口座の残高・実績・保留は移動しない。画面の金額・累積数量は十進文字列であり、最大整数付近や負残量もJS numberへ変換しない。予算overviewは設定と口座数量を一つの読取transactionで取得し、モック枠や4制約の合算請求を返さない。
+
+追加migration12の`budget_calendar_state`は会計UTC高水位・確認理由・revisionだけを持つ。単調時計の固定anchorはactor session内で保持し、再起動では新anchorへ切り替える前に未観測期間を検査する。確認状態は復旧しても残す。日月の複数口座の更新/各period receiptと高水位を一括commitし、確認要求のguard/Pausedも同じ保存境界へ置く。時計承認によるguardの限定解除は次節の専用receiptで検証し、timezone変更は後続工程とする。汎用guard解除IPCは設けない。
+
+追加migration13の`budget_calendar_approvals`は時計確認のcommand receiptを保存する。現在時刻はnative clock portが供給し、承認snapshotとの時間差/期待revisionを検査する。承認した飛越だけ一回の現在期を作り、旧hold/実績/債務を保持する。限定した時計guard解除・全口座・高水位・receiptを同じtransactionへ保存する。別guardを消さず、承認で自動再開しない。driver/専用IPCへ接続し、注入時計による実command registryで確認した。timezone次境界変更と実WebView操作は後続工程として残す。
+
+追加migration14は`budget_calendar_state.proposal`へcanonical JSONを持ち、確認画面のrevisionを実際に表示した口座/設定revision・付与量・期間へ結び付ける。確認中に内容が変わればclock/対応guardのrevisionも進め、適用時にlive proposalと一致しない承認を拒否する。任意のUI本文を保存せずnativeの管理metadataだけで構成する。receiptの再送はReplayedとして返し、driverが停止操作まで再適用しない。
+
+追加migration15はAPPLICATION共通の`budget_timezone_settings`、口座ごとの次境界予定`budget_timezone_transitions`、期間別IANA snapshot `budget_period_calendars`を持つ。設定targetと当期の境界計算に使うactive zoneを区別し、旧期の時刻/資金/保留を変更しない。予定の上書きでも付与しない。旧境界でtimezone・期間・新付与・予定解除・IANA snapshotを一括commitし、古いsnapshotは残す。手動口座はzone metadataだけを変更する。口座設定revisionは管理targetと独立に単調増加し、timezone変更で凍結予算を無効化する。
+
+実用口座の作成は世界がRunningでなく未完了turnもない場合に限る内部API。新規付与・period・定義は同じtransactionで保存し、定義失敗時の初回付与もrollbackする。保存した定義から5scope snapshotを読み、凍結予約時にもscope/owner/activeを再検証する。実用口座はlegacy/mock予約経路を拒否する。未登録agentの接続テストは別の活動口座と同じapp/world4口座を使う。画面からの管理receipt・リンク設定・停止中の単位切替は最小IPCへ接続済み。timezone変更の次境界適用・実接続目的とのbindingは後続工程であり、汎用設定IPCは公開していない。
+
+追加migration10の`budget_global_settings`はworldと4口座のFK・リンク状態・設定revision・検証済みDTOを保持する。`Change::GlobalBudget`は既存の管理queue/receiptを使い、4scopeの更新とリンク状態・適用revisionを同じtransactionへ保存する。金額はDTO/JSONでも十進文字列。リンク中のworld基本容量はdomainでappに揃え、独立後のworld値はapp編集で勝手に上書きしない。既存Gは原則保持し、現在期間にも適用する明示指定がある場合だけ基本容量の変更差分をGへ加減する。C/H/旧D/債務を消さず、過去の追加付与も保つ。時計はactorからUTC入力を受け、初期期間作成を時計なし/仮の0時刻で実行しない。公開IPC/最小画面・活動口座切替は接続済み。timezone切替と実LLMへの経路統合は引き続き後続工程とする。
+
 状態: レビュー用提案。関連 R01/R04〜R10、AC01/04〜10。実行可能 migration は今回作成しない。
 
 ## 型・所属

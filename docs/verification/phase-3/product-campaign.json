@@ -1,0 +1,131 @@
+{
+  "date": "2026-11-29",
+  "endpoint": "http://gx10-707e.local:8888/v1",
+  "model": "DeepSeek-V4.1-Flash-1017",
+  "maximumRequests": 10,
+  "actualRequests": 10,
+  "max_tokens": 1024,
+  "deadlineJst": "2026-11-29 09:58:25 +09:00",
+  "serial": true,
+  "automaticRetry": false,
+  "paidCalls": 0,
+  "realApiKeysUsed": 0,
+  "campaignClosed": true,
+  "parts": [
+    {
+      "scenario": "initial-fixture-stop",
+      "dispatchClaims": 1,
+      "headers": 1,
+      "states": [
+        [
+          "Responded",
+          "Valid",
+          "Complete",
+          1
+        ]
+      ],
+      "unresolvedReservations": 0,
+      "feeTargets": [
+        [
+          0,
+          1
+        ]
+      ],
+      "credentialOperations": 0,
+      "turns": [
+        [
+          1,
+          "interrupted"
+        ]
+      ],
+      "result": {
+        "completed": false,
+        "elapsedMillis": 4728,
+        "lifecycle": "Error",
+        "paidCalls": 0,
+        "publishedUtterances": 0,
+        "realProviderCampaign": true,
+        "runIntent": false,
+        "turns": 1
+      }
+    },
+    {
+      "scenario": "three-resident-silence",
+      "dispatchClaims": 7,
+      "headers": 7,
+      "states": [
+        [
+          "Responded",
+          "Valid",
+          "Complete",
+          7
+        ]
+      ],
+      "unresolvedReservations": 0,
+      "feeTargets": [
+        [
+          0,
+          7
+        ]
+      ],
+      "credentialOperations": 0,
+      "turns": [
+        [
+          1,
+          "silent"
+        ],
+        [
+          2,
+          "silent"
+        ]
+      ],
+      "result": {
+        "completed": true,
+        "elapsedMillis": 50589,
+        "lifecycle": "Stopped",
+        "paidCalls": 0,
+        "publishedUtterances": 0,
+        "realProviderCampaign": true,
+        "runIntent": false,
+        "turns": 2
+      }
+    },
+    {
+      "scenario": "themed-normal-turn",
+      "dispatchClaims": 2,
+      "headers": 2,
+      "states": [
+        [
+          "Responded",
+          "Valid",
+          "Complete",
+          2
+        ]
+      ],
+      "unresolvedReservations": 0,
+      "feeTargets": [
+        [
+          0,
+          2
+        ]
+      ],
+      "credentialOperations": 0,
+      "turns": [
+        [
+          1,
+          "spoken"
+        ]
+      ],
+      "result": {
+        "completed": true,
+        "elapsedMillis": 13857,
+        "lifecycle": "Stopped",
+        "paidCalls": 0,
+        "publishedUtterances": 1,
+        "realProviderCampaign": true,
+        "runIntent": false,
+        "turns": 1
+      }
+    }
+  ]
+}

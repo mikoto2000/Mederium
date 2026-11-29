@@ -131,6 +131,29 @@ impl SqliteStore {
             include_str!("../migrations/0004_turns.sql"),
             include_str!("../migrations/0005_management.sql"),
             include_str!("../migrations/0006_controls.sql"),
+            include_str!("../migrations/0007_budget_periods.sql"),
+            include_str!("../migrations/0008_budget_debt.sql"),
+            include_str!("../migrations/0009_budget_definitions.sql"),
+            include_str!("../migrations/0010_global_budget_settings.sql"),
+            include_str!("../migrations/0011_activity_budget_settings.sql"),
+            include_str!("../migrations/0012_budget_calendar_state.sql"),
+            include_str!("../migrations/0013_budget_calendar_approvals.sql"),
+            include_str!("../migrations/0014_budget_calendar_proposal.sql"),
+            include_str!("../migrations/0015_budget_timezones.sql"),
+            include_str!("../migrations/0016_inference_evidence.sql"),
+            include_str!("../migrations/0017_credential_operations.sql"),
+            include_str!("../migrations/0018_route_consents.sql"),
+            include_str!("../migrations/0019_model_contracts.sql"),
+            include_str!("../migrations/0020_inference_bindings.sql"),
+            include_str!("../migrations/0021_dispatch_attempts.sql"),
+            include_str!("../migrations/0022_native_header_receipts.sql"),
+            include_str!("../migrations/0023_native_final_receipts.sql"),
+            include_str!("../migrations/0024_connection_holds.sql"),
+            include_str!("../migrations/0025_connection_recoveries.sql"),
+            include_str!("../migrations/0026_connection_test_budget_settings.sql"),
+            include_str!("../migrations/0027_connection_test_approvals.sql"),
+            include_str!("../migrations/0028_inference_mode.sql"),
+            include_str!("../migrations/0029_input_count_receipts.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -198,7 +221,21 @@ impl SqliteStore {
         }
     }
     pub async fn reserve(&self, id: &str, amounts: &[(&str, i64)]) -> Result<(), Error> {
-        self.reserve_scoped(id, amounts, None).await
+        self.reserve_scoped(id, amounts, None, None).await
+    }
+    /// Internal financial plan; configuration/profile binding is supplied by
+    /// the application planner, never by an IPC caller or model output.
+    pub async fn reserve_budget_plan(
+        &self,
+        id: &str,
+        plan: &[mederium_domain::budget::PlannedReservation],
+    ) -> Result<(), Error> {
+        mederium_domain::budget::validate_reservation_plan(plan)?;
+        let amounts: Vec<_> = plan
+            .iter()
+            .map(|r| (r.account_id.as_str(), r.amount))
+            .collect();
+        self.reserve_scoped(id, &amounts, None, Some(plan)).await
     }
     pub(crate) async fn reserve_for_turn(
         &self,
@@ -206,14 +243,25 @@ impl SqliteStore {
         amounts: &[(&str, i64)],
         turn: &str,
     ) -> Result<(), Error> {
-        self.reserve_scoped(id, amounts, Some(turn)).await
+        self.reserve_scoped(id, amounts, Some(turn), None).await
     }
     async fn reserve_scoped(
         &self,
         id: &str,
         amounts: &[(&str, i64)],
         turn: Option<&str>,
+        frozen: Option<&[mederium_domain::budget::PlannedReservation]>,
     ) -> Result<(), Error> {
+        Self::validate_reservation_amounts(id, amounts)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        Self::reserve_scoped_in(&mut tx, id, amounts, turn, frozen).await?;
+        tx.commit().await.map_err(storage)
+    }
+    fn validate_reservation_amounts(id: &str, amounts: &[(&str, i64)]) -> Result<(), Error> {
         let ids: BTreeSet<_> = amounts.iter().map(|(a, _)| a).collect();
         if id.is_empty()
             || amounts.is_empty()
@@ -222,54 +270,92 @@ impl SqliteStore {
         {
             return Err(Error::InvalidInput);
         }
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        Self::check_guard(&mut tx).await?;
+        Ok(())
+    }
+    pub(crate) async fn reserve_scoped_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        amounts: &[(&str, i64)],
+        turn: Option<&str>,
+        frozen: Option<&[mederium_domain::budget::PlannedReservation]>,
+    ) -> Result<(), Error> {
+        Self::validate_reservation_amounts(id, amounts)?;
+        Self::check_guard(tx).await?;
         let exists: i64 = sqlx::query_scalar("SELECT count(*) FROM executions WHERE id=?")
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
         if exists != 0 {
             return Err(Error::Conflict);
         }
+        if let Some(plan) = frozen {
+            Self::check_budget_bindings_in(tx, plan).await?;
+        }
         sqlx::query("INSERT INTO executions(id,transport_status) VALUES(?,'NotSent')")
             .bind(id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         if let Some(turn) = turn {
             sqlx::query("INSERT INTO simulation_executions VALUES(?,?)")
                 .bind(id)
                 .bind(turn)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
         }
         for (account, amount) in amounts {
-            let (grant, consumed, held): (i64, i64, i64) =
-                sqlx::query_as("SELECT grant_total,consumed,held FROM budget_accounts WHERE id=?")
-                    .bind(account)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(storage)?;
-            if i128::from(grant) - i128::from(consumed) - i128::from(held) < i128::from(*amount) {
-                return Err(Error::BudgetInsufficient);
+            if frozen.is_none() {
+                let defined: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM budget_account_definitions WHERE account_id=?",
+                )
+                .bind(account)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+                if defined > 0 {
+                    return Err(Error::GateClosed);
+                }
             }
+            let current = Self::current_period_in(tx, account).await?;
+            if let Some(plan) = frozen {
+                let expected = plan
+                    .iter()
+                    .find(|r| r.account_id == *account)
+                    .ok_or(Error::InvalidInput)?;
+                if u64::try_from(current.sequence).map_err(|_| Error::Storage)? != expected.period
+                    || current.revision != expected.revision
+                {
+                    return Err(Error::StaleBudgetSnapshot);
+                }
+            }
+            if Self::unpaid_debt_in(tx, account).await? > 0 {
+                return Err(Error::AccountingReviewRequired);
+            }
+            if current.balance.available()? < *amount {
+                return Err(if frozen.is_some() {
+                    Error::InvariantViolation
+                } else {
+                    Error::BudgetInsufficient
+                });
+            }
+            let held: i64 = sqlx::query_scalar("SELECT held FROM budget_accounts WHERE id=?")
+                .bind(account)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
             let new_held = held.checked_add(*amount).ok_or(Error::Overflow)?;
             sqlx::query("UPDATE budget_accounts SET held=?,revision=revision+1 WHERE id=?")
                 .bind(new_held)
                 .bind(account)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
             sqlx::query("INSERT INTO reservations(execution_id,account_id,reserved_amount,held_remaining,state) VALUES(?,?,?,?,'Held')")
-                .bind(id).bind(account).bind(amount).bind(amount).execute(&mut *tx).await.map_err(storage)?;
+                .bind(id).bind(account).bind(amount).bind(amount).execute(&mut **tx).await.map_err(storage)?;
         }
-        tx.commit().await.map_err(storage)
+        Ok(())
     }
     pub async fn balance(&self, id: &str) -> Result<(i64, i64, i64), Error> {
         sqlx::query_as("SELECT grant_total,consumed,held FROM budget_accounts WHERE id=?")
@@ -307,8 +393,21 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let r = sqlx::query("SELECT r.state,r.settlement_revision,r.accounted_total,r.held_remaining,a.consumed,a.held,e.transport_status FROM reservations r JOIN budget_accounts a ON a.id=r.account_id JOIN executions e ON e.id=r.execution_id WHERE r.execution_id=? AND r.account_id=?")
-            .bind(id).bind(account).fetch_one(&mut *tx).await.map_err(storage)?;
+        Self::settle_in(&mut tx, id, account, revision, target).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub(crate) async fn settle_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        account: &str,
+        revision: i64,
+        target: i64,
+    ) -> Result<(), Error> {
+        if revision <= 0 || target < 0 {
+            return Err(Error::InvalidInput);
+        }
+        let r = sqlx::query("SELECT r.state,r.settlement_revision,r.accounted_total,r.held_remaining,p.consumed,p.held,e.transport_status,rp.origin_sequence,c.current_sequence,r.reserved_amount,rp.origin_coverage FROM reservations r JOIN reservation_periods rp USING(execution_id,account_id) JOIN budget_periods p ON p.account_id=r.account_id AND p.sequence=rp.origin_sequence JOIN budget_account_periods c ON c.account_id=r.account_id JOIN executions e ON e.id=r.execution_id WHERE r.execution_id=? AND r.account_id=?")
+            .bind(id).bind(account).fetch_one(&mut **tx).await.map_err(storage)?;
         let old_revision: i64 = r.get(1);
         let accounted: i64 = r.get(2);
         let transport: String = r.get(6);
@@ -322,15 +421,39 @@ impl SqliteStore {
         if revision <= old_revision {
             return Err(Error::Conflict);
         }
+        let origin: i64 = r.get(7);
+        let current: i64 = r.get(8);
+        let seed = crate::budget_debt::DebtSeed {
+            execution: id.into(),
+            account: account.into(),
+            origin,
+            reserved: r.get(9),
+            actual: accounted,
+            coverage: r.get(10),
+            revision: old_revision,
+        };
         let reservation_hold: i64 = r.get(3);
         let plan = settlement(r.get(4), r.get(5), reservation_hold, accounted, target)?;
-        sqlx::query("UPDATE budget_accounts SET consumed=?,held=?,revision=revision+1 WHERE id=?")
+        if origin == current {
+            sqlx::query(
+                "UPDATE budget_accounts SET consumed=?,held=?,revision=revision+1 WHERE id=?",
+            )
             .bind(plan.consumed)
             .bind(plan.held)
             .bind(account)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
+        } else {
+            sqlx::query("UPDATE budget_periods SET consumed=?,held=?,revision=revision+1 WHERE account_id=? AND sequence=?")
+                .bind(plan.consumed).bind(plan.held).bind(account).bind(origin)
+                .execute(&mut **tx).await.map_err(storage)?;
+            sqlx::query("UPDATE budget_accounts SET revision=revision+1 WHERE id=?")
+                .bind(account)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
+        }
         sqlx::query("INSERT INTO usage_entries VALUES(?,?,?,?,?,?)")
             .bind(id)
             .bind(account)
@@ -338,15 +461,28 @@ impl SqliteStore {
             .bind(plan.delta)
             .bind(reservation_hold)
             .bind(target)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         let n=sqlx::query("UPDATE reservations SET state='Settled',held_remaining=0,accounted_total=?,settlement_revision=? WHERE execution_id=? AND account_id=? AND settlement_revision=?")
-            .bind(target).bind(revision).bind(id).bind(account).bind(old_revision).execute(&mut *tx).await.map_err(storage)?;
+            .bind(target).bind(revision).bind(id).bind(account).bind(old_revision).execute(&mut **tx).await.map_err(storage)?;
         if n.rows_affected() != 1 {
             return Err(Error::Conflict);
         }
-        tx.commit().await.map_err(storage)
+        if origin != current {
+            Self::settle_late_debt_in(tx, &seed, target, revision, current).await?;
+        } else {
+            let revised = mederium_domain::budget::OriginOverage::new(
+                seed.reserved,
+                seed.actual,
+                seed.coverage,
+            )?
+            .revise(target)?;
+            Self::write_origin_coverage_in(tx, &seed, revised.covered(), revision).await?;
+        }
+        Self::absorb_budget_debt_in(tx, account).await?;
+        Self::fund_current_origin_in(tx, account).await?;
+        Ok(())
     }
     pub async fn recover(&self) -> Result<(), Error> {
         let mut tx = self
@@ -356,14 +492,22 @@ impl SqliteStore {
             .map_err(storage)?;
         sqlx::query("UPDATE simulation_turns SET outcome='interrupted',terminal_result='recovery' WHERE outcome IS NULL")
             .execute(&mut *tx).await.map_err(storage)?;
-        sqlx::query("UPDATE budget_accounts SET held=held-COALESCE((SELECT sum(r.held_remaining) FROM reservations r JOIN executions e ON e.id=r.execution_id WHERE r.account_id=budget_accounts.id AND e.transport_status='NotSent' AND r.state='Held'),0)")
-            .execute(&mut *tx).await.map_err(storage)?;
-        sqlx::query("UPDATE reservations SET state='Released',held_remaining=0 WHERE state='Held' AND execution_id IN (SELECT id FROM executions WHERE transport_status='NotSent')")
-            .execute(&mut *tx).await.map_err(storage)?;
+        Self::release_unsent_in(&mut tx, None).await?;
         sqlx::query("UPDATE reservations SET state='Unknown' WHERE state='Held' AND execution_id IN (SELECT id FROM executions WHERE transport_status IN ('SendIntentRecorded','Interrupted','Responded'))")
             .execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE executions SET transport_status=CASE WHEN transport_status='NotSent' THEN 'CancelledBeforeSend' ELSE 'Interrupted' END, result_status=CASE WHEN result_status='Pending' THEN 'Missing' ELSE result_status END WHERE transport_status IN ('NotSent','SendIntentRecorded')")
             .execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("UPDATE executions SET result_status='Missing' WHERE result_status='Pending' AND transport_status='Responded' AND id IN (SELECT execution_id FROM native_dispatch_attempts)").execute(&mut *tx).await.map_err(storage)?;
+        let missing: Vec<String> = sqlx::query_scalar("SELECT b.execution_id FROM native_execution_bindings b JOIN executions e ON e.id=b.execution_id WHERE e.transport_status IN ('Interrupted','Responded') AND NOT EXISTS(SELECT 1 FROM native_final_receipts f WHERE f.execution_id=b.execution_id) ORDER BY b.execution_id")
+            .fetch_all(&mut *tx).await.map_err(storage)?;
+        for execution in missing {
+            Self::hold_connection_in(
+                &mut tx,
+                &execution,
+                crate::connection_holds::HoldReason::RecoveredUnknown,
+            )
+            .await?;
+        }
         sqlx::query("UPDATE checkpoint SET lifecycle=CASE WHEN opened_once=0 AND NOT EXISTS(SELECT 1 FROM executions) AND NOT EXISTS(SELECT 1 FROM simulation_turns) AND NOT EXISTS(SELECT 1 FROM pending_commands) THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1")
             .execute(&mut *tx)
             .await

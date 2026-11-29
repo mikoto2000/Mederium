@@ -1,5 +1,19 @@
 # 依存関係の方針
 
+## Phase 3の追加feature
+
+WindowsのWebView設定確認に、既存lock内の`webview2-com =0.39.1`をdesktop-shell限定のoptional直接依存として使う。Tauri/Wryのgeneral autofill設定だけではpasswordの新規保存設定を確認できないため、所有UI threadでICoreWebView2Settings4の2設定をfalseにし、両方を読み戻す。手書きCOM vtable/ブラウザー引数へ依存する代替を避ける。既存package/版は変えず、新しい推移依存も追加しない。Rust domain/engine/ReactへCOM型を出さない。
+
+同梱manifestのMIT宣言と、crateのvcs情報が指すcommit `edc2caf886175ccaebe86078c9cfe1ae2a187328` の[公式MIT本文](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE)を照合した。[OSV差分照会](../verification/phase-3/webview-advisories.json)は既存のwebview2-com/sys 0.39.1の公開名/版だけ2件、2026-11-29時点で指摘0。Microsoft APIの[Settings4](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2settings4)に従い、新規password保存の抑止と、既に保存されたpasswordの候補表示は区別する。既存browser保存内容を調べたり削除したりせず、実WebView/G1と配布NOTICEの確認は残す。
+
+WindowsのNLM/IP Helper adapterに、既存lock内の`windows =0.62.2`をWindows targetだけで直接使用する。featureはNetworkListManager/IpHelper/Ndis/WinSock/System Comに限定。手動COM vtableやshell経由のnetwork設定照会を避けるための型付きAPIであり、OS設定を書き換えない。取得済みmanifestでMIT OR Apache-2.0・MSRV 1.82を確認した。新package/既存version変更はなく、Windows compile/観測と対象test・Clippyを確認する。domain/engineへWindows型を渡さず、他OS実装は追加しない。
+
+native transportにreqwest `=0.13.5`を直接採用し、default featureを無効化、`rustls`だけを選択する。JSONは既存serde_jsonで作り、reqwestのJSON helper/圧縮/cookie/system-proxy/http2/http3等を要求しない。Tokio `=1.54.1`へnative loopback/HTTPの`net`/`io-util`を追加。reqwestの取得済みmanifest/LICENSEでMIT OR Apache-2.0・MSRV 1.85.0を確認し、Windows toolchain 1.99.1に収まる。HTTP直前の安全制約と長いheaders待ち/本文idle/全体期限の分離が必要なため、汎用Tauri HTTP pluginを公開する代替を採らない。
+
+[追加lock棚卸し](../verification/phase-3/transport-dependencies.json)に45件のTLS/関連packageのlicense/MSRV/同梱LICENSE名を記録。既存versionの削除/更新なし。AWS-LCのISC/Apache/MIT/BSD等の複合条件、webpki rootのCDLA-Permissive-2.0、subtleのBSD-3-Clauseを製品MITと混同しない。Android/JNIや他OS等のlock記載はWindows実行時の到達性・検証合格を意味せず、配布NOTICE全体はPhase 6で確定する。[OSV結果](../verification/phase-3/transport-advisories.json)はreqwestと追加45件の公開名/版のみ46件を照会し、2026-11-29時点の既知指摘0件。既存460件や全OSの無欠陥保証とは区別する。全packageは既存cacheからoffline解決し、Windows compileを確認した。
+
+2026-11-29: native応答解析に既存serde_json `=1.0.154`の`raw_value`を追加。JSONの数値表現と重複keyをtyped検証まで保持し、無関係なchoiceの型不正でusageを失わないために使う。取得済みcrate manifest/LICENSEでMIT OR Apache-2.0、MSRV 1.71、featureの追加依存なしを確認。新package・lock版・native依存は増やさない。通常/GUI構成の検証結果はPhase 3記録へ残す。一般の脆弱性監査やprovider互換性の保証とは区別する。
+
 ## Phase 1製品の固定版（2026-11-28）
 
 採用lockはリポジトリ直下のCargo.lock/package-lock.json。probe lockはコピーせず、最小のdirect dependenciesから再解決した。[機械棚卸し](../verification/phase-1/licenses.json)にRust460packageとJS lockのlicense/MSRVを記録。全項目の宣言license取得済み、全NOTICE配布適合の判定はPhase 6に残す。MIT/ApacheのORは許諾可能な枝を選び、MPL2/Unicode等の独立条件を維持する。
@@ -27,6 +41,12 @@ Zustand、ZIP、汎用agent framework、追加UI test runnerは未導入。node:
 Phase 2では既存lock内の`windows-sys = 0.61.2`をnativeの直接依存へ追加する。WindowsのCSPRNG（BCryptGenRandom）とsuspend/resume通知の登録・window subclassだけに使い、agentへOS APIを公開しない。featureはFoundation/Security_Cryptography/System_Power/UI_Shell/UI_WindowsAndMessaging。registry同梱manifestとMIT/Apache-2.0本文を照合済みで、lockのpackage集合/版は増減しない。既存のlicense棚卸しを引き継ぎ、unsafe境界・Windows実機確認をPhase 2で追加する。
 
 一次資料: [Windows bindings 0.61.2](https://docs.rs/windows-sys/0.61.2/windows_sys/)、[suspend/resume登録](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registersuspendresumenotification)、[WM_POWERBROADCAST](https://learn.microsoft.com/en-us/windows/win32/power/wm-powerbroadcast)。通知仕様の参照と、現在の実機で通知を受信する実測は別である。Linux gateは維持する。
+
+## Phase 3 IANA calendar adapter
+
+Phase 3のカレンダー境界変換にはnativeだけで`jiff = 1.0.3`を直接利用する。日/月を固定秒数で扱わず、設定IANA zoneの現地日付からUTC境界へ変換するために必要。domainにはUTC整数境界だけを渡す。既存lock内の同版を使い、package集合・版は変更しない。chronoへの新規直接依存を避ける。Jiffの既定featureはstd/tz-system/tz-fat/tzdb-bundle-platform/tzdb-zoneinfo/tzdb-concatenated/perf-inlineで、Windowsには既存lockのjiff-tzdb 1.0.0が同梱される。OSのtimezone設定は変更しない。
+
+registry同梱manifest/COPYING/LICENSE-MITとruntimeのjiff-core 1.0.2・jiff-tzdb/platform 1.0.0のMIT本文を照合し、Unlicense OR MITのMIT枝を選ぶ。MSRV1.85は製品toolchain1.99.1以内。既存[機械棚卸し](../verification/phase-1/licenses.json)にも各同版がある。公開名/版だけの[差分OSV照会](../verification/phase-3/calendar-advisories.json)は4packageで既知指摘0。これは全依存・全OSの安全保証ではなく、既存Linux gateと配布NOTICEの残件は維持する。一次資料は[Jiff 1.0.3](https://docs.rs/jiff/1.0.3/jiff/)、同版sourceのDate/ZonedDateTime/TimeZone API。UTC境界は保存し、timezone/DBの変更を既存periodへ遡及しない。時計異常・period一意性・設定変更の承認はcalendar adapterだけでは解決しない。
 
 ## Phase 0 棚卸し
 

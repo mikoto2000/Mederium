@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ModelContractForm } from "../../.test-build/ModelContractPanel.js";
+
+const profile = {
+  id: "profile",
+  connectionId: "connection",
+  modelId: "fixture",
+  revision: 3,
+  billingClass: "VerifiedNoCharge",
+  source: "manual",
+  confirmedAt: "2026-11-28T00:00:00Z",
+};
+test("model contract requires explicit pricing and shows the unverified token bound", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ModelContractForm, {
+      profile,
+      connectionRevision: 2,
+      busy: false,
+      canConfigure: false,
+      save: () => {},
+    }),
+  );
+  assert.match(html, /料金未確認/);
+  assert.match(html, /上限保証ではありません/);
+  assert.match(html, /name="source"/);
+  assert.match(html, /name="expires"/);
+  assert.match(html, /disabled=""/);
+  assert.doesNotMatch(html, /type="password"/);
+});
+test("fixed USD price stays an exact decimal string and source renders as text", () => {
+  const evidence = {
+    source: "<img src=x onerror=alert(1)>",
+    confirmedAtMs: Date.parse(profile.confirmedAt),
+    expiresAtMs: Date.parse("2026-12-28T00:00:00Z"),
+  };
+  const setting = {
+    id: profile.id,
+    profileRevision: 3,
+    connectionRevision: 2,
+    revision: 5,
+    spec: {
+      adapter: "CompatibleChatCompletions",
+      outputParameter: "max_tokens",
+      capabilities: evidence,
+      estimation: {
+        policy: "UnverifiedUtf8Bytes",
+        bytesPerToken: 4,
+        fixedOverheadTokens: 128,
+        safetyMarginTokens: 256,
+        evidence,
+      },
+      pricing: {
+        kind: "FixedRequest",
+        moneyPerRequest: "9007199.254740993",
+        evidence,
+      },
+    },
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(ModelContractForm, {
+      profile: { ...profile, billingClass: "Paid" },
+      connectionRevision: 2,
+      setting,
+      busy: false,
+      canConfigure: true,
+      save: () => {},
+    }),
+  );
+  assert.match(html, /9007199\.254740993/);
+  assert.match(
+    html,
+    /<input(?=[^>]*name="moneyPerRequest")(?=[^>]*inputMode="decimal")[^>]*>/,
+  );
+  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /<img|type="password"/);
+});

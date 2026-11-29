@@ -1,0 +1,27 @@
+{
+  "source": "https://api.osv.dev/v1/querybatch",
+  "date": "2026-11-28",
+  "scope": "Phase 3 newly direct calendar dependency and runtime timezone data; full prior inventory remains separate",
+  "packages": [
+    {
+      "name": "jiff",
+      "version": "1.0.3",
+      "advisories": []
+    },
+    {
+      "name": "jiff-core",
+      "version": "1.0.2",
+      "advisories": []
+    },
+    {
+      "name": "jiff-tzdb",
+      "version": "1.0.0",
+      "advisories": []
+    },
+    {
+      "name": "jiff-tzdb-platform",
+      "version": "1.0.0",
+      "advisories": []
+    }
+  ]
+}

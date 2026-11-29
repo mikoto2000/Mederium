@@ -1,8 +1,10 @@
 # 設計資料索引
 
-現在の依頼は[2026-11-29設計改訂](development/POST_ALPHA_DESIGN_TASK.md)。**内部は豊かに。技術設定は簡単に。観察画面は推しの会話だけ。** 仕様・設計・計画・モックを更新し、製品追加実装・実LLM送信は行わない。
+2026-11-29の追加提供：[最新UIリファレンスと適用範囲](ui/references/LATEST_REFERENCE.md)。過去の仕様と食い違う場合は依頼者の最新パッケージを優先し、提案/未決/例示と実装実績を区別する。Phase 3再開依頼により同フェーズの製品実装は継続する。実API試験の追加許可は別途必要。
 
-調査基点main `253739c`はPhase 2、Phase 3はdraft PR #7で作業中、Phase 4未開始。[実装根拠と影響](development/POST_ALPHA_IMPACT.md)、[今回の結果](quality/POST_ALPHA_DESIGN_REVIEW.md)、[改善台帳](product/IMPROVEMENT_BACKLOG.md)。以下の基本設計/Phase 0時点の未開始記述は履歴であり、実API許可とG1〜G6は別に判定する。
+方針は[2026-11-29設計改訂](development/POST_ALPHA_DESIGN_TASK.md)の**内部は豊かに。技術設定は簡単に。観察画面は推しの会話だけ。** を維持する。その設計のみの依頼後、Phase 3実装再開と限定実API試験が別途許可された。最新状況は[Phase 3実行記録](verification/phase-3/RUN_RESULTS.md)を参照。
+
+設計調査基点main `253739c`はPhase 2だった。Phase 3は[PR #7](https://github.com/mikoto2000/Mederium/pull/7)で実装・自己管理LLMと公式計数/生成の実機検証を行い、最終CI/マージ状態も同PRで追跡する。Phase 4未開始。[実装根拠と影響](development/POST_ALPHA_IMPACT.md)、[設計時点の結果](quality/POST_ALPHA_DESIGN_REVIEW.md)、[改善台帳](product/IMPROVEMENT_BACKLOG.md)。基本設計/Phase 0時点の未開始記述は履歴であり、実API許可とG1〜G6は別に判定する。
 
 設計ベースラインv0.6。「確定」は依頼の採用方針、「提案/候補」は未承認方式、実装/実測は別。未決はproduct/OPEN_ISSUES.md。過去の[Phase 0結果](verification/phase-0/SUMMARY.md)を製品合格へ流用しない。
 
