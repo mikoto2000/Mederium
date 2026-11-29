@@ -40,6 +40,16 @@ class TauriStartupTests(unittest.TestCase):
                     self.assertEqual("/MANIFEST:EMBED" in output, target == "windows")
                     self.assertEqual("/MANIFESTINPUT:" in output, target == "windows")
 
+    def test_release_storage_policy_keeps_existing_path_without_source_checkout(self):
+        scratch = ROOT / ".test-build"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
+            executable = Path(directory) / ("release-policy.exe" if os.name == "nt" else "release-policy")
+            # Compile the actual policy with release's debug_assertions disabled.
+            subprocess.run(["rustc", "--edition=2021", "--test", "-C", "debug-assertions=no",
+                            str(CRATE / "src/development_storage.rs"), "-o", str(executable)], check=True)
+            subprocess.run([str(executable)], check=True)
+
 
 if __name__ == "__main__":
     unittest.main()
