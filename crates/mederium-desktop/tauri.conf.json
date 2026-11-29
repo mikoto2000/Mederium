@@ -30,6 +30,8 @@
           "windows": ["main"],
           "permissions": [
             "allow-snapshot",
+            "allow-review-memory-recovery",
+            "allow-approve-memory-recovery",
             "allow-save-model-contract",
             "allow-save-connection-test-budget",
             "allow-review-connection-test",

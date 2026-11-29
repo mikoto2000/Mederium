@@ -23,6 +23,9 @@ import type {
   CredentialReceipt,
   ReconciliationInput,
   AccountingExecution,
+  MemoryRecoveryChoice,
+  MemoryRecoveryReview,
+  MemoryRecoveryReceipt,
 } from "../application.js";
 
 type TargetVersion = {
@@ -36,6 +39,18 @@ type NativeSnapshot = Snapshot &
 
 /** Only this adapter knows Tauri. No HTTP, filesystem or secret read bridge. */
 export class TauriPlatformAdapter implements ApplicationService {
+  reviewMemoryRecovery(jobId: string, choice: MemoryRecoveryChoice) {
+    return this.call<MemoryRecoveryReview>("review_memory_recovery", {
+      jobId,
+      choice,
+    });
+  }
+  approveMemoryRecovery(reviewId: string) {
+    return this.call<MemoryRecoveryReceipt>("approve_memory_recovery", {
+      commandId: crypto.randomUUID(),
+      reviewId,
+    });
+  }
   accountingExecution(executionId: string) {
     return this.call<AccountingExecution | null>("accounting_execution", {
       executionId,

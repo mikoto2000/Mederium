@@ -1,5 +1,11 @@
 # 依存関係の方針
 
+## Phase 4の直接利用
+
+既存lock内のunicode-segmentation `=1.13.3`をnative adapterだけで直接利用し、本文fragmentの分割位置を可能な範囲で書記素境界に寄せる。単一の巨大書記素はdomainのUnicode scalar分割に戻し、token計測とは区別する。ローカルregistryの同梱manifest/MSRV 1.85.0とLICENSE-MIT/Apacheを確認した（MIT OR Apache-2.0）。新しいpackage/versionは追加しない。domain/engineの依存は増やさない。
+
+sha2 `=0.10.9`は既存のbuild時worktree IDに加え、nativeのimmutable記憶source/入力/設定fingerprintの整合性確認に使用する。通常のIPCへ本文hashを返さない。既存版・MIT OR Apache-2.0を維持する。
+
 ## Phase 3の追加feature
 
 WindowsのWebView設定確認に、既存lock内の`webview2-com =0.39.1`をdesktop-shell限定のoptional直接依存として使う。Tauri/Wryのgeneral autofill設定だけではpasswordの新規保存設定を確認できないため、所有UI threadでICoreWebView2Settings4の2設定をfalseにし、両方を読み戻す。手書きCOM vtable/ブラウザー引数へ依存する代替を避ける。既存package/版は変えず、新しい推移依存も追加しない。Rust domain/engine/ReactへCOM型を出さない。

@@ -146,3 +146,17 @@ IMP-022補足（後続参照画像）: 新住人v3のdefault要約と個別radio
 最新依頼の[UI原本](../ui/references/LATEST_REFERENCE.md)を優先し、[PR #7](https://github.com/mikoto2000/Mederium/pull/7)で最小観察UIへ反映中。IMP-003/004は通常の内面/MEMORY非投影を維持し、元気の通常表示/DTOを除去。IMP-013/014はファンタジー配色・小円形封筒・最新D01中央モーダルを実装し、[実画面確認](../verification/phase-3/LATEST_UI_CHECK.md)を記録した。Phase 4の記憶管理と全47画面/DEV専用ビルドの完成は含めない。R14/R16、AC39に対応する限定実装であり、Phase 4.5A/5の全体を完了へ変更しない。
 
 IMP-023〜026に関連する既存の料金/usage/予約と接続結果を分離し、計数の別同意と有限回数を明示した。公式計数の[限定実API試験](../verification/phase-3/COUNTED_PROVIDER_TRIAL.md)は精算・キー削除まで合格し、固定snapshot/公式HTTPS/有効な根拠の条件で製品gateへ接続した。自動能力判定・default継承・予算自動切替の提案を採用済みにはしない。R03/R08/R17、AC41の証拠はP3 RUN_RESULTS/LIMITATIONSへ集約する。
+
+## Phase 4 による実装・検証の追記
+
+設計時点の各「未実装」は履歴。後続Phase 4依頼の[PR #12](https://github.com/mikoto2000/Mederium/pull/12)で以下を限定反映する。最新の[実行記録](../verification/phase-4/RUN_RESULTS.md)と[ADR0013](../adr/0013-observer-and-developer-builds.md)で採用/実装/検証を確認する。
+
+| IMP | 反映範囲 / 採否 | 検証 / 残件 |
+|---|---|---|
+| 003/004 | 採用済み通常内面・MEMORY非公開を記憶圧縮後も維持。M07/D10で運用/確認付き復旧 | normal IPC/frontend/GUI。全管理画面改修はP5 |
+| 005 | 独立feature/binary/frontend/ACL/固定別storeを記憶検査に採用 | 通常/DEV Debug+Release、実IPC除外。全trace基盤は4.5A |
+| 006 | 記憶の人格/元気/経験/要約/段階/旧保留をDEV read-onlyで確認 | SQLite read-only/GUI/同一DBハッシュ。他のDEVタブは未実装 |
+| 007 | JSONL方式は引き続き提案 | 未実装、4.5A |
+| 010 | 主観記憶の圧縮基盤を実装。日常会話の品質改善方針は候補 | Fake機能検証、実LLM/人間品質評価は未実施 |
+
+初期MEMORY/STATE/default/倍率などの採否を変更しない。R06/R07/R14/R15、AC06/07/34/39へ対応。

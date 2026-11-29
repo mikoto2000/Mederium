@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
+    "build:memory-dev": "tsc --noEmit && vite build --mode memory-dev",
     "tauri": "tauri",
     "test": "tsc -p tsconfig.test.json && node --test ui/tests/*.test.mjs",
-    "format:check": "prettier --check ui vite.config.ts tsconfig.json tsconfig.test.json index.html"
+    "format:check": "prettier --check ui vite.config.ts tsconfig.json tsconfig.test.json index.html index-memory-dev.html"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.0",

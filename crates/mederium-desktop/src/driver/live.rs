@@ -61,10 +61,13 @@ pub(super) struct NativePrepared {
     flight: NativeFlight,
     #[cfg(windows)]
     energy: u8,
+    #[cfg(windows)]
+    input_hash: String,
 }
 pub(super) enum RunBackend<'a, G> {
     Mock(&'a mut G),
     Native {
+        decisions: std::collections::BTreeMap<String, NativePrepared>,
         candidates: std::collections::BTreeMap<String, NativePrepared>,
         candidate_inputs_ready: bool,
     },
@@ -82,10 +85,17 @@ impl<G: LlmGateway> RunBackend<'_, G> {
     ) -> Result<String, Error> {
         match self {
             Self::Native {
+                decisions,
                 candidates,
                 candidate_inputs_ready,
             } => {
-                let cached = if matches!(&purpose, Purpose::Utterance) && *candidate_inputs_ready {
+                let cached = if matches!(&purpose, Purpose::Decision) {
+                    Some(
+                        decisions
+                            .remove(&context.agent_id)
+                            .ok_or(Error::StaleBudgetSnapshot)?,
+                    )
+                } else if matches!(&purpose, Purpose::Utterance) && *candidate_inputs_ready {
                     Some(
                         candidates
                             .remove(&context.agent_id)
@@ -142,6 +152,7 @@ impl<G: LlmGateway> RunBackend<'_, G> {
         let Self::Native {
             candidates,
             candidate_inputs_ready,
+            ..
         } = self
         else {
             return Ok(());
@@ -178,9 +189,9 @@ impl<G: LlmGateway> RunBackend<'_, G> {
         Ok(())
     }
     pub(super) async fn preflight(
-        &self,
+        &mut self,
         store: &SqliteStore,
-        turn: &str,
+        _turn: &str,
         snapshot: &mut TurnSnapshot,
         now: i64,
     ) -> Result<(), Error> {
@@ -191,7 +202,38 @@ impl<G: LlmGateway> RunBackend<'_, G> {
         // These zero draws consume no RNG and select every eligible agent.
         let all = TurnMachine::new(snapshot.clone(), &vec![0; snapshot.agents.len()])?;
         for context in all.decision_contexts() {
-            let ready = can_prepare(store, turn, &context, Purpose::Decision, now).await?;
+            let ready = if let Self::Native { decisions, .. } = self {
+                if let Some(prepared) = decisions.get_mut(&context.agent_id) {
+                    #[cfg(windows)]
+                    {
+                        if prepared.energy != context.energy || !prepared.flight.is_current() {
+                            false
+                        } else {
+                            match store
+                                .refresh_prepared_inference(&mut prepared.prepared, now)
+                                .await
+                            {
+                                Ok(()) => true,
+                                Err(
+                                    error @ (Error::Storage
+                                    | Error::InvariantViolation
+                                    | Error::Overflow),
+                                ) => return Err(error),
+                                Err(_) => false,
+                            }
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        let _ = (prepared, store, now);
+                        false
+                    }
+                } else {
+                    false
+                }
+            } else {
+                true
+            };
             snapshot
                 .agents
                 .iter_mut()
@@ -200,6 +242,79 @@ impl<G: LlmGateway> RunBackend<'_, G> {
                 .can_decide = ready;
         }
         Ok(())
+    }
+    /// Prepare complete Decision bodies before draws. Exact models count the
+    /// actual immutable body; successful proofs are retained, never recounted
+    /// merely because another resident needed memory maintenance.
+    pub(super) async fn prepare_decisions(
+        &mut self,
+        driver: &Arc<Driver>,
+        turn: &str,
+        snapshot: &mut TurnSnapshot,
+    ) -> Result<Vec<String>, Error> {
+        let all = TurnMachine::new(snapshot.clone(), &vec![0; snapshot.agents.len()])?;
+        let mut overflowing = vec![];
+        for context in all.decision_contexts() {
+            if !driver.can_continue(turn).await? {
+                break;
+            }
+            match self {
+                Self::Mock(_) => {
+                    let request = request(&context, Purpose::Decision)?;
+                    if request.input.chars().count() + request.max_output as usize
+                        > crate::memory::MemoryJobOptions::mock(false).context_limit as usize
+                    {
+                        overflowing.push(context.agent_id);
+                    }
+                }
+                Self::Native { decisions, .. } => {
+                    #[cfg(windows)]
+                    {
+                        let store = {
+                            let state = driver.state.lock().await;
+                            SqliteStore {
+                                pool: state.store.pool.clone(),
+                            }
+                        };
+                        let expected = native_request(&store, &context, Purpose::Decision).await;
+                        if let (Some(cached), Ok(expected)) =
+                            (decisions.get(&context.agent_id), &expected)
+                        {
+                            if cached.energy == context.energy
+                                && cached.input_hash == crate::memory::hash(&expected.input)
+                                && cached.flight.is_current()
+                            {
+                                continue;
+                            }
+                        }
+                        decisions.remove(&context.agent_id);
+                    }
+                    match driver
+                        .prepare_native_turn_capacity(turn, &context, Purpose::Decision)
+                        .await
+                    {
+                        Ok(Some(prepared)) => {
+                            decisions.insert(context.agent_id, prepared);
+                        }
+                        Ok(None) => {
+                            overflowing.push(context.agent_id);
+                        }
+                        Err(
+                            error @ (Error::Storage | Error::InvariantViolation | Error::Overflow),
+                        ) => return Err(error),
+                        Err(_) => {
+                            snapshot
+                                .agents
+                                .iter_mut()
+                                .find(|a| a.id == context.agent_id)
+                                .ok_or(Error::InvariantViolation)?
+                                .can_decide = false;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(overflowing)
     }
     pub(super) async fn can_speak(
         &mut self,
@@ -219,6 +334,7 @@ impl<G: LlmGateway> RunBackend<'_, G> {
         if let Self::Native {
             candidates,
             candidate_inputs_ready: true,
+            ..
         } = self
         {
             let Some(prepared) = candidates.get_mut(&context.agent_id) else {
@@ -335,6 +451,7 @@ impl Driver {
     }
     pub(super) async fn run_one_native(self: &Arc<Self>) -> Result<bool, Error> {
         let mut backend: RunBackend<'_, DemoGateway> = RunBackend::Native {
+            decisions: Default::default(),
             candidates: Default::default(),
             candidate_inputs_ready: false,
         };
@@ -346,6 +463,16 @@ impl Driver {
         context: &AgentContext,
         purpose: Purpose,
     ) -> Result<NativePrepared, Error> {
+        self.prepare_native_turn_capacity(turn, context, purpose)
+            .await?
+            .ok_or(Error::InvalidInput)
+    }
+    async fn prepare_native_turn_capacity(
+        self: &Arc<Self>,
+        turn: &str,
+        context: &AgentContext,
+        purpose: Purpose,
+    ) -> Result<Option<NativePrepared>, Error> {
         #[cfg(not(windows))]
         {
             let _ = (turn, context, purpose);
@@ -413,11 +540,15 @@ impl Driver {
                 .prepare_with_count(&request, &owner, &self.dispatch_permit(), &flight, cancel)
                 .await
             {
-                Ok(prepared) => Ok(NativePrepared {
+                Ok(prepared) => Ok(Some(NativePrepared {
                     prepared,
                     flight,
                     energy: context.energy,
-                }),
+                    input_hash: crate::memory::hash(&request.input),
+                })),
+                Err(crate::native_gateway::GatewayFailure::Admission(Error::InvalidInput)) => {
+                    Ok(None)
+                }
                 Err(error) => self.native_failure(&store, &context.agent_id, error).await,
             }
         }
@@ -436,10 +567,10 @@ impl Driver {
         }
         #[cfg(windows)]
         {
-            let prepared = match prepared {
+            let mut prepared = match prepared {
                 Some(prepared) => prepared,
                 None => {
-                    self.prepare_native_turn_request(turn, context, purpose)
+                    self.prepare_native_turn_request(turn, context, purpose.clone())
                         .await?
                 }
             };
@@ -462,6 +593,18 @@ impl Driver {
                     .checked_mul(1000)
                     .ok_or(Error::Overflow)
             };
+            if matches!(purpose, Purpose::Decision) {
+                let expected = native_request(&store, context, Purpose::Decision).await?;
+                if prepared.energy != context.energy
+                    || prepared.input_hash != crate::memory::hash(&expected.input)
+                    || !prepared.flight.is_current()
+                {
+                    return Err(Error::StaleBudgetSnapshot);
+                }
+                store
+                    .refresh_prepared_inference(&mut prepared.prepared, now()?)
+                    .await?;
+            }
             let gateway = crate::native_gateway::NativeGateway::new(
                 &store,
                 &crate::network_observation::OsAddressResolver,
@@ -635,35 +778,47 @@ impl SqliteStore {
             if !contract.contract.supports_exact_count_at(route.base_url()) {
                 return Err(Error::GateClosed);
             }
-            let auxiliary = Self::owned_scopes_in(&mut tx, &world, None).await?;
-            for account in &auxiliary {
-                if Self::current_period_in(&mut tx, &account.id)
-                    .await?
-                    .window
-                    .is_some_and(|w| !w.contains(now))
-                {
-                    return Err(Error::StaleBudgetSnapshot);
-                }
-            }
-            mederium_domain::budget::plan_verified_free_request(&auxiliary, false).and_then(|_| {
-                mederium_domain::budget::counted_request_may_fit(
-                    &accounts,
-                    i64::from(contract.contract.profile().max_output),
-                    contract.contract.pricing(),
-                    false,
-                )
-            })
+            // Activity readiness is independent of whether another metadata
+            // count can be sent. A retained count must still be usable after
+            // spending the last auxiliary slot. Actual count preparation owns
+            // the auxiliary period/debt/quantity checks and pauses if blocked.
+            mederium_domain::budget::counted_request_may_fit(
+                &accounts,
+                i64::from(contract.contract.profile().max_output),
+                contract.contract.pricing(),
+                false,
+            )
         } else {
             let estimate = contract
                 .contract
                 .estimate(0, contract.contract.profile().max_output)?;
             plan_inference(&accounts, &estimate, false).map(|_| ())
         };
-        let ready = match readiness {
+        let mut ready = match readiness {
             Ok(()) => true,
             Err(Error::GateClosed | Error::BudgetInsufficient) => false,
             Err(error) => return Err(error),
         };
+        // Only a known, unsent memory count budget wait needs another count.
+        // Ordinary retained count evidence stays usable after the last auxiliary slot.
+        let waiting_for_count:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=? AND status='BudgetWaiting' AND failure='MemoryInputCountUnavailable')").bind(agent).fetch_one(&mut *tx).await.map_err(storage)?;
+        if ready && waiting_for_count && contract.contract.requires_input_count() {
+            let auxiliary = Self::owned_scopes_in(&mut tx, &world, None).await?;
+            for account in &auxiliary {
+                if Self::current_period_in(&mut tx, &account.id)
+                    .await?
+                    .window
+                    .is_some_and(|window| !window.contains(now))
+                {
+                    return Err(Error::StaleBudgetSnapshot);
+                }
+            }
+            match mederium_domain::budget::plan_verified_free_request(&auxiliary, false) {
+                Ok(_) => {}
+                Err(Error::BudgetInsufficient) => ready = false,
+                Err(error) => return Err(error),
+            }
+        }
         let result = Budget {
             energy: activity.balance.energy(),
             ready,
@@ -705,16 +860,147 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn memory_count_budget_wait_stays_unready_until_auxiliary_credit_returns() {
+        use crate::memory::MemoryFailure;
+        let (store, owner, _, auxiliary) = crate::inference_binding::exact_fixture().await;
+        let InferenceOwner::ConnectionTest { profile_id, .. } = owner else {
+            unreachable!()
+        };
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile_id);
+        store.save_agent_dto(agent.clone()).await.unwrap();
+        let (job, _) = crate::memory::native::prepare_test_job(&store, &agent.id).await;
+        store
+            .mark_memory_job_failure(
+                &job.id,
+                job.generation,
+                MemoryFailure::InputCountUnavailable,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE budget_accounts SET consumed=grant_total WHERE id=?")
+            .bind(&auxiliary)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let before = freeze(&store).await;
+        let waiting = store.native_agent_budget(&agent.id, 100).await.unwrap();
+        assert!(waiting.energy > 0);
+        assert!(
+            !waiting.ready,
+            "an auxiliary budget wait must not immediately redispatch"
+        );
+        assert_eq!(freeze(&store).await, before);
+        sqlx::query("UPDATE budget_accounts SET grant_total=grant_total+1 WHERE id=?")
+            .bind(&auxiliary)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        assert!(
+            store
+                .native_agent_budget(&agent.id, 100)
+                .await
+                .unwrap()
+                .ready
+        );
+        assert!(store.accounting_executions().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn last_auxiliary_count_does_not_disable_an_already_counted_generation() {
+        let (store, owner, route, auxiliary) = crate::inference_binding::exact_fixture().await;
+        let InferenceOwner::ConnectionTest { profile_id, .. } = owner else {
+            unreachable!()
+        };
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile_id);
+        store.save_agent_dto(agent.clone()).await.unwrap();
+        let (_, request) = crate::memory::native::prepare_test_job(&store, &agent.id).await;
+        sqlx::query("UPDATE budget_accounts SET grant_total=1,base_capacity=1,revision=revision+1 WHERE id=?").bind(&auxiliary).execute(&store.pool).await.unwrap();
+        let owner = InferenceOwner::Agent {
+            agent_id: agent.id.clone(),
+            turn_id: None,
+        };
+        let count = store
+            .prepare_input_count(&request, &owner, &route, 100)
+            .await
+            .unwrap();
+        let count_id = count.prepared().execution_id().to_owned();
+        store
+            .reserve_prepared_inference(count.prepared(), 100)
+            .await
+            .unwrap();
+        store
+            .record_bound_send_intent(count.prepared(), 100)
+            .await
+            .unwrap();
+        let claim = store
+            .claim_bound_dispatch(&count_id, &route, 100)
+            .await
+            .unwrap();
+        let evidence = crate::input_token_count::parse_input_count(
+            br#"{"object":"response.input_tokens","input_tokens":37}"#,
+        )
+        .unwrap();
+        let draft = store
+            .complete_input_count(count, claim, 200, evidence, 100)
+            .await
+            .unwrap();
+        assert_eq!(store.balance(&auxiliary).await.unwrap(), (1, 1, 0));
+        assert!(
+            store
+                .native_agent_budget(&agent.id, 100)
+                .await
+                .unwrap()
+                .ready
+        );
+        let prepared = store.prepare_counted_inference(draft, 100).await.unwrap();
+        store
+            .reserve_prepared_inference(&prepared, 100)
+            .await
+            .unwrap();
+        assert_eq!(store.balance(&auxiliary).await.unwrap(), (1, 1, 0));
+    }
+
+    #[tokio::test]
     async fn native_energy_and_admission_follow_real_activity_and_global_holds() {
         let (store, _, profile, _, _, route, _) = binding_fixture().await;
         let mut agent = store.catalog().await.unwrap().agents.remove(0);
         agent.model_profile_id = Some(profile);
         store.save_agent_dto(agent.clone()).await.unwrap();
         let mut request = test_request();
-        request.purpose = Purpose::Summary;
+        request.purpose = Purpose::Decision;
+        store
+            .set_member("test-native-join", &agent.id, true, 0)
+            .await
+            .unwrap();
+        store
+            .save_lifecycle(mederium_domain::turn::Lifecycle::Running, true)
+            .await
+            .unwrap();
+        let turn_id = uuid::Uuid::new_v4().to_string();
+        store
+            .begin_simulation_turn(
+                &turn_id,
+                &mederium_engine::turn::TurnSnapshot {
+                    world: "架空の庭".into(),
+                    place: "場所".into(),
+                    agents: vec![mederium_engine::turn::AgentInput {
+                        id: agent.id.clone(),
+                        name: agent.name.clone(),
+                        soul: agent.markdown.clone(),
+                        energy: 100,
+                        can_decide: true,
+                        can_speak: true,
+                        experiences: vec![],
+                    }],
+                },
+            )
+            .await
+            .unwrap();
         let owner = InferenceOwner::Agent {
             agent_id: agent.id.clone(),
-            turn_id: None,
+            turn_id: Some(turn_id),
         };
         let prepared = store
             .prepare_approved_inference(&request, &owner, 100)
@@ -1103,8 +1389,12 @@ mod tests {
         if blocked_context {
             assert_eq!(
                 snapshot.pause_reason,
-                Some(super::super::PauseReason::NativePreflightUnavailable)
+                Some(super::super::PauseReason::MemoryReviewRequired)
             );
+            assert!(snapshot
+                .memory_statuses
+                .iter()
+                .any(|s| s.failure.as_deref() == Some("MemoryConfigurationBlocked")));
             assert!(!snapshot
                 .timeline
                 .iter()

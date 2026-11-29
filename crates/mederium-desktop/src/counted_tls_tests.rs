@@ -137,6 +137,7 @@ async fn counted_tls_keeps_one_body_and_settles_only_one_generation_fee() {
             .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
             .await
             .unwrap();
+        let (_, request) = crate::memory::native::prepare_test_job(&store, &agent.id).await;
         let owner = crate::inference_binding::InferenceOwner::Agent {
             agent_id: agent.id,
             turn_id: None,
@@ -186,12 +187,6 @@ async fn counted_tls_keeps_one_body_and_settles_only_one_generation_fee() {
             },
         );
         gateway.test_root = Some(certificates.root());
-        let request = mederium_engine::gateway::Request {
-            execution_id: uuid::Uuid::new_v4().to_string(),
-            purpose: mederium_engine::gateway::Purpose::Summary,
-            input: "fictional sample only".into(),
-            max_output: 16,
-        };
         let (_keepalive, cancel) = tokio::sync::watch::channel(false);
         let prepared = gateway
             .prepare_with_count(&request, &owner, &Fixture, &Fixture, cancel.clone())

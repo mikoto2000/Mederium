@@ -474,6 +474,13 @@ button[aria-current="page"],
 .theme-dialog::backdrop {
   background: rgb(36 28 21 / 50%);
 }
+.memory-recovery-dialog {
+  max-height: 85vh;
+  overflow-y: auto;
+}
+.memory-recovery-dialog li {
+  overflow-wrap: anywhere;
+}
 .theme-dialog .theme-editor {
   padding: 0;
 }
@@ -600,6 +607,31 @@ nav {
 }
 .observing .observer-toolbar {
   flex: 0 0 auto;
+}
+.inspector-shell {
+  max-width: 1100px;
+  margin: 24px auto;
+  padding: 0 20px;
+}
+.inspector-shell pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 28rem;
+  overflow: auto;
+  padding: 16px;
+  background: #f5eddf;
+  border-radius: 8px;
+}
+.inspector-shell article {
+  border-bottom: 1px solid #d5c6b1;
+  padding: 12px 0;
+}
+.inspector-step {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 .observing footer {
   padding: 8px;

@@ -8,6 +8,10 @@ use operations::OperationSlot;
 mod demo;
 #[cfg(all(test, windows))]
 mod hardware;
+mod memory;
+mod memory_recovery;
+#[cfg(test)]
+mod memory_scenario;
 mod routes;
 use crate::{
     budget_calendar_storage::{
@@ -113,6 +117,8 @@ pub struct Driver {
     operations: Arc<OperationSlot>,
     connection_test_reviews:
         Mutex<std::collections::BTreeMap<String, connection_tests::PendingConnectionReview>>,
+    memory_recovery_reviews:
+        Mutex<std::collections::BTreeMap<String, memory_recovery::PendingMemoryReview>>,
 }
 /// Captures one lifecycle generation. Resume can issue a fresh permit but can
 /// never make an older one valid again. Power state is checked on every poll.
@@ -157,6 +163,7 @@ pub struct ConnectionCredentialState {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub memory_statuses: Vec<crate::memory::MemoryStatus>,
     pub pause_reason: Option<PauseReason>,
     pub accounting_executions: Vec<crate::reconciliation::AccountingExecutionView>,
     pub credential_states: Vec<ConnectionCredentialState>,
@@ -194,6 +201,7 @@ pub enum PauseReason {
     PowerInterrupted,
     ClockReview,
     AccountingFailure,
+    MemoryReviewRequired,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -310,6 +318,7 @@ impl Driver {
             route_consents: crate::route_consents::RouteConsentService::new(),
             operations: Arc::new(OperationSlot::new()),
             connection_test_reviews: Mutex::new(Default::default()),
+            memory_recovery_reviews: Mutex::new(Default::default()),
         })
     }
     pub async fn with_datastore_lock(
@@ -520,9 +529,30 @@ impl Driver {
             state.scheduler.pause();
             self.revoke_dispatch();
         } else {
+            let was_waiting = state.scheduler.lifecycle() == Lifecycle::BudgetWaiting;
             state
                 .scheduler
                 .reconsider(now, present.len(), ready, false)?;
+            if was_waiting && state.scheduler.may_dispatch() {
+                let power = *self.power.borrow();
+                let native = state.store.inference_mode().await?.mode
+                    == crate::inference_mode::InferenceMode::Native;
+                if native
+                    && !state
+                        .native_session
+                        .as_ref()
+                        .is_some_and(|session| session.is_current())
+                {
+                    state.pause_reason = Some(PauseReason::NetworkChanged);
+                    state.scheduler.pause();
+                    self.revoke_dispatch();
+                } else if power.epoch == state.observed_power && !power.suspended && !power.closing
+                {
+                    let permit = power.epoch.checked_add(1).ok_or(Error::Overflow)?;
+                    self.permit_epoch.store(permit, Ordering::SeqCst);
+                    self.dispatch_signal.activate();
+                }
+            }
         }
         state
             .store
@@ -919,6 +949,7 @@ impl Driver {
         let can_confirm =
             calendar.review.is_some() && cannot_confirm.is_none() && !self.operations.is_busy();
         Ok(DriverSnapshot {
+            memory_statuses: state.store.memory_statuses().await?,
             pause_reason: state.pause_reason,
             accounting_executions: state.store.accounting_executions().await?,
             credential_states,
@@ -1005,7 +1036,7 @@ impl Driver {
         self: &Arc<Self>,
         backend: &mut live::RunBackend<'_, G>,
     ) -> Result<bool, Error> {
-        let (id, turn_epoch, mut machine, preflight_blocked) = {
+        let (id, turn_epoch, mut snapshot) = {
             let mut state = self.state.lock().await;
             if (state.store.inference_mode().await?.mode
                 == crate::inference_mode::InferenceMode::Native)
@@ -1047,44 +1078,133 @@ impl Driver {
                 });
             }
             agents.sort_by(|a, b| a.id.cmp(&b.id));
-            let mut snapshot = TurnSnapshot {
+            let snapshot = TurnSnapshot {
                 world: world.markdown,
                 place: place.markdown,
                 agents,
             };
             let id = uuid::Uuid::new_v4().to_string();
             let number = state.store.begin_simulation_turn(&id, &snapshot).await?;
-            for a in &mut snapshot.agents {
-                a.experiences = state
-                    .store
-                    .agent_experiences(&a.id, world.memory_turns)
-                    .await?;
-            }
-            let now = self
-                .clock
-                .accounting_utc_seconds()?
-                .checked_mul(1000)
-                .ok_or(Error::Overflow)?;
-            backend
-                .preflight(&state.store, &id, &mut snapshot, now)
-                .await?;
-            let mut draws = vec![];
-            for _ in &snapshot.agents {
-                draws.push(mederium_engine::random::uniform_below(&mut *state.random, 100)? as u8);
-            }
-            let preflight_blocked =
-                backend.is_native() && !snapshot.agents.iter().any(|agent| agent.can_decide);
-            let mut machine = TurnMachine::new(snapshot, &draws)?;
-            if preflight_blocked {
-                machine.interrupt();
-            }
             state.active = Some(Active {
                 id: id.clone(),
                 number,
                 agent: None,
                 stage: "準備",
             });
-            (id, state.observed_power, machine, preflight_blocked)
+            (id, state.observed_power, snapshot)
+        };
+        let mut memory_blocked = std::collections::BTreeSet::new();
+        let member_count = snapshot.agents.len();
+        let mut memory_budget_waiting = std::collections::BTreeSet::new();
+        for agent in &snapshot.agents {
+            if !self.can_continue(&id).await? {
+                break;
+            }
+            match self.maintain_memory(&id, &agent.id, backend, false).await {
+                Ok(None) => {}
+                Ok(Some(
+                    crate::memory::MemoryFailure::BudgetWaiting
+                    | crate::memory::MemoryFailure::InputCountUnavailable,
+                )) => {
+                    memory_budget_waiting.insert(agent.id.clone());
+                    memory_blocked.insert(agent.id.clone());
+                }
+                Ok(Some(_)) | Err(Error::GateClosed) => {
+                    memory_blocked.insert(agent.id.clone());
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        for pass in 0..128 {
+            self.reload_memory_inputs(&mut snapshot, &memory_blocked)
+                .await?;
+            if !self.can_continue(&id).await? {
+                break;
+            }
+            let oversized = backend.prepare_decisions(self, &id, &mut snapshot).await?;
+            if oversized.is_empty() {
+                break;
+            }
+            for agent in oversized {
+                if pass == 127 {
+                    memory_blocked.insert(agent);
+                    continue;
+                }
+                let before = {
+                    let state = self.state.lock().await;
+                    state.store.memory_head(&agent).await?.revision
+                };
+                match self.maintain_memory(&id, &agent, backend, true).await {
+                    Ok(None) => {
+                        let after = {
+                            let state = self.state.lock().await;
+                            state.store.memory_head(&agent).await?.revision
+                        };
+                        if before == after {
+                            memory_blocked.insert(agent);
+                        }
+                    }
+                    Ok(Some(
+                        crate::memory::MemoryFailure::BudgetWaiting
+                        | crate::memory::MemoryFailure::InputCountUnavailable,
+                    )) => {
+                        memory_budget_waiting.insert(agent.clone());
+                        memory_blocked.insert(agent);
+                    }
+                    Ok(Some(_)) | Err(Error::GateClosed) => {
+                        memory_blocked.insert(agent);
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        let can_continue = self.can_continue(&id).await?;
+        let (mut machine, preflight_blocked, memory_all_blocked, memory_budget_only) = {
+            let mut state = self.state.lock().await;
+            let mut any_budget_ready = false;
+            for agent in &mut snapshot.agents {
+                let budget = self.budget_for_agent(&state.store, &agent.id).await?;
+                any_budget_ready |= budget.ready && !memory_blocked.contains(&agent.id);
+                agent.can_decide &= budget.ready && !memory_blocked.contains(&agent.id);
+                agent.energy = budget.energy;
+            }
+            let now = self
+                .clock
+                .accounting_utc_seconds()?
+                .checked_mul(1000)
+                .ok_or(Error::Overflow)?;
+            if can_continue {
+                backend
+                    .preflight(&state.store, &id, &mut snapshot, now)
+                    .await?;
+            }
+            let mut draws = vec![];
+            for agent in &snapshot.agents {
+                draws.push(if can_continue && agent.can_decide {
+                    mederium_engine::random::uniform_below(&mut *state.random, 100)? as u8
+                } else {
+                    0
+                });
+            }
+            let memory_all_blocked =
+                !memory_blocked.is_empty() && !snapshot.agents.iter().any(|a| a.can_decide);
+            let preflight_blocked =
+                backend.is_native() && !snapshot.agents.iter().any(|agent| agent.can_decide);
+            let mut machine = TurnMachine::new(snapshot, &draws)?;
+            if preflight_blocked || memory_all_blocked || !can_continue {
+                machine.interrupt();
+            }
+            let memory_budget_only = memory_all_blocked
+                && !any_budget_ready
+                && memory_blocked
+                    .iter()
+                    .all(|agent| memory_budget_waiting.contains(agent));
+            (
+                machine,
+                preflight_blocked,
+                memory_all_blocked,
+                memory_budget_only,
+            )
         };
         let mut fatal = None;
         let mut stale_budget = false;
@@ -1241,14 +1361,28 @@ impl Driver {
         if fatal.is_some() {
             state.pause_reason = Some(PauseReason::AccountingFailure);
             state.scheduler.fail();
-        } else if preflight_blocked
+        } else if memory_budget_only
+            && !state.manual_step
+            && state.scheduler.run_intent()
+            && !stale_budget
+        {
+            state.scheduler.reconsider(
+                self.clock.monotonic_millis(),
+                member_count,
+                false,
+                false,
+            )?;
+        } else if memory_all_blocked
+            || preflight_blocked
             || candidate_preparation_blocked
             || state.manual_step
             || stale_budget
             || machine.all_decisions_failed()
         {
             if state.pause_reason.is_none() {
-                if preflight_blocked || candidate_preparation_blocked {
+                if memory_all_blocked {
+                    state.pause_reason = Some(PauseReason::MemoryReviewRequired);
+                } else if preflight_blocked || candidate_preparation_blocked {
                     state.pause_reason = Some(if stale_budget {
                         PauseReason::NativeBudgetChanged
                     } else {
@@ -1627,6 +1761,230 @@ mod tests {
         .await
         .unwrap();
         (Arc::new(driver), id)
+    }
+
+    #[tokio::test]
+    async fn memory_summary_precedes_decision_and_reloads_own_budget_and_active_input() {
+        let (driver, id) = fixture().await;
+        {
+            let state = driver.state.lock().await;
+            state
+                .store
+                .save_lifecycle(Lifecycle::Running, true)
+                .await
+                .unwrap();
+            for n in 0..100 {
+                let snapshot = TurnSnapshot {
+                    world: "架空の庭".into(),
+                    place: "花壇".into(),
+                    agents: vec![AgentInput {
+                        id: id.clone(),
+                        name: "本人".into(),
+                        soul: "人格".into(),
+                        energy: 0,
+                        can_decide: false,
+                        can_speak: false,
+                        experiences: vec![],
+                    }],
+                };
+                let turn_id = format!("memory-seed-{n}");
+                state
+                    .store
+                    .begin_simulation_turn(&turn_id, &snapshot)
+                    .await
+                    .unwrap();
+                let mut turn = TurnMachine::new(snapshot, &[99]).unwrap();
+                turn.arbitrate(0).unwrap();
+                state
+                    .store
+                    .commit_simulation_turn(&turn_id, &turn)
+                    .await
+                    .unwrap();
+            }
+            state
+                .store
+                .save_lifecycle(Lifecycle::Stopped, false)
+                .await
+                .unwrap();
+        }
+        let mut fake = FakeLlm::default();
+        for text in [
+            "私は庭の静けさを覚えている。",
+            r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"聞いていたい"}"#,
+        ] {
+            fake.script.push_back(Ok(Response {
+                text: text.into(),
+                account_targets: vec![(format!("mock:{id}"), 1)],
+            }));
+        }
+        driver.control("memory-step", Control::Step).await.unwrap();
+        assert!(driver.run_one(&mut fake).await.unwrap());
+        assert_eq!(fake.requests[0].purpose, Purpose::Summary);
+        assert_eq!(fake.requests.len(), 2);
+        assert_eq!(fake.requests[1].purpose, Purpose::Decision);
+        assert!(fake.requests[1]
+            .input
+            .contains("私は庭の静けさを覚えている。"));
+        assert!(!fake.requests[1].input.contains("NEW-THEME-SENTINEL"));
+        let state = driver.state.lock().await;
+        assert_eq!(
+            state
+                .store
+                .memory_head(&id)
+                .await
+                .unwrap()
+                .compacted_through,
+            20
+        );
+        assert_eq!(
+            state.store.balance(&format!("mock:{id}")).await.unwrap().1,
+            2
+        );
+        assert!(state
+            .store
+            .simulation_timeline(1000)
+            .await
+            .unwrap()
+            .iter()
+            .any(|e| e.text.contains("NEW-THEME-SENTINEL")));
+    }
+
+    #[tokio::test]
+    async fn token_pressure_compresses_before_turn_threshold_and_before_any_decision() {
+        let (driver, id) = fixture().await;
+        {
+            let state = driver.state.lock().await;
+            for n in 0..3 {
+                state
+                    .store
+                    .queue_theme(&format!("long-theme-{n}"), &"花".repeat(3000))
+                    .await
+                    .unwrap();
+            }
+            state
+                .store
+                .save_lifecycle(Lifecycle::Running, true)
+                .await
+                .unwrap();
+            for n in 0..99 {
+                let snapshot = TurnSnapshot {
+                    world: "庭".into(),
+                    place: "花壇".into(),
+                    agents: vec![AgentInput {
+                        id: id.clone(),
+                        name: "本人".into(),
+                        soul: "人格".into(),
+                        energy: 0,
+                        can_decide: false,
+                        can_speak: false,
+                        experiences: vec![],
+                    }],
+                };
+                let turn_id = format!("pressure-seed-{n}");
+                state
+                    .store
+                    .begin_simulation_turn(&turn_id, &snapshot)
+                    .await
+                    .unwrap();
+                let mut turn = TurnMachine::new(snapshot, &[99]).unwrap();
+                turn.arbitrate(0).unwrap();
+                state
+                    .store
+                    .commit_simulation_turn(&turn_id, &turn)
+                    .await
+                    .unwrap();
+            }
+            state
+                .store
+                .save_lifecycle(Lifecycle::Stopped, false)
+                .await
+                .unwrap();
+        }
+        struct Fixture {
+            agent: String,
+            requests: Vec<Request>,
+        }
+        impl LlmGateway for Fixture {
+            async fn infer(&mut self, request: &Request) -> Result<Response, Error> {
+                self.requests.push(request.clone());
+                Ok(Response {text:match request.purpose {Purpose::Summary=>"私は庭の花々を覚えている。".chars().take(request.max_output as usize).collect(),Purpose::Decision=>r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"静かに聞いていたい"}"#.into(),_=>return Err(Error::InvalidInput)},account_targets:vec![(format!("mock:{}",self.agent),1)]})
+            }
+        }
+        let mut fixture = Fixture {
+            agent: id.clone(),
+            requests: vec![],
+        };
+        driver
+            .control("pressure-step", Control::Step)
+            .await
+            .unwrap();
+        assert!(driver.run_one(&mut fixture).await.unwrap());
+        assert_eq!(fixture.requests.first().unwrap().purpose, Purpose::Summary);
+        assert_eq!(fixture.requests.last().unwrap().purpose, Purpose::Decision);
+        assert!(fixture.requests.last().unwrap().input.chars().count() + 512 <= 8192);
+        let state = driver.state.lock().await;
+        assert_eq!(
+            state
+                .store
+                .memory_head(&id)
+                .await
+                .unwrap()
+                .compacted_through,
+            19
+        );
+    }
+
+    #[tokio::test]
+    async fn memory_recovery_review_expires_on_sleep_and_replay_never_reopens_caps() {
+        use crate::memory::{MemoryJobOptions, MemoryRecoveryChoice};
+        let (driver, id) = fixture().await;
+        let job = {
+            let state = driver.state.lock().await;
+            state
+                .store
+                .begin_memory_job("driver-recovery", &id, &MemoryJobOptions::mock(true))
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let view = driver
+            .review_memory_recovery(&job.id, MemoryRecoveryChoice::Continue { max_steps: 1 })
+            .await
+            .unwrap();
+        driver.notify_power(PowerEvent::Suspend);
+        driver.notify_power(PowerEvent::Resume);
+        assert!(driver
+            .approve_memory_recovery("sleep-old-review", &view.review_id)
+            .await
+            .is_err());
+        let current = driver
+            .review_memory_recovery(&job.id, MemoryRecoveryChoice::Continue { max_steps: 1 })
+            .await
+            .unwrap();
+        let receipt = driver
+            .approve_memory_recovery("current-review", &current.review_id)
+            .await
+            .unwrap();
+        assert_eq!(receipt.generation, 2);
+        let replay = driver
+            .approve_memory_recovery("current-review", &current.review_id)
+            .await
+            .unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.generation, 2);
+        assert!(!driver.snapshot().await.unwrap().run_intent);
+        assert_eq!(
+            driver
+                .state
+                .lock()
+                .await
+                .store
+                .memory_job(&job.id)
+                .await
+                .unwrap()
+                .generation,
+            2
+        );
     }
 
     #[tokio::test]

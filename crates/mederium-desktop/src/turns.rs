@@ -24,6 +24,8 @@ pub(crate) fn outcome_name(outcome: Outcome) -> &'static str {
 pub(crate) fn experience_payload(e: &Experience) -> (&'static str, Value) {
     match e {
         Experience::Public(text) => ("Public", json!({"text":text})),
+        Experience::OwnReflection(text) => ("SelfReflection", json!({"ownReflection":text})),
+        Experience::MemorySummary(text) => ("MemorySummary", json!({"memorySummary":text})),
         Experience::OwnDecision(d) => (
             "SpeakingIntentDeclared",
             json!({"wantsToSpeak":d.wants,"speakingDesire":d.desire,"reason":d.reason}),

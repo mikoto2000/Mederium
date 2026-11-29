@@ -1,5 +1,17 @@
 use mederium_domain::{configuration::ConnectionId, Error};
 use zeroize::Zeroizing;
+#[cfg(feature = "memory-inspector")]
+const SERVICE_NAMESPACE: &str = "Mederium.MemoryInspector";
+#[cfg(not(feature = "memory-inspector"))]
+const SERVICE_NAMESPACE: &str = "Mederium.Desktop";
+#[test]
+fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
+    if cfg!(feature = "memory-inspector") {
+        assert_eq!(SERVICE_NAMESPACE, "Mederium.MemoryInspector");
+    } else {
+        assert_eq!(SERVICE_NAMESPACE, "Mederium.Desktop");
+    }
+}
 
 /// Set/delete only. No Serialize, Debug, return-secret or plaintext fallback.
 pub struct CredentialVault;
@@ -52,13 +64,13 @@ fn entry(connection: &str, revision: i64) -> Result<keyring_core::Entry, Error> 
     // The slot identifies one OS entry. Credential-operation metadata binds
     // its generation to a connection configuration revision. The credential
     // service and application actor serialize entry operations, including delete.
-    let target = format!("Mederium.Desktop.{connection}.{revision}");
+    let target = format!("{SERVICE_NAMESPACE}.{connection}.{revision}");
     let modifiers =
         std::collections::HashMap::from([("target", target.as_str()), ("persistence", "Local")]);
     let store = os_result(windows_native_keyring_store::Store::new())?;
     keyring_core::set_default_store(store);
     os_result(keyring_core::Entry::new_with_modifiers(
-        "Mederium.Desktop",
+        SERVICE_NAMESPACE,
         connection,
         &modifiers,
     ))

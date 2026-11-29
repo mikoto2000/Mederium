@@ -235,6 +235,7 @@ export type SimulationSnapshot = {
     | "PowerInterrupted"
     | "ClockReview"
     | "AccountingFailure"
+    | "MemoryReviewRequired"
     | null;
   inferenceMode?: { mode: "Mock" | "Native"; revision: number };
   lifecycle: string;
@@ -268,7 +269,55 @@ export type SimulationSnapshot = {
     speaker: string | null;
   }[];
 };
+export type MemoryStatus = {
+  agentId: string;
+  headRevision: number;
+  retainedTurns: number;
+  compactedThrough: number;
+  jobId: string | null;
+  status: string;
+  startedSteps: number;
+  failure: string | null;
+};
+export type MemoryRecoveryChoice =
+  { action: "Continue"; maxSteps: number } | { action: "Reevaluate" };
+export type MemoryRecoveryReview = {
+  sourceTurnCount: number;
+  fromThrough: number;
+  targetThrough: number;
+  reviewId: string;
+  jobId: string;
+  agentId: string;
+  action: "Continue" | "Reevaluate";
+  generation: number;
+  maxSteps: number;
+  maxDepth: number;
+  maxMeasurements: number;
+  maxAuxiliaryRequests: number;
+  worstMoneyNanoUsd: string | null;
+  activityUnit: string;
+  activityBound: string;
+  keptStages: number;
+  oldHolds: {
+    executionId: string;
+    accountId: string;
+    amount: string;
+    state: string;
+    unit: string;
+  }[];
+  expiresAtMs: number;
+  recipient: string | null;
+  model: string | null;
+};
+export type MemoryRecoveryReceipt = {
+  reviewId: string;
+  jobId: string;
+  action: string;
+  generation: number;
+  replayed: boolean;
+};
 export type Snapshot = {
+  memoryStatuses?: MemoryStatus[];
   accountingExecutions?: AccountingExecution[];
   credentialStates?: CredentialState[];
   editingConnectionTestBudgets?: ActivityBudget[];
@@ -351,6 +400,11 @@ export type RouteReview = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  reviewMemoryRecovery(
+    jobId: string,
+    choice: MemoryRecoveryChoice,
+  ): Promise<MemoryRecoveryReview>;
+  approveMemoryRecovery(reviewId: string): Promise<MemoryRecoveryReceipt>;
   accountingExecution(executionId: string): Promise<AccountingExecution | null>;
   reconcileExecution(value: ReconciliationInput): Promise<void>;
   reviewConnectionTest(

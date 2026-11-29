@@ -265,11 +265,7 @@ impl ValidatedModelContract {
         {
             return Err(Error::InvalidInput);
         }
-        let bytes = i64::try_from(serialized_request_bytes).map_err(|_| Error::Overflow)?;
-        let divisor = i64::from(self.spec.estimation.bytes_per_token);
-        let input = (bytes + divisor - 1) / divisor
-            + i64::from(self.spec.estimation.fixed_overhead_tokens)
-            + i64::from(self.spec.estimation.safety_margin_tokens);
+        let input = self.modeled_input_tokens(serialized_request_bytes)?;
         let max_output = i64::from(max_output);
         if input.checked_add(max_output).ok_or(Error::Overflow)?
             > i64::from(self.profile.context_limit)
@@ -289,6 +285,21 @@ impl ValidatedModelContract {
             billing,
             max_money_nano_usd,
         })
+    }
+    /// Heuristic size for refinement, including inputs exceeding context. It
+    /// grants no reservation and is unavailable to exact/strict token policy.
+    pub(crate) fn modeled_input_tokens(&self, bytes: usize) -> Result<i64, Error> {
+        if self.requires_input_count() {
+            return Err(Error::GateClosed);
+        }
+        if bytes > 1024 * 1024 {
+            return Err(Error::InvalidInput);
+        }
+        let bytes = i64::try_from(bytes).map_err(|_| Error::Overflow)?;
+        let divisor = i64::from(self.spec.estimation.bytes_per_token);
+        Ok((bytes + divisor - 1) / divisor
+            + i64::from(self.spec.estimation.fixed_overhead_tokens)
+            + i64::from(self.spec.estimation.safety_margin_tokens))
     }
 }
 fn dated_snapshot(model: &str) -> bool {

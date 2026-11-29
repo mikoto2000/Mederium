@@ -365,3 +365,28 @@ test("explicit count consent sends one new command without a renderer count or b
     "worldId",
   ]);
 });
+
+test("memory recovery uses native metadata handles without a payload, token count or retry", async () => {
+  const calls = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    calls.push({ cmd, args });
+    return { reviewId: "r", generation: 2 };
+  });
+  await adapter.reviewMemoryRecovery("job", {
+    action: "Continue",
+    maxSteps: 8,
+  });
+  await adapter.approveMemoryRecovery("r");
+  assert.deepEqual(calls[0], {
+    cmd: "review_memory_recovery",
+    args: { jobId: "job", choice: { action: "Continue", maxSteps: 8 } },
+  });
+  assert.equal(calls[1].cmd, "approve_memory_recovery");
+  assert.equal(calls[1].args.reviewId, "r");
+  assert.deepEqual(Object.keys(calls[1].args).sort(), [
+    "commandId",
+    "reviewId",
+  ]);
+  assert.match(calls[1].args.commandId, /^[0-9a-f-]{36}$/);
+  assert.equal(calls.length, 2);
+});

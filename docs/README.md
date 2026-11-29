@@ -4,7 +4,7 @@
 
 方針は[2026-11-29設計改訂](development/POST_ALPHA_DESIGN_TASK.md)の**内部は豊かに。技術設定は簡単に。観察画面は推しの会話だけ。** を維持する。その設計のみの依頼後、Phase 3実装再開と限定実API試験が別途許可された。最新状況は[Phase 3実行記録](verification/phase-3/RUN_RESULTS.md)を参照。
 
-設計調査基点main `253739c`はPhase 2だった。Phase 3は[PR #7](https://github.com/mikoto2000/Mederium/pull/7)で実装・自己管理LLMと公式計数/生成の実機検証を行い、最終CI/マージ状態も同PRで追跡する。Phase 4未開始。[実装根拠と影響](development/POST_ALPHA_IMPACT.md)、[設計時点の結果](quality/POST_ALPHA_DESIGN_REVIEW.md)、[改善台帳](product/IMPROVEMENT_BACKLOG.md)。基本設計/Phase 0時点の未開始記述は履歴であり、実API許可とG1〜G6は別に判定する。
+設計調査基点main `253739c`はPhase 2だった。Phase 3は[PR #7](https://github.com/mikoto2000/Mederium/pull/7)で実装・自己管理LLMと公式計数/生成の実機検証を行い、最終CI/マージ状態も同PRで追跡する。Phase 4は[PR #12](https://github.com/mikoto2000/Mederium/pull/12)と[実行記録](verification/phase-4/RUN_RESULTS.md)で記憶・復旧・DEV最小検査を追跡する。[実装根拠と影響](development/POST_ALPHA_IMPACT.md)、[設計時点の結果](quality/POST_ALPHA_DESIGN_REVIEW.md)、[改善台帳](product/IMPROVEMENT_BACKLOG.md)。基本設計/Phase 0時点の未開始記述は履歴であり、実API許可とG1〜G6は別に判定する。
 
 設計ベースラインv0.6。「確定」は依頼の採用方針、「提案/候補」は未承認方式、実装/実測は別。未決はproduct/OPEN_ISSUES.md。過去の[Phase 0結果](verification/phase-0/SUMMARY.md)を製品合格へ流用しない。
 
@@ -62,3 +62,7 @@
 - [ADR0013 Accepted](adr/0013-observer-and-developer-builds.md)、[ADR0014 Proposed](adr/0014-defaults-and-capability-evidence.md)
 
 旧O03/O04通常記憶閲覧を述べる歴史資料はADR0013で置換。現在の担当仕様とR14〜20/AC39〜44を優先する。
+
+## Phase 4 実装の現在位置
+
+上記のmain=P2/P3 draft/P4未開始は設計調査当時の記録。後続の明示依頼によりP3はmain `f3c28b3`へマージ済み、P4は[PR #12](https://github.com/mikoto2000/Mederium/pull/12)へ実装した。[実行記録](verification/phase-4/RUN_RESULTS.md)、[安全性レビュー](verification/phase-4/SECURITY_REVIEW.md)、[制限](verification/phase-4/LIMITATIONS.md)、[DEV手順](verification/phase-4/DEVELOPER_INSPECTOR.md)を現在の根拠とする。最終マージ/clean HEADのCIとマージ後回帰の状態は同PRと作業記録で確認する。

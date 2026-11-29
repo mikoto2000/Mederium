@@ -1,9 +1,13 @@
 # ADR0013: 観察情報と開発診断の分離
 
-状態: Accepted（2026-11-29依頼の方針のみ）。実装/実機検証未実施。R14/R15/R16、IMP-003〜007/013/014。
+状態: Accepted（2026-11-29依頼の方針のみ）。Phase 3で通常観察の非投影、Phase 4で記憶運用/独立DEV最小検査を実装・Windows GUI検証。全trace基盤は未実装。R14/R15/R16、IMP-003〜007/013/014。
 
 従来O03/O04/観察者Self可視性では記憶と判断詳細を直接読めた。内面を会話から推察する体験に改訂するため、通常observer/management IPCをallowlistにし、開始後MEMORY/内面/判断/抽選詳細を返さない。本人の発話による自然な自己開示は制限しない。通常の予算/課金不明/復旧はM07/D10で維持。
 
 開発者専用ビルドに読み取り専用debug UI/専用IPC/権限/トレースを限定。通常版には収集/整形/コピー/出力も含めない。実行時オプション/環境変数/隠しメニューで解除しない。保存データを暗号化してOSS利用者の調査を妨げる要求ではない。
 
 Cargo featureと独立frontend entry、JSONL、別identifier/store、容量値は[設計候補](../design/DEVELOPER_TOOLS.md)で、Acceptedに含めない。過去ADR/レビュー証拠は保持。通常情報公開を述べる旧仕様のみ本決定で置換する。
+
+## Phase 4 で採用した最小方式
+
+後続のPhase 4実装依頼に必要な範囲として、`memory-dev` featureと独立binary/frontend/identifier/store/ACL、読み取り専用SQLite collectorを採用した。Debug/Releaseどちらでも独立featureを要求し、通常のapp-shellとの同時選択はcompile error。実行時の解除機能は設けない。[DEVの手順](../verification/phase-4/DEVELOPER_INSPECTOR.md)と[安全性レビュー](../verification/phase-4/SECURITY_REVIEW.md)。JSONL writer/全タブ/容量値/品質defaultの提案まで採用した意味ではない。

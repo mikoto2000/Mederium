@@ -6,6 +6,7 @@ import { ModelContractForm } from "./ModelContractPanel.js";
 import { ConnectionTestPanel } from "./ConnectionTestPanel.js";
 import { CredentialPanel } from "./CredentialPanel.js";
 import { ReconciliationPanel } from "./ReconciliationPanel.js";
+import { MemoryPanel } from "./MemoryPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -133,7 +134,7 @@ export function App({
     <div className={tab === "観察" ? "layout observing" : "layout"}>
       <header>
         <div className="brand">
-          Mederium <span>開発版 · Phase 3 開発中</span>
+          Mederium <span>開発版 · Memory Alpha</span>
         </div>
         <p>壁になって推しを愛でる。</p>
       </header>
@@ -257,6 +258,25 @@ export function App({
                   void run(() => service.saveActivityBudget(v))
                 }
                 onGrant={(v) => void run(() => service.grantActivityBudget(v))}
+              />
+            )}
+            {tab === "予算" && (
+              <MemoryPanel
+                agents={catalog?.agents ?? []}
+                records={snapshot.memoryStatuses ?? []}
+                busy={busy}
+                canRecover={
+                  !snapshot.runIntent &&
+                  ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                }
+                onReview={(id, choice) =>
+                  service.reviewMemoryRecovery(id, choice)
+                }
+                onApprove={(id) =>
+                  run(async () => {
+                    await service.approveMemoryRecovery(id);
+                  })
+                }
               />
             )}
             {tab === "予算" && (

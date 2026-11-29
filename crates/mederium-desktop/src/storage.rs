@@ -154,6 +154,12 @@ impl SqliteStore {
             include_str!("../migrations/0027_connection_test_approvals.sql"),
             include_str!("../migrations/0028_inference_mode.sql"),
             include_str!("../migrations/0029_input_count_receipts.sql"),
+            include_str!("../migrations/0030_memory_sources.sql"),
+            include_str!("../migrations/0031_memory_attempts.sql"),
+            include_str!("../migrations/0032_memory_candidates.sql"),
+            include_str!("../migrations/0033_memory_frontier.sql"),
+            include_str!("../migrations/0034_memory_measurements.sql"),
+            include_str!("../migrations/0035_memory_generations.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
@@ -508,6 +514,12 @@ impl SqliteStore {
             )
             .await?;
         }
+        sqlx::query("UPDATE memory_attempts SET state='ResultMissing',failure='MemoryResultMissing' WHERE state='Prepared' AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=memory_attempts.execution_id) AND NOT (COALESCE(failure IN ('MemoryBudgetWaiting','MemoryInputCountUnavailable'),0) AND NOT EXISTS(SELECT 1 FROM executions e WHERE e.id=memory_attempts.execution_id) AND NOT EXISTS(SELECT 1 FROM native_input_count_intents i WHERE i.generation_execution_id=memory_attempts.execution_id))").execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("UPDATE memory_steps SET status='ResultMissing' WHERE status='Prepared' AND EXISTS(SELECT 1 FROM memory_attempts a WHERE a.execution_id=memory_steps.selected_execution_id AND a.state='ResultMissing')")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        sqlx::query("UPDATE memory_jobs SET status='ResultMissing',failure='MemoryResultMissing' WHERE status NOT IN ('Committed','Superseded') AND EXISTS(SELECT 1 FROM memory_steps s WHERE s.job_id=memory_jobs.id AND s.status='ResultMissing')").execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE checkpoint SET lifecycle=CASE WHEN opened_once=0 AND NOT EXISTS(SELECT 1 FROM executions) AND NOT EXISTS(SELECT 1 FROM simulation_turns) AND NOT EXISTS(SELECT 1 FROM pending_commands) THEN 'Stopped' ELSE 'Paused' END,run_intent=0,opened_once=1 WHERE singleton=1")
             .execute(&mut *tx)
             .await

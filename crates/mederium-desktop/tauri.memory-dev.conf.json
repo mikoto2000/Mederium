@@ -1,0 +1,9 @@
+{
+  "$schema":"https://schema.tauri.app/config/2",
+  "productName":"Mederium Memory Inspector (DEV)","version":"0.1.0","identifier":"dev.mederium.memory-inspector",
+  "build":{"features":["memory-dev"],"frontendDist":"../../dist-memory-dev","devUrl":"http://127.0.0.1:1426","beforeDevCommand":"npm run dev -- --mode memory-dev","beforeBuildCommand":"npm run build:memory-dev"},
+  "app":{"windows":[{"label":"dev-memory","title":"Mederium Memory Inspector — DEV / 読み取り専用","url":"index-memory-dev.html","width":1180,"height":800,"minWidth":860,"minHeight":620,"devtools":false}],
+    "security":{"csp":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+      "capabilities":[{"identifier":"dev-memory-read-only","windows":["dev-memory"],"permissions":["allow-dev-memory-agents","allow-dev-memory-detail","allow-dev-memory-step"]}]}},
+  "bundle":{"active":false}
+}

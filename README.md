@@ -4,7 +4,7 @@
 
 マルチエージェント・テキスト箱庭シミュレーター。愛でる（Mederu）と Terrarium を組み合わせた名称。
 
-Windows x64向けPhase 3のPlayable Alphaを実装しました。Tauri v2 / Rust / React / TypeScript / SQLiteで、実LLMの会話観察・テーマ投入・OSキー保管・3方式の予算・利用実績/不明会計の管理を行えます。初期状態は外部送信しない固定モックです。[Phase 3の検証](docs/verification/phase-3/RUN_RESULTS.md)と[対応条件](docs/verification/phase-3/LIMITATIONS.md)を確認してください。Phase 4の個別記憶・圧縮と全OS版は未完成です。Phase 0の隔離検証は[別の結果](docs/verification/phase-0/SUMMARY.md)として保持します。
+Windows x64向けPhase 4のMemory Alphaを実装しました。Tauri v2 / Rust / React / TypeScript / SQLiteで、実LLMの会話観察・テーマ投入・OSキー保管・3方式の予算・利用実績/不明会計の管理を行えます。初期状態は外部送信しない固定モックです。[Phase 3の検証](docs/verification/phase-3/RUN_RESULTS.md)と[対応条件](docs/verification/phase-3/LIMITATIONS.md)を確認してください。個別の主観記憶・有限の段階圧縮・明示的復旧は[Phase 4の検証](docs/verification/phase-4/RUN_RESULTS.md)を参照してください。実LLMによる記憶品質と全OS版は未検証です。Phase 0の隔離検証は[別の結果](docs/verification/phase-0/SUMMARY.md)として保持します。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)
@@ -48,6 +48,12 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 
 ## 次期設計・モック
 
-[2026-11-29設計改訂](docs/development/POST_ALPHA_DESIGN_TASK.md)、[改善バックログ](docs/product/IMPROVEMENT_BACKLOG.md)、[実装調査](docs/development/POST_ALPHA_IMPACT.md)。調査当時のmainはPhase 2でした。後続依頼のPhase 3再開で、[最新UI原本](docs/ui/references/LATEST_REFERENCE.md)の観察画面・小円形封筒・中央モーダルと通常の内面非投影を限定実装しました。Phase 4は未開始。defaults/DEV専用ビルド/全47画面とPhase 4.5/5の提案は計画として区別します。[現行モック](docs/ui/wireframes/index.html)と[別のDEVデモ](docs/ui/wireframes/developer.html)、[版別索引](docs/ui/wireframes/README.md)を参照。
+[2026-11-29設計改訂](docs/development/POST_ALPHA_DESIGN_TASK.md)、[改善バックログ](docs/product/IMPROVEMENT_BACKLOG.md)、[実装調査](docs/development/POST_ALPHA_IMPACT.md)。調査当時のmainはPhase 2でした。後続依頼のPhase 3再開で、[最新UI原本](docs/ui/references/LATEST_REFERENCE.md)の観察画面・小円形封筒・中央モーダルと通常の内面非投影を限定実装しました。Phase 4では通常の記憶運用・復旧と、独立した読み取り専用DEV記憶検査ビルドを追加しました。defaults/全47画面/JSONL traceとPhase 4.5/5の提案は計画として区別します。[現行モック](docs/ui/wireframes/index.html)と[別のDEVデモ](docs/ui/wireframes/developer.html)、[版別索引](docs/ui/wireframes/README.md)を参照。
 
 仕様改訂・追加設計・UI計画の[詳細報告](docs/quality/POST_ALPHA_DELIVERY.md)と[設計PR #8](https://github.com/mikoto2000/Mederium/pull/8)。製品への限定反映は[Phase 3 PR #7](https://github.com/mikoto2000/Mederium/pull/7)へ記録します。2026-11-29の後続依頼でGitHub Actionsを停止したままローカル検証・レビューをCIの代替として通常マージする方針を承認済みです。
+
+## 記憶の運用と開発者検査
+
+通常版は予算タブの「記憶整理の運用情報」に件数・範囲・停止原因を表示します。整理に失敗しても元の経験・確定記憶・利用実績を残します。一時停止/停止中に追加生成上限を選び、「有限継続の内容を確認」から旧予約/Unknown・追加上限を確認して確定してください。確定操作では推論を開始せず、観察画面での明示的な再開が必要です。設定を変更した場合の再評価も送信せず、旧中間要約は監査用に残ります。
+
+通常版では記憶本文を閲覧・編集できません。開発者向けの独立した読み取り専用検査版は[手順と保存先](docs/verification/phase-4/DEVELOPER_INSPECTOR.md)を参照してください。これは記憶の最小検査機能であり、全DEV画面/trace出力の完成ではありません。

@@ -102,3 +102,7 @@ P0詳細は[PHASE_0_PLAN](../verification/PHASE_0_PLAN.md)。NFR01を守るnativ
 各単位で専用worktree、test list→Red→Green→refactor、小commit、PR、最新SHA review/CI、条件付き通常merge、merge後回帰、clean worktree削除。先行P3作業者の変更は取り込まず破棄しない。初期Aでは必要な情報境界/小debug UIのみ、詳細ファンタジー意匠はP5。実API予算と実装許可は別。
 
 次回: 4.5Aの設計はレビュー可能だが、現時点ではP3/P4未完。実装開始にはその完了とQ45具体方式の採否を確認する。今回の設計PRをmergeしてもP4.5の製品実装へ自動移行しない。
+
+## Phase 4後続依頼による実装範囲の更新
+
+P3はmain f3c28b3へマージ済み。P4の[PR #12](https://github.com/mikoto2000/Mederium/pull/12)でhead/coverage/有限圧縮/復旧と、最新情報境界に必要な4.5A-1の独立DEV最小検査を前倒しした。[検証記録](../verification/phase-4/RUN_RESULTS.md)を参照。4.5A-2のtrace/JSONLとその他4.5/5/6は未着手で、次フェーズへ自動移行しない。
