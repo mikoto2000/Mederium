@@ -1,6 +1,7 @@
 //! Pure rules. No runtime, serialization, OS, clock, or random generator dependency.
 pub mod budget;
 pub mod configuration;
+pub mod memory;
 pub mod turn;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
