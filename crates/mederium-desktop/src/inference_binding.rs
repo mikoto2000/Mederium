@@ -76,6 +76,8 @@ struct BindingSnapshot {
     count_for: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     count_execution: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    count_scope_periods: Vec<(String, u64)>,
 }
 /// The only constructor reads native state. No Serialize/Debug/Clone and no
 /// public account/price/owner setters or client supplied reservation targets.
@@ -622,6 +624,7 @@ impl SqliteStore {
             recovery_hold_revision: review_hold,
             count_for: counting.then(|| request.execution_id.clone()),
             count_execution: None,
+            count_scope_periods: Vec::new(),
         };
         tx.commit().await.map_err(storage)?;
         let approval = self

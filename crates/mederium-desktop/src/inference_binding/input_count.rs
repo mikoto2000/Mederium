@@ -47,6 +47,16 @@ pub(super) async fn check_count_binding_in(
     if !contract.supports_exact_count_at(&frozen.connection.url) {
         return Err(Error::GateClosed);
     }
+    if frozen.count_scope_periods.len() != 5 {
+        return Err(Error::GateClosed);
+    }
+    let owner = resolve_owner_in(tx, &frozen.owner, &frozen.purpose).await?;
+    let accounts =
+        SqliteStore::owned_scopes_in(tx, &owner.world_id, owner.agent_id.as_deref()).await?;
+    let current: Vec<_> = accounts.into_iter().map(|a| (a.id, a.period)).collect();
+    if current != frozen.count_scope_periods {
+        return Err(Error::StaleBudgetSnapshot);
+    }
     if let Some(generation) = &frozen.count_for {
         ConnectionId::parse(generation)?;
         if generation == &frozen.execution_id || frozen.recovery_hold_revision.is_some() {
@@ -164,13 +174,26 @@ impl SqliteStore {
         if prior != 0 {
             return Err(Error::AlreadySent);
         }
-        let prepared = PreparedInputCount {
+        let mut prepared = PreparedInputCount {
             prepared: self
                 .prepare_inference_inner(request, owner, route, now_ms, None, true)
                 .await?,
         };
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let resolved = check_frozen_facts_in(&mut tx, &prepared.prepared.snapshot, now_ms).await?;
+        let resolved = resolve_owner_in(
+            &mut tx,
+            &prepared.prepared.snapshot.owner,
+            &prepared.prepared.snapshot.purpose,
+        )
+        .await?;
+        let logical_accounts =
+            Self::owned_scopes_in(&mut tx, &resolved.world_id, resolved.agent_id.as_deref())
+                .await?;
+        prepared.prepared.snapshot.count_scope_periods = logical_accounts
+            .iter()
+            .map(|a| (a.id.clone(), a.period))
+            .collect();
+        check_frozen_facts_in(&mut tx, &prepared.prepared.snapshot, now_ms).await?;
         let accounts =
             Self::owned_scopes_in(&mut tx, &resolved.world_id, resolved.agent_id.as_deref())
                 .await?;
@@ -363,10 +386,10 @@ pub(crate) mod tests {
         setting.spec.estimation.bytes_per_token = 0;
         setting.spec.estimation.fixed_overhead_tokens = 0;
         setting.spec.estimation.safety_margin_tokens = 0;
-        setting.spec.capabilities.expires_at_ms = 1_000_000;
-        setting.spec.estimation.evidence.expires_at_ms = 1_000_000;
+        setting.spec.capabilities.expires_at_ms = 1_000_000_000;
+        setting.spec.estimation.evidence.expires_at_ms = 1_000_000_000;
         if let PricingDto::FixedRequest { evidence, .. } = &mut setting.spec.pricing {
-            evidence.expires_at_ms = 1_000_000;
+            evidence.expires_at_ms = 1_000_000_000;
         }
         store
             .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
@@ -587,6 +610,50 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(store.balance(&activity).await.unwrap(), (10, 2, 1));
+    }
+    #[tokio::test]
+    async fn counted_payload_cannot_move_into_a_new_budget_period_during_refresh() {
+        let (store, owner, route, _) = exact_fixture().await;
+        let now = 86_399_990;
+        let count = store
+            .prepare_input_count(&test_request(), &owner, &route, now)
+            .await
+            .unwrap();
+        store
+            .reserve_prepared_inference(count.prepared(), now)
+            .await
+            .unwrap();
+        store
+            .record_bound_send_intent(count.prepared(), now)
+            .await
+            .unwrap();
+        let claim = store
+            .claim_bound_dispatch(count.prepared().execution_id(), &route, now)
+            .await
+            .unwrap();
+        let counted = store
+            .complete_input_count(count, claim, 200, evidence(37), now)
+            .await
+            .unwrap();
+        let mut generation = store.prepare_counted_inference(counted, now).await.unwrap();
+        for account in [IDS[1], IDS[3]] {
+            let period = store.current_budget_period(account).await.unwrap();
+            store
+                .advance_budget_period(
+                    &uuid::Uuid::new_v4().to_string(),
+                    account,
+                    period.revision,
+                    mederium_domain::budget::PeriodWindow::new(86_400_000, 172_800_000).unwrap(),
+                )
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            store
+                .refresh_prepared_inference(&mut generation, 86_400_010)
+                .await,
+            Err(Error::StaleBudgetSnapshot)
+        );
     }
     struct NoIo;
     impl crate::network_observation::AddressResolver for NoIo {
