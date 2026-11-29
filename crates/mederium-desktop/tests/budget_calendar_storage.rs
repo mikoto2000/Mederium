@@ -542,3 +542,115 @@ async fn skipped_days_never_generate_a_loop_of_catchup_grants_and_stale_sessions
     assert_eq!(s.current_budget_period(&id).await.unwrap().sequence, 1);
     assert_eq!(s.balance(&id).await.unwrap(), (10, 0, 0));
 }
+
+#[tokio::test]
+async fn same_period_restart_preserves_balance_and_removes_only_its_old_unobserved_guard() {
+    let (s, id) = fixture().await;
+    let mut live = s.budget_calendar_session().await.unwrap();
+    s.observe_budget_calendar(
+        &mut live,
+        ClockReading {
+            utc_ms: 0,
+            monotonic_ms: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let before = s.current_budget_period(&id).await.unwrap();
+    let mut restarted = s.budget_calendar_session().await.unwrap();
+    assert_eq!(
+        s.observe_budget_calendar(
+            &mut restarted,
+            ClockReading {
+                utc_ms: 120001,
+                monotonic_ms: 0
+            }
+        )
+        .await
+        .unwrap(),
+        ClockStatus::Trusted
+    );
+    assert_eq!(
+        s.current_budget_period(&id).await.unwrap().sequence,
+        before.sequence
+    );
+    assert_eq!(s.balance(&id).await.unwrap(), (10, 0, 0));
+    assert!(s.budget_calendar_status().await.unwrap().review.is_none());
+    s.set_guard("independent-review", true).await.unwrap();
+    let mut restarted = s.budget_calendar_session().await.unwrap();
+    assert_eq!(
+        s.observe_budget_calendar(
+            &mut restarted,
+            ClockReading {
+                utc_ms: 240002,
+                monotonic_ms: 0
+            }
+        )
+        .await
+        .unwrap(),
+        ClockStatus::Trusted
+    );
+    assert_eq!(
+        s.reserve("still-guarded", &[(&id, 1)]).await,
+        Err(Error::AccountingReviewRequired)
+    );
+    let mut restarted = s.budget_calendar_session().await.unwrap();
+    assert_eq!(
+        s.observe_budget_calendar(
+            &mut restarted,
+            ClockReading {
+                utc_ms: 86400000,
+                monotonic_ms: 0
+            }
+        )
+        .await
+        .unwrap(),
+        ClockStatus::Review(ClockReview::Unobserved)
+    );
+    assert_eq!(
+        s.current_budget_period(&id).await.unwrap().sequence,
+        before.sequence
+    );
+}
+
+#[tokio::test]
+async fn an_offline_period_change_cannot_be_auto_cleared_by_returning_to_the_old_period() {
+    let (s, id) = fixture().await;
+    let mut live = s.budget_calendar_session().await.unwrap();
+    s.observe_budget_calendar(
+        &mut live,
+        ClockReading {
+            utc_ms: 0,
+            monotonic_ms: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let mut restored = s.budget_calendar_session().await.unwrap();
+    assert_eq!(
+        s.observe_budget_calendar(
+            &mut restored,
+            ClockReading {
+                utc_ms: 86400000,
+                monotonic_ms: 0
+            }
+        )
+        .await
+        .unwrap(),
+        ClockStatus::Review(ClockReview::Unobserved)
+    );
+    let mut restored = s.budget_calendar_session().await.unwrap();
+    assert_eq!(
+        s.observe_budget_calendar(
+            &mut restored,
+            ClockReading {
+                utc_ms: 120001,
+                monotonic_ms: 0
+            }
+        )
+        .await
+        .unwrap(),
+        ClockStatus::Review(ClockReview::Unobserved)
+    );
+    assert_eq!(s.current_budget_period(&id).await.unwrap().sequence, 1);
+}
