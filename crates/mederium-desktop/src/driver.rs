@@ -74,6 +74,7 @@ struct Active {
     stage: &'static str,
 }
 struct State {
+    pause_reason: Option<PauseReason>,
     native_session: Option<live::NativeSession>,
     store: SqliteStore,
     calendar: BudgetCalendarSession,
@@ -138,6 +139,7 @@ pub struct ConnectionCredentialState {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub pause_reason: Option<PauseReason>,
     pub accounting_executions: Vec<crate::reconciliation::AccountingExecutionView>,
     pub credential_states: Vec<ConnectionCredentialState>,
     pub inference_mode: crate::inference_mode::InferenceModeSetting,
@@ -163,6 +165,17 @@ pub struct DriverSnapshot {
     pub timeline: Vec<PublishedEvent>,
     pub continuous_enabled: bool,
     pub allowed_controls: Vec<Control>,
+}
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+pub enum PauseReason {
+    NativePreflightUnavailable,
+    NativeInferenceFailed,
+    NativeAllDecisionsFailed,
+    NativeBudgetChanged,
+    NetworkChanged,
+    PowerInterrupted,
+    ClockReview,
+    AccountingFailure,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -260,6 +273,7 @@ impl Driver {
         Ok(Self {
             _datastore_lock: None,
             state: Mutex::new(State {
+                pause_reason: None,
                 native_session: None,
                 store,
                 calendar,
@@ -396,6 +410,7 @@ impl Driver {
     async fn observe_power(&self, state: &mut State) -> Result<(), Error> {
         let p = *self.power.borrow();
         if p.epoch != state.observed_power || p.suspended || p.closing {
+            state.pause_reason = Some(PauseReason::PowerInterrupted);
             self.route_consents.clear_pending().await;
             self.connection_test_reviews.lock().await.clear();
             if p.closing {
@@ -430,6 +445,7 @@ impl Driver {
             store.observe_budget_calendar(calendar, reading).await?
         };
         if matches!(status, ClockStatus::Review(_)) {
+            state.pause_reason = Some(PauseReason::ClockReview);
             state.scheduler.pause();
             state.manual_step = false;
             self.revoke_dispatch();
@@ -598,6 +614,7 @@ impl Driver {
                 self.flight_signal.activate();
             }
             state.scheduler = next;
+            state.pause_reason = None;
             state.manual_step = manual;
             let permit = if state.scheduler.may_dispatch() {
                 state.observed_power.checked_add(1).unwrap_or(0)
@@ -652,6 +669,9 @@ impl Driver {
         };
         if outcome == CalendarApprovalOutcome::Replayed {
             return Ok(());
+        }
+        if state.pause_reason == Some(PauseReason::ClockReview) {
+            state.pause_reason = None;
         }
         if state.scheduler.lifecycle() != Lifecycle::Stopped {
             state.scheduler.pause();
@@ -875,6 +895,7 @@ impl Driver {
         let can_confirm =
             calendar.review.is_some() && cannot_confirm.is_none() && !self.operations.is_busy();
         Ok(DriverSnapshot {
+            pause_reason: state.pause_reason,
             accounting_executions: state.store.accounting_executions().await?,
             credential_states,
             inference_mode,
@@ -943,6 +964,7 @@ impl Driver {
         self.flight_signal.close();
         self.revoke_dispatch();
         let mut state = self.state.lock().await;
+        state.pause_reason = Some(PauseReason::AccountingFailure);
         state.scheduler.fail();
         state.manual_step = false;
         let executions:Result<Vec<String>,_>=sqlx::query_scalar("SELECT x.execution_id FROM simulation_executions x JOIN simulation_turns t ON t.id=x.turn_id WHERE t.outcome IS NULL").fetch_all(&state.store.pool).await;
@@ -1161,12 +1183,20 @@ impl Driver {
         state.scheduler.finish(self.clock.monotonic_millis())?;
         state.active = None;
         if fatal.is_some() {
+            state.pause_reason = Some(PauseReason::AccountingFailure);
             state.scheduler.fail();
         } else if preflight_blocked
             || state.manual_step
             || stale_budget
             || machine.all_decisions_failed()
         {
+            if preflight_blocked {
+                state.pause_reason = Some(PauseReason::NativePreflightUnavailable);
+            } else if stale_budget {
+                state.pause_reason = Some(PauseReason::NativeBudgetChanged);
+            } else if native && machine.all_decisions_failed() && state.pause_reason.is_none() {
+                state.pause_reason = Some(PauseReason::NativeAllDecisionsFailed);
+            }
             state.scheduler.pause();
         }
         state.manual_step = false;

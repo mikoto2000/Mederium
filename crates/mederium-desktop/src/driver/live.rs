@@ -214,6 +214,7 @@ impl Driver {
                 .as_ref()
                 .is_some_and(|s| s.is_current())
         {
+            state.pause_reason = Some(PauseReason::NetworkChanged);
             state.scheduler.pause();
             state.manual_step = false;
             self.revoke_dispatch();
@@ -345,6 +346,9 @@ impl Driver {
     async fn pause_native_failure(&self) -> Result<(), Error> {
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
+        if state.pause_reason.is_none() {
+            state.pause_reason = Some(PauseReason::NativeInferenceFailed);
+        }
         state.scheduler.pause();
         state.manual_step = false;
         self.revoke_dispatch();
@@ -375,6 +379,7 @@ impl Driver {
             .await?;
         // Changing a setting cannot restore any old dispatch generation.
         if state.store.inference_mode().await? != before {
+            state.pause_reason = None;
             self.revoke_dispatch();
         }
         Ok(())
@@ -874,6 +879,10 @@ mod tests {
         drop(state);
         server.await.unwrap();
         if blocked_context {
+            assert_eq!(
+                snapshot.pause_reason,
+                Some(super::super::PauseReason::NativePreflightUnavailable)
+            );
             assert!(!snapshot
                 .timeline
                 .iter()
@@ -894,6 +903,10 @@ mod tests {
                 .network = changed.permit();
             changed.close();
             let snapshot = driver.snapshot().await.unwrap();
+            assert_eq!(
+                snapshot.pause_reason,
+                Some(super::super::PauseReason::NetworkChanged)
+            );
             assert_eq!(snapshot.lifecycle, "Paused");
             assert!(!snapshot.run_intent);
             assert!(!driver.run_one_native().await.unwrap());

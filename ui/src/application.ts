@@ -225,6 +225,16 @@ export type BudgetCalendar = {
 };
 export type ControlAction = "start" | "resume" | "pause" | "stop" | "step";
 export type SimulationSnapshot = {
+  pauseReason?:
+    | "NativePreflightUnavailable"
+    | "NativeInferenceFailed"
+    | "NativeAllDecisionsFailed"
+    | "NativeBudgetChanged"
+    | "NetworkChanged"
+    | "PowerInterrupted"
+    | "ClockReview"
+    | "AccountingFailure"
+    | null;
   inferenceMode?: { mode: "Mock" | "Native"; revision: number };
   lifecycle: string;
   runIntent: boolean;

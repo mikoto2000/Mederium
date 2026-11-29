@@ -544,3 +544,9 @@ adapter未実装・フォーム未export・実registryのcommand不在をRed確�
 最近100件の管理リストでは保留のある実行を優先し、実行IDによる過去記録の読取を追加した。取得値もclosed numeric metadataだけで、設定/HTTP/精算を変更しない。古い記録にも同じrevision CASの精算フォームを使い、精算後は当該記録を再取得する。画面のscope/単位/状態は日本語で表示する。
 
 lookup未実装E0599/adapter TypeErrorをRed確認後、精算系5 native tests、UI34 tests/build、実registryでlocalの未知ID=null・remote拒否・精算commandの存在と対象なしGateClosedが成功した。製品境界・差分検査も成功。実LLM/有料呼出し0。
+
+### 実LLMの停止理由（R02/R03/R07/R08）
+
+providerの生errorを使わず、closedなPauseReasonを現在processのsnapshotへ追加した。入力/モデル/予算の事前条件不足、全判断不採用、処理中予算変更、接続失敗、network/power変更、時計確認、記録失敗を区別して画面から対処先を案内する。新しい明示操作・実際のモード変更・新しい時計承認で対応する表示を解消し、古いreceipt replayでは状態を変えない。原因表示は会計正本ではなく、再起動時のPaused/Unknown復元は従来の永続記録に従う。
+
+PauseReason未定義/表示未実装のRed後、Native 4ケースで入力過大とnetwork変更時のreasonを確認した。UI34/buildとdriver29 PASS/4 ignored、GUI全target Clippyが成功した。実LLM/有料呼出し0。

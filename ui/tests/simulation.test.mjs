@@ -26,6 +26,7 @@ test("native observation shows exact activity amounts and identifies real transm
     React.createElement(SimulationPanel, {
       snapshot: {
         inferenceMode: { mode: "Native", revision: 1 },
+        pauseReason: "NativePreflightUnavailable",
         lifecycle: "Paused",
         runIntent: false,
         turnNumber: 0,
@@ -55,6 +56,7 @@ test("native observation shows exact activity amounts and identifies real transm
     }),
   );
   assert.match(html, /実 LLM/);
+  assert.match(html, /入力サイズ/);
   assert.match(html, /9007199\.254740993/);
   assert.match(html, /0\.000000001/);
   assert.doesNotMatch(html, /モック|外部への推論送信は行いません/);

@@ -11,6 +11,24 @@ const states: Record<string, string> = {
   BudgetWaiting: "予算待ち",
   Error: "エラーで停止",
 };
+const pauseReasons: Record<string, string> = {
+  NativePreflightUnavailable:
+    "実行できる人格がありません。モデル設定・送信先の承認・予算・入力サイズを確認してください。",
+  NativeInferenceFailed:
+    "接続または応答の確認で停止しました。接続保留と実績を確認してください。未確定の費用は保留します。",
+  NativeAllDecisionsFailed:
+    "全員の判断を採用できず停止しました。モデルのJSON応答と入力設定を確認してください。",
+  NativeBudgetChanged:
+    "処理中に予算条件が変わったため停止しました。再抽選は行いません。予算を確認して明示的に再開してください。",
+  NetworkChanged:
+    "ネットワークの変更を検出して停止しました。送信先と経路の承認を確認し、明示的に再開してください。",
+  PowerInterrupted:
+    "スリープ・復帰または終了を検出して停止しました。自動では再開しません。",
+  ClockReview:
+    "時計または期間更新の確認が必要です。予算画面で内容を確認してください。",
+  AccountingFailure:
+    "安全に記録できなかったため停止しました。不明な実績を確認してください。",
+};
 const controls: [ControlAction, string][] = [
   ["start", "開始"],
   ["pause", "一時停止"],
@@ -142,6 +160,11 @@ export function SimulationPanel({
           </span>
         )}
       </div>
+      {snapshot.pauseReason && pauseReasons[snapshot.pauseReason] && (
+        <p className="notice" role="status">
+          {pauseReasons[snapshot.pauseReason]}
+        </p>
+      )}
       <div className="simulation-controls" aria-label="ターンの操作">
         {controls.map(([action, label]) => (
           <button
