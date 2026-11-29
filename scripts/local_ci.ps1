@@ -49,6 +49,7 @@ try {
     Invoke-CiStep 'frontend-tests' 'npm' @('test')
     Invoke-CiStep 'frontend-format' 'npm' @('run','format:check')
     Invoke-CiStep 'frontend-build' 'npm' @('run','build')
+    Invoke-CiStep 'campaign-fixture-tests' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--bin','mederium-playable-proof','--features','desktop-shell,custom-protocol,playable-proof','--locked')
     Invoke-CiStep 'tauri-registry' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','--features','desktop-shell,custom-protocol,tauri/test','--locked')
     Invoke-CiStep 'tauri-production-build' 'cargo' @('+1.99.1','build','-p','mederium-desktop','--features','desktop-shell,custom-protocol','--locked')
     Invoke-CiStep 'clippy' 'cargo' @('+1.99.1','clippy','--workspace','--all-targets','--features','mederium-desktop/desktop-shell,mederium-desktop/custom-protocol,mederium-desktop/secret-boundary-proof,mederium-desktop/playable-proof,tauri/test','--locked','--','-D','warnings')

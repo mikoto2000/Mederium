@@ -27,8 +27,130 @@ fn id() -> String {
 struct FixedRandom;
 impl RandomSource for FixedRandom {
     fn next_u64(&mut self) -> Result<u64, Error> {
-        Ok(0)
+        Ok(u64::MAX - u64::MAX % 100)
     }
+}
+#[test]
+fn fixed_random_supports_participation_and_every_three_resident_weight_bound() {
+    assert_eq!(
+        mederium_engine::random::uniform_below(&mut FixedRandom, 100),
+        Ok(0)
+    );
+    for bound in 1..=300 {
+        assert!(
+            mederium_engine::random::uniform_below(&mut FixedRandom, bound)
+                .is_ok_and(|v| v < bound)
+        );
+    }
+}
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "Explicit Windows route/notifications and localhost fictional NoCharge campaign; no real LLM"]
+async fn zero_money_three_resident_campaign_finishes_two_turns_with_nine_finite_requests() {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        for index in 0..9 {
+            let (mut stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            let mut input = Vec::new();
+            loop {
+                let mut chunk = [0u8; 8192];
+                let n = stream.read(&mut chunk).await.unwrap();
+                assert!(n > 0);
+                input.extend_from_slice(&chunk[..n]);
+                assert!(input.len() < 65536);
+                if let Some(end) = input.windows(4).position(|v| v == b"\r\n\r\n") {
+                    let headers = String::from_utf8_lossy(&input[..end]).to_ascii_lowercase();
+                    let length: usize = headers
+                        .lines()
+                        .find_map(|v| v.strip_prefix("content-length:"))
+                        .unwrap()
+                        .trim()
+                        .parse()
+                        .unwrap();
+                    if input.len() >= end + 4 + length {
+                        let body: serde_json::Value =
+                            serde_json::from_slice(&input[end + 4..end + 4 + length]).unwrap();
+                        assert_eq!(body["max_tokens"], 1024);
+                        break;
+                    }
+                }
+            }
+            let text = if index == 0 {
+                "架空の青い鳥です。"
+            } else if index == 4 || index == 8 {
+                "木陰から青い鳥が見えるね。"
+            } else {
+                r#"{"wantsToSpeak":true,"speakingDesire":100,"reason":"架空の庭で話したい"}"#
+            };
+            let body=serde_json::json!({"choices":[{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}).to_string();
+            stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), listener.accept())
+                .await
+                .is_err()
+        );
+    });
+    let clock = SystemClock::default();
+    let now = clock.accounting_utc_seconds().unwrap() * 1000;
+    let store = SqliteStore::memory().await.unwrap();
+    let (world, profile, connection) = configure(&store, now, now + 30_000, 9, &endpoint)
+        .await
+        .unwrap();
+    let directory = std::env::temp_dir().join(format!("mederium-playable-local-{}", id()));
+    std::fs::create_dir(&directory).unwrap();
+    let lock = DatastoreLock::acquire(&directory).unwrap();
+    let driver = Arc::new(
+        Driver::with_datastore_lock(store, Box::new(clock), Box::new(FixedRandom), lock)
+            .await
+            .unwrap(),
+    );
+    execute(
+        &driver,
+        &directory,
+        &world,
+        &profile,
+        &connection,
+        Instant::now(),
+        Duration::from_secs(25),
+    )
+    .await
+    .unwrap();
+    let snapshot = driver.snapshot().await.unwrap();
+    assert_eq!(snapshot.turn_number, 2);
+    assert_eq!(
+        snapshot
+            .timeline
+            .iter()
+            .filter(|v| v.kind == "UtterancePublished")
+            .count(),
+        2
+    );
+    assert_eq!(snapshot.accounting_executions.len(), 9);
+    assert!(snapshot
+        .accounting_executions
+        .iter()
+        .all(|v| v.usage_status == "Complete" && v.result_status == "Valid"));
+    assert!(!snapshot.run_intent);
+    server.await.unwrap();
 }
 fn main() {
     if run().is_err() {
@@ -38,12 +160,30 @@ fn main() {
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.len() != 2 || !matches!(args[0].as_str(), "--authorized-campaign" | "--prepare-only") {
+    if !(args.len() == 2 || args.len() == 3)
+        || !matches!(args[0].as_str(), "--authorized-campaign" | "--prepare-only")
+    {
         return Err("Explicit authorization and new absolute directory required".into());
     }
     let dir = PathBuf::from(&args[1]);
     let prepare_only = args[0] == "--prepare-only";
     let started = Instant::now();
+    let now_ms = SystemClock::default()
+        .accounting_utc_seconds()
+        .map_err(|_| "Clock unavailable")?
+        .checked_mul(1000)
+        .ok_or("Clock overflow")?;
+    let cutoff_ms = if let Some(value) = args.get(2) {
+        value.parse::<i64>()?
+    } else {
+        now_ms.checked_add(1_800_000).ok_or("Clock overflow")?
+    };
+    let remaining_ms = cutoff_ms
+        .checked_sub(now_ms)
+        .filter(|n| *n > 0 && *n <= 1_800_000)
+        .ok_or("Deadline must be within the next 30 minutes")?;
+    let deadline = Duration::from_millis(u64::try_from(remaining_ms)?);
+    let maximum_requests = if args.len() == 3 { 9 } else { 10 };
     if !dir.is_absolute() || dir.exists() {
         return Err("Directory must be new and absolute".into());
     }
@@ -51,7 +191,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write(
         dir.join("campaign.json"),
         serde_json::to_vec_pretty(
-            &serde_json::json!({"prepareOnly":prepare_only,"endpoint":ENDPOINT,"model":MODEL,"authentication":"none","maximumRequests":10,"maximumOutputTokens":1024,"deadlineSeconds":1800,"serial":true,"automaticRetry":false,"fictionalOnly":true,"externalPaidForwarding":false}),
+            &serde_json::json!({"prepareOnly":prepare_only,"endpoint":ENDPOINT,"model":MODEL,"authentication":"none","maximumRequests":maximum_requests,"maximumOutputTokens":1024,"deadlineUtcMs":cutoff_ms,"deadlineSeconds":deadline.as_secs(),"serial":true,"automaticRetry":false,"fictionalOnly":true,"externalPaidForwarding":false}),
         )?,
     )?;
     let (driver, world, profile, connection) = tauri::async_runtime::block_on(async {
@@ -65,9 +205,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let store = SqliteStore::open(&dir.join("campaign.db"))
             .await
             .map_err(|_| "Storage unavailable")?;
-        let (world, profile, connection) = configure(&store, now)
-            .await
-            .map_err(|_| "Fixture configuration failed")?;
+        let (world, profile, connection) =
+            configure(&store, now, cutoff_ms, maximum_requests, ENDPOINT)
+                .await
+                .map_err(|_| "Fixture configuration failed")?;
         let driver = Arc::new(
             Driver::with_datastore_lock(store, Box::new(clock), Box::new(FixedRandom), lock)
                 .await
@@ -107,8 +248,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let handle = app.handle().clone();
             let directory = setup_dir.clone();
             tauri::async_runtime::spawn(async move {
-                let result =
-                    execute(&driver, &directory, &world, &profile, &connection, started).await;
+                let result = execute(
+                    &driver,
+                    &directory,
+                    &world,
+                    &profile,
+                    &connection,
+                    started,
+                    deadline,
+                )
+                .await;
                 handle.exit(if result.is_ok() { 0 } else { 1 });
             });
             Ok(())
@@ -128,11 +277,12 @@ async fn execute(
     profile: &str,
     connection: &str,
     started: Instant,
+    deadline: Duration,
 ) -> Result<(), Error> {
     let background = tauri::async_runtime::spawn(driver.clone().run_background());
     let result = tokio::time::timeout(
-        Duration::from_secs(1800).saturating_sub(started.elapsed()),
-        campaign(driver, dir, world, profile, connection, started),
+        deadline.saturating_sub(started.elapsed()),
+        campaign(driver, dir, world, profile, connection, started, deadline),
     )
     .await;
     driver.request_shutdown();
@@ -156,7 +306,13 @@ async fn execute(
     }
     Ok(())
 }
-async fn configure(store: &SqliteStore, now: i64) -> Result<(String, String, String), Error> {
+async fn configure(
+    store: &SqliteStore,
+    now: i64,
+    cutoff_ms: i64,
+    maximum_requests: u32,
+    endpoint: &str,
+) -> Result<(String, String, String), Error> {
     store.load_samples().await?;
     let catalog = store.catalog().await?;
     if catalog.agents.len() != 3 {
@@ -178,7 +334,7 @@ async fn configure(store: &SqliteStore, now: i64) -> Result<(String, String, Str
         .save_connection(ConnectionDto {
             id: connection.clone(),
             name: "明示許可された自己管理LLM".into(),
-            url: ENDPOINT.into(),
+            url: endpoint.into(),
             auth_mode: "none".into(),
             revision: 0,
         })
@@ -202,7 +358,7 @@ async fn configure(store: &SqliteStore, now: i64) -> Result<(String, String, Str
     let evidence = EvidenceDto {
         source: "User-authorized self-hosted configuration without paid forwarding".into(),
         confirmed_at_ms: now,
-        expires_at_ms: now.checked_add(1_800_000).ok_or(Error::Overflow)?,
+        expires_at_ms: cutoff_ms,
     };
     store
         .save_model_contract(
@@ -264,7 +420,14 @@ async fn configure(store: &SqliteStore, now: i64) -> Result<(String, String, Str
         store
             .accept_management(
                 &id(),
-                Change::ActivityBudget(activity(agent.id.clone(), "3")),
+                Change::ActivityBudget(activity(
+                    agent.id.clone(),
+                    if maximum_requests == 9 && n == 2 {
+                        "2"
+                    } else {
+                        "3"
+                    },
+                )),
                 0,
                 0,
             )
@@ -300,6 +463,7 @@ async fn campaign(
     profile: &str,
     connection: &str,
     started: Instant,
+    deadline: Duration,
 ) -> Result<(), Error> {
     let review = driver.review_connection_route(connection, 1, None).await?;
     std::fs::write(
@@ -331,7 +495,7 @@ async fn campaign(
         .set_inference_mode(&id(), 0, InferenceMode::Native)
         .await?;
     for _ in 0..2 {
-        if started.elapsed() >= Duration::from_secs(1800) {
+        if started.elapsed() >= deadline {
             return Err(Error::GateClosed);
         }
         let before = driver.snapshot().await?.turn_number;

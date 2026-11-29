@@ -558,3 +558,15 @@ PauseReason未定義/表示未実装のRed後、Native 4ケースで入力過大
 feature不在の失敗を確認後、release buildとproof2種を含む全target GUI Clippyが成功。prepare-onlyの専用DBで、推論0・dispatch claim0・credential操作0、native定義の回数容量合計10・全体金銭4口座0・Mock初期状態をreadonly検査した。UI34/build・文書91/製品/差分検査も成功。新依存/既存migration変更なし。
 
 2026-11-29の利用者返信で、この新規campaignに対する指定endpoint/model・認証なし/有料転送なし・HTTP架空本文・合計10回/各1024/30分/直列/自動retryなしの許可を取得した。ここまでは製品実LLM0。これから独立した新規directoryで1回だけ開始し、旧隔離campaignと会計/結果を混同しない。公開Native開始gateはまだ閉じたまま。
+
+### 許可済み製品campaignの初回停止
+
+新規campaignの接続確認1件は実LLMで成功し、架空本文への短い日本語応答を取得した。nativeのclaim/header各1、Responded/Valid/Complete、接続確認活動C1/H0、4金銭口座C0/H0、人格活動C0/H0をreadonly確認した。続く最初のターンは人格への送信0件のままdriver-failureで中断した。自動再試行は行っていない。
+
+原因は製品のSystemRandomではなく、検証binaryが生乱数0を固定していた試験設定ミス。uniform_belowは偏りを避けるrejection samplingで0を棄却し、128回で故障扱いにする。追加したfixture testでErr(InvalidInput)をRed確認した。棄却範囲を避け、参加抽選結果0となる大きな100の倍数へ修正する。最初の実行/精算/中断記録を残し、元の期限と残9回以内の新ID/新予約による継続は別途明示確認する。Playable Alpha合格とは扱わない。
+
+修正後、fixture通常testで100の参加抽選と全重み上限1〜300がGreenとなった。さらに明示ignoredのlocalhost試験で、同じ準備/actor/接続確認経路を使い、金銭4口座0・人格3/3/2+接続確認1の有限9回から、3人格の判断・発話を2ターン、合計9実行Valid/Completeで処理できた。実LLM呼出しは初回1件のまま。
+
+継続用第3引数は元のUTC絶対期限を受け、許容期間を残時間に縮める。新しいDBでも活動枠は9回へ縮め、初回1+継続最大9=合計10を超えない。local CIへ通信しないfixture testを追加した。新ID/新予約の継続許可は確認中で、自動再送はしていない。
+
+利用者が同条件・元の期限2026-11-29 09:58:25 JST・追加最大9/合計10以下の新ID/新予約継続を明示承認した。修正した任意binaryを固定し、初回DBをそのまま保持して新規directoryで継続する。
