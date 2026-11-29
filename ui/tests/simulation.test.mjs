@@ -227,3 +227,33 @@ test("a ready start has no stale warning or preparation dialog", () => {
   );
   assert.match(html, /class="primary play-button"><span/);
 });
+
+test("preparation remains actionable when a snapshot has issues without a reason code", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SimulationPanel, {
+      snapshot: {
+        lifecycle: "Stopped",
+        turnNumber: 0,
+        waitingMillis: null,
+        allowedControls: [],
+        agents: [],
+        timeline: [],
+      },
+      busy: false,
+      setupIssues: [
+        {
+          code: "ModelConditionsMissing",
+          target: "connections",
+          agentName: "アリス",
+        },
+      ],
+      onNavigate: () => {},
+      onControl: async () => true,
+      onTheme: async () => true,
+    }),
+  );
+  const toolbar = html.slice(html.indexOf('class="observer-toolbar"'));
+  assert.match(toolbar, /アリス：モデルの料金・能力を設定してください/);
+  assert.match(toolbar, /準備を確認/);
+  assert.match(toolbar, /接続・モデルを設定/);
+});

@@ -123,7 +123,7 @@ button {
   cursor: pointer;
 }
 button:disabled {
-  cursor: not-allowed;
+  cursor: default;
 }
 main {
   max-width: 1100px;
@@ -168,7 +168,7 @@ button {
   color: #27342f;
   margin: 0.2rem;
 }
-button:hover {
+button:hover:not(:disabled) {
   background: #e9ede4;
 }
 button[aria-current="page"],
@@ -394,7 +394,7 @@ button {
   border-color: #b99a5e;
   background: #fffcf6;
 }
-button:hover {
+button:hover:not(:disabled) {
   background: #ede1cb;
 }
 button[aria-current="page"],

@@ -94,9 +94,12 @@ export function SimulationPanel({
       : "再開";
   const disabled = busy || !snapshot.allowedControls.includes(playAction);
   const guidanceId = useId();
+  const needsSetup =
+    snapshot.playBlocker === "PreparationRequired" ||
+    (!snapshot.playBlocker && setupIssues.length > 0);
   const reason = busy
     ? "操作の完了を待っています。完了してからもう一度操作してください。"
-    : snapshot.playBlocker === "PreparationRequired" && setupIssues.length
+    : needsSetup && setupIssues.length
       ? setupMessage(setupIssues[0])
       : (blockers[snapshot.playBlocker ?? ""] ??
         "開始できる状態を確認できません。いったん別の画面へ移動して戻り、改善しなければアプリを再起動してください。保存済みの箱庭は保持されます。");
@@ -216,20 +219,18 @@ export function SimulationPanel({
                   予算・利用明細を確認
                 </button>
               )}
-            {!busy &&
-              onNavigate &&
-              snapshot.playBlocker === "PreparationRequired" && (
-                <ActionDialog title="会話を始める準備" buttonLabel="準備を確認">
-                  <PlaySetupPanel
-                    issues={setupIssues}
-                    enabled={inferenceEnabled}
-                    onNavigate={onNavigate}
-                  />
-                  {setupIssues.length === 0 && (
-                    <p>接続・モデルと予算を確認してください。</p>
-                  )}
-                </ActionDialog>
-              )}
+            {!busy && onNavigate && needsSetup && (
+              <ActionDialog title="会話を始める準備" buttonLabel="準備を確認">
+                <PlaySetupPanel
+                  issues={setupIssues}
+                  enabled={inferenceEnabled}
+                  onNavigate={onNavigate}
+                />
+                {setupIssues.length === 0 && (
+                  <p>接続・モデルと予算を確認してください。</p>
+                )}
+              </ActionDialog>
+            )}
           </div>
         )}
         <div className="simulation-controls" aria-label="ターンの操作">
