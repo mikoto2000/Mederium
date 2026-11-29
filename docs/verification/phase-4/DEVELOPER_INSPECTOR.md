@@ -1,6 +1,6 @@
 # DEV専用の読み取り専用記憶検査
 
-Phase 4の最小O03/O04。通常版はM07/D10の運用metadataだけを返し、記憶本文・自己判断・元気の検査はこの独立ビルドへ限定する。全trace/JSONL/全DEVタブは含めない。
+Phase 4の最小O03/O04。後続の通常UI改訂では、正常時の記憶運用metadataを通常版から除外し、異常時の通知と費用/予算の承認だけを返す。記憶本文・自己判断・処理段階はこの独立ビルドへ限定する。元気は後続の明示指示により通常版でも表示する。全trace/JSONL/全DEVタブは含めない。
 
 ## ビルド
 
@@ -26,3 +26,7 @@ Windows Debugは `%APPDATA%/dev.mederium.memory-inspector/worktrees/<source-deri
 ## 検証
 
 headless read-only接続のUPDATE/DELETE拒否、正常なデータ読取、通常/DEVの実Tauri registry、origin/window ACL、独立bundleとidentifierを検証する。Windows GUIで架空DBの要約/生経験/段階本文/Unknown明細を閲覧し、前後のDB SHA-256一致を確認した。通常版の同じ架空DBでは本文が返らない。Debug/Releaseの4構成をlocal CIでビルドする。最終対象SHAと結果はPR #12と作業記録を参照。
+
+## 通常版UI改訂による移管
+
+記憶整理の未圧縮経験・整理済み範囲・ジョブ/待機/失敗状態・生成段階はこの画面で確認する。各ジョブには生成/深さ/計測のシステム上限を追加し、復旧後は元の上限ではなく承認済みの現在世代の上限を表示する。上限は読み取り専用で、変更・制限解除・再送を提供しない。[横断レビュー](../../ui/PLAYER_UI_REVIEW.md)と[検証](../playable-ui/RUN_RESULTS.md)。

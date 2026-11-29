@@ -66,3 +66,7 @@
 ## Phase 4 実装の現在位置
 
 上記のmain=P2/P3 draft/P4未開始は設計調査当時の記録。後続の明示依頼によりP3はmain `f3c28b3`へマージ済み、P4は[PR #12](https://github.com/mikoto2000/Mederium/pull/12)へ実装した。[実行記録](verification/phase-4/RUN_RESULTS.md)、[安全性レビュー](verification/phase-4/SECURITY_REVIEW.md)、[制限](verification/phase-4/LIMITATIONS.md)、[DEV手順](verification/phase-4/DEVELOPER_INSPECTOR.md)を現在の根拠とする。最終マージ/clean HEADのCIとマージ後回帰の状態は同PRと作業記録で確認する。
+
+## 通常版UIの再評価
+
+後続依頼の[全47画面レビューと採用判断](ui/PLAYER_UI_REVIEW.md)、[R21/AC45〜47](quality/ACCEPTANCE_CRITERIA.md)、[検証記録](verification/playable-ui/RUN_RESULTS.md)、[IMP-027](product/IMPROVEMENT_BACKLOG.md)。通常版の記憶整理運用カードを撤去し、内部制御はシステムへ、診断は独立DEVへ集約する。元気は最新の明示指示により通常表示へ採用。原本と旧証跡は保全し、全47画面や次フェーズを完了扱いにしない。
