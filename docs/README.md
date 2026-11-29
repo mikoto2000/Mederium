@@ -1,5 +1,7 @@
 # 設計資料索引
 
+2026-11-29の追加提供：[最新UIリファレンスと適用範囲](ui/references/LATEST_REFERENCE.md)。過去の仕様と食い違う場合は依頼者の最新パッケージを優先し、提案/未決/例示と実装実績を区別する。Phase 3再開依頼により同フェーズの製品実装は継続する。実API試験の追加許可は別途必要。
+
 現在の依頼は[2026-11-29設計改訂](development/POST_ALPHA_DESIGN_TASK.md)。**内部は豊かに。技術設定は簡単に。観察画面は推しの会話だけ。** 仕様・設計・計画・モックを更新し、製品追加実装・実LLM送信は行わない。
 
 調査基点main `253739c`はPhase 2、Phase 3はdraft PR #7で作業中、Phase 4未開始。[実装根拠と影響](development/POST_ALPHA_IMPACT.md)、[今回の結果](quality/POST_ALPHA_DESIGN_REVIEW.md)、[改善台帳](product/IMPROVEMENT_BACKLOG.md)。以下の基本設計/Phase 0時点の未開始記述は履歴であり、実API許可とG1〜G6は別に判定する。

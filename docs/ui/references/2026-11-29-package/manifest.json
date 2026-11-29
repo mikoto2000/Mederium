@@ -1,0 +1,336 @@
+{
+  "version": "1.0",
+  "language": "ja",
+  "source": "Conversation design reference; not production implementation",
+  "screens": [
+    {
+      "id": "O01",
+      "title": "場の観察",
+      "kind": "通常",
+      "purpose": "推しの会話を眺めるメイン画面。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "O01-paused",
+      "title": "観察・一時停止",
+      "kind": "通常",
+      "purpose": "確定済み会話を保ったまま停止中の観察。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "O01-stopped",
+      "title": "観察・停止中",
+      "kind": "通常",
+      "purpose": "開始を明示的に操作するまで推論を行わない。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "O01-queued",
+      "title": "話題の種・受付済み",
+      "kind": "通常",
+      "purpose": "テーマが受理されたがまだ公開されていない状態。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "O01-public",
+      "title": "話題の種・公開済み",
+      "kind": "通常",
+      "purpose": "テーマ公開イベントを発話と区別して観察。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "O02",
+      "title": "会話履歴",
+      "kind": "通常",
+      "purpose": "公開イベントの検索・閲覧。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M00",
+      "title": "箱庭の管理",
+      "kind": "通常",
+      "purpose": "設定の統合入口（新規画面IDは仮）。",
+      "decision": "好意的評価を得た設計案・M00は仮ID"
+    },
+    {
+      "id": "M01",
+      "title": "世界設定",
+      "kind": "通常",
+      "purpose": "世界定義を作成・編集。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M02",
+      "title": "場所設定",
+      "kind": "通常",
+      "purpose": "PLACE定義と参加者管理。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M03",
+      "title": "住人一覧",
+      "kind": "通常",
+      "purpose": "登録済み全キャラクター管理。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M04",
+      "title": "新しい住人・新規作成",
+      "kind": "通常",
+      "purpose": "名前と人格を中心に住人を作成。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M04-custom",
+      "title": "住人追加・個別設定",
+      "kind": "通常",
+      "purpose": "デフォルトから例外設定へ変更。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M04-sample",
+      "title": "住人追加・サンプル",
+      "kind": "通常",
+      "purpose": "サンプルを使って簡単に作成。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M04-import",
+      "title": "住人追加・ファイル読込",
+      "kind": "通常",
+      "purpose": "SOUL.mdの取込導線。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M04-edit",
+      "title": "住人の編集・活動開始後",
+      "kind": "通常",
+      "purpose": "既存住人の人格・技術設定編集。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M05",
+      "title": "LLM接続先一覧",
+      "kind": "通常",
+      "purpose": "接続設定一覧。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M06",
+      "title": "LLM接続先編集",
+      "kind": "通常",
+      "purpose": "接続先登録と実推論能力確認の入口。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M06-test",
+      "title": "推論接続テスト・事前確認",
+      "kind": "通常",
+      "purpose": "実推論前の明示承認。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M06-result",
+      "title": "接続テスト結果・予算方式判定",
+      "kind": "通常",
+      "purpose": "観測結果と安全な予算管理の可否を分離して通知。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M07",
+      "title": "予算・利用明細",
+      "kind": "通常",
+      "purpose": "運用上必要な利用量と残高、精算・復旧。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M08",
+      "title": "アプリ基本設定・デフォルト",
+      "kind": "通常",
+      "purpose": "デフォルトLLM、予算テンプレート、全体上限、外観設定。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "M09",
+      "title": "データ管理",
+      "kind": "通常",
+      "purpose": "保存・ZIP入出力・初期化。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "I01",
+      "title": "ウェルカム",
+      "kind": "通常",
+      "purpose": "コンセプトと利用前の重要事項を伝える。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "I02",
+      "title": "LLM接続を準備する",
+      "kind": "通常",
+      "purpose": "初回設定の段階的な案内。",
+      "decision": "初期設定の参考導線・画面分割は提案"
+    },
+    {
+      "id": "I02-defaults",
+      "title": "箱庭の基本設定",
+      "kind": "通常",
+      "purpose": "初回設定の段階的な案内。",
+      "decision": "初期設定の参考導線・画面分割は提案"
+    },
+    {
+      "id": "I02-world",
+      "title": "箱庭をつくる",
+      "kind": "通常",
+      "purpose": "初回設定の段階的な案内。",
+      "decision": "初期設定の参考導線・画面分割は提案"
+    },
+    {
+      "id": "I02-place",
+      "title": "場所をしつらえる",
+      "kind": "通常",
+      "purpose": "初回設定の段階的な案内。",
+      "decision": "初期設定の参考導線・画面分割は提案"
+    },
+    {
+      "id": "I02-agents",
+      "title": "住人を迎える",
+      "kind": "通常",
+      "purpose": "初回設定の段階的な案内。",
+      "decision": "初期設定の参考導線・画面分割は提案"
+    },
+    {
+      "id": "I02-ready",
+      "title": "箱庭の準備ができました",
+      "kind": "通常",
+      "purpose": "初回設定の段階的な案内。",
+      "decision": "初期設定の参考導線・画面分割は提案"
+    },
+    {
+      "id": "D01",
+      "title": "話題の種",
+      "kind": "通常",
+      "purpose": "観察者の発言ではなく、話題をそっと届ける。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D02",
+      "title": "場に招く住人を選ぶ",
+      "kind": "通常",
+      "purpose": "登録済み住人の参加集合を変更する。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D03",
+      "title": "箱庭を停止しますか？",
+      "kind": "通常",
+      "purpose": "停止の影響を確認。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D04",
+      "title": "住人の活動予算を補充",
+      "kind": "通常",
+      "purpose": "明示的な追加grant。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D05",
+      "title": "住人を削除しますか？",
+      "kind": "通常",
+      "purpose": "登録住人の削除確認。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D06",
+      "title": "接続先を削除しますか？",
+      "kind": "通常",
+      "purpose": "接続先の安全な削除。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D07",
+      "title": "箱庭をインポート",
+      "kind": "通常",
+      "purpose": "ZIP復元の確認。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D08",
+      "title": "箱庭をエクスポート",
+      "kind": "通常",
+      "purpose": "可搬アーカイブの作成。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D09",
+      "title": "箱庭を初期化しますか？",
+      "kind": "通常",
+      "purpose": "破壊的操作の確認。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D10",
+      "title": "運用エラーと復旧",
+      "kind": "通常",
+      "purpose": "通常版の安全なエラー説明と復旧導線。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "D11",
+      "title": "Mederium を終了しますか？",
+      "kind": "通常",
+      "purpose": "アプリ終了前の確認。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "DEV-agents",
+      "title": "Agent Inspector（旧O04移管案）",
+      "kind": "DEV",
+      "purpose": "個別人格・有効設定・記憶・動的状態の診断。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "DEV-turns",
+      "title": "Turn Inspector（旧O03移管案）",
+      "kind": "DEV",
+      "purpose": "発話意思・抽選・処理結果の診断。",
+      "decision": "ユーザー決定のDEV限定方針。旧O03移管先IDは提案"
+    },
+    {
+      "id": "DEV-llm",
+      "title": "LLM Trace",
+      "kind": "DEV",
+      "purpose": "接続能力、入出力、処理時間、会計の追跡。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "DEV-memory",
+      "title": "Memory Inspector",
+      "kind": "DEV",
+      "purpose": "記憶圧縮の品質と経過を調べる。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "DEV-world",
+      "title": "World / Scheduler Inspector",
+      "kind": "DEV",
+      "purpose": "世界・場・参加者・スケジュールの診断。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "DEV-budget",
+      "title": "Budget Inspector",
+      "kind": "DEV",
+      "purpose": "予約・精算・復旧ガードの診断。",
+      "decision": "確定方針を反映する参考モック"
+    },
+    {
+      "id": "DEV-logs",
+      "title": "Trace / Logs",
+      "kind": "DEV",
+      "purpose": "ターンごとのファイル出力状態を確認。",
+      "decision": "確定方針を反映する参考モック"
+    }
+  ]
+}
