@@ -353,7 +353,11 @@ impl SqliteStore {
                     | MemoryFailure::ProviderFailed
                     | MemoryFailure::ResultMissing
             );
-        let attempt_state = if postprocess_wait {
+        let unused:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM executions WHERE id=?)+(SELECT count(*) FROM native_input_count_intents WHERE generation_execution_id=?)")
+            .bind(&lease.execution_id).bind(&lease.execution_id).fetch_one(&mut *tx).await.map_err(storage)?;
+        let unsent_wait =
+            !received && matches!(failure, MemoryFailure::BudgetWaiting) && unused == 0;
+        let attempt_state = if postprocess_wait || unsent_wait {
             "Prepared"
         } else if received {
             "Rejected"
@@ -363,7 +367,7 @@ impl SqliteStore {
         sqlx::query("UPDATE memory_attempts SET state=?,failure=? WHERE execution_id=? AND state='Prepared'")
             .bind(attempt_state).bind(failure.code()).bind(&lease.execution_id).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE memory_steps SET status=? WHERE id=?")
-            .bind(if postprocess_wait {
+            .bind(if postprocess_wait || unsent_wait {
                 "Prepared"
             } else {
                 failure.status()
@@ -376,12 +380,60 @@ impl SqliteStore {
             .bind(failure.status()).bind(failure.code()).bind(&lease.job_id).bind(lease.job_generation).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)
     }
+    /// Restore a previously allocated send right only when durable facts prove
+    /// that no reservation/count intent has ever existed for this unused ID.
+    pub(super) async fn resume_unsent_memory_attempt(
+        &self,
+        step_id: &str,
+    ) -> Result<Option<MemoryAttempt>, Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        Self::check_guard(&mut tx).await?;
+        let step = step_in(&mut tx, step_id).await?;
+        let job = snapshot::job_in(&mut tx, &step.job_id).await?;
+        context_current(&mut tx, &job).await?;
+        frontier::validate_step_in(&mut tx, &job, &step).await?;
+        let execution:Option<String>=sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.selected_execution_id=a.execution_id JOIN memory_jobs j ON j.id=s.job_id WHERE s.id=? AND s.status='Prepared' AND a.state='Prepared' AND a.generation=s.generation AND a.failure='MemoryBudgetWaiting' AND j.status='BudgetWaiting' AND j.failure='MemoryBudgetWaiting' AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM executions e WHERE e.id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM native_input_count_intents i WHERE i.generation_execution_id=a.execution_id)")
+            .bind(step_id).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let Some(execution_id) = execution else {
+            return Ok(None);
+        };
+        sqlx::query("UPDATE memory_jobs SET status='Running',failure=NULL WHERE id=?")
+            .bind(&job.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(Some(MemoryAttempt {
+            job_id: job.id,
+            step_id: step.id,
+            execution_id,
+            job_generation: job.generation,
+            step_generation: step.generation,
+            fresh: true,
+            postprocess: false,
+        }))
+    }
     pub async fn accept_memory_result(
         &self,
         lease: &MemoryAttempt,
         text: &str,
         before: MemoryMeasured,
         after: MemoryMeasured,
+    ) -> Result<(), Error> {
+        self.accept_memory_result_checked(lease, text, before, after, || true)
+            .await
+    }
+    pub(super) async fn accept_memory_result_checked(
+        &self,
+        lease: &MemoryAttempt,
+        text: &str,
+        before: MemoryMeasured,
+        after: MemoryMeasured,
+        current: impl FnOnce() -> bool,
     ) -> Result<(), Error> {
         if (!lease.fresh && !lease.postprocess)
             || text.trim().is_empty()
@@ -397,6 +449,9 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        if !current() {
+            return Err(Error::GateClosed);
+        }
         let job = snapshot::job_in(&mut tx, &lease.job_id).await?;
         context_current(&mut tx, &job).await?;
         let step = step_in(&mut tx, &lease.step_id).await?;

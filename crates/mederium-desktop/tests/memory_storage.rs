@@ -950,3 +950,80 @@ async fn runner_splits_context_then_merges_but_never_renews_exhausted_step_cap()
         }
     }
 }
+
+struct WaitForGrant<'a> {
+    inner: SubjectiveMock<'a>,
+    waiting: bool,
+}
+impl mederium_desktop::memory::MemoryBackend for WaitForGrant<'_> {
+    async fn measure(
+        &mut self,
+        job: &mederium_desktop::memory::MemoryJob,
+        text: &str,
+    ) -> Result<mederium_desktop::memory::MemoryMeasured, mederium_desktop::memory::MemoryWorkError>
+    {
+        self.inner.measure(job, text).await
+    }
+    async fn fits(
+        &mut self,
+        job: &mederium_desktop::memory::MemoryJob,
+        request: &mederium_engine::gateway::Request,
+    ) -> Result<bool, mederium_desktop::memory::MemoryWorkError> {
+        self.inner.fits(job, request).await
+    }
+    async fn generate(
+        &mut self,
+        job: &mederium_desktop::memory::MemoryJob,
+        request: &mederium_engine::gateway::Request,
+    ) -> Result<String, mederium_desktop::memory::MemoryWorkError> {
+        if self.waiting {
+            self.waiting = false;
+            return Err(mederium_desktop::memory::MemoryWorkError::Blocked(
+                mederium_desktop::memory::MemoryFailure::BudgetWaiting,
+            ));
+        }
+        self.inner.generate(job, request).await
+    }
+}
+#[tokio::test]
+async fn known_unsent_budget_wait_reuses_only_the_unused_attempt_after_grant() {
+    use mederium_desktop::memory::{run_memory_job, MemoryFailure, MemoryRunOutcome};
+    let (store, agent) = history(100).await;
+    let job = store
+        .begin_memory_job("unsent-runner", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut backend = WaitForGrant {
+        inner: SubjectiveMock {
+            store: &store,
+            calls: 0,
+            measurements: 0,
+            source_limit: usize::MAX,
+            wait_once: false,
+        },
+        waiting: true,
+    };
+    assert!(matches!(
+        run_memory_job(&store, &mut backend, &job.id).await.unwrap(),
+        MemoryRunOutcome::Blocked(MemoryFailure::BudgetWaiting)
+    ));
+    assert_eq!(backend.inner.calls, 0);
+    assert!(matches!(
+        run_memory_job(&store, &mut backend, &job.id).await.unwrap(),
+        MemoryRunOutcome::Committed
+    ));
+    assert_eq!(backend.inner.calls, 1);
+    assert_eq!(
+        store
+            .memory_statuses()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|s| s.agent_id == agent)
+            .unwrap()
+            .started_steps,
+        0
+    );
+    assert_eq!(store.balance(&format!("mock:{agent}")).await.unwrap().1, 1);
+}

@@ -7,6 +7,7 @@ use serde_json::json;
 pub enum MemoryWorkError {
     Infrastructure(Error),
     Blocked(MemoryFailure),
+    InputTooLarge,
 }
 impl From<Error> for MemoryWorkError {
     fn from(value: Error) -> Self {
@@ -120,6 +121,9 @@ async fn work_error(
     match error {
         MemoryWorkError::Infrastructure(error) => Err(error),
         MemoryWorkError::Blocked(reason) => blocked(store, job, reason).await,
+        MemoryWorkError::InputTooLarge => {
+            blocked(store, job, MemoryFailure::ConfigurationBlocked).await
+        }
     }
 }
 fn reason(code: Option<&str>) -> MemoryFailure {
@@ -179,7 +183,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
         }
         if job.source_turn_count > 0 && job.sources.iter().all(|s| s.kind == "PreviousSummary") {
             store
-                .commit_empty_memory_job(job_id, job.generation)
+                .commit_empty_memory_job(job_id, job.generation, || backend.is_current())
                 .await?;
             return Ok(MemoryRunOutcome::Committed);
         }
@@ -197,6 +201,11 @@ pub async fn run_memory_job<B: MemoryBackend>(
             } else {
                 None
             };
+            let unused = if candidate.is_none() && step.status == "Prepared" {
+                store.resume_unsent_memory_attempt(&id).await?
+            } else {
+                None
+            };
             let (lease, text, before) = if let Some(candidate) = candidate {
                 let before = match backend.measure(&job, &step.input).await {
                     Ok(value) => value,
@@ -211,10 +220,11 @@ pub async fn run_memory_job<B: MemoryBackend>(
                     }
                 };
                 (candidate.attempt, candidate.text, before)
-            } else if step.status == "Planned"
-                && matches!(status.as_str(), "Preparing" | "Running" | "BudgetWaiting")
+            } else if unused.is_some()
+                || (step.status == "Planned"
+                    && matches!(status.as_str(), "Preparing" | "Running" | "BudgetWaiting"))
             {
-                if started >= i64::from(job.options().max_steps) {
+                if unused.is_none() && started >= i64::from(job.options().max_steps) {
                     return blocked(store, &job, MemoryFailure::LimitReached).await;
                 }
                 if status == "BudgetWaiting" {
@@ -228,17 +238,22 @@ pub async fn run_memory_job<B: MemoryBackend>(
                     Ok(value) => value,
                     Err(error) => return work_error(store, &job, error).await,
                 };
-                let execution = uuid::Uuid::new_v4().to_string();
-                let request = summary_request(&job, &step.ranges, &execution, step.output_limit)?;
-                let lease = store
-                    .start_memory_attempt(
-                        &uuid::Uuid::new_v4().to_string(),
-                        &step.id,
-                        0,
-                        &execution,
-                        None,
-                    )
-                    .await?;
+                let lease = if let Some(unused) = unused {
+                    unused
+                } else {
+                    let execution = uuid::Uuid::new_v4().to_string();
+                    store
+                        .start_memory_attempt(
+                            &uuid::Uuid::new_v4().to_string(),
+                            &step.id,
+                            0,
+                            &execution,
+                            None,
+                        )
+                        .await?
+                };
+                let request =
+                    summary_request(&job, &step.ranges, lease.execution_id(), step.output_limit)?;
                 if !backend.is_current() {
                     store
                         .fail_memory_attempt(&lease, MemoryFailure::Interrupted)
@@ -251,11 +266,13 @@ pub async fn run_memory_job<B: MemoryBackend>(
                         let cause = match error {
                             MemoryWorkError::Blocked(cause) => cause,
                             MemoryWorkError::Infrastructure(_) => MemoryFailure::Interrupted,
+                            MemoryWorkError::InputTooLarge => MemoryFailure::ConfigurationBlocked,
                         };
                         store.fail_memory_attempt(&lease, cause).await?;
                         return match error {
                             MemoryWorkError::Blocked(_) => Ok(MemoryRunOutcome::Blocked(cause)),
                             MemoryWorkError::Infrastructure(error) => Err(error),
+                            MemoryWorkError::InputTooLarge => Ok(MemoryRunOutcome::Blocked(cause)),
                         };
                     }
                 };
@@ -287,11 +304,17 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 return Err(Error::GateClosed);
             }
             match store
-                .accept_memory_result(&lease, &text, before, after)
+                .accept_memory_result_checked(&lease, &text, before, after, || backend.is_current())
                 .await
             {
                 Ok(()) => {}
                 Err(Error::GateClosed | Error::InvalidInput) => {
+                    if !backend.is_current() {
+                        store
+                            .fail_memory_attempt(&lease, MemoryFailure::Interrupted)
+                            .await?;
+                        return Err(Error::GateClosed);
+                    }
                     store
                         .fail_memory_attempt(&lease, MemoryFailure::NoProgress)
                         .await?;
@@ -342,7 +365,9 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 return Err(Error::GateClosed);
             }
             store
-                .commit_memory_head(job_id, job.generation, &producer)
+                .commit_memory_head_checked(job_id, job.generation, &producer, || {
+                    backend.is_current()
+                })
                 .await?;
             return Ok(MemoryRunOutcome::Committed);
         };
@@ -364,6 +389,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
             } else {
                 match backend.measure(&job, &text).await {
                     Ok(value) => Some(value),
+                    Err(MemoryWorkError::InputTooLarge) => None,
                     Err(error) => return work_error(store, &job, error).await,
                 }
             };
@@ -382,6 +408,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 if let Ok(mut probe) = probe {
                     fits = match backend.fits(&job, &probe).await {
                         Ok(value) => value,
+                        Err(MemoryWorkError::InputTooLarge) => false,
                         Err(error) => return work_error(store, &job, error).await,
                     };
                     if !fits && output > 1 {

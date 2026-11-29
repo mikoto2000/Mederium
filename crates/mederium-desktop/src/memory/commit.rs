@@ -98,12 +98,16 @@ impl SqliteStore {
         &self,
         job_id: &str,
         generation: i64,
+        current: impl FnOnce() -> bool,
     ) -> Result<(), Error> {
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        if !current() {
+            return Err(Error::GateClosed);
+        }
         let job = snapshot::job_in(&mut tx, job_id).await?;
         steps::context_current(&mut tx, &job).await?;
         let head = snapshot::head_in(&mut tx, &job.agent_id).await?;
@@ -150,11 +154,24 @@ impl SqliteStore {
         generation: i64,
         step_id: &str,
     ) -> Result<(), Error> {
+        self.commit_memory_head_checked(job_id, generation, step_id, || true)
+            .await
+    }
+    pub(super) async fn commit_memory_head_checked(
+        &self,
+        job_id: &str,
+        generation: i64,
+        step_id: &str,
+        current: impl FnOnce() -> bool,
+    ) -> Result<(), Error> {
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        if !current() {
+            return Err(Error::GateClosed);
+        }
         let job = snapshot::job_in(&mut tx, job_id).await?;
         steps::context_current(&mut tx, &job).await?;
         let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")

@@ -23,3 +23,15 @@ TDD: module/method未実装、Preparedのままの再起動状態をRed確認後
 migration33で永続frontierと段階別出力上限を追加。モデル依存の計測・文脈確認・生成をportに分離した実行器を実装し、分割→段階要約→統合→head CASをモックで確認した。人格変更前のjobは計測前に拒否し、本文のない中断ターンは生成なしでcursorを進める。受信済み候補の計数待ちは本文と既精算を保持し、再開時に生成しない。生成段階上限は再実行しても更新しない。
 
 TDD Red: 人格変更後に計測1回、空区間InvariantViolation、計数待ち候補が再開不可を確認し修正。memory_storage全16項目合格。domain/engineのモデル・時計・乱数非依存を維持。実API0回。製品Driver/native/UI/DEV結合と最終CIは引き続き未完了。
+
+## Native / Driver 結合の途中結果
+
+migration34はモデル束縛された計測intentと成功計数を保存する。1job/generationで最大1024件、同一入力の成功計数は再利用する。送信済み計数に対して自動で別IDを作らず、予約/計数intentが一度もないと証明できる未使用IDのみ予算補充後に継続する。計測専用IDは生成へ転用できない。Summaryの実行ID・本人・段階・本文・出力上限をnative admissionとclaimで照合する。
+
+Driverは記憶整理を抽選前に実行し、本人Summaryの精算後に予算とactive inputを再読込する。保存frontier/headの採用直前はSQLite書込み境界内で元のlifecycle/network fenceも確認する。Mockは明示的fixtureのままで、Nativeからのfallbackはない。
+
+進捗/目標量は同一モデル・同一frameで本文と空本文を計測した差分を使う。tokenizerの境界効果があるため、これは本文の厳密token上界や予算認可ではない。全Summary生成のcontext/max_output/費用予約には従来の完全bodyに束縛された計数証拠を別途使い、UnverifiedUtf8Bytesは従来同様に厳密Tokens/従量token料金へ使用しない。
+
+検証: Driver100turn→Summary→Decision（圧縮済みraw除外/公開履歴保持/本人2回精算）PASS。memory_storage17 PASS。native計数2項目PASS（最後の活動枠後でも補助計測可、生成転用拒否、改変本文拒否、計測再送拒否、成功計数cache）。Rust libは141 PASS/12 ignoredを一度確認後、復旧テストを追加した。隔離localhost:443 TLS試験はNative SummaryのRequests/Tokens/Money各方式でPASS、外部通信/実APIキー0。
+
+未完了: token起因の早期圧縮と最終Decision文脈確認の結合、設定変更/有限上限継続の明示復旧、M07/D10 UI、専用DEV viewer、GUIと受入scenario、最終レビュー/CI/マージ。今回の途中結果をG4達成とはしない。

@@ -3,6 +3,7 @@
 mod candidates;
 mod commit;
 mod frontier;
+pub(crate) mod native;
 mod runner;
 pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkError};
 mod snapshot;
@@ -162,6 +163,14 @@ impl MemoryMeasured {
     }
     pub fn tokens(&self) -> u64 {
         self.tokens
+    }
+    /// Progress/target metric only; never a fee/token budget authorization.
+    pub(crate) fn without_frame(mut self, baseline: Self) -> Result<Self, Error> {
+        if self.key != baseline.key || baseline.content_hash != hash("") {
+            return Err(Error::InvalidInput);
+        }
+        self.tokens = self.tokens.saturating_sub(baseline.tokens);
+        Ok(self)
     }
 }
 #[derive(Clone, Copy, Debug)]

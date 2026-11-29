@@ -711,10 +711,38 @@ mod tests {
         agent.model_profile_id = Some(profile);
         store.save_agent_dto(agent.clone()).await.unwrap();
         let mut request = test_request();
-        request.purpose = Purpose::Summary;
+        request.purpose = Purpose::Decision;
+        store
+            .set_member("test-native-join", &agent.id, true, 0)
+            .await
+            .unwrap();
+        store
+            .save_lifecycle(mederium_domain::turn::Lifecycle::Running, true)
+            .await
+            .unwrap();
+        let turn_id = uuid::Uuid::new_v4().to_string();
+        store
+            .begin_simulation_turn(
+                &turn_id,
+                &mederium_engine::turn::TurnSnapshot {
+                    world: "架空の庭".into(),
+                    place: "場所".into(),
+                    agents: vec![mederium_engine::turn::AgentInput {
+                        id: agent.id.clone(),
+                        name: agent.name.clone(),
+                        soul: agent.markdown.clone(),
+                        energy: 100,
+                        can_decide: true,
+                        can_speak: true,
+                        experiences: vec![],
+                    }],
+                },
+            )
+            .await
+            .unwrap();
         let owner = InferenceOwner::Agent {
             agent_id: agent.id.clone(),
-            turn_id: None,
+            turn_id: Some(turn_id),
         };
         let prepared = store
             .prepare_approved_inference(&request, &owner, 100)

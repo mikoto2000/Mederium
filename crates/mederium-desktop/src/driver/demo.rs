@@ -28,7 +28,10 @@ impl DemoGateway {
 }
 impl LlmGateway for DemoGateway {
     async fn infer(&mut self, request: &Request) -> Result<Response, Error> {
-        if !matches!(request.purpose, Purpose::Decision | Purpose::Utterance) {
+        if !matches!(
+            request.purpose,
+            Purpose::Decision | Purpose::Utterance | Purpose::Summary
+        ) {
             return Err(Error::GateClosed);
         }
         let mut power = self.driver.power.subscribe();
@@ -68,6 +71,10 @@ impl LlmGateway for DemoGateway {
                 "木漏れ日って、見ていて飽きないな。",
             ][self.calls as usize % 3]
                 .into(),
+            Purpose::Summary => "私はこの庭で穏やかに過ごした。"
+                .chars()
+                .take(request.max_output as usize)
+                .collect(),
             _ => return Err(Error::GateClosed),
         };
         Ok(Response {

@@ -18,6 +18,24 @@ pub struct CountedResponsesDraft {
     route: RouteSnapshot,
     evidence: InputCountEvidence,
 }
+impl CountedResponsesDraft {
+    /// Read-only count evidence for a native memory intent. This grants no
+    /// right to reserve a generated response or to change its immutable body.
+    pub(crate) fn memory_count(&self, request: &Request) -> Result<i64, Error> {
+        let body: serde_json::Value =
+            serde_json::from_slice(&self.body).map_err(|_| Error::Storage)?;
+        if self.snapshot.purpose != "Summary"
+            || self.snapshot.execution_id != request.execution_id
+            || self.snapshot.count_for.is_some()
+            || self.snapshot.count_execution.is_none()
+            || body["input"][1]["content"].as_str() != Some(request.input.as_str())
+            || body["model"].as_str() != Some(self.snapshot.profile.model_id.as_str())
+        {
+            return Err(Error::GateClosed);
+        }
+        Ok(self.evidence.input_tokens())
+    }
+}
 pub(super) async fn record_intent_in(
     tx: &mut Transaction<'_, Sqlite>,
     frozen: &BindingSnapshot,
@@ -222,12 +240,35 @@ impl SqliteStore {
             &prepared.prepared.snapshot.spec,
             now_ms,
         )?;
-        mederium_domain::budget::counted_request_may_fit(
-            &accounts,
-            i64::from(request.max_output),
-            contract.pricing(),
-            false,
-        )?;
+        let meter_only = prepared.prepared.snapshot.purpose == "Summary"
+            && crate::memory::native::validate_summary_in(
+                &mut tx,
+                &request.execution_id,
+                resolved.agent_id.as_deref().ok_or(Error::GateClosed)?,
+                true,
+                Some(request),
+            )
+            .await?;
+        if meter_only {
+            // No generated response is planned. Even the last activity slot
+            // may have been spent on the candidate being measured; all scope
+            // debt/period/guard checks and the actual auxiliary plan still apply.
+            for account in &accounts {
+                if account.unabsorbed_debt > 0 {
+                    return Err(Error::AccountingReviewRequired);
+                }
+                if account.balance.available()? < 0 {
+                    return Err(Error::BudgetInsufficient);
+                }
+            }
+        } else {
+            mederium_domain::budget::counted_request_may_fit(
+                &accounts,
+                i64::from(request.max_output),
+                contract.pricing(),
+                false,
+            )?;
+        }
         tx.commit().await.map_err(storage)?;
         Ok(prepared)
     }
