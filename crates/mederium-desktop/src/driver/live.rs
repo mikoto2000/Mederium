@@ -54,6 +54,12 @@ impl DispatchPermit for NativeFlight {
         self.network.clear_waker();
     }
 }
+pub(super) struct NativePrepared {
+    #[cfg(windows)]
+    prepared: crate::inference_binding::PreparedInference,
+    #[cfg(windows)]
+    flight: NativeFlight,
+}
 pub(super) enum RunBackend<'a, G> {
     Mock(&'a mut G),
     Native,
@@ -72,7 +78,7 @@ impl<G: LlmGateway> RunBackend<'_, G> {
         match self {
             Self::Native => {
                 driver
-                    .execute_native_turn_request(turn, context, purpose)
+                    .execute_native_turn_request(turn, context, purpose, None)
                     .await
             }
             Self::Mock(gateway) => {
@@ -242,12 +248,12 @@ impl Driver {
         let mut backend: RunBackend<'_, DemoGateway> = RunBackend::Native;
         self.run_backend(&mut backend).await
     }
-    async fn execute_native_turn_request(
+    async fn prepare_native_turn_request(
         self: &Arc<Self>,
         turn: &str,
         context: &AgentContext,
         purpose: Purpose,
-    ) -> Result<String, Error> {
+    ) -> Result<NativePrepared, Error> {
         #[cfg(not(windows))]
         {
             let _ = (turn, context, purpose);
@@ -301,45 +307,106 @@ impl Driver {
                 agent_id: context.agent_id.clone(),
                 turn_id: Some(turn.to_owned()),
             };
-            let prepared = gateway.prepare(&request, &owner).await;
-            let result = match prepared {
-                Ok(prepared) => {
-                    let (_keepalive, cancel) = watch::channel(false);
-                    gateway
-                        .execute_with_flight_permit(
-                            prepared,
-                            &self.dispatch_permit(),
-                            &flight,
-                            cancel,
-                        )
-                        .await
-                }
-                Err(error) => Err(error),
-            };
-            use crate::native_gateway::GatewayFailure;
-            use crate::transport::TransportFailure;
-            match result {
-                Ok(text) => Ok(text),
-                Err(GatewayFailure::Admission(error)) => {
-                    let connection = gateway_connection(&store, &context.agent_id).await?;
-                    if store
-                        .connection_hold(&connection)
-                        .await?
-                        .is_some_and(|h| h.active)
-                    {
-                        self.pause_native_failure().await?;
-                    }
-                    Err(error)
-                }
-                Err(GatewayFailure::Transport(TransportFailure::ProgressPersistence)) => {
-                    Err(Error::Storage)
-                }
-                Err(GatewayFailure::Transport(_) | GatewayFailure::Invalidated) => {
-                    self.pause_native_failure().await?;
-                    Err(Error::GateClosed)
-                }
-                Err(GatewayFailure::Result(_)) => Err(Error::InvalidInput),
+            match gateway.prepare(&request, &owner).await {
+                Ok(prepared) => Ok(NativePrepared { prepared, flight }),
+                Err(error) => self.native_failure(&store, &context.agent_id, error).await,
             }
+        }
+    }
+    async fn execute_native_turn_request(
+        self: &Arc<Self>,
+        turn: &str,
+        context: &AgentContext,
+        purpose: Purpose,
+        prepared: Option<NativePrepared>,
+    ) -> Result<String, Error> {
+        #[cfg(not(windows))]
+        {
+            let _ = (turn, context, purpose, prepared);
+            Err(Error::GateClosed)
+        }
+        #[cfg(windows)]
+        {
+            let prepared = match prepared {
+                Some(prepared) => prepared,
+                None => {
+                    self.prepare_native_turn_request(turn, context, purpose)
+                        .await?
+                }
+            };
+            let store = {
+                let mut state = self.state.lock().await;
+                self.observe_power(&mut state).await?;
+                if !self.authorized()
+                    || !state.scheduler.may_dispatch()
+                    || !state.active.as_ref().is_some_and(|a| a.id == turn)
+                {
+                    return Err(Error::GateClosed);
+                }
+                SqliteStore {
+                    pool: state.store.pool.clone(),
+                }
+            };
+            let now = || {
+                self.clock
+                    .accounting_utc_seconds()?
+                    .checked_mul(1000)
+                    .ok_or(Error::Overflow)
+            };
+            let gateway = crate::native_gateway::NativeGateway::new(
+                &store,
+                &crate::network_observation::OsAddressResolver,
+                &crate::network_observation::NativeNetworkSource,
+                &now,
+                crate::transport::TransportLimits {
+                    connect: std::time::Duration::from_secs(10),
+                    body_idle: std::time::Duration::from_secs(60),
+                    total: std::time::Duration::from_secs(180),
+                    max_body: 2 * 1024 * 1024,
+                },
+            );
+            let (_keepalive, cancel) = watch::channel(false);
+            match gateway
+                .execute_with_flight_permit(
+                    prepared.prepared,
+                    &self.dispatch_permit(),
+                    &prepared.flight,
+                    cancel,
+                )
+                .await
+            {
+                Ok(text) => Ok(text),
+                Err(error) => self.native_failure(&store, &context.agent_id, error).await,
+            }
+        }
+    }
+    #[cfg(windows)]
+    async fn native_failure<T>(
+        &self,
+        store: &SqliteStore,
+        agent: &str,
+        failure: crate::native_gateway::GatewayFailure,
+    ) -> Result<T, Error> {
+        use crate::native_gateway::GatewayFailure;
+        use crate::transport::TransportFailure;
+        match failure {
+            GatewayFailure::Admission(error) => {
+                let connection = gateway_connection(store, agent).await?;
+                if store
+                    .connection_hold(&connection)
+                    .await?
+                    .is_some_and(|h| h.active)
+                {
+                    self.pause_native_failure().await?;
+                }
+                Err(error)
+            }
+            GatewayFailure::Transport(TransportFailure::ProgressPersistence) => Err(Error::Storage),
+            GatewayFailure::Transport(_) | GatewayFailure::Invalidated => {
+                self.pause_native_failure().await?;
+                Err(Error::GateClosed)
+            }
+            GatewayFailure::Result(_) => Err(Error::InvalidInput),
         }
     }
     #[cfg(windows)]

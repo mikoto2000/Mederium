@@ -640,3 +640,5 @@ Driverのnative予算表示/準備判定も、計数方式ではHTTPなしの必
 抽選前に全員の判断が揃った段階だけ、重みが正の発話候補の本人入力を取得するengine境界を追加した。未定義methodのRed後、本人SOUL/経験/判断のみ・判断後元気・抽選後再取得拒否・乱数/状態を消費しないことを含むengine8 tests/乱数1/Clippyが成功した。
 
 最新口座revisionへの再計画が日次期間の変更まで受け入れるRedを追加し、計数前の論理生成5scopeの口座ID/期間をsnapshotへ固定した。通常のrevision変化は同じ本文のまま再計画できるが、期間/口座の変更は計数から生成/再計画/dispatchまでStaleとして拒否する。計数binding8 testsと全target Clippyが再合格した。migration29は変更せず、既存snapshotへdefault付きの追加metadataのみを使う。これらは引き続きdriverの全候補計数への準備で、製品経路全体の完了とは扱わない。
+
+Nativeターンの「不変本文の準備」と「予約して送信」を分け、準備時のNativeFlightを生成まで所有する内部型へ整理した。公開API/IPCは増やさず、現時点では旧gateway.prepare経路のまま。通常の予算2回帰/Clippyと、明示Windows localhostターン4ケース（正常、判断/発話中pause、context超過）が再合格した。電源/ネットワーク/再開で古い世代を新しいpermitへ付け替えずに済む境界とし、抽選前候補cacheへ接続する準備である。
