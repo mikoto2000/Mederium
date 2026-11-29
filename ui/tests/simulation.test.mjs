@@ -255,5 +255,5 @@ test("preparation remains actionable when a snapshot has issues without a reason
   const toolbar = html.slice(html.indexOf('class="observer-toolbar"'));
   assert.match(toolbar, /アリス：モデルの料金・能力を設定してください/);
   assert.match(toolbar, /準備を確認/);
-  assert.match(toolbar, /接続・モデルを設定/);
+  assert.match(toolbar, /料金・能力を設定/);
 });

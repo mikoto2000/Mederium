@@ -1,8 +1,13 @@
+import {
+  SetupAnchor,
+  SetupFocusProvider,
+  SetupFocusUpdateContext,
+} from "./SetupFocus.js";
 import { ManagementHub } from "./ManagementHub.js";
 import type { SetupTarget } from "./PlaySetupPanel.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { ModelRegistration } from "./ModelRegistration.js";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { SimulationPanel } from "./SimulationPanel.js";
 import { BudgetPanel } from "./BudgetPanel.js";
 import { RouteConsentPanel } from "./RouteConsentPanel.js";
@@ -14,6 +19,7 @@ import { MemoryPanel } from "./MemoryPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
+  PlaySetupIssue,
   Snapshot,
   World,
   Place,
@@ -71,7 +77,15 @@ function Editor({
     </form>
   );
 }
-export function App({
+type AppProps = { service: ApplicationService; initialSnapshot?: Snapshot };
+export function App(props: AppProps) {
+  return (
+    <SetupFocusProvider>
+      <AppContent {...props} />
+    </SetupFocusProvider>
+  );
+}
+function AppContent({
   service,
   initialSnapshot,
 }: {
@@ -79,6 +93,7 @@ export function App({
   initialSnapshot?: Snapshot;
 }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
+  const setSetupFocus = useContext(SetupFocusUpdateContext);
   const [tab, setTab] = useState<Tab>("観察");
   const [commandBusy, setBusy] = useState(false);
   const busy = commandBusy || !!snapshot?.connectionOperationActive;
@@ -124,6 +139,7 @@ export function App({
     try {
       await action();
       await readSnapshot();
+      setSetupFocus(null);
       setNotice("操作を受け付けました。");
       return true;
     } catch (e) {
@@ -141,7 +157,8 @@ export function App({
   const effectiveCatalog = snapshot?.catalog;
   const catalog = snapshot?.editingCatalog ?? effectiveCatalog;
   const world = catalog?.world;
-  function navigate(target: SetupTarget) {
+  function navigate(target: SetupTarget, issue?: PlaySetupIssue) {
+    setSetupFocus(issue ?? null);
     setTab(
       (
         {
@@ -289,18 +306,20 @@ export function App({
                 />
               )}
               {tab === "予算" && (
-                <ReconciliationPanel
-                  onLookup={(id) => service.accountingExecution(id)}
-                  records={snapshot.accountingExecutions ?? []}
-                  busy={busy}
-                  canConfigure={
-                    !snapshot.runIntent &&
-                    ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                  }
-                  onSave={(value) =>
-                    run(() => service.reconcileExecution(value))
-                  }
-                />
+                <SetupAnchor code="AccountingReviewRequired">
+                  <ReconciliationPanel
+                    onLookup={(id) => service.accountingExecution(id)}
+                    records={snapshot.accountingExecutions ?? []}
+                    busy={busy}
+                    canConfigure={
+                      !snapshot.runIntent &&
+                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                    }
+                    onSave={(value) =>
+                      run(() => service.reconcileExecution(value))
+                    }
+                  />
+                </SetupAnchor>
               )}
               {!world && tab === "観察" && (
                 <section className="welcome card">
@@ -321,12 +340,14 @@ export function App({
                   >
                     サンプルの世界・場・3人を読み込む
                   </button>
-                  <ActionDialog title="自分で世界を作る" busy={busy}>
-                    <WorldEditor
-                      busy={busy}
-                      save={(v) => void run(() => service.saveWorld(v))}
-                    />
-                  </ActionDialog>
+                  <SetupAnchor code="WorldMissing">
+                    <ActionDialog title="自分で世界を作る" busy={busy}>
+                      <WorldEditor
+                        busy={busy}
+                        save={(v) => void run(() => service.saveWorld(v))}
+                      />
+                    </ActionDialog>
+                  </SetupAnchor>
                 </section>
               )}
               {tab === "箱庭の管理" && (
@@ -346,15 +367,17 @@ export function App({
                   }
                   editPlace={
                     world && (
-                      <ActionDialog title="場所を設定" busy={busy}>
-                        <PlaceEditor
-                          key={catalog?.place?.revision ?? 0}
-                          worldId={world.id}
-                          value={catalog?.place ?? undefined}
-                          busy={busy}
-                          save={(v) => void run(() => service.savePlace(v))}
-                        />
-                      </ActionDialog>
+                      <SetupAnchor code="PlaceMissing">
+                        <ActionDialog title="場所を設定" busy={busy}>
+                          <PlaceEditor
+                            key={catalog?.place?.revision ?? 0}
+                            worldId={world.id}
+                            value={catalog?.place ?? undefined}
+                            busy={busy}
+                            save={(v) => void run(() => service.savePlace(v))}
+                          />
+                        </ActionDialog>
+                      </SetupAnchor>
                     )
                   }
                   newResident={
@@ -444,24 +467,28 @@ export function App({
               )}
               {tab === "世界と場" && (
                 <div className="two-columns">
-                  <ActionDialog title="世界を設定" busy={busy}>
-                    <WorldEditor
-                      key={world?.revision ?? 0}
-                      value={world ?? undefined}
-                      busy={busy}
-                      save={(v) => void run(() => service.saveWorld(v))}
-                    />
-                  </ActionDialog>
-                  {world && (
-                    <ActionDialog title="場所を設定" busy={busy}>
-                      <PlaceEditor
-                        key={catalog?.place?.revision ?? 0}
-                        worldId={world.id}
-                        value={catalog?.place ?? undefined}
+                  <SetupAnchor code="WorldMissing">
+                    <ActionDialog title="世界を設定" busy={busy}>
+                      <WorldEditor
+                        key={world?.revision ?? 0}
+                        value={world ?? undefined}
                         busy={busy}
-                        save={(v) => void run(() => service.savePlace(v))}
+                        save={(v) => void run(() => service.saveWorld(v))}
                       />
                     </ActionDialog>
+                  </SetupAnchor>
+                  {world && (
+                    <SetupAnchor code="PlaceMissing">
+                      <ActionDialog title="場所を設定" busy={busy}>
+                        <PlaceEditor
+                          key={catalog?.place?.revision ?? 0}
+                          worldId={world.id}
+                          value={catalog?.place ?? undefined}
+                          busy={busy}
+                          save={(v) => void run(() => service.savePlace(v))}
+                        />
+                      </ActionDialog>
+                    </SetupAnchor>
                   )}
                 </div>
               )}
@@ -472,67 +499,71 @@ export function App({
                     <p>最初に世界を作ってください。</p>
                   ) : (
                     <>
-                      <div className="two-columns">
-                        {catalog?.agents.map((a) => {
-                          const present =
-                            snapshot.memberships?.find(
-                              (m) => m.agentId === a.id,
-                            )?.present ?? false;
-                          const planned =
-                            snapshot.editingMemberships?.find(
-                              (m) => m.agentId === a.id,
-                            )?.present ?? present;
-                          return (
-                            <article
-                              className="resident-editor"
-                              key={a.id + ":" + a.revision}
-                            >
-                              {snapshot.simulation && (
-                                <div className="membership card">
-                                  <strong>
-                                    {present ? "参加中" : "未参加"}
-                                    {planned !== present &&
-                                      "（変更の適用待ち）"}
-                                  </strong>
-                                  <div>
-                                    <button
-                                      disabled={busy}
-                                      onClick={() =>
-                                        void run(() =>
-                                          service.setMember(a.id, !planned),
-                                        )
-                                      }
-                                    >
-                                      {planned ? "場から退出" : "場へ招く"}
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                              <h2>{a.name}</h2>
-                              <p>
-                                モデル：
-                                {catalog.profiles.find(
-                                  (p) => p.id === a.modelProfileId,
-                                )?.modelId ?? "未設定"}
-                              </p>
-                              <ActionDialog
-                                title={`${a.name}を設定`}
-                                busy={busy}
+                      <SetupAnchor code="ResidentsMissing">
+                        <div className="two-columns">
+                          {catalog?.agents.map((a) => {
+                            const present =
+                              snapshot.memberships?.find(
+                                (m) => m.agentId === a.id,
+                              )?.present ?? false;
+                            const planned =
+                              snapshot.editingMemberships?.find(
+                                (m) => m.agentId === a.id,
+                              )?.present ?? present;
+                            return (
+                              <article
+                                className="resident-editor"
+                                key={a.id + ":" + a.revision}
                               >
-                                <AgentEditor
-                                  value={a}
-                                  worldId={world.id}
-                                  profiles={catalog.profiles}
-                                  busy={busy}
-                                  save={(v) =>
-                                    void run(() => service.saveAgent(v))
-                                  }
-                                />
-                              </ActionDialog>
-                            </article>
-                          );
-                        })}
-                      </div>
+                                {snapshot.simulation && (
+                                  <div className="membership card">
+                                    <strong>
+                                      {present ? "参加中" : "未参加"}
+                                      {planned !== present &&
+                                        "（変更の適用待ち）"}
+                                    </strong>
+                                    <div>
+                                      <button
+                                        disabled={busy}
+                                        onClick={() =>
+                                          void run(() =>
+                                            service.setMember(a.id, !planned),
+                                          )
+                                        }
+                                      >
+                                        {planned ? "場から退出" : "場へ招く"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                                <h2>{a.name}</h2>
+                                <p>
+                                  モデル：
+                                  {catalog.profiles.find(
+                                    (p) => p.id === a.modelProfileId,
+                                  )?.modelId ?? "未設定"}
+                                </p>
+                                <SetupAnchor code="ModelMissing" id={a.id}>
+                                  <ActionDialog
+                                    title={`${a.name}を設定`}
+                                    busy={busy}
+                                  >
+                                    <AgentEditor
+                                      value={a}
+                                      worldId={world.id}
+                                      profiles={catalog.profiles}
+                                      busy={busy}
+                                      save={(v) =>
+                                        void run(() => service.saveAgent(v))
+                                      }
+                                    />
+                                  </ActionDialog>
+                                </SetupAnchor>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      </SetupAnchor>
                       <ActionDialog title="新しい住人を迎える" busy={busy}>
                         <AgentEditor
                           key={catalog?.agents.length ?? 0}
@@ -578,40 +609,49 @@ export function App({
                               }
                             />
                           </ActionDialog>
-                          <RouteConsentPanel
-                            connection={connection}
-                            service={service}
-                            busy={busy}
-                            canConfigure={
-                              !snapshot.runIntent &&
-                              ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                            }
-                          />
-                          {connection.authMode === "bearer" && (
-                            <CredentialPanel
+                          <SetupAnchor code="RouteMissing" id={connection.id}>
+                            <RouteConsentPanel
                               connection={connection}
-                              metadata={snapshot.credentialStates?.find(
-                                (v) => v.connectionId === connection.id,
-                              )}
-                              enabled={snapshot.credentialStorageEnabled}
+                              service={service}
+                              busy={busy}
                               canConfigure={
                                 !snapshot.runIntent &&
                                 ["Stopped", "Paused"].includes(
                                   snapshot.lifecycle,
                                 )
                               }
-                              busy={busy}
-                              onStore={(target, secret) =>
-                                run(async () => {
-                                  await service.setCredential(target, secret);
-                                })
-                              }
-                              onDelete={(target) =>
-                                run(async () => {
-                                  await service.deleteCredential(target);
-                                })
-                              }
                             />
+                          </SetupAnchor>
+                          {connection.authMode === "bearer" && (
+                            <SetupAnchor
+                              code="CredentialMissing"
+                              id={connection.id}
+                            >
+                              <CredentialPanel
+                                connection={connection}
+                                metadata={snapshot.credentialStates?.find(
+                                  (v) => v.connectionId === connection.id,
+                                )}
+                                enabled={snapshot.credentialStorageEnabled}
+                                canConfigure={
+                                  !snapshot.runIntent &&
+                                  ["Stopped", "Paused"].includes(
+                                    snapshot.lifecycle,
+                                  )
+                                }
+                                busy={busy}
+                                onStore={(target, secret) =>
+                                  run(async () => {
+                                    await service.setCredential(target, secret);
+                                  })
+                                }
+                                onDelete={(target) =>
+                                  run(async () => {
+                                    await service.deleteCredential(target);
+                                  })
+                                }
+                              />
+                            </SetupAnchor>
                           )}
                         </div>
                       </article>
@@ -642,44 +682,53 @@ export function App({
                           }
                         </p>
                         <div className="dialog-actions">
-                          <ActionDialog
-                            title={`${profile.modelId}の設定`}
-                            buttonLabel="モデル設定を変更"
-                            busy={busy}
-                          >
-                            <ProfileEditor
-                              key={profile.revision}
-                              value={profile}
-                              connections={catalog.connections}
+                          <SetupAnchor code="ConnectionMissing" id={profile.id}>
+                            <ActionDialog
+                              title={`${profile.modelId}の設定`}
+                              buttonLabel="モデル設定を変更"
                               busy={busy}
-                              listModels={(id, revision) =>
-                                service.listConnectionModels(id, revision)
+                            >
+                              <ProfileEditor
+                                key={profile.revision}
+                                value={profile}
+                                connections={catalog.connections}
+                                busy={busy}
+                                listModels={(id, revision) =>
+                                  service.listConnectionModels(id, revision)
+                                }
+                                save={(v) =>
+                                  void run(() => service.saveProfile(v))
+                                }
+                              />
+                            </ActionDialog>
+                          </SetupAnchor>
+                          <SetupAnchor
+                            code="ModelConditionsMissing"
+                            id={profile.id}
+                          >
+                            <ModelContractForm
+                              key={`${profile.revision}:${snapshot.modelContracts?.find((v) => v.id === profile.id)?.revision ?? 0}`}
+                              profile={profile}
+                              connectionRevision={
+                                catalog.connections.find(
+                                  (v) => v.id === profile.connectionId,
+                                )?.revision ?? 0
                               }
-                              save={(v) =>
-                                void run(() => service.saveProfile(v))
+                              setting={snapshot.modelContracts?.find(
+                                (v) => v.id === profile.id,
+                              )}
+                              busy={busy}
+                              canConfigure={
+                                !snapshot.runIntent &&
+                                ["Stopped", "Paused"].includes(
+                                  snapshot.lifecycle,
+                                )
+                              }
+                              save={(value) =>
+                                void run(() => service.saveModelContract(value))
                               }
                             />
-                          </ActionDialog>
-                          <ModelContractForm
-                            key={`${profile.revision}:${snapshot.modelContracts?.find((v) => v.id === profile.id)?.revision ?? 0}`}
-                            profile={profile}
-                            connectionRevision={
-                              catalog.connections.find(
-                                (v) => v.id === profile.connectionId,
-                              )?.revision ?? 0
-                            }
-                            setting={snapshot.modelContracts?.find(
-                              (v) => v.id === profile.id,
-                            )}
-                            busy={busy}
-                            canConfigure={
-                              !snapshot.runIntent &&
-                              ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                            }
-                            save={(value) =>
-                              void run(() => service.saveModelContract(value))
-                            }
-                          />
+                          </SetupAnchor>
                           {world && (
                             <ConnectionTestPanel
                               service={service}
