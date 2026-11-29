@@ -300,6 +300,14 @@ async fn check_frozen_facts_in(
     frozen: &BindingSnapshot,
     now_ms: i64,
 ) -> Result<ResolvedOwner, Error> {
+    check_frozen_facts_inner(tx, frozen, now_ms, false).await
+}
+async fn check_frozen_facts_inner(
+    tx: &mut Transaction<'_, Sqlite>,
+    frozen: &BindingSnapshot,
+    now_ms: i64,
+    review_only: bool,
+) -> Result<ResolvedOwner, Error> {
     clock_guard_in(tx, now_ms).await?;
     input_count::check_count_binding_in(tx, frozen, now_ms).await?;
     let resolved = resolve_owner_in(tx, &frozen.owner, &frozen.purpose).await?;
@@ -311,6 +319,14 @@ async fn check_frozen_facts_in(
     let profile = profile_in(tx, &frozen.profile.id).await?;
     let connection = connection_in(tx, &profile.connection_id).await?;
     let connection_hold_revision = match frozen.recovery_hold_revision {
+        Some(expected) if frozen.count_for.is_some() || review_only => {
+            if frozen.purpose != "ConnectionTest"
+                || !matches!(frozen.owner, InferenceOwner::ConnectionTest { .. })
+            {
+                return Err(Error::GateClosed);
+            }
+            recovery::held_revision_in(tx, &connection.id, expected).await?
+        }
         Some(_) => recovery::check_approval_in(tx, frozen, now_ms).await?,
         None => SqliteStore::connection_hold_revision_in(tx, &connection.id).await?,
     };
@@ -543,7 +559,7 @@ impl SqliteStore {
             None => Self::connection_hold_revision_in(&mut tx, &connection.id).await?,
         };
         let (body, generation_body) = if counting {
-            if !loaded.contract.supports_exact_count_at(route.base_url()) || review_hold.is_some() {
+            if !loaded.contract.supports_exact_count_at(route.base_url()) {
                 return Err(Error::GateClosed);
             }
             if request.max_output == 0 || request.max_output > loaded.contract.profile().max_output

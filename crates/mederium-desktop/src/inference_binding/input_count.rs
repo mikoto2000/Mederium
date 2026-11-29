@@ -59,7 +59,7 @@ pub(super) async fn check_count_binding_in(
     }
     if let Some(generation) = &frozen.count_for {
         ConnectionId::parse(generation)?;
-        if generation == &frozen.execution_id || frozen.recovery_hold_revision.is_some() {
+        if generation == &frozen.execution_id {
             return Err(Error::GateClosed);
         }
         let prior:Option<String>=sqlx::query_scalar("SELECT count_execution_id FROM native_input_count_intents WHERE generation_execution_id=?")
@@ -169,6 +169,17 @@ impl SqliteStore {
         route: &RouteSnapshot,
         now_ms: i64,
     ) -> Result<PreparedInputCount, Error> {
+        self.prepare_input_count_inner(request, owner, route, now_ms, None)
+            .await
+    }
+    pub(super) async fn prepare_input_count_inner(
+        &self,
+        request: &Request,
+        owner: &InferenceOwner,
+        route: &RouteSnapshot,
+        now_ms: i64,
+        review_hold: Option<i64>,
+    ) -> Result<PreparedInputCount, Error> {
         let prior:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM executions WHERE id=?)+(SELECT count(*) FROM native_input_count_intents WHERE generation_execution_id=?)")
             .bind(&request.execution_id).bind(&request.execution_id).fetch_one(&self.pool).await.map_err(storage)?;
         if prior != 0 {
@@ -176,7 +187,7 @@ impl SqliteStore {
         }
         let mut prepared = PreparedInputCount {
             prepared: self
-                .prepare_inference_inner(request, owner, route, now_ms, None, true)
+                .prepare_inference_inner(request, owner, route, now_ms, review_hold, true)
                 .await?,
         };
         let mut tx = self.pool.begin().await.map_err(storage)?;
@@ -318,7 +329,9 @@ impl SqliteStore {
         now_ms: i64,
     ) -> Result<PreparedInference, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let resolved = check_frozen_facts_in(&mut tx, &draft.snapshot, now_ms).await?;
+        // A counted recovery sample may be quoted before generation approval.
+        // reserve/intent/claim still use the strict approval check.
+        let resolved = check_frozen_facts_inner(&mut tx, &draft.snapshot, now_ms, true).await?;
         let count_tokens:i64=sqlx::query_scalar("SELECT input_tokens FROM native_input_count_receipts WHERE count_execution_id=? AND generation_execution_id=?")
             .bind(&draft.snapshot.count_execution).bind(&draft.snapshot.execution_id).fetch_one(&mut *tx).await.map_err(storage)?;
         if count_tokens != draft.evidence.input_tokens() {
@@ -427,6 +440,113 @@ pub(crate) mod tests {
             route,
             activity,
         )
+    }
+    #[tokio::test]
+    async fn counted_sample_requires_new_approval_and_preserves_the_old_unknown() {
+        let (store, owner, route, activity) = exact_fixture().await;
+        let InferenceOwner::ConnectionTest {
+            world_id,
+            profile_id,
+        } = &owner
+        else {
+            unreachable!()
+        };
+        let (old, claim) = claimed(&store, &owner, &route).await;
+        let old_id = old.prepared().execution_id().to_owned();
+        store
+            .record_native_failure(
+                &claim,
+                &crate::transport::TransportError {
+                    kind: crate::transport::TransportFailure::Connect,
+                    evidence: crate::transport::RequestEvidence::Unknown,
+                },
+            )
+            .await
+            .unwrap();
+        let generation_id = uuid::Uuid::new_v4().to_string();
+        let count = store
+            .prepare_connection_test_count(&generation_id, world_id, profile_id, 100)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(count.prepared().body()).unwrap()["input"]
+                [1]["content"],
+            recovery::FICTIONAL_SAMPLE
+        );
+        let count_id = count.prepared().execution_id().to_owned();
+        store
+            .reserve_prepared_inference(count.prepared(), 100)
+            .await
+            .unwrap();
+        store
+            .record_bound_send_intent(count.prepared(), 100)
+            .await
+            .unwrap();
+        let claim = store
+            .claim_bound_dispatch(&count_id, &route, 100)
+            .await
+            .unwrap();
+        let draft = store
+            .complete_input_count(count, claim, 200, evidence(37), 100)
+            .await
+            .unwrap();
+        let prepared = store.prepare_counted_inference(draft, 100).await.unwrap();
+        assert!(store
+            .reserve_prepared_inference(&prepared, 100)
+            .await
+            .is_err());
+        let quote = store
+            .review_counted_connection_test(prepared, 100)
+            .await
+            .unwrap();
+        assert_eq!(quote.view().counted_input_tokens.as_deref(), Some("37"));
+        assert!(quote.view().hold_revision.is_some());
+        let approved = store
+            .approve_connection_test(&uuid::Uuid::new_v4().to_string(), quote, 100)
+            .await
+            .unwrap();
+        let prepared = approved.into_prepared();
+        store
+            .record_bound_send_intent(&prepared, 100)
+            .await
+            .unwrap();
+        let claim = store
+            .claim_bound_dispatch(&generation_id, &route, 100)
+            .await
+            .unwrap();
+        let parsed = crate::response_contract::parse_responses_response(br#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"fictional"}]}],"usage":{"input_tokens":37,"output_tokens":3,"total_tokens":40}}"#);
+        assert!(parsed.result.is_ok());
+        store
+            .record_native_response(&claim, 200, &parsed)
+            .await
+            .unwrap();
+        assert_eq!(store.balance(&activity).await.unwrap(), (10, 2, 1));
+        let old_status: String =
+            sqlx::query_scalar("SELECT transport_status FROM executions WHERE id=?")
+                .bind(&old_id)
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(old_status, "Interrupted");
+        let unknown: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM reservations WHERE execution_id=? AND state='Unknown'",
+        )
+        .bind(&old_id)
+        .fetch_one(&store.pool)
+        .await
+        .unwrap();
+        assert_eq!(unknown, 1);
+        let active: bool = sqlx::query_scalar("SELECT active FROM native_connection_holds")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert!(!active);
+        assert!(matches!(
+            store
+                .prepare_connection_test_count(&generation_id, world_id, profile_id, 100)
+                .await,
+            Err(Error::AlreadySent)
+        ));
     }
     #[tokio::test]
     async fn count_claim_and_numeric_receipt_bind_the_same_payload_to_one_generation() {

@@ -652,3 +652,7 @@ app-shell/custom-protocol checkと明示Windows localhost3 tests（通常ター�
 ### 計数と生成のローカルTLS統合
 
 R03/R08/ACのnative計数境界を、外部LLMを使わず検証した。公式hostnameを127.0.0.1:443へ固定した注入resolverと、test専用rootを使う2要求のPython TLS fixtureで、同じmodel/input/truncationを計数・生成へ送り、計数37と生成usage37/3を別精算する。有限回数枠は2、生成料金だけ3 nanoUSD、残Held/Unknownは0。試験追加時の未定義root注入/helperのRed後、明示ignored試験1件、従来TLS検証1件、全target Clippyと通常app-shell/custom-protocol checkが合格した。OS trust/製品root設定/実API呼出し/新依存は追加していない。これはプロトコルfixtureの結果で、提供元実機試験・全Phase 3完了とは区別する。
+
+### 計数後の接続確認・復旧見積り
+
+固定架空sampleだけを新IDで計数し、numeric receiptの期限内に生成を別承認する経路を追加した。計数成功は接続holdを解除しない。生成のreserve/intent/claimは従来の承認記録を要求し、成功後も旧Unknownは保存する。未定義methodのRed後、既存復旧・計数を含む17件が合格した。新testのfixtureを、Unknownがtransport文字列ではなく予約状態である点、無料計数の金銭4口座は0精算になる点、Responses messageのcompleted必須条件に合わせて修正した。見積りには計数済み入力を正確な十進文字列で示し、期限は計数完了から120秒以内に制限する。まだ製品UIの計数同意経路は接続していない。

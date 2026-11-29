@@ -31,6 +31,7 @@ pub struct RecoveryQuoteView {
     pub sample: String,
     pub expires_at_ms: i64,
     pub additional_money: String,
+    pub counted_input_tokens: Option<String>,
     pub reservations: Vec<RecoveryReservationView>,
 }
 pub struct RecoveryQuote {
@@ -155,22 +156,8 @@ impl SqliteStore {
         let hold = sqlx::query("SELECT revision,execution_id FROM native_connection_holds WHERE connection_id=? AND active=1")
             .bind(&connection.id).fetch_optional(&mut *tx).await.map_err(storage)?;
         let revision: Option<i64> = hold.as_ref().map(|row| row.get(0));
-        let previous_execution_id = hold.as_ref().map(|row| row.get(1));
         let route = Self::approved_route_in(&mut tx, &connection.id, connection.revision).await?;
         let max_output = loaded.contract.profile().max_output.min(1024);
-        let spec = loaded.contract.spec();
-        let price_expiry = match &spec.pricing {
-            crate::model_contract::PricingDto::VerifiedNoCharge { evidence }
-            | crate::model_contract::PricingDto::FixedRequest { evidence, .. }
-            | crate::model_contract::PricingDto::Tokens { evidence, .. } => evidence.expires_at_ms,
-            crate::model_contract::PricingDto::Unknown => return Err(Error::GateClosed),
-        };
-        let expires_at_ms = now_ms
-            .checked_add(120_000)
-            .ok_or(Error::Overflow)?
-            .min(spec.capabilities.expires_at_ms)
-            .min(spec.estimation.evidence.expires_at_ms)
-            .min(price_expiry);
         tx.commit().await.map_err(storage)?;
         let owner = InferenceOwner::ConnectionTest {
             world_id: world_id.into(),
@@ -185,6 +172,100 @@ impl SqliteStore {
         let prepared = self
             .prepare_inference_inner(&request, &owner, &route, now_ms, revision, false)
             .await?;
+        self.connection_test_quote(prepared, now_ms).await
+    }
+    pub async fn prepare_connection_test_count(
+        &self,
+        generation_id: &str,
+        world_id: &str,
+        profile_id: &str,
+        now_ms: i64,
+    ) -> Result<PreparedInputCount, Error> {
+        ConnectionId::parse(generation_id)?;
+        WorldId::parse(world_id)?;
+        ModelProfileId::parse(profile_id)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        clock_guard_in(&mut tx, now_ms).await?;
+        Self::ensure_budget_stopped_in(&mut tx).await?;
+        let loaded = Self::load_validated_model_contract_in(&mut tx, profile_id, now_ms).await?;
+        let connection = connection_in(&mut tx, &loaded.contract.profile().connection_id).await?;
+        let hold: Option<i64> = sqlx::query_scalar(
+            "SELECT revision FROM native_connection_holds WHERE connection_id=? AND active=1",
+        )
+        .bind(&connection.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let route = Self::approved_route_in(&mut tx, &connection.id, connection.revision).await?;
+        let max_output = loaded.contract.profile().max_output.min(1024);
+        tx.commit().await.map_err(storage)?;
+        self.prepare_input_count_inner(
+            &Request {
+                execution_id: generation_id.into(),
+                purpose: Purpose::ConnectionTest,
+                input: FICTIONAL_SAMPLE.into(),
+                max_output,
+            },
+            &InferenceOwner::ConnectionTest {
+                world_id: world_id.into(),
+                profile_id: profile_id.into(),
+            },
+            &route,
+            now_ms,
+            hold,
+        )
+        .await
+    }
+    pub async fn review_counted_connection_test(
+        &self,
+        prepared: PreparedInference,
+        now_ms: i64,
+    ) -> Result<RecoveryQuote, Error> {
+        if prepared.snapshot.purpose != "ConnectionTest"
+            || !matches!(
+                prepared.snapshot.owner,
+                InferenceOwner::ConnectionTest { .. }
+            )
+            || prepared.snapshot.count_execution.is_none()
+            || prepared.counted_estimate.is_none()
+        {
+            return Err(Error::GateClosed);
+        }
+        self.connection_test_quote(prepared, now_ms).await
+    }
+    async fn connection_test_quote(
+        &self,
+        prepared: PreparedInference,
+        now_ms: i64,
+    ) -> Result<RecoveryQuote, Error> {
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        check_frozen_facts_inner(&mut tx, &prepared.snapshot, now_ms, true).await?;
+        let previous_execution_id: Option<String> = sqlx::query_scalar(
+            "SELECT execution_id FROM native_connection_holds WHERE connection_id=? AND active=1",
+        )
+        .bind(&prepared.snapshot.connection.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let spec = &prepared.snapshot.spec;
+        let price_expiry = match &spec.pricing {
+            crate::model_contract::PricingDto::VerifiedNoCharge { evidence }
+            | crate::model_contract::PricingDto::FixedRequest { evidence, .. }
+            | crate::model_contract::PricingDto::Tokens { evidence, .. } => evidence.expires_at_ms,
+            crate::model_contract::PricingDto::Unknown => return Err(Error::GateClosed),
+        };
+        let mut expires_at_ms = now_ms
+            .checked_add(120_000)
+            .ok_or(Error::Overflow)?
+            .min(spec.capabilities.expires_at_ms)
+            .min(spec.estimation.evidence.expires_at_ms)
+            .min(price_expiry);
+        if let Some(count) = &prepared.snapshot.count_execution {
+            let completed: i64 = sqlx::query_scalar("SELECT completed_at_ms FROM native_input_count_receipts WHERE count_execution_id=? AND generation_execution_id=?").bind(count).bind(&prepared.snapshot.execution_id).fetch_one(&mut *tx).await.map_err(storage)?;
+            expires_at_ms =
+                expires_at_ms.min(completed.checked_add(120_000).ok_or(Error::Overflow)?);
+        }
+        tx.commit().await.map_err(storage)?;
         let mut reservations = vec![];
         for entry in &prepared.plan {
             let unit: String = sqlx::query_scalar(
@@ -211,18 +292,22 @@ impl SqliteStore {
         );
         let view = RecoveryQuoteView {
             review_id: uuid::Uuid::new_v4().to_string(),
-            new_execution_id: request.execution_id,
+            new_execution_id: prepared.snapshot.execution_id.clone(),
             previous_execution_id,
-            connection_id: connection.id,
-            profile_id: profile_id.into(),
-            world_id: world_id.into(),
+            connection_id: prepared.snapshot.connection.id.clone(),
+            profile_id: prepared.snapshot.profile.id.clone(),
+            world_id: prepared.snapshot.world_id.clone(),
             model_id: prepared.snapshot.profile.model_id.clone(),
-            url: connection.url,
-            max_output,
+            url: prepared.snapshot.connection.url.clone(),
+            max_output: prepared.snapshot.max_output,
             sample: FICTIONAL_SAMPLE.into(),
-            hold_revision: revision,
+            hold_revision: prepared.snapshot.recovery_hold_revision,
             expires_at_ms,
             additional_money,
+            counted_input_tokens: prepared
+                .counted_estimate
+                .as_ref()
+                .map(|estimate| estimate.input_tokens.to_string()),
             reservations,
         };
         Ok(RecoveryQuote {
