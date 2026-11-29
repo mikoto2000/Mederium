@@ -37,3 +37,9 @@ usage/価格照会は旧executionへ根拠付き追記、既精算の差分訂�
 将来Webのtab/Worker消滅、storage容量喪失はnative同等の通知保証としない。同期の自動再開・ブラウザ復旧実装はMVPに追加しない。
 
 第2回レビュー補足: BudgetWaiting中も管理安全境界で補充/設定を反映し再評価するが、run_intent=falseやscope guardありでは自動再開しない。guardはPaused→Stopped→start/restart/接続テストでも存続する。非推論無課金照会と課金結果照会の扱いはSTATE_TRANSITIONSを正本とする。
+
+## v0.6 の可視性と設定不足
+
+M07/D10にはoperation/旧execution・残hold・結果Missing/費用Unknownの別・追加予約・根拠付き復旧操作を残す。開始後MEMORY本文/判断理由/抽選内部値は返さず、対象範囲ID/件数/失敗codeで復旧する。DEVではreadonly詳細可。
+
+DEFAULT_LLM_MISSING/BUDGET_TEMPLATE_MISSING/INCOMPATIBLE_BUDGET/CONTEXT_TOO_SMALL/OBSERVATION_STALE/PRICE_REQUIRED/SAFE_BOUND_MISSINGを理由付き設定blockerとして区別する提案。draftは保存可、開始は拒否。保存で自動fallback/補充/再テストなし。trace書込失敗はDEVの完全性警告で、業務commitや会計失敗へ偽装しない。

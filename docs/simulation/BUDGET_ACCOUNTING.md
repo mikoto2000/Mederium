@@ -76,3 +76,13 @@ MVPでは通常UIに一つの「全体予算」日/月入力を表示し、app�
 app/world金銭cap0・残量0・予約0かつVerifiedNoChargeなら、本人回数/token予算とEが正で活動条件成立時に実行可能。0は無制限でなく有料予約>0を拒否する上限。local/無認証/価格欠落だけでは無料にしない。本人予算0、guard有効なら実行不可。
 
 全体金銭口座が負残高/未吸収債務ありの場合は、MVPでは無料も停止する案を採用。無料だけ許可は自由度に利点があるが、既存の負残高安全停止・照合との一貫性を優先し、補充/照合を案内する。これは0残量の正当利用とは別。全送信のguardはSTATE_TRANSITIONSの状態横断規則に従う。
+
+## 接続能力確認と作成用default（R17/R18、設計候補）
+
+方式の利用可否は[LLM_INTEGRATION](../design/LLM_INTEGRATION.md)の表で判定する。観測できること・事前予約できること・事後確定できること・金銭上限を守れることを別にする。金額は固定小数点、tokenのcache/reasoning内数を二重加算しない。
+
+ConnectionTestは専用の有限回数/token活動口座と既存app日/月・world日/月制約で予約する。agent口座/元気は消費しない。送信先/model/回数/出力限度/最大費用/専用口座をpreviewし明示承認→全scope guard→reserve→durable intent→単発claim→invoke→結果とusage別保存→口座別精算。1回の既定testで判断JSON契約を検証する案。発話/要約まで試すなら追加回数/費用を別承認し、1回で全用途合格としない。
+
+有料で安全な最大費用を構成できなければtest自体を拒否し、metadata/手動価格/課金項目/上界補完を案内。無料metadataの読取もendpoint/認証/経路制約を守り、推論成功と表示しない。送信後timeoutでは証明できる口座だけ精算し残りUnknown。test結果不採用でも課金消去なし。同execution ID自動再送なし、旧holdを保持した承認新ID/追加予約だけを復旧として区別する。
+
+default活動予算は容量・補充設定の作成templateで、残高・会計の継承ではない。保存変更で既存B/付与/実績/hold/Unknown/元気を変えない。元気式 `E = clamp(100 × available / B, 0, 100)` とavailableの既存算式を維持。無課金確認済みの全体金銭0は許可できるが、金額を活動消費の指標にすることは対象外とする推奨案（Q43）。

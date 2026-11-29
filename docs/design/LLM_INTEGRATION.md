@@ -71,3 +71,49 @@ STATE_TRANSITIONSの永続scope guardを全推論経路のplan/予約/送信意�
 同梱profileはprovider/model ID/context/output/parameter/JSON形式/token見積り/usage/価格・通貨/出典/確認日時/検証状態/revisionを持つ。EndpointTested/MockContractTested/DocVerified/Manual/Unknownを区別。bundled、明示取得したAPI metadata、manualを利用者が選択し、暗黙上書きしない。通常は接続先/モデル選択と認証・無課金/予算確認だけ、欠落項目のみ高度設定へ。独自配信server/大規模カタログ/pluginなし。
 
 価格が古ければ再確認まで有料利用不可、更新は新revisionで過去executionのprofile/priceを不変に保つ。P0に実接続できなければ同梱例はMock/Docであり実モデルVerifiedにしない。
+
+## v0.6: Adapter・観測・方式判定（ADR0014、具体方式は提案）
+
+既存profileは利用者の接続/モデルごとのmetadataと根拠の器として再利用する。隔離同梱profileは任意の初期入力補助のみで製品利用の必要条件にしない。全モデル定義/IDハードコード/配信server/外部pluginは作らない。未知model IDでも明示入力/必要metadata補完と安全条件で判定する。
+
+AdapterはOpenAI/OpenRouter/Generic OpenAI-compatibleを候補とする。llama.cpp/Ollama/vLLM/LM Studioは必要契約が使える範囲でgenericを使い、固有機能が必要になってから専用adapterを検討する。API契約別のparser・parameter/最大出力・model metadata/usage/cost照会を担当し、共通transport/URL検証/credentials/timeoutsを再利用。予算/元気/抽選は持たない。現実装は[main/P3影響分析](../development/POST_ALPHA_IMPACT.md)を参照。
+
+| 情報層 | 内容と責務 |
+|---|---|
+| Adapter capabilities | parser/metadata/structured output等に実装が対応する範囲。endpointの保証ではない |
+| Observed capabilities | 実際の短いtestで得た応答形状/有効usage/cost/出力検証の個別結果 |
+| Model metadata | context、output cap、parameter、価格/通貨/課金項目、根拠source/日時/期限/revision |
+| BudgetModeResolver | 上3つと課金特性/安全上界/必要条件から方式ごとstatusとreasonを返す純粋判定 |
+| Budget accounting / Energy | 原子予約/精算/Unknownとavailable/B。provider/model名を知らない |
+
+## 正式な判定表（設計上の契約、製品未実装）
+
+全方式共通の送信条件: 有効context/output/出力契約、経路/認証許可、余力、scope guard解除、送信gate達成。下表はこれらが正常な場合。`M`=有限安全金銭予約かつ根拠ある精算、`T`=有限安全token予約かつ実測確定または既存で許された安全上界精算。未保証推定はM/Tに含めない。usageありだけではTを満たさない。
+
+| 条件 | 金額活動 | token活動 | 回数活動 | 理由 |
+|---|---|---|---|---|
+| Paid、Mあり、Tあり | 利用可能 | 利用可能 | 利用可能 | 全体金銭枠は全方式で別途強制 |
+| Paid、Mあり、usageなし/Tなし | 利用可能 | 利用不可 | 利用可能 | 固定1要求料金等でMを満たせる場合、usage不要 |
+| Paid、Mあり、usage欠落、保証上界でT精算可 | 利用可能 | 利用可能（上界使用を明示） | 利用可能 | 推定実績をAPI実測と表示しない |
+| Paid、cost報告あり、事前上限なし | 利用不可 | 利用不可 | 利用不可 | SAFE_MONEY_BOUND_MISSING、testも送れない |
+| Paid、単価不明/失効、他の有限契約なし | 追加設定必要 | 追加設定必要 | 追加設定必要 | PRICE_REQUIRED、送信不可 |
+| VerifiedNoCharge、Tあり | 対象外（推奨Q43） | 利用可能 | 利用可能 | 金銭0は活動指標にならない、全体0枠は可 |
+| VerifiedNoCharge、Tなし/未保証推定のみ | 対象外（推奨Q43） | 利用不可 | 利用可能 | 回数の計数はusageに依存しない |
+| Unknown課金 | 追加設定必要 | 追加設定必要 | 追加設定必要 | BILLING_UNKNOWN、送信不可 |
+| 観測未実施/設定revision不一致 | 未確認 | 未確認 | 未確認 | TEST_REQUIRED、保存したadapter名から合格にしない |
+| Paidで必須金銭証拠が本番で欠落/不正 | 再確認必要 | 再確認必要 | 再確認必要 | 金銭Unknown/guardを保持、全方式の送信条件を再評価 |
+| token証拠だけ欠落、金銭/回数条件は健全 | 金銭条件で判定 | 再確認必要 | 回数条件で判定 | token活動口座のUnknown/guardがあればその所有者は停止。任意usage欠落だけで無料回数を拒否しない |
+
+「利用可能」は運用開始の無条件許可ではない。全体枠不足/guard/文脈不適合を別blockerとして返す。必要条件が不足している場合は優先してその理由を示す。例: 課金Unknownかつtest未実施ならBILLING_UNKNOWNとTEST_REQUIREDを両方表示。回数はアプリ自身が計数できても有料上限不足なら開始不可。回数確定の時点/送信不明時のholdは既存会計に従う。
+
+## 接続testと保存・無効化
+
+登録→API種類/モデル→明示metadata取得→価格/全体・専用予算/安全上界準備→送信preview/明示承認→gatewayの短い1推論→parser/用途schema検証→観測保存→resolver→理由表示。metadataと推論は別操作。固定の架空本文を使い私的SOUL/MEMORYを送らない。目的ごとの出力検証成功とusage/cost取得成功を別statusで返す。
+
+観測はconnection ID/revision、model ID、profile revision、adapter kind/revision、認証条件の非秘密revision、出力方式/parameter revision、test日時/用途/execution IDに束縛する。URL/認証/adapter/model/形状parameter変更で無効化、価格更新はM再計算、期限切れ/本番欠落で再確認。自動testは送らない。毎回responseを検証し、欠落0/自動fallback/予算変換/自動補充/同ID再送なし。
+
+usageは非負整数/上限/合計整合/内数を検査。input/output/total/cached input/reasoning outputについて、provider実測・保証上界・未保証推定・取得不能を区別。欠落や矛盾を0にせず、totalだけで課金内訳を推定しない。costはprovider_reported/usage×tariff/固定契約/根拠ある推定/VerifiedNoCharge/Unknownを区別し、通貨・正確な十進・請求項目を保存。価格はAPI→根拠あるcache→manualを候補、いずれも確認日時/期限/revisionを保持し、無断上書きしない。cache割引を予約で先取りしない。
+
+API調査（2026-11-29、静的公式資料のみ）: [OpenRouter API reference](https://openrouter.ai/docs/api_reference/overview)はusage.costとgeneration IDによる事後統計照会を記載する。Adapter取得候補だが直接費用も事前上限の代替ではない。[OpenAI Chat reference](https://developers.openai.com/api/reference/resources/chat)のusageはtoken統計であり、通常応答からの費用確定を前提にしない。適切な単価/課金項目のrevisionとusageで計算する候補。組織全体の集計を個別実行へ割当てない。両providerとも本依頼で実接続/有料呼出しなし。
+
+provider報告costの通貨/creditsの意味・課金項目が検証済み契約と対応する場合だけ正規化する。不明単位をUSDと推定変換しない。JSON数値は字句/正確な小数として検証し、JSの浮動小数点を会計へ入れない。

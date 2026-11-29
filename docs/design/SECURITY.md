@@ -99,3 +99,9 @@ TauriはRust/OS store/set-onlyのまま。運営serverへ秘密を送信/保存�
 アドレス/名前の分類根拠は[RFC1918](https://www.rfc-editor.org/rfc/rfc1918)（IPv4私用）、[RFC4193](https://www.rfc-editor.org/rfc/rfc4193)（IPv6 ULA）、[RFC4291](https://www.rfc-editor.org/rfc/rfc4291)（IPv6/loopback/link-local）、[RFC6762](https://www.rfc-editor.org/rfc/rfc6762)（mDNS）を参照（2026-11-28）。分類規格の存在とOS/HTTPライブラリが安全に経路固定できることは別で、V10は未実施。
 
 第2回レビュー補足: AccountingReviewRequiredは状態横断の永続scope guard。ライフサイクル変更/再起動/補充/別接続テスト/要約新IDで迂回不可、全gateway送信前にrevision検査。非推論無課金照会だけを区別し、guard中の課金付き結果照会はMVP禁止。詳細はSTATE_TRANSITIONS。
+
+## v0.6 診断・観察・defaults脅威
+
+通常UIの非公開化はCSS隠蔽でなくquery/IPC/eventのallowlistで強制。debug command/権限/JS import/trace writerが通常配布物に存在しないことを検査し、runtime解除なし。DB外部調査を禁止する暗号化基盤は追加しない。DEVも資格情報/Authorization/認証URL/provider error原文を表示・保存しない。trace allowlistとsecret echo隔離、ローカル容量/削除を検証する。
+
+default変更/metadata取得/取込/サンプル選択を送信承認と誤認しない。接続testも専用口座/全体上限/永続guard/intent/単発claimを通す。古い観測/価格・改変model ID・同IDのreplayでgateを迂回しない。新依存/素材なし、OS font/CSS/自作文字モチーフでモックを構成する。

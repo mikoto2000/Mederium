@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'none'; object-src 'none'"
+    />
+    <title>Mederium DEV · 設計デモ</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="dev">
+    <div class="mock-banner">
+      [DEV] 別HTMLの開発者向け設計デモ · 製品の実行時切替ではありません /
+      架空データ
+    </div>
+    <div class="pages">
+      <main id="O03">
+        <header>
+          <span class="eyebrow">旧O03 → DEV Turns / LLM / World</span>
+          <h1>Mederium DEV · 読み取り専用</h1>
+          <p>追加LLM・乱数・状態変更はありません。</p>
+        </header>
+        <label
+          >住人<select data-dev-agent>
+            <option value="shion">リゼリア</option>
+            <option value="alice">アンネ</option>
+            <option value="luna">イヌリ</option>
+          </select></label
+        >
+        <div class="tabs" role="group" aria-label="診断タブ">
+          <button data-dev-tab="Agents">Agents</button
+          ><button data-dev-tab="Turns">Turns</button
+          ><button data-dev-tab="LLM">LLM</button
+          ><button data-dev-tab="Memory">Memory</button
+          ><button data-dev-tab="World">World</button>
+        </div>
+        <pre data-dev-content></pre>
+      </main>
+      <main id="O04">
+        <h2>旧O04 → DEV Agents / Memory</h2>
+        <p>
+          記憶・気分・関心・意図はここだけの架空例です。未採用のSTATE/seedは製品に存在しません。reasonはモデル内部推論ではなく架空の行動理由です。
+        </p>
+        <p>
+          run demo / turn t3 / sequence 12 / schema_version 1 / complete true
+        </p>
+        <p>
+          通常buildには専用画面・query・IPC・権限・trace組立/出力を含めない設計です。
+        </p>
+      </main>
+    </div>
+    <script src="developer.js"></script>
+  </body>
+</html>

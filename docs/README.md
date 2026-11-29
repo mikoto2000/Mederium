@@ -1,8 +1,10 @@
 # 設計資料索引
 
-現在の作業: [Phase 1〜4依頼](development/ALPHA_TASK.md)による製品実装。[実装計画](development/IMPLEMENTATION_PLAN.md)のPlayable/Memory Alphaへ段階的に進める。[Phase 1テストリスト](verification/phase-1/TEST_LIST.md)、[Phase 2実行記録](verification/phase-2/RUN_RESULTS.md)、[Windows手動試験](verification/phase-2/MANUAL_WINDOWS.md)、[第3回指摘追跡](quality/reviews/2026-11-28-third-review.md)。以下の設計/Phase 0時点の「今回未開始」は履歴であり、現依頼の実装許可とは区別する。実API許可と安全ゲート達成は別。
+現在の依頼は[2026-11-29設計改訂](development/POST_ALPHA_DESIGN_TASK.md)。**内部は豊かに。技術設定は簡単に。観察画面は推しの会話だけ。** 仕様・設計・計画・モックを更新し、製品追加実装・実LLM送信は行わない。
 
-状態: 基本設計ベースライン v0.5 / Phase0部分実測（2026-11-28）。[結果索引](verification/phase-0/README.md)・[総合報告](verification/phase-0/SUMMARY.md)・[第2回レビュー](quality/reviews/2026-11-28-basic-design-re-review.md)・[ADR0012](adr/0012-phase-zero-evidence-and-gates.md)。Phase1はCONDITIONAL GO、今回は未開始。「確定」は合意方針、「提案/候補」は検証状態を区別。未決は product/OPEN_ISSUES.md。
+調査基点main `253739c`はPhase 2、Phase 3はdraft PR #7で作業中、Phase 4未開始。[実装根拠と影響](development/POST_ALPHA_IMPACT.md)、[今回の結果](quality/POST_ALPHA_DESIGN_REVIEW.md)、[改善台帳](product/IMPROVEMENT_BACKLOG.md)。以下の基本設計/Phase 0時点の未開始記述は履歴であり、実API許可とG1〜G6は別に判定する。
+
+設計ベースラインv0.6。「確定」は依頼の採用方針、「提案/候補」は未承認方式、実装/実測は別。未決はproduct/OPEN_ISSUES.md。過去の[Phase 0結果](verification/phase-0/SUMMARY.md)を製品合格へ流用しない。
 
 | 分類 | 正本 |
 |---|---|
@@ -46,3 +48,15 @@
 - [ADR0011: 独立Markdownと可搬archive](adr/0011-portable-markdown-archive.md)
 
 予算/記憶/接続/ZIPの正本を更新し、従来の分母加算・loopback限定・Unknown full拒否・JSON本文一体の提案は置換済み。旧作業記録/PNGは履歴として扱う。後続依頼のP0部分実測は冒頭の結果索引へ記録。
+
+## 現在の設計改訂 v0.6（2026-11-29）
+
+冒頭の基本設計/Phase 0時点の記述は履歴。今回は[POST_ALPHA_DESIGN_TASK](development/POST_ALPHA_DESIGN_TASK.md)による設計・計画・画面モック更新であり製品追加実装をしない。main=P2、P3 draft/P4未開始の[影響分析](development/POST_ALPHA_IMPACT.md)を正とし、完了後という依頼名から完了を推測しない。
+
+- [改善バックログ](product/IMPROVEMENT_BACKLOG.md)、[採否/未決](product/OPEN_ISSUES.md)、[Phase 4.5/5計画](development/IMPLEMENTATION_PLAN.md)
+- [DEV設計](design/DEVELOPER_TOOLS.md)、[trace形式](design/DIAGNOSTIC_TRACE_FORMAT.md)、[通常情報境界](simulation/INFORMATION_BOUNDARIES.md)
+- [LLM/方式判定](design/LLM_INTEGRATION.md)、[default候補](simulation/CONFIGURATION.md)、[初期記憶/STATE候補](simulation/MEMORY_MANAGEMENT.md)
+- [視覚方針](ui/VISUAL_DESIGN_GUIDELINES.md)、[モック/版別画像索引](ui/wireframes/README.md)、[今回レビュー/検証](quality/POST_ALPHA_DESIGN_REVIEW.md)
+- [ADR0013 Accepted](adr/0013-observer-and-developer-builds.md)、[ADR0014 Proposed](adr/0014-defaults-and-capability-evidence.md)
+
+旧O03/O04通常記憶閲覧を述べる歴史資料はADR0013で置換。現在の担当仕様とR14〜20/AC39〜44を優先する。

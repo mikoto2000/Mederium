@@ -4,7 +4,7 @@
 
 [V09](../verification/phase-0/V09-CONTEXT-AND-ONBOARDING.md)の合成入力は3名27633/20名27830bytes。他者SOULを入力しないため人数より本人定義/履歴が支配的。token実測ではなく、最大人数/Markdown/発話/出力/記憶/要約の値を確定する根拠には不足する。モデル別実入力検証を優先する。初期最大並列は1を推奨（負荷未測定）、増加はP3性能評価後。180秒/100ターン/20%は維持する。
 
-設定の所有者を一意にする。MVP は階層上書きなし。WORLD.md / PLACE.md は任意の背景テキスト（採用案）、SOUL.md は人格定義。技術的な制約を Markdown から変更できない。
+設定の所有者を一意にする。MVP はWORLD/PLACEの階層上書きなし。app default一式の明示bindingは末尾の提案として扱う。WORLD.md / PLACE.md は任意の背景テキスト（採用案）、SOUL.md は人格定義。技術的な制約を Markdown から変更できない。
 
 | 所有者 | 項目 | 既定・方針 |
 |---|---|---|
@@ -16,7 +16,7 @@
 | WORLD | 調停・参加規則 | 重み付きランダム、元気率。MVP固定案 |
 | WORLD | 日次・月次金銭予算、最大並列推論 | ユーザー設定、数値未決 |
 | PLACE | 名前、説明、PLACE.md、参加者 | 場固有の背景、予算や LLM は持たない |
-| AGENT | 名前、概要、SOUL.md、任意アバター | 人格 |
+| AGENT | 名前、概要、SOUL.md（任意アバターは未採用候補） | 人格 |
 | AGENT | 接続先ID、モデル、temperature、最大出力 | モデル依存、同じモデルで判断/発話/要約 |
 | AGENT | 予算方式、基本活動予算容量（許容予算）、補充方式 | 金銭/トークン/回数、日次/月次/手動。付与総量とは別 |
 | APPLICATION | 接続先名称、プロバイダー、URL、認証方式、タイムアウト、並列上限 | APIキーはOSキーストア |
@@ -37,3 +37,13 @@
 手動能力入力は自動取得不能の補完で、正確性の保証ではない。無課金確認と価格不明は別。タイムアウト候補値の確定はV02/V10後。保留変更は対象別accepted/applied revisionを持ち、無関係なテーマ/別設定をグローバルrevisionで拒否しない。DATA_MODELを参照する。
 
 第2回レビュー補足: 同梱モデルprofileは出典/日時/検証区分/revisionを保持し、通常UIは選択で補完、欠落だけ高度設定。VerifiedNoChargeは明示確認・出典で判定し、無認証/local/metadata欠落から自動判定しない。金銭0は無制限でない。
+
+## defaults設計候補（ADR0014 / Q42〜44、未採用）
+
+app singletonに`default_model_profile_id`と推論parameter一式/revision、`new_agent_budget_template`（unit、B、refill mode/周期、template revision）を持つ。接続のauth/timeout/並列/network許可はConnection所有のまま。既存Agent.model_profile_idを個別指定として保持し、新規bindingの概念は`InheritApplication`または`Custom { model_profile_id, parameters }`。部分継承/多段継承/用途別モデルは設けない。
+
+LLM defaultは動的解決し、実turn開始でeffective profile/parameter/price/binding/default revisionを固定。同一agentの判断/発話/要約は同じ設定。変更previewに対象人数・有効値・文脈/出力/料金/予算非互換を示す。保存は管理安全境界、実行中turnには反映しない。推奨は非互換設定も明示確認して保存し該当agentをConfigurationBlockedにする方式。他の活動可能者の進行は既存規則、全員不能はPaused。未解決会計guardや接続test leaseが許さない編集は拒否/保留する。
+
+予算defaultは新規agentの明示作成時に確認してコピーし、同一transactionでtemplate revision/独立budget設定を保存。draft保存では口座付与しない。有限初回付与は既存の作成承認として別途明示し、template保存そのものでは付与しない。既存agentのB/G/C/H/available/Unknown/補充履歴/元気は変更しない。数値既定なし、利用者が方式/容量/補充を選ぶ。app/world金銭上限は別。
+
+未設定/非互換はdraft可・実行不可、理由を通知。勝手なmodel fallback/方式変換/補充/圧縮なし。既存agentを無条件inheritへ変換しない。app defaultの変更と個別口座の単位変更は別操作。

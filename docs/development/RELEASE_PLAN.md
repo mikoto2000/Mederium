@@ -37,3 +37,7 @@ PRのCIはread権限を基本とし、外部PRから署名secretやrelease権限
 ## 初期配布と将来提供の区別
 
 今回の初期出荷対象はTauriデスクトップ3OSのみ。Web静的hosting/ブラウザ実行/WASM/PWA/任意cloud同期は企画候補で、native releaseに含めない。[ADR0001](../adr/0001-adopt-tauri.md)を撤回せず、依存境界は[ADR0009](../adr/0009-platform-independence.md)を適用する。Webのbrowser/security/hosting方針は将来別release gateで決定する。
+
+## v0.6 追加リリース条件
+
+通常releaseのdebug module/command/ACL/trace writer不在と直接呼出拒否を実成果物で確認。開始後MEMORYと内面を通常IPC/購読で返さず、通常save/復旧/会計は維持。ファンタジー意匠のkeyboard/200%/contrast/狭幅、font/icon/素材licenseを検証。defaults変更で予算付与/実行/turn内model混在なし、接続結果/方式可否を過大表示しない。DEV識別/保存先は採否後OS別確認。商標Q51は正式公開前の未決、名称変更等は今回行わない。

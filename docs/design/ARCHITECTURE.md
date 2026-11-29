@@ -72,7 +72,7 @@ engineはコマンド/外部結果から状態と次の効果（LoadSnapshot/Res
 | start / pause / resume / stop | commandId → 状態 | 状態表に従う。開始前検証 |
 | save_world/place/agent, set_members, enqueue_theme | 型付き定義 → pending revision | actor 境界で適用 |
 | save_connection / set_secret / delete_connection | URL設定 / 一時秘密 → 状態のみ | secret の取得コマンドなし |
-| list_history / get_turn / get_agent_memory / list_usage | filter / cursor → 観察者 DTO | 範囲上限とページング、LLM には流用しない |
+| list_history / list_usage（通常）、get_turn / get_agent_memory（DEVのみ） | filter / cursor → 公開/運用allowlist DTO、DEV専用DTOを分離 | 範囲上限とページング、LLM には流用しない |
 | replenish / reconcile_usage | 対象口座・数量・evidence key/revision・根拠 → ledger revision | 残holdと既accounted差分をpreview、監査記録 |
 | recover_memory_step | job/step/generation、旧execution、追加費用承認 → 新execution/status | actor経由、新ID/新予約、旧hold保持、CASで一attemptのみ採用 |
 | validate_import / commit_import / export / reset | ダイアログ由来 handle → 検証結果/進捗 | 停止状態、検証 digest 一致、パス任意指定禁止 |
@@ -81,7 +81,7 @@ Channel は操作進捗・状態差分用、Events は秘密なしの `snapshot_
 
 ## React 構成
 
-features: observation（O01/O03/O04）, history（O02）, world/place, agents, connections, budget, settings/data, onboarding。shared は IPC client、フォーム、accessibility、無害化 Markdown。Zustand 候補は snapshot cache・選択・フォーム状態のみ。予算・抽選・時計・記憶範囲の正本は Rust/DB。管理画面遷移で actor を unmount/停止しない。IPC DTO と LLM 入力 DTO を共有しない。
+features: observation（通常O01、DEV専用O03/O04）, history（O02）, world/place, agents, connections, budget, settings/data, onboarding。shared は IPC client、フォーム、accessibility、無害化 Markdown。Zustand 候補は snapshot cache・選択・フォーム状態のみ。予算・抽選・時計・記憶範囲の正本は Rust/DB。管理画面遷移で actor を unmount/停止しない。IPC DTO と LLM 入力 DTO を共有しない。
 
 UIのApplicationServiceは業務command/queryと購読解除可能なsubscribeを提供し、transport型（Channel/Event/WASM pointer）を返さない。`platform/tauri`だけにTauri依存を許し、起動点で注入する。component testはfake serviceを使い、import境界検査で直接invokeを拒否する。browser adapter/factoryや汎用plugin registryを今から実装しない。
 
@@ -102,3 +102,9 @@ Tauri の capabilities は WebView ごとに権限を制約できるが、独自
 set_secretは永続payload/hash照合の例外。同commandIdは秘密内容に関係なく保存済みstatusを返して再書込せず、変更したキーは新commandIdで登録する。キー本文/hashを冪等台帳へ保存しない。
 
 第2回レビュー補足: 管理適用は実turnと独立する安全境界を使い、BudgetWaitingでもFIFO適用してrun_intent/guard付き再評価をする。架空turnなし。ApplicationServiceの開始/接続テスト/新ID復旧も永続scope guardへ到達し、UIの非活性表示だけで強制しない。正本はSTATE_TRANSITIONS。
+
+## v0.6 の追加境界
+
+3crate/単一driver/ports/service/platform adapterを維持。[DEVELOPER_TOOLS](DEVELOPER_TOOLS.md)のcompile時診断portへ既存結果だけを投影し、通常版では専用データ生成もしない。通常queryは公開observerと運用managementのallowlist、DEV queryは別handler/DTO/ACL。デザイン刷新はReact/CSSで行い抽選engineを変えない。
+
+BudgetModeResolverは純粋入力として課金特性・metadata/観測・安全上界を受け、可否/reasonを返す。Adapterは正規化だけ、Storeは原子性、既存Energyは予算派生。新framework/独立provider entity/4つ目crateを必須にしない。default解決はapplicationで境界snapshotを固定、world/placeへ継承層を増やさない。

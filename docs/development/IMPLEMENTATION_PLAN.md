@@ -10,11 +10,11 @@
 | 1 | 製品基盤 | Windows起動、世界・場・人格・接続先・モデル設定と保存 |
 | 2 | ターン制御・最小O01 | モックと明示した自律会話の観察・テーマ投入・停止 |
 | 3 | 会計・通信・最小観察UI | Playable Alpha。許可・安全ゲートを満たした実LLMで観察 |
-| 4 | 個別記憶・圧縮・最小O04 | Memory Alpha。主観的な記憶と継続する日常の観察 |
+| 4 | 個別記憶・圧縮・最小復旧（内部表示はDEV） | Memory Alpha。主観的な記憶と継続する日常の観察 |
 | 5 | 全体UI・データ管理 | 日常利用可能なBeta |
 | 6 | 品質保証・配布 | 一般公開可能な製品 |
 
-各phaseでUI→ApplicationService→native→domain→SQLiteの動く最小経路を作る。P3はM01〜M07/I01/I02/O01/D01〜04/D10の必要部分、P4はO04と必要なO03を前倒しする。全26画面、ZIP、検索、詳細意匠はP5に残す。画面ID/既存R・AC・Cは削除・再採番しない。
+各phaseでUI→ApplicationService→native→domain→SQLiteの動く最小経路を作る。P3はM01〜M07/I01/I02/O01/D01〜04/D10の必要部分、P4はM07/D10復旧を前倒しし、O03/O04内部表示はDEVへ分離する。全26画面、ZIP、検索、詳細意匠はP5に残す。画面ID/既存R・AC・Cは削除・再採番しない。
 
 P2は本人が在席中に経験した直近の公開イベントを有限範囲で読み出す。P4の累積記憶を世界全体の要約で代用しない。全履歴、他者SOUL・内面・管理情報はLLMへ渡さない。
 
@@ -77,3 +77,28 @@ P0詳細は[PHASE_0_PLAN](../verification/PHASE_0_PLAN.md)。NFR01を守るnativ
 後続実装では各phase開始時にテストリストを作り、一つの振舞いの期待した失敗を確認→最小実装→refactorを繰返す。phaseのPR単位は独立回帰可能に保ち、次phaseは先行PRのmergeとmerge後回帰を確認して開始する。
 
 外部レビューH-01〜M-07対応の受け入れAC16〜26とC16〜29、V10〜12を各所有phaseへ追加する。P1は通信/結果/usage/口座stateを分離、P3は部分精算/訂正/補充/当選予約、P4は本文fragment/有限圧縮/明示新実行、P5はUnknown閲覧復元とMarkdown+metadataに対応。通常UIは全体予算1組、内部app/world制約は維持する。
+
+## v0.6: Phase 4.5/5改訂計画（提案、今回実装しない）
+
+現状はmain=P2、P3 draft、P4未開始。[影響分析](POST_ALPHA_IMPACT.md)。従来のP4最小O03/O04通常記憶閲覧計画は置換し、M07/D10の復旧metadataとDEV内部観測へ分ける。P5「全26画面」は旧ID対応の意味に改訂、通常に内部画面を残す要求ではない。
+
+順序: P3完成/merge/回帰→P4（head/coverage/圧縮/復旧）完成→4.5A→baseline→4.5B→採用した4.5Cを一項目ずつ→4.5D→P5→P6。設計/静的mockは先行できる。WORLD文言/独立倍率は依存を確認して小PRへ前倒し可、baseline前に品質変更を混ぜない。
+
+| 作業単位 / branch候補 | 依存/実装順 | 受け入れ/リスク |
+|---|---|---|
+| 4.5A-1 codex/phase-45a-builds | P4完了、通常/DEV entry/feature/ACLの最小分離、observer/management DTO | AC39/C39。通常bundle/IPC/権限不在、復旧情報維持。identifier/storeはQ45判断が必要 |
+| 4.5A-2 codex/phase-45a-traces | A-1、最小diagnostic port→trace schema→bounded writer→readonly O03/O04 | AC44/C45。同一fake結果比較、secret/容量/末尾/欠損。基盤導入後baseline取得、品質未向上でも可 |
+| 4.5B-1 codex/phase-45b-evidence | P3 gateway/model contract再調査、Adapter/観測/resolver、test receiptの投影 | AC41/C41/42。上限不明ならtestも送信0、未知model名ハードコードなし。provider事後照会は実測まで未対応 |
+| 4.5B-2 codex/phase-45b-defaults | B-1、Q42〜44採用→app/agent binding→migration→ZIP設計→最小M08/M04 | AC40/C40。旧個別保持、ターンrevision固定、budget copy/非互換、rollback、追加付与なし |
+| 4.5C-1 codex/phase-45c-world-memory | baseline/A/B、WORLD説明/日常圧縮を別変更で比較 | AC43/C44。v1出力契約維持、本人入力/元記憶保護、実品質は予算許可後 |
+| 4.5C-2 codex/phase-45c-seed | Q46採用/P4 head、任意初期summary/開始lock/復元/最小編集 | AC43。再参加/再起動/full/definitionsと既存記憶不変 |
+| 4.5C-3 codex/phase-45c-state | seedとは独立採否、単一text vs3field比較、versioned schema/CAS | AC43、追加LLM0案、非当選/沈黙/error/未判断。品質不明なら不採用へ戻せる比較単位 |
+| 4.5D codex/phase-45d-observation | A基盤、一時倍率/通常DEV比較/長時間評価、skipは未採用 | AC42/44、全既存回帰、費用増・容量/異常終了を評価。実API評価は別許可 |
+| P5-1 codex/phase-5-design-system | mock承認後tokens/既存React component/normal DTO適用 | AC39/C46、engine意匠変更なし、keyboard/contrast/狭幅 |
+| P5-2 codex/phase-5-creation | M00/M01/M02/M03/M04/I01/I02、sample/file/default/custom | AC40/C46、登録/参加/開始別、draft/有効予定値 |
+| P5-3 codex/phase-5-data | O02/M05〜09/D群、ZIP codec/backup/復旧/互換 | AC10/23/39、C26/27/46、悪性ZIP/秘密/会計巻戻しなし、P3台帳対応 |
+| P6 | P5/全gate、3OS、配布/権利/名称/素材/署名 | release gate、Q51、通常配布物非混入、未検証OSは未完 |
+
+各単位で専用worktree、test list→Red→Green→refactor、小commit、PR、最新SHA review/CI、条件付き通常merge、merge後回帰、clean worktree削除。先行P3作業者の変更は取り込まず破棄しない。初期Aでは必要な情報境界/小debug UIのみ、詳細ファンタジー意匠はP5。実API予算と実装許可は別。
+
+次回: 4.5Aの設計はレビュー可能だが、現時点ではP3/P4未完。実装開始にはその完了とQ45具体方式の採否を確認する。今回の設計PRをmergeしてもP4.5の製品実装へ自動移行しない。

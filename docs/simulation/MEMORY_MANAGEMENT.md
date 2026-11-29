@@ -31,9 +31,21 @@ job開始時に本人ID、active head revision、source summary/経験集合、�
 予算不足は未送信段階を待機、成功済みstaging/coverageは保持。送信後crash/切断は本文取得状態と口座精算状態を別管理する。料金だけ判明しても段階成功とはしない。
 
 - providerに結果照会があれば、request IDとinput hashに対応する完全本文を取得して検証する。usage照会だけでは本文復旧を成功としない。照会が有料なら別の明示許可と予約が必要。
-- 本文が失われた段階はMemoryResultMissing。M07/O04/D10で旧実行・残hold・追加費用上限・対象範囲を表示し、利用者が「この段階を新規実行」と明示した時のみ新execution IDで予約する。
+- 本文が失われた段階はMemoryResultMissing。通常M07/D10（DEV O04）で記憶本文なしに旧実行・残hold・追加費用上限・対象範囲を表示し、利用者が「この段階を新規実行」と明示した時のみ新execution IDで予約する。
 - 旧execution/利用実績/Unknown holdは保存し、同一IDの無条件自動再送は禁止。新実行は`replaces_execution_id`で関係を記録するが、旧実績を0へ置換しない。新予約と旧hold両方が予算制約に入る。
 - 成功済み中間要約をinput/model/prompt revisionが一致する範囲で再利用し、失われた段階だけやり直す。モデル変更は新job generationを作り、非互換stagingは監査用保持し無理に再利用しない。
 - 一つのstepで採用できるattemptは一つ。明示再実行の受理transactionでstep generationを進め、遅延した旧応答は料金だけ記録しhead/coverageへ採用しない。二重commitをCASで防ぐ。
 
 復元/部分精算の後も同じ規則。原データはあるため、設定修正・必要予算確保・新実行承認で復旧できる。ただし追加費用なし/任意の小モデルで必ず完了する保証はしない。[DATA_MODEL](../design/DATA_MODEL.md)、[ERROR_HANDLING](../design/ERROR_HANDLING.md)参照。
+
+## 初期記憶と自然言語状態（R20 / IMP-008〜010、未採用候補）
+
+初期記憶方式比較: summary seedは既存headと圧縮経路を使え容量が明確、生経験seedは仮のturn/在席証拠を偽造しやすい。推奨はsource=UserAuthoredInitialの主観summary seed一つ。空も可、忘却不能pinなし、通常要約と同じ容量/再圧縮/予算/失敗保全。合成の公開eventや架空turnを作らない。サイズ上限は既存summary/context合計で検証し、固定32KiB候補だけで文脈適合を保証しない。
+
+agent作成時/活動前にのみ編集可能。最初の本人活動準備transactionで`activity_started`を永続lockし、その後の送信許可/本人経験の追加より先に確定する保守案。未送信失敗でも一度lockしたら戻さない。作成だけではlockしない。途中参加の新agentは自分のseedのみ、再参加/一時停止/再起動では解除しない。既存に経験/実行があるagent移行はlocked、証拠不明も安全側locked。fullはlock/headを保持、definitionsのseedは明示新規agentへの取込のみで既存上書きなし。既存記憶を初期入力へ流用しない。
+
+STATE比較: mood/interest/intentionの3fieldは分析しやすいがschema/入力負荷増、単一自然言語stateは最小だが意味分離が弱い。まず単一任意text（上限1KiB候補）で評価、必要性が示された場合だけ3fieldへ。独立の好感度/感情ゲージ/達成目標なし。他者印象はMEMORYを使用。
+
+採用時は既存Decisionの別版出力へ任意更新を組み込み追加LLM0を推奨。未判断/予算不足/不正/LLM errorでは旧値維持。検証済み判断の更新は非当選/正常沈黙でも採用候補、発話後や他者発話だけでは追加推論しない。更新は本人turn結果のcommitでCAS、公開会話と同じsnapshot由来、途中中断は未commit更新を破棄。usage精算は採否と独立。公開event/通常通知へstate変化を出さず、本人の次入力/DEVだけへ。急変/繰返し/空更新の品質はbaselineとの差で評価する。
+
+任意サイズ、lock時点、Decision v2と採用範囲はQ46の判断待ち。P4のhead/coverage/元記憶保全を先行し、採用決定なしにschema/製品コードを追加しない。
