@@ -1,8 +1,32 @@
 import { ActionDialog } from "./ActionDialog.js";
 import { EnergyBadge } from "./EnergyBadge.js";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { ControlAction, SimulationSnapshot } from "./application.js";
+import type {
+  ControlAction,
+  PlaySetupIssue,
+  SimulationSnapshot,
+} from "./application.js";
+import { PlaySetupPanel, setupMessage } from "./PlaySetupPanel.js";
+import type { SetupTarget } from "./PlaySetupPanel.js";
+
+const blockers: Record<string, string> = {
+  RestartRequired:
+    "安全に保存できなかったため停止しています。アプリを再起動し、予算画面の利用明細を確認してください。未確定の利用は保留したまま保持します。",
+  OperationInProgress: "接続先の操作が終わるまでお待ちください。",
+  EnvironmentUnavailable:
+    "この環境では会話を開始できません。対応するWindows x64版から起動してください。",
+  ContinuousUnavailable:
+    "このバージョンでは会話の開始を利用できません。対応する通常版へ更新してください。",
+  PowerUnavailable:
+    "スリープ・終了の処理中です。復帰後に状態を確認してください。",
+  AccountingReviewRequired:
+    "利用状況の確認が必要です。予算画面の利用明細から、保留中の利用を確認してください。",
+  PreparationRequired:
+    "会話の準備が不足しています。接続・モデルと予算を確認してください。",
+  Transitioning: "停止・一時停止の処理が終わるまでお待ちください。",
+  ClockReview: "時計の確認が必要です。予算画面で日時と期間を確認してください。",
+};
 
 const states: Record<string, string> = {
   Stopped: "停止中",
@@ -45,11 +69,17 @@ export function SimulationPanel({
   busy,
   onControl,
   onTheme,
+  setupIssues = [],
+  inferenceEnabled = true,
+  onNavigate,
 }: {
   snapshot: SimulationSnapshot;
   busy: boolean;
   onControl: (action: ControlAction) => Promise<boolean>;
   onTheme: (text: string) => Promise<boolean>;
+  setupIssues?: PlaySetupIssue[];
+  inferenceEnabled?: boolean;
+  onNavigate?: (target: SetupTarget) => void;
 }) {
   const playing = ["Running", "BudgetWaiting"].includes(snapshot.lifecycle);
   const playAction: ControlAction = playing
@@ -62,6 +92,14 @@ export function SimulationPanel({
     : snapshot.turnNumber === 0 || playAction === "start"
       ? "開始"
       : "再開";
+  const disabled = busy || !snapshot.allowedControls.includes(playAction);
+  const guidanceId = useId();
+  const reason = busy
+    ? "操作の完了を待っています。完了してからもう一度操作してください。"
+    : snapshot.playBlocker === "PreparationRequired" && setupIssues.length
+      ? setupMessage(setupIssues[0])
+      : (blockers[snapshot.playBlocker ?? ""] ??
+        "開始できる状態を確認できません。いったん別の画面へ移動して戻り、改善しなければアプリを再起動してください。保存済みの箱庭は保持されます。");
   const history = useRef<HTMLDivElement>(null);
   const envelope = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -167,10 +205,38 @@ export function SimulationPanel({
         </div>
       </div>
       <div className="observer-toolbar">
+        {disabled && (
+          <div className="control-guidance" id={guidanceId} role="status">
+            <p>{reason}</p>
+            {!busy &&
+              onNavigate &&
+              (snapshot.playBlocker === "AccountingReviewRequired" ||
+                snapshot.playBlocker === "ClockReview") && (
+                <button onClick={() => onNavigate("budget")}>
+                  予算・利用明細を確認
+                </button>
+              )}
+            {!busy &&
+              onNavigate &&
+              snapshot.playBlocker === "PreparationRequired" && (
+                <ActionDialog title="会話を始める準備" buttonLabel="準備を確認">
+                  <PlaySetupPanel
+                    issues={setupIssues}
+                    enabled={inferenceEnabled}
+                    onNavigate={onNavigate}
+                  />
+                  {setupIssues.length === 0 && (
+                    <p>接続・モデルと予算を確認してください。</p>
+                  )}
+                </ActionDialog>
+              )}
+          </div>
+        )}
         <div className="simulation-controls" aria-label="ターンの操作">
           <button
             className="primary play-button"
-            disabled={busy || !snapshot.allowedControls.includes(playAction)}
+            disabled={disabled}
+            aria-describedby={disabled ? guidanceId : undefined}
             onClick={() => void onControl(playAction)}
           >
             <span aria-hidden="true">{playing ? "Ⅱ" : "▶"}</span> {playLabel}

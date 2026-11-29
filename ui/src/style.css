@@ -853,3 +853,15 @@ footer {
   margin: 0;
   min-width: 180px;
 }
+
+/* The disabled control and its explanation stay together even with a long log. */
+.control-guidance {
+  flex-basis: 100%;
+  order: 2;
+  padding: 8px 12px;
+  border-left: 3px solid #9a8058;
+  background: #fbf7ef;
+}
+.control-guidance p {
+  margin: 0 0 6px;
+}
