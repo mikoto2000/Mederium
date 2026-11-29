@@ -312,6 +312,30 @@ impl<G: LlmGateway> MemoryBackend for Adapter<'_, '_, G> {
 }
 
 impl Driver {
+    pub(super) async fn reload_memory_inputs(
+        &self,
+        snapshot: &mut TurnSnapshot,
+        blocked: &std::collections::BTreeSet<String>,
+    ) -> Result<(), Error> {
+        let state = self.state.lock().await;
+        for agent in &mut snapshot.agents {
+            let budget = self.budget_for_agent(&state.store, &agent.id).await?;
+            agent.energy = budget.energy;
+            agent.can_decide = budget.ready && !blocked.contains(&agent.id);
+            agent.experiences.clear();
+            if agent.can_decide {
+                let memory = state.store.active_memory(&agent.id).await?;
+                agent.experiences = memory.experiences;
+                if !memory.summary.is_empty() {
+                    agent.experiences.insert(
+                        0,
+                        mederium_engine::turn::Experience::MemorySummary(memory.summary),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
     pub(super) async fn maintain_memory<G: LlmGateway>(
         self: &Arc<Self>,
         turn: &str,

@@ -347,7 +347,9 @@ pub async fn run_memory_job<B: MemoryBackend>(
             Err(error) => return Err(error),
         };
         let Some(window) = window else {
-            let node = frontier.nodes.first().ok_or(Error::InvariantViolation)?;
+            let Some(node) = frontier.nodes.first() else {
+                return blocked(store, &job, MemoryFailure::ConfigurationBlocked).await;
+            };
             let producer: String =
                 sqlx::query_scalar("SELECT producer_step_id FROM memory_sources WHERE id=?")
                     .bind(&node.range.source_id)

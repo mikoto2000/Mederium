@@ -454,6 +454,64 @@ mod tests {
             .iter()
             .all(|e| e.execution_id != request.execution_id));
     }
+
+    #[tokio::test]
+    async fn price_only_refresh_preserves_memory_work_but_measurement_change_fences_it() {
+        let (store, owner, _, _) = exact_fixture().await;
+        let InferenceOwner::ConnectionTest { profile_id, .. } = owner else {
+            unreachable!()
+        };
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile_id.clone());
+        let id = agent.id.clone();
+        store.save_agent_dto(agent).await.unwrap();
+        let (job, _) = prepare_job(&store, &id).await;
+        let mut setting = store
+            .model_contract_setting(&profile_id)
+            .await
+            .unwrap()
+            .unwrap();
+        if let crate::model_contract::PricingDto::FixedRequest {
+            money_per_request, ..
+        } = &mut setting.spec.pricing
+        {
+            *money_per_request = "0.000000004".into();
+        } else {
+            unreachable!()
+        };
+        store
+            .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+            .await
+            .unwrap();
+        let mut request = meter_request("価格だけ更新した後の本人の経験");
+        assert!(store
+            .begin_memory_measurement(&job.id, &mut request, "価格だけ更新した後の本人の経験")
+            .await
+            .unwrap()
+            .is_none());
+        setting = store
+            .model_contract_setting(&profile_id)
+            .await
+            .unwrap()
+            .unwrap();
+        setting
+            .spec
+            .estimation
+            .evidence
+            .source
+            .push_str(" changed measurement contract");
+        store
+            .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+            .await
+            .unwrap();
+        let mut changed = meter_request("計測条件が変わった後の本人の経験");
+        assert!(matches!(
+            store
+                .begin_memory_measurement(&job.id, &mut changed, "計測条件が変わった後の本人の経験")
+                .await,
+            Err(Error::Conflict)
+        ));
+    }
 }
 #[cfg(test)]
 pub(crate) use tests::prepare_job as prepare_test_job;

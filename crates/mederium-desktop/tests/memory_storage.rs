@@ -146,6 +146,42 @@ async fn below_threshold_needs_no_job_but_token_pressure_can_select_early() {
     assert_eq!(job.compacted_through, 19);
 }
 
+#[tokio::test]
+async fn oversized_background_without_compressible_memory_is_a_visible_configuration_block() {
+    use mederium_desktop::memory::{run_memory_job, MemoryFailure, MemoryRunOutcome};
+    let (store, agent) = history(0).await;
+    let job = store
+        .begin_memory_job("empty-pressure", &agent, &MemoryJobOptions::mock(true))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut backend = SubjectiveMock {
+        store: &store,
+        calls: 0,
+        measurements: 0,
+        source_limit: usize::MAX,
+        wait_once: false,
+    };
+    assert!(matches!(
+        run_memory_job(&store, &mut backend, &job.id).await.unwrap(),
+        MemoryRunOutcome::Blocked(MemoryFailure::ConfigurationBlocked)
+    ));
+    assert_eq!(backend.measurements, 0);
+    assert_eq!(backend.calls, 0);
+    let status = store
+        .memory_statuses()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.agent_id == agent)
+        .unwrap();
+    assert_eq!(
+        status.failure.as_deref(),
+        Some("MemoryConfigurationBlocked")
+    );
+    assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+}
+
 async fn billed_mock(store: &SqliteStore, agent: &str, execution: &str, text: &str) {
     use mederium_engine::gateway::{ExecutionStore, Response};
     let account = format!("mock:{agent}");
@@ -805,6 +841,35 @@ async fn runner_rejects_stale_persona_before_any_model_operation() {
     assert_eq!(backend.calls, 0);
     assert_eq!(backend.measurements, 0);
     assert_eq!(store.balance(&format!("mock:{agent}")).await.unwrap().1, 0);
+}
+
+#[tokio::test]
+async fn changed_place_fences_the_old_job_without_erasing_history() {
+    use mederium_desktop::memory::run_memory_job;
+    let (store, agent) = history(100).await;
+    let job = store
+        .begin_memory_job("place-change", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let before = store.simulation_timeline(1000).await.unwrap().len();
+    let mut place = store.catalog().await.unwrap().place.unwrap();
+    place.markdown.push_str("\n今は雨の庭。");
+    store.save_place_dto(place).await.unwrap();
+    let mut backend = SubjectiveMock {
+        store: &store,
+        calls: 0,
+        measurements: 0,
+        source_limit: usize::MAX,
+        wait_once: false,
+    };
+    assert!(matches!(
+        run_memory_job(&store, &mut backend, &job.id).await,
+        Err(mederium_domain::Error::Conflict)
+    ));
+    assert_eq!(backend.measurements, 0);
+    assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+    assert_eq!(store.simulation_timeline(1000).await.unwrap().len(), before);
 }
 
 #[tokio::test]

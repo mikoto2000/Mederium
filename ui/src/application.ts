@@ -235,6 +235,7 @@ export type SimulationSnapshot = {
     | "PowerInterrupted"
     | "ClockReview"
     | "AccountingFailure"
+    | "MemoryReviewRequired"
     | null;
   inferenceMode?: { mode: "Mock" | "Native"; revision: number };
   lifecycle: string;
@@ -268,7 +269,18 @@ export type SimulationSnapshot = {
     speaker: string | null;
   }[];
 };
+export type MemoryStatus = {
+  agentId: string;
+  headRevision: number;
+  retainedTurns: number;
+  compactedThrough: number;
+  jobId: string | null;
+  status: string;
+  startedSteps: number;
+  failure: string | null;
+};
 export type Snapshot = {
+  memoryStatuses?: MemoryStatus[];
   accountingExecutions?: AccountingExecution[];
   credentialStates?: CredentialState[];
   editingConnectionTestBudgets?: ActivityBudget[];

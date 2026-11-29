@@ -12,7 +12,13 @@ pub(super) async fn context_current(
     if row.0 != job.context.agent_revision
         || row.1 != job.context.world_revision
         || row.3 != job.context.options.mode
+        || job.context.prompt_revision != SUMMARY_REVISION
     {
+        return Err(Error::Conflict);
+    }
+    let place:String=sqlx::query_scalar("SELECT json_extract(p.data,'$.markdown') FROM places p JOIN agents a ON a.world_id=p.world_id WHERE a.id=?")
+        .bind(&job.agent_id).fetch_one(&mut **tx).await.map_err(storage)?;
+    if place != job.context.place {
         return Err(Error::Conflict);
     }
     if job.context.options.mode == "Native" {
@@ -21,9 +27,19 @@ pub(super) async fn context_current(
         }
         let current: (i64,Option<i64>)=sqlx::query_as("SELECT p.revision,(SELECT max(revision) FROM model_contract_versions v WHERE v.profile_id=p.id) FROM model_profiles p WHERE p.id=?")
             .bind(&job.context.profile_id).fetch_one(&mut **tx).await.map_err(storage)?;
-        if Some(current.0) != job.context.profile_revision
-            || current.1 != job.context.contract_revision
-        {
+        if Some(current.0) != job.context.profile_revision {
+            return Err(Error::Conflict);
+        }
+        if let Some(expected) = &job.context.contract_semantics {
+            let (spec,bound_connection,actual_connection):(String,i64,i64)=sqlx::query_as("SELECT v.spec_json,v.connection_revision,c.revision FROM model_contract_versions v JOIN model_profiles p ON p.id=v.profile_id JOIN connections c ON c.id=json_extract(p.data,'$.connectionId') WHERE v.profile_id=? ORDER BY v.revision DESC LIMIT 1")
+                .bind(&job.context.profile_id).fetch_one(&mut **tx).await.map_err(storage)?;
+            let spec = serde_json::from_str(&spec).map_err(|_| Error::Storage)?;
+            if bound_connection != actual_connection
+                || super::contract_semantics(&spec, bound_connection)? != *expected
+            {
+                return Err(Error::Conflict);
+            }
+        } else if current.1 != job.context.contract_revision {
             return Err(Error::Conflict);
         }
     }
@@ -111,7 +127,11 @@ fn key(job: &MemoryJob) -> String {
         job.context.options.measurement_method,
         job.context.profile_id.as_deref().unwrap_or_default(),
         job.context.profile_revision.unwrap_or(0),
-        job.context.contract_revision.unwrap_or(0)
+        job.context.contract_semantics.clone().unwrap_or_else(|| job
+            .context
+            .contract_revision
+            .unwrap_or(0)
+            .to_string())
     )
 }
 impl MemoryJob {

@@ -158,6 +158,7 @@ pub struct ConnectionCredentialState {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
+    pub memory_statuses: Vec<crate::memory::MemoryStatus>,
     pub pause_reason: Option<PauseReason>,
     pub accounting_executions: Vec<crate::reconciliation::AccountingExecutionView>,
     pub credential_states: Vec<ConnectionCredentialState>,
@@ -921,6 +922,7 @@ impl Driver {
         let can_confirm =
             calendar.review.is_some() && cannot_confirm.is_none() && !self.operations.is_busy();
         Ok(DriverSnapshot {
+            memory_statuses: state.store.memory_statuses().await?,
             pause_reason: state.pause_reason,
             accounting_executions: state.store.accounting_executions().await?,
             credential_states,
@@ -1077,23 +1079,49 @@ impl Driver {
                 Err(error) => return Err(error),
             }
         }
+        for pass in 0..128 {
+            self.reload_memory_inputs(&mut snapshot, &memory_blocked)
+                .await?;
+            if !self.can_continue(&id).await? {
+                break;
+            }
+            let oversized = backend.prepare_decisions(self, &id, &mut snapshot).await?;
+            if oversized.is_empty() {
+                break;
+            }
+            for agent in oversized {
+                if pass == 127 {
+                    memory_blocked.insert(agent);
+                    continue;
+                }
+                let before = {
+                    let state = self.state.lock().await;
+                    state.store.memory_head(&agent).await?.revision
+                };
+                match self.maintain_memory(&id, &agent, backend, true).await {
+                    Ok(None) => {
+                        let after = {
+                            let state = self.state.lock().await;
+                            state.store.memory_head(&agent).await?.revision
+                        };
+                        if before == after {
+                            memory_blocked.insert(agent);
+                        }
+                    }
+                    Ok(Some(_)) | Err(Error::GateClosed) => {
+                        memory_blocked.insert(agent);
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
         let can_continue = self.can_continue(&id).await?;
         let (mut machine, preflight_blocked, memory_all_blocked) = {
             let mut state = self.state.lock().await;
             for agent in &mut snapshot.agents {
                 let budget = self.budget_for_agent(&state.store, &agent.id).await?;
+                agent.can_decide &= budget.ready && !memory_blocked.contains(&agent.id);
                 agent.energy = budget.energy;
-                agent.can_decide = budget.ready && !memory_blocked.contains(&agent.id);
-                if agent.can_decide {
-                    let memory = state.store.active_memory(&agent.id).await?;
-                    agent.experiences = memory.experiences;
-                    if !memory.summary.is_empty() {
-                        agent.experiences.insert(
-                            0,
-                            mederium_engine::turn::Experience::MemorySummary(memory.summary),
-                        );
-                    }
-                }
             }
             let now = self
                 .clock
@@ -1753,6 +1781,91 @@ mod tests {
             .unwrap()
             .iter()
             .any(|e| e.text.contains("NEW-THEME-SENTINEL")));
+    }
+
+    #[tokio::test]
+    async fn token_pressure_compresses_before_turn_threshold_and_before_any_decision() {
+        let (driver, id) = fixture().await;
+        {
+            let state = driver.state.lock().await;
+            for n in 0..3 {
+                state
+                    .store
+                    .queue_theme(&format!("long-theme-{n}"), &"花".repeat(3000))
+                    .await
+                    .unwrap();
+            }
+            state
+                .store
+                .save_lifecycle(Lifecycle::Running, true)
+                .await
+                .unwrap();
+            for n in 0..99 {
+                let snapshot = TurnSnapshot {
+                    world: "庭".into(),
+                    place: "花壇".into(),
+                    agents: vec![AgentInput {
+                        id: id.clone(),
+                        name: "本人".into(),
+                        soul: "人格".into(),
+                        energy: 0,
+                        can_decide: false,
+                        can_speak: false,
+                        experiences: vec![],
+                    }],
+                };
+                let turn_id = format!("pressure-seed-{n}");
+                state
+                    .store
+                    .begin_simulation_turn(&turn_id, &snapshot)
+                    .await
+                    .unwrap();
+                let mut turn = TurnMachine::new(snapshot, &[99]).unwrap();
+                turn.arbitrate(0).unwrap();
+                state
+                    .store
+                    .commit_simulation_turn(&turn_id, &turn)
+                    .await
+                    .unwrap();
+            }
+            state
+                .store
+                .save_lifecycle(Lifecycle::Stopped, false)
+                .await
+                .unwrap();
+        }
+        struct Fixture {
+            agent: String,
+            requests: Vec<Request>,
+        }
+        impl LlmGateway for Fixture {
+            async fn infer(&mut self, request: &Request) -> Result<Response, Error> {
+                self.requests.push(request.clone());
+                Ok(Response {text:match request.purpose {Purpose::Summary=>"私は庭の花々を覚えている。".chars().take(request.max_output as usize).collect(),Purpose::Decision=>r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"静かに聞いていたい"}"#.into(),_=>return Err(Error::InvalidInput)},account_targets:vec![(format!("mock:{}",self.agent),1)]})
+            }
+        }
+        let mut fixture = Fixture {
+            agent: id.clone(),
+            requests: vec![],
+        };
+        driver
+            .control("pressure-step", Control::Step)
+            .await
+            .unwrap();
+        assert!(driver.run_one(&mut fixture).await.unwrap());
+        assert_eq!(fixture.requests.first().unwrap().purpose, Purpose::Summary);
+        assert_eq!(fixture.requests.last().unwrap().purpose, Purpose::Decision);
+        assert!(fixture.requests.last().unwrap().input.chars().count() + 512 <= 8192);
+        let state = driver.state.lock().await;
+        assert_eq!(
+            state
+                .store
+                .memory_head(&id)
+                .await
+                .unwrap()
+                .compacted_through,
+            19
+        );
     }
 
     #[tokio::test]

@@ -12,6 +12,8 @@ const states: Record<string, string> = {
   Error: "エラーで停止",
 };
 const pauseReasons: Record<string, string> = {
+  MemoryReviewRequired:
+    "記憶の整理を続けられません。予算画面で整理の運用情報と利用明細を確認してください。",
   NativePreflightUnavailable:
     "実行できる人格がありません。モデル設定・送信先の承認・予算・入力サイズを確認してください。",
   NativeInferenceFailed:

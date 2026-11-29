@@ -138,7 +138,7 @@ impl SqliteStore {
             world.compression_percent,
             options.token_pressure,
         )? as usize;
-        if count == 0 && (!options.token_pressure || head.summary.is_empty()) {
+        if count == 0 && !options.token_pressure {
             tx.commit().await.map_err(storage)?;
             return Ok(None);
         }
@@ -156,7 +156,9 @@ impl SqliteStore {
                     .map_err(|_| Error::Storage)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let (profile_id, profile_revision, contract_revision) = if options.mode == "Native" {
+        let (profile_id, profile_revision, contract_revision, contract_semantics) = if options.mode
+            == "Native"
+        {
             let profile_id = owner.model_profile_id.clone().ok_or(Error::GateClosed)?;
             let (data, revision): (String, i64) =
                 sqlx::query_as("SELECT data,revision FROM model_profiles WHERE id=?")
@@ -170,8 +172,8 @@ impl SqliteStore {
             {
                 return Err(Error::GateClosed);
             }
-            let (revision_contract, bound_profile, spec): (i64,i64,String) = sqlx::query_as(
-                "SELECT revision,profile_revision,spec_json FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1",
+            let (revision_contract, bound_profile, spec, bound_connection): (i64,i64,String,i64) = sqlx::query_as(
+                "SELECT revision,profile_revision,spec_json,connection_revision FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1",
             )
             .bind(&profile_id)
             .fetch_optional(&mut *tx)
@@ -179,12 +181,26 @@ impl SqliteStore {
             .map_err(storage)?.ok_or(Error::GateClosed)?;
             let spec: crate::model_contract::ModelContractDto =
                 serde_json::from_str(&spec).map_err(|_| Error::Storage)?;
-            if bound_profile != revision || options.measurement_method != spec.estimation.policy {
+            let connection_revision: i64 =
+                sqlx::query_scalar("SELECT revision FROM connections WHERE id=?")
+                    .bind(&profile.connection_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            if bound_profile != revision
+                || options.measurement_method != spec.estimation.policy
+                || connection_revision != bound_connection
+            {
                 return Err(Error::GateClosed);
             }
-            (Some(profile_id), Some(revision), Some(revision_contract))
+            (
+                Some(profile_id),
+                Some(revision),
+                Some(revision_contract),
+                Some(super::contract_semantics(&spec, bound_connection)?),
+            )
         } else {
-            (None, None, None)
+            (None, None, None, None)
         };
         let context = MemoryContext {
             options: options.clone(),
@@ -198,7 +214,8 @@ impl SqliteStore {
             profile_id,
             profile_revision,
             contract_revision,
-            prompt_revision: "summary-v2".into(),
+            contract_semantics,
+            prompt_revision: SUMMARY_REVISION.into(),
         };
         let mut sources: Vec<(String, Option<String>, i64, String)> = vec![];
         if !head.summary.is_empty() {

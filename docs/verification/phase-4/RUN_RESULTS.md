@@ -35,3 +35,13 @@ Driverは記憶整理を抽選前に実行し、本人Summaryの精算後に予�
 検証: Driver100turn→Summary→Decision（圧縮済みraw除外/公開履歴保持/本人2回精算）PASS。memory_storage17 PASS。native計数2項目PASS（最後の活動枠後でも補助計測可、生成転用拒否、改変本文拒否、計測再送拒否、成功計数cache）。Rust libは141 PASS/12 ignoredを一度確認後、復旧テストを追加した。隔離localhost:443 TLS試験はNative SummaryのRequests/Tokens/Money各方式でPASS、外部通信/実APIキー0。
 
 未完了: token起因の早期圧縮と最終Decision文脈確認の結合、設定変更/有限上限継続の明示復旧、M07/D10 UI、専用DEV viewer、GUIと受入scenario、最終レビュー/CI/マージ。今回の途中結果をG4達成とはしない。
+
+## 早期圧縮 / 運用表示（途中）
+
+TDD: 99turnの長い本文が圧縮なしでDecisionへ進むRed→分割/再統合後に文脈確認してDecisionへ進むGreen。Nativeも抽選前に完全なDecision bodyを準備し、成功した計数証拠を保持する。同じ本文を他住人の整理後に再計数しない。最後の補助計数枠を使った後にも、保持済み証拠の生成を許可できる（新たな計数の枠確認は実際の計数準備が担当）。抽選時と実行時に最新口座を再確認する。
+
+価格だけの更新は、prompt/adapter/計測条件/接続revisionを除く価格非依存fingerprintで互換性を確認し、成功stagingを維持する。計測条件やPLACE本文の変更は旧jobを拒否する。圧縮できる経験がなく背景だけで容量を超える場合も、生成0でConfigurationBlockedを保存し、通常画面から原因を確認できる。
+
+M07運用情報を予算画面に追加。通常IPCは件数/状態/固定原因のみ。未知原因や追加の秘密本文を表示しないUI試験を追加しnpm test全38PASS。MemoryReviewRequiredから予算画面を案内する。復旧操作/DEVの実装は未完了。
+
+Driver回帰36PASS/4ignored（早期圧縮追加時点）、最後の補助枠テストPASS、料金更新互換性テストPASS。memory_storageはPLACE変更含む18PASS後、背景のみブロック試験を追加。Windows localhost明示試験は接続/3人PASS、従来の容量不足理由がMemoryReviewRequiredへ変わったため1人試験の期待を更新し、原因metadata確認を追加した。再検証待ち。実API0回。

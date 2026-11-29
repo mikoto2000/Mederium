@@ -6,6 +6,7 @@ import { ModelContractForm } from "./ModelContractPanel.js";
 import { ConnectionTestPanel } from "./ConnectionTestPanel.js";
 import { CredentialPanel } from "./CredentialPanel.js";
 import { ReconciliationPanel } from "./ReconciliationPanel.js";
+import { MemoryPanel } from "./MemoryPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ApplicationService,
@@ -257,6 +258,12 @@ export function App({
                   void run(() => service.saveActivityBudget(v))
                 }
                 onGrant={(v) => void run(() => service.grantActivityBudget(v))}
+              />
+            )}
+            {tab === "予算" && (
+              <MemoryPanel
+                agents={catalog?.agents ?? []}
+                records={snapshot.memoryStatuses ?? []}
               />
             )}
             {tab === "予算" && (
