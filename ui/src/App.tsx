@@ -1,5 +1,10 @@
+import { ManagementHub } from "./ManagementHub.js";
+import { PlaySetupPanel } from "./PlaySetupPanel.js";
+import type { SetupTarget } from "./PlaySetupPanel.js";
+import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
+import { ModelRegistration } from "./ModelRegistration.js";
 import { useEffect, useRef, useState } from "react";
-import { SimulationPanel, InferenceModeForm } from "./SimulationPanel.js";
+import { SimulationPanel } from "./SimulationPanel.js";
 import { BudgetPanel } from "./BudgetPanel.js";
 import { RouteConsentPanel } from "./RouteConsentPanel.js";
 import { ModelContractForm } from "./ModelContractPanel.js";
@@ -18,7 +23,7 @@ import type {
   Profile,
 } from "./application.js";
 
-type Tab = "観察" | "世界と場" | "住人" | "接続先" | "予算";
+type Tab = "箱庭の管理" | "観察" | "世界と場" | "住人" | "接続先" | "予算";
 const messages: Record<string, string> = {
   Conflict: "ほかの変更と競合しました。最新の設定を読み込み直してください。",
   InvalidInput: "入力内容を確認してください。",
@@ -80,6 +85,12 @@ export function App({
   const busy = commandBusy || !!snapshot?.connectionOperationActive;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [feedbackVersion, setFeedbackVersion] = useState(0);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const requestSequence = useRef(0);
   const working = useRef(false);
   async function readSnapshot() {
@@ -110,6 +121,7 @@ export function App({
     setBusy(true);
     setError("");
     setNotice("");
+    setFeedbackVersion((value) => value + 1);
     try {
       await action();
       await readSnapshot();
@@ -130,497 +142,610 @@ export function App({
   const effectiveCatalog = snapshot?.catalog;
   const catalog = snapshot?.editingCatalog ?? effectiveCatalog;
   const world = catalog?.world;
+  function navigate(target: SetupTarget) {
+    setTab(
+      (
+        {
+          world: "世界と場",
+          residents: "住人",
+          connections: "接続先",
+          budget: "予算",
+        } as const
+      )[target],
+    );
+  }
+
   return (
-    <div className={tab === "観察" ? "layout observing" : "layout"}>
-      <header>
-        <div className="brand">
-          Mederium <span>開発版 · Memory Alpha</span>
-        </div>
-        <p>壁になって推しを愛でる。</p>
-      </header>
-      <nav aria-label="メインナビゲーション">
-        {(["観察", "世界と場", "住人", "接続先", "予算"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            aria-current={tab === t ? "page" : undefined}
-            onClick={() => setTab(t)}
-          >
-            {t}
-          </button>
-        ))}
-      </nav>
-      <main>
-        {snapshot?.connectionOperationActive && (
-          <p role="status">
-            接続確認中、またはAPIキー処理中です。完了まで設定を変更できません。
-          </p>
-        )}
-        <div className="safety">
-          <strong>
-            {snapshot?.realInferenceEnabled
-              ? "実LLM接続を利用できます"
-              : snapshot?.credentialStorageEnabled
-                ? "実LLMは未解放 · APIキーはOS保管"
-                : "実LLM・APIキー保管は未解放"}
-          </strong>
-          <span>
-            {snapshot?.simulation?.inferenceMode?.mode === "Native"
-              ? "設定の保存で推論は始まりません。送信先・料金・予算を確認してから開始してください。"
-              : "設定の保存で推論は始まりません。モックは架空のリクエスト枠で動きます。"}
-          </span>
-        </div>
-        {error && (
-          <div role="alert" className="error">
-            {error}
+    <CommandFeedbackContext.Provider
+      value={{ version: feedbackVersion, error, notice, busy }}
+    >
+      <div className={tab === "観察" ? "layout observing" : "layout"}>
+        <nav aria-label="メインナビゲーション">
+          {(["観察", "箱庭の管理", "接続先", "予算"] as Tab[]).map((t) => (
             <button
-              onClick={() => {
-                setError("");
-                void refresh();
-              }}
+              key={t}
+              aria-current={tab === t ? "page" : undefined}
+              onClick={() => setTab(t)}
             >
-              読み込み直す
+              {t}
             </button>
-          </div>
-        )}
-        {notice && <p role="status">{notice}</p>}
-        {snapshot?.budgetCalendar?.review &&
-          snapshot.simulation?.pauseReason !== "ClockReview" && (
-            <div className="error" role="status">
-              予算の時計確認が必要なため、進行を停止しています。
-              <button onClick={() => setTab("予算")}>予算で確認する</button>
+          ))}
+        </nav>
+        <main>
+          {snapshot?.connectionOperationActive && (
+            <p role="status">
+              接続設定を処理しています。完了までお待ちください。
+            </p>
+          )}
+          {error && (
+            <div role="alert" className="error">
+              {error}
+              <button
+                onClick={() => {
+                  setError("");
+                  void refresh();
+                }}
+              >
+                読み込み直す
+              </button>
             </div>
           )}
-        {snapshot?.pending?.some((p) => p.status !== "Applied") && (
-          <details className="pending card">
-            <summary>直近の保留・確認が必要な操作</summary>
-            <ul>
-              {snapshot.pending
-                .filter((p) => p.status !== "Applied")
-                .map((p) => (
-                  <li key={p.id}>
-                    {p.target.startsWith("theme:")
-                      ? "テーマ"
-                      : p.target.startsWith("membership:")
-                        ? "参加・退出"
-                        : p.target.startsWith("mock-budget:")
-                          ? "モック予算"
-                          : "設定変更"}{" "}
-                    ·{" "}
-                    {{
-                      Accepted: "適用待ち",
-                      Rejected: "拒否（入力を確認して再編集してください）",
-                      DependencyFailed:
-                        "先行変更の失敗（最新の値から再編集してください）",
-                    }[p.status] ?? "確認が必要"}
-                  </li>
-                ))}
-            </ul>
-          </details>
-        )}
-
-        {!snapshot ? (
-          <p>設定を読み込んでいます…</p>
-        ) : (
-          <>
-            {tab === "予算" && world && snapshot.budgets && (
-              <BudgetPanel
-                overview={snapshot.budgets}
-                editingTimezone={snapshot.editingBudgetTimezone}
-                onTimezone={(value) =>
-                  void run(() => service.saveBudgetTimezone(value))
-                }
-                calendar={snapshot.budgetCalendar}
-                onConfirmClock={(revision, utc) =>
-                  void run(() => service.confirmBudgetClock(revision, utc))
-                }
-                worldId={world.id}
-                agents={catalog?.agents ?? []}
-                editingGlobal={snapshot.editingGlobalBudget}
-                editingActivities={snapshot.editingActivityBudgets}
-                editingConnectionTests={snapshot.editingConnectionTestBudgets}
-                onConnectionTest={(value) =>
-                  void run(() => service.saveConnectionTestBudget(value))
-                }
-                busy={
-                  busy ||
-                  !!snapshot.pending?.some(
-                    (p) =>
-                      p.status === "Accepted" &&
-                      (p.target.startsWith("global-budget:") ||
-                        p.target.startsWith("budget-timezone:") ||
-                        p.target.startsWith("activity-budget:") ||
-                        p.target.startsWith("connection-test-budget:") ||
-                        p.target.startsWith("activity-grant:")),
-                  )
-                }
-                onGlobal={(v) => void run(() => service.saveGlobalBudget(v))}
-                onActivity={(v) =>
-                  void run(() => service.saveActivityBudget(v))
-                }
-                onGrant={(v) => void run(() => service.grantActivityBudget(v))}
-              />
-            )}
-            {tab === "予算" && (
-              <MemoryPanel
-                agents={catalog?.agents ?? []}
-                records={snapshot.memoryStatuses ?? []}
-                busy={busy}
-                canRecover={
-                  !snapshot.runIntent &&
-                  ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                }
-                onReview={(id, choice) =>
-                  service.reviewMemoryRecovery(id, choice)
-                }
-                onApprove={(id) =>
-                  run(async () => {
-                    await service.approveMemoryRecovery(id);
-                  })
-                }
-              />
-            )}
-            {tab === "予算" && (
-              <ReconciliationPanel
-                onLookup={(id) => service.accountingExecution(id)}
-                records={snapshot.accountingExecutions ?? []}
-                busy={busy}
-                canConfigure={
-                  !snapshot.runIntent &&
-                  ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                }
-                onSave={(value) => run(() => service.reconcileExecution(value))}
-              />
-            )}
-            {!world && (
-              <section className="welcome card">
-                <div className="eyebrow">はじめての Mederium</div>
-                <h1>推したちの日常を、ここから。</h1>
-                <p>
-                  世界・場・3人の人格をサンプルから用意できます。自分で世界と人格を登録することもできます。
-                </p>
-                <button
-                  className="primary"
-                  disabled={busy}
-                  onClick={() => void run(() => service.loadSamples())}
-                >
-                  サンプルの世界・場・3人を読み込む
-                </button>
-                <button onClick={() => setTab("世界と場")}>
-                  自分で世界を作る
-                </button>
-              </section>
-            )}
-            {tab === "観察" && (
-              <section className="observation">
-                <div className="eyebrow">O01 · 場の観察</div>
-                <h1>
-                  {effectiveCatalog?.place?.name ??
-                    effectiveCatalog?.world?.name ??
-                    "まだ、誰もいない場所。"}
-                </h1>
-                {snapshot.simulation ? (
-                  <SimulationPanel
-                    snapshot={snapshot.simulation}
-                    busy={busy}
-                    onControl={(action) => run(() => service.control(action))}
-                    onTheme={(text) => run(() => service.introduceTheme(text))}
-                  />
-                ) : (
-                  <>
-                    <p>
-                      {snapshot.lifecycle === "Stopped"
-                        ? "停止中"
-                        : "一時停止中"}{" "}
-                      · 自動再開なし
-                    </p>
-                    <div className="empty">
-                      <span>◌</span>
-                      <h2>日常の準備をしましょう。</h2>
-                      <p>世界と人格、利用したい接続先を設定できます。</p>
-                      <p>この段階では会話は生成されません。</p>
-                    </div>
-                    <aside className="residents">
-                      {catalog?.agents.map((a) => (
-                        <article key={a.id}>
-                          <strong>{a.name}</strong>
-                          <span>未参加</span>
-                        </article>
-                      ))}
-                    </aside>
-                  </>
-                )}
-              </section>
-            )}
-            {tab === "世界と場" && (
-              <div className="two-columns">
-                <WorldEditor
-                  key={world?.revision ?? 0}
-                  value={world ?? undefined}
-                  busy={busy}
-                  save={(v) => void run(() => service.saveWorld(v))}
-                />
-                {world && (
-                  <PlaceEditor
-                    key={catalog?.place?.revision ?? 0}
-                    worldId={world.id}
-                    value={catalog?.place ?? undefined}
-                    busy={busy}
-                    save={(v) => void run(() => service.savePlace(v))}
-                  />
-                )}
+          {notice && <p role="status">{notice}</p>}
+          {snapshot?.budgetCalendar?.review &&
+            snapshot.simulation?.pauseReason !== "ClockReview" && (
+              <div className="error" role="status">
+                予算の時計確認が必要なため、進行を停止しています。
+                <button onClick={() => setTab("予算")}>予算で確認する</button>
               </div>
             )}
-            {tab === "住人" && (
-              <section>
-                <div className="eyebrow">M03 / M04 · 人格の管理</div>
-                <h1>この世界の住人</h1>
-                {!world ? (
-                  <p>最初に世界を作ってください。</p>
-                ) : (
-                  <>
-                    <div className="two-columns">
-                      {catalog?.agents.map((a) => {
-                        const present =
-                          snapshot.memberships?.find((m) => m.agentId === a.id)
-                            ?.present ?? false;
-                        const planned =
-                          snapshot.editingMemberships?.find(
-                            (m) => m.agentId === a.id,
-                          )?.present ?? present;
-                        return (
-                          <article
-                            className="resident-editor"
-                            key={a.id + ":" + a.revision}
-                          >
-                            {snapshot.simulation && (
-                              <div className="membership card">
-                                <strong>
-                                  {present ? "参加中" : "未参加"}
-                                  {planned !== present && "（変更の適用待ち）"}
-                                </strong>
-                                <div>
-                                  <button
-                                    disabled={busy}
-                                    onClick={() =>
-                                      void run(() =>
-                                        service.setMember(a.id, !planned),
-                                      )
-                                    }
-                                  >
-                                    {planned
-                                      ? "場から退出"
-                                      : "場に参加（初回モック100回）"}
-                                  </button>
-                                  <button
-                                    disabled={busy}
-                                    onClick={() =>
-                                      void run(() =>
-                                        service.grantMockRequests(a.id, 100),
-                                      )
-                                    }
-                                  >
-                                    モック枠を100回補充
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-                            <AgentEditor
-                              value={a}
-                              worldId={world.id}
-                              profiles={catalog.profiles}
-                              busy={busy}
-                              save={(v) => void run(() => service.saveAgent(v))}
-                            />
-                          </article>
-                        );
-                      })}
-                    </div>
-                    <details>
-                      <summary>新しい住人を登録する</summary>
-                      <AgentEditor
-                        key={catalog?.agents.length ?? 0}
-                        worldId={world.id}
-                        profiles={catalog?.profiles ?? []}
-                        busy={busy}
-                        save={(v) => void run(() => service.saveAgent(v))}
-                      />
-                    </details>
-                  </>
-                )}
-              </section>
-            )}
-            {tab === "接続先" && (
-              <section>
-                <div className="eyebrow">M05 / M06 · 接続とモデル</div>
-                <h1>LLM の接続先</h1>
-                {snapshot.simulation?.inferenceMode && (
-                  <InferenceModeForm
-                    key={`${snapshot.simulation.inferenceMode.mode}:${snapshot.simulation.inferenceMode.revision}`}
-                    setting={snapshot.simulation.inferenceMode}
-                    busy={busy}
-                    canConfigure={
-                      !snapshot.runIntent &&
-                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                    }
-                    nativeReady={snapshot.realInferenceEnabled}
-                    onSave={(mode) =>
-                      run(() =>
-                        service.setInferenceMode(
-                          mode,
-                          snapshot.simulation?.inferenceMode?.revision ?? 0,
-                        ),
-                      )
-                    }
-                  />
-                )}
+          {snapshot?.pending?.some((p) => p.status !== "Applied") && (
+            <details className="pending card">
+              <summary>直近の保留・確認が必要な操作</summary>
+              <ul>
+                {snapshot.pending
+                  .filter((p) => p.status !== "Applied")
+                  .map((p) => (
+                    <li key={p.id}>
+                      {p.target.startsWith("theme:")
+                        ? "テーマ"
+                        : p.target.startsWith("membership:")
+                          ? "参加・退出"
+                          : p.target.startsWith("mock-budget:")
+                            ? "活動予算"
+                            : "設定変更"}{" "}
+                      ·{" "}
+                      {{
+                        Accepted: "適用待ち",
+                        Rejected: "拒否（入力を確認して再編集してください）",
+                        DependencyFailed:
+                          "先行変更の失敗（最新の値から再編集してください）",
+                      }[p.status] ?? "確認が必要"}
+                    </li>
+                  ))}
+              </ul>
+            </details>
+          )}
 
-                <p>
-                  送信経路の確認と承認を先に行えます。実LLMへの本文送信は、残る利用条件の検証後に解放します。
-                </p>
+          {!snapshot ? (
+            <p>設定を読み込んでいます…</p>
+          ) : (
+            <>
+              {tab === "予算" && world && snapshot.budgets && (
+                <BudgetPanel
+                  overview={snapshot.budgets}
+                  editingTimezone={snapshot.editingBudgetTimezone}
+                  onTimezone={(value) =>
+                    void run(() => service.saveBudgetTimezone(value))
+                  }
+                  calendar={snapshot.budgetCalendar}
+                  onConfirmClock={(revision, utc) =>
+                    void run(() => service.confirmBudgetClock(revision, utc))
+                  }
+                  worldId={world.id}
+                  agents={catalog?.agents ?? []}
+                  editingGlobal={snapshot.editingGlobalBudget}
+                  editingActivities={snapshot.editingActivityBudgets}
+                  editingConnectionTests={snapshot.editingConnectionTestBudgets}
+                  onConnectionTest={(value) =>
+                    void run(() => service.saveConnectionTestBudget(value))
+                  }
+                  busy={
+                    busy ||
+                    !!snapshot.pending?.some(
+                      (p) =>
+                        p.status === "Accepted" &&
+                        (p.target.startsWith("global-budget:") ||
+                          p.target.startsWith("budget-timezone:") ||
+                          p.target.startsWith("activity-budget:") ||
+                          p.target.startsWith("connection-test-budget:") ||
+                          p.target.startsWith("activity-grant:")),
+                    )
+                  }
+                  onGlobal={(v) => void run(() => service.saveGlobalBudget(v))}
+                  onActivity={(v) =>
+                    void run(() => service.saveActivityBudget(v))
+                  }
+                  onGrant={(v) =>
+                    void run(() => service.grantActivityBudget(v))
+                  }
+                />
+              )}
+              {(tab === "予算" || tab === "観察") && (
+                <MemoryPanel
+                  agents={catalog?.agents ?? []}
+                  records={snapshot.memoryNotices ?? []}
+                  busy={busy}
+                  canRecover={
+                    !snapshot.runIntent &&
+                    ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                  }
+                  onReview={(id, choice) =>
+                    service.reviewMemoryRecovery(id, choice)
+                  }
+                  onApprove={(id) =>
+                    run(async () => {
+                      await service.approveMemoryRecovery(id);
+                    })
+                  }
+                />
+              )}
+              {tab === "予算" && (
+                <ReconciliationPanel
+                  onLookup={(id) => service.accountingExecution(id)}
+                  records={snapshot.accountingExecutions ?? []}
+                  busy={busy}
+                  canConfigure={
+                    !snapshot.runIntent &&
+                    ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                  }
+                  onSave={(value) =>
+                    run(() => service.reconcileExecution(value))
+                  }
+                />
+              )}
+              {!world && tab === "観察" && (
+                <section className="welcome card">
+                  <div className="eyebrow">はじめての Mederium</div>
+                  <h1>推したちの日常を、ここから。</h1>
+                  <p>
+                    世界・場・3人の人格をサンプルから用意できます。自分で世界と人格を登録することもできます。
+                  </p>
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await service.loadSamples();
+                        setTab("箱庭の管理");
+                      })
+                    }
+                  >
+                    サンプルの世界・場・3人を読み込む
+                  </button>
+                  <ActionDialog title="自分で世界を作る" busy={busy}>
+                    <WorldEditor
+                      busy={busy}
+                      save={(v) => void run(() => service.saveWorld(v))}
+                    />
+                  </ActionDialog>
+                </section>
+              )}
+              {tab === "箱庭の管理" && (
+                <ManagementHub
+                  snapshot={snapshot}
+                  busy={busy}
+                  onNavigate={navigate}
+                  editWorld={
+                    <ActionDialog title="世界を設定" busy={busy}>
+                      <WorldEditor
+                        key={world?.revision ?? 0}
+                        value={world ?? undefined}
+                        busy={busy}
+                        save={(v) => void run(() => service.saveWorld(v))}
+                      />
+                    </ActionDialog>
+                  }
+                  editPlace={
+                    world && (
+                      <ActionDialog title="場所を設定" busy={busy}>
+                        <PlaceEditor
+                          key={catalog?.place?.revision ?? 0}
+                          worldId={world.id}
+                          value={catalog?.place ?? undefined}
+                          busy={busy}
+                          save={(v) => void run(() => service.savePlace(v))}
+                        />
+                      </ActionDialog>
+                    )
+                  }
+                  newResident={
+                    world && (
+                      <ActionDialog title="新しい住人を迎える" busy={busy}>
+                        <AgentEditor
+                          key={catalog?.agents.length ?? 0}
+                          worldId={world.id}
+                          profiles={catalog?.profiles ?? []}
+                          busy={busy}
+                          save={(v) => void run(() => service.saveAgent(v))}
+                        />
+                      </ActionDialog>
+                    )
+                  }
+                  editResident={(id) => {
+                    const agent = catalog?.agents.find((v) => v.id === id);
+                    return (
+                      world &&
+                      agent && (
+                        <ActionDialog
+                          title={`${agent.name}を設定`}
+                          buttonLabel="住人を設定"
+                          busy={busy}
+                        >
+                          <AgentEditor
+                            key={agent.revision}
+                            value={agent}
+                            worldId={world.id}
+                            profiles={catalog?.profiles ?? []}
+                            busy={busy}
+                            save={(v) => void run(() => service.saveAgent(v))}
+                          />
+                        </ActionDialog>
+                      )
+                    );
+                  }}
+                  onMember={(id, present) =>
+                    void run(() => service.setMember(id, present))
+                  }
+                />
+              )}
+              {tab === "観察" && !!world && (
+                <section className="observation">
+                  <h1>
+                    {effectiveCatalog?.place?.name ??
+                      effectiveCatalog?.world?.name ??
+                      "まだ、誰もいない場所。"}
+                  </h1>
+                  {!snapshot.runIntent && (
+                    <PlaySetupPanel
+                      issues={snapshot.playSetup ?? []}
+                      enabled={snapshot.realInferenceEnabled}
+                      onNavigate={navigate}
+                    />
+                  )}
+                  {snapshot.simulation ? (
+                    <SimulationPanel
+                      snapshot={snapshot.simulation}
+                      busy={busy}
+                      onControl={(action) => run(() => service.control(action))}
+                      onTheme={(text) =>
+                        run(() => service.introduceTheme(text))
+                      }
+                    />
+                  ) : (
+                    <>
+                      <p>
+                        {snapshot.lifecycle === "Stopped"
+                          ? "停止中"
+                          : "一時停止中"}{" "}
+                        · 自動再開なし
+                      </p>
+                      <div className="empty">
+                        <span>◌</span>
+                        <h2>日常の準備をしましょう。</h2>
+                        <p>世界と人格、利用したい接続先を設定できます。</p>
+                        <p>この段階では会話は生成されません。</p>
+                      </div>
+                      <aside className="residents">
+                        {catalog?.agents.map((a) => (
+                          <article key={a.id}>
+                            <strong>{a.name}</strong>
+                            <span>未参加</span>
+                          </article>
+                        ))}
+                      </aside>
+                    </>
+                  )}
+                </section>
+              )}
+              {tab === "世界と場" && (
                 <div className="two-columns">
-                  {catalog?.connections.map((c) => (
+                  <ActionDialog title="世界を設定" busy={busy}>
+                    <WorldEditor
+                      key={world?.revision ?? 0}
+                      value={world ?? undefined}
+                      busy={busy}
+                      save={(v) => void run(() => service.saveWorld(v))}
+                    />
+                  </ActionDialog>
+                  {world && (
+                    <ActionDialog title="場所を設定" busy={busy}>
+                      <PlaceEditor
+                        key={catalog?.place?.revision ?? 0}
+                        worldId={world.id}
+                        value={catalog?.place ?? undefined}
+                        busy={busy}
+                        save={(v) => void run(() => service.savePlace(v))}
+                      />
+                    </ActionDialog>
+                  )}
+                </div>
+              )}
+              {tab === "住人" && (
+                <section>
+                  <h1>この世界の住人</h1>
+                  {!world ? (
+                    <p>最初に世界を作ってください。</p>
+                  ) : (
+                    <>
+                      <div className="two-columns">
+                        {catalog?.agents.map((a) => {
+                          const present =
+                            snapshot.memberships?.find(
+                              (m) => m.agentId === a.id,
+                            )?.present ?? false;
+                          const planned =
+                            snapshot.editingMemberships?.find(
+                              (m) => m.agentId === a.id,
+                            )?.present ?? present;
+                          return (
+                            <article
+                              className="resident-editor"
+                              key={a.id + ":" + a.revision}
+                            >
+                              {snapshot.simulation && (
+                                <div className="membership card">
+                                  <strong>
+                                    {present ? "参加中" : "未参加"}
+                                    {planned !== present &&
+                                      "（変更の適用待ち）"}
+                                  </strong>
+                                  <div>
+                                    <button
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void run(() =>
+                                          service.setMember(a.id, !planned),
+                                        )
+                                      }
+                                    >
+                                      {planned ? "場から退出" : "場へ招く"}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                              <h2>{a.name}</h2>
+                              <p>
+                                モデル：
+                                {catalog.profiles.find(
+                                  (p) => p.id === a.modelProfileId,
+                                )?.modelId ?? "未設定"}
+                              </p>
+                              <ActionDialog
+                                title={`${a.name}を設定`}
+                                busy={busy}
+                              >
+                                <AgentEditor
+                                  value={a}
+                                  worldId={world.id}
+                                  profiles={catalog.profiles}
+                                  busy={busy}
+                                  save={(v) =>
+                                    void run(() => service.saveAgent(v))
+                                  }
+                                />
+                              </ActionDialog>
+                            </article>
+                          );
+                        })}
+                      </div>
+                      <ActionDialog title="新しい住人を迎える" busy={busy}>
+                        <AgentEditor
+                          key={catalog?.agents.length ?? 0}
+                          worldId={world.id}
+                          profiles={catalog?.profiles ?? []}
+                          busy={busy}
+                          save={(v) => void run(() => service.saveAgent(v))}
+                        />
+                      </ActionDialog>
+                    </>
+                  )}
+                </section>
+              )}
+              {tab === "接続先" && (
+                <section>
+                  <h1>接続先とモデル</h1>
+                  <p>
+                    ①接続先を登録 → ②送信先を確認（必要ならAPIキーを登録）→
+                    ③モデルと料金を設定 → 箱庭の住人にモデルを選びます。
+                  </p>
+                  <div className="two-columns">
+                    {catalog?.connections.map((connection) => (
+                      <article className="card" key={connection.id}>
+                        <h2>{connection.name}</h2>
+                        <p>{connection.url}</p>
+                        <p>
+                          {connection.authMode === "bearer"
+                            ? "APIキーを使用"
+                            : "認証なし"}
+                        </p>
+                        <div className="dialog-actions">
+                          <ActionDialog
+                            title={`${connection.name}の設定`}
+                            buttonLabel="接続設定を変更"
+                            busy={busy}
+                          >
+                            <ConnectionEditor
+                              key={connection.revision}
+                              value={connection}
+                              busy={busy}
+                              save={(v) =>
+                                void run(() => service.saveConnection(v))
+                              }
+                            />
+                          </ActionDialog>
+                          <RouteConsentPanel
+                            connection={connection}
+                            service={service}
+                            busy={busy}
+                            canConfigure={
+                              !snapshot.runIntent &&
+                              ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                            }
+                          />
+                          {connection.authMode === "bearer" && (
+                            <CredentialPanel
+                              connection={connection}
+                              metadata={snapshot.credentialStates?.find(
+                                (v) => v.connectionId === connection.id,
+                              )}
+                              enabled={snapshot.credentialStorageEnabled}
+                              canConfigure={
+                                !snapshot.runIntent &&
+                                ["Stopped", "Paused"].includes(
+                                  snapshot.lifecycle,
+                                )
+                              }
+                              busy={busy}
+                              onStore={(target, secret) =>
+                                run(async () => {
+                                  await service.setCredential(target, secret);
+                                })
+                              }
+                              onDelete={(target) =>
+                                run(async () => {
+                                  await service.deleteCredential(target);
+                                })
+                              }
+                            />
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  <ActionDialog title="接続先を登録" busy={busy}>
                     <ConnectionEditor
-                      key={c.id + ":" + c.revision}
-                      value={c}
+                      key={catalog?.connections.length ?? 0}
                       busy={busy}
                       save={(v) => void run(() => service.saveConnection(v))}
                     />
-                  ))}
-                </div>
-                <details>
-                  <summary>接続先を登録する</summary>
-                  <ConnectionEditor
-                    key={catalog?.connections.length ?? 0}
-                    busy={busy}
-                    save={(v) => void run(() => service.saveConnection(v))}
-                  />
-                </details>
-                <div className="two-columns">
-                  {snapshot?.catalog.connections.map((c) => (
-                    <RouteConsentPanel
-                      key={c.id + ":" + c.revision}
-                      connection={c}
-                      service={service}
-                      busy={busy}
-                      canConfigure={
-                        !snapshot.runIntent &&
-                        ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                      }
-                    />
-                  ))}
-                </div>
-                {snapshot?.catalog.connections.map((connection) => (
-                  <CredentialPanel
-                    key={`credential:${connection.id}:${connection.revision}`}
-                    connection={connection}
-                    metadata={snapshot.credentialStates?.find(
-                      (state) => state.connectionId === connection.id,
-                    )}
-                    enabled={snapshot.credentialStorageEnabled}
-                    canConfigure={
-                      !snapshot.runIntent &&
-                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                    }
-                    busy={busy}
-                    onStore={(target, secret) =>
-                      run(async () => {
-                        await service.setCredential(target, secret);
-                      })
-                    }
-                    onDelete={(target) =>
-                      run(async () => {
-                        await service.deleteCredential(target);
-                      })
-                    }
-                  />
-                ))}
-                <h2>モデルプロファイル</h2>
-                <p>
-                  能力と確認元を記録します。未検証のモデルは利用可能にはなりません。
-                </p>
-                <div className="two-columns">
-                  {catalog?.profiles.map((p) => (
-                    <ProfileEditor
-                      key={p.id + ":" + p.revision}
-                      value={p}
-                      connections={catalog.connections}
-                      busy={busy}
-                      save={(v) => void run(() => service.saveProfile(v))}
-                    />
-                  ))}
-                </div>
-                {!!catalog?.connections.length && (
-                  <details>
-                    <summary>モデルを登録する</summary>
-                    <ProfileEditor
-                      key={catalog.profiles.length}
-                      connections={catalog.connections}
-                      busy={busy}
-                      save={(v) => void run(() => service.saveProfile(v))}
-                    />
-                  </details>
-                )}
-                {catalog?.profiles.map((profile) => (
-                  <ModelContractForm
-                    key={`${profile.id}:${profile.revision}:${snapshot?.modelContracts?.find((c) => c.id === profile.id)?.revision ?? 0}`}
-                    profile={profile}
-                    connectionRevision={
-                      catalog.connections.find(
-                        (c) => c.id === profile.connectionId,
-                      )?.revision ?? 0
-                    }
-                    setting={snapshot?.modelContracts?.find(
-                      (c) => c.id === profile.id,
-                    )}
-                    busy={busy}
-                    canConfigure={
-                      !!snapshot &&
-                      !snapshot.runIntent &&
-                      ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                    }
-                    save={(value) =>
-                      void run(() => service.saveModelContract(value))
-                    }
-                  />
-                ))}
-                {world &&
-                  catalog?.profiles.map((profile) => (
-                    <ConnectionTestPanel
-                      key={`test:${profile.id}:${profile.revision}:${snapshot?.modelContracts?.find((c) => c.id === profile.id)?.revision ?? 0}`}
-                      service={service}
-                      worldId={world.id}
-                      profile={profile}
-                      counting={
-                        snapshot.modelContracts?.find(
-                          (contract) => contract.id === profile.id,
-                        )?.spec.estimation.policy === "OpenAIExactInputTokens"
-                      }
-                      busy={busy}
-                      canConfigure={
-                        !!snapshot &&
-                        !snapshot.runIntent &&
-                        ["Stopped", "Paused"].includes(snapshot.lifecycle)
-                      }
-                      canExecute={
-                        snapshot.modelContracts?.find(
-                          (contract) => contract.id === profile.id,
-                        )?.spec.estimation.policy === "OpenAIExactInputTokens"
-                          ? !!snapshot.countedInferenceEnabled
-                          : !!snapshot.realInferenceEnabled
-                      }
-                      operationActive={!!snapshot?.connectionOperationActive}
-                    />
-                  ))}
-              </section>
-            )}
-          </>
-        )}
-      </main>
-      <footer>ローカル保存 · 利用者の明示的な開始まで推論なし</footer>
-    </div>
+                  </ActionDialog>
+                  <h2>利用するモデル</h2>
+                  {!catalog?.connections.length && (
+                    <p>
+                      最初に「接続先を登録」からAPIの接続先を用意してください。
+                    </p>
+                  )}
+                  <div className="two-columns">
+                    {catalog?.profiles.map((profile) => (
+                      <article className="card" key={profile.id}>
+                        <h3>{profile.modelId}</h3>
+                        <p>
+                          {
+                            catalog.connections.find(
+                              (v) => v.id === profile.connectionId,
+                            )?.name
+                          }
+                        </p>
+                        <div className="dialog-actions">
+                          <ActionDialog
+                            title={`${profile.modelId}の設定`}
+                            buttonLabel="モデル設定を変更"
+                            busy={busy}
+                          >
+                            <ProfileEditor
+                              key={profile.revision}
+                              value={profile}
+                              connections={catalog.connections}
+                              busy={busy}
+                              listModels={(id, revision) =>
+                                service.listConnectionModels(id, revision)
+                              }
+                              save={(v) =>
+                                void run(() => service.saveProfile(v))
+                              }
+                            />
+                          </ActionDialog>
+                          <ModelContractForm
+                            key={`${profile.revision}:${snapshot.modelContracts?.find((v) => v.id === profile.id)?.revision ?? 0}`}
+                            profile={profile}
+                            connectionRevision={
+                              catalog.connections.find(
+                                (v) => v.id === profile.connectionId,
+                              )?.revision ?? 0
+                            }
+                            setting={snapshot.modelContracts?.find(
+                              (v) => v.id === profile.id,
+                            )}
+                            busy={busy}
+                            canConfigure={
+                              !snapshot.runIntent &&
+                              ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                            }
+                            save={(value) =>
+                              void run(() => service.saveModelContract(value))
+                            }
+                          />
+                          {world && (
+                            <ConnectionTestPanel
+                              service={service}
+                              worldId={world.id}
+                              profile={profile}
+                              counting={
+                                snapshot.modelContracts?.find(
+                                  (v) => v.id === profile.id,
+                                )?.spec.estimation.policy ===
+                                "OpenAIExactInputTokens"
+                              }
+                              busy={busy}
+                              canConfigure={
+                                !snapshot.runIntent &&
+                                ["Stopped", "Paused"].includes(
+                                  snapshot.lifecycle,
+                                )
+                              }
+                              canExecute={
+                                snapshot.modelContracts?.find(
+                                  (v) => v.id === profile.id,
+                                )?.spec.estimation.policy ===
+                                "OpenAIExactInputTokens"
+                                  ? !!snapshot.countedInferenceEnabled
+                                  : !!snapshot.realInferenceEnabled
+                              }
+                              operationActive={
+                                !!snapshot.connectionOperationActive
+                              }
+                            />
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  {!!catalog?.connections.length && (
+                    <ActionDialog title="モデルを登録" busy={busy}>
+                      <ProfileEditor
+                        key={catalog.profiles.length}
+                        connections={catalog.connections}
+                        busy={busy}
+                        listModels={(id, revision) =>
+                          service.listConnectionModels(id, revision)
+                        }
+                        save={(v) => void run(() => service.saveProfile(v))}
+                      />
+                    </ActionDialog>
+                  )}
+                </section>
+              )}
+            </>
+          )}
+        </main>
+        <footer>
+          Mederium {snapshot?.appVersion ? `v${snapshot.appVersion}` : ""}
+        </footer>
+      </div>
+    </CommandFeedbackContext.Provider>
   );
 }
-function WorldEditor({
+export function WorldEditor({
   value,
   busy,
   save,
@@ -631,7 +756,7 @@ function WorldEditor({
 }) {
   return (
     <Editor
-      title="M01 · 世界"
+      title="世界の設定"
       busy={busy}
       onSave={(d) =>
         save({
@@ -640,8 +765,8 @@ function WorldEditor({
           name: text(d, "name"),
           markdown: text(d, "markdown"),
           intervalSeconds: number(d, "interval"),
-          memoryTurns: number(d, "memory"),
-          compressionPercent: number(d, "ratio"),
+          memoryTurns: value?.memoryTurns ?? 100,
+          compressionPercent: value?.compressionPercent ?? 20,
         })
       }
     >
@@ -653,12 +778,12 @@ function WorldEditor({
           maxLength={100}
         />
       </Field>
-      <Field label="WORLD.md">
+      <Field label="世界の背景">
         <textarea name="markdown" rows={10} defaultValue={value?.markdown} />
       </Field>
-      <details>
-        <summary>進行と記憶の設定</summary>
-        <Field label="ターン間隔（秒）">
+      <section className="config-group">
+        <h3>会話の進み方</h3>
+        <Field label="会話の間隔（1〜86,400秒）">
           <input
             name="interval"
             type="number"
@@ -668,30 +793,11 @@ function WorldEditor({
             defaultValue={value?.intervalSeconds ?? 180}
           />
         </Field>
-        <Field label="最大記憶ターン数">
-          <input
-            name="memory"
-            type="number"
-            min="1"
-            required
-            defaultValue={value?.memoryTurns ?? 100}
-          />
-        </Field>
-        <Field label="記憶圧縮割合（%）">
-          <input
-            name="ratio"
-            type="number"
-            min="1"
-            max="100"
-            required
-            defaultValue={value?.compressionPercent ?? 20}
-          />
-        </Field>
-      </details>
+      </section>
     </Editor>
   );
 }
-function PlaceEditor({
+export function PlaceEditor({
   value,
   worldId,
   busy,
@@ -704,7 +810,7 @@ function PlaceEditor({
 }) {
   return (
     <Editor
-      title="M02 · 場"
+      title="場所の設定"
       busy={busy}
       onSave={(d) =>
         save({
@@ -724,13 +830,13 @@ function PlaceEditor({
           defaultValue={value?.name}
         />
       </Field>
-      <Field label="PLACE.md">
+      <Field label="場所の説明">
         <textarea name="markdown" rows={10} defaultValue={value?.markdown} />
       </Field>
     </Editor>
   );
 }
-function AgentEditor({
+export function AgentEditor({
   value,
   worldId,
   profiles,
@@ -766,7 +872,7 @@ function AgentEditor({
           defaultValue={value?.name}
         />
       </Field>
-      <Field label="SOUL.md">
+      <Field label="人格・性格">
         <textarea name="markdown" rows={8} defaultValue={value?.markdown} />
       </Field>
       <Field label="利用モデル">
@@ -774,7 +880,7 @@ function AgentEditor({
           <option value="">未設定</option>
           {profiles.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.modelId}（{p.verification}）
+              {p.modelId}
             </option>
           ))}
         </select>
@@ -782,7 +888,7 @@ function AgentEditor({
     </Editor>
   );
 }
-function ConnectionEditor({
+export function ConnectionEditor({
   value,
   busy,
   save,
@@ -840,82 +946,24 @@ function ProfileEditor({
   connections,
   busy,
   save,
+  listModels,
 }: {
   value?: Profile;
   connections: Connection[];
   busy: boolean;
-  save: (v: Profile) => void;
+  save: (value: Profile) => void;
+  listModels: (
+    id: string,
+    revision: number,
+  ) => Promise<import("./application.js").DiscoveredModel[]>;
 }) {
   return (
-    <Editor
-      title={value?.modelId ?? "新しいモデル"}
+    <ModelRegistration
+      value={value}
+      connections={connections}
       busy={busy}
-      onSave={(d) =>
-        save({
-          id: value?.id ?? "",
-          revision: value?.revision ?? 0,
-          connectionId: text(d, "connection"),
-          modelId: text(d, "model"),
-          contextLimit: number(d, "context"),
-          maxOutput: number(d, "output"),
-          billingClass: text(d, "billing"),
-          verification: "Manual",
-          source: text(d, "source"),
-          confirmedAt: new Date().toISOString(),
-        })
-      }
-    >
-      <Field label="接続先">
-        <select
-          name="connection"
-          defaultValue={value?.connectionId ?? connections[0]?.id}
-          disabled={!!value}
-        >
-          {connections.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        {value && (
-          <input type="hidden" name="connection" value={value.connectionId} />
-        )}
-      </Field>
-      <Field label="モデル ID">
-        <input name="model" required defaultValue={value?.modelId} />
-      </Field>
-      <Field label="課金特性">
-        <select name="billing" defaultValue={value?.billingClass ?? "Unknown"}>
-          <option value="Unknown">料金不明</option>
-          <option value="Paid">有料（料金契約の確認が必要）</option>
-          <option value="VerifiedNoCharge">自己管理・無課金を確認済み</option>
-        </select>
-      </Field>
-      <details open={!value}>
-        <summary>能力と確認元</summary>
-        <Field label="コンテキスト上限（token）">
-          <input
-            name="context"
-            type="number"
-            required
-            min="1"
-            defaultValue={value?.contextLimit}
-          />
-        </Field>
-        <Field label="最大出力（token）">
-          <input
-            name="output"
-            type="number"
-            required
-            min="1"
-            defaultValue={value?.maxOutput}
-          />
-        </Field>
-        <Field label="確認元・無課金の根拠">
-          <textarea name="source" required defaultValue={value?.source} />
-        </Field>
-        <p>手動設定。実 LLM の互換性は未検証です。</p>
-      </details>
-    </Editor>
+      save={save}
+      listModels={listModels}
+    />
   );
 }

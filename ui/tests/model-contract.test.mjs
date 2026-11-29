@@ -13,6 +13,45 @@ const profile = {
   source: "manual",
   confirmedAt: "2026-11-28T00:00:00Z",
 };
+test("unknown or mismatching billing classifications explain the required model edit before save", () => {
+  for (const billingClass of ["Unknown", "Paid"]) {
+    const evidence = {
+      source: "fictional self-managed server",
+      confirmedAtMs: 0,
+      expiresAtMs: 86400000,
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(ModelContractForm, {
+        profile: { ...profile, billingClass },
+        connectionRevision: 2,
+        busy: false,
+        canConfigure: true,
+        save: () => {},
+        setting: {
+          id: "profile",
+          profileRevision: 3,
+          connectionRevision: 2,
+          revision: 1,
+          spec: {
+            adapter: "CompatibleChatCompletions",
+            outputParameter: "max_tokens",
+            capabilities: evidence,
+            estimation: {
+              policy: "UnverifiedUtf8Bytes",
+              bytesPerToken: 4,
+              fixedOverheadTokens: 128,
+              safetyMarginTokens: 256,
+              evidence,
+            },
+            pricing: { kind: "VerifiedNoCharge", evidence },
+          },
+        },
+      }),
+    );
+    assert.match(html, /モデル設定.*課金特性/);
+    assert.match(html, /<button[^>]*type="submit"[^>]*disabled=""/);
+  }
+});
 test("model contract requires explicit pricing and shows the unverified token bound", () => {
   const html = renderToStaticMarkup(
     React.createElement(ModelContractForm, {
@@ -24,8 +63,12 @@ test("model contract requires explicit pricing and shows the unverified token bo
     }),
   );
   assert.match(html, /料金未確認/);
-  assert.match(html, /上限保証ではありません/);
+  assert.match(html, /上限保証が未確認/);
   assert.match(html, /name="source"/);
+  assert.doesNotMatch(
+    html,
+    /name="bytesPerToken"|name="overhead"|name="margin"/,
+  );
   assert.match(html, /name="expires"/);
   assert.match(html, /disabled=""/);
   assert.doesNotMatch(html, /type="password"/);

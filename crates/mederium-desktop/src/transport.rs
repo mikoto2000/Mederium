@@ -92,6 +92,7 @@ pub enum ModelEndpoint {
     ChatCompletions,
     Responses,
     ResponseInputTokens,
+    Models,
 }
 impl ModelEndpoint {
     fn suffix(self) -> &'static str {
@@ -99,13 +100,14 @@ impl ModelEndpoint {
             Self::ChatCompletions => "chat/completions",
             Self::Responses => "responses",
             Self::ResponseInputTokens => "responses/input_tokens",
+            Self::Models => "models",
         }
     }
     fn parse_generation(self, body: &[u8]) -> ParsedResponse {
         match self {
             Self::ChatCompletions => parse_chat_response(body),
             Self::Responses => parse_responses_response(body),
-            Self::ResponseInputTokens => ParsedResponse {
+            Self::ResponseInputTokens | Self::Models => ParsedResponse {
                 result: Err(ResultFailure::Unsupported),
                 usage: UsageEvidence::Missing,
                 unsupported_billing: true,
@@ -126,6 +128,17 @@ struct RedactedUsage {
     billing_rejection: crate::response_contract::BillingRejection,
 }
 impl TransportResponse {
+    pub(crate) fn into_models(
+        self,
+    ) -> Result<Vec<crate::model_catalog::DiscoveredModel>, mederium_domain::Error> {
+        if self.endpoint != ModelEndpoint::Models
+            || self.redacted_usage.is_some()
+            || !(200..300).contains(&self.status)
+        {
+            return Err(mederium_domain::Error::GateClosed);
+        }
+        crate::model_catalog::parse(&self.body)
+    }
     /// One native contract for valid output, HTTP failures and secret echoes.
     /// Verified numeric usage survives output rejection; no echoed text does.
     pub fn into_contract(self) -> ParsedResponse {
@@ -322,6 +335,16 @@ impl PinnedTransport {
             // only after headers arrive, under the separate total deadline.
             .resolve_to_addrs(host, route.addresses()))
     }
+    pub(crate) async fn get_models<P: DispatchPermit>(
+        self,
+        cancel: &mut watch::Receiver<bool>,
+        permit: &P,
+    ) -> Result<TransportResponse, TransportError> {
+        if self.model_endpoint != ModelEndpoint::Models {
+            return Err(DispatchTrace::default().error(TransportFailure::InvalidConfiguration));
+        }
+        self.post_chat(&[], cancel, permit).await
+    }
     /// Failure codes are sanitized diagnostics, never proof of no charge.
     /// After durable send intent, unresolved quantities must retain their hold.
     pub async fn post_chat<P: DispatchPermit>(
@@ -370,11 +393,17 @@ impl PinnedTransport {
         {
             return Err(TransportFailure::InputCredentialEcho);
         }
-        let mut request = self
-            .client
-            .post(self.endpoint.clone())
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body.to_vec());
+        let mut request = if self.model_endpoint == ModelEndpoint::Models {
+            if !body.is_empty() {
+                return Err(TransportFailure::InvalidConfiguration);
+            }
+            self.client.get(self.endpoint.clone())
+        } else {
+            self.client
+                .post(self.endpoint.clone())
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body.to_vec())
+        };
         if let Some(credential) = &self.credential {
             let header = credential
                 .authorization(&self.route, self.consent_revision)
@@ -552,6 +581,7 @@ mod tests {
             max_body: 2048,
         };
         for (endpoint, suffix) in [
+            (ModelEndpoint::Models, "models"),
             (ModelEndpoint::ChatCompletions, "chat/completions"),
             (ModelEndpoint::Responses, "responses"),
             (ModelEndpoint::ResponseInputTokens, "responses/input_tokens"),
@@ -567,6 +597,55 @@ mod tests {
 
     fn dummy_authenticated(address: SocketAddr) -> PinnedTransport {
         dummy_authenticated_at(address, ModelEndpoint::ChatCompletions)
+    }
+
+    #[tokio::test]
+    async fn models_get_sends_no_body_and_never_follows_redirects_or_publishes_secret_echo() {
+        for (status, body) in [
+            (
+                200,
+                r#"{"data":[{"id":"fixture","max_model_len":8192,"max_output_tokens":1024}]}"#,
+            ),
+            (200, r#"{"data":[{"id":"\u0044UMMY-AUTH-KEY"}]}"#),
+            (302, r#"{"data":[{"id":"redirected"}]}"#),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut block = [0; 1024];
+                while !request.windows(4).any(|part| part == b"\r\n\r\n") {
+                    let n = socket.read(&mut block).await.unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&block[..n]);
+                }
+                let text = String::from_utf8(request).unwrap();
+                assert!(text.starts_with("GET /v1/models HTTP/1.1\r\n"));
+                assert!(text.ends_with("\r\n\r\n"));
+                assert!(!text
+                    .to_lowercase()
+                    .contains("content-type: application/json"));
+                socket.write_all(format!("HTTP/1.1 {status} OK\r\nLocation: http://127.0.0.1:{}/forbidden\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",address.port(),body.len()).as_bytes()).await.unwrap();
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(100), listener.accept())
+                        .await
+                        .is_err()
+                );
+            });
+            let (_sender, mut cancel) = watch::channel(false);
+            let response = dummy_authenticated_at(address, ModelEndpoint::Models)
+                .get_models(&mut cancel, &CurrentPermit)
+                .await;
+            if status == 200 && !body.contains("KEY") {
+                let models = response.unwrap().into_models().unwrap();
+                assert_eq!(models[0].id, "fixture");
+                assert_eq!(models[0].context_limit, Some(8192));
+            } else {
+                assert!(response.is_err() || response.unwrap().into_models().is_err());
+            }
+            server.await.unwrap();
+        }
     }
     fn dummy_authenticated_at(address: SocketAddr, endpoint: ModelEndpoint) -> PinnedTransport {
         let route = RouteSnapshot::new(

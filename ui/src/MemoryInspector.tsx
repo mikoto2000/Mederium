@@ -201,8 +201,9 @@ export function MemoryInspector({ service }: { service: InspectorService }) {
               .filter((job) => job.id === detail.selectedJobId)
               .map((job) => (
                 <p key={job.id}>
-                  世代 {job.generation} / 生成段階 {job.startedSteps} /{" "}
-                  {job.failure ?? job.status}
+                  世代 {job.generation} / 生成段階 {job.startedSteps} /
+                  システム上限：生成 {job.maxSteps}・深さ {job.maxDepth}・計測{" "}
+                  {job.maxMeasurements} / {job.failure ?? job.status}
                 </p>
               ))}
             <button

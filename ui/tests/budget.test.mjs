@@ -50,7 +50,7 @@ test("shared timezone editor shows native transition plans and respects stopped 
       onTimezone: () => {},
     }),
   );
-  assert.match(html, /共通タイムゾーンの変更/);
+  assert.match(html, /共通タイムゾーンを変更/);
   assert.match(html, /次の境界/);
   assert.match(html, /切替予定/);
   assert.match(html, /Asia\/Tokyo/);
@@ -160,9 +160,9 @@ test("budget display preserves native negative and exact values and distinguishe
   assert.match(html, /9223372036\.854775807/);
   assert.match(html, /-5/);
   assert.match(html, /旧口座/);
-  assert.match(html, /Unknown/);
-  assert.match(html, /未吸収債務/);
-  assert.match(html, /新しい口座/);
+  assert.match(html, /未確定/);
+  assert.match(html, /未精算の超過利用/);
+  assert.match(html, /別の予算枠/);
   assert.ok(!html.includes("<script>住人"));
   assert.ok(!html.includes('type="number"'));
 });

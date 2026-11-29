@@ -1,0 +1,97 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import type { ReactNode } from "react";
+export const CommandFeedbackContext = createContext({
+  version: 0,
+  error: "",
+  notice: "",
+  busy: false,
+});
+export function ActionDialog({
+  title,
+  buttonLabel,
+  children,
+  busy = false,
+  disabled = false,
+  onClosed,
+}: {
+  title: string;
+  buttonLabel?: string;
+  children: ReactNode;
+  busy?: boolean;
+  disabled?: boolean;
+  onClosed?: () => void;
+}) {
+  const id = useId();
+  const modal = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const feedback = useContext(CommandFeedbackContext);
+  const [openedAt, setOpenedAt] = useState(feedback.version);
+  const locked = busy || feedback.busy;
+  useEffect(() => {
+    if (
+      modal.current?.open &&
+      feedback.version > openedAt &&
+      feedback.notice &&
+      !locked
+    )
+      modal.current.close();
+  }, [feedback.version, feedback.notice, openedAt, locked]);
+  return (
+    <>
+      <button
+        type="button"
+        ref={opener}
+        aria-haspopup="dialog"
+        aria-controls={id}
+        disabled={disabled || locked}
+        onClick={() => {
+          setOpenedAt(feedback.version);
+          modal.current?.showModal();
+        }}
+      >
+        {buttonLabel ?? title}
+      </button>
+      <dialog
+        id={id}
+        ref={modal}
+        className="action-dialog"
+        aria-labelledby={`${id}-title`}
+        onCancel={(event) => {
+          if (locked) event.preventDefault();
+        }}
+        onClose={() => {
+          onClosed?.();
+          opener.current?.focus();
+        }}
+      >
+        <div className="dialog-heading">
+          <h2 id={`${id}-title`}>{title}</h2>
+          <button
+            type="button"
+            aria-label={`${title}を閉じる`}
+            disabled={locked}
+            onClick={() => modal.current?.close()}
+          >
+            閉じる
+          </button>
+        </div>
+        {feedback.version > openedAt && feedback.error && (
+          <p className="error" role="alert">
+            {feedback.error}
+          </p>
+        )}
+        {feedback.version > openedAt && feedback.notice && (
+          <p role="status">{feedback.notice}</p>
+        )}
+        {children}
+      </dialog>
+    </>
+  );
+}

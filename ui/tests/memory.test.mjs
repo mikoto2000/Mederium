@@ -4,7 +4,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryPanel } from "../../.test-build/MemoryPanel.js";
 
-test("normal memory operations render metadata and fixed causes without private bodies", () => {
+test("normal memory faults show only a useful notice, never engine counters or controls", () => {
   const html = renderToStaticMarkup(
     React.createElement(MemoryPanel, {
       agents: [{ id: "a", name: "ルナ" }],
@@ -16,6 +16,7 @@ test("normal memory operations render metadata and fixed causes without private 
           compactedThrough: 20,
           jobId: "job",
           status: "BudgetWaiting",
+          kind: "Budget",
           startedSteps: 3,
           failure: "MemoryInputCountUnavailable",
           summary: "PRIVATE-MEMORY-SENTINEL",
@@ -25,9 +26,23 @@ test("normal memory operations render metadata and fixed causes without private 
     }),
   );
   assert.match(html, /ルナ/);
-  assert.match(html, /80/);
-  assert.match(html, /入力計数/);
+  assert.doesNotMatch(
+    html,
+    /運用情報|未圧縮|整理済み範囲|生成段階|<select|80|入力計数/,
+  );
+  assert.match(html, /これまでの記憶は保存/);
   assert.doesNotMatch(html, /PRIVATE-/);
+});
+test("healthy memory is invisible in the normal application", () => {
+  for (const status of ["Ready", "Preparing", "Running"]) {
+    const html = renderToStaticMarkup(
+      React.createElement(MemoryPanel, {
+        agents: [],
+        records: [],
+      }),
+    );
+    assert.equal(html, "");
+  }
 });
 test("an unrecognized failure is not reflected into normal UI", () => {
   const html = renderToStaticMarkup(
@@ -48,7 +63,7 @@ test("an unrecognized failure is not reflected into normal UI", () => {
     }),
   );
   assert.doesNotMatch(html, /PRIVATE-/);
-  assert.match(html, /復旧/);
+  assert.match(html, /利用状況を確認/);
 });
 
 test("finite recovery dialog separates old Unknown from new exact bounds and needs confirmation", async () => {
@@ -62,7 +77,7 @@ test("finite recovery dialog separates old Unknown from new exact bounds and nee
         agentId: "a",
         action: "Continue",
         generation: 1,
-        maxSteps: 1,
+        maxRequests: 8,
         maxDepth: 16,
         maxMeasurements: 1024,
         maxAuxiliaryRequests: 1025,
@@ -94,8 +109,12 @@ test("finite recovery dialog separates old Unknown from new exact bounds and nee
   assert.match(html, /0\.002 USD/);
   assert.match(html, /9007199\.254740993 USD/);
   assert.match(html, /Unknown/);
-  assert.match(html, /4096 tokens/);
+  assert.match(html, /4096 トークン/);
   assert.match(html, /type="checkbox"/);
   assert.match(html, /disabled=""/);
+  assert.doesNotMatch(
+    html,
+    /深さ|計測の上限|生成の上限|中間要約|経験ターン|世代|old \/ account/,
+  );
   assert.doesNotMatch(html, /PRIVATE-/);
 });

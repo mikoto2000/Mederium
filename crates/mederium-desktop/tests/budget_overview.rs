@@ -70,7 +70,7 @@ async fn overview_distinguishes_current_holds_old_unknown_debt_and_negative_bala
         .as_array()
         .unwrap()
         .iter()
-        .all(|account| account.get("energy").is_none()));
+        .all(|account| account["energy"].as_u64().is_some_and(|value| value <= 100)));
     assert_eq!(before.effective_daily.as_deref(), Some("0.00000001"));
     assert_eq!(before.effective_monthly.as_deref(), Some("0.0000001"));
     let a = before

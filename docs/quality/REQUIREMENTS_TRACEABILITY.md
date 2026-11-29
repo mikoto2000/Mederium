@@ -91,3 +91,13 @@ H-02はR08/R13/AC13、C17とPHASE_0_PLANの専用有料probeゲートに対応�
 | R15、AC39、IMP-005/006 | 独立DEVのread-only記憶検査、通常版除外 | readonly DB / registry / separate bundles / Debug+Release build matrix |
 
 AC44の全JSONL/trace・3OS・実LLM品質をこの限定実装の合格へ含めない。[制限](../verification/phase-4/LIMITATIONS.md)と[安全性レビュー](../verification/phase-4/SECURITY_REVIEW.md)。
+
+## 後続の通常版UI改善
+
+| 要件 | 受け入れ条件 | 実装/検証の対応 |
+|---|---|---|
+| R06/R14/R15/R21 | AC45 | memory/playerの投影/上限入力拒否、memory recovery既存回帰、[通常記憶UIテスト](../../ui/tests/memory.test.mjs)、独立DEVのreadonly/現在世代上限検査 |
+| R08/R16/NFR02 | AC46 | モデル登録/metadata/許可経路GET、通常Startのlocalhost陽性/同IDreceipt、[画面境界テスト](../../ui/tests/player-ui.test.mjs)、[モデル入力検証](../../ui/tests/model-registration.test.mjs)、GUI |
+| R14/R16 | AC47 | native予算からの元気、AgentViewの処理段階非公開、EnergyBadge/管理/観察テスト |
+
+採否は[全47画面レビュー](../ui/PLAYER_UI_REVIEW.md)、[実行記録](../verification/playable-ui/RUN_RESULTS.md)、[PR #13](https://github.com/mikoto2000/Mederium/pull/13)。元気の旧未決/非表示は最新の公開指示で置換し、記憶本文や気分の公開には広げない。

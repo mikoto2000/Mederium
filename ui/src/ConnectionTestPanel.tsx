@@ -1,3 +1,4 @@
+import { ActionDialog } from "./ActionDialog.js";
 import { useState } from "react";
 import type {
   ApplicationService,
@@ -67,7 +68,9 @@ export function ConnectionTestReviewForm({
       </p>
       <p>承認期限：{new Date(review.expiresAtMs).toISOString()}</p>
       {!canExecute && (
-        <p>安全ゲートの確認中のため、実接続はまだ実行できません。</p>
+        <p>
+          この環境では接続確認を実行できません。デスクトップ版の起動と接続先の準備を確認してください。
+        </p>
       )}
       <fieldset disabled={busy || !canExecute}>
         <label>
@@ -149,11 +152,14 @@ export function ConnectionTestPanel({
     }
   }
   return (
-    <details className="editor">
-      <summary>{profile.modelId}：接続確認</summary>
+    <ActionDialog
+      title={`${profile.modelId}：接続確認`}
+      busy={busy || working}
+      disabled={!canConfigure}
+    >
       {counting && !canExecute && (
         <p role="status">
-          公式入力計数の製品経路は実API検証待ちです。設定の登録だけでは計数・生成を開始できません。
+          この環境では入力の長さの確認と接続確認を実行できません。デスクトップ版の起動と接続先の準備を確認してください。
         </p>
       )}
       <p>
@@ -223,9 +229,8 @@ export function ConnectionTestPanel({
                 : "接続確認は完了しませんでした。利用記録と保留を確認してください。"}
           </p>
           {receipt.response && <blockquote>{receipt.response}</blockquote>}
-          {receipt.code && <p>状態：{receipt.code}</p>}
         </div>
       )}
-    </details>
+    </ActionDialog>
   );
 }

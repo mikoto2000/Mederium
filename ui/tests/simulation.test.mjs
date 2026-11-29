@@ -3,23 +3,6 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SimulationPanel } from "../../.test-build/SimulationPanel.js";
-import { InferenceModeForm } from "../../.test-build/SimulationPanel.js";
-
-test("mode selector names actual transmission and closes native choice before readiness", () => {
-  const html = renderToStaticMarkup(
-    React.createElement(InferenceModeForm, {
-      setting: { mode: "Mock", revision: 4 },
-      busy: false,
-      canConfigure: true,
-      nativeReady: false,
-      onSave: async () => true,
-    }),
-  );
-  assert.match(html, /実行モード/);
-  assert.match(html, /保存しても開始/);
-  assert.match(html, /<option value="Native" disabled="">/);
-  assert.match(html, /固定モック/);
-});
 
 test("native observation exposes public participants and transmission, keeping budget details in management", () => {
   const html = renderToStaticMarkup(
@@ -55,9 +38,9 @@ test("native observation exposes public participants and transmission, keeping b
       onTheme: async () => true,
     }),
   );
-  assert.match(html, /実 LLM/);
   assert.match(html, /入力サイズ/);
-  assert.doesNotMatch(html, /9007199\.254740993|元気|<meter/);
+  assert.match(html, /入力サイズ/);
+  assert.doesNotMatch(html, /9007199\.254740993/);
   assert.doesNotMatch(html, /0\.000000001/);
   assert.doesNotMatch(html, /モック|外部への推論送信は行いません/);
 });
@@ -100,14 +83,15 @@ test("observation identifies mock responses, finite requests, silence and closed
       onTheme: async () => true,
     }),
   );
-  assert.match(html, /モック/);
-  assert.match(html, /本物のAI/);
-  assert.doesNotMatch(html, /残り98リクエスト|元気|<meter/);
+  assert.doesNotMatch(html, /モック/);
+  assert.doesNotMatch(html, /本物のAI/);
+  assert.doesNotMatch(html, /残り98リクエスト/);
   assert.doesNotMatch(html, /不明1リクエスト/);
   assert.match(html, /沈黙/);
-  assert.match(html, /<button[^>]*disabled=""[^>]*>開始<\/button>/);
-  assert.match(html, /1ターン進める（モック）/);
-  assert.match(html, /次の実ターンで公開/);
+  assert.match(html, /<meter[^>]+aria-label="Aliceの元気"/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>[\s\S]*?再開<\/button>/);
+  assert.doesNotMatch(html, /1ターン進める|安全性の確認中/);
+  assert.match(html, /次の会話で公開/);
   assert.match(html, /aria-label="話題の種を届ける"/);
   assert.match(html, /<dialog(?=[^>]*aria-labelledby="theme-title")[^>]*>/);
   assert.doesNotMatch(html, /simulation-sidebar/);

@@ -1,0 +1,316 @@
+import { useEffect, useId, useRef, useState } from "react";
+import type { Connection, Profile, DiscoveredModel } from "./application.js";
+const MAX = 4294967295;
+export function profileProblem(
+  value: Pick<Profile, "modelId" | "contextLimit" | "maxOutput" | "source">,
+) {
+  const bytes = (text: string) => new TextEncoder().encode(text).length;
+  if (!value.modelId.trim() || bytes(value.modelId) > 200)
+    return {
+      field: "model",
+      message: "モデルIDは必須です。200バイト以内で入力してください。",
+    };
+  if (
+    !Number.isInteger(value.contextLimit) ||
+    value.contextLimit < 2 ||
+    value.contextLimit > MAX
+  )
+    return {
+      field: "context",
+      message:
+        "コンテキスト上限は2〜4,294,967,295 tokenの整数で入力してください。",
+    };
+  if (
+    !Number.isInteger(value.maxOutput) ||
+    value.maxOutput < 1 ||
+    value.maxOutput >= value.contextLimit
+  )
+    return {
+      field: "output",
+      message: `最大出力は1〜${(value.contextLimit - 1).toLocaleString("ja-JP")} tokenにしてください。コンテキストには入力文と出力の両方が入ります。`,
+    };
+  if (bytes(value.source) > 1000)
+    return {
+      field: "source",
+      message:
+        "メモ・参照元は1,000バイト以内にしてください。空欄でも保存できます。",
+    };
+  return null;
+}
+export function ModelRegistration({
+  value,
+  connections,
+  busy,
+  listModels,
+  save,
+}: {
+  value?: Profile;
+  connections: Connection[];
+  busy: boolean;
+  listModels: (id: string, revision: number) => Promise<DiscoveredModel[]>;
+  save: (value: Profile) => void;
+}) {
+  const helpId = useId();
+  const [connectionId, setConnectionId] = useState(
+    value?.connectionId ?? connections[0]?.id ?? "",
+  );
+  const [model, setModel] = useState(value?.modelId ?? "");
+  const [context, setContext] = useState(value?.contextLimit?.toString() ?? "");
+  const [output, setOutput] = useState(value?.maxOutput?.toString() ?? "");
+  const [models, setModels] = useState<DiscoveredModel[]>([]);
+  const [manual, setManual] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState("");
+  const [problem, setProblem] =
+    useState<ReturnType<typeof profileProblem>>(null);
+  const version = useRef(0);
+  useEffect(
+    () => () => {
+      version.current++;
+    },
+    [],
+  );
+  async function discover() {
+    const connection = connections.find((c) => c.id === connectionId);
+    if (!connection || loading || busy) return;
+    const current = ++version.current;
+    setLoading(true);
+    setFetchError("");
+    try {
+      const found = await listModels(connection.id, connection.revision);
+      if (current !== version.current) return;
+      setModels(found);
+      setManual(
+        found.length === 0 ||
+          (!!model && !found.some((item) => item.id === model)),
+      );
+      if (found.length === 0)
+        setFetchError(
+          "この接続先にはモデル一覧がありません。モデルIDを手入力できます。",
+        );
+    } catch {
+      if (current === version.current)
+        setFetchError(
+          "一覧を取得できませんでした。接続先の確認・APIキーを確認するか、モデルIDを手入力してください。",
+        );
+    } finally {
+      if (current === version.current) setLoading(false);
+    }
+  }
+  const selected = models.find((item) => item.id === model);
+  const outputMax =
+    Number(context) > 1 ? Math.min(Number(context) - 1, MAX) : null;
+  const fieldError = (field: string) =>
+    problem?.field === field ? (
+      <p id={`${helpId}-${field}`} role="alert" className="error">
+        {problem.message}
+      </p>
+    ) : null;
+  return (
+    <form
+      className="card model-registration"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (busy || loading) return;
+        const data = new FormData(event.currentTarget);
+        const next: Profile = {
+          id: value?.id ?? "",
+          revision: value?.revision ?? 0,
+          connectionId,
+          modelId: model.trim(),
+          contextLimit: Number(context),
+          maxOutput: Number(output),
+          billingClass: String(data.get("billing") ?? "Unknown"),
+          verification: "Manual",
+          source: String(data.get("source") ?? ""),
+          confirmedAt: new Date().toISOString(),
+        };
+        const failure = !connectionId
+          ? { field: "connection", message: "最初に接続先を登録してください。" }
+          : profileProblem(next);
+        setProblem(failure);
+        if (failure) {
+          (
+            event.currentTarget.elements.namedItem(
+              failure.field,
+            ) as HTMLElement | null
+          )?.focus();
+          return;
+        }
+        save(next);
+      }}
+    >
+      <h2>{value ? `${value.modelId} の設定` : "モデルを登録"}</h2>
+      <fieldset disabled={busy || loading}>
+        <label className="field">
+          接続先
+          <select
+            name="connection"
+            value={connectionId}
+            disabled={!!value || connections.length === 0}
+            onChange={(event) => {
+              version.current++;
+              setConnectionId(event.currentTarget.value);
+              setModels([]);
+              setManual(true);
+              setModel("");
+              setContext("");
+              setOutput("");
+              setFetchError("");
+              setProblem(null);
+              setLoading(false);
+            }}
+          >
+            <option value="" disabled>
+              接続先を選択
+            </option>
+            {connections.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {fieldError("connection")}
+        <button
+          type="button"
+          disabled={!connectionId || busy || loading}
+          onClick={() => void discover()}
+        >
+          {loading ? "モデル一覧を取得中…" : "接続先からモデル一覧を取得"}
+        </button>
+        <p className="hint">
+          接続先の /models
+          を取得します。人格や会話は送信せず、生成も行いません。
+        </p>
+        {fetchError && <p role="status">{fetchError}</p>}
+        {models.length > 0 && (
+          <label className="field">
+            モデルIDを選ぶ
+            <select
+              value={manual ? "manual" : model ? `model:${model}` : ""}
+              onChange={(event) => {
+                if (event.currentTarget.value === "manual") {
+                  setManual(true);
+                  return;
+                }
+                const choice = models.find(
+                  (item) => `model:${item.id}` === event.currentTarget.value,
+                );
+                if (!choice) return;
+                setManual(false);
+                setModel(choice.id);
+                setContext(choice.contextLimit?.toString() ?? "");
+                setOutput(choice.maxOutput?.toString() ?? "");
+                setProblem(null);
+              }}
+            >
+              <option value="" disabled>
+                モデルを選択
+              </option>
+              {models.map((item) => (
+                <option key={item.id} value={`model:${item.id}`}>
+                  {item.id}
+                </option>
+              ))}
+              <option value="manual">モデルIDを手入力する</option>
+            </select>
+          </label>
+        )}
+        {manual && (
+          <label className="field">
+            モデルID（必須・200バイト以内）
+            <input
+              name="model"
+              value={model}
+              onChange={(event) => setModel(event.currentTarget.value)}
+              aria-describedby={`${helpId}-model`}
+              maxLength={200}
+              aria-invalid={problem?.field === "model"}
+            />
+          </label>
+        )}
+        {fieldError("model")}
+        <div className="model-limits">
+          <div>
+            <label className="field">
+              コンテキスト上限（2〜4,294,967,295 token）
+              <input
+                name="context"
+                type="text"
+                inputMode="numeric"
+                min="2"
+                max={MAX}
+                value={context}
+                onChange={(event) => setContext(event.currentTarget.value)}
+                aria-invalid={problem?.field === "context"}
+                aria-describedby={`${helpId}-context`}
+              />
+            </label>
+            {fieldError("context")}
+          </div>
+          <div>
+            <label className="field">
+              最大出力（1〜
+              {outputMax?.toLocaleString("ja-JP") ?? "コンテキスト上限−1"}{" "}
+              token）
+              <input
+                name="output"
+                type="text"
+                inputMode="numeric"
+                min="1"
+                max={outputMax ?? MAX}
+                value={output}
+                onChange={(event) => setOutput(event.currentTarget.value)}
+                aria-invalid={problem?.field === "output"}
+                aria-describedby={`${helpId} ${helpId}-output`}
+              />
+            </label>
+            {fieldError("output")}
+          </div>
+        </div>
+        <p id={helpId} className="hint">
+          モデルの仕様内で設定してください。入力文と出力は同じコンテキストを使います。大きな出力上限は予約予算も増やします。
+        </p>
+        {selected && (
+          <p className="hint">
+            接続先が返した上限：コンテキスト{" "}
+            {selected.contextLimit?.toLocaleString("ja-JP") ?? "取得できません"}{" "}
+            / 出力{" "}
+            {selected.maxOutput?.toLocaleString("ja-JP") ?? "取得できません"}
+            。取得できない値は手入力してください。
+          </p>
+        )}
+        <label className="field">
+          課金特性
+          <select
+            name="billing"
+            defaultValue={value?.billingClass ?? "Unknown"}
+          >
+            <option value="Unknown">料金不明</option>
+            <option value="Paid">有料</option>
+            <option value="VerifiedNoCharge">自己管理・無課金を確認済み</option>
+          </select>
+        </label>
+        <label className="field">
+          メモ・参照元（任意・1,000バイト以内）
+          <textarea
+            name="source"
+            rows={2}
+            defaultValue={value?.source ?? ""}
+            aria-describedby={`${helpId}-source`}
+            maxLength={1000}
+          />
+        </label>
+        <p className="hint">
+          登録後に料金・能力と予算を設定してください。モデル登録だけでは会話を開始しません。
+        </p>
+        {fieldError("source")}
+        <button className="primary" disabled={!connectionId || busy || loading}>
+          {value ? "変更を保存" : "モデルを登録する"}
+        </button>
+      </fieldset>
+    </form>
+  );
+}

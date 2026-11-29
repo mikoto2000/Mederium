@@ -171,9 +171,17 @@ for issue in ["M-11", "M-12", "M-13", "M-14"]:
     check(f"| {issue} | Accepted:" in read("docs/quality/reviews/2026-11-28-third-review.md"),
           f"missing third review issue {issue}")
 
+# Latest player UI decisions are explicit amendments to the retained source package.
+for key in ["R21", "AC45", "AC46", "AC47"]:
+    target = "docs/product/REQUIREMENTS.md" if key == "R21" else "docs/quality/ACCEPTANCE_CRITERIA.md"
+    check(f"| {key} |" in read(target), f"missing player UI contract {key}")
+check("IMP-027" in read("docs/product/IMPROVEMENT_BACKLOG.md"), "missing player UI backlog")
+review = read("docs/ui/PLAYER_UI_REVIEW.md")
+check("5つの判断" in review and "DEV-memory" in review and "未実装" in review, "missing player UI review scope")
+
 if ERRORS:
     print("FAIL\n" + "\n".join(ERRORS))
     sys.exit(1)
 print(f"PASS: {len(files)} Markdown files; existing + revised requirement/acceptance contracts; "
       "25 normal + 2 DEV states/26 historical PNGs; Q01-Q52; 12 probe plans/results; 6 future investigations; "
-      "23 review findings; C16-C46; R14-R20/AC39-AC44; links/tables/fences/copy/product boundaries.")
+      "23 review findings; C16-C46; R14-R21/AC39-AC47; player UI review; links/tables/fences/copy/product boundaries.")

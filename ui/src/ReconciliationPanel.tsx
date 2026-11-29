@@ -1,3 +1,4 @@
+import { ActionDialog } from "./ActionDialog.js";
 import { useState } from "react";
 import type {
   AccountingExecution,
@@ -15,7 +16,7 @@ const purposes: Record<string, string> = {
   Utterance: "発話生成",
   Summary: "記憶の要約",
   ConnectionTest: "接続確認",
-  InputTokenCount: "入力計数（生成と別のHTTP）",
+  InputTokenCount: "入力の長さの確認（生成なし）",
 };
 const units: Record<string, string> = {
   money: "USD",
@@ -59,56 +60,56 @@ export function ReconciliationPanel({
     : records;
   return (
     <section className="accounting-records">
-      <h2>実行ごとの実績と明示精算</h2>
+      <h2>利用明細</h2>
+
       <p>
-        未入力の口座は変更しません。通信を再送せず、失われた発話は復元しません。接続保留の解除は別の接続確認が必要です。
-      </p>
-      <p>
-        保留のある実行を優先し、最近の実行を最大100件表示します。回数・トークン・USD金額は、確認した累積実績を入力してください。
+        最近の利用を最大100件表示します。未確定の利用がある場合は、その明細で確認・精算できます。
       </p>
       {onLookup && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const id = String(
-              new FormData(event.currentTarget).get("executionId") ?? "",
-            ).trim();
-            setLooking(true);
-            setNotice("");
-            void onLookup(id)
-              .then((record) => {
-                setSelected(record);
-                if (!record) setNotice("対象の実行が見つかりません。");
-              })
-              .catch(() =>
-                setNotice("実行を取得できませんでした。IDを確認してください。"),
-              )
-              .finally(() => setLooking(false));
-          }}
-        >
-          <label>
-            古い実行をIDで確認
-            <input
-              name="executionId"
-              required
-              maxLength={36}
-              autoComplete="off"
-            />
-          </label>
-          <button disabled={busy || looking}>実績を表示</button>
-        </form>
+        <ActionDialog title="過去の利用明細を探す" busy={busy || looking}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const id = String(
+                new FormData(event.currentTarget).get("executionId") ?? "",
+              ).trim();
+              setLooking(true);
+              setNotice("");
+              void onLookup(id)
+                .then((record) => {
+                  setSelected(record);
+                  if (!record) setNotice("対象の実行が見つかりません。");
+                })
+                .catch(() =>
+                  setNotice(
+                    "実行を取得できませんでした。IDを確認してください。",
+                  ),
+                )
+                .finally(() => setLooking(false));
+            }}
+          >
+            <label>
+              古い実行をIDで確認
+              <input
+                name="executionId"
+                required
+                maxLength={36}
+                autoComplete="off"
+              />
+            </label>
+            <button disabled={busy || looking}>実績を表示</button>
+            {notice && <p role="status">{notice}</p>}
+          </form>
+        </ActionDialog>
       )}
       {notice && <p role="status">{notice}</p>}
       {records.length === 0 && <p>精算対象の実行はありません。</p>}
       {shown.map((record) => (
-        <details key={record.executionId}>
-          <summary>
-            {record.actorName} ·{" "}
-            {record.purpose && (purposes[record.purpose] ?? record.purpose)} ·{" "}
-            {record.executionId} ·{" "}
-            {statuses[record.usageStatus] ?? record.usageStatus} · 本文{" "}
-            {statuses[record.resultStatus] ?? record.resultStatus}
-          </summary>
+        <ActionDialog
+          key={record.executionId}
+          title={`${record.actorName ?? "利用"}：${purposes[record.purpose ?? ""] ?? "利用明細"}`}
+          busy={busy}
+        >
           {record.countedInputTokens != null && (
             <p>
               生成前の入力計数：{record.countedInputTokens}{" "}
@@ -157,22 +158,34 @@ export function ReconciliationPanel({
           <p>
             4つの金銭口座は同じ1件の費用への制約です。表示金額を合算しないでください。過去の予約が属する期間へ精算します。
           </p>
-          <ReconciliationForm
-            key={record.revision}
-            record={record}
-            disabled={busy || looking || !canConfigure}
-            onSave={async (value) => {
-              const saved = await onSave(value);
-              if (
-                saved &&
-                selected?.executionId === value.executionId &&
-                onLookup
-              )
-                setSelected(await onLookup(value.executionId));
-              return saved;
-            }}
-          />
-        </details>
+          <details>
+            <summary>記録の識別番号</summary>
+            <p>{record.executionId}</p>
+          </details>
+          {record.resultStatus !== "Pending" &&
+            record.accounts.some(
+              (account) =>
+                account.state === "Unknown" ||
+                account.state === "Held" ||
+                !/^0(?:\.0+)?$/.test(account.held),
+            ) && (
+              <ReconciliationForm
+                key={record.revision}
+                record={record}
+                disabled={busy || looking || !canConfigure}
+                onSave={async (value) => {
+                  const saved = await onSave(value);
+                  if (
+                    saved &&
+                    selected?.executionId === value.executionId &&
+                    onLookup
+                  )
+                    setSelected(await onLookup(value.executionId));
+                  return saved;
+                }}
+              />
+            )}
+        </ActionDialog>
       ))}
     </section>
   );
@@ -214,6 +227,9 @@ function ReconciliationForm({
         });
       }}
     >
+      <p>
+        未入力の口座は変更しません。通信は再送せず、失われた発話は復元しません。
+      </p>
       <fieldset disabled={disabled}>
         <label>
           確認した根拠

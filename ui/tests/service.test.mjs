@@ -24,7 +24,7 @@ test("native connection operation reports its exclusive wait and disables editin
       },
     }),
   );
-  assert.match(html, /接続確認中/);
+  assert.match(html, /接続設定を処理/);
   assert.match(html, /disabled=""/);
 });
 
@@ -46,9 +46,13 @@ test("foundation UI identifies disabled real inference and offers sample setup",
   const html = renderToStaticMarkup(
     React.createElement(App, { service: {}, initialSnapshot: snapshot }),
   );
-  assert.match(html, /壁になって推しを愛でる/);
+  assert.match(html, /Mederium/);
   assert.match(html, /サンプル/);
-  assert.match(html, /実LLM.*未解放/);
+  assert.doesNotMatch(html, /会話を始める準備/);
+  assert.doesNotMatch(
+    html,
+    /開発版|Memory Alpha|ローカル保存 ·|明示的な開始まで推論なし/,
+  );
 });
 
 test("user markdown is rendered as text and cannot install event handlers", () => {
@@ -122,7 +126,8 @@ test("the application opens the mock observation panel when the native service s
   const html = renderToStaticMarkup(
     React.createElement(App, { service: {}, initialSnapshot: snapshot }),
   );
-  assert.match(html, /1ターン進める（モック）/);
-  assert.match(html, /本物のAI/);
+  assert.doesNotMatch(html, /1ターン進める|開発版|Memory Alpha/);
+  assert.match(html, /箱庭の管理/);
+  assert.doesNotMatch(html, /本物のAI|実行モード|実LLM接続を利用できます/);
   assert.ok(!html.includes("この段階では会話は生成されません"));
 });

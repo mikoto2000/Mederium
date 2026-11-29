@@ -54,7 +54,8 @@ test("counted connection action explains its closed provider gate before collect
       counting: true,
     }),
   );
-  assert.match(html, /実API検証待ち/);
+  assert.match(html, /この環境では/);
+  assert.doesNotMatch(html, /実API検証待ち|安全ゲート/);
   assert.match(html, /無課金/);
   assert.match(html, /disabled/);
   assert.doesNotMatch(html, /type="password"/);
