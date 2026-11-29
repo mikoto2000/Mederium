@@ -257,7 +257,6 @@ pub(crate) fn normalize_profile(mut value: ProfileDto) -> Result<ProfileDto, Err
         || value.context_limit == 0
         || value.max_output == 0
         || value.max_output >= value.context_limit
-        || value.source.trim().is_empty()
         || value.source.len() > 1000
         || value.confirmed_at.len() > 40
         || !matches!(
