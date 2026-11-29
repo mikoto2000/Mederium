@@ -120,10 +120,12 @@ O01/O02、M00〜09、I01/I02、D01〜11を整備。封筒/非モーダルD01の�
 
 ## 12. Git作業
 
-branch: codex/post-phase4-design。base: 253739c。worktree: F:/project/mederium/.worktrees/post-phase4-design。調査commit: 574f7a2。後続commit/PR/最終SHAは下記へ追記する。
+branch: codex/post-phase4-design。base: 253739c。worktree: F:/project/mederium/.worktrees/post-phase4-design。調査commit: 574f7a2。設計/モックcommit: 4cfee00。PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。報告追記commitを含む最終先端はPRのcommit一覧を参照。
 
 GitHub Documentation/Product Foundationはいずれもdisabled_manually、main保護ルール取得はプラン制限HTTP403。CI成功/必要reviewを未確認のまま強制mergeしない。P3 PR #7のCI代替許可をこのPRへ流用しない。マージ/マージ後回帰/worktree削除は未完了として成果を保持、元のmain/Phase 3 worktreeを破棄しない。
 
 ## 13. 次回実装の準備
 
 4.5Aの方針・具体案・AC・影響箇所はレビュー可能。**現状ではP3/P4未完のため4.5Aへ実装着手できる状態ではない。** 先行phase完了と最新コードの再調査、DEV具体方式Q45の採否、今回設計PRのレビュー/CI条件解消を要する。具体候補の採用と追加製品実装は次の依頼で決める。実LLM/有料APIには別途明示許可/予算が必要。
+
+Git最終照会（4cfee00時点）: base main=253739c、正しい専用head、open/未マージ、競合なし（mergeable=true）。workflow runs0、commit statuses0、PR review0。自動生成のmerge候補SHAはマージ済み証拠と扱わない。CI/必要review未確認を理由にmergeを保留。worktreeとbranchを保持し、マージ後回帰/清掃は未実施。

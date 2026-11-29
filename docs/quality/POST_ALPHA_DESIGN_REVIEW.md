@@ -54,3 +54,5 @@ Red: 新しい文書契約でdeveloper.html未作成を検知。操作テスト�
 「内部は豊かに。技術設定は簡単に。観察画面は推しの会話だけ。」をPRODUCT_PRINCIPLESの冒頭に反映。参照画像の版は新住人v3/アプリ設定v2優先、意味上の採否/実API許可は画像から推測しない。D01は展開型の非モーダル案、会話内面非公開と課金/Unknown条件は維持。参加初期値はQ52。
 
 本レビューは自己レビュー。別の人によるPRレビュー/通常とDEVの製品実build非混入/OS実機/実API品質は未検証。GitHubではDocumentation/Product Foundationがともにdisabled_manually、main保護ルール取得はプラン制限HTTP403。別PR #7のローカルCI許可を本PRへ転用せず、強制merge/Actions有効化/支払設定変更なし。現SHAのCI/レビュー確認不足のためマージ・マージ後回帰・worktree削除は未完了とする。
+
+PR [#8](https://github.com/mikoto2000/Mederium/pull/8)を作成。head4cfee00のGitHub照会でworkflow runs/status/reviewsは各0、open/未マージ、mergeable=true。未達を成功とせず、merge/merge後/清掃は保留。詳細な13項目の[納品報告](POST_ALPHA_DELIVERY.md)を参照。
