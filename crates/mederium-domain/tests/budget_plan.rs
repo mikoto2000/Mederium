@@ -317,3 +317,33 @@ fn a_fixed_per_request_fee_can_be_bounded_without_a_token_upper_bound() {
         Err(Error::InvalidInput)
     );
 }
+
+#[test]
+fn diagnostics_identify_the_actual_activity_or_global_constraint_using_admission_rules() {
+    use mederium_domain::budget::{counted_blocking_scopes, inference_blocking_scopes, Pricing};
+    let mut input = accounts(BudgetUnit::Requests, 100);
+    input[2].balance = Balance::new(100, 6, 0, 0, 0, 0, 0).unwrap();
+    assert_eq!(
+        inference_blocking_scopes(&input, &estimate(BillingClass::Paid), false).unwrap(),
+        vec![BudgetScope::AppMonthly]
+    );
+    assert_eq!(
+        counted_blocking_scopes(&input, 20, Pricing::FixedRequest(7), false).unwrap(),
+        vec![BudgetScope::AppMonthly]
+    );
+    assert_eq!(
+        inference_blocking_scopes(&input, &estimate(BillingClass::Paid), true),
+        Err(Error::AccountingReviewRequired)
+    );
+    assert!(
+        inference_blocking_scopes(&input, &estimate(BillingClass::VerifiedNoCharge), false)
+            .unwrap()
+            .is_empty()
+    );
+    input[0].balance = Balance::new(100, 0, 0, 0, 0, 0, 0).unwrap();
+    assert_eq!(
+        inference_blocking_scopes(&input, &estimate(BillingClass::VerifiedNoCharge), false)
+            .unwrap(),
+        vec![BudgetScope::Activity]
+    );
+}

@@ -97,6 +97,10 @@ pub fn plan_inference(
     accounting_guard: bool,
 ) -> Result<Vec<PlannedReservation>, Error> {
     validate_accounts(accounts, accounting_guard)?;
+    let (tokens, money) = inference_quantities(estimate)?;
+    plan_quantities(accounts, tokens, money)
+}
+fn inference_quantities(estimate: &InferenceEstimate) -> Result<(Option<i64>, i64), Error> {
     if estimate.input_tokens < 0 || estimate.max_output_tokens <= 0 || estimate.context_limit <= 0 {
         return Err(Error::InvalidInput);
     }
@@ -117,11 +121,7 @@ pub fn plan_inference(
         (_, Some(MoneyBound::FixedRequest(value))) if value >= 0 => value,
         _ => return Err(Error::InvalidInput),
     };
-    plan_quantities(
-        accounts,
-        estimate.token_bound_guaranteed.then_some(tokens),
-        money,
-    )
+    Ok((estimate.token_bound_guaranteed.then_some(tokens), money))
 }
 
 /// A verified zero-fee metadata request is still one finite HTTP request.
@@ -151,6 +151,10 @@ pub fn counted_request_may_fit(
     accounting_guard: bool,
 ) -> Result<(), Error> {
     validate_accounts(accounts, accounting_guard)?;
+    let money = counted_money(max_output_tokens, pricing)?;
+    plan_quantities(accounts, Some(max_output_tokens), money).map(|_| ())
+}
+fn counted_money(max_output_tokens: i64, pricing: super::Pricing) -> Result<i64, Error> {
     if max_output_tokens <= 0 {
         return Err(Error::InvalidInput);
     }
@@ -159,7 +163,7 @@ pub fn counted_request_may_fit(
         Some(MoneyBound::Tokens(value) | MoneyBound::FixedRequest(value)) if value >= 0 => value,
         _ => return Err(Error::InvalidInput),
     };
-    plan_quantities(accounts, Some(max_output_tokens), money).map(|_| ())
+    Ok(money)
 }
 
 fn validate_accounts(accounts: &[AccountSnapshot], accounting_guard: bool) -> Result<(), Error> {
@@ -187,33 +191,96 @@ fn plan_quantities(
 ) -> Result<Vec<PlannedReservation>, Error> {
     let mut plan = Vec::with_capacity(5);
     for account in accounts {
-        if account.unabsorbed_debt > 0 {
-            return Err(Error::AccountingReviewRequired);
-        }
-        if account.scope == BudgetScope::Activity {
-            if account.unit == BudgetUnit::Tokens && guaranteed_tokens.is_none() {
-                return Err(Error::InvalidInput);
-            }
-            if account.balance.energy() == 0 {
-                return Err(Error::BudgetInsufficient);
-            }
-        }
-        let amount = match account.unit {
-            BudgetUnit::Requests => 1,
-            BudgetUnit::Tokens => guaranteed_tokens.ok_or(Error::InvalidInput)?,
-            BudgetUnit::MoneyNanoUsd => money,
-        };
-        if account.balance.available()? < amount {
-            return Err(Error::BudgetInsufficient);
-        }
-        plan.push(PlannedReservation {
-            account_id: account.id.clone(),
-            scope: account.scope,
-            period: account.period,
-            revision: account.revision,
-            amount,
-        });
+        plan.push(plan_account(account, guaranteed_tokens, money)?);
     }
     plan.sort_by_key(|p| p.scope);
     Ok(plan)
+}
+
+fn plan_account(
+    account: &AccountSnapshot,
+    guaranteed_tokens: Option<i64>,
+    money: i64,
+) -> Result<PlannedReservation, Error> {
+    if account.unabsorbed_debt > 0 {
+        return Err(Error::AccountingReviewRequired);
+    }
+    if account.scope == BudgetScope::Activity {
+        if account.unit == BudgetUnit::Tokens && guaranteed_tokens.is_none() {
+            return Err(Error::InvalidInput);
+        }
+        if account.balance.energy() == 0 {
+            return Err(Error::BudgetInsufficient);
+        }
+    }
+    let amount = match account.unit {
+        BudgetUnit::Requests => 1,
+        BudgetUnit::Tokens => guaranteed_tokens.ok_or(Error::InvalidInput)?,
+        BudgetUnit::MoneyNanoUsd => money,
+    };
+    if account.balance.available()? < amount {
+        return Err(Error::BudgetInsufficient);
+    }
+    Ok(PlannedReservation {
+        account_id: account.id.clone(),
+        scope: account.scope,
+        period: account.period,
+        revision: account.revision,
+        amount,
+    })
+}
+/// Read-only explanation of necessary admission constraints. It returns no
+/// reservation plan and never authorizes sending or changing a balance.
+pub fn inference_blocking_scopes(
+    accounts: &[AccountSnapshot],
+    estimate: &InferenceEstimate,
+    guard: bool,
+) -> Result<Vec<BudgetScope>, Error> {
+    validate_accounts(accounts, guard)?;
+    let (tokens, money) = inference_quantities(estimate)?;
+    blocking_scopes(accounts, tokens, money)
+}
+pub fn counted_blocking_scopes(
+    accounts: &[AccountSnapshot],
+    max_output: i64,
+    pricing: super::Pricing,
+    guard: bool,
+) -> Result<Vec<BudgetScope>, Error> {
+    validate_accounts(accounts, guard)?;
+    blocking_scopes(
+        accounts,
+        Some(max_output),
+        counted_money(max_output, pricing)?,
+    )
+}
+fn blocking_scopes(
+    accounts: &[AccountSnapshot],
+    tokens: Option<i64>,
+    money: i64,
+) -> Result<Vec<BudgetScope>, Error> {
+    let mut result = vec![];
+    for account in accounts {
+        match plan_account(account, tokens, money) {
+            Ok(_) => {}
+            Err(
+                Error::BudgetInsufficient | Error::AccountingReviewRequired | Error::InvalidInput,
+            ) => result.push(account.scope),
+            Err(error) => return Err(error),
+        }
+    }
+    result.sort();
+    Ok(result)
+}
+
+pub fn free_request_blocking_scopes(
+    accounts: &[AccountSnapshot],
+    guard: bool,
+) -> Result<Vec<BudgetScope>, Error> {
+    validate_accounts(accounts, guard)?;
+    if accounts.iter().any(|account| {
+        account.scope == BudgetScope::Activity && account.unit != BudgetUnit::Requests
+    }) {
+        return Err(Error::InvalidInput);
+    }
+    blocking_scopes(accounts, None, 0)
 }
