@@ -103,16 +103,16 @@ mod native {
         storage::SqliteStore,
     };
     use mederium_domain::{
-        Error,
         budget::{
             BudgetAccountSpec, BudgetOwnerKind, BudgetScope, BudgetUnit, ClockReading, RefillKind,
         },
+        Error,
     };
     use std::{
         path::Path,
         sync::{
-            Arc,
             atomic::{AtomicBool, Ordering},
+            Arc,
         },
         time::{Duration, Instant},
     };
@@ -530,12 +530,10 @@ mod tests {
         ] {
             let mut changed = source.clone();
             changed[name] = value;
-            assert!(
-                serde_json::from_value::<Approval>(changed)
-                    .unwrap()
-                    .validate(101)
-                    .is_err()
-            );
+            assert!(serde_json::from_value::<Approval>(changed)
+                .unwrap()
+                .validate(101)
+                .is_err());
         }
         assert!(approval.validate(99).is_err());
         assert!(approval.validate(1_800_100).is_err());
