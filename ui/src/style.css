@@ -474,6 +474,13 @@ button[aria-current="page"],
 .theme-dialog::backdrop {
   background: rgb(36 28 21 / 50%);
 }
+.memory-recovery-dialog {
+  max-height: 85vh;
+  overflow-y: auto;
+}
+.memory-recovery-dialog li {
+  overflow-wrap: anywhere;
+}
 .theme-dialog .theme-editor {
   padding: 0;
 }

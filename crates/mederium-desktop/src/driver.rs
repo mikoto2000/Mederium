@@ -9,6 +9,7 @@ mod demo;
 #[cfg(all(test, windows))]
 mod hardware;
 mod memory;
+mod memory_recovery;
 mod routes;
 use crate::{
     budget_calendar_storage::{
@@ -114,6 +115,8 @@ pub struct Driver {
     operations: Arc<OperationSlot>,
     connection_test_reviews:
         Mutex<std::collections::BTreeMap<String, connection_tests::PendingConnectionReview>>,
+    memory_recovery_reviews:
+        Mutex<std::collections::BTreeMap<String, memory_recovery::PendingMemoryReview>>,
 }
 /// Captures one lifecycle generation. Resume can issue a fresh permit but can
 /// never make an older one valid again. Power state is checked on every poll.
@@ -313,6 +316,7 @@ impl Driver {
             route_consents: crate::route_consents::RouteConsentService::new(),
             operations: Arc::new(OperationSlot::new()),
             connection_test_reviews: Mutex::new(Default::default()),
+            memory_recovery_reviews: Mutex::new(Default::default()),
         })
     }
     pub async fn with_datastore_lock(
@@ -1865,6 +1869,59 @@ mod tests {
                 .unwrap()
                 .compacted_through,
             19
+        );
+    }
+
+    #[tokio::test]
+    async fn memory_recovery_review_expires_on_sleep_and_replay_never_reopens_caps() {
+        use crate::memory::{MemoryJobOptions, MemoryRecoveryChoice};
+        let (driver, id) = fixture().await;
+        let job = {
+            let state = driver.state.lock().await;
+            state
+                .store
+                .begin_memory_job("driver-recovery", &id, &MemoryJobOptions::mock(true))
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let view = driver
+            .review_memory_recovery(&job.id, MemoryRecoveryChoice::Continue { max_steps: 1 })
+            .await
+            .unwrap();
+        driver.notify_power(PowerEvent::Suspend);
+        driver.notify_power(PowerEvent::Resume);
+        assert!(driver
+            .approve_memory_recovery("sleep-old-review", &view.review_id)
+            .await
+            .is_err());
+        let current = driver
+            .review_memory_recovery(&job.id, MemoryRecoveryChoice::Continue { max_steps: 1 })
+            .await
+            .unwrap();
+        let receipt = driver
+            .approve_memory_recovery("current-review", &current.review_id)
+            .await
+            .unwrap();
+        assert_eq!(receipt.generation, 2);
+        let replay = driver
+            .approve_memory_recovery("current-review", &current.review_id)
+            .await
+            .unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.generation, 2);
+        assert!(!driver.snapshot().await.unwrap().run_intent);
+        assert_eq!(
+            driver
+                .state
+                .lock()
+                .await
+                .store
+                .memory_job(&job.id)
+                .await
+                .unwrap()
+                .generation,
+            2
         );
     }
 

@@ -50,3 +50,49 @@ test("an unrecognized failure is not reflected into normal UI", () => {
   assert.doesNotMatch(html, /PRIVATE-/);
   assert.match(html, /復旧/);
 });
+
+test("finite recovery dialog separates old Unknown from new exact bounds and needs confirmation", async () => {
+  const { MemoryRecoveryDialog } =
+    await import("../../.test-build/MemoryPanel.js");
+  const html = renderToStaticMarkup(
+    React.createElement(MemoryRecoveryDialog, {
+      review: {
+        reviewId: "r",
+        jobId: "j",
+        agentId: "a",
+        action: "Continue",
+        generation: 1,
+        maxSteps: 1,
+        maxDepth: 16,
+        maxMeasurements: 1024,
+        maxAuxiliaryRequests: 1025,
+        worstMoneyNanoUsd: "2000000",
+        activityUnit: "tokens",
+        activityBound: "4096",
+        keptStages: 2,
+        oldHolds: [
+          {
+            executionId: "old",
+            accountId: "account",
+            amount: "9007199254740993",
+            state: "Unknown",
+            unit: "money",
+          },
+        ],
+        expiresAtMs: 300000,
+        recipient: "https://example.invalid/v1",
+        model: "model",
+      },
+      busy: false,
+      onCancel: () => {},
+      onApprove: () => {},
+    }),
+  );
+  assert.match(html, /0\.002 USD/);
+  assert.match(html, /9007199\.254740993 USD/);
+  assert.match(html, /Unknown/);
+  assert.match(html, /4096 tokens/);
+  assert.match(html, /type="checkbox"/);
+  assert.match(html, /disabled=""/);
+  assert.doesNotMatch(html, /PRIVATE-/);
+});

@@ -45,3 +45,11 @@ TDD: 99turnの長い本文が圧縮なしでDecisionへ進むRed→分割/再統
 M07運用情報を予算画面に追加。通常IPCは件数/状態/固定原因のみ。未知原因や追加の秘密本文を表示しないUI試験を追加しnpm test全38PASS。MemoryReviewRequiredから予算画面を案内する。復旧操作/DEVの実装は未完了。
 
 Driver回帰36PASS/4ignored（早期圧縮追加時点）、最後の補助枠テストPASS、料金更新互換性テストPASS。memory_storageはPLACE変更含む18PASS後、背景のみブロック試験を追加。Windows localhost明示試験は接続/3人PASS、従来の容量不足理由がMemoryReviewRequiredへ変わったため1人試験の期待を更新し、原因metadata確認を追加した。再検証待ち。実API0回。
+
+## 有限継続と確認画面（途中）
+
+migration35（適用済み・以後変更禁止）は段階/試行のjob generationと、immutableな世代移行・承認receiptを追加する。生成上限1/8/32/128を明示選択し、深さ16/計測1024の新しい有限世代で続行する。成功済みstagingを保持して深さの基点を新世代に移し、coverage DAGは世代・深さ・ordinalの単調性を検証する。旧世代の送信権限・採用権限は無効。保存済み候補を含む場合は後処理だけを引き継ぎ、再生成しない。
+
+通常M07/D10の確認は5分・power stamp・設定/口座/経路/credential metadata revisionに束縛したnative handle。旧予約/Unknownを単位別に保持し、追加活動量・生成/計数上限・安全側の費用上限を別表示する。Nativeの追加費用上限は完全context/output capから算出し、料金更新で承認済み上限を超える新送信を拒否する。確定後も自動開始せず、明示的な世界再開が必要。設定が変わった場合の再評価は送信0で旧jobを終了し、元経験・確定head・auditを残す。
+
+検証: memory_storage24PASS、Native承認後の値上げ拒否PASS、Driverのpre-sleep review拒否/receipt replayで上限二重更新なしPASS。npm test40PASS/buildPASS、通常Tauri registry2PASS、構造境界checkPASS。frontendDist未生成で一度Tauri compileが止まり、frontend build後に再検証合格。実API0回。DEV viewer、100turn製品scenario、GUI、最終レビュー/全CI/マージは未完了。

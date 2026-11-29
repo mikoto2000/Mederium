@@ -63,6 +63,8 @@ fn main() {
         tauri_build::try_build(
             attributes.app_manifest(tauri_build::AppManifest::new().commands(&[
                 "snapshot",
+                "review_memory_recovery",
+                "approve_memory_recovery",
                 "save_model_contract",
                 "save_connection_test_budget",
                 "review_connection_test",

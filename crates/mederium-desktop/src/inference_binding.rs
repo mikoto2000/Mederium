@@ -472,6 +472,14 @@ impl SqliteStore {
         let resolved = resolve_owner_in(&mut tx, owner, purpose_name(&request.purpose)).await?;
         let loaded =
             Self::load_validated_model_contract_in(&mut tx, &resolved.profile_id, now_ms).await?;
+        if matches!(request.purpose, Purpose::Summary) {
+            crate::memory::native::check_generation_price_in(
+                &mut tx,
+                &request.execution_id,
+                &loaded.contract,
+            )
+            .await?;
+        }
         let connection = connection_in(&mut tx, &loaded.contract.profile().connection_id).await?;
         let route = Self::approved_route_in(&mut tx, &connection.id, connection.revision).await?;
         let counted = loaded.contract.requires_input_count();
@@ -563,6 +571,14 @@ impl SqliteStore {
             .ok_or(Error::GateClosed)?;
         let loaded =
             Self::load_validated_model_contract_in(&mut tx, &resolved.profile_id, now_ms).await?;
+        if purpose == "Summary" {
+            crate::memory::native::check_generation_price_in(
+                &mut tx,
+                &request.execution_id,
+                &loaded.contract,
+            )
+            .await?;
+        }
         let connection = connection_in(&mut tx, &loaded.contract.profile().connection_id).await?;
         if connection.revision != loaded.connection_revision || connection.url != route.base_url() {
             return Err(Error::GateClosed);

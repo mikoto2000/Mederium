@@ -4,7 +4,11 @@ mod candidates;
 mod commit;
 mod frontier;
 pub(crate) mod native;
+mod recovery;
 mod runner;
+pub use recovery::{
+    MemoryRecoveryChoice, MemoryRecoveryQuote, MemoryRecoveryReceipt, MemoryRecoveryReview,
+};
 pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkError};
 mod snapshot;
 mod steps;
@@ -122,6 +126,8 @@ pub struct MemoryRange {
     pub end: usize,
 }
 pub struct MemoryStep {
+    pub job_generation: i64,
+    pub ordinal: i64,
     pub id: String,
     pub job_id: String,
     pub generation: i64,

@@ -56,6 +56,30 @@ fn safe(error: Error) -> String {
     .into()
 }
 #[tauri::command]
+async fn review_memory_recovery(
+    state: State<'_, ApplicationService>,
+    job_id: String,
+    choice: crate::memory::MemoryRecoveryChoice,
+) -> Result<crate::memory::MemoryRecoveryReview, String> {
+    state
+        .driver
+        .review_memory_recovery(&job_id, choice)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
+async fn approve_memory_recovery(
+    state: State<'_, ApplicationService>,
+    command_id: String,
+    review_id: String,
+) -> Result<crate::memory::MemoryRecoveryReceipt, String> {
+    state
+        .driver
+        .approve_memory_recovery(&command_id, &review_id)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn review_connection_test(
     state: State<'_, ApplicationService>,
     world_id: String,
@@ -680,6 +704,8 @@ fn application_context<R: tauri::Runtime>(
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         snapshot,
+        review_memory_recovery,
+        approve_memory_recovery,
         save_model_contract,
         save_connection_test_budget,
         review_connection_test,

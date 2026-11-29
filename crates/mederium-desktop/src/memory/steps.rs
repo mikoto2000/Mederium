@@ -91,7 +91,7 @@ pub(super) async fn step_in(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
 ) -> Result<MemoryStep, Error> {
-    let row=sqlx::query("SELECT job_id,generation,depth,status,ranges_json,output_source_id,input_hash,output_limit FROM memory_steps WHERE id=?")
+    let row=sqlx::query("SELECT job_id,generation,depth,status,ranges_json,output_source_id,input_hash,output_limit,job_generation,ordinal FROM memory_steps WHERE id=?")
         .bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
     let job_id: String = row.get(0);
     let ranges: Vec<MemoryRange> =
@@ -107,6 +107,8 @@ pub(super) async fn step_in(
         u32::try_from(raw_limit).map_err(|_| Error::Storage)?
     };
     Ok(MemoryStep {
+        job_generation: row.get(8),
+        ordinal: row.get(9),
         id: id.into(),
         job_id,
         generation: row.get(1),
@@ -200,7 +202,10 @@ impl SqliteStore {
                     .map_err(storage)?;
             if let Some(parent) = producer {
                 let parent = step_in(tx, &parent).await?;
-                if parent.status != "Accepted" || parent.depth >= depth {
+                if parent.status != "Accepted"
+                    || parent.job_generation > job.generation
+                    || (parent.job_generation == job.generation && parent.depth >= depth)
+                {
                     return Err(Error::Conflict);
                 }
             }
@@ -210,11 +215,19 @@ impl SqliteStore {
             .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
-        if ordinal >= 1024 {
+        let planned: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM memory_steps WHERE job_id=? AND job_generation=?",
+        )
+        .bind(job_id)
+        .bind(job.generation)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if planned >= 1024 {
             return Err(Error::GateClosed);
         }
-        sqlx::query("INSERT INTO memory_steps(id,job_id,ordinal,depth,ranges_json,input_hash) VALUES(?,?,?,?,?,?)")
-            .bind(id).bind(job_id).bind(ordinal).bind(i64::from(depth)).bind(serde_json::to_string(ranges).map_err(|_|Error::InvalidInput)?).bind(hash(&input)).execute(&mut **tx).await.map_err(storage)?;
+        sqlx::query("INSERT INTO memory_steps(id,job_id,ordinal,depth,ranges_json,input_hash,job_generation) VALUES(?,?,?,?,?,?,?)")
+            .bind(id).bind(job_id).bind(ordinal).bind(i64::from(depth)).bind(serde_json::to_string(ranges).map_err(|_|Error::InvalidInput)?).bind(hash(&input)).bind(job.generation).execute(&mut **tx).await.map_err(storage)?;
         step_in(tx, id).await
     }
     pub async fn start_memory_attempt(
@@ -273,6 +286,7 @@ impl SqliteStore {
                 .await
                 .map_err(storage)?;
         if matches!(row.0.as_str(), "Committed" | "Superseded")
+            || step.job_generation != job.generation
             || step.generation != expected
             || step.status == "Accepted"
         {
@@ -309,8 +323,8 @@ impl SqliteStore {
         )?;
         limits.start_step(step.depth)?;
         let next = expected.checked_add(1).ok_or(Error::Overflow)?;
-        sqlx::query("INSERT INTO memory_attempts(execution_id,step_id,generation,replaces_execution_id,state) VALUES(?,?,?,?,'Prepared')")
-            .bind(execution).bind(step_id).bind(next).bind(replaces).execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("INSERT INTO memory_attempts(execution_id,step_id,generation,replaces_execution_id,state,job_generation) VALUES(?,?,?,?,'Prepared',?)")
+            .bind(execution).bind(step_id).bind(next).bind(replaces).bind(job.generation).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query("UPDATE memory_steps SET generation=?,selected_execution_id=?,status='Prepared' WHERE id=? AND generation=?")
             .bind(next).bind(execution).bind(step_id).bind(expected).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query(
@@ -352,6 +366,14 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        let generation: i64 = sqlx::query_scalar("SELECT generation FROM memory_jobs WHERE id=?")
+            .bind(&lease.job_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
+        if generation != lease.job_generation {
+            return Err(Error::Conflict);
+        }
         let selected:Option<(String,i64)>=sqlx::query_as("SELECT selected_execution_id,generation FROM memory_steps WHERE id=? AND status='Prepared'")
             .bind(&lease.step_id).fetch_optional(&mut *tx).await.map_err(storage)?;
         if selected != Some((lease.execution_id.clone(), lease.step_generation)) {
@@ -414,6 +436,9 @@ impl SqliteStore {
         Self::check_guard(&mut tx).await?;
         let step = step_in(&mut tx, step_id).await?;
         let job = snapshot::job_in(&mut tx, &step.job_id).await?;
+        if step.job_generation != job.generation {
+            return Ok(None);
+        }
         context_current(&mut tx, &job).await?;
         frontier::validate_step_in(&mut tx, &job, &step).await?;
         let execution:Option<String>=sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.selected_execution_id=a.execution_id JOIN memory_jobs j ON j.id=s.job_id WHERE s.id=? AND s.status='Prepared' AND a.state='Prepared' AND a.generation=s.generation AND a.failure='MemoryBudgetWaiting' AND j.status='BudgetWaiting' AND j.failure='MemoryBudgetWaiting' AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM executions e WHERE e.id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM native_input_count_intents i WHERE i.generation_execution_id=a.execution_id)")
@@ -487,6 +512,7 @@ impl SqliteStore {
             .await
             .map_err(storage)?;
         if job.generation != lease.job_generation
+            || (step.job_generation != job.generation && !lease.postprocess)
             || step.generation != lease.step_generation
             || selected.as_deref() != Some(&lease.execution_id)
             || step.status != "Prepared"

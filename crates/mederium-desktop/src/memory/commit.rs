@@ -21,9 +21,15 @@ async fn coverage(
     let mut consumed = BTreeMap::<String, Vec<(usize, usize)>>::new();
     let mut expanded = BTreeSet::new();
     let mut original_order = vec![];
-    let mut pending = root.ranges.iter().rev().cloned().collect::<Vec<_>>();
+    let mut pending = root
+        .ranges
+        .iter()
+        .rev()
+        .cloned()
+        .map(|range| (range, root.job_generation, root.depth, root.ordinal))
+        .collect::<Vec<_>>();
     let mut visits = 0usize;
-    while let Some(range) = pending.pop() {
+    while let Some((range, parent_generation, parent_depth, parent_ordinal)) = pending.pop() {
         visits += 1;
         if visits > 128 * 4096 {
             return Err(Error::GateClosed);
@@ -54,10 +60,20 @@ async fn coverage(
                     .await
                     .map_err(storage)?;
             let step = steps::step_in(tx, &producer).await?;
-            if step.job_id != job.id || step.status != "Accepted" || step.depth >= root.depth {
+            if step.job_id != job.id
+                || step.status != "Accepted"
+                || step.job_generation > parent_generation
+                || step.ordinal >= parent_ordinal
+                || (step.job_generation == parent_generation && step.depth >= parent_depth)
+            {
                 return Err(Error::Conflict);
             }
-            pending.extend(step.ranges.into_iter().rev());
+            pending.extend(
+                step.ranges
+                    .into_iter()
+                    .rev()
+                    .map(|range| (range, step.job_generation, step.depth, step.ordinal)),
+            );
         }
     }
     if originals.iter().any(|id| !consumed.contains_key(id)) {

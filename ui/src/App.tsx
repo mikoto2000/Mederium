@@ -264,6 +264,19 @@ export function App({
               <MemoryPanel
                 agents={catalog?.agents ?? []}
                 records={snapshot.memoryStatuses ?? []}
+                busy={busy}
+                canRecover={
+                  !snapshot.runIntent &&
+                  ["Stopped", "Paused"].includes(snapshot.lifecycle)
+                }
+                onReview={(id, choice) =>
+                  service.reviewMemoryRecovery(id, choice)
+                }
+                onApprove={(id) =>
+                  run(async () => {
+                    await service.approveMemoryRecovery(id);
+                  })
+                }
               />
             )}
             {tab === "予算" && (

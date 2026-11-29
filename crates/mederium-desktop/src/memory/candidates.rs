@@ -63,6 +63,9 @@ impl SqliteStore {
         let job = snapshot::job_in(&mut tx, &lease.job_id).await?;
         steps::context_current(&mut tx, &job).await?;
         let step = steps::step_in(&mut tx, &lease.step_id).await?;
+        if step.job_generation != job.generation {
+            return Err(Error::Conflict);
+        }
         let selected: Option<String> =
             sqlx::query_scalar("SELECT selected_execution_id FROM memory_steps WHERE id=?")
                 .bind(&step.id)
@@ -120,6 +123,12 @@ impl SqliteStore {
         let step = steps::step_in(&mut tx, step_id).await?;
         let job = snapshot::job_in(&mut tx, &step.job_id).await?;
         steps::context_current(&mut tx, &job).await?;
+        if step.job_generation != job.generation {
+            let approved:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_generation_receipts WHERE job_id=? AND new_generation=? AND postprocess_step_id=?)").bind(&job.id).bind(job.generation).bind(&step.id).fetch_one(&mut *tx).await.map_err(storage)?;
+            if !approved {
+                return Err(Error::Conflict);
+            }
+        }
         let state: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
             .bind(&job.id)
             .fetch_one(&mut *tx)

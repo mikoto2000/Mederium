@@ -192,8 +192,8 @@ pub async fn run_memory_job<B: MemoryBackend>(
             .fetch_one(&store.pool)
             .await
             .map_err(storage)?;
-        let pending:Option<String>=sqlx::query_scalar("SELECT id FROM memory_steps WHERE job_id=? AND status!='Accepted' ORDER BY ordinal LIMIT 1")
-            .bind(job_id).fetch_optional(&store.pool).await.map_err(storage)?;
+        let pending:Option<String>=sqlx::query_scalar("SELECT s.id FROM memory_steps s WHERE s.job_id=? AND s.status!='Accepted' AND (s.job_generation=? OR EXISTS(SELECT 1 FROM memory_generation_receipts g WHERE g.job_id=s.job_id AND g.new_generation=? AND g.postprocess_step_id=s.id)) ORDER BY s.ordinal LIMIT 1")
+            .bind(job_id).bind(job.generation).bind(job.generation).fetch_optional(&store.pool).await.map_err(storage)?;
         if let Some(id) = pending {
             let step = store.memory_step(&id).await?;
             let candidate = if step.status == "Prepared" {

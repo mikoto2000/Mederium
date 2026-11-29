@@ -279,6 +279,40 @@ export type MemoryStatus = {
   startedSteps: number;
   failure: string | null;
 };
+export type MemoryRecoveryChoice =
+  { action: "Continue"; maxSteps: number } | { action: "Reevaluate" };
+export type MemoryRecoveryReview = {
+  reviewId: string;
+  jobId: string;
+  agentId: string;
+  action: "Continue" | "Reevaluate";
+  generation: number;
+  maxSteps: number;
+  maxDepth: number;
+  maxMeasurements: number;
+  maxAuxiliaryRequests: number;
+  worstMoneyNanoUsd: string | null;
+  activityUnit: string;
+  activityBound: string;
+  keptStages: number;
+  oldHolds: {
+    executionId: string;
+    accountId: string;
+    amount: string;
+    state: string;
+    unit: string;
+  }[];
+  expiresAtMs: number;
+  recipient: string | null;
+  model: string | null;
+};
+export type MemoryRecoveryReceipt = {
+  reviewId: string;
+  jobId: string;
+  action: string;
+  generation: number;
+  replayed: boolean;
+};
 export type Snapshot = {
   memoryStatuses?: MemoryStatus[];
   accountingExecutions?: AccountingExecution[];
@@ -363,6 +397,11 @@ export type RouteReview = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  reviewMemoryRecovery(
+    jobId: string,
+    choice: MemoryRecoveryChoice,
+  ): Promise<MemoryRecoveryReview>;
+  approveMemoryRecovery(reviewId: string): Promise<MemoryRecoveryReceipt>;
   accountingExecution(executionId: string): Promise<AccountingExecution | null>;
   reconcileExecution(value: ReconciliationInput): Promise<void>;
   reviewConnectionTest(

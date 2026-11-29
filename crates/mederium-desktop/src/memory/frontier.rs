@@ -117,7 +117,7 @@ pub(super) async fn read_in(
         .map_err(storage)?;
     Ok(MemoryFrontier { revision: 0, nodes })
 }
-async fn write_in(
+pub(super) async fn write_in(
     tx: &mut Transaction<'_, Sqlite>,
     job: &str,
     old: i64,
@@ -181,7 +181,11 @@ pub(super) async fn adopt_in(
                     start: 0,
                     end: length,
                 },
-                depth: step.depth,
+                depth: if step.job_generation < job.generation {
+                    0
+                } else {
+                    step.depth
+                },
                 ready: true,
             }],
         );

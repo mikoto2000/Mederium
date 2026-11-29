@@ -29,7 +29,19 @@ pub(super) async fn head_in(
 pub(super) async fn job_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<MemoryJob, Error> {
     let row = sqlx::query("SELECT agent_id,generation,expected_head_revision,source_turn_count,compacted_through,context_json FROM memory_jobs WHERE id=?")
         .bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
-    let context = serde_json::from_str(&row.get::<String, _>(5)).map_err(|_| Error::Storage)?;
+    let mut context: MemoryContext =
+        serde_json::from_str(&row.get::<String, _>(5)).map_err(|_| Error::Storage)?;
+    let cap: Option<i64> = sqlx::query_scalar(
+        "SELECT max_steps FROM memory_generation_receipts WHERE job_id=? AND new_generation=?",
+    )
+    .bind(id)
+    .bind(row.get::<i64, _>(1))
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if let Some(cap) = cap {
+        context.options.max_steps = u16::try_from(cap).map_err(|_| Error::Storage)?;
+    }
     let sources = sqlx::query("SELECT id,kind,turn_number,text,content_hash FROM memory_sources WHERE job_id=? ORDER BY ordinal")
         .bind(id).fetch_all(&mut **tx).await.map_err(storage)?.into_iter().map(|r| MemorySource {
             id: r.get(0), kind: r.get(1), turn_number: r.get(2), text: r.get(3), content_hash: r.get(4)

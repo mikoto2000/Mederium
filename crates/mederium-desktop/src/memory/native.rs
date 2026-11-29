@@ -81,7 +81,7 @@ pub(crate) async fn validate_summary_in(
         }
         return Ok(true);
     }
-    let selected: Option<(String,String)> = sqlx::query_as("SELECT s.job_id,s.id FROM memory_steps s JOIN memory_attempts a ON a.step_id=s.id WHERE a.execution_id=? AND s.selected_execution_id=a.execution_id AND s.generation=a.generation AND s.status='Prepared' AND a.state='Prepared'")
+    let selected: Option<(String,String)> = sqlx::query_as("SELECT s.job_id,s.id FROM memory_steps s JOIN memory_attempts a ON a.step_id=s.id JOIN memory_jobs j ON j.id=s.job_id WHERE a.execution_id=? AND s.selected_execution_id=a.execution_id AND s.generation=a.generation AND s.job_generation=a.job_generation AND s.job_generation=j.generation AND s.status='Prepared' AND a.state='Prepared'")
         .bind(execution).fetch_optional(&mut **tx).await.map_err(storage)?;
     let (id, step_id) = selected.ok_or(Error::GateClosed)?;
     let job = snapshot::job_in(tx, &id).await?;
@@ -103,6 +103,23 @@ pub(crate) async fn validate_summary_in(
     }
     frontier::validate_step_in(tx, &job, &step).await?;
     Ok(false)
+}
+
+pub(crate) async fn check_generation_price_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    execution: &str,
+    contract: &crate::model_contract::ValidatedModelContract,
+) -> Result<(), Error> {
+    let job_id:Option<String>=sqlx::query_scalar("SELECT job_id FROM memory_measurements WHERE execution_id=? UNION ALL SELECT s.job_id FROM memory_attempts a JOIN memory_steps s ON s.id=a.step_id WHERE a.execution_id=? LIMIT 1").bind(execution).bind(execution).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let job_id = job_id.ok_or(Error::GateClosed)?;
+    let job = snapshot::job_in(tx, &job_id).await?;
+    if job.generation > 1 {
+        let bound:Option<i64>=sqlx::query_scalar("SELECT max_money_per_step FROM memory_generation_receipts WHERE job_id=? AND new_generation=?").bind(&job.id).bind(job.generation).fetch_optional(&mut **tx).await.map_err(storage)?.flatten();
+        if recovery::money_bound(contract)? > bound.ok_or(Error::GateClosed)? {
+            return Err(Error::GateClosed);
+        }
+    }
+    Ok(())
 }
 
 impl SqliteStore {
@@ -511,6 +528,86 @@ mod tests {
                 .await,
             Err(Error::Conflict)
         ));
+    }
+
+    #[tokio::test]
+    async fn finite_recovery_approval_never_raises_its_quoted_fee_after_a_price_increase() {
+        let (store, owner, route, _) = exact_fixture().await;
+        let InferenceOwner::ConnectionTest { profile_id, .. } = owner else {
+            unreachable!()
+        };
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile_id.clone());
+        let id = agent.id.clone();
+        store.save_agent_dto(agent).await.unwrap();
+        let (job, _) = prepare_job(&store, &id).await;
+        let quote = store
+            .review_memory_recovery(
+                &job.id,
+                MemoryRecoveryChoice::Continue { max_steps: 1 },
+                100,
+            )
+            .await
+            .unwrap();
+        let old_bound = quote.view().worst_money_nano_usd.clone().unwrap();
+        store
+            .approve_memory_recovery("native-fee-cap", quote, 100)
+            .await
+            .unwrap();
+        let frontier = store.memory_frontier(&job.id).await.unwrap();
+        let step = store
+            .plan_frontier_step(
+                "native-fee-cap-step",
+                &job.id,
+                2,
+                frontier.revision,
+                0,
+                frontier.nodes.len(),
+                16,
+            )
+            .await
+            .unwrap();
+        let execution = uuid::Uuid::new_v4().to_string();
+        store
+            .start_memory_attempt("native-fee-cap-attempt", &step.id, 0, &execution, None)
+            .await
+            .unwrap();
+        let current = store.memory_job(&job.id).await.unwrap();
+        let request = super::super::runner::summary_request(
+            &current,
+            &step.ranges,
+            &execution,
+            step.output_limit,
+        )
+        .unwrap();
+        let mut setting = store
+            .model_contract_setting(&profile_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let crate::model_contract::PricingDto::FixedRequest {
+            money_per_request, ..
+        } = &mut setting.spec.pricing
+        else {
+            unreachable!()
+        };
+        *money_per_request = "0.000000004".into();
+        assert_eq!(old_bound, "3");
+        store
+            .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+            .await
+            .unwrap();
+        let owner = InferenceOwner::Agent {
+            agent_id: id,
+            turn_id: None,
+        };
+        assert!(matches!(
+            store
+                .prepare_input_count(&request, &owner, &route, 100)
+                .await,
+            Err(Error::GateClosed)
+        ));
+        assert!(store.accounting_executions().await.unwrap().is_empty());
     }
 }
 #[cfg(test)]
