@@ -84,10 +84,10 @@ struct BindingSnapshot {
 pub struct PreparedInference {
     snapshot: BindingSnapshot,
     plan: Vec<PlannedReservation>,
-    body: Vec<u8>,
+    body: zeroize::Zeroizing<Vec<u8>>,
     route: RouteSnapshot,
     approval: RouteApproval,
-    generation_body: Option<Vec<u8>>,
+    generation_body: Option<zeroize::Zeroizing<Vec<u8>>>,
     counted_estimate: Option<mederium_domain::budget::InferenceEstimate>,
 }
 /// One native dispatch opportunity, never reconstructable from IPC or cloned.
@@ -649,10 +649,10 @@ impl SqliteStore {
         Ok(PreparedInference {
             snapshot,
             plan,
-            body,
+            body: zeroize::Zeroizing::new(body),
             route: route.clone(),
             approval,
-            generation_body,
+            generation_body: generation_body.map(zeroize::Zeroizing::new),
             counted_estimate: None,
         })
     }

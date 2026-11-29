@@ -9,13 +9,15 @@ directory = Path(sys.argv[1])
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
+rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+assert 1 <= rounds <= 3
 common = None
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 443))
     listener.listen(2)
     listener.settimeout(8)
     print("READY", flush=True)
-    for path in ("/v1/responses/input_tokens", "/v1/responses"):
+    for path in ("/v1/responses/input_tokens", "/v1/responses") * rounds:
         connection, _ = listener.accept()
         connection.settimeout(5)
         with context.wrap_socket(connection, server_side=True) as stream:
@@ -36,7 +38,7 @@ with socket.socket() as listener:
                 body += block
             value = json.loads(body)
             current = {name: value[name] for name in ("model", "input", "truncation")}
-            if common is None:
+            if path.endswith("input_tokens"):
                 common = current
                 assert set(value) == {"model", "input", "truncation"}
                 reply = {"object": "response.input_tokens", "input_tokens": 37}

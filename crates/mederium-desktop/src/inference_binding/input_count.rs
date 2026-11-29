@@ -14,7 +14,7 @@ impl PreparedInputCount {
 }
 pub struct CountedResponsesDraft {
     snapshot: BindingSnapshot,
-    body: Vec<u8>,
+    body: zeroize::Zeroizing<Vec<u8>>,
     route: RouteSnapshot,
     evidence: InputCountEvidence,
 }
