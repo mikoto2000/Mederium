@@ -46,3 +46,7 @@
 ## 保持する未達
 
 G1〜G6は対象構成ごとに判定する。PR #7のActions停止は当該PRの記録であり、本PRのCI省略許可と推論しない。本依頼の実照会でもDocumentation/Product Foundationはdisabled_manually、保護ルールAPIはプラン制限403を返した。merge前に現SHAのCI/承認を照会し、不足ならPRを保持する。商標原本は今回の調査範囲では見つかっていないため、依頼者報告以上を作らない。
+
+## 後続Phase 4実装の更新
+
+設計調査のmain=P2は履歴。P3はmain `f3c28b3`（PR #7）で検証・マージ済み。P4は[PR #12](https://github.com/mikoto2000/Mederium/pull/12)で個別主観記憶、有限圧縮、原子head、旧Unknown保持の確認付き復旧、通常metadataと独立DEV read-only最小検査を実装した。[検証](../verification/phase-4/RUN_RESULTS.md)に100実ターンFake/再起動/情報境界/GUIを記録する。P4最小DEVの分離部分は4.5A-1から前倒しし、全trace/JSONL/全47画面や未採用仕様の完了とは扱わない。最終clean HEADのCI/通常マージ/マージ後確認はPRと作業記録が正本。実LLMの記憶品質評価は未実施。

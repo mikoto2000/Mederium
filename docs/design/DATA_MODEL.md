@@ -146,3 +146,7 @@ connection/model observation: 接続/adapter/model/output/認証条件の非秘�
 初期記憶候補: activity_startedの単調lock、seedのsource/revision、既存memory headへの参照。状態候補: bounded text/revisionとturn CAS。移行はbackup→旧schema検証→単一transaction→不変条件/再読込→Paused。未知版/失敗は旧DBを保持して拒否、推論/付与を移行で開始しない。
 
 DEV traceは別ファイルで、通常DB schemaへdebug専用cacheを増やさない。traceと業務transactionは独立。通常版の非公開化は既存記憶/判断行の削除や再計算を要求しない。
+
+## Phase 4 の追加migration
+
+既存1〜29を変更せず、30: memory_heads/jobs/job_turns/immutable sources、31: steps/attempts/staging coverage/command receipts、32: immutable received candidates、33: durable frontierと段階別output bound、34: model-bound measurement intents/cache、35: job generation/immutable finite recovery receiptsを追加した。適用済み1〜35は変更しない。head/CASと範囲採用はtransaction内で更新し、候補本文は出力検証前にdurable保存する。実行結果採否と口座別精算を分離し、元経験・旧staging・Unknownを保持する。[Phase 4](../verification/phase-4/RUN_RESULTS.md)。

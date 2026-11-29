@@ -23,3 +23,7 @@ O03はDEV-Turns、O04はDEV-Agents/Memoryへ歴史的対応を保持。別window
 確定した業務結果から診断イベントを生成し、bounded queueへ送る。trace失敗で業務commit/抽選/料金を変えない。overflow/ディスク不足/権限エラーは欠損カウンタとDEV警告、再送LLMなし。通常saveとtraceは別、trace完成を業務commitとしない。仕様は[トレース](DIAGNOSTIC_TRACE_FORMAT.md)。
 
 検証: 通常/DEV×debug/releaseの4構成、bundle import/文字列/command registry/ACL不在を照合、直接debug IPC呼出拒否を実機確認。両構成で同じfake LLM/時計/乱数入力に対し会話/抽選/予算/記憶/乱数消費を比較。compile成功だけで非混入合格にしない。
+
+## Phase 4 の限定実装
+
+冒頭の具体方式未採用/製品未変更は設計時点の記録。Phase 4の明示実装依頼で、記憶の読み取り専用検査に必要な `memory-dev` / 独立entry / 固定別保存先 / 別OS資格情報namespace / 3 read IPCだけを実装した。通常版ではcollector/DTO/handler/frontend/権限をcompile時に除外し、DBを作成せず既存のDEVコピーのみread-onlyで開く。全DEVタブ・live trace・JSONL・exportは将来の4.5Aであり未実装。[手順](../verification/phase-4/DEVELOPER_INSPECTOR.md)、[ADR0013](../adr/0013-observer-and-developer-builds.md)。

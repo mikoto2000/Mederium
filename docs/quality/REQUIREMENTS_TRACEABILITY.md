@@ -80,3 +80,14 @@ H-02はR08/R13/AC13、C17とPHASE_0_PLANの専用有料probeゲートに対応�
 | R15/R13 | AC44 | 005〜007 | DEVELOPER_TOOLS | C45 | 4.5A/D、未検証 |
 
 依頼原文§35→C46/モック索引、§36→POST_ALPHA_IMPACT、§37.1〜8→C39〜46、§38→Q51、§39→本PR記録。旧AC34/AC23の内部閲覧はDEVに限定、元の圧縮/復旧試験を削除しない。
+
+## Phase 4 実装追跡
+
+| 対象 | 製品検証 | 根拠 |
+|---|---|---|
+| R06/R07、AC06/07/34、C37/C38、M-13/M-14 | floor/Unicode/本人経験/分割・統合/有限性/原子head/再起動 | domain memory_rules、desktop memory_storage、[実行記録](../verification/phase-4/RUN_RESULTS.md) |
+| R08、AC09/10 | Summary本人予約、旧Unknown/遅延旧fee、新ID・明示有限継続、電源/価格境界 | native memory / localhost counted TLS / driver recovery |
+| R14、AC39、IMP-003/004 | 通常の本文非投影、M07/D10 metadataと確認操作 | frontend40 / normal IPC / Windows GUI |
+| R15、AC39、IMP-005/006 | 独立DEVのread-only記憶検査、通常版除外 | readonly DB / registry / separate bundles / Debug+Release build matrix |
+
+AC44の全JSONL/trace・3OS・実LLM品質をこの限定実装の合格へ含めない。[制限](../verification/phase-4/LIMITATIONS.md)と[安全性レビュー](../verification/phase-4/SECURITY_REVIEW.md)。

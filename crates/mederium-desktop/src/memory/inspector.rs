@@ -347,6 +347,10 @@ mod tests {
         assert_eq!(inspector.agents().await.unwrap().len(), 3);
         let detail = inspector.detail(&agent.id, None, None, 0).await.unwrap();
         assert_eq!(detail.soul, agent.markdown);
+        assert!(sqlx::query("UPDATE agents SET revision=revision+1")
+            .execute(&inspector.pool)
+            .await
+            .is_err());
         assert!(sqlx::query("DELETE FROM agents")
             .execute(&inspector.pool)
             .await

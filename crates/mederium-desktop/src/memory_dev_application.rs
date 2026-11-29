@@ -143,6 +143,23 @@ mod tests {
             "https://remote.invalid"
         )
         .is_err());
+        let other_window =
+            tauri::WebviewWindowBuilder::new(&app, "other-window", Default::default())
+                .build()
+                .unwrap();
+        assert!(tauri::test::get_ipc_response(
+            &other_window,
+            tauri::webview::InvokeRequest {
+                cmd: "dev_memory_agents".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            }
+        )
+        .is_err());
         for cmd in [
             "snapshot",
             "save_world",

@@ -53,3 +53,26 @@ migration35（適用済み・以後変更禁止）は段階/試行のjob generat
 通常M07/D10の確認は5分・power stamp・設定/口座/経路/credential metadata revisionに束縛したnative handle。旧予約/Unknownを単位別に保持し、追加活動量・生成/計数上限・安全側の費用上限を別表示する。Nativeの追加費用上限は完全context/output capから算出し、料金更新で承認済み上限を超える新送信を拒否する。確定後も自動開始せず、明示的な世界再開が必要。設定が変わった場合の再評価は送信0で旧jobを終了し、元経験・確定head・auditを残す。
 
 検証: memory_storage24PASS、Native承認後の値上げ拒否PASS、Driverのpre-sleep review拒否/receipt replayで上限二重更新なしPASS。npm test40PASS/buildPASS、通常Tauri registry2PASS、構造境界checkPASS。frontendDist未生成で一度Tauri compileが止まり、frontend build後に再検証合格。実API0回。DEV viewer、100turn製品scenario、GUI、最終レビュー/全CI/マージは未完了。
+
+## 製品結合・GUI・最終レビュー
+
+この節が上記の途中結果を更新する。純粋domain → SQLite snapshot/候補/frontier/head → model別meter/native Summary → 抽選前Driver → M07/D10確認付き復旧 → 独立DEV最小検査まで実装した。通常版から記憶本文を返さず、元経験/公開履歴/旧費用/Unknownを保持する。migration1〜35は適用済み・変更禁止。
+
+| 検証 | 結果 / 根拠 |
+|---|---|
+| memory_storage | 25 PASS。有限継続、保存候補の後処理のみ、旧Unknown、遅延旧応答、head CAS/rollback、資源超過の事前拒否とmetadata再評価を含む |
+| 100ターン製品Driver | 3人格・実ターン100、退出10turnの経験除外、再参加、人格/モデル設定変更、失敗/承認付き新世代/new-ID lineage、確定記憶/公開履歴/Unknownの再起動保持がPASS。試験のmemory_turns40はfixtureであり製品default100を変えない |
+| BudgetWaiting | 全員が予算だけで停止した場合のrun_intent保持、補充で新しいpermitだけを発行、古いpermit無効、再開deadlineを同一interval設定が上書きしない回帰PASS |
+| Native金融/計数 | 完全bodyに束縛したSummary、計測専用IDの生成転用/同一ID再送拒否、最後の本人活動枠後の補助計数、契約変更拒否、価格だけの変更時staging保持、承認後値上げの新送信拒否を検証。localhost counted TLSはRequests/Tokens/Moneyを分離 |
+| frontend | 40 PASS、通常/DEV build、format PASS。通常本文sentinel/未知failure反映拒否、確認checkboxと正確な整数金額、platform command境界 |
+| DEV collector | read-only接続のUPDATE/DELETE拒否と既存データ読取PASS。collector/DTO/handler/frontend/ACLは通常buildから除外 |
+| Windows GUI | 分離した架空・Mock-only DBで通常観察/予算M07/D10とDEV記憶検査を操作。対象8経験turn/追加生成1/旧Unknown1 requests、未確認時確定不可、確認後generation2を保存してもturn57/Paused/run_intent0を保持。再評価は説明を確認してEscape取消。DEVで要約/生経験/実入力/旧attempt/単位付きUnknownを閲覧し、DB SHA-256前後一致 |
+| build境界 | 通常/DEVの別identifier/store/資格情報namespace、3 read IPCのみのDEV registry、通常からDEV IPC拒否を実Tauri mockで確認。Debug/Releaseの4構成をビルドするlocal CIへ追加 |
+
+GUIの検証コピーは起動前にDB未存在を確認したworktree別rootへ配置し、所有markerを付けた。既存データ・実キーは使用しない。検証アプリは通常終了した。スクリーンショットと最終SHA別CIログはリポジトリ外扱いの `.workflow-state` に保持する。復旧保存後の明示再開案内と、取消/確定後のopener focus復帰を製品へ追加した。
+
+Clippyのtest module位置に関する2件を修正し、通常/DEVそれぞれ `-D warnings` を通した。資源読込の上限は過大な保存sourceを先に読み込めたRedを確認後、SQL集計で拒否するGreenへ変更した。新しい依存version追加なし。unicode-segmentationは既存lockのMIT/Apache2版をadapterで直接使用し、ドメインへ追加しない。
+
+最終clean HEADには `scripts/local_ci.ps1` を実行し、通常回帰・明示localhost試験・通常/DEV Debug+Release・両Clippy・文書/構造/隔離安全試験をまとめて確認する。対象SHA別の成功/失敗、通常マージとマージ後回帰・専用worktree清掃は[PR #12](https://github.com/mikoto2000/Mederium/pull/12)と作業記録へ記録する。途中の単体合格を最終CI合格へ流用しない。Actionsは停止を維持する。
+
+実API0回、実LLMの記憶品質/面白さは未検証。[対応範囲と評価手順](LIMITATIONS.md)、[DEV手順](DEVELOPER_INSPECTOR.md)、[安全性レビュー](SECURITY_REVIEW.md)。
