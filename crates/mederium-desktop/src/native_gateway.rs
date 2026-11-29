@@ -18,6 +18,7 @@ use tokio::sync::watch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GatewayFailure {
+    InputCountUnavailable,
     Admission(Error),
     Transport(TransportFailure),
     Result(ResultFailure),
@@ -82,8 +83,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         let count = self
             .store
             .prepare_approved_input_count(request, owner, (self.now_ms)()?)
-            .await?;
-        let counted = self.count_input(count, admission, flight, cancel).await?;
+            .await
+            .map_err(|error| count_preparation_failure(error.into()))?;
+        let counted = self
+            .count_input(count, admission, flight, cancel)
+            .await
+            .map_err(count_preparation_failure)?;
         self.store
             .prepare_counted_inference(counted, (self.now_ms)()?)
             .await
@@ -313,6 +318,20 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             return Err(GatewayFailure::Invalidated);
         }
         parsed.result.map_err(GatewayFailure::Result)
+    }
+}
+fn count_preparation_failure(failure: GatewayFailure) -> GatewayFailure {
+    match failure {
+        GatewayFailure::Admission(
+            Error::Storage
+            | Error::InvariantViolation
+            | Error::Overflow
+            | Error::AccountingReviewRequired
+            | Error::StaleBudgetSnapshot,
+        )
+        | GatewayFailure::Transport(TransportFailure::ProgressPersistence)
+        | GatewayFailure::Invalidated => failure,
+        _ => GatewayFailure::InputCountUnavailable,
     }
 }
 // The first transport poll must still be admitted. Once it starts, a normal

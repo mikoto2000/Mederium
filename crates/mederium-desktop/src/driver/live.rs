@@ -390,6 +390,10 @@ impl Driver {
         use crate::native_gateway::GatewayFailure;
         use crate::transport::TransportFailure;
         match failure {
+            GatewayFailure::InputCountUnavailable => {
+                self.pause_native_failure().await?;
+                Err(Error::GateClosed)
+            }
             GatewayFailure::Admission(error) => {
                 let connection = gateway_connection(store, agent).await?;
                 if store
@@ -413,7 +417,7 @@ impl Driver {
     async fn pause_native_failure(&self) -> Result<(), Error> {
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
-        if state.pause_reason.is_none() {
+        if (state.scheduler.run_intent() || state.manual_step) && state.pause_reason.is_none() {
             state.pause_reason = Some(PauseReason::NativeInferenceFailed);
         }
         state.scheduler.pause();
