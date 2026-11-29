@@ -67,6 +67,22 @@ struct PowerState {
     #[cfg(test)]
     resume_events: u64,
 }
+/// Native metadata fence, never serialized or exposed through IPC. Holding it
+/// does not keep the driver/datastore alive or allow a later epoch to revive it.
+pub struct LifecycleStamp {
+    source: watch::Receiver<PowerState>,
+    epoch: u64,
+}
+impl LifecycleStamp {
+    pub fn is_current(&self) -> bool {
+        let power = *self.source.borrow();
+        self.source.has_changed().is_ok()
+            && self.epoch != u64::MAX
+            && power.epoch == self.epoch
+            && !power.suspended
+            && !power.closing
+    }
+}
 struct Active {
     id: String,
     number: i64,
@@ -121,6 +137,7 @@ pub struct AgentView {
     pub native_activity: Option<crate::budget_overview::BudgetAccountView>,
     pub id: String,
     pub name: String,
+    #[serde(skip_serializing)]
     pub energy: u8,
     pub remaining_requests: i64,
     pub granted_requests: i64,
@@ -365,6 +382,11 @@ impl Driver {
     }
     pub fn is_closing(&self) -> bool {
         self.power.borrow().closing
+    }
+    pub fn lifecycle_stamp(&self) -> LifecycleStamp {
+        let source = self.power.subscribe();
+        let epoch = source.borrow().epoch;
+        LifecycleStamp { source, epoch }
     }
     pub async fn wait_idle(&self) {
         while self.state.lock().await.active.is_some() || self.operations.is_busy() {

@@ -6,11 +6,19 @@ use mederium_domain::configuration::{ConnectionId, ModelProfileId, WorldId};
 use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct ReviewNetwork {
+    lifecycle: Option<LifecycleStamp>,
     #[cfg(windows)]
     watch: Option<crate::network_watch::NetworkWatch>,
 }
 impl DispatchPermit for ReviewNetwork {
     fn is_current(&self) -> bool {
+        if self
+            .lifecycle
+            .as_ref()
+            .is_some_and(|stamp| !stamp.is_current())
+        {
+            return false;
+        }
         #[cfg(windows)]
         if let Some(watch) = &self.watch {
             return watch.permit().is_current();
@@ -92,7 +100,10 @@ impl Driver {
                 quote,
                 epoch: power.epoch,
                 issued_ms: mono,
-                network: ReviewNetwork::default(),
+                network: ReviewNetwork {
+                    lifecycle: Some(self.lifecycle_stamp()),
+                    ..Default::default()
+                },
             },
         );
         Ok(view)
@@ -100,6 +111,20 @@ impl Driver {
     /// The command ID is the planned generation ID, so a repeated count
     /// request cannot silently start a second HTTP attempt.
     pub async fn review_counted_connection_test(
+        self: &Arc<Self>,
+        command_id: &str,
+        world_id: &str,
+        profile_id: &str,
+    ) -> Result<ConnectionTestReview, Error> {
+        let result = self
+            .review_counted_connection_test_inner(command_id, world_id, profile_id)
+            .await;
+        if matches!(result, Err(Error::Storage | Error::InvariantViolation)) {
+            self.fail_closed().await;
+        }
+        result
+    }
+    async fn review_counted_connection_test_inner(
         self: &Arc<Self>,
         command_id: &str,
         world_id: &str,
@@ -124,6 +149,7 @@ impl Driver {
             };
             use std::time::Duration;
             let network = ReviewNetwork {
+                lifecycle: Some(self.lifecycle_stamp()),
                 watch: Some(
                     crate::network_watch::NetworkWatch::start().map_err(|_| Error::GateClosed)?,
                 ),
@@ -330,6 +356,71 @@ mod tests {
             .unwrap(),
         );
         (driver, world, profile, activity, time)
+    }
+    #[tokio::test]
+    async fn counted_review_storage_failure_closes_the_driver_before_another_operation() {
+        let (driver, world, profile, _, _) = driver_fixture().await;
+        driver.state.lock().await.store.pool.close().await;
+        assert!(matches!(
+            driver
+                .review_counted_connection_test(&uuid::Uuid::new_v4().to_string(), &world, &profile)
+                .await,
+            Err(Error::Storage)
+        ));
+        assert_eq!(
+            driver.state.lock().await.scheduler.lifecycle(),
+            Lifecycle::Error
+        );
+    }
+    #[tokio::test]
+    async fn lifecycle_stamp_does_not_keep_a_driver_or_its_datastore_alive() {
+        let (driver, _, _, _, _) = driver_fixture().await;
+        let weak = Arc::downgrade(&driver);
+        let stamp = driver.lifecycle_stamp();
+        assert!(stamp.is_current());
+        drop(driver);
+        assert!(weak.upgrade().is_none());
+        assert!(!stamp.is_current());
+    }
+    #[tokio::test]
+    async fn a_new_operation_cannot_revive_an_approved_pre_sleep_quote() {
+        let (driver, world, profile, activity, _) = driver_fixture().await;
+        let view = driver
+            .review_connection_test(&world, &profile)
+            .await
+            .unwrap();
+        let pending = driver
+            .connection_test_reviews
+            .lock()
+            .await
+            .remove(&view.review_id)
+            .unwrap();
+        let approved = driver
+            .state
+            .lock()
+            .await
+            .store
+            .approve_connection_test(&uuid::Uuid::new_v4().to_string(), pending.quote, 1000)
+            .await
+            .unwrap();
+        driver.notify_power(PowerEvent::Suspend);
+        driver.notify_power(PowerEvent::Resume);
+        assert!(!pending.network.is_current());
+        let result = driver
+            .execute_connection_recovery_with_review(approved, pending.network)
+            .await;
+        assert_eq!(result, Err(GatewayFailure::Invalidated));
+        assert_eq!(
+            driver
+                .state
+                .lock()
+                .await
+                .store
+                .balance(&activity)
+                .await
+                .unwrap(),
+            (10, 0, 0)
+        );
     }
     #[tokio::test]
     async fn counted_review_cannot_enter_during_another_operation() {

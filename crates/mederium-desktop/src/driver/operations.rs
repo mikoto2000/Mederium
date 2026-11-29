@@ -144,18 +144,6 @@ impl Driver {
     pub fn cancel_connection_operation(&self) {
         self.operations.cancel();
     }
-    /// Native-only capability entry point. No IPC currently exposes HTTP.
-    /// The quoted new execution has already been explicitly approved/reserved.
-    pub async fn execute_connection_recovery(
-        self: &Arc<Self>,
-        approved: ApprovedRecovery,
-    ) -> Result<String, GatewayFailure> {
-        self.execute_connection_recovery_with_review(
-            approved,
-            super::connection_tests::ReviewNetwork::default(),
-        )
-        .await
-    }
     pub(super) async fn execute_connection_recovery_with_review(
         self: &Arc<Self>,
         approved: ApprovedRecovery,
