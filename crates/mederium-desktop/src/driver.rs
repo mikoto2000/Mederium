@@ -172,6 +172,7 @@ pub struct ConnectionCredentialState {
 #[serde(rename_all = "camelCase")]
 pub struct DriverSnapshot {
     pub play_setup: Vec<PlaySetupIssue>,
+    pub play_blocker: Option<&'static str>,
     #[serde(skip_serializing)]
     pub memory_statuses: Vec<crate::memory::MemoryStatus>,
     pub memory_notices: Vec<crate::memory::player::MemoryNotice>,
@@ -952,7 +953,7 @@ impl Driver {
         } else {
             self.eligibility(&state.store).await?
         };
-        let allowed_controls = [
+        let allowed_controls: Vec<_> = [
             Control::Start,
             Control::Resume,
             Control::Pause,
@@ -965,6 +966,35 @@ impl Driver {
                 && plan_control(&state, *action, eligibility, self.clock.monotonic_millis()).is_ok()
         })
         .collect();
+        // Explain the same plan that enables the primary button, under the same lock.
+        // This is guidance only: dispatch continues to recheck every canonical gate.
+        let primary = match state.scheduler.lifecycle() {
+            Lifecycle::Running | Lifecycle::BudgetWaiting => Control::Pause,
+            Lifecycle::Stopped => Control::Start,
+            _ => Control::Resume,
+        };
+        let play_blocker = if allowed_controls.contains(&primary) {
+            None
+        } else if self.operations.is_busy() {
+            Some("OperationInProgress")
+        } else if player == Some(false) {
+            Some("EnvironmentUnavailable")
+        } else {
+            match plan_control(&state, primary, eligibility, self.clock.monotonic_millis()) {
+                Err(Error::GateClosed) if !state.continuous_verified => {
+                    Some("ContinuousUnavailable")
+                }
+                Err(Error::GateClosed) if eligibility.suspended => Some("PowerUnavailable"),
+                Err(Error::AccountingReviewRequired) => Some("AccountingReviewRequired"),
+                Err(Error::BudgetInsufficient) => Some("PreparationRequired"),
+                Err(Error::Conflict) if state.scheduler.lifecycle() == Lifecycle::Error => {
+                    Some("RestartRequired")
+                }
+                Err(Error::Conflict) => Some("Transitioning"),
+                Err(Error::InvalidInput) => Some("ClockReview"),
+                _ => Some("Unavailable"),
+            }
+        };
         let calendar = state.store.budget_calendar_status().await?;
         let observed_utc_ms = self
             .clock
@@ -1003,6 +1033,7 @@ impl Driver {
         let memory_statuses = state.store.memory_statuses().await?;
         Ok(DriverSnapshot {
             play_setup,
+            play_blocker,
             memory_notices: crate::memory::player::notices(&memory_statuses),
             memory_statuses,
             pause_reason: state.pause_reason,
@@ -1755,6 +1786,47 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn disabled_player_control_explains_the_canonical_gate_without_dispatch() {
+        let (driver, _) = fixture().await;
+        let closed = driver.snapshot_for_play(true).await.unwrap();
+        assert_eq!(closed.play_blocker, Some("ContinuousUnavailable"));
+        driver.state.lock().await.continuous_verified = true;
+        let setup = driver.snapshot_for_play(true).await.unwrap();
+        assert_eq!(setup.play_blocker, Some("PreparationRequired"));
+        assert_eq!(
+            driver.snapshot_for_play(false).await.unwrap().play_blocker,
+            Some("EnvironmentUnavailable")
+        );
+        let operation = driver.begin_connection_operation().await.unwrap();
+        assert_eq!(
+            driver.snapshot_for_play(true).await.unwrap().play_blocker,
+            Some("OperationInProgress")
+        );
+        drop(operation);
+        {
+            let mut state = driver.state.lock().await;
+            state.scheduler.start(0, true, false).unwrap();
+            state.scheduler.begin(0).unwrap();
+            state.scheduler.pause();
+        }
+        assert_eq!(
+            driver.snapshot_for_play(true).await.unwrap().play_blocker,
+            Some("Transitioning")
+        );
+        driver.state.lock().await.scheduler.fail();
+        assert_eq!(
+            driver.snapshot_for_play(true).await.unwrap().play_blocker,
+            Some("RestartRequired")
+        );
+        assert!(!driver.snapshot_for_play(true).await.unwrap().run_intent);
+        assert!(driver
+            .snapshot()
+            .await
+            .unwrap()
+            .accounting_executions
+            .is_empty());
+    }
     #[tokio::test]
     async fn play_setup_explains_registration_membership_and_model_without_sending() {
         let store = SqliteStore::memory().await.unwrap();
