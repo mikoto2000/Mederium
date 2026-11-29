@@ -1,6 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Connection, Profile, DiscoveredModel } from "./application.js";
 const MAX = 4294967295;
+// A generation preference, never a claim about the model's capability.
+export function recommendedModelOutput(capability: {
+  maxOutput?: number | null;
+  contextLimit?: number | null;
+} = {}) {
+  const limits = [1024];
+  if (Number.isInteger(capability.maxOutput) && capability.maxOutput! > 0)
+    limits.push(capability.maxOutput!);
+  if (Number.isInteger(capability.contextLimit) && capability.contextLimit! > 1)
+    limits.push(capability.contextLimit! - 1);
+  return Math.min(...limits);
+}
 export function profileProblem(
   value: Pick<Profile, "modelId" | "contextLimit" | "maxOutput" | "source">,
 ) {
@@ -56,7 +68,7 @@ export function ModelRegistration({
   );
   const [model, setModel] = useState(value?.modelId ?? "");
   const [context, setContext] = useState(value?.contextLimit?.toString() ?? "");
-  const [output, setOutput] = useState(value?.maxOutput?.toString() ?? "");
+  const [output, setOutput] = useState(value?.maxOutput?.toString() ?? "1024");
   const [models, setModels] = useState<DiscoveredModel[]>([]);
   const [manual, setManual] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -156,7 +168,7 @@ export function ModelRegistration({
               setManual(true);
               setModel("");
               setContext("");
-              setOutput("");
+              setOutput("1024");
               setFetchError("");
               setProblem(null);
               setLoading(false);
@@ -202,7 +214,7 @@ export function ModelRegistration({
                 setManual(false);
                 setModel(choice.id);
                 setContext(choice.contextLimit?.toString() ?? "");
-                setOutput(choice.maxOutput?.toString() ?? "");
+                setOutput(recommendedModelOutput(choice).toString());
                 setProblem(null);
               }}
             >
@@ -267,11 +279,19 @@ export function ModelRegistration({
                 aria-describedby={`${helpId} ${helpId}-output`}
               />
             </label>
+            <button type="button" onClick={() => {
+              setOutput(recommendedModelOutput({
+                maxOutput: selected?.maxOutput,
+                contextLimit: Number(context),
+              }).toString());
+              setProblem(null);
+            }}>推奨値を使う</button>
+            <p className="hint">1回の生成は1,024 tokenを推奨します。取得できたモデルの上限が小さい場合は、その範囲に収めます。</p>
             {fieldError("output")}
           </div>
         </div>
         <p id={helpId} className="hint">
-          モデルの仕様内で設定してください。入力文と出力は同じコンテキストを使います。大きな出力上限は予約予算も増やします。
+          ラベルの数値はアプリで入力できる範囲です。コンテキスト上限にはモデルの仕様値を設定してください。入力文と出力は同じコンテキストを使います。大きな出力上限は予約予算も増やします。
         </p>
         {selected && (
           <p className="hint">
