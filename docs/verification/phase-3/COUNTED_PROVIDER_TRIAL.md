@@ -1,6 +1,12 @@
 # OpenAI入力計数経路の限定確認
 
-状態: 2026-11-29に限定試験を実施し、**精算未確認のため未合格**。通常製品のCOUNTED_PROVIDER_READYはfalseのまま。結果が揃う前にPhase 3全体を完了/マージしない（ALPHA_TASK 8.8）。
+状態: **2026-11-29 18:21 JSTの修正後再確認は合格**。通常製品のCOUNTED_PROVIDER_READYを有効化し、Windows x64・公式HTTPS・固定snapshot・明示契約の条件で公開経路へ接続した。以下の失敗/Unknownは過去の試験事実として保持する。最終CI/レビュー/マージ状態は[実行記録](RUN_RESULTS.md)と[PR #7](https://github.com/mikoto2000/Mederium/pull/7)を参照。
+
+## 合格した再確認
+
+新たな明示承認の計数1＋生成1・追加0.002 USD・30分の範囲で、新ID/新予約により実施。clean HEAD `6b30e948b22479926cdbc53d05a7718596c1eb86` は事前ローカルCI全25項目合格、binary SHA256と結果は[数値証跡](COUNTED_PROVIDER_RESULT.json)のsuccessfulTrialに記録した。入力計数70と生成入力70が一致、生成出力10・cached入力0・reasoning出力0、結果Valid/usage Complete。計数料金0、生成料金97,500 nano USD（0.0000975 USD）を一度だけ記録し、5口座すべてSettled/held0。4金額口座は同一費用の制約であり合算しない。これは提供usageと確認済み料金表に基づくアプリ内精算で、提供元請求書の照合ではない。専用OSキーは削除確認、プロセス正常終了。
+
+全試験の合計は6 HTTP、各承認枠2回を増やさず自動retryなし。以前の2生成のUnknownは旧DBに保持し、今回の成功で解除/訂正しない。これ以上の実APIは未許可。合格後の公開前レビューでは固定モデルIDの日付形式を必須にし、別名の変更を計数/生成間へ持ち込まない。日付形式やcheckbox自体を能力保証とせず、公式資料・有効な料金/能力根拠・同一本文のbinding・短期receipt・経路/期限/予算の再検証を併用する。全モデル/互換providerの検証済み宣言ではない。
 
 ## 実測結果
 

@@ -252,7 +252,7 @@ export type SimulationSnapshot = {
     consumedRequests?: number;
     heldRequests?: number;
     unknownRequests?: number;
-    activity: string;
+    activity?: string;
     nativeActivity?: {
       unit: string;
       available: string;

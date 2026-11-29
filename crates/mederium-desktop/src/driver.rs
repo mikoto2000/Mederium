@@ -144,6 +144,7 @@ pub struct AgentView {
     pub consumed_requests: i64,
     pub held_requests: i64,
     pub unknown_requests: i64,
+    #[serde(skip_serializing)]
     pub activity: String,
 }
 #[derive(Serialize)]
@@ -1565,6 +1566,25 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn public_agent_view_omits_energy_and_candidate_processing_stage() {
+        let value = serde_json::to_value(super::AgentView {
+            native_activity: None,
+            id: "fixture".into(),
+            name: "fixture".into(),
+            energy: 42,
+            remaining_requests: 3,
+            granted_requests: 5,
+            consumed_requests: 1,
+            held_requests: 1,
+            unknown_requests: 0,
+            activity: "private candidate stage".into(),
+        })
+        .unwrap();
+        assert!(value.get("energy").is_none());
+        assert!(value.get("activity").is_none());
+        assert_eq!(value["heldRequests"], 1);
+    }
     use super::*;
     use mederium_domain::Error;
     use mederium_engine::{

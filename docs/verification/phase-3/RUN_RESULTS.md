@@ -1,4 +1,12 @@
-# Phase 3 実行記録（作業中）
+# Phase 3 実行記録
+
+## 現在の判定と証跡
+
+Windows x64のPlayable Alpha実装として、有限5口座・3予算方式・部分精算/Unknown/旧期/債務訂正、native送信と停止/復旧、本人経験の有限文脈、公開モード/最小観察UIを統合した。自己管理LLMの[製品試験10推論](product-campaign.json)と、公式Responsesの[入力計数＋生成](COUNTED_PROVIDER_TRIAL.md)を別の許可で実測済み。後者はclean HEAD `6b30e94`で入力70/出力10/料金0.0000975 USD、全5口座精算・保留0・専用キー削除まで合格した。過去のUnknownは保持し、追加実API許可は残さない。
+
+最終公開前レビューで、計数契約の固定snapshot形式を必須化し、元気に加えて人格別の処理段階も通常DTOから除去した。Redは別名を受理するcontract/処理段階が残るSerialize、Greenはmodel_contract6・inference_binding15・native計数10・非投影1・UI36/build。前のclean HEADではローカルCI全25項目が合格し、今回の最終SHAも同じscripts/local_ci.ps1で検証してから通常マージする。対象SHA・CI・レビュー・マージ状態は[PR #7](https://github.com/mikoto2000/Mederium/pull/7)を正本とする。Actionsの無料枠枯渇につき、利用者が両workflowを停止しローカルCI代替を承認した。hosted成功を主張せず、保護ルールを迂回しない。
+
+最新UIは[実画面確認](LATEST_UI_CHECK.md)、対応範囲は[LIMITATIONS](LIMITATIONS.md)、安全性は[SECURITY_REVIEW](SECURITY_REVIEW.md)。Phase 4の個別記憶/圧縮、全47画面/DEV専用ビルド、全OSと人間による楽しさ評価は今回の機能合否へ含めない。以下は実装中の時系列記録であり、各時点の「未解放/未実行」を現在の状態と混同しない。
 
 ## 最新の限定提供元試験（2026-11-29）
 

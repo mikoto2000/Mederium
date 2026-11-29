@@ -1,4 +1,12 @@
-# Phase 3 セキュリティ自己レビュー（作業中）
+# Phase 3 セキュリティ自己レビュー
+
+## 公開前の最終判定（2026-11-29）
+
+Windows x64のG1 release Wry/OS保管、G2所有windowの4実sleepケース、G3 native TLS/経路/会計と自己管理10推論に加え、公式Responses固定snapshotの[限定試験](COUNTED_PROVIDER_TRIAL.md)が全5口座精算・保留0・キー削除まで合格した。計数付き公開gateをこの根拠で有効化する。G4の記憶統合、G5のportable形式全行列、G6の全OS/配布の達成へ一般化しない。全モデル/全課金成分の保証ではない。
+
+別名の更新が計数根拠へ混入しないよう日付付き固定snapshot形式をnative contractで要求し、[公式の版固定方針](https://developers.openai.com/api/reference/overview)と個別の能力/料金資料・期限を併用する。日付形式を能力証明へ置換せず、提供元名から能力一覧を推測しない。通常AgentViewは元気と人格別処理段階をSerializeしない。公開会話と復旧会計metadataは維持する。
+
+既知費用の追記精算と未知成分の保留、同一ID再送禁止、単一claim、本人情報境界、guard、元予約period、lifecycle/network失効、キーset-only/echo抑止は維持。適用済みmigration1〜29を変更せず、新規依存/IPC/migrationなし。最終clean HEADの全25ローカルCIとレビュー状態はPR #7へ記録し、通常マージ後に回帰確認する。以下の未完記述は各時点の作業履歴である。
 
 18:05追加診断の追記: 未対応usageの分類を確認したが原応答は保存せず、金額Unknown/キー削除を保持した。公式schemaのcache_write_tokens=0を許容する修正はResponses parserだけに限定する。cache fieldをRawValueで保持して整数0だけを確認し、明示null/小数/負数/正数を無料とみなさない。保持期間別内訳は既知2field・両方0のみ（内訳省略/null可）、重複/未知fieldを拒否する。未知のfieldを汎用的に除去する処理や非ゼロcache writeの推測料金は追加しない。API許可2通信は使い切り、追加送信なし。既存の会計事実を書き換えない。新しい依存/IPC/migrationなし。
 

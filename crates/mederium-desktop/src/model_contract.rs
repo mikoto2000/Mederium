@@ -184,6 +184,12 @@ impl ValidatedModelContract {
         if !exact && !legacy {
             return Err(Error::InvalidInput);
         }
+        // An alias may change between count and generation. Date syntax is a
+        // prerequisite only; capability/tariff evidence and native binding are
+        // still required. This does not infer model capabilities from its name.
+        if exact && !dated_snapshot(&profile.model_id) {
+            return Err(Error::GateClosed);
+        }
         spec.capabilities.validate(now_ms)?;
         spec.estimation.evidence.validate(now_ms)?;
         let pricing = spec.pricing.validated(&profile.billing_class, now_ms)?;
@@ -284,4 +290,14 @@ impl ValidatedModelContract {
             max_money_nano_usd,
         })
     }
+}
+fn dated_snapshot(model: &str) -> bool {
+    let Some(date_start) = model.len().checked_sub(10) else {
+        return false;
+    };
+    date_start > 1
+        && model.as_bytes().get(date_start - 1) == Some(&b'-')
+        && model
+            .get(date_start..)
+            .is_some_and(|date| date.parse::<jiff::civil::Date>().is_ok())
 }

@@ -20,4 +20,4 @@ timezone移行: 設定主体をAPPLICATION一つへ統一。停止中の承認�
 
 実LLMの旧LAN補完campaignは完了済み・期限切れ。残り7回を再利用せず、製品G1/G2/G3と実接続準備後に新しい用途/回数/出力/期限の明示許可を得る。通常テストは有料API/実LLMへ接続しない。P4圧縮、P5全26画面/ZIP、Web/同期/クラウドは今回P3へ前倒ししない。
 
-10. 正確入力計数: native不変pair、専用有限回数+4金銭0の予約、単一claim/原子的数値receipt、同生成IDの取消後再試行拒否、失効/設定変更/context超過拒否、他候補計数後の最新revision再計画、上界違反でも既知実績を保持し隔離する（native6 tests）。継続driver/全候補の抽選前計数、quote/承認、同意/結果UI、local TLSの全経路確認は統合後に検証する。
+10. 正確入力計数: native不変pair、専用有限回数+4金銭0の予約、単一claim/原子的数値receipt、同生成IDの取消後再試行拒否、失効/設定変更/context超過拒否、他候補計数後の最新revision再計画、上界違反でも既知実績を保持し隔離する（native10 tests）。継続driver/全候補の抽選前計数、quote/承認/復旧、同意/結果UI、local TLSの3方式精算を統合検証した。公式提供元では固定snapshotの計数70/生成入力70・出力10、0.0000975 USDの精算・キー削除を確認した。日付付き固定版ID必須・元気/個別処理段階の非投影も回帰検証する。[限定実機証跡](COUNTED_PROVIDER_RESULT.json)を参照。

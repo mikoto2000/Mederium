@@ -382,7 +382,11 @@ pub(crate) mod tests {
     include!("../../tests/support/inference_fixture.rs");
 
     pub(crate) async fn exact_fixture() -> (SqliteStore, InferenceOwner, RouteSnapshot, String) {
-        let (store, world, profile_id, profile, mut setting, _, activity) = binding_fixture().await;
+        let (store, world, profile_id, mut profile, mut setting, _, activity) =
+            binding_fixture().await;
+        profile.model_id = "fixture-2026-03-17".into();
+        store.save_profile(profile.clone()).await.unwrap();
+        setting.profile_revision = 2;
         let mut connection = store
             .catalog()
             .await

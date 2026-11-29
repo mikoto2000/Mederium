@@ -187,6 +187,7 @@ fn exact_responses_policy_requires_native_count_and_never_uses_utf8_estimation()
     use mederium_desktop::input_token_count::parse_input_count;
     let (mut profile, mut contract) = fixture();
     profile.billing_class = "Paid".into();
+    profile.model_id = "fixture-2026-03-17".into();
     contract.adapter = "OpenAIResponses".into();
     contract.output_parameter = "max_output_tokens".into();
     contract.estimation.policy = "OpenAIExactInputTokens".into();
@@ -202,6 +203,20 @@ fn exact_responses_policy_requires_native_count_and_never_uses_utf8_estimation()
         all_charged_components_known: true,
         evidence: evidence(),
     };
+    for alias in [
+        "fixture",
+        "fixture-latest",
+        "fixture-2026-02-30",
+        "fixture-2026-03-17-latest",
+        "2026-03-17",
+    ] {
+        let mut moving = profile.clone();
+        moving.model_id = alias.into();
+        assert!(matches!(
+            ValidatedModelContract::new(&moving, &contract, 200),
+            Err(Error::GateClosed)
+        ));
+    }
     let validated = ValidatedModelContract::new(&profile, &contract, 200).unwrap();
     assert!(validated.requires_input_count());
     assert!(validated.supports_exact_count_at("https://api.openai.com/v1"));

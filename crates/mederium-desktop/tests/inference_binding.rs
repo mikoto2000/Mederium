@@ -2,7 +2,10 @@ include!("support/inference_fixture.rs");
 use mederium_desktop::response_contract::parse_chat_response;
 #[tokio::test]
 async fn registering_exact_count_policy_alone_cannot_reserve_or_claim_an_execution() {
-    let (store, world, profile_id, _, mut setting, route, _) = binding_fixture().await;
+    let (store, world, profile_id, mut profile, mut setting, route, _) = binding_fixture().await;
+    profile.model_id = "fixture-2026-03-17".into();
+    store.save_profile(profile).await.unwrap();
+    setting.profile_revision = 2;
     setting.spec.adapter = "OpenAIResponses".into();
     setting.spec.output_parameter = "max_output_tokens".into();
     setting.spec.estimation.policy = "OpenAIExactInputTokens".into();

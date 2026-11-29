@@ -18,7 +18,8 @@ use tokio::sync::watch;
 
 // ALPHA_TASK 8.8: a scoped real-provider trial must precede public admission.
 // A renderer flag or a capability checkbox cannot open this gate.
-pub(crate) const COUNTED_PROVIDER_READY: bool = false;
+// Windows x64 proof: docs/verification/phase-3/COUNTED_PROVIDER_RESULT.json.
+pub(crate) const COUNTED_PROVIDER_READY: bool = true;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GatewayFailure {

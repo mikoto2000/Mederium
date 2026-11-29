@@ -142,7 +142,7 @@
       "passed": false
     }
   ],
-  "totalHttpRequests": 4,
+  "totalHttpRequests": 6,
   "paidFeeConfirmed": false,
   "publicCountedGateEnabled": false,
   "diagnosticTrial": {
@@ -281,5 +281,140 @@
         "malformed": false
       }
     ]
+  },
+  "successfulTrial": {
+    "sourceHead": "6b30e948b22479926cdbc53d05a7718596c1eb86",
+    "binarySha256": "E610DB88C5498714437B601688F30BD25675F552A13D317C088ECC0AE490DB29",
+    "result": {
+      "approvalId": "bca3df0f-f8d9-4076-b282-eec6e12a65e7",
+      "connectionId": "81255151-2a48-47ed-be6a-2f0057deac54",
+      "credentialCleanupConfirmed": true,
+      "endpoint": "https://api.openai.com/v1",
+      "executions": [
+        {
+          "accounts": [
+            {
+              "accounted": "1",
+              "held": "0",
+              "reserved": "1",
+              "scope": "activity",
+              "state": "Settled",
+              "unit": "requests"
+            },
+            {
+              "accounted": "0.0000975",
+              "held": "0",
+              "reserved": "0.0006285",
+              "scope": "app_daily",
+              "state": "Settled",
+              "unit": "money"
+            },
+            {
+              "accounted": "0.0000975",
+              "held": "0",
+              "reserved": "0.0006285",
+              "scope": "app_monthly",
+              "state": "Settled",
+              "unit": "money"
+            },
+            {
+              "accounted": "0.0000975",
+              "held": "0",
+              "reserved": "0.0006285",
+              "scope": "world_daily",
+              "state": "Settled",
+              "unit": "money"
+            },
+            {
+              "accounted": "0.0000975",
+              "held": "0",
+              "reserved": "0.0006285",
+              "scope": "world_monthly",
+              "state": "Settled",
+              "unit": "money"
+            }
+          ],
+          "actorName": "接続確認",
+          "countedInputTokens": "70",
+          "executionId": "92398ae1-4ab8-49fc-8ff1-6c9d4b6c4062",
+          "purpose": "ConnectionTest",
+          "reportedUsage": {
+            "cachedInput": "0",
+            "input": "70",
+            "output": "10",
+            "reasoningOutput": "0",
+            "total": "80"
+          },
+          "resultStatus": "Valid",
+          "revision": 1,
+          "usageStatus": "Complete"
+        },
+        {
+          "accounts": [
+            {
+              "accounted": "1",
+              "held": "0",
+              "reserved": "1",
+              "scope": "activity",
+              "state": "Settled",
+              "unit": "requests"
+            },
+            {
+              "accounted": "0",
+              "held": "0",
+              "reserved": "0",
+              "scope": "app_daily",
+              "state": "Settled",
+              "unit": "money"
+            },
+            {
+              "accounted": "0",
+              "held": "0",
+              "reserved": "0",
+              "scope": "app_monthly",
+              "state": "Settled",
+              "unit": "money"
+            },
+            {
+              "accounted": "0",
+              "held": "0",
+              "reserved": "0",
+              "scope": "world_daily",
+              "state": "Settled",
+              "unit": "money"
+            },
+            {
+              "accounted": "0",
+              "held": "0",
+              "reserved": "0",
+              "scope": "world_monthly",
+              "state": "Settled",
+              "unit": "money"
+            }
+          ],
+          "actorName": "接続確認",
+          "countedInputTokens": "70",
+          "executionId": "7f569132-9bf2-45cb-a45e-8afb62f6d173",
+          "purpose": "InputTokenCount",
+          "reportedUsage": null,
+          "resultStatus": "Valid",
+          "revision": 1,
+          "usageStatus": "Complete"
+        }
+      ],
+      "failure": null,
+      "maxGenerations": 1,
+      "maxHttpRequests": 2,
+      "maxMoneyNanoUsd": 2000000,
+      "maxOutputTokens": 128,
+      "model": "gpt-5.4-mini-2026-03-17",
+      "passed": true
+    },
+    "generationFeeNanoUsd": 97500
+  },
+  "currentState": {
+    "countedProviderGateEnabled": true,
+    "previousUnknownsResolved": false,
+    "furtherRealCallsAuthorized": false
   }
 }
