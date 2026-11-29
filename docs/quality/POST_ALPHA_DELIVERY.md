@@ -129,3 +129,13 @@ GitHub Documentation/Product Foundationはいずれもdisabled_manually、main�
 4.5Aの方針・具体案・AC・影響箇所はレビュー可能。**現状ではP3/P4未完のため4.5Aへ実装着手できる状態ではない。** 先行phase完了と最新コードの再調査、DEV具体方式Q45の採否、今回設計PRのレビュー/CI条件解消を要する。具体候補の採用と追加製品実装は次の依頼で決める。実LLM/有料APIには別途明示許可/予算が必要。
 
 Git最終照会（4cfee00時点）: base main=253739c、正しい専用head、open/未マージ、競合なし（mergeable=true）。workflow runs0、commit statuses0、PR review0。自動生成のmerge候補SHAはマージ済み証拠と扱わない。CI/必要review未確認を理由にmergeを保留。worktreeとbranchを保持し、マージ後回帰/清掃は未実施。
+
+## 後続依頼によるCI代替とマージ判断（2026-11-29）
+
+上記のCI不足による保留は初回報告時点の履歴。後続依頼で、GitHub Actionsを停止したまま、ローカル検証とレビューを代替として問題がなければPR #8の通常マージ・マージ後確認・専用worktree削除まで行うことが明示承認された。Actions/保護ルール/支払設定を変更せず、管理者強制マージを使用しない。
+
+最新main 253739cとPR head dc5ff93を照合し、競合なし、未解決review thread/変更要求なし、製品Rust/React/SQL/manifest/lockfile差分なしを再確認。自己レビューでは採用方針/Proposedの区別、通常/DEV情報境界、接続testの有限予約・Unknown・新ID復旧、旧予算/記憶を保つ移行、モックの無通信/安全なtext表示、要件/AC/試験の対応を確認し、マージを妨げる指摘なし。独立した第三者レビューを受けたとの主張はしない。
+
+最終コミットのローカル回帰で文書/製品境界/整形/build、Rust/UI、隔離決定論、Chromiumモック操作を再確認してから、head SHAを条件に通常マージする。マージ後はmainで再検証し、専用worktreeと作業ブランチだけを削除する。マージコミット/確認/清掃の最終結果はPRの状態と作業記録・完了報告で示す。実API/実LLM/実キー利用は0を維持する。
+
+後続依頼のマージ前検証結果: Rust64 PASS/3 ignored、UI7 PASS、frontend build/format、文書99件/製品境界、隔離決定論18+3、Chromium操作/contrast/狭幅/外部通信0、mock source整形、git diff --checkがすべて成功。製品コード/lock差分0、自己レビューのblocking指摘0。GitHub Actionsは停止のままでCI成功とは報告しない。

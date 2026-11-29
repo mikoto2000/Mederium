@@ -38,4 +38,4 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 
 [2026-11-29設計改訂](docs/development/POST_ALPHA_DESIGN_TASK.md)、[改善バックログ](docs/product/IMPROVEMENT_BACKLOG.md)、[実装調査](docs/development/POST_ALPHA_IMPACT.md)。mainはPhase 2、Phase 3はdraft PR #7、Phase 4は未開始（調査時点）。今回の改訂は設計とモックのみ。通常観察/DEV内部観測を分離し、defaults/接続能力/活動予算とPhase 4.5/5を計画する。[現行モック](docs/ui/wireframes/index.html)と[別のDEVデモ](docs/ui/wireframes/developer.html)、[版別索引](docs/ui/wireframes/README.md)を参照。
 
-仕様改訂・追加設計・UI計画の[詳細報告](docs/quality/POST_ALPHA_DELIVERY.md)と[レビュー用PR #8](https://github.com/mikoto2000/Mederium/pull/8)。追加製品実装は未着手、CI条件不足によりマージは保留です。
+仕様改訂・追加設計・UI計画の[詳細報告](docs/quality/POST_ALPHA_DELIVERY.md)と[レビュー用PR #8](https://github.com/mikoto2000/Mederium/pull/8)。追加製品実装は未着手です。2026-11-29の後続依頼でGitHub Actionsを停止したままローカル検証・レビューをCIの代替としてマージする方針を承認済みです。
