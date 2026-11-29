@@ -1,4 +1,5 @@
 import {
+  retainSetupFocus,
   SetupAnchor,
   SetupFocusProvider,
   SetupFocusUpdateContext,
@@ -110,7 +111,12 @@ function AppContent({
   async function readSnapshot() {
     const request = ++requestSequence.current;
     const value = await service.snapshot();
-    if (request === requestSequence.current) setSnapshot(value);
+    if (request === requestSequence.current) {
+      setSnapshot(value);
+      setSetupFocus((selected) =>
+        retainSetupFocus(selected, value.playSetup ?? []),
+      );
+    }
   }
   async function refresh() {
     try {
@@ -139,7 +145,6 @@ function AppContent({
     try {
       await action();
       await readSnapshot();
-      setSetupFocus(null);
       setNotice("操作を受け付けました。");
       return true;
     } catch (e) {
