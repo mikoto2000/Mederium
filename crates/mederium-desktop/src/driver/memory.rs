@@ -73,8 +73,10 @@ fn gateway_failure(error: crate::native_gateway::GatewayFailure) -> MemoryWorkEr
     use crate::native_gateway::GatewayFailure;
     match error {
         GatewayFailure::Admission(error) => work_failure(error),
+        // A dispatched counter's invalid/unavailable response is technical.
+        // Only pre-admission auxiliary budget exhaustion is a budget wait.
         GatewayFailure::InputCountUnavailable => {
-            MemoryWorkError::Blocked(MemoryFailure::InputCountUnavailable)
+            MemoryWorkError::Blocked(MemoryFailure::ProviderFailed)
         }
         GatewayFailure::Result(_) => MemoryWorkError::Blocked(MemoryFailure::ProviderFailed),
         GatewayFailure::Transport(crate::transport::TransportFailure::ProgressPersistence) => {
@@ -163,7 +165,12 @@ impl<G: LlmGateway> Adapter<'_, '_, G> {
             let draft = gateway
                 .count_input(prepared, &self.fence, &self.fence, cancel)
                 .await
-                .map_err(gateway_failure)?;
+                .map_err(|error| match error {
+                    crate::native_gateway::GatewayFailure::Admission(Error::BudgetInsufficient) => {
+                        MemoryWorkError::Blocked(MemoryFailure::InputCountUnavailable)
+                    }
+                    error => gateway_failure(error),
+                })?;
             self.store
                 .complete_memory_measurement(&job.id, &request, text, draft)
                 .await
@@ -468,21 +475,26 @@ impl Driver {
                         .await
                         .map_err(storage)?;
                 if matches!(status.as_str(), "Preparing" | "Running" | "BudgetWaiting")
-                    && (failure.is_none() || failure.as_deref() == Some("MemoryBudgetWaiting"))
+                    && (failure.is_none()
+                        || matches!(
+                            failure.as_deref(),
+                            Some("MemoryBudgetWaiting" | "MemoryInputCountUnavailable")
+                        ))
                 {
                     let candidate:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_steps s JOIN memory_candidates c ON c.execution_id=s.selected_execution_id WHERE s.job_id=? AND s.status='Prepared')").bind(&job_id).fetch_one(&adapter.store.pool).await.map_err(storage)?;
                     let frontier = adapter.store.memory_frontier(&job_id).await?;
                     if !candidate && !(frontier.nodes.len() == 1 && frontier.nodes[0].ready) {
                         let job = adapter.store.memory_job(&job_id).await?;
+                        let reason = if failure.as_deref() == Some("MemoryInputCountUnavailable") {
+                            MemoryFailure::InputCountUnavailable
+                        } else {
+                            MemoryFailure::BudgetWaiting
+                        };
                         adapter
                             .store
-                            .mark_memory_job_failure(
-                                &job_id,
-                                job.generation,
-                                MemoryFailure::BudgetWaiting,
-                            )
+                            .mark_memory_job_failure(&job_id, job.generation, reason)
                             .await?;
-                        return Ok(Some(MemoryFailure::BudgetWaiting));
+                        return Ok(Some(reason));
                     }
                 }
             }

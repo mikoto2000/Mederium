@@ -76,3 +76,7 @@ Clippyのtest module位置に関する2件を修正し、通常/DEVそれぞれ 
 最終clean HEADには `scripts/local_ci.ps1` を実行し、通常回帰・明示localhost試験・通常/DEV Debug+Release・両Clippy・文書/構造/隔離安全試験をまとめて確認する。対象SHA別の成功/失敗、通常マージとマージ後回帰・専用worktree清掃は[PR #12](https://github.com/mikoto2000/Mederium/pull/12)と作業記録へ記録する。途中の単体合格を最終CI合格へ流用しない。Actionsは停止を維持する。
 
 実API0回、実LLMの記憶品質/面白さは未検証。[対応範囲と評価手順](LIMITATIONS.md)、[DEV手順](DEVELOPER_INSPECTOR.md)、[安全性レビュー](SECURITY_REVIEW.md)。
+
+## 補助計数予算の待機に関する追加レビュー修正
+
+最初のclean HEAD `2b00703`でローカルCI全36項目合格後、補助計数予算が枯渇した本人を直ちに再dispatchできてしまうreadinessをRedで確認した。記憶jobが入力計数の予算待ちと記録された場合に限り、補助の5口座で無課金1要求の可能性を確認し、補充までBudgetWaitingを保つ。既に完全body計数を保持する通常生成は、最後の補助枠後でも利用できる既存規則を維持する。実際に送信したcounterの不正/取得失敗は技術障害として区別し、自動再要求しない。修正後の最終SHAへ全CIを再実行する。

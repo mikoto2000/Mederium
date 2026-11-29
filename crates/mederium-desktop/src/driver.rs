@@ -1102,7 +1102,10 @@ impl Driver {
             }
             match self.maintain_memory(&id, &agent.id, backend, false).await {
                 Ok(None) => {}
-                Ok(Some(crate::memory::MemoryFailure::BudgetWaiting)) => {
+                Ok(Some(
+                    crate::memory::MemoryFailure::BudgetWaiting
+                    | crate::memory::MemoryFailure::InputCountUnavailable,
+                )) => {
                     memory_budget_waiting.insert(agent.id.clone());
                     memory_blocked.insert(agent.id.clone());
                 }
@@ -1141,7 +1144,10 @@ impl Driver {
                             memory_blocked.insert(agent);
                         }
                     }
-                    Ok(Some(crate::memory::MemoryFailure::BudgetWaiting)) => {
+                    Ok(Some(
+                        crate::memory::MemoryFailure::BudgetWaiting
+                        | crate::memory::MemoryFailure::InputCountUnavailable,
+                    )) => {
                         memory_budget_waiting.insert(agent.clone());
                         memory_blocked.insert(agent);
                     }
@@ -1158,7 +1164,7 @@ impl Driver {
             let mut any_budget_ready = false;
             for agent in &mut snapshot.agents {
                 let budget = self.budget_for_agent(&state.store, &agent.id).await?;
-                any_budget_ready |= budget.ready;
+                any_budget_ready |= budget.ready && !memory_blocked.contains(&agent.id);
                 agent.can_decide &= budget.ready && !memory_blocked.contains(&agent.id);
                 agent.energy = budget.energy;
             }

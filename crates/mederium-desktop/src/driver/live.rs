@@ -794,11 +794,31 @@ impl SqliteStore {
                 .estimate(0, contract.contract.profile().max_output)?;
             plan_inference(&accounts, &estimate, false).map(|_| ())
         };
-        let ready = match readiness {
+        let mut ready = match readiness {
             Ok(()) => true,
             Err(Error::GateClosed | Error::BudgetInsufficient) => false,
             Err(error) => return Err(error),
         };
+        // Only a known, unsent memory count budget wait needs another count.
+        // Ordinary retained count evidence stays usable after the last auxiliary slot.
+        let waiting_for_count:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=? AND status='BudgetWaiting' AND failure='MemoryInputCountUnavailable')").bind(agent).fetch_one(&mut *tx).await.map_err(storage)?;
+        if ready && waiting_for_count && contract.contract.requires_input_count() {
+            let auxiliary = Self::owned_scopes_in(&mut tx, &world, None).await?;
+            for account in &auxiliary {
+                if Self::current_period_in(&mut tx, &account.id)
+                    .await?
+                    .window
+                    .is_some_and(|window| !window.contains(now))
+                {
+                    return Err(Error::StaleBudgetSnapshot);
+                }
+            }
+            match mederium_domain::budget::plan_verified_free_request(&auxiliary, false) {
+                Ok(_) => {}
+                Err(Error::BudgetInsufficient) => ready = false,
+                Err(error) => return Err(error),
+            }
+        }
         let result = Budget {
             energy: activity.balance.energy(),
             ready,
@@ -836,6 +856,53 @@ mod tests {
         assert!(budget.ready);
         assert_eq!(budget.energy, 100);
         assert_eq!(freeze(&store).await, before);
+        assert!(store.accounting_executions().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn memory_count_budget_wait_stays_unready_until_auxiliary_credit_returns() {
+        use crate::memory::MemoryFailure;
+        let (store, owner, _, auxiliary) = crate::inference_binding::exact_fixture().await;
+        let InferenceOwner::ConnectionTest { profile_id, .. } = owner else {
+            unreachable!()
+        };
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile_id);
+        store.save_agent_dto(agent.clone()).await.unwrap();
+        let (job, _) = crate::memory::native::prepare_test_job(&store, &agent.id).await;
+        store
+            .mark_memory_job_failure(
+                &job.id,
+                job.generation,
+                MemoryFailure::InputCountUnavailable,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE budget_accounts SET consumed=grant_total WHERE id=?")
+            .bind(&auxiliary)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let before = freeze(&store).await;
+        let waiting = store.native_agent_budget(&agent.id, 100).await.unwrap();
+        assert!(waiting.energy > 0);
+        assert!(
+            !waiting.ready,
+            "an auxiliary budget wait must not immediately redispatch"
+        );
+        assert_eq!(freeze(&store).await, before);
+        sqlx::query("UPDATE budget_accounts SET grant_total=grant_total+1 WHERE id=?")
+            .bind(&auxiliary)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        assert!(
+            store
+                .native_agent_budget(&agent.id, 100)
+                .await
+                .unwrap()
+                .ready
+        );
         assert!(store.accounting_executions().await.unwrap().is_empty());
     }
 
