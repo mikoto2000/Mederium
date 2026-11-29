@@ -1,6 +1,16 @@
 # OpenAI入力計数経路の限定確認
 
-状態: 2026-11-29のチャットで承認済み、まだ実行していない。通常製品のCOUNTED_PROVIDER_READYはfalseのまま。GUI確認・レビュー・ローカルCI後に[専用binary](../../../verification/product-counted/README.md)で一度だけ確認する。結果が揃う前にPhase 3全体を完了/マージしない（ALPHA_TASK 8.8）。
+状態: 2026-11-29に限定試験を実施し、**精算未確認のため未合格**。通常製品のCOUNTED_PROVIDER_READYはfalseのまま。結果が揃う前にPhase 3全体を完了/マージしない（ALPHA_TASK 8.8）。
+
+## 実測結果
+
+[数値証跡](COUNTED_PROVIDER_RESULT.json)はclean HEAD `d56650ea6b98477dd25153d756c03ea200408b8c`、ローカルCI全25項目合格後の専用binaryによるもの。最初の試験は接続設定revisionが変更され、送信前に停止（通信0、キー削除確認）。明示承認された新ID・新予約で、元の期限・総上限を増やさず再開した。
+
+再開試験は計数1＋生成1の合計2通信。計数70に対し生成usageは入力70・出力12・cached入力0・reasoning出力0、生成結果Valid。計数の0料金と両通信の回数は精算済み。一方、生成応答の`unsupportedBilling=true`で金額4口座はUnknownを保持し、同じ予約0.0006285 USDが各口座に残る。これは同一通信への4制約で、4倍の料金ではない。実料金を確定した証跡はない。試験用キーは削除確認、追加送信・自動retryなし。
+
+旧証跡は対応外課金の詳細分類を持たず、未知usage項目かservice tierかを断定できない。原応答・ヘッダー・キーを後から復元/保存せず、不明会計を推測で精算しない。後続修正では固定4分類（未知usage、service tier、対応外output、不正envelope）のbooleanのみを保存し、提供元の任意field名/値は記録しない。Responsesの明示`service_tier:null`を欠落と区別し、標準料金確認として扱わない。料金の許容範囲を広げる変更ではない。
+
+関連: R05/R13、AC33、G3。旧試験の承認2通信枠は使用済みであり、追加実API試験には新しい承認と有限予算が必要。
 
 | 項目 | 固定条件 |
 |---|---|

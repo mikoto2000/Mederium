@@ -196,6 +196,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
                     result: Err(reason),
                     usage: crate::response_contract::UsageEvidence::Missing,
                     unsupported_billing: false,
+                    billing_rejection: Default::default(),
                 };
                 self.store
                     .record_native_response(&claim, status, &facts)

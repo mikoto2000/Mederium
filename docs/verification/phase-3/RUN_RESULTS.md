@@ -1,5 +1,11 @@
 # Phase 3 実行記録（作業中）
 
+## 最新の限定提供元試験（2026-11-29）
+
+clean HEAD `d56650e` のローカルCI全25項目合格後、明示許可された計数1＋生成1を実施。入力70の一致と生成結果Validを確認したが、対応外課金条件の検出により生成の金額精算はUnknownを保持し、試験は未合格。試験キー削除確認、追加通信なし。[数値証跡と制限](COUNTED_PROVIDER_TRIAL.md)を参照。通常の計数提供元gateは閉じ、Phase 3完了/マージは未実施。
+
+後続修正は対応外課金の固定boolean分類を追加し、原応答/任意field名/値を保存しない。旧receiptを上書きせず同一revisionの再確認を維持し、既知tokenとUnknown金額を保全する。明示nullのservice tierを標準料金確認に使わない。Red（分類未実装/明示nullの区別）→Green: response_contract 11、inference_evidence 7。通常ライブラリのrestricted実行では既知のloopback通信制限7件が失敗したため、最終ローカルCIは通信fixtureを許可した実行で確認する。
+
 ## 通常接続確認と復旧の確認画面・承認handle
 
 R03/R05/R07/R08/C16/C28: 通常review/approve未実装のE0599、確認画面module-not-found、実IPCのCommand not foundをRed確認後、migration27に通常接続確認の承認receiptを追加した。通常/復旧で同じ固定架空本文・新ID・短期quoteを使い、追加予約とreceipt/archiveを原子保存する。復旧は元保留revisionを照合し、通常quoteを復旧capabilityとして承認しない。失敗時の全rollbackと、metadata replayに送信権限を付けないことを検証した。

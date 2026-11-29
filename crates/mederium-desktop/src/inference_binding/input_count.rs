@@ -292,6 +292,7 @@ impl SqliteStore {
             result: Ok(String::new()),
             usage: UsageEvidence::Missing,
             unsupported_billing: false,
+            billing_rejection: Default::default(),
         };
         Self::record_native_response_in(&mut tx, &claim, status, &facts).await?;
         let old:Option<(String,i64,i64)>=sqlx::query_as("SELECT generation_execution_id,input_tokens,completed_at_ms FROM native_input_count_receipts WHERE count_execution_id=?")

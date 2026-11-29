@@ -109,6 +109,7 @@ impl ModelEndpoint {
                 result: Err(ResultFailure::Unsupported),
                 usage: UsageEvidence::Missing,
                 unsupported_billing: true,
+                billing_rejection: Default::default(),
             },
         }
     }
@@ -122,6 +123,7 @@ pub struct TransportResponse {
 struct RedactedUsage {
     usage: UsageEvidence,
     unsupported_billing: bool,
+    billing_rejection: crate::response_contract::BillingRejection,
 }
 impl TransportResponse {
     /// One native contract for valid output, HTTP failures and secret echoes.
@@ -132,6 +134,7 @@ impl TransportResponse {
                 result: Err(ResultFailure::CredentialEcho),
                 usage: evidence.usage,
                 unsupported_billing: evidence.unsupported_billing,
+                billing_rejection: evidence.billing_rejection,
             };
         }
         let mut parsed = self.endpoint.parse_generation(&self.body);
@@ -437,6 +440,7 @@ impl PinnedTransport {
             let redacted_usage = Some(RedactedUsage {
                 usage: parsed.usage,
                 unsupported_billing: parsed.unsupported_billing,
+                billing_rejection: parsed.billing_rejection,
             });
             bytes.zeroize();
             bytes.clear();

@@ -77,13 +77,16 @@ impl SqliteStore {
         };
         // Closed allowlist. Do not persist the reply, provider ID/error/headers,
         // private reasoning, credential bytes, or any credential fingerprint.
-        let evidence = json!({"usage":status,"input":tokens.map(|t|t.input_tokens()),
+        let mut evidence = json!({"usage":status,"input":tokens.map(|t|t.input_tokens()),
             "output":tokens.map(|t|t.output_tokens()),
             "cachedInput":tokens.and_then(|t|t.cached_input_tokens()),
             "reasoningOutput":tokens.and_then(|t|t.reasoning_output_tokens()),
             "money":money,"transportConfirmed":transport_confirmed,
-            "result":result_status,"unsupportedBilling":response.unsupported_billing})
-        .to_string();
+            "result":result_status,"unsupportedBilling":response.unsupported_billing});
+        if response.unsupported_billing {
+            evidence["billingRejection"] = json!(response.billing_rejection);
+        }
+        let evidence = evidence.to_string();
         let prior: Option<String> = sqlx::query_scalar(
             "SELECT evidence_json FROM inference_evidence WHERE execution_id=? AND revision=?",
         )
@@ -93,7 +96,7 @@ impl SqliteStore {
         .await
         .map_err(storage)?;
         if let Some(prior) = prior {
-            return if prior == evidence {
+            return if same_recorded_evidence(&prior, &evidence) {
                 Ok(())
             } else {
                 Err(Error::Conflict)
@@ -178,5 +181,41 @@ impl SqliteStore {
     pub async fn execution_money_total(&self, execution: &str) -> Result<Option<i64>, Error> {
         sqlx::query_scalar("SELECT target FROM execution_money_entries WHERE execution_id=? ORDER BY revision DESC LIMIT 1")
             .bind(execution).fetch_optional(&self.pool).await.map_err(storage)
+    }
+}
+
+// Older receipts omitted diagnostic categories. Compare every original fact,
+// retaining the original receipt verbatim; never backfill a guessed category.
+fn same_recorded_evidence(prior: &str, next: &str) -> bool {
+    if prior == next {
+        return true;
+    }
+    let (Ok(prior), Ok(mut next)) = (
+        serde_json::from_str::<serde_json::Value>(prior),
+        serde_json::from_str::<serde_json::Value>(next),
+    ) else {
+        return false;
+    };
+    if prior.get("billingRejection").is_none() {
+        if let Some(object) = next.as_object_mut() {
+            object.remove("billingRejection");
+        }
+    }
+    prior == next
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_recorded_evidence;
+    #[test]
+    fn old_receipts_remain_idempotent_without_replacing_missing_diagnostics() {
+        let old = r#"{"usage":"complete","money":null,"unsupportedBilling":true}"#;
+        let new = r#"{"usage":"complete","money":null,"unsupportedBilling":true,"billingRejection":{"unknownUsage":true,"serviceTier":false,"output":false,"malformed":false}}"#;
+        assert!(same_recorded_evidence(old, new));
+        assert!(!same_recorded_evidence(old, &new.replace("null", "1")));
+        assert!(!same_recorded_evidence(
+            new,
+            &new.replace("\"unknownUsage\":true", "\"unknownUsage\":false")
+        ));
     }
 }

@@ -210,3 +210,39 @@ fn malformed_response_status_keeps_usage_and_unrequested_server_tools_block_pric
     assert!(tool.unsupported_billing);
     assert!(matches!(tool.usage, UsageEvidence::Complete(_)));
 }
+
+#[test]
+fn responses_billing_rejection_has_only_closed_categories() {
+    use mederium_desktop::response_contract::parse_responses_response;
+    let good = r#"{"status":"completed","service_tier":"default","output":[{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"fictional bird"}]}],"usage":{"input_tokens":70,"output_tokens":12,"total_tokens":82,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}}"#;
+    for (body, usage, tier) in [
+        (good.to_string(), false, false),
+        (good.replace("\"default\"", "null"), false, true),
+        (good.replace("\"default\"", "\"priority\""), false, true),
+        (
+            good.replace(
+                "\"cached_tokens\":0",
+                "\"cached_tokens\":0,\"unrecognized_paid_component\":0",
+            ),
+            true,
+            false,
+        ),
+        (
+            good.replace(
+                "\"total_tokens\":82",
+                "\"total_tokens\":82,\"unrecognized_paid_component\":null",
+            ),
+            true,
+            false,
+        ),
+    ] {
+        let parsed = parse_responses_response(body.as_bytes());
+        assert!(parsed.result.is_ok());
+        assert!(matches!(parsed.usage, UsageEvidence::Complete(_)));
+        assert_eq!(parsed.billing_rejection.unknown_usage, usage);
+        assert_eq!(parsed.billing_rejection.service_tier, tier);
+        assert!(!parsed.billing_rejection.output);
+        assert!(!parsed.billing_rejection.malformed);
+        assert_eq!(parsed.unsupported_billing, usage || tier);
+    }
+}

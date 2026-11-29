@@ -221,3 +221,59 @@ async fn token_activity_counts_input_and_output_once_without_cache_reasoning_dou
     assert_eq!(s.balance(IDS[0]).await.unwrap(), (10, 2, 0));
     assert_eq!(s.execution_money_total("token-e").await.unwrap(), Some(2));
 }
+
+#[tokio::test]
+async fn billing_rejection_persists_only_categories_and_preserves_legacy_receipts() {
+    let path = std::env::temp_dir().join(format!(
+        "mederium-billing-rejection-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let s = populate(SqliteStore::open(&path).await.unwrap()).await;
+    s.reserve_budget_plan("category-e", &freeze(&s).await)
+        .await
+        .unwrap();
+    s.record_send_intent("category-e").await.unwrap();
+    let parsed = parse_chat_response(br#"{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"PRIVATE_PROVIDER_FIELD":"PRIVATE_PROVIDER_VALUE"}}"#);
+    s.record_inference_evidence("category-e", 1, &parsed, Pricing::FixedRequest(2), true)
+        .await
+        .unwrap();
+    let pool =
+        sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+    let evidence: String = sqlx::query_scalar(
+        "SELECT evidence_json FROM inference_evidence WHERE execution_id='category-e'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&evidence).unwrap();
+    assert_eq!(value["billingRejection"]["unknownUsage"], true);
+    assert_eq!(value["billingRejection"]["serviceTier"], false);
+    assert!(!evidence.contains("PRIVATE_PROVIDER"));
+    assert!(value["money"].is_null());
+    value.as_object_mut().unwrap().remove("billingRejection");
+    let legacy = value.to_string();
+    sqlx::query("UPDATE inference_evidence SET evidence_json=? WHERE execution_id='category-e'")
+        .bind(&legacy)
+        .execute(&pool)
+        .await
+        .unwrap();
+    s.record_inference_evidence("category-e", 1, &parsed, Pricing::FixedRequest(2), true)
+        .await
+        .unwrap();
+    let retained: String = sqlx::query_scalar(
+        "SELECT evidence_json FROM inference_evidence WHERE execution_id='category-e'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(legacy, retained);
+    assert_eq!(
+        s.reservation_state("category-e", IDS[1]).await.unwrap(),
+        "Unknown"
+    );
+    s.close().await;
+    pool.close().await;
+    std::fs::remove_file(path).unwrap();
+}

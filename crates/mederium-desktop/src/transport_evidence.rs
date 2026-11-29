@@ -257,6 +257,7 @@ impl SqliteStore {
                 result: Err(ResultFailure::Missing),
                 usage: UsageEvidence::Missing,
                 unsupported_billing: false,
+                billing_rejection: Default::default(),
             };
             Self::record_inference_evidence_in(&mut tx, execution, 1, &response, pricing, known)
                 .await?;

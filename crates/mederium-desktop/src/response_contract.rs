@@ -23,11 +23,21 @@ pub enum UsageEvidence {
     Invalid,
     Complete(TokenUsage),
 }
+/// Fixed booleans only: never provider field names, values, text or identifiers.
+#[derive(Clone, Copy, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BillingRejection {
+    pub unknown_usage: bool,
+    pub service_tier: bool,
+    pub output: bool,
+    pub malformed: bool,
+}
 pub struct ParsedResponse {
     pub result: Result<String, ResultFailure>,
     pub usage: UsageEvidence,
     /// Token counters alone cannot price unsupported billed components.
     pub unsupported_billing: bool,
+    pub billing_rejection: BillingRejection,
 }
 // RawValue preserves lexical numbers and duplicate fields until the relevant
 // typed contract is checked. A malformed choice must not erase valid usage.
@@ -167,15 +177,25 @@ pub fn parse_chat_response(body: &[u8]) -> ParsedResponse {
             result: Err(ResultFailure::Malformed),
             usage: UsageEvidence::Invalid,
             unsupported_billing: true,
+            billing_rejection: BillingRejection {
+                malformed: true,
+                ..Default::default()
+            },
         };
     };
     let (usage, unsupported_billing) = usage(envelope.usage);
     let result = result(envelope.choices);
-    let unsupported_billing = unsupported_billing || result == Err(ResultFailure::Unsupported);
+    let billing_rejection = BillingRejection {
+        unknown_usage: unsupported_billing,
+        output: result == Err(ResultFailure::Unsupported),
+        ..Default::default()
+    };
+    let unsupported_billing = unsupported_billing || billing_rejection.output;
     ParsedResponse {
         result,
         usage,
         unsupported_billing,
+        billing_rejection,
     }
 }
 
@@ -183,12 +203,16 @@ pub fn parse_chat_response(body: &[u8]) -> ParsedResponse {
 struct ResponsesEnvelope<'a> {
     #[serde(borrow)]
     status: Option<&'a RawValue>,
-    #[serde(borrow)]
+    #[serde(borrow, default, deserialize_with = "present_raw")]
     service_tier: Option<&'a RawValue>,
     #[serde(borrow)]
     output: Option<&'a RawValue>,
     #[serde(borrow)]
     usage: Option<&'a RawValue>,
+}
+// Unlike an absent field, an explicit null tier is observed but unverified.
+fn present_raw<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<&'de RawValue>, D::Error> {
+    <&'de RawValue>::deserialize(d).map(Some)
 }
 #[derive(Deserialize)]
 struct ResponsesUsage {
@@ -275,6 +299,10 @@ pub fn parse_responses_response(body: &[u8]) -> ParsedResponse {
             result: Err(ResultFailure::Malformed),
             usage: UsageEvidence::Invalid,
             unsupported_billing: true,
+            billing_rejection: BillingRejection {
+                malformed: true,
+                ..Default::default()
+            },
         };
     };
     let (usage, unsupported) = match envelope.usage {
@@ -297,14 +325,21 @@ pub fn parse_responses_response(body: &[u8]) -> ParsedResponse {
     let result = responses_result(status.as_deref(), envelope.output);
     // A service-tier change or an unsupported output may introduce prices or
     // billed components not represented by this text-token tariff.
-    let unsupported_billing = unsupported
-        || envelope.service_tier.is_some_and(|raw| {
+    let billing_rejection = BillingRejection {
+        unknown_usage: unsupported,
+        service_tier: envelope.service_tier.is_some_and(|raw| {
             serde_json::from_str::<String>(raw.get()).ok().as_deref() != Some("default")
-        })
-        || result == Err(ResultFailure::Unsupported);
+        }),
+        output: result == Err(ResultFailure::Unsupported),
+        malformed: false,
+    };
+    let unsupported_billing = billing_rejection.unknown_usage
+        || billing_rejection.service_tier
+        || billing_rejection.output;
     ParsedResponse {
         result,
         usage,
         unsupported_billing,
+        billing_rejection,
     }
 }
