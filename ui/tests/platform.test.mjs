@@ -11,6 +11,17 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("historical execution lookup is a single metadata read", async () => {
+  const calls = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    calls.push({ cmd, args });
+    return null;
+  });
+  assert.equal(await adapter.accountingExecution("old-execution"), null);
+  assert.deepEqual(calls, [
+    { cmd: "accounting_execution", args: { executionId: "old-execution" } },
+  ]);
+});
 test("manual reconciliation sends only confirmed exact numeric facts once", async () => {
   const calls = [];
   const adapter = new TauriPlatformAdapter(async (cmd, args) => {

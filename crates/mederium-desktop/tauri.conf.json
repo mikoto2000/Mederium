@@ -52,6 +52,7 @@
             "allow-simulation-control",
             "allow-set-inference-mode",
             "allow-reconcile-execution",
+            "allow-accounting-execution",
             "allow-set-member",
             "allow-introduce-theme",
             "allow-grant-mock-requests"

@@ -64,6 +64,17 @@ pub(super) struct ConnectionOperation {
     pub(super) permit: ConnectionOperationPermit,
 }
 impl Driver {
+    pub async fn accounting_execution(
+        &self,
+        execution: &str,
+    ) -> Result<Option<crate::reconciliation::AccountingExecutionView>, Error> {
+        self.state
+            .lock()
+            .await
+            .store
+            .accounting_execution(execution)
+            .await
+    }
     pub async fn reconcile_execution(
         self: &Arc<Self>,
         command: &str,

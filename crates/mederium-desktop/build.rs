@@ -72,6 +72,7 @@ fn main() {
                     "simulation_control",
                     "set_inference_mode",
                     "reconcile_execution",
+                    "accounting_execution",
                     "set_member",
                     "introduce_theme",
                     "grant_mock_requests",

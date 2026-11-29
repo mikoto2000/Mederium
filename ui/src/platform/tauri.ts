@@ -22,6 +22,7 @@ import type {
   CredentialTarget,
   CredentialReceipt,
   ReconciliationInput,
+  AccountingExecution,
 } from "../application.js";
 
 type TargetVersion = {
@@ -35,6 +36,11 @@ type NativeSnapshot = Snapshot &
 
 /** Only this adapter knows Tauri. No HTTP, filesystem or secret read bridge. */
 export class TauriPlatformAdapter implements ApplicationService {
+  accountingExecution(executionId: string) {
+    return this.call<AccountingExecution | null>("accounting_execution", {
+      executionId,
+    });
+  }
   reconcileExecution(value: ReconciliationInput) {
     return this.call<void>("reconcile_execution", {
       commandId: crypto.randomUUID(),

@@ -357,6 +357,17 @@ async fn load_samples(state: State<'_, ApplicationService>) -> Result<(), String
     state.driver.load_samples().await.map_err(safe)
 }
 #[tauri::command]
+async fn accounting_execution(
+    state: State<'_, ApplicationService>,
+    execution_id: String,
+) -> Result<Option<crate::reconciliation::AccountingExecutionView>, String> {
+    state
+        .driver
+        .accounting_execution(&execution_id)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn reconcile_execution(
     state: State<'_, ApplicationService>,
     command_id: String,
@@ -634,6 +645,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         simulation_control,
         set_inference_mode,
         reconcile_execution,
+        accounting_execution,
         set_member,
         introduce_theme,
         grant_mock_requests
@@ -966,6 +978,35 @@ mod tests {
         assert_eq!(changed["budgets"]["timezone"]["revision"], 1);
         assert_eq!(changed["runIntent"], false);
         let mode_command = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"expectedRevision":0,"mode":"Native"});
+        let execution_id = uuid::Uuid::new_v4().to_string();
+        assert!(invoke(
+            "accounting_execution",
+            serde_json::json!({"executionId":execution_id}),
+            "https://untrusted.invalid"
+        )
+        .is_err());
+        assert_eq!(
+            invoke(
+                "accounting_execution",
+                serde_json::json!({"executionId":execution_id}),
+                local
+            )
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap(),
+            serde_json::Value::Null
+        );
+        let manual = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"value":{"executionId":execution_id,"expectedRevision":0,"source":"BillingRecord","money":"0"}});
+        assert!(invoke(
+            "reconcile_execution",
+            manual.clone(),
+            "https://untrusted.invalid"
+        )
+        .is_err());
+        assert_eq!(
+            invoke("reconcile_execution", manual, local).unwrap_err(),
+            serde_json::json!("GateClosed")
+        );
         assert!(invoke(
             "set_inference_mode",
             mode_command.clone(),

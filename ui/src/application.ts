@@ -329,6 +329,7 @@ export type RouteReview = {
 
 /** Screens depend on this contract; native IPC is injected at composition. */
 export interface ApplicationService {
+  accountingExecution(executionId: string): Promise<AccountingExecution | null>;
   reconcileExecution(value: ReconciliationInput): Promise<void>;
   reviewConnectionTest(
     worldId: string,

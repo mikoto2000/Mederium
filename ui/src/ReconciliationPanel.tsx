@@ -33,12 +33,23 @@ export function ReconciliationPanel({
   busy,
   canConfigure,
   onSave,
+  onLookup,
 }: {
   records: AccountingExecution[];
   busy: boolean;
   canConfigure: boolean;
   onSave: (value: ReconciliationInput) => Promise<boolean>;
+  onLookup?: (executionId: string) => Promise<AccountingExecution | null>;
 }) {
+  const [selected, setSelected] = useState<AccountingExecution | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [notice, setNotice] = useState("");
+  const shown = selected
+    ? [
+        records.find((v) => v.executionId === selected.executionId) ?? selected,
+        ...records.filter((v) => v.executionId !== selected.executionId),
+      ]
+    : records;
   return (
     <section>
       <h2>実行ごとの実績と明示精算</h2>
@@ -46,10 +57,43 @@ export function ReconciliationPanel({
         未入力の口座は変更しません。通信を再送せず、失われた発話は復元しません。接続保留の解除は別の接続確認が必要です。
       </p>
       <p>
-        最近の実行を最大100件表示します。回数・トークン・USD金額は、確認した累積実績を入力してください。
+        保留のある実行を優先し、最近の実行を最大100件表示します。回数・トークン・USD金額は、確認した累積実績を入力してください。
       </p>
+      {onLookup && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const id = String(
+              new FormData(event.currentTarget).get("executionId") ?? "",
+            ).trim();
+            setLooking(true);
+            setNotice("");
+            void onLookup(id)
+              .then((record) => {
+                setSelected(record);
+                if (!record) setNotice("対象の実行が見つかりません。");
+              })
+              .catch(() =>
+                setNotice("実行を取得できませんでした。IDを確認してください。"),
+              )
+              .finally(() => setLooking(false));
+          }}
+        >
+          <label>
+            古い実行をIDで確認
+            <input
+              name="executionId"
+              required
+              maxLength={36}
+              autoComplete="off"
+            />
+          </label>
+          <button disabled={busy || looking}>実績を表示</button>
+        </form>
+      )}
+      {notice && <p role="status">{notice}</p>}
       {records.length === 0 && <p>精算対象の実行はありません。</p>}
-      {records.map((record) => (
+      {shown.map((record) => (
         <details key={record.executionId}>
           <summary>
             {record.executionId} ·{" "}
@@ -86,8 +130,17 @@ export function ReconciliationPanel({
           <ReconciliationForm
             key={record.revision}
             record={record}
-            disabled={busy || !canConfigure}
-            onSave={onSave}
+            disabled={busy || looking || !canConfigure}
+            onSave={async (value) => {
+              const saved = await onSave(value);
+              if (
+                saved &&
+                selected?.executionId === value.executionId &&
+                onLookup
+              )
+                setSelected(await onLookup(value.executionId));
+              return saved;
+            }}
           />
         </details>
       ))}

@@ -56,8 +56,21 @@ impl SqliteStore {
     /// Bounded newest-first management list; includes recently settled records
     /// so that a later invoice correction can be entered without a resend.
     pub async fn accounting_executions(&self) -> Result<Vec<AccountingExecutionView>, Error> {
+        self.accounting_executions_for(None).await
+    }
+    pub async fn accounting_execution(
+        &self,
+        execution: &str,
+    ) -> Result<Option<AccountingExecutionView>, Error> {
+        uuid::Uuid::parse_str(execution).map_err(|_| Error::InvalidInput)?;
+        Ok(self.accounting_executions_for(Some(execution)).await?.pop())
+    }
+    async fn accounting_executions_for(
+        &self,
+        execution: Option<&str>,
+    ) -> Result<Vec<AccountingExecutionView>, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let rows=sqlx::query("SELECT e.id,e.result_status,e.usage_status FROM executions e JOIN native_execution_bindings b ON b.execution_id=e.id WHERE e.transport_status IN ('SendIntentRecorded','Interrupted','Responded') ORDER BY b.rowid DESC LIMIT 100").fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows=sqlx::query("SELECT e.id,e.result_status,e.usage_status FROM executions e JOIN native_execution_bindings b ON b.execution_id=e.id WHERE (? IS NULL OR e.id=?) AND e.transport_status IN ('SendIntentRecorded','Interrupted','Responded') ORDER BY EXISTS(SELECT 1 FROM reservations r WHERE r.execution_id=e.id AND r.state IN ('Held','Unknown')) DESC,b.rowid DESC LIMIT 100").bind(execution).bind(execution).fetch_all(&mut *tx).await.map_err(storage)?;
         let mut views = Vec::new();
         for row in rows {
             let execution: String = row.get(0);
@@ -246,6 +259,47 @@ mod tests {
     include!("../tests/support/inference_fixture.rs");
     use super::*;
     struct AlwaysPermit;
+    #[tokio::test]
+    async fn lookup_reads_a_specific_native_execution_and_rejects_non_uuid_input() {
+        let (store, world, profile_id, _, _, route, _) = binding_fixture().await;
+        let request = test_request();
+        let prepared = store
+            .prepare_inference(
+                &request,
+                &InferenceOwner::ConnectionTest {
+                    world_id: world,
+                    profile_id,
+                },
+                &route,
+                100,
+            )
+            .await
+            .unwrap();
+        store
+            .reserve_prepared_inference(&prepared, 100)
+            .await
+            .unwrap();
+        store
+            .record_bound_send_intent(&prepared, 100)
+            .await
+            .unwrap();
+        let view = store
+            .accounting_execution(&request.execution_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(view.execution_id, request.execution_id);
+        assert_eq!(view.accounts.len(), 5);
+        assert!(store
+            .accounting_execution(&uuid::Uuid::new_v4().to_string())
+            .await
+            .unwrap()
+            .is_none());
+        assert!(matches!(
+            store.accounting_execution("not-an-id").await,
+            Err(Error::InvalidInput)
+        ));
+    }
     impl DispatchPermit for AlwaysPermit {
         fn is_current(&self) -> bool {
             true

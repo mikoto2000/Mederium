@@ -538,3 +538,9 @@ adapter未実装・フォーム未export・実registryのcommand不在をRed確�
 未実装のnative型/入口、adapter、画面moduleのRed確認後、基本の部分精算・receipt replay・stale CAS・0回への後退拒否、未入力金銭Unknown保持・書込み失敗rollback・増額/減額訂正・本文Missing保持の2 native testsが成功した。UI33件/build/format、製品/文書90/差分検査も成功。Tauriを含むworkspaceの48 test groupsが合格し、詳細はignored `.workflow-state/evidence/phase3-reconciliation-workspace.log`に保存した。新依存/既存migration変更なし。実LLM/有料呼出し0。追加の取消時rollbackと実行なし0精算、古い実行の参照導線、最終CI/レビューを続行する。
 
 追加2件も成功し、明示精算は計4 native testsが合格した。実行なしの明示確認では元claim/本文Missingを保持したまま、この実行の5口座だけを0で確定した。commit直前のpermit失効では費用・根拠・料金契約保留を全rollbackした。GUIを含む全target Clippy（警告拒否）も成功。
+
+### 古い不明実行の参照（R07/R08）
+
+最近100件の管理リストでは保留のある実行を優先し、実行IDによる過去記録の読取を追加した。取得値もclosed numeric metadataだけで、設定/HTTP/精算を変更しない。古い記録にも同じrevision CASの精算フォームを使い、精算後は当該記録を再取得する。画面のscope/単位/状態は日本語で表示する。
+
+lookup未実装E0599/adapter TypeErrorをRed確認後、精算系5 native tests、UI34 tests/build、実registryでlocalの未知ID=null・remote拒否・精算commandの存在と対象なしGateClosedが成功した。製品境界・差分検査も成功。実LLM/有料呼出し0。

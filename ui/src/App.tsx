@@ -258,6 +258,7 @@ export function App({
             )}
             {tab === "予算" && (
               <ReconciliationPanel
+                onLookup={(id) => service.accountingExecution(id)}
                 records={snapshot.accountingExecutions ?? []}
                 busy={busy}
                 canConfigure={
