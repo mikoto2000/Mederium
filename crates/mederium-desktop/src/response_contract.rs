@@ -123,6 +123,9 @@ fn usage(raw: Option<&RawValue>) -> (UsageEvidence, bool) {
     let Ok(usage) = serde_json::from_str::<Usage>(raw.get()) else {
         return (UsageEvidence::Invalid, true);
     };
+    usage_evidence(usage)
+}
+fn usage_evidence(usage: Usage) -> (UsageEvidence, bool) {
     let input_details = usage.prompt_tokens_details.unwrap_or_default();
     let output_details = usage.completion_tokens_details.unwrap_or_default();
     // Unknown quantities (including paid cache writes, audio and direct cost)
@@ -169,6 +172,136 @@ pub fn parse_chat_response(body: &[u8]) -> ParsedResponse {
     let (usage, unsupported_billing) = usage(envelope.usage);
     let result = result(envelope.choices);
     let unsupported_billing = unsupported_billing || result == Err(ResultFailure::Unsupported);
+    ParsedResponse {
+        result,
+        usage,
+        unsupported_billing,
+    }
+}
+
+#[derive(Deserialize)]
+struct ResponsesEnvelope<'a> {
+    #[serde(borrow)]
+    status: Option<&'a RawValue>,
+    #[serde(borrow)]
+    service_tier: Option<&'a RawValue>,
+    #[serde(borrow)]
+    output: Option<&'a RawValue>,
+    #[serde(borrow)]
+    usage: Option<&'a RawValue>,
+}
+#[derive(Deserialize)]
+struct ResponsesUsage {
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    total_tokens: Option<i64>,
+    input_tokens_details: Option<InputDetails>,
+    output_tokens_details: Option<OutputDetails>,
+    #[serde(flatten)]
+    other: BTreeMap<String, Value>,
+}
+#[derive(Deserialize)]
+struct ResponseItem<'a> {
+    #[serde(rename = "type")]
+    kind: String,
+    status: Option<String>,
+    role: Option<String>,
+    #[serde(borrow)]
+    content: Option<&'a RawValue>,
+}
+#[derive(Deserialize)]
+struct ResponseContent {
+    #[serde(rename = "type")]
+    kind: String,
+    text: Option<String>,
+}
+fn responses_result(status: Option<&str>, raw: Option<&RawValue>) -> Result<String, ResultFailure> {
+    match status {
+        Some("completed") => {}
+        Some("incomplete") => return Err(ResultFailure::Truncated),
+        Some("failed" | "cancelled") => return Err(ResultFailure::Missing),
+        _ => return Err(ResultFailure::Unsupported),
+    }
+    let items: Vec<ResponseItem<'_>> =
+        serde_json::from_str(raw.ok_or(ResultFailure::Missing)?.get())
+            .map_err(|_| ResultFailure::Malformed)?;
+    if items.is_empty() || items.len() > 8 {
+        return Err(ResultFailure::Malformed);
+    }
+    let mut message = None;
+    for item in items {
+        match item.kind.as_str() {
+            "reasoning" => continue,
+            "message" => {}
+            "function_call" | "custom_tool_call" => return Err(ResultFailure::ToolRequested),
+            _ => return Err(ResultFailure::Unsupported),
+        }
+        if message.is_some() || item.role.as_deref() != Some("assistant") {
+            return Err(ResultFailure::Unsupported);
+        }
+        if item.status.as_deref() != Some("completed") {
+            return Err(ResultFailure::Truncated);
+        }
+        let contents: Vec<ResponseContent> =
+            serde_json::from_str(item.content.ok_or(ResultFailure::Empty)?.get())
+                .map_err(|_| ResultFailure::Malformed)?;
+        if contents.len() != 1 {
+            return Err(ResultFailure::Unsupported);
+        }
+        let content = contents.into_iter().next().ok_or(ResultFailure::Empty)?;
+        if content.kind == "refusal" {
+            return Err(ResultFailure::Refused);
+        }
+        if content.kind != "output_text" {
+            return Err(ResultFailure::Unsupported);
+        }
+        let text = content.text.ok_or(ResultFailure::Empty)?;
+        if text.trim().is_empty() {
+            return Err(ResultFailure::Empty);
+        }
+        message = Some(text);
+    }
+    message.ok_or(ResultFailure::Missing)
+}
+/// Responses text only. Reasoning text, tools, annotations, provider IDs and
+/// raw errors are not returned. Numeric usage is independent of output status.
+/// This parser alone does not certify an input count or authorize a request.
+pub fn parse_responses_response(body: &[u8]) -> ParsedResponse {
+    let envelope = (body.len() <= 2 * 1024 * 1024)
+        .then(|| serde_json::from_slice::<ResponsesEnvelope<'_>>(body).ok())
+        .flatten();
+    let Some(envelope) = envelope else {
+        return ParsedResponse {
+            result: Err(ResultFailure::Malformed),
+            usage: UsageEvidence::Invalid,
+            unsupported_billing: true,
+        };
+    };
+    let (usage, unsupported) = match envelope.usage {
+        None => (UsageEvidence::Missing, false),
+        Some(raw) => match serde_json::from_str::<ResponsesUsage>(raw.get()) {
+            Ok(v) => usage_evidence(Usage {
+                prompt_tokens: v.input_tokens,
+                completion_tokens: v.output_tokens,
+                total_tokens: v.total_tokens,
+                prompt_tokens_details: v.input_tokens_details,
+                completion_tokens_details: v.output_tokens_details,
+                other: v.other,
+            }),
+            Err(_) => (UsageEvidence::Invalid, true),
+        },
+    };
+    let status = envelope
+        .status
+        .and_then(|raw| serde_json::from_str::<String>(raw.get()).ok());
+    let result = responses_result(status.as_deref(), envelope.output);
+    // A service-tier change or an unsupported output may introduce prices or
+    // billed components not represented by this text-token tariff.
+    let unsupported_billing = unsupported
+        || envelope.service_tier.is_some_and(|raw| {
+            serde_json::from_str::<String>(raw.get()).ok().as_deref() != Some("default")
+        })
+        || result == Err(ResultFailure::Unsupported);
     ParsedResponse {
         result,
         usage,

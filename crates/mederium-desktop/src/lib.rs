@@ -23,6 +23,7 @@ pub mod driver;
 pub mod inference_binding;
 pub mod inference_evidence;
 pub mod inference_mode;
+pub mod input_token_count;
 pub mod management;
 pub mod model_contract;
 pub mod model_contract_storage;

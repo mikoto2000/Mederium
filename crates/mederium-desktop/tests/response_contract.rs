@@ -154,3 +154,59 @@ fn unsupported_audio_result_also_prevents_text_only_money_calculation() {
     assert!(matches!(parsed.usage, UsageEvidence::Complete(_)));
     assert!(parsed.unsupported_billing);
 }
+#[test]
+fn responses_text_drops_reasoning_text_and_keeps_known_usage_on_incomplete_output() {
+    use mederium_desktop::response_contract::parse_responses_response;
+    let complete=br#"{"status":"completed","output":[{"type":"reasoning","summary":[{"text":"discarded-provider-text"}]},{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"fictional bird"}]}],"usage":{"input_tokens":11,"output_tokens":6,"total_tokens":17,"input_tokens_details":{"cached_tokens":2},"output_tokens_details":{"reasoning_tokens":4}}}"#;
+    let parsed = parse_responses_response(complete);
+    assert_eq!(parsed.result, Ok("fictional bird".into()));
+    let UsageEvidence::Complete(tokens) = parsed.usage else {
+        panic!("known numeric usage lost")
+    };
+    assert_eq!(tokens.total_tokens().unwrap(), 17);
+    assert_eq!(tokens.reasoning_output_tokens(), Some(4));
+    assert!(!parsed.unsupported_billing);
+    let incomplete=br#"{"status":"incomplete","output":[],"usage":{"input_tokens":11,"output_tokens":6,"total_tokens":17}}"#;
+    let parsed = parse_responses_response(incomplete);
+    assert_eq!(parsed.result, Err(ResultFailure::Truncated));
+    assert!(matches!(parsed.usage, UsageEvidence::Complete(_)));
+}
+
+#[test]
+fn responses_tools_extra_charges_and_malformed_text_do_not_erase_known_usage() {
+    use mederium_desktop::response_contract::parse_responses_response;
+    for (output, failure) in [
+        (
+            r#"[{"type":"function_call","name":"unavailable"}]"#,
+            ResultFailure::ToolRequested,
+        ),
+        (
+            r#"[{"type":"message","status":"completed","role":"assistant","content":[{"type":"refusal","refusal":"ignored"}]}]"#,
+            ResultFailure::Refused,
+        ),
+        (
+            r#"[{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":" "}]}]"#,
+            ResultFailure::Empty,
+        ),
+    ] {
+        let raw = format!(
+            r#"{{"status":"completed","output":{output},"usage":{{"input_tokens":1,"output_tokens":2,"total_tokens":3,"input_tokens_details":{{"cache_write_tokens":1}}}}}}"#
+        );
+        let parsed = parse_responses_response(raw.as_bytes());
+        assert_eq!(parsed.result, Err(failure));
+        assert!(matches!(parsed.usage, UsageEvidence::Complete(_)));
+        assert!(parsed.unsupported_billing);
+    }
+}
+#[test]
+fn malformed_response_status_keeps_usage_and_unrequested_server_tools_block_pricing() {
+    use mederium_desktop::response_contract::parse_responses_response;
+    let status = parse_responses_response(
+        br#"{"status":12,"output":[],"usage":{"input_tokens":1,"output_tokens":2}}"#,
+    );
+    assert!(matches!(status.usage, UsageEvidence::Complete(_)));
+    assert!(status.result.is_err());
+    let tool=parse_responses_response(br#"{"status":"completed","output":[{"type":"web_search_call"}],"usage":{"input_tokens":1,"output_tokens":2}}"#);
+    assert!(tool.unsupported_billing);
+    assert!(matches!(tool.usage, UsageEvidence::Complete(_)));
+}

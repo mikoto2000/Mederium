@@ -126,4 +126,20 @@ H-01〜M-07の全14件は[対応記録](../quality/reviews/2026-11-28-basic-desi
 | Q34 | 有限圧縮と復旧 | 本文scalar分割/summary再圧縮/staging/CAS、新ID承認を採用。深さ16/128段階は候補、V11で品質/費用/終端を評価。予算不足と固定context過大は設定修正で回復 |
 | Q35 | Markdown/full復元とentry上限 | ADR0011採用、Unknownでも閲覧復元/会計guard、別installation grant=0。未配布形式案なので旧実データ移行なし。4096entry等の数値と大規模容量はP5/V12で検証 |
 
-Q01〜30の他の未決事項は維持。設計修正時点の新たなプロダクト仕様の人間判断待ちは0件。Phase 3で発見したQ06の期間内coverageは上記の利用者確認により採用し、実装/検証を残す。LANの例外/補充は今回許可された設計比較・採用の範囲で理由を記録し、既存確定方針と矛盾する判断を無断確定しない。
+Q01〜30の他の未決事項は維持。設計修正時点の新たなプロダクト仕様の人間判断待ちは0件。Phase 3で発見したQ06の期間内coverageは上記の利用者確認により採用し、domain/SQLiteの期間内不足・期間後訂正・差分refundまで実装/検証した。LANの例外/補充は今回許可された設計比較・採用の範囲で理由を記録し、既存確定方針と矛盾する判断を無断確定しない。
+
+## Q33補足: OpenAIの事前入力計数を使う実装候補（2026-11-29、未実装）
+
+利用者はOpenAI接続情報と接続承認の提供で足りるか質問した。現時点では入力上界の実装不足であり、接続許可だけでは解決しないと説明した。元のPhase 3から厳密token/従量token方式を削除する合意はしていない。実API/実キー/有料利用の追加許可もまだない。
+
+候補はOpenAI Responsesの同じinput/model/instructionsをnativeの不変payloadとして保持し、公式`POST /v1/responses/input_tokens`の結果と`max_output_tokens`で予約を作る方式。公式資料は計数が構造tokenを含む正確な入力数を返し、計数自体が無料・通常推論quota外とする。出力は非表示tokenも上限内に含める。Chat Completionsに対するUTF8推定へこの保証を転用しない。
+
+- [入力計数の公式ガイド](https://developers.openai.com/api/docs/guides/token-counting)
+- [計数API仕様](https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens/methods/count)
+- [無料/通常quota外の説明](https://help.openai.com/en/articles/4936856-understanding-and-counting-tokens)
+
+実装条件案: API自身の無料/通常quota外と、アプリの回数枠は別とする。追加の計数HTTPにも既存のworld/profile所有の有限な接続確認回数枠1と全体4口座の金銭0を原子予約し、guard/負残高/旧Unknownを迂回しない。情報主体は元の本人/turn、予算主体は共通の接続確認口座と明記する。計数だけでは人格の推論活動枠を消費しない。設定保存だけで通信せず、計数先・追加通信・無料根拠を明示してNative開始/接続確認の操作に同意を結び付ける。
+
+正確数をIPCから受理せず、nativeが承認済みTLS宛先/キー/単一claimから得た計数結果を、同じ不変payload・profile/料金/経路/credential revision・power/network世代に結ぶ。原子精算と数値根拠だけを保存し、本文やキー/hashをproofへ保存しない。失敗/失効/crash後の自動再送・古い数値の新本文への再利用をしない。未確定は保持する。
+
+actor mutexを保持したまま計数HTTPを待たない。判断後の発話候補の計数も全員分が終わってから予算を固定し、抽選後は当選者の同じpayloadだけを予約する。通常pauseは新規送信を止め、power/network失効は計数と生成の両方へ効く。計数枠不足を正常な沈黙として反復しない。追加通信の会計と新adapterはモック/localhostで先に検証する。

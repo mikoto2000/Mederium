@@ -594,3 +594,13 @@ OpenAI公式のResponses入力計数APIは、構造を含めた正確なinput_to
 - https://developers.openai.com/api/docs/guides/token-counting
 - https://developers.openai.com/api/reference/resources/responses/subresources/input_tokens/methods/count
 - https://help.openai.com/en/articles/4936856-understanding-and-counting-tokens
+
+### ローカルCIの隔離workspace修正
+
+442071fの基準点CIは製品workspace・UI34・fixture・Tauri registry/製品build/Clippy・文書/補足/純粋安全性/UI隔離/境界まで成功したが、isolated-nativeがテスト前にworkspace誤認で失敗した。nested worktreeのさらに親にmainのCargo.tomlがあるため、exclude済みpackageが親を探索していた。native/tauri-securityの隔離manifestに明示workspace（resolver2）を置き、製品3crateへ加えずに独立させた。再実行でNative4 testsと隔離Tauri buildが成功した。全工程を成功とはせず、修正後headで再検証する。
+
+### 厳密token方式のprotocol部品（まだnative送信へ未接続）
+
+入力計数応答はclosed schema・16KiB・正確な非負i64としてdecodeする。番号は構造上の根拠であり、それだけでは予約/送信を許可しない。body/profile/HTTP claimへ結ぶnative構成は未実装。未定義functionのRed後、JS safe integer超の保持、負数/浮動小数/指数/boolean/文字列/overflow/重複/未知項目/過大body拒否の2 testsが成功した。
+
+Responsesのplain text/usage parserも未定義importのRed後に追加した。reasoning本文を返さず、ツール/拒否/空/切断と数値usageを独立に検証する。statusの型違いで既知usageを失うケースを追加Redで確認し、RawValueへ分けて修正した。未要求のserver tool/料金tier/未知課金要素は料金確定に使わない。Chatを含む10 contract testsと通常全target Clippyが成功した。既存の推定を保証へ変更せず、厳密token/従量tokenの送信gateはまだ閉じている。新依存/実API呼出しなし。
