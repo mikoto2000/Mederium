@@ -140,3 +140,9 @@
 採用済みのUI方針も、製品への実装は後続依頼で行う。商標Q51は改善台帳へ混在させない。関連小案（trace rotation/store分離、snapshot方式等）は親IMP内で管理する。
 
 IMP-022補足（後続参照画像）: 新住人v3のdefault要約と個別radio、アプリ設定v2の作成後参加の初期値設定をUI候補として追加。参加既定値はQ52、画像のcheckedを製品の正式初期値にしない。内部/技術/観察の大方針はPRODUCT_PRINCIPLESに反映。
+
+## Phase 3への限定反映（2026-11-29）
+
+最新依頼の[UI原本](../ui/references/LATEST_REFERENCE.md)を優先し、[PR #7](https://github.com/mikoto2000/Mederium/pull/7)で最小観察UIへ反映中。IMP-003/004は通常の内面/MEMORY非投影を維持し、元気の通常表示/DTOを除去。IMP-013/014はファンタジー配色・小円形封筒・最新D01中央モーダルを実装し、[実画面確認](../verification/phase-3/LATEST_UI_CHECK.md)を記録した。Phase 4の記憶管理と全47画面/DEV専用ビルドの完成は含めない。R14/R16、AC39に対応する限定実装であり、Phase 4.5A/5の全体を完了へ変更しない。
+
+IMP-023〜026に関連する既存の料金/usage/予約と接続結果を分離し、計数の別同意と有限回数を明示した。公式計数の製品gateは実API検証待ちと表示する。自動能力判定・default継承・予算自動切替の提案を採用済みにはしない。R03/R08/R17、AC41の証拠はP3 RUN_RESULTS/LIMITATIONSへ集約する。

@@ -126,3 +126,14 @@ Settings4の一般autofill/password新規保存の2つをfalseへ設定し、rea
 検証featureは固定fixtureを実行する専用binaryを選ぶ。通常の製品には追加IPC/report/evaluatorを入れず、製品crateのeval禁止を維持した。context/command registryを共有し、製品と別lockの試験ではない。通常のAppDataや既存passwordに触れず、browser profileは新規だけ許す。初回の実画面PASSと、最終binaryの自動終了/cleanupを観察・記録した。OS保存flagはWindows x64だけ有効化し、browser gate・停止/排他/CASは常に要求する。実推論flagは閉じている。
 
 navigationのuserinfo/非標準portを追加レビューで拒否する形へ修正した。embedded originとdev1426の限定は3 testsで確認し、optional proofを含む全target Clippy/実registryが成功。新たな依存/migrationはない。G1はこのWindows x64構成でGO、他arch/OSと既存password autofillの挙動へ一般化しない。Phase 3全体のGO/Playable Alpha判定は、残る実績照合・複数人格・実推論経路の検証後に行う。
+
+
+## 最新UI・計数接続の追加レビュー（2026-11-29）
+
+通常の計数付き接続確認にも提供元G3のgateを追加し、countedInferenceEnabledはnativeが返す。UIでモデル契約を登録したりboolを注入しても開かない。本人contextを計数へ送ること、別の有限回数消費、生成の別予約を明示する。新たなgetter/任意HTTP/実行commandはなく、IPCは既存28種類のまま。元気は通常DTOのSerializeから除き、private owned payloadはZeroizingで保持する。
+
+レビューで承認直後のsleep/resumeと新operationの競合を発見し、非復活の電源stampを見積りへ結んだ。正常/計数双方で旧stampを持つ送信は新permitでも再開できない。受信側watchだけを保持して自己Arc循環を避ける。計数操作のStorage/Invariant失敗は通常の生成と同じくdriverを閉じる。旧Unknown/料金事実は解除しない。
+
+限定実API binaryは固定モデル/公式HTTPS/最大2 HTTP/128出力/0.002 USD/30分・新規ディレクトリを検証する。キーは同じG1 set-only handlerから専用UUIDのOS slotへ入り、レポートへ渡さない。所有windowのG2通知と固定lifecycle、保持したnetwork watch、deadlineのsticky shutdownを組み合わせ、閉じた経路を新operationで復活させない。終了時cleanup未確認・usage不足は成功にしない。承認済みでもまだ実APIを実行していない。
+
+新規依存なし、既存のMIT/Apache等の依存台帳からの変更なし。全47画面/DEV実装や全OSの合格は主張しない。全体CI・新しい提供元実機試験・マージ後確認は残件。

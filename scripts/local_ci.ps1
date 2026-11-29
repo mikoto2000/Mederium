@@ -5,7 +5,7 @@ param(
 )
 
 # Local equivalent of Product Foundation + Documentation, with Clippy added.
-# No --ignored, manual sleep, authorized LLM probe, or real provider request.
+# Only named local fixtures use --ignored; no manual sleep or real provider request.
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (-not $TargetDirectory) { $TargetDirectory = Join-Path $repositoryRoot '.workflow-state/product-target' }
@@ -50,10 +50,15 @@ try {
     Invoke-CiStep 'frontend-format' 'npm' @('run','format:check')
     Invoke-CiStep 'frontend-build' 'npm' @('run','build')
     Invoke-CiStep 'campaign-fixture-tests' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--bin','mederium-playable-proof','--features','desktop-shell,custom-protocol,playable-proof','--locked')
+    Invoke-CiStep 'counted-proof-contracts' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--bin','mederium-counted-proof','--features','desktop-shell,custom-protocol,secret-boundary-proof','--locked')
+    Invoke-CiStep 'counted-proof-build' 'cargo' @('+1.99.1','build','-p','mederium-desktop','--bin','mederium-counted-proof','--features','desktop-shell,custom-protocol,secret-boundary-proof','--locked')
     Invoke-CiStep 'tauri-registry' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','--features','desktop-shell,custom-protocol,tauri/test','--locked')
     Invoke-CiStep 'tauri-production-build' 'cargo' @('+1.99.1','build','-p','mederium-desktop','--features','desktop-shell,custom-protocol','--locked')
     Invoke-CiStep 'clippy' 'cargo' @('+1.99.1','clippy','--workspace','--all-targets','--features','mederium-desktop/desktop-shell,mederium-desktop/custom-protocol,mederium-desktop/secret-boundary-proof,mederium-desktop/playable-proof,tauri/test','--locked','--','-D','warnings')
     Invoke-CiStep 'product-boundaries' 'python' @('scripts/check_product.py')
+    Invoke-CiStep 'tauri-startup-contracts' 'python' @('scripts/test_tauri_startup.py')
+    Invoke-CiStep 'local-counted-tls' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','counted_tls_tests','--locked','--','--ignored')
+    Invoke-CiStep 'local-native-turns' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','windows_native_','--locked','--','--ignored')
     Invoke-CiStep 'documents' 'python' @('scripts/check_docs.py')
     Invoke-CiStep 'head-whitespace' 'git' @('show','--format=','--check','HEAD')
     Invoke-CiStep 'supplemental-safety' 'python' @('-m','unittest','discover','-s','verification/phase-0/supplemental','-v')

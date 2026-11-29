@@ -2,6 +2,8 @@
 
 調査日: 2026-11-29。設計対象の基点は最新取得済み main `253739c`。Phase 3の参照先は別worktreeのclean HEAD `329e365`、[draft PR #7](https://github.com/mikoto2000/Mederium/pull/7)。後者は未マージの参考実装であり、本PRへ取り込まない。以後の変更は実装開始時に再調査する。
 
+2026-11-29後続更新: mainはf4346b6（Phase 2）、P3は引き続きdraft PR #7。native計数/生成のbinding・候補準備・見積り/承認/復旧と最新最小観察UIは[作業記録](../verification/phase-3/RUN_RESULTS.md)まで進み、[提供元実機確認](../verification/phase-3/COUNTED_PROVIDER_TRIAL.md)・最終CI/レビュー/マージは未完了。以下の329e365比較表は当時の履歴であり、現在の未実装一覧とは区別する。Phase 4は未開始。
+
 ## 完了状況
 
 | Phase | 証拠 | 判定と残件 |

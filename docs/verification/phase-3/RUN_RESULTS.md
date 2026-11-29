@@ -662,3 +662,14 @@ R03/R08/ACのnative計数境界を、外部LLMを使わず検証した。公式h
 接続確認の既存IPCに任意の計数command IDだけを追加した。UIは固定架空本文と、計数無課金/有限1回消費/生成別承認を先に表示し、同意なしでは計数を要求しない。モデル契約フォームは公式Responses入力計数方式とmax_output_tokensを扱い、旧未検証byte方式を保証へ変更しない。通常開始にも候補計数を含む送信を明示する。
 
 native計数操作はexclusive leaseを保持し、HTTP中はactor lockを解放する。見積りから承認・生成まで同じnetwork watchを保持し、変更済みの経路を新watchで復活させない。重複command IDで再計数しない。別操作中の拒否テストのRed→Green、driver3件、計数/復旧17件、会計6件、UI35件とGUI featureを含む全target Clippyが合格した。誤ったintegration target指定1件は未実行とし、正しいlib reconciliationの6件で検証した。会計一覧のInputTokenCountと計数済み入力はmodel usageとは分離した。追加依存/実API呼出しなし。製品ターンの計数gateは最終統合確認まで閉鎖中。
+
+
+### 最新UIの適用と限定試験の準備
+
+R14/R16/AC39・IMP-003/013/014を最新原本に合わせて[実画面で確認](LATEST_UI_CHECK.md)した。GUI再開後に封筒と操作部が隠れる配置を修正し、Tab/逆Tab/Escape/focus復帰と受付だけが増えることを確認した。UI36 tests/build、通常DTOからの元気非投影を確認。公開版にDEV getter/解除flagを追加していない。privateな計数/生成のowned bufferはZeroizingへ保持し直した。全copy消去の保証ではない。
+
+TLS fixtureを3活動単位・token単価へ拡張し、計数37/出力3の合計40token、料金2nano、回数1の精算を各ケースで確認した。計数枠の最後の1回を使っても取得済み根拠の生成が成功する。6 HTTPはlocalhostのみ、実APIなし。初回fixtureのbase変更だけではgrantが10のままになる点を修正し、capacity/grant両方を1にした。
+
+実APIは[限定計画](COUNTED_PROVIDER_TRIAL.md)で承認済みだが未実行。専用binaryは承認/期限/固定上限のRed後、純粋検査と料金上界0.001344 USD・5口座の準備検査が合格した。通常CIでは実APIを呼ばず、通常製品のcounted gateもfalseのまま。新しい依存なし。
+
+レビューで、見積り承認から新しい接続operation開始の間に電源epochを取り直せる問題を発見した。Red後、network watchに加えて非復活のLifecycleStampを保持し、承認済みでも旧epochを拒否して予約を解放することを確認した。watch receiverだけを保持してDriver/DBの循環参照も作らない。計数の永続化失敗がdriverをErrorへ閉じることもRed/Greenで補強する。最終の全工程CIとレビュー判定は別に記録する。
