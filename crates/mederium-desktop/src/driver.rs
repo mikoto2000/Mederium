@@ -197,7 +197,7 @@ impl Driver {
     /// Native composition calls this only after the owned-window power adapter
     /// has registered successfully. G2's Windows x64/S3 matrix is recorded in
     /// docs/verification/phase-2. This enables the fixed mock only, never real HTTP.
-    #[cfg(all(feature = "desktop-shell", windows, target_arch = "x86_64"))]
+    #[cfg(all(feature = "app-shell", windows, target_arch = "x86_64"))]
     pub(crate) async fn enable_verified_windows_mock_continuous(&self) -> Result<(), Error> {
         let mut state = self.state.lock().await;
         let power = *self.power.borrow();
@@ -1306,7 +1306,7 @@ mod tests {
             "Unknown"
         );
     }
-    #[cfg(all(feature = "desktop-shell", windows, target_arch = "x86_64"))]
+    #[cfg(all(feature = "app-shell", windows, target_arch = "x86_64"))]
     #[tokio::test]
     async fn verified_native_mock_activation_changes_availability_without_starting_work() {
         let (driver, _) = fixture().await;

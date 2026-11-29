@@ -1,7 +1,8 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    #[cfg(windows)]
-    {
+    // Build scripts run on the host; these arguments belong only to Windows targets.
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
+    if target_os == "windows" {
         // Power notifications use Common Controls even without the Tauri feature.
         // Embed v6 in every Windows executable, including headless test exes.
         let manifest = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap())
@@ -10,58 +11,61 @@ fn main() {
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
     }
-    #[cfg(feature = "desktop-shell")]
+    #[cfg(feature = "app-shell")]
     {
-        let icon =
-            std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("mederium.ico");
-        let side = 32u32;
-        let mut image = Vec::new();
-        image.extend_from_slice(&40u32.to_le_bytes());
-        image.extend_from_slice(&side.to_le_bytes());
-        image.extend_from_slice(&(side * 2).to_le_bytes());
-        image.extend_from_slice(&1u16.to_le_bytes());
-        image.extend_from_slice(&32u16.to_le_bytes());
-        image.extend_from_slice(&[0; 24]);
-        for y in 0..side {
-            for x in 0..side {
-                let marked = (6..26).contains(&y)
-                    && ((6..10).contains(&x)
-                        || (22..26).contains(&x)
-                        || (y > 14 && x.abs_diff(16) < 3));
-                image.extend_from_slice(if marked {
-                    &[230, 237, 240, 255]
-                } else {
-                    &[74, 89, 53, 255]
-                });
+        let attributes = tauri_build::Attributes::new();
+        let attributes = if target_os == "windows" {
+            let icon =
+                std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("mederium.ico");
+            let side = 32u32;
+            let mut image = Vec::new();
+            image.extend_from_slice(&40u32.to_le_bytes());
+            image.extend_from_slice(&side.to_le_bytes());
+            image.extend_from_slice(&(side * 2).to_le_bytes());
+            image.extend_from_slice(&1u16.to_le_bytes());
+            image.extend_from_slice(&32u16.to_le_bytes());
+            image.extend_from_slice(&[0; 24]);
+            for y in 0..side {
+                for x in 0..side {
+                    let marked = (6..26).contains(&y)
+                        && ((6..10).contains(&x)
+                            || (22..26).contains(&x)
+                            || (y > 14 && x.abs_diff(16) < 3));
+                    image.extend_from_slice(if marked {
+                        &[230, 237, 240, 255]
+                    } else {
+                        &[74, 89, 53, 255]
+                    });
+                }
             }
-        }
-        image.extend_from_slice(&[0; 128]);
-        let mut bytes = vec![0, 0, 1, 0, 1, 0, 32, 32, 0, 0, 1, 0, 32, 0];
-        bytes.extend_from_slice(&(image.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(&22u32.to_le_bytes());
-        bytes.extend(image);
-        std::fs::write(&icon, bytes).expect("application icon");
+            image.extend_from_slice(&[0; 128]);
+            let mut bytes = vec![0, 0, 1, 0, 1, 0, 32, 32, 0, 0, 1, 0, 32, 0];
+            bytes.extend_from_slice(&(image.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&22u32.to_le_bytes());
+            bytes.extend(image);
+            std::fs::write(&icon, bytes).expect("application icon");
+            attributes.windows_attributes(
+                tauri_build::WindowsAttributes::new_without_app_manifest().window_icon_path(icon),
+            )
+        } else {
+            attributes
+        };
         tauri_build::try_build(
-            tauri_build::Attributes::new()
-                .windows_attributes(
-                    tauri_build::WindowsAttributes::new_without_app_manifest()
-                        .window_icon_path(icon),
-                )
-                .app_manifest(tauri_build::AppManifest::new().commands(&[
-                    "snapshot",
-                    "save_world",
-                    "save_place",
-                    "save_agent",
-                    "save_connection",
-                    "save_profile",
-                    "load_samples",
-                    "set_credential",
-                    "delete_credential",
-                    "simulation_control",
-                    "set_member",
-                    "introduce_theme",
-                    "grant_mock_requests",
-                ])),
+            attributes.app_manifest(tauri_build::AppManifest::new().commands(&[
+                "snapshot",
+                "save_world",
+                "save_place",
+                "save_agent",
+                "save_connection",
+                "save_profile",
+                "load_samples",
+                "set_credential",
+                "delete_credential",
+                "simulation_control",
+                "set_member",
+                "introduce_theme",
+                "grant_mock_requests",
+            ])),
         )
         .expect("Tauri application manifest");
     }

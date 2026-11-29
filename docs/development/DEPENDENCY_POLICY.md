@@ -6,7 +6,7 @@
 
 | 直接依存 | 固定版 | 必要性・license |
 |---|---|---|
-| Tauri / tauri-build | 2.12.7 / 2.7.6 | Windows shell/権限生成、MIT OR Apache-2.0。desktop-shell featureのみ |
+| Tauri / tauri-build | 2.12.7 / 2.7.6 | アプリshell/権限生成、MIT OR Apache-2.0。app-shell featureのみ。Tauri CLIは共通設定で自動有効化。desktop-shellは互換alias |
 | SQLx / Tokio | 0.9.1 / 1.54.1 | SQLiteのみ（macros/他DBなし）/native async、MIT OR Apache-2.0 / MIT |
 | Serde / serde_json | 1.0.229 / 1.0.154 | native DTOのみ、MIT OR Apache-2.0。domain/engineにSerialize依存なし |
 | keyring-core / Windows store | 1.1.0 / 1.1.0 | OS storeのみ、MIT OR Apache-2.0。平文fallbackなし |

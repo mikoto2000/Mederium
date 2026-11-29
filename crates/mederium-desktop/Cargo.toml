@@ -7,16 +7,18 @@ publish.workspace = true
 build = "build.rs"
 
 [features]
-desktop-shell = ["dep:tauri", "dep:tauri-build"]
+app-shell = ["dep:tauri", "dep:tauri-build"]
+# Compatibility for existing native verification commands.
+desktop-shell = ["app-shell"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [[bin]]
 name = "mederium"
 path = "src/main.rs"
-required-features = ["desktop-shell"]
+required-features = ["app-shell"]
 
 [build-dependencies]
-tauri-build = { version = "=2.7.6", optional = true }
+tauri-build = { version = "=2.7.6", optional = true, features = [] }
 
 [dependencies]
 mederium-domain.workspace = true
@@ -28,7 +30,7 @@ sqlx.workspace = true
 uuid = { version = "=1.29.3", features = ["v4"] }
 url = "=2.5.9"
 zeroize = "=1.9.2"
-tauri = { version = "=2.12.7", optional = true }
+tauri = { version = "=2.12.7", optional = true, features = [] }
 
 [target.'cfg(windows)'.dependencies]
 keyring-core = "=1.1.0"
