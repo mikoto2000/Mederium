@@ -69,20 +69,22 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         prepared: &PreparedInference,
     ) -> Result<PinnedTransport, GatewayFailure> {
         match prepared.connection().auth_mode.as_str() {
-            "none" => PinnedTransport::new(
+            "none" => PinnedTransport::new_at_endpoint(
                 prepared.approval(),
                 prepared.route(),
                 AuthMode::None,
                 prepared.consent_revision(),
                 self.limits,
+                prepared.endpoint(),
             ),
             "bearer" => {
-                PinnedTransport::authenticated(
+                PinnedTransport::authenticated_at_endpoint(
                     self.store,
                     prepared.approval(),
                     prepared.route(),
                     &prepared.credential_reference()?,
                     self.limits,
+                    prepared.endpoint(),
                 )
                 .await
             }
@@ -126,13 +128,62 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         self.execute_reserved(approved.into_prepared(), permit, permit, cancel)
             .await
     }
-    async fn execute_reserved<A: DispatchPermit, F: DispatchPermit>(
+    /// One additional zero-fee HTTP request, under the same durable claim and
+    /// flight fences as generation. No renderer can supply count evidence.
+    pub async fn count_input<A: DispatchPermit, F: DispatchPermit>(
         &self,
-        prepared: PreparedInference,
+        prepared: crate::inference_binding::PreparedInputCount,
+        admission: &A,
+        flight: &F,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<crate::inference_binding::CountedResponsesDraft, GatewayFailure> {
+        self.store
+            .reserve_prepared_inference(prepared.prepared(), (self.now_ms)()?)
+            .await?;
+        let (response, claim) = self
+            .send_reserved(prepared.prepared(), admission, flight, cancel.clone())
+            .await?;
+        let status = response.status;
+        let count = match response.into_input_count() {
+            Ok(count) => count,
+            Err(reason) => {
+                let facts = crate::response_contract::ParsedResponse {
+                    result: Err(reason),
+                    usage: crate::response_contract::UsageEvidence::Missing,
+                    unsupported_billing: false,
+                };
+                self.store
+                    .record_native_response(&claim, status, &facts)
+                    .await?;
+                return Err(GatewayFailure::Result(reason));
+            }
+        };
+        let counted = self
+            .store
+            .complete_input_count(prepared, claim, status, count, (self.now_ms)()?)
+            .await?;
+        if !admission.is_current()
+            || !flight.is_current()
+            || *cancel.borrow()
+            || cancel.has_changed().is_err()
+        {
+            return Err(GatewayFailure::Invalidated);
+        }
+        Ok(counted)
+    }
+    async fn send_reserved<A: DispatchPermit, F: DispatchPermit>(
+        &self,
+        prepared: &PreparedInference,
         admission: &A,
         flight: &F,
         mut cancel: watch::Receiver<bool>,
-    ) -> Result<String, GatewayFailure> {
+    ) -> Result<
+        (
+            crate::transport::TransportResponse,
+            crate::inference_binding::DispatchClaim,
+        ),
+        GatewayFailure,
+    > {
         // All failures in this block precede the durable one-shot claim. No
         // send future exists yet, so the original reservation can be released.
         let before_claim = async {
@@ -143,7 +194,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             {
                 return Err(GatewayFailure::Invalidated);
             }
-            let transport = self.transport(&prepared).await?;
+            let transport = self.transport(prepared).await?;
             let fresh = dispatch_permit::guard(
                 admission,
                 observe_route(
@@ -165,7 +216,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
                 return Err(GatewayFailure::Invalidated);
             }
             self.store
-                .record_bound_send_intent(&prepared, (self.now_ms)()?)
+                .record_bound_send_intent(prepared, (self.now_ms)()?)
                 .await?;
             let claim = self
                 .store
@@ -179,10 +230,10 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             Err(failure) => {
                 if let GatewayFailure::Transport(kind) = failure {
                     self.store
-                        .record_native_preflight_failure(&prepared, kind)
+                        .record_native_preflight_failure(prepared, kind)
                         .await?;
                 } else {
-                    self.store.cancel_bound_before_claim(&prepared).await?;
+                    self.store.cancel_bound_before_claim(prepared).await?;
                 }
                 return Err(failure);
             }
@@ -203,6 +254,18 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
                 return Err(GatewayFailure::Transport(failure.kind));
             }
         };
+        Ok((response, claim))
+    }
+    async fn execute_reserved<A: DispatchPermit, F: DispatchPermit>(
+        &self,
+        prepared: PreparedInference,
+        admission: &A,
+        flight: &F,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<String, GatewayFailure> {
+        let (response, claim) = self
+            .send_reserved(&prepared, admission, flight, cancel.clone())
+            .await?;
         let status = response.status;
         let mut parsed = response.into_contract();
         if let Ok(text) = &parsed.result {

@@ -243,7 +243,9 @@ impl SqliteStore {
     ) -> Result<(), Error> {
         let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_execution_bindings b JOIN inference_evidence e ON e.execution_id=b.execution_id WHERE b.profile_id=? AND b.contract_revision>=? AND ((json_extract(b.snapshot_json,'$.profile.billingClass')='Paid' AND json_extract(e.evidence_json,'$.unsupportedBilling')=1) OR json_extract(e.evidence_json,'$.manualTariffRejected')=1))")
             .bind(profile).bind(revision).fetch_one(&mut **tx).await.map_err(storage)?;
-        if blocked {
+        let bound_rejected:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_execution_bindings b JOIN native_token_bound_failures f ON f.execution_id=b.execution_id WHERE b.profile_id=? AND b.contract_revision>=?)")
+            .bind(profile).bind(revision).fetch_one(&mut **tx).await.map_err(storage)?;
+        if blocked || bound_rejected {
             return Err(Error::GateClosed);
         }
         Ok(())

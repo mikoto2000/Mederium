@@ -1,4 +1,5 @@
 //! Native-owned execution facts and atomic financial admission. No HTTP here.
+mod input_count;
 mod recovery;
 use crate::{
     catalog::{ConnectionDto, ProfileDto},
@@ -8,6 +9,7 @@ use crate::{
     route_policy::{RouteApproval, RouteSnapshot},
     storage::SqliteStore,
 };
+pub use input_count::{CountedResponsesDraft, PreparedInputCount};
 use mederium_domain::{
     budget::{plan_inference, PlannedReservation, Pricing},
     configuration::{AgentId, ConnectionId, ModelProfileId, WorldId},
@@ -68,6 +70,10 @@ struct BindingSnapshot {
     connection_hold_revision: i64,
     #[serde(default)]
     recovery_hold_revision: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    count_for: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    count_execution: Option<String>,
 }
 /// The only constructor reads native state. No Serialize/Debug/Clone and no
 /// public account/price/owner setters or client supplied reservation targets.
@@ -77,6 +83,8 @@ pub struct PreparedInference {
     body: Vec<u8>,
     route: RouteSnapshot,
     approval: RouteApproval,
+    generation_body: Option<Vec<u8>>,
+    counted_estimate: Option<mederium_domain::budget::InferenceEstimate>,
 }
 /// One native dispatch opportunity, never reconstructable from IPC or cloned.
 /// Claim commit precedes every HTTP attempt, even when no bytes later leave.
@@ -289,6 +297,7 @@ async fn check_frozen_facts_in(
     now_ms: i64,
 ) -> Result<ResolvedOwner, Error> {
     clock_guard_in(tx, now_ms).await?;
+    input_count::check_count_binding_in(tx, frozen, now_ms).await?;
     let resolved = resolve_owner_in(tx, &frozen.owner, &frozen.purpose).await?;
     let world_revision: Option<i64> = sqlx::query_scalar("SELECT revision FROM worlds WHERE id=?")
         .bind(&frozen.world_id)
@@ -432,7 +441,7 @@ impl SqliteStore {
         route: &RouteSnapshot,
         now_ms: i64,
     ) -> Result<PreparedInference, Error> {
-        self.prepare_inference_inner(request, owner, route, now_ms, None)
+        self.prepare_inference_inner(request, owner, route, now_ms, None, false)
             .await
     }
     async fn prepare_inference_inner(
@@ -442,6 +451,7 @@ impl SqliteStore {
         route: &RouteSnapshot,
         now_ms: i64,
         review_hold: Option<i64>,
+        counting: bool,
     ) -> Result<PreparedInference, Error> {
         ConnectionId::parse(&request.execution_id)?;
         let purpose = purpose_name(&request.purpose);
@@ -474,11 +484,37 @@ impl SqliteStore {
             }
             None => Self::connection_hold_revision_in(&mut tx, &connection.id).await?,
         };
-        let body = payload(request, &loaded.contract)?;
-        let estimate = loaded.contract.estimate(body.len(), request.max_output)?;
-        let accounts =
-            Self::owned_scopes_in(&mut tx, &resolved.world_id, resolved.agent_id.as_deref())
-                .await?;
+        let (body, generation_body) = if counting {
+            if !loaded.contract.supports_exact_count_at(route.base_url()) || review_hold.is_some() {
+                return Err(Error::GateClosed);
+            }
+            if request.max_output == 0 || request.max_output > loaded.contract.profile().max_output
+            {
+                return Err(Error::InvalidInput);
+            }
+            let pair = crate::responses_payload::ResponsesPayload::new(
+                &loaded.contract.profile().model_id,
+                prompt(&request.purpose).1,
+                &request.input,
+                request.max_output,
+            )?;
+            (
+                pair.count_body().to_vec(),
+                Some(pair.generation_body().to_vec()),
+            )
+        } else {
+            (payload(request, &loaded.contract)?, None)
+        };
+        let accounts = Self::owned_scopes_in(
+            &mut tx,
+            &resolved.world_id,
+            if counting {
+                None
+            } else {
+                resolved.agent_id.as_deref()
+            },
+        )
+        .await?;
         for account in &accounts {
             if Self::current_period_in(&mut tx, &account.id)
                 .await?
@@ -488,10 +524,30 @@ impl SqliteStore {
                 return Err(Error::StaleBudgetSnapshot);
             }
         }
-        let plan = plan_inference(&accounts, &estimate, false)?;
+        let plan = if counting {
+            if matches!(owner, InferenceOwner::ConnectionTest { .. })
+                && accounts
+                    .iter()
+                    .find(|a| a.scope == mederium_domain::budget::BudgetScope::Activity)
+                    .ok_or(Error::GateClosed)?
+                    .balance
+                    .available()?
+                    < 2
+            {
+                return Err(Error::BudgetInsufficient);
+            }
+            mederium_domain::budget::plan_verified_free_request(&accounts, false)?
+        } else {
+            let estimate = loaded.contract.estimate(body.len(), request.max_output)?;
+            plan_inference(&accounts, &estimate, false)?
+        };
         let snapshot = BindingSnapshot {
             version: 1,
-            execution_id: request.execution_id.clone(),
+            execution_id: if counting {
+                uuid::Uuid::new_v4().to_string()
+            } else {
+                request.execution_id.clone()
+            },
             owner: owner.clone(),
             purpose: purpose.into(),
             prompt_revision: prompt(&request.purpose).0.into(),
@@ -508,6 +564,8 @@ impl SqliteStore {
             validated_at_ms: now_ms,
             connection_hold_revision,
             recovery_hold_revision: review_hold,
+            count_for: counting.then(|| request.execution_id.clone()),
+            count_execution: None,
         };
         tx.commit().await.map_err(storage)?;
         let approval = self
@@ -519,6 +577,8 @@ impl SqliteStore {
             body,
             route: route.clone(),
             approval,
+            generation_body,
+            counted_estimate: None,
         })
     }
     pub async fn reserve_prepared_inference(
@@ -588,6 +648,7 @@ impl SqliteStore {
             .execute(&mut **tx)
             .await
             .map_err(storage)?;
+        input_count::record_intent_in(tx, frozen).await?;
         Ok(())
     }
     /// Late usage uses the immutable request-time profile/spec and original
@@ -611,6 +672,17 @@ impl SqliteStore {
             || snapshot.contract_revision != row.get::<i64, _>(2)
         {
             return Err(Error::Storage);
+        }
+        if snapshot.count_for.is_some() {
+            let contract = ValidatedModelContract::new(
+                &snapshot.profile,
+                &snapshot.spec,
+                snapshot.validated_at_ms,
+            )?;
+            if !contract.supports_exact_count_at(&snapshot.connection.url) {
+                return Err(Error::Storage);
+            }
+            return Ok(Pricing::VerifiedNoCharge);
         }
         Ok(
             ValidatedModelContract::new(

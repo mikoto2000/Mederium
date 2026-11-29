@@ -111,34 +111,50 @@ impl SqliteStore {
         status: u16,
         response: &ParsedResponse,
     ) -> Result<(), Error> {
-        let execution = claim.execution_id();
-        let fact = serde_json::json!({"kind":"Response","status":status}).to_string();
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let replayed = prior_final_in(&mut tx, execution, &fact).await?;
-        Self::record_native_headers_in(&mut tx, claim, status).await?;
-        let pricing = Self::frozen_execution_pricing_in(&mut tx, execution).await?;
+        Self::record_native_response_in(&mut tx, claim, status, response).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub(crate) async fn record_native_response_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        claim: &DispatchClaim,
+        status: u16,
+        response: &ParsedResponse,
+    ) -> Result<(), Error> {
+        let execution = claim.execution_id();
+        let fact = serde_json::json!({"kind":"Response","status":status}).to_string();
+        let replayed = prior_final_in(tx, execution, &fact).await?;
+        Self::record_native_headers_in(tx, claim, status).await?;
+        let pricing = Self::frozen_execution_pricing_in(tx, execution).await?;
         let billing_blocked =
             response.unsupported_billing && !matches!(pricing, Pricing::VerifiedNoCharge);
-        Self::record_inference_evidence_in(&mut tx, execution, 1, response, pricing, true).await?;
+        Self::record_inference_evidence_in(tx, execution, 1, response, pricing, true).await?;
+        let bound_exceeded = Self::record_count_bound_in(tx, execution, response).await?;
         if !replayed {
-            if (200..300).contains(&status) && response.result.is_ok() && !billing_blocked {
-                Self::resolve_connection_recovery_in(&mut tx, execution).await?;
+            if (200..300).contains(&status)
+                && response.result.is_ok()
+                && !billing_blocked
+                && !bound_exceeded
+                && !Self::is_input_count_in(tx, execution).await?
+            {
+                Self::resolve_connection_recovery_in(tx, execution).await?;
             }
             if !(200..300).contains(&status)
                 || response.result == Err(ResultFailure::HttpStatus)
                 || billing_blocked
+                || bound_exceeded
             {
-                Self::hold_connection_in(&mut tx, execution, HoldReason::ProviderRejected).await?;
+                Self::hold_connection_in(tx, execution, HoldReason::ProviderRejected).await?;
             } else if response.result == Err(ResultFailure::CredentialEcho) {
-                Self::hold_connection_in(&mut tx, execution, HoldReason::SecurityRejected).await?;
+                Self::hold_connection_in(tx, execution, HoldReason::SecurityRejected).await?;
             }
-            write_final_in(&mut tx, execution, &fact).await?;
+            write_final_in(tx, execution, &fact).await?;
         }
-        tx.commit().await.map_err(storage)
+        Ok(())
     }
     /// The absence of a durable claim proves this active native reservation
     /// never entered HTTP. Interrupted/recovered executions are not eligible.

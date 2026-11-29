@@ -616,3 +616,19 @@ Responsesのplain text/usage parserも未定義importのRed後に追加した。
 cd2d79d2471006cd372b09a36e2617c134bed92bのclean HEADでローカルCI全20工程が合格した。製品workspace、UI34/format/build、Tauri registry124（明示実機項目11はignoredのまま）/製品build、GUIを含むClippy、文書/境界、安全性補足、隔離UI/Native/Tauriを含む。前回のPhase 0 workspace誤認は再現せず解消した。これは計数基盤の基準点で、製品token統合後の最終head検証を代替しない。
 
 続く専用モデル契約はOpenAIResponses/max_output_tokens/OpenAIExactInputTokensの組合せだけを認め、byte比率/上乗せ値を0に固定する。正規化済み公式HTTPS baseだけをprotocol対応先とし、proxy/HTTP/別port/別path/類似hostnameを拒否する。計数からの条件付き予約額計算は上限/context/overflowを検証し、旧UTF8経路やUIのbooleanを保証へ変換しない。未定義methodのRed後、契約6件・保存3件・binding15件と全target Clippyが成功した。追加binding検査でintegration testからprivate poolを読めないE0616を修正し、公開会計メタデータで未作成を確認した。契約を登録しただけでは従来prepare/claimで全口座・実行が作られない。本文/実HTTP claim/成功receiptと結ぶnative統合が完了するまでは送信gateを閉じたままとする。新たな実API通信・依存追加なし。
+
+### 2026-11-29 再開・最新mainと最新UI資料
+
+main f4346b6の設計改訂・app-shell自動選択・debugのworktree保存先分離・Vite探索制限を通常mergeで取り込んだ。5競合を双方の機能を保持して解消し、内部cfgをapp-shellへ統一、desktop-shellは互換aliasとして残す。workspace回帰、app-shell/custom-protocol cargo check、起動3検査、製品境界/文書検査が成功した。利用者の既存DBを開かず、別model-catalog worktreeの未マージ差分も変更しない。
+
+依頼者の最新mederium-ui-reference.zipを[原本149ファイル](../../ui/references/LATEST_REFERENCE.md)として保存した。過去仕様との不一致は今回の提供物を優先する指示を記録し、D01の非モーダル/暗転なしから中央モーダル/暗幕への変更をQ54へ反映した。47画面の製品実装完了という意味ではない。提案/サンプル値を製品既定にせず、埋込みCODEX_REQUESTは資料の由来として扱い、実APIや他フェーズの実装許可へ転用しない。文書158件のリンク/契約検査成功。
+
+### 入力計数のnative binding・原子的な根拠保存
+
+R03/R08/R09、AC16/17/18/19/25/26の計数経路を追加。未定義の型/methodのRed後、専用Requests活動+4金銭scopeの計数予約と、元本人/turn/本文/モデル/価格/経路/key revisionをnativeで固定する。count/generationの本文はprivateに保持し、受信後に本文を作り直さない。migration29に計数意図・成功した正確整数・上界違反の数値根拠を追記し、既存1〜28のSQLは変更しない。本文/推論内面/キー/hashを新しい根拠へ保存しない。
+
+計数も既存の単一claim・pin・TLS・header/final receipt・permit処理を共用する。正常な計数は0金銭/1リクエストを精算し、モデルの生成token消費として扱わない。計数成功では接続復旧holdを解除しない。成功根拠と0費用の精算を一つのtransactionで保存し、失敗時は既存headerの事実だけを残す。別本文/生成IDへの転用・120秒失効・変更済み設定・context超過は予約を拒否する。同じ生成IDの計数を取消後に作り直すケースを追加Redで確認し、immutable intentと一意制約で拒否した。別候補の計数精算後も同じ本文・同じ計数のまま最新5scope revisionで再計画できる。
+
+上界違反のusageを受けても既知実績/費用は先に精算し、接続とその契約revisionを隔離する。隔離されないRedを確認して数値failure根拠を追加した。本文を公開せず、次の送信を止める。計数binding6 tests、既存binding15/gateway7、workspace全回帰、通常全target Clippyが成功。共有送信処理の整理時にunused_mut警告を修正した。最初の複合テスト呼出しはfilterがintegrationにも掛かり0件だったため、filterなしで15+7件を実行し直した。
+
+これはnativeの基盤とcoordinator APIであり、継続driver・候補全員計数/抽選・接続確認quote/承認・画面の同意/結果への統合はまだ未完了。製品の厳密token/従量token gateをこの段階だけでは開かない。新しい実API許可は未取得、追加の実LLM・実キー・有料利用は0。今回の変更では依存を追加していない。最終headの全ローカルCI/レビュー/マージは今後の工程。

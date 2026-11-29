@@ -153,6 +153,7 @@ impl SqliteStore {
             include_str!("../migrations/0026_connection_test_budget_settings.sql"),
             include_str!("../migrations/0027_connection_test_approvals.sql"),
             include_str!("../migrations/0028_inference_mode.sql"),
+            include_str!("../migrations/0029_input_count_receipts.sql"),
         ];
         if versions.len() > sources.len() {
             return Err(Error::Conflict);

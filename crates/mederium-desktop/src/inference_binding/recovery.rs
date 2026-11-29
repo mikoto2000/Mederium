@@ -183,7 +183,7 @@ impl SqliteStore {
             max_output,
         };
         let prepared = self
-            .prepare_inference_inner(&request, &owner, &route, now_ms, revision)
+            .prepare_inference_inner(&request, &owner, &route, now_ms, revision, false)
             .await?;
         let mut reservations = vec![];
         for entry in &prepared.plan {
