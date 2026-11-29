@@ -162,28 +162,29 @@ export function ReconciliationPanel({
             <summary>記録の識別番号</summary>
             <p>{record.executionId}</p>
           </details>
-          {record.accounts.some(
-            (account) =>
-              account.state === "Unknown" ||
-              account.state === "Held" ||
-              !/^0(?:\.0+)?$/.test(account.held),
-          ) && (
-            <ReconciliationForm
-              key={record.revision}
-              record={record}
-              disabled={busy || looking || !canConfigure}
-              onSave={async (value) => {
-                const saved = await onSave(value);
-                if (
-                  saved &&
-                  selected?.executionId === value.executionId &&
-                  onLookup
-                )
-                  setSelected(await onLookup(value.executionId));
-                return saved;
-              }}
-            />
-          )}
+          {record.resultStatus !== "Pending" &&
+            record.accounts.some(
+              (account) =>
+                account.state === "Unknown" ||
+                account.state === "Held" ||
+                !/^0(?:\.0+)?$/.test(account.held),
+            ) && (
+              <ReconciliationForm
+                key={record.revision}
+                record={record}
+                disabled={busy || looking || !canConfigure}
+                onSave={async (value) => {
+                  const saved = await onSave(value);
+                  if (
+                    saved &&
+                    selected?.executionId === value.executionId &&
+                    onLookup
+                  )
+                    setSelected(await onLookup(value.executionId));
+                  return saved;
+                }}
+              />
+            )}
         </ActionDialog>
       ))}
     </section>

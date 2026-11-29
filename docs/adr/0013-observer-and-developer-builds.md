@@ -11,3 +11,5 @@ Cargo featureと独立frontend entry、JSONL、別identifier/store、容量値�
 ## Phase 4 で採用した最小方式
 
 後続のPhase 4実装依頼に必要な範囲として、`memory-dev` featureと独立binary/frontend/identifier/store/ACL、読み取り専用SQLite collectorを採用した。Debug/Releaseどちらでも独立featureを要求し、通常のapp-shellとの同時選択はcompile error。実行時の解除機能は設けない。[DEVの手順](../verification/phase-4/DEVELOPER_INSPECTOR.md)と[安全性レビュー](../verification/phase-4/SECURITY_REVIEW.md)。JSONL writer/全タブ/容量値/品質defaultの提案まで採用した意味ではない。
+
+後続の通常UI改訂: 正常時の記憶整理運用カード/内部制御の選択を通常版から外し、詳細を独立DEVへ移管する。異常時だけ費用・活動利用の有限上限を承認する。最新の明示指示により、予算派生の「元気」は通常の住人/観察で公開する例外とする。気分/意図/判断/抽選/記憶本文の非公開は維持する。[全画面レビュー](../ui/PLAYER_UI_REVIEW.md)、R21/AC45〜47、IMP-027。

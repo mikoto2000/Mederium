@@ -190,8 +190,9 @@ export function BudgetPanel({
           <p>
             {{
               backward: "前回より古い会計時刻を検出しました。",
-              forward: "単調時計で説明できない時刻の前進を検出しました。",
-              monotonic: "待機時間の時計が後退しました。",
+              forward: "PCの時刻が大きく進んだことを検出しました。",
+              monotonic:
+                "経過時間を確認できませんでした。予算の時刻を確認してください。",
               unobserved: "終了中の経過時間を確認できませんでした。",
               period_gap: "未確認の期間を飛び越えています。",
             }[calendar.review] ?? "会計時刻の確認が必要です。"}

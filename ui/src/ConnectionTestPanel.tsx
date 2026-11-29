@@ -68,7 +68,9 @@ export function ConnectionTestReviewForm({
       </p>
       <p>承認期限：{new Date(review.expiresAtMs).toISOString()}</p>
       {!canExecute && (
-        <p>安全ゲートの確認中のため、実接続はまだ実行できません。</p>
+        <p>
+          この環境では接続確認を実行できません。デスクトップ版の起動と接続先の準備を確認してください。
+        </p>
       )}
       <fieldset disabled={busy || !canExecute}>
         <label>
@@ -157,7 +159,7 @@ export function ConnectionTestPanel({
     >
       {counting && !canExecute && (
         <p role="status">
-          公式入力計数の製品経路は実API検証待ちです。設定の登録だけでは計数・生成を開始できません。
+          この環境では入力の長さの確認と接続確認を実行できません。デスクトップ版の起動と接続先の準備を確認してください。
         </p>
       )}
       <p>

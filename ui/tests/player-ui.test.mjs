@@ -89,3 +89,30 @@ test("settled usage stays readable without permanent manual recovery forms", () 
   assert.match(html, /利用明細/);
   assert.doesNotMatch(html, /確認した根拠|name="requests"/);
 });
+
+test("an ordinary pending reservation does not offer manual reconciliation", () => {
+  const html = render(ReconciliationPanel, {
+    records: [
+      {
+        executionId: "e",
+        revision: 1,
+        resultStatus: "Pending",
+        accounts: [
+          {
+            scope: "activity",
+            unit: "requests",
+            state: "Held",
+            reserved: "1",
+            held: "1",
+            accounted: "0",
+          },
+        ],
+      },
+    ],
+    busy: false,
+    canConfigure: false,
+    onSave: async () => true,
+  });
+  assert.match(html, /利用明細/);
+  assert.doesNotMatch(html, /name="requests"|確認した根拠/);
+});

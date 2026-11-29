@@ -14,7 +14,7 @@
 - 通常IPCのモック/モード/DEV権限制御、未設定での開始拒否、同commandの失敗receipt保持、生成/会計0件を確認。
 - 外部APIを使わないlocalhost fixtureで単一GET /models、本文なし、redirectなし、資格情報echo拒否を検証。制限されたsandboxでの接続失敗は合格にせず、許可されたローカル通信環境で再実行する。
 
-実装中の検証記録。最終headでのCI、GUI、セキュリティレビュー、PR/マージ結果は完了後に追記する。
+実装・レビューは[PR #13](https://github.com/mikoto2000/Mederium/pull/13)で追跡する。最終headのCI結果・マージSHA・マージ後回帰は同PRと保持したローカルCI reportで確認する。
 
 ## 実画面と機能確認（有限の架空データのみ）
 
@@ -28,4 +28,12 @@ Computer Useスキルで、専用worktreeのDebug保存先に初回サンプル�
 - `windows_native_player_start_selects_real_mode_and_preserves_control_replay`：localhostの固定モデルでStartの可否→明示開始→同ID再実行→1会話の公開・精算を確認。Mock初期設定から切替え、同IDで追加通信なし、他者秘密なし、旧mock会計消費0。
 - DEV read-onlyテスト：現在世代で承認済みの上限8を表示し、元の128へ戻さない。UPDATE/DELETE拒否と通常/DEVの分離を維持。
 
-UI 44件、memory player projection 3件、モデル一覧の経路/lease/非推論統合、上記Windows開始fixtureが合格。セキュリティの[自己レビュー](SECURITY_REVIEW.md)を実施。全47 IDの仕様レビューと、実装済み経路の実画面確認を区別する。全PNGのピクセル一致/全OS/新規実API/本番会話品質は未検証。
+UI 46件、memory player projection 3件、モデル一覧の経路/lease/非推論統合、上記Windows開始fixtureが合格。セキュリティの[自己レビュー](SECURITY_REVIEW.md)を実施。全47 IDの仕様レビューと、実装済み経路の実画面確認を区別する。全PNGのピクセル一致/全OS/新規実API/本番会話品質は未検証。
+
+## 全CIと最終レビュー補正
+
+head `7f9ea96b244d7818936daeb84aced836c3172376` は `scripts/local_ci.ps1` 全36項目に合格（Rust通常405件、UI44件、通常/DEV Debug+Release、権限分離、Clippy、localhost TLS/会話、文書と隔離安全回帰）。Actions2本は `disabled_manually` を維持。
+
+最終レビューで、正常処理中のHeld予約にも精算フォームが出ること、料金区分とモデル登録の課金特性が不一致でも具体的案内がないこと、実行不可の表示に開発工程の文言が残ることを検出した。3件のRedを確認し、Pendingのフォームを除去、不一致はモデル設定への案内と保存前検証を追加、環境/時計の通知を平易な表現へ変更した。料金・予算・実行認可のnative規則は変更していない。UI46件がGreen。
+
+この補正を含む最終コミットについても、clean HEAD固定で全36項目を実行し、PRへ対象SHAと結果を記録する。これは新しい実API試験ではなく、既存のlocalhost/fakeだけを使う検証である。

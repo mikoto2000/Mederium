@@ -50,6 +50,15 @@ export function ModelContractForm({
   );
   const evidence = setting?.spec.capabilities;
   const pricing = setting?.spec.pricing;
+  const requiredBilling =
+    kind === "Unknown"
+      ? null
+      : kind === "VerifiedNoCharge"
+        ? "VerifiedNoCharge"
+        : "Paid";
+  const billingProblem =
+    profile.billingClass === "Unknown" ||
+    (requiredBilling !== null && requiredBilling !== profile.billingClass);
   const stale =
     setting &&
     (setting.profileRevision !== profile.revision ||
@@ -63,6 +72,16 @@ export function ModelContractForm({
       <p>
         資料または自己管理構成で確認した内容を記録します。保存だけでは実接続の検証済みになりません。
       </p>
+      {billingProblem && (
+        <p className="error" role="alert">
+          モデル設定で「課金特性」を確認し、今回の料金区分と合わせて保存してください。料金不明のままでは利用条件を保存できません。
+          {requiredBilling === "VerifiedNoCharge"
+            ? "自己管理・無課金を確認済みを選びます。"
+            : requiredBilling === "Paid"
+              ? "有料を選びます。"
+              : ""}
+        </p>
+      )}
       {stale && (
         <p role="status">
           接続先またはモデルが変更されています。能力と料金を確認し直してください。
@@ -71,6 +90,7 @@ export function ModelContractForm({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          if (billingProblem) return;
           const data = new FormData(event.currentTarget);
           const text = (name: string) => String(data.get(name) ?? "");
           const basis: ContractEvidence = {
@@ -331,7 +351,9 @@ export function ModelContractForm({
           </label>
           <button
             type="submit"
-            disabled={kind === "Unknown" || busy || !canConfigure}
+            disabled={
+              kind === "Unknown" || billingProblem || busy || !canConfigure
+            }
           >
             確認内容を保存
           </button>
