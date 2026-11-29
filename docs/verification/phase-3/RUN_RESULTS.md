@@ -604,3 +604,5 @@ OpenAI公式のResponses入力計数APIは、構造を含めた正確なinput_to
 入力計数応答はclosed schema・16KiB・正確な非負i64としてdecodeする。番号は構造上の根拠であり、それだけでは予約/送信を許可しない。body/profile/HTTP claimへ結ぶnative構成は未実装。未定義functionのRed後、JS safe integer超の保持、負数/浮動小数/指数/boolean/文字列/overflow/重複/未知項目/過大body拒否の2 testsが成功した。
 
 Responsesのplain text/usage parserも未定義importのRed後に追加した。reasoning本文を返さず、ツール/拒否/空/切断と数値usageを独立に検証する。statusの型違いで既知usageを失うケースを追加Redで確認し、RawValueへ分けて修正した。未要求のserver tool/料金tier/未知課金要素は料金確定に使わない。Chatを含む10 contract testsと通常全target Clippyが成功した。既存の推定を保証へ変更せず、厳密token/従量tokenの送信gateはまだ閉じている。新依存/実API呼出しなし。
+
+固定されたChat Completions/Responses/Responses input_tokensのnative enumをtransportへ追加した。既定経路はChatのまま。formatは送信時に固定し、countを発話parserへ渡してもUnsupported、別formatや非2xxのcountは計数根拠にできない。未定義enum/methodのRed後、固定base/pathの2単体test、localhostの認証/エコー/usage/切断等10 tests、全target Clippyが成功した。新しいcount fixtureのJSONエスケープ過剰1件は修正して再合格した。Responsesでもsecret echoを破棄しつつ数値usageを保持し、countのsecret echoは根拠として拒否する。新経路はまだ製品admission/IPCへ接続していない。追加依存・実API通信なし。

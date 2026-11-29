@@ -3,7 +3,10 @@ use crate::{
     credential_commands::DispatchCredentialRef,
     credential_lease::CredentialLease,
     dispatch_permit::{self, DispatchPermit},
-    response_contract::{parse_chat_response, ParsedResponse, ResultFailure, UsageEvidence},
+    input_token_count::{parse_input_count, InputCountEvidence},
+    response_contract::{
+        parse_chat_response, parse_responses_response, ParsedResponse, ResultFailure, UsageEvidence,
+    },
     route_policy::{AuthMode, RouteApproval, RouteSnapshot},
     storage::SqliteStore,
 };
@@ -83,10 +86,38 @@ pub struct TransportLimits {
     pub total: Duration,
     pub max_body: usize,
 }
+/// Native-only fixed paths. No renderer-supplied URL or generic HTTP command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelEndpoint {
+    ChatCompletions,
+    Responses,
+    ResponseInputTokens,
+}
+impl ModelEndpoint {
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::ChatCompletions => "chat/completions",
+            Self::Responses => "responses",
+            Self::ResponseInputTokens => "responses/input_tokens",
+        }
+    }
+    fn parse_generation(self, body: &[u8]) -> ParsedResponse {
+        match self {
+            Self::ChatCompletions => parse_chat_response(body),
+            Self::Responses => parse_responses_response(body),
+            Self::ResponseInputTokens => ParsedResponse {
+                result: Err(ResultFailure::Unsupported),
+                usage: UsageEvidence::Missing,
+                unsupported_billing: true,
+            },
+        }
+    }
+}
 pub struct TransportResponse {
     pub status: u16,
     pub body: Vec<u8>,
     redacted_usage: Option<RedactedUsage>,
+    endpoint: ModelEndpoint,
 }
 struct RedactedUsage {
     usage: UsageEvidence,
@@ -103,11 +134,23 @@ impl TransportResponse {
                 unsupported_billing: evidence.unsupported_billing,
             };
         }
-        let mut parsed = parse_chat_response(&self.body);
+        let mut parsed = self.endpoint.parse_generation(&self.body);
         if !(200..300).contains(&self.status) {
             parsed.result = Err(ResultFailure::HttpStatus);
         }
         parsed
+    }
+    pub fn into_input_count(self) -> Result<InputCountEvidence, ResultFailure> {
+        if self.endpoint != ModelEndpoint::ResponseInputTokens {
+            return Err(ResultFailure::Unsupported);
+        }
+        if self.redacted_usage.is_some() {
+            return Err(ResultFailure::CredentialEcho);
+        }
+        if !(200..300).contains(&self.status) {
+            return Err(ResultFailure::HttpStatus);
+        }
+        parse_input_count(&self.body)
     }
 }
 /// One use only. The actor must reobserve the approved network and guard before
@@ -120,6 +163,7 @@ pub struct PinnedTransport {
     limits: TransportLimits,
     credential: Option<CredentialLease>,
     consent_revision: i64,
+    model_endpoint: ModelEndpoint,
 }
 impl PinnedTransport {
     pub fn new(
@@ -129,6 +173,23 @@ impl PinnedTransport {
         revision: i64,
         limits: TransportLimits,
     ) -> Result<Self, TransportFailure> {
+        Self::new_at_endpoint(
+            approval,
+            route,
+            auth,
+            revision,
+            limits,
+            ModelEndpoint::ChatCompletions,
+        )
+    }
+    pub fn new_at_endpoint(
+        approval: &RouteApproval,
+        route: &RouteSnapshot,
+        auth: AuthMode,
+        revision: i64,
+        limits: TransportLimits,
+        endpoint: ModelEndpoint,
+    ) -> Result<Self, TransportFailure> {
         approval
             .revalidate(route, auth, revision)
             .map_err(|_| TransportFailure::GateClosed)?;
@@ -137,7 +198,7 @@ impl PinnedTransport {
         if auth != AuthMode::None {
             return Err(TransportFailure::GateClosed);
         }
-        Self::build(route, revision, limits)
+        Self::build_at_endpoint(route, revision, limits, endpoint)
     }
     /// Native composition only. No secret argument or read-secret return value.
     /// The actor still owns execution/profile gates and the final dispatch permit.
@@ -148,10 +209,29 @@ impl PinnedTransport {
         reference: &DispatchCredentialRef,
         limits: TransportLimits,
     ) -> Result<Self, TransportFailure> {
+        Self::authenticated_at_endpoint(
+            store,
+            approval,
+            route,
+            reference,
+            limits,
+            ModelEndpoint::ChatCompletions,
+        )
+        .await
+    }
+    pub async fn authenticated_at_endpoint(
+        store: &SqliteStore,
+        approval: &RouteApproval,
+        route: &RouteSnapshot,
+        reference: &DispatchCredentialRef,
+        limits: TransportLimits,
+        endpoint: ModelEndpoint,
+    ) -> Result<Self, TransportFailure> {
         approval
             .revalidate(route, AuthMode::Bearer, reference.consent_revision)
             .map_err(|_| TransportFailure::GateClosed)?;
-        let mut transport = Self::build(route, reference.consent_revision, limits)?;
+        let mut transport =
+            Self::build_at_endpoint(route, reference.consent_revision, limits, endpoint)?;
         transport.credential = Some(
             store
                 .dispatch_credential(reference, route)
@@ -160,10 +240,24 @@ impl PinnedTransport {
         );
         Ok(transport)
     }
+    #[cfg(test)]
     fn build(
         route: &RouteSnapshot,
         consent_revision: i64,
         limits: TransportLimits,
+    ) -> Result<Self, TransportFailure> {
+        Self::build_at_endpoint(
+            route,
+            consent_revision,
+            limits,
+            ModelEndpoint::ChatCompletions,
+        )
+    }
+    fn build_at_endpoint(
+        route: &RouteSnapshot,
+        consent_revision: i64,
+        limits: TransportLimits,
+        model_endpoint: ModelEndpoint,
     ) -> Result<Self, TransportFailure> {
         if limits.connect.is_zero()
             || limits.connect > Duration::from_secs(120)
@@ -176,8 +270,9 @@ impl PinnedTransport {
         {
             return Err(TransportFailure::InvalidConfiguration);
         }
-        let endpoint = url::Url::parse(&format!("{}/chat/completions", route.base_url()))
-            .map_err(|_| TransportFailure::InvalidConfiguration)?;
+        let endpoint =
+            url::Url::parse(&format!("{}/{}", route.base_url(), model_endpoint.suffix()))
+                .map_err(|_| TransportFailure::InvalidConfiguration)?;
         let client = Self::client_builder(&endpoint, route, limits)?
             .build()
             .map_err(|_| TransportFailure::InvalidConfiguration)?;
@@ -188,6 +283,7 @@ impl PinnedTransport {
             limits,
             credential: None,
             consent_revision,
+            model_endpoint,
         })
     }
     fn client_builder(
@@ -323,7 +419,7 @@ impl PinnedTransport {
             .as_ref()
             .is_some_and(|credential| credential.contains_echo(&bytes))
         {
-            let mut parsed = parse_chat_response(&bytes);
+            let mut parsed = self.model_endpoint.parse_generation(&bytes);
             if let Ok(text) = &mut parsed.result {
                 text.zeroize();
             }
@@ -337,12 +433,14 @@ impl PinnedTransport {
                 status,
                 body: bytes,
                 redacted_usage,
+                endpoint: self.model_endpoint,
             });
         }
         Ok(TransportResponse {
             status,
             body: bytes,
             redacted_usage: None,
+            endpoint: self.model_endpoint,
         })
     }
 }
@@ -381,7 +479,81 @@ mod tests {
     };
     use zeroize::Zeroizing;
 
+    #[test]
+    fn response_format_is_native_bound_and_count_is_never_assistant_output() {
+        let body = br#"{"object":"response.input_tokens","input_tokens":37}"#.to_vec();
+        let count = TransportResponse {
+            status: 200,
+            body: body.clone(),
+            redacted_usage: None,
+            endpoint: ModelEndpoint::ResponseInputTokens,
+        };
+        assert_eq!(count.into_input_count().unwrap().input_tokens(), 37);
+        let count = TransportResponse {
+            status: 200,
+            body,
+            redacted_usage: None,
+            endpoint: ModelEndpoint::ResponseInputTokens,
+        };
+        assert_eq!(
+            count.into_contract().result,
+            Err(ResultFailure::Unsupported)
+        );
+        let wrong = TransportResponse {
+            status: 200,
+            body: br#"{"object":"response.input_tokens","input_tokens":37}"#.to_vec(),
+            redacted_usage: None,
+            endpoint: ModelEndpoint::Responses,
+        };
+        assert!(matches!(
+            wrong.into_input_count(),
+            Err(ResultFailure::Unsupported)
+        ));
+        let failed = TransportResponse {
+            status: 503,
+            body: br#"{"object":"response.input_tokens","input_tokens":37}"#.to_vec(),
+            redacted_usage: None,
+            endpoint: ModelEndpoint::ResponseInputTokens,
+        };
+        assert!(matches!(
+            failed.into_input_count(),
+            Err(ResultFailure::HttpStatus)
+        ));
+    }
+
+    #[test]
+    fn model_endpoint_paths_are_closed_and_preserve_the_approved_base() {
+        let route = RouteSnapshot::new(
+            "http://does-not-resolve.invalid:8888/v1",
+            &["127.0.0.1:8888".parse().unwrap()],
+            "loopback-fixture",
+            None,
+        )
+        .unwrap();
+        let limits = TransportLimits {
+            connect: Duration::from_secs(1),
+            body_idle: Duration::from_secs(1),
+            total: Duration::from_secs(3),
+            max_body: 2048,
+        };
+        for (endpoint, suffix) in [
+            (ModelEndpoint::ChatCompletions, "chat/completions"),
+            (ModelEndpoint::Responses, "responses"),
+            (ModelEndpoint::ResponseInputTokens, "responses/input_tokens"),
+        ] {
+            let transport =
+                PinnedTransport::build_at_endpoint(&route, 2, limits, endpoint).unwrap();
+            assert_eq!(
+                transport.endpoint.as_str(),
+                format!("http://does-not-resolve.invalid:8888/v1/{suffix}")
+            );
+        }
+    }
+
     fn dummy_authenticated(address: SocketAddr) -> PinnedTransport {
+        dummy_authenticated_at(address, ModelEndpoint::ChatCompletions)
+    }
+    fn dummy_authenticated_at(address: SocketAddr, endpoint: ModelEndpoint) -> PinnedTransport {
         let route = RouteSnapshot::new(
             &format!("http://does-not-resolve.invalid:{}/v1", address.port()),
             &[address],
@@ -395,13 +567,68 @@ mod tests {
             total: Duration::from_secs(3),
             max_body: 2048,
         };
-        let mut transport = PinnedTransport::build(&route, 2, limits)
+        let mut transport = PinnedTransport::build_at_endpoint(&route, 2, limits, endpoint)
             .unwrap_or_else(|_| panic!("fixture transport rejected"));
         transport.credential = Some(
             CredentialLease::new(Zeroizing::new("DUMMY-AUTH-KEY".into()), route, 2)
                 .unwrap_or_else(|_| panic!("fixture lease rejected")),
         );
         transport
+    }
+
+    #[tokio::test]
+    async fn response_and_count_paths_keep_auth_echo_and_usage_boundaries() {
+        for (endpoint, body) in [
+            (
+                ModelEndpoint::Responses,
+                r#"{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"DUMMY-AUTH-KEY"}]}],"usage":{"input_tokens":7,"output_tokens":2,"total_tokens":9}}"#,
+            ),
+            (
+                ModelEndpoint::ResponseInputTokens,
+                r#"{"object":"response.input_tokens","input_tokens":7,"extra":"\u0044UMMY-AUTH-KEY"}"#,
+            ),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut block = [0; 1024];
+                while !request.windows(4).any(|part| part == b"\r\n\r\n") {
+                    let n = socket.read(&mut block).await.unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&block[..n]);
+                    assert!(request.len() < 4096);
+                }
+                let request = String::from_utf8(request).unwrap();
+                assert!(
+                    request.starts_with(&format!("POST /v1/{} HTTP/1.1\r\n", endpoint.suffix()))
+                );
+                assert!(request
+                    .to_ascii_lowercase()
+                    .contains("authorization: bearer dummy-auth-key"));
+                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+            });
+            let (_send, mut cancel) = watch::channel(false);
+            let response = dummy_authenticated_at(address, endpoint)
+                .post_chat(b"{}", &mut cancel, &CurrentPermit)
+                .await
+                .unwrap();
+            assert!(response.body.is_empty());
+            if endpoint == ModelEndpoint::ResponseInputTokens {
+                assert!(matches!(
+                    response.into_input_count(),
+                    Err(ResultFailure::CredentialEcho)
+                ));
+            } else {
+                let parsed = response.into_contract();
+                assert_eq!(parsed.result, Err(ResultFailure::CredentialEcho));
+                assert!(
+                    matches!(parsed.usage,UsageEvidence::Complete(usage) if usage.total_tokens()==Ok(9))
+                );
+            }
+            server.await.unwrap();
+        }
     }
 
     #[tokio::test]
@@ -479,6 +706,7 @@ mod tests {
             status: 503,
             body: br#"{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#.to_vec(),
             redacted_usage: None,
+            endpoint: ModelEndpoint::ChatCompletions,
         };
         let parsed = response.into_contract();
         assert_eq!(parsed.result, Err(ResultFailure::HttpStatus));
