@@ -141,6 +141,21 @@ impl Driver {
                 issues.push(problem);
                 continue;
             }
+            if store
+                .connection_hold(&connection.id)
+                .await?
+                .is_some_and(|hold| hold.active)
+            {
+                issues.push(
+                    issue(
+                        "ConnectionRecoveryRequired",
+                        "connections",
+                        Some(&agent.name),
+                    )
+                    .at(&profile.id),
+                );
+                continue;
+            }
             if !budgets
                 .activities
                 .iter()
@@ -506,5 +521,123 @@ mod capacity_tests {
         assert_eq!(ready.play_blocker, None);
         assert!(!ready.run_intent);
         assert!(ready.accounting_executions.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod connection_guidance_tests {
+    use super::*;
+    use crate::inference_binding::InferenceOwner;
+    struct Clock;
+    impl mederium_engine::Clock for Clock {
+        fn monotonic_millis(&self) -> u64 {
+            1000
+        }
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            Ok(1)
+        }
+    }
+    struct Random;
+    impl RandomSource for Random {
+        fn next_u64(&mut self) -> Result<u64, Error> {
+            panic!("guidance cannot draw randomness")
+        }
+    }
+    #[tokio::test]
+    async fn connection_failure_survives_restart_and_targets_recovery_without_releasing_unknown() {
+        let (store, owner, route, _) = crate::inference_binding::exact_fixture().await;
+        let InferenceOwner::ConnectionTest { ref profile_id, .. } = owner else {
+            unreachable!()
+        };
+        let profile = store.catalog().await.unwrap().profiles.remove(0);
+        let mut setting = store
+            .model_contract_setting(profile_id)
+            .await
+            .unwrap()
+            .unwrap();
+        setting.spec.adapter = "CompatibleChatCompletions".into();
+        setting.spec.output_parameter = "max_tokens".into();
+        setting.spec.estimation.policy = "UnverifiedUtf8Bytes".into();
+        setting.spec.estimation.bytes_per_token = 4;
+        setting.spec.estimation.fixed_overhead_tokens = 128;
+        setting.spec.estimation.safety_margin_tokens = 256;
+        store
+            .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
+            .await
+            .unwrap();
+        let request = Request {
+            execution_id: uuid::Uuid::new_v4().to_string(),
+            purpose: Purpose::ConnectionTest,
+            input: "fictional connection sample".into(),
+            max_output: 16,
+        };
+        let prepared = store
+            .prepare_inference(&request, &owner, &route, 100)
+            .await
+            .unwrap();
+        store
+            .reserve_prepared_inference(&prepared, 100)
+            .await
+            .unwrap();
+        store
+            .record_bound_send_intent(&prepared, 100)
+            .await
+            .unwrap();
+        let claim = store
+            .claim_bound_dispatch(&request.execution_id, &route, 100)
+            .await
+            .unwrap();
+        store
+            .record_native_failure(
+                &claim,
+                &crate::transport::TransportError {
+                    kind: crate::transport::TransportFailure::Connect,
+                    evidence: crate::transport::RequestEvidence::Unknown,
+                },
+            )
+            .await
+            .unwrap();
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile.id.clone());
+        store.save_agent_dto(agent.clone()).await.unwrap();
+        store
+            .set_member("connection-join", &agent.id, true, 0)
+            .await
+            .unwrap();
+        let driver = Driver::new(store, Box::new(Clock), Box::new(Random))
+            .await
+            .unwrap();
+        driver.state.lock().await.continuous_verified = true;
+        let snapshot = driver.snapshot_for_play(true).await.unwrap();
+        let issue = snapshot
+            .play_setup
+            .iter()
+            .find(|i| i.code == "ConnectionRecoveryRequired")
+            .expect("connection hold needs connection recovery guidance");
+        assert_eq!(issue.target, "connections");
+        assert_eq!(issue.target_id.as_deref(), Some(profile.id.as_str()));
+        assert!(!snapshot
+            .play_setup
+            .iter()
+            .any(|i| i.code == "BudgetNeedsSetup"));
+        assert!(!snapshot.run_intent);
+        let state = driver.state.lock().await;
+        assert!(
+            state
+                .store
+                .connection_hold(&profile.connection_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .active
+        );
+        let unknown: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM reservations WHERE state='Unknown' AND held_remaining>0",
+        )
+        .fetch_one(&state.store.pool)
+        .await
+        .unwrap();
+        assert!(unknown > 0);
+        assert_eq!(state.store.accounting_executions().await.unwrap().len(), 1);
     }
 }

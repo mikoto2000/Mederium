@@ -741,35 +741,40 @@ function AppContent({
                             />
                           </SetupAnchor>
                           {world && (
-                            <ConnectionTestPanel
-                              service={service}
-                              worldId={world.id}
-                              profile={profile}
-                              counting={
-                                snapshot.modelContracts?.find(
-                                  (v) => v.id === profile.id,
-                                )?.spec.estimation.policy ===
-                                "OpenAIExactInputTokens"
-                              }
-                              busy={busy}
-                              canConfigure={
-                                !snapshot.runIntent &&
-                                ["Stopped", "Paused"].includes(
-                                  snapshot.lifecycle,
-                                )
-                              }
-                              canExecute={
-                                snapshot.modelContracts?.find(
-                                  (v) => v.id === profile.id,
-                                )?.spec.estimation.policy ===
-                                "OpenAIExactInputTokens"
-                                  ? !!snapshot.countedInferenceEnabled
-                                  : !!snapshot.realInferenceEnabled
-                              }
-                              operationActive={
-                                !!snapshot.connectionOperationActive
-                              }
-                            />
+                            <SetupAnchor
+                              code="ConnectionRecoveryRequired"
+                              id={profile.id}
+                            >
+                              <ConnectionTestPanel
+                                service={service}
+                                worldId={world.id}
+                                profile={profile}
+                                counting={
+                                  snapshot.modelContracts?.find(
+                                    (v) => v.id === profile.id,
+                                  )?.spec.estimation.policy ===
+                                  "OpenAIExactInputTokens"
+                                }
+                                busy={busy}
+                                canConfigure={
+                                  !snapshot.runIntent &&
+                                  ["Stopped", "Paused"].includes(
+                                    snapshot.lifecycle,
+                                  )
+                                }
+                                canExecute={
+                                  snapshot.modelContracts?.find(
+                                    (v) => v.id === profile.id,
+                                  )?.spec.estimation.policy ===
+                                  "OpenAIExactInputTokens"
+                                    ? !!snapshot.countedInferenceEnabled
+                                    : !!snapshot.realInferenceEnabled
+                                }
+                                operationActive={
+                                  !!snapshot.connectionOperationActive
+                                }
+                              />
+                            </SetupAnchor>
                           )}
                         </div>
                       </article>
