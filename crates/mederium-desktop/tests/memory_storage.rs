@@ -3,7 +3,9 @@ use mederium_domain::turn::Lifecycle;
 use mederium_engine::turn::{AgentInput, TurnMachine, TurnSnapshot};
 
 async fn history(count: usize) -> (SqliteStore, String) {
-    let store = SqliteStore::memory().await.unwrap();
+    populate_history(SqliteStore::memory().await.unwrap(), count).await
+}
+async fn populate_history(store: SqliteStore, count: usize) -> (SqliteStore, String) {
     store.load_samples().await.unwrap();
     let catalog = store.catalog().await.unwrap();
     let agent = &catalog.agents[0];
@@ -37,6 +39,63 @@ async fn history(count: usize) -> (SqliteStore, String) {
         .await
         .unwrap();
     (store, agent.id.clone())
+}
+
+#[tokio::test]
+async fn lost_selected_attempt_requires_explicit_recovery_after_reopen() {
+    use mederium_desktop::memory::MemoryRange;
+    let path = std::env::temp_dir().join(format!(
+        "mederium-memory-reopen-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (store, agent) = populate_history(SqliteStore::open(&path).await.unwrap(), 100).await;
+    let job = store
+        .begin_memory_job("crash-job", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let ranges: Vec<_> = job
+        .sources
+        .iter()
+        .map(|s| MemoryRange {
+            source_id: s.id.clone(),
+            start: 0,
+            end: s.text.len(),
+        })
+        .collect();
+    store
+        .plan_memory_step("crash-step", &job.id, 1, &ranges, 1)
+        .await
+        .unwrap();
+    store
+        .start_memory_attempt("first-crash", "crash-step", 0, "crash-execution", None)
+        .await
+        .unwrap();
+    store.close().await;
+    let reopened = SqliteStore::open(&path).await.unwrap();
+    reopened.recover().await.unwrap();
+    assert_eq!(
+        reopened.memory_step("crash-step").await.unwrap().status,
+        "ResultMissing"
+    );
+    assert_eq!(reopened.memory_head(&agent).await.unwrap().revision, 0);
+    assert!(reopened
+        .start_memory_attempt("bad-auto", "crash-step", 1, "auto-execution", None)
+        .await
+        .is_err());
+    assert!(reopened
+        .start_memory_attempt(
+            "manual",
+            "crash-step",
+            1,
+            "manual-execution",
+            Some("crash-execution")
+        )
+        .await
+        .unwrap()
+        .is_fresh());
+    reopened.close().await;
+    std::fs::remove_file(path).unwrap();
 }
 
 #[tokio::test]
@@ -85,4 +144,364 @@ async fn below_threshold_needs_no_job_but_token_pressure_can_select_early() {
         .unwrap();
     assert_eq!(job.source_turn_count, 19);
     assert_eq!(job.compacted_through, 19);
+}
+
+async fn billed_mock(store: &SqliteStore, agent: &str, execution: &str, text: &str) {
+    use mederium_engine::gateway::{ExecutionStore, Response};
+    let account = format!("mock:{agent}");
+    if store.balance(&account).await.is_err() {
+        store.create_account(&account, 100).await.unwrap();
+    }
+    store
+        .reserve(execution, &[(account.as_str(), 1)])
+        .await
+        .unwrap();
+    store.record_send_intent(execution).await.unwrap();
+    store
+        .record_response(
+            execution,
+            &Response {
+                text: text.into(),
+                account_targets: vec![(account, 1)],
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn accepted_staging_commits_one_head_and_never_reinjects_old_raw() {
+    use mederium_desktop::memory::{MemoryMeasured, MemoryRange};
+    let (store, agent) = history(100).await;
+    let job = store
+        .begin_memory_job("commit-job", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let ranges: Vec<_> = job
+        .sources
+        .iter()
+        .map(|s| MemoryRange {
+            source_id: s.id.clone(),
+            start: 0,
+            end: s.text.len(),
+        })
+        .collect();
+    let step = store
+        .plan_memory_step("step-1", &job.id, 1, &ranges, 1)
+        .await
+        .unwrap();
+    let lease = store
+        .start_memory_attempt("initial", &step.id, 0, "summary-execution", None)
+        .await
+        .unwrap();
+    let summary = "私は静かな庭を覚えている。";
+    billed_mock(&store, &agent, lease.execution_id(), summary).await;
+    store
+        .accept_memory_result(
+            &lease,
+            summary,
+            MemoryMeasured::mock(&step.input),
+            MemoryMeasured::mock(summary),
+        )
+        .await
+        .unwrap();
+    assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+    store
+        .commit_memory_head(&job.id, 1, &step.id)
+        .await
+        .unwrap();
+    let head = store.memory_head(&agent).await.unwrap();
+    assert_eq!(head.revision, 1);
+    assert_eq!(head.compacted_through, 20);
+    assert_eq!(head.summary, summary);
+    let active = store.active_memory(&agent).await.unwrap();
+    assert_eq!(active.retained_turns, 80);
+    assert_eq!(active.summary, summary);
+    assert!(active.experiences.len() < store.agent_experiences(&agent, 100).await.unwrap().len());
+    assert!(store
+        .commit_memory_head(&job.id, 1, &step.id)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn explicit_new_attempt_excludes_late_old_text_but_preserves_both_fees() {
+    use mederium_desktop::memory::{MemoryFailure, MemoryMeasured, MemoryRange};
+    let (store, agent) = history(100).await;
+    let job = store
+        .begin_memory_job("retry-job", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let ranges: Vec<_> = job
+        .sources
+        .iter()
+        .map(|s| MemoryRange {
+            source_id: s.id.clone(),
+            start: 0,
+            end: s.text.len(),
+        })
+        .collect();
+    let step = store
+        .plan_memory_step("retry-step", &job.id, 1, &ranges, 1)
+        .await
+        .unwrap();
+    let old = store
+        .start_memory_attempt("first", &step.id, 0, "old-summary", None)
+        .await
+        .unwrap();
+    store
+        .fail_memory_attempt(&old, MemoryFailure::ResultMissing)
+        .await
+        .unwrap();
+    assert!(store
+        .start_memory_attempt("bad-auto", &step.id, 1, "unapproved", None)
+        .await
+        .is_err());
+    let new = store
+        .start_memory_attempt(
+            "explicit-recovery",
+            &step.id,
+            1,
+            "new-summary",
+            Some("old-summary"),
+        )
+        .await
+        .unwrap();
+    let replay = store
+        .start_memory_attempt(
+            "explicit-recovery",
+            &step.id,
+            1,
+            "new-summary",
+            Some("old-summary"),
+        )
+        .await
+        .unwrap();
+    assert!(!replay.is_fresh());
+    billed_mock(&store, &agent, old.execution_id(), "古い要約").await;
+    assert!(store
+        .accept_memory_result(
+            &old,
+            "古い要約",
+            MemoryMeasured::mock(&step.input),
+            MemoryMeasured::mock("古い要約")
+        )
+        .await
+        .is_err());
+    billed_mock(&store, &agent, new.execution_id(), "新しい主観").await;
+    store
+        .accept_memory_result(
+            &new,
+            "新しい主観",
+            MemoryMeasured::mock(&step.input),
+            MemoryMeasured::mock("新しい主観"),
+        )
+        .await
+        .unwrap();
+    store
+        .commit_memory_head(&job.id, 1, &step.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.memory_head(&agent).await.unwrap().summary,
+        "新しい主観"
+    );
+    assert_eq!(store.balance(&format!("mock:{agent}")).await.unwrap().1, 2);
+}
+
+async fn accepted_step(
+    store: &SqliteStore,
+    agent: &str,
+    job: &str,
+    id: &str,
+    ranges: &[mederium_desktop::memory::MemoryRange],
+    depth: u8,
+    text: &str,
+) -> mederium_desktop::memory::MemoryStep {
+    use mederium_desktop::memory::MemoryMeasured;
+    let step = store
+        .plan_memory_step(id, job, 1, ranges, depth)
+        .await
+        .unwrap();
+    let lease = store
+        .start_memory_attempt(
+            &format!("{id}-command"),
+            id,
+            0,
+            &format!("{id}-execution"),
+            None,
+        )
+        .await
+        .unwrap();
+    billed_mock(store, agent, lease.execution_id(), text).await;
+    store
+        .accept_memory_result(
+            &lease,
+            text,
+            MemoryMeasured::mock(&step.input),
+            MemoryMeasured::mock(text),
+        )
+        .await
+        .unwrap();
+    store.memory_step(id).await.unwrap()
+}
+
+#[tokio::test]
+async fn missing_or_reordered_source_coverage_cannot_become_active() {
+    use mederium_desktop::memory::MemoryRange;
+    for reverse in [false, true] {
+        let (store, agent) = history(100).await;
+        let job = store
+            .begin_memory_job("coverage-job", &agent, &MemoryJobOptions::mock(false))
+            .await
+            .unwrap()
+            .unwrap();
+        let mut ranges: Vec<_> = job
+            .sources
+            .iter()
+            .map(|s| MemoryRange {
+                source_id: s.id.clone(),
+                start: 0,
+                end: s.text.len(),
+            })
+            .collect();
+        if reverse {
+            ranges.reverse();
+        } else {
+            ranges.pop();
+        }
+        accepted_step(
+            &store,
+            &agent,
+            &job.id,
+            "incomplete",
+            &ranges,
+            1,
+            "私の主観",
+        )
+        .await;
+        assert!(store
+            .commit_memory_head(&job.id, 1, "incomplete")
+            .await
+            .is_err());
+        assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+    }
+}
+
+#[tokio::test]
+async fn intermediate_provenance_merges_cover_all_originals_in_order() {
+    use mederium_desktop::memory::MemoryRange;
+    let (store, agent) = history(100).await;
+    let job = store
+        .begin_memory_job("tree-job", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let ranges: Vec<_> = job
+        .sources
+        .iter()
+        .map(|s| MemoryRange {
+            source_id: s.id.clone(),
+            start: 0,
+            end: s.text.len(),
+        })
+        .collect();
+    let middle = ranges.len() / 2;
+    let left = accepted_step(
+        &store,
+        &agent,
+        &job.id,
+        "left",
+        &ranges[..middle],
+        1,
+        "左の印象",
+    )
+    .await;
+    let right = accepted_step(
+        &store,
+        &agent,
+        &job.id,
+        "right",
+        &ranges[middle..],
+        1,
+        "右の印象",
+    )
+    .await;
+    let merged = vec![
+        MemoryRange {
+            source_id: left.output_source.unwrap(),
+            start: 0,
+            end: "左の印象".len(),
+        },
+        MemoryRange {
+            source_id: right.output_source.unwrap(),
+            start: 0,
+            end: "右の印象".len(),
+        },
+    ];
+    accepted_step(&store, &agent, &job.id, "root", &merged, 2, "私の印象").await;
+    store.commit_memory_head(&job.id, 1, "root").await.unwrap();
+    assert_eq!(store.memory_head(&agent).await.unwrap().summary, "私の印象");
+}
+
+#[tokio::test]
+async fn failure_in_last_commit_rolls_back_head_but_retains_accepted_staging() {
+    use mederium_desktop::memory::MemoryRange;
+    let path = std::env::temp_dir().join(format!(
+        "mederium-memory-atomic-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (store, agent) = populate_history(SqliteStore::open(&path).await.unwrap(), 100).await;
+    let job = store
+        .begin_memory_job("atomic-job", &agent, &MemoryJobOptions::mock(false))
+        .await
+        .unwrap()
+        .unwrap();
+    let ranges: Vec<_> = job
+        .sources
+        .iter()
+        .map(|s| MemoryRange {
+            source_id: s.id.clone(),
+            start: 0,
+            end: s.text.len(),
+        })
+        .collect();
+    accepted_step(
+        &store,
+        &agent,
+        &job.id,
+        "atomic-step",
+        &ranges,
+        1,
+        "私は庭を覚えている。",
+    )
+    .await;
+    let pool =
+        sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+    sqlx::raw_sql("CREATE TRIGGER fail_memory_commit BEFORE UPDATE ON memory_jobs WHEN NEW.status='Committed' BEGIN SELECT RAISE(ABORT,'injected'); END;").execute(&pool).await.unwrap();
+    assert!(store
+        .commit_memory_head(&job.id, 1, "atomic-step")
+        .await
+        .is_err());
+    assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+    assert_eq!(
+        store.memory_step("atomic-step").await.unwrap().status,
+        "Accepted"
+    );
+    sqlx::raw_sql("DROP TRIGGER fail_memory_commit;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    store
+        .commit_memory_head(&job.id, 1, "atomic-step")
+        .await
+        .unwrap();
+    assert_eq!(store.memory_head(&agent).await.unwrap().revision, 1);
+    store.close().await;
+    pool.close().await;
+    std::fs::remove_file(path).unwrap();
 }

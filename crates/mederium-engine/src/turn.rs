@@ -23,6 +23,8 @@ impl Decision {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Experience {
     Public(String),
+    OwnReflection(String),
+    MemorySummary(String),
     OwnDecision(Decision),
     OwnLottery { won: bool },
 }

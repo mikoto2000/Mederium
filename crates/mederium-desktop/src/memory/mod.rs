@@ -1,6 +1,8 @@
 //! Private memory persistence and composition. Public management DTOs contain
 //! status/IDs/counts only; source text has no Serialize or IPC surface.
+mod commit;
 mod snapshot;
+mod steps;
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -91,6 +93,93 @@ impl MemoryJob {
     pub fn options(&self) -> &MemoryJobOptions {
         &self.context.options
     }
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemoryRange {
+    pub source_id: String,
+    pub start: usize,
+    pub end: usize,
+}
+pub struct MemoryStep {
+    pub id: String,
+    pub job_id: String,
+    pub generation: i64,
+    pub depth: u8,
+    pub status: String,
+    pub ranges: Vec<MemoryRange>,
+    pub input: String,
+    pub output_source: Option<String>,
+}
+pub struct MemoryAttempt {
+    job_id: String,
+    step_id: String,
+    execution_id: String,
+    job_generation: i64,
+    step_generation: i64,
+    fresh: bool,
+}
+impl MemoryAttempt {
+    pub fn execution_id(&self) -> &str {
+        &self.execution_id
+    }
+    pub fn is_fresh(&self) -> bool {
+        self.fresh
+    }
+}
+pub struct MemoryMeasured {
+    key: String,
+    content_hash: String,
+    tokens: u64,
+}
+impl MemoryMeasured {
+    pub fn mock(text: &str) -> Self {
+        Self {
+            key: "MockScalars-v1".into(),
+            content_hash: hash(text),
+            tokens: text.chars().count() as u64,
+        }
+    }
+    pub fn tokens(&self) -> u64 {
+        self.tokens
+    }
+}
+#[derive(Clone, Copy)]
+pub enum MemoryFailure {
+    ResultMissing,
+    BudgetWaiting,
+    NoProgress,
+    LimitReached,
+    ConfigurationBlocked,
+    Interrupted,
+    ProviderFailed,
+}
+impl MemoryFailure {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::ResultMissing => "MemoryResultMissing",
+            Self::BudgetWaiting => "MemoryBudgetWaiting",
+            Self::NoProgress => "MemoryNoProgress",
+            Self::LimitReached => "MemoryLimitReached",
+            Self::ConfigurationBlocked => "MemoryConfigurationBlocked",
+            Self::Interrupted => "MemoryInterrupted",
+            Self::ProviderFailed => "MemoryProviderFailed",
+        }
+    }
+    fn status(self) -> &'static str {
+        match self {
+            Self::BudgetWaiting => "BudgetWaiting",
+            Self::NoProgress => "NoProgress",
+            Self::LimitReached => "LimitReached",
+            Self::ConfigurationBlocked => "ConfigurationBlocked",
+            _ => "ResultMissing",
+        }
+    }
+}
+pub struct ActiveMemory {
+    pub summary: String,
+    pub experiences: Vec<mederium_engine::turn::Experience>,
+    pub retained_turns: i64,
 }
 pub struct MemoryHead {
     pub revision: i64,
