@@ -44,7 +44,7 @@ fullは全hash/件数/FK/revision/step coverage/1turn最大1発話/口座project
 
 1. ローカルの新規送信を停止し送信済み終了/Unknown確定まで保存、既存DBは保持したままstaging全検証。不明課金があること自体は拒否理由にしない。
 2. D07で世界/記憶/会計未解決/再認証/残高非復元を表示し、digestと対象revisionを確認。整合backup成功後に一transactionで世界・会計参照・receiptを取込む。
-3. 復元は必ずPaused、未解決会計ありはAccountingReviewRequiredガードを付ける。公開履歴/記憶閲覧は可能、開始/再開と推論は拒否する。Unknownを根拠付き解決するまで自動稼働/新規実行なし、結果Missingは管理復旧可能。
+3. 復元は必ずPaused、未解決会計ありはAccountingReviewRequiredガードを付ける。通常は公開履歴/復旧metadata閲覧が可能、記憶本文はDEVのみ、開始/再開と推論は拒否する。Unknownを根拠付き解決するまで自動稼働/新規実行なし、結果Missingは管理復旧可能。
 4. 同じarchiveId+digestは二重取込拒否、同ID/digest違いも通常fullでは拒否。world/agent ID衝突は内部map、会計は(origin installation,execution,account)で重複排除し、古いreceipt/精算行を消さない。
 
 同一installationで既存会計があれば現在の実績/hold/訂正revisionを優先し、古いarchiveのgrantや未解決状態で巻戻さない。archiveにしかないorigin実績/holdはappendして残量へ反映する。片方が新しいと証明できない矛盾は両根拠を隔離し、厳しい方の負債を保持、照合前は再開不可。
@@ -56,3 +56,11 @@ fullは全hash/件数/FK/revision/step coverage/1turn最大1発話/口座project
 archiveのsourceInstallationIdは署名された本人証明でない。取込データだけを根拠に既存消費/holdを減額する訂正や追加grantを承認せず、既存台帳への減額はM07の独立した根拠付き照合が必要。同originの偽装/古いarchiveでも現在の義務を削除できない。
 
 第2回レビュー補足: 復元guardはPaused専用でなくapp/world/account scopeで永続。Stoppedや再起動でも保持し、start/resume/ConnectionTest/新ID要約の全送信を拒否する。archiveのguardを捨てず現行blockerと和集合にし、根拠付き照合CASでのみ解除する。
+
+## v0.6 拡張候補と通常版の閲覧制限
+
+非公開化により、上記「記憶閲覧」はDEVまたは利用者の外部調査に限定する。通常版full復元は公開履歴と会計/復旧metadataを閲覧可能、記憶本文の通常画面/IPC読出し不可。MEMORY保持・復旧・Unknown guardは維持し、記憶をZIPから除いて復元不能にする要求ではない。
+
+definitionsはbinding intent（inherit/custom）と任意seedを追加する候補。ただし開始後のactive memoryをseedへ複製しない。fullはintentと実効設定snapshot/revisions/lock/head/会計を保持。app default snapshotは参照用、別installationのdefault/接続先を無断上書きしない。同じ接続ID文字列でも認証/宛先の同一性は保証せず明示再対応付けする。未解決inherit/defaultなし/非互換はdraft/Paused・実行不可、勝手にeffective値をcustomへ切替えない。
+
+既存v1記録はcustom、lock証拠あり/不明はlockedとして読む候補。追加必須fieldを導入する際はarchive formatVersionを2へ上げ旧版→明示変換、未知major拒否。DB版と独立。未配布設計なので確定version/移行fixtureはP5で決める。認証秘密/OS store参照/trace全文は通常ZIPに含めない。importで推論/自動test/残高復活/Unknown解除なし、同installation非巻戻し/別installation grant0を継承。

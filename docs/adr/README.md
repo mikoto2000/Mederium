@@ -16,3 +16,8 @@
 
 - [0010 口座別精算・基本容量・新実行復旧](0010-budget-settlement-and-recovery.md)（外部レビュー修正の設計採用案）
 - [0011 独立Markdownと可搬アーカイブ](0011-portable-markdown-archive.md)（同上、未実装）
+
+## 2026-11-29 改訂
+
+- [0013 観察/DEV分離](0013-observer-and-developer-builds.md): Acceptedは依頼の確定方針のみ。
+- [0014 defaults/能力観測](0014-defaults-and-capability-evidence.md): Proposed、具体方式は採否待ち。

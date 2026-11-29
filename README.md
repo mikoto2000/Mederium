@@ -33,3 +33,9 @@ cargo run -p mederium-desktop --features desktop-shell,custom-protocol --locked
 MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です。サンプルの世界・場・住人を選んで始められる設計とし、すべての Markdown を手書きする必要はありません。
 
 将来は、Tauri 版を維持したままブラウザ完結型 Web 版を追加する可能性があります。Web 版、Rust/WASM、任意クラウド同期・BYOS は未検証の将来構想です。ローカル保存を標準とし、独自アカウントやクラウド設定を利用条件にしません。詳細は [企画書](docs/product/PROPOSAL.md) と [実行環境分離の ADR](docs/adr/0009-platform-independence.md) を参照してください。
+
+## 次期設計・モック
+
+[2026-11-29設計改訂](docs/development/POST_ALPHA_DESIGN_TASK.md)、[改善バックログ](docs/product/IMPROVEMENT_BACKLOG.md)、[実装調査](docs/development/POST_ALPHA_IMPACT.md)。mainはPhase 2、Phase 3はdraft PR #7、Phase 4は未開始（調査時点）。今回の改訂は設計とモックのみ。通常観察/DEV内部観測を分離し、defaults/接続能力/活動予算とPhase 4.5/5を計画する。[現行モック](docs/ui/wireframes/index.html)と[別のDEVデモ](docs/ui/wireframes/developer.html)、[版別索引](docs/ui/wireframes/README.md)を参照。
+
+仕様改訂・追加設計・UI計画の[詳細報告](docs/quality/POST_ALPHA_DELIVERY.md)と[レビュー用PR #8](https://github.com/mikoto2000/Mederium/pull/8)。追加製品実装は未着手です。2026-11-29の後続依頼でGitHub Actionsを停止したままローカル検証・レビューをCIの代替としてマージする方針を承認済みです。

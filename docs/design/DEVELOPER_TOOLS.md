@@ -1,0 +1,25 @@
+# 開発者観測基盤
+
+R14/R15、ADR0013。確定: 専用ビルド/通常版除外/読取診断/ターンファイル出力。以下の具体方式は推奨設計、採否待ち。製品コード未変更。
+
+## ビルド境界
+
+Rust `developer-tools` feature（defaultなし）に専用DTO/query/イベント組立/コピー/trace writerとIPC handler登録をまとめる。`debug_assertions`やDebug/Releaseだけで判別しない。最適化DEVも可能。通常entryとDEV frontend entryを別にし、通常のmodule graphからdebug importを切る。tree shakingだけを除外保証にしない。Tauri capabilities/command permission manifestも別構成、featureとfrontend/ACL不一致はbuildを拒否する。実行時フラグ/環境変数/設定/隠しshortcutによる解除は設けない。
+
+通常buildで診断snapshotを作ってから捨てることもしない。既存の会計/障害ログは維持し、公開snapshotと管理queryからprivate payloadを除く。DEV eventは既存turn/gateway/memoryの結果を観測する最小port、domainへファイルI/O/JSON/OS依存を持込まない。引数評価前からcompileで除外する。
+
+## 識別と保存先（Q45）
+
+Mederium DEV/[DEV]タイトル、別app identifier・appdata・Credential Store service namespace・process lock・trace pathを推奨。同じOS store参照を共有せず、通常データを自動移動/接続/再認証しない。既存dataは明示ZIP取込でPaused/guard/再同意を維持。OSごとのidentifier/保存先/キー移行影響はWindows/macOS/Linuxで別検証、今回は未実装。
+
+## Debug UI
+
+O03はDEV-Turns、O04はDEV-Agents/Memoryへ歴史的対応を保持。別window推奨、readonly。Agents: SOUL/energy/本人state/summary/raw/ranges/revision/実効LLM/binding/budget。Turns: 時刻/対象/参加抽選/意思・欲求・架空理由/重み・既存乱数/結果。LLM: execution/provider request ID/用途/入力出力（任意）/model・adapter・price・default revision/usage・費用根拠/予約精算/欠落。Memory: seed/追加/圧縮前後/失敗/coverage/revision。World: 背景/参加者/scheduler、未実装stateは未実装表示。
+
+タブ/agent/turn filterは保存済みread modelだけを読む。画面closeでsimulationを止めず、表示でLLM/乱数/予算/記憶を変えない。強制編集/step/巻戻し/秘密/非公開chain of thoughtの取得なし。reasonはキャラクターが出力した架空理由として表示する。
+
+## 発送と障害
+
+確定した業務結果から診断イベントを生成し、bounded queueへ送る。trace失敗で業務commit/抽選/料金を変えない。overflow/ディスク不足/権限エラーは欠損カウンタとDEV警告、再送LLMなし。通常saveとtraceは別、trace完成を業務commitとしない。仕様は[トレース](DIAGNOSTIC_TRACE_FORMAT.md)。
+
+検証: 通常/DEV×debug/releaseの4構成、bundle import/文字列/command registry/ACL不在を照合、直接debug IPC呼出拒否を実機確認。両構成で同じfake LLM/時計/乱数入力に対し会話/抽選/予算/記憶/乱数消費を比較。compile成功だけで非混入合格にしない。

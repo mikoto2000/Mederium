@@ -28,3 +28,21 @@
 | RESULT MISSING | 本文未取得。料金精算済みでも本文成功とは限らない |
 | ACCEPTED / APPLIED REVISION | pendingを含む受理対象版 / 実際に適用した対象版。全体snapshot版とは別 |
 | ACCOUNTING REVIEW REQUIRED | 復元後に閲覧はできるが未解決会計の確認まで開始できないguard |
+
+## v0.6 の表記
+
+| 内部 | 利用者向け候補 / 意味 |
+|---|---|
+| WORLD / PLACE / AGENT / SOUL | 世界 / 場所 / 住人 / 人格（World / Place / Resident / Personality） |
+| Initial MEMORY | これまでの思い出（Past memories）。開始前の任意入力候補 |
+| theme | 話題の種を届ける（Deliver a topic seed）。会話参加ではない |
+| Default LLM | デフォルトLLM。app一式または個別一式の提案 |
+| Default Agent Budget | 新しい住人の活動予算。作成用template候補、残高ではない |
+| Adapter | APIの種類。API契約差を吸収するmodule |
+| Connection / Endpoint / Model | 登録済み接続設定 / API宛先 / 推論モデル |
+| Adapter Capabilities | adapterの解析対応範囲。Tauri Capabilitiesの権限とは別 |
+| Observed Capabilities | 条件/revision/日時付きの実接続観測。将来応答の保証ではない |
+| Model Metadata | 価格/文脈/出力能力等、source/期限/revision付き情報 |
+| Budget Mode Availability | 計数/予約/精算/全体上限から導く方式別可否と理由 |
+
+会計・エラー・復旧・送信先は柔らかい比喩で曖昧にしない。翻訳は表示層に限定しIPC IDを翻訳しない。

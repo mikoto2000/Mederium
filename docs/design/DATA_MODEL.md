@@ -110,3 +110,13 @@ runtime_checkpointへrun_intent、publication_pendingへ管理適用済み公開
 execution_guards(id,scope_type,scope_id,blocker_refs,revision,status)を最小永続表とし、lifecycleやworld置換から独立に保全。plan/予約/送信意図の各業務transactionはguard revisionを照合し、送信直前もnative driverが検査する。解除は照合済み根拠と必要条件を満たすCASだけ。stop/start/restartやworld削除でapp guardを削除しない。
 
 usage_entriesへdebt_id、allocation_period_id、evidence_revisionを加え、DebtIssued/Assigned/Absorbed/Reversed/Refundedを追記。origin請求/吸収/未吸収/refundを分離したprojectionを再構成可能にする。詳細計算はBUDGET_ACCOUNTINGが正本。
+
+## v0.6 の移行候補（実行可能migrationは追加しない）
+
+app singleton: default profile/parameter/revisionとnew-agent budget template/revision。agent: llm binding mode/custom profile/parameter、template由来revisionは監査metadataのみ。旧model_profile_idをCustomへ写し、nullは未設定draft。既存B/口座/period/実績/holdは触らない。turn/executionに実効binding/default/profile/price/parameter revisionの不変参照を追加。
+
+connection/model observation: 接続/adapter/model/output/認証条件の非秘密revision、日時/用途、usage/costの取得状態/根拠、方式判定のreason。credential値/キーhashは保存禁止。既存model contract/evidenceと重複する属性は参照を使い二重正本なし。採用時の物理table/番号はP3/P4 merge後に確定する。
+
+初期記憶候補: activity_startedの単調lock、seedのsource/revision、既存memory headへの参照。状態候補: bounded text/revisionとturn CAS。移行はbackup→旧schema検証→単一transaction→不変条件/再読込→Paused。未知版/失敗は旧DBを保持して拒否、推論/付与を移行で開始しない。
+
+DEV traceは別ファイルで、通常DB schemaへdebug専用cacheを増やさない。traceと業務transactionは独立。通常版の非公開化は既存記憶/判断行の削除や再計算を要求しない。
