@@ -156,4 +156,56 @@ mod tests {
             serde_json::json!({"agentId":"a", "jobId":"j", "kind":"Review"})
         );
     }
+    #[test]
+    fn player_recovery_review_preserves_costs_and_holds_without_engine_diagnostics() {
+        let quote = MemoryRecoveryReview {
+            review_id: "r".into(),
+            job_id: "INTERNAL-job".into(),
+            agent_id: "a".into(),
+            action: "Continue".into(),
+            generation: 3,
+            max_steps: 8,
+            max_depth: 16,
+            max_measurements: 1024,
+            max_auxiliary_requests: 1032,
+            worst_money_nano_usd: Some("9007199254740993".into()),
+            activity_unit: "tokens".into(),
+            activity_bound: "8192".into(),
+            kept_stages: 4,
+            old_holds: vec![super::super::recovery::MemoryRecoveryHold {
+                execution_id: "INTERNAL-execution".into(),
+                account_id: "INTERNAL-account".into(),
+                amount: "77".into(),
+                state: "Unknown".into(),
+                unit: "tokens".into(),
+            }],
+            expires_at_ms: 300000,
+            recipient: Some("https://fixture.invalid/v1".into()),
+            model: Some("fixture".into()),
+            source_turn_count: 80,
+            from_through: 20,
+            target_through: 100,
+        };
+        let view = serde_json::to_value(PlayerMemoryReview::from(quote)).unwrap();
+        assert_eq!(view["maxRequests"], 8);
+        assert_eq!(view["maxAuxiliaryRequests"], 1032);
+        assert_eq!(view["worstMoneyNanoUsd"], "9007199254740993");
+        assert_eq!(
+            view["oldHolds"][0],
+            serde_json::json!({"amount":"77","state":"Unknown","unit":"tokens"})
+        );
+        for field in [
+            "generation",
+            "maxSteps",
+            "maxDepth",
+            "maxMeasurements",
+            "keptStages",
+            "sourceTurnCount",
+            "fromThrough",
+            "targetThrough",
+        ] {
+            assert!(view.get(field).is_none());
+        }
+        assert!(!view.to_string().contains("INTERNAL-"));
+    }
 }

@@ -1109,7 +1109,22 @@ mod tests {
         native_turn_case(None, false, 3).await;
     }
     #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Windows native player start against localhost fixture only; no real LLM"]
+    async fn windows_native_player_start_selects_real_mode_and_preserves_control_replay() {
+        native_turn_case_with_player(Some(1), false, 1, true).await;
+    }
+    #[cfg(windows)]
     async fn native_turn_case(pause_at: Option<usize>, blocked_context: bool, residents: usize) {
+        native_turn_case_with_player(pause_at, blocked_context, residents, false).await;
+    }
+    #[cfg(windows)]
+    async fn native_turn_case_with_player(
+        pause_at: Option<usize>,
+        blocked_context: bool,
+        residents: usize,
+        player: bool,
+    ) {
         use super::*;
         use crate::network_observation::{observe_route, NativeNetworkSource, OsAddressResolver};
         use std::time::Duration;
@@ -1225,10 +1240,12 @@ mod tests {
             )
             .await
             .unwrap();
-        store
-            .set_inference_mode("native-mode", 0, InferenceMode::Native)
-            .await
-            .unwrap();
+        if !player {
+            store
+                .set_inference_mode("native-mode", 0, InferenceMode::Native)
+                .await
+                .unwrap();
+        }
         let driver = Arc::new(
             Driver::new(store, Box::new(Clock), Box::new(Random))
                 .await
@@ -1343,7 +1360,31 @@ mod tests {
         } else {
             Control::Step
         };
-        driver.control("native-step", action).await.unwrap();
+        if player {
+            driver.state.lock().await.continuous_verified = true;
+            assert!(driver
+                .snapshot_for_play(true)
+                .await
+                .unwrap()
+                .allowed_controls
+                .contains(&Control::Start));
+            assert!(!driver
+                .snapshot_for_play(false)
+                .await
+                .unwrap()
+                .allowed_controls
+                .contains(&Control::Start));
+            driver
+                .control_play("native-player-start", Control::Start, true)
+                .await
+                .unwrap();
+            driver
+                .control_play("native-player-start", Control::Start, true)
+                .await
+                .unwrap();
+        } else {
+            driver.control("native-step", action).await.unwrap();
+        }
         assert!(
             tokio::time::timeout(Duration::from_secs(15), driver.run_one_native())
                 .await

@@ -1,16 +1,25 @@
 import type { Snapshot } from "./application.js";
 import { EnergyBadge } from "./EnergyBadge.js";
+import type { ReactNode } from "react";
 import type { SetupTarget } from "./PlaySetupPanel.js";
 export function ManagementHub({
   snapshot,
   busy,
   onNavigate,
   onMember,
+  editWorld,
+  editPlace,
+  editResident,
+  newResident,
 }: {
   snapshot: Snapshot;
   busy: boolean;
   onNavigate: (target: SetupTarget) => void;
   onMember: (id: string, present: boolean) => void;
+  editWorld?: ReactNode;
+  editPlace?: ReactNode;
+  editResident?: (id: string) => ReactNode;
+  newResident?: ReactNode;
 }) {
   const catalog = snapshot.catalog;
   return (
@@ -20,19 +29,25 @@ export function ManagementHub({
         <article className="card">
           <small>世界</small>
           <h2>{catalog.world?.name ?? "まだ世界がありません"}</h2>
-          <button onClick={() => onNavigate("world")}>世界を設定</button>
+          {editWorld ?? (
+            <button onClick={() => onNavigate("world")}>世界を設定</button>
+          )}
         </article>
         <article className="card">
           <small>場所</small>
           <h2>{catalog.place?.name ?? "まだ場所がありません"}</h2>
-          <button onClick={() => onNavigate("world")}>場所を設定</button>
+          {editPlace ?? (
+            <button onClick={() => onNavigate("world")}>場所を設定</button>
+          )}
         </article>
       </div>
       <div className="section-heading">
         <h2>この世界の住人</h2>
-        <button onClick={() => onNavigate("residents")}>
-          住人を迎える・編集
-        </button>
+        {newResident ?? (
+          <button onClick={() => onNavigate("residents")}>
+            住人を迎える・編集
+          </button>
+        )}
       </div>
       <div className="resident-grid">
         {catalog.agents.map((agent) => {
@@ -74,9 +89,11 @@ export function ManagementHub({
               >
                 {planned ? "場から退出" : "場へ招く"}
               </button>
-              <button onClick={() => onNavigate("residents")}>
-                住人を設定
-              </button>
+              {editResident?.(agent.id) ?? (
+                <button onClick={() => onNavigate("residents")}>
+                  住人を設定
+                </button>
+              )}
             </article>
           );
         })}

@@ -322,9 +322,12 @@ export function App({
                   >
                     サンプルの世界・場・3人を読み込む
                   </button>
-                  <button onClick={() => setTab("世界と場")}>
-                    自分で世界を作る
-                  </button>
+                  <ActionDialog title="自分で世界を作る" busy={busy}>
+                    <WorldEditor
+                      busy={busy}
+                      save={(v) => void run(() => service.saveWorld(v))}
+                    />
+                  </ActionDialog>
                 </section>
               )}
               {tab === "箱庭の管理" && (
@@ -332,6 +335,64 @@ export function App({
                   snapshot={snapshot}
                   busy={busy}
                   onNavigate={navigate}
+                  editWorld={
+                    <ActionDialog title="世界を設定" busy={busy}>
+                      <WorldEditor
+                        key={world?.revision ?? 0}
+                        value={world ?? undefined}
+                        busy={busy}
+                        save={(v) => void run(() => service.saveWorld(v))}
+                      />
+                    </ActionDialog>
+                  }
+                  editPlace={
+                    world && (
+                      <ActionDialog title="場所を設定" busy={busy}>
+                        <PlaceEditor
+                          key={catalog?.place?.revision ?? 0}
+                          worldId={world.id}
+                          value={catalog?.place ?? undefined}
+                          busy={busy}
+                          save={(v) => void run(() => service.savePlace(v))}
+                        />
+                      </ActionDialog>
+                    )
+                  }
+                  newResident={
+                    world && (
+                      <ActionDialog title="新しい住人を迎える" busy={busy}>
+                        <AgentEditor
+                          key={catalog?.agents.length ?? 0}
+                          worldId={world.id}
+                          profiles={catalog?.profiles ?? []}
+                          busy={busy}
+                          save={(v) => void run(() => service.saveAgent(v))}
+                        />
+                      </ActionDialog>
+                    )
+                  }
+                  editResident={(id) => {
+                    const agent = catalog?.agents.find((v) => v.id === id);
+                    return (
+                      world &&
+                      agent && (
+                        <ActionDialog
+                          title={`${agent.name}を設定`}
+                          buttonLabel="住人を設定"
+                          busy={busy}
+                        >
+                          <AgentEditor
+                            key={agent.revision}
+                            value={agent}
+                            worldId={world.id}
+                            profiles={catalog?.profiles ?? []}
+                            busy={busy}
+                            save={(v) => void run(() => service.saveAgent(v))}
+                          />
+                        </ActionDialog>
+                      )
+                    );
+                  }}
                   onMember={(id, present) =>
                     void run(() => service.setMember(id, present))
                   }
