@@ -23,6 +23,9 @@ impl<A: DispatchPermit, B: DispatchPermit> CombinedPermit<A, B> {
     pub fn new(first: A, second: B) -> Self {
         Self { first, second }
     }
+    pub(crate) fn into_second(self) -> B {
+        self.second
+    }
 }
 impl<A: DispatchPermit, B: DispatchPermit> DispatchPermit for CombinedPermit<A, B> {
     fn is_current(&self) -> bool {

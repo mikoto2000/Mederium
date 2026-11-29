@@ -15,6 +15,7 @@ const purposes: Record<string, string> = {
   Utterance: "発話生成",
   Summary: "記憶の要約",
   ConnectionTest: "接続確認",
+  InputTokenCount: "入力計数（生成と別のHTTP）",
 };
 const units: Record<string, string> = {
   money: "USD",
@@ -108,6 +109,12 @@ export function ReconciliationPanel({
             {statuses[record.usageStatus] ?? record.usageStatus} · 本文{" "}
             {statuses[record.resultStatus] ?? record.resultStatus}
           </summary>
+          {record.countedInputTokens != null && (
+            <p>
+              生成前の入力計数：{record.countedInputTokens}{" "}
+              token（計数HTTP自体の生成token消費ではありません）
+            </p>
+          )}
           {record.reportedUsage ? (
             <p>
               提供元報告: 入力 {record.reportedUsage.input} / 出力{" "}

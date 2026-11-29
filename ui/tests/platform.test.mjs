@@ -348,3 +348,20 @@ test("an older snapshot response cannot roll back the adapter revision cache", a
   assert.equal(writes[0].expectedAccepted, 5);
   assert.equal(writes[0].expectedApplied, 5);
 });
+
+test("explicit count consent sends one new command without a renderer count or body", async () => {
+  const calls = [];
+  const adapter = new TauriPlatformAdapter(async (cmd, args) => {
+    calls.push({ cmd, args });
+    return {};
+  });
+  await adapter.reviewConnectionTest("world", "profile", true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, "review_connection_test");
+  assert.match(calls[0].args.countingCommandId, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(Object.keys(calls[0].args).sort(), [
+    "countingCommandId",
+    "profileId",
+    "worldId",
+  ]);
+});

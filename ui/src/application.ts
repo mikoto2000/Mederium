@@ -60,6 +60,7 @@ export type ConnectionTestReview = {
   holdRevision: number | null;
   expiresAtMs: number;
   additionalMoney: string;
+  countedInputTokens?: string | null;
   reservations: { scope: string; unit: string; amount: string }[];
 };
 export type ConnectionTestReceipt = {
@@ -303,6 +304,7 @@ export type Membership = {
 export type AccountingExecution = {
   actorName?: string;
   purpose?: string;
+  countedInputTokens?: string | null;
   reportedUsage?: {
     input: string;
     output: string;
@@ -353,6 +355,7 @@ export interface ApplicationService {
   reviewConnectionTest(
     worldId: string,
     profileId: string,
+    approveCounting?: boolean,
   ): Promise<ConnectionTestReview>;
   approveConnectionTest(reviewId: string): Promise<ConnectionTestReceipt>;
   cancelConnectionTest(): Promise<void>;

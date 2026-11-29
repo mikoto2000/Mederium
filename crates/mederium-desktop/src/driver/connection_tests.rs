@@ -4,10 +4,39 @@ use crate::inference_binding::{ConnectionTestQuote, ConnectionTestReview};
 use crate::native_gateway::GatewayFailure;
 use mederium_domain::configuration::{ConnectionId, ModelProfileId, WorldId};
 use std::collections::BTreeMap;
+#[derive(Default)]
+pub(super) struct ReviewNetwork {
+    #[cfg(windows)]
+    watch: Option<crate::network_watch::NetworkWatch>,
+}
+impl DispatchPermit for ReviewNetwork {
+    fn is_current(&self) -> bool {
+        #[cfg(windows)]
+        if let Some(watch) = &self.watch {
+            return watch.permit().is_current();
+        }
+        true
+    }
+    fn register_waker(&self, waker: &std::task::Waker) {
+        #[cfg(windows)]
+        if let Some(watch) = &self.watch {
+            watch.permit().register_waker(waker);
+        }
+        #[cfg(not(windows))]
+        let _ = waker;
+    }
+    fn clear_waker(&self) {
+        #[cfg(windows)]
+        if let Some(watch) = &self.watch {
+            watch.permit().clear_waker();
+        }
+    }
+}
 pub(super) struct PendingConnectionReview {
     quote: ConnectionTestQuote,
     epoch: u64,
     issued_ms: u64,
+    network: ReviewNetwork,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,9 +92,117 @@ impl Driver {
                 quote,
                 epoch: power.epoch,
                 issued_ms: mono,
+                network: ReviewNetwork::default(),
             },
         );
         Ok(view)
+    }
+    /// The command ID is the planned generation ID, so a repeated count
+    /// request cannot silently start a second HTTP attempt.
+    pub async fn review_counted_connection_test(
+        self: &Arc<Self>,
+        command_id: &str,
+        world_id: &str,
+        profile_id: &str,
+    ) -> Result<ConnectionTestReview, Error> {
+        ConnectionId::parse(command_id)?;
+        WorldId::parse(world_id)?;
+        ModelProfileId::parse(profile_id)?;
+        let operation = self.begin_connection_operation().await?;
+        #[cfg(not(windows))]
+        {
+            let _ = operation;
+            Err(Error::GateClosed)
+        }
+        #[cfg(windows)]
+        {
+            use crate::{
+                dispatch_permit::CombinedPermit,
+                native_gateway::NativeGateway,
+                network_observation::{NativeNetworkSource, OsAddressResolver},
+                transport::TransportLimits,
+            };
+            use std::time::Duration;
+            let network = ReviewNetwork {
+                watch: Some(
+                    crate::network_watch::NetworkWatch::start().map_err(|_| Error::GateClosed)?,
+                ),
+            };
+            let permit = CombinedPermit::new(operation.permit, network);
+            let now = || {
+                self.clock
+                    .accounting_utc_seconds()?
+                    .checked_mul(1000)
+                    .ok_or(Error::Overflow)
+            };
+            let count = operation
+                .store
+                .prepare_connection_test_count(command_id, world_id, profile_id, now()?)
+                .await?;
+            let gateway = NativeGateway::new(
+                &operation.store,
+                &OsAddressResolver,
+                &NativeNetworkSource,
+                &now,
+                TransportLimits {
+                    connect: Duration::from_secs(10),
+                    body_idle: Duration::from_secs(30),
+                    total: Duration::from_secs(60),
+                    max_body: 16 * 1024,
+                },
+            );
+            let (_keepalive, cancel) = watch::channel(false);
+            let draft = gateway
+                .count_input(count, &permit, &permit, cancel)
+                .await
+                .map_err(|failure| match failure {
+                    GatewayFailure::Admission(error) => error,
+                    GatewayFailure::Transport(
+                        crate::transport::TransportFailure::ProgressPersistence,
+                    ) => Error::Storage,
+                    _ => Error::GateClosed,
+                })?;
+            let prepared = operation
+                .store
+                .prepare_counted_inference(draft, now()?)
+                .await?;
+            let quote = operation
+                .store
+                .review_counted_connection_test(prepared, now()?)
+                .await?;
+            if !permit.is_current() {
+                return Err(Error::GateClosed);
+            }
+            let state = self.state.lock().await;
+            let power = *self.power.borrow();
+            if power.suspended
+                || power.closing
+                || state.active.is_some()
+                || state.scheduler.run_intent()
+                || !permit.is_current()
+            {
+                return Err(Error::GateClosed);
+            }
+            let view = quote.view().clone();
+            let mono = self.clock.monotonic_millis();
+            let mut pending = self.connection_test_reviews.lock().await;
+            prune(&mut pending, mono, power.epoch);
+            pending.retain(|_, item| item.quote.view().profile_id != profile_id);
+            if pending.len() >= 32 {
+                return Err(Error::GateClosed);
+            }
+            let network = permit.into_second();
+            pending.insert(
+                view.review_id.clone(),
+                PendingConnectionReview {
+                    quote,
+                    epoch: power.epoch,
+                    issued_ms: mono,
+                    network,
+                },
+            );
+            Ok(view)
+        }
     }
     pub async fn approve_connection_test(
         self: &Arc<Self>,
@@ -74,7 +211,7 @@ impl Driver {
     ) -> Result<ConnectionTestReceipt, Error> {
         ConnectionId::parse(command_id)?;
         ConnectionId::parse(review_id)?;
-        let approved = {
+        let (approved, network) = {
             let mut state = self.state.lock().await;
             self.observe_power(&mut state).await?;
             if let Some(receipt) = state
@@ -106,14 +243,20 @@ impl Driver {
                 .accounting_utc_seconds()?
                 .checked_mul(1000)
                 .ok_or(Error::Overflow)?;
-            state
-                .store
-                .approve_connection_test(command_id, pending.quote, now)
-                .await?
+            (
+                state
+                    .store
+                    .approve_connection_test(command_id, pending.quote, now)
+                    .await?,
+                pending.network,
+            )
         };
         let id = approved.execution_id().to_owned();
         // The exclusive operation's actor lock is released during DNS/HTTP.
-        match self.execute_connection_recovery(approved).await {
+        match self
+            .execute_connection_recovery_with_review(approved, network)
+            .await
+        {
             Ok(text) => Ok(ConnectionTestReceipt {
                 execution_id: id,
                 replayed: false,
@@ -136,7 +279,8 @@ impl Driver {
 }
 fn prune(pending: &mut BTreeMap<String, PendingConnectionReview>, now: u64, epoch: u64) {
     pending.retain(|_, item| {
-        item.epoch == epoch
+        item.network.is_current()
+            && item.epoch == epoch
             && now
                 .checked_sub(item.issued_ms)
                 .is_some_and(|age| age < 120_000)
@@ -186,6 +330,28 @@ mod tests {
             .unwrap(),
         );
         (driver, world, profile, activity, time)
+    }
+    #[tokio::test]
+    async fn counted_review_cannot_enter_during_another_operation() {
+        let (driver, world, profile, activity, _) = driver_fixture().await;
+        let _operation = driver.begin_connection_operation().await.unwrap();
+        assert!(matches!(
+            driver
+                .review_counted_connection_test(&uuid::Uuid::new_v4().to_string(), &world, &profile)
+                .await,
+            Err(Error::Conflict)
+        ));
+        assert_eq!(
+            driver
+                .state
+                .lock()
+                .await
+                .store
+                .balance(&activity)
+                .await
+                .unwrap(),
+            (10, 0, 0)
+        );
     }
     #[tokio::test]
     async fn replaced_expired_and_pre_sleep_handles_never_create_a_reservation() {

@@ -557,6 +557,11 @@ export function App({
                       service={service}
                       worldId={world.id}
                       profile={profile}
+                      counting={
+                        snapshot.modelContracts?.find(
+                          (contract) => contract.id === profile.id,
+                        )?.spec.estimation.policy === "OpenAIExactInputTokens"
+                      }
                       busy={busy}
                       canConfigure={
                         !!snapshot &&

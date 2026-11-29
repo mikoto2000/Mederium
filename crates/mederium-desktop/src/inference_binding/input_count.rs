@@ -587,6 +587,14 @@ pub(crate) mod tests {
             store.execution_money_total(&count_id).await.unwrap(),
             Some(0)
         );
+        let view = store
+            .accounting_execution(&count_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(view.purpose, "InputTokenCount");
+        assert_eq!(view.counted_input_tokens.as_deref(), Some("37"));
+        assert!(view.reported_usage.is_none());
         let generation = store.prepare_counted_inference(counted, 100).await.unwrap();
         assert_eq!(generation.execution_id(), request.execution_id);
         let body: serde_json::Value = serde_json::from_slice(generation.body()).unwrap();

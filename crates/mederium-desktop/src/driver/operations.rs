@@ -150,7 +150,20 @@ impl Driver {
         self: &Arc<Self>,
         approved: ApprovedRecovery,
     ) -> Result<String, GatewayFailure> {
-        let result = self.execute_connection_recovery_inner(approved).await;
+        self.execute_connection_recovery_with_review(
+            approved,
+            super::connection_tests::ReviewNetwork::default(),
+        )
+        .await
+    }
+    pub(super) async fn execute_connection_recovery_with_review(
+        self: &Arc<Self>,
+        approved: ApprovedRecovery,
+        network: super::connection_tests::ReviewNetwork,
+    ) -> Result<String, GatewayFailure> {
+        let result = self
+            .execute_connection_recovery_inner(approved, network)
+            .await;
         if matches!(
             result,
             Err(GatewayFailure::Admission(
@@ -166,6 +179,7 @@ impl Driver {
     async fn execute_connection_recovery_inner(
         self: &Arc<Self>,
         approved: ApprovedRecovery,
+        network: super::connection_tests::ReviewNetwork,
     ) -> Result<String, GatewayFailure> {
         let operation = match self.begin_connection_operation().await {
             Ok(operation) => operation,
@@ -182,7 +196,7 @@ impl Driver {
                 return Err(error.into());
             }
         };
-        if !operation.permit.is_current() {
+        if !operation.permit.is_current() || !network.is_current() {
             operation
                 .store
                 .cancel_bound_before_claim(&approved.into_prepared())
@@ -215,7 +229,10 @@ impl Driver {
                     return Err(Error::GateClosed.into());
                 }
             };
-            let permit = CombinedPermit::new(operation.permit, watch.permit());
+            let permit = CombinedPermit::new(
+                CombinedPermit::new(operation.permit, watch.permit()),
+                network,
+            );
             let clock = || {
                 self.clock
                     .accounting_utc_seconds()?

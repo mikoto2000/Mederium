@@ -45,6 +45,7 @@ pub struct AccountingExecutionView {
     pub actor_name: String,
     pub purpose: String,
     pub reported_usage: Option<ReportedUsageView>,
+    pub counted_input_tokens: Option<String>,
     pub execution_id: String,
     pub revision: i64,
     pub result_status: String,
@@ -115,7 +116,7 @@ impl SqliteStore {
         execution: Option<&str>,
     ) -> Result<Vec<AccountingExecutionView>, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let rows=sqlx::query("SELECT e.id,e.result_status,e.usage_status,json_extract(b.snapshot_json,'$.purpose'),COALESCE(json_extract(a.data,'$.name'),CASE WHEN json_extract(b.snapshot_json,'$.owner.kind')='ConnectionTest' THEN '接続確認' ELSE '以前の住人' END) FROM executions e JOIN native_execution_bindings b ON b.execution_id=e.id LEFT JOIN agents a ON a.id=json_extract(b.snapshot_json,'$.owner.agentId') WHERE (? IS NULL OR e.id=?) AND e.transport_status IN ('SendIntentRecorded','Interrupted','Responded') ORDER BY EXISTS(SELECT 1 FROM reservations r WHERE r.execution_id=e.id AND r.state IN ('Held','Unknown')) DESC,b.rowid DESC LIMIT 100").bind(execution).bind(execution).fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows=sqlx::query("SELECT e.id,e.result_status,e.usage_status,CASE WHEN json_extract(b.snapshot_json,'$.count_for') IS NOT NULL THEN 'InputTokenCount' ELSE json_extract(b.snapshot_json,'$.purpose') END,COALESCE(json_extract(a.data,'$.name'),CASE WHEN json_extract(b.snapshot_json,'$.owner.kind')='ConnectionTest' THEN '接続確認' ELSE '以前の住人' END) FROM executions e JOIN native_execution_bindings b ON b.execution_id=e.id LEFT JOIN agents a ON a.id=json_extract(b.snapshot_json,'$.owner.agentId') WHERE (? IS NULL OR e.id=?) AND e.transport_status IN ('SendIntentRecorded','Interrupted','Responded') ORDER BY EXISTS(SELECT 1 FROM reservations r WHERE r.execution_id=e.id AND r.state IN ('Held','Unknown')) DESC,b.rowid DESC LIMIT 100").bind(execution).bind(execution).fetch_all(&mut *tx).await.map_err(storage)?;
         let mut views = Vec::new();
         for row in rows {
             let execution: String = row.get(0);
@@ -137,6 +138,7 @@ impl SqliteStore {
                 actor_name: row.get(4),
                 purpose: row.get(3),
                 reported_usage: reported_usage_in(&mut tx, &execution).await?,
+                counted_input_tokens: sqlx::query_scalar::<_,i64>("SELECT input_tokens FROM native_input_count_receipts WHERE count_execution_id=? OR generation_execution_id=?").bind(&execution).bind(&execution).fetch_optional(&mut *tx).await.map_err(storage)?.map(|n| n.to_string()),
                 revision: revision_in(&mut tx, &execution).await?,
                 execution_id: execution,
                 result_status: row.get(1),

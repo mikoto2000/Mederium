@@ -656,3 +656,9 @@ R03/R08/ACのnative計数境界を、外部LLMを使わず検証した。公式h
 ### 計数後の接続確認・復旧見積り
 
 固定架空sampleだけを新IDで計数し、numeric receiptの期限内に生成を別承認する経路を追加した。計数成功は接続holdを解除しない。生成のreserve/intent/claimは従来の承認記録を要求し、成功後も旧Unknownは保存する。未定義methodのRed後、既存復旧・計数を含む17件が合格した。新testのfixtureを、Unknownがtransport文字列ではなく予約状態である点、無料計数の金銭4口座は0精算になる点、Responses messageのcompleted必須条件に合わせて修正した。見積りには計数済み入力を正確な十進文字列で示し、期限は計数完了から120秒以内に制限する。まだ製品UIの計数同意経路は接続していない。
+
+### 明示計数同意とnative見積り操作
+
+接続確認の既存IPCに任意の計数command IDだけを追加した。UIは固定架空本文と、計数無課金/有限1回消費/生成別承認を先に表示し、同意なしでは計数を要求しない。モデル契約フォームは公式Responses入力計数方式とmax_output_tokensを扱い、旧未検証byte方式を保証へ変更しない。通常開始にも候補計数を含む送信を明示する。
+
+native計数操作はexclusive leaseを保持し、HTTP中はactor lockを解放する。見積りから承認・生成まで同じnetwork watchを保持し、変更済みの経路を新watchで復活させない。重複command IDで再計数しない。別操作中の拒否テストのRed→Green、driver3件、計数/復旧17件、会計6件、UI35件とGUI featureを含む全target Clippyが合格した。誤ったintegration target指定1件は未実行とし、正しいlib reconciliationの6件で検証した。会計一覧のInputTokenCountと計数済み入力はmodel usageとは分離した。追加依存/実API呼出しなし。製品ターンの計数gateは最終統合確認まで閉鎖中。

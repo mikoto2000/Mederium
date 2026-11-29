@@ -47,10 +47,15 @@ export class TauriPlatformAdapter implements ApplicationService {
       value,
     });
   }
-  reviewConnectionTest(worldId: string, profileId: string) {
+  reviewConnectionTest(
+    worldId: string,
+    profileId: string,
+    approveCounting = false,
+  ) {
     return this.call<ConnectionTestReview>("review_connection_test", {
       worldId,
       profileId,
+      ...(approveCounting ? { countingCommandId: crypto.randomUUID() } : {}),
     });
   }
   approveConnectionTest(reviewId: string) {

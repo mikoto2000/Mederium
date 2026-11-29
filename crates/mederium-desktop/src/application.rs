@@ -59,12 +59,24 @@ async fn review_connection_test(
     state: State<'_, ApplicationService>,
     world_id: String,
     profile_id: String,
+    counting_command_id: Option<String>,
 ) -> Result<crate::inference_binding::ConnectionTestReview, String> {
-    state
-        .driver
-        .review_connection_test(&world_id, &profile_id)
-        .await
-        .map_err(safe)
+    if let Some(command) = counting_command_id {
+        if !state.inference_enabled() {
+            return Err(safe(Error::GateClosed));
+        }
+        state
+            .driver
+            .review_counted_connection_test(&command, &world_id, &profile_id)
+            .await
+            .map_err(safe)
+    } else {
+        state
+            .driver
+            .review_connection_test(&world_id, &profile_id)
+            .await
+            .map_err(safe)
+    }
 }
 #[tauri::command]
 async fn approve_connection_test(

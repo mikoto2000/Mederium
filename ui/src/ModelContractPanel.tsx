@@ -35,6 +35,10 @@ export function ModelContractForm({
   canConfigure: boolean;
   save: (value: ModelContractSetting) => void;
 }) {
+  const [adapter, setAdapter] = useState(
+    setting?.spec.adapter ?? "CompatibleChatCompletions",
+  );
+  const exact = adapter === "OpenAIResponses";
   const [kind, setKind] = useState<ContractPricing["kind"]>(
     setting?.spec.pricing.kind ?? "Unknown",
   );
@@ -112,13 +116,17 @@ export function ModelContractForm({
             revision: setting?.revision ?? 0,
             spec: {
               adapter: text("adapter"),
-              outputParameter: text("outputParameter"),
+              outputParameter: exact
+                ? "max_output_tokens"
+                : text("outputParameter"),
               capabilities: basis,
               estimation: {
-                policy: "UnverifiedUtf8Bytes",
-                bytesPerToken: Number(text("bytesPerToken")),
-                fixedOverheadTokens: Number(text("overhead")),
-                safetyMarginTokens: Number(text("margin")),
+                policy: exact
+                  ? "OpenAIExactInputTokens"
+                  : "UnverifiedUtf8Bytes",
+                bytesPerToken: exact ? 0 : Number(text("bytesPerToken")),
+                fixedOverheadTokens: exact ? 0 : Number(text("overhead")),
+                safetyMarginTokens: exact ? 0 : Number(text("margin")),
                 evidence: basis,
               },
               pricing: price,
@@ -130,10 +138,12 @@ export function ModelContractForm({
           <Field label="API形式">
             <select
               name="adapter"
-              defaultValue={
-                setting?.spec.adapter ?? "CompatibleChatCompletions"
-              }
+              value={adapter}
+              onChange={(event) => setAdapter(event.target.value)}
             >
+              <option value="OpenAIResponses">
+                OpenAI Responses · 公式入力計数
+              </option>
               <option value="CompatibleChatCompletions">OpenAI互換</option>
               <option value="OpenAIChatCompletions">
                 OpenAI Chat Completions
@@ -143,17 +153,25 @@ export function ModelContractForm({
               </option>
             </select>
           </Field>
-          <Field label="最大出力のパラメーター">
-            <select
-              name="outputParameter"
-              defaultValue={setting?.spec.outputParameter ?? "max_tokens"}
-            >
-              <option value="max_tokens">max_tokens</option>
-              <option value="max_completion_tokens">
-                max_completion_tokens
-              </option>
-            </select>
-          </Field>
+          {exact ? (
+            <p>
+              https://api.openai.com/v1
+              専用です。入力計数と生成へ同じ本文を送信します。計数だけで料金・出力対応や全予算方式の利用可否が保証されるわけではありません。出力上限は
+              max_output_tokens（reasoning分を含む）です。
+            </p>
+          ) : (
+            <Field label="最大出力のパラメーター">
+              <select
+                name="outputParameter"
+                defaultValue={setting?.spec.outputParameter ?? "max_tokens"}
+              >
+                <option value="max_tokens">max_tokens</option>
+                <option value="max_completion_tokens">
+                  max_completion_tokens
+                </option>
+              </select>
+            </Field>
+          )}
           <Field label="料金の確認">
             <select
               name="pricing"
@@ -286,46 +304,54 @@ export function ModelContractForm({
               defaultValue={evidence ? localDate(evidence.expiresAtMs) : ""}
             />
           </Field>
-          <details>
-            <summary>入力tokenの見積り</summary>
-            <p>
-              UTF-8のbyte数からの未検証見積りです。上限保証ではありません。現在、この方式で厳密token口座や従量課金モデルの実行は許可されません。
-            </p>
-            <Field label="1tokenあたりのbyte数">
-              <input
-                name="bytesPerToken"
-                type="number"
-                min="1"
-                step="1"
-                required
-                defaultValue={setting?.spec.estimation.bytesPerToken ?? 4}
-              />
-            </Field>
-            <Field label="固定の追加token">
-              <input
-                name="overhead"
-                type="number"
-                min="0"
-                step="1"
-                required
-                defaultValue={
-                  setting?.spec.estimation.fixedOverheadTokens ?? 128
-                }
-              />
-            </Field>
-            <Field label="余裕として加えるtoken">
-              <input
-                name="margin"
-                type="number"
-                min="0"
-                step="1"
-                required
-                defaultValue={
-                  setting?.spec.estimation.safetyMarginTokens ?? 256
-                }
-              />
-            </Field>
-          </details>
+          {!exact && (
+            <details>
+              <summary>入力tokenの見積り</summary>
+              <p>
+                UTF-8のbyte数からの未検証見積りです。上限保証ではありません。現在、この方式で厳密token口座や従量課金モデルの実行は許可されません。
+              </p>
+              <Field label="1tokenあたりのbyte数">
+                <input
+                  name="bytesPerToken"
+                  type="number"
+                  min="1"
+                  step="1"
+                  required
+                  defaultValue={setting?.spec.estimation.bytesPerToken ?? 4}
+                />
+              </Field>
+              <Field label="固定の追加token">
+                <input
+                  name="overhead"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                  defaultValue={
+                    setting?.spec.estimation.fixedOverheadTokens ?? 128
+                  }
+                />
+              </Field>
+              <Field label="余裕として加えるtoken">
+                <input
+                  name="margin"
+                  type="number"
+                  min="0"
+                  step="1"
+                  required
+                  defaultValue={
+                    setting?.spec.estimation.safetyMarginTokens ?? 256
+                  }
+                />
+              </Field>
+            </details>
+          )}
+          {exact && (
+            <label>
+              <input type="checkbox" name="countingConsent" required />
+              開始後、判断・発話候補と同じ本文を公式入力計数APIへ送信し、有限の接続確認枠を消費することを承認する（生成の料金・活動予算は別）
+            </label>
+          )}
           <label>
             <input type="checkbox" name="confirmedFacts" required />
             この接続先・モデルの能力と料金を確認した

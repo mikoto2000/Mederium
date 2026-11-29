@@ -47,6 +47,12 @@ export function ConnectionTestReviewForm({
           保留からの復旧です。旧実行の保留は残し、新しい1回の通信と追加予約を行います。
         </p>
       )}
+      {review.countedInputTokens != null && (
+        <p>
+          入力計数済み：{review.countedInputTokens}{" "}
+          token。計数HTTPは無課金で、有限の接続確認枠を1回消費済みです。以下は別の生成1回の予約です。
+        </p>
+      )}
       <p>今回1実行の追加金銭予約：{review.additionalMoney} USD</p>
       <ul>
         {review.reservations.map((row) => (
@@ -89,6 +95,7 @@ export function ConnectionTestPanel({
   canConfigure,
   canExecute,
   operationActive,
+  counting = false,
 }: {
   service: ApplicationService;
   worldId: string;
@@ -97,7 +104,9 @@ export function ConnectionTestPanel({
   canConfigure: boolean;
   canExecute: boolean;
   operationActive: boolean;
+  counting?: boolean;
 }) {
+  const [countApproved, setCountApproved] = useState(false);
   const [review, setReview] = useState<ConnectionTestReview | null>(null);
   const [receipt, setReceipt] = useState<ConnectionTestReceipt | null>(null);
   const [working, setWorking] = useState(false);
@@ -108,7 +117,13 @@ export function ConnectionTestPanel({
     setReceipt(null);
     setReview(null);
     try {
-      setReview(await service.reviewConnectionTest(worldId, profile.id));
+      setReview(
+        await service.reviewConnectionTest(
+          worldId,
+          profile.id,
+          counting && countApproved,
+        ),
+      );
     } catch {
       setError(
         "確認内容を準備できませんでした。モデル・料金の根拠と期限、経路の承認、接続確認の活動予算・全体上限を確認してください。",
@@ -137,13 +152,31 @@ export function ConnectionTestPanel({
     <details className="editor">
       <summary>{profile.modelId}：接続確認</summary>
       <p>
-        まず送信内容と追加予約を表示します。本文は固定の架空サンプルで、人格や会話履歴は送信しません。
+        本文は固定の架空サンプル「架空の接続確認です。青い鳥が庭を歩いています。短い一文で答えてください。」だけです。人格や会話履歴は送信しません。送信先は登録した接続先、モデルは上記のIDです。
       </p>
+      {counting && (
+        <label>
+          <input
+            type="checkbox"
+            checked={countApproved}
+            disabled={busy || working || !canExecute || !canConfigure}
+            onChange={(event) => setCountApproved(event.target.checked)}
+          />
+          公式OpenAIの入力計数APIへ固定の架空サンプルを先に送信することを承認する。計数は無課金ですが、接続確認枠を1回消費します。生成には別承認・別の1回分が必要です。自動再送はしません。
+        </label>
+      )}
       <button
-        disabled={busy || working || !canConfigure}
+        disabled={
+          busy ||
+          working ||
+          !canConfigure ||
+          (counting && (!countApproved || !canExecute))
+        }
         onClick={() => void prepare()}
       >
-        送信内容と追加予約を確認する
+        {counting
+          ? "入力を1回計数して生成の追加予約を確認する"
+          : "送信内容と追加予約を確認する"}
       </button>
       {error && <p role="alert">{error}</p>}
       {review && (
