@@ -21,6 +21,11 @@ path = "src/main.rs"
 required-features = ["app-shell"]
 
 [[bin]]
+name = "mederium-counted-proof"
+path = "../../verification/product-counted/main.rs"
+required-features = ["desktop-shell", "secret-boundary-proof"]
+
+[[bin]]
 name = "mederium-secret-proof"
 path = "../../verification/product-secret-boundary/main.rs"
 required-features = ["desktop-shell", "secret-boundary-proof"]
