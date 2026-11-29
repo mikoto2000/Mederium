@@ -126,3 +126,134 @@ test("published text is escaped and cannot become a script or image handler", ()
   assert.ok(!html.includes("<script>alert"));
   assert.ok(!html.includes("<img src=x"));
 });
+
+test("disabled start explains missing preparation beside the controls and offers settings", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SimulationPanel, {
+      snapshot: {
+        lifecycle: "Stopped",
+        turnNumber: 0,
+        waitingMillis: null,
+        allowedControls: [],
+        agents: [],
+        timeline: [],
+        playBlocker: "PreparationRequired",
+      },
+      busy: false,
+      inferenceEnabled: true,
+      setupIssues: [
+        { code: "ModelMissing", target: "residents", agentName: "アリス" },
+      ],
+      onNavigate: () => {},
+      onControl: async () => true,
+      onTheme: async () => true,
+    }),
+  );
+  const toolbar = html.slice(html.indexOf('class="observer-toolbar"'));
+  assert.match(toolbar, /アリス：利用するモデルを住人に選んでください/);
+  assert.match(toolbar, /準備を確認/);
+  assert.match(toolbar, /住人を設定/);
+  assert.match(toolbar, /aria-describedby="[^"]+"/);
+});
+
+test("every disabled primary control explains busy, guards and transitional states", () => {
+  for (const [blocker, text] of [
+    ["AccountingReviewRequired", /予算画面の利用明細/],
+    ["Transitioning", /処理が終わるまで/],
+    ["ContinuousUnavailable", /このバージョン/],
+    [null, /状態を確認できません/],
+  ]) {
+    const html = renderToStaticMarkup(
+      React.createElement(SimulationPanel, {
+        snapshot: {
+          lifecycle: "Stopped",
+          turnNumber: 0,
+          waitingMillis: null,
+          allowedControls: [],
+          agents: [],
+          timeline: [],
+          playBlocker: blocker,
+        },
+        busy: false,
+        inferenceEnabled: true,
+        setupIssues: [],
+        onNavigate: () => {},
+        onControl: async () => true,
+        onTheme: async () => true,
+      }),
+    );
+    assert.match(html.slice(html.indexOf('class="observer-toolbar"')), text);
+  }
+  const html = renderToStaticMarkup(
+    React.createElement(SimulationPanel, {
+      snapshot: {
+        lifecycle: "Stopped",
+        turnNumber: 0,
+        waitingMillis: null,
+        allowedControls: ["start"],
+        agents: [],
+        timeline: [],
+      },
+      busy: true,
+      onControl: async () => true,
+      onTheme: async () => true,
+    }),
+  );
+  assert.match(html, /操作の完了を待っています/);
+});
+
+test("a ready start has no stale warning or preparation dialog", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SimulationPanel, {
+      snapshot: {
+        lifecycle: "Stopped",
+        turnNumber: 0,
+        waitingMillis: null,
+        allowedControls: ["start"],
+        agents: [],
+        timeline: [],
+        playBlocker: null,
+      },
+      busy: false,
+      setupIssues: [],
+      onNavigate: () => {},
+      onControl: async () => true,
+      onTheme: async () => true,
+    }),
+  );
+  assert.doesNotMatch(
+    html,
+    /control-guidance|準備を確認|開始できる状態を確認できません/,
+  );
+  assert.match(html, /class="primary play-button"><span/);
+});
+
+test("preparation remains actionable when a snapshot has issues without a reason code", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SimulationPanel, {
+      snapshot: {
+        lifecycle: "Stopped",
+        turnNumber: 0,
+        waitingMillis: null,
+        allowedControls: [],
+        agents: [],
+        timeline: [],
+      },
+      busy: false,
+      setupIssues: [
+        {
+          code: "ModelConditionsMissing",
+          target: "connections",
+          agentName: "アリス",
+        },
+      ],
+      onNavigate: () => {},
+      onControl: async () => true,
+      onTheme: async () => true,
+    }),
+  );
+  const toolbar = html.slice(html.indexOf('class="observer-toolbar"'));
+  assert.match(toolbar, /アリス：モデルの料金・能力を設定してください/);
+  assert.match(toolbar, /準備を確認/);
+  assert.match(toolbar, /接続・モデルを設定/);
+});

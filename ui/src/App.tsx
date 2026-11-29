@@ -1,5 +1,4 @@
 import { ManagementHub } from "./ManagementHub.js";
-import { PlaySetupPanel } from "./PlaySetupPanel.js";
 import type { SetupTarget } from "./PlaySetupPanel.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { ModelRegistration } from "./ModelRegistration.js";
@@ -405,16 +404,12 @@ export function App({
                       effectiveCatalog?.world?.name ??
                       "まだ、誰もいない場所。"}
                   </h1>
-                  {!snapshot.runIntent && (
-                    <PlaySetupPanel
-                      issues={snapshot.playSetup ?? []}
-                      enabled={snapshot.realInferenceEnabled}
-                      onNavigate={navigate}
-                    />
-                  )}
                   {snapshot.simulation ? (
                     <SimulationPanel
                       snapshot={snapshot.simulation}
+                      setupIssues={snapshot.playSetup ?? []}
+                      inferenceEnabled={snapshot.realInferenceEnabled}
+                      onNavigate={navigate}
                       busy={busy}
                       onControl={(action) => run(() => service.control(action))}
                       onTheme={(text) =>

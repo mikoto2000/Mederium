@@ -18,6 +18,9 @@ const actions: Record<SetupTarget, string> = {
   connections: "接続・モデルを設定",
   budget: "予算を設定",
 };
+export function setupMessage(issue: PlaySetupIssue) {
+  return `${issue.agentName ? `${issue.agentName}：` : ""}${messages[issue.code] ?? "設定を確認してください。"}`;
+}
 export function PlaySetupPanel({
   issues,
   enabled,

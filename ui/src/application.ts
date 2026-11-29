@@ -236,6 +236,7 @@ export type BudgetCalendar = {
 };
 export type ControlAction = "start" | "resume" | "pause" | "stop" | "step";
 export type SimulationSnapshot = {
+  playBlocker?: string | null;
   pauseReason?:
     | "NativePreflightUnavailable"
     | "NativeInferenceFailed"
