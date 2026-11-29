@@ -29,7 +29,7 @@ fn disable_browser_storage(settings: &impl Settings, gate: &AtomicBool) -> Resul
     Ok(())
 }
 
-#[cfg(all(windows, feature = "desktop-shell"))]
+#[cfg(all(windows, feature = "app-shell"))]
 mod native {
     use super::*;
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
@@ -82,7 +82,7 @@ mod native {
             .map_err(|_| Error::GateClosed)
     }
 }
-#[cfg(all(windows, feature = "desktop-shell"))]
+#[cfg(all(windows, feature = "app-shell"))]
 pub(crate) use native::install;
 
 #[cfg(test)]

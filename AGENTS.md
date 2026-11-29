@@ -17,3 +17,6 @@
 - 同一execution IDの自動再送を禁止し、承認付き新ID/新予約の復旧と区別する。通信/結果/usageと口座別精算を分離し、Unknown保持や元記憶保全を迂回しない。
 
 - 2026-11-28の後続依頼 [ALPHA_TASK](docs/development/ALPHA_TASK.md) によりPhase 1〜4の製品実装は許可された。上記の過去の未許可範囲をこの依頼内では置換する。実LLM/有料API利用許可は別であり未取得。G1〜G6の未達経路を解放しない。
+
+- 2026-11-29の[設計改訂依頼](docs/development/POST_ALPHA_DESIGN_TASK.md)は仕様・設計・計画・モックのみ。追加製品実装/UI全面改修/実LLM呼出しを開始しない。今回の確定方針は通常内面/開始後MEMORY非公開、開発者専用ビルド分離、ファンタジー調観察UIと小円形封筒。具体提案を採用済みにしない。
+- 改善要望の正本はdocs/product/IMPROVEMENT_BACKLOG.md。IMPの発生元/採否/実装/検証を区別し、関連R/AC/ADR/PRとフェーズを更新する。Phase 1〜4完了はPOST_ALPHA_IMPACTの証拠と最新mainで再確認する。

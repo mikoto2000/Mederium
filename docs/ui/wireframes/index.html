@@ -1,4 +1,1194 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mederium UI Wireframes</title><link rel="stylesheet" href="style.css"></head><body><aside><h2>Mederium</h2><small>壁になって推しを愛でる。</small><h3>主要画面</h3><button data-go="O01">場の観察</button><button data-go="O02">会話履歴</button><button data-go="M01">世界設定</button><button data-go="M02">場の設定</button><button data-go="M03">エージェント一覧</button><button data-go="M05">LLM 接続先一覧</button><button data-go="M07">予算・利用明細</button><button data-go="M08">アプリ設定</button><button data-go="M09">データ管理</button><h3>全画面</h3><button data-go="O03">O03 ターン詳細</button><button data-go="O04">O04 個別観察</button><button data-go="M04">M04 エージェント編集</button><button data-go="M06">M06 LLM 接続先編集</button><button data-go="I01">I01 ウェルカム</button><button data-go="I02">I02 初期設定</button><button data-go="D01">D01 テーマ投入</button><button data-go="D02">D02 参加者選択</button><button data-go="D03">D03 停止確認</button><button data-go="D04">D04 予算補充</button><button data-go="D05">D05 エージェント削除確認</button><button data-go="D06">D06 接続先削除確認</button><button data-go="D07">D07 インポート確認</button><button data-go="D08">D08 エクスポート設定</button><button data-go="D09">D09 データ初期化確認</button><button data-go="D10">D10 エラー詳細</button><button data-go="D11">D11 アプリ終了確認</button></aside><div id="workspace"><main id="O01" hidden><header><small>O01 · UI WIREFRAME</small><h1>場の観察</h1><p>実行状態・ターン・参加者・会話・抽選・テーマ</p></header><div class="content"><div class="toolbar"><b>アルカディア / 共用ラウンジ · Turn 128</b><span>実行中・次のターンまで 02:35</span><button>一時停止</button><button data-go="D03">停止</button></div><div class="three"><section class="agent"><b>シオン</b><p>傾聴中</p><progress max="100" value="82"></progress><p>元気 82%</p><button data-go="O04">個別観察</button></section><section class="agent"><b>アリス</b><p>発話中</p><progress max="100" value="41"></progress><p>元気 41%</p><button data-go="O04">個別観察</button></section><section class="agent"><b>ルナ</b><p>傾聴中</p><progress max="100" value="93"></progress><p>元気 93%</p><button data-go="O04">個別観察</button></section></div><div class="two wide"><section><h2>会話タイムライン</h2><article><small>Turn 124 · ユーザー</small><p>AI にとって友情とは何か？</p></article><article><small>Turn 124 · シオン</small><p>友情とは相互理解の積み重ねだと思います。</p></article><article><small>Turn 125 · ルナ</small><p>理解できない部分があっても、友達ではいられると思いますよ。</p></article><article><small>Turn 126 · アリス</small><p>シオンの理屈っぽいところも、私は嫌いじゃないし。</p></article><article><small>Turn 127 · —</small><p>沈黙</p></article><p>アリスが発話を生成中（未確定）</p></section><section><h2>ターンの状況</h2><table><thead><tr><th>名前</th><th>意欲</th><th>結果</th></tr></thead><tbody><tr><td>シオン</td><td>70</td><td>落選</td></tr><tr><td>アリス</td><td>90</td><td>当選</td></tr><tr><td>ルナ</td><td>0</td><td>沈黙</td></tr></tbody></table><button data-go="O03">詳細</button><h3>本日の推定費用</h3>$0.18 / $5.00</section></div><label>次のテーマ<input value=""></label><button data-go="D01">テーマ投入</button><p class="note">開始/一時停止/再開/停止を状態に応じて表示。次ターン待機は管理時刻のみ。テーマ入力から D01、カードから O04、ターンから O03。自動スクロールは過去閲覧時に解除する案。発話途中は未確定と明示。</p><div class="toolbar"><button data-back>戻る</button><button data-go="O03">ターン詳細</button><button data-go="O04">個別観察</button><button data-go="D01">テーマ投入</button><button data-go="D03">停止確認</button><button data-go="D10">エラー詳細</button></div></div></main><main id="O02" hidden><header><small>O02 · UI WIREFRAME</small><h1>会話履歴</h1><p>検索・発話者・種別・ターン範囲・公開イベント</p></header><div class="content"><label>発話内容を検索<input value=""></label><label>絞り込み<input value="全エージェント / 全イベント / 全ターン"></label><table><thead><tr><th>Turn</th><th>発話者</th><th>内容</th></tr></thead><tbody><tr><td>124</td><td>ユーザー</td><td>AI にとって友情とは何か？</td></tr><tr><td>124</td><td>シオン</td><td>友情とは相互理解の積み重ねだと思います。</td></tr><tr><td>125</td><td>ルナ</td><td>理解できない部分があっても、友達ではいられると思いますよ。</td></tr><tr><td>126</td><td>アリス</td><td>シオンの理屈っぽいところも、私は嫌いじゃないし。</td></tr><tr><td>127</td><td>—</td><td>沈黙</td></tr></tbody></table><button data-go="O03">選択ターンの詳細</button><p class="note">公開ログのみを検索・ページング。沈黙、テーマ、発話、入退出を区別。結果0件を表示。未確定発話を確定ログに含めない。</p><div class="toolbar"><button data-back>戻る</button><button data-go="O03">ターン詳細</button></div></div></main><main id="O03" hidden><header><small>O03 · UI WIREFRAME</small><h1>ターン詳細</h1><p>参加抽選・発話意思・重み・本人理由・利用量</p></header><div class="content"><section><h2>Turn 128 — 発話あり</h2><table><thead><tr><th>名前</th><th>元気</th><th>意欲</th><th>重み</th><th>結果</th><th>行動理由</th></tr></thead><tbody><tr><td>シオン</td><td>82</td><td>70</td><td>57.4</td><td>落選</td><td>補足したい</td></tr><tr><td>アリス</td><td>41</td><td>90</td><td>36.9</td><td>当選</td><td>冗談を言いたい</td></tr><tr><td>ルナ</td><td>93</td><td>0</td><td>0</td><td>希望なし</td><td>聞いていたい</td></tr></tbody></table></section><section><h2>公開発話</h2>アリス：「ねえシオン、もう少し肩の力を抜いてみたら？」</section><section><h2>利用量</h2>判断 3回 / 生成 1回</section><p class="note">本人ごとの参加不参加、希望なし、落選、当選、失敗、予算不足を区別。元気・重み・理由・公開結果・使用量を表示。</p><div class="toolbar"><button data-back>戻る</button><button data-go="O04">個別観察</button><button data-go="O02">会話履歴</button></div></div></main><main id="O04" hidden><header><small>O04 · UI WIREFRAME</small><h1>個別観察</h1><p>状態・人格・記憶・利用量（閲覧専用）</p></header><div class="content"><div class="toolbar"><b>シオン — 好奇心旺盛な研究者</b><button data-go="M04">編集</button></div><div class="two"><section><h2>状態</h2>元気82% / 傾聴中<br>共用ラウンジ / 参加128ターン</section><section><h2>人格</h2>SOUL.md：根拠を重視し、疑問には質問する。</section><section><h2>記憶</h2>生記憶 88/100ターン<br><progress value="88" max="100"></progress><h3>累積要約</h3>アリスは直感を大切にする。ルナは議論を穏やかにまとめる。<h3>直接記憶</h3>Turn 41〜128</section><section><h2>利用量</h2>金銭予算：残 $0.82 / $1.00<br>判断 $0.09 / 生成 $0.06 / 要約 $0.03</section></div><p class="note">状態/人格/記憶/利用量タブ。記憶の参照範囲・累積要約・圧縮状態を閲覧。直接編集不可。</p><div class="toolbar"><button data-back>戻る</button><button data-go="M04">エージェント編集</button></div></div></main><main id="M01" hidden><header><small>M01 · UI WIREFRAME</small><h1>世界設定</h1><p>WORLD.md・間隔180秒・記憶100・圧縮20%・予算</p></header><div class="content"><div class="two"><section><h2>世界観</h2><label>世界名<input value="アルカディア"></label><label>WORLD.md<textarea># 世界観
-恒星間を航行する宇宙船。</textarea></label></section><section><h2>規則</h2><label>ターン間隔（秒）<input value="180"></label><label>最大記憶ターン<input value="100"></label><label>圧縮割合（%）<input value="20"></label><label>トークン上限<input value="モデルに応じる"></label><label>最大並列数<input value="未決"></label></section></div><section><h2>世界予算</h2><label>日次金銭上限<input value="$5.00"></label><label>月次金銭上限<input value="$30.00"></label></section><p class="note">世界名、WORLD.md、間隔、記憶上限、圧縮率、トークン上限、並列上限、日次/月次金銭上限。保存・キャンセル。</p><div class="toolbar"><button data-back>戻る</button><button data-back>保存（模擬）</button></div></div></main><main id="M02" hidden><header><small>M02 · UI WIREFRAME</small><h1>場の設定</h1><p>PLACE.md・参加者</p></header><div class="content"><label>場の名前<input value="共用ラウンジ"></label><label>PLACE.md<textarea># 場の説明
-星空を眺められるラウンジ。</textarea></label><section><h2>参加者</h2>シオン / アリス / ルナ<br><button data-go="D02">参加者変更</button></section><p class="note">場名・PLACE.md・参加者。独自LLM/予算なし。参加者変更は D02。</p><div class="toolbar"><button data-back>戻る</button><button data-back>保存（模擬）</button><button data-go="D02">参加者選択</button></div></div></main><main id="M03" hidden><header><small>M03 · UI WIREFRAME</small><h1>エージェント一覧</h1><p>登録・観察・編集・削除</p></header><div class="content"><button data-go="M04">新規登録</button><table><thead><tr><th>名前</th><th>モデル</th><th>予算方式</th><th>元気</th><th>参加</th></tr></thead><tbody><tr><td>シオン</td><td>GPT</td><td>金銭</td><td>82%</td><td>参加中</td></tr><tr><td>アリス</td><td>Local</td><td>トークン</td><td>41%</td><td>参加中</td></tr><tr><td>ルナ</td><td>Gemini</td><td>回数</td><td>93%</td><td>参加中</td></tr></tbody></table><button data-go="O04">観察</button><button data-go="M04">編集</button><button data-go="D05">削除</button><p class="note">登録一覧と参加状態、元気、モデル。新規/編集/観察/削除。空状態から登録へ。</p><div class="toolbar"><button data-back>戻る</button><button data-go="M04">エージェント編集</button><button data-go="O04">個別観察</button><button data-go="D05">エージェント削除確認</button></div></div></main><main id="M04" hidden><header><small>M04 · UI WIREFRAME</small><h1>エージェント編集</h1><p>基本・SOUL.md・LLM・予算</p></header><div class="content"><div class="three"><section><h2>基本・人格</h2><label>名前<input value="シオン"></label><label>概要<input value="研究者"></label><label>SOUL.md<textarea># 人格
-好奇心旺盛。</textarea></label><button>ファイル読み込み</button></section><section><h2>LLM</h2><label>接続先<input value="OpenAI"></label><label>モデル<input value="example-model"></label><label>Temperature<input value="0.8"></label><label>最大出力<input value="512"></label></section><section><h2>予算</h2><label>方式<input value="金銭 / トークン / 回数"></label><label>許容予算<input value="1.00 USD"></label><label>補充<input value="日次 / 月次 / 手動"></label></section></div><p class="note">基本/LLM/予算タブ。SOUL.md 読込、名前、概要、接続先、モデル、temperature、最大出力、3方式と補充周期。値検証、保存/取消。</p><div class="toolbar"><button data-back>戻る</button><button data-back>保存（模擬）</button></div></div></main><main id="M05" hidden><header><small>M05 · UI WIREFRAME</small><h1>LLM 接続先一覧</h1><p>接続状態・参照数・編集・削除</p></header><div class="content"><button data-go="M06">新規登録</button><table><thead><tr><th>接続先</th><th>URL</th><th>認証</th><th>参照数</th></tr></thead><tbody><tr><td>OpenAI</td><td>https://api.openai.com/v1</td><td>登録済み</td><td>1</td></tr><tr><td>OpenRouter</td><td>https://openrouter.ai/api/v1</td><td>登録済み</td><td>0</td></tr><tr><td>Local</td><td>http://localhost:8080/v1</td><td>なし</td><td>2</td></tr></tbody></table><button data-go="M06">編集・接続テスト</button><button data-go="D06">削除</button><p class="note">URLと認証状態・利用人数。キーは表示しない。新規/編集/削除。</p><div class="toolbar"><button data-back>戻る</button><button data-go="M06">LLM 接続先編集</button><button data-go="D06">接続先削除確認</button></div></div></main><main id="M06" hidden><header><small>M06 · UI WIREFRAME</small><h1>LLM 接続先編集</h1><p>URL・認証・キー入力・接続テスト・タイムアウト</p></header><div class="content"><div class="two"><section><h2>接続</h2><label>接続先名<input value="Local LLM"></label><label>種別<input value="OpenAI Compatible"></label><label>Base URL<input value="http://localhost:8080/v1"></label></section><section><h2>認証・実行</h2><label>認証方式<input value="なし / API キー"></label><label>新しい API キー（再表示不可）<input value=""></label><label>タイムアウト（秒）<input value="未決"></label><label>最大同時数<input value="未決"></label><button>接続テスト（費用確認）</button></section></div><p class="note">種別、名前、URL、認証方式、秘密入力、タイムアウト、同時数。既存キーを返さない。接続テストの費用を明示。</p><div class="toolbar"><button data-back>戻る</button><button data-back>保存（模擬）</button></div></div></main><main id="M07" hidden><header><small>M07 · UI WIREFRAME</small><h1>予算・利用明細</h1><p>全体予算・個別残量・明細</p></header><div class="content"><section><h2>全体予算</h2>本日 $0.18 / $5.00　今月 $4.25 / $30.00</section><table><thead><tr><th>エージェント</th><th>残量</th><th>上限</th><th>元気</th></tr></thead><tbody><tr><td>シオン</td><td>$0.82</td><td>$1.00</td><td>82%</td></tr><tr><td>アリス</td><td>41,000</td><td>100,000 tokens</td><td>41%</td></tr><tr><td>ルナ</td><td>93</td><td>100 requests</td><td>93%</td></tr></tbody></table><button data-go="D04">補充</button><button data-go="M04">設定</button><section><h2>利用明細</h2><table><thead><tr><th>Turn</th><th>Agent</th><th>用途</th><th>推定費用</th><th>状態</th></tr></thead><tbody><tr><td>128</td><td>シオン</td><td>判断</td><td>$0.002</td><td>精算済</td></tr><tr><td>128</td><td>アリス</td><td>生成</td><td>$0</td><td>精算済</td></tr><tr><td>128</td><td>ルナ</td><td>判断</td><td>不明</td><td>予約保持</td></tr></tbody></table></section><p class="note">世界/アプリの金額上限、個別残量と単位、使用量・予約・不明実績。用途・ターン・モデル・推定区分を表示。</p><div class="toolbar"><button data-back>戻る</button><button data-go="M04">エージェント編集</button><button data-go="D04">予算補充</button></div></div></main><main id="M08" hidden><header><small>M08 · UI WIREFRAME</small><h1>アプリ設定</h1><p>外観・言語・再起動・全体上限</p></header><div class="content"><label>表示言語<input value="日本語"></label><label>テーマ<input value="システムに従う"></label><label>フォントサイズ<input value="標準"></label><label>再起動時<input value="一時停止で復元"></label><label>アプリ全体予算<input value="日次・月次"></label><p class="note">言語、テーマ、フォント、復元、アプリ全体予算。詳細は暫定案。</p><div class="toolbar"><button data-back>戻る</button><button data-back>保存（模擬）</button></div></div></main><main id="M09" hidden><header><small>M09 · UI WIREFRAME</small><h1>データ管理</h1><p>保存状態・インポート・エクスポート・初期化</p></header><div class="content"><section><h2>保存データ</h2>世界1 / 場1 / エージェント3 / ターン128</section><section><h2>バックアップ</h2><button data-go="D07">インポート</button><button data-go="D08">エクスポート</button></section><section><h2>データ操作</h2><button data-go="D09">初期化</button></section><p class="note">保存先、件数、バックアップ、インポート、エクスポート、初期化。稼働中の破壊的操作は停止を要求。</p><div class="toolbar"><button data-back>戻る</button><button data-go="D07">インポート確認</button><button data-go="D08">エクスポート設定</button><button data-go="D09">データ初期化確認</button></div></div></main><main id="I01" hidden><header><small>I01 · UI WIREFRAME</small><h1>ウェルカム</h1><p>概念・BYOK・明示開始前は推論なし</p></header><div class="content"><section class="hero"><h1>Mederium</h1><h2>壁になって推しを愛でる。</h2><p>自分だけの箱庭で、AI たちの日常を愛でる。</p><p>推論費用は利用者負担。キーは端末内で管理します。</p><button data-go="I02">初期設定へ</button></section><p class="note">名前・コピー・BYOKと費用・データ保管の説明。</p><div class="toolbar"><button data-back>戻る</button><button data-go="I02">初期設定</button></div></div></main><main id="I02" hidden><header><small>I02 · UI WIREFRAME</small><h1>初期設定</h1><p>接続先・世界/場・人格・予算の準備</p></header><div class="content"><section><h2>セットアップ</h2><ol><li>LLM接続先 <button data-go="M06">設定</button></li><li>世界 <button data-go="M01">設定</button></li><li>場 <button data-go="M02">設定</button></li><li>人格・予算 <button data-go="M04">設定</button></li></ol><button data-go="O01">観察画面へ</button></section><p class="note">接続・世界/場・人格・予算を順に準備。サンプルを利用可能。明示開始は観察画面で。</p><div class="toolbar"><button data-back>戻る</button><button data-go="M06">LLM 接続先編集</button><button data-go="M01">世界設定</button><button data-go="M02">場の設定</button><button data-go="M04">エージェント編集</button><button data-go="O01">場の観察</button></div></div></main><main id="D01" hidden><header><small>D01 · UI WIREFRAME</small><h1>テーマ投入</h1><p>次ターンで公開</p></header><div class="dialog"><label>テーマ<textarea>もし世界から音楽がなくなったら？</textarea></label><p class="note">空文字・上限を検証。公開予定を表示。取消可。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D02" hidden><header><small>D02 · UI WIREFRAME</small><h1>参加者選択</h1><p>次の安全境界で反映</p></header><div class="dialog"><p><label><input type="checkbox" checked> シオン</label><label><input type="checkbox" checked> アリス</label><label><input type="checkbox" checked> ルナ</label><label><input type="checkbox"> ノア</label></p><p class="note">登録済みから複数選択。反映タイミングを表示。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D03" hidden><header><small>D03 · UI WIREFRAME</small><h1>停止確認</h1><p>確定履歴を保持</p></header><div class="dialog"><p>シミュレーションを停止しますか？ 確定済みの会話と記憶は保存します。送信済み推論は課金される可能性があります。</p><p class="note">停止の影響と保存、未確定課金の可能性を表示。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D04" hidden><header><small>D04 · UI WIREFRAME</small><h1>予算補充</h1><p>対象・残量・補充量</p></header><div class="dialog"><label>対象<input value="シオン"></label><label>現在の残量<input value="$0.82"></label><label>補充量<input value="$0.18"></label><p class="note">対象の予算単位と残量を表示。補充量の検証。全体上限を解除しない。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D05" hidden><header><small>D05 · UI WIREFRAME</small><h1>エージェント削除確認</h1><p>記憶の削除と履歴の保持範囲</p></header><div class="dialog"><p>シオンの人格と個別記憶を削除します。公開履歴の扱いは詳細設計で確定します。</p><p class="note">記憶削除の範囲を表示。公開ログは保持する案。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D06" hidden><header><small>D06 · UI WIREFRAME</small><h1>接続先削除確認</h1><p>参照中は削除禁止の案</p></header><div class="dialog"><p>OpenRouter を削除しますか？ 参照中のエージェントがある場合は削除できません（案）。</p><p class="note">参照先の確認。使用中の削除を拒否する案。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D07" hidden><header><small>D07 · UI WIREFRAME</small><h1>インポート確認</h1><p>検証結果・置換・秘密なし</p></header><div class="dialog"><label>対象ファイル<input value="my-mederium.zip"></label><p>検証済みの例：世界1・場1・人格3。置換前にバックアップを推奨。</p><p class="note">ZIP検証結果と置換の影響。既存バックアップを推奨。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D08" hidden><header><small>D08 · UI WIREFRAME</small><h1>エクスポート設定</h1><p>保存先・履歴・秘密除外</p></header><div class="dialog"><label>保存先<input value="my-mederium.zip"></label><p>世界・場・人格・記憶・履歴を出力。APIキーは除外。会話本文に機密情報がないか確認してください。</p><p class="note">保存先、対象、秘密を含まない旨。会話自体に機密がある可能性を警告。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D09" hidden><header><small>D09 · UI WIREFRAME</small><h1>データ初期化確認</h1><p>破壊的操作・バックアップ</p></header><div class="dialog"><p>すべての世界データを初期化しますか？ この操作は取り消せません。</p><label>確認文字列<input value=""></label><p class="note">不可逆操作、バックアップ、明示確認。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D10" hidden><header><small>D10 · UI WIREFRAME</small><h1>エラー詳細</h1><p>失敗分類・利用量不明・復旧</p></header><div class="dialog"><p>推論タイムアウト：利用量不明。予算予約を保持しています。</p><p>再実行せず利用実績を確認してください。</p><p class="note">秘密を除いた原因、課金不明、復旧可能性。無条件の再実行なし。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main><main id="D11" hidden><header><small>D11 · UI WIREFRAME</small><h1>アプリ終了確認</h1><p>進行中の推論・安全停止</p></header><div class="dialog"><p>推論処理中です。安全な停止点で保存して終了します。送信済み処理の課金は取り消せない場合があります。</p><p class="note">実行中の処理・安全停止・課金不明を説明。</p><div class="toolbar"><button data-back>キャンセル / 戻る</button><button data-back>確認（模擬）</button></div></div></main></div><script src="script.js"></script></body></html>
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'"
+    />
+    <title>Mederium · 小さな魔法の箱庭</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="mock-banner">
+      DESIGN MOCK v0.6 · 架空データ / 通信・課金・製品データ変更なし /
+      細部と追加機能は提案
+    </div>
+    <details class="mock-index">
+      <summary>設計資料の画面一覧</summary>
+      <aside>
+        <nav aria-label="画面モック一覧">
+          <button type="button" data-go="O01">箱庭を覗く</button
+          ><button type="button" data-go="O02">会話のしおり</button
+          ><button type="button" data-go="M00">箱庭の管理</button
+          ><button type="button" data-go="M01">世界</button
+          ><button type="button" data-go="M02">場所</button
+          ><button type="button" data-go="M03">住人たち</button
+          ><button type="button" data-go="M04">新しい住人</button
+          ><button type="button" data-go="M05">LLM接続先</button
+          ><button type="button" data-go="M06">接続の準備</button
+          ><button type="button" data-go="M07">予算・利用明細</button
+          ><button type="button" data-go="M08">箱庭の基本設定</button
+          ><button type="button" data-go="M09">データ管理</button
+          ><button type="button" data-go="I01">ようこそ</button
+          ><button type="button" data-go="I02">はじめの準備</button>
+        </nav>
+        <p class="note">通常版の設計デモ。設定の数値は初期値ではありません。</p>
+      </aside>
+    </details>
+    <div class="shell">
+      <div class="app-topbar">
+        <a class="brand" href="#O01">✧ <i>Mederium</i></a>
+        <div>
+          <button
+            class="icon-button"
+            data-go="O02"
+            aria-label="会話履歴"
+            title="会話履歴"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 5C8 2 4 3 2 4v15c4-2 7-1 10 1 3-2 6-3 10-1V4c-2-1-6-2-10 1Zm0 0v15"
+              />
+            </svg></button
+          ><button
+            class="icon-button"
+            data-go="M00"
+            aria-label="箱庭の管理"
+            title="箱庭の管理"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="m9 3 1-2h4l1 2 3 2 3 1v4l-2 2 2 2v4l-3 1-3 2-1 2h-4l-1-2-3-2-3-1v-4l2-2-2-2V6l3-1Z"
+              />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="pages">
+        <main id="O01" hidden tabindex="-1">
+          <div class="content">
+            <section class="world-title" aria-labelledby="place-heading">
+              <div class="flourish" aria-hidden="true">✦ ───── ❦ ───── ✦</div>
+              <h1 id="place-heading">いつもの談話室</h1>
+              <p>リュミエール王国</p>
+              <div class="residents">
+                <span class="resident"
+                  ><span class="avatar avatar-one" aria-hidden="true">リ</span
+                  >リゼリア</span
+                ><span class="resident"
+                  ><span class="avatar avatar-two" aria-hidden="true">ア</span
+                  >アンネ</span
+                ><span class="resident"
+                  ><span class="avatar avatar-three" aria-hidden="true">イ</span
+                  >イヌリ</span
+                >
+              </div>
+            </section>
+            <section class="conversation" aria-label="公開された会話">
+              <article class="speech">
+                <span class="avatar avatar-one" aria-hidden="true">リ</span>
+                <div>
+                  <span class="speaker">リゼリア</span>
+                  <p>
+                    今日は随分と静かですね。こういう時間も悪くないですけれど。
+                  </p>
+                </div>
+              </article>
+              <article class="speech">
+                <span class="avatar avatar-two" aria-hidden="true">ア</span>
+                <div>
+                  <span class="speaker">アンネ</span>
+                  <p>じゃあ静かにできるか勝負しようよ。</p>
+                </div>
+              </article>
+              <article class="speech">
+                <span class="avatar avatar-three" aria-hidden="true">イ</span>
+                <div>
+                  <span class="speaker">イヌリ</span>
+                  <p>それ言った時点で負けじゃない？</p>
+                </div>
+              </article>
+              <div data-timeline></div>
+              <div class="flourish conversation-end" aria-hidden="true">
+                · · · ❦ · · ·
+              </div>
+            </section>
+            <p data-theme-status role="status"></p>
+            <dialog
+              data-theme-dialog
+              aria-labelledby="theme-title"
+              aria-modal="false"
+            >
+              <form method="dialog" data-theme-form>
+                <div class="dialog-heading">
+                  <h2 id="theme-title">✉ 話題の種</h2>
+                  <button type="button" data-theme-cancel aria-label="閉じる">
+                    ×
+                  </button>
+                </div>
+                <p>箱庭に、小さな話題を届けましょう。</p>
+                <label
+                  >届ける話題<textarea
+                    data-theme-input
+                    required
+                    maxlength="2000"
+                    rows="5"
+                    autofocus
+                  ></textarea>
+                </label>
+                <p>
+                  受付後、次の実ターンで公開します。話題を無視しても構いません。
+                </p>
+                <p data-theme-error role="alert"></p>
+                <div class="toolbar">
+                  <button type="button" data-theme-cancel>キャンセル</button
+                  ><button type="submit" class="primary">届ける</button>
+                </div>
+              </form>
+            </dialog>
+            <footer class="playback">
+              <div class="transport">
+                <button
+                  class="icon-button"
+                  data-go="D03"
+                  aria-label="停止"
+                  title="停止"
+                >
+                  □</button
+                ><button
+                  class="round-control"
+                  data-play="一時停止"
+                  aria-label="一時停止"
+                  title="一時停止"
+                >
+                  ⏸</button
+                ><button
+                  class="icon-button"
+                  data-play="開始・再開"
+                  aria-label="開始・再開（模擬）"
+                  title="開始・再開（模擬）"
+                >
+                  ▷</button
+                ><label class="speed"
+                  ><span class="sr-only">一時速度（提案）</span
+                  ><select data-speed>
+                    <option>0.5×</option>
+                    <option selected>1×</option>
+                    <option>2×</option>
+                    <option>4×</option>
+                    <option>最大</option>
+                  </select></label
+                >
+              </div>
+              <button
+                class="envelope"
+                aria-label="話題の種を届ける"
+                title="話題の種を届ける"
+                data-theme-open
+              >
+                ✉
+              </button>
+            </footer>
+            <p class="status" data-play-status>
+              模擬表示 · 箱庭は穏やかに動いています
+            </p>
+          </div>
+        </main>
+        <main id="O02" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">O02 · DESIGN MOCK v0.6</span>
+            <h1>会話のしおり</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <label
+              >公開会話を探す<input
+                type="search"
+                placeholder="言葉や住人の名前"
+            /></label>
+            <section class="conversation">
+              <article>
+                <span class="speaker">リゼリア</span>
+                <p>今日は随分と静かですね。窓辺でお茶でもいかがですか。</p>
+              </article>
+              <article>
+                <span class="speaker">アンネ</span>
+                <p>いいね。昨日読んだ本、続きを持ってきたんだ。</p>
+              </article>
+              <article>
+                <span class="speaker">イヌリ</span>
+                <p>
+                  それなら、わたしはお菓子を。<br />栞のところから、聞かせてくれる？
+                </p>
+              </article>
+            </section>
+            <p>検索・ページングは表示例です。内面の詳細リンクはありません。</p>
+          </div>
+        </main>
+        <main id="M00" hidden tabindex="-1">
+          <header class="management-heading">
+            <h1>
+              <button class="icon-button" data-go="O01" aria-label="観察に戻る">
+                ←
+              </button>
+              箱庭の管理
+            </h1>
+            <span aria-hidden="true">✧ ❦ ✧</span>
+          </header>
+          <div class="content">
+            <div class="definition-cards">
+              <section class="card definition-card">
+                <div class="definition-art world-art" aria-hidden="true">
+                  <span>✦</span><span class="terrarium">♜</span
+                  ><span>✧ · ✧</span>
+                </div>
+                <div>
+                  <span class="eyebrow">WORLD</span>
+                  <h2 data-world-card>リュミエール王国</h2>
+                  <p>魔法と科学が共存する穏やかな王国。</p>
+                </div>
+                <button
+                  class="icon-button"
+                  data-go="M01"
+                  aria-label="世界を編集"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm11-11 4 4" />
+                  </svg>
+                </button>
+              </section>
+              <section class="card definition-card">
+                <div class="definition-art place-art" aria-hidden="true">
+                  <span>✧ ─ ✧</span><span class="terrarium">▤</span
+                  ><span>❦</span>
+                </div>
+                <div>
+                  <span class="eyebrow">PLACE</span>
+                  <h2>いつもの談話室</h2>
+                  <p>3人が自由に過ごせる小さな談話室。</p>
+                </div>
+                <button
+                  class="icon-button"
+                  data-go="M02"
+                  aria-label="場所を編集"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm11-11 4 4" />
+                  </svg>
+                </button>
+              </section>
+            </div>
+            <div class="residents-heading">
+              <h2>箱庭の住人たち</h2>
+              <span>3人</span>
+            </div>
+            <div class="resident-cards">
+              <section class="card resident-card">
+                <span class="avatar avatar-one">リ</span>
+                <h3>リゼリア</h3>
+                <p>在席中</p>
+                <button
+                  class="icon-button"
+                  data-edit="リゼリア"
+                  aria-label="リゼリアの設定を編集"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm11-11 4 4" />
+                  </svg>
+                </button>
+              </section>
+              <section class="card resident-card">
+                <span class="avatar avatar-two">ア</span>
+                <h3>アンネ</h3>
+                <p>在席中</p>
+                <button
+                  class="icon-button"
+                  data-edit="アンネ"
+                  aria-label="アンネの設定を編集"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm11-11 4 4" />
+                  </svg>
+                </button>
+              </section>
+              <section class="card resident-card">
+                <span class="avatar avatar-three">イ</span>
+                <h3>イヌリ</h3>
+                <p>登録済み・未参加</p>
+                <button
+                  class="icon-button"
+                  data-edit="イヌリ"
+                  aria-label="イヌリの設定を編集"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm11-11 4 4" />
+                  </svg>
+                </button>
+              </section>
+              <button class="card welcome" data-go="M04">
+                <span class="avatar" aria-hidden="true">＋</span
+                ><span>新しい住人</span>
+              </button>
+            </div>
+            <div class="flourish" aria-hidden="true">───── ❦ ─────</div>
+            <div class="management-footer">
+              <button class="text-button" data-go="O01">
+                ← 箱庭の観察に戻る</button
+              ><button class="text-button" data-go="D02">
+                場に招く・参加者を変更
+              </button>
+            </div>
+          </div>
+        </main>
+        <main id="M01" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">M01 · DESIGN MOCK v0.6</span>
+            <h1>世界をしつらえる</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <form data-form="M01">
+              <label
+                >世界の名前<input name="name" value="リュミエール王国" /></label
+              ><label
+                >概要<input
+                  name="description"
+                  value="みんながふらりと立ち寄れる、小さな場所。"
+              /></label>
+              <p>
+                住人が共通して知り得る文化や暮らしの背景を書きましょう。誰にも知られていない秘密を書くと、全員の入力に含まれ得ます。
+              </p>
+              <label
+                >WORLD.md<textarea name="markdown" rows="5">
+魔法も科学も、日々の暮らしの中にあります。</textarea>
+              </label>
+              <div class="toolbar">
+                <button type="button" data-background-sample>
+                  サンプルを使う</button
+                ><label
+                  >Markdownファイルを読み込む<input
+                    type="file"
+                    accept=".md,text/markdown,text/plain"
+                    data-background-file
+                /></label>
+              </div>
+              <details>
+                <summary>高度な進行・記憶・予算設定</summary>
+                <label
+                  >基本ターン間隔（秒）<input
+                    type="number"
+                    value="180" /></label
+                ><label>記憶ターン数<input type="number" value="100" /></label
+                ><label>圧縮割合（%）<input type="number" value="20" /></label>
+                <p>
+                  token上限・並列・世界全体予算はモデルと安全条件に従います。
+                </p>
+              </details>
+              <button type="submit" class="primary">
+                保存内容を確認（模擬）
+              </button>
+              <p data-form-status role="status"></p>
+            </form>
+          </div>
+        </main>
+        <main id="M02" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">M02 · DESIGN MOCK v0.6</span>
+            <h1>場所をしつらえる</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <form data-form="M02">
+              <label
+                >場所の名前<input name="name" value="いつもの談話室" /></label
+              ><label
+                >概要<input
+                  name="description"
+                  value="みんながふらりと立ち寄れる、小さな場所。"
+              /></label>
+              <p>
+                今いる場所の設備や雰囲気を書きましょう。場所独自のLLM・予算はありません。
+              </p>
+              <label
+                >PLACE.md<textarea name="markdown" rows="5">
+魔法も科学も、日々の暮らしの中にあります。</textarea>
+              </label>
+              <div class="toolbar">
+                <button type="button" data-background-sample>
+                  サンプルを使う</button
+                ><label
+                  >Markdownファイルを読み込む<input
+                    type="file"
+                    accept=".md,text/markdown,text/plain"
+                    data-background-file
+                /></label>
+              </div>
+              <button type="button" data-go="D02">参加者を選ぶ</button
+              ><button type="submit" class="primary">
+                保存内容を確認（模擬）
+              </button>
+              <p data-form-status role="status"></p>
+            </form>
+          </div>
+        </main>
+        <main id="M03" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">M03 · DESIGN MOCK v0.6</span>
+            <h1>箱庭の住人たち</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>登録済み3人 / 場に参加中2人。内部状態は表示しません。</p>
+            <div class="cards">
+              <section class="card">
+                <h2>リゼリア</h2>
+                <p>在席中</p>
+                <button data-edit="リゼリア">編集</button
+                ><button type="button" data-go="D05">削除の確認</button>
+              </section>
+              <section class="card">
+                <h2>アンネ</h2>
+                <p>在席中</p>
+                <button data-edit="アンネ">編集</button
+                ><button type="button" data-go="D05">削除の確認</button>
+              </section>
+              <section class="card">
+                <h2>イヌリ</h2>
+                <p>未参加</p>
+                <button data-edit="イヌリ">編集</button
+                ><button type="button" data-go="D05">削除の確認</button>
+              </section>
+            </div>
+            <button type="button" data-go="M04">新しい住人を迎える</button>
+          </div>
+        </main>
+        <main id="M04" hidden tabindex="-1">
+          <header class="creation-heading">
+            <span class="eyebrow">M04 · DESIGN MOCK v0.6</span>
+            <h1>
+              <button
+                class="icon-button"
+                data-go="M00"
+                aria-label="箱庭の管理に戻る"
+              >
+                ←
+              </button>
+              新しい住人を迎える
+            </h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p class="proposal">
+              提案モック · 初期記憶・LLM継承・予算コピーの詳細は採否待ちです。
+            </p>
+            <div class="tabs" role="group" aria-label="住人の作成方法">
+              <button data-create-tab="new" aria-pressed="true">新規作成</button
+              ><button data-create-tab="sample" aria-pressed="false">
+                サンプル</button
+              ><button data-create-tab="file" aria-pressed="false">
+                ファイル読み込み
+              </button>
+            </div>
+            <section data-create-panel="sample" hidden>
+              <h2>同梱サンプル</h2>
+              <p>本と小さな旅の話が好きなアンネ。</p>
+              <button data-sample>アンネを選ぶ</button>
+            </section>
+            <section data-create-panel="file" hidden>
+              <label
+                >SOUL.mdを選択<input
+                  type="file"
+                  accept=".md,text/plain,text/markdown"
+                  data-soul-file
+              /></label>
+              <p data-file-status role="status">
+                読み込み後に人格を確認し、明示保存してください。
+              </p>
+            </section>
+            <form data-form="M04" class="resident-form">
+              <div class="portrait-placeholder">
+                <span class="avatar" aria-hidden="true"
+                  ><svg viewBox="0 0 32 32" aria-hidden="true">
+                    <circle cx="16" cy="9" r="5" />
+                    <path d="M6 29c0-13 20-13 20 0" /></svg></span
+                ><span>住人のアイコン（画像は任意の候補）</span>
+              </div>
+              <label
+                >名前<input
+                  name="name"
+                  value=""
+                  placeholder="住人の名前" /></label
+              ><label
+                >人格<textarea
+                  name="soul"
+                  rows="5"
+                  placeholder="どんな性格で、何が好きで、どのように話す人物でしょうか？"
+                ></textarea>
+              </label>
+              <div data-initial-memory>
+                <label
+                  >これまでの思い出（任意・追加候補）<textarea
+                    name="seed"
+                    rows="5"
+                  ></textarea>
+                </label>
+                <p>
+                  箱庭での活動を始めると、通常版からこの住人の記憶を直接確認することはできなくなります。
+                </p>
+              </div>
+              <section data-existing-note hidden>
+                <p>活動開始済みの住人です。記憶本文は表示・編集できません。</p>
+              </section>
+              <div class="default-summary">
+                <strong>◎ アプリのデフォルト設定を使用</strong>
+                <p>
+                  LLM: ローカルLLM / example-model（架空）<br />活動予算: 100回
+                  / 手動（例示）
+                </p>
+                <p class="note">
+                  LLMは変更に追従する案。予算は作成時だけコピーします。
+                </p>
+              </div>
+              <details class="individual-settings">
+                <summary>個別設定</summary>
+                <fieldset>
+                  <legend>LLM</legend>
+                  <div class="llm-choice">
+                    <label class="check"
+                      ><input
+                        type="radio"
+                        name="llmMode"
+                        value="inherit"
+                        data-llm-mode
+                        checked
+                      />アプリのデフォルトを使用</label
+                    ><label class="check"
+                      ><input
+                        type="radio"
+                        name="llmMode"
+                        value="custom"
+                        data-llm-mode
+                      />この住人専用のLLMを指定</label
+                    >
+                  </div>
+                  <p>
+                    例示: ローカルLLM /
+                    example-model。デフォルト変更時も反映する提案です。
+                  </p>
+                  <div data-custom-llm hidden>
+                    <label
+                      >接続先<select>
+                        <option>ローカルLLM（架空）</option>
+                        <option>クラウドLLM（架空）</option>
+                      </select></label
+                    ><label
+                      >モデルID<input
+                        name="model"
+                        value="example-model" /></label
+                    ><label
+                      >Temperature<input
+                        name="temperature"
+                        value="0.8" /></label
+                    ><label
+                      >最大出力token<input name="maxOutput" value="2048"
+                    /></label>
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>活動予算</legend>
+                  <div class="budget-choice">
+                    <label class="check"
+                      ><input
+                        type="radio"
+                        name="budgetMode"
+                        value="default"
+                        data-budget-mode
+                        checked
+                      />デフォルトの予算で作成</label
+                    ><label class="check"
+                      ><input
+                        type="radio"
+                        name="budgetMode"
+                        value="custom"
+                        data-budget-mode
+                      />個別に設定する</label
+                    >
+                  </div>
+                  <p>
+                    例示: 100回 /
+                    手動補充。作成時だけコピーし、既存住人の予算は変えません。製品の既定値ではありません。
+                  </p>
+                  <div data-custom-budget hidden>
+                    <label
+                      >方式<select>
+                        <option>回数</option>
+                        <option>トークン数（能力確認必要）</option>
+                        <option disabled>金額（無料接続では対象外候補）</option>
+                      </select></label
+                    ><label
+                      >基本容量B（例示）<input
+                        name="capacity"
+                        value="100" /></label
+                    ><label
+                      >補充<select>
+                        <option>手動</option>
+                        <option>毎日</option>
+                        <option>毎月</option>
+                      </select></label
+                    >
+                  </div>
+                </fieldset>
+              </details>
+              <label class="check"
+                ><input type="checkbox" name="join" />
+                作成後、現在の場に招く（既定off案）</label
+              ><button type="submit" class="primary welcome-submit">
+                ✧ 住人を迎える（模擬）
+              </button>
+              <p data-form-status role="status"></p>
+              <p>未設定・非互換でも下書き保存可。推論開始は別操作です。</p>
+            </form>
+          </div>
+        </main>
+        <main id="M05" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">M05 · DESIGN MOCK v0.6</span>
+            <h1>LLM接続先</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <section class="card">
+              <h2>ローカルLLM（架空）</h2>
+              <p>認証なし · 無課金の確認は利用者自身の根拠が必要です。</p>
+              <button type="button" data-go="M06">接続先を編集</button
+              ><button type="button" data-go="D06">削除の確認</button>
+            </section>
+            <button type="button" data-go="M06">接続先を登録</button>
+          </div>
+        </main>
+        <main id="M06" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">M06 · DESIGN MOCK v0.6</span>
+            <h1>LLM接続の準備</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <form data-form="M06" class="connection-form">
+              <p class="note">
+                名前・API種類・宛先を登録し、モデルを確認します。登録だけでは推論しません。
+              </p>
+              <label
+                >接続先の名前<input name="name" value="ローカルLLM（架空）"
+              /></label>
+              <fieldset class="api-choice">
+                <legend>APIの種類</legend>
+                <label class="check"
+                  ><input
+                    type="radio"
+                    name="adapter"
+                    value="openai"
+                  />OpenAI</label
+                ><label class="check"
+                  ><input
+                    type="radio"
+                    name="adapter"
+                    value="openrouter"
+                  />OpenRouter</label
+                ><label class="check"
+                  ><input
+                    type="radio"
+                    name="adapter"
+                    value="generic"
+                    checked
+                  />その他のOpenAI互換API</label
+                >
+              </fieldset>
+              <label
+                >APIベースURL（送信しません）<input
+                  name="url"
+                  value="http://localhost:1234/v1" /></label
+              ><label
+                >認証方式<select>
+                  <option>なし</option>
+                  <option>APIキー</option>
+                </select></label
+              >
+              <p>
+                このモックに実キーを入力しないでください。製品ではOSキーストアへset-only保存します。
+              </p>
+              <label>モデルID<input name="model" value="example-model" /></label
+              ><label
+                >課金特性<select>
+                  <option>未確認</option>
+                  <option>有料</option>
+                  <option>根拠を確認した無課金</option>
+                </select></label
+              >
+              <details>
+                <summary>高度な設定</summary>
+                <p>
+                  認証/経路許可・context・出力上限・単価/根拠/期限・timeoutを確認します。単価不明を無料とは扱いません。
+                </p>
+              </details>
+              <button type="submit" class="primary">
+                保存内容を確認（模擬）
+              </button>
+              <p data-form-status role="status"></p>
+            </form>
+            <section class="card">
+              <h2>接続能力と活動予算方式</h2>
+              <p>設計用の架空結果のみ。APIを呼び出しません。</p>
+              <button data-metadata>metadata取得例（推論なし）</button>
+              <p data-metadata-status role="status"></p>
+              <label
+                >結果の例<select data-scenario>
+                  <option value="free">
+                    無課金確認済み・usageと安全token上限あり
+                  </option>
+                  <option value="paid">有料・安全な予約と精算あり</option>
+                  <option value="missing">有料・固定料金・usageなし</option>
+                  <option value="bound">cost報告あり・事前予約上限なし</option>
+                  <option value="unknown">課金特性不明</option>
+                  <option value="timeout">送信後timeout・Unknown</option>
+                </select></label
+              ><button data-test-demo>架空の接続テスト結果を表示</button>
+              <p>
+                製品では宛先/1要求/最大出力/最大費用/専用口座と全体上限を確認し、別途明示承認が必要です。
+              </p>
+              <div data-test-result role="status"></div>
+            </section>
+          </div>
+        </main>
+        <main id="M07" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">M07 · DESIGN MOCK v0.6</span>
+            <h1>予算・利用明細</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>以下は架空の運用例です。キャラクターの内面は表示しません。</p>
+            <div class="cards">
+              <section class="card">
+                <h2>全体金銭上限</h2>
+                <p>日次 USD 1.00 / 月次 USD 10.00（例示）</p>
+                <p>app/world双方の上限を維持します。</p>
+              </section>
+              <section class="card">
+                <h2>リゼリアの活動予算</h2>
+                <p>基本容量B 100回 / 付与100 / 消費20 / 予約10 / 利用可能70</p>
+                <p>元気70%（運用表示候補）</p>
+              </section>
+            </div>
+            <p>
+              利用実績不明: 1件。残holdを保持し、同じexecutionを再送しません。
+            </p>
+            <button type="button" data-go="D04">有限の予算を補充</button
+            ><button type="button" data-go="D10">会計・結果の復旧を確認</button>
+          </div>
+        </main>
+        <main id="M08" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">M08 · DESIGN MOCK v0.6</span>
+            <h1>箱庭の基本設定</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p class="proposal">
+              LLMの動的継承と予算の作成時コピーは提案です。数値は架空例です。
+            </p>
+            <form data-form="M08">
+              <fieldset>
+                <legend>デフォルトLLM</legend>
+                <label
+                  >接続先<select>
+                    <option>未設定</option>
+                    <option selected>ローカルLLM（架空）</option>
+                    <option>クラウドLLM（架空）</option>
+                  </select></label
+                ><label
+                  >モデルID<input name="model" value="example-model"
+                /></label>
+                <details class="inference-advanced">
+                  <summary>高度な設定</summary>
+                  <label
+                    >Temperature<input name="temperature" value="0.8" /></label
+                  ><label
+                    >最大出力token<input name="maxOutput" value="2048"
+                  /></label>
+                </details>
+                <p>
+                  デフォルトを使う住人だけが変更対象。ターン途中には切り替えません。
+                </p>
+              </fieldset>
+              <fieldset>
+                <legend>新しい住人の活動予算</legend>
+                <fieldset class="segmented-budget">
+                  <legend>予算方式（架空能力に基づく例）</legend>
+                  <div class="tabs">
+                    <button
+                      type="button"
+                      disabled
+                      title="無課金接続では活動指標として対象外候補"
+                    >
+                      金額 · 対象外候補</button
+                    ><button
+                      type="button"
+                      data-budget-choice="tokens"
+                      aria-pressed="false"
+                    >
+                      トークン</button
+                    ><button
+                      type="button"
+                      data-budget-choice="requests"
+                      aria-pressed="true"
+                    >
+                      回数
+                    </button>
+                  </div>
+                  <p class="note">
+                    方式の利用可否は接続能力と安全な予約条件から判定する設計です。
+                  </p>
+                </fieldset>
+                <label
+                  >基本容量B（例示）<input name="capacity" value="100" /></label
+                ><label
+                  >補充<select>
+                    <option>手動</option>
+                    <option>毎日</option>
+                    <option>毎月</option>
+                  </select></label
+                >
+                <p>
+                  新規作成時だけコピーします。既存B/残予算/予約/Unknown/元気は変わりません。
+                </p>
+              </fieldset>
+              <fieldset>
+                <legend>アプリ全体の金銭上限</legend>
+                <label>日次USD（例示）<input name="daily" value="1.00" /></label
+                ><label
+                  >月次USD（例示）<input name="monthly" value="10.00"
+                /></label>
+                <p>
+                  世界と同額リンク、個別活動予算とは別。未承認は推論を開始できません。
+                </p>
+              </fieldset>
+              <section class="card join-default">
+                <h2>住人を迎えるとき（追加候補）</h2>
+                <label class="check"
+                  ><input
+                    type="checkbox"
+                    data-join-default
+                    checked
+                  />作成後、現在の場に参加させる</label
+                >
+                <p class="note">
+                  参照画像に基づく設定案。製品での採否・初期値は未確定です。登録や参加だけで推論は始まりません。
+                </p>
+              </section>
+              <details>
+                <summary>外観・言語</summary>
+                <label
+                  >言語<select>
+                    <option>日本語</option>
+                    <option>English（表示候補）</option>
+                  </select></label
+                >
+                <p>明るい絵本調。dark詳細は未決です。</p>
+              </details>
+              <button type="submit" class="primary">
+                保存内容を確認（模擬）
+              </button>
+              <p data-form-status role="status"></p>
+              <section data-impact hidden class="card">
+                <h2>影響を確認（模擬）</h2>
+                <p>
+                  継承中のリゼリア・アンネのみLLM変更対象。個別設定のイヌリには影響しません。既存の活動予算は全員変更なし。非互換なら実行不可として理由を通知する案です。
+                </p>
+                <button type="button" data-impact-confirm>
+                  確認して模擬保存
+                </button>
+              </section>
+            </form>
+          </div>
+        </main>
+        <main id="M09" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">M09 · DESIGN MOCK v0.6</span>
+            <h1>箱庭のデータ</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>
+              ローカル保存が標準。ZIPにはAPIキー・アクセストークン・ストレージ資格情報を含めません。
+            </p>
+            <section class="card">
+              <h2>保存と復元</h2>
+              <p>
+                開始後MEMORYは内部保存を維持し、通常UIで本文を閲覧しません。
+              </p>
+              <button type="button" data-go="D07">インポート確認</button
+              ><button type="button" data-go="D08">エクスポート設定</button
+              ><button type="button" data-go="D09">初期化の確認</button>
+            </section>
+            <p>
+              会計のUnknown/実績を巻き戻さず、復元はPaused。ここではファイルを生成/変更しません。
+            </p>
+          </div>
+        </main>
+        <main id="I01" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">I01 · DESIGN MOCK v0.6</span>
+            <h1>Mederiumへようこそ</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <div class="flourish">✧ ❦ ✧</div>
+            <p class="lead">壁になって推しを愛でる。</p>
+            <p>
+              あなただけの小さな世界を作り、住人たちの日常をそっと眺めましょう。
+            </p>
+            <section class="card">
+              <p>ローカル保存 / 無料OSS / BYOK</p>
+              <p>
+                LLMは利用者自身の接続先を使い、料金が発生する場合があります。準備だけで推論を始めることはありません。
+              </p>
+            </section>
+            <button type="button" data-go="I02">箱庭の準備をはじめる</button>
+          </div>
+        </main>
+        <main id="I02" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">I02 · DESIGN MOCK v0.6</span>
+            <h1>はじめの準備</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>
+              技術設定は最初に一度。その後は世界と住人の創作へ。下書きのままでも観察画面を開けます。
+            </p>
+            <ol class="steps">
+              <li>
+                接続先とAPI種類・モデルを登録する。<button
+                  type="button"
+                  data-go="M06"
+                >
+                  接続先の準備へ
+                </button>
+              </li>
+              <li>
+                全体金銭上限・専用テスト予算を先に設定し、価格/安全上界を確認する。
+                <p>このモックは未接続です。実接続テストは別承認が必要です。</p>
+              </li>
+              <li>
+                デフォルトLLMと新住人の活動予算を選ぶ。<button
+                  type="button"
+                  data-go="M08"
+                >
+                  基本設定へ
+                </button>
+              </li>
+              <li>
+                箱庭をつくる。サンプル/ファイルも選べます。<button
+                  type="button"
+                  data-go="M01"
+                >
+                  世界をつくる
+                </button>
+              </li>
+              <li>
+                場所をしつらえる。<button type="button" data-go="M02">
+                  場所を準備
+                </button>
+              </li>
+              <li>
+                住人を迎える。名前・人格・任意の思い出候補。<button
+                  type="button"
+                  data-go="M04"
+                >
+                  住人を準備
+                </button>
+              </li>
+              <li>
+                準備状況を確認して観察へ。開始は別の明示操作です。<button
+                  type="button"
+                  data-go="O01"
+                >
+                  箱庭を覗く
+                </button>
+              </li>
+            </ol>
+          </div>
+        </main>
+        <main id="D01" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D01 · DESIGN MOCK v0.6</span>
+            <h1>話題の種</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            観察画面の小さな封筒から、ダイアログを開きます。<button
+              type="button"
+              data-go="O01"
+            >
+              観察へ戻る</button
+            ><button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D02" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D02 · DESIGN MOCK v0.6</span>
+            <h1>場に招く</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>
+              登録と参加は別です。次の安全境界に反映し、公開は次の実ターンです。
+            </p>
+            <label class="check"
+              ><input type="checkbox" checked /> リゼリア</label
+            ><label class="check"
+              ><input type="checkbox" checked /> アンネ</label
+            ><label class="check"><input type="checkbox" /> イヌリ</label
+            ><button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D03" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D03 · DESIGN MOCK v0.6</span>
+            <h1>観察を止める</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>
+              新規送信を止め、送信済みの処理と保存を待ちます。履歴は消えません。
+            </p>
+            <button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D04" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D04 · DESIGN MOCK v0.6</span>
+            <h1>活動予算を補充</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>有限の追加量を確認します。B/全体上限/Unknownを変更しません。</p>
+            <label>追加回数（例示）<input name="amount" value="10" /></label
+            ><button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D05" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D05 · DESIGN MOCK v0.6</span>
+            <h1>住人の削除を確認</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>
+              記憶削除の範囲と公開履歴/会計保持を確認。未解決実行があると削除できません。
+            </p>
+            <button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D06" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D06 · DESIGN MOCK v0.6</span>
+            <h1>接続先削除を確認</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>参照中・処理中は削除不可。OSキー削除の成否も確認します。</p>
+            <button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D07" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D07 · DESIGN MOCK v0.6</span>
+            <h1>インポートの確認</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>
+              full/definitions、schema/hash/参照/backupを検証。full内のUnknownは保持してPaused復元、会計guard解除前は推論不可。別installationのgrantは復活しません。
+            </p>
+            <button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D08" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D08 · DESIGN MOCK v0.6</span>
+            <h1>エクスポート設定</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <label
+              >形式<select>
+                <option>definitions</option>
+                <option>full</option>
+              </select></label
+            >
+            <p>
+              認証秘密/DEV
+              traceを除外。創作本文に書いた機密は別途確認。実ファイル出力はしません。
+            </p>
+            <button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D09" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D09 · DESIGN MOCK v0.6</span>
+            <h1>初期化の確認</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>
+              世界の初期化とapp会計台帳は分離します。backup成功と対象確認が必要です。
+            </p>
+            <button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D10" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D10 · DESIGN MOCK v0.6</span>
+            <h1>復旧が必要な操作</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>
+              execution demo-1 / transport Interrupted / result Missing /
+              金銭hold Unknown
+            </p>
+            <p>
+              元記憶と旧holdを保持しています。段階ID・対象件数・追加費用を確認し、明示承認した新ID/新予約で復旧します。同ID再送はできません。
+            </p>
+            <p>通常版で記憶本文・判断理由は表示しません。</p>
+            <button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+        <main id="D11" hidden tabindex="-1">
+          <header>
+            <span class="eyebrow">D11 · DESIGN MOCK v0.6</span>
+            <h1>安全に閉じる</h1>
+            <p>小さな魔法の箱庭を、あなたの手で。</p>
+          </header>
+          <div class="content">
+            <p>
+              新規送信を止め、保存完了後に閉じます。送信後打切りは課金取消ではありません。
+            </p>
+            <button type="button" data-go="O01">観察に戻る</button>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <details class="demo-controls">
+      <summary>設計確認用の操作</summary>
+      <p>架空の表示です。実際の推論・課金はありません。速度変更は提案です。</p>
+      <button data-demo-turn>次の実ターン（例示）</button>
+    </details>
+    <script src="script.js"></script>
+  </body>
+</html>

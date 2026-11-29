@@ -20,3 +20,7 @@ WORLD と PLACE を区別する。MVP は各1つ。AGENT は場から独立。�
 抽選後の予約失敗はBUDGET_ACCOUNTINGの分類に従い、正当なrevision変化は中断/保留、同snapshotでの不一致は整合性エラー、保存失敗は世界Error。再抽選しない。元気式の許容予算は基本容量B、補充は付与総量Gへ加算する。技術事情の経験化/要約復旧/口座部分精算は各担当仕様を正本とする。
 
 第2回レビュー補足: 管理安全境界はturn開始境界と別で、待機中/BudgetWaitingでも設定を反映できる。run_intent/全scope guardに従い活動を再評価、公開テーマ/入退出は次の実turnへ積み、架空turnで進行しない。
+
+## v0.6 の維持と追加候補
+
+1WORLD/1PLACE、一turn最大一発話、独立判断/抽選、沈黙、排他/埋合せなし、元気=予算派生、本人経験、会計/Unknownを維持。通常画面への投影は改訂INFORMATION_BOUNDARIESに従う。倍率は実行待機だけの提案、初期MEMORY/STATEはMEMORY_MANAGEMENTの候補。GM/Narrator/モブ専用engineや数値感情は追加しない。

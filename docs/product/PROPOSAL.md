@@ -1,4 +1,4 @@
-# 企画書 v0.4
+# 企画書 v0.6（v0.4方針を継承）
 
 ## Mederium — 壁になって推しを愛でる。
 
@@ -36,3 +36,11 @@ Rust + Tokio / React + TypeScript + Vite / SQLite / OS キーストア / Rust HT
 実行環境からの分離は採用方針。将来候補の実装は先取りせず、ドメインと副作用、UI と platform adapter を分ける。[ADR 0009](../adr/0009-platform-independence.md) が設計判断、[ARCHITECTURE](../design/ARCHITECTURE.md) が責務境界、[Phase 0計画](../verification/PHASE_0_PLAN.md) が技術検証の正本。
 
 設計修正補足: 任意OpenAI互換には明示登録したLAN上の自己管理LLMも含む。リスクを承認したHTTP/手動能力profileの条件はSECURITY/LLM_INTEGRATION、定義を直接共有できる独立Markdown+metadata ZIPとUnknownを含む閲覧復元はEXPORT_FORMATを正本とする。容量固定の補充と新ID復旧はADR0010、形式比較はADR0011。これらはMVPの既存機能の安全/復旧細則で、クラウドやツール権限を追加しない。
+
+## v0.6 設計改訂（2026-11-29）
+
+確定: 通常観察は会話中心、開始後MEMORYと内部状態は通常UI非公開、本人の発話による自己開示可。開発者専用ビルド/ターントレースを設ける。通常版は温かな魔法の箱庭の外観と小さい円形封筒ボタンを使う。世界設定をファンタジーに限定しない。
+
+要望: app default LLM、一時再生速度、承認された短い実推論での接続確認と予算方式通知。具体方式は[バックログ](IMPROVEMENT_BACKLOG.md)と[提案ADR](../adr/0014-defaults-and-capability-evidence.md)。初期MEMORY/自然言語STATE/画像/場状態は候補で、従来MVPから自動追加しない。自然言語気分の候補化は数値感情ゲージを導入する決定ではない。関係性の可視化という従来の将来候補も通常版の内部状態公開を許可しない。
+
+今回の範囲は[依頼原文](../development/POST_ALPHA_DESIGN_TASK.md)の設計・計画・モック。実装の現状は[影響分析](../development/POST_ALPHA_IMPACT.md)。

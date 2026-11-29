@@ -20,11 +20,12 @@ native transportにreqwest `=0.13.5`を直接採用し、default featureを無�
 
 | 直接依存 | 固定版 | 必要性・license |
 |---|---|---|
-| Tauri / tauri-build | 2.12.7 / 2.7.6 | Windows shell/権限生成、MIT OR Apache-2.0。desktop-shell featureのみ |
+| Tauri / tauri-build | 2.12.7 / 2.7.6 | アプリshell/権限生成、MIT OR Apache-2.0。app-shell featureのみ。Tauri CLIは共通設定で自動有効化。desktop-shellは互換alias |
 | SQLx / Tokio | 0.9.1 / 1.54.1 | SQLiteのみ（macros/他DBなし）/native async、MIT OR Apache-2.0 / MIT |
 | Serde / serde_json | 1.0.229 / 1.0.154 | native DTOのみ、MIT OR Apache-2.0。domain/engineにSerialize依存なし |
 | keyring-core / Windows store | 1.1.0 / 1.1.0 | OS storeのみ、MIT OR Apache-2.0。平文fallbackなし |
 | uuid / url / zeroize | 1.29.3 / 2.5.9 / 1.9.2 | native ID生成/URL検証/秘密buffer消去、Apache-2.0 OR MIT / MIT OR Apache-2.0 / Apache-2.0 OR MIT。manifestの宣言をローカルregistryで確認 |
+| sha2 | 0.10.9 | worktree保存先IDのビルド時計算とそのテスト。MIT OR Apache-2.0、既存lock内。実行時にホストsourceを参照しない |
 | React / react-dom | 19.3.1 | UI、MIT |
 | TypeScript / Vite | 7.0.2 / 8.4.0 | 型検査/build、Apache-2.0 / MIT |
 | Tauri JS API / CLI | 2.12.0 / 2.12.2 | platform adapter/build、Apache-2.0 OR MIT |

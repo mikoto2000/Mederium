@@ -1,5 +1,5 @@
 //! Native storage, credentials, transport and composition.
-#[cfg(feature = "desktop-shell")]
+#[cfg(feature = "app-shell")]
 mod application;
 mod budget_activity;
 pub mod budget_amounts;
@@ -14,10 +14,12 @@ pub mod budget_timezone;
 pub mod catalog;
 pub mod connection_holds;
 pub mod credential_commands;
-#[cfg(any(feature = "desktop-shell", test))]
+#[cfg(any(feature = "app-shell", test))]
 mod credential_input;
 mod credential_lease;
 pub mod credentials;
+#[cfg(feature = "app-shell")]
+mod development_storage;
 pub mod dispatch_permit;
 pub mod driver;
 pub mod inference_binding;
@@ -45,15 +47,17 @@ pub mod storage;
 pub mod transport;
 pub mod transport_evidence;
 pub mod turns;
-#[cfg(any(feature = "desktop-shell", test))]
+#[cfg(any(feature = "app-shell", test))]
 mod webview_security;
-#[cfg(all(windows, feature = "desktop-shell", feature = "secret-boundary-proof"))]
+#[cfg(all(windows, feature = "app-shell", feature = "secret-boundary-proof"))]
 pub use application::configure_secret_verification_webview;
-#[cfg(all(windows, feature = "desktop-shell", feature = "playable-proof"))]
+#[cfg(all(windows, feature = "app-shell", feature = "playable-proof"))]
 pub use application::configure_secret_verification_webview as configure_recording_verification_webview;
-#[cfg(feature = "desktop-shell")]
+#[cfg(all(test, feature = "app-shell"))]
+mod worktree_identity;
+#[cfg(feature = "app-shell")]
 pub use application::run;
-#[cfg(all(feature = "desktop-shell", feature = "playable-proof"))]
+#[cfg(all(feature = "app-shell", feature = "playable-proof"))]
 pub use application::{recording_verification_builder, recording_verification_context};
-#[cfg(all(feature = "desktop-shell", feature = "secret-boundary-proof"))]
+#[cfg(all(feature = "app-shell", feature = "secret-boundary-proof"))]
 pub use application::{secret_verification_builder, secret_verification_context};

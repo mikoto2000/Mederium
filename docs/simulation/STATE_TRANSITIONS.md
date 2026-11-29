@@ -94,7 +94,7 @@ AGENT 状態は当該turnと在席/記憶/予算から導出する。未参加�
 
 保留操作はAccepted→Applied/Rejected/DependencyFailed。対象別accepted/applied revisionとFIFOをDATA_MODELに従い管理し、同じtargetの失敗依存だけ止める。停止中は安全境界で適用、再起動直後はPausedでpendingを提示し自動送信しない。
 
-ライフサイクル独立の復元会計guard AccountingReviewRequiredがある場合は履歴/記憶閲覧と精算/設定を許し、start/resume/自動補充による稼働再開を拒否する。解決・再認証・必要予算の確認後にガード解除、明示再開。通常稼働のUnknown保持と、archive復元直後の開始許可は別条件。
+ライフサイクル独立の復元会計guard AccountingReviewRequiredがある場合は通常公開履歴/復旧metadata（記憶本文はDEV）と精算/設定を許し、start/resume/自動補充による稼働再開を拒否する。解決・再認証・必要予算の確認後にガード解除、明示再開。通常稼働のUnknown保持と、archive復元直後の開始許可は別条件。
 
 ## 実行環境との境界
 
@@ -108,4 +108,12 @@ AGENT 状態は当該turnと在席/記憶/予算から導出する。未参加�
 
 AccountingReviewRequiredはライフサイクル独立の永続guard。scope(app/world/account)、blocker証拠、revisionを持ち、stop/restart/補充/設定/退出/初期化では消えない。start/resumeと共通gatewayの計画/予約/送信意図commit/HTTP直前にscopeとguard revisionを検証する。途中guard追加なら未送信を止め予約解放、送信済みの結果/精算は記録する。Decision/Utterance/Summary/ConnectionTest/承認新ID復旧、無料推論も全対象。
 
-world guardはそのworldと関連口座、app金銭口座に未解決義務を復元した場合はapp guardを全世界/接続テストへ適用。帰属不明はapp scopeにする。worldを外した接続テストでもapp guardは残る。解除は根拠付き照合で全blocker解決、account/guard revision一致、必要な再認証/予算確認を満たす専用transactionだけ。無料かつ非推論と確認されたusage照会/外部画面の手動照合は許可、guard中の課金付き結果照会はMVP禁止。汎用迂回なし、履歴/記憶閲覧・exportは許可する。
+world guardはそのworldと関連口座、app金銭口座に未解決義務を復元した場合はapp guardを全世界/接続テストへ適用。帰属不明はapp scopeにする。worldを外した接続テストでもapp guardは残る。解除は根拠付き照合で全blocker解決、account/guard revision一致、必要な再認証/予算確認を満たす専用transactionだけ。無料かつ非推論と確認されたusage照会/外部画面の手動照合は許可、guard中の課金付き結果照会はMVP禁止。汎用迂回なし、通常公開履歴/復旧metadata（記憶本文はDEV）・exportは許可する。
+
+## 一時速度・default変更の提案（R17/R19）
+
+倍率0.5/1/2/4/最大を候補、interval_eff=base_interval/rate、next=max(last_start+interval_eff,last_end)。最大はlast_end直後、重複turnなし。待機中変更は同じlast_start/last_endでdeadlineを再計算し、既に過ぎたら次tickで最大1turn。実行中変更は推論を中断せず次待機へ。過去deadlineの埋め合わせなし。
+
+pause/stop/sleep/障害/予算待ちは倍率より優先。再開は既存の管理状態/明示再開規則に従い、速度変更自体はrun_intentを立てない。同sessionのpause/resumeは倍率保持、stop/restartで1倍を推奨。会計時計/補充周期/agent入力/世界内時間は不変。最大は時間当たり消費が増える旨を明示し、全guard/並列/有限予算を維持。待機skipは未採用IMP-002。
+
+default変更は管理安全境界で一括適用しturn内で混在させない。非互換agentは設定理由を保持し推論禁止、全員非予算理由で不能ならPaused。予算方式/残量の自動換算・圧縮・補充なし。

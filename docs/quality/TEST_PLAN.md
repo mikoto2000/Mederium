@@ -97,7 +97,7 @@ Phase 0の方法/合否/安全ゲートは[専用計画](../verification/PHASE_0
 | C23 | M-01 | R07 | AC22 | Budget/Memory/Connection/timeout/usage/ID sentinelをSelf/Managementへ格納、Decision/Utterance/Summary/fragment入力不在。他者/不在sentinelも維持。技術失敗から感情捏造なし |
 | C24 | M-02 | R01/R04 | AC24 | 同turn4種保留、同target新旧pending revision、無関係操作、multi-target atomic、先行失敗と依存/独立後続、commandId hash衝突、適用commit直前直後crash復旧 |
 | C25 | M-03 | R05/R11 | AC25 | 通常1組でapp/world日月同額commit、片側失敗rollback、リンク解除後差表示、予算確認前送信0、両scope並列制約、本人補充の全体解除なし |
-| C26 | M-04 | R10 | AC23 | Unknown full→Paused閲覧/記憶表示、会計guard前推論0、同/別installationの実績/hold/receipt/新account grant0、過去archive再取込/訂正競合/旧実行再送0 |
+| C26 | M-04 | R10 | AC23 | Unknown full→Paused公開閲覧/DEV記憶表示、会計guard前推論0、同/別installationの実績/hold/receipt/新account grant0、過去archive再取込/訂正競合/旧実行再送0 |
 | C27 | M-05 | R01/R10/NFR01 | AC23 | Markdown本文とmetadataの一意性、過去revision/active MEMORY/staging参照/hash件数、full編集拒否/definitions新ID再取込/単独.md preview/MEMORY取込拒否、ZIP悪性path/entry上限/秘密不在 |
 | C28 | M-06 | R05 | AC26 | 候補snapshotと予約の間にperiod切替/別ConnectionTest/価格・見積りrevision/補充を注入→Stale中断。同条件不足→InvariantViolation、disk→StorageFatal、予算事前不足候補外、全件再抽選0 |
 | C29 | M-07 | R02/R08 | AC17 | connect/headers待ち/body idle/totalをfakeで分離、180/600秒超の低速local/長文/並列、timer調整/取消/終了待ちと打切り、未確定口座hold維持/turn重複0 |
@@ -115,3 +115,18 @@ C16/18/29はT04/T07/T09、C19/22はT02/T03/T05、C20/21/28はT01/T02/T03、C23�
 | C34 | 出典/日時/検証区分/revision付き同梱profile選択で既知能力を補完し、不足だけ手動入力、古い価格と未検証を区別し過去実績不変 |
 
 Phase0はverification/phase-0の隔離テストでRed→Greenを確認し、製品の受け入れ試験と区別する。
+
+## v0.6 テストリスト（計画、未実装試験は未実施）
+
+| ケース | AC/層 | 検証対象 |
+|---|---|---|
+| C39 | AC39、T03/06/07 | 通常snapshot/history/query/subscriptionにprivate sentinelなし。O03/O04リンク・debug IPC/permission/JS import/trace writer不在。直接IPC拒否、runtime解除不能 |
+| C40 | AC40、T01/02/03 | default継承/個別、旧データcustom、複数agent影響、境界revision/実行中変更、未知/未設定/非互換、予算templateのcopy/個別/既存不変/二重作成/rollback |
+| C41 | AC41、T01/04 | resolver全判定行。usage正常/なし/部分/負値/小数/overflow/合計矛盾、cache/reasoning内数、cost報告/計算/不明、固定契約、上限なし、課金Unknown/VerifiedNoCharge、未保証推定、未知model |
+| C42 | AC41、T03/04/07 | test専用口座+app/world予算、最大費用/明示承認、intent/claim、guard/残高不足送信0、送信後timeoutでUnknown、同ID再送0/旧hold+新予約、価格/model/認証変更と観測失効、本番欠落で再評価 |
+| C43 | AC42、T01/02/09 | 待機/実行/停止/再開/スリープ/時計/予算/障害と一時倍率、最大処理中排他、deadline過去でも1回だけ、base不変、agent入力に速度なし |
+| C44 | AC43、T02/03/05 | WORLD文化/現実差/秘密/擬似命令sentinel、seed lock前後/途中参加/再参加/再起動/ZIP、STATE候補schema/旧値保全/commit、日常記憶比較 |
+| C45 | AC44、T02/03/07 | 同一決定論入力を通常/DEVで比較、trace遅延/失敗/容量/queue overflow/部分末尾/sequence gap、保存時committed一致、secret echo/header/URL不在 |
+| C46 | AC39、T06/09 | モック/製品を別判定。全導線、封筒dialogのTab/Escape/focus復帰、受付/公開、default/custom、sample/file、reason表示、長い日英名、200%/390px、high contrast/reduced motion、外部素材通信なし |
+
+今回の静的文書検査とmock interactionは`scripts/check_docs.py`と`scripts/test_wireframes.cjs`。有料API/local LLMへ送らない。将来C39〜46の製品合格をこれらのmock合格で代用しない。既存T01〜12/C01〜38と回帰を維持。C26の通常記憶表示は改訂AC39に従いDEVのみ、通常は復旧metadata。

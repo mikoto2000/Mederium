@@ -1,0 +1,55 @@
+"""Startup configuration and cross-target build-script regression tests."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+CRATE = ROOT / "crates/mederium-desktop"
+
+
+class TauriStartupTests(unittest.TestCase):
+    def test_cli_configuration_enables_binary_without_user_features(self):
+        manifest = tomllib.loads((CRATE / "Cargo.toml").read_text(encoding="utf-8"))
+        config = json.loads((CRATE / "tauri.conf.json").read_text(encoding="utf-8"))
+        enabled = set(config["build"].get("features", []))
+        pending = list(enabled)
+        while pending:
+            for feature in manifest["features"].get(pending.pop(), []):
+                if feature not in enabled:
+                    enabled.add(feature)
+                    pending.append(feature)
+        self.assertTrue(set(manifest["bin"][0]["required-features"]) <= enabled)
+        self.assertTrue({"dep:tauri", "dep:tauri-build"} <= enabled)
+        self.assertNotIn("custom-protocol", enabled)
+
+    def test_build_script_uses_target_os_for_windows_linker_arguments(self):
+        # Run the actual headless build script on this host for two Cargo targets.
+        scratch = ROOT / ".test-build"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
+            executable = Path(directory) / ("build-script.exe" if os.name == "nt" else "build-script")
+            subprocess.run(["rustc", str(CRATE / "build.rs"), "-o", str(executable)], check=True)
+            for target in ["windows", "android", "ios", "linux"]:
+                with self.subTest(target=target):
+                    env = {**os.environ, "CARGO_CFG_TARGET_OS": target, "CARGO_MANIFEST_DIR": str(CRATE)}
+                    output = subprocess.check_output([str(executable)], env=env, text=True)
+                    self.assertEqual("/MANIFEST:EMBED" in output, target == "windows")
+                    self.assertEqual("/MANIFESTINPUT:" in output, target == "windows")
+
+    def test_release_storage_policy_keeps_existing_path_without_source_checkout(self):
+        scratch = ROOT / ".test-build"
+        scratch.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
+            executable = Path(directory) / ("release-policy.exe" if os.name == "nt" else "release-policy")
+            # Compile the actual policy with release's debug_assertions disabled.
+            subprocess.run(["rustc", "--edition=2021", "--test", "-C", "debug-assertions=no",
+                            str(CRATE / "src/development_storage.rs"), "-o", str(executable)], check=True)
+            subprocess.run([str(executable)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

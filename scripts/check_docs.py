@@ -107,17 +107,31 @@ check("full" in restore_row and "guard" in restore_row, "D07 must permit guarded
 catalog = read("docs/simulation/EVENT_CATALOG.md")
 for stale in ["所属変更と同commit", "pending適用と経験追加を同commit"]:
     check(stale not in catalog, "public event commit must be separate from management application")
-check(len(screens) == len(set(screens)) == 26, "expected 26 unique wireframe IDs")
-pngs = {p.stem for p in (ROOT / "docs/ui/wireframes/screenshots").glob("*.png")}
-check(pngs == set(screens), "PNG/wireframe IDs differ")
-for screen in screens:
+# Current normal mock and separate DEV demo; preserve all historical PNGs.
+check(len(screens) == len(set(screens)) == 25, "expected 25 normal wireframe IDs including M00")
+check(not {"O03", "O04"}.intersection(screens), "private screens must not be in normal mock")
+dev_html = read("docs/ui/wireframes/developer.html")
+dev_screens = re.findall(r'<main id="([OMID]\d{2})"', dev_html)
+check(set(dev_screens) == {"O03", "O04"}, "DEV demo must preserve historical private IDs")
+legacy = {p.stem for p in (ROOT / "docs/ui/wireframes/screenshots").glob("*.png")}
+check(legacy == (set(screens) - {"M00"}) | {"O03", "O04"}, "historical PNGs changed")
+for screen in screens + dev_screens:
     check(f"| {screen} |" in screen_list, f"missing screen-list entry {screen}")
     check(f"| {screen} |" in ui, f"missing UI detail row {screen}")
 for target in re.findall(r'data-go="([OMID]\d{2})"', html):
-    check(target in screens, f"unknown wireframe navigation target {target}")
+    check(target in screens, f"unknown normal navigation target {target}")
+for n in range(14, 21):
+    check(f"| R{n:02} |" in requirements, f"missing revision requirement R{n:02}")
+for n in range(39, 47):
+    check(f"| C{n:02} |" in test_plan, f"missing revision test C{n:02}")
+for n in range(39, 45):
+    check(f"| AC{n:02} |" in acceptance, f"missing revision acceptance AC{n:02}")
+check('aria-label="話題の種を届ける"' in html, "missing accessible envelope control")
+check('<dialog' in html and 'data-theme-input' in html, "missing theme dialog")
+check('developer.html' not in html, "normal mock must not link to DEV demo")
 
 issues = read("docs/product/OPEN_ISSUES.md")
-for number in range(1, 41):
+for number in range(1, 53):
     check(f"| Q{number:02} |" in issues, f"missing Q{number:02}")
 verification = read("docs/verification/PHASE_0_PLAN.md")
 for prefix, count in [("V", 12), ("F", 6)]:
@@ -160,6 +174,6 @@ for issue in ["M-11", "M-12", "M-13", "M-14"]:
 if ERRORS:
     print("FAIL\n" + "\n".join(ERRORS))
     sys.exit(1)
-print(f"PASS: {len(files)} Markdown files; 34 requirement/acceptance pairs; "
-      "26 screens/PNGs; 40 issues; 12 probe plans/results; 6 future investigations; "
-      "23 review findings; C16-C38; links/tables/fences/copy/product boundaries.")
+print(f"PASS: {len(files)} Markdown files; existing + revised requirement/acceptance contracts; "
+      "25 normal + 2 DEV states/26 historical PNGs; Q01-Q52; 12 probe plans/results; 6 future investigations; "
+      "23 review findings; C16-C46; R14-R20/AC39-AC44; links/tables/fences/copy/product boundaries.")
