@@ -36,6 +36,43 @@ fn yes(reason: &str) -> Decision {
 }
 
 #[test]
+fn prospective_utterances_are_available_only_after_all_decisions_and_before_the_draw() {
+    let mut machine = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+    assert!(matches!(
+        machine.prospective_utterances(),
+        Err(Error::Conflict)
+    ));
+    machine
+        .record_decision("a", Ok(yes("only a knows this")), 90, true)
+        .unwrap();
+    assert!(matches!(
+        machine.prospective_utterances(),
+        Err(Error::Conflict)
+    ));
+    machine
+        .record_decision("b", Ok(yes("only b knows this")), 80, true)
+        .unwrap();
+    let candidates = machine.prospective_utterances().unwrap();
+    assert_eq!(candidates.len(), 2);
+    let a = candidates.iter().find(|c| c.agent_id == "a").unwrap();
+    assert_eq!(a.energy, 90);
+    assert_eq!(a.soul, "ALICE-PRIVATE");
+    assert_eq!(a.own_decision.as_ref().unwrap().reason, "only a knows this");
+    assert!(!format!("{a:?}").contains("BOB-PRIVATE"));
+    assert!(!format!("{a:?}").contains("only b knows this"));
+    assert_eq!(machine.prospective_utterances().unwrap().len(), 2);
+    machine.arbitrate(0).unwrap();
+    assert!(matches!(
+        machine.prospective_utterances(),
+        Err(Error::Conflict)
+    ));
+    let winner = machine.take_utterance().unwrap().unwrap();
+    assert_eq!(winner.agent_id, a.agent_id);
+    assert_eq!(winner.energy, a.energy);
+    assert_eq!(winner.own_decision, a.own_decision);
+}
+
+#[test]
 fn shared_limits_are_rechecked_before_lottery_without_repeating_decisions_or_rerolling() {
     let mut machine = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
     machine

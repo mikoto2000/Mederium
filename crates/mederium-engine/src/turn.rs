@@ -228,6 +228,24 @@ impl TurnMachine {
     pub fn total_weight(&self) -> Result<u64, Error> {
         turn::total_weight(&self.candidates()?)
     }
+    /// Native preparation may count each viable immutable input before drawing.
+    /// This does not choose a winner, consume randomness or publish anything.
+    pub fn prospective_utterances(&self) -> Result<Vec<AgentContext>, Error> {
+        if self.stage != Stage::Evaluating {
+            return Err(Error::Conflict);
+        }
+        let mut contexts = Vec::new();
+        for candidate in self.candidates()? {
+            if turn::candidate_weight(&candidate)? == 0 {
+                continue;
+            }
+            let evaluation = &self.evaluations[&candidate.agent_id];
+            let mut context = self.context(&candidate.agent_id, evaluation.decision.clone())?;
+            context.energy = evaluation.energy;
+            contexts.push(context);
+        }
+        Ok(contexts)
+    }
     pub fn arbitrate(&mut self, draw: u64) -> Result<(), Error> {
         if self.stage != Stage::Evaluating {
             return Err(Error::Conflict);
