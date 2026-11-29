@@ -25,6 +25,12 @@ fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 struct FixedRandom;
+struct Fixture {
+    world: String,
+    profile: String,
+    connection: String,
+    theme: bool,
+}
 impl RandomSource for FixedRandom {
     fn next_u64(&mut self) -> Result<u64, Error> {
         Ok(u64::MAX - u64::MAX % 100)
@@ -47,6 +53,16 @@ fn fixed_random_supports_participation_and_every_three_resident_weight_bound() {
 #[tokio::test]
 #[ignore = "Explicit Windows route/notifications and localhost fictional NoCharge campaign; no real LLM"]
 async fn zero_money_three_resident_campaign_finishes_two_turns_with_nine_finite_requests() {
+    local_campaign_case(false).await;
+}
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "Explicit Windows/localhost theme case, two request budget; no real LLM"]
+async fn theme_with_one_funded_resident_uses_only_decision_and_utterance() {
+    local_campaign_case(true).await;
+}
+#[cfg(all(test, windows))]
+async fn local_campaign_case(theme: bool) {
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
@@ -54,7 +70,7 @@ async fn zero_money_three_resident_campaign_finishes_two_turns_with_nine_finite_
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
-        for index in 0..9 {
+        for index in 0..if theme { 2 } else { 9 } {
             let (mut stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
                 .await
                 .unwrap()
@@ -83,9 +99,9 @@ async fn zero_money_three_resident_campaign_finishes_two_turns_with_nine_finite_
                     }
                 }
             }
-            let text = if index == 0 {
+            let text = if !theme && index == 0 {
                 "架空の青い鳥です。"
-            } else if index == 4 || index == 8 {
+            } else if (theme && index == 1) || (!theme && (index == 4 || index == 8)) {
                 "木陰から青い鳥が見えるね。"
             } else {
                 r#"{"wantsToSpeak":true,"speakingDesire":100,"reason":"架空の庭で話したい"}"#
@@ -112,9 +128,15 @@ async fn zero_money_three_resident_campaign_finishes_two_turns_with_nine_finite_
     let clock = SystemClock::default();
     let now = clock.accounting_utc_seconds().unwrap() * 1000;
     let store = SqliteStore::memory().await.unwrap();
-    let (world, profile, connection) = configure(&store, now, now + 30_000, 9, &endpoint)
-        .await
-        .unwrap();
+    let fixture = configure(
+        &store,
+        now,
+        now + 30_000,
+        if theme { 2 } else { 9 },
+        &endpoint,
+    )
+    .await
+    .unwrap();
     let directory = std::env::temp_dir().join(format!("mederium-playable-local-{}", id()));
     std::fs::create_dir(&directory).unwrap();
     let lock = DatastoreLock::acquire(&directory).unwrap();
@@ -126,25 +148,26 @@ async fn zero_money_three_resident_campaign_finishes_two_turns_with_nine_finite_
     execute(
         &driver,
         &directory,
-        &world,
-        &profile,
-        &connection,
+        &fixture,
         Instant::now(),
         Duration::from_secs(25),
     )
     .await
     .unwrap();
     let snapshot = driver.snapshot().await.unwrap();
-    assert_eq!(snapshot.turn_number, 2);
+    assert_eq!(snapshot.turn_number, if theme { 1 } else { 2 });
     assert_eq!(
         snapshot
             .timeline
             .iter()
             .filter(|v| v.kind == "UtterancePublished")
             .count(),
-        2
+        if theme { 1 } else { 2 }
     );
-    assert_eq!(snapshot.accounting_executions.len(), 9);
+    assert_eq!(
+        snapshot.accounting_executions.len(),
+        if theme { 2 } else { 9 }
+    );
     assert!(snapshot
         .accounting_executions
         .iter()
@@ -161,12 +184,18 @@ fn main() {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if !(args.len() == 2 || args.len() == 3)
-        || !matches!(args[0].as_str(), "--authorized-campaign" | "--prepare-only")
+        || !matches!(
+            args[0].as_str(),
+            "--authorized-campaign" | "--prepare-only" | "--authorized-theme-case"
+        )
     {
         return Err("Explicit authorization and new absolute directory required".into());
     }
     let dir = PathBuf::from(&args[1]);
     let prepare_only = args[0] == "--prepare-only";
+    if args[0] == "--authorized-theme-case" && args.len() != 3 {
+        return Err("Theme case requires the original absolute deadline".into());
+    }
     let started = Instant::now();
     let now_ms = SystemClock::default()
         .accounting_utc_seconds()
@@ -183,7 +212,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|n| *n > 0 && *n <= 1_800_000)
         .ok_or("Deadline must be within the next 30 minutes")?;
     let deadline = Duration::from_millis(u64::try_from(remaining_ms)?);
-    let maximum_requests = if args.len() == 3 { 9 } else { 10 };
+    let maximum_requests = if args[0] == "--authorized-theme-case" {
+        2
+    } else if args.len() == 3 {
+        9
+    } else {
+        10
+    };
     if !dir.is_absolute() || dir.exists() {
         return Err("Directory must be new and absolute".into());
     }
@@ -194,7 +229,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             &serde_json::json!({"prepareOnly":prepare_only,"endpoint":ENDPOINT,"model":MODEL,"authentication":"none","maximumRequests":maximum_requests,"maximumOutputTokens":1024,"deadlineUtcMs":cutoff_ms,"deadlineSeconds":deadline.as_secs(),"serial":true,"automaticRetry":false,"fictionalOnly":true,"externalPaidForwarding":false}),
         )?,
     )?;
-    let (driver, world, profile, connection) = tauri::async_runtime::block_on(async {
+    let (driver, fixture) = tauri::async_runtime::block_on(async {
         let lock = DatastoreLock::acquire(&dir).map_err(|_| "Datastore lock failed")?;
         let clock = SystemClock::default();
         let now = clock
@@ -205,16 +240,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let store = SqliteStore::open(&dir.join("campaign.db"))
             .await
             .map_err(|_| "Storage unavailable")?;
-        let (world, profile, connection) =
-            configure(&store, now, cutoff_ms, maximum_requests, ENDPOINT)
-                .await
-                .map_err(|_| "Fixture configuration failed")?;
+        let fixture = configure(&store, now, cutoff_ms, maximum_requests, ENDPOINT)
+            .await
+            .map_err(|_| "Fixture configuration failed")?;
         let driver = Arc::new(
             Driver::with_datastore_lock(store, Box::new(clock), Box::new(FixedRandom), lock)
                 .await
                 .map_err(|_| "Driver unavailable")?,
         );
-        Ok::<_, Box<dyn std::error::Error>>((driver, world, profile, connection))
+        Ok::<_, Box<dyn std::error::Error>>((driver, fixture))
     })?;
     if prepare_only {
         let snapshot = tauri::async_runtime::block_on(driver.snapshot())
@@ -248,16 +282,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let handle = app.handle().clone();
             let directory = setup_dir.clone();
             tauri::async_runtime::spawn(async move {
-                let result = execute(
-                    &driver,
-                    &directory,
-                    &world,
-                    &profile,
-                    &connection,
-                    started,
-                    deadline,
-                )
-                .await;
+                let result = execute(&driver, &directory, &fixture, started, deadline).await;
                 handle.exit(if result.is_ok() { 0 } else { 1 });
             });
             Ok(())
@@ -273,16 +298,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 async fn execute(
     driver: &Arc<Driver>,
     dir: &std::path::Path,
-    world: &str,
-    profile: &str,
-    connection: &str,
+    fixture: &Fixture,
     started: Instant,
     deadline: Duration,
 ) -> Result<(), Error> {
     let background = tauri::async_runtime::spawn(driver.clone().run_background());
     let result = tokio::time::timeout(
         deadline.saturating_sub(started.elapsed()),
-        campaign(driver, dir, world, profile, connection, started, deadline),
+        campaign(driver, dir, fixture, started, deadline),
     )
     .await;
     driver.request_shutdown();
@@ -312,7 +335,7 @@ async fn configure(
     cutoff_ms: i64,
     maximum_requests: u32,
     endpoint: &str,
-) -> Result<(String, String, String), Error> {
+) -> Result<Fixture, Error> {
     store.load_samples().await?;
     let catalog = store.catalog().await?;
     if catalog.agents.len() != 3 {
@@ -416,13 +439,22 @@ async fn configure(
         ][n]
             .into();
         agent.model_profile_id = Some(profile.clone());
+        if maximum_requests == 2 && n == 0 {
+            agent.markdown="庭の小さな発見を、そばにいる住人へ声に出して伝えるのが好き。青い鳥の動きに興味津々。自分の言葉で短い日本語を話す。".into();
+        }
         store.save_agent_dto(agent.clone()).await?;
         store
             .accept_management(
                 &id(),
                 Change::ActivityBudget(activity(
                     agent.id.clone(),
-                    if maximum_requests == 9 && n == 2 {
+                    if maximum_requests == 2 {
+                        if n == 0 {
+                            "2"
+                        } else {
+                            "0"
+                        }
+                    } else if maximum_requests == 9 && n == 2 {
                         "2"
                     } else {
                         "3"
@@ -437,12 +469,20 @@ async fn configure(
     store
         .accept_management(
             &id(),
-            Change::ConnectionTestBudget(activity(world_id.clone(), "1")),
+            Change::ConnectionTestBudget(activity(
+                world_id.clone(),
+                if maximum_requests == 2 { "0" } else { "1" },
+            )),
             0,
             0,
         )
         .await?;
-    Ok((world_id, profile, connection))
+    Ok(Fixture {
+        world: world_id,
+        profile,
+        connection,
+        theme: maximum_requests == 2,
+    })
 }
 fn activity(owner: String, capacity: &str) -> ActivityBudgetDto {
     ActivityBudgetDto {
@@ -459,13 +499,13 @@ fn activity(owner: String, capacity: &str) -> ActivityBudgetDto {
 async fn campaign(
     driver: &Arc<Driver>,
     dir: &std::path::Path,
-    world: &str,
-    profile: &str,
-    connection: &str,
+    fixture: &Fixture,
     started: Instant,
     deadline: Duration,
 ) -> Result<(), Error> {
-    let review = driver.review_connection_route(connection, 1, None).await?;
+    let review = driver
+        .review_connection_route(&fixture.connection, 1, None)
+        .await?;
     std::fs::write(
         dir.join("route-review.json"),
         serde_json::to_vec_pretty(&review).map_err(|_| Error::Storage)?,
@@ -474,27 +514,43 @@ async fn campaign(
     driver
         .approve_connection_route(&id(), &review.review_id, PlaintextConsent::BodyOnly)
         .await?;
-    let test = driver.review_connection_test(world, profile).await?;
-    std::fs::write(
-        dir.join("connection-test-review.json"),
-        serde_json::to_vec_pretty(&test).map_err(|_| Error::Storage)?,
-    )
-    .map_err(|_| Error::Storage)?;
-    let receipt = driver
-        .approve_connection_test(&id(), &test.review_id)
-        .await?;
-    std::fs::write(
-        dir.join("connection-test-receipt.json"),
-        serde_json::to_vec_pretty(&receipt).map_err(|_| Error::Storage)?,
-    )
-    .map_err(|_| Error::Storage)?;
-    if receipt.code.is_some() {
-        return Err(Error::GateClosed);
+    if !fixture.theme {
+        let test = driver
+            .review_connection_test(&fixture.world, &fixture.profile)
+            .await?;
+        std::fs::write(
+            dir.join("connection-test-review.json"),
+            serde_json::to_vec_pretty(&test).map_err(|_| Error::Storage)?,
+        )
+        .map_err(|_| Error::Storage)?;
+        let receipt = driver
+            .approve_connection_test(&id(), &test.review_id)
+            .await?;
+        std::fs::write(
+            dir.join("connection-test-receipt.json"),
+            serde_json::to_vec_pretty(&receipt).map_err(|_| Error::Storage)?,
+        )
+        .map_err(|_| Error::Storage)?;
+        if receipt.code.is_some() {
+            return Err(Error::GateClosed);
+        }
+    }
+    if fixture.theme {
+        driver
+            .accept_change(
+                &id(),
+                Change::Theme {
+                    text: "青い鳥が木陰のベンチに近づき、小さな花びらをくわえている。".into(),
+                },
+                0,
+                0,
+            )
+            .await?;
     }
     driver
         .set_inference_mode(&id(), 0, InferenceMode::Native)
         .await?;
-    for _ in 0..2 {
+    for _ in 0..if fixture.theme { 1 } else { 2 } {
         if started.elapsed() >= deadline {
             return Err(Error::GateClosed);
         }
