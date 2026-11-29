@@ -1,3 +1,4 @@
+import { activityBudgetInput } from "./activityBudgetInput.js";
 import { SetupAnchor } from "./SetupFocus.js";
 import { ActionDialog } from "./ActionDialog.js";
 import { useState } from "react";
@@ -61,7 +62,6 @@ function ActivityEditor({
   initialCapacity?: string;
   requestsOnly?: boolean;
 }) {
-  const [newId] = useState(() => crypto.randomUUID());
   return (
     <SetupAnchor
       code={[
@@ -79,20 +79,18 @@ function ActivityEditor({
             onSubmit={(e) =>
               submit(e, (d) => {
                 if (!timezone) return;
-                const fresh =
-                  !value ||
-                  value.unit !== text(d, "unit") ||
-                  value.refill !== text(d, "refill");
-                onSave({
-                  id: agent.id,
-                  accountId: fresh ? newId : value!.accountId,
-                  unit: text(d, "unit"),
-                  refill: text(d, "refill"),
-                  capacity: text(d, "capacity"),
-                  timezone,
-                  newAccount: fresh,
-                  revision: value?.revision ?? 0,
-                });
+                onSave(
+                  activityBudgetInput(
+                    agent.id,
+                    value,
+                    {
+                      unit: text(d, "unit"),
+                      refill: text(d, "refill"),
+                      capacity: text(d, "capacity"),
+                    },
+                    timezone,
+                  ),
+                );
               })
             }
           >
@@ -436,7 +434,7 @@ export function BudgetPanel({
         );
         return (
           <ActivityEditor
-            key={`${agent.id}:${value?.revision ?? 0}`}
+            key={`${agent.id}:${value?.accountId ?? "new"}:${value?.revision ?? 0}`}
             agent={agent}
             value={value}
             timezone={
@@ -450,7 +448,7 @@ export function BudgetPanel({
       })}
       {onConnectionTest && (
         <ActivityEditor
-          key={`connection-test:${worldId}:${(editingConnectionTests ?? overview.connectionTests)?.find((v) => v.id === worldId)?.revision ?? 0}`}
+          key={`connection-test:${worldId}:${(editingConnectionTests ?? overview.connectionTests)?.find((v) => v.id === worldId)?.accountId ?? "new"}:${(editingConnectionTests ?? overview.connectionTests)?.find((v) => v.id === worldId)?.revision ?? 0}`}
           agent={{ id: worldId, name: "接続確認" }}
           value={(editingConnectionTests ?? overview.connectionTests)?.find(
             (v) => v.id === worldId,

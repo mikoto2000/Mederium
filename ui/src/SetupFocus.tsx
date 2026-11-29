@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { Dispatch, SetStateAction, ReactNode } from "react";
 import type { PlaySetupIssue } from "./application.js";
 export const SetupFocusContext = createContext<PlaySetupIssue | null>(null);
 export const SetupFocusUpdateContext = createContext<
-  (issue: PlaySetupIssue | null) => void
+  Dispatch<SetStateAction<PlaySetupIssue | null>>
 >(() => {});
 export function SetupFocusProvider({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<PlaySetupIssue | null>(null);
@@ -60,4 +60,19 @@ export function SetupAnchor({
       {children}
     </div>
   );
+}
+
+export function retainSetupFocus(
+  selected: PlaySetupIssue | null,
+  issues: PlaySetupIssue[],
+) {
+  return selected &&
+    issues.some(
+      (issue) =>
+        issue.code === selected.code &&
+        issue.target === selected.target &&
+        (issue.targetId ?? null) === (selected.targetId ?? null),
+    )
+    ? selected
+    : null;
 }

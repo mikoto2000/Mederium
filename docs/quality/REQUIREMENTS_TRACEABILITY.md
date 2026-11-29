@@ -105,3 +105,5 @@ AC44の全JSONL/trace・3OS・実LLM品質をこの限定実装の合格へ含�
 R08/R16/NFR02・AC46の無効開始案内: `disabled_player_control_explains_the_canonical_gate_without_dispatch` と `ui/tests/simulation.test.mjs` が同一snapshotの理由、操作領域内の案内・設定導線・待機/会計確認・準備完了時の非表示を検証する。[開始案内検証](../verification/start-guidance/RUN_RESULTS.md)。
 
 R08/R16/NFR02・AC46: native PlaySetupIssueの対象ID、SetupFocus/PlaySetupPanelのモデル別移動/強調、nativeと共有する予算scope診断。R08/AC26: budget_clockとbudget_calendar_storageの同一期間再起動・旧保留・rollback・異常保持。[項目別案内の記録](../verification/setup-destinations/RUN_RESULTS.md)。
+
+R08/R16/NFR02・AC46: `ui/tests/budget-editor-save.test.mjs`で同一revisionの繰返し方式変更・容量編集の口座保持・問題解消時の強調解除/別住人の識別を検証する。[保存修正](../verification/budget-editor-save/RUN_RESULTS.md)。
