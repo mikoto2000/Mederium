@@ -648,3 +648,7 @@ Nativeターンの「不変本文の準備」と「予約して送信」を分�
 抽選前候補cacheをdriverへ接続した。全判断の後、actor mutexを保持せず各候補の不変本文を準備し、同じNativeFlightと元気を保持する。全候補の準備後に最新予算を再計画して一度だけ抽選し、当選者のcacheだけを消費する。計数済みの候補には追加の計数枠を要求せず、失効/世代変更/期間変更で再計数や再抽選をしない。準備失敗/失効でもturnを未完了のまま残さず中断commitへ進める。既にある電源/時計/ネットワーク/手動pauseの理由を準備失敗で上書きしない。
 
 app-shell/custom-protocol checkと明示Windows localhost3 tests（通常ターン4ケース、3人格/情報境界、接続確認一度だけ/metadata replay）が成功した。Clippyのネスト警告を解消した。公開の計数経路は同意UIと全経路検証が揃うまでdriver側で明示的に拒否しており、この段階で実APIを起動しない。次に計数のTLS全経路・接続確認quote/承認/復旧・画面へつなぐ。
+
+### 計数と生成のローカルTLS統合
+
+R03/R08/ACのnative計数境界を、外部LLMを使わず検証した。公式hostnameを127.0.0.1:443へ固定した注入resolverと、test専用rootを使う2要求のPython TLS fixtureで、同じmodel/input/truncationを計数・生成へ送り、計数37と生成usage37/3を別精算する。有限回数枠は2、生成料金だけ3 nanoUSD、残Held/Unknownは0。試験追加時の未定義root注入/helperのRed後、明示ignored試験1件、従来TLS検証1件、全target Clippyと通常app-shell/custom-protocol checkが合格した。OS trust/製品root設定/実API呼出し/新依存は追加していない。これはプロトコルfixtureの結果で、提供元実機試験・全Phase 3完了とは区別する。

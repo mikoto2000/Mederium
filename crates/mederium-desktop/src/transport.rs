@@ -166,6 +166,17 @@ pub struct PinnedTransport {
     model_endpoint: ModelEndpoint,
 }
 impl PinnedTransport {
+    #[cfg(test)]
+    pub(crate) fn with_test_root(
+        mut self,
+        root: reqwest::Certificate,
+    ) -> Result<Self, TransportFailure> {
+        self.client = Self::client_builder(&self.endpoint, &self.route, self.limits)?
+            .tls_certs_merge([root])
+            .build()
+            .map_err(|_| TransportFailure::InvalidConfiguration)?;
+        Ok(self)
+    }
     pub fn new(
         approval: &RouteApproval,
         route: &RouteSnapshot,
@@ -458,7 +469,7 @@ fn normalized_peer(address: SocketAddr) -> SocketAddr {
 
 #[cfg(all(test, windows))]
 #[path = "../tests/support/tls_contract.rs"]
-mod tls_contract;
+pub(crate) mod tls_contract;
 
 #[cfg(test)]
 struct CurrentPermit;

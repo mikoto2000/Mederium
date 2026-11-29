@@ -13,6 +13,8 @@ pub mod budget_periods;
 pub mod budget_timezone;
 pub mod catalog;
 pub mod connection_holds;
+#[cfg(all(test, windows))]
+mod counted_tls_tests;
 pub mod credential_commands;
 #[cfg(any(feature = "app-shell", test))]
 mod credential_input;

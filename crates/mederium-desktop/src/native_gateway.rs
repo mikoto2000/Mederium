@@ -36,6 +36,8 @@ pub struct NativeGateway<'a, R, N, C> {
     network: &'a N,
     now_ms: &'a C,
     limits: TransportLimits,
+    #[cfg(test)]
+    pub(crate) test_root: Option<reqwest::Certificate>,
 }
 impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
     NativeGateway<'a, R, N, C>
@@ -53,6 +55,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             network,
             now_ms,
             limits,
+            #[cfg(test)]
+            test_root: None,
         }
     }
     pub async fn prepare(
@@ -98,7 +102,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         &self,
         prepared: &PreparedInference,
     ) -> Result<PinnedTransport, GatewayFailure> {
-        match prepared.connection().auth_mode.as_str() {
+        let result = match prepared.connection().auth_mode.as_str() {
             "none" => PinnedTransport::new_at_endpoint(
                 prepared.approval(),
                 prepared.route(),
@@ -119,8 +123,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
                 .await
             }
             _ => return Err(Error::GateClosed.into()),
+        };
+        let transport = result.map_err(GatewayFailure::Transport)?;
+        #[cfg(test)]
+        if let Some(root) = &self.test_root {
+            return transport
+                .with_test_root(root.clone())
+                .map_err(GatewayFailure::Transport);
         }
-        .map_err(GatewayFailure::Transport)
+        Ok(transport)
     }
     pub async fn execute<P: DispatchPermit>(
         &self,

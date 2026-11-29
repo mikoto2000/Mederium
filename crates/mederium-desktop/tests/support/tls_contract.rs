@@ -8,11 +8,18 @@ use std::{
 };
 use tokio::net::TcpListener;
 
-struct Certificates {
-    directory: PathBuf,
+pub(crate) struct Certificates {
+    pub(crate) directory: PathBuf,
 }
 impl Certificates {
     fn create() -> Self {
+        Self::create_for_host("does-not-resolve.invalid")
+    }
+    pub(crate) fn create_for_host(host: &str) -> Self {
+        assert!(matches!(
+            host,
+            "api.openai.com" | "does-not-resolve.invalid"
+        ));
         let directory = std::env::temp_dir().join(format!("mederium-tls-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
         let fixture = Self { directory };
@@ -46,9 +53,9 @@ impl Certificates {
             "-out",
             "server.csr",
             "-subj",
-            "/CN=does-not-resolve.invalid",
+            &format!("/CN={host}"),
         ]);
-        std::fs::write(fixture.directory.join("extensions.txt"),"subjectAltName=DNS:does-not-resolve.invalid\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n").unwrap();
+        std::fs::write(fixture.directory.join("extensions.txt"),format!("subjectAltName=DNS:{host}\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n")).unwrap();
         fixture.openssl(&[
             "x509",
             "-req",
@@ -80,7 +87,7 @@ impl Certificates {
             "test certificate generation failed"
         );
     }
-    fn root(&self) -> reqwest::Certificate {
+    pub(crate) fn root(&self) -> reqwest::Certificate {
         reqwest::Certificate::from_pem(&std::fs::read(self.directory.join("ca.pem")).unwrap())
             .unwrap()
     }
