@@ -59,3 +59,23 @@ test("only the requested model setting is highlighted", () => {
   assert.equal((html.match(/ここを確認してください/g) ?? []).length, 1);
   assert.match(html, /setup-attention[\s\S]*second/);
 });
+
+test("insufficient input room guides the user to the model output setting", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(PlaySetupPanel, {
+      enabled: true,
+      onNavigate: () => {},
+      issues: [
+        {
+          code: "ModelInputCapacityUnavailable",
+          target: "connections",
+          targetId: "profile",
+          agentName: "Alice",
+        },
+      ],
+    }),
+  );
+  assert.match(html, /会話の入力が入りません/);
+  assert.match(html, /モデルの最大出力を変更/);
+  assert.doesNotMatch(html, /予算を設定/);
+});

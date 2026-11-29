@@ -22,6 +22,22 @@ fn issue(code: &str, target: &'static str, name: Option<&str>) -> PlaySetupIssue
         target_id: None,
     }
 }
+fn model_capacity_issue(
+    contract: &crate::model_contract::ValidatedModelContract,
+    name: &str,
+) -> Result<Option<PlaySetupIssue>, Error> {
+    if contract.requires_input_count() {
+        return Ok(None);
+    }
+    match contract.input_with_output(0, contract.profile().max_output) {
+        Ok(_) => Ok(None),
+        Err(Error::InvalidInput) => Ok(Some(
+            issue("ModelInputCapacityUnavailable", "connections", Some(name))
+                .at(&contract.profile().id),
+        )),
+        Err(error) => Err(error),
+    }
+}
 impl Driver {
     pub(super) async fn play_setup(
         &self,
@@ -103,8 +119,8 @@ impl Driver {
                 );
                 continue;
             }
-            match store.load_validated_model_contract(profile_id, now).await {
-                Ok(_) => {}
+            let contract = match store.load_validated_model_contract(profile_id, now).await {
+                Ok(contract) => contract,
                 Err(error)
                     if matches!(
                         error,
@@ -120,6 +136,10 @@ impl Driver {
                     );
                     continue;
                 }
+            };
+            if let Some(problem) = model_capacity_issue(&contract.contract, &agent.name)? {
+                issues.push(problem);
+                continue;
             }
             if !budgets
                 .activities
@@ -326,6 +346,45 @@ mod tests {
         assert_eq!(issues[0].code, "AppMonthlyBudgetUnavailable");
         assert_eq!(issues[0].target, "budget");
         assert!(issues[0].target_id.is_none());
+        assert!(store.accounting_executions().await.unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+    use crate::model_contract::ValidatedModelContract;
+    #[tokio::test]
+    async fn output_leaving_no_input_room_targets_the_model_not_the_budget() {
+        let (store, _, _, _) = crate::inference_binding::exact_fixture().await;
+        let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+        let mut spec = store
+            .model_contract_setting(&profile.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .spec;
+        spec.adapter = "CompatibleChatCompletions".into();
+        spec.output_parameter = "max_tokens".into();
+        spec.estimation.policy = "UnverifiedUtf8Bytes".into();
+        spec.estimation.bytes_per_token = 4;
+        spec.estimation.fixed_overhead_tokens = 128;
+        spec.estimation.safety_margin_tokens = 256;
+        profile.context_limit = u32::MAX;
+        profile.max_output = u32::MAX - 1;
+        let contract = ValidatedModelContract::new(&profile, &spec, 100).unwrap();
+        let problem = model_capacity_issue(&contract, "Alice").unwrap().unwrap();
+        assert_eq!(problem.code, "ModelInputCapacityUnavailable");
+        assert_eq!(problem.target, "connections");
+        assert_eq!(problem.target_id.as_deref(), Some(profile.id.as_str()));
+        assert!(matches!(
+            contract.estimate(0, profile.max_output),
+            Err(Error::InvalidInput)
+        ));
+        profile.max_output = 1024;
+        let contract = ValidatedModelContract::new(&profile, &spec, 100).unwrap();
+        assert!(model_capacity_issue(&contract, "Alice").unwrap().is_none());
+        assert!(contract.estimate(0, profile.max_output).is_ok());
         assert!(store.accounting_executions().await.unwrap().is_empty());
     }
 }

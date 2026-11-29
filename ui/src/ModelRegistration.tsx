@@ -2,10 +2,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Connection, Profile, DiscoveredModel } from "./application.js";
 const MAX = 4294967295;
 // A generation preference, never a claim about the model's capability.
-export function recommendedModelOutput(capability: {
-  maxOutput?: number | null;
-  contextLimit?: number | null;
-} = {}) {
+export function recommendedModelOutput(
+  capability: {
+    maxOutput?: number | null;
+    contextLimit?: number | null;
+  } = {},
+) {
   const limits = [1024];
   if (Number.isInteger(capability.maxOutput) && capability.maxOutput! > 0)
     limits.push(capability.maxOutput!);
@@ -279,14 +281,24 @@ export function ModelRegistration({
                 aria-describedby={`${helpId} ${helpId}-output`}
               />
             </label>
-            <button type="button" onClick={() => {
-              setOutput(recommendedModelOutput({
-                maxOutput: selected?.maxOutput,
-                contextLimit: Number(context),
-              }).toString());
-              setProblem(null);
-            }}>推奨値を使う</button>
-            <p className="hint">1回の生成は1,024 tokenを推奨します。取得できたモデルの上限が小さい場合は、その範囲に収めます。</p>
+            <button
+              type="button"
+              onClick={() => {
+                setOutput(
+                  recommendedModelOutput({
+                    maxOutput: selected?.maxOutput,
+                    contextLimit: Number(context),
+                  }).toString(),
+                );
+                setProblem(null);
+              }}
+            >
+              推奨値を使う
+            </button>
+            <p className="hint">
+              1回の生成は1,024
+              tokenを推奨します。取得できたモデルの上限が小さい場合は、その範囲に収めます。
+            </p>
             {fieldError("output")}
           </div>
         </div>

@@ -254,6 +254,29 @@ impl ValidatedModelContract {
         serialized_request_bytes: usize,
         max_output: u32,
     ) -> Result<InferenceEstimate, Error> {
+        let input = self.input_with_output(serialized_request_bytes, max_output)?;
+        let max_output = i64::from(max_output);
+        let billing = match self.pricing {
+            Pricing::VerifiedNoCharge => BillingClass::VerifiedNoCharge,
+            _ => BillingClass::Paid,
+        };
+        let max_money_nano_usd = self.pricing.reservation_bound(input, max_output, false)?;
+        Ok(InferenceEstimate {
+            input_tokens: input,
+            max_output_tokens: max_output,
+            context_limit: i64::from(self.profile.context_limit),
+            token_bound_guaranteed: false,
+            billing,
+            max_money_nano_usd,
+        })
+    }
+    /// Capacity validation shared by readiness guidance and estimation. This
+    /// supplies no pricing proof and never authorizes an exact-count request.
+    pub(crate) fn input_with_output(
+        &self,
+        serialized_request_bytes: usize,
+        max_output: u32,
+    ) -> Result<i64, Error> {
         // Registering the protocol is never enough to create a reservation.
         // Until native count/proof composition supplies exact evidence, close.
         if self.requires_input_count() {
@@ -272,19 +295,7 @@ impl ValidatedModelContract {
         {
             return Err(Error::InvalidInput);
         }
-        let billing = match self.pricing {
-            Pricing::VerifiedNoCharge => BillingClass::VerifiedNoCharge,
-            _ => BillingClass::Paid,
-        };
-        let max_money_nano_usd = self.pricing.reservation_bound(input, max_output, false)?;
-        Ok(InferenceEstimate {
-            input_tokens: input,
-            max_output_tokens: max_output,
-            context_limit: i64::from(self.profile.context_limit),
-            token_bound_guaranteed: false,
-            billing,
-            max_money_nano_usd,
-        })
+        Ok(input)
     }
     /// Heuristic size for refinement, including inputs exceeding context. It
     /// grants no reservation and is unavailable to exact/strict token policy.

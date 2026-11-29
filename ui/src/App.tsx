@@ -687,7 +687,13 @@ function AppContent({
                           }
                         </p>
                         <div className="dialog-actions">
-                          <SetupAnchor code="ConnectionMissing" id={profile.id}>
+                          <SetupAnchor
+                            code={[
+                              "ConnectionMissing",
+                              "ModelInputCapacityUnavailable",
+                            ]}
+                            id={profile.id}
+                          >
                             <ActionDialog
                               title={`${profile.modelId}の設定`}
                               buttonLabel="モデル設定を変更"
