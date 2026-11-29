@@ -59,14 +59,19 @@ pub(super) struct NativePrepared {
     prepared: crate::inference_binding::PreparedInference,
     #[cfg(windows)]
     flight: NativeFlight,
+    #[cfg(windows)]
+    energy: u8,
 }
 pub(super) enum RunBackend<'a, G> {
     Mock(&'a mut G),
-    Native,
+    Native {
+        candidates: std::collections::BTreeMap<String, NativePrepared>,
+        candidate_inputs_ready: bool,
+    },
 }
 impl<G: LlmGateway> RunBackend<'_, G> {
     pub(super) fn is_native(&self) -> bool {
-        matches!(self, Self::Native)
+        matches!(self, Self::Native { .. })
     }
     pub(super) async fn execute(
         &mut self,
@@ -76,9 +81,21 @@ impl<G: LlmGateway> RunBackend<'_, G> {
         purpose: Purpose,
     ) -> Result<String, Error> {
         match self {
-            Self::Native => {
+            Self::Native {
+                candidates,
+                candidate_inputs_ready,
+            } => {
+                let cached = if matches!(&purpose, Purpose::Utterance) && *candidate_inputs_ready {
+                    Some(
+                        candidates
+                            .remove(&context.agent_id)
+                            .ok_or(Error::StaleBudgetSnapshot)?,
+                    )
+                } else {
+                    None
+                };
                 driver
-                    .execute_native_turn_request(turn, context, purpose, None)
+                    .execute_native_turn_request(turn, context, purpose, cached)
                     .await
             }
             Self::Mock(gateway) => {
@@ -116,6 +133,50 @@ impl<G: LlmGateway> RunBackend<'_, G> {
             }
         }
     }
+    pub(super) async fn prepare_candidates(
+        &mut self,
+        driver: &Arc<Driver>,
+        turn: &str,
+        machine: &mut TurnMachine,
+    ) -> Result<(), Error> {
+        let Self::Native {
+            candidates,
+            candidate_inputs_ready,
+        } = self
+        else {
+            return Ok(());
+        };
+        for mut context in machine.prospective_utterances()? {
+            if !driver.stage(turn, &context.agent_id, "準備中").await? {
+                return Err(Error::GateClosed);
+            }
+            let budget = {
+                let state = driver.state.lock().await;
+                driver
+                    .budget_for_agent(&state.store, &context.agent_id)
+                    .await?
+            };
+            context.energy = budget.energy;
+            if !budget.ready || budget.energy == 0 {
+                machine.refresh_candidate_budget(&context.agent_id, budget.energy, false)?;
+                continue;
+            }
+            match driver
+                .prepare_native_turn_request(turn, &context, Purpose::Utterance)
+                .await
+            {
+                Ok(prepared) => {
+                    candidates.insert(context.agent_id.clone(), prepared);
+                }
+                Err(Error::BudgetInsufficient | Error::InvalidInput) => {
+                    machine.refresh_candidate_budget(&context.agent_id, budget.energy, false)?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        *candidate_inputs_ready = true;
+        Ok(())
+    }
     pub(super) async fn preflight(
         &self,
         store: &SqliteStore,
@@ -141,7 +202,7 @@ impl<G: LlmGateway> RunBackend<'_, G> {
         Ok(())
     }
     pub(super) async fn can_speak(
-        &self,
+        &mut self,
         store: &SqliteStore,
         turn: &str,
         context: &AgentContext,
@@ -155,6 +216,34 @@ impl<G: LlmGateway> RunBackend<'_, G> {
         let Ok(decision) = decision else {
             return Ok(false);
         };
+        if let Self::Native {
+            candidates,
+            candidate_inputs_ready: true,
+        } = self
+        {
+            let Some(prepared) = candidates.get_mut(&context.agent_id) else {
+                return Ok(false);
+            };
+            #[cfg(windows)]
+            {
+                if prepared.energy != energy || !prepared.flight.is_current() {
+                    return Err(Error::StaleBudgetSnapshot);
+                }
+                return match store
+                    .refresh_prepared_inference(&mut prepared.prepared, now)
+                    .await
+                {
+                    Ok(()) => Ok(true),
+                    Err(Error::BudgetInsufficient) => Ok(false),
+                    Err(error) => Err(error),
+                };
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = prepared;
+                return Err(Error::GateClosed);
+            }
+        }
         let mut context = context.clone();
         context.own_decision = Some(decision.clone());
         context.energy = energy;
@@ -245,7 +334,10 @@ impl Driver {
         }
     }
     pub(super) async fn run_one_native(self: &Arc<Self>) -> Result<bool, Error> {
-        let mut backend: RunBackend<'_, DemoGateway> = RunBackend::Native;
+        let mut backend: RunBackend<'_, DemoGateway> = RunBackend::Native {
+            candidates: Default::default(),
+            candidate_inputs_ready: false,
+        };
         self.run_backend(&mut backend).await
     }
     async fn prepare_native_turn_request(
@@ -307,8 +399,25 @@ impl Driver {
                 agent_id: context.agent_id.clone(),
                 turn_id: Some(turn.to_owned()),
             };
-            match gateway.prepare(&request, &owner).await {
-                Ok(prepared) => Ok(NativePrepared { prepared, flight }),
+            // Keep product counting closed until its explicit consent UI and
+            // complete native integration checks are in place. Core arithmetic,
+            // claim and transport tests do not themselves open this gate.
+            if store
+                .request_requires_count(&request, &owner, now()?)
+                .await?
+            {
+                return Err(Error::GateClosed);
+            }
+            let (_keepalive, cancel) = watch::channel(false);
+            match gateway
+                .prepare_with_count(&request, &owner, &self.dispatch_permit(), &flight, cancel)
+                .await
+            {
+                Ok(prepared) => Ok(NativePrepared {
+                    prepared,
+                    flight,
+                    energy: context.energy,
+                }),
                 Err(error) => self.native_failure(&store, &context.agent_id, error).await,
             }
         }

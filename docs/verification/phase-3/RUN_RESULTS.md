@@ -644,3 +644,7 @@ Driverのnative予算表示/準備判定も、計数方式ではHTTPなしの必
 Nativeターンの「不変本文の準備」と「予約して送信」を分け、準備時のNativeFlightを生成まで所有する内部型へ整理した。公開API/IPCは増やさず、現時点では旧gateway.prepare経路のまま。通常の予算2回帰/Clippyと、明示Windows localhostターン4ケース（正常、判断/発話中pause、context超過）が再合格した。電源/ネットワーク/再開で古い世代を新しいpermitへ付け替えずに済む境界とし、抽選前候補cacheへ接続する準備である。
 
 計数準備/応答の利用不能を、計数後に分かった生成予算不足と区別するnative failureへ整理した。未定義variantのRed後、専用計数枠が残り1では接続確認用の計数+生成2要求を始めず、DNS/HTTPも発生しないことを確認した。fixtureでは旧汎用reserveからnative口座を消費しようとしてGateClosedになったため、正規の計数claim/精算で枠を消費する形へ修正した。計数binding9 testsと全target Clippyが合格。正常な手動pause後の計数中断で、不要な失敗理由を上書きしない条件も維持する。
+
+抽選前候補cacheをdriverへ接続した。全判断の後、actor mutexを保持せず各候補の不変本文を準備し、同じNativeFlightと元気を保持する。全候補の準備後に最新予算を再計画して一度だけ抽選し、当選者のcacheだけを消費する。計数済みの候補には追加の計数枠を要求せず、失効/世代変更/期間変更で再計数や再抽選をしない。準備失敗/失効でもturnを未完了のまま残さず中断commitへ進める。既にある電源/時計/ネットワーク/手動pauseの理由を準備失敗で上書きしない。
+
+app-shell/custom-protocol checkと明示Windows localhost3 tests（通常ターン4ケース、3人格/情報境界、接続確認一度だけ/metadata replay）が成功した。Clippyのネスト警告を解消した。公開の計数経路は同意UIと全経路検証が揃うまでdriver側で明示的に拒否しており、この段階で実APIを起動しない。次に計数のTLS全経路・接続確認quote/承認/復旧・画面へつなぐ。

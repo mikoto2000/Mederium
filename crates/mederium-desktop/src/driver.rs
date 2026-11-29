@@ -1065,6 +1065,7 @@ impl Driver {
         };
         let mut fatal = None;
         let mut stale_budget = false;
+        let mut candidate_preparation_blocked = false;
         let mut evaluated = vec![];
         for context in machine.decision_contexts() {
             if !self.stage(&id, &context.agent_id, "判断中").await? {
@@ -1108,24 +1109,55 @@ impl Driver {
             }
         }
         if machine.outcome().is_none() {
-            if backend.is_native() {
-                let state = self.state.lock().await;
-                let now = self
-                    .clock
-                    .accounting_utc_seconds()?
-                    .checked_mul(1000)
-                    .ok_or(Error::Overflow)?;
-                for (context, decision) in &evaluated {
-                    let budget = self
-                        .budget_for_agent(&state.store, &context.agent_id)
-                        .await?;
-                    let ready = budget.ready
-                        && backend
-                            .can_speak(&state.store, &id, context, decision, budget.energy, now)
-                            .await?;
-                    machine.refresh_candidate_budget(&context.agent_id, budget.energy, ready)?;
+            if let Err(error) = backend.prepare_candidates(self, &id, &mut machine).await {
+                candidate_preparation_blocked = self.can_continue(&id).await?;
+                stale_budget |= error == Error::StaleBudgetSnapshot;
+                if matches!(
+                    error,
+                    Error::Storage | Error::InvariantViolation | Error::Overflow
+                ) {
+                    fatal = Some(error);
                 }
+                machine.interrupt();
             }
+        }
+        if machine.outcome().is_none() && backend.is_native() {
+            let state = self.state.lock().await;
+            let now = self
+                .clock
+                .accounting_utc_seconds()?
+                .checked_mul(1000)
+                .ok_or(Error::Overflow)?;
+            for (context, decision) in &evaluated {
+                let budget = self
+                    .budget_for_agent(&state.store, &context.agent_id)
+                    .await?;
+                // All candidate inputs are already prepared. A depleted
+                // auxiliary count budget must not invalidate these proofs.
+                let ready = {
+                    match backend
+                        .can_speak(&state.store, &id, context, decision, budget.energy, now)
+                        .await
+                    {
+                        Ok(ready) => ready,
+                        Err(error) => {
+                            candidate_preparation_blocked = true;
+                            stale_budget |= error == Error::StaleBudgetSnapshot;
+                            if matches!(
+                                error,
+                                Error::Storage | Error::InvariantViolation | Error::Overflow
+                            ) {
+                                fatal = Some(error);
+                            }
+                            machine.interrupt();
+                            break;
+                        }
+                    }
+                };
+                machine.refresh_candidate_budget(&context.agent_id, budget.energy, ready)?;
+            }
+        }
+        if machine.outcome().is_none() {
             let weight = machine.total_weight()?;
             let draw = {
                 let mut state = self.state.lock().await;
@@ -1187,16 +1219,23 @@ impl Driver {
             state.pause_reason = Some(PauseReason::AccountingFailure);
             state.scheduler.fail();
         } else if preflight_blocked
+            || candidate_preparation_blocked
             || state.manual_step
             || stale_budget
             || machine.all_decisions_failed()
         {
-            if preflight_blocked {
-                state.pause_reason = Some(PauseReason::NativePreflightUnavailable);
-            } else if stale_budget {
-                state.pause_reason = Some(PauseReason::NativeBudgetChanged);
-            } else if native && machine.all_decisions_failed() && state.pause_reason.is_none() {
-                state.pause_reason = Some(PauseReason::NativeAllDecisionsFailed);
+            if state.pause_reason.is_none() {
+                if preflight_blocked || candidate_preparation_blocked {
+                    state.pause_reason = Some(if stale_budget {
+                        PauseReason::NativeBudgetChanged
+                    } else {
+                        PauseReason::NativePreflightUnavailable
+                    });
+                } else if stale_budget {
+                    state.pause_reason = Some(PauseReason::NativeBudgetChanged);
+                } else if native && machine.all_decisions_failed() {
+                    state.pause_reason = Some(PauseReason::NativeAllDecisionsFailed);
+                }
             }
             state.scheduler.pause();
         }
