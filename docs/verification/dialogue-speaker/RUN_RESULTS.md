@@ -1,6 +1,6 @@
 # 発話本文の話者名重複修正
 
-対象: IMP-043 / R03/R10/R11 / AC67。2026-12-01。実LLM/有料APIなし。
+対象: IMP-045 / R03/R10/R11 / AC67。2026-12-01。実LLM/有料APIなし。
 
 ## TDDと修正
 
@@ -25,7 +25,7 @@
 
 利用者の実際のモデルでの出力品質、人間のWindows操作、macOS/Linuxは未検証。過去の重複済み発話の変更と装飾付き/多話者ラベルの解析は対象外。実LLMの品質検査は別途許可/予算を要する。
 
-## 追加報告: 接続確認成功後の解除不能（IMP-044 / R08/R17/R22 / AC68）
+## 追加報告: 接続確認成功後の解除不能（IMP-046 / R08/R17/R22 / AC68）
 
 ユーザーが成功後も黄色い接続確認案内が残ることと、token方式を確認できないことを報告。調査でconnection_methodsが通常Decisionの4key検査を適用しており、ConnectionTestの有効な3key応答を失敗扱いし回数方式までfalseにする回帰を確認。
 
@@ -44,3 +44,5 @@
 [PR #30](https://github.com/mikoto2000/Mederium/pull/30)。コード2fed5f6の全CI成功後は証拠文書/台帳のみ更新し、製品・テスト・script・lockの差分0を確認する。最新headで文書/台帳/whitespaceを再検査。PRのbase/head・競合・review/thread・チェックを確認しexpected head付き通常mergeする。mainへfast-forward後、engine/storage/prompt/方式matrix/native localhostの対象回帰と文書/台帳を実行し、結果とworktree清掃をPRへ追記する。通常UI/利用者データ/実LLMの人間による確認は未実施。
 
 自己レビューの追加: ConnectionTest3keyのstrict検査をgateway/方式証拠で共有。通常Decision4keyは維持し、token証明のusage/bound条件とUnknown/旧予約を緩和しない。新たな依存・送信先・秘密出力なし。
+
+統合時にmain 7ffc8c5がIMP-043/044を別の採用要求へ使用していたため、mainのID・本文・履歴を全て保持し、今回の未マージ項目を未使用IMP-045（発話ラベル）/046（接続方式）へ登録。先行作業commitの仮番号は履歴として保持し、現行参照を統一する。mainの追加内容は文書のみで、製品/テスト/script/lockは全CI対象2fed5f6と同一。
