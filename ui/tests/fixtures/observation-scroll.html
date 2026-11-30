@@ -51,10 +51,14 @@
           (sequence % 3) + 1,
         ),
       });
+      let replaceTimeline, reloadPanel;
       function Fixture() {
+        const [generation, setGeneration] = useState(0);
         const [timeline, setTimeline] = useState(
           Array.from({ length: 48 }, (_, i) => event(i + 1)),
         );
+        replaceTimeline = setTimeline;
+        reloadPanel = () => setGeneration((value) => value + 1);
         document.getElementById("append").onclick = () =>
           setTimeline((rows) => [...rows, event(rows.length + 1)]);
         return h(
@@ -79,6 +83,7 @@
               { className: "observation" },
               h("h1", null, "ラウンジ"),
               h(SimulationPanel, {
+                key: generation,
                 snapshot: {
                   lifecycle: "Running",
                   runIntent: true,
@@ -223,6 +228,74 @@
           "new messages must follow when already at the bottom",
         );
         check(log.scrollTop > 0, "the conversation must actually scroll");
+        const silence = (sequence, turnNumber = sequence) => ({
+          sequence,
+          turnNumber,
+          kind: "SilenceRecorded",
+          text: "場は静かだった。",
+          speaker: null,
+        });
+        const rows = Array.from({ length: 50 }, (_, i) => event(i + 1));
+        rows.push(silence(51));
+        replaceTimeline([...rows]);
+        await settle();
+        const silenceRow = log.lastElementChild;
+        rows.push(silence(52));
+        replaceTimeline([...rows]);
+        await settle();
+        check(
+          log.lastElementChild === silenceRow,
+          "continued silence must update the same DOM row",
+        );
+        check(
+          silenceRow.textContent.includes("ターン 51〜52"),
+          "continued silence must update its range",
+        );
+        check(
+          log.scrollHeight - log.clientHeight - log.scrollTop < 32,
+          "silence updates must follow at the bottom",
+        );
+        log.scrollTop = 0;
+        log.dispatchEvent(new Event("scroll"));
+        await settle();
+        rows.push(silence(53));
+        replaceTimeline([...rows]);
+        await settle();
+        check(
+          log.scrollTop < 2,
+          "silence updates must preserve reading position",
+        );
+        rows.push(
+          { ...silence(54), kind: "ActivityChanged", text: "紅茶を淹れている" },
+          silence(55, 54),
+          silence(56, 55),
+        );
+        replaceTimeline([...rows]);
+        await settle();
+        const tail = [...log.children].slice(-3).map((row) => row.textContent);
+        check(
+          tail[0].includes("ターン 51〜53") &&
+            tail[1].includes("紅茶を淹れている") &&
+            tail[2].includes("ターン 54〜55"),
+          "activity must split silence without losing event order",
+        );
+        const beforeReload = log.innerHTML;
+        replaceTimeline(structuredClone(rows));
+        await settle();
+        check(
+          log.innerHTML === beforeReload,
+          "history refetch must reconstruct identical rows",
+        );
+        reloadPanel();
+        await settle();
+        check(
+          document.querySelector(".timeline").innerHTML === beforeReload,
+          "panel remount must reconstruct identical rows",
+        );
+        check(
+          rows.filter((row) => row.kind === "SilenceRecorded").length === 5,
+          "display grouping must leave source events intact",
+        );
         document.getElementById("layout-result").textContent = JSON.stringify({
           passed: errors.length === 0,
           geometry,
