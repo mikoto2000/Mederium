@@ -118,3 +118,42 @@ test("finite recovery dialog separates old Unknown from new exact bounds and nee
   );
   assert.doesNotMatch(html, /PRIVATE-/);
 });
+
+test("memory faults explain the recorded cause and next action without guessing old failures", () => {
+  for (const [reason, message, action] of [
+    ["OutputTruncated", "出力上限に達して", "同じ条件での続行を繰り返さず"],
+    ["EmptyResponse", "要約本文がありませんでした", "接続先"],
+    ["ProcessingLimit", "今回許可された整理の回数", "追加利用"],
+    ["ResponseUnknown", "詳細な停止理由が記録されていません", "利用明細"],
+    ["RateLimited", "利用制限", "時間を置いて"],
+  ]) {
+    const html = renderToStaticMarkup(
+      React.createElement(MemoryPanel, {
+        agents: [{ id: "a", name: "アリス" }],
+        records: [{ agentId: "a", jobId: "j", kind: "Connection", reason }],
+        onNavigate: () => {},
+        canRecover: false,
+      }),
+    );
+    assert.ok(html.includes(message), reason);
+    assert.ok(html.includes(action), reason);
+    assert.match(html, /まず一時停止または停止/);
+    assert.match(html, /予算・利用明細を確認/);
+    assert.doesNotMatch(html, /出力上限.*増やせば/);
+  }
+  const html = renderToStaticMarkup(
+    React.createElement(MemoryPanel, {
+      agents: [],
+      records: [
+        {
+          agentId: "a",
+          jobId: "j",
+          kind: "Connection",
+          reason: "PRIVATE-SENTINEL",
+        },
+      ],
+    }),
+  );
+  assert.doesNotMatch(html, /PRIVATE-/);
+  assert.match(html, /詳細な停止理由が記録されていません/);
+});

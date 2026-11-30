@@ -30,6 +30,8 @@ pub struct MemoryNotice {
     pub agent_id: String,
     pub job_id: Option<String>,
     pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
 }
 pub fn notices(records: &[MemoryStatus]) -> Vec<MemoryNotice> {
     records
@@ -42,7 +44,11 @@ pub fn notices(records: &[MemoryStatus]) -> Vec<MemoryNotice> {
             }
             let kind = match record.failure.as_deref() {
                 Some("MemoryBudgetWaiting" | "MemoryInputCountUnavailable") => "Budget",
-                Some("MemoryConfigurationBlocked" | "MemoryNoProgress") => "Settings",
+                Some(
+                    "MemoryConfigurationBlocked"
+                    | "MemoryNoProgress"
+                    | "MemorySummaryValidationFailed",
+                ) => "Settings",
                 Some("MemoryProviderFailed") => "Connection",
                 _ => "Review",
             };
@@ -50,6 +56,7 @@ pub fn notices(records: &[MemoryStatus]) -> Vec<MemoryNotice> {
                 agent_id: record.agent_id.clone(),
                 job_id: record.job_id.clone(),
                 kind,
+                reason: None,
             })
         })
         .collect()
@@ -116,9 +123,136 @@ impl From<MemoryRecoveryReview> for PlayerMemoryReview {
     }
 }
 
+// Closed projection: provider text, internal snapshots, IDs and token counters
+// never become a normal-player explanation. Historical missing facts stay unknown.
+fn response_reason(failure: Option<&str>, status: Option<i64>) -> &'static str {
+    match status {
+        Some(401 | 403) => return "Authentication",
+        Some(429) => return "RateLimited",
+        Some(500..=599) => return "ProviderUnavailable",
+        Some(400..=499) => return "RequestRejected",
+        _ => {}
+    }
+    match failure {
+        Some("Truncated") => "OutputTruncated",
+        Some("Empty") => "EmptyResponse",
+        Some("Refused") => "Refused",
+        Some("CredentialEcho") => "UnsafeResponse",
+        Some("PurposeContract" | "Malformed" | "ToolRequested" | "Unsupported") => {
+            "InvalidResponse"
+        }
+        _ => "ResponseUnknown",
+    }
+}
+impl crate::storage::SqliteStore {
+    pub(crate) async fn player_memory_notices(
+        &self,
+        records: &[MemoryStatus],
+    ) -> Result<Vec<MemoryNotice>, Error> {
+        let mut notices = notices(records);
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        for notice in &mut notices {
+            let failure = records
+                .iter()
+                .find(|r| r.agent_id == notice.agent_id)
+                .and_then(|r| r.failure.as_deref());
+            notice.reason = Some(match failure {
+                Some("MemoryLimitReached") => "ProcessingLimit",
+                Some("MemoryNoProgress") => "NoProgress",
+                Some("MemorySummaryValidationFailed") => "ValidationFailed",
+                Some("MemoryConfigurationBlocked") => "Settings",
+                Some("MemoryBudgetWaiting") => "Budget",
+                Some("MemoryInputCountUnavailable") => "InputCount",
+                Some("MemoryInterrupted") => "Interrupted",
+                Some("MemoryProviderFailed") => {
+                    let evidence: Option<(Option<String>,Option<i64>)> = sqlx::query_as("SELECT json_extract(e.evidence_json,'$.resultFailure'),h.status FROM memory_jobs j JOIN memory_steps s ON s.job_id=j.id JOIN memory_attempts a ON a.step_id=s.id AND a.job_generation=j.generation LEFT JOIN inference_evidence e ON e.execution_id=a.execution_id AND e.revision=(SELECT max(n.revision) FROM inference_evidence n WHERE n.execution_id=a.execution_id) LEFT JOIN native_header_receipts h ON h.execution_id=a.execution_id WHERE j.id=? AND j.agent_id=? AND j.failure='MemoryProviderFailed' AND j.status NOT IN ('Committed','Superseded') ORDER BY a.rowid DESC LIMIT 1")
+                        .bind(&notice.job_id).bind(&notice.agent_id).fetch_optional(&mut *tx).await.map_err(storage)?;
+                    match evidence {
+                        Some((reason, status)) => response_reason(reason.as_deref(), status),
+                        None => "ResponseUnknown",
+                    }
+                }
+                _ => "ResponseUnknown",
+            });
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(notices)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn http_causes_are_closed_and_take_precedence_over_response_content() {
+        for (status, reason) in [
+            (401, "Authentication"),
+            (403, "Authentication"),
+            (429, "RateLimited"),
+            (503, "ProviderUnavailable"),
+            (400, "RequestRejected"),
+        ] {
+            assert_eq!(response_reason(Some("Truncated"), Some(status)), reason);
+        }
+        assert_eq!(
+            response_reason(Some("PRIVATE-SENTINEL"), Some(200)),
+            "ResponseUnknown"
+        );
+    }
+    #[tokio::test]
+    async fn fault_notice_uses_current_job_evidence_without_leaking_raw_failures() {
+        let store = crate::storage::SqliteStore::memory().await.unwrap();
+        store.load_samples().await.unwrap();
+        let agent = store.catalog().await.unwrap().agents[0].id.clone();
+        sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,status,failure) VALUES('notice-job',?,0,0,0,'{}','fixture','ResultMissing','MemoryProviderFailed')").bind(&agent).execute(&store.pool).await.unwrap();
+        sqlx::query("INSERT INTO memory_steps(id,job_id,ordinal,depth,ranges_json,input_hash) VALUES('notice-step','notice-job',0,1,'[]','fixture')").execute(&store.pool).await.unwrap();
+        sqlx::query("INSERT INTO memory_attempts(execution_id,step_id,generation,job_generation,state) VALUES('notice-execution','notice-step',1,1,'ResultMissing')").execute(&store.pool).await.unwrap();
+        sqlx::query("INSERT INTO executions(id,transport_status,result_status,usage_status) VALUES('notice-execution','Responded','Invalid','Complete')").execute(&store.pool).await.unwrap();
+        for (raw, expected) in [
+            (Some("Truncated"), "OutputTruncated"),
+            (Some("Empty"), "EmptyResponse"),
+            (Some("Refused"), "Refused"),
+            (Some("Malformed"), "InvalidResponse"),
+            (Some("CredentialEcho"), "UnsafeResponse"),
+            (Some("PRIVATE-PROVIDER-SENTINEL"), "ResponseUnknown"),
+            (None, "ResponseUnknown"),
+        ] {
+            sqlx::query("DELETE FROM inference_evidence")
+                .execute(&store.pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO inference_evidence VALUES('notice-execution',1,?)")
+                .bind(serde_json::json!({"result":"Invalid","resultFailure":raw}).to_string())
+                .execute(&store.pool)
+                .await
+                .unwrap();
+            let records = store.memory_statuses().await.unwrap();
+            let value =
+                serde_json::to_value(store.player_memory_notices(&records).await.unwrap()).unwrap();
+            assert_eq!(value[0]["reason"], expected);
+            assert!(!value.to_string().contains("PRIVATE-"));
+            assert!(!value.to_string().contains("resultFailure"));
+        }
+        // New recovery generation must never inherit the previous attempt's cause.
+        sqlx::query("UPDATE memory_jobs SET generation=2")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let records = store.memory_statuses().await.unwrap();
+        assert_eq!(
+            serde_json::to_value(store.player_memory_notices(&records).await.unwrap()).unwrap()[0]
+                ["reason"],
+            "ResponseUnknown"
+        );
+        use sqlx::Row;
+        let row = sqlx::query("SELECT generation,status,failure FROM memory_jobs")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(row.get::<i64, _>(0), 2);
+        assert_eq!(row.get::<String, _>(1), "ResultMissing");
+        assert_eq!(row.get::<String, _>(2), "MemoryProviderFailed");
+    }
     #[test]
     fn player_cannot_override_internal_recovery_limits() {
         let choice: PlayerMemoryAction = serde_json::from_str(r#"{"action":"Continue"}"#).unwrap();
