@@ -4,7 +4,7 @@
 
 ## 2026-11-30棚卸しによる現在地
 
-以下の初版計画とv0.6時点の進捗は履歴。main `c368e5c` とPR #5/#6/#7/#12の統合・検証証拠を再確認し、P1〜4のWindows Alpha対象を確認した。P4の本人記憶/有限圧縮/復旧/独立DEV最小検査はmerge `5e1286f` とmain回帰まで完了。実LLMの記憶品質・macOS/Linux・配布まで完了した意味ではない。根拠とフェーズ別残件は[全件棚卸し](../quality/IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)。
+以下の初版計画とv0.6時点の進捗は履歴。最終main `b66f593`（当初c368e5c後のアイコン具体化/P1変更・表修正も取込）とPR #5/#6/#7/#12の統合・検証証拠を再確認し、P1〜4のWindows Alpha対象を確認した。P4の本人記憶/有限圧縮/復旧/独立DEV最小検査はmerge `5e1286f` とmain回帰まで完了。実LLMの記憶品質・macOS/Linux・配布まで完了した意味ではない。根拠とフェーズ別残件は[全件棚卸し](../quality/IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)。
 
 4.5Aのbuild分離と記憶検査、4.5Bの接続試験/方式判定/個別互換保護、P5の観察・管理・復旧UIは後続PRで前倒しした。各フェーズ全体の完了とはしない。全DEV/ターンファイル出力、app default/予算template/全tutorial、seed/STATE、倍率、ZIP/全画面/全OSは個別の採否・残件を維持する。現在の採否/対応状況は[改善バックログ](../product/IMPROVEMENT_BACKLOG.md)だけで管理し、本計画で独立更新しない。
 

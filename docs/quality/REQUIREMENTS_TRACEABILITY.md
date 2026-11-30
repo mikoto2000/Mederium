@@ -1,6 +1,6 @@
 # 要件・受け入れ基準の追跡
 
-2026-11-30: [全33件棚卸し](IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)でmain `c368e5c`、PR/merge/検証記録を再照合した。項目ごとの現在の採否/対応状況は[改善バックログ](../product/IMPROVEMENT_BACKLOG.md)を正本とする。下表はR/AC/証拠の対応であり、一部条件の検証をAC全体/phase全体の達成とはしない。
+2026-11-30: [全33件棚卸し](IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)で最終main `b66f593`（当初c368e5c後の並行更新を含む）、PR/merge/検証記録を再照合した。項目ごとの現在の採否/対応状況は[改善バックログ](../product/IMPROVEMENT_BACKLOG.md)を正本とする。下表はR/AC/証拠の対応であり、一部条件の検証をAC全体/phase全体の達成とはしない。
 
 ## Alpha追加追跡
 
