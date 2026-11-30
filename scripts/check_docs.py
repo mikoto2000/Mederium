@@ -4,10 +4,12 @@ from pathlib import Path
 import re
 import sys
 from urllib.parse import unquote
+from backlog_contract import validate_backlog
 
 
 ROOT = Path(__file__).resolve().parents[1]
 ERRORS = []
+ERRORS.extend(validate_backlog((ROOT / "docs/product/IMPROVEMENT_BACKLOG.md").read_text(encoding="utf-8")))
 
 
 def check(condition, message):
