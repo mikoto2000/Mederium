@@ -98,3 +98,8 @@ MIT/Apache等の通知義務を満たし、unknown/license不明や配布条件�
 Tokio/reqwest/SQLx/OS storeはnative adapter/driverへ閉じ込める。domain/engine公開型とReact featuresへ依存を漏らさない。全依存のWASM互換を要求せず、WASM/Worker/IndexedDB/Fetch/Storage Provider用packageはMVPへ導入しない。将来の再利用判断はNFR01の依存境界とF01〜F06から行う。
 
 文書検証の追加依存はGitHub公式 actions/checkout（MIT）だけ。v6参照をAPIで確認したcommit `d23441a48e516b6c34aea4fa41551a30e30af803` に固定。検証scriptはPython標準ライブラリのみでネットワーク/実APIを使わない。アプリ依存の採用ではない。
+
+
+## 2026-12-01 ローカル画像の検証
+
+png=0.18.1とbase64=0.22.1をdesktop adapterの直接依存に追加。両版とも既存Cargo.lockの推移依存として固定済みで、新しい版/JS依存は追加しない。pngは画素・容量制限下の実デコードとメタデータを除いた再符号化、base64はdata URLの安全なdecode/encodeのために使用する。独自codec/独自base64解析を避ける。ローカルregistryの各版Cargo.tomlとLICENSE-MITを確認し、いずれもMIT OR Apache-2.0。MIT通知の同梱義務は既存の配布方針に従う。汎用画像編集/ネット画像取得/モデル画像入力は実装しない。PNG/JPEGの入口変換はWebView標準codec/canvas、nativeは小さなPNGだけを受け取る。

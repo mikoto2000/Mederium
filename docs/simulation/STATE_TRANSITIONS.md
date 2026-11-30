@@ -124,3 +124,8 @@ default変更は管理安全境界で一括適用しturn内で混在させない
 Unconfiguredは準備不足、Uncappedの未確認/条件変更は確認待ち、Protectedの安全費用不足は設定不足。Runningへは既存全gateを通す。usageなしでも上限なしRequestsの有効出力は精算して継続できる。Tokensでusage不足は旧Unknown保持・停止/復旧規則のまま。方針切替、試験成功、料金記録だけで再開しない。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## R24 観察者へのテーマ通知
+
+管理操作の受理/保存後は観察者のチャット通知へ即時投影してよい。本人へのテーマ公開/経験化は既存の管理安全境界と次実ターンを維持する。通知はsimulation_eventsを先行生成せず、実行中のimmutable turn snapshotを書き換えない。拒否されたテーマを成功通知として扱わない。

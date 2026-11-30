@@ -73,3 +73,8 @@ R22/ADR0015。fullはmoney policy、条件revision付き確認、fee facts（sou
 旧v1 fullは既存金銭保護をProtectedとして維持し、既存Money活動とUnknownを変換/解放しない。旧v1 definitionsからMoneyを新規利用できる状態にはせず再設定を要求する。別installationは金額上限なし確認を再承認、活動量/残高/金銭保護を無断再付与しない。曖昧な料金はUnknown、未知majorは拒否。同installation復元で古い実績/hold/fee revisionへ巻き戻さない。
 
 現在の製品はSQLite schema36の移行までを実装し、ZIP import/exportは引き続きP5の未実装。したがって今回ZIPの実装済み往復や旧archive復元成功は報告しない。計画上の受け入れはAC52、実装時は新旧full/definitions fixtureで検証する。
+
+
+## R26 アイコンの可搬性（計画）
+
+将来のdefinitions/full ZIPは住人のoptionalアイコンを安全なPNG資産として扱い、画像バイト上限・画素上限・相対パス・重複/ZIP爆弾検査を必要とする。元ファイルのパス/ファイル名/EXIFや外部URLは含めない。現在はAgentDtoのローカル保存のみを実装し、ZIP import/exportはP5未実装のまま。今回の画像登録をZIP往復の実績に数えない。
