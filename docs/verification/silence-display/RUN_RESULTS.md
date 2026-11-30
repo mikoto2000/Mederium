@@ -20,10 +20,14 @@ UI表示のみ。Rust/SQLite/イベント生成/公開履歴正本/個別記憶/
 
 ## 全CIと統合
 
-全ローカルCI・PR・main回帰・worktree清掃は結果確認後に追記。GitHub Actions停止中の承認済みローカルCI代替を使用する。
+コードd8db2a59b0a23329448803f63117ffb7f28e33fcで全ローカルCI42項目成功。作業領域 `.workflow-state/silence-display-ci-verified/summary.json` は同SHA/passed=true/42件を記録。workspace、UI76件、実画面5ケース、予算/モデル/記憶画面、通常/DEV Debug/Releaseビルドとregistry、Clippy、localhost TLS/native、安全境界、文書/台帳、既存隔離回帰を含む。GitHub Actions停止中の承認済みローカルCI代替を使用し、独立レビューではなく自己レビューである。
 
 ## 未検証事項
 
 人間によるWindows操作、利用者の実履歴、macOS/Linuxは未検証。実LLM試験を実施せず、追加許可を転用しない。
 
 先行全CI 08e1227はRust/UI76件・書式まで通過後、observation-scroll-layoutの最後のstressケースが従来の仮想時間5秒以内に結果を返さず停止。機能assertの失敗とは区別し、成功扱いしない。追加の継続更新/再取得/再生成を含む有限の試験時間を10秒へ拡張し、browserのwall-clock上限45秒と例外時の失敗は維持して再検証する。自動再試行は追加しない。
+
+## 統合の追跡
+
+[PR #31](https://github.com/mikoto2000/Mederium/pull/31)。全CI後は検証記録/台帳のみ更新し、製品・テスト・script・lockがCI対象SHAと同一であることと、最終HEADの文書/台帳/whitespaceを確認する。最新base/head・競合・review/thread・チェックを確認してexpected head付き通常merge。mainへfast-forward後のUI76件・実画面5ケース・文書/台帳の回帰と専用worktree清掃はPRへ追記する。
