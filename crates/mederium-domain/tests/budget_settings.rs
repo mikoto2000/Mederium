@@ -8,11 +8,7 @@ use mederium_domain::{
 
 #[test]
 fn activity_budget_supports_each_unit_and_refill_without_turning_zero_into_unlimited() {
-    for unit in [
-        BudgetUnit::MoneyNanoUsd,
-        BudgetUnit::Tokens,
-        BudgetUnit::Requests,
-    ] {
+    for unit in [BudgetUnit::Tokens, BudgetUnit::Requests] {
         for refill in [RefillKind::Manual, RefillKind::Daily, RefillKind::Monthly] {
             let spec = BudgetAccountSpec {
                 scope: BudgetScope::Activity,
@@ -220,4 +216,15 @@ fn negative_or_inconsistent_linked_limits_cannot_create_credit() {
     assert_eq!(limits.effective_caps(), (i64::MAX, i64::MAX));
     assert_eq!(limits.set_app_limits(-1, 1), Err(Error::InvalidInput));
     assert_eq!(limits.unlink_world_limits(1, -1), Err(Error::InvalidInput));
+}
+#[test]
+fn legacy_money_activity_is_readable_but_cannot_receive_a_new_account_grant() {
+    let spec = BudgetAccountSpec {
+        scope: BudgetScope::Activity,
+        unit: BudgetUnit::MoneyNanoUsd,
+        refill: RefillKind::Manual,
+        capacity: 100,
+    };
+    assert_eq!(spec.validate(), Ok(()));
+    assert_eq!(spec.new_account_balance(), Err(Error::InvalidInput));
 }

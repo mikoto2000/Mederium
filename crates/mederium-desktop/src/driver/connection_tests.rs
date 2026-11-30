@@ -49,6 +49,8 @@ pub(super) struct PendingConnectionReview {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionTestReceipt {
+    pub methods: Option<crate::connection_methods::ConnectionMethodView>,
+    pub fee_source: Option<String>,
     pub execution_id: String,
     pub replayed: bool,
     pub result: String,
@@ -246,6 +248,8 @@ impl Driver {
                 .await?
             {
                 return Ok(ConnectionTestReceipt {
+                    methods: None,
+                    fee_source: None,
                     execution_id: receipt.execution_id,
                     replayed: true,
                     result: "Recorded".into(),
@@ -279,11 +283,25 @@ impl Driver {
         };
         let id = approved.execution_id().to_owned();
         // The exclusive operation's actor lock is released during DNS/HTTP.
-        match self
+        let outcome = self
             .execute_connection_recovery_with_review(approved, network)
+            .await;
+        let (methods, fee_source) = {
+            let state = self.state.lock().await;
+            let method=sqlx::query("SELECT profile_id,requests,tokens,reason FROM connection_method_evidence WHERE execution_id=?").bind(&id).fetch_optional(&state.store.pool).await.map_err(storage)?.map(|r|crate::connection_methods::ConnectionMethodView{profile_id:r.get(0),requests:r.get(1),tokens:r.get(2),reason:r.get(3)});
+            let source: Option<String> = sqlx::query_scalar(
+                "SELECT source FROM fee_facts WHERE execution_id=? ORDER BY revision DESC LIMIT 1",
+            )
+            .bind(&id)
+            .fetch_optional(&state.store.pool)
             .await
-        {
+            .map_err(storage)?;
+            (method, source)
+        };
+        match outcome {
             Ok(text) => Ok(ConnectionTestReceipt {
+                methods,
+                fee_source,
                 execution_id: id,
                 replayed: false,
                 result: "Valid".into(),
@@ -294,6 +312,8 @@ impl Driver {
                 Err(Error::Storage)
             }
             Err(error) => Ok(ConnectionTestReceipt {
+                methods,
+                fee_source,
                 execution_id: id,
                 replayed: false,
                 result: "Failed".into(),
@@ -608,7 +628,7 @@ mod tests {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut input = [0; 16384];
             assert!(stream.read(&mut input).await.unwrap() > 0);
-            let body = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#;
+            let body = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"{\"wantsToSpeak\":true,\"speakingDesire\":10,\"reason\":\"fictional bird\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#;
             stream
                 .write_all(
                     format!(
@@ -637,7 +657,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(receipt.result, "Valid");
-        assert_eq!(receipt.response.as_deref(), Some("fixture"));
+        assert_eq!(
+            receipt.response.as_deref(),
+            Some(r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"fictional bird"}"#)
+        );
         let replay = driver
             .approve_connection_test(&command, &review.review_id)
             .await

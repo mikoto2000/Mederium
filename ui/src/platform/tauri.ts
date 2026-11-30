@@ -147,6 +147,12 @@ export class TauriPlatformAdapter implements ApplicationService {
   saveWorld(value: World) {
     return this.save("save_world", `world:${value.id}`, value);
   }
+  saveMoneyPolicy(value: import("../application.js").MoneyPolicyChoice) {
+    return this.call<void>("save_money_policy", {
+      commandId: crypto.randomUUID(),
+      value,
+    });
+  }
   saveGlobalBudget(value: GlobalBudget) {
     return this.save("save_global_budget", `global-budget:${value.id}`, value);
   }

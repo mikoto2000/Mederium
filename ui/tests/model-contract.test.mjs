@@ -62,7 +62,7 @@ test("model contract requires explicit pricing and shows the unverified token bo
       save: () => {},
     }),
   );
-  assert.match(html, /料金未確認/);
+  assert.match(html, /料金を確認できない/);
   assert.match(html, /上限保証が未確認/);
   assert.match(html, /name="source"/);
   assert.doesNotMatch(

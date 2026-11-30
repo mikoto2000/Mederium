@@ -63,7 +63,7 @@ async fn counted_tls_keeps_one_body_and_settles_only_one_generation_fee() {
                     .join("tests/support/counted_tls_server.py"),
             )
             .arg(&certificates.directory)
-            .arg("3")
+            .arg("2")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -78,11 +78,7 @@ async fn counted_tls_keeps_one_body_and_settles_only_one_generation_fee() {
     use mederium_domain::budget::{
         BudgetAccountSpec, BudgetOwnerKind, BudgetScope, BudgetUnit, RefillKind,
     };
-    for (unit, expected_consumed) in [
-        (BudgetUnit::Requests, 1),
-        (BudgetUnit::Tokens, 40),
-        (BudgetUnit::MoneyNanoUsd, 2),
-    ] {
+    for (unit, expected_consumed) in [(BudgetUnit::Requests, 1), (BudgetUnit::Tokens, 40)] {
         let (store, connection_owner, _, activity) = exact_fixture().await;
         let crate::inference_binding::InferenceOwner::ConnectionTest { profile_id, .. } =
             connection_owner
@@ -220,5 +216,5 @@ async fn counted_tls_keeps_one_body_and_settles_only_one_generation_fee() {
     assert!(child.0.wait().unwrap().success());
     let mut markers = String::new();
     output.read_to_string(&mut markers).unwrap();
-    assert_eq!(markers.matches("REQUEST_OK").count(), 6);
+    assert_eq!(markers.matches("REQUEST_OK").count(), 4);
 }

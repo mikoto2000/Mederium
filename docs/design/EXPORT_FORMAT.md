@@ -1,6 +1,6 @@
 # 基本設計: ZIP形式・復元
 
-状態: 2026-11-28 外部レビュー修正版。関連R01/R09/R10/NFR01、M-04/M-05。形式名mederium-archive、formatVersion=1（まだ実装・配布データなし、旧JSON本文案をこの設計版で置換）。DB schemaVersionとarchive versionは独立。SQLiteは実行時正本、ZIPは論理可搬形式でDBファイル/DDL/rowid/Tauri pathを含めない。
+状態: 2026-11-28 外部レビュー修正版。関連R01/R09/R10/NFR01、M-04/M-05。形式名mederium-archive、formatVersion=2（活動・金銭分離を反映した計画。ZIP入出力の製品実装・配布データはまだない）。DB schemaVersionとarchive versionは独立。SQLiteは実行時正本、ZIPは論理可搬形式でDBファイル/DDL/rowid/Tauri pathを含めない。
 
 ## Markdown+metadataの採用
 
@@ -64,3 +64,12 @@ archiveのsourceInstallationIdは署名された本人証明でない。取込�
 definitionsはbinding intent（inherit/custom）と任意seedを追加する候補。ただし開始後のactive memoryをseedへ複製しない。fullはintentと実効設定snapshot/revisions/lock/head/会計を保持。app default snapshotは参照用、別installationのdefault/接続先を無断上書きしない。同じ接続ID文字列でも認証/宛先の同一性は保証せず明示再対応付けする。未解決inherit/defaultなし/非互換はdraft/Paused・実行不可、勝手にeffective値をcustomへ切替えない。
 
 既存v1記録はcustom、lock証拠あり/不明はlockedとして読む候補。追加必須fieldを導入する際はarchive formatVersionを2へ上げ旧版→明示変換、未知major拒否。DB版と独立。未配布設計なので確定version/移行fixtureはP5で決める。認証秘密/OS store参照/trace全文は通常ZIPに含めない。importで推論/自動test/残高復活/Unknown解除なし、同installation非巻戻し/別installation grant0を継承。
+
+
+## formatVersion2の活動・金銭分離（計画改訂）
+
+R22/ADR0015。fullはmoney policy、条件revision付き確認、fee facts（source/nullable nanoUSD/reason）、connection method evidence、catchup/原予約参照を含める。definitionsにはRequests/Tokensの新規テンプレートのみ。旧Moneyは互換migration用に識別し新方式への明示設定を要求する。秘密・credential reference・HTTP生レスポンスは含めない。
+
+旧v1 fullは既存金銭保護をProtectedとして維持し、既存Money活動とUnknownを変換/解放しない。旧v1 definitionsからMoneyを新規利用できる状態にはせず再設定を要求する。別installationは金額上限なし確認を再承認、活動量/残高/金銭保護を無断再付与しない。曖昧な料金はUnknown、未知majorは拒否。同installation復元で古い実績/hold/fee revisionへ巻き戻さない。
+
+現在の製品はSQLite schema36の移行までを実装し、ZIP import/exportは引き続きP5の未実装。したがって今回ZIPの実装済み往復や旧archive復元成功は報告しない。計画上の受け入れはAC52、実装時は新旧full/definitions fixtureで検証する。

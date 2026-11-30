@@ -9,6 +9,7 @@ for private_command in ("dev_memory_agents", "dev_memory_detail", "dev_memory_st
     assert private_command not in normal
     assert private_command in dev
 assert "simulation_control" in normal and "simulation_control" not in dev
+assert "budgetDiagnostics" not in normal and "budgetDiagnostics" in dev
 config = json.loads((root / "crates/mederium-desktop/tauri.memory-dev.conf.json").read_text(encoding="utf-8"))
 assert config["identifier"] == "dev.mederium.memory-inspector"
 assert config["app"]["windows"][0]["label"] == "dev-memory"

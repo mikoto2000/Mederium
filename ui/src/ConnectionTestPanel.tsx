@@ -6,18 +6,6 @@ import type {
   ConnectionTestReceipt,
   Profile,
 } from "./application.js";
-const scopes: Record<string, string> = {
-  activity: "接続確認の活動予算",
-  app_daily: "アプリの日次上限",
-  app_monthly: "アプリの月次上限",
-  world_daily: "世界の日次上限",
-  world_monthly: "世界の月次上限",
-};
-const units: Record<string, string> = {
-  money: "USD",
-  tokens: "token",
-  requests: "回",
-};
 export function ConnectionTestReviewForm({
   review,
   busy,
@@ -50,22 +38,26 @@ export function ConnectionTestReviewForm({
       )}
       {review.countedInputTokens != null && (
         <p>
-          入力計数済み：{review.countedInputTokens}{" "}
-          token。計数HTTPは無課金で、有限の接続確認枠を1回消費済みです。以下は別の生成1回の予約です。
+          入力の長さを確認する通信を1回行いました（生成なし・API利用料金なし）。以下は生成を1回行う確認です。
         </p>
       )}
-      <p>今回1実行の追加金銭予約：{review.additionalMoney} USD</p>
-      <ul>
-        {review.reservations.map((row) => (
-          <li key={row.scope}>
-            {scopes[row.scope] ?? row.scope}：{row.amount}{" "}
-            {units[row.unit] ?? row.unit}
-          </li>
-        ))}
-      </ul>
-      <p>
-        全体4口座は同じ通信への制約です。4回分の請求として足し合わせません。
-      </p>
+      {review.additionalMoney == null ? (
+        <section>
+          <h3>API利用料金について</h3>
+          <p>この試験では、Mederiumの金額による利用制限は適用されません。</p>
+          <p>
+            利用料金を確認できない場合があります。API利用料金が発生する場合があります。利用料金や利用上限については、接続先のサービスをご確認ください。
+          </p>
+        </section>
+      ) : (
+        <p>今回の利用料金の上限：{review.additionalMoney} USD</p>
+      )}
+      <p>今回行う生成：最大1回</p>
+      {review.additionalMoney != null && (
+        <p>
+          アプリと世界の両上限を適用します。合算した金額が請求されるわけではありません。
+        </p>
+      )}
       <p>承認期限：{new Date(review.expiresAtMs).toISOString()}</p>
       {!canExecute && (
         <p>
@@ -163,7 +155,7 @@ export function ConnectionTestPanel({
         </p>
       )}
       <p>
-        本文は固定の架空サンプル「架空の接続確認です。青い鳥が庭を歩いています。短い一文で答えてください。」だけです。人格や会話履歴は送信しません。送信先は登録した接続先、モデルは上記のIDです。
+        固定の架空サンプルだけを使います。送信前の確認に本文を表示します。人格や会話履歴は送信しません。送信先は登録した接続先、モデルは上記のIDです。
       </p>
       {counting && (
         <label>
@@ -225,10 +217,42 @@ export function ConnectionTestPanel({
             {receipt.replayed
               ? "記録済みの操作です。再送していません。"
               : receipt.result === "Valid"
-                ? "接続確認が完了しました。"
+                ? "接続テストに成功しました。利用可能な活動予算方式は予算画面で確認できます。"
                 : "接続確認は完了しませんでした。利用記録と保留を確認してください。"}
           </p>
-          {receipt.response && <blockquote>{receipt.response}</blockquote>}
+          {receipt.methods && (
+            <>
+              <p>利用可能な活動予算方式</p>
+              <ul>
+                <li>
+                  リクエスト回数：
+                  {receipt.methods.requests
+                    ? "利用できます"
+                    : "確認できませんでした"}
+                </li>
+                <li>
+                  トークン数：
+                  {receipt.methods.tokens
+                    ? "利用できます"
+                    : "必要な使用量または安全な上限を確認できませんでした"}
+                </li>
+              </ul>
+            </>
+          )}
+          {receipt.feeSource && (
+            <p>
+              API利用料金：
+              {(
+                {
+                  Unknown: "確認できません",
+                  VerifiedNoCharge: "無課金確認済み",
+                  APIReported: "接続先の報告値を記録しました",
+                  Calculated: "確認した料金から算出しました",
+                  Estimated: "推定値を記録しました",
+                } as Record<string, string>
+              )[receipt.feeSource] ?? "確認できません"}
+            </p>
+          )}
         </div>
       )}
     </ActionDialog>

@@ -53,15 +53,8 @@ fn counted_request_eligibility_is_only_a_lower_cost_filter_and_cannot_reserve() 
     let pricing = Pricing::Tokens(
         TokenPrices::new(2_000_000_000, 8_000_000_000, CachePricing::NoDiscount, 0).unwrap(),
     );
-    for unit in [
-        BudgetUnit::Requests,
-        BudgetUnit::Tokens,
-        BudgetUnit::MoneyNanoUsd,
-    ] {
-        let mut input = accounts(unit, 1_000_000);
-        if unit == BudgetUnit::MoneyNanoUsd {
-            input[0].balance = Balance::new(1_000_000, 1_000_000, 0, 0, 0, 0, 0).unwrap();
-        }
+    for unit in [BudgetUnit::Requests, BudgetUnit::Tokens] {
+        let input = accounts(unit, 1_000_000);
         assert_eq!(counted_request_may_fit(&input, 20, pricing, false), Ok(()));
         let mut unproved = estimate(BillingClass::Paid);
         unproved.token_bound_guaranteed = false;
@@ -150,11 +143,7 @@ fn free_metadata_request_uses_finite_request_activity_and_all_global_guards() {
 
 #[test]
 fn every_unit_reserves_all_four_global_money_scopes_and_freezes_revisions() {
-    for (unit, activity) in [
-        (BudgetUnit::Requests, 1),
-        (BudgetUnit::Tokens, 30),
-        (BudgetUnit::MoneyNanoUsd, 7),
-    ] {
+    for (unit, activity) in [(BudgetUnit::Requests, 1), (BudgetUnit::Tokens, 30)] {
         let input = accounts(unit, 100);
         let plan = plan_inference(&input, &estimate(BillingClass::Paid), false).unwrap();
         assert_eq!(plan.len(), 5);

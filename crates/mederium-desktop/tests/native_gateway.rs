@@ -62,7 +62,7 @@ async fn pause_after_request_keeps_the_sent_response_and_financial_facts() {
         assert!(stream.read(&mut input).await.unwrap() > 0);
         // The actor has requested pause after this request was received.
         paused.store(false, Ordering::SeqCst);
-        let body = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#;
+        let body = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"{\"wantsToSpeak\":true,\"speakingDesire\":10,\"reason\":\"fictional bird\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#;
         stream
             .write_all(
                 format!(
@@ -95,7 +95,7 @@ async fn pause_after_request_keeps_the_sent_response_and_financial_facts() {
                 cancel
             )
             .await,
-        Ok("fixture".into())
+        Ok(r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"fictional bird"}"#.into())
     );
     assert!(!admission.load(Ordering::SeqCst));
     assert_eq!(store.balance(&activity).await.unwrap(), (10, 1, 0));
@@ -200,7 +200,10 @@ async fn explicit_recovery_uses_new_id_and_additional_reservation_without_releas
         .await
         .unwrap();
     assert_ne!(quote.view().new_execution_id, original.execution_id);
-    assert_eq!(quote.view().additional_money, "0.000000003");
+    assert_eq!(
+        quote.view().additional_money.as_deref(),
+        Some("0.000000003")
+    );
     let approved = store
         .approve_connection_recovery(&uuid::Uuid::new_v4().to_string(), quote, 100)
         .await
@@ -386,7 +389,7 @@ async fn loopback_gateway_records_fee_even_when_purpose_output_is_rejected_and_n
             profile_id,
         };
         let text = if valid {
-            "fixture".to_owned()
+            r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"fictional bird"}"#.to_owned()
         } else {
             "x".repeat(4001)
         };
@@ -420,7 +423,7 @@ async fn loopback_gateway_records_fee_even_when_purpose_output_is_rejected_and_n
         assert_eq!(
             result,
             if valid {
-                Ok("fixture".into())
+                Ok(r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"fictional bird"}"#.into())
             } else {
                 Err(GatewayFailure::Result(ResultFailure::PurposeContract))
             }

@@ -131,6 +131,63 @@ export function ReconciliationPanel({
               提供元のトークン報告は未確定です。回数・金銭の口座精算とは別に表示します。
             </p>
           )}
+          {record.fee && (
+            <p>
+              API利用料金：
+              {record.fee.amount === null
+                ? "不明"
+                : `${record.fee.amount} USD`}{" "}
+              ·{" "}
+              {(
+                {
+                  APIReported: "接続先の報告値",
+                  Calculated: "確認した料金から算出",
+                  Estimated: "推定値",
+                  VerifiedNoCharge: "無課金確認済み",
+                  Unknown: "確認できません",
+                } as Record<string, string>
+              )[record.fee.source] ?? "確認できません"}
+            </p>
+          )}
+          {record.fee?.source === "Unknown" &&
+            record.resultStatus !== "Pending" && (
+              <ActionDialog
+                title="確認した利用料金を記録"
+                busy={busy || !canConfigure}
+              >
+                <p>
+                  提供元の利用明細で料金を確認できた場合に記録できます。通常の上限なし利用を続けるために必要な操作ではありません。
+                </p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const money = String(
+                      new FormData(e.currentTarget).get("money"),
+                    );
+                    void onSave({
+                      executionId: record.executionId,
+                      expectedRevision: record.revision,
+                      source: "BillingRecord",
+                      money,
+                      requests: null,
+                      tokens: null,
+                    });
+                  }}
+                >
+                  <label className="field">
+                    <span>利用明細で確認した料金（USD）</span>
+                    <input name="money" inputMode="decimal" required />
+                  </label>
+                  <label className="checkbox-field">
+                    <input type="checkbox" required />
+                    提供元の利用明細で確認しました
+                  </label>
+                  <button type="submit" disabled={busy || !canConfigure}>
+                    料金を記録する
+                  </button>
+                </form>
+              </ActionDialog>
+            )}
           <table>
             <thead>
               <tr>
@@ -155,9 +212,11 @@ export function ReconciliationPanel({
               ))}
             </tbody>
           </table>
-          <p>
-            4つの金銭口座は同じ1件の費用への制約です。表示金額を合算しないでください。過去の予約が属する期間へ精算します。
-          </p>
+          {record.accounts.some((a) => a.unit === "money") && (
+            <p>
+              金銭口座は同じ1件の費用への制約です。表示金額を合算しないでください。過去の予約が属する期間へ精算します。
+            </p>
+          )}
           <details>
             <summary>記録の識別番号</summary>
             <p>{record.executionId}</p>

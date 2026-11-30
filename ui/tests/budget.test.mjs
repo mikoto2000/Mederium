@@ -57,7 +57,7 @@ test("shared timezone editor shows native transition plans and respects stopped 
   assert.match(html, /disabled=""/);
 });
 
-test("activity uses the application timezone and waits for global setup", () => {
+test("activity has a timezone default independent of optional money limits", () => {
   const html = renderToStaticMarkup(
     React.createElement(BudgetPanel, {
       overview: { global: null, activities: [], accounts: [] },
@@ -70,7 +70,9 @@ test("activity uses the application timezone and waits for global setup", () => 
     }),
   );
   assert.equal((html.match(/name="timezone"/g) ?? []).length, 1);
-  assert.match(html, /先に全体予算/);
+  assert.match(html, /Asia\/Tokyo/);
+  assert.doesNotMatch(html, /先に全体予算/);
+  assert.doesNotMatch(html, /<option value="money"/);
 });
 
 test("clock review shows finite native grants and disables unapproved confirmation", () => {

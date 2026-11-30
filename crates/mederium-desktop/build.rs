@@ -92,6 +92,7 @@ fn main() {
                 "save_budget_timezone",
                 "confirm_budget_clock",
                 "save_global_budget",
+                "save_money_policy",
                 "save_activity_budget",
                 "grant_activity_budget",
                 "save_world",

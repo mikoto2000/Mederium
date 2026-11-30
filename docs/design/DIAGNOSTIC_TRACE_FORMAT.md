@@ -45,3 +45,10 @@ GROUP BY speaker_id;
 ```
 
 同じIDでDecisionCompletedとSpeakerSelectedを結合すれば希望/当選比、TurnEndedで沈黙率/latency、LlmCompletedのcost source/model revisionで費用、MemoryCompactedで圧縮頻度を集計できる。金額集計は整数nano単位で行い浮動小数点を会計へ戻さない。モデル品質は記録だけから自動断定しない。
+
+
+## 2026-11-30: 活動・金銭分離によるtrace契約改訂
+
+計画中JSONLにはactivity.unit(requests/tokens/legacyMoney)、energy basis、予約/精算revision、moneyPolicy.mode/revision、fee.source/nullable amountNanoUsd/reason、adapter、probe結果/usage有効性/token上界根拠を追加する。Unknownのamountはnull。生本文/秘密/credential referenceを追加しない。既存実装は独立DEV読取り画面までで、JSONL出力は未実装。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

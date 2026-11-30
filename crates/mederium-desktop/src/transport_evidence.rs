@@ -84,6 +84,7 @@ async fn zero_unsent_in(tx: &mut Transaction<'_, Sqlite>, execution: &str) -> Re
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
+    SqliteStore::record_method_failure_in(tx, execution).await?;
     Ok(())
 }
 
@@ -130,10 +131,13 @@ impl SqliteStore {
         let replayed = prior_final_in(tx, execution, &fact).await?;
         Self::record_native_headers_in(tx, claim, status).await?;
         let pricing = Self::frozen_execution_pricing_in(tx, execution).await?;
-        let billing_blocked =
-            response.unsupported_billing && !matches!(pricing, Pricing::VerifiedNoCharge);
+        let uncapped:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_execution_bindings WHERE execution_id=? AND json_extract(snapshot_json,'$.money_policy.mode')='Uncapped')").bind(execution).fetch_one(&mut **tx).await.map_err(storage)?;
+        let billing_blocked = !uncapped
+            && response.unsupported_billing
+            && !matches!(pricing, Pricing::VerifiedNoCharge);
         Self::record_inference_evidence_in(tx, execution, 1, response, pricing, true).await?;
         let bound_exceeded = Self::record_count_bound_in(tx, execution, response).await?;
+        Self::record_method_evidence_in(tx, execution, response).await?;
         if !replayed {
             if (200..300).contains(&status)
                 && response.result.is_ok()
@@ -254,6 +258,7 @@ impl SqliteStore {
             .map_err(storage)?;
             let pricing = Self::frozen_execution_pricing_in(&mut tx, execution).await?;
             let response = ParsedResponse {
+                reported_fee_nano_usd: None,
                 result: Err(ResultFailure::Missing),
                 usage: UsageEvidence::Missing,
                 unsupported_billing: false,
@@ -262,6 +267,7 @@ impl SqliteStore {
             Self::record_inference_evidence_in(&mut tx, execution, 1, &response, pricing, known)
                 .await?;
         }
+        Self::record_method_failure_in(&mut tx, execution).await?;
         let reason = HoldReason::for_transport(error.kind);
         if let Some(reason) = reason {
             Self::hold_connection_in(&mut tx, execution, reason).await?;

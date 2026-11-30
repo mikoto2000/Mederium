@@ -107,3 +107,18 @@ R08/R16/NFR02・AC46の無効開始案内: `disabled_player_control_explains_the
 R08/R16/NFR02・AC46: native PlaySetupIssueの対象ID、SetupFocus/PlaySetupPanelのモデル別移動/強調、nativeと共有する予算scope診断。R08/AC26: budget_clockとbudget_calendar_storageの同一期間再起動・旧保留・rollback・異常保持。[項目別案内の記録](../verification/setup-destinations/RUN_RESULTS.md)。
 
 R08/R16/NFR02・AC46: `ui/tests/budget-editor-save.test.mjs`で同一revisionの繰返し方式変更・容量編集の口座保持・問題解消時の強調解除/別住人の識別を検証する。[保存修正](../verification/budget-editor-save/RUN_RESULTS.md)。
+
+
+## 活動・金銭分離の追跡
+
+| 要件 | AC | 設計・実装 | 試験・状態 |
+|---|---|---|---|
+| R05/R22 | AC48 | ADR0015、domain budget/plan、activity DTO | budget_separation、activity_budget_management、UI budget |
+| R08/R09/R22 | AC49 | money_policy、frozen binding、5口座経路 | money_policy、uncapped_inference、既存dispatch/guard回帰 |
+| R08/R22 | AC50 | connection_methods、native gateway/purpose | native fixtures、response_contract、counted native試験 |
+| R05/R22 | AC51 | fee_facts、adapter parser、reconciliation | 混在料金/履歴凍結/訂正、UI明細 |
+| R10/R22 | AC52 | migration0036、catchup、portable ZIP設計改訂 | schema35 fixture、旧Unknown保持、P5 ZIPは未実装 |
+| R17/R18/R22 | AC53 | BudgetPanel/MoneyPolicyPanel、defaults/tutorial計画 | UI/GUI、未実装全体と区別 |
+| R07/R15/R22 | AC54 | 独立memory-inspector、normal非公開 | read-only、normal/DEV build boundaries |
+
+実施結果は[影響分析](../development/BUDGET_SEPARATION_IMPACT.md)と検証記録へ。実APIの成功や全OS合格を推測しない。

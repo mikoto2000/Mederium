@@ -1,7 +1,8 @@
+import { MoneyPolicyPanel } from "./MoneyPolicyPanel.js";
 import { activityBudgetInput } from "./activityBudgetInput.js";
-import { SetupAnchor } from "./SetupFocus.js";
+import { SetupAnchor, SetupFocusContext } from "./SetupFocus.js";
 import { ActionDialog } from "./ActionDialog.js";
-import { useState } from "react";
+import { useState, useContext, useEffect } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type {
   ActivityBudget,
@@ -19,7 +20,11 @@ type Props = {
   calendar?: BudgetCalendar;
   onConfirmClock?: (revision: number, utcMs: number) => void;
   overview: BudgetOverview;
-  agents: Pick<Agent, "id" | "name">[];
+  agents: (Pick<Agent, "id" | "name"> & { modelProfileId?: string | null })[];
+  profiles?: import("./application.js").Profile[];
+  connections?: import("./application.js").Connection[];
+  contracts?: import("./application.js").ModelContractSetting[];
+  onMoneyPolicy?: (v: import("./application.js").MoneyPolicyChoice) => void;
   worldId: string;
   busy: boolean;
   editingGlobal?: GlobalBudget | null;
@@ -52,6 +57,7 @@ function ActivityEditor({
   onGrant,
   initialCapacity = "100",
   requestsOnly = false,
+  tokensAvailable = false,
 }: {
   agent: Pick<Agent, "id" | "name">;
   value?: ActivityBudget;
@@ -61,6 +67,7 @@ function ActivityEditor({
   onGrant: Props["onGrant"];
   initialCapacity?: string;
   requestsOnly?: boolean;
+  tokensAvailable?: boolean;
 }) {
   return (
     <SetupAnchor
@@ -69,6 +76,7 @@ function ActivityEditor({
         "ActivityBudgetMissing",
         "BudgetUnavailable",
         "BudgetNeedsSetup",
+        "LegacyActivityBudget",
       ]}
       id={agent.id}
     >
@@ -96,22 +104,51 @@ function ActivityEditor({
           >
             <fieldset disabled={busy || !timezone}>
               <Field label="方式">
-                <select name="unit" defaultValue={value?.unit ?? "requests"}>
-                  <option value="requests">回数</option>
+                <select
+                  name="unit"
+                  required
+                  defaultValue={
+                    value?.unit === "money" ? "" : (value?.unit ?? "requests")
+                  }
+                >
+                  {value?.unit === "money" && (
+                    <option value="" disabled>
+                      旧金額方式：新しい方式を選んでください
+                    </option>
+                  )}
+                  <option value="requests">リクエスト回数（おすすめ）</option>
                   {!requestsOnly && (
                     <>
-                      <option value="tokens">入力＋出力トークン</option>
-                      <option value="money">金額（USD）</option>
+                      <option value="tokens" disabled={!tokensAvailable}>
+                        トークン数
+                      </option>
                     </>
                   )}
                 </select>
               </Field>
-              <Field label="基本容量">
+              <p>回数：AIを利用した回数に応じて元気が減ります。</p>
+              {!requestsOnly && (
+                <p>
+                  トークン数：AIが処理した入力や出力の量に応じて元気が減ります。
+                  {!tokensAvailable &&
+                    "接続テストで使用量と安全な上限を確認すると選べます。"}
+                </p>
+              )}
+              {value?.unit === "money" && (
+                <p role="alert">
+                  これまでの実績と保留を残します。新しい方式と容量を確認・設定してください。金額からの換算は行いません。
+                </p>
+              )}
+              <Field label="基本容量（回数またはトークン数）">
                 <input
                   name="capacity"
                   inputMode="decimal"
                   required
-                  defaultValue={value?.capacity ?? initialCapacity}
+                  defaultValue={
+                    value?.unit === "money"
+                      ? ""
+                      : (value?.capacity ?? initialCapacity)
+                  }
                 />
               </Field>
               <Field label="補充方式">
@@ -123,7 +160,7 @@ function ActivityEditor({
               </Field>
               <p>
                 補充の共通タイムゾーン：
-                {timezone ?? "先に全体予算で設定してください。"}
+                {timezone ?? "先に予算の共通タイムゾーンを設定してください。"}
               </p>
               <p>
                 容量の編集では付与済みの量を増やしません。方式を変えると別の予算枠を作成し、以前の実績・保留を残します。
@@ -132,7 +169,7 @@ function ActivityEditor({
             </fieldset>
           </form>
         </ActionDialog>
-        {value && (
+        {value && value.unit !== "money" && (
           <ActionDialog title={`${agent.name}の活動予算を追加`} busy={busy}>
             <form
               onSubmit={(e) =>
@@ -175,6 +212,10 @@ export function BudgetPanel({
   onConfirmClock,
   overview,
   agents,
+  profiles = [],
+  connections = [],
+  contracts = [],
+  onMoneyPolicy,
   worldId,
   busy,
   editingGlobal,
@@ -190,6 +231,18 @@ export function BudgetPanel({
   );
   const global = editingGlobal ?? overview.global;
   const timezone = editingTimezone ?? overview.timezone;
+  const [linked, setLinked] = useState(global?.linked ?? true);
+  useEffect(
+    () => setLinked(global?.linked ?? true),
+    [global?.revision, global?.linked],
+  );
+  const selectedIssue = useContext(SetupFocusContext);
+  const policyTargetId = [
+    "MoneyConsentMissing",
+    "MoneyProtectionUnavailable",
+  ].includes(selectedIssue?.code ?? "")
+    ? selectedIssue?.targetId
+    : undefined;
   return (
     <section>
       <h1>予算</h1>
@@ -271,13 +324,26 @@ export function BudgetPanel({
       <SetupAnchor
         code={[
           "GlobalBudgetMissing",
+          "MoneyPolicyMissing",
+          "MoneyProtectionUnavailable",
+          "MoneyConsentMissing",
           "AppDailyBudgetUnavailable",
           "AppMonthlyBudgetUnavailable",
           "WorldDailyBudgetUnavailable",
           "WorldMonthlyBudgetUnavailable",
         ]}
+        id={policyTargetId}
       >
-        <ActionDialog title="全体予算を設定" busy={busy}>
+        <MoneyPolicyPanel
+          preferredProfileId={policyTargetId}
+          policy={overview.moneyPolicy}
+          worldId={worldId}
+          profiles={profiles}
+          connections={connections}
+          contracts={contracts}
+          busy={busy}
+          onSave={onMoneyPolicy}
+        >
           <form
             className="card"
             key={`global:${global?.revision ?? 0}`}
@@ -291,8 +357,11 @@ export function BudgetPanel({
                   worldMonthlyId: global?.worldMonthlyId ?? ids[3]!,
                   appDaily: text(d, "daily"),
                   appMonthly: text(d, "monthly"),
-                  worldDaily: text(d, "worldDaily"),
-                  worldMonthly: text(d, "worldMonthly"),
+                  worldDaily: text(d, d.has("linked") ? "daily" : "worldDaily"),
+                  worldMonthly: text(
+                    d,
+                    d.has("linked") ? "monthly" : "worldMonthly",
+                  ),
                   linked: d.has("linked"),
                   applyCurrent: d.has("applyCurrent"),
                   timezone:
@@ -322,36 +391,38 @@ export function BudgetPanel({
                   defaultValue={global?.appMonthly ?? "0"}
                 />
               </Field>
-              <p>
-                0
-                USDは無制限ではありません。無課金確認済みの接続に限り、金銭予約0で利用できます。
-              </p>
+              <p>0 USDは利用料金の上限0です。無制限ではありません。</p>
               <section className="config-group">
                 <h3>世界ごとの上限</h3>
                 <label className="checkbox-field">
                   <input
                     type="checkbox"
                     name="linked"
-                    defaultChecked={global?.linked ?? true}
+                    checked={linked}
+                    onChange={(e) => setLinked(e.target.checked)}
                   />
                   世界の上限をアプリと同額で更新する
                 </label>
-                <Field label="世界の日次上限（リンク解除時・USD）">
-                  <input
-                    name="worldDaily"
-                    inputMode="decimal"
-                    required
-                    defaultValue={global?.worldDaily ?? "0"}
-                  />
-                </Field>
-                <Field label="世界の月次上限（リンク解除時・USD）">
-                  <input
-                    name="worldMonthly"
-                    inputMode="decimal"
-                    required
-                    defaultValue={global?.worldMonthly ?? "0"}
-                  />
-                </Field>
+                {!linked && (
+                  <>
+                    <Field label="世界の日次上限（リンク解除時・USD）">
+                      <input
+                        name="worldDaily"
+                        inputMode="decimal"
+                        required
+                        defaultValue={global?.worldDaily ?? "0"}
+                      />
+                    </Field>
+                    <Field label="世界の月次上限（リンク解除時・USD）">
+                      <input
+                        name="worldMonthly"
+                        inputMode="decimal"
+                        required
+                        defaultValue={global?.worldMonthly ?? "0"}
+                      />
+                    </Field>
+                  </>
+                )}
                 <Field label="予算のタイムゾーン">
                   <input
                     name="timezone"
@@ -375,7 +446,7 @@ export function BudgetPanel({
               <button type="submit">全体予算を保存する</button>
             </fieldset>
           </form>
-        </ActionDialog>
+        </MoneyPolicyPanel>
       </SetupAnchor>
       {timezone && (
         <ActionDialog title="共通タイムゾーンを変更" busy={busy}>
@@ -438,9 +509,16 @@ export function BudgetPanel({
             agent={agent}
             value={value}
             timezone={
-              overview.timezone?.timezone ?? overview.global?.timezone ?? null
+              overview.timezone?.timezone ??
+              overview.global?.timezone ??
+              "Asia/Tokyo"
             }
             busy={busy}
+            tokensAvailable={
+              overview.methods?.some(
+                (m) => m.profileId === agent.modelProfileId && m.tokens,
+              ) ?? false
+            }
             onSave={onActivity}
             onGrant={onGrant}
           />
@@ -454,7 +532,9 @@ export function BudgetPanel({
             (v) => v.id === worldId,
           )}
           timezone={
-            overview.timezone?.timezone ?? overview.global?.timezone ?? null
+            overview.timezone?.timezone ??
+            overview.global?.timezone ??
+            "Asia/Tokyo"
           }
           initialCapacity="10"
           requestsOnly
@@ -464,7 +544,22 @@ export function BudgetPanel({
         />
       )}
       <h2>残りの予算と利用実績</h2>
-      {overview.global && (
+      {overview.fees && (
+        <section className="card" aria-label="API利用料金の明細">
+          <h3>API利用料金</h3>
+          <p>確認できた利用料金：{overview.fees.knownNanoUsd} USD</p>
+          <p>
+            利用料金を確認できないリクエスト：{overview.fees.unknownRequests}回
+          </p>
+          {overview.fees.estimatedRequests > 0 && (
+            <p>
+              推定料金のあるリクエスト：{overview.fees.estimatedRequests}
+              回（上記の確認済み合計には含みません）
+            </p>
+          )}
+        </section>
+      )}
+      {overview.global && overview.moneyPolicy?.mode !== "Uncapped" && (
         <p>
           適用済みの実効上限：日次 {overview.effectiveDaily} USD / 月次{" "}
           {overview.effectiveMonthly} USD

@@ -338,8 +338,14 @@ mod native {
             .review_counted_connection_test(&uuid::Uuid::new_v4().to_string(), world, profile)
             .await
             .map_err(failure)?;
-        let money = parse_budget_amount(BudgetUnit::MoneyNanoUsd, &quote.additional_money)
-            .map_err(failure)?;
+        let money = parse_budget_amount(
+            BudgetUnit::MoneyNanoUsd,
+            quote
+                .additional_money
+                .as_deref()
+                .ok_or("Protected quote required")?,
+        )
+        .map_err(failure)?;
         if !fence.is_current()
             || quote.url != ENDPOINT
             || quote.model_id != MODEL
@@ -498,7 +504,7 @@ mod tests {
             4
         );
         let loaded = store
-            .load_validated_model_contract(&profile, time)
+            .load_validated_model_contract(&profile, now_ms().unwrap())
             .await
             .unwrap();
         let count = mederium_desktop::input_token_count::parse_input_count(

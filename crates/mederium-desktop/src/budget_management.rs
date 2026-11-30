@@ -235,6 +235,13 @@ impl SqliteStore {
             sqlx::query("UPDATE budget_global_settings SET revision=?,linked=?,data=? WHERE singleton=1 AND revision=?")
                 .bind(next).bind(value.linked).bind(data).bind(value.revision).execute(&mut **tx).await.map_err(storage)?;
         }
+        let policy = Self::money_policy_in(tx, &value.id).await?;
+        if policy.mode == "Uncapped" {
+            Self::catch_up_uncapped_in(tx, &value.id, utc_ms).await?;
+        }
+        if policy.mode != "Protected" || policy.revision == 0 {
+            sqlx::query("INSERT INTO money_policies VALUES(?,'Protected',?) ON CONFLICT(world_id) DO UPDATE SET mode='Protected',revision=excluded.revision").bind(&value.id).bind(policy.revision.checked_add(1).ok_or(Error::Overflow)?).execute(&mut **tx).await.map_err(storage)?;
+        }
         Ok(())
     }
 }

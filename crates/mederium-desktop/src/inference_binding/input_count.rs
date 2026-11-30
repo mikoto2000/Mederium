@@ -65,7 +65,17 @@ pub(super) async fn check_count_binding_in(
     if !contract.supports_exact_count_at(&frozen.connection.url) {
         return Err(Error::GateClosed);
     }
-    if frozen.count_scope_periods.len() != 5 {
+    if frozen.count_scope_periods.len()
+        != if frozen
+            .money_policy
+            .as_ref()
+            .is_some_and(|p| p.mode == "Uncapped")
+        {
+            1
+        } else {
+            5
+        }
+    {
         return Err(Error::GateClosed);
     }
     let owner = resolve_owner_in(tx, &frozen.owner, &frozen.purpose).await?;
@@ -106,6 +116,8 @@ impl PreparedInference {
             crate::transport::ModelEndpoint::ResponseInputTokens
         } else if self.snapshot.spec.adapter == "OpenAIResponses" {
             crate::transport::ModelEndpoint::Responses
+        } else if self.snapshot.spec.adapter == "OpenRouterChatCompletions" {
+            crate::transport::ModelEndpoint::OpenRouterChatCompletions
         } else {
             crate::transport::ModelEndpoint::ChatCompletions
         }
@@ -330,6 +342,7 @@ impl SqliteStore {
         // Metadata counting has no generated model tokens. This acceptance
         // marker never leaves native composition as a generated utterance.
         let facts = ParsedResponse {
+            reported_fee_nano_usd: None,
             result: Ok(String::new()),
             usage: UsageEvidence::Missing,
             unsupported_billing: false,
@@ -1019,5 +1032,58 @@ pub(crate) mod tests {
             store.load_validated_model_contract(&profile, 100).await,
             Err(Error::GateClosed)
         ));
+    }
+    #[tokio::test]
+    async fn observed_method_matrix_requires_valid_output_usage_and_a_proven_bound() {
+        use crate::response_contract::{ParsedResponse, ResultFailure, UsageEvidence};
+        use mederium_domain::budget::TokenUsage;
+        for (valid, has_usage, expected_tokens) in [
+            (true, true, true),
+            (true, false, false),
+            (false, true, false),
+        ] {
+            let (store, owner, route, _) = exact_fixture().await;
+            let (count, claim) = claimed(&store, &owner, &route).await;
+            let counted = store
+                .complete_input_count(count, claim, 200, evidence(37), 100)
+                .await
+                .unwrap();
+            let generation = store.prepare_counted_inference(counted, 100).await.unwrap();
+            store
+                .reserve_prepared_inference(&generation, 100)
+                .await
+                .unwrap();
+            store
+                .record_bound_send_intent(&generation, 100)
+                .await
+                .unwrap();
+            let claim = store
+                .claim_bound_dispatch(generation.execution_id(), &route, 100)
+                .await
+                .unwrap();
+            let response = ParsedResponse {
+                reported_fee_nano_usd: None,
+                result: if valid {
+                    Ok(r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"bird"}"#.into())
+                } else {
+                    Err(ResultFailure::PurposeContract)
+                },
+                usage: if has_usage {
+                    UsageEvidence::Complete(TokenUsage::new(37, 3, None, None).unwrap())
+                } else {
+                    UsageEvidence::Missing
+                },
+                unsupported_billing: false,
+                billing_rejection: Default::default(),
+            };
+            store
+                .record_native_response(&claim, 200, &response)
+                .await
+                .unwrap();
+            let methods = store.connection_methods().await.unwrap();
+            assert_eq!(methods.len(), 1);
+            assert_eq!(methods[0].requests, valid);
+            assert_eq!(methods[0].tokens, expected_tokens);
+        }
     }
 }

@@ -282,6 +282,12 @@ function AppContent({
                           p.target.startsWith("activity-grant:")),
                     )
                   }
+                  profiles={catalog?.profiles ?? []}
+                  connections={catalog?.connections ?? []}
+                  contracts={snapshot.modelContracts ?? []}
+                  onMoneyPolicy={(v) =>
+                    void run(() => service.saveMoneyPolicy(v))
+                  }
                   onGlobal={(v) => void run(() => service.saveGlobalBudget(v))}
                   onActivity={(v) =>
                     void run(() => service.saveActivityBudget(v))
@@ -742,7 +748,10 @@ function AppContent({
                           </SetupAnchor>
                           {world && (
                             <SetupAnchor
-                              code="ConnectionRecoveryRequired"
+                              code={[
+                                "ConnectionRecoveryRequired",
+                                "ActivityMethodUnavailable",
+                              ]}
                               id={profile.id}
                             >
                               <ConnectionTestPanel

@@ -108,3 +108,10 @@ set_secretは永続payload/hash照合の例外。同commandIdは秘密内容に�
 3crate/単一driver/ports/service/platform adapterを維持。[DEVELOPER_TOOLS](DEVELOPER_TOOLS.md)のcompile時診断portへ既存結果だけを投影し、通常版では専用データ生成もしない。通常queryは公開observerと運用managementのallowlist、DEV queryは別handler/DTO/ACL。デザイン刷新はReact/CSSで行い抽選engineを変えない。
 
 BudgetModeResolverは純粋入力として課金特性・metadata/観測・安全上界を受け、可否/reasonを返す。Adapterは正規化だけ、Storeは原子性、既存Energyは予算派生。新framework/独立provider entity/4つ目crateを必須にしない。default解決はapplicationで境界snapshotを固定、world/placeへ継承層を増やさない。
+
+
+## 2026-11-30: 独立した活動制約と金銭保護
+
+domain plannerは保護時5口座/承認済み上限なし時1活動口座を扱う。native money_policyが方針とrevision付き同意を管理し、凍結snapshot/予約/送信意図/claimで検証する。adapterは通信・結果・usage/料金の抽出、共通会計はnative storage/domain。ReactはApplicationService、IPCはplatform adapterへ。新規依存/別gateway/網羅的model表なし。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

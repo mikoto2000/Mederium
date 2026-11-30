@@ -173,8 +173,8 @@ async fn unit_switch_preserves_old_unknown_and_does_not_modify_agent_budget() {
         .unwrap();
     edited.new_account = true;
     edited.account_id = uuid::Uuid::new_v4().to_string();
-    edited.unit = "money".into();
-    edited.capacity = "0.000000001".into();
+    edited.unit = "tokens".into();
+    edited.capacity = "1".into();
     let new_id = edited.account_id.clone();
     store
         .accept_management("switch", Change::ConnectionTestBudget(edited), 1, 1)

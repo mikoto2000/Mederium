@@ -194,6 +194,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             Ok(count) => count,
             Err(reason) => {
                 let facts = crate::response_contract::ParsedResponse {
+                    reported_fee_nano_usd: None,
                     result: Err(reason),
                     usage: crate::response_contract::UsageEvidence::Missing,
                     unsupported_billing: false,
@@ -380,8 +381,8 @@ impl<A: DispatchPermit, F: DispatchPermit> DispatchPermit for StartedFlight<'_, 
 }
 fn valid_purpose(purpose: &str, text: &str) -> bool {
     match purpose {
-        "Decision" => crate::purpose_contract::parse_decision(text).is_ok(),
-        "Utterance" | "ConnectionTest" => mederium_domain::turn::validated_utterance(text).is_ok(),
+        "Decision" | "ConnectionTest" => crate::purpose_contract::parse_decision(text).is_ok(),
+        "Utterance" => mederium_domain::turn::validated_utterance(text).is_ok(),
         // Coverage and atomic adoption of a summary are Phase 4 concerns.
         "Summary" => !text.trim().is_empty() && text.len() <= 65536,
         _ => false,

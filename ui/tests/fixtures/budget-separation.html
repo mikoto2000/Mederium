@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>Budget separation fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <pre id="layout-result" hidden></pre>
+    <button id="method-ready" hidden></button
+    ><button id="legacy" hidden></button>
+    <script type="module">
+      import React, { useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { BudgetPanel } from "/ui/src/BudgetPanel.tsx";
+      import "/ui/src/style.css";
+      const h = React.createElement;
+      let saved = null;
+      function Fixture() {
+        const [policy, setPolicy] = useState({
+          mode: "Protected",
+          revision: 1,
+          approvedProfiles: [],
+        });
+        const [methods, setMethods] = useState([]);
+        const [activities, setActivities] = useState([]);
+        document.querySelector("#method-ready").onclick = () =>
+          setMethods([
+            {
+              profileId: "p",
+              requests: true,
+              tokens: true,
+              reason: "VerifiedUsageAndBound",
+            },
+          ]);
+        document.querySelector("#legacy").onclick = () =>
+          setActivities([
+            {
+              id: "a",
+              accountId: "old",
+              unit: "money",
+              capacity: "0.15",
+              refill: "manual",
+              revision: 1,
+            },
+          ]);
+        return h(
+          "div",
+          { className: "layout" },
+          h(
+            "nav",
+            { "aria-label": "メインナビゲーション" },
+            ["観察", "箱庭の管理", "接続先", "予算"].map((x) =>
+              h(
+                "button",
+                { key: x, "aria-current": x === "予算" ? "page" : undefined },
+                x,
+              ),
+            ),
+          ),
+          h(
+            "main",
+            null,
+            h(BudgetPanel, {
+              overview: {
+                moneyPolicy: policy,
+                methods,
+                fees: {
+                  knownNanoUsd: "0.52",
+                  unknownRequests: 18,
+                  estimatedRequests: 0,
+                },
+                global: null,
+                activities,
+                connectionTests: [],
+                accounts: [],
+                canConfigure: true,
+                timezone: { id: "w", timezone: "Asia/Tokyo", revision: 1 },
+              },
+              worldId: "w",
+              agents: [{ id: "a", name: "アリス", modelProfileId: "p" }],
+              profiles: [
+                {
+                  id: "p",
+                  connectionId: "c",
+                  modelId: "garden-model",
+                  billingClass: "Unknown",
+                  revision: 1,
+                },
+              ],
+              connections: [
+                {
+                  id: "c",
+                  name: "庭の接続先",
+                  url: "https://example.invalid/v1",
+                  revision: 1,
+                },
+              ],
+              contracts: [
+                {
+                  id: "p",
+                  revision: 1,
+                  profileRevision: 1,
+                  connectionRevision: 1,
+                  spec: { pricing: { kind: "Unknown" } },
+                },
+              ],
+              busy: false,
+              onGlobal: () => {},
+              onActivity: () => {},
+              onGrant: () => {},
+              onConnectionTest: () => {},
+              onMoneyPolicy: (value) => {
+                saved = value;
+                setPolicy({
+                  mode: "Uncapped",
+                  revision: 2,
+                  approvedProfiles: ["p"],
+                });
+              },
+            }),
+          ),
+          h("footer", null, "Mederium v0.1.0"),
+        );
+      }
+      createRoot(document.querySelector("#root")).render(h(Fixture));
+      const frame = () => new Promise((r) => setTimeout(r, 80));
+      const button = (text) =>
+        [...document.querySelectorAll("button")].find(
+          (b) => b.textContent.trim() === text,
+        );
+      const check = (condition, message) => {
+        if (!condition) throw new Error(message);
+      };
+      async function run() {
+        await frame();
+        button("API利用料金の設定").click();
+        await frame();
+        let dialog = document.querySelector("dialog[open]");
+        check(
+          dialog.querySelector('[name="daily"]'),
+          "protected limits are visible",
+        );
+        const protectedToggle = dialog.querySelector('input[type="checkbox"]');
+        protectedToggle.click();
+        await frame();
+        dialog = document.querySelector("dialog[open]");
+        check(
+          !dialog.querySelector('[name="daily"]'),
+          "uncapped hides monetary inputs",
+        );
+        const form = dialog.querySelector("form");
+        check(!form.checkValidity(), "confirmation must be explicit");
+        check(
+          dialog.textContent.includes("https://example.invalid/v1"),
+          "recipient is visible",
+        );
+        check(
+          dialog.textContent.includes("金額による利用制限は適用されません"),
+          "no-cap scope is visible",
+        );
+        form.querySelector('input[type="checkbox"]').click();
+        check(form.checkValidity(), "confirmed form can be saved");
+        form.requestSubmit();
+        await frame();
+        check(
+          saved?.profileId === "p" &&
+            saved.confirmed &&
+            saved.mode === "Uncapped",
+          "explicit choice binds the selected profile",
+        );
+        dialog.querySelector('[aria-label$="を閉じる"]').click();
+        await frame();
+        button("アリスの予算を設定").click();
+        await frame();
+        dialog = document.querySelector("dialog[open]");
+        check(
+          dialog.querySelector('[name="unit"]').value === "requests",
+          "requests is default",
+        );
+        check(
+          !dialog.querySelector('option[value="money"]'),
+          "no new money activity",
+        );
+        check(
+          dialog.querySelector('option[value="tokens"]').disabled,
+          "unsupported tokens disabled",
+        );
+        dialog.querySelector('[aria-label$="を閉じる"]').click();
+        document.querySelector("#method-ready").click();
+        await frame();
+        button("アリスの予算を設定").click();
+        await frame();
+        dialog = document.querySelector("dialog[open]");
+        check(
+          !dialog.querySelector('option[value="tokens"]').disabled,
+          "observed safe token support enables option",
+        );
+        dialog.querySelector('[aria-label$="を閉じる"]').click();
+        document.querySelector("#legacy").click();
+        await frame();
+        button("アリスの予算を設定").click();
+        await frame();
+        dialog = document.querySelector("dialog[open]");
+        check(
+          dialog.querySelector('[name="unit"]').value === "",
+          "legacy money has no implicit new method",
+        );
+        check(
+          dialog.querySelector('[name="capacity"]').value === "",
+          "legacy money has no conversion",
+        );
+        check(
+          !dialog.querySelector("form").checkValidity(),
+          "new method and capacity are required",
+        );
+        dialog.querySelector('[aria-label$="を閉じる"]').click();
+        await frame();
+        const scene =
+          new URL(location.href).searchParams.get("scene") ?? "uncapped";
+        if (scene === "uncapped" || scene === "protected") {
+          button("API利用料金の設定").click();
+          await frame();
+          if (scene === "protected") {
+            document
+              .querySelector('dialog[open] input[type="checkbox"]')
+              .click();
+            await frame();
+          }
+        } else if (scene === "legacy") {
+          button("アリスの予算を設定").click();
+          await frame();
+        }
+        dialog = document.querySelector("dialog[open]");
+        if (dialog) {
+          const r = dialog.getBoundingClientRect();
+          check(
+            r.left >= 0 && r.right <= innerWidth + 1,
+            "dialog fits viewport width",
+          );
+          check(
+            r.top >= 0 && r.bottom <= innerHeight + 1,
+            "dialog fits viewport height",
+          );
+        }
+        check(
+          document.documentElement.scrollWidth <= innerWidth + 1,
+          "no horizontal overflow",
+        );
+        return {
+          passed: true,
+          scene,
+          viewport: [innerWidth, innerHeight],
+          explicitChoice: true,
+          legacyProtected: true,
+          methodCompatibility: true,
+        };
+      }
+      run()
+        .then(
+          (value) =>
+            (document.querySelector("#layout-result").textContent =
+              JSON.stringify(value)),
+        )
+        .catch(
+          (error) =>
+            (document.querySelector("#layout-result").textContent =
+              JSON.stringify({ passed: false, error: String(error) })),
+        );
+    </script>
+  </body>
+</html>

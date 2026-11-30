@@ -24,3 +24,10 @@ WORLD と PLACE を区別する。MVP は各1つ。AGENT は場から独立。�
 ## v0.6 の維持と追加候補
 
 1WORLD/1PLACE、一turn最大一発話、独立判断/抽選、沈黙、排他/埋合せなし、元気=予算派生、本人経験、会計/Unknownを維持。通常画面への投影は改訂INFORMATION_BOUNDARIESに従う。倍率は実行待機だけの提案、初期MEMORY/STATEはMEMORY_MANAGEMENTの候補。GM/Narrator/モブ専用engineや数値感情は追加しない。
+
+
+## 2026-11-30: 元気は活動量から算出
+
+新規活動予算は回数/入力＋出力token。元気のB/available式と抽選規則は維持。金銭上限不足は送信を止めるが元気を0にしない。上限なしでも活動予算、出力形式、送信許可、時計、会計/復旧guardは必要。判断・発話・記憶整理は本人の活動予算、接続テストは独立口座。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

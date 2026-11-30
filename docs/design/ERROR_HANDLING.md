@@ -43,3 +43,10 @@ usage/価格照会は旧executionへ根拠付き追記、既精算の差分訂�
 M07/D10にはoperation/旧execution・残hold・結果Missing/費用Unknownの別・追加予約・根拠付き復旧操作を残す。開始後MEMORY本文/判断理由/抽選内部値は返さず、対象範囲ID/件数/失敗codeで復旧する。DEVではreadonly詳細可。
 
 DEFAULT_LLM_MISSING/BUDGET_TEMPLATE_MISSING/INCOMPATIBLE_BUDGET/CONTEXT_TOO_SMALL/OBSERVATION_STALE/PRICE_REQUIRED/SAFE_BOUND_MISSINGを理由付き設定blockerとして区別する提案。draftは保存可、開始は拒否。保存で自動fallback/補充/再テストなし。trace書込失敗はDEVの完全性警告で、業務commitや会計失敗へ偽装しない。
+
+
+## 2026-11-30: 料金不明と実行障害を区別
+
+上限なしRequestsの料金/usage欠落は正常なUnknown料金。無効本文/拒否/認証/通信不明/セキュリティ拒否は既存失敗処理。Protectedの料金不足を黙って上限なしへ変えない。Tokensの必要usage欠落は保留を残し回数へ自動切替しない。旧Money活動はLegacyActivityBudget、同意不足はMoneyConsentMissing、安全料金不足はMoneyProtectionUnavailableとして具体的設定へ案内する。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

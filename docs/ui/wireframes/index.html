@@ -626,7 +626,6 @@
                       >方式<select>
                         <option>回数</option>
                         <option>トークン数（能力確認必要）</option>
-                        <option disabled>金額（無料接続では対象外候補）</option>
                       </select></label
                     ><label
                       >基本容量B（例示）<input
@@ -772,14 +771,16 @@
             <p>以下は架空の運用例です。キャラクターの内面は表示しません。</p>
             <div class="cards">
               <section class="card">
-                <h2>全体金銭上限</h2>
-                <p>日次 USD 1.00 / 月次 USD 10.00（例示）</p>
-                <p>app/world双方の上限を維持します。</p>
+                <h2>API利用料金</h2>
+                <label class="check"><input type="checkbox" data-money-protection checked />Mederiumで利用料金の上限を設定する</label>
+                <div data-money-inputs><label>日次上限（USD）<input value="1.00" /></label><label>月次上限（USD）<input value="10.00" /></label></div>
+                <div data-money-notice hidden><h3>API利用料金について</h3><p>この接続先のAPI利用料金は、Mederiumから確認できません。</p><p>利用料金や利用上限については、接続先のサービスをご確認ください。</p><p>この接続先では、Mederiumの金額による利用制限は適用されません。</p><label class="check"><input type="checkbox" />確認しました</label></div>
+                <p>確認できた利用料金：0.52 USD / 利用料金を確認できないリクエスト：18回（架空）</p>
               </section>
               <section class="card">
                 <h2>リゼリアの活動予算</h2>
                 <p>基本容量B 100回 / 付与100 / 消費20 / 予約10 / 利用可能70</p>
-                <p>元気70%（運用表示候補）</p>
+                <p>元気70%</p>
               </section>
             </div>
             <p>
@@ -830,12 +831,6 @@
                   <div class="tabs">
                     <button
                       type="button"
-                      disabled
-                      title="無課金接続では活動指標として対象外候補"
-                    >
-                      金額 · 対象外候補</button
-                    ><button
-                      type="button"
                       data-budget-choice="tokens"
                       aria-pressed="false"
                     >
@@ -866,7 +861,7 @@
                 </p>
               </fieldset>
               <fieldset>
-                <legend>アプリ全体の金銭上限</legend>
+                <legend>API利用料金（任意の金額上限）</legend>
                 <label>日次USD（例示）<input name="daily" value="1.00" /></label
                 ><label
                   >月次USD（例示）<input name="monthly" value="10.00"
@@ -979,7 +974,7 @@
                 </button>
               </li>
               <li>
-                全体金銭上限・専用テスト予算を先に設定し、価格/安全上界を確認する。
+                金額上限を使うか、上限なしで利用するかを確認する。専用の有限回数枠で明示承認した接続テストを行い、結果から回数/トークン方式を選ぶ。
                 <p>このモックは未接続です。実接続テストは別承認が必要です。</p>
               </li>
               <li>

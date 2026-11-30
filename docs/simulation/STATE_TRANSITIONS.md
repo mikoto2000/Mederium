@@ -117,3 +117,10 @@ world guardはそのworldと関連口座、app金銭口座に未解決義務を�
 pause/stop/sleep/障害/予算待ちは倍率より優先。再開は既存の管理状態/明示再開規則に従い、速度変更自体はrun_intentを立てない。同sessionのpause/resumeは倍率保持、stop/restartで1倍を推奨。会計時計/補充周期/agent入力/世界内時間は不変。最大は時間当たり消費が増える旨を明示し、全guard/並列/有限予算を維持。待機skipは未採用IMP-002。
 
 default変更は管理安全境界で一括適用しturn内で混在させない。非互換agentは設定理由を保持し推論禁止、全員非予算理由で不能ならPaused。予算方式/残量の自動換算・圧縮・補充なし。
+
+
+## 2026-11-30: 独立した金銭方針gate
+
+Unconfiguredは準備不足、Uncappedの未確認/条件変更は確認待ち、Protectedの安全費用不足は設定不足。Runningへは既存全gateを通す。usageなしでも上限なしRequestsの有効出力は精算して継続できる。Tokensでusage不足は旧Unknown保持・停止/復旧規則のまま。方針切替、試験成功、料金記録だけで再開しない。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

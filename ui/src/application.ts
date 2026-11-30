@@ -70,11 +70,13 @@ export type ConnectionTestReview = {
   sample: string;
   holdRevision: number | null;
   expiresAtMs: number;
-  additionalMoney: string;
+  additionalMoney: string | null;
   countedInputTokens?: string | null;
   reservations: { scope: string; unit: string; amount: string }[];
 };
 export type ConnectionTestReceipt = {
+  methods?: ConnectionMethod | null;
+  feeSource?: string | null;
   executionId: string;
   replayed: boolean;
   result: string;
@@ -200,7 +202,34 @@ export type BudgetAccount = {
   available: string;
   energy?: number;
 };
+export type MoneyPolicyChoice = {
+  profileRevision: number | null;
+  connectionRevision: number | null;
+  contractRevision: number | null;
+  worldId: string;
+  profileId: string | null;
+  mode: "Protected" | "Uncapped";
+  revision: number;
+  confirmed: boolean;
+};
+export type ConnectionMethod = {
+  profileId: string;
+  requests: boolean;
+  tokens: boolean;
+  reason: string;
+};
 export type BudgetOverview = {
+  moneyPolicy?: {
+    mode: "Unconfigured" | "Protected" | "Uncapped";
+    revision: number;
+    approvedProfiles: string[];
+  } | null;
+  fees?: {
+    knownNanoUsd: string;
+    unknownRequests: number;
+    estimatedRequests: number;
+  };
+  methods?: ConnectionMethod[];
   connectionTests?: ActivityBudget[];
   canConfigure?: boolean;
   timezone?: BudgetTimezone | null;
@@ -339,6 +368,7 @@ export type Membership = {
   revision: number;
 };
 export type AccountingExecution = {
+  fee?: { source: string; amount: string | null };
   actorName?: string;
   purpose?: string;
   countedInputTokens?: string | null;
@@ -422,6 +452,7 @@ export interface ApplicationService {
     approvedUtcMs: number,
   ): Promise<void>;
   saveGlobalBudget(value: GlobalBudget): Promise<void>;
+  saveMoneyPolicy(value: MoneyPolicyChoice): Promise<void>;
   saveActivityBudget(value: ActivityBudget): Promise<void>;
   grantActivityBudget(value: BudgetGrant): Promise<void>;
   snapshot(): Promise<Snapshot>;

@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "test": "tsc -p tsconfig.test.json && node --test ui/tests/*.test.mjs",
     "format:check": "prettier --check ui vite.config.ts tsconfig.json tsconfig.test.json index.html index-memory-dev.html",
-    "test:layout": "node scripts/test_observation_scroll.mjs"
+    "test:layout": "node scripts/test_observation_scroll.mjs",
+    "test:budget-ui": "node scripts/test_budget_separation.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.0",

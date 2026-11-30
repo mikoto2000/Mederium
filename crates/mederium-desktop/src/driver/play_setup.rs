@@ -55,7 +55,21 @@ impl Driver {
             issues.push(issue("AccountingReviewRequired", "budget", None));
         }
         let budgets = store.budget_overview().await?;
-        if catalog.world.is_some() && budgets.global.is_none() {
+        if catalog.world.is_some()
+            && budgets
+                .money_policy
+                .as_ref()
+                .is_some_and(|p| p.mode == "Unconfigured")
+        {
+            issues.push(issue("MoneyPolicyMissing", "budget", None));
+        }
+        if catalog.world.is_some()
+            && budgets.global.is_none()
+            && budgets
+                .money_policy
+                .as_ref()
+                .is_some_and(|p| p.mode == "Protected")
+        {
             issues.push(issue("GlobalBudgetMissing", "budget", None));
         }
         if catalog.world.is_none() {
@@ -137,6 +151,23 @@ impl Driver {
                     continue;
                 }
             };
+            if budgets
+                .money_policy
+                .as_ref()
+                .is_some_and(|p| p.mode == "Protected")
+            {
+                use mederium_domain::budget::Pricing;
+                if contract.contract.pricing() == Pricing::Unknown
+                    || (!contract.contract.requires_input_count()
+                        && matches!(contract.contract.pricing(), Pricing::Tokens(_)))
+                {
+                    issues.push(
+                        issue("MoneyProtectionUnavailable", "budget", Some(&agent.name))
+                            .at(&profile.id),
+                    );
+                    continue;
+                }
+            }
             if let Some(problem) = model_capacity_issue(&contract.contract, &agent.name)? {
                 issues.push(problem);
                 continue;
@@ -166,7 +197,48 @@ impl Driver {
                 );
                 continue;
             }
-            if guarded || budgets.global.is_none() {
+            if budgets
+                .activities
+                .iter()
+                .any(|b| b.id == agent.id && b.unit == "money")
+            {
+                issues
+                    .push(issue("LegacyActivityBudget", "budget", Some(&agent.name)).at(&agent.id));
+                continue;
+            }
+            if budgets
+                .money_policy
+                .as_ref()
+                .is_some_and(|p| p.mode == "Uncapped" && !p.approved_profiles.contains(profile_id))
+            {
+                issues.push(
+                    issue("MoneyConsentMissing", "budget", Some(&agent.name)).at(&profile.id),
+                );
+                continue;
+            }
+            if let Some(method) = budgets.methods.iter().find(|m| m.profile_id == *profile_id) {
+                let tokens = budgets
+                    .activities
+                    .iter()
+                    .any(|b| b.id == agent.id && b.unit == "tokens");
+                if !method.requests || (tokens && !method.tokens) {
+                    issues.push(
+                        issue(
+                            "ActivityMethodUnavailable",
+                            "connections",
+                            Some(&agent.name),
+                        )
+                        .at(&profile.id),
+                    );
+                    continue;
+                }
+            }
+            if guarded
+                || budgets
+                    .money_policy
+                    .as_ref()
+                    .is_none_or(|p| p.mode == "Unconfigured")
+            {
                 continue;
             }
             match store.native_agent_budget(&agent.id, now).await {

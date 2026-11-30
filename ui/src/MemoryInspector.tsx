@@ -145,6 +145,10 @@ export function MemoryInspector({ service }: { service: InspectorService }) {
               <summary>現在のSOUL</summary>
               <pre>{detail.soul}</pre>
             </details>
+            <details>
+              <summary>活動・利用料金の診断</summary>
+              <pre>{JSON.stringify(detail.budgetDiagnostics, null, 2)}</pre>
+            </details>
             <h3>累積記憶要約</h3>
             <pre>{detail.summary || "（まだ要約はありません）"}</pre>
           </section>

@@ -33,6 +33,7 @@ export type InspectorStep = {
   status: string;
 };
 export type InspectorDetail = {
+  budgetDiagnostics?: unknown;
   agentId: string;
   name: string;
   soul: string;

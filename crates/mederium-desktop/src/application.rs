@@ -285,6 +285,18 @@ async fn confirm_budget_clock(
         .map_err(safe)
 }
 #[tauri::command]
+async fn save_money_policy(
+    state: State<'_, ApplicationService>,
+    command_id: String,
+    value: crate::money_policy::MoneyPolicyChoice,
+) -> Result<(), String> {
+    state
+        .driver
+        .save_money_policy(&command_id, &value)
+        .await
+        .map_err(safe)
+}
+#[tauri::command]
 async fn save_global_budget(
     state: State<'_, ApplicationService>,
     value: GlobalBudgetDto,
@@ -702,6 +714,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         save_budget_timezone,
         confirm_budget_clock,
         save_global_budget,
+        save_money_policy,
         save_activity_budget,
         grant_activity_budget,
         save_world,
@@ -904,6 +917,14 @@ mod tests {
             .unwrap()
             .deserialize::<serde_json::Value>()
             .unwrap();
+        let money_choice = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"value":{"worldId":sample["catalog"]["world"]["id"],"profileId":contract_profile,"mode":"Uncapped","revision":0,"confirmed":true,"profileRevision":1,"connectionRevision":1,"contractRevision":1}});
+        assert!(invoke(
+            "save_money_policy",
+            money_choice.clone(),
+            "https://remote.invalid"
+        )
+        .is_err());
+        assert!(invoke("save_money_policy", money_choice, local).is_ok());
         assert_eq!(
             sample["modelContracts"][0]["spec"]["pricing"]["moneyPerRequest"],
             "9007199.254740993"

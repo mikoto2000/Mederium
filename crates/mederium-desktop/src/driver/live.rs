@@ -728,7 +728,7 @@ impl Driver {
                 | Error::StaleBudgetSnapshot
                 | Error::AccountingReviewRequired
                 | Error::InvalidInput,
-            ) => Ok(Budget::default()),
+            ) => store.activity_projection(agent).await,
             Err(error) => Err(error),
         }
     }
@@ -738,6 +738,28 @@ async fn gateway_connection(store: &SqliteStore, agent: &str) -> Result<String, 
     sqlx::query_scalar("SELECT p.connection_id FROM agents a JOIN model_profiles p ON p.id=a.model_profile_id WHERE a.id=?").bind(agent).fetch_one(&store.pool).await.map_err(storage)
 }
 impl SqliteStore {
+    async fn activity_projection(&self, agent: &str) -> Result<Budget, Error> {
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let id:Option<String>=sqlx::query_scalar("SELECT account_id FROM budget_account_definitions WHERE scope='activity' AND owner_kind='agent' AND agent_id=? AND active=1 AND unit IN ('requests','tokens')").bind(agent).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let Some(id) = id else {
+            return Ok(Budget::default());
+        };
+        let b = Self::current_period_in(&mut tx, &id).await?.balance;
+        let unknown:i64=sqlx::query_scalar("SELECT COALESCE(sum(held_remaining),0) FROM reservations WHERE account_id=? AND state='Unknown'").bind(&id).fetch_one(&mut *tx).await.map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(Budget {
+            energy: b.energy(),
+            ready: false,
+            unknown,
+            remaining: b.available()?,
+            granted: b.granted(),
+            consumed: b.consumed(),
+            held: b
+                .held()
+                .checked_add(b.carried_holds())
+                .ok_or(Error::Overflow)?,
+        })
+    }
     pub(super) async fn native_agent_budget(&self, agent: &str, now: i64) -> Result<Budget, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
         Self::check_guard(&mut tx).await?;
@@ -758,6 +780,7 @@ impl SqliteStore {
             contract.connection_revision,
         )
         .await?;
+        Self::check_money_policy_in(&mut tx, &world, &profile).await?;
         let accounts = Self::owned_scopes_in(&mut tx, &world, Some(agent)).await?;
         for account in &accounts {
             if Self::current_period_in(&mut tx, &account.id)
@@ -772,6 +795,7 @@ impl SqliteStore {
             .iter()
             .find(|a| a.scope == BudgetScope::Activity)
             .ok_or(Error::GateClosed)?;
+        Self::check_activity_method_in(&mut tx, &profile, activity.unit).await?;
         // Necessary checks only; no HTTP and no reservation capability. Every
         // real generation still binds its full body and reserves exact costs.
         let readiness = if contract.contract.requires_input_count() {

@@ -150,3 +150,10 @@ DEV traceは別ファイルで、通常DB schemaへdebug専用cacheを増やさ�
 ## Phase 4 の追加migration
 
 既存1〜29を変更せず、30: memory_heads/jobs/job_turns/immutable sources、31: steps/attempts/staging coverage/command receipts、32: immutable received candidates、33: durable frontierと段階別output bound、34: model-bound measurement intents/cache、35: job generation/immutable finite recovery receiptsを追加した。適用済み1〜35は変更しない。head/CASと範囲採用はtransaction内で更新し、候補本文は出力検証前にdurable保存する。実行結果採否と口座別精算を分離し、元経験・旧staging・Unknownを保持する。[Phase 4](../verification/phase-4/RUN_RESULTS.md)。
+
+
+## 2026-11-30: schema36 活動・金銭分離
+
+migration0036はmoney_policies、uncapped_consents、idempotent receipts、fee_facts、money_policy_catchups、connection_method_evidenceを追加。既存global設定はProtected、過去料金は既存凍結証跡から移し新単価で再算出しない。旧口座/定義/記憶を変更しない。fee amountはnullable nanoUSD整数、根拠は固定分類、履歴はexecution/revision単位。catchupは原実行へ金銭制約を追加し既存settle/debt処理を使う。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

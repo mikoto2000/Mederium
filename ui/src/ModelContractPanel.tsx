@@ -57,8 +57,7 @@ export function ModelContractForm({
         ? "VerifiedNoCharge"
         : "Paid";
   const billingProblem =
-    profile.billingClass === "Unknown" ||
-    (requiredBilling !== null && requiredBilling !== profile.billingClass);
+    requiredBilling !== null && requiredBilling !== profile.billingClass;
   const stale =
     setting &&
     (setting.profileRevision !== profile.revision ||
@@ -74,7 +73,7 @@ export function ModelContractForm({
       </p>
       {billingProblem && (
         <p className="error" role="alert">
-          モデル設定で「課金特性」を確認し、今回の料金区分と合わせて保存してください。料金不明のままでは利用条件を保存できません。
+          モデル設定で「課金特性」を確認し、今回の料金区分と合わせて保存してください。
           {requiredBilling === "VerifiedNoCharge"
             ? "自己管理・無課金を確認済みを選びます。"
             : requiredBilling === "Paid"
@@ -94,7 +93,9 @@ export function ModelContractForm({
           const data = new FormData(event.currentTarget);
           const text = (name: string) => String(data.get(name) ?? "");
           const basis: ContractEvidence = {
-            source: text("source"),
+            source:
+              text("source") ||
+              "利用者の接続形式・モデル設定（実応答は未確認）",
             confirmedAtMs: Date.parse(text("confirmed")),
             expiresAtMs: Date.parse(text("expires")),
           };
@@ -210,7 +211,9 @@ export function ModelContractForm({
                 setKind(e.target.value as ContractPricing["kind"])
               }
             >
-              <option value="Unknown">料金未確認（利用不可）</option>
+              <option value="Unknown">
+                料金を確認できない（上限なしで利用可能）
+              </option>
               <option value="VerifiedNoCharge">確認済み無課金</option>
               <option value="FixedRequest">応答1回の固定料金</option>
               <option value="Tokens">トークン従量料金</option>
@@ -309,9 +312,9 @@ export function ModelContractForm({
           <Field label="能力・料金の確認元（1,000バイト以内）">
             <input
               name="source"
-              required
+              required={kind !== "Unknown"}
               maxLength={1000}
-              defaultValue={evidence?.source ?? profile.source}
+              defaultValue={evidence?.source ?? profile.source ?? ""}
             />
           </Field>
           <Field label="確認日時（このPCの時刻）">
@@ -331,12 +334,14 @@ export function ModelContractForm({
               name="expires"
               step="1"
               required
-              defaultValue={evidence ? localDate(evidence.expiresAtMs) : ""}
+              defaultValue={localDate(
+                evidence?.expiresAtMs ?? Date.now() + 30 * 24 * 60 * 60 * 1000,
+              )}
             />
           </Field>
           {!exact && (
             <p>
-              この接続方式では入力トークン数の上限保証が未確認のため、厳密なトークン予算と従量課金は利用できません。
+              この接続方式では入力トークン数の上限保証が未確認のため、厳密なトークン予算と金額上限を保証する従量課金予約は利用できません。上限なし・回数方式では、確認できた利用量や料金を引き続き記録します。
             </p>
           )}
           {exact && (
@@ -347,13 +352,11 @@ export function ModelContractForm({
           )}
           <label>
             <input type="checkbox" name="confirmedFacts" required />
-            この接続先・モデルの能力と料金を確認した
+            入力した接続形式とモデル設定を確認しました（実際の対応は接続テストで確認します）
           </label>
           <button
             type="submit"
-            disabled={
-              kind === "Unknown" || billingProblem || busy || !canConfigure
-            }
+            disabled={billingProblem || busy || !canConfigure}
           >
             確認内容を保存
           </button>

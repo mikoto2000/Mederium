@@ -48,6 +48,9 @@ pub struct BudgetAccountView {
 #[serde(rename_all = "camelCase")]
 pub struct BudgetOverview {
     pub can_configure: bool,
+    pub money_policy: Option<crate::money_policy::MoneyPolicyView>,
+    pub fees: crate::fee_facts::FeeSummary,
+    pub methods: Vec<crate::connection_methods::ConnectionMethodView>,
     pub timezone: Option<BudgetTimezoneDto>,
     pub timezone_transitions: Vec<TimezoneTransition>,
     pub global: Option<GlobalBudgetDto>,
@@ -179,8 +182,21 @@ impl SqliteStore {
                 energy: b.energy(),
             });
         }
+        let world: Option<String> = sqlx::query_scalar("SELECT id FROM worlds LIMIT 1")
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?;
         tx.commit().await.map_err(storage)?;
+        let money_policy = match world {
+            Some(world) => Some(self.money_policy(&world).await?),
+            None => None,
+        };
+        let fees = self.fee_summary().await?;
+        let methods = self.connection_methods().await?;
         Ok(BudgetOverview {
+            money_policy,
+            fees,
+            methods,
             can_configure,
             timezone,
             timezone_transitions,

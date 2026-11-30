@@ -130,3 +130,10 @@ Phase0はverification/phase-0の隔離テストでRed→Greenを確認し、製�
 | C46 | AC39、T06/09 | モック/製品を別判定。全導線、封筒dialogのTab/Escape/focus復帰、受付/公開、default/custom、sample/file、reason表示、長い日英名、200%/390px、high contrast/reduced motion、外部素材通信なし |
 
 今回の静的文書検査とmock interactionは`scripts/check_docs.py`と`scripts/test_wireframes.cjs`。有料API/local LLMへ送らない。将来C39〜46の製品合格をこれらのmock合格で代用しない。既存T01〜12/C01〜38と回帰を維持。C26の通常記憶表示は改訂AC39に従いDEVのみ、通常は復旧metadata。
+
+
+## 2026-11-30: C47 活動・金銭分離の回帰
+
+AC48–54。pure domain予約行列、native方針/CAS/凍結送信/独立精算、料金不明/既知混在と遅延訂正、schema35 legacyMoney/Unknown/保護維持、probe形式/usage/安全上界、通常/DEV UI/境界をfixtureで検証する。実API・全OSは別の未検証事項。GUIは架空データで標準/低い/狭いviewportを確認し、clean HEAD全ローカルCIと対象SHAを記録する。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

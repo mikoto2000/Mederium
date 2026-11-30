@@ -134,9 +134,9 @@ async fn overview_separates_real_accounts_from_mock_and_preserves_exact_amounts_
     let d = ActivityBudgetDto {
         id: agent.clone(),
         account_id: uuid::Uuid::new_v4().to_string(),
-        unit: "money".into(),
+        unit: "tokens".into(),
         refill: "manual".into(),
-        capacity: "9223372036.854775807".into(),
+        capacity: "9223372036854775807".into(),
         timezone: "UTC".into(),
         new_account: true,
         revision: 0,
@@ -148,14 +148,14 @@ async fn overview_separates_real_accounts_from_mock_and_preserves_exact_amounts_
     let view = s.budget_overview().await.unwrap();
     assert_eq!(view.accounts.len(), 1);
     let a = &view.accounts[0];
-    assert_eq!(a.capacity, "9223372036.854775807");
+    assert_eq!(a.capacity, "9223372036854775807");
     assert_eq!(a.available, a.capacity);
     assert_eq!(a.consumed, "0");
     assert_eq!(a.energy, 100);
     let wire = serde_json::to_value(&view).unwrap();
     assert_eq!(
         wire["accounts"][0]["available"].as_str(),
-        Some("9223372036.854775807")
+        Some("9223372036854775807")
     );
     let mut changed = s.activity_budget_settings(&agent).await.unwrap().unwrap();
     changed.new_account = true;

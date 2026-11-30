@@ -90,6 +90,7 @@ pub struct TransportLimits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelEndpoint {
     ChatCompletions,
+    OpenRouterChatCompletions,
     Responses,
     ResponseInputTokens,
     Models,
@@ -97,7 +98,7 @@ pub enum ModelEndpoint {
 impl ModelEndpoint {
     fn suffix(self) -> &'static str {
         match self {
-            Self::ChatCompletions => "chat/completions",
+            Self::ChatCompletions | Self::OpenRouterChatCompletions => "chat/completions",
             Self::Responses => "responses",
             Self::ResponseInputTokens => "responses/input_tokens",
             Self::Models => "models",
@@ -106,8 +107,12 @@ impl ModelEndpoint {
     fn parse_generation(self, body: &[u8]) -> ParsedResponse {
         match self {
             Self::ChatCompletions => parse_chat_response(body),
+            Self::OpenRouterChatCompletions => {
+                crate::response_contract::parse_openrouter_response(body)
+            }
             Self::Responses => parse_responses_response(body),
             Self::ResponseInputTokens | Self::Models => ParsedResponse {
+                reported_fee_nano_usd: None,
                 result: Err(ResultFailure::Unsupported),
                 usage: UsageEvidence::Missing,
                 unsupported_billing: true,
@@ -123,6 +128,7 @@ pub struct TransportResponse {
     endpoint: ModelEndpoint,
 }
 struct RedactedUsage {
+    reported_fee_nano_usd: Option<i64>,
     usage: UsageEvidence,
     unsupported_billing: bool,
     billing_rejection: crate::response_contract::BillingRejection,
@@ -144,6 +150,7 @@ impl TransportResponse {
     pub fn into_contract(self) -> ParsedResponse {
         if let Some(evidence) = self.redacted_usage {
             return ParsedResponse {
+                reported_fee_nano_usd: evidence.reported_fee_nano_usd,
                 result: Err(ResultFailure::CredentialEcho),
                 usage: evidence.usage,
                 unsupported_billing: evidence.unsupported_billing,
@@ -467,6 +474,7 @@ impl PinnedTransport {
                 text.zeroize();
             }
             let redacted_usage = Some(RedactedUsage {
+                reported_fee_nano_usd: parsed.reported_fee_nano_usd,
                 usage: parsed.usage,
                 unsupported_billing: parsed.unsupported_billing,
                 billing_rejection: parsed.billing_rejection,

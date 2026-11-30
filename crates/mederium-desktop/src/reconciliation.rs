@@ -42,6 +42,7 @@ pub struct AccountingAccountView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountingExecutionView {
+    pub fee: FeeView,
     pub actor_name: String,
     pub purpose: String,
     pub reported_usage: Option<ReportedUsageView>,
@@ -51,6 +52,12 @@ pub struct AccountingExecutionView {
     pub result_status: String,
     pub usage_status: String,
     pub accounts: Vec<AccountingAccountView>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeeView {
+    pub source: String,
+    pub amount: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,7 +141,18 @@ impl SqliteStore {
                     accounted: format_budget_amount(parsed, a.get(5)),
                 });
             }
+            let fee:Option<(String,Option<i64>)>=sqlx::query_as("SELECT source,amount_nano_usd FROM fee_facts WHERE execution_id=? ORDER BY revision DESC LIMIT 1").bind(&execution).fetch_optional(&mut *tx).await.map_err(storage)?;
+            let fee = fee
+                .map(|(source, amount)| FeeView {
+                    source,
+                    amount: amount.map(|v| format_budget_amount(BudgetUnit::MoneyNanoUsd, v)),
+                })
+                .unwrap_or(FeeView {
+                    source: "Unknown".into(),
+                    amount: None,
+                });
             views.push(AccountingExecutionView {
+                fee,
                 actor_name: row.get(4),
                 purpose: row.get(3),
                 reported_usage: reported_usage_in(&mut tx, &execution).await?,
@@ -263,10 +281,29 @@ impl SqliteStore {
                 .await
                 .map_err(storage)?;
         }
+        if let Some(amount) = money {
+            Self::record_fee_fact_in(
+                &mut tx,
+                &input.execution_id,
+                revision,
+                crate::fee_facts::FeeObservation {
+                    pricing,
+                    money: Some(amount),
+                    transport_confirmed: true,
+                    unsupported_billing: false,
+                    api_reported: false,
+                },
+            )
+            .await?;
+            sqlx::query("UPDATE fee_facts SET source='Calculated',reason='ExplicitManualReconciliation' WHERE execution_id=? AND revision=?").bind(&input.execution_id).bind(revision).execute(&mut *tx).await.map_err(storage)?;
+        }
         let accounts=sqlx::query("SELECT r.account_id,d.unit,d.scope FROM reservations r JOIN budget_account_definitions d ON d.account_id=r.account_id WHERE r.execution_id=?").bind(&input.execution_id).fetch_all(&mut *tx).await.map_err(storage)?;
         let scopes: std::collections::BTreeSet<String> =
             accounts.iter().map(|r| r.get(2)).collect();
-        if accounts.len() != 5 || scopes.len() != 5 {
+        let uncapped:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_execution_bindings WHERE execution_id=? AND json_extract(snapshot_json,'$.money_policy.mode')='Uncapped')").bind(&input.execution_id).fetch_one(&mut *tx).await.map_err(storage)?;
+        if (accounts.len() != 5 || scopes.len() != 5)
+            && !(uncapped && accounts.len() == 1 && scopes.contains("activity"))
+        {
             return Err(Error::GateClosed);
         }
         for account in accounts {

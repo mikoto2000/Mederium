@@ -176,6 +176,12 @@ for key in ["R21", "AC45", "AC46", "AC47"]:
     target = "docs/product/REQUIREMENTS.md" if key == "R21" else "docs/quality/ACCEPTANCE_CRITERIA.md"
     check(f"| {key} |" in read(target), f"missing player UI contract {key}")
 check("IMP-027" in read("docs/product/IMPROVEMENT_BACKLOG.md"), "missing player UI backlog")
+check("## R22 " in requirements, "missing separated budget requirement")
+for n in range(48, 55):
+    check(f"## AC{n} " in acceptance, f"missing separated budget AC{n}")
+check("## IMP-028 " in read("docs/product/IMPROVEMENT_BACKLOG.md"), "missing separated budget backlog")
+check("Q55 活動と金銭" in issues, "missing separated budget decision")
+check((ROOT / "docs/adr/0015-activity-and-money-separation.md").is_file(), "missing budget separation ADR")
 review = read("docs/ui/PLAYER_UI_REVIEW.md")
 check("5つの判断" in review and "DEV-memory" in review and "未実装" in review, "missing player UI review scope")
 
@@ -184,4 +190,4 @@ if ERRORS:
     sys.exit(1)
 print(f"PASS: {len(files)} Markdown files; existing + revised requirement/acceptance contracts; "
       "25 normal + 2 DEV states/26 historical PNGs; Q01-Q52; 12 probe plans/results; 6 future investigations; "
-      "23 review findings; C16-C46; R14-R21/AC39-AC47; player UI review; links/tables/fences/copy/product boundaries.")
+      "23 review findings; C16-C47; R14-R22/AC39-AC54; player UI review; links/tables/fences/copy/product boundaries.")
