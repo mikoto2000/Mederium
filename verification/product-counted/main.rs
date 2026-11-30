@@ -343,7 +343,7 @@ mod native {
             quote
                 .additional_money
                 .as_deref()
-                .ok_or_else(|| "Protected quote required".to_owned())?,
+                .ok_or("Protected quote required")?,
         )
         .map_err(failure)?;
         if !fence.is_current()

@@ -13,17 +13,27 @@ pub struct FeeSummary {
     pub unknown_requests: i64,
     pub estimated_requests: i64,
 }
+pub(crate) struct FeeObservation {
+    pub pricing: Pricing,
+    pub money: Option<i64>,
+    pub transport_confirmed: bool,
+    pub unsupported_billing: bool,
+    pub api_reported: bool,
+}
 impl SqliteStore {
     pub(crate) async fn record_fee_fact_in(
         tx: &mut Transaction<'_, Sqlite>,
         execution: &str,
         revision: i64,
-        pricing: Pricing,
-        money: Option<i64>,
-        confirmed: bool,
-        unsupported: bool,
-        reported: bool,
+        observation: FeeObservation,
     ) -> Result<(), Error> {
+        let FeeObservation {
+            pricing,
+            money,
+            transport_confirmed: confirmed,
+            unsupported_billing: unsupported,
+            api_reported: reported,
+        } = observation;
         let row=sqlx::query("SELECT json_extract(snapshot_json,'$.world_id'),json_extract(snapshot_json,'$.owner.agentId'),profile_id,json_extract(snapshot_json,'$.validated_at_ms'),COALESCE(json_extract(snapshot_json,'$.money_policy.mode'),'Protected') FROM native_execution_bindings WHERE execution_id=?").bind(execution).fetch_optional(&mut **tx).await.map_err(storage)?;
         let Some(row) = row else {
             return Ok(());
@@ -71,12 +81,12 @@ impl SqliteStore {
         Ok(())
     }
     pub async fn fee_summary(&self) -> Result<FeeSummary, Error> {
-        let rows=sqlx::query("SELECT COALESCE(f.source,'Unknown'),f.amount_nano_usd FROM native_execution_bindings b JOIN executions e ON e.id=b.execution_id LEFT JOIN fee_facts f ON f.execution_id=b.execution_id AND f.revision=(SELECT max(n.revision) FROM fee_facts n WHERE n.execution_id=b.execution_id) WHERE e.transport_status IN ('SendIntentRecorded','Responded','Interrupted')").fetch_all(&self.pool).await.map_err(storage)?;
+        let rows=sqlx::query("SELECT COALESCE(f.source,'Unknown'),sum(f.amount_nano_usd),count(*) FROM native_execution_bindings b JOIN executions e ON e.id=b.execution_id LEFT JOIN fee_facts f ON f.execution_id=b.execution_id AND f.revision=(SELECT max(n.revision) FROM fee_facts n WHERE n.execution_id=b.execution_id) WHERE e.transport_status IN ('SendIntentRecorded','Responded','Interrupted') GROUP BY COALESCE(f.source,'Unknown')").fetch_all(&self.pool).await.map_err(storage)?;
         let (mut known, mut unknown, mut estimated) = (0i64, 0i64, 0i64);
         for row in rows {
             match row.get::<String, _>(0).as_str() {
-                "Unknown" => unknown += 1,
-                "Estimated" => estimated += 1,
+                "Unknown" => unknown = row.get(2),
+                "Estimated" => estimated = row.get(2),
                 _ => {
                     known = known
                         .checked_add(row.get::<i64, _>(1))

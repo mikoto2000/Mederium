@@ -286,11 +286,13 @@ impl SqliteStore {
                 &mut tx,
                 &input.execution_id,
                 revision,
-                pricing,
-                Some(amount),
-                true,
-                false,
-                false,
+                crate::fee_facts::FeeObservation {
+                    pricing,
+                    money: Some(amount),
+                    transport_confirmed: true,
+                    unsupported_billing: false,
+                    api_reported: false,
+                },
             )
             .await?;
             sqlx::query("UPDATE fee_facts SET source='Calculated',reason='ExplicitManualReconciliation' WHERE execution_id=? AND revision=?").bind(&input.execution_id).bind(revision).execute(&mut *tx).await.map_err(storage)?;

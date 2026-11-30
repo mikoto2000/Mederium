@@ -73,6 +73,33 @@ async fn uncapped_unknown_tariff_and_missing_usage_settle_only_one_request() {
     let fees = s.fee_summary().await.unwrap();
     assert_eq!(fees.known_nano_usd, "0");
     assert_eq!(fees.unknown_requests, 1);
+    let known = s
+        .prepare_inference(&test_request(), &owner, &route, 100)
+        .await
+        .unwrap();
+    s.reserve_prepared_inference(&known, 100).await.unwrap();
+    s.record_bound_send_intent(&known, 100).await.unwrap();
+    let known_claim = s
+        .claim_bound_dispatch(known.execution_id(), &route, 100)
+        .await
+        .unwrap();
+    s.record_native_response(
+        &known_claim,
+        200,
+        &ParsedResponse {
+            reported_fee_nano_usd: Some(7),
+            result: Ok(r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"bird"}"#.into()),
+            usage: UsageEvidence::Missing,
+            unsupported_billing: false,
+            billing_rejection: Default::default(),
+        },
+    )
+    .await
+    .unwrap();
+    let mixed = s.fee_summary().await.unwrap();
+    assert_eq!(mixed.known_nano_usd, "0.000000007");
+    assert_eq!(mixed.unknown_requests, 1);
+
     assert!(s
         .connection_hold(&s.catalog().await.unwrap().connections[0].id)
         .await

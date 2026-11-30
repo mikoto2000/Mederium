@@ -162,11 +162,13 @@ impl SqliteStore {
             tx,
             execution,
             revision,
-            pricing,
-            money,
-            transport_confirmed,
-            response.unsupported_billing,
-            response.reported_fee_nano_usd.is_some(),
+            crate::fee_facts::FeeObservation {
+                pricing,
+                money,
+                transport_confirmed,
+                unsupported_billing: response.unsupported_billing,
+                api_reported: response.reported_fee_nano_usd.is_some(),
+            },
         )
         .await?;
         for account in accounts {
