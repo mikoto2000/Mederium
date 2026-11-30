@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Connection, Profile, DiscoveredModel } from "./application.js";
 const MAX = 4294967295;
+const DEFAULT_CONTEXT = 512000;
+const DEFAULT_OUTPUT = 256000;
 // A generation preference, never a claim about the model's capability.
 export function recommendedModelOutput(
   capability: {
@@ -8,7 +10,7 @@ export function recommendedModelOutput(
     contextLimit?: number | null;
   } = {},
 ) {
-  const limits = [1024];
+  const limits = [DEFAULT_OUTPUT];
   if (Number.isInteger(capability.maxOutput) && capability.maxOutput! > 0)
     limits.push(capability.maxOutput!);
   if (Number.isInteger(capability.contextLimit) && capability.contextLimit! > 1)
@@ -69,8 +71,12 @@ export function ModelRegistration({
     value?.connectionId ?? connections[0]?.id ?? "",
   );
   const [model, setModel] = useState(value?.modelId ?? "");
-  const [context, setContext] = useState(value?.contextLimit?.toString() ?? "");
-  const [output, setOutput] = useState(value?.maxOutput?.toString() ?? "1024");
+  const [context, setContext] = useState(
+    (value?.contextLimit ?? DEFAULT_CONTEXT).toString(),
+  );
+  const [output, setOutput] = useState(
+    (value?.maxOutput ?? DEFAULT_OUTPUT).toString(),
+  );
   const [models, setModels] = useState<DiscoveredModel[]>([]);
   const [manual, setManual] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -169,8 +175,8 @@ export function ModelRegistration({
               setModels([]);
               setManual(true);
               setModel("");
-              setContext("");
-              setOutput("1024");
+              setContext(DEFAULT_CONTEXT.toString());
+              setOutput(DEFAULT_OUTPUT.toString());
               setFetchError("");
               setProblem(null);
               setLoading(false);
@@ -215,7 +221,7 @@ export function ModelRegistration({
                 if (!choice) return;
                 setManual(false);
                 setModel(choice.id);
-                setContext(choice.contextLimit?.toString() ?? "");
+                setContext((choice.contextLimit ?? DEFAULT_CONTEXT).toString());
                 setOutput(recommendedModelOutput(choice).toString());
                 setProblem(null);
               }}
@@ -296,14 +302,15 @@ export function ModelRegistration({
               推奨値を使う
             </button>
             <p className="hint">
-              1回の生成は1,024
-              tokenを推奨します。取得できたモデルの上限が小さい場合は、その範囲に収めます。
+              最大出力の初期値は256,000
+              tokenです。取得できたモデルの上限が小さい場合は、その範囲に収めます。
             </p>
             {fieldError("output")}
           </div>
         </div>
         <p id={helpId} className="hint">
-          ラベルの数値はアプリで入力できる範囲です。コンテキスト上限にはモデルの仕様値を設定してください。入力文と出力は同じコンテキストを使います。大きな出力上限は予約予算も増やします。
+          コンテキスト上限の初期値は512,000
+          tokenです。初期値はモデルの対応能力を保証しません。ラベルの数値はアプリで入力できる範囲です。コンテキスト上限にはモデルの仕様値を設定してください。入力文と出力は同じコンテキストを使います。大きな出力上限は予約予算も増やします。
         </p>
         {selected && (
           <p className="hint">
@@ -311,7 +318,7 @@ export function ModelRegistration({
             {selected.contextLimit?.toLocaleString("ja-JP") ?? "取得できません"}{" "}
             / 出力{" "}
             {selected.maxOutput?.toLocaleString("ja-JP") ?? "取得できません"}
-            。取得できない値は手入力してください。
+            。取得できない値には初期値が入ります。モデルの仕様を確認して修正してください。
           </p>
         )}
         <label className="field">

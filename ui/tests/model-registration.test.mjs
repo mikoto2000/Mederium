@@ -48,7 +48,7 @@ test("model registration explains cross-field bounds and permits empty reference
 });
 
 import { recommendedModelOutput } from "../../.test-build/ModelRegistration.js";
-test("new registrations start with a usable output default without inventing a context capability", () => {
+test("new registrations start with the requested 512k context and 256k output defaults", () => {
   const html = renderToStaticMarkup(
     React.createElement(ModelRegistration, {
       connections: [{ id: "c", name: "fixture", revision: 1 }],
@@ -57,8 +57,10 @@ test("new registrations start with a usable output default without inventing a c
       save: () => {},
     }),
   );
-  assert.match(html, /name="output"[^>]*value="1024"/);
-  assert.match(html, /name="context"[^>]*value=""/);
+  assert.match(html, /name="output"[^>]*value="256000"/);
+  assert.match(html, /name="context"[^>]*value="512000"/);
+  assert.match(html, /512,000/);
+  assert.match(html, /256,000/);
   assert.match(html, /推奨値/);
   assert.equal(
     recommendedModelOutput({ maxOutput: 512, contextLimit: 8192 }),
@@ -66,11 +68,16 @@ test("new registrations start with a usable output default without inventing a c
   );
   assert.equal(
     recommendedModelOutput({ maxOutput: 65536, contextLimit: 131072 }),
-    1024,
+    65536,
   );
   assert.equal(
     recommendedModelOutput({ maxOutput: null, contextLimit: null }),
-    1024,
+    256000,
+  );
+  assert.equal(recommendedModelOutput({ contextLimit: 64 }), 63);
+  assert.equal(
+    recommendedModelOutput({ maxOutput: 1000000, contextLimit: 1000000 }),
+    256000,
   );
 });
 test("existing configured output is retained until the user explicitly applies the recommendation", () => {
@@ -93,5 +100,6 @@ test("existing configured output is retained until the user explicitly applies t
     }),
   );
   assert.match(html, /name="output"[^>]*value="4294967294"/);
+  assert.match(html, /name="context"[^>]*value="4294967295"/);
   assert.match(html, /推奨値/);
 });
