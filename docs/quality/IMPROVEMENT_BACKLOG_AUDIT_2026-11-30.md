@@ -195,6 +195,10 @@ PR18には別途許可された無課金local接続の生成1回が記録され�
 
 ## 作業結果（最終SHAの証跡はPRで追跡）
 
+提出PR: [#21 改善台帳の採否・対応状況を分離し全33件を棚卸し](https://github.com/mikoto2000/Mederium/pull/21)。検査器/変更対象のclean head `fbab89d1cb98b23ff3fc2a1cc7e9c30fbcf872e0` で文書182/検査器12/履歴2時点・全ID・集計・PR祖先/whitespace/製品境界/起動契約を確認した。この節を加える最終文書追記は検査器・製品・設定を変えず、最終headの文書/whitespaceを再確認する。
+
+実装/文書/CI接続/並行main整合のコミットは `5070c4c`、`e6cd4e4`、`8cb46d0`、`fbab89d`。本節の記録コミットを含む最終一覧とheadはPRへ記載する。PR照会でbase main/最新head一致・mergeable=true（競合なし）、提出レビュー0件、対象headのworkflow run/status 0件を確認した。CIの成功や独立承認を意味しない。
+
 文書/検査器の検証と自己レビューは完了。最終headとPRの実測結果は同PRへ記録する。GitHub ActionsのDocumentation/Product Foundationは本調査で両方 `disabled_manually` と確認。mainの保護/Ruleset APIはプラン制限403で必須条件を確認できない。今回依頼§16は過去の例外承認の転用を禁止しているため、ローカル検証の合格だけで今回のPRをマージしない。Actionsを勝手に再開せず、代替承認または必要CIの確認ができるまではPR/worktreeを保持する。マージ後回帰・worktree削除はこの条件が解消するまで未実施。
 
 変更対象: 改善バックログ、履歴、今回依頼原文、本報告、AGENTS、IMPLEMENTATION_PLAN、REQUIREMENTS_TRACEABILITY、OPEN_ISSUES、docs索引、`scripts/backlog_contract.py`/`test_backlog_contract.py`/`check_docs.py`と既存文書CIへの回帰コマンド。製品コード/UI/SQL/依存を変更しない。
