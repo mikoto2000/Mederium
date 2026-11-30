@@ -1,4 +1,6 @@
-# Phase 4 実行記録（作業中）
+# Phase 4 実行記録（途中経過を含む）
+
+2026-11-30棚卸しで最終結果を再照合: [PR #12](https://github.com/mikoto2000/Mederium/pull/12)のhead `7aa7b8730f08217b35e939c5a9414477c9904954` は全36 local CI合格後、`5e1286f0bb7534b6ad7fd8d81f973fa1ccf7badc` へ通常マージ済み。PRにmainのRust396/UI40・両frontend・文書/構造/起動回帰とworktree削除を記録。以下の「未完了」は途中結果として保持する。後続PR13で正常時カード撤去/復旧UI、PR20で活動・金銭分離を更新した。全DEV/trace・実LLM品質・他OSの完成には読み替えない。[全件棚卸し](../../quality/IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)。
 
 base main f3c28b3。依頼者の2026-11-29の後続依頼により、最新仕様を反映したPhase 4の実装・レビュー・ローカルCI・通常マージまでを進める。実API許可は別で、Phase 3の全枠は終了している。Actions停止とローカルCI代替は継続する。
 

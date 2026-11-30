@@ -20,3 +20,4 @@
 
 - 2026-11-29の[設計改訂依頼](docs/development/POST_ALPHA_DESIGN_TASK.md)は仕様・設計・計画・モックのみ。追加製品実装/UI全面改修/実LLM呼出しを開始しない。今回の確定方針は通常内面/開始後MEMORY非公開、開発者専用ビルド分離、ファンタジー調観察UIと小円形封筒。具体提案を採用済みにしない。
 - 改善要望の正本はdocs/product/IMPROVEMENT_BACKLOG.md。IMPの発生元/採否/実装/検証を区別し、関連R/AC/ADR/PRとフェーズを更新する。Phase 1〜4完了はPOST_ALPHA_IMPACTの証拠と最新mainで再確認する。
+- 改善の登録・採用・実装着手許可を区別する。実装/検証PRでは関連IMPの採否と対応状況を独立更新し、一覧/詳細の現在値・根拠・残作業・変更履歴を一致させる。試験採用の完了を正式採用と扱わない。状態定義・完了条件・履歴保全は[台帳の運用ルール](docs/product/IMPROVEMENT_BACKLOG.md)に従う。

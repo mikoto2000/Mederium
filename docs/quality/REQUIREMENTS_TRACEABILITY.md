@@ -1,5 +1,7 @@
 # 要件・受け入れ基準の追跡
 
+2026-11-30: [全33件棚卸し](IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)で最終main `b66f593`（当初c368e5c後の並行更新を含む）、PR/merge/検証記録を再照合した。項目ごとの現在の採否/対応状況は[改善バックログ](../product/IMPROVEMENT_BACKLOG.md)を正本とする。下表はR/AC/証拠の対応であり、一部条件の検証をAC全体/phase全体の達成とはしない。
+
 ## Alpha追加追跡
 
 | 要件 | AC | 対象 | 試験 | 実測 |
@@ -70,14 +72,14 @@ H-02はR08/R13/AC13、C17とPHASE_0_PLANの専用有料probeゲートに対応�
 
 | 要件 | AC | IMP | 正本/判断 | 試験 | 実装フェーズ/実績 |
 |---|---|---|---|---|---|
-| R14 | AC39 | 003/004 | INFORMATION_BOUNDARIES、ADR0013 | C39/C46 | 4.5A/5、設計・モックのみ |
-| R15 | AC39/AC44 | 005/006/007 | DEVELOPER_TOOLS、DIAGNOSTIC_TRACE_FORMAT、ADR0013 | C39/C45 | 4.5A、未実装 |
-| R16 | AC39 | 013〜018 | UI_SPECIFICATION、VISUAL_DESIGN_GUIDELINES | C46 | 5、モックのみ、画像保留 |
-| R17 | AC40/AC41 | 020/022〜026 | LLM_INTEGRATION、CONFIGURATION、ADR0014 Proposed | C40〜42 | 4.5B、未実装 |
-| R18 | AC40 | 021 | BUDGET_ACCOUNTING、CONFIGURATION、ADR0014 Proposed | C40 | 4.5B、採否待ち |
-| R19 | AC42 | 001/002 | STATE_TRANSITIONS、Q48 | C43 | 4.5D、倍率詳細提案/skip保留 |
-| R20 | AC43 | 008〜012/019 | MEMORY_MANAGEMENT、PROMPT_SPECIFICATION、Q46 | C44 | 4.5C、候補/将来分を区別 |
-| R15/R13 | AC44 | 005〜007 | DEVELOPER_TOOLS | C45 | 4.5A/D、未検証 |
+| R14 | AC39 | 003/004 | INFORMATION_BOUNDARIES、ADR0013 | C39/C46 | P3/P4/通常UIへ前倒し。normal DTO/IPCとMEMORY非投影、PR7/12/13 |
+| R15 | AC39/AC44 | 005/006/007 | DEVELOPER_TOOLS、DIAGNOSTIC_TRACE_FORMAT、ADR0013 | C39/C45 | P4独立最小DEV/PR20診断。全debug・自動ファイル出力は別範囲（台帳参照） |
+| R16 | AC39/AC46 | 013〜018 | UI_SPECIFICATION、VISUAL_DESIGN_GUIDELINES | C46 | P3/通常UIの限定意匠・封筒・管理。親UI候補/全P5と区別、PR7/13〜20 |
+| R17 | AC40/AC41 | 020/022〜026 | LLM_INTEGRATION、CONFIGURATION、ADR0014 Proposed/ADR0015 | C40〜42 | 接続/判定/個別安全制約はPR7/20。default継承等の未決は台帳参照 |
+| R18 | AC40 | 021 | BUDGET_ACCOUNTING、CONFIGURATION、ADR0014 Proposed/ADR0015 | C40 | Requests/Tokensの影響設計。固定初期値と作成templateを区別（台帳参照） |
+| R19 | AC42 | 001/002 | STATE_TRANSITIONS、Q48 | C43 | 4.5Dの候補。採否/実装根拠は台帳参照 |
+| R20/R01 | AC43 | 008〜010/019 | MEMORY_MANAGEMENT、PROMPT_SPECIFICATION、Q46 | C44 | P4の圧縮基盤/WORLD投影とseed/STATE/日常品質の候補を区別。011/012は保留候補で専用AC未採番（台帳参照） |
+| R15/R13 | AC44 | 005〜007 | DEVELOPER_TOOLS | C45 | P4の分離/read-only検証は部分証拠。全trace異常/同一fake比較/対象OSの条件を含まない |
 
 依頼原文§35→C46/モック索引、§36→POST_ALPHA_IMPACT、§37.1〜8→C39〜46、§38→Q51、§39→本PR記録。旧AC34/AC23の内部閲覧はDEVに限定、元の圧縮/復旧試験を削除しない。
 

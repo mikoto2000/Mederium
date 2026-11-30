@@ -2,6 +2,14 @@
 
 状態: 2026-11-28のPhase 1〜4依頼により製品実装を開始する。[総合報告](../verification/phase-0/SUMMARY.md)のCONDITIONAL GOとG1〜G6は維持する。実API利用の包括許可はない。関連全R/AC、対応は [REQUIREMENTS_TRACEABILITY](../quality/REQUIREMENTS_TRACEABILITY.md)。
 
+## 2026-11-30棚卸しによる現在地
+
+以下の初版計画とv0.6時点の進捗は履歴。最終main `b66f593`（当初c368e5c後のアイコン具体化/P1変更・表修正も取込）とPR #5/#6/#7/#12の統合・検証証拠を再確認し、P1〜4のWindows Alpha対象を確認した。P4の本人記憶/有限圧縮/復旧/独立DEV最小検査はmerge `5e1286f` とmain回帰まで完了。実LLMの記憶品質・macOS/Linux・配布まで完了した意味ではない。根拠とフェーズ別残件は[全件棚卸し](../quality/IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)。
+
+4.5Aのbuild分離と記憶検査、4.5Bの接続試験/方式判定/個別互換保護、P5の観察・管理・復旧UIは後続PRで前倒しした。各フェーズ全体の完了とはしない。全DEV/ターンファイル出力、app default/予算template/全tutorial、seed/STATE、倍率、ZIP/全画面/全OSは個別の採否・残件を維持する。現在の採否/対応状況は[改善バックログ](../product/IMPROVEMENT_BACKLOG.md)だけで管理し、本計画で独立更新しない。
+
+現在はAlpha体験評価中。採用済み未完了の推奨順（観測とbaseline→WORLD契約確認→defaults採否後の互換範囲→P5残画面）は棚卸し報告の依頼作成用案であり着手指示ではない。IMP-030は比較だけの試験採用、IMP-029/031〜033等は未決定。新機能や品質変更を評価途中に先行実装しない。実API・利用者local推論は別途明示承認を必要とする。
+
 ## 利用者のマイルストーン（今回の承認範囲）
 
 | Phase | 主要成果物 | 利用者ができること |
@@ -80,7 +88,7 @@ P0詳細は[PHASE_0_PLAN](../verification/PHASE_0_PLAN.md)。NFR01を守るnativ
 
 ## v0.6: Phase 4.5/5改訂計画（提案、今回実装しない）
 
-現状はmain=P2、P3 draft、P4未開始。[影響分析](POST_ALPHA_IMPACT.md)。従来のP4最小O03/O04通常記憶閲覧計画は置換し、M07/D10の復旧metadataとDEV内部観測へ分ける。P5「全26画面」は旧ID対応の意味に改訂、通常に内部画面を残す要求ではない。
+設計調査当時はmain=P2、P3 draft、P4未開始。[当時の影響分析](POST_ALPHA_IMPACT.md)。現在地は冒頭の棚卸しを参照。従来のP4最小O03/O04通常記憶閲覧計画は置換し、M07/D10の復旧metadataとDEV内部観測へ分ける。P5「全26画面」は旧ID対応の意味に改訂、通常に内部画面を残す要求ではない。
 
 順序: P3完成/merge/回帰→P4（head/coverage/圧縮/復旧）完成→4.5A→baseline→4.5B→採用した4.5Cを一項目ずつ→4.5D→P5→P6。設計/静的mockは先行できる。WORLD文言/独立倍率は依存を確認して小PRへ前倒し可、baseline前に品質変更を混ぜない。
 
@@ -101,11 +109,11 @@ P0詳細は[PHASE_0_PLAN](../verification/PHASE_0_PLAN.md)。NFR01を守るnativ
 
 各単位で専用worktree、test list→Red→Green→refactor、小commit、PR、最新SHA review/CI、条件付き通常merge、merge後回帰、clean worktree削除。先行P3作業者の変更は取り込まず破棄しない。初期Aでは必要な情報境界/小debug UIのみ、詳細ファンタジー意匠はP5。実API予算と実装許可は別。
 
-次回: 4.5Aの設計はレビュー可能だが、現時点ではP3/P4未完。実装開始にはその完了とQ45具体方式の採否を確認する。今回の設計PRをmergeしてもP4.5の製品実装へ自動移行しない。
+当時の次回案: 4.5Aの設計はレビュー可能だがP3/P4未完だった。後続でP3/P4とQ45の最小分離方式を採用・実装した。残るtrace方式/容量等は未決。設計PRをmergeしてもP4.5の製品実装へ自動移行しない。
 
 ## Phase 4後続依頼による実装範囲の更新
 
-P3はmain f3c28b3へマージ済み。P4の[PR #12](https://github.com/mikoto2000/Mederium/pull/12)でhead/coverage/有限圧縮/復旧と、最新情報境界に必要な4.5A-1の独立DEV最小検査を前倒しした。[検証記録](../verification/phase-4/RUN_RESULTS.md)を参照。4.5A-2のtrace/JSONLとその他4.5/5/6は未着手で、次フェーズへ自動移行しない。
+P3はmain f3c28b3へマージ済み。P4の[PR #12](https://github.com/mikoto2000/Mederium/pull/12)でhead/coverage/有限圧縮/復旧と、最新情報境界に必要な4.5A-1の独立DEV最小検査を前倒しした。[検証記録](../verification/phase-4/RUN_RESULTS.md)を参照。4.5A-2のtrace/JSONLは未実装。その他4.5/5には後続の先行実装があるため冒頭の棚卸しで区別し、フェーズ全体の完了や次フェーズへの自動移行とはしない。
 
 
 ## 2026-11-30: 活動・金銭分離の実装依頼

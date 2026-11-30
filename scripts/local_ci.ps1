@@ -73,6 +73,7 @@ try {
     Invoke-CiStep 'local-counted-tls' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','counted_tls_tests','--locked','--','--ignored')
     Invoke-CiStep 'local-native-turns' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','windows_native_','--locked','--','--ignored')
     Invoke-CiStep 'documents' 'python' @('scripts/check_docs.py')
+    Invoke-CiStep 'backlog-validator' 'python' @('-m','unittest','discover','-s','scripts','-p','test_backlog_contract.py','-v')
     Invoke-CiStep 'head-whitespace' 'git' @('show','--format=','--check','HEAD')
     Invoke-CiStep 'supplemental-safety' 'python' @('-m','unittest','discover','-s','verification/phase-0/supplemental','-v')
     Invoke-CiStep 'pure-safety-models' 'python' @('-m','unittest','discover','-s','verification/phase-0/logic','-v')
