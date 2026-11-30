@@ -38,7 +38,7 @@ const messages: Record<string, string> = {
     "最大出力が大きすぎて、会話の入力が入りません。モデル設定で最大出力を推奨値に変更してください。",
   ModelConditionsMissing: "モデルの料金・能力を設定してください。",
   BudgetUnavailable: "活動予算が、会話に必要な利用量・条件を満たしていません。",
-  BudgetNeedsSetup: "活動予算と全体上限、時計の確認を設定してください。",
+  BudgetNeedsSetup: "活動予算とAPI利用料金の設定を確認してください。",
 };
 const actions: Record<SetupTarget, string> = {
   world: "世界と場所を用意",

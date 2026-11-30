@@ -504,7 +504,7 @@ mod tests {
             4
         );
         let loaded = store
-            .load_validated_model_contract(&profile, time)
+            .load_validated_model_contract(&profile, now_ms().unwrap())
             .await
             .unwrap();
         let count = mederium_desktop::input_token_count::parse_input_count(
