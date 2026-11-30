@@ -48,6 +48,7 @@ try {
     Invoke-CiStep 'frontend-install' 'npm' @('ci','--ignore-scripts','--registry','https://registry.npmjs.org')
     Invoke-CiStep 'frontend-tests' 'npm' @('test')
     Invoke-CiStep 'frontend-format' 'npm' @('run','format:check')
+    Invoke-CiStep 'observation-scroll-layout' 'npm' @('run','test:layout')
     Invoke-CiStep 'frontend-build' 'npm' @('run','build')
     Invoke-CiStep 'developer-frontend-build' 'npm' @('run','build:memory-dev')
     Invoke-CiStep 'memory-build-boundaries' 'python' @('scripts/check_memory_builds.py')
