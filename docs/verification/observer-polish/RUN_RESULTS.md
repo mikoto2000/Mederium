@@ -22,3 +22,6 @@
 [PR #25](https://github.com/mikoto2000/Mederium/pull/25)。最初の359210fはRust全体とUI68件が成功後、simulation.test.mjsのPrettier整形漏れで停止した。成功扱いせずログを保持し、整形して最新headで全CIを再実行する。レビューで画像の寸法確認をブラウザーデコード前にも追加。巨大PNG/JPEG headerの拒否を期待するRed（旧処理はdecodeへ進む）→サイズヘッダー検査でGreenとし、偽装MIME/実PNG/JPEG変換の回帰を維持する。
 
 既存開発DBのメタデータだけをmode=ro/query_onlyで集計したbaseline: 直近30完了ターン（117〜146）は発話2/沈黙24/中断4/失敗0。宣言判断42件中trueは3件、沈黙24ターンはいずれも判断あり・全員false。判断なしは4ターン。本文・理由・鍵は読まず、DB書込み・推論実行なし。少なくとも当該範囲は抽選で発話候補が消えたのではなく、発話意思がないことが沈黙に対応する。v2適用後の改善率を測った記録ではない。
+
+
+2040f74の再CIはRust/UI69/書式の成功後、headless layoutの初回ブラウザーで結果DOMが空のまま終了したため失敗として保持した。同じ画像取込・配置試験の単独再実行は成功し、製品処理の同じ失敗は再現しなかった。fixtureの初期画像取込例外を結果へ捕捉し、npm ci直後もViteの実component module準備をwarmupRequest/waitForRequestsIdleで完了してから有限のbrowser試験時間を開始する。テストの自動再試行や結果欠落の成功扱いは追加しない。次のclean HEADで全CIを再確認する。

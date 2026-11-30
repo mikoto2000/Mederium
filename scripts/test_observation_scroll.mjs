@@ -41,6 +41,11 @@ const server = await createServer({
 const run = promisify(execFile);
 try {
   await server.listen();
+  // Prepare the real component modules before starting the browser's finite
+  // virtual-time test window, including after npm ci clears Vite's cache.
+  await server.warmupRequest("/ui/src/SimulationPanel.tsx");
+  await server.warmupRequest("/ui/src/AgentAvatar.tsx");
+  await server.waitForRequestsIdle();
   const port = server.httpServer.address().port;
   for (const [width, height] of [
     [1182, 832],

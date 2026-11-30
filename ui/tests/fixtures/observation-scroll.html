@@ -26,8 +26,17 @@
         );
         return new File([bytes], "fictional-resident", { type });
       };
-      const portrait = await importAvatar(sourceFile("image/png"));
-      const jpegPortrait = await importAvatar(sourceFile("image/jpeg"));
+      let portrait, jpegPortrait;
+      try {
+        portrait = await importAvatar(sourceFile("image/png"));
+        jpegPortrait = await importAvatar(sourceFile("image/jpeg"));
+      } catch (error) {
+        document.getElementById("layout-result").textContent = JSON.stringify({
+          passed: false,
+          errors: [`avatar import: ${String(error)}`],
+        });
+        throw error;
+      }
       const event = (sequence) => ({
         sequence,
         turnNumber: sequence,
