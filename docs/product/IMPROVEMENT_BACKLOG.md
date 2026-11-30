@@ -2384,7 +2384,7 @@ connection_methodsの検査器を接続確認用に修正。通常SQLite回帰�
 - 関連する改善項目: [IMP-030](#imp-030)、[IMP-032](#imp-032)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)（既存の通常/DEV分離）
 - 関連Issue: なし
-- 関連PR: 作成後に記録
+- 関連PR: [#31](https://github.com/mikoto2000/Mederium/pull/31)
 
 ### 背景・問題
 
