@@ -18,6 +18,23 @@ pub struct ConnectionMethodView {
     pub reason: String,
 }
 impl SqliteStore {
+    pub(crate) async fn record_method_failure_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        execution: &str,
+    ) -> Result<(), Error> {
+        Self::record_method_evidence_in(
+            tx,
+            execution,
+            &ParsedResponse {
+                reported_fee_nano_usd: None,
+                result: Err(crate::response_contract::ResultFailure::Missing),
+                usage: UsageEvidence::Missing,
+                unsupported_billing: false,
+                billing_rejection: Default::default(),
+            },
+        )
+        .await
+    }
     pub(crate) async fn record_method_evidence_in(
         tx: &mut Transaction<'_, Sqlite>,
         execution: &str,

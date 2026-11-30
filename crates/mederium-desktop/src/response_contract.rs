@@ -403,10 +403,7 @@ pub fn parse_openrouter_response(body: &[u8]) -> ParsedResponse {
     }
     if let Ok(report) = serde_json::from_str::<Report<'_>>(raw.get()) {
         if let Some(cost) = report.cost {
-            if let Ok(amount) = crate::budget_amounts::parse_budget_amount(
-                mederium_domain::budget::BudgetUnit::MoneyNanoUsd,
-                cost.get(),
-            ) {
+            if let Some(amount) = reported_decimal_nano(cost.get()) {
                 if let Ok(mut v) = serde_json::from_str::<Usage>(raw.get()) {
                     v.other.remove("cost");
                     v.other.remove("cost_details");
@@ -425,4 +422,36 @@ pub fn parse_openrouter_response(body: &[u8]) -> ParsedResponse {
         }
     }
     parsed
+}
+
+// JSON's lexical decimal/exponent form is converted with integer arithmetic.
+// Sub-nano values that cannot be represented exactly remain Unknown, not 0.
+fn reported_decimal_nano(raw: &str) -> Option<i64> {
+    let raw = raw.trim();
+    let (mantissa, exponent) = match raw.split_once(['e', 'E']) {
+        Some((m, e)) => (m, e.parse::<i32>().ok()?),
+        None => (raw, 0),
+    };
+    if mantissa.starts_with('-') || mantissa.starts_with('"') {
+        return None;
+    }
+    let fraction = mantissa.split_once('.').map_or(0, |(_, f)| f.len());
+    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let value = digits.parse::<i128>().ok()?;
+    let shift = 9i32
+        .checked_add(exponent)?
+        .checked_sub(i32::try_from(fraction).ok()?)?;
+    let value = if shift >= 0 {
+        value.checked_mul(10i128.checked_pow(u32::try_from(shift).ok()?)?)?
+    } else {
+        let divisor = 10i128.checked_pow(shift.checked_neg()?.try_into().ok()?)?;
+        if value % divisor != 0 {
+            return None;
+        }
+        value / divisor
+    };
+    i64::try_from(value).ok()
 }

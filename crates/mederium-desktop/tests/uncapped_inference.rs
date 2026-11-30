@@ -4,6 +4,13 @@ use mederium_desktop::{
     money_policy::MoneyPolicyChoice,
     response_contract::{ParsedResponse, UsageEvidence},
 };
+struct FixturePermit;
+impl mederium_desktop::dispatch_permit::DispatchPermit for FixturePermit {
+    fn is_current(&self) -> bool {
+        true
+    }
+    fn register_waker(&self, _: &std::task::Waker) {}
+}
 #[tokio::test]
 async fn uncapped_unknown_tariff_and_missing_usage_settle_only_one_request() {
     let (s, world, id, _profile, mut spec, route, activity) = binding_fixture().await;
@@ -27,6 +34,9 @@ async fn uncapped_unknown_tariff_and_missing_usage_settle_only_one_request() {
             mode: "Uncapped".into(),
             revision: 0,
             confirmed: true,
+            profile_revision: Some(1),
+            connection_revision: Some(1),
+            contract_revision: Some(2),
         },
         100,
     )
@@ -84,6 +94,9 @@ async fn uncapped_consent_is_invalidated_by_new_contract_and_prepared_send_is_fe
             mode: "Uncapped".into(),
             revision: 0,
             confirmed: true,
+            profile_revision: Some(1),
+            connection_revision: Some(1),
+            contract_revision: Some(1),
         },
         100,
     )
@@ -122,6 +135,9 @@ async fn enabling_caps_counts_prior_known_spending_and_late_corrections_once() {
         mode: "Uncapped".into(),
         revision: 0,
         confirmed: true,
+        profile_revision: Some(1),
+        connection_revision: Some(1),
+        contract_revision: Some(1),
     };
     s.save_money_policy(&uuid::Uuid::new_v4().to_string(), &choice, 100)
         .await
@@ -193,6 +209,9 @@ async fn uncapped_unknown_fees_cannot_be_ignored_when_enabling_caps() {
         mode: "Uncapped".into(),
         revision: 0,
         confirmed: true,
+        profile_revision: Some(1),
+        connection_revision: Some(1),
+        contract_revision: Some(2),
     };
     s.save_money_policy(&uuid::Uuid::new_v4().to_string(), &choice, 100)
         .await
@@ -240,4 +259,105 @@ async fn uncapped_unknown_fees_cannot_be_ignored_when_enabling_caps() {
         Err(Error::AccountingReviewRequired)
     );
     assert_eq!(s.money_policy(&world).await.unwrap().mode, "Uncapped");
+    s.reconcile_execution(
+        &uuid::Uuid::new_v4().to_string(),
+        &mederium_desktop::reconciliation::ReconciliationInput {
+            execution_id: prepared.execution_id().to_owned(),
+            expected_revision: 1,
+            source: mederium_desktop::reconciliation::ProofSource::BillingRecord,
+            requests: None,
+            tokens: None,
+            money: Some("0.000000003".into()),
+        },
+        &FixturePermit,
+    )
+    .await
+    .unwrap();
+    s.save_money_policy(&uuid::Uuid::new_v4().to_string(), &protected, 100)
+        .await
+        .unwrap();
+    assert_eq!(s.money_policy(&world).await.unwrap().mode, "Protected");
+    assert_eq!(s.fee_summary().await.unwrap().unknown_requests, 0);
+}
+#[tokio::test]
+async fn expired_tariffs_stay_closed_until_explicit_unknown_setting_and_reconfirmation() {
+    let (s, world, id, _profile, mut spec, route, _) = binding_fixture().await;
+    if let PricingDto::FixedRequest { evidence, .. } = &mut spec.spec.pricing {
+        evidence.expires_at_ms = 150;
+    }
+    s.save_model_contract(&uuid::Uuid::new_v4().to_string(), &spec, 100)
+        .await
+        .unwrap();
+    let owner = InferenceOwner::ConnectionTest {
+        world_id: world.clone(),
+        profile_id: id.clone(),
+    };
+    let mut choice = MoneyPolicyChoice {
+        world_id: world.clone(),
+        profile_id: Some(id),
+        mode: "Uncapped".into(),
+        revision: 0,
+        confirmed: true,
+        profile_revision: Some(1),
+        connection_revision: Some(1),
+        contract_revision: Some(2),
+    };
+    s.save_money_policy(&uuid::Uuid::new_v4().to_string(), &choice, 100)
+        .await
+        .unwrap();
+    assert!(s
+        .prepare_inference(&test_request(), &owner, &route, 200)
+        .await
+        .is_err());
+    // A new explicit Unknown tariff preserves the old version and invalidates
+    // consent. No expired proof or earlier validation instant is reused.
+    spec.revision = 2;
+    spec.spec.pricing = PricingDto::Unknown;
+    s.save_model_contract(&uuid::Uuid::new_v4().to_string(), &spec, 200)
+        .await
+        .unwrap();
+    assert!(s
+        .prepare_inference(&test_request(), &owner, &route, 200)
+        .await
+        .is_err());
+    choice.revision = 1;
+    choice.contract_revision = Some(3);
+    s.save_money_policy(&uuid::Uuid::new_v4().to_string(), &choice, 200)
+        .await
+        .unwrap();
+    let prepared = s
+        .prepare_inference(&test_request(), &owner, &route, 200)
+        .await
+        .unwrap();
+    s.reserve_prepared_inference(&prepared, 200).await.unwrap();
+    assert_eq!(
+        s.frozen_execution_pricing(prepared.execution_id())
+            .await
+            .unwrap(),
+        mederium_domain::budget::Pricing::Unknown
+    );
+}
+#[tokio::test]
+async fn consent_rejects_conditions_that_changed_after_the_confirmation_was_shown() {
+    let (s, world, id, _profile, mut spec, _route, _) = binding_fixture().await;
+    let choice = MoneyPolicyChoice {
+        world_id: world.clone(),
+        profile_id: Some(id.clone()),
+        mode: "Uncapped".into(),
+        revision: 0,
+        confirmed: true,
+        profile_revision: Some(1),
+        connection_revision: Some(1),
+        contract_revision: Some(1),
+    };
+    spec.spec.pricing = PricingDto::Unknown;
+    s.save_model_contract(&uuid::Uuid::new_v4().to_string(), &spec, 100)
+        .await
+        .unwrap();
+    assert_eq!(
+        s.save_money_policy(&uuid::Uuid::new_v4().to_string(), &choice, 100)
+            .await,
+        Err(Error::StaleBudgetSnapshot)
+    );
+    assert_eq!(s.money_policy(&world).await.unwrap().mode, "Protected");
 }

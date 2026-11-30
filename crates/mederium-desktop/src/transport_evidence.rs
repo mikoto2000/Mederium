@@ -84,6 +84,7 @@ async fn zero_unsent_in(tx: &mut Transaction<'_, Sqlite>, execution: &str) -> Re
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
+    SqliteStore::record_method_failure_in(tx, execution).await?;
     Ok(())
 }
 
@@ -266,6 +267,7 @@ impl SqliteStore {
             Self::record_inference_evidence_in(&mut tx, execution, 1, &response, pricing, known)
                 .await?;
         }
+        Self::record_method_failure_in(&mut tx, execution).await?;
         let reason = HoldReason::for_transport(error.kind);
         if let Some(reason) = reason {
             Self::hold_connection_in(&mut tx, execution, reason).await?;

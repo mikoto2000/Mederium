@@ -378,6 +378,15 @@ async fn check_frozen_facts_inner(
     ValidatedModelContract::new(&frozen.profile, &frozen.spec, now_ms)
         .map_err(|_| Error::StaleBudgetSnapshot)?;
     SqliteStore::check_model_billing_in(tx, &frozen.profile.id, frozen.contract_revision).await?;
+    if let Some(agent) = &resolved.agent_id {
+        let unit:String=sqlx::query_scalar("SELECT unit FROM budget_account_definitions WHERE agent_id=? AND scope='activity' AND active=1").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        SqliteStore::check_activity_method_in(
+            tx,
+            &frozen.profile.id,
+            crate::budget_definitions::unit_value(&unit)?,
+        )
+        .await?;
+    }
     Ok(resolved)
 }
 impl SqliteStore {

@@ -60,6 +60,7 @@ pub struct InspectorStep {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InspectorDetail {
+    pub budget_diagnostics: serde_json::Value,
     pub agent_id: String,
     pub name: String,
     pub soul: String,
@@ -287,8 +288,37 @@ impl MemoryInspector {
                 })
                 .collect();
         }
+        // Closed, read-only diagnostic projection. Never return raw snapshots,
+        // provider data, keys, credential references or authentication state.
+        let rows=sqlx::query("SELECT account_id,unit,active FROM budget_account_definitions WHERE agent_id=? AND owner_kind='agent' ORDER BY active DESC,account_id LIMIT 129").bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
+        let accounts_truncated = rows.len() > 128;
+        let mut accounts = Vec::new();
+        for row in rows.into_iter().take(128) {
+            let id: String = row.get(0);
+            let b = SqliteStore::current_period_in(&mut tx, &id).await?.balance;
+            accounts.push(serde_json::json!({"id":id,"unit":row.get::<String,_>(1),"active":row.get::<bool,_>(2),"capacity":b.capacity().to_string(),"granted":b.granted().to_string(),"consumed":b.consumed().to_string(),"held":b.held().to_string(),"carriedHolds":b.carried_holds().to_string(),"available":b.available()?.to_string(),"energy":b.energy()}));
+        }
+        let policy: Option<String> =
+            sqlx::query_scalar("SELECT mode FROM money_policies WHERE world_id=?")
+                .bind(&owner.world_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let adapter:Option<String>=sqlx::query_scalar("SELECT json_extract(spec_json,'$.adapter') FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1").bind(&owner.model_profile_id).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let method: Option<(bool, bool, String)> = sqlx::query_as(
+            "SELECT requests,tokens,reason FROM connection_method_evidence WHERE profile_id=?",
+        )
+        .bind(&owner.model_profile_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let fees=sqlx::query("SELECT execution_id,source,amount_nano_usd,reason FROM fee_facts WHERE agent_id=? ORDER BY occurred_ms DESC,revision DESC LIMIT 51").bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
+        let fees_truncated = fees.len() > 50;
+        let fees:Vec<_>=fees.into_iter().take(50).map(|r|serde_json::json!({"executionId":r.get::<String,_>(0),"source":r.get::<String,_>(1),"amountNanoUsd":r.get::<Option<i64>,_>(2).map(|n|n.to_string()),"reason":r.get::<String,_>(3)})).collect();
+        let budget_diagnostics = serde_json::json!({"accounts":accounts,"accountsTruncated":accounts_truncated,"moneyPolicy":policy.unwrap_or_else(||"Unconfigured".into()),"adapter":adapter,"connectionMethodEvidence":method,"fees":fees,"feesTruncated":fees_truncated});
         tx.commit().await.map_err(storage)?;
         Ok(InspectorDetail {
+            budget_diagnostics,
             agent_id: owner.id,
             name: owner.name,
             soul: owner.markdown,
@@ -374,6 +404,7 @@ mod tests {
         let inspector = MemoryInspector::open_read_only(&path).await.unwrap();
         assert_eq!(inspector.agents().await.unwrap().len(), 3);
         let detail = inspector.detail(&agent.id, None, None, 0).await.unwrap();
+        assert!(detail.budget_diagnostics["accounts"].is_array());
         assert_eq!(detail.soul, agent.markdown);
         assert_eq!(detail.jobs[0].status, "LimitReached");
         assert_eq!(detail.jobs[0].started_steps, 3);

@@ -64,6 +64,9 @@ impl BudgetAccountSpec {
     /// capacity uses Balance::with_capacity and never calls this constructor.
     pub fn new_account_balance(&self) -> Result<Balance, Error> {
         self.validate()?;
+        if self.scope == BudgetScope::Activity && self.unit == BudgetUnit::MoneyNanoUsd {
+            return Err(Error::InvalidInput);
+        }
         Balance::new(self.capacity, self.capacity, 0, 0, 0, 0, 0)
     }
 }

@@ -15,6 +15,9 @@ async fn fresh_setup_is_not_uncapped_consent_and_repeated_choice_is_idempotent()
         mode: "Uncapped".into(),
         revision: 0,
         confirmed: false,
+        profile_revision: None,
+        connection_revision: None,
+        contract_revision: None,
     };
     assert_eq!(
         store

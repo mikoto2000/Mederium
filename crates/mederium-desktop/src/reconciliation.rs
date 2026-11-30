@@ -42,6 +42,7 @@ pub struct AccountingAccountView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountingExecutionView {
+    pub fee: FeeView,
     pub actor_name: String,
     pub purpose: String,
     pub reported_usage: Option<ReportedUsageView>,
@@ -51,6 +52,12 @@ pub struct AccountingExecutionView {
     pub result_status: String,
     pub usage_status: String,
     pub accounts: Vec<AccountingAccountView>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeeView {
+    pub source: String,
+    pub amount: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,7 +141,18 @@ impl SqliteStore {
                     accounted: format_budget_amount(parsed, a.get(5)),
                 });
             }
+            let fee:Option<(String,Option<i64>)>=sqlx::query_as("SELECT source,amount_nano_usd FROM fee_facts WHERE execution_id=? ORDER BY revision DESC LIMIT 1").bind(&execution).fetch_optional(&mut *tx).await.map_err(storage)?;
+            let fee = fee
+                .map(|(source, amount)| FeeView {
+                    source,
+                    amount: amount.map(|v| format_budget_amount(BudgetUnit::MoneyNanoUsd, v)),
+                })
+                .unwrap_or(FeeView {
+                    source: "Unknown".into(),
+                    amount: None,
+                });
             views.push(AccountingExecutionView {
+                fee,
                 actor_name: row.get(4),
                 purpose: row.get(3),
                 reported_usage: reported_usage_in(&mut tx, &execution).await?,

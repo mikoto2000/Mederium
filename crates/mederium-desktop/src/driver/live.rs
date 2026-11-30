@@ -795,6 +795,7 @@ impl SqliteStore {
             .iter()
             .find(|a| a.scope == BudgetScope::Activity)
             .ok_or(Error::GateClosed)?;
+        Self::check_activity_method_in(&mut tx, &profile, activity.unit).await?;
         // Necessary checks only; no HTTP and no reservation capability. Every
         // real generation still binds its full body and reserves exact costs.
         let readiness = if contract.contract.requires_input_count() {

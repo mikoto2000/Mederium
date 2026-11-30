@@ -60,6 +60,45 @@ impl mederium_engine::gateway::ExecutionStore for SqliteStore {
     }
 }
 
+pub(crate) const MIGRATIONS: [&str; 36] = [
+    include_str!("../migrations/0001_foundation.sql"),
+    include_str!("../migrations/0002_configuration.sql"),
+    include_str!("../migrations/0003_open_marker.sql"),
+    include_str!("../migrations/0004_turns.sql"),
+    include_str!("../migrations/0005_management.sql"),
+    include_str!("../migrations/0006_controls.sql"),
+    include_str!("../migrations/0007_budget_periods.sql"),
+    include_str!("../migrations/0008_budget_debt.sql"),
+    include_str!("../migrations/0009_budget_definitions.sql"),
+    include_str!("../migrations/0010_global_budget_settings.sql"),
+    include_str!("../migrations/0011_activity_budget_settings.sql"),
+    include_str!("../migrations/0012_budget_calendar_state.sql"),
+    include_str!("../migrations/0013_budget_calendar_approvals.sql"),
+    include_str!("../migrations/0014_budget_calendar_proposal.sql"),
+    include_str!("../migrations/0015_budget_timezones.sql"),
+    include_str!("../migrations/0016_inference_evidence.sql"),
+    include_str!("../migrations/0017_credential_operations.sql"),
+    include_str!("../migrations/0018_route_consents.sql"),
+    include_str!("../migrations/0019_model_contracts.sql"),
+    include_str!("../migrations/0020_inference_bindings.sql"),
+    include_str!("../migrations/0021_dispatch_attempts.sql"),
+    include_str!("../migrations/0022_native_header_receipts.sql"),
+    include_str!("../migrations/0023_native_final_receipts.sql"),
+    include_str!("../migrations/0024_connection_holds.sql"),
+    include_str!("../migrations/0025_connection_recoveries.sql"),
+    include_str!("../migrations/0026_connection_test_budget_settings.sql"),
+    include_str!("../migrations/0027_connection_test_approvals.sql"),
+    include_str!("../migrations/0028_inference_mode.sql"),
+    include_str!("../migrations/0029_input_count_receipts.sql"),
+    include_str!("../migrations/0030_memory_sources.sql"),
+    include_str!("../migrations/0031_memory_attempts.sql"),
+    include_str!("../migrations/0032_memory_candidates.sql"),
+    include_str!("../migrations/0033_memory_frontier.sql"),
+    include_str!("../migrations/0034_memory_measurements.sql"),
+    include_str!("../migrations/0035_memory_generations.sql"),
+    include_str!("../migrations/0036_budget_separation.sql"),
+];
+
 impl SqliteStore {
     pub async fn memory() -> Result<Self, Error> {
         Self::connect(
@@ -124,44 +163,7 @@ impl SqliteStore {
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let sources = [
-            include_str!("../migrations/0001_foundation.sql"),
-            include_str!("../migrations/0002_configuration.sql"),
-            include_str!("../migrations/0003_open_marker.sql"),
-            include_str!("../migrations/0004_turns.sql"),
-            include_str!("../migrations/0005_management.sql"),
-            include_str!("../migrations/0006_controls.sql"),
-            include_str!("../migrations/0007_budget_periods.sql"),
-            include_str!("../migrations/0008_budget_debt.sql"),
-            include_str!("../migrations/0009_budget_definitions.sql"),
-            include_str!("../migrations/0010_global_budget_settings.sql"),
-            include_str!("../migrations/0011_activity_budget_settings.sql"),
-            include_str!("../migrations/0012_budget_calendar_state.sql"),
-            include_str!("../migrations/0013_budget_calendar_approvals.sql"),
-            include_str!("../migrations/0014_budget_calendar_proposal.sql"),
-            include_str!("../migrations/0015_budget_timezones.sql"),
-            include_str!("../migrations/0016_inference_evidence.sql"),
-            include_str!("../migrations/0017_credential_operations.sql"),
-            include_str!("../migrations/0018_route_consents.sql"),
-            include_str!("../migrations/0019_model_contracts.sql"),
-            include_str!("../migrations/0020_inference_bindings.sql"),
-            include_str!("../migrations/0021_dispatch_attempts.sql"),
-            include_str!("../migrations/0022_native_header_receipts.sql"),
-            include_str!("../migrations/0023_native_final_receipts.sql"),
-            include_str!("../migrations/0024_connection_holds.sql"),
-            include_str!("../migrations/0025_connection_recoveries.sql"),
-            include_str!("../migrations/0026_connection_test_budget_settings.sql"),
-            include_str!("../migrations/0027_connection_test_approvals.sql"),
-            include_str!("../migrations/0028_inference_mode.sql"),
-            include_str!("../migrations/0029_input_count_receipts.sql"),
-            include_str!("../migrations/0030_memory_sources.sql"),
-            include_str!("../migrations/0031_memory_attempts.sql"),
-            include_str!("../migrations/0032_memory_candidates.sql"),
-            include_str!("../migrations/0033_memory_frontier.sql"),
-            include_str!("../migrations/0034_memory_measurements.sql"),
-            include_str!("../migrations/0035_memory_generations.sql"),
-            include_str!("../migrations/0036_budget_separation.sql"),
-        ];
+        let sources = MIGRATIONS;
         if versions.len() > sources.len() {
             return Err(Error::Conflict);
         }

@@ -151,6 +151,23 @@ impl Driver {
                     continue;
                 }
             };
+            if budgets
+                .money_policy
+                .as_ref()
+                .is_some_and(|p| p.mode == "Protected")
+            {
+                use mederium_domain::budget::Pricing;
+                if contract.contract.pricing() == Pricing::Unknown
+                    || (!contract.contract.requires_input_count()
+                        && matches!(contract.contract.pricing(), Pricing::Tokens(_)))
+                {
+                    issues.push(
+                        issue("MoneyProtectionUnavailable", "budget", Some(&agent.name))
+                            .at(&profile.id),
+                    );
+                    continue;
+                }
+            }
             if let Some(problem) = model_capacity_issue(&contract.contract, &agent.name)? {
                 issues.push(problem);
                 continue;

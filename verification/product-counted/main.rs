@@ -338,8 +338,14 @@ mod native {
             .review_counted_connection_test(&uuid::Uuid::new_v4().to_string(), world, profile)
             .await
             .map_err(failure)?;
-        let money = parse_budget_amount(BudgetUnit::MoneyNanoUsd, &quote.additional_money)
-            .map_err(failure)?;
+        let money = parse_budget_amount(
+            BudgetUnit::MoneyNanoUsd,
+            quote
+                .additional_money
+                .as_deref()
+                .ok_or_else(|| "Protected quote required".to_owned())?,
+        )
+        .map_err(failure)?;
         if !fence.is_current()
             || quote.url != ENDPOINT
             || quote.model_id != MODEL

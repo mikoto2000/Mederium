@@ -128,6 +128,7 @@ pub struct TransportResponse {
     endpoint: ModelEndpoint,
 }
 struct RedactedUsage {
+    reported_fee_nano_usd: Option<i64>,
     usage: UsageEvidence,
     unsupported_billing: bool,
     billing_rejection: crate::response_contract::BillingRejection,
@@ -149,7 +150,7 @@ impl TransportResponse {
     pub fn into_contract(self) -> ParsedResponse {
         if let Some(evidence) = self.redacted_usage {
             return ParsedResponse {
-                reported_fee_nano_usd: None,
+                reported_fee_nano_usd: evidence.reported_fee_nano_usd,
                 result: Err(ResultFailure::CredentialEcho),
                 usage: evidence.usage,
                 unsupported_billing: evidence.unsupported_billing,
@@ -473,6 +474,7 @@ impl PinnedTransport {
                 text.zeroize();
             }
             let redacted_usage = Some(RedactedUsage {
+                reported_fee_nano_usd: parsed.reported_fee_nano_usd,
                 usage: parsed.usage,
                 unsupported_billing: parsed.unsupported_billing,
                 billing_rejection: parsed.billing_rejection,

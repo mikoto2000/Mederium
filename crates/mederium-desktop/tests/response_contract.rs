@@ -304,3 +304,23 @@ fn router_reported_fee_is_exact_and_does_not_certify_a_token_bound() {
     assert!(!parsed.unsupported_billing);
     assert_eq!(parse_chat_response(raw).reported_fee_nano_usd, None);
 }
+#[test]
+fn router_fee_uses_exact_scientific_notation_without_rounding_unknown_to_zero() {
+    use mederium_desktop::response_contract::parse_openrouter_response;
+    for (cost, expected) in [
+        ("1e-9", Some(1)),
+        ("1.25e-6", Some(1250)),
+        ("1e-10", None),
+        ("-1e-9", None),
+        ("1e100", None),
+    ] {
+        let body = format!(
+            r#"{{"choices":[],"usage":{{"cost":{cost},"prompt_tokens":1,"completion_tokens":1,"total_tokens":2,"is_byok":false}}}}"#
+        );
+        assert_eq!(
+            parse_openrouter_response(body.as_bytes()).reported_fee_nano_usd,
+            expected,
+            "{cost}"
+        );
+    }
+}

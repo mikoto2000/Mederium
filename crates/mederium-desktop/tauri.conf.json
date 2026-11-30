@@ -47,6 +47,7 @@
             "allow-save-budget-timezone",
             "allow-confirm-budget-clock",
             "allow-save-global-budget",
+            "allow-save-money-policy",
             "allow-save-activity-budget",
             "allow-grant-activity-budget",
             "allow-save-world",
