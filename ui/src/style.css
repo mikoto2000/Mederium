@@ -544,11 +544,6 @@ nav {
 .observing .observer-participants {
   margin: 10px 0;
 }
-.observing .timeline {
-  height: clamp(240px, calc(100dvh - 450px), 650px);
-  min-height: 200px;
-  max-height: none;
-}
 .observer-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -597,13 +592,18 @@ nav {
   flex-direction: column;
 }
 .observing .simulation-workspace {
-  flex: 1;
-  min-height: 140px;
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 0;
+  min-height: 0;
   margin-top: 8px;
 }
 .observing .timeline {
-  height: 100%;
-  min-height: 140px;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  max-height: none;
 }
 .observing .observer-toolbar {
   flex: 0 0 auto;
@@ -760,9 +760,6 @@ nav {
 }
 .model-registration input[aria-invalid="true"] {
   border-color: #a54535;
-}
-.observing .timeline {
-  height: clamp(280px, calc(100dvh - 295px), 1100px);
 }
 .play-button {
   min-width: 120px;
