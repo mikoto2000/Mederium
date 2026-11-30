@@ -59,3 +59,13 @@ LLM入力は保存visibilityから直接決めず、INFORMATION_BOUNDARIESの投
 R14/R15: 既存の保存event/会計eventは保全するが通常購読は公開発話/公開テーマ/入退出/正常沈黙だけのallowlist。Decision/抽選/MemoryCompacted/STATE更新はDEV専用、技術失敗はD10の無害な運用通知へ。テーマのAccepted/Appliedは管理受付、既存ThemeIntroduced（意味としてThemePublished）は次実turnの公開で、同じ通知へ混同しない。
 
 診断イベントはrun/turn/agent/execution/sequence/revisionで相関し、pending/committed/interruptedを明記。追加乱数を消費せず抽選の既存値を観測する。永続業務eventとtrace書込の成功は独立。traceから予算/記憶を復元しない。
+
+
+## AODの新kind候補（製品未実装）
+
+| 候補kind | 公開/確定時期 | 経験と制約 |
+|---|---|---|
+| PublicActivityChanged | 正常Spoken/Silentの終端transaction | 変更のある本人/在席者へPlace経験。Keep/同じtextでは追加しない。私的reasonや技術失敗から生成しない |
+| SceneIntroduced | 保存後、次実turnの開始transaction | Themeとは別。開始時の在席者へ一度だけ。投入推論0、他者の行動/発話を強制しない |
+
+既存kindの追加enum/CHECK/allowlist/migration/復旧/coverageの実装は別承認後。[設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)。SilenceRecordedは引き続き現行の公開/本人経験/記憶入力へ含める。観察者への受け付け通知は実イベントの先行確定ではない。

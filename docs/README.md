@@ -85,3 +85,8 @@
 
 
 2026-12-01：[テーマ即時表示・日常の発話判断・住人アイコンの検証記録](verification/observer-polish/RUN_RESULTS.md)。R24〜R26/AC56〜AC58/IMP-038〜040。実LLM発話率/実機は未検証。
+
+
+## 2026-12-01 AOD: 会話していなくても楽しめる箱庭の設計
+
+[依頼正本](development/AMBIENT_OBSERVATION_TASK.md)、[現状調査/設計案](design/AMBIENT_OBSERVATION_DESIGN.md)、[比較・消費量評価](quality/AMBIENT_OBSERVATION_EVALUATION.md)、[実装順/候補テスト](development/AMBIENT_OBSERVATION_PLAN.md)、[静的モック](ui/wireframes/ambient-observation.html)、[設計レビュー](quality/AMBIENT_OBSERVATION_REVIEW.md)。沈黙入力除外は保留。参加政策/公開行動/情景は未採用で製品コードを変更しない。PR25の既承認decision-v2/テーマ/画像の実績を新候補の合格へ転用しない。

@@ -129,3 +129,8 @@ Unconfiguredは準備不足、Uncappedの未確認/条件変更は確認待ち�
 ## R24 観察者へのテーマ通知
 
 管理操作の受理/保存後は観察者のチャット通知へ即時投影してよい。本人へのテーマ公開/経験化は既存の管理安全境界と次実ターンを維持する。通知はsimulation_eventsを先行生成せず、実行中のimmutable turn snapshotを書き換えない。拒否されたテーマを成功通知として扱わない。
+
+
+## AODの確定境界案（未実装）
+
+新行動は判断の非公開stagingに留め、正常な終端transactionで現在値・差分event・在席経験・turn結果を一緒にcommitする候補。失敗/中断/guard/CAS/保存失敗では旧確定値を保ち、技術状態から新しい動作を作らない。pause/stop/reopenでは新推論なし、再起動はPausedとlast observed。情景の公開は既存Themeと同じ開始境界を候補とし、同turnの他者未確定行動とは区別する。[詳細](../design/AMBIENT_OBSERVATION_DESIGN.md)。現行の開始/停止/スリープ安全規則は変更していない。

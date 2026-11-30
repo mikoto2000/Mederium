@@ -52,3 +52,10 @@ GROUP BY speaker_id;
 計画中JSONLにはactivity.unit(requests/tokens/legacyMoney)、energy basis、予約/精算revision、moneyPolicy.mode/revision、fee.source/nullable amountNanoUsd/reason、adapter、probe結果/usage有効性/token上界根拠を追加する。Unknownのamountはnull。生本文/秘密/credential referenceを追加しない。既存実装は独立DEV読取り画面までで、JSONL出力は未実装。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## AODの記録候補（形式未採用・writer未実装）
+
+[設計/不足項目](AMBIENT_OBSERVATION_DESIGN.md)に合わせ、Decision eligibility/参加済みdraw/skip code、精算後energy/候補重み/除外code、input countと推論の別カウンタ、構造検証code、公開行動の旧/提案/確定値・採否を候補fieldへ追加する。モデル内部推論やAPIキーを取得せず、架空reason/全文入力もprivate扱いで通常UIへ流さない。
+
+観測有無A/Aは同じFakeのLLM/RNG/公開結果/会計/記憶を比較し、記録失敗はGap/完全性falseへ。queue/record/run上限は既存値を提案として維持し、勝手に採用済みや0負荷と扱わない。過去の未保存理由を現在状態から埋める分析は禁止。

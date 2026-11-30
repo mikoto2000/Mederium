@@ -171,3 +171,10 @@ migration0036はmoney_policies、uncapped_consents、idempotent receipts、fee_f
 テーマ通知はpending_commandsのAccepted Themeとpublication_pendingを読取専用で投影し、新しいschemaや通知用の実イベントを追加しない。公開一覧と同一read transactionで読み、公開時に通知から消す。
 
 AgentDtoのoptional iconDataUrl（未指定はNone）にnativeで画素のみ再符号化したPNG data URLを保存する。既存agents.dataのJSONへ追加しschema36を変更しない。従来の管理command/revision CAS/安全境界を通す。名前・人格・記憶・予算は変更しない。公開AgentViewに画像を投影し、発話eventの既存subject_agent_idをspeakerIdとして公開する。画像をTurnSnapshot/AgentContextへコピーしない。元画像のパス・ファイル名・EXIF等は保存しない。
+
+
+## AOD候補の状態・event・版（未実装）
+
+agent_public_activities(agent_id/place_id/text/revision/committed_turn_id)の独立した確定状態と、PlaceのPublicActivityChangedを候補とする。初期行なし、Keep/同じ正規化textは差分なし。公開state・event・経験参照・turn結果を1transactionで更新し、既存receiptの不変性/冪等性/元記憶/会計を維持する。
+
+新kindを使うpublication_pending CHECK変更や新tableのmigration番号は、採用・実装直前の最新schemaで採番する。既存schema36を今回変更したとは扱わない。旧3key本文/旧terminal_resultを新しい形式で書換えず、新要求の契約をbindingへ凍結する。詳細は[設計](AMBIENT_OBSERVATION_DESIGN.md)とAOD-Q03〜05。現行のiconDataUrlは既実装の別情報で、私的内面STATEへ行動を混ぜない。

@@ -34,3 +34,10 @@ O03はDEV-Turns、O04はDEV-Agents/Memoryへ歴史的対応を保持。別window
 独立memory-inspectorの住人詳細へ活動口座・B/付与/消費/予約/繰越/available/元気、金銭方針、adapter、方式試験根拠、直近料金source/amount/reasonをread-onlyで表示する。件数上限と切捨て表示を持ち、生snapshot/資格情報を返さない。通常app-shellには同Inspector DTO/commandを公開しない。JSONL全体は計画のまま。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## AOD調査で確認した不足
+
+現行はmemory-inspectorの限定read-only機能であり、turn全体/参加理由/重みと既存draw/候補除外/全用途usageの分析やJSONL writerは未実装。既存のactivity処理段階を住人の公開行動へ転用しない。[設計の観測表](AMBIENT_OBSERVATION_DESIGN.md)で、既存DBにある事実と今後の記録を分けた。
+
+追加の観測では保存済み/既存処理値だけを使い、LLM/RNG追加0、秘密を受け取らない型allowlist、未確定/commit/欠損の識別、通常版非混入を条件にする。行動導入後は前/提案/確定値と採否codeをDEVだけへ。readerやwriter追加は今回未着手。
