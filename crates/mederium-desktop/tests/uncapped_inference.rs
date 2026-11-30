@@ -307,7 +307,7 @@ async fn uncapped_unknown_fees_cannot_be_ignored_when_enabling_caps() {
     assert_eq!(s.fee_summary().await.unwrap().unknown_requests, 0);
 }
 #[tokio::test]
-async fn expired_tariffs_stay_closed_until_explicit_unknown_setting_and_reconfirmation() {
+async fn age_keeps_tariffs_valid_but_explicit_unknown_change_still_needs_money_consent() {
     let (s, world, id, _profile, mut spec, route, _) = binding_fixture().await;
     if let PricingDto::FixedRequest { evidence, .. } = &mut spec.spec.pricing {
         evidence.expires_at_ms = 150;
@@ -335,9 +335,9 @@ async fn expired_tariffs_stay_closed_until_explicit_unknown_setting_and_reconfir
     assert!(s
         .prepare_inference(&test_request(), &owner, &route, 200)
         .await
-        .is_err());
-    // A new explicit Unknown tariff preserves the old version and invalidates
-    // consent. No expired proof or earlier validation instant is reused.
+        .is_ok());
+    // Age alone does not invalidate a tariff. An actual tariff change still
+    // preserves the old version and requires consent for the new conditions.
     spec.revision = 2;
     spec.spec.pricing = PricingDto::Unknown;
     s.save_model_contract(&uuid::Uuid::new_v4().to_string(), &spec, 200)
