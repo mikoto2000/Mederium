@@ -325,3 +325,24 @@ fn speech_body_excludes_only_the_winners_leading_name_label() {
         assert!(machine.take_utterance().is_err());
     }
 }
+
+#[test]
+fn speaker_label_uses_the_selected_agent_and_cannot_bypass_response_limits() {
+    for (draw, raw, expected) in [
+        (4950, "Bob: hello".to_owned(), Some("hello")),
+        (4950, "Alice: hello".to_owned(), Some("Alice: hello")),
+        (0, format!("Alice:{}", "x".repeat(3995)), None),
+    ] {
+        let mut machine = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+        machine
+            .record_decision("a", Ok(yes("a")), 99, true)
+            .unwrap();
+        machine
+            .record_decision("b", Ok(yes("b")), 99, true)
+            .unwrap();
+        machine.arbitrate(draw).unwrap();
+        machine.take_utterance().unwrap().unwrap();
+        machine.finish_utterance(Ok(raw)).unwrap();
+        assert_eq!(machine.utterance().map(|(_, body)| body), expected);
+    }
+}

@@ -171,3 +171,9 @@ Domainの半量目標・有限上限はmemory_rules、出力枠分離/非短縮�
 | R28/R08/R17 | AC64 | model_contract / model_contract_storage / migration0038、legacy DB・receipt試験 | [検証](../verification/model-confirmation/RUN_RESULTS.md) |
 | R28/R22 | AC65 | native confirmation facts/review、scoped_reconfirmation | [ADR0017](../adr/0017-fact-scoped-model-confirmation.md) |
 | R28/R16 | AC66 | ModelContractPanel / modelContractMessages / play_setup / native IPC / browser fixture | [検証](../verification/model-confirmation/RUN_RESULTS.md) |
+
+## 話者ラベル混入修正の追跡
+
+| 要求 | AC | 実装・試験 | 証拠 |
+|---|---|---|---|
+| R03/R10/R11 | AC67 | TurnMachine::finish_utterance / inference_binding prompt / turn_machine / turn_storage | [TDD・検証](../verification/dialogue-speaker/RUN_RESULTS.md) |
