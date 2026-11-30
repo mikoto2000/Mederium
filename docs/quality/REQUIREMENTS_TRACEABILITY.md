@@ -177,3 +177,7 @@ Domainの半量目標・有限上限はmemory_rules、出力枠分離/非短縮�
 | 要求 | AC | 実装・試験 | 証拠 |
 |---|---|---|---|
 | R03/R10/R11 | AC67 | TurnMachine::finish_utterance / inference_binding prompt / turn_machine / turn_storage | [TDD・検証](../verification/dialogue-speaker/RUN_RESULTS.md) |
+
+| 要求 | AC | 実装・試験 | 証拠 |
+|---|---|---|---|
+| R08/R17/R22 | AC68 | connection_methods / driver connection_tests localhost fixture | [TDD・検証](../verification/dialogue-speaker/RUN_RESULTS.md) |

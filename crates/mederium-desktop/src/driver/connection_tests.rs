@@ -657,6 +657,20 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(receipt.result, "Valid");
+        let methods = receipt.methods.as_ref().unwrap();
+        assert!(
+            methods.requests,
+            "a valid connection-test response must enable requests"
+        );
+        assert!(
+            !methods.tokens,
+            "a compatible endpoint has no proven token bound"
+        );
+        assert_eq!(methods.reason, "TokenBoundUnproven");
+        let persisted = store.connection_methods().await.unwrap();
+        assert!(persisted
+            .iter()
+            .any(|m| m.profile_id == profile && m.requests && !m.tokens));
         assert_eq!(
             receipt.response.as_deref(),
             Some(r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"fictional bird"}"#)

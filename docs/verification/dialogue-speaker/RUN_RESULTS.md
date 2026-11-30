@@ -24,3 +24,15 @@
 ## 未検証事項
 
 利用者の実際のモデルでの出力品質、人間のWindows操作、macOS/Linuxは未検証。過去の重複済み発話の変更と装飾付き/多話者ラベルの解析は対象外。実LLMの品質検査は別途許可/予算を要する。
+
+## 追加報告: 接続確認成功後の解除不能（IMP-044 / R08/R17/R22 / AC68）
+
+ユーザーが成功後も黄色い接続確認案内が残ることと、token方式を確認できないことを報告。調査でconnection_methodsが通常Decisionの4key検査を適用しており、ConnectionTestの有効な3key応答を失敗扱いし回数方式までfalseにする回帰を確認。
+
+- 通常SQLite回帰を先に追加し、有効3keyでrequests=falseのRedを確認。
+- localhost限定native接続試験に方式assertを追加し、receiptはValidなのにrequests=falseのRedを確認。
+- 接続確認用のvalid_connection_decisionに統一。4key/不正desireを拒否し、tokenの既存証明条件は維持。
+- 通常回帰で方式保存・Requests/Tokensのgate・全口座予約不変を確認。native回帰は一回の模擬HTTPとmetadata replayも確認。
+- 証跡: `.workflow-state/dialogue-speaker-evidence/{method-red,connection-red}.log`。実APIなし。
+
+旧判定は新しい明示接続確認で更新し、自動再送/保留消去/未証明token解放なし。tokenを証明できない自己管理接続では、住人の活動予算をリクエスト回数にする必要がある。先行CI b9ff896は追加不具合修正のためnormal-release-registry前で中断し、全項目成功とは扱わない。修正後の全CIを別ReportDirectoryで実行する。
