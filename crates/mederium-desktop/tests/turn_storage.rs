@@ -380,3 +380,52 @@ async fn activities_reopen_rollback_and_continue_without_duplicate_experience() 
     drop(reopened);
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn speaker_label_is_removed_before_timeline_and_attendee_experiences_are_saved() {
+    let (s, ids) = prepared().await;
+    s.save_lifecycle(Lifecycle::Running, true).await.unwrap();
+    let p = plan(&s, &ids).await;
+    s.begin_simulation_turn("speaker-label", &p).await.unwrap();
+    let mut machine = TurnMachine::new(p, &[0, 0, 0]).unwrap();
+    for c in machine.decision_contexts() {
+        machine
+            .record_decision(
+                &c.agent_id,
+                Ok(Decision {
+                    wants: true,
+                    desire: 50,
+                    reason: "話したい".into(),
+                    current_activity: None,
+                }),
+                99,
+                true,
+            )
+            .unwrap();
+    }
+    machine.arbitrate(0).unwrap();
+    let winner = machine.take_utterance().unwrap().unwrap();
+    machine
+        .finish_utterance(Ok(format!("{}：……うん。", winner.name)))
+        .unwrap();
+    s.commit_simulation_turn("speaker-label", &machine)
+        .await
+        .unwrap();
+    let timeline = s.simulation_timeline(100).await.unwrap();
+    let event = timeline
+        .iter()
+        .find(|e| e.kind == "UtterancePublished")
+        .unwrap();
+    assert_eq!(event.speaker.as_deref(), Some(winner.name.as_str()));
+    assert_eq!(event.text, "……うん。");
+    let expected = format!("{}: ……うん。", winner.name);
+    for id in ids {
+        let experiences = s.agent_experiences(&id, 100).await.unwrap();
+        assert!(
+            experiences
+                .iter()
+                .any(|e| matches!(e, Experience::Public(t) if t == &expected)),
+            "{experiences:?}"
+        );
+    }
+}

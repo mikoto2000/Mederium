@@ -47,7 +47,7 @@ impl SqliteStore {
         let success = response
             .result
             .as_ref()
-            .is_ok_and(|text| crate::purpose_contract::parse_decision(text).is_ok());
+            .is_ok_and(|text| crate::purpose_contract::valid_connection_decision(text));
         let valid_usage = matches!(response.usage, UsageEvidence::Complete(_));
         let failed: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM native_token_bound_failures WHERE execution_id=?)",
@@ -100,5 +100,86 @@ impl SqliteStore {
         // Existing verified contracts retain their old exact-count path. No new
         // heuristic token proof is invented when a profile has not yet been tested.
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate as mederium_desktop;
+    include!("../tests/support/inference_fixture.rs");
+
+    #[tokio::test]
+    async fn connection_method_evidence_uses_the_probe_contract_not_the_turn_decision() {
+        for (body, expected) in [
+            (
+                r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"bird"}"#,
+                true,
+            ),
+            (
+                r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"bird","currentActivity":null}"#,
+                false,
+            ),
+            (
+                r#"{"wantsToSpeak":true,"speakingDesire":101,"reason":"bird"}"#,
+                false,
+            ),
+        ] {
+            let (store, world_id, profile_id, _, _, route, activity) = binding_fixture().await;
+            let request = test_request();
+            let prepared = store
+                .prepare_inference(
+                    &request,
+                    &InferenceOwner::ConnectionTest {
+                        world_id,
+                        profile_id: profile_id.clone(),
+                    },
+                    &route,
+                    100,
+                )
+                .await
+                .unwrap();
+            store
+                .reserve_prepared_inference(&prepared, 100)
+                .await
+                .unwrap();
+            let before = freeze(&store).await;
+            let mut response = crate::response_contract::parse_chat_response(br#"{"choices":[{"index":0,"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#);
+            response.result = Ok(body.into());
+            let mut tx = store.pool.begin().await.unwrap();
+            SqliteStore::record_method_evidence_in(&mut tx, &request.execution_id, &response)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            let methods = store.connection_methods().await.unwrap();
+            let method = methods.iter().find(|m| m.profile_id == profile_id).unwrap();
+            assert_eq!(method.requests, expected, "{body}");
+            assert!(!method.tokens);
+            assert_eq!(
+                method.reason,
+                if expected {
+                    "TokenBoundUnproven"
+                } else {
+                    "InferenceOrFormatFailed"
+                }
+            );
+            // Recording compatibility never settles/repeats the pending execution.
+            assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 1));
+            assert_eq!(freeze(&store).await, before);
+            let mut tx = store.pool.begin().await.unwrap();
+            assert_eq!(
+                SqliteStore::check_activity_method_in(&mut tx, &profile_id, BudgetUnit::Requests)
+                    .await,
+                if expected {
+                    Ok(())
+                } else {
+                    Err(Error::GateClosed)
+                }
+            );
+            assert_eq!(
+                SqliteStore::check_activity_method_in(&mut tx, &profile_id, BudgetUnit::Tokens)
+                    .await,
+                Err(Error::GateClosed)
+            );
+        }
     }
 }

@@ -325,10 +325,22 @@ impl TurnMachine {
         if self.stage != Stage::Generating {
             return Err(Error::Conflict);
         }
+        let speaker = self
+            .snapshot
+            .agents
+            .iter()
+            .find(|a| Some(&a.id) == self.winner.as_ref())
+            .ok_or(Error::Conflict)?;
         self.utterance = result.ok().and_then(|s| {
-            mederium_domain::turn::validated_utterance(&s)
-                .map(str::to_owned)
-                .ok()
+            // Validate the complete response first so a label cannot bypass limits.
+            let text = turn::validated_utterance(&s).ok()?;
+            let body = text
+                .strip_prefix(&speaker.name)
+                .filter(|_| !speaker.name.is_empty())
+                .map(|tail| tail.trim_start_matches([' ', '\t', '\u{3000}']))
+                .and_then(|tail| tail.strip_prefix([':', '：']))
+                .unwrap_or(text);
+            turn::validated_utterance(body).map(str::to_owned).ok()
         });
         self.outcome = Some(if self.utterance.is_some() {
             Outcome::Spoken

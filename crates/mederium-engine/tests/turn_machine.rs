@@ -283,3 +283,66 @@ fn activities_continue_without_events_and_losers_keep_their_own_proposal() {
         vec![("b".into(), "紅茶を飲んでいる".into())]
     );
 }
+
+#[test]
+fn speech_body_excludes_only_the_winners_leading_name_label() {
+    for (raw, expected) in [
+        ("Alice: hello", Some("hello")),
+        ("  Alice ：\n hello  ", Some("hello")),
+        ("Alice:\t", None),
+        ("Alice：", None),
+        ("Bob: hello", Some("Bob: hello")),
+        ("Aliceさん: hello", Some("Aliceさん: hello")),
+        ("Alice、こんにちは", Some("Alice、こんにちは")),
+        ("私はAlice: と書いた", Some("私はAlice: と書いた")),
+        ("「Alice: hello」", Some("「Alice: hello」")),
+        ("hello\nAlice: goodbye", Some("hello\nAlice: goodbye")),
+        (" hello ", Some("hello")),
+    ] {
+        let mut machine = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+        machine
+            .record_decision("a", Ok(yes("a")), 99, true)
+            .unwrap();
+        machine
+            .record_decision("b", Ok(yes("b")), 99, true)
+            .unwrap();
+        machine.arbitrate(0).unwrap();
+        assert_eq!(machine.take_utterance().unwrap().unwrap().name, "Alice");
+        machine.finish_utterance(Ok(raw.into())).unwrap();
+        assert_eq!(
+            machine.utterance().map(|(_, body)| body),
+            expected,
+            "{raw:?}"
+        );
+        assert_eq!(
+            machine.outcome(),
+            Some(if expected.is_some() {
+                Outcome::Spoken
+            } else {
+                Outcome::Failed
+            })
+        );
+        assert!(machine.take_utterance().is_err());
+    }
+}
+
+#[test]
+fn speaker_label_uses_the_selected_agent_and_cannot_bypass_response_limits() {
+    for (draw, raw, expected) in [
+        (4950, "Bob: hello".to_owned(), Some("hello")),
+        (4950, "Alice: hello".to_owned(), Some("Alice: hello")),
+        (0, format!("Alice:{}", "x".repeat(3995)), None),
+    ] {
+        let mut machine = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+        machine
+            .record_decision("a", Ok(yes("a")), 99, true)
+            .unwrap();
+        machine
+            .record_decision("b", Ok(yes("b")), 99, true)
+            .unwrap();
+        machine.arbitrate(draw).unwrap();
+        machine.take_utterance().unwrap().unwrap();
+        machine.finish_utterance(Ok(raw)).unwrap();
+        assert_eq!(machine.utterance().map(|(_, body)| body), expected);
+    }
+}
