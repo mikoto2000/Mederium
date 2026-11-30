@@ -90,3 +90,8 @@
 ## 2026-12-01 AOD: 会話していなくても楽しめる箱庭の設計
 
 [依頼正本](development/AMBIENT_OBSERVATION_TASK.md)、[現状調査/設計案](design/AMBIENT_OBSERVATION_DESIGN.md)、[比較・消費量評価](quality/AMBIENT_OBSERVATION_EVALUATION.md)、[実装順/候補テスト](development/AMBIENT_OBSERVATION_PLAN.md)、[静的モック](ui/wireframes/ambient-observation.html)、[設計レビュー](quality/AMBIENT_OBSERVATION_REVIEW.md)。沈黙入力除外は保留。参加政策/公開行動/情景は未採用で製品コードを変更しない。PR25の既承認decision-v2/テーマ/画像の実績を新候補の合格へ転用しない。
+
+
+## 2026-12-01 IMP-032 公開行動の製品実装
+
+[依頼](development/CURRENT_ACTIVITY_TASK.md)、[詳細設計・影響](design/CURRENT_ACTIVITY.md)、[検証](verification/current-activity/RUN_RESULTS.md)。R27/AC59〜63。AODの公開行動について今回採用・実装許可、Keep/Set候補は必須nullable currentActivityへ置換。参加政策/情景/内面/コンパクト等は未採用のまま。実LLMは呼ばない。

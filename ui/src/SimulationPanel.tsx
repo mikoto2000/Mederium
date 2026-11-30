@@ -168,6 +168,12 @@ export function SimulationPanel({
             <AgentAvatar name={agent.name} iconDataUrl={agent.iconDataUrl} />
             {agent.name}
             <EnergyBadge name={agent.name} value={agent.energy} />
+            <span
+              className="resident-activity"
+              title={agent.currentActivity ?? undefined}
+            >
+              {agent.currentActivity ?? ""}
+            </span>
           </li>
         ))}
       </ul>

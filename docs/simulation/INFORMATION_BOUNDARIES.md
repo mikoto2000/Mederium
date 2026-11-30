@@ -46,3 +46,8 @@ Self保存は本人LLMに全文を渡す許可でも通常UI閲覧許可でも�
 現在の公開名/アイコン/元気/発話に加え、壁から見える本人の行動だけを新しい公開型にする候補。気分・感情そのもの・関心・意図・個別記憶・意思/欲求/理由・抽選は引き続き非公開。既存AgentView.activityは技術段階であり、新公開型の値にはしない。
 
 全員へ渡すのは開始時に確定した在席者の公開行動。本人にだけ正常な自分のstaging案を発話入力へ渡す案と、他人の未確定案を渡すことは区別する。通常DTOは専用allowlistで作り、reasonを表示のfallbackにしない。文字列型/長さ検証だけで外面性が証明できるとはせず、品質/機密の受け入れを[設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)で別に設ける。沈黙sourceの現行投影は変更しない。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

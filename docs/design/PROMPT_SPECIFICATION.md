@@ -69,3 +69,8 @@ R25/AC57/IMP-039。相づち、短い感想、質問、自分から始める何�
 既承認decision-v2は比較baselineとして維持する。追加の積極性の文言は独立条件で、今回の依頼§10の例をそのまま適用しない。公開行動を同時生成するなら新prompt候補decision-v3-activityと本文契約decision-body-v2を分け、[候補schema](proposals/decision-public-activity-v2.schema.json)の4key/Keep/Setを版に応じて厳格に検証する案。旧3keyを緩く読んで黙って新機能を有効化しない。
 
 モデルには本人の外から見える短い動作、同じ行動の継続、他者の強制/内面の断言禁止を伝える候補。reasonは非公開。発話入力の本人staging案と他者の開始時確定値を区別し、発話の出力をtextのままにする案/同じcallで行動も返す案をAOD-Q04で比較する。追加の行動生成/修理LLMは使わない。[詳細](AMBIENT_OBSERVATION_DESIGN.md)。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

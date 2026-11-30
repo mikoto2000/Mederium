@@ -1974,8 +1974,11 @@ mod tests {
     #[test]
     fn decision_request_uses_the_current_conversation_policy_without_artwork() {
         let context = mederium_engine::turn::AgentContext {
-            current_activity: None,
-            participants: vec![],
+            current_activity: Some("本を読んでいる".into()),
+            participants: vec![
+                ("Alice".into(), Some("本を読んでいる".into())),
+                ("Bob".into(), Some("紅茶を飲んでいる".into())),
+            ],
             agent_id: "fixture".into(),
             name: "Alice".into(),
             soul: "Kind".into(),
@@ -1995,6 +1998,15 @@ mod tests {
         );
         assert!(request.input.contains("短い感想"));
         assert!(!request.input.contains("iconDataUrl"));
+        assert_eq!(input["data"]["currentActivity"], "本を読んでいる");
+        assert_eq!(
+            input["data"]["participants"][1],
+            json!({"name":"Bob","currentActivity":"紅茶を飲んでいる"})
+        );
+        println!(
+            "Fixed 2-resident decision-v3 input: {} UTF-8 bytes",
+            request.input.len()
+        );
     }
     use super::*;
     use mederium_domain::Error;

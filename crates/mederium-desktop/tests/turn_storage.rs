@@ -350,12 +350,14 @@ async fn activities_reopen_rollback_and_continue_without_duplicate_experience() 
     s.commit_simulation_turn("interrupt", &m).await.unwrap();
     s.save_lifecycle(Lifecycle::Paused, false).await.unwrap();
     pool.close().await;
+    s.close().await;
     drop(s);
     let reopened = SqliteStore::open(&path).await.unwrap();
     assert_eq!(
         reopened.current_activity(&ids[0]).await.unwrap().as_deref(),
         Some("本を読んでいる")
     );
+    reopened.close().await;
     drop(reopened);
     std::fs::remove_file(path).unwrap();
 }

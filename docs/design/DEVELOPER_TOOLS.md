@@ -41,3 +41,8 @@ O03はDEV-Turns、O04はDEV-Agents/Memoryへ歴史的対応を保持。別window
 現行はmemory-inspectorの限定read-only機能であり、turn全体/参加理由/重みと既存draw/候補除外/全用途usageの分析やJSONL writerは未実装。既存のactivity処理段階を住人の公開行動へ転用しない。[設計の観測表](AMBIENT_OBSERVATION_DESIGN.md)で、既存DBにある事実と今後の記録を分けた。
 
 追加の観測では保存済み/既存処理値だけを使い、LLM/RNG追加0、秘密を受け取らない型allowlist、未確定/commit/欠損の識別、通常版非混入を条件にする。行動導入後は前/提案/確定値と採否codeをDEVだけへ。readerやwriter追加は今回未着手。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

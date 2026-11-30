@@ -431,6 +431,9 @@ button[aria-current="page"],
   max-height: 60vh;
 }
 .observer-participants {
+  max-height: 175px;
+  overflow-y: auto;
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 20px;
@@ -438,10 +441,24 @@ button[aria-current="page"],
   list-style: none;
 }
 .observer-participants li {
+  flex: 0 0 140px;
+  min-width: 0;
+  max-width: 100%;
   display: grid;
   justify-items: center;
   gap: 6px;
   font-size: 0.8rem;
+}
+.resident-activity {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  height: 4.2em;
+  width: 100%;
+  text-align: center;
 }
 .observer-participants li > span:first-child {
   display: grid;

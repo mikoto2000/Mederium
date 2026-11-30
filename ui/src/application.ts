@@ -288,6 +288,7 @@ export type SimulationSnapshot = {
   continuousEnabled: boolean;
   allowedControls: ControlAction[];
   agents: {
+    currentActivity?: string | null;
     iconDataUrl?: string | null;
     id: string;
     name: string;

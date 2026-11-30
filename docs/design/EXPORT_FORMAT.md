@@ -83,3 +83,8 @@ R22/ADR0015。fullはmoney policy、条件revision付き確認、fee facts（sou
 ## AODの行動状態の入出力案（P5未実装）
 
 公開行動を採用した場合のfullは確定状態と公開履歴/参照を保持してPaused・last observedで復元する案。definitionsは一時的な現在値を含めず初期unknownを推奨する。旧archiveで行動がなければ捏造しない。異なる場所/在席/旧revision/会計や記憶の非巻戻しを検証する必要がある。秘密/内部推論/資格情報は従来どおり除外。[設計](AMBIENT_OBSERVATION_DESIGN.md)。設計資料を追加しただけでZIPの製品往復成功とはしない。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

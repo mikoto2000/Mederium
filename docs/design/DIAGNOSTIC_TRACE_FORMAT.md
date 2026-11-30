@@ -59,3 +59,8 @@ GROUP BY speaker_id;
 [設計/不足項目](AMBIENT_OBSERVATION_DESIGN.md)に合わせ、Decision eligibility/参加済みdraw/skip code、精算後energy/候補重み/除外code、input countと推論の別カウンタ、構造検証code、公開行動の旧/提案/確定値・採否を候補fieldへ追加する。モデル内部推論やAPIキーを取得せず、架空reason/全文入力もprivate扱いで通常UIへ流さない。
 
 観測有無A/Aは同じFakeのLLM/RNG/公開結果/会計/記憶を比較し、記録失敗はGap/完全性falseへ。queue/record/run上限は既存値を提案として維持し、勝手に採用済みや0負荷と扱わない。過去の未保存理由を現在状態から埋める分析は禁止。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

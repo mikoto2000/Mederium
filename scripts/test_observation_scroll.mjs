@@ -47,11 +47,14 @@ try {
   await server.warmupRequest("/ui/src/AgentAvatar.tsx");
   await server.waitForRequestsIdle();
   const port = server.httpServer.address().port;
-  for (const [width, height] of [
+  for (const [width, height, stress] of [
     [1182, 832],
     [800, 600],
     [390, 650],
+    [390, 650, true],
+    [1182, 832, true],
   ]) {
+    const suffix = `${width}${stress ? "-stress" : ""}`;
     const profile = await mkdtemp(path.join(output, "layout-browser-"));
     try {
       const { stdout, stderr } = await run(
@@ -66,15 +69,15 @@ try {
           `--window-size=${width},${height}`,
           "--virtual-time-budget=5000",
           ...(process.argv.includes("--capture")
-            ? [`--screenshot=${path.join(output, `layout-${width}.png`)}`]
+            ? [`--screenshot=${path.join(output, `layout-${suffix}.png`)}`]
             : []),
           "--dump-dom",
-          `http://127.0.0.1:${port}/ui/tests/fixtures/observation-scroll.html`,
+          `http://127.0.0.1:${port}/ui/tests/fixtures/observation-scroll.html${stress ? "?stress" : ""}`,
         ],
         { windowsHide: true, timeout: 45000, maxBuffer: 2 * 1024 * 1024 },
       );
-      await writeFile(path.join(output, `layout-dom-${width}.html`), stdout);
-      await writeFile(path.join(output, `layout-browser-${width}.log`), stderr);
+      await writeFile(path.join(output, `layout-dom-${suffix}.html`), stdout);
+      await writeFile(path.join(output, `layout-browser-${suffix}.log`), stderr);
       const value = stdout.match(
         /<pre id="layout-result"[^>]*>([^<]+)<\/pre>/,
       )?.[1];

@@ -49,7 +49,7 @@ async fn scenario(stage: &str, driver: Arc<Driver>, id: String, ready: mpsc::Sen
                 .await
                 .unwrap();
             fake.script.push_back(Ok(Response {
-                text: r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"聞いていたい"}"#.into(),
+                text: r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"聞いていたい","currentActivity":null}"#.into(),
                 account_targets: vec![(format!("mock:{id}"), 1)],
             }));
             driver.run_one(&mut fake).await.unwrap();
