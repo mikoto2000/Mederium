@@ -681,7 +681,7 @@ mod tests {
         let mut tx = store.pool.begin().await.unwrap();
         assert_eq!(
             SqliteStore::check_model_billing_in(&mut tx, &profile_id, 1).await,
-            Err(Error::GateClosed)
+            Err(Error::ModelTariffRejected)
         );
         tx.rollback().await.unwrap();
         let corrected = ReconciliationInput {

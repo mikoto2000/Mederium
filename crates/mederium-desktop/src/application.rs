@@ -49,6 +49,18 @@ fn safe(error: Error) -> String {
         Error::StaleBudgetSnapshot => "StaleBudgetSnapshot",
         Error::InvariantViolation => "InvariantViolation",
         Error::GateClosed => "GateClosed",
+        Error::ModelVerificationRequired => "ModelVerificationRequired",
+        Error::ModelBillingMismatch => "ModelBillingMismatch",
+        Error::ModelCapabilitiesChanged => "ModelCapabilitiesChanged",
+        Error::ModelPricingChanged => "ModelPricingChanged",
+        Error::ModelContractMissing => "ModelContractMissing",
+        Error::ModelSourceRequired => "ModelSourceRequired",
+        Error::ModelApiFormatInvalid => "ModelApiFormatInvalid",
+        Error::ModelFixedSnapshotRequired => "ModelFixedSnapshotRequired",
+        Error::ModelPricingInvalid => "ModelPricingInvalid",
+        Error::ModelContractChanged => "ModelContractChanged",
+        Error::ModelTariffRejected => "ModelTariffRejected",
+
         Error::BudgetInsufficient => "BudgetInsufficient",
         Error::AccountingReviewRequired => "AccountingReviewRequired",
         Error::CredentialUnavailable => "CredentialUnavailable",
@@ -170,7 +182,11 @@ async fn save_model_contract(
         .driver
         .save_model_contract(&command_id, &value)
         .await
-        .map_err(safe)
+        .map_err(|e| match e {
+            Error::GateClosed => "ModelSettingsUnavailable".into(),
+            Error::Conflict => "ModelSettingsBusyOrChanged".into(),
+            _ => safe(e),
+        })
 }
 #[tauri::command]
 async fn review_connection_route(
@@ -903,6 +919,21 @@ mod tests {
             "https://remote.invalid"
         )
         .is_err());
+        let mut missing_source = contract_command.clone();
+        missing_source["commandId"] = serde_json::json!(uuid::Uuid::new_v4().to_string());
+        missing_source["value"]["spec"]["capabilities"]["source"] = serde_json::json!("");
+        assert_eq!(
+            invoke("save_model_contract", missing_source, local).unwrap_err(),
+            serde_json::json!("ModelSourceRequired")
+        );
+        let mut billing_mismatch = contract_command.clone();
+        billing_mismatch["commandId"] = serde_json::json!(uuid::Uuid::new_v4().to_string());
+        billing_mismatch["value"]["spec"]["pricing"] =
+            serde_json::json!({"kind":"VerifiedNoCharge","evidence":basis});
+        assert_eq!(
+            invoke("save_model_contract", billing_mismatch, local).unwrap_err(),
+            serde_json::json!("ModelBillingMismatch")
+        );
         let saved = invoke("save_model_contract", contract_command.clone(), local)
             .unwrap()
             .deserialize::<serde_json::Value>()

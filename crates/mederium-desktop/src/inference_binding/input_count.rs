@@ -1030,9 +1030,10 @@ pub(crate) mod tests {
             .is_some_and(|hold| hold.active));
         assert!(matches!(
             store.load_validated_model_contract(&profile, 100).await,
-            Err(Error::GateClosed)
+            Err(Error::ModelTariffRejected)
         ));
     }
+
     #[tokio::test]
     async fn observed_method_matrix_requires_valid_output_usage_and_a_proven_bound() {
         use crate::response_contract::{ParsedResponse, ResultFailure, UsageEvidence};

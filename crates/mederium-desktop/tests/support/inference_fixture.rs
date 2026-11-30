@@ -53,6 +53,7 @@ async fn binding_fixture() -> (
     store.save_profile(profile.clone()).await.unwrap();
     profile.revision = 1;
     let mut setting = ModelContractSettingDto {
+            review: None,
         id: profile_id.clone(),
         profile_revision: 1,
         connection_revision: 1,

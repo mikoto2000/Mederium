@@ -17,6 +17,17 @@ pub enum Error {
     Storage,
     CredentialUnavailable,
     GateClosed,
+    ModelVerificationRequired,
+    ModelBillingMismatch,
+    ModelCapabilitiesChanged,
+    ModelPricingChanged,
+    ModelContractMissing,
+    ModelSourceRequired,
+    ModelApiFormatInvalid,
+    ModelFixedSnapshotRequired,
+    ModelPricingInvalid,
+    ModelContractChanged,
+    ModelTariffRejected,
 }
 
 pub fn energy(capacity: i64, grant: i64, consumed: i64, held: i64, debt: i64) -> Result<u8, Error> {
