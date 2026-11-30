@@ -1,5 +1,7 @@
 # 設計資料索引
 
+2026-11-30の[改善管理体系改訂・全33件棚卸し](quality/IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)。採否と対応状況の現在値は[改善バックログ](product/IMPROVEMENT_BACKLOG.md)、過去本文は[履歴専用](product/IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)。以下の設計時点main=P2/P3作業中等は履歴であり、後続PRと最新mainの証拠を優先する。
+
 2026-11-29の追加提供：[最新UIリファレンスと適用範囲](ui/references/LATEST_REFERENCE.md)。過去の仕様と食い違う場合は依頼者の最新パッケージを優先し、提案/未決/例示と実装実績を区別する。Phase 3再開依頼により同フェーズの製品実装は継続する。実API試験の追加許可は別途必要。
 
 方針は[2026-11-29設計改訂](development/POST_ALPHA_DESIGN_TASK.md)の**内部は豊かに。技術設定は簡単に。観察画面は推しの会話だけ。** を維持する。その設計のみの依頼後、Phase 3実装再開と限定実API試験が別途許可された。最新状況は[Phase 3実行記録](verification/phase-3/RUN_RESULTS.md)を参照。

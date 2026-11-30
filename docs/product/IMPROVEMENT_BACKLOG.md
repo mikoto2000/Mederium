@@ -1,303 +1,1607 @@
 # 改善バックログ
 
-正本: 本ファイル。初版登録日: 2026-11-29（後続項目は個別の発生元を参照）。関連依頼: [改訂原文](../development/POST_ALPHA_DESIGN_TASK.md)。初版は「設計済み・製品未実装」。後続の実装・検証状況は各追補とPRの証跡を参照し、計画全体の完了と混同しない。GitHub Issue未作成、設計PRは[#8](https://github.com/mikoto2000/Mederium/pull/8)。優先度P0=安全/境界、P1=次期主要、P2=比較評価、P3=将来。採否と実装状況は別列。IMP-001/002は既存台帳なしのため会議IDを継承。
+現在の採否・対応状況の正本は本ファイル。初版登録日2026-11-29、今回棚卸し日2026-11-30。調査基点は最新取得main `c368e5c29d17e3be0b32500efdd8ca987d0651f4`。対象はIMP-001〜033の33件。製品実装・推論試験は今回追加しない。
+
+[今回依頼](../development/IMPROVEMENT_BACKLOG_AUDIT_TASK.md)、[棚卸し報告・集計・残作業/依存表](../quality/IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)、[棚卸し前原文と全追補（履歴専用）](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)。過去の判断・提案・実装途中記録は履歴に保全し、現在値と混同しない。登録は採用でも実装指示でもない。優先度P0=安全/境界、P1=次期主要、P2=比較評価、P3=将来。候補の優先度は優先案。
+
+## 採否（Decision）
+
+| 値 | 定義 |
+|---|---|
+| 未決定 | 要望/提案として登録されたが正式な採否は未決定 |
+| 試験採用 | 調査・試作・比較実験の実施が承認されたが製品の正式採用は未決定 |
+| 採用 | プロダクトとして取り入れることが決定している |
+| 保留 | 現時点の判断または採用を見送ることが決定している |
+| 不採用 | プロダクトに取り入れないことが決定している |
+
+対象範囲・条件・具体方式の未決は詳細へ記録し、独自の採否値を増やさない。機能自体が未確定なら未決定。試験採用の完了は試験完了だけを意味し、製品採用/製品完成へ自動遷移しない。
+
+## 対応状況（Status）
+
+| 値 | 定義 |
+|---|---|
+| 未着手 | 対応作業を開始していない |
+| 調査中 | 原因・実現性・影響範囲を調査している |
+| 設計中 | 仕様・方式を設計している（未確定の候補設計を含む） |
+| 設計済み | 対象範囲の設計を完了し、製品実装は未着手。単なる提案の文章化は含まない |
+| 実装中 | 製品実装または承認された試作を進めている |
+| 一部実装済み | 対象範囲の一部が実装され、残作業がある |
+| 実装済み | 対象範囲の実装は完了したが受け入れ検証が残る |
+| 検証中 | 実装後の受け入れ検証または比較評価を実施している |
+| 完了 | 対象範囲の受け入れ条件を満たし、必要な検証が完了している |
+| 対応不要 | 不採用等により追加対応を必要としない |
+| 要確認 | 例外。証拠不足の理由と追加確認を詳細に必ず記録する |
+
+採否と対応状況は独立。未決定でも他項目の部分実装がある場合は一部実装済みとする。全体候補の承認を意味しない。採用/未着手、採用/設計済み、採用/実装済み、試験採用/検証中、未決定/設計済み、不採用/対応不要等を制限しない。
+
+「完了」は詳細に示す採用範囲の判定。本棚卸しではWindows Alphaの限定機能とP6の全OS保証を分ける。複数IMPを含むAC39/40等の一部条件が通ってもAC全体・phase全体を合格へ変更しない。実LLM品質評価が要求される項目はFake合格で完了にしない。
+
+## 運用ルール
+
+- 登録・採否・着手許可を区別する。AI提案、好意的評価、モック、コードの存在、PR作成だけで採用へ変更しない。採用決定だけでは実装を始めない。
+- 採否と対応状況を別々に更新し、判断元/日付/採用範囲/条件/未決を詳細に残す。試験採用から正式採用へ進むには別判断が必要。
+- 実装の判定にはmainのコード・型/関数・UI操作・永続化/移行・試験・PR/commit・検証記録を記録する。probe/Fake/mock、バックエンドだけ、DEV限定、未マージを区別する。
+- 一部実装は実装済み範囲/未実装/利用画面/制約/残AC/依存を残す。完了には対象範囲の必要な検証・安全/予算/情報境界・実機・main統合・文書を確認する。PR作成/マージ/実装完成/検証完成を同義にしない。
+- 実装/検証PRは関連IMPの現在値と重要な更新履歴を更新する。一覧と詳細の現在値を一致させ、根拠のない状態更新をしない。保留/不採用も理由とともに保持する。
+- IDの変更/再採番/再利用は禁止。新項目は未使用IDを採番。GitHub Issuesは実装タスク管理に使い、正本を移さない。関連Issueがなければ捏造しない。
+- 文書検査は `python scripts/check_docs.py`、検査器の回帰は `python -m unittest discover -s scripts -p test_backlog_contract.py -v`。ID/一覧詳細/連続表/値/参照/必須根拠欄を検査するが、判断根拠の妥当性はレビューする。
+
+## 一覧
+
+| IMP ID | タイトル | 分類 | 発生元 | 優先度 | 採否 | 対応状況 | 対応フェーズ | 要求 | AC |
+|---|---|---|---|---|---|---|---|---|---|
+| IMP-001 | 一時的な再生速度変更 | UX | ユーザー要望 | P1 | 未決定 | 設計中 | 4.5D | R19 | AC42 |
+| IMP-002 | 現在の待機時間スキップ | UX | AI提案 | P3 | 保留 | 未着手 | 将来 | R19 | AC42 |
+| IMP-003 | 内部状態の非公開化 | SPEC | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R14 | AC39 |
+| IMP-004 | 開始後MEMORYの非公開化 | SPEC | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R14 | AC39 |
+| IMP-005 | 開発者向け専用ビルド | FEATURE | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R15 | AC39 |
+| IMP-006 | 開発者デバッグ画面 | FEATURE | ユーザー決定 | P1 | 採用 | 一部実装済み | 4.5A | R15 | AC39/AC44 |
+| IMP-007 | ターン単位ファイル出力 | FEATURE | ユーザー決定 | P1 | 採用 | 設計中 | 4.5A | R15 | AC39/AC44 |
+| IMP-008 | 初期MEMORY | FEATURE | 追加候補 | P2 | 未決定 | 設計中 | 4.5C | R20 | AC43 |
+| IMP-009 | 自然言語の気分・関心事・意図 | FEATURE | 追加候補 | P2 | 未決定 | 設計中 | 4.5C | R20 | AC43 |
+| IMP-010 | 日常会話の記憶圧縮 | QUALITY | 改善候補 | P1 | 未決定 | 一部実装済み | 4.5C | R20 | AC43 |
+| IMP-011 | 場の動的状態 | FEATURE | AI将来提案 | P3 | 保留 | 未着手 | 将来 | R01（関連候補） | 未採番（候補） |
+| IMP-012 | 外部会話ログ配信 | FEATURE | AI将来提案 | P3 | 保留 | 未着手 | 将来 | R11 | 未採番（候補） |
+| IMP-013 | ファンシー・ファンタジーUI | UX | ユーザー決定 | P1 | 採用 | 一部実装済み | 5 | R16 | AC39/AC46 |
+| IMP-014 | 小円形封筒テーマボタン | UX | ユーザー決定 | P1 | 採用 | 完了 | 5 | R16 | AC39 |
+| IMP-015 | 箱庭管理入口 | UX | 好意的評価案 | P1 | 採用 | 完了 | 5 | R16/R21 | AC46 |
+| IMP-016 | 新しい住人を迎えるUI | UX | 好意的評価案 | P1 | 未決定 | 一部実装済み | 4.5B/5 | R17 | AC40 |
+| IMP-017 | 初期設定体験 | UX | 好意的評価案 | P1 | 未決定 | 一部実装済み | 4.5B/5 | R17 | AC40 |
+| IMP-018 | 任意の装飾・住人画像 | FEATURE | AI将来提案 | P3 | 保留 | 未着手 | 将来 | R16 | 未採番（候補） |
+| IMP-019 | WORLDの背景・一般常識契約 | SPEC | AI提案・役割明確化依頼 | P1 | 採用 | 一部実装済み | 4.5C | R01 | AC43 |
+| IMP-020 | app default LLM | FEATURE | ユーザー要望 | P1 | 未決定 | 設計中 | 4.5B | R17 | AC40 |
+| IMP-021 | 新住人default活動予算 | FEATURE | ユーザー提案 | P1 | 未決定 | 設計中 | 4.5B | R18 | AC40 |
+| IMP-022 | default利用による作成簡素化 | UX | AI提案 | P1 | 未決定 | 設計中 | 4.5B/5 | R17 | AC40 |
+| IMP-023 | 実推論接続能力確認 | FEATURE | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
+| IMP-024 | 活動予算方式判定と理由 | UX | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
+| IMP-025 | モデル網羅Capability保守回避 | SPEC | 設計方向 | P1 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
+| IMP-026 | LLM変更時の予算互換性 | FEATURE | AI提案・安全条件 | P0 | 採用 | 一部実装済み | 4.5B | R17/R22 | AC40/AC49/AC50 |
+| IMP-027 | 通常版を「遊べる箱庭」に整える | UX | 2026-11-29/30ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R21/R08/R14/R16/NFR02 | AC45〜47/AC26 |
+| IMP-028 | 活動予算と任意の金銭保護の分離 | SPEC/UX | 2026-11-30ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R05/R08/R10/R15/R17/R18/R22 | AC48–54 |
+| IMP-029 | 情景描写・環境イベントの投入 | FEATURE | 2026-11-30 Alpha評価 | P1 | 未決定 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
+| IMP-030 | 沈黙の頻発・沈黙イベント入力除外の比較評価 | QUALITY | 2026-11-30 Alpha評価 | P1 | 試験採用 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
+| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30 Alpha評価 | P1 | 未決定 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
+| IMP-032 | 住人の現在の行動の公開表示 | FEATURE/UX | 2026-11-30 Alpha評価 | P1 | 未決定 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
+| IMP-033 | コンパクト観察モード | FEATURE/UX | 2026-11-30 AI提案・登録依頼 | P2 | 未決定 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
 
-| IMP ID | タイトル | 分類 | 発生元 | 優先度 | 採否 | 対応フェーズ | 要求 | AC |
-|---|---|---|---|---|---|---|---|---|
-| IMP-001 | 一時的な再生速度変更 | UX | ユーザー要望 | P1 | 要望・詳細提案 | 4.5D | R19 | AC42 |
-| IMP-002 | 現在の待機時間スキップ | UX | AI提案 | P3 | 保留 | 将来 | R19 | AC42 |
-| IMP-003 | 内部状態の非公開化 | SPEC | ユーザー決定 | P0 | 採用 | 4.5A | R14 | AC39 |
-| IMP-004 | 開始後MEMORYの非公開化 | SPEC | ユーザー決定 | P0 | 採用 | 4.5A | R14 | AC39 |
-| IMP-005 | 開発者向け専用ビルド | FEATURE | ユーザー決定 | P0 | 採用 | 4.5A | R15 | AC39 |
-| IMP-006 | 開発者デバッグ画面 | FEATURE | ユーザー決定 | P1 | 採用 | 4.5A | R15 | AC39 |
-| IMP-007 | ターン単位ファイル出力 | FEATURE | ユーザー決定 | P1 | 採用・形式提案 | 4.5A | R15 | AC39 |
-| IMP-008 | 初期MEMORY | FEATURE | 追加候補 | P2 | 提案 | 4.5C | R20 | AC43 |
-| IMP-009 | 自然言語の気分・関心事・意図 | FEATURE | 追加候補 | P2 | 提案 | 4.5C | R20 | AC43 |
-| IMP-010 | 日常会話の記憶圧縮 | QUALITY | 改善候補 | P1 | 提案 | 4.5C | R20 | AC43 |
-| IMP-011 | 場の動的状態 | FEATURE | AI将来提案 | P3 | 保留 | 将来 | R20 | AC43 |
-| IMP-012 | 外部会話ログ配信 | FEATURE | AI将来提案 | P3 | 保留 | 将来 | R11 | AC42 |
-| IMP-013 | ファンシー・ファンタジーUI | UX | ユーザー決定 | P1 | 採用・細部提案 | 5 | R16 | AC39 |
-| IMP-014 | 小円形封筒テーマボタン | UX | ユーザー決定 | P1 | 採用 | 5 | R16 | AC39 |
-| IMP-015 | 箱庭管理入口 | UX | 好意的評価案 | P1 | 提案 | 5 | R16 | AC42 |
-| IMP-016 | 新しい住人を迎えるUI | UX | 好意的評価案 | P1 | 提案 | 4.5B/5 | R17 | AC40 |
-| IMP-017 | 初期設定体験 | UX | 好意的評価案 | P1 | 提案 | 4.5B/5 | R17 | AC40 |
-| IMP-018 | 任意の装飾・住人画像 | FEATURE | AI将来提案 | P3 | 保留 | 将来 | R16 | AC42 |
-| IMP-019 | WORLDの背景・一般常識契約 | SPEC | AI提案・役割明確化依頼 | P1 | 役割明確化採用・文言提案 | 4.5C | R01 | AC43 |
-| IMP-020 | app default LLM | FEATURE | ユーザー要望 | P1 | 要望・継承提案 | 4.5B | R17 | AC40 |
-| IMP-021 | 新住人default活動予算 | FEATURE | ユーザー提案 | P1 | 提案 | 4.5B | R18 | AC40 |
-| IMP-022 | default利用による作成簡素化 | UX | AI提案 | P1 | 提案 | 4.5B/5 | R17 | AC40 |
-| IMP-023 | 実推論接続能力確認 | FEATURE | 合意方向 | P0 | 要望・詳細提案 | 4.5B | R17 | AC41 |
-| IMP-024 | 活動予算方式判定と理由 | UX | 合意方向 | P0 | 要望・詳細提案 | 4.5B | R17 | AC41 |
-| IMP-025 | モデル網羅Capability保守回避 | SPEC | 設計方向 | P1 | 要望・詳細提案 | 4.5B | R17 | AC41 |
-| IMP-026 | LLM変更時の予算互換性 | FEATURE | AI提案・安全条件 | P0 | 安全制約採用・保存挙動提案 | 4.5B | R17 | AC40 |
-| IMP-028 | 活動予算と任意の金銭保護の分離 | SPEC/UX | 2026-11-30ユーザー依頼 | P1 | 採用 | P4後改善 | R22 | AC48–54 |
+## 個別詳細の読み方
 
-| IMP-029 | 情景描写・環境イベントの投入 | FEATURE | 2026-11-30ユーザーAlpha体験評価 | P1（案） | 要望・詳細提案（採否未決） | 未定 | 未定 | 未定 |
+全項目の根拠を以下に示す。IssueはGitHub検索時点で0件。各項目の関連Issueはなし。PRの記載は設計/関連実装の区別を本文で示し、一覧のフェーズは当初予定（実績は詳細）である。AC未採番の候補は正式な受け入れ仕様へ追加していない。
 
-| IMP-030 | 沈黙の頻発・沈黙イベント入力除外の比較評価 | QUALITY | 2026-11-30ユーザーAlpha体験評価 | P1（案） | 試験希望あり・正式採否未決 | 未定 | 未定 | 未定 |
-| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30ユーザー提案 | P1（案） | 提案・採否未決 | 未定 | 未定 | 未定 |
-| IMP-032 | 住人の現在の行動の公開表示 | FEATURE/UX | 2026-11-30ユーザー提案 | P1（案） | 提案・採否未決 | 未定 | 未定 | 未定 |
+<a id="imp-001"></a>
 
-| IMP-033 | コンパクト観察モード | FEATURE/UX | AI提案・2026-11-30ユーザー登録依頼 | P2（案） | 提案・採否未決 | 未定 | 未定 | 未定 |
+## IMP-001 一時的な再生速度変更
 
-## 背景・問題・改善案・判断根拠
+- 分類: UX
+- 発生元: ユーザー要望
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 設計中
+- 対応フェーズ: 4.5D（当初予定。前倒し実績は下記）
+- 関連要求: R19
+- 関連受け入れ条件: AC42
+- 関連する改善項目: [IMP-002](#imp-002)、[IMP-007](#imp-007)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)
 
-### IMP-001 一時的な再生速度変更
+### 背景・問題
 
-背景・問題: 毎回基本間隔を編集せず観察速度を変える。改善案・受け入れ条件: 一時倍率を別状態とし再起動1倍、排他/予算優先。判断理由: ユーザー要望として扱い、要望・詳細提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+基本間隔の編集を繰り返さず観察速度を変えたい。
 
-### IMP-002 現在の待機時間スキップ
+### 改善案
 
-背景・問題: 一回だけ次の会話を早く待ちたい。改善案・受け入れ条件: 待機のみ省略案、推論中断やguard迂回なし。判断理由: AI提案として扱い、保留の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+一時倍率を別状態とし、再起動1倍、排他と予算を優先する候補。
 
-### IMP-003 内部状態の非公開化
+### 採否・判断根拠
 
-背景・問題: 内面の直接表示が観察の推察を奪う。改善案・受け入れ条件: observer DTO/IPCをallowlist化、自然な自己開示可。判断理由: ユーザー決定として扱い、採用の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0013。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.2/27はユーザー要望と倍率の具体案を区別している。機能の正式採用を示す後続判断は確認できず、Q48を残す。
 
-### IMP-004 開始後MEMORYの非公開化
+### 現在の実装状況
 
-背景・問題: 管理画面が記憶閲覧の裏口になる。改善案・受け入れ条件: 通常M04/O04から本文除外、復旧metadataをM07/D10へ。判断理由: ユーザー決定として扱い、採用の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0013。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+通常画面は基本間隔の保存と待機残秒のみ。一時倍率のドメイン状態・IPC・UIはない。
 
-### IMP-005 開発者向け専用ビルド
+### 実装・検証の根拠
 
-背景・問題: 通常版に診断が混入する。改善案・受け入れ条件: compile時にUI/IPC/ACL/traceを除外、runtime解除なし。判断理由: ユーザー決定として扱い、採用の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0013。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+[`ui/src/SimulationPanel.tsx`](../../ui/src/SimulationPanel.tsx)、[`ui/src/App.tsx`](../../ui/src/App.tsx) `WorldEditor`、[`crates/mederium-domain/src/turn.rs`](../../crates/mederium-domain/src/turn.rs)。倍率の受け入れテストなし。
 
-### IMP-006 開発者デバッグ画面
+### 残作業・未検証事項
 
-背景・問題: 品質/抽選/会計を調査したい。改善案・受け入れ条件: DEV読み取り専用タブ、追加LLM/乱数なし。判断理由: ユーザー決定として扱い、採用の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0013。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+機能採否、倍率集合、待機再計算の確定とAC42全条件の実装・検証。
 
-### IMP-007 ターン単位ファイル出力
+### 更新履歴
 
-背景・問題: 長時間結果の理由を事後分析したい。改善案・受け入れ条件: JSONL案、commit/draftと欠損を識別、秘密なし。判断理由: ユーザー決定として扱い、採用・形式提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0013。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
-2026-11-30追補（R22/IMP-028、[PR #20](https://github.com/mikoto2000/Mederium/pull/20)）: 診断トレースの計画へ活動方式・元気算出根拠・独立金銭方針・料金区分/不明理由を追加した。JSONL出力全体は未実装のまま。秘密や生レスポンスを追加しない。
+<a id="imp-002"></a>
 
-### IMP-008 初期MEMORY
+## IMP-002 現在の待機時間スキップ
 
-背景・問題: 人格だけでは過去の主観的体験を持てない。改善案・受け入れ条件: 任意seed案、初回活動lock永続、再参加/復元で解除なし。判断理由: 追加候補として扱い、提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+- 分類: UX
+- 発生元: AI提案
+- 登録日: 2026-11-29
+- 優先度: P3
+- 採否: 保留
+- 対応状況: 未着手
+- 対応フェーズ: 将来（当初予定。前倒し実績は下記）
+- 関連要求: R19
+- 関連受け入れ条件: AC42
+- 関連する改善項目: [IMP-001](#imp-001)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)
 
-### IMP-009 自然言語の気分・関心事・意図
+### 背景・問題
 
-背景・問題: 継続する内面の品質を比較したい。改善案・受け入れ条件: 単一STATEと3field比較、既存呼出しを利用、数値感情なし。判断理由: 追加候補として扱い、提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+一回だけ次の会話を早く待ちたい。
 
-### IMP-010 日常会話の記憶圧縮
+### 改善案
 
-背景・問題: 雑談/好み/小約束が重大事件より落ちやすい。改善案・受け入れ条件: 主観・継続性を評価、有限圧縮/原記憶保護維持。判断理由: 改善候補として扱い、提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+待機だけを省略し、推論中断やguard迂回は行わない案。
 
-### IMP-011 場の動的状態
+### 採否・判断根拠
 
-背景・問題: 恒久PLACEと一時状態は異なる。改善案・受け入れ条件: 更新主体/費用未決、GM追加なし。判断理由: AI将来提案として扱い、保留の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+旧台帳の保留を維持。[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §27.3はAI提案で採用済みと扱わないよう明記。
 
-### IMP-012 外部会話ログ配信
+### 現在の実装状況
 
-背景・問題: アプリ外でも観察したい。改善案・受け入れ条件: 認証/同意/外部基盤は今回追加しない。判断理由: AI将来提案として扱い、保留の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+wait skip command・通常UIなし。モック案は製品機能ではない。
 
-### IMP-013 ファンシー・ファンタジーUI
+### 実装・検証の根拠
 
-背景・問題: 管理ツール風外観を変える。改善案・受け入れ条件: 魔法の箱庭tokens、世界ジャンル自由。判断理由: ユーザー決定として扱い、採用・細部提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0013。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+[`crates/mederium-domain/src/turn.rs`](../../crates/mederium-domain/src/turn.rs) の制御と [`ui/src/application.ts`](../../ui/src/application.ts) `ControlAction`、SimulationPanelにskipなし。
 
-### IMP-014 小円形封筒テーマボタン
+### 残作業・未検証事項
 
-背景・問題: 常設入力は観察者の会話参加に見える。改善案・受け入れ条件: 44px円形、accessible name、D01へ。判断理由: ユーザー決定として扱い、採用の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0013。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+再検討する場合は独立採否とAC42に対応する安全設計が必要。
 
-### IMP-015 箱庭管理入口
+### 更新履歴
 
-背景・問題: 世界/場所/住人の編集が散在。改善案・受け入れ条件: M00カード入口、既存M01〜04再利用、登録と参加分離。判断理由: 好意的評価案として扱い、提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「保留」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
-### IMP-016 新しい住人を迎えるUI
+<a id="imp-003"></a>
 
-背景・問題: レコード登録より創作に集中したい。改善案・受け入れ条件: 新規/サンプル/ファイルを同一検証/保存へ。判断理由: 好意的評価案として扱い、提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+## IMP-003 内部状態の非公開化
 
-### IMP-017 初期設定体験
+- 分類: SPEC
+- 発生元: ユーザー決定
+- 登録日: 2026-11-29
+- 優先度: P0
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: 4.5A（当初予定。前倒し実績は下記）
+- 関連要求: R14
+- 関連受け入れ条件: AC39
+- 関連する改善項目: [IMP-004](#imp-004)、[IMP-005](#imp-005)、[IMP-027](#imp-027)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連Issue: なし
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#12](https://github.com/mikoto2000/Mederium/pull/12)、[#13](https://github.com/mikoto2000/Mederium/pull/13)
 
-背景・問題: 技術準備を繰り返したくない。改善案・受け入れ条件: 全体/専用予算をtest承認前に準備、draft可。判断理由: 好意的評価案として扱い、提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+### 背景・問題
 
-2026-11-30追補（R22/IMP-028、[PR #20](https://github.com/mikoto2000/Mederium/pull/20)）: 初回設定は料金方針確認→明示承認の接続試験→方式案内の順へ改訂した。通常設定画面は対応したが、チュートリアル全体は計画に残す。
+内面の直接表示が観察による推察を奪う。
 
-### IMP-018 任意の装飾・住人画像
+### 改善案
 
-背景・問題: 画像なしでも雰囲気を成立させたい。改善案・受け入れ条件: イニシャル/共通装飾標準、外部取得/生成統合なし。判断理由: AI将来提案として扱い、保留の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+通常observer/management DTOをallowlist化する。本人の自然な自己開示は許容。
 
-### IMP-019 WORLDの背景・一般常識契約
+### 採否・判断根拠
 
-背景・問題: 観察者紹介とagent共有知識が混同される。改善案・受け入れ条件: 背景データとして投影、秘密/技術systemを分離。判断理由: AI提案・役割明確化依頼として扱い、役割明確化採用・文言提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.1/9と[ADR0013](../adr/0013-observer-and-developer-builds.md)の確定方針。後続[通常UIの採用判断](../ui/PLAYER_UI_REVIEW.md)で元気のみ公開例外へ変更した。
 
-### IMP-020 app default LLM
+### 現在の実装状況
 
-背景・問題: 住人ごとの技術入力が反復する。改善案・受け入れ条件: 一式動的継承/個別案、旧agent個別保持、ターンrevision固定。判断理由: ユーザー要望として扱い、要望・継承提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+Windows Alphaの通常観察・管理・IPCから気分/意図/判断/抽選/記憶本文を非投影。元気は予算由来値だけ表示。
 
-2026-11-30追補（R22/IMP-028、[PR #20](https://github.com/mikoto2000/Mederium/pull/20)）: default LLMの変更時もRequests/Tokensの互換性と金銭方針の条件revisionを確認する計画へ改訂した。継承機能全体は未実装で、既存の個別設定と活動量をリセットしない。
+### 実装・検証の根拠
 
-### IMP-021 新住人default活動予算
+[`crates/mederium-desktop/src/driver.rs`](../../crates/mederium-desktop/src/driver.rs) `AgentView / snapshot_with_policy`、[`crates/mederium-desktop/src/application.rs`](../../crates/mederium-desktop/src/application.rs) `Snapshot / snapshot`、[`ui/tests/player-ui.test.mjs`](../../ui/tests/player-ui.test.mjs)、[`ui/tests/memory.test.mjs`](../../ui/tests/memory.test.mjs)。[P3検証](../verification/phase-3/RUN_RESULTS.md)、[P4検証](../verification/phase-4/RUN_RESULTS.md)、PR13のWindows GUI/IPC・マージ後回帰。
 
-背景・問題: 作成ごと予算を指定している。改善案・受け入れ条件: 利用者が有限template選択、作成時コピーのみ。判断理由: ユーザー提案として扱い、提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+### 残作業・未検証事項
 
-2026-11-30追補（R22/IMP-028、[PR #20](https://github.com/mikoto2000/Mederium/pull/20)）: default活動方式の計画をRequests/Tokensに限定した。作成時コピーと既存住人へ遡及しない方針は維持する。今回の通常編集画面は回数100を初期表示するが、default template全体の実装とは区別する。
+この採用範囲の残作業なし。AC39全体のtrace・他OS保証はIMP-007/P6の別範囲。
 
-### IMP-022 default利用による作成簡素化
+### 更新履歴
 
-背景・問題: 創作を技術設定が遮る。改善案・受け入れ条件: 有効値を確認、非互換/draft不足を明示、登録で推論なし。判断理由: AI提案として扱い、提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
-2026-11-30追補（R22/IMP-028、[PR #20](https://github.com/mikoto2000/Mederium/pull/20)）: 作成簡素化の計画でも料金方針の確認と方式互換性を扱う。保存で送信せず、容量・実績・元気を暗黙変更しない。継承を使う簡素化全体は計画に残す。
+<a id="imp-004"></a>
 
-### IMP-023 実推論接続能力確認
+## IMP-004 開始後MEMORYの非公開化
 
-背景・問題: 互換という名前だけではusage等を保証しない。改善案・受け入れ条件: 専用口座/上限/明示承認後のみ1要求、観測revision保存。判断理由: 合意方向として扱い、要望・詳細提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+- 分類: SPEC
+- 発生元: ユーザー決定
+- 登録日: 2026-11-29
+- 優先度: P0
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: 4.5A（当初予定。前倒し実績は下記）
+- 関連要求: R14
+- 関連受け入れ条件: AC39
+- 関連する改善項目: [IMP-003](#imp-003)、[IMP-005](#imp-005)、[IMP-006](#imp-006)、[IMP-027](#imp-027)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連Issue: なし
+- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#13](https://github.com/mikoto2000/Mederium/pull/13)
 
-2026-11-30追補（R22/IMP-028、[PR #20](https://github.com/mikoto2000/Mederium/pull/20)）: 固定架空本文・独立有限回数・明示承認・必要JSON形式のnative接続試験と観測保存を実装し、fixtureで検証した。今回の実API試験は未実施。
+### 背景・問題
 
-### IMP-024 活動予算方式判定と理由
+管理画面が開始後MEMORY閲覧の裏口になる。
 
-背景・問題: 計数できても予約/全体金銭管理できない。改善案・受け入れ条件: resolverは方式別status/reasonを返す、未確認/不可を分離。判断理由: 合意方向として扱い、要望・詳細提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+### 改善案
 
-2026-11-30追補（R22/IMP-028、[PR #20](https://github.com/mikoto2000/Mederium/pull/20)）: nativeの形式/usage/安全上界の証拠からRequests/Tokensを独立判定し、通常画面の結果と選択可否へ反映した。推定だけではTokensを解放せず、料金不明だけでは明示上限なしRequestsを拒否しない。fixture/画面で検証済み。
+通常UI/IPCへ本文を返さず、異常時だけ本文なしの復旧案内を出す。
 
-### IMP-025 モデル網羅Capability保守回避
+### 採否・判断根拠
 
-背景・問題: 新モデルごとリリースできない。改善案・受け入れ条件: adapter契約/観測/metadataを分離、未知IDを名前だけで拒否しない。判断理由: 設計方向として扱い、要望・詳細提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.1/9、[ADR0013](../adr/0013-observer-and-developer-builds.md)。正常時運用カード撤去は[通常UIの採用判断](../ui/PLAYER_UI_REVIEW.md)による後続判断。
 
-2026-11-30追補（R22/IMP-028、[PR #20](https://github.com/mikoto2000/Mederium/pull/20)）: 既存OpenAI/OpenRouter/汎用adapterを再利用した。今回もモデル網羅表・配信server・動的pluginは追加していない。
+### 現在の実装状況
 
-### IMP-026 LLM変更時の予算互換性
+通常版にMEMORY閲覧・編集入口なし。復旧は元記憶保全と有限の追加費用/活動利用の確認。記憶本文は独立DEV限定。
 
-背景・問題: 有料金額から無料モデル変更が活動指標を壊す。改善案・受け入れ条件: 影響preview/文脈検証/実行block案、自動換算/補充なし。判断理由: AI提案・安全条件として扱い、安全制約採用・保存挙動提案の範囲を超えて確定しない。対応状況: 設計/モックのみ、製品実装・将来ACは未検証。関連ADR: 0014。関連Issue: なし。関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)。
+### 実装・検証の根拠
 
-2026-11-30追補（R22/IMP-028、[PR #20](https://github.com/mikoto2000/Mederium/pull/20)）: 個別モデル条件の変更で承認・観測revisionを失効し、準備/送信前に互換性を再検証する。非互換時は新規送信を止め、方式/残量/Unknownを勝手に変更しない。default継承の一括変更は未実装計画のまま。
+[`crates/mederium-desktop/src/memory/player.rs`](../../crates/mederium-desktop/src/memory/player.rs)、[`ui/src/MemoryPanel.tsx`](../../ui/src/MemoryPanel.tsx)、[`ui/tests/memory.test.mjs`](../../ui/tests/memory.test.mjs)、[`crates/mederium-desktop/tests/memory_storage.rs`](../../crates/mederium-desktop/tests/memory_storage.rs)。[P4検証](../verification/phase-4/RUN_RESULTS.md)と通常/DEV IPC、GUI、PR13の非投影回帰。
 
-採用済みのUI方針も、製品への実装は後続依頼で行う。商標Q51は改善台帳へ混在させない。関連小案（trace rotation/store分離、snapshot方式等）は親IMP内で管理する。
+### 残作業・未検証事項
 
-IMP-022補足（後続参照画像）: 新住人v3のdefault要約と個別radio、アプリ設定v2の作成後参加の初期値設定をUI候補として追加。参加既定値はQ52、画像のcheckedを製品の正式初期値にしない。内部/技術/観察の大方針はPRODUCT_PRINCIPLESに反映。
+この採用範囲の残作業なし。将来のZIP本文保存は通常UI公開を意味しない。
 
-## Phase 3への限定反映（2026-11-29）
+### 更新履歴
 
-最新依頼の[UI原本](../ui/references/LATEST_REFERENCE.md)を優先し、[PR #7](https://github.com/mikoto2000/Mederium/pull/7)で最小観察UIへ反映中。IMP-003/004は通常の内面/MEMORY非投影を維持し、元気の通常表示/DTOを除去。IMP-013/014はファンタジー配色・小円形封筒・最新D01中央モーダルを実装し、[実画面確認](../verification/phase-3/LATEST_UI_CHECK.md)を記録した。Phase 4の記憶管理と全47画面/DEV専用ビルドの完成は含めない。R14/R16、AC39に対応する限定実装であり、Phase 4.5A/5の全体を完了へ変更しない。
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
-IMP-023〜026に関連する既存の料金/usage/予約と接続結果を分離し、計数の別同意と有限回数を明示した。公式計数の[限定実API試験](../verification/phase-3/COUNTED_PROVIDER_TRIAL.md)は精算・キー削除まで合格し、固定snapshot/公式HTTPS/有効な根拠の条件で製品gateへ接続した。自動能力判定・default継承・予算自動切替の提案を採用済みにはしない。R03/R08/R17、AC41の証拠はP3 RUN_RESULTS/LIMITATIONSへ集約する。
+<a id="imp-005"></a>
 
-## Phase 4 による実装・検証の追記
+## IMP-005 開発者向け専用ビルド
 
-設計時点の各「未実装」は履歴。後続Phase 4依頼の[PR #12](https://github.com/mikoto2000/Mederium/pull/12)で以下を限定反映する。最新の[実行記録](../verification/phase-4/RUN_RESULTS.md)と[ADR0013](../adr/0013-observer-and-developer-builds.md)で採用/実装/検証を確認する。
+- 分類: FEATURE
+- 発生元: ユーザー決定
+- 登録日: 2026-11-29
+- 優先度: P0
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: 4.5A（当初予定。前倒し実績は下記）
+- 関連要求: R15
+- 関連受け入れ条件: AC39
+- 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-006](#imp-006)、[IMP-007](#imp-007)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連Issue: なし
+- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)
 
-| IMP | 反映範囲 / 採否 | 検証 / 残件 |
-|---|---|---|
-| 003/004 | 採用済み通常内面・MEMORY非公開を記憶圧縮後も維持。M07/D10で運用/確認付き復旧 | normal IPC/frontend/GUI。全管理画面改修はP5 |
-| 005 | 独立feature/binary/frontend/ACL/固定別storeを記憶検査に採用 | 通常/DEV Debug+Release、実IPC除外。全trace基盤は4.5A |
-| 006 | 記憶の人格/元気/経験/要約/段階/旧保留をDEV read-onlyで確認 | SQLite read-only/GUI/同一DBハッシュ。他のDEVタブは未実装 |
-| 007 | JSONL方式は引き続き提案 | 未実装、4.5A |
-| 010 | 主観記憶の圧縮基盤を実装。日常会話の品質改善方針は候補 | Fake機能検証、実LLM/人間品質評価は未実施 |
+### 背景・問題
 
-初期MEMORY/STATE/default/倍率などの採否を変更しない。R06/R07/R14/R15、AC06/07/34/39へ対応。
+通常版に診断機能が混入するのを防ぎたい。
+
+### 改善案
+
+compile時の独立ビルド、UI/IPC/ACL/保存先分離。実行時の隠し解除なし。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.1/20、[ADR0013](../adr/0013-observer-and-developer-builds.md)の「Phase 4で採用した最小方式」が具体分離方式の採用根拠。
+
+### 現在の実装状況
+
+memory-dev専用feature/binary/frontend/identifier/store/credential namespaceとread-only collectorあり。app-shellとの同時選択は拒否。通常版にDEV解除経路なし。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/Cargo.toml`](../../crates/mederium-desktop/Cargo.toml)、[`crates/mederium-desktop/src/lib.rs`](../../crates/mederium-desktop/src/lib.rs)、[`crates/mederium-desktop/src/memory_dev_application.rs`](../../crates/mederium-desktop/src/memory_dev_application.rs)、[`scripts/check_memory_builds.py`](../../scripts/check_memory_builds.py)。[P4検証](../verification/phase-4/RUN_RESULTS.md)にDebug/Release・通常/DEVの4構成と実IPC、別DB GUIの検証。
+
+### 残作業・未検証事項
+
+Windows最小専用ビルドの残作業なし。全DEV機能/traceはIMP-006/007、macOS/LinuxはP6で未検証。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-006"></a>
+
+## IMP-006 開発者デバッグ画面
+
+- 分類: FEATURE
+- 発生元: ユーザー決定
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 採用
+- 対応状況: 一部実装済み
+- 対応フェーズ: 4.5A（当初予定。前倒し実績は下記）
+- 関連要求: R15
+- 関連受け入れ条件: AC39/AC44
+- 関連する改善項目: [IMP-005](#imp-005)、[IMP-007](#imp-007)、[IMP-010](#imp-010)、[IMP-030](#imp-030)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連Issue: なし
+- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+品質・抽選・会計を読み取り専用で調査したい。
+
+### 改善案
+
+DEVにターン/住人/LLM/予算/記憶/イベント等の観測画面を設ける。追加推論・乱数消費をしない。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.1/21がデバッグ画面を確定。全タブの配置・差分表示等は提案。最小記憶検査の採用は[ADR0013](../adr/0013-observer-and-developer-builds.md)。
+
+### 現在の実装状況
+
+独立Memory Inspectorで人格・元気・要約・生経験・実入力・段階・旧attempt/Unknown・活動/金額診断を閲覧可能。ターン分析・LLM分析・イベント横断・live traceの全画面はない。
+
+### 実装・検証の根拠
+
+[`ui/src/MemoryInspector.tsx`](../../ui/src/MemoryInspector.tsx)、[`ui/src/inspector.ts`](../../ui/src/inspector.ts)、[`crates/mederium-desktop/src/memory/inspector.rs`](../../crates/mederium-desktop/src/memory/inspector.rs)。read-only UPDATE/DELETE拒否、DBハッシュ不変GUIは[P4検証](../verification/phase-4/RUN_RESULTS.md)、追加料金診断は[分離の検証](../verification/budget-separation/RUN_RESULTS.md)。
+
+### 残作業・未検証事項
+
+他の採用済み観測対象を最小設計へ分割し実装。全DEVと通常版の同一入力結果/RNG不変、AC44の対象OS検証が残る。IMP-007と連携。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-007"></a>
+
+## IMP-007 ターン単位ファイル出力
+
+- 分類: FEATURE
+- 発生元: ユーザー決定
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 採用
+- 対応状況: 設計中
+- 対応フェーズ: 4.5A（当初予定。前倒し実績は下記）
+- 関連要求: R15
+- 関連受け入れ条件: AC39/AC44
+- 関連する改善項目: [IMP-005](#imp-005)、[IMP-006](#imp-006)、[IMP-030](#imp-030)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+長時間の観察結果の理由を後から分析したい。
+
+### 改善案
+
+DEV限定ターン単位ファイル出力。JSONL、commit/draft・欠番・末尾不完全・rotation等は形式案。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §22.1がファイル出力自体の確定要求。JSONLは§22.2の第一候補であり、形式まで採用した意味ではない。
+
+### 現在の実装状況
+
+trace形式の文書・DEVモックのみ。製品のターン単位writer/export入口なし。SQLiteイベントやprobe成果物はこの出力の実装ではない。
+
+### 実装・検証の根拠
+
+[DIAGNOSTIC_TRACE_FORMAT](../design/DIAGNOSTIC_TRACE_FORMAT.md)、[DEVELOPER_TOOLS](../design/DEVELOPER_TOOLS.md)、[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs)。製品src全体にJSONL writerなし。R22の診断項目追補だけでは出力完成としない。
+
+### 残作業・未検証事項
+
+形式・容量・欠損/異常時挙動を決定してbounded writerと必要UIを実装。AC39の自動記録とAC44全条件、秘密検査/同一fake比較/OS確認。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-008"></a>
+
+## IMP-008 初期MEMORY
+
+- 分類: FEATURE
+- 発生元: 追加候補
+- 登録日: 2026-11-29
+- 優先度: P2
+- 採否: 未決定
+- 対応状況: 設計中
+- 対応フェーズ: 4.5C（当初予定。前倒し実績は下記）
+- 関連要求: R20
+- 関連受け入れ条件: AC43
+- 関連する改善項目: [IMP-004](#imp-004)、[IMP-009](#imp-009)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)
+
+### 背景・問題
+
+人格だけでは過去の主観的体験を持てない。
+
+### 改善案
+
+任意初期summary seed、初回活動lock永続化、再参加・復元で解除しない候補。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.4/24と[ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)は追加候補。Q46未決。後続P4はseed採用を含まない。
+
+### 現在の実装状況
+
+初期MEMORY入力・seed保存・開始lockは製品にない。P4の生成済みsummaryは利用者seedとは別。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `AgentDto`、[`ui/src/App.tsx`](../../ui/src/App.tsx) `AgentEditor`、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs) `memory_head`、migration0030〜35を確認。
+
+### 残作業・未検証事項
+
+採否とseed形式/サイズ/lock/ZIP契約を決定後に実装・AC43検証。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-009"></a>
+
+## IMP-009 自然言語の気分・関心事・意図
+
+- 分類: FEATURE
+- 発生元: 追加候補
+- 登録日: 2026-11-29
+- 優先度: P2
+- 採否: 未決定
+- 対応状況: 設計中
+- 対応フェーズ: 4.5C（当初予定。前倒し実績は下記）
+- 関連要求: R20
+- 関連受け入れ条件: AC43
+- 関連する改善項目: [IMP-003](#imp-003)、[IMP-008](#imp-008)、[IMP-032](#imp-032)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)
+
+### 背景・問題
+
+継続する気分・関心・意図が会話へ与える効果を比較したい。
+
+### 改善案
+
+単一STATE textと3fieldの比較。既存判断呼出し利用、数値感情なし。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.4/25は候補、提示JSONも採用済みスキーマではない。Q46未決。
+
+### 現在の実装状況
+
+Decisionはwants/desire/reasonのみ。自然言語STATEの永続化/更新CASなし。DEVの旧判断理由表示は継続STATEではない。
+
+### 実装・検証の根拠
+
+[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `Decision / AgentContext`、[`crates/mederium-desktop/src/purpose_contract.rs`](../../crates/mederium-desktop/src/purpose_contract.rs) `DecisionBody`、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `AgentDto`。unknown fields拒否を維持。
+
+### 残作業・未検証事項
+
+機能採否、形式・更新境界・無更新/沈黙/非当選/異常時契約を決定し、AC43比較。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-010"></a>
+
+## IMP-010 日常会話の記憶圧縮
+
+- 分類: QUALITY
+- 発生元: 改善候補
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 一部実装済み
+- 対応フェーズ: 4.5C（当初予定。前倒し実績は下記）
+- 関連要求: R20
+- 関連受け入れ条件: AC43
+- 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-030](#imp-030)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)
+
+### 背景・問題
+
+雑談・好み・小さな約束が重大事件より記憶から落ちやすい懸念。
+
+### 改善案
+
+日常の主観・継続性を比較評価し圧縮品質を改善する候補。有限圧縮/原記憶保護は維持。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.4/26は品質改善候補。P4の記憶圧縮基盤実装承認は、この品質方針や実LLM評価の採用ではない。
+
+### 現在の実装状況
+
+100ターン/20%、Unicode分割・段階統合・head CAS・本人経験・復旧の基盤は製品実装済み。日常会話に特化した比較改善と人間評価は未実施。
+
+### 実装・検証の根拠
+
+[`crates/mederium-domain/src/memory.rs`](../../crates/mederium-domain/src/memory.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-desktop/tests/memory_storage.rs`](../../crates/mederium-desktop/tests/memory_storage.rs)、[`crates/mederium-desktop/src/driver/memory_scenario.rs`](../../crates/mederium-desktop/src/driver/memory_scenario.rs)。[P4検証](../verification/phase-4/RUN_RESULTS.md)のFake100ターン/25保存試験。[品質評価手順](../verification/phase-4/LIMITATIONS.md)。
+
+### 残作業・未検証事項
+
+品質改善の採否、baselineと日常評価軸、比較用条件を決定。Fakeの機能成功を生成品質へ流用しない。実LLM試験には別の許可・予算が必要。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-011"></a>
+
+## IMP-011 場の動的状態
+
+- 分類: FEATURE
+- 発生元: AI将来提案
+- 登録日: 2026-11-29
+- 優先度: P3
+- 採否: 保留
+- 対応状況: 未着手
+- 対応フェーズ: 将来（当初予定。前倒し実績は下記）
+- 関連要求: R01（関連候補）
+- 関連受け入れ条件: 未採番（候補）
+- 関連する改善項目: [IMP-029](#imp-029)、[IMP-032](#imp-032)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)
+
+### 背景・問題
+
+恒久PLACEと一時的な場の状態を区別したい。
+
+### 改善案
+
+更新主体・費用未決。GMや環境エンジンを追加しない将来案。
+
+### 採否・判断根拠
+
+旧台帳の保留と[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §28.1の将来範囲を維持。IMP-029の一回性イベント登録は動的状態の採用ではない。
+
+### 現在の実装状況
+
+PLACE Markdownは編集できるが、動的環境state・更新処理なし。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `PlaceDto`、[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `TurnSnapshot`を確認。
+
+### 残作業・未検証事項
+
+再検討時に採否・持続・更新主体・費用を判断。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「保留」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-012"></a>
+
+## IMP-012 外部会話ログ配信
+
+- 分類: FEATURE
+- 発生元: AI将来提案
+- 登録日: 2026-11-29
+- 優先度: P3
+- 採否: 保留
+- 対応状況: 未着手
+- 対応フェーズ: 将来（当初予定。前倒し実績は下記）
+- 関連要求: R11
+- 関連受け入れ条件: 未採番（候補）
+- 関連する改善項目: なし
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)
+
+### 背景・問題
+
+アプリ外でも公開会話を観察したい。
+
+### 改善案
+
+外部サービス配信は将来候補。認証/同意/外部基盤の追加はしない。
+
+### 採否・判断根拠
+
+旧台帳の保留と[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §28.2を維持。MVPの外部常駐serverなしという原則を変更しない。
+
+### 現在の実装状況
+
+アプリ内公開履歴はあるが外部ログ配信adapter/UI/認証なし。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs) `simulation_timeline`と[`ui/src/SimulationPanel.tsx`](../../ui/src/SimulationPanel.tsx)のローカル表示を確認。
+
+### 残作業・未検証事項
+
+再検討する場合は送信対象・同意・認証・秘密除外・運用範囲を独立判断。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「保留」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-013"></a>
+
+## IMP-013 ファンシー・ファンタジーUI
+
+- 分類: UX
+- 発生元: ユーザー決定
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 採用
+- 対応状況: 一部実装済み
+- 対応フェーズ: 5（当初予定。前倒し実績は下記）
+- 関連要求: R16
+- 関連受け入れ条件: AC39/AC46
+- 関連する改善項目: [IMP-014](#imp-014)、[IMP-015](#imp-015)、[IMP-016](#imp-016)、[IMP-017](#imp-017)、[IMP-027](#imp-027)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連Issue: なし
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#19](https://github.com/mikoto2000/Mederium/pull/19)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+管理ツール風の外観から、魔法の箱庭を覗く体験へ変えたい。
+
+### 改善案
+
+温かなファンシー・ファンタジー調。世界設定のジャンルは自由。詳細tokensは候補。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.1/10、[ADR0013](../adr/0013-observer-and-developer-builds.md)。方向性採用と全画面細部の採用を区別する。
+
+### 現在の実装状況
+
+通常観察・カード・丸い操作・中央dialog・配色をP3/PR13で限定反映。最新47画面仕様の全体、統一tokens/アクセシビリティ全条件は未完成。
+
+### 実装・検証の根拠
+
+[`ui/src/style.css`](../../ui/src/style.css)、[`ui/src/App.tsx`](../../ui/src/App.tsx)、[`ui/src/SimulationPanel.tsx`](../../ui/src/SimulationPanel.tsx)。[P3検証](../verification/phase-3/RUN_RESULTS.md)、[RUN_RESULTS](../verification/playable-ui/RUN_RESULTS.md)、[`scripts/test_observation_scroll.mjs`](../../scripts/test_observation_scroll.mjs)、[`scripts/test_budget_separation.mjs`](../../scripts/test_budget_separation.mjs)に限定画面のGUI/3サイズ回帰。
+
+### 残作業・未検証事項
+
+P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/keyboard・拡大・contrast等を受入検証。現行画面存在だけで全意匠完成にしない。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-014"></a>
+
+## IMP-014 小円形封筒テーマボタン
+
+- 分類: UX
+- 発生元: ユーザー決定
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: 5（当初予定。前倒し実績は下記）
+- 関連要求: R16
+- 関連受け入れ条件: AC39
+- 関連する改善項目: [IMP-013](#imp-013)、[IMP-029](#imp-029)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連Issue: なし
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#13](https://github.com/mikoto2000/Mederium/pull/13)
+
+### 背景・問題
+
+常設入力が観察者の会話参加に見える。
+
+### 改善案
+
+小円形封筒から「話題の種」の中央モーダルを開く。受付と公開を分ける。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.1/12、[ADR0013](../adr/0013-observer-and-developer-builds.md)、Q54と最新UI原本の明示優先による中央モーダル採用。旧非モーダル案は履歴。
+
+### 現在の実装状況
+
+44px円形封筒・accessible name・入力/取消・Tab循環/Escape・起点focus復帰。受け付けたテーマは次実ターンで公開され、入力だけでは推論しない。
+
+### 実装・検証の根拠
+
+[`ui/src/SimulationPanel.tsx`](../../ui/src/SimulationPanel.tsx)、[`ui/src/style.css`](../../ui/src/style.css)、[`ui/tests/simulation.test.mjs`](../../ui/tests/simulation.test.mjs)、[`crates/mederium-desktop/tests/turn_storage.rs`](../../crates/mederium-desktop/tests/turn_storage.rs)。[P3検証](../verification/phase-3/RUN_RESULTS.md)と[実画面](../verification/phase-3/LATEST_UI_CHECK.md)、PR13後続回帰。
+
+### 残作業・未検証事項
+
+この採用範囲の残作業なし。情景投入は別の未決IMP-029。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-015"></a>
+
+## IMP-015 箱庭管理入口
+
+- 分類: UX
+- 発生元: 好意的評価案
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: 5（当初予定。前倒し実績は下記）
+- 関連要求: R16/R21
+- 関連受け入れ条件: AC46
+- 関連する改善項目: [IMP-016](#imp-016)、[IMP-017](#imp-017)、[IMP-022](#imp-022)、[IMP-027](#imp-027)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連Issue: なし
+- 関連PR: [#13](https://github.com/mikoto2000/Mederium/pull/13)
+
+### 背景・問題
+
+世界・場所・住人の編集入口が散在する。
+
+### 改善案
+
+箱庭管理の統合入口とカード、登録と参加/開始の分離。
+
+### 採否・判断根拠
+
+初版[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.3では好意的評価案。後続[通常UIの採用判断](../ui/PLAYER_UI_REVIEW.md)とIMP-027で管理入口の採用を明記し、限定範囲を採用へ更新。
+
+### 現在の実装状況
+
+通常「箱庭の管理」に世界/場所/住人、個別編集dialog、場へ招く/退出、接続と予算の入口あり。入口機能の受入完了。
+
+### 実装・検証の根拠
+
+[`ui/src/ManagementHub.tsx`](../../ui/src/ManagementHub.tsx) `ManagementHub`、[`ui/src/App.tsx`](../../ui/src/App.tsx)、[`ui/tests/player-ui.test.mjs`](../../ui/tests/player-ui.test.mjs)。[GUI/ローカルCI/回帰](../verification/playable-ui/RUN_RESULTS.md)、PR13のmain統合確認。
+
+### 残作業・未検証事項
+
+管理入口の採用範囲の残作業なし。ファイル/新規作成全体やdefaultsはIMP-016/022/P5。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-016"></a>
+
+## IMP-016 新しい住人を迎えるUI
+
+- 分類: UX
+- 発生元: 好意的評価案
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 一部実装済み
+- 対応フェーズ: 4.5B/5（当初予定。前倒し実績は下記）
+- 関連要求: R17
+- 関連受け入れ条件: AC40
+- 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-027](#imp-027)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)
+
+### 背景・問題
+
+レコード登録より、住人を迎える創作に集中したい。
+
+### 改善案
+
+新規・サンプル・ファイルを共通検証/保存へ集約する候補。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.3/16の好意的評価だけでは全フローを採用としない。[通常UIの採用判断](../ui/PLAYER_UI_REVIEW.md)による基本編集dialogは採用されたが、親候補全体の判断は未決。
+
+### 現在の実装状況
+
+「新しい住人を迎える」dialogで名前/SOUL/個別モデルの登録・編集、管理から参加操作が可能。全体sample読込はあるが、住人別sample選択・ファイル読込・defaults利用はない。
+
+### 実装・検証の根拠
+
+[`ui/src/App.tsx`](../../ui/src/App.tsx) `AgentEditor`、[`ui/src/ManagementHub.tsx`](../../ui/src/ManagementHub.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `load_samples / AgentDto`、[`ui/tests/player-ui.test.mjs`](../../ui/tests/player-ui.test.mjs)。PR13のWindows登録/編集GUI。
+
+### 残作業・未検証事項
+
+全候補の採否と導線を決定。住人別sample/file、採用したdefaultsとの連携とAC40の検証。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-017"></a>
+
+## IMP-017 初期設定体験
+
+- 分類: UX
+- 発生元: 好意的評価案
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 一部実装済み
+- 対応フェーズ: 4.5B/5（当初予定。前倒し実績は下記）
+- 関連要求: R17
+- 関連受け入れ条件: AC40
+- 関連する改善項目: [IMP-015](#imp-015)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+初期の技術準備を繰り返さず箱庭作成へ進みたい。
+
+### 改善案
+
+接続準備→費用確認/承認付き試験→箱庭/場所/住人→観察の初回案内候補。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.3/17の段階体験は候補。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)で料金確認順序は採用されたが、tutorial全体の採否・詳細は未確定。
+
+### 現在の実装状況
+
+起動後sample一括作成・不足準備一覧/対象移動・接続/予算/管理画面は利用可能。7段階tutorial、default設定と連動した初回wizardはない。
+
+### 実装・検証の根拠
+
+[`ui/src/App.tsx`](../../ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](../../ui/src/PlaySetupPanel.tsx)、[`ui/src/ConnectionTestPanel.tsx`](../../ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `load_samples`。PR13〜20の操作/不足理由/費用順序fixtureと[分離の検証](../verification/budget-separation/RUN_RESULTS.md)。
+
+### 残作業・未検証事項
+
+tutorial全体の採否、画面順序・draft/再開・既存利用者移行を決定し、AC40/NFR02を検証。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-018"></a>
+
+## IMP-018 任意の装飾・住人画像
+
+- 分類: FEATURE
+- 発生元: AI将来提案
+- 登録日: 2026-11-29
+- 優先度: P3
+- 採否: 保留
+- 対応状況: 未着手
+- 対応フェーズ: 将来（当初予定。前倒し実績は下記）
+- 関連要求: R16
+- 関連受け入れ条件: 未採番（候補）
+- 関連する改善項目: [IMP-013](#imp-013)、[IMP-016](#imp-016)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)
+
+### 背景・問題
+
+画像がなくても雰囲気を成立させ、任意で装飾したい。
+
+### 改善案
+
+住人/WORLD/PLACEの任意画像、イニシャル代替。外部自動取得/生成統合なし。
+
+### 採否・判断根拠
+
+旧台帳の保留を維持。[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §19/28.4は追加候補で画像必須ではない。
+
+### 現在の実装状況
+
+イニシャルのavatarはある。画像選択・保存・可搬形式・復元機能なし。
+
+### 実装・検証の根拠
+
+[`ui/src/ManagementHub.tsx`](../../ui/src/ManagementHub.tsx) `resident-avatar`、[`ui/src/SimulationPanel.tsx`](../../ui/src/SimulationPanel.tsx)、[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs)を確認。
+
+### 残作業・未検証事項
+
+再検討時は採否、画像権利・サイズ・保存/ZIP契約を判断。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「保留」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-019"></a>
+
+## IMP-019 WORLDの背景・一般常識契約
+
+- 分類: SPEC
+- 発生元: AI提案・役割明確化依頼
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 採用
+- 対応状況: 一部実装済み
+- 対応フェーズ: 4.5C（当初予定。前倒し実績は下記）
+- 関連要求: R01
+- 関連受け入れ条件: AC43
+- 関連する改善項目: [IMP-008](#imp-008)、[IMP-009](#imp-009)、[IMP-010](#imp-010)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#12](https://github.com/mikoto2000/Mederium/pull/12)
+
+### 背景・問題
+
+WORLDの紹介文と、住人が共通知識として使う背景を混同しやすい。
+
+### 改善案
+
+WORLDは世界背景/一般常識のデータ。技術system命令・神視点の秘密と分離。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §5は役割明確化を明示要求。§5.3の具体的prompt文言は改訂案であり採用済みにしない。
+
+### 現在の実装状況
+
+WORLD/PLACEを判断・発話・記憶圧縮に背景データとして投影し技術命令と分離。専用の一般常識説明文言/意味の比較検証は未反映。
+
+### 実装・検証の根拠
+
+[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `AgentContext`、[`crates/mederium-desktop/src/driver.rs`](../../crates/mederium-desktop/src/driver.rs) `request`、[`crates/mederium-desktop/src/inference_binding.rs`](../../crates/mederium-desktop/src/inference_binding.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。背景投影/本人境界の既存試験。
+
+### 残作業・未検証事項
+
+採用済み役割に対するpromptと説明の十分性をレビューしAC43の意味確認を行う。具体文言は別採否、品質実測は未実施。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-020"></a>
+
+## IMP-020 app default LLM
+
+- 分類: FEATURE
+- 発生元: ユーザー要望
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 設計中
+- 対応フェーズ: 4.5B（当初予定。前倒し実績は下記）
+- 関連要求: R17
+- 関連受け入れ条件: AC40
+- 関連する改善項目: [IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-026](#imp-026)、[IMP-028](#imp-028)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+住人ごとのLLM技術入力を反復したくない。
+
+### 改善案
+
+app一式の動的継承/個別一式。旧agent個別保持、ターンrevision固定の候補。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.2/6は要望と第一候補を区別。[ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)はProposed、Q42/44は未決。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)は影響更新を求めたが継承全体を承認しない。
+
+### 現在の実装状況
+
+個別model_profile_idだけ。app default binding・継承解決・一括影響preview・保存契約なし。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `AgentDto`、[`ui/src/App.tsx`](../../ui/src/App.tsx) `AgentEditor`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)。R22追補は方式互換/確認計画だけ。
+
+### 残作業・未検証事項
+
+機能採否、Q42/44、migration/portable版/既存agent保持、AC40/53を確定してから実装。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-021"></a>
+
+## IMP-021 新住人default活動予算
+
+- 分類: FEATURE
+- 発生元: ユーザー提案
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 設計中
+- 対応フェーズ: 4.5B（当初予定。前倒し実績は下記）
+- 関連要求: R18
+- 関連受け入れ条件: AC40
+- 関連する改善項目: [IMP-020](#imp-020)、[IMP-022](#imp-022)、[IMP-028](#imp-028)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+住人の作成ごとに活動予算を指定している。
+
+### 改善案
+
+利用者が有限templateを設定し、新規作成時だけ確認・コピー。既存住人へ遡及なし。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.4/7の追加候補、Q43未決。[ADR0015](../adr/0015-activity-and-money-separation.md)でMoney活動廃止は確定したがtemplate自体の採否とは別。
+
+### 現在の実装状況
+
+通常ActivityEditorはRequests/容量100を初期表示する。利用者が保存するapp templateや住人作成時コピーはない。
+
+### 実装・検証の根拠
+
+[`ui/src/BudgetPanel.tsx`](../../ui/src/BudgetPanel.tsx) `ActivityEditor`、[`ui/src/activityBudgetInput.ts`](../../ui/src/activityBudgetInput.ts)、[`crates/mederium-desktop/src/budget_activity.rs`](../../crates/mederium-desktop/src/budget_activity.rs)。固定初期値をdefault template実装と数えない。
+
+### 残作業・未検証事項
+
+template採否、適用範囲/未設定/draft・コピー契約、AC40検証。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-022"></a>
+
+## IMP-022 default利用による作成簡素化
+
+- 分類: UX
+- 発生元: AI提案
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 設計中
+- 対応フェーズ: 4.5B/5（当初予定。前倒し実績は下記）
+- 関連要求: R17
+- 関連受け入れ条件: AC40
+- 関連する改善項目: [IMP-016](#imp-016)、[IMP-017](#imp-017)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-026](#imp-026)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)
+- 関連Issue: なし
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+創作中の技術設定の反復を減らしたい。
+
+### 改善案
+
+default有効値要約と個別選択、非互換/draft不足を明示。登録で推論しない候補。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.3/16と旧台帳はAI提案。新住人v3/設定v2の表示例や好意的評価を正式採用にしない。Q52の参加初期値も未決。
+
+### 現在の実装状況
+
+基本作成dialogは存在するがdefault継承も予算templateもないため、defaultを利用する簡素化経路は未実装。
+
+### 実装・検証の根拠
+
+[`ui/src/App.tsx`](../../ui/src/App.tsx) `AgentEditor`、[`ui/src/application.ts`](../../ui/src/application.ts) `Agent`、[参照画像の適用範囲](../ui/references/LATEST_REFERENCE.md)。モックのradio/要約は製品機能ではない。
+
+### 残作業・未検証事項
+
+親候補採否、IMP-020/021とQ52、実効設定表示/互換/draft/AC40検証。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-023"></a>
+
+## IMP-023 実推論接続能力確認
+
+- 分類: FEATURE
+- 発生元: 合意方向
+- 登録日: 2026-11-29
+- 優先度: P0
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: 4.5B（当初予定。前倒し実績は下記）
+- 関連要求: R17/R22
+- 関連受け入れ条件: AC41/AC50/AC53
+- 関連する改善項目: [IMP-024](#imp-024)、[IMP-025](#imp-025)、[IMP-026](#imp-026)、[IMP-028](#imp-028)
+- 関連ADR: [ADR0015](../adr/0015-activity-and-money-separation.md)
+- 関連Issue: なし
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#18](https://github.com/mikoto2000/Mederium/pull/18)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+互換APIという名前だけでは形式・usage・推論成功を保証できない。
+
+### 改善案
+
+固定架空本文を短く推論する接続試験。独立有限口座・出力上限・明示承認・新ID/予約・観測revision保存。
+
+### 採否・判断根拠
+
+初版の合意方向は[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md) §3/6で実推論試験を明示採用。AC50が現在の受け入れ範囲。defaultsや全provider保証は含めない。
+
+### 現在の実装状況
+
+通常のモデル設定から接続確認dialog→内容確認→承認して1回だけ実行→形式/方式結果を表示。native gateway/料金方針/保存/replay/Unknown保全に結合。
+
+### 実装・検証の根拠
+
+[`ui/src/ConnectionTestPanel.tsx`](../../ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/driver/connection_tests.rs`](../../crates/mederium-desktop/src/driver/connection_tests.rs)、[`crates/mederium-desktop/src/inference_binding/recovery.rs`](../../crates/mederium-desktop/src/inference_binding/recovery.rs)、[`crates/mederium-desktop/tests/connection_test_budget.rs`](../../crates/mederium-desktop/tests/connection_test_budget.rs)、[`ui/tests/connection-test.test.mjs`](../../ui/tests/connection-test.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)とPR20のmain回帰。P3の限定実接続は別証拠。
+
+### 残作業・未検証事項
+
+機能範囲の受け入れ残作業なし。R22後の実provider API試験は未実施だがAC50のfixture検証と別。全provider対応・料金自動取得保証・LLM品質合格とはしない。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-024"></a>
+
+## IMP-024 活動予算方式判定と理由
+
+- 分類: UX
+- 発生元: 合意方向
+- 登録日: 2026-11-29
+- 優先度: P0
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: 4.5B（当初予定。前倒し実績は下記）
+- 関連要求: R17/R22
+- 関連受け入れ条件: AC41/AC50/AC53
+- 関連する改善項目: [IMP-023](#imp-023)、[IMP-025](#imp-025)、[IMP-026](#imp-026)、[IMP-028](#imp-028)
+- 関連ADR: [ADR0015](../adr/0015-activity-and-money-separation.md)
+- 関連Issue: なし
+- 関連PR: [#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+計数・usage・費用根拠と活動方式の適合性を混同しやすい。
+
+### 改善案
+
+Requests/Tokensの可否と理由を独立判定し、送信の全安全gateとは分ける。
+
+### 採否・判断根拠
+
+[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md) §3/6、R22/AC50/53で明示採用。旧Money活動判定や料金必須条件は[ADR0015](../adr/0015-activity-and-money-separation.md)で置換。
+
+### 現在の実装状況
+
+nativeで形式成功・usage・安全上界の観測を保存、profile/connection/contract revision一致時だけ利用。通常の接続結果・活動設定の理由/選択可否に反映。未証明token推定では解放しない。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `record_method_evidence_in / connection_methods`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`ui/src/BudgetPanel.tsx`](../../ui/src/BudgetPanel.tsx)、[`ui/tests/budget-separation.test.mjs`](../../ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)に行列・12画面検証。
+
+### 残作業・未検証事項
+
+現在のRequests/Tokens判定範囲の残作業なし。未検証adapterの上界保証やdefault自動切替には拡張しない。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-025"></a>
+
+## IMP-025 モデル網羅Capability保守回避
+
+- 分類: SPEC
+- 発生元: 設計方向
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: 4.5B（当初予定。前倒し実績は下記）
+- 関連要求: R17/R22
+- 関連受け入れ条件: AC41/AC50/AC53
+- 関連する改善項目: [IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
+- 関連ADR: [ADR0015](../adr/0015-activity-and-money-separation.md)
+- 関連Issue: なし
+- 関連PR: [#13](https://github.com/mikoto2000/Mederium/pull/13)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+新モデルごとに開発者が網羅表を更新する方式を避けたい。
+
+### 改善案
+
+API契約adapter、利用者metadata、実測evidenceを分ける。未知model IDを名前だけで拒否しない。
+
+### 採否・判断根拠
+
+初版は設計方向。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md) §3/7でモデル網羅Capability定義・独自配信server・動的pluginを追加しないと明示採用。
+
+### 現在の実装状況
+
+OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能力を扱う。許可GETのmodel一覧は接続先metadataであり、開発者管理の全モデル能力表ではない。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/src/model_contract.rs`](../../crates/mederium-desktop/src/model_contract.rs) `ValidatedModelContract`、[`crates/mederium-desktop/src/model_catalog.rs`](../../crates/mederium-desktop/src/model_catalog.rs)、[`crates/mederium-desktop/tests/model_contract.rs`](../../crates/mederium-desktop/tests/model_contract.rs)、[`crates/mederium-desktop/tests/model_registration.rs`](../../crates/mederium-desktop/tests/model_registration.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のadapter再利用/未知値手入力の境界。
+
+### 残作業・未検証事項
+
+採用された保守方針の残作業なし。任意モデルの安全上界を自動保証する意味ではない。未マージmodel-catalog作業は証拠に含めない。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-026"></a>
+
+## IMP-026 LLM変更時の予算互換性
+
+- 分類: FEATURE
+- 発生元: AI提案・安全条件
+- 登録日: 2026-11-29
+- 優先度: P0
+- 採否: 採用
+- 対応状況: 一部実装済み
+- 対応フェーズ: 4.5B（当初予定。前倒し実績は下記）
+- 関連要求: R17/R22
+- 関連受け入れ条件: AC40/AC49/AC50
+- 関連する改善項目: [IMP-020](#imp-020)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)
+- 関連Issue: なし
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+
+### 背景・問題
+
+LLMの条件変更が活動方式と既存会計を壊すのを防ぎたい。
+
+### 改善案
+
+個別/将来default変更時の影響preview・互換性確認・非互換実行block。自動換算/補充なし。
+
+### 採否・判断根拠
+
+旧台帳の安全制約採用を維持。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)のモデル変更で通知/自動変換なし、[ADR0015](../adr/0015-activity-and-money-separation.md)のrevision再確認も確定。default変更の保存方式はQ44の提案。
+
+### 現在の実装状況
+
+個別モデル変更で承認/観測revision失効、準備と送信前に互換性を検証し非互換送信を停止。方式・残量・旧Unknownは保持。default変更の一括影響preview/保存blockはない。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/src/driver/contracts.rs`](../../crates/mederium-desktop/src/driver/contracts.rs)、[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `check_activity_method_in`、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/tests/inference_binding.rs`](../../crates/mederium-desktop/tests/inference_binding.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のrevision競合/失効試験。
+
+### 残作業・未検証事項
+
+AC40のdefault一括互換フローの扱いを、未決IMP-020/Q44と分離して決める。既存安全制約は維持。default採否前に実装を開始しない。
+
+### 更新履歴
+
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-027"></a>
 
 ## IMP-027 通常版を「遊べる箱庭」に整える
 
-発生元: 2026-11-29後続の利用者報告（操作不明/開始不可/モデル登録不可）、UI内部実装露出の指摘画像、5つの判断基準、元気の公開指示。
+- 分類: UX
+- 発生元: 2026-11-29/30ユーザー依頼
+- 登録日: 2026-11-29
+- 優先度: P1
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: P4後改善（当初予定。前倒し実績は下記）
+- 関連要求: R21/R08/R14/R16/NFR02
+- 関連受け入れ条件: AC45〜47/AC26
+- 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-006](#imp-006)、[IMP-013](#imp-013)、[IMP-015](#imp-015)、[IMP-016](#imp-016)、[IMP-017](#imp-017)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連Issue: なし
+- 関連PR: [#13](https://github.com/mikoto2000/Mederium/pull/13)、[#14](https://github.com/mikoto2000/Mederium/pull/14)、[#15](https://github.com/mikoto2000/Mederium/pull/15)、[#16](https://github.com/mikoto2000/Mederium/pull/16)、[#17](https://github.com/mikoto2000/Mederium/pull/17)、[#18](https://github.com/mikoto2000/Mederium/pull/18)、[#19](https://github.com/mikoto2000/Mederium/pull/19)
 
-採用: [全画面レビュー](../ui/PLAYER_UI_REVIEW.md)の範囲。IMP-003/004/006/015/017/024と関連する。正常時の記憶運用カードを撤去、native固定の有限復旧上限を費用/予算として承認、詳細はDEVへ移管。元気だけを通常版へ公開。箱庭管理/不足理由/モデル選択と項目検証/ダイアログ/コンパクトなヘッダーとフッターを反映する。
+### 背景・問題
 
-実装: 専用worktree `codex/playable-ui`。P4後の通常UI改善であり、Phase 4.5/5全体や全47画面を完了にしない。通常のモック/モード/段階試験の入口を削除し、テスト用coreは維持。依存追加なし。
+操作不明・開始不可・モデル登録失敗と通常画面への内部実装露出が報告された。
 
-検証・レビュー・PR・マージ: [実行記録](../verification/playable-ui/RUN_RESULTS.md)。R06/R08/R14/R15/R16/R21/NFR02、AC45〜47。仕様の採用だけで実機/CIの合格としない。実APIなし。
+### 改善案
 
+5つの判断基準で正常時内部カードを除き、箱庭管理・項目別案内・dialog・元気公開・復旧・スクロールを整える。
 
-### IMP-027 追補: 開始不可の案内
+### 採否・判断根拠
 
-発生元: 2026-11-30の無効な「開始」ボタン画像。採用: O01の操作領域に理由と次の操作を併記し、不足設定一覧はダイアログへ。R08/R16/NFR02、AC46。nativeの同一制御判定から案内を投影し、正常時の常設技術情報を増やさない。実装・検証は[開始案内の記録](../verification/start-guidance/RUN_RESULTS.md)で追跡する。
+[通常UIの採用判断](../ui/PLAYER_UI_REVIEW.md)と後続の各利用者不具合報告に基づく明示採用。全47画面仕様の実装完成ではなく、各追補の修正範囲を対象にする。
 
-### IMP-027 追補: 原因項目の特定と不要な時計確認
+### 現在の実装状況
 
-発生元: 2026-11-30の「どこが原因か分からない」「時計確認をシステムで判断できないか」。採用: nativeの対象IDで該当設定への直接移動・強調、原因別予算案内、時計と未確定利用の区別。同一期間で補充なしの再起動は自動判断。実際の時計異常/未観測の新期間の予算付与は既存承認を維持。R08/R16/NFR02・AC26/AC46。[検証](../verification/setup-destinations/RUN_RESULTS.md)。
+通常版の管理/登録/編集/不足理由→対象設定の強調、同一期間時計の自動判断、保存競合修正、出力1024の明示適用、接続失敗の案内、会話欄内スクロール/追従がmainに統合。正常記憶カード/モック入口は通常版から除去。
 
-### IMP-027 追補: 方式変更の保存競合
+### 実装・検証の根拠
 
-発生元: 回数へ変更しても「ここを確認してください」が消えない報告。原因: 編集生存中の固定newIdと、口座を識別しないrevisionだけのkeyにより、新規口座IDを再利用する場合がある。採用: 明示保存ごとの新ID・口座identityと、最新native問題一覧に基づく強調解除。R08/R16/NFR02・AC46。native会計/Unknown/旧口座を保全し、推論や承認を自動実行しない。[検証](../verification/budget-editor-save/RUN_RESULTS.md)。
+[`ui/src/App.tsx`](../../ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](../../ui/src/PlaySetupPanel.tsx)、[`ui/src/SetupFocus.tsx`](../../ui/src/SetupFocus.tsx)、[`ui/src/SimulationPanel.tsx`](../../ui/src/SimulationPanel.tsx)、[`crates/mederium-desktop/src/driver/play_setup.rs`](../../crates/mederium-desktop/src/driver/play_setup.rs)。[RUN_RESULTS](../verification/playable-ui/RUN_RESULTS.md)、[RUN_RESULTS](../verification/start-guidance/RUN_RESULTS.md)、[RUN_RESULTS](../verification/setup-destinations/RUN_RESULTS.md)、[RUN_RESULTS](../verification/budget-editor-save/RUN_RESULTS.md)、[RUN_RESULTS](../verification/model-output-defaults/RUN_RESULTS.md)、[RUN_RESULTS](../verification/connection-failure-guidance/RUN_RESULTS.md)、[RUN_RESULTS](../verification/chat-scroll/RUN_RESULTS.md)。PR13〜19とPR20後回帰。
 
-### IMP-027 追補: 推奨生成量と容量不足の誤案内
+### 残作業・未検証事項
 
-発生元: 回数保存後も開始不可という実画面確認と推奨初期値の要望。確認: 文脈4,294,967,295 / 出力4,294,967,294では入力見積もりの余地がなく、予算設定へ誤案内していた。採用: 最大出力の推奨初期値1,024・明示適用、未知の文脈能力は推測しない、native容量判定を再利用してモデル設定へ直接案内。R08/R16/NFR02・AC46。[検証](../verification/model-output-defaults/RUN_RESULTS.md)。
+この修正範囲の残作業なし。全47画面/全OS/体験品質は別。PR15のmain最終GUI読取中止は履歴へ保持し、後続PR17〜19/20の対象確認と区別。
 
-### IMP-027 追補: 住人参加後の接続失敗
+### 更新履歴
 
-発生元: 「キャラクターは参加するがターンが進まない」。実記録はターン1開始後にConnect失敗、Unknown保留。保存URLの80番へ接続できず、指定された8888番へTCP到達を確認（HTTPなし）。接続の保留を予算不足として案内していた。採用: 永続保留に基づく接続復旧先の表示と直接移動。保留の解除・自動再送・費用gateの変更は行わない。R08/R16/NFR02・AC46。[検証](../verification/connection-failure-guidance/RUN_RESULTS.md)。
+2026-11-29: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
-### IMP-027 追補: 会話欄がスクロールしない
-
-発生元: 2026-11-30の観察画面画像。チャット欄の画面基準高さがflexの割当と競合し、末尾が操作領域の裏に伸びていた。採用: 残りの高さへ収めるflex配置に統一、競合する固定高を除去。既存の新着追従/過去閲覧位置保持を維持。R08/R16/NFR02・AC46。[検証](../verification/chat-scroll/RUN_RESULTS.md)。
-
+<a id="imp-028"></a>
 
 ## IMP-028 活動予算と任意の金銭保護の分離
 
-発生元: 2026-11-30の[実装依頼](../development/BUDGET_SEPARATION_TASK.md)。採用: 元気はRequests/Tokensの活動量、金額上限は独立した任意保護。未設定と明示上限なしを区別し、料金不明を0にしない。旧Money活動・金銭保護・保留・Unknownを保全する。R05/R08/R10/R15/R17/R18/R22、AC48–54、ADR0015。
+- 分類: SPEC/UX
+- 発生元: 2026-11-30ユーザー依頼
+- 登録日: 2026-11-30
+- 優先度: P1
+- 採否: 採用
+- 対応状況: 完了
+- 対応フェーズ: P4後改善（当初予定。前倒し実績は下記）
+- 関連要求: R05/R08/R10/R15/R17/R18/R22
+- 関連受け入れ条件: AC48–54
+- 関連する改善項目: [IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-020](#imp-020)、[IMP-021](#imp-021)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-025](#imp-025)、[IMP-026](#imp-026)
+- 関連ADR: [ADR0015](../adr/0015-activity-and-money-separation.md)
+- 関連Issue: なし
+- 関連PR: [#20](https://github.com/mikoto2000/Mederium/pull/20)
 
-分類: SPEC/UX。優先度: P1。判断理由: 汎用接続を料金情報だけで不必要に拒否せず、利用者の明示選択と既存会計保護を両立する。対応PR: [#20](https://github.com/mikoto2000/Mederium/pull/20)。
+### 背景・問題
 
-実装: `codex/budget-separation`、P4後の改善。既存adapter、会計、独立DEVを再利用。defaults全体・チュートリアル全体・ZIP/JSONL実装の先行開発は含めず、今回の影響を各計画へ反映する。新規依存なし。実API未許可・未実施。
+料金不明の互換LLMを回数方式でも利用できない制約と、元気/財布の混同を解消したい。
 
-検証/レビュー/PR/マージ: [影響・テストリスト](../development/BUDGET_SEPARATION_IMPACT.md)。製品対象2fbcf61の全38ローカルCIは合格。最終文書更新・マージ・回帰・清掃の結果は同記録とPRの証跡で判定する。IMP-020/021/017/007の残件を完了扱いにしない。
+### 改善案
+
+Requests/Tokens活動と任意金額保護を分離。未設定/明示上限なし/保護あり、不明料金null、旧Money/Unknown保全。
+
+### 採否・判断根拠
+
+[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)、R22/AC48〜54、[ADR0015](../adr/0015-activity-and-money-separation.md)による明示実装依頼。全defaults/tutorial/ZIP/traceの完成は依頼範囲外。
+
+### 現在の実装状況
+
+通常設定/接続試験/活動方式/料金明細、上限なしのrevision確認、料金source、schema35→36非破壊移行、再有効化catchup・遅延訂正、独立DEVのread-only診断を統合。
+
+### 実装・検証の根拠
+
+[`crates/mederium-domain/src/budget/plan.rs`](../../crates/mederium-domain/src/budget/plan.rs)、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/src/fee_facts.rs`](../../crates/mederium-desktop/src/fee_facts.rs)、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`crates/mederium-desktop/tests/uncapped_inference.rs`](../../crates/mederium-desktop/tests/uncapped_inference.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)、[`ui/tests/budget-separation.test.mjs`](../../ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)、PR20で38 local CI・UI62・12画面・Windows読取GUI・main回帰を確認。
+
+### 残作業・未検証事項
+
+採用範囲の残作業なし。R22後の実provider試験/会話・記憶品質/macOS/Linuxは未検証。AC52のZIP影響・AC53のtutorialは計画更新までの範囲。
+
+### 更新履歴
+
+2026-11-30: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-029"></a>
 
 ## IMP-029 情景描写・環境イベントの投入
 
-発生元: 2026-11-30のユーザーAlpha体験評価。「テーマ以外に情景描写とかを入れたいときもあるかなぁ、『雨が降ってきた』とか『この風、泣いています』とか」。
+- 分類: FEATURE
+- 発生元: 2026-11-30 Alpha評価
+- 登録日: 2026-11-30
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 未着手
+- 対応フェーズ: 未定（当初予定。前倒し実績は下記）
+- 関連要求: 未採番（候補）
+- 関連受け入れ条件: 未採番（候補）
+- 関連する改善項目: [IMP-011](#imp-011)、[IMP-014](#imp-014)、[IMP-032](#imp-032)
+- 関連ADR: 関連ADRの新設なし
+- 関連Issue: なし
+- 関連PR: なし（登録commitのみ）
 
-背景・問題: 現行の話題の種は会話のきっかけであり、周囲で起きた出来事や情景を世界内の経験として伝える用途と区別したい。
+### 背景・問題
 
-改善案（AI提案、未承認）: 既存の封筒ボタン/D01で「話題の種」「情景描写」を選択し、自然言語の情景イベントを次の実ターンの安全境界で公開する。公開履歴でテーマ・発話と区別し、在席者の共通経験および本人記憶へ既存の情報境界に従って投影する。不在者には経験を追加しない。反応・発話は強制せず、観察者は登場人物にならない。投入自体の追加LLM呼出しなし。テーマと情景は命令ではなく世界内データとして扱う。
+テーマ以外に「雨が降ってきた」「この風、泣いています」等を投入したいというAlpha評価。
 
-スコープ: 永続的な天候/環境状態管理、GM、専用シミュレーションエンジンは今回の候補に含めない。情景の持続・矛盾解消は未決。既存の排他、予算、停止、記憶保護を維持する。
+### 改善案
 
-受け入れ条件案: 次の実ターンで一度だけ公開されること、在席者の入力と経験へ反映されること、テーマと区別できること、沈黙や無反応を許容すること、投入だけでは推論しないこと。Alpha体験評価で自然な反応と観察体験を確認する。
+一回性の情景イベントを次実ターンで公開し在席者の経験へ反映する候補。詳細は履歴に保全。
 
-分類: FEATURE。優先度: P1（提案）。採否: 未決定（バックログ登録のみ承認）。対応状況: 未着手。対応フェーズ: 未定。判断理由: 会話への直接的な誘導以外の穏やかな介入を可能にする候補であり、自律性とYAGNIを維持したい。関連: IMP-011、IMP-014。関連Issue/PR: なし。
+### 採否・判断根拠
+
+2026-11-30のユーザー要望・登録依頼のみ。投入UI・持続・矛盾解消・受入条件はAI提案。ながら観察の原則確定は個別採用ではない。
+
+### 現在の実装状況
+
+テーマ/入退場/発話/沈黙はある。独立した情景event型・IPC・UI・投影なし。
+
+### 実装・検証の根拠
+
+[`ui/src/SimulationPanel.tsx`](../../ui/src/SimulationPanel.tsx) `kinds / theme`、[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs)、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)。登録commit `0769a1e` は文書のみ。
+
+### 残作業・未検証事項
+
+機能採否、イベント契約/在席境界/記憶/安全/体験の条件決定。GM・持続環境・専用engineは範囲に含めない。
+
+### 更新履歴
+
+2026-11-30: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-030"></a>
 
 ## IMP-030 沈黙の頻発・沈黙イベント入力除外の比較評価
 
-発生元: 2026-11-30ユーザーAlpha体験評価「みんな沈黙しがちっぽい」。後続の「沈黙を入力しないは試したいね」により、沈黙イベント除外を第一の比較実験候補とする。
+- 分類: QUALITY
+- 発生元: 2026-11-30 Alpha評価
+- 登録日: 2026-11-30
+- 優先度: P1
+- 採否: 試験採用
+- 対応状況: 未着手
+- 対応フェーズ: 未定（当初予定。前倒し実績は下記）
+- 関連要求: 未採番（候補）
+- 関連受け入れ条件: 未採番（候補）
+- 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-010](#imp-010)、[IMP-031](#imp-031)、[IMP-032](#imp-032)
+- 関連ADR: 関連ADRの新設なし
+- 関連Issue: なし
+- 関連PR: なし（登録commitのみ）
 
-背景・問題: 観察画像からの会話時の暫定集計では、参加者3人、元気82〜86、16完了ターン中発話5（31.3%）、沈黙11（68.8%）、最長連続沈黙6ターン。単一セッションの暫定値で、原ログ未照合。発話判断の消極性、沈黙イベントによる自己強化、元気による参加抽選等は仮説であり、原因未特定。正常な沈黙自体は不具合ではない。
+### 背景・問題
 
-改善案（AI提案）: IMP-006/007のDEV観測基盤で判断参加、wantsToSpeak、speakingDesire、架空の行動理由、候補除外・抽選、予算、応答解析、入力投影を確認する。秘密やモデルの内部推論を記録しない。仕様上は正常沈黙も本人経験の入力対象だが、実際の本文形式と経路は実装/トレースで確認する。まず現行baselineと、システム生成の正常沈黙イベントを判断・発話・記憶圧縮のLLM入力から除外する条件を比較する。観察者の公開履歴、内部イベント、経験ターン計数、DEVトレースは維持する案。キャラクター自身による静けさへの発言、テーマ/入退出/情景等の実イベントは除外しない。既存累積記憶を破壊せず、比較は同等の初期記憶から開始する。圧縮対象が空になる場合の処理・coverage・既存記憶への影響は要設計。発話判断プロンプト（自発的な雑談や質問を許容する文言）や抽選変更は別実験とする。
+画像ベース暫定集計で16完了ターン中発話5/沈黙11、最長連続沈黙6。単一例・原ログ未照合で原因未特定。
 
-検証案: 同一WORLD/PLACE/SOUL/model/設定、同等の初期記憶・観測期間・複数試行で発話率、最長連続沈黙、新規話題、会話の自然さ、消費量を比較。強制発話、最低発話率保証、会話継続の義務化は候補に含めない。沈黙表示の連続簡略化はUX候補（未承認）。正常沈黙と通信失敗・予算不足等を区別する。
+### 改善案
 
-分類: QUALITY。優先度: P1（提案）。採否: 沈黙入力除外の試験希望あり、正式採用は未決定。対応状況: 未着手・原因未特定。対応フェーズ: 未定。関連: IMP-006/007/010/031/032。関連Issue/PR: なし。
+正常沈黙を判断/発話/圧縮のLLM入力から除く条件と現行baselineを比較。公開履歴・経験turn・元記憶を保持する案。
+
+### 採否・判断根拠
+
+ユーザー「沈黙を入力しないは試したいね」と今回依頼§9に基づき比較試験だけを試験採用へ正規化。具体方式・製品正式採用・実推論利用は承認されていない。
+
+### 現在の実装状況
+
+実験分岐・比較結果なし。現行はSilenceRecordedを本人入力/圧縮sourceへ含める。公開/経験/coverageの変更は今回行わない。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs) `agent_experiences`、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)、[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs)。登録commit `23fe1b8` は文書のみ。
+
+### 残作業・未検証事項
+
+baseline/DEV観測、同等初期記憶と複数試行、空圧縮/coverageの設計、比較の実装指示が必要。自然さ・連続性・消費も評価。追加LLM/利用者local試験は別許可・予算。試験完了後も正式採用は別判断。
+
+### 更新履歴
+
+2026-11-30: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「試験採用」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-031"></a>
 
 ## IMP-031 元気による発話意思判断の参加抽選見直し
 
-発生元: 2026-11-30ユーザー提案「元気は発言権の取得判定のみに使って、発言するかしないかの判定には利用しない方が良いのでは？」。
+- 分類: SPEC/QUALITY
+- 発生元: 2026-11-30 Alpha評価
+- 登録日: 2026-11-30
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 未着手
+- 対応フェーズ: 未定（当初予定。前倒し実績は下記）
+- 関連要求: 未採番（候補）
+- 関連受け入れ条件: 未採番（候補）
+- 関連する改善項目: [IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-032](#imp-032)
+- 関連ADR: 関連ADRの新設なし
+- 関連Issue: なし
+- 関連PR: なし（登録commitのみ）
 
-背景・問題: 現行設計では元気が判断参加確率と発話権の重みの両方に影響する。元気の減少に伴い話したいかを判断する機会自体が減る可能性がある。
+### 背景・問題
 
-改善案（AI詳細提案・未承認）: 元気に応じた確率的な判断参加抽選を除き、在席かつ予算/記憶/実行条件を満たす住人全員が発話意思を判断する。元気は発話候補の重み（speakingDesire × E/100）に使用し、話したいかは人格と経験に基づく本人判断に委ねる。発話意思への元気の直接提示も要検討。活動予算不足・会計ガード等の送信制限は維持し、元気ゼロ・判断精算後に発話予算不足・全員重みゼロの境界を明確にする。1ターン最大1発話、独立した同一snapshot、応答速度非依存、正常沈黙を維持する。
+元気が判断参加確率と発話権の重みの双方に影響し、判断する機会まで減る懸念。
 
-検証案: IMP-030の沈黙入力比較とは独立して変更し、発話率、判断参加率、住人ごとの発話機会、連続沈黙、LLM回数/トークン消費、元気の減少速度、実行時間、自然さを比較する。毎ターンの判断呼出し増加と活動予算の早期枯渇に注意。全員が発話を希望しない場合の沈黙は許容する。
+### 改善案
 
-分類: SPEC/QUALITY。優先度: P1（提案）。採否: 未決定。対応状況: 未着手。対応フェーズ: 未定。関連: IMP-028/030/032。関連Issue/PR: なし。
+在席かつ安全/予算条件を満たす全住人を判断対象にし、元気を発話候補の重みに使う案。
+
+### 採否・判断根拠
+
+ユーザーの比較提案とAI詳細案。登録のみで実装/正式採用は未決。IMP-030の試験希望をこの抽選変更へ転用しない。
+
+### 現在の実装状況
+
+TurnMachine::newはenergyでparticipationを抽選し、候補の重みにもenergyを使う現行仕様。見直し分岐なし。
+
+### 実装・検証の根拠
+
+[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `TurnMachine::new`、[`crates/mederium-domain/src/turn.rs`](../../crates/mederium-domain/src/turn.rs) `participation`、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。登録commit `23fe1b8` は文書のみ。
+
+### 残作業・未検証事項
+
+採否、元気0・判断精算後不足・全員重み0、追加消費/自律性の比較条件。沈黙入力実験とは別条件。
+
+### 更新履歴
+
+2026-11-30: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-032"></a>
 
 ## IMP-032 住人の現在の行動の公開表示
 
-発生元: 2026-11-30ユーザー提案「キャラクターに状態を追加して、アイコン下あたりに何をしているのか常時表示させるのはどうか」「これなら『誰も発言しない』があっても愛でてる感がある？」。
+- 分類: FEATURE/UX
+- 発生元: 2026-11-30 Alpha評価
+- 登録日: 2026-11-30
+- 優先度: P1
+- 採否: 未決定
+- 対応状況: 未着手
+- 対応フェーズ: 未定（当初予定。前倒し実績は下記）
+- 関連要求: 未採番（候補）
+- 関連受け入れ条件: 未採番（候補）
+- 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-009](#imp-009)、[IMP-011](#imp-011)、[IMP-029](#imp-029)、[IMP-030](#imp-030)、[IMP-031](#imp-031)
+- 関連ADR: 関連ADRの新設なし
+- 関連Issue: なし
+- 関連PR: なし（登録commitのみ）
 
-背景・問題: 発話がない時間に観察対象が乏しい。会話を強制せず、住人が思い思いの時間を過ごす様子を観察できるようにしたい。
+### 背景・問題
 
-改善案（AI詳細提案・未承認）: 外から観察可能な現在の行動を短い自然言語（例: 本を読んでいる、落書きをしている、紅茶を飲んでいる）として保持し、通常観察画面の住人アイコン付近に常時表示する候補。気分・関心・意図・MEMORY等の私的内面は公開しない（IMP-003/004/009とは別概念）。既存の発話意思判断の版管理された出力契約へ任意のcurrentActivity更新を追加する案とし、専用LLM呼出しは増やさない。発話希望なし/非当選でも正常な判断に基づく行動更新を許容する案。毎ターン変更を要求せず、未判断・失敗・中断で架空の行動を作らない。全員同一snapshotから判断し、確定した公開行動を後続ターンで在席者へ投影する案。行動の持続、初期値、文字数、変更履歴/記憶への投影、他者・環境への作用範囲、発話との整合、公開commit境界、保存/復元、予算不足時の扱いは要設計。既存の内面非公開と排他・会計・記憶保護を維持する。
+発話がない時間にも住人がそこにいることを観察したい。
 
-検証案: 沈黙時の観察価値、人格/PLACEと整合する行動、行動をきっかけとした自然な会話、連続性、追加消費、通常UIの認知負荷を評価する。IMP-029の情景イベントと組み合わせた反応も後続評価候補。専用GM・環境物理・行動スケジューラー・関係性数値等は今回の候補に含めない。
+### 改善案
 
-分類: FEATURE/UX。優先度: P1（提案）。採否: 未決定。対応状況: 未着手。対応フェーズ: 未定。関連: IMP-003/004/009/011/029/030/031。関連Issue/PR: なし。
+外から見える行動の短文を保持/表示し、既存判断出力から更新する候補。内面STATEとは別。
 
-### Alpha体験評価の比較順序案（IMP-029〜032）
+### 採否・判断根拠
 
-現行の体験評価を優先し、品質変更前にDEV観測基盤（IMP-006/007）とbaselineを確保する。その後、(1)沈黙イベント入力除外、(2)元気による判断参加抽選見直し、(3)公開行動、(4)情景イベントとの組み合わせを独立した比較として検討する。必要に応じ発話判断プロンプトも別条件で評価する。これはAI提案の順序であり、実装着手・正式仕様・実API利用の承認ではない。発話率の最大化ではなく、静かな時間も含めた「壁になって推しを愛でる。」体験を評価する。
+ユーザーの「どうか」という提案とAI詳細案。原則23の外面/内面区別は確定だがcurrentActivity機能の採用は未決。
+
+### 現在の実装状況
+
+AgentViewはid/name/energy。DecisionBodyは3項目のみでcurrentActivity更新・永続化・公開表示なし。
+
+### 実装・検証の根拠
+
+[`crates/mederium-desktop/src/driver.rs`](../../crates/mederium-desktop/src/driver.rs) `AgentView`、[`crates/mederium-desktop/src/purpose_contract.rs`](../../crates/mederium-desktop/src/purpose_contract.rs) `DecisionBody`、[`ui/src/SimulationPanel.tsx`](../../ui/src/SimulationPanel.tsx)。登録commit `23fe1b8` は文書のみ。
+
+### 残作業・未検証事項
+
+採否、持続/初期値/commit境界/契約版/CAS/保存復元/経験/記憶投影/予算不足の詳細設計。専用LLM・GM・環境物理等は候補に含めない。
+
+### 更新履歴
+
+2026-11-30: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+<a id="imp-033"></a>
 
 ## IMP-033 コンパクト観察モード
 
-発生元: 2026-11-30のユーザーの「別作業しながらつけっぱなしにしておいて、たまに見るチルゲー」という利用体験に対するAI提案。ユーザーはバックログ登録を依頼したが、具体仕様・実装の採否は未決定。
+- 分類: FEATURE/UX
+- 発生元: 2026-11-30 AI提案・登録依頼
+- 登録日: 2026-11-30
+- 優先度: P2
+- 採否: 未決定
+- 対応状況: 未着手
+- 対応フェーズ: 未定（当初予定。前倒し実績は下記）
+- 関連要求: 未採番（候補）
+- 関連受け入れ条件: 未採番（候補）
+- 関連する改善項目: [IMP-013](#imp-013)、[IMP-014](#imp-014)、[IMP-027](#imp-027)、[IMP-032](#imp-032)
+- 関連ADR: 関連ADRの新設なし
+- 関連Issue: なし
+- 関連PR: なし（登録commitのみ）
 
-背景・問題: 通常の観察画面は別作業の画面領域を占有し得る。デスクトップの片隅で住人の様子を気軽に確認できる表示があると、ながら観察の体験を高められる可能性がある。
+### 背景・問題
 
-改善案（未承認）: 通常観察画面と小型のコンパクト観察表示を切り替えられるようにする。住人の名前/アイコン、元気、直近の公開会話、稼働状態を中心に配置し、通常表示へ簡単に戻れるようにする。現在の行動（IMP-032）が採用された場合は併記する候補。必要に応じて既存の封筒ボタンへの導線や、任意の最前面固定を検討する。サイズ、配置保存、ウィンドウ形式、複数モニター、縮小時の履歴範囲、アクセシビリティは要設計。最前面固定は強制しない。
+別作業中、通常観察画面が作業領域を占有し得る。
 
-制約: 既存シミュレーションと同じ確定済み状態を表示し、別のターン実行・追加LLM呼出し・二重会計を発生させない。通常表示への切替で実行意図や設定を変更しない。非公開の内面・記憶・診断を公開しない。重大なエラーや予算停止等の必要な案内を隠さない。通知や操作要求で別作業を妨げない。OSのスリープ/終了規則・既存の安全制約を維持する。新しい常駐サービスやアプリ終了中の推論は対象外。
+### 改善案
 
-検証案: 別作業中の画面占有、可読性、ひと目で状況を把握できるか、通常表示への復帰、長時間稼働時の負荷、表示切替時のターン/予算の不変性を比較する。小型化だけで観察価値を損なわないことを確認する。
+小型表示と通常表示の切替。名前/元気/直近公開会話/稼働状態、任意最前面等は候補。
 
-分類: FEATURE/UX。優先度: P2（AI提案、Alpha評価後に再判断）。採否: 未決定（登録のみ承認）。対応状況: 未着手。対応フェーズ: 未定。関連: IMP-013/014/027/032、[PRODUCT_PRINCIPLES](PRODUCT_PRINCIPLES.md)のながら観察原則。関連Issue/PR: なし。
+### 採否・判断根拠
+
+ながら観察のユーザー意図を受けたAI提案。ユーザーは登録を依頼しただけで具体機能は未決。原則18〜23から採用を推定しない。
+
+### 現在の実装状況
+
+通常画面の狭幅対応はあるがコンパクトモード・別window・最前面・配置保存の製品機能なし。
+
+### 実装・検証の根拠
+
+[`ui/src/SimulationPanel.tsx`](../../ui/src/SimulationPanel.tsx)、[`ui/src/App.tsx`](../../ui/src/App.tsx)、[`crates/mederium-desktop/tauri.conf.json`](../../crates/mederium-desktop/tauri.conf.json)。登録commit `c368e5c` は文書のみ。
+
+### 残作業・未検証事項
+
+採否、サイズ/配置保存/複数monitor/履歴/可読性、切替でturn・実行意図・二重会計が変わらない検証。IMP-032は採用された時だけ依存。
+
+### 更新履歴
+
+2026-11-30: 登録。2026-11-30: main `c368e5c` を棚卸し、採否「未決定」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
