@@ -62,6 +62,52 @@ fn silence(snapshot: TurnSnapshot) -> TurnMachine {
 }
 
 #[tokio::test]
+async fn theme_receipts_are_immediate_durable_and_replaced_by_publication() {
+    use mederium_desktop::management::Change;
+    let (s, ids) = prepared().await;
+    s.accept_management(
+        "receipt-theme",
+        Change::Theme {
+            text: "庭の花".into(),
+        },
+        0,
+        0,
+    )
+    .await
+    .unwrap();
+    let (_, notices) = s.observer_timeline(100).await.unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].text, "庭の花");
+    assert_eq!(notices[0].id, "receipt-theme");
+    assert!(s.simulation_timeline(100).await.unwrap().is_empty());
+    s.apply_management_boundary().await.unwrap();
+    assert_eq!(s.observer_timeline(100).await.unwrap().1.len(), 1);
+    s.accept_management(
+        "receipt-theme",
+        Change::Theme {
+            text: "庭の花".into(),
+        },
+        0,
+        0,
+    )
+    .await
+    .unwrap();
+    assert_eq!(s.observer_timeline(100).await.unwrap().1.len(), 1);
+    s.save_lifecycle(Lifecycle::Running, true).await.unwrap();
+    let p = plan(&s, &ids).await;
+    s.begin_simulation_turn("receipt-turn", &p).await.unwrap();
+    let (events, notices) = s.observer_timeline(100).await.unwrap();
+    assert!(notices.is_empty());
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.kind == "ThemeIntroduced")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn themes_publish_only_at_real_turn_and_never_reset_history() {
     let (s, ids) = prepared().await;
     s.queue_theme("theme-1", "庭の花").await.unwrap();

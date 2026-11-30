@@ -219,12 +219,22 @@ function AppContent({
                 <button onClick={() => setTab("予算")}>予算で確認する</button>
               </div>
             )}
-          {snapshot?.pending?.some((p) => p.status !== "Applied") && (
+          {snapshot?.pending?.some(
+            (p) =>
+              p.status !== "Applied" &&
+              !(p.status === "Accepted" && p.target.startsWith("theme:")),
+          ) && (
             <details className="pending card">
               <summary>直近の保留・確認が必要な操作</summary>
               <ul>
                 {snapshot.pending
-                  .filter((p) => p.status !== "Applied")
+                  .filter(
+                    (p) =>
+                      p.status !== "Applied" &&
+                      !(
+                        p.status === "Accepted" && p.target.startsWith("theme:")
+                      ),
+                  )
                   .map((p) => (
                     <li key={p.id}>
                       {p.target.startsWith("theme:")

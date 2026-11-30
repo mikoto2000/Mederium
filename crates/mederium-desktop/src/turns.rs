@@ -49,6 +49,11 @@ pub struct PublishedEvent {
     pub text: String,
     pub speaker: Option<String>,
 }
+#[derive(Serialize)]
+pub struct ThemeNotice {
+    pub id: String,
+    pub text: String,
+}
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Membership {
@@ -360,6 +365,40 @@ impl SqliteStore {
             });
         }
         Ok(events)
+    }
+    /// Player-only receipt projection; never an input to a resident's memory.
+    /// Both lists use one read transaction so publication replaces its receipt.
+    pub async fn observer_timeline(
+        &self,
+        limit: u32,
+    ) -> Result<(Vec<PublishedEvent>, Vec<ThemeNotice>), Error> {
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let rows = sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' ORDER BY e.sequence DESC LIMIT ?")
+            .bind(limit.min(1000)).fetch_all(&mut *tx).await.map_err(storage)?;
+        let mut events = Vec::new();
+        for row in rows.into_iter().rev() {
+            let payload: Value =
+                serde_json::from_str(&row.get::<String, _>(3)).map_err(|_| Error::Storage)?;
+            events.push(PublishedEvent {
+                sequence: row.get(0),
+                turn_number: row.get(1),
+                kind: row.get(2),
+                text: payload["text"].as_str().ok_or(Error::Storage)?.into(),
+                speaker: payload["speaker"].as_str().map(str::to_owned),
+            });
+        }
+        let rows = sqlx::query("SELECT id,text FROM (SELECT id,json_extract(payload,'$.value.text') text,accept_sequence ordering FROM pending_commands WHERE status='Accepted' AND target LIKE 'theme:%' AND json_extract(payload,'$.kind')='Theme' UNION ALL SELECT p.command_id,p.text,COALESCE(c.accept_sequence,p.sequence) FROM publication_pending p LEFT JOIN pending_commands c ON c.id=p.command_id WHERE p.kind='ThemeIntroduced') ORDER BY ordering DESC LIMIT ?")
+            .bind(limit.min(1000)).fetch_all(&mut *tx).await.map_err(storage)?;
+        let notices = rows
+            .into_iter()
+            .rev()
+            .map(|r| ThemeNotice {
+                id: r.get(0),
+                text: r.get(1),
+            })
+            .collect();
+        tx.commit().await.map_err(storage)?;
+        Ok((events, notices))
     }
     /// P2/P3 finite recent experience; P4 replaces the cap with active memory ranges.
     pub async fn agent_experiences(

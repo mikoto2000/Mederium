@@ -106,14 +106,16 @@ export function SimulationPanel({
   const history = useRef<HTMLDivElement>(null);
   const envelope = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [themeStatus, setThemeStatus] = useState("");
   const [sendingTheme, setSendingTheme] = useState(false);
   const [themeError, setThemeError] = useState("");
   const pinned = useRef(true);
   useEffect(() => {
     if (pinned.current && history.current)
       history.current.scrollTop = history.current.scrollHeight;
-  }, [snapshot.timeline.at(-1)?.sequence]);
+  }, [
+    snapshot.timeline.at(-1)?.sequence,
+    snapshot.themeNotices?.map((n) => n.id).join(","),
+  ]);
   async function theme(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -125,9 +127,6 @@ export function SimulationPanel({
       if (await onTheme(String(data.get("theme") ?? ""))) {
         form.reset();
         dialog.current?.close();
-        setThemeStatus(
-          "話題の種を受け付けました。公開は次の会話です。応答は強制しません。",
-        );
       } else {
         setThemeError(
           "話題を受け付けできませんでした。本文を保持しています。状態を確認して再度操作してください。",
@@ -185,7 +184,7 @@ export function SimulationPanel({
               el.scrollHeight - el.scrollTop - el.clientHeight < 32;
           }}
         >
-          {snapshot.timeline.length === 0 ? (
+          {snapshot.timeline.length === 0 && !snapshot.themeNotices?.length ? (
             <p className="empty">
               まだ出来事はありません。沈黙も、この場の日常のひとつです。
             </p>
@@ -194,7 +193,11 @@ export function SimulationPanel({
               <article
                 key={e.sequence}
                 className={
-                  e.kind === "UtterancePublished" ? "utterance" : "event"
+                  e.kind === "UtterancePublished"
+                    ? "utterance"
+                    : e.kind === "ThemeIntroduced"
+                      ? "theme-message"
+                      : "event"
                 }
               >
                 <small>
@@ -205,6 +208,12 @@ export function SimulationPanel({
               </article>
             ))
           )}
+          {snapshot.themeNotices?.map((notice) => (
+            <article key={notice.id} className="theme-message">
+              <small>テーマを届けました</small>
+              <p>{notice.text}</p>
+            </article>
+          ))}
         </div>
       </div>
       <div className="observer-toolbar">
@@ -292,7 +301,6 @@ export function SimulationPanel({
           </button>
         </div>
       </div>
-      {themeStatus && <p role="status">{themeStatus}</p>}
       <dialog
         ref={dialog}
         className="theme-dialog"
@@ -321,7 +329,7 @@ export function SimulationPanel({
         <form className="theme-editor" onSubmit={(event) => void theme(event)}>
           <h2 id="theme-title">話題の種</h2>
           <p id="theme-description">
-            受け付けた話題は次の会話で公開します。住人の応答は強制しません。
+            届けたテーマはすぐにチャット欄へ表示します。住人には次の会話から届きます。反応するかどうかは住人に任せましょう。
           </p>
           <label className="field">
             <span>届ける話題</span>
