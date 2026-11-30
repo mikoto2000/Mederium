@@ -25,3 +25,7 @@ R23 / AC55 / IMP-036、ADR0016。専用branch codex/memory-failure-guidance、�
 [PR #23](https://github.com/mikoto2000/Mederium/pull/23)。初回clean HEAD 9c69898の全39項目CIはRust製品全試験とUI64件が成功後、試験fixture HTMLのPrettier検査で停止した。書式を修正し、最新HEADで再実行する。nativeの追加試験で50%目標を改変した要求の拒否、Preparedの元目標保持、旧None要求の互換を確認した。失敗ログを成功で上書きせず保持する。
 
 Actionsの2ワークフローはdisabled_manually。PR22限定のCI代替承認は今回へ流用しない。実装と検証を具体化し、hosted CIまたは今回の代替承認の条件が揃うまでマージ・main回帰・清掃は未完了。最終SHA/CI/レビュー/mergeの証跡は同PRへ記録する。
+
+2026-11-30追補: cdcda93427a9f3a0023c3b34a543c1645f1e56c1の全39項目ローカルCIは合格（`.workflow-state/memory-guidance-ci-final/summary.json`）。その後のユーザー追加依頼により確認元欄のラベル・入力例・説明を改善。旧ラベルに対する期待の失敗を先に確認し、修正後のUI64件・対象Prettier・本番buildは合格。追加差分は表示説明と関連テスト・文書のみで、料金別必須条件・送信・保存・認証処理は変更しない。実API/Computer Useは実施せず、新依存もない。全39項目の結果は追補前SHAに対する証跡として区別する。
+
+2026-11-30再発調査: 利用者の再発報告に対し既存開発DBをmode=ro/query_onlyの読取トランザクションで調査。本文・キー・保存済み要求本文は表示せず、最新jobの状態・応答分類・数値使用量だけを抽出した。最新jobはResultMissing、HTTP200、result=Invalid、resultFailure=Truncated。要求max_output=1413、記録output=1413（reasoningOutput=1270）。要求時profileはcontextLimit=1024000/maxOutput=256000。今回は明示的なTruncated記録があり、旧記録のカウンターだけからの推測とは区別する。mainのrunnerはbefore.tokens()-1で上限を絞る旧実装で、今回PRの独立した生成枠と原因案内はmain未反映。同一条件の再送、実API実行、DB書込みは行っていない。

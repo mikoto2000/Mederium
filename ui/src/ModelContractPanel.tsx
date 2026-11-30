@@ -1,5 +1,5 @@
 import { ActionDialog } from "./ActionDialog.js";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import type {
   ContractEvidence,
@@ -36,6 +36,7 @@ export function ModelContractForm({
   canConfigure: boolean;
   save: (value: ModelContractSetting) => void;
 }) {
+  const sourceHelpId = useId();
   const [adapter, setAdapter] = useState(
     setting?.spec.adapter ?? "CompatibleChatCompletions",
   );
@@ -309,14 +310,21 @@ export function ModelContractForm({
               </label>
             </>
           )}
-          <Field label="能力・料金の確認元（1,000バイト以内）">
+          <Field label="料金・仕様を確認した資料やメモ（1,000バイト以内）">
             <input
               name="source"
+              aria-describedby={sourceHelpId}
               required={kind !== "Unknown"}
               maxLength={1000}
               defaultValue={evidence?.source ?? profile.source ?? ""}
             />
           </Field>
+          <p id={sourceHelpId}>
+            数値ではなく、料金やAPIの対応仕様を何で確認したかを記入します。
+            例：自己管理サーバーの設定を確認。外部有料サービスへの転送なし。OpenAI互換・max_tokens対応。
+            または、公式の料金表・モデル仕様のURL。確認した事実だけを記入してください。
+            このメモの内容をアプリが自動検証するわけではありません。
+          </p>
           <Field label="確認日時（このPCの時刻）">
             <input
               type="datetime-local"

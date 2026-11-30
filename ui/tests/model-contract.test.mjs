@@ -65,6 +65,11 @@ test("model contract requires explicit pricing and shows the unverified token bo
   assert.match(html, /料金を確認できない/);
   assert.match(html, /上限保証が未確認/);
   assert.match(html, /name="source"/);
+  assert.match(html, /料金・仕様を確認した資料やメモ（1,000バイト以内）/);
+  assert.match(html, /数値ではなく/);
+  assert.match(html, /自己管理サーバーの設定を確認/);
+  assert.match(html, /公式の料金表・モデル仕様のURL/);
+  assert.match(html, /aria-describedby="[^"]+"/);
   assert.doesNotMatch(
     html,
     /name="bytesPerToken"|name="overhead"|name="margin"/,
