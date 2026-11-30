@@ -2011,7 +2011,7 @@ IMP-030の入力除外は旧「試験採用」から「保留」へ変更する�
 - 関連する改善項目: [IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-026](#imp-026)、[IMP-035](#imp-035)
 - 関連ADR: [ADR0017](../adr/0017-fact-scoped-model-confirmation.md)
 - 関連Issue: なし
-- 関連PR: 専用ブランチ codex/model-confirmation。PR作成後に記録する。
+- 関連PR: [#29](https://github.com/mikoto2000/Mederium/pull/29)（今回の製品修正・統合/回帰を追跡）
 
 ### 背景・問題
 
