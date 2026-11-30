@@ -199,6 +199,8 @@ PR18には別途許可された無課金local接続の生成1回が記録され�
 
 実装/文書/CI接続/並行main整合のコミットは `5070c4c`、`e6cd4e4`、`8cb46d0`、`fbab89d`。本節の記録コミットを含む最終一覧とheadはPRへ記載する。PR照会でbase main/最新head一致・mergeable=true（競合なし）、提出レビュー0件、対象headのworkflow run/status 0件を確認した。CIの成功や独立承認を意味しない。
 
-文書/検査器の検証と自己レビューは完了。最終headとPRの実測結果は同PRへ記録する。GitHub ActionsのDocumentation/Product Foundationは本調査で両方 `disabled_manually` と確認。mainの保護/Ruleset APIはプラン制限403で必須条件を確認できない。今回依頼§16は過去の例外承認の転用を禁止しているため、ローカル検証の合格だけで今回のPRをマージしない。Actionsを勝手に再開せず、代替承認または必要CIの確認ができるまではPR/worktreeを保持する。マージ後回帰・worktree削除はこの条件が解消するまで未実施。
+文書/検査器の検証と自己レビューは完了。最終headとPRの実測結果は同PRへ記録する。GitHub ActionsのDocumentation/Product Foundationは本調査で両方 `disabled_manually` と確認。mainの保護/Ruleset APIはプラン制限403。当初は今回依頼§16の過去例外転用禁止に従いPR/worktreeを保持し、マージ後回帰・削除を未実施として報告した。
+
+2026-11-30の後続依頼「PR #21に限り、今回のローカル検証と自己レビューをCI代替として承認します。通常マージ、マージ後の検証、専用worktreeの削除まで進めてください」により、今回PRについてCI代替承認を取得した。承認記録だけを文書へ追記し、最終head/最新main/レビュー/競合と文書検査を再確認後、expected head SHA付きの通常マージを行う。Actionsの停止は維持し、hosted CI成功や他PRへの承認とはしない。実merge SHA・マージ後回帰・清掃の結果はPR #21と作業記録へ記録する。
 
 変更対象: 改善バックログ、履歴、今回依頼原文、本報告、AGENTS、IMPLEMENTATION_PLAN、REQUIREMENTS_TRACEABILITY、OPEN_ISSUES、docs索引、`scripts/backlog_contract.py`/`test_backlog_contract.py`/`check_docs.py`と既存文書CIへの回帰コマンド。製品コード/UI/SQL/依存を変更しない。
