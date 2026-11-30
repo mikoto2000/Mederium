@@ -391,10 +391,7 @@ export function BudgetPanel({
                   defaultValue={global?.appMonthly ?? "0"}
                 />
               </Field>
-              <p>
-                0
-                USDは無制限ではありません。無課金確認済みの接続に限り、金銭予約0で利用できます。
-              </p>
+              <p>0 USDは利用料金の上限0です。無制限ではありません。</p>
               <section className="config-group">
                 <h3>世界ごとの上限</h3>
                 <label className="checkbox-field">

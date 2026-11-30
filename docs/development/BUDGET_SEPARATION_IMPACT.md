@@ -26,4 +26,4 @@
 
 ## 証跡
 
-個別fixture検証は[実行記録](../verification/budget-separation/RUN_RESULTS.md)、[安全性レビュー](../verification/budget-separation/SECURITY_REVIEW.md)へ記録。最終CI/マージは未完了。
+個別fixture検証は[実行記録](../verification/budget-separation/RUN_RESULTS.md)、[安全性レビュー](../verification/budget-separation/SECURITY_REVIEW.md)へ記録。最終CI/マージ/回帰/清掃は[PR #20](https://github.com/mikoto2000/Mederium/pull/20)で対象SHA付きの結果を追跡する。

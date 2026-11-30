@@ -6,18 +6,6 @@ import type {
   ConnectionTestReceipt,
   Profile,
 } from "./application.js";
-const scopes: Record<string, string> = {
-  activity: "接続確認の活動予算",
-  app_daily: "アプリの日次上限",
-  app_monthly: "アプリの月次上限",
-  world_daily: "世界の日次上限",
-  world_monthly: "世界の月次上限",
-};
-const units: Record<string, string> = {
-  money: "USD",
-  tokens: "token",
-  requests: "回",
-};
 export function ConnectionTestReviewForm({
   review,
   busy,
@@ -50,8 +38,7 @@ export function ConnectionTestReviewForm({
       )}
       {review.countedInputTokens != null && (
         <p>
-          入力計数済み：{review.countedInputTokens}{" "}
-          token。計数HTTPは無課金で、有限の接続確認枠を1回消費済みです。以下は別の生成1回の予約です。
+          入力の長さを確認する通信を1回行いました（生成なし・API利用料金なし）。以下は生成を1回行う確認です。
         </p>
       )}
       {review.additionalMoney == null ? (
@@ -63,16 +50,9 @@ export function ConnectionTestReviewForm({
           </p>
         </section>
       ) : (
-        <p>今回1実行の追加金銭予約：{review.additionalMoney} USD</p>
+        <p>今回の利用料金の上限：{review.additionalMoney} USD</p>
       )}
-      <ul>
-        {review.reservations.map((row) => (
-          <li key={row.scope}>
-            {scopes[row.scope] ?? row.scope}：{row.amount}{" "}
-            {units[row.unit] ?? row.unit}
-          </li>
-        ))}
-      </ul>
+      <p>今回行う生成：最大1回</p>
       {review.additionalMoney != null && (
         <p>
           アプリと世界の両上限を適用します。合算した金額が請求されるわけではありません。
