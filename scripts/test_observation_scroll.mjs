@@ -67,7 +67,8 @@ try {
           "--no-default-browser-check",
           `--user-data-dir=${profile}`,
           `--window-size=${width},${height}`,
-          "--virtual-time-budget=5000",
+          // Allow the range-update, refetch and remount checks after initial load.
+          "--virtual-time-budget=10000",
           ...(process.argv.includes("--capture")
             ? [`--screenshot=${path.join(output, `layout-${suffix}.png`)}`]
             : []),

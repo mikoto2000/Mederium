@@ -1,7 +1,8 @@
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ActionDialog } from "./ActionDialog.js";
 import { EnergyBadge } from "./EnergyBadge.js";
-import { useEffect, useId, useRef, useState } from "react";
+import { observationTimeline } from "./observationTimeline.js";
+import { useLayoutEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type {
   ControlAction,
@@ -62,6 +63,7 @@ const kinds: Record<string, string> = {
   ThemeIntroduced: "テーマ",
   AgentJoined: "参加",
   AgentLeft: "退出",
+  ActivityChanged: "行動",
   UtterancePublished: "発話",
   SilenceRecorded: "沈黙",
 };
@@ -112,7 +114,7 @@ export function SimulationPanel({
   const [sendingTheme, setSendingTheme] = useState(false);
   const [themeError, setThemeError] = useState("");
   const pinned = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pinned.current && history.current)
       history.current.scrollTop = history.current.scrollHeight;
   }, [
@@ -198,7 +200,7 @@ export function SimulationPanel({
               まだ出来事はありません。沈黙も、この場の日常のひとつです。
             </p>
           ) : (
-            snapshot.timeline.map((e) => {
+            observationTimeline(snapshot.timeline).map((e) => {
               const speaker = [...residents, ...snapshot.agents].find((a) =>
                 e.speakerId ? a.id === e.speakerId : a.name === e.speaker,
               );
@@ -221,7 +223,11 @@ export function SimulationPanel({
                   )}
                   <div className="message-content">
                     <small>
-                      ターン {e.turnNumber} · {kinds[e.kind] ?? "出来事"}
+                      ターン {e.turnNumber}
+                      {e.lastTurnNumber !== e.turnNumber
+                        ? `〜${e.lastTurnNumber}`
+                        : ""}{" "}
+                      · {kinds[e.kind] ?? "出来事"}
                     </small>
                     {e.speaker && <strong>{e.speaker}</strong>}
                     <p>{e.text}</p>

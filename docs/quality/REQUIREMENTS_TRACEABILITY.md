@@ -181,3 +181,9 @@ Domainの半量目標・有限上限はmemory_rules、出力枠分離/非短縮�
 | 要求 | AC | 実装・試験 | 証拠 |
 |---|---|---|---|
 | R08/R17/R22 | AC68 | connection_methods / driver connection_tests localhost fixture | [TDD・検証](../verification/dialogue-speaker/RUN_RESULTS.md) |
+
+## 沈黙表示集約の追跡
+
+| 要求 | AC | 実装・試験 | 証拠 |
+|---|---|---|---|
+| R11/R16 | AC69 | observationTimeline / SimulationPanel / silenceDisplay.test / observation-scroll fixture | [UI仕様](../ui/UI_SPECIFICATION.md)、[検証](../verification/silence-display/RUN_RESULTS.md) |
