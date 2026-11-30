@@ -50,3 +50,9 @@ DEFAULT_LLM_MISSING/BUDGET_TEMPLATE_MISSING/INCOMPATIBLE_BUDGET/CONTEXT_TOO_SMAL
 上限なしRequestsの料金/usage欠落は正常なUnknown料金。無効本文/拒否/認証/通信不明/セキュリティ拒否は既存失敗処理。Protectedの料金不足を黙って上限なしへ変えない。Tokensの必要usage欠落は保留を残し回数へ自動切替しない。旧Money活動はLegacyActivityBudget、同意不足はMoneyConsentMissing、安全料金不足はMoneyProtectionUnavailableとして具体的設定へ案内する。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+## 2026-11-30: 応答失敗の固定分類を保存
+
+IMP-034、R05/R06/R08/R09/R15。`inference_evidence.evidence_json` に任意の `resultFailure` を追加し、パーサーと用途検証で判定した固定分類だけを保存する。値は `PurposeContract / Missing / CredentialEcho / HttpStatus / Malformed / Truncated / ToolRequested / Refused / Empty / Unsupported`。成功時は項目なし。HTTP 200でも本文の打切り・空本文等を区別でき、既存の `result`、通信確度、usage、口座別精算とは独立する。
+
+新規DB列やmigrationは不要。旧記録には分類を補完しない。同一execution/revisionの再記録では旧記録にない診断項目だけを比較から除外し、元の記録を保持する。既存分類や使用量等の不一致はConflict。認証echoを含む本文・内部推論・provider ID・任意エラー・header・秘密は保存しない。通常UI/IPCへの詳細追加、自動再送、自動再開、全DEV画面/JSONL出力は今回の範囲外。[検証記録](../verification/result-failure-diagnostics/RUN_RESULTS.md)を参照。
