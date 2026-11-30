@@ -159,10 +159,29 @@ async fn absent_agents_never_receive_events_and_zero_budget_members_still_experi
     p.agents[1].can_decide = false;
     p.agents[1].energy = 0;
     s.begin_simulation_turn("turn", &p).await.unwrap();
-    s.commit_simulation_turn("turn", &silence(p)).await.unwrap();
+    let mut m = TurnMachine::new(p, &[0, 0]).unwrap();
+    for c in m.decision_contexts() {
+        m.record_decision(
+            &c.agent_id,
+            Ok(Decision {
+                wants: false,
+                desire: 0,
+                reason: "PRIVATE".into(),
+                current_activity: Some("本を読んでいる".into()),
+            }),
+            99,
+            true,
+        )
+        .unwrap();
+    }
+    m.arbitrate(0).unwrap();
+    s.commit_simulation_turn("turn", &m).await.unwrap();
     let own = s.agent_experiences(&ids[1], 100).await.unwrap();
     assert!(format!("{own:?}").contains("PUBLIC-SENTINEL"));
     assert!(!own.iter().any(|e| matches!(e, Experience::OwnDecision(_))));
+    assert!(own
+        .iter()
+        .any(|e| matches!(e,Experience::Public(t) if t.contains("本を読んでいる"))));
     assert!(s.agent_experiences(&ids[2], 100).await.unwrap().is_empty());
 }
 

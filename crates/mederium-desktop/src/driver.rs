@@ -1616,11 +1616,7 @@ fn request(context: &AgentContext, purpose: Purpose) -> Result<Request, Error> {
         .own_decision
         .as_ref()
         .map(|d| json!({"wantsToSpeak":d.wants,"speakingDesire":d.desire,"reason":d.reason,"currentActivity":d.current_activity}));
-    let system = if matches!(purpose, Purpose::Decision) {
-        crate::inference_binding::prompt(&purpose).1
-    } else {
-        crate::inference_binding::prompt(&purpose).1
-    };
+    let system = crate::inference_binding::prompt(&purpose).1;
     let input=json!({"system":system,"data":{"name":context.name,"soul":context.soul,"world":context.world,"place":context.place,"currentActivity":context.current_activity,"participants":context.participants.iter().map(|(name,activity)|json!({"name":name,"currentActivity":activity})).collect::<Vec<_>>(),"energy":context.energy,"experiences":experiences,"ownDecision":decision}}).to_string();
     Ok(Request {
         execution_id: uuid::Uuid::new_v4().to_string(),

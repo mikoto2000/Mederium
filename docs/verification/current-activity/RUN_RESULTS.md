@@ -31,3 +31,5 @@
 実モデルの外面性・言い換えによる変化過多・他者の反応・睡眠と発話・人格/設備整合、ながら観察の満足度、実token量は未検証。IMP-032は採用/検証中を維持し、Mock成功で完了へ変更しない。
 
 固定2住人入力（WORLD=Garden、PLACE=Lounge、SOUL=Kind、経験なし）のUTF-8量: 旧decision-v2 1100 byte → decision-v3 2282 byte（+1182）。新入力はRust request実生成でも2,282 byteを確認。token換算ではなく文字列量であり、token課金はモデル別の実usageで扱う。100ターンMockシナリオで行動変更が要約入力に入ること、退席/人格編集/記憶保全/復旧/再起動の既存テスト2件も成功。
+
+PRは[#28](https://github.com/mikoto2000/Mederium/pull/28)。差分自己レビューでrequestの同一内容のif/elseを見つけて簡素化。初回clean HEAD 98b6e7dのCIは実行途中で明示中断し、成功扱いしない。外部レビュー投稿/未解決threadは照会時0件。通常版・DEV分離、保存receipt、会計と公開の分離を確認。独立した第三者レビューは未実施。最終HEADで全ローカルCIを再実行する。
