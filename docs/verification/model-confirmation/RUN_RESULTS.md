@@ -41,3 +41,5 @@ EvidenceDtoは旧時刻を互換で読めるが、保存時のclient時刻を正
 自己レビュー追補: キャッシュ割引単価が通常入力単価を超えた場合にも共通InvalidInputへ落ちないよう、料金項目の具体codeと入力単価以下にする案内を追加。初回clean HEAD 3ad9119のCIはこの見直しのため明示中断し、合格扱いにしない。最終コードで全CIを再実行する。
 
 [PR #29](https://github.com/mikoto2000/Mederium/pull/29)。並行更新main a1b7738（IMP-030の話題固定/反復に関する文書）を通常mergeで保全。変更は今回の確認規則へ混入させない。初回CIのworkspace全件は成功済み、残りは自己レビュー修正後のclean HEADで全42項目を再確認する。独立第三者レビューは未実施で、設計・コード・安全性の自己レビューと区別する。最終結果・対象SHA・main回帰・清掃はPRと作業記録へ残す。
+
+全CI追補: 8c5b9daはRust/UI/フォーム操作/通常・DEVフロントエンド分離まで成功後、verification/product-playableのDTO初期値漏れをコンパイルで検出し失敗。同じDTOを使うproduct-countedも横断確認してreadonly review=Noneを追加。元の手動実API試験の明示許可・有限枠・絶対deadline/TrialFenceは変更せず、テスト/buildのみ行う。失敗ログを保持し、修正後HEADで再検証する。

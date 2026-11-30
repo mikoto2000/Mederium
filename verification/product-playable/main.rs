@@ -460,6 +460,7 @@ async fn configure(
         .save_model_contract(
             &id(),
             &ModelContractSettingDto {
+                review: None,
                 id: profile.clone(),
                 profile_revision: 1,
                 connection_revision: 1,
