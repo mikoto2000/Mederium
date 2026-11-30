@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mederium decision-v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "wantsToSpeak",
+    "speakingDesire",
+    "reason",
+    "currentActivity"
+  ],
+  "properties": {
+    "wantsToSpeak": {
+      "type": "boolean"
+    },
+    "speakingDesire": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "x-maxUtf8Bytes": 2048
+    },
+    "currentActivity": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 64,
+      "x-maxUtf8Bytes": 256,
+      "$comment": "null keeps the previous committed state; runtime also rejects controls, surrounding whitespace and dialogue/angle brackets"
+    }
+  }
+}

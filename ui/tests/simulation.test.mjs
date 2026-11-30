@@ -309,3 +309,31 @@ test("preparation remains actionable when a snapshot has issues without a reason
   assert.match(toolbar, /準備を確認/);
   assert.match(toolbar, /料金・能力を設定/);
 });
+
+test("committed public activities stay beside the resident and escape markup", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SimulationPanel, {
+      snapshot: {
+        lifecycle: "Paused",
+        turnNumber: 1,
+        waitingMillis: null,
+        allowedControls: [],
+        agents: [
+          {
+            id: "a",
+            name: "アリス",
+            energy: 90,
+            currentActivity: "本を読んでいる <script>",
+          },
+        ],
+        timeline: [],
+      },
+      busy: false,
+      onControl: async () => true,
+      onTheme: async () => true,
+    }),
+  );
+  assert.match(html, /class="resident-activity"/);
+  assert.match(html, /本を読んでいる &lt;script&gt;/);
+  assert.doesNotMatch(html, /<script>/);
+});

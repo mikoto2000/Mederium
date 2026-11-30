@@ -154,3 +154,8 @@ IMP-037は後続フェーズでPlaywrightを採用する。実AppのApplicationS
 ## AOD設計・比較の計画
 
 [候補テスト](../development/AMBIENT_OBSERVATION_PLAN.md)と[比較計画](AMBIENT_OBSERVATION_EVALUATION.md)。今回は静的mock/schemaの構造検査をRed→Greenで追加し、文書/台帳整合を確認するだけで、新版parse/公開行動/Sceneの製品合格を主張しない。実API・Computer Useは実施せず、過去の許可/GUI結果を新機能へ転用しない。将来の意味/外面性/自然さの評価は実施条件と承認を別に必要とする。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

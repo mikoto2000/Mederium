@@ -134,3 +134,8 @@ Unconfiguredは準備不足、Uncappedの未確認/条件変更は確認待ち�
 ## AODの確定境界案（未実装）
 
 新行動は判断の非公開stagingに留め、正常な終端transactionで現在値・差分event・在席経験・turn結果を一緒にcommitする候補。失敗/中断/guard/CAS/保存失敗では旧確定値を保ち、技術状態から新しい動作を作らない。pause/stop/reopenでは新推論なし、再起動はPausedとlast observed。情景の公開は既存Themeと同じ開始境界を候補とし、同turnの他者未確定行動とは区別する。[詳細](../design/AMBIENT_OBSERVATION_DESIGN.md)。現行の開始/停止/スリープ安全規則は変更していない。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

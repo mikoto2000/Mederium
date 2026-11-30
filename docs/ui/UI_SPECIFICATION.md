@@ -368,3 +368,8 @@ O01は従来の会話・小さな元気ゲージ・封筒を維持し、token/�
 
 
 AOD追補: 行動差分は世界の履歴/本人・在席者の経験として保存する候補だが、主チャットへ毎回全員分を列挙しない。現在値をアイコン付近へ、必要時の履歴を別表示へ整理する。新Place kindを追加するときは現行の「全Place eventをtimelineに返す」投影を明示的な表示allowlistへ見直し、表示簡略化で原記録やLLM入力を削除しない。現在値とログは同じread snapshotに揃える案。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

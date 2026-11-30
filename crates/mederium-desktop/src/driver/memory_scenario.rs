@@ -47,6 +47,7 @@ async fn memory_budget_wait_retains_run_intent_and_grant_issues_only_a_fresh_per
             world: "庭".into(),
             place: "花壇".into(),
             agents: vec![AgentInput {
+                current_activity: None,
                 id: agent.id.clone(),
                 name: agent.name.clone(),
                 soul: agent.markdown.clone(),
@@ -102,6 +103,7 @@ async fn memory_budget_wait_retains_run_intent_and_grant_issues_only_a_fresh_per
         summary_calls: 0,
         decision_calls: 0,
         saw_recalled_after_edit: false,
+        saw_activity_in_summary: false,
     };
     driver
         .control("budget-continuous-resume", Control::Resume)
@@ -153,6 +155,7 @@ struct Campaign {
     summary_calls: usize,
     decision_calls: usize,
     saw_recalled_after_edit: bool,
+    saw_activity_in_summary: bool,
 }
 impl LlmGateway for Campaign {
     async fn infer(&mut self, request: &Request) -> Result<Response, Error> {
@@ -177,6 +180,7 @@ impl LlmGateway for Campaign {
         let text = match request.purpose {
             Purpose::Summary => {
                 self.summary_calls += 1;
+                self.saw_activity_in_summary |= request.input.contains("花を眺めている");
                 if self.armed && owner == &self.fail_owner && self.failed_execution.is_none() {
                     self.failed_execution = Some(request.execution_id.clone());
                     return Err(Error::InvalidInput);
@@ -185,7 +189,7 @@ impl LlmGateway for Campaign {
             }
             Purpose::Decision => {
                 self.decision_calls += 1;
-                r#"{"wantsToSpeak":true,"speakingDesire":40,"reason":"私は花を眺めていたい"}"#
+                r#"{"wantsToSpeak":true,"speakingDesire":40,"reason":"私は花を眺めていたい","currentActivity":"花を眺めている"}"#
                     .into()
             }
             Purpose::Utterance => "花の色がきれいだね。".into(),
@@ -253,6 +257,7 @@ async fn memory_alpha_hundred_product_turns_preserve_absence_recall_recovery_and
         summary_calls: 0,
         decision_calls: 0,
         saw_recalled_after_edit: false,
+        saw_activity_in_summary: false,
     };
     let mut recovered = false;
     for turn in 1..=100 {
@@ -396,6 +401,7 @@ async fn memory_alpha_hundred_product_turns_preserve_absence_recall_recovery_and
     }
     assert!(recovered);
     assert!(campaign.saw_recalled_after_edit);
+    assert!(campaign.saw_activity_in_summary);
     assert!(campaign.summary_calls > 3);
     assert!(campaign.decision_calls > 200);
     let snapshot = driver.snapshot().await.unwrap();

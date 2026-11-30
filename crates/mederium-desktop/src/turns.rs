@@ -28,7 +28,7 @@ pub(crate) fn experience_payload(e: &Experience) -> (&'static str, Value) {
         Experience::MemorySummary(text) => ("MemorySummary", json!({"memorySummary":text})),
         Experience::OwnDecision(d) => (
             "SpeakingIntentDeclared",
-            json!({"wantsToSpeak":d.wants,"speakingDesire":d.desire,"reason":d.reason}),
+            json!({"wantsToSpeak":d.wants,"speakingDesire":d.desire,"reason":d.reason,"currentActivity":d.current_activity}),
         ),
         Experience::OwnLottery { won } => (
             if *won {
@@ -64,6 +64,13 @@ pub struct Membership {
 }
 
 impl SqliteStore {
+    pub async fn current_activity(&self, agent: &str) -> Result<Option<String>, Error> {
+        sqlx::query_scalar("SELECT text FROM current_activities WHERE agent_id=?")
+            .bind(agent)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(storage)
+    }
     pub async fn save_lifecycle(&self, state: Lifecycle, intent: bool) -> Result<(), Error> {
         if intent && !matches!(state, Lifecycle::Running | Lifecycle::BudgetWaiting) {
             return Err(Error::InvalidInput);
@@ -145,7 +152,7 @@ impl SqliteStore {
             return Err(Error::InvalidInput);
         }
         let archive = encoded(
-            &json!({"world":snapshot.world,"place":snapshot.place,"agents":snapshot.agents.iter().map(|a| json!({"id":a.id,"name":a.name,"soul":a.soul,"energy":a.energy})).collect::<Vec<_>>()}),
+            &json!({"world":snapshot.world,"place":snapshot.place,"agents":snapshot.agents.iter().map(|a| json!({"id":a.id,"name":a.name,"soul":a.soul,"energy":a.energy,"currentActivity":a.current_activity})).collect::<Vec<_>>()}),
         )?;
         let mut tx = self
             .pool
@@ -278,7 +285,7 @@ impl SqliteStore {
         let outcome = outcome_name(machine.outcome().ok_or(Error::Conflict)?);
         let private = machine.private_experiences();
         let result = encoded(
-            &json!({"outcome":outcome,"utterance":machine.utterance(),"private":private.iter().map(|p|{let (kind,payload)=experience_payload(&p.experience);json!({"agent":p.agent_id,"kind":kind,"payload":payload})}).collect::<Vec<_>>()}),
+            &json!({"outcome":outcome,"utterance":machine.utterance(),"activities":machine.activity_updates(),"private":private.iter().map(|p|{let (kind,payload)=experience_payload(&p.experience);json!({"agent":p.agent_id,"kind":kind,"payload":payload})}).collect::<Vec<_>>()}),
         )?;
         let (participants, terminal): (String, Option<String>) = sqlx::query_as(
             "SELECT participant_ids,terminal_result FROM simulation_turns WHERE id=?",
@@ -295,6 +302,25 @@ impl SqliteStore {
             };
         }
         let ids: Vec<String> = serde_json::from_str(&participants).map_err(|_| Error::Storage)?;
+        for (agent, text) in machine.activity_updates() {
+            if !ids.contains(&agent) {
+                return Err(Error::Conflict);
+            }
+            let name: String = sqlx::query_scalar("SELECT json_extract(value,'$.name') FROM simulation_turns,json_each(snapshot,'$.agents') WHERE simulation_turns.id=? AND json_extract(value,'$.id')=?")
+                .bind(id).bind(&agent).fetch_one(&mut *tx).await.map_err(storage)?;
+            sqlx::query("INSERT INTO current_activities(agent_id,text,turn_id) VALUES(?,?,?) ON CONFLICT(agent_id) DO UPDATE SET text=excluded.text,turn_id=excluded.turn_id")
+                .bind(&agent).bind(&text).bind(id).execute(&mut *tx).await.map_err(storage)?;
+            append_event(
+                &mut tx,
+                id,
+                Some(&agent),
+                "Place",
+                "ActivityChanged",
+                json!({"text":format!("{name}: {text}"),"currentActivity":text}),
+                &ids,
+            )
+            .await?;
+        }
         for p in private {
             if !ids.contains(&p.agent_id) {
                 return Err(Error::Conflict);
@@ -375,7 +401,7 @@ impl SqliteStore {
         limit: u32,
     ) -> Result<(Vec<PublishedEvent>, Vec<ThemeNotice>), Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let rows = sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' ORDER BY e.sequence DESC LIMIT ?")
+        let rows = sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' AND e.kind!='ActivityChanged' ORDER BY e.sequence DESC LIMIT ?")
             .bind(limit.min(1000)).fetch_all(&mut *tx).await.map_err(storage)?;
         let mut events = Vec::new();
         for row in rows.into_iter().rev() {
@@ -422,7 +448,7 @@ impl SqliteStore {
                     (
                         "Place",
                         "ThemeIntroduced" | "AgentJoined" | "AgentLeft" | "UtterancePublished"
-                        | "SilenceRecorded",
+                        | "SilenceRecorded" | "ActivityChanged",
                     ) => {
                         let text = payload["text"].as_str().ok_or(Error::Storage)?;
                         Ok(Experience::Public(
@@ -434,6 +460,7 @@ impl SqliteStore {
                         ))
                     }
                     ("Self", "SpeakingIntentDeclared") => Ok(Experience::OwnDecision(Decision {
+                        current_activity: payload["currentActivity"].as_str().map(str::to_owned),
                         wants: payload["wantsToSpeak"].as_bool().ok_or(Error::Storage)?,
                         desire: payload["speakingDesire"]
                             .as_u64()
@@ -616,6 +643,7 @@ mod tests {
             world: "world".into(),
             place: "place".into(),
             agents: vec![AgentInput {
+                current_activity: None,
                 id: a.id.clone(),
                 name: a.name,
                 soul: a.markdown,
@@ -631,6 +659,7 @@ mod tests {
             .record_decision(
                 &a.id,
                 Ok(Decision {
+                    current_activity: None,
                     wants: true,
                     desire: 100,
                     reason: "話したい".into(),
@@ -686,6 +715,7 @@ mod tests {
             world: "world".into(),
             place: "place".into(),
             agents: vec![AgentInput {
+                current_activity: None,
                 id: a.id.clone(),
                 name: a.name,
                 soul: a.markdown,
@@ -702,6 +732,7 @@ mod tests {
             .record_decision(
                 &a.id,
                 Ok(Decision {
+                    current_activity: None,
                     wants: false,
                     desire: 0,
                     reason: "聞いていたい".into(),

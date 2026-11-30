@@ -26,6 +26,7 @@ async fn plan(s: &SqliteStore, ids: &[String]) -> TurnSnapshot {
     let mut agents = vec![];
     for a in c.agents.into_iter().filter(|a| ids.contains(&a.id)) {
         agents.push(AgentInput {
+            current_activity: None,
             experiences: s.agent_experiences(&a.id, 100).await.unwrap(),
             id: a.id,
             name: a.name,
@@ -48,6 +49,7 @@ fn silence(snapshot: TurnSnapshot) -> TurnMachine {
         m.record_decision(
             &c.agent_id,
             Ok(Decision {
+                current_activity: None,
                 wants: false,
                 desire: 0,
                 reason: "聞いていたい".into(),
@@ -157,10 +159,29 @@ async fn absent_agents_never_receive_events_and_zero_budget_members_still_experi
     p.agents[1].can_decide = false;
     p.agents[1].energy = 0;
     s.begin_simulation_turn("turn", &p).await.unwrap();
-    s.commit_simulation_turn("turn", &silence(p)).await.unwrap();
+    let mut m = TurnMachine::new(p, &[0, 0]).unwrap();
+    for c in m.decision_contexts() {
+        m.record_decision(
+            &c.agent_id,
+            Ok(Decision {
+                wants: false,
+                desire: 0,
+                reason: "PRIVATE".into(),
+                current_activity: Some("本を読んでいる".into()),
+            }),
+            99,
+            true,
+        )
+        .unwrap();
+    }
+    m.arbitrate(0).unwrap();
+    s.commit_simulation_turn("turn", &m).await.unwrap();
     let own = s.agent_experiences(&ids[1], 100).await.unwrap();
     assert!(format!("{own:?}").contains("PUBLIC-SENTINEL"));
     assert!(!own.iter().any(|e| matches!(e, Experience::OwnDecision(_))));
+    assert!(own
+        .iter()
+        .any(|e| matches!(e,Experience::Public(t) if t.contains("本を読んでいる"))));
     assert!(s.agent_experiences(&ids[2], 100).await.unwrap().is_empty());
 }
 
@@ -197,4 +218,165 @@ async fn terminal_commit_is_atomic_and_idempotent_and_unknown_turns_cannot_be_re
         s.begin_simulation_turn("unfinished", &p).await,
         Err(Error::Conflict)
     );
+}
+
+#[tokio::test]
+async fn public_activities_commit_atomically_without_speech_and_survive_replay() {
+    let (s, ids) = prepared().await;
+    s.save_lifecycle(Lifecycle::Running, true).await.unwrap();
+    let p = plan(&s, &ids).await;
+    s.begin_simulation_turn("activity-1", &p).await.unwrap();
+    let mut m = TurnMachine::new(p, &[0, 0, 0]).unwrap();
+    for c in m.decision_contexts() {
+        m.record_decision(
+            &c.agent_id,
+            Ok(Decision {
+                wants: false,
+                desire: 0,
+                reason: "PRIVATE-REASON".into(),
+                current_activity: Some("本を読んでいる".into()),
+            }),
+            99,
+            true,
+        )
+        .unwrap();
+    }
+    assert_eq!(s.current_activity(&ids[0]).await.unwrap(), None);
+    m.arbitrate(0).unwrap();
+    s.commit_simulation_turn("activity-1", &m).await.unwrap();
+    s.commit_simulation_turn("activity-1", &m).await.unwrap();
+    assert_eq!(
+        s.current_activity(&ids[0]).await.unwrap().as_deref(),
+        Some("本を読んでいる")
+    );
+    let events = s.simulation_timeline(100).await.unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.kind == "ActivityChanged")
+            .count(),
+        3
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.kind == "SilenceRecorded")
+            .count(),
+        1
+    );
+    assert!(!events.iter().any(|e| e.text.contains("PRIVATE-REASON")));
+    for id in &ids {
+        assert_eq!(
+            s.agent_experiences(id, 100)
+                .await
+                .unwrap()
+                .iter()
+                .filter(|e| matches!(e, Experience::Public(t) if t.contains("本を読んでいる")))
+                .count(),
+            3
+        );
+    }
+}
+
+#[tokio::test]
+async fn activities_reopen_rollback_and_continue_without_duplicate_experience() {
+    use sqlx::SqlitePool;
+    let path = std::env::temp_dir().join(format!("mederium-activity-{}.db", uuid::Uuid::new_v4()));
+    let s = SqliteStore::open(&path).await.unwrap();
+    s.load_samples().await.unwrap();
+    let ids: Vec<_> = s
+        .catalog()
+        .await
+        .unwrap()
+        .agents
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+    for id in &ids {
+        s.set_member(&uuid::Uuid::new_v4().to_string(), id, true, 0)
+            .await
+            .unwrap();
+    }
+    s.save_lifecycle(Lifecycle::Running, true).await.unwrap();
+    let p = plan(&s, &ids).await;
+    s.begin_simulation_turn("persist", &p).await.unwrap();
+    let mut m = TurnMachine::new(p, &[0, 0, 0]).unwrap();
+    for c in m.decision_contexts() {
+        m.record_decision(
+            &c.agent_id,
+            Ok(Decision {
+                wants: false,
+                desire: 0,
+                reason: "PRIVATE".into(),
+                current_activity: Some("本を読んでいる".into()),
+            }),
+            99,
+            true,
+        )
+        .unwrap();
+    }
+    m.arbitrate(0).unwrap();
+    let pool = SqlitePool::connect(&format!("sqlite:{}", path.display()))
+        .await
+        .unwrap();
+    sqlx::query("CREATE TRIGGER fail_activity BEFORE INSERT ON current_activities BEGIN SELECT RAISE(ABORT,'fixture'); END").execute(&pool).await.unwrap();
+    assert_eq!(
+        s.commit_simulation_turn("persist", &m).await,
+        Err(Error::Storage)
+    );
+    assert_eq!(s.current_activity(&ids[0]).await.unwrap(), None);
+    assert!(!s
+        .simulation_timeline(100)
+        .await
+        .unwrap()
+        .iter()
+        .any(|e| e.kind == "ActivityChanged"));
+    sqlx::query("DROP TRIGGER fail_activity")
+        .execute(&pool)
+        .await
+        .unwrap();
+    s.commit_simulation_turn("persist", &m).await.unwrap();
+    let before = s
+        .simulation_timeline(100)
+        .await
+        .unwrap()
+        .iter()
+        .filter(|e| e.kind == "ActivityChanged")
+        .count();
+    let mut p = plan(&s, &ids).await;
+    for a in &mut p.agents {
+        a.current_activity = s.current_activity(&a.id).await.unwrap();
+    }
+    s.begin_simulation_turn("continue", &p).await.unwrap();
+    let mut m = silence(p);
+    s.commit_simulation_turn("continue", &m).await.unwrap();
+    assert_eq!(
+        s.simulation_timeline(100)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|e| e.kind == "ActivityChanged")
+            .count(),
+        before
+    );
+    let mut p = plan(&s, &ids).await;
+    for a in &mut p.agents {
+        a.current_activity = s.current_activity(&a.id).await.unwrap();
+    }
+    s.begin_simulation_turn("interrupt", &p).await.unwrap();
+    m = silence(p);
+    m.interrupt_unpublished();
+    s.commit_simulation_turn("interrupt", &m).await.unwrap();
+    s.save_lifecycle(Lifecycle::Paused, false).await.unwrap();
+    pool.close().await;
+    s.close().await;
+    drop(s);
+    let reopened = SqliteStore::open(&path).await.unwrap();
+    assert_eq!(
+        reopened.current_activity(&ids[0]).await.unwrap().as_deref(),
+        Some("本を読んでいる")
+    );
+    reopened.close().await;
+    drop(reopened);
+    std::fs::remove_file(path).unwrap();
 }

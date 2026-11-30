@@ -15,6 +15,10 @@
       import { importAvatar } from "/ui/src/AgentAvatar.tsx";
       import "/ui/src/style.css";
       const h = React.createElement;
+      const stress = new URLSearchParams(location.search).has("stress");
+      const residents = stress
+        ? Array.from({ length: 12 }, (_, i) => `住人${i + 1}`)
+        : ["アリス", "ルナ", "シオン"];
       const sample = document.createElement("canvas");
       sample.width = 24;
       sample.height = 16;
@@ -82,11 +86,20 @@
                   waitingMillis: 119000,
                   continuousEnabled: true,
                   allowedControls: ["pause", "stop"],
-                  agents: ["アリス", "ルナ", "シオン"].map((name, i) => ({
+                  agents: residents.map((name, i) => ({
                     id: String(i),
                     name,
                     iconDataUrl: i === 0 ? portrait : null,
                     energy: 99,
+                    currentActivity: stress
+                      ? i === 0
+                        ? null
+                        : "長い自然な行動を表す".repeat(6).slice(0, 64)
+                      : [
+                          "本を読んでいる",
+                          "紅茶を飲んでいる",
+                          "窓の外を眺めている",
+                        ][i],
                   })),
                   timeline,
                 },
@@ -139,6 +152,22 @@
           toolbar = document.querySelector(".observer-toolbar");
         if (!log || !toolbar)
           throw new Error("real observation component did not mount");
+        check(
+          document.querySelectorAll(".resident-activity").length ===
+            residents.length,
+          "all residents show activity beside icons",
+        );
+        check(
+          document.documentElement.scrollWidth <= innerWidth,
+          "activities must not overflow the viewport",
+        );
+        for (const text of document.querySelectorAll(".resident-activity")) {
+          const r = text.getBoundingClientRect();
+          check(
+            r.width <= 140 && r.height < 65,
+            "activity text must stay in a bounded card",
+          );
+        }
         const rect = log.getBoundingClientRect(),
           controls = toolbar.getBoundingClientRect();
         check(

@@ -153,3 +153,12 @@ Domainの半量目標・有限上限はmemory_rules、出力枠分離/非短縮�
 | AOD-R06 | IMP-032/033 | AOD-C16 | 静的モックのみ、コンパクト版未採用 |
 
 正常沈黙の入力除外は保留（IMP-030）。R24〜26/AC56〜58の既実装/検証結果と、新候補の未実装を区別する。[設計レビュー](AMBIENT_OBSERVATION_REVIEW.md)。
+
+
+## R27 / IMP-032 追加追跡
+
+| 要求 | AC | 実装・テスト | 証拠 |
+|---|---|---|---|
+| R27 | AC59/60 | engine turn_machine / purpose_contract / turn_storage | [検証](../verification/current-activity/RUN_RESULTS.md) |
+| R27/R09/R14/R15 | AC61/62 | memory allowlist / migration0037 / turn_storage / DEV build | [設計・安全性](../design/CURRENT_ACTIVITY.md) |
+| R27/R16 | AC63 | SimulationPanel / simulation.test / observation layout | [画面](../verification/current-activity/RUN_RESULTS.md) |

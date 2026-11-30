@@ -69,3 +69,8 @@ R14/R15: 既存の保存event/会計eventは保全するが通常購読は公開
 | SceneIntroduced | 保存後、次実turnの開始transaction | Themeとは別。開始時の在席者へ一度だけ。投入推論0、他者の行動/発話を強制しない |
 
 既存kindの追加enum/CHECK/allowlist/migration/復旧/coverageの実装は別承認後。[設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)。SilenceRecordedは引き続き現行の公開/本人経験/記憶入力へ含める。観察者への受け付け通知は実イベントの先行確定ではない。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

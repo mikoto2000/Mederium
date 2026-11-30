@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decision {
+    pub current_activity: Option<String>,
     pub wants: bool,
     pub desire: u8,
     pub reason: String,
@@ -17,8 +18,25 @@ impl Decision {
         if self.desire > 100 || text.is_empty() || text.chars().count() > 500 || text.len() > 2048 {
             return Err(Error::InvalidInput);
         }
+        if let Some(activity) = &self.current_activity {
+            validate_activity(activity)?;
+        }
         Ok(())
     }
+}
+/// Bounded plain observation. Semantic privacy also requires the prompt policy.
+pub fn validate_activity(text: &str) -> Result<(), Error> {
+    if text.trim() != text
+        || text.is_empty()
+        || text.chars().count() > 64
+        || text.len() > 256
+        || text
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '「' | '」' | '『' | '』' | '<' | '>'))
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Experience {
@@ -30,6 +48,7 @@ pub enum Experience {
 }
 #[derive(Clone, Debug)]
 pub struct AgentInput {
+    pub current_activity: Option<String>,
     pub id: String,
     pub name: String,
     pub soul: String,
@@ -47,6 +66,8 @@ pub struct TurnSnapshot {
 /// Explicit allowlist. IDs are routing metadata, excluded by the prompt adapter.
 #[derive(Clone, Debug)]
 pub struct AgentContext {
+    pub current_activity: Option<String>,
+    pub participants: Vec<(String, Option<String>)>,
     pub agent_id: String,
     pub name: String,
     pub soul: String,
@@ -129,6 +150,16 @@ impl TurnMachine {
             .find(|a| a.id == id)
             .ok_or(Error::InvalidInput)?;
         Ok(AgentContext {
+            current_activity: own_decision
+                .as_ref()
+                .and_then(|d| d.current_activity.clone())
+                .or_else(|| a.current_activity.clone()),
+            participants: self
+                .snapshot
+                .agents
+                .iter()
+                .map(|a| (a.name.clone(), a.current_activity.clone()))
+                .collect(),
             agent_id: a.id.clone(),
             name: a.name.clone(),
             soul: a.soul.clone(),
@@ -329,6 +360,26 @@ impl TurnMachine {
     }
     pub fn utterance(&self) -> Option<(&str, &str)> {
         Some((self.winner.as_deref()?, self.utterance.as_deref()?))
+    }
+    /// Only validated results from a normal completed turn may cross publication.
+    pub fn activity_updates(&self) -> Vec<(String, String)> {
+        if !matches!(self.outcome, Some(Outcome::Spoken | Outcome::Silent)) {
+            return vec![];
+        }
+        self.snapshot
+            .agents
+            .iter()
+            .filter_map(|a| {
+                let text = self
+                    .evaluations
+                    .get(&a.id)?
+                    .decision
+                    .as_ref()?
+                    .current_activity
+                    .as_ref()?;
+                (a.current_activity.as_ref() != Some(text)).then(|| (a.id.clone(), text.clone()))
+            })
+            .collect()
     }
     pub fn private_experiences(&self) -> Vec<PrivateExperience> {
         let mut experiences: Vec<_> = self

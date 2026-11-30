@@ -437,6 +437,7 @@ async fn agent_profile_and_frozen_turn_membership_choose_the_activity_owner() {
                 world: "fictional world".into(),
                 place: "fictional place".into(),
                 agents: vec![AgentInput {
+                    current_activity: None,
                     id: first.clone(),
                     name: "fixture".into(),
                     soul: "fictional soul".into(),

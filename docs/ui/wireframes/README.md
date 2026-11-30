@@ -53,3 +53,8 @@
 ## 2026-12-01 AODの静的表示案
 
 [公開行動のモック](ambient-observation.html)、[資料PNG](screenshots-ambient/O01-public-activities.png)。通常・沈黙・停止/再起動後とTheme/Scene dialogの内容例。すべて架空の確定サンプルで、操作/推論/保存はなく製品未実装。通常内面は表示しない。参照原本の色/円形/封筒を維持し、後続のヘッダ削除・元気・住人画像を優先する。既存25+2状態の過去検証件数へ混ぜない。[設計](../../design/AMBIENT_OBSERVATION_DESIGN.md)。
+
+
+## IMP-032採用版（2026-12-01）
+
+[現在行動の静的モック](current-activity.html)と[実SimulationPanelの画像・検証](../../verification/current-activity/RUN_RESULTS.md)。旧AOD候補/提供原本は履歴として保全。行動表示だけを採用し、Scene dialog/コンパクト/参加政策は実装しない。

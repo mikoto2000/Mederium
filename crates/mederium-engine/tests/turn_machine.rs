@@ -7,6 +7,7 @@ fn snapshot() -> TurnSnapshot {
         place: "place".into(),
         agents: vec![
             AgentInput {
+                current_activity: None,
                 id: "a".into(),
                 name: "Alice".into(),
                 soul: "ALICE-PRIVATE".into(),
@@ -16,6 +17,7 @@ fn snapshot() -> TurnSnapshot {
                 experiences: vec![Experience::Public("Alice heard this".into())],
             },
             AgentInput {
+                current_activity: None,
                 id: "b".into(),
                 name: "Bob".into(),
                 soul: "BOB-PRIVATE".into(),
@@ -29,6 +31,7 @@ fn snapshot() -> TurnSnapshot {
 }
 fn yes(reason: &str) -> Decision {
     Decision {
+        current_activity: None,
         wants: true,
         desire: 50,
         reason: reason.into(),
@@ -151,6 +154,7 @@ fn silence_and_failed_generation_are_distinct_and_no_reroll_occurs() {
             .record_decision(
                 id,
                 Ok(Decision {
+                    current_activity: None,
                     wants: false,
                     desire: 100,
                     reason: "listen".into(),
@@ -207,6 +211,7 @@ fn invalid_decisions_are_rejected_and_interrupt_prevents_later_generation() {
     m.record_decision(
         "a",
         Ok(Decision {
+            current_activity: None,
             wants: true,
             desire: 101,
             reason: "bad".into(),
@@ -225,4 +230,56 @@ fn invalid_decisions_are_rejected_and_interrupt_prevents_later_generation() {
     assert!(m.arbitrate(0).is_err());
     assert!(m.take_utterance().is_err());
     assert!(m.utterance().is_none());
+}
+
+#[test]
+fn activities_are_staged_independently_and_only_complete_turns_publish() {
+    let mut machine = TurnMachine::new(snapshot(), &[0, 0]).unwrap();
+    let mut decision = yes("PRIVATE-REASON");
+    decision.wants = false;
+    decision.current_activity = Some("本を読んでいる".into());
+    machine
+        .record_decision("a", Ok(decision), 90, true)
+        .unwrap();
+    assert!(machine.activity_updates().is_empty());
+    let bob = machine
+        .decision_contexts()
+        .into_iter()
+        .find(|c| c.agent_id == "b")
+        .unwrap();
+    assert!(!format!("{bob:?}").contains("本を読んでいる"));
+    machine
+        .record_decision("b", Err(Error::InvalidInput), 90, true)
+        .unwrap();
+    machine.arbitrate(0).unwrap();
+    assert_eq!(machine.outcome(), Some(Outcome::Silent));
+    assert_eq!(
+        machine.activity_updates(),
+        vec![("a".into(), "本を読んでいる".into())]
+    );
+    machine.interrupt_unpublished();
+    assert!(machine.activity_updates().is_empty());
+}
+
+#[test]
+fn activities_continue_without_events_and_losers_keep_their_own_proposal() {
+    let mut p = snapshot();
+    p.agents[0].current_activity = Some("本を読んでいる".into());
+    let mut m = TurnMachine::new(p, &[0, 0]).unwrap();
+    let mut a = yes("A-PRIVATE");
+    a.current_activity = Some("本を読んでいる".into());
+    let mut b = yes("B-PRIVATE");
+    b.current_activity = Some("紅茶を飲んでいる".into());
+    m.record_decision("b", Ok(b), 90, true).unwrap();
+    m.record_decision("a", Ok(a), 90, true).unwrap();
+    m.arbitrate(0).unwrap();
+    let c = m.take_utterance().unwrap().unwrap();
+    assert_eq!(c.current_activity.as_deref(), Some("本を読んでいる"));
+    assert_eq!(c.participants[1].1, None);
+    assert!(!format!("{c:?}").contains("B-PRIVATE"));
+    m.finish_utterance(Ok("こんにちは".into())).unwrap();
+    assert_eq!(
+        m.activity_updates(),
+        vec![("b".into(), "紅茶を飲んでいる".into())]
+    );
 }

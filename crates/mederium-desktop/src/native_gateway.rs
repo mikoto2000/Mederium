@@ -381,7 +381,8 @@ impl<A: DispatchPermit, F: DispatchPermit> DispatchPermit for StartedFlight<'_, 
 }
 fn valid_purpose(purpose: &str, text: &str) -> bool {
     match purpose {
-        "Decision" | "ConnectionTest" => crate::purpose_contract::parse_decision(text).is_ok(),
+        "Decision" => crate::purpose_contract::parse_decision(text).is_ok(),
+        "ConnectionTest" => crate::purpose_contract::valid_connection_decision(text),
         "Utterance" => mederium_domain::turn::validated_utterance(text).is_ok(),
         // Coverage and atomic adoption of a summary are Phase 4 concerns.
         "Summary" => !text.trim().is_empty() && text.len() <= 65536,

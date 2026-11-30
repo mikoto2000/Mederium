@@ -75,3 +75,8 @@ R06/R07/R14/R15、AC06/07/09/10/34/39、C37/C38、M-13/M-14。[実行記録](../
 正常なSilenceRecordedを本人経験・判断・発話・圧縮sourceへ含める現行仕様を維持し、除外の実装/切替は保留とする。公開行動/情景が採用された場合だけ新kindを既存の在席/本人allowlistへ追加する案で、過去の未観察期間へ経験を補完しない。現在値のsnapshotと過去変更の記憶を区別し、Keep/同一表現のevent重複を作らない。
 
 追加の公開短文による入力増加・圧縮頻度・使用量も比較対象とする。元記憶/coverage/CAS/Unknown/有限上限/50%努力目標を保護し、新しいkindを理由に原記録や沈黙を削除しない。[設計](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較](../quality/AMBIENT_OBSERVATION_EVALUATION.md)。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

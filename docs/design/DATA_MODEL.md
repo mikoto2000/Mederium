@@ -178,3 +178,8 @@ AgentDtoのoptional iconDataUrl（未指定はNone）にnativeで画素のみ再
 agent_public_activities(agent_id/place_id/text/revision/committed_turn_id)の独立した確定状態と、PlaceのPublicActivityChangedを候補とする。初期行なし、Keep/同じ正規化textは差分なし。公開state・event・経験参照・turn結果を1transactionで更新し、既存receiptの不変性/冪等性/元記憶/会計を維持する。
 
 新kindを使うpublication_pending CHECK変更や新tableのmigration番号は、採用・実装直前の最新schemaで採番する。既存schema36を今回変更したとは扱わない。旧3key本文/旧terminal_resultを新しい形式で書換えず、新要求の契約をbindingへ凍結する。詳細は[設計](AMBIENT_OBSERVATION_DESIGN.md)とAOD-Q03〜05。現行のiconDataUrlは既実装の別情報で、私的内面STATEへ行動を混ぜない。
+
+
+## 2026-12-01 公開行動の追加（R27 / IMP-032）
+
+[確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。

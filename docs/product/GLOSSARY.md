@@ -53,3 +53,8 @@
 活動予算=Requests/Tokensで元気を決める量。金銭保護=任意のapp/world日次/月次USD制約。Unconfigured=未選択（送信不可）、Uncapped=明示確認済みの金額制限なし、Protected=厳密金額保護。Unknown料金=nullであり0ではない。Calculated/Estimated/APIReported/VerifiedNoChargeは互いに別の取得根拠。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## 現在の公開行動（R27 / IMP-032）
+
+現在の行動は壁から観察できる本人の短文であり、非公開STATE（気分/関心/意図）・既存の技術処理activityとは別。今回の[確定仕様](../design/CURRENT_ACTIVITY.md)を追加仕様とし、[機械的検証と人間の比較評価手順](../verification/current-activity/RUN_RESULTS.md)で実装・生成品質・体験評価を区別する。通常観察はアイコン付近に確定済み行動を静かに表示し、未設定は空欄、履歴で会話欄を埋めない。独立LLM/参加政策/情景/コンパクト/私的内面を追加しない。

@@ -120,3 +120,8 @@ domain plannerは保護時5口座/承認済み上限なし時1活動口座を扱
 ## AOD候補の責務分離
 
 公開行動を採用した場合、Keep/Setと採否は純粋Domain/Engine、版付き応答のparseと計数/予約はnative adapter、atomic保存と経験参照はSQLite adapter、通常の確定値表示はservice→platform adapter経由のUIとする。汎用行動scheduler/STATE plugin/GM/追加行動LLMは導入しない。既存の技術activityを再利用して通常版へ漏らさず、private Decisionの理由と公開更新型を分ける。具体案と未決は[設計](AMBIENT_OBSERVATION_DESIGN.md)、変更順は[計画](../development/AMBIENT_OBSERVATION_PLAN.md)。今回は製品コード未変更。
+
+
+## 現在の公開行動（R27 / IMP-032）
+
+現在の行動は壁から観察できる本人の短文であり、非公開STATE（気分/関心/意図）・既存の技術処理activityとは別。今回の[確定仕様](../design/CURRENT_ACTIVITY.md)を追加仕様とし、[機械的検証と人間の比較評価手順](../verification/current-activity/RUN_RESULTS.md)で実装・生成品質・体験評価を区別する。通常観察はアイコン付近に確定済み行動を静かに表示し、未設定は空欄、履歴で会話欄を埋めない。独立LLM/参加政策/情景/コンパクト/私的内面を追加しない。
