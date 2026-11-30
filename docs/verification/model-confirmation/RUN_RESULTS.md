@@ -43,3 +43,13 @@ EvidenceDtoは旧時刻を互換で読めるが、保存時のclient時刻を正
 [PR #29](https://github.com/mikoto2000/Mederium/pull/29)。並行更新main a1b7738（IMP-030の話題固定/反復に関する文書）を通常mergeで保全。変更は今回の確認規則へ混入させない。初回CIのworkspace全件は成功済み、残りは自己レビュー修正後のclean HEADで全42項目を再確認する。独立第三者レビューは未実施で、設計・コード・安全性の自己レビューと区別する。最終結果・対象SHA・main回帰・清掃はPRと作業記録へ残す。
 
 全CI追補: 8c5b9daはRust/UI/フォーム操作/通常・DEVフロントエンド分離まで成功後、verification/product-playableのDTO初期値漏れをコンパイルで検出し失敗。同じDTOを使うproduct-countedも横断確認してreadonly review=Noneを追加。元の手動実API試験の明示許可・有限枠・絶対deadline/TrialFenceは変更せず、テスト/buildのみ行う。失敗ログを保持し、修正後HEADで再検証する。
+
+## 最終コード検証・レビュー結果
+
+コードHEAD `0ce87ac4ab6f3413feb538b62cb0ec1734f2874e`で`scripts/local_ci.ps1`全42項目成功。集計は作業領域`.workflow-state/model-confirmation-ci-verified/summary.json`。Rust workspace、UI72件、3シナリオの実フォーム（時刻未送信/範囲別確認/料金不明保存/入力保全/エラーfocus）、通常・DEV frontend/権限、Tauri registry183件、debug/release、Clippy、ローカルTLS/native mock、文書/台帳/隔離安全性を含む。保存/移行7件・モデル契約6件も成功した。13件等の既存manual/explicit-only試験を実API合格へ流用しない。実LLM・利用者データ・全OS/人間の実機操作は未実施。
+
+設計・コード・安全性の自己レビューを完了。具体的な料金エラーと検証プログラムDTOの漏れを修正し、失敗した2回のCIは成功で上書きせず別ログへ保持。独立第三者レビューは未実施。GitHub Actionsは既存の手動停止を維持し、承認済みのローカルCI運用に従う。
+
+最終追記は文書のみで、code/tests/lock/検証プログラムが上記CI対象と同一であることをdiffで照合し、文書・台帳・whitespaceを再検証する。最終head・PR review/thread・マージSHA・main回帰・worktree清掃の実状態は[PR #29](https://github.com/mikoto2000/Mederium/pull/29)と作業記録に残す。IMP-041は採用/検証中（利用者の現行接続設定と人間の実機確認は未実施）を維持し、機能修正・機械的受け入れと区別する。
+
+主なcommit: 14e5a4e（native時刻・facts・移行）、170ab2c（フォーム/具体エラー/仕様）、3ad9119（料金変更時の同意回帰）、37ee898（キャッシュ料金の修正案内）、0ce87ac（検証プログラムのDTO整合）。並行mainのIMP-030文書更新は通常mergeで保全した。最終文書commitはPR履歴を参照。
