@@ -19,6 +19,7 @@ pub mod budget_periods;
 pub mod budget_timezone;
 pub mod catalog;
 pub mod connection_holds;
+pub mod connection_methods;
 #[cfg(all(test, windows))]
 mod counted_tls_tests;
 pub mod credential_commands;
@@ -30,6 +31,7 @@ pub mod credentials;
 mod development_storage;
 pub mod dispatch_permit;
 pub mod driver;
+pub mod fee_facts;
 pub mod inference_binding;
 pub mod inference_evidence;
 pub mod inference_mode;
@@ -39,6 +41,7 @@ pub mod memory;
 pub mod model_catalog;
 pub mod model_contract;
 pub mod model_contract_storage;
+pub mod money_policy;
 pub mod native_gateway;
 pub mod network_observation;
 #[cfg(windows)]

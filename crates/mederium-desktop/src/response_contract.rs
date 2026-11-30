@@ -33,6 +33,7 @@ pub struct BillingRejection {
     pub malformed: bool,
 }
 pub struct ParsedResponse {
+    pub reported_fee_nano_usd: Option<i64>,
     pub result: Result<String, ResultFailure>,
     pub usage: UsageEvidence,
     /// Token counters alone cannot price unsupported billed components.
@@ -207,6 +208,7 @@ pub fn parse_chat_response(body: &[u8]) -> ParsedResponse {
         .flatten();
     let Some(envelope) = parsed else {
         return ParsedResponse {
+            reported_fee_nano_usd: None,
             result: Err(ResultFailure::Malformed),
             usage: UsageEvidence::Invalid,
             unsupported_billing: true,
@@ -225,6 +227,7 @@ pub fn parse_chat_response(body: &[u8]) -> ParsedResponse {
     };
     let unsupported_billing = unsupported_billing || billing_rejection.output;
     ParsedResponse {
+        reported_fee_nano_usd: None,
         result,
         usage,
         unsupported_billing,
@@ -329,6 +332,7 @@ pub fn parse_responses_response(body: &[u8]) -> ParsedResponse {
         .flatten();
     let Some(envelope) = envelope else {
         return ParsedResponse {
+            reported_fee_nano_usd: None,
             result: Err(ResultFailure::Malformed),
             usage: UsageEvidence::Invalid,
             unsupported_billing: true,
@@ -373,9 +377,52 @@ pub fn parse_responses_response(body: &[u8]) -> ParsedResponse {
         || billing_rejection.service_tier
         || billing_rejection.output;
     ParsedResponse {
+        reported_fee_nano_usd: None,
         result,
         usage,
         unsupported_billing,
         billing_rejection,
     }
+}
+
+/// OpenRouter's usage.cost is a reported fee, not a safe preflight maximum.
+/// Credit USD reporting: official usage-accounting documentation. Only exact
+/// nonnegative nanoUSD decimals are accepted; no float or guessed conversion.
+pub fn parse_openrouter_response(body: &[u8]) -> ParsedResponse {
+    let mut parsed = parse_chat_response(body);
+    let Ok(envelope) = serde_json::from_slice::<Envelope<'_>>(body) else {
+        return parsed;
+    };
+    let Some(raw) = envelope.usage else {
+        return parsed;
+    };
+    #[derive(Deserialize)]
+    struct Report<'a> {
+        #[serde(borrow)]
+        cost: Option<&'a RawValue>,
+    }
+    if let Ok(report) = serde_json::from_str::<Report<'_>>(raw.get()) {
+        if let Some(cost) = report.cost {
+            if let Ok(amount) = crate::budget_amounts::parse_budget_amount(
+                mederium_domain::budget::BudgetUnit::MoneyNanoUsd,
+                cost.get(),
+            ) {
+                if let Ok(mut v) = serde_json::from_str::<Usage>(raw.get()) {
+                    v.other.remove("cost");
+                    v.other.remove("cost_details");
+                    match v.other.remove("is_byok") {
+                        None | Some(Value::Bool(false)) => {}
+                        // External provider fees cannot be inferred from router credits.
+                        _ => return parsed,
+                    }
+                    let (usage, unsupported) = usage_evidence(v, false);
+                    parsed.usage = usage;
+                    parsed.billing_rejection.unknown_usage = unsupported;
+                    parsed.unsupported_billing = unsupported || parsed.billing_rejection.output;
+                    parsed.reported_fee_nano_usd = Some(amount);
+                }
+            }
+        }
+    }
+    parsed
 }

@@ -65,7 +65,17 @@ pub(super) async fn check_count_binding_in(
     if !contract.supports_exact_count_at(&frozen.connection.url) {
         return Err(Error::GateClosed);
     }
-    if frozen.count_scope_periods.len() != 5 {
+    if frozen.count_scope_periods.len()
+        != if frozen
+            .money_policy
+            .as_ref()
+            .is_some_and(|p| p.mode == "Uncapped")
+        {
+            1
+        } else {
+            5
+        }
+    {
         return Err(Error::GateClosed);
     }
     let owner = resolve_owner_in(tx, &frozen.owner, &frozen.purpose).await?;
@@ -106,6 +116,8 @@ impl PreparedInference {
             crate::transport::ModelEndpoint::ResponseInputTokens
         } else if self.snapshot.spec.adapter == "OpenAIResponses" {
             crate::transport::ModelEndpoint::Responses
+        } else if self.snapshot.spec.adapter == "OpenRouterChatCompletions" {
+            crate::transport::ModelEndpoint::OpenRouterChatCompletions
         } else {
             crate::transport::ModelEndpoint::ChatCompletions
         }
@@ -330,6 +342,7 @@ impl SqliteStore {
         // Metadata counting has no generated model tokens. This acceptance
         // marker never leaves native composition as a generated utterance.
         let facts = ParsedResponse {
+            reported_fee_nano_usd: None,
             result: Ok(String::new()),
             usage: UsageEvidence::Missing,
             unsupported_billing: false,

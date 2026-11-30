@@ -115,8 +115,23 @@ pub(crate) async fn check_generation_price_in(
     let job = snapshot::job_in(tx, &job_id).await?;
     if job.generation > 1 {
         let bound:Option<i64>=sqlx::query_scalar("SELECT max_money_per_step FROM memory_generation_receipts WHERE job_id=? AND new_generation=?").bind(&job.id).bind(job.generation).fetch_optional(&mut **tx).await.map_err(storage)?.flatten();
-        if recovery::money_bound(contract)? > bound.ok_or(Error::GateClosed)? {
-            return Err(Error::GateClosed);
+        if let Some(bound) = bound {
+            if recovery::money_bound(contract)? > bound {
+                return Err(Error::GateClosed);
+            }
+        } else {
+            let world: String = sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
+                .bind(&job.agent_id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+            if SqliteStore::check_money_policy_in(tx, &world, &contract.profile().id)
+                .await?
+                .mode
+                != "Uncapped"
+            {
+                return Err(Error::GateClosed);
+            }
         }
     }
     Ok(())

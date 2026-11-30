@@ -292,3 +292,15 @@ fn responses_accepts_documented_zero_cache_writes_without_guessing_positive_fees
     );
     assert!(parse_chat_response(&chat).unsupported_billing);
 }
+#[test]
+fn router_reported_fee_is_exact_and_does_not_certify_a_token_bound() {
+    use mederium_desktop::response_contract::{
+        parse_chat_response, parse_openrouter_response, UsageEvidence,
+    };
+    let raw=br#"{"choices":[{"index":0,"message":{"role":"assistant","content":"bird"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5,"cost":0.000000007,"cost_details":{"upstream_inference_cost":0.000000006},"is_byok":false}}"#;
+    let parsed = parse_openrouter_response(raw);
+    assert_eq!(parsed.reported_fee_nano_usd, Some(7));
+    assert!(matches!(parsed.usage, UsageEvidence::Complete(_)));
+    assert!(!parsed.unsupported_billing);
+    assert_eq!(parse_chat_response(raw).reported_fee_nano_usd, None);
+}

@@ -51,10 +51,12 @@ fn verified_zero_price_is_distinct_from_missing_price_and_unverified_token_bound
     assert!(!estimate.token_bound_guaranteed);
     assert_eq!(estimate.max_money_nano_usd, None);
     contract.pricing = PricingDto::Unknown;
-    assert!(matches!(
-        ValidatedModelContract::new(&profile, &contract, 200),
-        Err(Error::GateClosed)
-    ));
+    assert_eq!(
+        ValidatedModelContract::new(&profile, &contract, 200)
+            .unwrap()
+            .pricing(),
+        Pricing::Unknown
+    );
 }
 #[test]
 fn expired_or_future_evidence_and_mismatched_billing_never_enable_a_model() {
@@ -156,7 +158,9 @@ fn token_pricing_needs_all_components_and_never_uses_unverified_estimates_for_pa
         evidence: evidence(),
     };
     let frozen = ValidatedModelContract::new(&profile, &contract, 200).unwrap();
-    assert!(matches!(frozen.estimate(100, 1024), Err(Error::GateClosed)));
+    let estimate = frozen.estimate(100, 1024).unwrap();
+    assert!(!estimate.token_bound_guaranteed);
+    assert_eq!(estimate.max_money_nano_usd, None);
     if let PricingDto::Tokens {
         all_charged_components_known,
         ..

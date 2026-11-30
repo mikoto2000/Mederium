@@ -7,7 +7,7 @@ use crate::{
 };
 use mederium_domain::budget::{BudgetScope, BudgetUnit};
 pub(super) const FICTIONAL_SAMPLE: &str =
-    "架空の接続確認です。青い鳥が庭を歩いています。短い一文で答えてください。";
+    "架空の接続確認です。青い鳥が庭を歩いています。指定されたJSON形式で答えてください。";
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecoveryReservationView {
@@ -30,7 +30,7 @@ pub struct RecoveryQuoteView {
     pub max_output: u32,
     pub sample: String,
     pub expires_at_ms: i64,
-    pub additional_money: String,
+    pub additional_money: Option<String>,
     pub counted_input_tokens: Option<String>,
     pub reservations: Vec<RecoveryReservationView>,
 }
@@ -281,15 +281,11 @@ impl SqliteStore {
                 unit,
             });
         }
-        let additional_money = format_budget_amount(
-            BudgetUnit::MoneyNanoUsd,
-            prepared
-                .plan
-                .iter()
-                .find(|entry| entry.scope == BudgetScope::AppDaily)
-                .ok_or(Error::InvariantViolation)?
-                .amount,
-        );
+        let additional_money = prepared
+            .plan
+            .iter()
+            .find(|entry| entry.scope == BudgetScope::AppDaily)
+            .map(|entry| format_budget_amount(BudgetUnit::MoneyNanoUsd, entry.amount));
         let view = RecoveryQuoteView {
             review_id: uuid::Uuid::new_v4().to_string(),
             new_execution_id: prepared.snapshot.execution_id.clone(),

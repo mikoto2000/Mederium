@@ -257,10 +257,25 @@ impl SqliteStore {
         world: &str,
         agent: Option<&str>,
     ) -> Result<Vec<AccountSnapshot>, Error> {
+        let policy = Self::money_policy_in(tx, world).await?;
+        if policy.mode == "Unconfigured" {
+            return Err(Error::GateClosed);
+        }
         let ids:Vec<String>=sqlx::query_scalar("SELECT account_id FROM budget_account_definitions WHERE active=1 AND ((scope='activity' AND owner_kind=? AND COALESCE(agent_id,world_id)=?) OR (scope IN ('app_daily','app_monthly') AND owner_kind='app') OR (scope IN ('world_daily','world_monthly') AND owner_kind='world' AND world_id=?))")
             .bind(if agent.is_some(){"agent"}else{"connection_test"}).bind(agent.unwrap_or(world)).bind(world)
             .fetch_all(&mut **tx).await.map_err(storage)?;
-        if ids.len() != 5 {
+        let ids = if policy.mode == "Uncapped" {
+            let mut activity = Vec::new();
+            for id in ids {
+                if Self::account_snapshot_in(tx, &id).await?.scope == BudgetScope::Activity {
+                    activity.push(id);
+                }
+            }
+            activity
+        } else {
+            ids
+        };
+        if ids.len() != if policy.mode == "Uncapped" { 1 } else { 5 } {
             return Err(Error::GateClosed);
         }
         let mut scopes = Vec::with_capacity(5);
@@ -326,6 +341,12 @@ impl SqliteStore {
                 BudgetScope::Activity => activity_world = world,
                 BudgetScope::WorldDaily | BudgetScope::WorldMonthly => worlds.push(world),
                 BudgetScope::AppDaily | BudgetScope::AppMonthly => {}
+            }
+        }
+        if plan.len() == 1 {
+            let world = activity_world.as_deref().ok_or(Error::InvalidInput)?;
+            if Self::money_policy_in(tx, world).await?.mode != "Uncapped" {
+                return Err(Error::GateClosed);
             }
         }
         if activity_world.is_none() || worlds.iter().any(|w| *w != activity_world) {

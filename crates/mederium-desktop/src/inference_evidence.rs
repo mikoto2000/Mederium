@@ -56,7 +56,9 @@ impl SqliteStore {
             UsageEvidence::Complete(tokens) => Some(tokens),
             _ => None,
         };
-        let money = if response.unsupported_billing && pricing != Pricing::VerifiedNoCharge {
+        let money = if response.reported_fee_nano_usd.is_some() && transport_confirmed {
+            response.reported_fee_nano_usd
+        } else if response.unsupported_billing && pricing != Pricing::VerifiedNoCharge {
             None
         } else {
             pricing.settlement_money(transport_confirmed, tokens)?
@@ -128,7 +130,10 @@ impl SqliteStore {
             .bind(execution).fetch_all(&mut **tx).await.map_err(storage)?;
         let scopes: std::collections::BTreeSet<String> =
             accounts.iter().map(|r| r.get(2)).collect();
-        if accounts.len() != 5 || scopes.len() != 5 {
+        let uncapped:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM native_execution_bindings WHERE execution_id=? AND json_extract(snapshot_json,'$.money_policy.mode')='Uncapped')").bind(execution).fetch_one(&mut **tx).await.map_err(storage)?;
+        if (accounts.len() != 5 || scopes.len() != 5)
+            && !(uncapped && accounts.len() == 1 && scopes.contains("activity"))
+        {
             return Err(Error::GateClosed);
         }
         sqlx::query("INSERT INTO inference_evidence VALUES(?,?,?)")
@@ -153,6 +158,17 @@ impl SqliteStore {
                 .await
                 .map_err(storage)?;
         }
+        Self::record_fee_fact_in(
+            tx,
+            execution,
+            revision,
+            pricing,
+            money,
+            transport_confirmed,
+            response.unsupported_billing,
+            response.reported_fee_nano_usd.is_some(),
+        )
+        .await?;
         for account in accounts {
             let id: String = account.get(0);
             let unit: String = account.get(1);

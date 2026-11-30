@@ -200,7 +200,10 @@ async fn explicit_recovery_uses_new_id_and_additional_reservation_without_releas
         .await
         .unwrap();
     assert_ne!(quote.view().new_execution_id, original.execution_id);
-    assert_eq!(quote.view().additional_money, "0.000000003");
+    assert_eq!(
+        quote.view().additional_money.as_deref(),
+        Some("0.000000003")
+    );
     let approved = store
         .approve_connection_recovery(&uuid::Uuid::new_v4().to_string(), quote, 100)
         .await

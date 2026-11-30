@@ -218,8 +218,24 @@ impl SqliteStore {
                     now,
                 )
                 .await?;
-                let bound = money_bound(&loaded.contract)?;
-                per_step_money = Some(bound);
+                let world_for_policy: String =
+                    sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
+                        .bind(&job.agent_id)
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(storage)?;
+                let policy = Self::check_money_policy_in(
+                    &mut tx,
+                    &world_for_policy,
+                    &loaded.contract.profile().id,
+                )
+                .await?;
+                let bound = if policy.mode == "Protected" {
+                    Some(money_bound(&loaded.contract)?)
+                } else {
+                    None
+                };
+                per_step_money = bound;
                 view.recipient = Some(
                     sqlx::query_scalar(
                         "SELECT json_extract(data,'$.url') FROM connections WHERE id=?",
@@ -230,10 +246,10 @@ impl SqliteStore {
                     .map_err(storage)?,
                 );
                 view.model = Some(loaded.contract.profile().model_id.clone());
-                let total = bound
-                    .checked_mul(i64::from(max_steps))
-                    .ok_or(Error::Overflow)?;
-                view.worst_money_nano_usd = Some(total.to_string());
+                view.worst_money_nano_usd = bound
+                    .map(|v| v.checked_mul(i64::from(max_steps)).ok_or(Error::Overflow))
+                    .transpose()?
+                    .map(|v| v.to_string());
                 view.max_auxiliary_requests = if loaded.contract.requires_input_count() {
                     1024 + max_steps
                 } else {
@@ -256,10 +272,6 @@ impl SqliteStore {
                         view.activity_bound = (i64::from(loaded.contract.profile().context_limit)
                             * i64::from(max_steps))
                         .to_string();
-                    }
-                    BudgetUnit::MoneyNanoUsd => {
-                        view.activity_unit = "usdNano".into();
-                        view.activity_bound = total.to_string();
                     }
                     _ => return Err(Error::GateClosed),
                 }

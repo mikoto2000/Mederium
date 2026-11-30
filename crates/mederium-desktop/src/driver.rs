@@ -1886,7 +1886,7 @@ mod tests {
         assert!(joined
             .play_setup
             .iter()
-            .any(|item| item.code == "GlobalBudgetMissing"));
+            .any(|item| item.code == "MoneyPolicyMissing"));
         assert_eq!(joined.turn_number, 0);
         assert!(!joined.run_intent);
         let text = serde_json::to_string(&joined.play_setup).unwrap();

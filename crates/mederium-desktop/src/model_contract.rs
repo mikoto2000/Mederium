@@ -88,7 +88,7 @@ fn money(value: &str) -> Result<i64, Error> {
 impl PricingDto {
     fn validated(&self, billing: &str, now_ms: i64) -> Result<Pricing, Error> {
         match self {
-            Self::Unknown => Err(Error::GateClosed),
+            Self::Unknown => Ok(Pricing::Unknown),
             Self::VerifiedNoCharge { evidence } => {
                 evidence.validate(now_ms)?;
                 if billing != "VerifiedNoCharge" {
@@ -244,7 +244,7 @@ impl ValidatedModelContract {
             } else {
                 BillingClass::Paid
             },
-            max_money_nano_usd: self.pricing.reservation_bound(input, output, true)?,
+            max_money_nano_usd: optional_bound(self.pricing, input, output, true)?,
         })
     }
     /// Estimate the entire serialized request, not just the conversational
@@ -257,10 +257,11 @@ impl ValidatedModelContract {
         let input = self.input_with_output(serialized_request_bytes, max_output)?;
         let max_output = i64::from(max_output);
         let billing = match self.pricing {
+            Pricing::Unknown => BillingClass::Unknown,
             Pricing::VerifiedNoCharge => BillingClass::VerifiedNoCharge,
             _ => BillingClass::Paid,
         };
-        let max_money_nano_usd = self.pricing.reservation_bound(input, max_output, false)?;
+        let max_money_nano_usd = optional_bound(self.pricing, input, max_output, false)?;
         Ok(InferenceEstimate {
             input_tokens: input,
             max_output_tokens: max_output,
@@ -322,4 +323,16 @@ fn dated_snapshot(model: &str) -> bool {
         && model
             .get(date_start..)
             .is_some_and(|date| date.parse::<jiff::civil::Date>().is_ok())
+}
+
+fn optional_bound(
+    pricing: Pricing,
+    input: i64,
+    output: i64,
+    guaranteed: bool,
+) -> Result<Option<mederium_domain::budget::MoneyBound>, Error> {
+    match pricing.reservation_bound(input, output, guaranteed) {
+        Err(Error::GateClosed) => Ok(None),
+        other => other,
+    }
 }

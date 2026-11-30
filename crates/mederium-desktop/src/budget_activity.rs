@@ -171,6 +171,9 @@ impl ActivityBudgetDto {
     }
     fn normalize_fields(mut self) -> Result<Self, Error> {
         BudgetAccountId::parse(&self.account_id)?;
+        if !matches!(self.unit.as_str(), "requests" | "tokens") {
+            return Err(Error::InvalidInput);
+        }
         let unit = unit_value(&self.unit).map_err(|_| Error::InvalidInput)?;
         refill_value(&self.refill).map_err(|_| Error::InvalidInput)?;
         if self.revision < 0 || self.timezone.len() > 128 {
@@ -300,6 +303,9 @@ impl SqliteStore {
         utc_ms: Option<i64>,
         owner: BudgetOwnerKind,
     ) -> Result<(), Error> {
+        if !matches!(value.unit.as_str(), "requests" | "tokens") {
+            return Err(Error::InvalidInput);
+        }
         if Self::budget_timezone_in(tx)
             .await?
             .is_some_and(|z| z.timezone != value.timezone)
@@ -323,6 +329,7 @@ impl SqliteStore {
             .await
             .map_err(storage)?
             .ok_or(Error::InvalidInput)?;
+        Self::bootstrap_budget_timezone_in(tx, &world, &value.timezone).await?;
         let unit = unit_value(&value.unit).map_err(|_| Error::InvalidInput)?;
         let refill = refill_value(&value.refill).map_err(|_| Error::InvalidInput)?;
         let spec = BudgetAccountSpec {
