@@ -2,6 +2,11 @@
 //! never a token metric. Runtime adapters supply model-specific measurements.
 use crate::Error;
 
+/// Advisory source-size target only; never a generation, context or fee bound.
+pub fn summary_target_tokens(source_tokens: u64) -> u64 {
+    source_tokens.div_ceil(2).max(1)
+}
+
 pub fn compression_turn_count(
     experienced: u64,
     maximum: u32,
@@ -97,8 +102,13 @@ impl JobLimits {
     pub fn started_steps(&self) -> u16 {
         self.started_steps
     }
-    pub fn accept_progress(&self, before_tokens: u64, after_tokens: u64) -> Result<(), Error> {
-        if after_tokens >= before_tokens {
+    /// Completion is not conditional on a compression ratio. Generation still
+    /// has a finite output bound, and callers validate provenance and context.
+    pub fn accept_summary(&self, output_tokens: u64, maximum_output: u32) -> Result<(), Error> {
+        if maximum_output == 0 {
+            return Err(Error::InvalidInput);
+        }
+        if output_tokens > u64::from(maximum_output) {
             return Err(Error::GateClosed);
         }
         Ok(())

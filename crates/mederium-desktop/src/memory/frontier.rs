@@ -296,7 +296,7 @@ impl SqliteStore {
         if count == 0
             || revision != frontier.revision
             || output_limit == 0
-            || output_limit > job.options().target_tokens
+            || output_limit > job.options().output_limit
         {
             return Err(Error::Conflict);
         }

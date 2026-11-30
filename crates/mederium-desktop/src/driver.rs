@@ -1039,7 +1039,7 @@ impl Driver {
         Ok(DriverSnapshot {
             play_setup,
             play_blocker,
-            memory_notices: crate::memory::player::notices(&memory_statuses),
+            memory_notices: state.store.player_memory_notices(&memory_statuses).await?,
             memory_statuses,
             pause_reason: state.pause_reason,
             accounting_executions: state.store.accounting_executions().await?,

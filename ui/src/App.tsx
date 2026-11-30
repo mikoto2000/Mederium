@@ -299,6 +299,7 @@ function AppContent({
               )}
               {(tab === "予算" || tab === "観察") && (
                 <MemoryPanel
+                  onNavigate={setTab}
                   agents={catalog?.agents ?? []}
                   records={snapshot.memoryNotices ?? []}
                   busy={busy}
@@ -701,8 +702,8 @@ function AppContent({
                             id={profile.id}
                           >
                             <ActionDialog
-                              title={`${profile.modelId}の設定`}
-                              buttonLabel="モデル設定を変更"
+                              title={`${profile.modelId}の情報入力`}
+                              buttonLabel="モデル情報を確認・変更"
                               busy={busy}
                             >
                               <ProfileEditor
@@ -790,7 +791,11 @@ function AppContent({
                     ))}
                   </div>
                   {!!catalog?.connections.length && (
-                    <ActionDialog title="モデルを登録" busy={busy}>
+                    <ActionDialog
+                      title="モデルの情報入力"
+                      buttonLabel="モデルを登録"
+                      busy={busy}
+                    >
                       <ProfileEditor
                         key={catalog.profiles.length}
                         connections={catalog.connections}

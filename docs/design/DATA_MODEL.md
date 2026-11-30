@@ -157,3 +157,10 @@ DEV traceは別ファイルで、通常DB schemaへdebug専用cacheを増やさ�
 migration0036はmoney_policies、uncapped_consents、idempotent receipts、fee_facts、money_policy_catchups、connection_method_evidenceを追加。既存global設定はProtected、過去料金は既存凍結証跡から移し新単価で再算出しない。旧口座/定義/記憶を変更しない。fee amountはnullable nanoUSD整数、根拠は固定分類、履歴はexecution/revision単位。catchupは原実行へ金銭制約を追加し既存settle/debt処理を使う。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## R23の努力目標と通知
+
+新規schemaは追加しない。新しい工程では既存memory_steps.input_tokensへ生成前の対象量を凍結し、50%目標をimmutable要求本文へ含める。Prepared/送信済み要求は当初の目標を保持し、旧NULL記録へ目標を推測追記しない。結果採用時の元/後の計測・hash・key・coverage・head CASは維持する。
+
+正常版のMemoryNoticeへ固定reasonのみ投影する。現在job/generationのattemptに対応するresultFailure/HTTP分類だけを読む。旧記録のInvalidと出力量だけからTruncatedを作らない。新規DB/ログ/IPCへ本文や鍵を追加しない。

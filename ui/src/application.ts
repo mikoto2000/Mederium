@@ -311,6 +311,7 @@ export type SimulationSnapshot = {
   }[];
 };
 export type MemoryNotice = {
+  reason?: string;
   agentId: string;
   jobId: string | null;
   kind: string;

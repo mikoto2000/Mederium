@@ -121,3 +121,10 @@ P3はmain f3c28b3へマージ済み。P4の[PR #12](https://github.com/mikoto200
 IMP-028/R22/ADR0015をP4後の独立改善として実装する。既存gateway/会計/DEVを再利用。default LLM/新住人template/全tutorialは従来4.5B/P5計画を維持し、方式をRequests/Tokens・費用確認→試験→方式提案へ改訂する。ZIP/JSONL/全47画面を完了扱いにしない。専用worktree、小さいRed/Green、PR/レビュー/ローカルCI/通常merge/回帰/清掃を実施する。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## 2026-11-30の採用追加
+
+IMP-036 / R23 / AC55は、記憶整理の50%努力目標・生成枠分離・原因案内とモデル情報の説明を今回の専用worktreeで実装/CI検証する。元記憶・Unknown・有限予約・明示再開を維持する。
+
+IMP-037は後続Phase 4.5/5の検証基盤としてPlaywright採用/未着手。今回導入しない。画面E2Eの対象導線、native連携の検証範囲、再現可能な架空データ、CI artifactとtraceの秘密除去を決め、独立した実装依頼後に進める。

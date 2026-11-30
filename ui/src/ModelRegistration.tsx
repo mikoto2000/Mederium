@@ -161,12 +161,13 @@ export function ModelRegistration({
         save(next);
       }}
     >
-      <h2>{value ? `${value.modelId} の設定` : "モデルを登録"}</h2>
+      <h2>{value ? `${value.modelId}の情報入力` : "モデルの情報入力"}</h2>
       <fieldset disabled={busy || loading}>
         <label className="field">
           接続先
           <select
             name="connection"
+            aria-describedby={`${helpId}-hint-connection`}
             value={connectionId}
             disabled={!!value || connections.length === 0}
             onChange={(event) => {
@@ -192,6 +193,9 @@ export function ModelRegistration({
             ))}
           </select>
         </label>
+        <p id={`${helpId}-hint-connection`} className="hint">
+          このモデルへの要求を送る接続先です。登録済みのサービスや自己管理サーバーを選びます。編集時は接続先を変更できません。
+        </p>
         {fieldError("connection")}
         <button
           type="button"
@@ -209,6 +213,7 @@ export function ModelRegistration({
           <label className="field">
             モデルIDを選ぶ
             <select
+              aria-describedby={`${helpId}-hint-model-list`}
               value={manual ? "manual" : model ? `model:${model}` : ""}
               onChange={(event) => {
                 if (event.currentTarget.value === "manual") {
@@ -238,6 +243,11 @@ export function ModelRegistration({
             </select>
           </label>
         )}
+        {models.length > 0 && (
+          <p id={`${helpId}-hint-model-list`} className="hint">
+            接続先が返したモデルIDを選びます。上限の情報も返された場合は入力へ反映します。能力情報がない場合は初期値になるため、仕様を確認してください。
+          </p>
+        )}
         {manual && (
           <label className="field">
             モデルID（必須・200バイト以内）
@@ -245,11 +255,16 @@ export function ModelRegistration({
               name="model"
               value={model}
               onChange={(event) => setModel(event.currentTarget.value)}
-              aria-describedby={`${helpId}-model`}
+              aria-describedby={`${helpId}-hint-model ${helpId}-model`}
               maxLength={200}
               aria-invalid={problem?.field === "model"}
             />
           </label>
+        )}
+        {manual && (
+          <p id={`${helpId}-hint-model`} className="hint">
+            接続先がモデルを識別する正式なIDです。表示用の愛称ではなく、提供元やサーバーで指定された文字列を入力します。
+          </p>
         )}
         {fieldError("model")}
         <div className="model-limits">
@@ -265,9 +280,13 @@ export function ModelRegistration({
                 value={context}
                 onChange={(event) => setContext(event.currentTarget.value)}
                 aria-invalid={problem?.field === "context"}
-                aria-describedby={`${helpId}-context`}
+                aria-describedby={`${helpId}-hint-context ${helpId}-context`}
               />
             </label>
+            <p id={`${helpId}-hint-context`} className="hint">
+              接続先で実際に利用できる、入力と出力を合わせた量の上限です。会話履歴・人格・要約の指示なども含みます。接続先の仕様値を入力してください。初期値512,000
+              tokenは対応能力の保証ではありません。
+            </p>
             {fieldError("context")}
           </div>
           <div>
@@ -284,9 +303,12 @@ export function ModelRegistration({
                 value={output}
                 onChange={(event) => setOutput(event.currentTarget.value)}
                 aria-invalid={problem?.field === "output"}
-                aria-describedby={`${helpId} ${helpId}-output`}
+                aria-describedby={`${helpId}-hint-output ${helpId}-output`}
               />
             </label>
+            <p id={`${helpId}-hint-output`} className="hint">
+              Mederiumが1回の生成で許す出力量の上限です。接続先が対応する最大出力以下にしてください。この値を変えてもモデルの能力は変わりません。記憶整理では工程ごとにさらに小さな枠になる場合があり、この枠内で要約を完成できる保証はありません。
+            </p>
             <button
               type="button"
               onClick={() => {
@@ -325,6 +347,7 @@ export function ModelRegistration({
           課金特性
           <select
             name="billing"
+            aria-describedby={`${helpId}-hint-billing`}
             defaultValue={value?.billingClass ?? "Unknown"}
           >
             <option value="Unknown">料金不明</option>
@@ -332,18 +355,24 @@ export function ModelRegistration({
             <option value="VerifiedNoCharge">自己管理・無課金を確認済み</option>
           </select>
         </label>
+        <p id={`${helpId}-hint-billing`} className="hint">
+          この接続先での料金の確認状況です。「料金不明」は無課金という意味ではありません。金額による利用上限は、予算画面で別に選択します。
+        </p>
         <label className="field">
           メモ・参照元（任意・1,000バイト以内）
           <textarea
             name="source"
             rows={2}
             defaultValue={value?.source ?? ""}
-            aria-describedby={`${helpId}-source`}
+            aria-describedby={`${helpId}-hint-source ${helpId}-source`}
             maxLength={1000}
           />
         </label>
         <p className="hint">
           登録後に料金・能力と予算を設定してください。モデル登録だけでは会話を開始しません。
+        </p>
+        <p id={`${helpId}-hint-source`} className="hint">
+          モデルの仕様書のURLや、確認した内容を残す任意のメモです。空欄でも登録できます。
         </p>
         {fieldError("source")}
         <button className="primary" disabled={!connectionId || busy || loading}>

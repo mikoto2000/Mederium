@@ -77,3 +77,8 @@
 ## 活動・金銭分離の改訂
 
 [依頼正本](development/BUDGET_SEPARATION_TASK.md)、[ADR0015](adr/0015-activity-and-money-separation.md)、[影響・実装テスト](development/BUDGET_SEPARATION_IMPACT.md)。R22/AC48–54/IMP-028。旧金額活動・金額上限必須の部分を置換し、履歴資料は保持する。ZIP/defaults/tutorial/trace全体の未実装は計画と区別する。
+
+
+## R23の改訂
+
+[記憶整理とモデル情報の決定事項](development/MEMORY_GUIDANCE_TASK.md)、[ADR0016](adr/0016-summary-targets-and-generation-limits.md)、[検証](verification/memory-guidance/RUN_RESULTS.md)。IMP-036は今回実装、IMP-037のPlaywrightは後続採用・未着手。

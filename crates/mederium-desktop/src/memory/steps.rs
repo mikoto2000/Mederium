@@ -91,7 +91,7 @@ pub(super) async fn step_in(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
 ) -> Result<MemoryStep, Error> {
-    let row=sqlx::query("SELECT job_id,generation,depth,status,ranges_json,output_source_id,input_hash,output_limit,job_generation,ordinal FROM memory_steps WHERE id=?")
+    let row=sqlx::query("SELECT job_id,generation,depth,status,ranges_json,output_source_id,input_hash,output_limit,job_generation,ordinal,input_tokens FROM memory_steps WHERE id=?")
         .bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
     let job_id: String = row.get(0);
     let ranges: Vec<MemoryRange> =
@@ -118,6 +118,11 @@ pub(super) async fn step_in(
         input,
         output_source: row.get(5),
         output_limit,
+        source_tokens: row
+            .get::<Option<i64>, _>(10)
+            .map(u64::try_from)
+            .transpose()
+            .map_err(|_| Error::Storage)?,
     })
 }
 fn key(job: &MemoryJob) -> String {
@@ -559,12 +564,11 @@ impl SqliteStore {
             || after.key != job.measurement_key()
             || before.content_hash != hash(&step.input)
             || after.content_hash != hash(text)
-            || after.tokens > u64::from(step.output_limit)
         {
             return Err(Error::InvalidInput);
         }
         JobLimits::new(job.options().max_depth, job.options().max_steps)?
-            .accept_progress(before.tokens, after.tokens)?;
+            .accept_summary(after.tokens, step.output_limit)?;
         candidates::validate_execution(&mut tx, &job, &lease.execution_id).await?;
         let ordinal: i64 = sqlx::query_scalar(
             "SELECT COALESCE(max(ordinal),-1)+1 FROM memory_sources WHERE job_id=?",
@@ -587,5 +591,42 @@ impl SqliteStore {
         .await
         .map_err(storage)?;
         tx.commit().await.map_err(storage)
+    }
+}
+
+impl SqliteStore {
+    /// Freeze the advisory goal before a new attempt. Prepared/replayed
+    /// executions retain their original immutable request and existing goal.
+    pub(crate) async fn freeze_memory_goal(
+        &self,
+        id: &str,
+        before: &MemoryMeasured,
+    ) -> Result<Option<u64>, Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let step = step_in(&mut tx, id).await?;
+        let job = snapshot::job_in(&mut tx, &step.job_id).await?;
+        context_current(&mut tx, &job).await?;
+        if step.status != "Planned" {
+            return Ok(step.source_tokens);
+        }
+        if before.key != job.measurement_key() || before.content_hash != hash(&step.input) {
+            return Err(Error::InvalidInput);
+        }
+        if let Some(value) = step.source_tokens {
+            if value != before.tokens {
+                return Err(Error::Conflict);
+            }
+        } else {
+            let count=sqlx::query("UPDATE memory_steps SET input_tokens=? WHERE id=? AND status='Planned' AND input_tokens IS NULL").bind(i64::try_from(before.tokens).map_err(|_|Error::Overflow)?).bind(id).execute(&mut *tx).await.map_err(storage)?.rows_affected();
+            if count != 1 {
+                return Err(Error::Conflict);
+            }
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(Some(before.tokens))
     }
 }

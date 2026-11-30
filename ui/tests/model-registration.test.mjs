@@ -103,3 +103,37 @@ test("existing configured output is retained until the user explicitly applies t
   assert.match(html, /name="context"[^>]*value="4294967295"/);
   assert.match(html, /推奨値/);
 });
+
+test("model information names the purpose and describes every editable field", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ModelRegistration, {
+      value: {
+        id: "p",
+        connectionId: "c",
+        modelId: "garden-model",
+        contextLimit: 512000,
+        maxOutput: 256000,
+        billingClass: "Unknown",
+        source: "",
+        revision: 1,
+      },
+      connections: [{ id: "c", name: "fixture" }],
+      busy: false,
+      listModels: async () => [],
+      save: () => {},
+    }),
+  );
+  assert.match(html, /garden-modelの情報入力/);
+  for (const tag of html.matchAll(
+    /<(?:input|select|textarea)\b[^>]*name="[^"]+"[^>]*>/g,
+  )) {
+    const described = tag[0].match(/aria-describedby="([^"]+)"/);
+    assert.ok(described, tag[0]);
+    const hint = described[1].split(" ").find((x) => x.includes("-hint-"));
+    assert.ok(hint, tag[0]);
+    assert.ok(html.includes(`id="${hint}"`), hint);
+  }
+  assert.match(html, /接続先で実際に利用できる/);
+  assert.match(html, /1回の生成で許す出力量/);
+  assert.match(html, /要約を完成できる保証/);
+});
