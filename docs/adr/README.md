@@ -21,3 +21,5 @@
 
 - [0013 観察/DEV分離](0013-observer-and-developer-builds.md): Acceptedは依頼の確定方針のみ。
 - [0014 defaults/能力観測](0014-defaults-and-capability-evidence.md): Proposed、具体方式は採否待ち。
+
+- [0016 要約目標と生成枠](0016-summary-targets-and-generation-limits.md): R23/AC55、50%努力目標と原因案内。

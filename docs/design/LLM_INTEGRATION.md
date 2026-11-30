@@ -116,3 +116,10 @@ usageは非負整数/上限/合計整合/内数を検査。input/output/total/ca
 API調査（2026-11-29、静的公式資料のみ）: [OpenRouter API reference](https://openrouter.ai/docs/api_reference/overview)はusage.costとgeneration IDによる事後統計照会を記載する。Adapter取得候補だが直接費用も事前上限の代替ではない。[OpenAI Chat reference](https://developers.openai.com/api/reference/resources/chat)のusageはtoken統計であり、通常応答からの費用確定を前提にしない。適切な単価/課金項目のrevisionとusageで計算する候補。組織全体の集計を個別実行へ割当てない。両providerとも本依頼で実接続/有料呼出しなし。
 
 provider報告costの通貨/creditsの意味・課金項目が検証済み契約と対応する場合だけ正規化する。不明単位をUSDと推定変換しない。JSON数値は字句/正確な小数として検証し、JSの浮動小数点を会計へ入れない。
+
+
+## 記憶整理の目標とモデル情報（R23 / ADR0016）
+
+モデル情報入力のコンテキスト上限は接続先で利用可能な入力＋出力の枠、最大出力はMederiumが要求に指定する1回の生成上限として扱う。接続先がモデル一覧で返す能力値を補完に使うが、初期値や手入力値を能力実証としない。両者の型・保存値は今回分割せず、意味を画面へ明記する。
+
+要約は整理対象の推定量の50%を努力目標として要求本文へ伝える。生成枠はモデル設定の最大出力と完全な要求の文脈適合性から決め、目標や「推定量−1」をhard capに使わない。推定量は元データの内容を持つ各工程の計測値であり、予算証拠ではない。接続先の出力制限遵守や要約完成を保証する値でもない。予算・送信意図・usage精算・同一ID再送禁止を維持する。

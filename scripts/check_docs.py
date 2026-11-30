@@ -187,9 +187,12 @@ check((ROOT / "docs/adr/0015-activity-and-money-separation.md").is_file(), "miss
 review = read("docs/ui/PLAYER_UI_REVIEW.md")
 check("5つの判断" in review and "DEV-memory" in review and "未実装" in review, "missing player UI review scope")
 
+check("## R23 " in requirements, "missing advisory memory requirement")
+check("## AC55 " in acceptance, "missing advisory memory acceptance")
+check((ROOT / "docs/adr/0016-summary-targets-and-generation-limits.md").is_file(), "missing summary limits ADR")
 if ERRORS:
     print("FAIL\n" + "\n".join(ERRORS))
     sys.exit(1)
 print(f"PASS: {len(files)} Markdown files; existing + revised requirement/acceptance contracts; "
       "25 normal + 2 DEV states/26 historical PNGs; Q01-Q52; 12 probe plans/results; 6 future investigations; "
-      "23 review findings; C16-C47; R14-R22/AC39-AC54; player UI review; links/tables/fences/copy/product boundaries.")
+      "23 review findings; C16-C47; R14-R23/AC39-AC55; player UI review; links/tables/fences/copy/product boundaries.")

@@ -124,3 +124,8 @@ R08/R16/NFR02・AC46: `ui/tests/budget-editor-save.test.mjs`で同一revisionの
 | R07/R15/R22 | AC54 | 独立memory-inspector、normal非公開 | read-only、normal/DEV build boundaries |
 
 実施結果は[影響分析](../development/BUDGET_SEPARATION_IMPACT.md)と検証記録へ。実APIの成功や全OS合格を推測しない。
+
+
+## R23 / AC55 / IMP-036
+
+Domainの半量目標・有限上限はmemory_rules、出力枠分離/非短縮要約/原記憶保全はmemory_storage、通知の閉じた分類・世代分離はmemory::player::tests、文言/説明の関連付けはUI memory/model-registration、実React/CSSの導線はtest:memory-uiで検証する。[検証記録](../verification/memory-guidance/RUN_RESULTS.md)。PlaywrightはIMP-037の後続採用・未着手であり今回の実績ではない。

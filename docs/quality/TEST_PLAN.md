@@ -137,3 +137,10 @@ Phase0はverification/phase-0の隔離テストでRed→Greenを確認し、製�
 AC48–54。pure domain予約行列、native方針/CAS/凍結送信/独立精算、料金不明/既知混在と遅延訂正、schema35 legacyMoney/Unknown/保護維持、probe形式/usage/安全上界、通常/DEV UI/境界をfixtureで検証する。実API・全OSは別の未検証事項。GUIは架空データで標準/低い/狭いviewportを確認し、clean HEAD全ローカルCIと対象SHAを記録する。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## R23と将来のPlaywright
+
+今回のCIへtest:memory-uiの架空データ試験を追加する。実アプリのデータ・APIキー・実LLMは使わない。Computer Use/手動実機画面テストは依頼者指定により省略し、不可欠になった場合のみ理由を提示して許可を得る。
+
+IMP-037は後続フェーズでPlaywrightを採用する。実AppのApplicationServiceを差し替える画面E2Eと、Tauri/Rust/保存まで通すnative E2Eを区別する。Windows WebView2のCDP方式、Tauri公式WebDriverとの責任分担、専用保存先・機密非記録・CIでのbrowser準備を設計してから着手する。現行のRust境界/精算/記憶保護試験を画面E2Eだけで置換しない。
