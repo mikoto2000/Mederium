@@ -140,3 +140,16 @@ Domainの半量目標・有限上限はmemory_rules、出力枠分離/非短縮�
 | R26 | AC58 | avatarの容量/形式/metadata除去/CAS/再起動、UI avatar、test:layoutのPNG/JPEG変換・発話左・追尾 |
 
 [実行記録](../verification/observer-polish/RUN_RESULTS.md)。Computer Use/実LLMなし、実モデルの発話率は未評価。
+
+
+## AOD候補の対応（製品未採用）
+
+| 候補 | 親IMP | テスト案 | 状態 |
+|---|---|---|---|
+| AOD-R01 | IMP-031 | AOD-C01〜03 | 設計案のみ、現行抽選/予約は不変 |
+| AOD-R02/03 | IMP-032 | AOD-C04〜14/18 | 新契約/保存/投影は未実装 |
+| AOD-R04 | IMP-029 | AOD-C15 | Theme/Scene分離は未実装 |
+| AOD-R05 | IMP-006/007 | AOD-C17 | Memory Inspector以外の不足を整理、writer未実装 |
+| AOD-R06 | IMP-032/033 | AOD-C16 | 静的モックのみ、コンパクト版未採用 |
+
+正常沈黙の入力除外は保留（IMP-030）。R24〜26/AC56〜58の既実装/検証結果と、新候補の未実装を区別する。[設計レビュー](AMBIENT_OBSERVATION_REVIEW.md)。

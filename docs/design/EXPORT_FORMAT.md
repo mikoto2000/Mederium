@@ -78,3 +78,8 @@ R22/ADR0015。fullはmoney policy、条件revision付き確認、fee facts（sou
 ## R26 アイコンの可搬性（計画）
 
 将来のdefinitions/full ZIPは住人のoptionalアイコンを安全なPNG資産として扱い、画像バイト上限・画素上限・相対パス・重複/ZIP爆弾検査を必要とする。元ファイルのパス/ファイル名/EXIFや外部URLは含めない。現在はAgentDtoのローカル保存のみを実装し、ZIP import/exportはP5未実装のまま。今回の画像登録をZIP往復の実績に数えない。
+
+
+## AODの行動状態の入出力案（P5未実装）
+
+公開行動を採用した場合のfullは確定状態と公開履歴/参照を保持してPaused・last observedで復元する案。definitionsは一時的な現在値を含めず初期unknownを推奨する。旧archiveで行動がなければ捏造しない。異なる場所/在席/旧revision/会計や記憶の非巻戻しを検証する必要がある。秘密/内部推論/資格情報は従来どおり除外。[設計](AMBIENT_OBSERVATION_DESIGN.md)。設計資料を追加しただけでZIPの製品往復成功とはしない。

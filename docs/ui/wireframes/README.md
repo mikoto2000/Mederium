@@ -48,3 +48,8 @@
 ## R22/IMP-028による更新
 
 2026-11-30: 活動Money選択を除き、Requests/Tokensに改訂。M06は上限なしの明示確認と方式結果、M07は任意金額上限/不明料金件数、I02は費用方針→承認付き試験→方式推奨へ更新。旧screenshots-v06と提供PNGは履歴として保持し、今回製品/架空fixtureの画像は別版へ保存する。defaults/tutorial全体は引き続き計画であり製品実装済みではない。
+
+
+## 2026-12-01 AODの静的表示案
+
+[公開行動のモック](ambient-observation.html)、[資料PNG](screenshots-ambient/O01-public-activities.png)。通常・沈黙・停止/再起動後とTheme/Scene dialogの内容例。すべて架空の確定サンプルで、操作/推論/保存はなく製品未実装。通常内面は表示しない。参照原本の色/円形/封筒を維持し、後続のヘッダ削除・元気・住人画像を優先する。既存25+2状態の過去検証件数へ混ぜない。[設計](../../design/AMBIENT_OBSERVATION_DESIGN.md)。

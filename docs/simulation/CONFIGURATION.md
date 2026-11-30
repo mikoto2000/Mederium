@@ -54,3 +54,8 @@ LLM defaultは動的解決し、実turn開始でeffective profile/parameter/pric
 活動方式はRequests/Tokensのみ。新規推奨Requests、容量100/手動は設定の初期値で、既存住人への再付与ではない。接続確認は別の有限回数枠。アプリdefault LLM/新住人budget templateは計画を維持し、LLM継承先を変更すると互換性を再検証、非互換を通知し方式・元気・履歴を自動変換しない。新default容量変更を既存へ適用しない。金額保護は独立方針で未設定と上限なしを区別する。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## AOD候補の設定原則
+
+公開行動の64文字/256bytes・Keep/Set・初期unknown等は[設計値の候補](../design/AMBIENT_OBSERVATION_DESIGN.md)で、採用済み既定値や通常版の新しい設定項目ではない。利用者に行動更新間隔/発話確率/内部分類値を設定させない。沈黙入力除外の切替も今回作らない。元気/活動/任意金額保護/ターン間隔/記憶の現行設定は維持する。

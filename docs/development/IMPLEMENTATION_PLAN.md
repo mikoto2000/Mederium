@@ -128,3 +128,8 @@ IMP-028/R22/ADR0015をP4後の独立改善として実装する。既存gateway/
 IMP-036 / R23 / AC55は、記憶整理の50%努力目標・生成枠分離・原因案内とモデル情報の説明を今回の専用worktreeで実装/CI検証する。元記憶・Unknown・有限予約・明示再開を維持する。
 
 IMP-037は後続Phase 4.5/5の検証基盤としてPlaywright採用/未着手。今回導入しない。画面E2Eの対象導線、native連携の検証範囲、再現可能な架空データ、CI artifactとtraceの秘密除去を決め、独立した実装依頼後に進める。
+
+
+## AODの後続候補（2026-12-01、未着手）
+
+[設計依頼](AMBIENT_OBSERVATION_TASK.md)に対し、[設計](../design/AMBIENT_OBSERVATION_DESIGN.md)と[候補PR分割/テスト](AMBIENT_OBSERVATION_PLAN.md)を追加。観測不足の整理→固定baseline→個別の参加政策/公開行動/情景→必要時だけprompt比較とする。沈黙入力除外は最終手段として保留し、切替も実装しない。IMP-031/032/029の具体方式と製品着手は未決。既存Phaseの完了やIMP-033採用へ読み替えず、各採用後に専用worktree/小さいTDD/PR/正確なCI対象SHA/通常merge/回帰/清掃を行う。

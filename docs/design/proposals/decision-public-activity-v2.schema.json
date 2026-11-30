@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:mederium:proposal:decision-body-v2",
+  "$comment": "PROPOSAL ONLY. Not selected by the product. x-maxUtf8Bytes requires an explicit native check; JSON Schema maxLength alone does not validate bytes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["wantsToSpeak", "speakingDesire", "reason", "publicActivity"],
+  "properties": {
+    "wantsToSpeak": {
+      "type": "boolean"
+    },
+    "speakingDesire": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "x-maxUtf8Bytes": 2048
+    },
+    "publicActivity": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["Keep"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "text"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["Set"]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "x-maxUtf8Bytes": 256,
+              "pattern": "^[^\\r\\n]+$"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

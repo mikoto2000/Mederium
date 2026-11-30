@@ -115,3 +115,8 @@ BudgetModeResolverは純粋入力として課金特性・metadata/観測・安�
 domain plannerは保護時5口座/承認済み上限なし時1活動口座を扱う。native money_policyが方針とrevision付き同意を管理し、凍結snapshot/予約/送信意図/claimで検証する。adapterは通信・結果・usage/料金の抽出、共通会計はnative storage/domain。ReactはApplicationService、IPCはplatform adapterへ。新規依存/別gateway/網羅的model表なし。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## AOD候補の責務分離
+
+公開行動を採用した場合、Keep/Setと採否は純粋Domain/Engine、版付き応答のparseと計数/予約はnative adapter、atomic保存と経験参照はSQLite adapter、通常の確定値表示はservice→platform adapter経由のUIとする。汎用行動scheduler/STATE plugin/GM/追加行動LLMは導入しない。既存の技術activityを再利用して通常版へ漏らさず、private Decisionの理由と公開更新型を分ける。具体案と未決は[設計](AMBIENT_OBSERVATION_DESIGN.md)、変更順は[計画](../development/AMBIENT_OBSERVATION_PLAN.md)。今回は製品コード未変更。

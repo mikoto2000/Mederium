@@ -63,3 +63,8 @@ IMP-034、R05/R06/R08/R09/R15。`inference_evidence.evidence_json` に任意の 
 MemoryProviderFailedを一律の接続失敗だけにせず、固定resultFailureから出力途中終了・本文なし・拒否・形式不適合等を通常向け固定文言へ投影する。認証/利用制限/提供元エラーは保存HTTP分類から案内する。旧記録や未知分類は原因不明として明示し、任意provider文字列を返さない。世代・jobをまたぐ別実行の理由は混ぜない。
 
 目標サイズ未達だけではMemoryNoProgressを新規発生させない。出力枠/hash/計測根拠等の採用検証失敗はMemorySummaryValidationFailedと区別する。旧MemoryNoProgressは互換読取を維持する。処理回数・予算不足・中断・設定不足にはそれぞれ次の操作を案内する。再試行・保留解除・予算付与を通知で自動実行しない。
+
+
+## AOD候補の失敗時処理
+
+正常な本人判断がない場合は旧公開行動を維持する案。モデル不正/通信失敗/費用不足/未参加/中断/保存失敗から「読書を始めた」「疲れた」等を捏造しない。turn全体Failed/Interruptedは新行動を確定しない保守案で、正常に採用できた個人更新との境界は[設計](AMBIENT_OBSERVATION_DESIGN.md)とAOD-Q05に記録する。現在値の復元はlast observed、既存のUnknown/会計guard/明示再開を保護。DEV traceの欠損はGap/完全性falseとし、業務失敗や正常沈黙へ変換しない。

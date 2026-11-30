@@ -30,3 +30,8 @@ DEV専用entry→O03(Turns)↔O04(Agents/Memory)、LLM/World tabs。通常entry�
 接続/モデル登録→利用料金の上限または明示上限なし確認→送信先/短い固定本文/有限回数・出力を確認→接続テスト→利用可能方式の確認→住人の活動予算→観察の明示開始。未設定・同意失効はAPI利用料金の設定へ、旧Moneyは本人活動予算へ、Tokens非互換はモデル/接続確認へ案内する。保存/試験で会話は始めない。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## AODの送信導線案
+
+O01→円形封筒→中央D01（Theme/Scene）→保存済み受け付け→次実turnの開始時公開、を候補とする。送信失敗は原稿を保ち、未受理を公開扱いにしない。Sceneは専用kindとして1回だけ記録し、Paused/Stoppedから送信しても自動で会話を再開しない。静的モックのボタンは操作例で製品の動作検証ではない。[設計](../design/AMBIENT_OBSERVATION_DESIGN.md)。
