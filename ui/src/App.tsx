@@ -1,3 +1,7 @@
+import {
+  modelContractMessages,
+  modelContractIssueCodes,
+} from "./modelContractMessages.js";
 import { AvatarPicker } from "./AgentAvatar.js";
 import {
   retainSetupFocus,
@@ -32,10 +36,11 @@ import type {
 
 type Tab = "箱庭の管理" | "観察" | "世界と場" | "住人" | "接続先" | "予算";
 const messages: Record<string, string> = {
+  ...modelContractMessages,
   Conflict: "ほかの変更と競合しました。最新の設定を読み込み直してください。",
   InvalidInput: "入力内容を確認してください。",
   GateClosed:
-    "設定・承認・確認期限を確認してください。未検証の経路は利用できません。",
+    "この操作を実行できる状態ではありません。会話を一時停止し、開始前の準備に表示される対象の設定を確認してください。",
   Storage: "保存できませんでした。保存先を確認してください。",
   BudgetInsufficient: "活動予算と全体上限、未確定の予約を確認してください。",
   AccountingReviewRequired: "利用記録の確認が終わるまで開始できません。",
@@ -710,6 +715,9 @@ function AppContent({
                             code={[
                               "ConnectionMissing",
                               "ModelInputCapacityUnavailable",
+                              "ModelVerificationRequired",
+                              "ModelBillingMismatch",
+                              "ModelFixedSnapshotRequired",
                             ]}
                             id={profile.id}
                           >
@@ -733,7 +741,10 @@ function AppContent({
                             </ActionDialog>
                           </SetupAnchor>
                           <SetupAnchor
-                            code="ModelConditionsMissing"
+                            code={[
+                              "ModelConditionsMissing",
+                              ...modelContractIssueCodes,
+                            ]}
                             id={profile.id}
                           >
                             <ModelContractForm

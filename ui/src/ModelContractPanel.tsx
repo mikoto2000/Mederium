@@ -15,12 +15,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
     </label>
   );
 }
-function localDate(ms: number) {
-  const date = new Date(ms);
-  if (!Number.isFinite(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-}
 export function ModelContractForm({
   profile,
   connectionRevision,
@@ -37,6 +31,24 @@ export function ModelContractForm({
   save: (value: ModelContractSetting) => void;
 }) {
   const sourceHelpId = useId();
+  const [capabilityEdited, setCapabilityEdited] = useState(false);
+  const [pricingEdited, setPricingEdited] = useState(false);
+  const needsCapabilities =
+    !setting || setting.review?.capabilitiesRequired || capabilityEdited;
+  const needsPricing =
+    !setting || setting.review?.pricingRequired || pricingEdited;
+  const changedLabels: Record<string, string> = {
+    url: "接続先URL",
+    authMode: "認証方式",
+    modelId: "モデルID",
+    contextLimit: "コンテキスト上限",
+    maxOutput: "最大出力",
+    billingClass: "課金特性",
+    InitialOrLegacyConfirmation: "初回確認または旧設定の比較情報",
+    ObservedTariffRejected: "実応答で検出した料金の想定外",
+    ObservedBoundRejected: "実応答で検出したトークン上限の想定外",
+  };
+
   const [adapter, setAdapter] = useState(
     setting?.spec.adapter ?? "CompatibleChatCompletions",
   );
@@ -59,10 +71,6 @@ export function ModelContractForm({
         : "Paid";
   const billingProblem =
     requiredBilling !== null && requiredBilling !== profile.billingClass;
-  const stale =
-    setting &&
-    (setting.profileRevision !== profile.revision ||
-      setting.connectionRevision !== connectionRevision);
   return (
     <ActionDialog
       title={`${profile.modelId}：料金・能力を設定`}
@@ -74,7 +82,7 @@ export function ModelContractForm({
       </p>
       {billingProblem && (
         <p className="error" role="alert">
-          モデル設定で「課金特性」を確認し、今回の料金区分と合わせて保存してください。
+          この画面を閉じ、対象モデルの「モデル情報を確認・変更」で「課金特性」を今回の料金区分と合わせて保存してください。
           {requiredBilling === "VerifiedNoCharge"
             ? "自己管理・無課金を確認済みを選びます。"
             : requiredBilling === "Paid"
@@ -82,12 +90,36 @@ export function ModelContractForm({
               : ""}
         </p>
       )}
-      {stale && (
+      {!!setting?.review?.reasons.length && (
         <p role="status">
-          接続先またはモデルが変更されています。能力と料金を確認し直してください。
+          確認が必要な変更：
+          {setting.review.reasons
+            .map((r) => changedLabels[r] ?? "設定")
+            .join("・")}
+          。必要な確認欄だけを下に表示しています。
         </p>
       )}
+      <p>
+        確認日時は保存時に自動記録します。日数の経過だけで利用を停止することはありません。
+      </p>
       <form
+        onChange={(event) => {
+          const name = event.target.getAttribute("name") ?? "";
+          if (["adapter", "outputParameter"].includes(name))
+            setCapabilityEdited(true);
+          if (
+            [
+              "pricing",
+              "moneyPerRequest",
+              "inputPerMillion",
+              "outputPerMillion",
+              "requestFee",
+              "cacheKind",
+              "cachePrice",
+            ].includes(name)
+          )
+            setPricingEdited(true);
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (billingProblem) return;
@@ -97,8 +129,6 @@ export function ModelContractForm({
             source:
               text("source") ||
               "利用者の接続形式・モデル設定（実応答は未確認）",
-            confirmedAtMs: Date.parse(text("confirmed")),
-            expiresAtMs: Date.parse(text("expires")),
           };
           let price: ContractPricing;
           switch (kind) {
@@ -133,7 +163,7 @@ export function ModelContractForm({
               };
               break;
             default:
-              return;
+              price = { kind: "Unknown" };
           }
           save({
             id: profile.id,
@@ -278,6 +308,7 @@ export function ModelContractForm({
               </Field>
               <Field label="キャッシュ料金">
                 <select
+                  name="cacheKind"
                   value={cacheKind}
                   onChange={(e) =>
                     setCacheKind(e.target.value as typeof cacheKind)
@@ -304,7 +335,15 @@ export function ModelContractForm({
                 </Field>
               )}
               <label>
-                <input type="checkbox" name="componentsKnown" required />
+                <input
+                  type="checkbox"
+                  name="componentsKnown"
+                  required
+                  defaultChecked={
+                    pricing?.kind === "Tokens" &&
+                    pricing.allChargedComponentsKnown
+                  }
+                />
                 内部推論などを含む全課金項目を確認した（料金は項目ごとに10億分の1
                 USD単位で切り上げて予約します）
               </label>
@@ -325,28 +364,6 @@ export function ModelContractForm({
             または、公式の料金表・モデル仕様のURL。確認した事実だけを記入してください。
             このメモの内容をアプリが自動検証するわけではありません。
           </p>
-          <Field label="確認日時（このPCの時刻）">
-            <input
-              type="datetime-local"
-              name="confirmed"
-              step="1"
-              required
-              defaultValue={localDate(
-                evidence?.confirmedAtMs ?? Date.parse(profile.confirmedAt),
-              )}
-            />
-          </Field>
-          <Field label="再確認期限（このPCの時刻）">
-            <input
-              type="datetime-local"
-              name="expires"
-              step="1"
-              required
-              defaultValue={localDate(
-                evidence?.expiresAtMs ?? Date.now() + 30 * 24 * 60 * 60 * 1000,
-              )}
-            />
-          </Field>
           {!exact && (
             <p>
               この接続方式では入力トークン数の上限保証が未確認のため、厳密なトークン予算と金額上限を保証する従量課金予約は利用できません。上限なし・回数方式では、確認できた利用量や料金を引き続き記録します。
@@ -358,10 +375,18 @@ export function ModelContractForm({
               開始後、判断・発話候補と同じ本文を公式入力計数APIへ送信し、有限の接続確認枠を消費することを承認する（生成の料金・活動予算は別）
             </label>
           )}
-          <label>
-            <input type="checkbox" name="confirmedFacts" required />
-            入力した接続形式とモデル設定を確認しました（実際の対応は接続テストで確認します）
-          </label>
+          {needsCapabilities && (
+            <label>
+              <input type="checkbox" name="confirmedCapabilities" required />
+              API形式・最大出力のパラメーターと、変更されたモデル・上限の対応を確認しました（実際の応答は接続テストで確認します）
+            </label>
+          )}
+          {needsPricing && (
+            <label>
+              <input type="checkbox" name="confirmedPricing" required />
+              料金の確認と、選んだ料金方式・課金特性を確認しました
+            </label>
+          )}
           <button
             type="submit"
             disabled={billingProblem || busy || !canConfigure}

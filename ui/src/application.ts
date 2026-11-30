@@ -55,8 +55,8 @@ export type Profile = {
 };
 export type ContractEvidence = {
   source: string;
-  confirmedAtMs: number;
-  expiresAtMs: number;
+  confirmedAtMs?: number;
+  expiresAtMs?: number;
 };
 export type ConnectionTestReview = {
   reviewId: string;
@@ -105,6 +105,11 @@ export type ContractPricing =
       evidence: ContractEvidence;
     };
 export type ModelContractSetting = {
+  review?: {
+    capabilitiesRequired: boolean;
+    pricingRequired: boolean;
+    reasons: string[];
+  } | null;
   id: string;
   profileRevision: number;
   connectionRevision: number;

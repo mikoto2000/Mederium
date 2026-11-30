@@ -1,6 +1,12 @@
+import {
+  modelContractMessages,
+  modelContractIssueCodes,
+  modelInformationIssueCodes,
+} from "./modelContractMessages.js";
 import type { PlaySetupIssue } from "./application.js";
 export type SetupTarget = PlaySetupIssue["target"];
 const messages: Record<string, string> = {
+  ...modelContractMessages,
   ClockReview: "予算の期間更新を確認してください。",
   AccountingReviewRequired: "未確定の利用を利用明細で確認してください。",
   MoneyProtectionUnavailable:
@@ -98,7 +104,12 @@ export function PlaySetupPanel({
                   ClockReview: "予算の期間を確認",
                   AccountingReviewRequired: "未確定の利用を確認",
                 } as Record<string, string>
-              )[issue.code] ?? actions[issue.target]}
+              )[issue.code] ??
+                (modelInformationIssueCodes.includes(issue.code)
+                  ? "モデル情報を確認・変更"
+                  : modelContractIssueCodes.includes(issue.code)
+                    ? "料金・能力を設定"
+                    : actions[issue.target])}
             </button>
           </li>
         ))}

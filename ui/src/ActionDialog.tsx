@@ -31,6 +31,7 @@ export function ActionDialog({
   const id = useId();
   const modal = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const feedbackAlert = useRef<HTMLParagraphElement>(null);
   const feedback = useContext(CommandFeedbackContext);
   const [openedAt, setOpenedAt] = useState(feedback.version);
   const locked = busy || feedback.busy;
@@ -43,6 +44,15 @@ export function ActionDialog({
     )
       modal.current.close();
   }, [feedback.version, feedback.notice, openedAt, locked]);
+  useEffect(() => {
+    if (
+      modal.current?.open &&
+      feedback.version > openedAt &&
+      feedback.error &&
+      !locked
+    )
+      feedbackAlert.current?.focus();
+  }, [feedback.version, feedback.error, openedAt, locked]);
   return (
     <>
       <button
@@ -83,7 +93,7 @@ export function ActionDialog({
           </button>
         </div>
         {feedback.version > openedAt && feedback.error && (
-          <p className="error" role="alert">
+          <p className="error" role="alert" ref={feedbackAlert} tabIndex={-1}>
             {feedback.error}
           </p>
         )}

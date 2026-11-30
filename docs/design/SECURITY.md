@@ -112,3 +112,8 @@ default変更/metadata取得/取込/サンプル選択を送信承認と誤認�
 未設定を同意としない。world+profile/connection/contract revisionをnativeで結びつけ、rendererが口座/費用/本文を注入できない従来gatewayを維持。切替でguard/Unknown/負債を消さない。料金parserは生JSON数値を固定小数点へ検証し、float/欠落0補完を禁止。無課金は証拠付き区分でありUnknownとは別。診断は固定allowlist・独立read-only、キー/生レスポンス/秘密参照を追加しない。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## R28: 確認時刻と変更項目別の再確認
+
+料金・能力の資料期限による失効は[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)で置換する。確認時刻をnativeで記録し、旧期限は互換読込だけ。変更factsに応じた能力/料金の確認と固定codeによる具体的修正案内を追加し、旧spec/receiptを保持する。予算時計/短い承認TTL/Unknown/会計ガードは変更しない。[検証](../verification/model-confirmation/RUN_RESULTS.md)。

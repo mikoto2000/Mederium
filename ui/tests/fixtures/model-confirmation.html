@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>モデル設定の確認</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <pre id="confirmation-result" hidden></pre>
+    <script type="module">
+      import React, { useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { ModelContractForm } from "/ui/src/ModelContractPanel.tsx";
+      import { CommandFeedbackContext } from "/ui/src/ActionDialog.tsx";
+      import { modelContractMessages } from "/ui/src/modelContractMessages.ts";
+      import "/ui/src/style.css";
+      const h = React.createElement,
+        scene =
+          new URLSearchParams(location.search).get("scene") ?? "capabilities";
+      const evidence = {
+        source: "自己管理サーバーの設定を確認",
+        confirmedAtMs: 0,
+      };
+      const profile = {
+        id: "fictional-model",
+        connectionId: "fictional-connection",
+        modelId: "架空の自己管理モデル",
+        revision: 2,
+        billingClass: "Paid",
+        source: "架空資料",
+        confirmedAt: "1970-01-01T00:00:00Z",
+      };
+      const setting = {
+        id: profile.id,
+        profileRevision: 1,
+        connectionRevision: 1,
+        revision: 1,
+        review: {
+          capabilitiesRequired: scene === "capabilities",
+          pricingRequired: scene === "pricing",
+          reasons:
+            scene === "capabilities"
+              ? ["maxOutput"]
+              : scene === "pricing"
+                ? ["billingClass"]
+                : [],
+        },
+        spec: {
+          adapter: "CompatibleChatCompletions",
+          outputParameter: "max_tokens",
+          capabilities: evidence,
+          estimation: {
+            policy: "UnverifiedUtf8Bytes",
+            bytesPerToken: 4,
+            fixedOverheadTokens: 128,
+            safetyMarginTokens: 256,
+            evidence,
+          },
+          pricing: { kind: "FixedRequest", moneyPerRequest: "0.01", evidence },
+        },
+      };
+      let saved, showError, resetForm;
+      function Fixture() {
+        const [version, setVersion] = useState(0);
+        const [generation, setGeneration] = useState(0);
+        resetForm = () => setGeneration((v) => v + 1);
+        showError = () => setVersion((v) => v + 1);
+        return h(
+          CommandFeedbackContext.Provider,
+          {
+            value: {
+              version,
+              error: version ? modelContractMessages.ModelBillingMismatch : "",
+              notice: "",
+              busy: false,
+            },
+          },
+          h(ModelContractForm, {
+            key: generation,
+            profile,
+            setting,
+            connectionRevision: 2,
+            busy: false,
+            canConfigure: true,
+            save: (value) => {
+              saved = value;
+            },
+          }),
+        );
+      }
+      createRoot(document.getElementById("root")).render(h(Fixture));
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 100)),
+        errors = [];
+      function check(ok, message) {
+        if (!ok) errors.push(message);
+      }
+      try {
+        for (
+          let i = 0;
+          i < 30 && !document.querySelector("button[aria-haspopup]");
+          i++
+        )
+          await settle();
+        document.querySelector("button[aria-haspopup]").click();
+        await settle();
+        const form = document.querySelector("dialog form");
+        check(
+          !form.querySelector(
+            '[name="confirmed"],[name="expires"],[type="datetime-local"]',
+          ),
+          "dates must not be editable",
+        );
+        check(
+          !!form.querySelector('[name="confirmedCapabilities"]') ===
+            (scene === "capabilities"),
+          "only changed capabilities need confirmation",
+        );
+        check(
+          !!form.querySelector('[name="confirmedPricing"]') ===
+            (scene === "pricing"),
+          "only changed pricing needs confirmation",
+        );
+        if (scene === "error") {
+          const source = form.querySelector('[name="source"]');
+          source.value = "編集中のメモ";
+          showError();
+          await settle();
+          check(
+            document
+              .querySelector('[role="alert"]')
+              ?.textContent.includes("モデル情報を確認・変更"),
+            "error must name destination",
+          );
+          check(
+            document
+              .querySelector('[role="alert"]')
+              ?.textContent.includes("課金特性"),
+            "error must name field",
+          );
+          check(source.value === "編集中のメモ", "error must preserve edits");
+        } else {
+          for (const checkbox of form.querySelectorAll(
+            'input[type="checkbox"][required]',
+          ))
+            checkbox.checked = true;
+          form.requestSubmit();
+          await settle();
+          check(!!saved, "valid confirmed form must save");
+          check(
+            !JSON.stringify(saved).includes("confirmedAtMs") &&
+              !JSON.stringify(saved).includes("expiresAtMs"),
+            "renderer must not send timestamps",
+          );
+          // Switching to unknown pricing must save explicitly, rather than silently returning.
+          const select = form.querySelector('[name="pricing"]');
+          select.value = "Unknown";
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+          await settle();
+          for (const checkbox of form.querySelectorAll(
+            'input[type="checkbox"][required]',
+          ))
+            checkbox.checked = true;
+          form.requestSubmit();
+          await settle();
+          check(
+            saved?.spec.pricing.kind === "Unknown",
+            "unknown-price choice must be saved",
+          );
+        }
+        if (scene !== "error") {
+          resetForm();
+          await settle();
+          document.querySelector("button[aria-haspopup]").click();
+          await settle();
+        }
+        check(
+          document.querySelector("dialog").getBoundingClientRect().right <=
+            innerWidth + 1,
+          "dialog must fit viewport",
+        );
+        document.getElementById("confirmation-result").textContent =
+          JSON.stringify({
+            passed: !errors.length,
+            scene,
+            viewport: [innerWidth, innerHeight],
+            errors,
+          });
+      } catch (error) {
+        document.getElementById("confirmation-result").textContent =
+          JSON.stringify({ passed: false, errors: [String(error)] });
+      }
+    </script>
+  </body>
+</html>

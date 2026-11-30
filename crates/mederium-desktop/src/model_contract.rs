@@ -117,10 +117,10 @@ impl PricingDto {
                 evidence,
             } => {
                 evidence.validate(now_ms)?;
-                if billing != "Paid"
-                    || rounding != "PerBucketCeilingNanoUsd"
-                    || !all_charged_components_known
-                {
+                if billing != "Paid" {
+                    return Err(Error::ModelBillingMismatch);
+                }
+                if rounding != "PerBucketCeilingNanoUsd" || !all_charged_components_known {
                     return Err(Error::ModelPricingInvalid);
                 }
                 let cache = match cache {

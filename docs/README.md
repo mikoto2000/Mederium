@@ -95,3 +95,8 @@
 ## 2026-12-01 IMP-032 公開行動の製品実装
 
 [依頼](development/CURRENT_ACTIVITY_TASK.md)、[詳細設計・影響](design/CURRENT_ACTIVITY.md)、[検証](verification/current-activity/RUN_RESULTS.md)。R27/AC59〜63。AODの公開行動について今回採用・実装許可、Keep/Set候補は必須nullable currentActivityへ置換。参加政策/情景/内面/コンパクト等は未採用のまま。実LLMは呼ばない。
+
+
+## 2026-12-01 モデルの確認時刻・変更項目・修正案内
+
+[依頼](development/MODEL_CONFIRMATION_TASK.md)、[ADR0017](adr/0017-fact-scoped-model-confirmation.md)、[検証](verification/model-confirmation/RUN_RESULTS.md)。R28/AC64〜66/IMP-041。料金・能力の確認は自動時刻/変更factsに改訂し、旧来の資料期限による日数失効は撤去する。短い送信・復旧承認/予算時計保護は別で維持する。
