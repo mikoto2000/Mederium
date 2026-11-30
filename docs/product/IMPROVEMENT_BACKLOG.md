@@ -343,7 +343,7 @@ Windows最小専用ビルドの残作業なし。全DEV機能/traceはIMP-006/00
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-007](#imp-007)、[IMP-010](#imp-010)、[IMP-030](#imp-030)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: なし
-- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
 ### 背景・問題
 
@@ -391,7 +391,7 @@ DEVにターン/住人/LLM/予算/記憶/イベント等の観測画面を設け
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-006](#imp-006)、[IMP-030](#imp-030)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: なし
-- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
 ### 背景・問題
 
@@ -1405,7 +1405,7 @@ Requests/Tokens活動と任意金額保護を分離。未設定/明示上限な�
 - 関連する改善項目: [IMP-011](#imp-011)、[IMP-014](#imp-014)、[IMP-032](#imp-032)
 - 関連ADR: 関連ADRの新設なし
 - 関連Issue: なし
-- 関連PR: なし（登録commitのみ）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
 ### 背景・問題
 
@@ -1435,7 +1435,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 2026-11-30: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「未決定」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
-2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「未決定」/対応状況「設計中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連PRは作成後に追記する。
+2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「未決定」/対応状況「設計中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連設計PRは#27。
 
 <a id="imp-030"></a>
 
@@ -1453,7 +1453,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-010](#imp-010)、[IMP-031](#imp-031)、[IMP-032](#imp-032)
 - 関連ADR: 関連ADRの新設なし
 - 関連Issue: なし
-- 関連PR: なし（登録commitのみ）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
 ### 背景・問題
 
@@ -1485,7 +1485,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 旧方針（履歴）: ユーザー「沈黙を入力しないは試したいね」と今回依頼§9に基づき比較試験だけを試験採用へ正規化。具体方式・製品正式採用・実推論利用は承認されていない。
 
-2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「保留」/対応状況「調査中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連PRは作成後に追記する。
+2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「保留」/対応状況「調査中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連設計PRは#27。
 
 <a id="imp-031"></a>
 
@@ -1503,7 +1503,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 関連する改善項目: [IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-032](#imp-032)
 - 関連ADR: 関連ADRの新設なし
 - 関連Issue: なし
-- 関連PR: なし（登録commitのみ）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
 ### 背景・問題
 
@@ -1533,7 +1533,7 @@ AOD-Q01で方式/着手を判断。3人元気85固定の条件なら判断数期
 
 2026-11-30: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「未決定」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
-2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「未決定」/対応状況「設計中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連PRは作成後に追記する。
+2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「未決定」/対応状況「設計中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連設計PRは#27。
 
 <a id="imp-032"></a>
 
@@ -1551,7 +1551,7 @@ AOD-Q01で方式/着手を判断。3人元気85固定の条件なら判断数期
 - 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-009](#imp-009)、[IMP-011](#imp-011)、[IMP-029](#imp-029)、[IMP-030](#imp-030)、[IMP-031](#imp-031)
 - 関連ADR: 関連ADRの新設なし
 - 関連Issue: なし
-- 関連PR: なし（登録commitのみ）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
 ### 背景・問題
 
@@ -1581,7 +1581,7 @@ AOD-Q02〜05で採否/着手・契約/発話整合・失敗/復元を判断。�
 
 2026-11-30: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「未決定」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
-2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「未決定」/対応状況「設計中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連PRは作成後に追記する。
+2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「未決定」/対応状況「設計中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連設計PRは#27。
 
 <a id="imp-033"></a>
 
@@ -1599,7 +1599,7 @@ AOD-Q02〜05で採否/着手・契約/発話整合・失敗/復元を判断。�
 - 関連する改善項目: [IMP-013](#imp-013)、[IMP-014](#imp-014)、[IMP-027](#imp-027)、[IMP-032](#imp-032)
 - 関連ADR: 関連ADRの新設なし
 - 関連Issue: なし
-- 関連PR: なし（登録commitのみ）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
 ### 背景・問題
 
