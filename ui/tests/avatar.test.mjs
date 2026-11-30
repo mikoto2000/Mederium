@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentAvatar } from "../../.test-build/AgentAvatar.js";
+import { AgentAvatar, importAvatar } from "../../.test-build/AgentAvatar.js";
 import { AgentEditor } from "../../.test-build/App.js";
 import { SimulationPanel } from "../../.test-build/SimulationPanel.js";
 import { ManagementHub } from "../../.test-build/ManagementHub.js";
@@ -17,6 +17,22 @@ const agent = {
   modelProfileId: null,
   iconDataUrl: icon,
 };
+test("oversized PNG and JPEG headers are rejected before browser decoding", async () => {
+  const png = new Uint8Array(24);
+  png.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  new DataView(png.buffer).setUint32(16, 100000);
+  new DataView(png.buffer).setUint32(20, 1);
+  const jpeg = new Uint8Array([
+    255, 216, 255, 192, 0, 17, 8, 255, 255, 255, 255, 3, 1, 0, 0, 2, 0, 0, 3, 0,
+    0,
+  ]);
+  for (const bytes of [png, jpeg]) {
+    await assert.rejects(
+      () => importAvatar(new File([bytes], "fixture")),
+      /4,096ピクセル以内/,
+    );
+  }
+});
 test("avatars stay local, have initials without an image and can be registered or removed", () => {
   for (const input of [
     null,

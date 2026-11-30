@@ -1,3 +1,4 @@
+import { AgentAvatar } from "./AgentAvatar.js";
 import type { Snapshot } from "./application.js";
 import { EnergyBadge } from "./EnergyBadge.js";
 import type { ReactNode } from "react";
@@ -105,4 +106,3 @@ export function ManagementHub({
     </section>
   );
 }
-import { AgentAvatar } from "./AgentAvatar.js";

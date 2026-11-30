@@ -1827,7 +1827,7 @@ Playwrightを画面/E2Eの手段に採用する。実Appのサービス差替え
 - 関連する改善項目: IMP-014、IMP-030、IMP-031、IMP-038〜040（今回の独立した採用範囲）
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: なし
-- 関連PR: 未作成（検証後に追記）
+- 関連PR: [#25](https://github.com/mikoto2000/Mederium/pull/25)
 
 ### 背景・問題
 
@@ -1874,7 +1874,7 @@ turn_storage、UI simulation/service、スクロールCI。拒否の案内は維
 - 関連する改善項目: IMP-014、IMP-030、IMP-031、IMP-038〜040（今回の独立した採用範囲）
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: なし
-- 関連PR: 未作成（検証後に追記）
+- 関連PR: [#25](https://github.com/mikoto2000/Mederium/pull/25)
 
 ### 背景・問題
 
@@ -1921,7 +1921,7 @@ prompt契約/driver入力と既存domain/engine回帰。実モデルの発話率
 - 関連する改善項目: IMP-014、IMP-030、IMP-031、IMP-038〜040（今回の独立した採用範囲）
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: なし
-- 関連PR: 未作成（検証後に追記）
+- 関連PR: [#25](https://github.com/mikoto2000/Mederium/pull/25)
 
 ### 背景・問題
 

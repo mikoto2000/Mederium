@@ -1,3 +1,4 @@
+import { AvatarPicker } from "./AgentAvatar.js";
 import {
   retainSetupFocus,
   SetupAnchor,
@@ -1061,4 +1062,3 @@ function ProfileEditor({
     />
   );
 }
-import { AvatarPicker } from "./AgentAvatar.js";

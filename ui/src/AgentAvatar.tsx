@@ -26,10 +26,43 @@ export function AgentAvatar({
 export async function importAvatar(file: File): Promise<string> {
   if (file.size > 5 * 1024 * 1024 || file.size === 0)
     throw new Error("PNG・JPEGの画像を5MB以内で選んでください。");
-  const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  const head = new Uint8Array(await file.arrayBuffer());
   const png = [137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => head[i] === n);
   const jpeg = head[0] === 255 && head[1] === 216 && head[2] === 255;
   if (!png && !jpeg) throw new Error("PNG・JPEGの画像を選んでください。");
+  const view = new DataView(head.buffer);
+  let dimensions: [number, number] | undefined;
+  if (png && head.length >= 24)
+    dimensions = [view.getUint32(16), view.getUint32(20)];
+  if (jpeg) {
+    let position = 2;
+    while (position + 3 < head.length) {
+      if (head[position++] !== 255) break;
+      while (head[position] === 255) position++;
+      const marker = head[position++];
+      if (marker === 217 || marker === 218) break;
+      if (marker === 1 || (marker >= 208 && marker <= 215)) continue;
+      if (position + 2 > head.length) break;
+      const length = view.getUint16(position);
+      if (length < 2 || position + length > head.length) break;
+      if (
+        [
+          192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207,
+        ].includes(marker) &&
+        length >= 8
+      ) {
+        dimensions = [
+          view.getUint16(position + 5),
+          view.getUint16(position + 3),
+        ];
+        break;
+      }
+      position += length;
+    }
+  }
+  if (!dimensions) throw new Error("PNG・JPEGの画像を読み込めませんでした。");
+  if (dimensions.some((edge) => edge === 0 || edge > 4096))
+    throw new Error("画像の縦・横は4,096ピクセル以内にしてください。");
   const bitmap = await createImageBitmap(file);
   try {
     if (

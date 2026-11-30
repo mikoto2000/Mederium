@@ -1,3 +1,4 @@
+import { AgentAvatar } from "./AgentAvatar.js";
 import { ActionDialog } from "./ActionDialog.js";
 import { EnergyBadge } from "./EnergyBadge.js";
 import { useEffect, useId, useRef, useState } from "react";
@@ -371,4 +372,3 @@ export function SimulationPanel({
     </section>
   );
 }
-import { AgentAvatar } from "./AgentAvatar.js";
