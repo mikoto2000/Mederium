@@ -33,3 +33,13 @@ Actionsの2ワークフローはdisabled_manually。PR22限定のCI代替承認�
 再発に合わせた追加回帰: 再起動時にjobのfailureがMemoryResultMissingへ集約されても、同一job/current generationの保存済みTruncatedを通知へ投影する期待を追加しResponseUnknownで失敗するRedを確認。MemoryProviderFailedとMemoryResultMissingの両方で限定された証跡参照を行うよう修正。旧世代の理由を引き継がない検査は維持する。
 
 進行条件の訂正: 利用者の既存の「ローカルCI合格後にマージまで」という指示を適用し、今回のmain未反映を説明後の「おねがいします」によりマージまで継続する。PR別のCI代替再承認を必要とした以前の判断は訂正する。停止中のActionsを再有効化せず、最新headのローカルCI合格とレビュー・競合確認を条件とする。a3a4f78の再CIは制限環境のloopback接続がConnect/Unknownで失敗したため成功扱いせずログを保持。localhost接続を含む承認済み通常CIを制限外で再実行し、外部LLMは呼ばない。
+
+
+## 最終結果・main回帰
+
+- CI対象: `8e397db869ae13a6d6503b584e58d33751443ca8`。`scripts/local_ci.ps1` の全40項目合格（`.workflow-state/memory-guidance-ci-restart/summary.json`）。過去の39項目表記は集計誤りで、summary.stepsの実件数40を正とする。
+- PR #23: 通常merge済み。main `ca30cafb258207893294f5a7f685f61c3cd3a690` と検証済みheadのtree差分なし。
+- マージ後のmainで `cargo test -p mederium-desktop --test memory_storage --locked` 26件、`cargo test -p mederium-desktop --lib memory::player::tests --locked` 5件、`npm test` 64件、`python scripts/check_docs.py` 合格。
+- 差分/安全性自己レビュー済み。レビュー投稿/未解決threadは0件で、独立第三者レビューは未実施。Actionsの停止は維持し、利用者指示のローカルCIを適用。実API/Computer Useは実施しない。
+- 今回採用したR23/AC55の範囲は完了。実LLMの品質・各モデルの完了保証・他OSの実機は未検証。旧Prepared要求の上限を自動変更しないため、利用者は一時停止後に「変更した設定でやり直す」で再評価し、必要な確認後に明示的に再開する。
+- この追補は文書だけの変更で製品コードを変更しない。文書/台帳検査後に通常マージし、専用worktreeの削除確認はPRとローカル作業記録へ残す。
