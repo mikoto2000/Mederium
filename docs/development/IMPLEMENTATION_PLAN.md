@@ -138,3 +138,8 @@ IMP-037は後続Phase 4.5/5の検証基盤としてPlaywright採用/未着手。
 ## Phase 4.5: IMP-032 公開行動
 
 [今回依頼](CURRENT_ACTIVITY_TASK.md)が公開行動の採用と製品着手を許可。詳細は[確定設計](../design/CURRENT_ACTIVITY.md)。snapshot/契約/原子保存/経験/観察/DEV整合を既存境界へ追加し、R27/AC59〜63で検証する。P1〜4の完了証拠は冒頭の統合記録を参照し、全Phase4.5完了へ拡大しない。専用worktree codex/agent-current-activity、TDD、PR/CI/レビュー/条件付き通常merge/回帰/清掃。実LLM品質と人間体験評価は未検証。
+
+
+## IMP-042: 確認日時・期限・項目別再確認
+
+[今回依頼](MODEL_CONFIRMATION_TASK.md)でR28/AC64〜66を採用・着手。native時刻/変更facts/legacy移行/具体エラー/実フォームを既存serviceとactorへ追加する。新規監視・推論・依存は追加しない。専用worktree、TDD、ローカルCI、PR/自己レビュー/条件付き通常merge/main回帰/清掃。実API試験の許可は別。

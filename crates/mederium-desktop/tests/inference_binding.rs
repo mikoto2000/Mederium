@@ -74,7 +74,7 @@ async fn unsupported_paid_billing_keeps_money_unknown_and_blocks_the_connection(
         .is_some_and(|hold| hold.active));
     assert!(matches!(
         store.load_validated_model_contract(&profile.id, 100).await,
-        Err(Error::GateClosed)
+        Err(Error::ModelTariffRejected)
     ));
     assert_eq!(store.balance(&activity).await.unwrap(), (10, 1, 0));
     for id in &IDS[1..] {
@@ -305,7 +305,7 @@ async fn profile_or_tariff_change_makes_the_whole_reservation_stale() {
     }
 }
 #[tokio::test]
-async fn archived_fee_survives_unknown_recovery_new_model_tariff_and_expiry() {
+async fn archived_fee_survives_unknown_recovery_and_new_tariff_without_age_expiry() {
     let (store, world, profile_id, mut profile, mut setting, route, activity) =
         binding_fixture().await;
     let owner = InferenceOwner::ConnectionTest {
@@ -341,10 +341,10 @@ async fn archived_fee_survives_unknown_recovery_new_model_tariff_and_expiry() {
         .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
         .await
         .unwrap();
-    assert!(matches!(
-        store.load_validated_model_contract(&setting.id, 2000).await,
-        Err(Error::GateClosed)
-    ));
+    assert!(store
+        .load_validated_model_contract(&setting.id, 2000)
+        .await
+        .is_ok());
     assert_eq!(
         store
             .frozen_execution_pricing(&request.execution_id)

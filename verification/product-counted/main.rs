@@ -161,6 +161,7 @@ mod native {
             .save_model_contract(
                 &uuid::Uuid::new_v4().to_string(),
                 &ModelContractSettingDto {
+                    review: None,
                     id: profile.clone(),
                     revision: 0,
                     profile_revision: 1,

@@ -247,19 +247,7 @@ impl SqliteStore {
         .fetch_optional(&mut *tx)
         .await
         .map_err(storage)?;
-        let spec = &prepared.snapshot.spec;
-        let price_expiry = match &spec.pricing {
-            crate::model_contract::PricingDto::VerifiedNoCharge { evidence }
-            | crate::model_contract::PricingDto::FixedRequest { evidence, .. }
-            | crate::model_contract::PricingDto::Tokens { evidence, .. } => evidence.expires_at_ms,
-            crate::model_contract::PricingDto::Unknown => return Err(Error::GateClosed),
-        };
-        let mut expires_at_ms = now_ms
-            .checked_add(120_000)
-            .ok_or(Error::Overflow)?
-            .min(spec.capabilities.expires_at_ms)
-            .min(spec.estimation.evidence.expires_at_ms)
-            .min(price_expiry);
+        let mut expires_at_ms = now_ms.checked_add(120_000).ok_or(Error::Overflow)?;
         if let Some(count) = &prepared.snapshot.count_execution {
             let completed: i64 = sqlx::query_scalar("SELECT completed_at_ms FROM native_input_count_receipts WHERE count_execution_id=? AND generation_execution_id=?").bind(count).bind(&prepared.snapshot.execution_id).fetch_one(&mut *tx).await.map_err(storage)?;
             expires_at_ms =
@@ -608,9 +596,15 @@ mod tests {
             .review_connection_recovery(&world, &profile, 100)
             .await
             .unwrap();
+        let quote_deadline = quote.view.expires_at_ms;
+        assert_eq!(quote_deadline, 120100);
         assert!(matches!(
             store
-                .approve_connection_recovery(&uuid::Uuid::new_v4().to_string(), quote, 1000)
+                .approve_connection_recovery(
+                    &uuid::Uuid::new_v4().to_string(),
+                    quote,
+                    quote_deadline
+                )
                 .await,
             Err(Error::GateClosed)
         ));

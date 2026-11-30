@@ -38,7 +38,7 @@ cargo run -p mederium-desktop --features app-shell,custom-protocol --locked
 
 通常回帰は `cargo test --workspace --locked`、`npm test`、`python scripts/check_product.py`、`python scripts/check_docs.py`、`python scripts/test_tauri_startup.py`。実LLMの隔離probeは通常テストから呼びません。macOSは未検証、Linux nativeは既知依存問題の解消まで無効です。一般公開用installerはまだ作成しません。
 
-実LLMを使う場合は、接続先とモデルを登録し、確認済みの料金/能力資料・期限を保存します。「APIキーを登録・変更」のダイアログでキーを保管し、接続先の確認・承認、本人の有限活動予算・金額上限の利用方針と接続確認用の回数枠を設定してください。観察画面での開始は明示操作です。公式OpenAI Responsesは日付付き固定モデルIDと入力計数を用い、回数/token活動方式を扱います。互換/自己管理の確認済み無課金・固定1要求料金は回数方式に対応し、未証明のtoken推定で厳密token/従量課金を有効化しません。各種エラー/Unknown/時計確認から自動再送・自動再開せず、画面の実績・保留と復旧操作を確認します。利用手順と試験は[実行記録](docs/verification/phase-3/RUN_RESULTS.md)を参照してください。
+実LLMを使う場合は、接続先とモデルを登録し、確認済みの料金・能力の内容を保存します。確認日時は自動記録し、再確認期限の手入力や日数経過だけの停止は行いません。「APIキーを登録・変更」のダイアログでキーを保管し、接続先の確認・承認、本人の有限活動予算・金額上限の利用方針と接続確認用の回数枠を設定してください。観察画面での開始は明示操作です。公式OpenAI Responsesは日付付き固定モデルIDと入力計数を用い、回数/token活動方式を扱います。互換/自己管理の確認済み無課金・固定1要求料金は回数方式に対応し、未証明のtoken推定で厳密token/従量課金を有効化しません。各種エラー/Unknown/時計確認から自動再送・自動再開せず、画面の実績・保留と復旧操作を確認します。利用手順と試験は[実行記録](docs/verification/phase-3/RUN_RESULTS.md)を参照してください。
 
 MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です。サンプルの世界・場・住人を選んで始められる設計とし、すべての Markdown を手書きする必要はありません。
 
@@ -79,3 +79,6 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 ## 住人の現在の行動
 
 正常な発話意思判断で外から見える行動も選び、ラウンジのアイコン下へ表示します。沈黙中や発話権のない住人も更新でき、同じ行動は継続できます。未設定は空欄。最後の確定値を保存し、停止・再起動でも保持します。[設計と制限](docs/design/CURRENT_ACTIVITY.md)、[検証](docs/verification/current-activity/RUN_RESULTS.md)。
+
+
+モデル設定の変更時は、変更された能力・料金の項目だけを確認します。保存エラーは、直す画面・項目・操作を案内します。[今回の仕様と検証](docs/verification/model-confirmation/RUN_RESULTS.md)。

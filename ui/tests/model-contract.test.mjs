@@ -48,7 +48,7 @@ test("unknown or mismatching billing classifications explain the required model 
         },
       }),
     );
-    assert.match(html, /モデル設定.*課金特性/);
+    assert.match(html, /モデル情報を確認・変更.*課金特性/);
     assert.match(html, /<button[^>]*type="submit"[^>]*disabled=""/);
   }
 });
@@ -74,7 +74,7 @@ test("model contract requires explicit pricing and shows the unverified token bo
     html,
     /name="bytesPerToken"|name="overhead"|name="margin"/,
   );
-  assert.match(html, /name="expires"/);
+  assert.doesNotMatch(html, /name="expires"|name="confirmed"/);
   assert.match(html, /disabled=""/);
   assert.doesNotMatch(html, /type="password"/);
 });
@@ -124,4 +124,67 @@ test("fixed USD price stays an exact decimal string and source renders as text",
   );
   assert.match(html, /&lt;img/);
   assert.doesNotMatch(html, /<img|type="password"/);
+});
+
+test("confirmation dates are automatic and there is no expiry input", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ModelContractForm, {
+      profile,
+      connectionRevision: 2,
+      busy: false,
+      canConfigure: true,
+      save: () => {},
+    }),
+  );
+  assert.doesNotMatch(
+    html,
+    /name="confirmed"|name="expires"|datetime-local|再確認期限/,
+  );
+  assert.match(html, /確認日時は保存時に自動記録/);
+});
+
+test("only the native-requested confirmation section is shown", () => {
+  const evidence = { source: "fictional", confirmedAtMs: 1 };
+  const setting = {
+    id: profile.id,
+    profileRevision: 1,
+    connectionRevision: 1,
+    revision: 1,
+    spec: {
+      adapter: "CompatibleChatCompletions",
+      outputParameter: "max_tokens",
+      capabilities: evidence,
+      estimation: { policy: "UnverifiedUtf8Bytes", evidence },
+      pricing: { kind: "VerifiedNoCharge", evidence },
+    },
+  };
+  for (const [capabilitiesRequired, pricingRequired, reason] of [
+    [true, false, "maxOutput"],
+    [false, true, "billingClass"],
+    [false, false, null],
+  ]) {
+    const html = renderToStaticMarkup(
+      React.createElement(ModelContractForm, {
+        profile,
+        connectionRevision: 2,
+        busy: false,
+        canConfigure: true,
+        save: () => {},
+        setting: {
+          ...setting,
+          review: {
+            capabilitiesRequired,
+            pricingRequired,
+            reasons: reason ? [reason] : [],
+          },
+        },
+      }),
+    );
+    assert.equal(
+      html.includes('name="confirmedCapabilities"'),
+      capabilitiesRequired,
+    );
+    assert.equal(html.includes('name="confirmedPricing"'), pricingRequired);
+    assert.doesNotMatch(html, /能力と料金を確認し直してください/);
+  }
 });

@@ -68,3 +68,8 @@ MemoryProviderFailedを一律の接続失敗だけにせず、固定resultFailur
 ## AOD候補の失敗時処理
 
 正常な本人判断がない場合は旧公開行動を維持する案。モデル不正/通信失敗/費用不足/未参加/中断/保存失敗から「読書を始めた」「疲れた」等を捏造しない。turn全体Failed/Interruptedは新行動を確定しない保守案で、正常に採用できた個人更新との境界は[設計](AMBIENT_OBSERVATION_DESIGN.md)とAOD-Q05に記録する。現在値の復元はlast observed、既存のUnknown/会計guard/明示再開を保護。DEV traceの欠損はGap/完全性falseとし、業務失敗や正常沈黙へ変換しない。
+
+
+## R28: 確認時刻と変更項目別の再確認
+
+料金・能力の資料期限による失効は[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)で置換する。確認時刻をnativeで記録し、旧期限は互換読込だけ。変更factsに応じた能力/料金の確認と固定codeによる具体的修正案内を追加し、旧spec/receiptを保持する。予算時計/短い承認TTL/Unknown/会計ガードは変更しない。[検証](../verification/model-confirmation/RUN_RESULTS.md)。

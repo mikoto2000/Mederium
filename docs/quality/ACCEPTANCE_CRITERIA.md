@@ -186,3 +186,12 @@ PNG/JPEG（5MB以内、縦横4096px以内）を中央正方形で128px PNGへ変
 - AC63: アイコン/元気の近くで静かに常時表示。未設定空欄、長文/多数/狭幅で会話と操作を確保。実モデルの外面性/継続性/発話整合/長時間満足度とtoken消費は人間評価を別途要する。
 
 [設計](../design/CURRENT_ACTIVITY.md)、[テスト/結果](../verification/current-activity/RUN_RESULTS.md)。Fake検証は実LLMの意味的合格ではない。
+
+
+## AC64〜66 モデル確認の簡素化（R28 / IMP-042）
+
+- AC64: 日時入力・期限入力なし。client日時ではなくnative時計で必要な確認部分をstampし、旧期限・日数経過は停止理由にしない。旧DB・履歴・同command receiptを保全する。
+- AC65: native facts比較で表示名/メモは維持、上限は能力、課金特性は料金、接続先/認証/モデルIDは両方だけを確認する。関係しない確認の時刻を保持し、比較不能の旧版を自動で確認済みにしない。
+- AC66: 料金・能力保存と開始前準備で、修正する画面/項目/操作を具体的に示す。エラー時の入力を保持し、料金不明の保存も実行する。予算時計・短い承認TTL・送信同意・会計ガード・Unknown・同execution再送禁止は維持。
+
+[仕様](../adr/0017-fact-scoped-model-confirmation.md)、[検証](../verification/model-confirmation/RUN_RESULTS.md)。

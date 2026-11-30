@@ -143,11 +143,22 @@ impl Driver {
                 {
                     return Err(error)
                 }
-                Err(_) => {
-                    issues.push(
-                        issue("ModelConditionsMissing", "connections", Some(&agent.name))
-                            .at(&profile.id),
-                    );
+                Err(error) => {
+                    let code = match error {
+                        Error::ModelVerificationRequired => "ModelVerificationRequired",
+                        Error::ModelBillingMismatch => "ModelBillingMismatch",
+                        Error::ModelCapabilitiesChanged => "ModelCapabilitiesChanged",
+                        Error::ModelPricingChanged => "ModelPricingChanged",
+                        Error::ModelContractMissing => "ModelContractMissing",
+                        Error::ModelSourceRequired => "ModelSourceRequired",
+                        Error::ModelApiFormatInvalid => "ModelApiFormatInvalid",
+                        Error::ModelFixedSnapshotRequired => "ModelFixedSnapshotRequired",
+                        Error::ModelPricingInvalid => "ModelPricingInvalid",
+                        Error::ModelContractChanged => "ModelContractChanged",
+                        Error::ModelTariffRejected => "ModelTariffRejected",
+                        _ => "ModelConditionsMissing",
+                    };
+                    issues.push(issue(code, "connections", Some(&agent.name)).at(&profile.id));
                     continue;
                 }
             };

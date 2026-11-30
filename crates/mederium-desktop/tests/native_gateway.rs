@@ -300,7 +300,7 @@ async fn changed_connection_cannot_reuse_the_old_approval_seed() {
     };
     assert!(matches!(
         gateway.prepare(&test_request(), &owner).await,
-        Err(GatewayFailure::Admission(Error::GateClosed))
+        Err(GatewayFailure::Admission(Error::ModelCapabilitiesChanged))
     ));
     assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
     assert_eq!(freeze(&store).await, before);

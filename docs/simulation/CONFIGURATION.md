@@ -59,3 +59,8 @@ LLM defaultは動的解決し、実turn開始でeffective profile/parameter/pric
 ## AOD候補の設定原則
 
 公開行動の64文字/256bytes・Keep/Set・初期unknown等は[設計値の候補](../design/AMBIENT_OBSERVATION_DESIGN.md)で、採用済み既定値や通常版の新しい設定項目ではない。利用者に行動更新間隔/発話確率/内部分類値を設定させない。沈黙入力除外の切替も今回作らない。元気/活動/任意金額保護/ターン間隔/記憶の現行設定は維持する。
+
+
+## R28: 確認時刻と変更項目別の再確認
+
+料金・能力の資料期限による失効は[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)で置換する。確認時刻をnativeで記録し、旧期限は互換読込だけ。変更factsに応じた能力/料金の確認と固定codeによる具体的修正案内を追加し、旧spec/receiptを保持する。予算時計/短い承認TTL/Unknown/会計ガードは変更しない。[検証](../verification/model-confirmation/RUN_RESULTS.md)。

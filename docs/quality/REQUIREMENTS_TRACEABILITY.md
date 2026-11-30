@@ -162,3 +162,12 @@ Domainの半量目標・有限上限はmemory_rules、出力枠分離/非短縮�
 | R27 | AC59/60 | engine turn_machine / purpose_contract / turn_storage | [検証](../verification/current-activity/RUN_RESULTS.md) |
 | R27/R09/R14/R15 | AC61/62 | memory allowlist / migration0037 / turn_storage / DEV build | [設計・安全性](../design/CURRENT_ACTIVITY.md) |
 | R27/R16 | AC63 | SimulationPanel / simulation.test / observation layout | [画面](../verification/current-activity/RUN_RESULTS.md) |
+
+
+## R28の追跡
+
+| 要求 | AC | 実装・試験 | 証拠 |
+|---|---|---|---|
+| R28/R08/R17 | AC64 | model_contract / model_contract_storage / migration0038、legacy DB・receipt試験 | [検証](../verification/model-confirmation/RUN_RESULTS.md) |
+| R28/R22 | AC65 | native confirmation facts/review、scoped_reconfirmation | [ADR0017](../adr/0017-fact-scoped-model-confirmation.md) |
+| R28/R16 | AC66 | ModelContractPanel / modelContractMessages / play_setup / native IPC / browser fixture | [検証](../verification/model-confirmation/RUN_RESULTS.md) |

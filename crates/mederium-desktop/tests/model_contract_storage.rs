@@ -18,7 +18,16 @@ async fn fixture() -> (
     ProfileDto,
     ModelContractSettingDto,
 ) {
-    let store = SqliteStore::memory().await.unwrap();
+    fixture_with(SqliteStore::memory().await.unwrap()).await
+}
+async fn fixture_with(
+    store: SqliteStore,
+) -> (
+    SqliteStore,
+    ConnectionDto,
+    ProfileDto,
+    ModelContractSettingDto,
+) {
     let mut connection = ConnectionDto {
         id: uuid::Uuid::new_v4().to_string(),
         name: "fixture".into(),
@@ -43,6 +52,7 @@ async fn fixture() -> (
     store.save_profile(profile.clone()).await.unwrap();
     profile.revision = 1;
     let setting = ModelContractSettingDto {
+        review: None,
         id: profile.id.clone(),
         profile_revision: 1,
         connection_revision: 1,
@@ -112,17 +122,17 @@ async fn model_contract_versions_and_receipts_preserve_old_fee_without_reactivat
         .unwrap();
     assert_eq!(latest.revision, 2);
     assert_eq!(latest.contract.pricing(), Pricing::FixedRequest(8));
-    assert!(matches!(
-        store.load_validated_model_contract(&profile.id, 1000).await,
-        Err(Error::GateClosed)
-    ));
+    assert!(store
+        .load_validated_model_contract(&profile.id, 10_000_000_000)
+        .await
+        .is_ok());
 }
 #[tokio::test]
 async fn changed_profile_or_connection_invalidates_live_contract_and_stale_writes() {
     let (store, mut connection, mut profile, setting) = fixture().await;
     assert!(matches!(
         store.load_validated_model_contract(&profile.id, 100).await,
-        Err(Error::GateClosed)
+        Err(Error::ModelContractMissing)
     ));
     store
         .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
@@ -132,13 +142,13 @@ async fn changed_profile_or_connection_invalidates_live_contract_and_stale_write
     store.save_profile(profile.clone()).await.unwrap();
     assert!(matches!(
         store.load_validated_model_contract(&profile.id, 100).await,
-        Err(Error::GateClosed)
+        Err(Error::ModelCapabilitiesChanged)
     ));
     assert!(matches!(
         store
             .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 100)
             .await,
-        Err(Error::Conflict)
+        Err(Error::ModelContractChanged)
     ));
     let mut refreshed = setting;
     refreshed.profile_revision = 2;
@@ -151,7 +161,7 @@ async fn changed_profile_or_connection_invalidates_live_contract_and_stale_write
     store.save_connection(connection).await.unwrap();
     assert!(matches!(
         store.load_validated_model_contract(&profile.id, 100).await,
-        Err(Error::GateClosed)
+        Err(Error::ModelCapabilitiesChanged)
     ));
 }
 
@@ -167,7 +177,7 @@ async fn concurrent_contract_edits_have_one_winner_and_inflight_work_blocks_chan
     );
     assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
     let (winner, loser) = if a.is_ok() { (&first, b) } else { (&second, a) };
-    assert!(matches!(loser, Err(Error::Conflict)));
+    assert!(matches!(loser, Err(Error::ModelContractChanged)));
     store
         .save_lifecycle(Lifecycle::Running, true)
         .await
@@ -209,4 +219,231 @@ async fn concurrent_contract_edits_have_one_winner_and_inflight_work_blocks_chan
             .revision,
         1
     );
+}
+
+#[tokio::test]
+async fn evidence_is_stamped_by_native_clock_and_does_not_expire_by_age() {
+    let (store, _, profile, mut setting) = fixture().await;
+    setting.spec.capabilities.confirmed_at_ms = 999999;
+    setting.spec.capabilities.expires_at_ms = 1;
+    let command = uuid::Uuid::new_v4().to_string();
+    store
+        .save_model_contract(&command, &setting, 200)
+        .await
+        .unwrap();
+    let saved = store
+        .model_contract_setting(&profile.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.spec.capabilities.confirmed_at_ms, 200);
+    assert!(!serde_json::to_value(&saved)
+        .unwrap()
+        .to_string()
+        .contains("expiresAtMs"));
+    assert!(store
+        .load_validated_model_contract(&profile.id, 10_000_000_000)
+        .await
+        .is_ok());
+    assert!(
+        store
+            .save_model_contract(&command, &setting, 10_000_000_000)
+            .await
+            .unwrap()
+            .replayed
+    );
+    assert_eq!(
+        store
+            .model_contract_setting(&profile.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .spec
+            .capabilities
+            .confirmed_at_ms,
+        200
+    );
+}
+
+#[tokio::test]
+async fn metadata_only_edits_preserve_confirmation_and_changed_limits_request_only_capabilities() {
+    let (store, mut connection, mut profile, setting) = fixture().await;
+    store
+        .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 200)
+        .await
+        .unwrap();
+    profile.source = "edited note".into();
+    store.save_profile(profile.clone()).await.unwrap();
+    profile.revision += 1;
+    connection.name = "edited display name".into();
+    store.save_connection(connection).await.unwrap();
+    assert!(store
+        .load_validated_model_contract(&profile.id, 200)
+        .await
+        .is_ok());
+    profile.max_output = 512;
+    store.save_profile(profile.clone()).await.unwrap();
+    let saved = store
+        .model_contract_setting(&profile.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let json = serde_json::to_value(saved).unwrap();
+    assert_eq!(json["review"]["capabilitiesRequired"], true);
+    assert_eq!(json["review"]["pricingRequired"], false);
+}
+
+#[tokio::test]
+async fn scoped_reconfirmation_preserves_unaffected_evidence_and_detects_endpoint_changes() {
+    let (store, mut connection, mut profile, mut setting) = fixture().await;
+    store
+        .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 200)
+        .await
+        .unwrap();
+    profile.max_output = 512;
+    store.save_profile(profile.clone()).await.unwrap();
+    profile.revision = 2;
+    setting.profile_revision = 2;
+    setting.revision = 1;
+    store
+        .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 300)
+        .await
+        .unwrap();
+    let saved = store
+        .model_contract_setting(&profile.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.spec.capabilities.confirmed_at_ms, 300);
+    if let PricingDto::FixedRequest { evidence, .. } = saved.spec.pricing {
+        assert_eq!(evidence.confirmed_at_ms, 200);
+    } else {
+        panic!("wrong price");
+    }
+    profile.billing_class = "VerifiedNoCharge".into();
+    store.save_profile(profile.clone()).await.unwrap();
+    profile.revision = 3;
+    assert!(matches!(
+        store.load_validated_model_contract(&profile.id, 400).await,
+        Err(Error::ModelPricingChanged)
+    ));
+    let saved = store
+        .model_contract_setting(&profile.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!saved.review.as_ref().unwrap().capabilities_required);
+    assert!(saved.review.as_ref().unwrap().pricing_required);
+    setting.profile_revision = 3;
+    setting.revision = 2;
+    assert!(matches!(
+        store
+            .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 400)
+            .await,
+        Err(Error::ModelBillingMismatch)
+    ));
+    setting.spec.pricing = PricingDto::VerifiedNoCharge {
+        evidence: evidence(),
+    };
+    store
+        .save_model_contract(&uuid::Uuid::new_v4().to_string(), &setting, 400)
+        .await
+        .unwrap();
+    let saved = store
+        .model_contract_setting(&profile.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.spec.capabilities.confirmed_at_ms, 300);
+    if let PricingDto::VerifiedNoCharge { evidence } = saved.spec.pricing {
+        assert_eq!(evidence.confirmed_at_ms, 400);
+    } else {
+        panic!("wrong price");
+    }
+    connection.url = "http://localhost:9999/v1".into();
+    store.save_connection(connection).await.unwrap();
+    let review = store
+        .model_contract_setting(&profile.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .review
+        .unwrap();
+    assert!(review.capabilities_required && review.pricing_required);
+    assert_eq!(review.reasons, vec!["url"]);
+}
+
+#[tokio::test]
+async fn legacy_expired_contract_migrates_without_rewriting_receipts_or_guessing_stale_facts() {
+    use sqlx::SqlitePool;
+    for stale in [false, true] {
+        let path =
+            std::env::temp_dir().join(format!("mederium-confirmation-{}.db", uuid::Uuid::new_v4()));
+        let (store, mut connection, profile, setting) =
+            fixture_with(SqliteStore::open(&path).await.unwrap()).await;
+        let command = uuid::Uuid::new_v4().to_string();
+        store
+            .save_model_contract(&command, &setting, 200)
+            .await
+            .unwrap();
+        if stale {
+            connection.url = "http://localhost:9999/v1".into();
+            store.save_connection(connection).await.unwrap();
+        }
+        let pool = SqlitePool::connect(&format!("sqlite:{}", path.display()))
+            .await
+            .unwrap();
+        sqlx::query("ALTER TABLE model_contract_versions DROP COLUMN facts_json")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM schema_migrations WHERE version=38")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE model_contract_versions SET spec_json=json_set(spec_json,'$.capabilities.expiresAtMs',1,'$.estimation.evidence.expiresAtMs',1,'$.pricing.evidence.expiresAtMs',1)").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE model_contract_receipts SET input_json=json_set(input_json,'$.spec.capabilities.expiresAtMs',1,'$.spec.estimation.evidence.expiresAtMs',1,'$.spec.pricing.evidence.expiresAtMs',1)").execute(&pool).await.unwrap();
+        let receipt: String = sqlx::query_scalar("SELECT input_json FROM model_contract_receipts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        store.close().await;
+        drop(store);
+        let store = SqliteStore::open(&path).await.unwrap();
+        let review = store
+            .model_contract_setting(&profile.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .review
+            .unwrap();
+        assert_eq!(review.capabilities_required, stale);
+        assert_eq!(review.pricing_required, stale);
+        if !stale {
+            assert!(store
+                .load_validated_model_contract(&profile.id, 10_000_000_000)
+                .await
+                .is_ok());
+        }
+        assert!(
+            store
+                .save_model_contract(&command, &setting, 10_000_000_000)
+                .await
+                .unwrap()
+                .replayed
+        );
+        let pool = SqlitePool::connect(&format!("sqlite:{}", path.display()))
+            .await
+            .unwrap();
+        let retained: String = sqlx::query_scalar("SELECT input_json FROM model_contract_receipts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(receipt, retained);
+        pool.close().await;
+        store.close().await;
+        drop(store);
+        std::fs::remove_file(path).unwrap();
+    }
 }

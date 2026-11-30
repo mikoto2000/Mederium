@@ -14,22 +14,19 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EvidenceDto {
     pub source: String,
+    #[serde(default)]
     pub confirmed_at_ms: i64,
+    /// Legacy metadata accepted on read, never a validity gate or new output.
+    #[serde(default, skip_serializing)]
     pub expires_at_ms: i64,
 }
 impl EvidenceDto {
-    fn validate(&self, now_ms: i64) -> Result<(), Error> {
+    fn validate(&self, _now_ms: i64) -> Result<(), Error> {
         if self.source.trim().is_empty()
             || self.source.len() > 1000
             || self.source.chars().any(char::is_control)
-            || jiff::Timestamp::from_millisecond(self.confirmed_at_ms).is_err()
-            || jiff::Timestamp::from_millisecond(self.expires_at_ms).is_err()
-            || self.expires_at_ms <= self.confirmed_at_ms
         {
-            return Err(Error::InvalidInput);
-        }
-        if self.confirmed_at_ms > now_ms || self.expires_at_ms <= now_ms {
-            return Err(Error::GateClosed);
+            return Err(Error::ModelSourceRequired);
         }
         Ok(())
     }
@@ -83,7 +80,7 @@ pub struct ModelContractDto {
     pub pricing: PricingDto,
 }
 fn money(value: &str) -> Result<i64, Error> {
-    parse_budget_amount(BudgetUnit::MoneyNanoUsd, value)
+    parse_budget_amount(BudgetUnit::MoneyNanoUsd, value).map_err(|_| Error::ModelPricingInvalid)
 }
 impl PricingDto {
     fn validated(&self, billing: &str, now_ms: i64) -> Result<Pricing, Error> {
@@ -92,7 +89,7 @@ impl PricingDto {
             Self::VerifiedNoCharge { evidence } => {
                 evidence.validate(now_ms)?;
                 if billing != "VerifiedNoCharge" {
-                    return Err(Error::GateClosed);
+                    return Err(Error::ModelBillingMismatch);
                 }
                 Ok(Pricing::VerifiedNoCharge)
             }
@@ -102,11 +99,11 @@ impl PricingDto {
             } => {
                 evidence.validate(now_ms)?;
                 if billing != "Paid" {
-                    return Err(Error::GateClosed);
+                    return Err(Error::ModelBillingMismatch);
                 }
                 let fee = money(money_per_request)?;
                 if fee <= 0 {
-                    return Err(Error::InvalidInput);
+                    return Err(Error::ModelPricingInvalid);
                 }
                 Ok(Pricing::FixedRequest(fee))
             }
@@ -120,11 +117,11 @@ impl PricingDto {
                 evidence,
             } => {
                 evidence.validate(now_ms)?;
-                if billing != "Paid"
-                    || rounding != "PerBucketCeilingNanoUsd"
-                    || !all_charged_components_known
-                {
-                    return Err(Error::GateClosed);
+                if billing != "Paid" {
+                    return Err(Error::ModelBillingMismatch);
+                }
+                if rounding != "PerBucketCeilingNanoUsd" || !all_charged_components_known {
+                    return Err(Error::ModelPricingInvalid);
                 }
                 let cache = match cache {
                     CachePricingDto::NoDiscount => CachePricing::NoDiscount,
@@ -133,12 +130,15 @@ impl PricingDto {
                     }
                     CachePricingDto::UnknownDiscount => CachePricing::UnknownDiscount,
                 };
-                Ok(Pricing::Tokens(TokenPrices::new(
-                    money(input_per_million)?,
-                    money(output_per_million)?,
-                    cache,
-                    money(request_fee)?,
-                )?))
+                Ok(Pricing::Tokens(
+                    TokenPrices::new(
+                        money(input_per_million)?,
+                        money(output_per_million)?,
+                        cache,
+                        money(request_fee)?,
+                    )
+                    .map_err(|_| Error::ModelPricingInvalid)?,
+                ))
             }
         }
     }
@@ -158,14 +158,7 @@ impl ValidatedModelContract {
         jiff::Timestamp::from_millisecond(now_ms).map_err(|_| Error::InvalidInput)?;
         let profile = normalize_profile(profile.clone())?;
         if !matches!(profile.verification.as_str(), "Manual" | "DocVerified") {
-            return Err(Error::GateClosed);
-        }
-        let confirmed: jiff::Timestamp = profile
-            .confirmed_at
-            .parse()
-            .map_err(|_| Error::InvalidInput)?;
-        if confirmed.as_millisecond() > now_ms {
-            return Err(Error::GateClosed);
+            return Err(Error::ModelVerificationRequired);
         }
         let exact = spec.adapter == "OpenAIResponses"
             && spec.output_parameter == "max_output_tokens"
@@ -182,13 +175,13 @@ impl ValidatedModelContract {
         ) && spec.estimation.policy == "UnverifiedUtf8Bytes"
             && spec.estimation.bytes_per_token > 0;
         if !exact && !legacy {
-            return Err(Error::InvalidInput);
+            return Err(Error::ModelApiFormatInvalid);
         }
         // An alias may change between count and generation. Date syntax is a
         // prerequisite only; capability/tariff evidence and native binding are
         // still required. This does not infer model capabilities from its name.
         if exact && !dated_snapshot(&profile.model_id) {
-            return Err(Error::GateClosed);
+            return Err(Error::ModelFixedSnapshotRequired);
         }
         spec.capabilities.validate(now_ms)?;
         spec.estimation.evidence.validate(now_ms)?;
