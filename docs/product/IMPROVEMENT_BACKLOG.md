@@ -1551,7 +1551,7 @@ AOD-Q01で方式/着手を判断。3人元気85固定の条件なら判断数期
 - 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-009](#imp-009)、[IMP-011](#imp-011)、[IMP-029](#imp-029)、[IMP-030](#imp-030)、[IMP-031](#imp-031)
 - 関連ADR: 関連ADRの新設なし
 - 関連Issue: なし
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（先行設計）、[#28](https://github.com/mikoto2000/Mederium/pull/28)（今回の製品実装）
 
 ### 背景・問題
 
@@ -1575,7 +1575,7 @@ AOD-Q01で方式/着手を判断。3人元気85固定の条件なら判断数期
 
 ### 残作業・未検証事項
 
-PR/CI/レビュー/main統合と回帰、実モデルの意味的外面性/継続性/人格/設備/発話整合・人間のながら体験評価。ZIP/全DEVは既存別フェーズ。構造検証を実モデル合格と呼ばない。
+最終統合・main回帰の証拠はPR #28で追跡。残る評価は実モデルの意味的外面性/継続性/人格/設備/発話整合・人間のながら体験評価。ZIP/全DEVは既存別フェーズ。構造検証を実モデル合格と呼ばない。
 
 ### 更新履歴
 
@@ -1584,6 +1584,8 @@ PR/CI/レビュー/main統合と回帰、実モデルの意味的外面性/継�
 2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「未決定」/対応状況「設計中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連設計PRは#27。
 
 2026-12-01後続実装: 採否「採用」/対応状況「検証中」。[設計と影響](../design/CURRENT_ACTIVITY.md)、[実装・検証根拠](../verification/current-activity/RUN_RESULTS.md)。過去の未採用記録は履歴として保全。
+
+2026-12-01検証追補: コードc36debeの全ローカルCI成功。機能実装と機械的検証は完了し、生成品質・人間のながら観察評価は未完了。採否「採用」/対応状況「検証中」を維持。結果と受け入れ残件は[今回の検証記録](../verification/current-activity/RUN_RESULTS.md)。
 
 <a id="imp-033"></a>
 
