@@ -75,7 +75,8 @@ fn valid_scope_set<'a>(entries: impl Iterator<Item = (&'a str, BudgetScope)>) ->
         ids.insert(id);
         scopes.insert(scope);
     }
-    count == 5 && ids.len() == 5 && scopes.len() == 5
+    (count == 5 && ids.len() == 5 && scopes.len() == 5)
+        || (count == 1 && ids.len() == 1 && scopes.contains(&BudgetScope::Activity))
 }
 
 pub fn validate_reservation_plan(plan: &[PlannedReservation]) -> Result<(), Error> {
@@ -97,10 +98,13 @@ pub fn plan_inference(
     accounting_guard: bool,
 ) -> Result<Vec<PlannedReservation>, Error> {
     validate_accounts(accounts, accounting_guard)?;
-    let (tokens, money) = inference_quantities(estimate)?;
+    let (tokens, money) = inference_quantities(estimate, accounts.len() == 5)?;
     plan_quantities(accounts, tokens, money)
 }
-fn inference_quantities(estimate: &InferenceEstimate) -> Result<(Option<i64>, i64), Error> {
+fn inference_quantities(
+    estimate: &InferenceEstimate,
+    protected: bool,
+) -> Result<(Option<i64>, i64), Error> {
     if estimate.input_tokens < 0 || estimate.max_output_tokens <= 0 || estimate.context_limit <= 0 {
         return Err(Error::InvalidInput);
     }
@@ -111,15 +115,23 @@ fn inference_quantities(estimate: &InferenceEstimate) -> Result<(Option<i64>, i6
     if tokens > estimate.context_limit {
         return Err(Error::InvalidInput);
     }
-    let money = match (estimate.billing, estimate.max_money_nano_usd) {
-        (BillingClass::VerifiedNoCharge, None | Some(MoneyBound::FixedRequest(0))) => 0,
-        (BillingClass::VerifiedNoCharge, Some(MoneyBound::Tokens(0))) => 0,
-        (BillingClass::VerifiedNoCharge, _) => return Err(Error::InvalidInput),
-        (_, Some(MoneyBound::Tokens(value))) if estimate.token_bound_guaranteed && value >= 0 => {
-            value
+    // The native service selects this shape only after explicit uncapped consent.
+    // This local zero is an unused planning quantity, never a recorded fee.
+    let money = if !protected {
+        0
+    } else {
+        match (estimate.billing, estimate.max_money_nano_usd) {
+            (BillingClass::VerifiedNoCharge, None | Some(MoneyBound::FixedRequest(0))) => 0,
+            (BillingClass::VerifiedNoCharge, Some(MoneyBound::Tokens(0))) => 0,
+            (BillingClass::VerifiedNoCharge, _) => return Err(Error::InvalidInput),
+            (_, Some(MoneyBound::Tokens(value)))
+                if estimate.token_bound_guaranteed && value >= 0 =>
+            {
+                value
+            }
+            (_, Some(MoneyBound::FixedRequest(value))) if value >= 0 => value,
+            _ => return Err(Error::InvalidInput),
         }
-        (_, Some(MoneyBound::FixedRequest(value))) if value >= 0 => value,
-        _ => return Err(Error::InvalidInput),
     };
     Ok((estimate.token_bound_guaranteed.then_some(tokens), money))
 }
@@ -151,7 +163,11 @@ pub fn counted_request_may_fit(
     accounting_guard: bool,
 ) -> Result<(), Error> {
     validate_accounts(accounts, accounting_guard)?;
-    let money = counted_money(max_output_tokens, pricing)?;
+    let money = if accounts.len() == 1 {
+        0
+    } else {
+        counted_money(max_output_tokens, pricing)?
+    };
     plan_quantities(accounts, Some(max_output_tokens), money).map(|_| ())
 }
 fn counted_money(max_output_tokens: i64, pricing: super::Pricing) -> Result<i64, Error> {
@@ -206,7 +222,9 @@ fn plan_account(
         return Err(Error::AccountingReviewRequired);
     }
     if account.scope == BudgetScope::Activity {
-        if account.unit == BudgetUnit::Tokens && guaranteed_tokens.is_none() {
+        if account.unit == BudgetUnit::MoneyNanoUsd
+            || (account.unit == BudgetUnit::Tokens && guaranteed_tokens.is_none())
+        {
             return Err(Error::InvalidInput);
         }
         if account.balance.energy() == 0 {
@@ -237,7 +255,7 @@ pub fn inference_blocking_scopes(
     guard: bool,
 ) -> Result<Vec<BudgetScope>, Error> {
     validate_accounts(accounts, guard)?;
-    let (tokens, money) = inference_quantities(estimate)?;
+    let (tokens, money) = inference_quantities(estimate, accounts.len() == 5)?;
     blocking_scopes(accounts, tokens, money)
 }
 pub fn counted_blocking_scopes(
@@ -250,7 +268,11 @@ pub fn counted_blocking_scopes(
     blocking_scopes(
         accounts,
         Some(max_output),
-        counted_money(max_output, pricing)?,
+        if accounts.len() == 1 {
+            0
+        } else {
+            counted_money(max_output, pricing)?
+        },
     )
 }
 fn blocking_scopes(
