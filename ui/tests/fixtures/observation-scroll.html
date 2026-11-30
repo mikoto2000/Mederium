@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>Observation scroll fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <button id="append" hidden>Append fixture event</button>
+    <pre id="layout-result" hidden></pre>
+    <script type="module">
+      import React, { useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { SimulationPanel } from "/ui/src/SimulationPanel.tsx";
+      import "/ui/src/style.css";
+      const h = React.createElement;
+      const event = (sequence) => ({
+        sequence,
+        turnNumber: sequence,
+        speaker: "アリス",
+        kind: "UtterancePublished",
+        text: `架空の会話 ${sequence}。庭の花を眺めながら、お茶の時間を楽しんでいます。`.repeat(
+          (sequence % 3) + 1,
+        ),
+      });
+      function Fixture() {
+        const [timeline, setTimeline] = useState(
+          Array.from({ length: 48 }, (_, i) => event(i + 1)),
+        );
+        document.getElementById("append").onclick = () =>
+          setTimeline((rows) => [...rows, event(rows.length + 1)]);
+        return h(
+          "div",
+          { className: "layout observing" },
+          h(
+            "nav",
+            { "aria-label": "メインナビゲーション" },
+            ["観察", "箱庭の管理", "接続先", "予算"].map((name, i) =>
+              h(
+                "button",
+                { key: name, "aria-current": i === 0 ? "page" : undefined },
+                name,
+              ),
+            ),
+          ),
+          h(
+            "main",
+            null,
+            h(
+              "section",
+              { className: "observation" },
+              h("h1", null, "ラウンジ"),
+              h(SimulationPanel, {
+                snapshot: {
+                  lifecycle: "Running",
+                  runIntent: true,
+                  turnNumber: 48,
+                  waitingMillis: 119000,
+                  continuousEnabled: true,
+                  allowedControls: ["pause", "stop"],
+                  agents: ["アリス", "ルナ", "シオン"].map((name, i) => ({
+                    id: String(i),
+                    name,
+                    energy: 99,
+                  })),
+                  timeline,
+                },
+                busy: false,
+                onControl: async () => true,
+                onTheme: async () => true,
+              }),
+            ),
+          ),
+          h("footer", null, "Mederium v0.1.0"),
+        );
+      }
+      createRoot(document.getElementById("root")).render(h(Fixture));
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+      const errors = [];
+      const check = (condition, message) => {
+        if (!condition) errors.push(message);
+      };
+      try {
+        for (let i = 0; i < 30 && !document.querySelector(".timeline"); i++)
+          await settle();
+        await settle();
+        const log = document.querySelector(".timeline"),
+          toolbar = document.querySelector(".observer-toolbar");
+        if (!log || !toolbar)
+          throw new Error("real observation component did not mount");
+        const rect = log.getBoundingClientRect(),
+          controls = toolbar.getBoundingClientRect();
+        const geometry = {
+          viewport: [innerWidth, innerHeight],
+          logTop: rect.top,
+          logBottom: rect.bottom,
+          controlsTop: controls.top,
+          controlsBottom: controls.bottom,
+          clientHeight: log.clientHeight,
+          scrollHeight: log.scrollHeight,
+        };
+        check(
+          log.scrollHeight > log.clientHeight + 20,
+          "long conversation must overflow inside its own log",
+        );
+        check(
+          rect.bottom <= controls.top + 1,
+          "chat bottom is hidden behind the controls",
+        );
+        check(
+          rect.top >= 0 && controls.bottom <= innerHeight + 1,
+          "chat and controls must stay inside the viewport",
+        );
+        check(
+          log.scrollHeight - log.clientHeight - log.scrollTop < 32,
+          "initial mount must show the latest conversation",
+        );
+        log.scrollTop = 0;
+        log.dispatchEvent(new Event("scroll"));
+        await settle();
+        document.getElementById("append").click();
+        await settle();
+        check(
+          log.scrollTop < 2,
+          "new messages must preserve the position while reading history",
+        );
+        log.scrollTop = log.scrollHeight;
+        log.dispatchEvent(new Event("scroll"));
+        await settle();
+        document.getElementById("append").click();
+        await settle();
+        check(
+          log.scrollHeight - log.clientHeight - log.scrollTop < 32,
+          "new messages must follow when already at the bottom",
+        );
+        check(log.scrollTop > 0, "the conversation must actually scroll");
+        document.getElementById("layout-result").textContent = JSON.stringify({
+          passed: errors.length === 0,
+          geometry,
+          errors,
+        });
+      } catch (error) {
+        document.getElementById("layout-result").textContent = JSON.stringify({
+          passed: false,
+          errors: [String(error)],
+        });
+      }
+    </script>
+  </body>
+</html>
