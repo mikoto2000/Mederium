@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Mederium 観察可能な日常の設計モック</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #eee7da;
+        color: #5b4935;
+        font:
+          15px/1.65 system-ui,
+          "Yu Gothic",
+          sans-serif;
+      }
+      a {
+        color: #775786;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0.35rem 0;
+      }
+      .design-note {
+        max-width: 1060px;
+        margin: 26px auto;
+        padding: 16px 24px;
+        background: #fffdf8;
+        border: 1px dashed #b79b73;
+        border-radius: 12px;
+      }
+      .design-note h1 {
+        font-size: 1.3rem;
+      }
+      .mock-links {
+        display: flex;
+        gap: 20px;
+        flex-wrap: wrap;
+      }
+      .preview {
+        max-width: 1060px;
+        margin: 24px auto 44px;
+        background: #f6efdf;
+        border: 1px solid #cfbc9c;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 6px 20px #5b493514;
+      }
+      .caption {
+        padding: 10px 22px;
+        background: #e8ddc8;
+        font-size: 0.85rem;
+      }
+      .app-nav {
+        display: flex;
+        gap: 10px;
+        padding: 12px 22px;
+        border-bottom: 1px solid #deceb2;
+      }
+      button,
+      .chip {
+        font: inherit;
+        border: 1px solid #b89b6f;
+        background: #fffdf9;
+        color: #6b543e;
+        border-radius: 6px;
+        padding: 7px 17px;
+      }
+      .selected,
+      .primary {
+        background: #6e5840;
+        color: white;
+      }
+      .content {
+        padding: 20px 34px;
+      }
+      .place {
+        font:
+          30px Georgia,
+          serif;
+      }
+      .status {
+        font-size: 0.85rem;
+        color: #806d55;
+      }
+      .residents {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px;
+        margin: 20px 0 24px;
+        max-width: 850px;
+      }
+      .resident {
+        text-align: center;
+        min-width: 0;
+        padding: 8px;
+      }
+      .portrait {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        border: 1px solid #b49359;
+        margin: 0 auto 5px;
+        background: #fffbf2;
+        color: #70563b;
+        font:
+          25px Georgia,
+          serif;
+      }
+      .resident:nth-child(2) .portrait {
+        background: #eee8f5;
+      }
+      .resident:nth-child(3) .portrait {
+        background: #e4eee5;
+      }
+      .energy {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font-size: 0.8rem;
+      }
+      .bar {
+        width: 58px;
+        height: 4px;
+        background: #d7cbb8;
+        display: inline-block;
+      }
+      .bar i {
+        height: 100%;
+        display: block;
+        width: 85%;
+        background: #6d8f69;
+      }
+      .activity {
+        font-size: 0.9rem;
+        line-height: 1.5;
+        margin: 9px auto 0;
+        max-width: 18em;
+        overflow-wrap: anywhere;
+      }
+      .chat {
+        background: #fffdf7;
+        border: 1px solid #d9c5a1;
+        border-radius: 10px;
+        padding: 20px;
+        min-height: 140px;
+      }
+      .message {
+        display: flex;
+        gap: 13px;
+      }
+      .message .portrait {
+        margin: 0;
+      }
+      .small-portrait {
+        width: 36px;
+        height: 36px;
+        font-size: 18px;
+        flex-shrink: 0;
+      }
+      .message small,
+      .event small {
+        font-size: 0.75rem;
+        color: #917e64;
+      }
+      .scene {
+        border-left: 3px solid #719486;
+        background: #edf3ed;
+        padding: 9px 14px;
+        margin-top: 15px;
+        border-radius: 5px;
+      }
+      .silence {
+        font-size: 0.85rem;
+        color: #877a69;
+        padding: 14px 0;
+      }
+      .toolbar {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .envelope {
+        border-radius: 50%;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        background: #eee6f4;
+        border-color: #8a73a0;
+        font-size: 22px;
+      }
+      .footer {
+        text-align: right;
+        font-size: 0.75rem;
+        color: #9c8b72;
+        padding: 0 22px 9px;
+      }
+      .restored {
+        font-size: 0.85rem;
+        background: #eae3d7;
+        border-radius: 5px;
+        padding: 5px 10px;
+        margin: 7px 0;
+      }
+      .dialog-section {
+        max-width: 1060px;
+        margin: 24px auto;
+        padding-bottom: 28px;
+      }
+      dialog[open] {
+        position: static;
+        display: block;
+        max-width: 640px;
+        width: 100%;
+        margin: auto;
+        padding: 25px;
+        border: 1px solid #b99b6b;
+        border-radius: 12px;
+        background: #fffaf0;
+        color: #5b4935;
+      }
+      dialog h2 {
+        font-size: 1.2rem;
+      }
+      fieldset {
+        border: 0;
+        padding: 0;
+        margin: 14px 0;
+      }
+      label {
+        margin-right: 20px;
+      }
+      textarea {
+        display: block;
+        width: 100%;
+        min-height: 110px;
+        font: inherit;
+        border: 1px solid #d0c0a7;
+        border-radius: 6px;
+        margin: 10px 0;
+        padding: 10px;
+        background: #fffefb;
+      }
+      .dialog-actions {
+        text-align: right;
+      }
+      .muted {
+        font-size: 0.85rem;
+        color: #8c7c65;
+      }
+      @media (max-width: 640px) {
+        .preview {
+          margin: 16px 8px;
+        }
+        .content {
+          padding: 18px 15px;
+        }
+        .residents {
+          gap: 3px;
+        }
+        .resident {
+          padding: 4px;
+        }
+        .activity {
+          font-size: 0.8rem;
+        }
+        .app-nav {
+          padding: 10px;
+          gap: 5px;
+          flex-wrap: wrap;
+        }
+        .app-nav button {
+          padding: 6px 10px;
+        }
+        .design-note {
+          margin: 16px 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside class="design-note">
+      <h1>公開行動の設計モック · 製品未実装</h1>
+      <p>
+        具体方式の採用前に比較する静的な表示案です。ボタンは操作イメージで、保存・推論・予算消費は行いません。上の説明は製品画面のヘッダには追加しません。
+      </p>
+      <div class="mock-links">
+        <a href="#active">会話している時間</a><a href="#quiet">発話のない時間</a
+        ><a href="#restored">停止・再起動後</a
+        ><a href="#scene-proposal">送信ダイアログ案</a>
+      </div>
+    </aside>
+    <main id="observer-proposal" data-design-status="proposal-only">
+      <section id="active" class="preview" data-observer-state="active">
+        <div class="caption">
+          会話している時間の表示案 · すべて架空の確定済みサンプル
+        </div>
+        <nav class="app-nav" aria-label="会話している時間の画面例">
+          <button type="button" class="selected">観察</button
+          ><button type="button">箱庭の管理</button
+          ><button type="button">接続先</button
+          ><button type="button">予算</button>
+        </nav>
+        <div class="content">
+          <h2 class="place">ラウンジ</h2>
+          <p class="status">実行中 · ターン24</p>
+          <div class="residents">
+            <article
+              class="resident"
+              data-agent="0"
+              data-public-activity="confirmed-example"
+            >
+              <span class="portrait" aria-hidden="true">ア</span>
+              <h3 data-field="name">アリス</h3>
+              <div class="energy" data-field="energy">
+                <span class="bar" aria-hidden="true"><i></i></span>元気 85
+              </div>
+              <p class="activity" data-field="public-activity">
+                ソファで本を読んでいる
+              </p>
+            </article>
+            <article
+              class="resident"
+              data-agent="1"
+              data-public-activity="confirmed-example"
+            >
+              <span class="portrait" aria-hidden="true">ル</span>
+              <h3 data-field="name">ルナ</h3>
+              <div class="energy" data-field="energy">
+                <span class="bar" aria-hidden="true"><i></i></span>元気 84
+              </div>
+              <p class="activity" data-field="public-activity">
+                紅茶を飲んでいる
+              </p>
+            </article>
+            <article
+              class="resident"
+              data-agent="2"
+              data-public-activity="confirmed-example"
+            >
+              <span class="portrait" aria-hidden="true">シ</span>
+              <h3 data-field="name">シオン</h3>
+              <div class="energy" data-field="energy">
+                <span class="bar" aria-hidden="true"><i></i></span>元気 83
+              </div>
+              <p class="activity" data-field="public-activity">
+                窓の外を眺めている
+              </p>
+            </article>
+          </div>
+          <div class="chat">
+            <div class="message">
+              <span class="portrait small-portrait" aria-hidden="true">ル</span>
+              <div>
+                <small>ルナ</small>
+                <p>この紅茶、花の香りがするね。</p>
+              </div>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div>
+              <button type="button" class="primary">Ⅱ 一時停止</button>
+              <button type="button">停止</button>
+            </div>
+            <button
+              type="button"
+              class="envelope"
+              aria-label="話題や情景を届ける"
+              aria-haspopup="dialog"
+              aria-controls="scene-proposal"
+            >
+              ✉
+            </button>
+          </div>
+        </div>
+        <footer class="footer">Mederium · 表示案</footer>
+      </section>
+      <section id="quiet" class="preview" data-observer-state="quiet">
+        <div class="caption">
+          発話のない時間の表示案 · すべて架空の確定済みサンプル
+        </div>
+        <nav class="app-nav" aria-label="発話のない時間の画面例">
+          <button type="button" class="selected">観察</button
+          ><button type="button">箱庭の管理</button
+          ><button type="button">接続先</button
+          ><button type="button">予算</button>
+        </nav>
+        <div class="content">
+          <h2 class="place">ラウンジ</h2>
+          <p class="status">実行中 · ターン25</p>
+          <div class="residents">
+            <article
+              class="resident"
+              data-agent="0"
+              data-public-activity="confirmed-example"
+            >
+              <span class="portrait" aria-hidden="true">ア</span>
+              <h3 data-field="name">アリス</h3>
+              <div class="energy" data-field="energy">
+                <span class="bar" aria-hidden="true"><i></i></span>元気 85
+              </div>
+              <p class="activity" data-field="public-activity">
+                ソファで頁をめくっている
+              </p>
+            </article>
+            <article
+              class="resident"
+              data-agent="1"
+              data-public-activity="confirmed-example"
+            >
+              <span class="portrait" aria-hidden="true">ル</span>
+              <h3 data-field="name">ルナ</h3>
+              <div class="energy" data-field="energy">
+                <span class="bar" aria-hidden="true"><i></i></span>元気 84
+              </div>
+              <p class="activity" data-field="public-activity">
+                紅茶を飲んでいる
+              </p>
+            </article>
+            <article
+              class="resident"
+              data-agent="2"
+              data-public-activity="confirmed-example"
+            >
+              <span class="portrait" aria-hidden="true">シ</span>
+              <h3 data-field="name">シオン</h3>
+              <div class="energy" data-field="energy">
+                <span class="bar" aria-hidden="true"><i></i></span>元気 83
+              </div>
+              <p class="activity" data-field="public-activity">
+                雨音に耳を傾けている
+              </p>
+            </article>
+          </div>
+          <div class="chat">
+            <div class="silence">場は静かだった。</div>
+            <div class="scene event">
+              <small>情景</small>
+              <p>窓の外で雨が降り始めた。</p>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div>
+              <button type="button" class="primary">Ⅱ 一時停止</button>
+              <button type="button">停止</button>
+            </div>
+            <button
+              type="button"
+              class="envelope"
+              aria-label="話題や情景を届ける"
+              aria-haspopup="dialog"
+              aria-controls="scene-proposal"
+            >
+              ✉
+            </button>
+          </div>
+        </div>
+        <footer class="footer">Mederium · 表示案</footer>
+      </section>
+      <section id="restored" class="preview" data-observer-state="restored">
+        <div class="caption">
+          停止・再起動後の表示案 · すべて架空の確定済みサンプル
+        </div>
+        <nav class="app-nav" aria-label="停止・再起動後の画面例">
+          <button type="button" class="selected">観察</button
+          ><button type="button">箱庭の管理</button
+          ><button type="button">接続先</button
+          ><button type="button">予算</button>
+        </nav>
+        <div class="content">
+          <h2 class="place">ラウンジ</h2>
+          <p class="status">一時停止中 · ターン25</p>
+          <p class="restored">前回確認した様子 · 再開するまで変わりません</p>
+          <div class="residents">
+            <article
+              class="resident"
+              data-agent="0"
+              data-public-activity="confirmed-example"
+            >
+              <span class="portrait" aria-hidden="true">ア</span>
+              <h3 data-field="name">アリス</h3>
+              <div class="energy" data-field="energy">
+                <span class="bar" aria-hidden="true"><i></i></span>元気 85
+              </div>
+              <p class="activity" data-field="public-activity">
+                ソファで頁をめくっている
+              </p>
+            </article>
+            <article
+              class="resident"
+              data-agent="1"
+              data-public-activity="confirmed-example"
+            >
+              <span class="portrait" aria-hidden="true">ル</span>
+              <h3 data-field="name">ルナ</h3>
+              <div class="energy" data-field="energy">
+                <span class="bar" aria-hidden="true"><i></i></span>元気 84
+              </div>
+              <p class="activity" data-field="public-activity">
+                紅茶を飲んでいる
+              </p>
+            </article>
+            <article
+              class="resident"
+              data-agent="2"
+              data-public-activity="confirmed-example"
+            >
+              <span class="portrait" aria-hidden="true">シ</span>
+              <h3 data-field="name">シオン</h3>
+              <div class="energy" data-field="energy">
+                <span class="bar" aria-hidden="true"><i></i></span>元気 83
+              </div>
+              <p class="activity" data-field="public-activity">
+                雨音に耳を傾けている
+              </p>
+            </article>
+          </div>
+          <div class="chat">
+            <div class="silence">場は静かだった。</div>
+            <div class="scene event">
+              <small>情景</small>
+              <p>窓の外で雨が降り始めた。</p>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div>
+              <button type="button" class="primary">再開</button>
+              <button type="button">停止</button>
+            </div>
+            <button
+              type="button"
+              class="envelope"
+              aria-label="話題や情景を届ける"
+              aria-haspopup="dialog"
+              aria-controls="scene-proposal"
+            >
+              ✉
+            </button>
+          </div>
+        </div>
+        <footer class="footer">Mederium · 表示案</footer>
+      </section>
+    </main>
+    <section class="dialog-section">
+      <dialog id="scene-proposal" open aria-labelledby="scene-title">
+        <h2 id="scene-title">話題や情景を届ける</h2>
+        <p class="muted">
+          中央モーダルの内容例です。静的モックのため、ここでは枠内に展示します。
+        </p>
+        <fieldset>
+          <legend>届けるもの</legend>
+          <label
+            ><input type="radio" name="delivery-kind" value="theme" />
+            話題の種</label
+          ><label
+            ><input type="radio" name="delivery-kind" value="scene" checked />
+            情景描写</label
+          >
+        </fieldset>
+        <label for="scene-text">箱庭の周りで起きたこと</label
+        ><textarea id="scene-text">窓の外で雨が降り始めた。</textarea>
+        <p class="muted">
+          住人には次の会話から届きます。発話や行動の変化は住人に任せましょう。
+        </p>
+        <div class="dialog-actions">
+          <button type="button">取消</button>
+          <button type="button" class="primary">届ける</button>
+        </div>
+      </dialog>
+    </section>
+  </body>
+</html>
