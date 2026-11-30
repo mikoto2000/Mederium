@@ -47,6 +47,7 @@ async fn memory_budget_wait_retains_run_intent_and_grant_issues_only_a_fresh_per
             world: "庭".into(),
             place: "花壇".into(),
             agents: vec![AgentInput {
+                current_activity: None,
                 id: agent.id.clone(),
                 name: agent.name.clone(),
                 soul: agent.markdown.clone(),
@@ -185,7 +186,7 @@ impl LlmGateway for Campaign {
             }
             Purpose::Decision => {
                 self.decision_calls += 1;
-                r#"{"wantsToSpeak":true,"speakingDesire":40,"reason":"私は花を眺めていたい"}"#
+                r#"{"wantsToSpeak":true,"speakingDesire":40,"reason":"私は花を眺めていたい","currentActivity":null}"#
                     .into()
             }
             Purpose::Utterance => "花の色がきれいだね。".into(),

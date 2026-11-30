@@ -361,6 +361,10 @@ impl<G: LlmGateway> RunBackend<'_, G> {
             }
         }
         let mut context = context.clone();
+        context.current_activity = decision
+            .current_activity
+            .clone()
+            .or(context.current_activity);
         context.own_decision = Some(decision.clone());
         context.energy = energy;
         can_prepare(store, turn, &context, Purpose::Utterance, now).await
@@ -1010,6 +1014,7 @@ mod tests {
                     world: "架空の庭".into(),
                     place: "場所".into(),
                     agents: vec![mederium_engine::turn::AgentInput {
+                        current_activity: None,
                         id: agent.id.clone(),
                         name: agent.name.clone(),
                         soul: agent.markdown.clone(),
@@ -1287,7 +1292,7 @@ mod tests {
             let mut decision_names = std::collections::BTreeSet::new();
             for index in 0..expected_requests {
                 let text = if index < residents {
-                    r#"{"wantsToSpeak":true,"speakingDesire":100,"reason":"fictional"}"#
+                    r#"{"wantsToSpeak":true,"speakingDesire":100,"reason":"fictional","currentActivity":null}"#
                 } else {
                     "青い鳥が庭を歩いているね。"
                 };

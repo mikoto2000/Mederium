@@ -26,8 +26,14 @@ impl Decision {
 }
 /// Bounded plain observation. Semantic privacy also requires the prompt policy.
 pub fn validate_activity(text: &str) -> Result<(), Error> {
-    if text.trim() != text || text.is_empty() || text.chars().count() > 64 || text.len() > 256
-        || text.chars().any(|c| c.is_control() || matches!(c, '「' | '」' | '『' | '』' | '<' | '>')) {
+    if text.trim() != text
+        || text.is_empty()
+        || text.chars().count() > 64
+        || text.len() > 256
+        || text
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '「' | '」' | '『' | '』' | '<' | '>'))
+    {
         return Err(Error::InvalidInput);
     }
     Ok(())
@@ -144,8 +150,16 @@ impl TurnMachine {
             .find(|a| a.id == id)
             .ok_or(Error::InvalidInput)?;
         Ok(AgentContext {
-            current_activity: own_decision.as_ref().and_then(|d| d.current_activity.clone()).or_else(|| a.current_activity.clone()),
-            participants: self.snapshot.agents.iter().map(|a| (a.name.clone(), a.current_activity.clone())).collect(),
+            current_activity: own_decision
+                .as_ref()
+                .and_then(|d| d.current_activity.clone())
+                .or_else(|| a.current_activity.clone()),
+            participants: self
+                .snapshot
+                .agents
+                .iter()
+                .map(|a| (a.name.clone(), a.current_activity.clone()))
+                .collect(),
             agent_id: a.id.clone(),
             name: a.name.clone(),
             soul: a.soul.clone(),
@@ -352,10 +366,20 @@ impl TurnMachine {
         if !matches!(self.outcome, Some(Outcome::Spoken | Outcome::Silent)) {
             return vec![];
         }
-        self.snapshot.agents.iter().filter_map(|a| {
-            let text = self.evaluations.get(&a.id)?.decision.as_ref()?.current_activity.as_ref()?;
-            (a.current_activity.as_ref() != Some(text)).then(|| (a.id.clone(), text.clone()))
-        }).collect()
+        self.snapshot
+            .agents
+            .iter()
+            .filter_map(|a| {
+                let text = self
+                    .evaluations
+                    .get(&a.id)?
+                    .decision
+                    .as_ref()?
+                    .current_activity
+                    .as_ref()?;
+                (a.current_activity.as_ref() != Some(text)).then(|| (a.id.clone(), text.clone()))
+            })
+            .collect()
     }
     pub fn private_experiences(&self) -> Vec<PrivateExperience> {
         let mut experiences: Vec<_> = self

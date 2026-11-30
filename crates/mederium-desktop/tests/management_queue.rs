@@ -145,6 +145,7 @@ async fn active_turn_accepts_configuration_but_only_its_terminal_boundary_applie
         world: "world".into(),
         place: "place".into(),
         agents: vec![AgentInput {
+            current_activity: None,
             id: a.id,
             name: a.name,
             soul: a.markdown,

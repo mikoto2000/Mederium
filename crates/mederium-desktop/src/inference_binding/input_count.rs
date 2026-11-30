@@ -1064,7 +1064,7 @@ pub(crate) mod tests {
             let response = ParsedResponse {
                 reported_fee_nano_usd: None,
                 result: if valid {
-                    Ok(r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"bird"}"#.into())
+                    Ok(r#"{"wantsToSpeak":true,"speakingDesire":10,"reason":"bird","currentActivity":null}"#.into())
                 } else {
                     Err(ResultFailure::PurposeContract)
                 },

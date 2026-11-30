@@ -76,7 +76,7 @@ pub(super) fn project(visibility: &str, kind: &str, payload: &str) -> Result<Str
         (
             "Place",
             "ThemeIntroduced" | "AgentJoined" | "AgentLeft" | "UtterancePublished"
-            | "SilenceRecorded",
+            | "SilenceRecorded" | "ActivityChanged",
         ) => {
             let text = value["text"].as_str().ok_or(Error::Storage)?;
             Ok(match value["speaker"].as_str() {
@@ -249,7 +249,7 @@ impl SqliteStore {
             sources.push(("PreviousSummary".into(), None, 0, head.summary));
         }
         check_experience_size(&mut tx, agent, head.compacted_through, through).await?;
-        let rows=sqlx::query("SELECT e.id,t.number,e.visibility,e.kind,e.payload FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND t.outcome IS NOT NULL AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence")
+        let rows=sqlx::query("SELECT e.id,t.number,e.visibility,e.kind,e.payload FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND t.outcome IS NOT NULL AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence")
             .bind(agent).bind(head.compacted_through).bind(through).bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
         for r in rows {
             sources.push((
@@ -325,6 +325,6 @@ pub(super) async fn check_experience_size(
     after: i64,
     through: i64,
 ) -> Result<(), Error> {
-    let (count,bytes):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(e.payload AS BLOB))),0) FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))").bind(agent).bind(after).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
+    let (count,bytes):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(e.payload AS BLOB))),0) FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))").bind(agent).bind(after).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
     check_resource_size(count, bytes)
 }

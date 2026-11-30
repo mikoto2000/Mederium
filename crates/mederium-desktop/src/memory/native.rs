@@ -279,6 +279,7 @@ mod tests {
                 world: "架空の庭".into(),
                 place: "花壇".into(),
                 agents: vec![AgentInput {
+                    current_activity: None,
                     id: agent.into(),
                     name: "本人".into(),
                     soul: "人格".into(),

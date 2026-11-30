@@ -19,6 +19,7 @@ async fn populate_history(store: SqliteStore, count: usize) -> (SqliteStore, Str
             world: "庭".into(),
             place: "花壇".into(),
             agents: vec![AgentInput {
+                current_activity: None,
                 id: agent.id.clone(),
                 name: agent.name.clone(),
                 soul: "私だけの人格".into(),
@@ -894,6 +895,7 @@ async fn runner_advances_empty_interrupted_turns_without_generation() {
             world: "庭".into(),
             place: "花壇".into(),
             agents: vec![AgentInput {
+                current_activity: None,
                 id: agent.clone(),
                 name: "本人".into(),
                 soul: "人格".into(),
