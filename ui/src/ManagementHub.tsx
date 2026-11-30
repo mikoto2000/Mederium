@@ -1,3 +1,4 @@
+import { AgentAvatar } from "./AgentAvatar.js";
 import type { Snapshot } from "./application.js";
 import { EnergyBadge } from "./EnergyBadge.js";
 import type { ReactNode } from "react";
@@ -63,9 +64,7 @@ export function ManagementHub({
           );
           return (
             <article key={agent.id} className="card resident-card">
-              <span className="resident-avatar" aria-hidden="true">
-                {Array.from(agent.name)[0]}
-              </span>
+              <AgentAvatar name={agent.name} iconDataUrl={agent.iconDataUrl} />
               <h3>{agent.name}</h3>
               <EnergyBadge
                 name={agent.name}

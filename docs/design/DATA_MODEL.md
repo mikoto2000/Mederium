@@ -164,3 +164,10 @@ migration0036はmoney_policies、uncapped_consents、idempotent receipts、fee_f
 新規schemaは追加しない。新しい工程では既存memory_steps.input_tokensへ生成前の対象量を凍結し、50%目標をimmutable要求本文へ含める。Prepared/送信済み要求は当初の目標を保持し、旧NULL記録へ目標を推測追記しない。結果採用時の元/後の計測・hash・key・coverage・head CASは維持する。
 
 正常版のMemoryNoticeへ固定reasonのみ投影する。現在job/generationのattemptに対応するresultFailure/HTTP分類だけを読む。旧記録のInvalidと出力量だけからTruncatedを作らない。新規DB/ログ/IPCへ本文や鍵を追加しない。
+
+
+## R24/R26 テーマ通知と装飾画像
+
+テーマ通知はpending_commandsのAccepted Themeとpublication_pendingを読取専用で投影し、新しいschemaや通知用の実イベントを追加しない。公開一覧と同一read transactionで読み、公開時に通知から消す。
+
+AgentDtoのoptional iconDataUrl（未指定はNone）にnativeで画素のみ再符号化したPNG data URLを保存する。既存agents.dataのJSONへ追加しschema36を変更しない。従来の管理command/revision CAS/安全境界を通す。名前・人格・記憶・予算は変更しない。公開AgentViewに画像を投影し、発話eventの既存subject_agent_idをspeakerIdとして公開する。画像をTurnSnapshot/AgentContextへコピーしない。元画像のパス・ファイル名・EXIF等は保存しない。

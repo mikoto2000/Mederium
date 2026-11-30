@@ -27,6 +27,8 @@ pub struct PlaceDto {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentDto {
+    #[serde(default)]
+    pub icon_data_url: Option<String>,
     pub id: String,
     pub world_id: String,
     pub name: String,
@@ -146,6 +148,7 @@ impl SqliteStore {
                 &mut tx,
                 Table::Agent,
                 &AgentDto {
+                    icon_data_url: None,
                     id: id.into(),
                     world_id: world_id.into(),
                     name: name.into(),
@@ -214,6 +217,7 @@ pub(crate) fn normalize_place(mut value: PlaceDto) -> Result<PlaceDto, Error> {
 }
 
 pub(crate) fn normalize_agent(mut value: AgentDto) -> Result<AgentDto, Error> {
+    value.icon_data_url = crate::avatar::normalize(value.icon_data_url)?;
     value.id = identifier(&value.id)?;
     let agent = Agent {
         id: AgentId::parse(&value.id)?,
@@ -401,6 +405,14 @@ impl mederium_engine::ConfigurationStore for SqliteStore {
         self.save_record(
             Table::Agent,
             &AgentDto {
+                icon_data_url: sqlx::query_scalar::<_, Option<String>>(
+                    "SELECT json_extract(data,'$.iconDataUrl') FROM agents WHERE id=?",
+                )
+                .bind(a.id.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|_| Error::Storage)?
+                .flatten(),
                 id: a.id.as_str().into(),
                 world_id: a.world_id.as_str().into(),
                 name: a.definition.name.clone(),

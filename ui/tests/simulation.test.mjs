@@ -4,6 +4,58 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SimulationPanel } from "../../.test-build/SimulationPanel.js";
 
+test("accepted themes appear in the chat as themes before a turn and published themes keep that style", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SimulationPanel, {
+      snapshot: {
+        lifecycle: "Stopped",
+        runIntent: false,
+        turnNumber: 0,
+        waitingMillis: null,
+        allowedControls: ["start"],
+        agents: [],
+        timeline: [],
+        themeNotices: [
+          { id: "receipt", text: "<img src=x onerror=alert(1)>花の話" },
+        ],
+      },
+      busy: false,
+      onControl: async () => true,
+      onTheme: async () => true,
+    }),
+  );
+  assert.match(html, /class="theme-message"/);
+  assert.match(html, /テーマを届けました/);
+  assert.match(html, /&lt;img/);
+  assert.doesNotMatch(html, /<img|まだ出来事はありません/);
+  const published = renderToStaticMarkup(
+    React.createElement(SimulationPanel, {
+      snapshot: {
+        lifecycle: "Stopped",
+        runIntent: false,
+        turnNumber: 1,
+        waitingMillis: null,
+        allowedControls: ["start"],
+        agents: [],
+        themeNotices: [],
+        timeline: [
+          {
+            sequence: 1,
+            turnNumber: 1,
+            kind: "ThemeIntroduced",
+            text: "テーマ: 花",
+            speaker: null,
+          },
+        ],
+      },
+      busy: false,
+      onControl: async () => true,
+      onTheme: async () => true,
+    }),
+  );
+  assert.match(published, /class="theme-message"/);
+});
+
 test("native observation exposes public participants and transmission, keeping budget details in management", () => {
   const html = renderToStaticMarkup(
     React.createElement(SimulationPanel, {
@@ -91,7 +143,7 @@ test("observation identifies mock responses, finite requests, silence and closed
   assert.match(html, /<meter[^>]+aria-label="Aliceの元気"/);
   assert.match(html, /<button[^>]*disabled=""[^>]*>[\s\S]*?再開<\/button>/);
   assert.doesNotMatch(html, /1ターン進める|安全性の確認中/);
-  assert.match(html, /次の会話で公開/);
+  assert.match(html, /すぐにチャット欄へ表示/);
   assert.match(html, /aria-label="話題の種を届ける"/);
   assert.match(html, /<dialog(?=[^>]*aria-labelledby="theme-title")[^>]*>/);
   assert.doesNotMatch(html, /simulation-sidebar/);

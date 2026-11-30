@@ -144,3 +144,8 @@ AC48–54。pure domain予約行列、native方針/CAS/凍結送信/独立精算
 今回のCIへtest:memory-uiの架空データ試験を追加する。実アプリのデータ・APIキー・実LLMは使わない。Computer Use/手動実機画面テストは依頼者指定により省略し、不可欠になった場合のみ理由を提示して許可を得る。
 
 IMP-037は後続フェーズでPlaywrightを採用する。実AppのApplicationServiceを差し替える画面E2Eと、Tauri/Rust/保存まで通すnative E2Eを区別する。Windows WebView2のCDP方式、Tauri公式WebDriverとの責任分担、専用保存先・機密非記録・CIでのbrowser準備を設計してから着手する。現行のRust境界/精算/記憶保護試験を画面E2Eだけで置換しない。
+
+
+## R24〜R26 観察体験の改善
+
+テーマの観察者通知と本人公開を分け、受け付け直後・管理境界後・実ターン後・同一command再適用・拒否を一時DBとUIで検証する。発話判断はversion/指示とdriver/native整合を検査し、抽選・全員希望なし・失敗時非再抽選の既存回帰を維持する。画像はnativeで不正/巨大/URL拒否・metadata除去・保存CAS/再起動、UIで3表示箇所、既存headless layoutでPNG/JPEG変換/寸法/偽装SVG拒否/スクロールを検証する。依頼者指定により実機Computer Useは省略し、実APIは別許可なしに呼ばない。発話率・実機ファイル選択・全OSは未検証とする。

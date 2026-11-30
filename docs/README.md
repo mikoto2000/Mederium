@@ -82,3 +82,6 @@
 ## R23の改訂
 
 [記憶整理とモデル情報の決定事項](development/MEMORY_GUIDANCE_TASK.md)、[ADR0016](adr/0016-summary-targets-and-generation-limits.md)、[検証](verification/memory-guidance/RUN_RESULTS.md)。IMP-036は今回実装、IMP-037のPlaywrightは後続採用・未着手。
+
+
+2026-12-01：[テーマ即時表示・日常の発話判断・住人アイコンの検証記録](verification/observer-polish/RUN_RESULTS.md)。R24〜R26/AC56〜AC58/IMP-038〜040。実LLM発話率/実機は未検証。

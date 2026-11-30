@@ -74,3 +74,4 @@ pub use application::run;
 pub use application::{recording_verification_builder, recording_verification_context};
 #[cfg(all(feature = "app-shell", feature = "secret-boundary-proof"))]
 pub use application::{secret_verification_builder, secret_verification_context};
+mod avatar;

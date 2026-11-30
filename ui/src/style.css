@@ -62,12 +62,26 @@
   margin: 0.3rem 0;
 }
 .timeline .utterance {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   border-left: 2px solid #7e9984;
   padding-left: 1rem;
 }
 .timeline .event {
   color: #627168;
   font-size: 0.88rem;
+}
+.timeline .theme-message {
+  border: 1px solid #c9b9d6;
+  border-left: 4px solid #8b719f;
+  border-radius: 8px;
+  background: #f2edf7;
+  padding: 0.75rem 1rem;
+}
+.timeline .theme-message small {
+  color: #624775;
+  font-weight: 600;
 }
 .simulation .residents {
   display: grid;
@@ -716,6 +730,8 @@ nav {
   text-align: center;
 }
 .resident-avatar {
+  overflow: hidden;
+  flex-shrink: 0;
   display: inline-grid;
   place-items: center;
   width: 52px;
@@ -725,6 +741,18 @@ nav {
   color: #766345;
   background: #fbf8ee;
   font-size: 22px;
+}
+.resident-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.timeline .utterance > .resident-avatar {
+  width: 40px;
+  height: 40px;
+}
+.message-content {
+  min-width: 0;
 }
 .management-links {
   display: flex;

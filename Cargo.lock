@@ -2147,10 +2147,12 @@ dependencies = [
 name = "mederium-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "jiff 1.0.3",
  "keyring-core",
  "mederium-domain",
  "mederium-engine",
+ "png",
  "reqwest",
  "serde",
  "serde_json",

@@ -1,3 +1,4 @@
+import { AvatarPicker } from "./AgentAvatar.js";
 import {
   retainSetupFocus,
   SetupAnchor,
@@ -219,12 +220,22 @@ function AppContent({
                 <button onClick={() => setTab("予算")}>予算で確認する</button>
               </div>
             )}
-          {snapshot?.pending?.some((p) => p.status !== "Applied") && (
+          {snapshot?.pending?.some(
+            (p) =>
+              p.status !== "Applied" &&
+              !(p.status === "Accepted" && p.target.startsWith("theme:")),
+          ) && (
             <details className="pending card">
               <summary>直近の保留・確認が必要な操作</summary>
               <ul>
                 {snapshot.pending
-                  .filter((p) => p.status !== "Applied")
+                  .filter(
+                    (p) =>
+                      p.status !== "Applied" &&
+                      !(
+                        p.status === "Accepted" && p.target.startsWith("theme:")
+                      ),
+                  )
                   .map((p) => (
                     <li key={p.id}>
                       {p.target.startsWith("theme:")
@@ -441,6 +452,7 @@ function AppContent({
                   </h1>
                   {snapshot.simulation ? (
                     <SimulationPanel
+                      residents={catalog?.agents}
                       snapshot={snapshot.simulation}
                       setupIssues={snapshot.playSetup ?? []}
                       inferenceEnabled={snapshot.realInferenceEnabled}
@@ -923,10 +935,12 @@ export function AgentEditor({
   busy: boolean;
   save: (v: Agent) => void;
 }) {
+  const [icon, setIcon] = useState(value?.iconDataUrl ?? null);
+  const [iconLoading, setIconLoading] = useState(false);
   return (
     <Editor
       title={value?.name ?? "新しい住人"}
-      busy={busy}
+      busy={busy || iconLoading}
       onSave={(d) =>
         save({
           id: value?.id ?? "",
@@ -935,9 +949,16 @@ export function AgentEditor({
           name: text(d, "name"),
           markdown: text(d, "markdown"),
           modelProfileId: text(d, "profile") || null,
+          iconDataUrl: icon,
         })
       }
     >
+      <AvatarPicker
+        name={value?.name ?? "新しい住人"}
+        value={icon}
+        onChange={setIcon}
+        onBusy={setIconLoading}
+      />
       <Field label="名前">
         <input
           name="name"

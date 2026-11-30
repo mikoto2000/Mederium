@@ -12,12 +12,36 @@
       import React, { useState } from "react";
       import { createRoot } from "react-dom/client";
       import { SimulationPanel } from "/ui/src/SimulationPanel.tsx";
+      import { importAvatar } from "/ui/src/AgentAvatar.tsx";
       import "/ui/src/style.css";
       const h = React.createElement;
+      const sample = document.createElement("canvas");
+      sample.width = 24;
+      sample.height = 16;
+      sample.getContext("2d").fillRect(0, 0, 24, 16);
+      const sourceFile = (type) => {
+        const uri = sample.toDataURL(type);
+        const bytes = Uint8Array.from(atob(uri.split(",")[1]), (c) =>
+          c.charCodeAt(0),
+        );
+        return new File([bytes], "fictional-resident", { type });
+      };
+      let portrait, jpegPortrait;
+      try {
+        portrait = await importAvatar(sourceFile("image/png"));
+        jpegPortrait = await importAvatar(sourceFile("image/jpeg"));
+      } catch (error) {
+        document.getElementById("layout-result").textContent = JSON.stringify({
+          passed: false,
+          errors: [`avatar import: ${String(error)}`],
+        });
+        throw error;
+      }
       const event = (sequence) => ({
         sequence,
         turnNumber: sequence,
         speaker: "アリス",
+        speakerId: "0",
         kind: "UtterancePublished",
         text: `架空の会話 ${sequence}。庭の花を眺めながら、お茶の時間を楽しんでいます。`.repeat(
           (sequence % 3) + 1,
@@ -61,6 +85,7 @@
                   agents: ["アリス", "ルナ", "シオン"].map((name, i) => ({
                     id: String(i),
                     name,
+                    iconDataUrl: i === 0 ? portrait : null,
                     energy: 99,
                   })),
                   timeline,
@@ -81,6 +106,32 @@
         if (!condition) errors.push(message);
       };
       try {
+        check(
+          jpegPortrait.startsWith("data:image/png;base64,"),
+          "JPEG must be converted to local PNG",
+        );
+        const decoded = await createImageBitmap(sourceFile("image/png"));
+        decoded.close();
+        const pixels = Uint8Array.from(atob(portrait.split(",")[1]), (c) =>
+          c.charCodeAt(0),
+        );
+        const resized = await createImageBitmap(
+          new Blob([pixels], { type: "image/png" }),
+        );
+        check(
+          resized.width === 128 && resized.height === 128,
+          "import must normalize icon dimensions",
+        );
+        resized.close();
+        let rejected = false;
+        try {
+          await importAvatar(
+            new File(["<svg/>"], "fake.png", { type: "image/png" }),
+          );
+        } catch {
+          rejected = true;
+        }
+        check(rejected, "file extensions and MIME must not allow SVG content");
         for (let i = 0; i < 30 && !document.querySelector(".timeline"); i++)
           await settle();
         await settle();
@@ -90,6 +141,15 @@
           throw new Error("real observation component did not mount");
         const rect = log.getBoundingClientRect(),
           controls = toolbar.getBoundingClientRect();
+        check(
+          document.querySelectorAll(".observer-participants img").length === 1,
+          "lounge must show the registered portrait",
+        );
+        check(
+          log.querySelectorAll(".utterance > .resident-avatar img").length ===
+            48,
+          "messages must show the matching resident portrait at the left",
+        );
         const geometry = {
           viewport: [innerWidth, innerHeight],
           logTop: rect.top,

@@ -3,6 +3,33 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../../.test-build/App.js";
+
+test("accepted themes do not add an upper pending banner but rejected themes retain recovery guidance", () => {
+  for (const [status, shown] of [
+    ["Accepted", false],
+    ["Rejected", true],
+  ]) {
+    const html = renderToStaticMarkup(
+      React.createElement(App, {
+        service: {},
+        initialSnapshot: {
+          catalog: {
+            world: null,
+            place: null,
+            agents: [],
+            connections: [],
+            profiles: [],
+          },
+          lifecycle: "Stopped",
+          runIntent: false,
+          realInferenceEnabled: false,
+          pending: [{ id: "theme", target: "theme:theme", status }],
+        },
+      }),
+    );
+    assert.equal(html.includes("直近の保留・確認が必要な操作"), shown);
+  }
+});
 test("native connection operation reports its exclusive wait and disables editing", () => {
   const html = renderToStaticMarkup(
     React.createElement(App, {
