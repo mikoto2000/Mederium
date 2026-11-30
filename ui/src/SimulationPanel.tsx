@@ -72,6 +72,7 @@ export function SimulationPanel({
   setupIssues = [],
   inferenceEnabled = true,
   onNavigate,
+  residents = [],
 }: {
   snapshot: SimulationSnapshot;
   busy: boolean;
@@ -80,6 +81,7 @@ export function SimulationPanel({
   setupIssues?: PlaySetupIssue[];
   inferenceEnabled?: boolean;
   onNavigate?: (target: SetupTarget, issue?: PlaySetupIssue) => void;
+  residents?: { id: string; name: string; iconDataUrl?: string | null }[];
 }) {
   const playing = ["Running", "BudgetWaiting"].includes(snapshot.lifecycle);
   const playAction: ControlAction = playing
@@ -162,7 +164,7 @@ export function SimulationPanel({
       <ul className="observer-participants" aria-label="参加中の住人">
         {snapshot.agents.map((agent) => (
           <li key={agent.id}>
-            <span aria-hidden="true">{Array.from(agent.name)[0]}</span>
+            <AgentAvatar name={agent.name} iconDataUrl={agent.iconDataUrl} />
             {agent.name}
             <EnergyBadge name={agent.name} value={agent.energy} />
           </li>
@@ -189,24 +191,37 @@ export function SimulationPanel({
               まだ出来事はありません。沈黙も、この場の日常のひとつです。
             </p>
           ) : (
-            snapshot.timeline.map((e) => (
-              <article
-                key={e.sequence}
-                className={
-                  e.kind === "UtterancePublished"
-                    ? "utterance"
-                    : e.kind === "ThemeIntroduced"
-                      ? "theme-message"
-                      : "event"
-                }
-              >
-                <small>
-                  ターン {e.turnNumber} · {kinds[e.kind] ?? "出来事"}
-                </small>
-                {e.speaker && <strong>{e.speaker}</strong>}
-                <p>{e.text}</p>
-              </article>
-            ))
+            snapshot.timeline.map((e) => {
+              const speaker = [...residents, ...snapshot.agents].find((a) =>
+                e.speakerId ? a.id === e.speakerId : a.name === e.speaker,
+              );
+              return (
+                <article
+                  key={e.sequence}
+                  className={
+                    e.kind === "UtterancePublished"
+                      ? "utterance"
+                      : e.kind === "ThemeIntroduced"
+                        ? "theme-message"
+                        : "event"
+                  }
+                >
+                  {e.kind === "UtterancePublished" && (
+                    <AgentAvatar
+                      name={e.speaker ?? "住人"}
+                      iconDataUrl={speaker?.iconDataUrl}
+                    />
+                  )}
+                  <div className="message-content">
+                    <small>
+                      ターン {e.turnNumber} · {kinds[e.kind] ?? "出来事"}
+                    </small>
+                    {e.speaker && <strong>{e.speaker}</strong>}
+                    <p>{e.text}</p>
+                  </div>
+                </article>
+              );
+            })
           )}
           {snapshot.themeNotices?.map((notice) => (
             <article key={notice.id} className="theme-message">
@@ -356,3 +371,4 @@ export function SimulationPanel({
     </section>
   );
 }
+import { AgentAvatar } from "./AgentAvatar.js";

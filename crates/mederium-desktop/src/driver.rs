@@ -143,6 +143,7 @@ impl DispatchPermit for DriverPermit {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentView {
+    pub icon_data_url: Option<String>,
     #[serde(skip_serializing)]
     pub native_activity: Option<crate::budget_overview::BudgetAccountView>,
     pub id: String,
@@ -927,6 +928,7 @@ impl Driver {
                 _ => "待機",
             };
             agents.push(AgentView {
+                icon_data_url: a.icon_data_url.clone(),
                 energy: if player.is_some() {
                     native_activity.as_ref().map(|a| a.energy).unwrap_or(0)
                 } else {
@@ -1948,6 +1950,7 @@ mod tests {
     #[test]
     fn public_agent_view_exposes_world_energy_but_never_candidate_processing_stage() {
         let value = serde_json::to_value(super::AgentView {
+            icon_data_url: None,
             native_activity: None,
             id: "fixture".into(),
             name: "fixture".into(),
@@ -1963,6 +1966,29 @@ mod tests {
         assert_eq!(value["energy"], 42);
         assert!(value.get("activity").is_none());
         assert!(value.get("heldRequests").is_none());
+    }
+    #[test]
+    fn decision_request_uses_the_current_conversation_policy_without_artwork() {
+        let context = mederium_engine::turn::AgentContext {
+            agent_id: "fixture".into(),
+            name: "Alice".into(),
+            soul: "Kind".into(),
+            world: "Garden".into(),
+            place: "Lounge".into(),
+            names: vec!["Alice".into()],
+            energy: 100,
+            experiences: vec![],
+            own_decision: None,
+        };
+        let request =
+            super::request(&context, mederium_engine::gateway::Purpose::Decision).unwrap();
+        let input: serde_json::Value = serde_json::from_str(&request.input).unwrap();
+        assert_eq!(
+            input["system"],
+            crate::inference_binding::prompt(&mederium_engine::gateway::Purpose::Decision).1
+        );
+        assert!(request.input.contains("短い感想"));
+        assert!(!request.input.contains("iconDataUrl"));
     }
     use super::*;
     use mederium_domain::Error;

@@ -63,9 +63,7 @@ export function ManagementHub({
           );
           return (
             <article key={agent.id} className="card resident-card">
-              <span className="resident-avatar" aria-hidden="true">
-                {Array.from(agent.name)[0]}
-              </span>
+              <AgentAvatar name={agent.name} iconDataUrl={agent.iconDataUrl} />
               <h3>{agent.name}</h3>
               <EnergyBadge
                 name={agent.name}
@@ -107,3 +105,4 @@ export function ManagementHub({
     </section>
   );
 }
+import { AgentAvatar } from "./AgentAvatar.js";

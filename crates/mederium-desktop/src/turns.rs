@@ -43,6 +43,7 @@ pub(crate) fn experience_payload(e: &Experience) -> (&'static str, Value) {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublishedEvent {
+    pub speaker_id: Option<String>,
     pub sequence: i64,
     pub turn_number: i64,
     pub kind: String,
@@ -350,13 +351,14 @@ impl SqliteStore {
             .map_err(storage)
     }
     pub async fn simulation_timeline(&self, limit: u32) -> Result<Vec<PublishedEvent>, Error> {
-        let rows = sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' ORDER BY e.sequence DESC LIMIT ?")
+        let rows = sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' ORDER BY e.sequence DESC LIMIT ?")
             .bind(limit.min(1000)).fetch_all(&self.pool).await.map_err(storage)?;
         let mut events = vec![];
         for row in rows.into_iter().rev() {
             let payload: Value =
                 serde_json::from_str(&row.get::<String, _>(3)).map_err(|_| Error::Storage)?;
             events.push(PublishedEvent {
+                speaker_id: row.get(4),
                 sequence: row.get(0),
                 turn_number: row.get(1),
                 kind: row.get(2),
@@ -373,13 +375,14 @@ impl SqliteStore {
         limit: u32,
     ) -> Result<(Vec<PublishedEvent>, Vec<ThemeNotice>), Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let rows = sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' ORDER BY e.sequence DESC LIMIT ?")
+        let rows = sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' ORDER BY e.sequence DESC LIMIT ?")
             .bind(limit.min(1000)).fetch_all(&mut *tx).await.map_err(storage)?;
         let mut events = Vec::new();
         for row in rows.into_iter().rev() {
             let payload: Value =
                 serde_json::from_str(&row.get::<String, _>(3)).map_err(|_| Error::Storage)?;
             events.push(PublishedEvent {
+                speaker_id: row.get(4),
                 sequence: row.get(0),
                 turn_number: row.get(1),
                 kind: row.get(2),

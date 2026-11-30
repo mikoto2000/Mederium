@@ -26,6 +26,7 @@ export type Place = {
   revision: number;
 };
 export type Agent = {
+  iconDataUrl?: string | null;
   id: string;
   worldId: string;
   name: string;
@@ -287,6 +288,7 @@ export type SimulationSnapshot = {
   continuousEnabled: boolean;
   allowedControls: ControlAction[];
   agents: {
+    iconDataUrl?: string | null;
     id: string;
     name: string;
     energy?: number;
@@ -309,6 +311,7 @@ export type SimulationSnapshot = {
     kind: string;
     text: string;
     speaker: string | null;
+    speakerId?: string | null;
   }[];
 };
 export type MemoryNotice = {
