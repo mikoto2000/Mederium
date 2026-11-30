@@ -25,3 +25,13 @@
 
 
 2040f74の再CIはRust/UI69/書式の成功後、headless layoutの初回ブラウザーで結果DOMが空のまま終了したため失敗として保持した。同じ画像取込・配置試験の単独再実行は成功し、製品処理の同じ失敗は再現しなかった。fixtureの初期画像取込例外を結果へ捕捉し、npm ci直後もViteの実component module準備をwarmupRequest/waitForRequestsIdleで完了してから有限のbrowser試験時間を開始する。テストの自動再試行や結果欠落の成功扱いは追加しない。次のclean HEADで全CIを再確認する。
+
+
+## 最終CI・統合・main回帰
+
+- 検証対象 `df501014f066675e5d885da8d2c7b43bf99a6290` の `scripts/local_ci.ps1` 全40項目が合格。集計は `.workflow-state/observer-polish-ci-warm/summary.json`。最初の2回の失敗証跡は保持し、最終成功で置き換えない。
+- PR #25を通常merge、mainは `966204c93297f8ab32b0fd8e24fc42b024f24e35`。対象headとmainのtree差分なし。
+- mainで `turn_storage` 4件、`avatar::tests` 4件、`decision_` 4件、`npm test` 69件、文書検査合格。画像付きlayoutの3サイズを含む全CIはマージ前に確認し、同一コードを不要に再試験しない。
+- 差分/安全性自己レビューを完了。PRのreview/threadは0件、独立第三者レビューは未実施。Actionsは利用者の停止を維持し、既存のローカルCI後マージ指示を適用した。Computer Use/実API/実機ファイルダイアログ/全OSは未実施。
+- IMP-038（テーマ）とIMP-040（画像）の今回採用範囲は完了。IMP-039は実装を統合済みだが、実モデルの発話率の改善幅は未評価のため検証中を維持する。抽選やfalseを上書きした確率保証ではない。
+- 本追補は文書のみ。文書/台帳検査後に通常マージし、専用worktree・ローカルブランチの削除結果はPRとローカル作業記録へ残す。利用者データと別作業worktreeは保持する。
