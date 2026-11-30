@@ -29,3 +29,6 @@ TDD: 静的mock/schema構造の4テストを先に作り、未存在によるRed
 [PR #27](https://github.com/mikoto2000/Mederium/pull/27)。`8d6040ed99b74c01eeccb8c44e4ed2ac6abb6d43` のDocumentation相当+artifact検査12項目がローカルで全合格（`.workflow-state/ambient-design-ci/summary.json`）。文書193件、台帳12件、mock/schema4件、Prettier、空白/製品非変更、pure safety models、隔離Reactのinstall/test、boundary/native test、隔離Tauri buildを含む。実provider/手動スリープ/製品GUIは実行していない。
 
 自己レビューで比較runを「最大20開始turn」と明確化し、正常終端不足を埋める自動延長を禁止。後続追補は評価計画/PR参照/結果記録のみで、製品コードや候補schema/mock/検査codeは上記対象と同一。最終headの再検証とマージ/main整合・清掃は同PRと後続記録で追跡する。
+
+
+最終レビュー追補: `42cfd7e341b954447e87b7dd9f0c8707d964001a` でも同じ12項目が全合格（`.workflow-state/ambient-design-ci-final/summary.json`）。その後の表示設計の明確化は、行動差分を主チャットへ全件常設しないこと、現在値/ログを同じread snapshotへ揃えること。保存/経験/DEVのeventは削らない。候補テスト/仕様に反映し、文書とartifact/台帳の再検査を行う。製品ファイルと検証codeは変えない。

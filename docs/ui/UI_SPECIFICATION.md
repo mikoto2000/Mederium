@@ -365,3 +365,6 @@ O01は従来の会話・小さな元気ゲージ・封筒を維持し、token/�
 アイコン/名前/元気の近くへ確定済み本人行動の短文を置く案。[静的モック](wireframes/ambient-observation.html)と[PNG](wireframes/screenshots-ambient/O01-public-activities.png)は製品未実装の資料。初期unknown、前回値、正常な確定更新を区別し、private reasonや技術activityを表示のfallbackにしない。無更新や沈黙でも余計なtoast/音/操作要求を作らない。
 
 封筒の中央dialogへ「話題の種/情景描写」を入れる候補で、常設入力や大きな追加ボタンは作らない。受け付けと次実turnの公開は区別し、行動/発話を強制しない。ヘッダ削除/元気/画像の後続採用を維持し、原本の未決表現を製品へ逆輸入しない。[設計](../design/AMBIENT_OBSERVATION_DESIGN.md)、AOD-Q02〜06。
+
+
+AOD追補: 行動差分は世界の履歴/本人・在席者の経験として保存する候補だが、主チャットへ毎回全員分を列挙しない。現在値をアイコン付近へ、必要時の履歴を別表示へ整理する。新Place kindを追加するときは現行の「全Place eventをtimelineに返す」投影を明示的な表示allowlistへ見直し、表示簡略化で原記録やLLM入力を削除しない。現在値とログは同じread snapshotに揃える案。

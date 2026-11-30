@@ -44,11 +44,11 @@ A1〜A3を小さく実装しても、全体の受け入れと採用前に通常�
 | AOD-C05 | 偽の版/入力改変/古いbinding/期限/口座期間が閉じ、正確な計数/安全上界なしでは従来gateを維持 | native契約/loopback |
 | AOD-C06 | 正常なfalse/非当選/全員falseでも行動提案をstagingでき、未確定の他人案を同turn入力へ混ぜない | Engine/入力capture |
 | AOD-C07 | Keep/同一正規化textは現在値継続で重複eventなし。未判断/個人失敗は旧値、turn失敗/中断は新行動を確定しない | Engine/storage |
-| AOD-C08 | 行動/公開event/経験参照/turn結果を同一transaction、CAS/commit故障は全部不採用。費用/Unknownは独立に保全 | SQLite故障注入 |
+| AOD-C08 | 行動/公開event/経験参照/turn結果を同一transaction、CAS/commit故障は全部不採用。費用/Unknownは独立に保全、観察DTOの現在値/公開ログも同じread snapshot | SQLite故障注入 |
 | AOD-C09 | 同turn再commitの冪等と旧terminal receipt互換、古いrevision/遅い応答が新状態を上書きしない | storage/復旧 |
 | AOD-C10 | 在席者だけが公開行動/情景を経験し、後続snapshotにのみ反映。不在者/過去期間に事後経験を追加しない | allowlist/入退出 |
 | AOD-C11 | 沈黙の内部event/UI履歴/本人経験/判断/発話/圧縮/経験turn数が現行のまま | projection/Memory/coverage |
-| AOD-C12 | normal DTO/DOMには公開行動だけ、reason/気分/意図/記憶/技術activity/抽選/秘密sentinelなし | serialization/通常×DEV build |
+| AOD-C12 | normal DTO/DOMには公開行動だけ、reason/気分/意図/記憶/技術activity/抽選/秘密sentinelなし。主チャットに行動差分を全件流さず、保存/経験は保全 | serialization/通常×DEV build |
 | AOD-C13 | 発話と睡眠等の不整合、設備/人格/世界/外面性、意味のない変更や私的内容はgolden+人間評価で検出 | 品質評価。構造検証を意味保証と呼ばない |
 | AOD-C14 | 初期unknown、pause/stop/reopen/退席/復帰/別場所/予算枯渇で新しい行動や自動推論を捏造しない | lifecycle/一時DB |
 | AOD-C15 | SceneとThemeを別kind、次実turnで一度だけ公開、投入LLM0、未確定receiptと公開を区別、命令や他人の行動を強制しない | 管理/HTTP呼数/投影 |
