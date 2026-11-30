@@ -123,4 +123,4 @@ R14〜16は今回採用する方針。R17〜20のACは採用後の実装条件�
 
 ## R28 確認日時の自動記録と変更箇所別のモデル確認
 
-[今回依頼](../development/MODEL_CONFIRMATION_TASK.md)により、料金・能力の確認日時をnative時計で自動記録する。再確認期限の手入力と日数経過だけの停止を廃止し、保存されたfactsと現在値の変更から必要な項目だけ確認する。エラーは対象画面・項目・修正操作を示す。版CAS/有限予算/送信同意/Unknown/短い復旧承認は維持。AC64〜66、IMP-041、[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)。
+[今回依頼](../development/MODEL_CONFIRMATION_TASK.md)により、料金・能力の確認日時をnative時計で自動記録する。再確認期限の手入力と日数経過だけの停止を廃止し、保存されたfactsと現在値の変更から必要な項目だけ確認する。エラーは対象画面・項目・修正操作を示す。版CAS/有限予算/送信同意/Unknown/短い復旧承認は維持。AC64〜66、IMP-042、[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)。

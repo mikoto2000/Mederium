@@ -1,6 +1,6 @@
 # モデルの確認日時・変更範囲・修正案内: 検証記録
 
-2026-12-01 / R28 / AC64〜66 / IMP-041 / 基点main fb9cb59 / Windows x64。
+2026-12-01 / R28 / AC64〜66 / IMP-042 / 基点main fb9cb59 / Windows x64。
 
 [依頼](../../development/MODEL_CONFIRMATION_TASK.md)、[確定方針・変更範囲](../../adr/0017-fact-scoped-model-confirmation.md)。専用worktree `.worktrees/model-confirmation`、branch `codex/model-confirmation`。実LLM・有料API・利用者のローカルLLMへの推論なし。依存追加/lock変更なし、既存のライセンス条件を維持する。
 
@@ -50,6 +50,8 @@ EvidenceDtoは旧時刻を互換で読めるが、保存時のclient時刻を正
 
 設計・コード・安全性の自己レビューを完了。具体的な料金エラーと検証プログラムDTOの漏れを修正し、失敗した2回のCIは成功で上書きせず別ログへ保持。独立第三者レビューは未実施。GitHub Actionsは既存の手動停止を維持し、承認済みのローカルCI運用に従う。
 
-最終追記は文書のみで、code/tests/lock/検証プログラムが上記CI対象と同一であることをdiffで照合し、文書・台帳・whitespaceを再検証する。最終head・PR review/thread・マージSHA・main回帰・worktree清掃の実状態は[PR #29](https://github.com/mikoto2000/Mederium/pull/29)と作業記録に残す。IMP-041は採用/検証中（利用者の現行接続設定と人間の実機確認は未実施）を維持し、機能修正・機械的受け入れと区別する。
+最終追記は文書のみで、code/tests/lock/検証プログラムが上記CI対象と同一であることをdiffで照合し、文書・台帳・whitespaceを再検証する。最終head・PR review/thread・マージSHA・main回帰・worktree清掃の実状態は[PR #29](https://github.com/mikoto2000/Mederium/pull/29)と作業記録に残す。IMP-042は採用/検証中（利用者の現行接続設定と人間の実機確認は未実施）を維持し、機能修正・機械的受け入れと区別する。
 
 主なcommit: 14e5a4e（native時刻・facts・移行）、170ab2c（フォーム/具体エラー/仕様）、3ad9119（料金変更時の同意回帰）、37ee898（キャッシュ料金の修正案内）、0ce87ac（検証プログラムのDTO整合）。並行mainのIMP-030文書更新は通常mergeで保全した。最終文書commitはPR履歴を参照。
+
+並行台帳の整合: CI後にmain 03c1128で正式IMP-041（処理時間プロファイルログ）の登録を取得。本ブランチの仮番号は正本へ採用せず、今回の修正を新規IMP-042へ登録した。mainの041とIMP-030の変更、過去Git履歴を保全。R28/AC64〜66/ADR0017と製品コード/テスト/lockは変更せず、最新文書を再検証する。

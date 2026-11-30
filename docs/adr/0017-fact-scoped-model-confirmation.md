@@ -1,6 +1,6 @@
 # ADR0017: モデル確認を日数ではなく変更された事実に結び付ける
 
-状態: Accepted / 2026-12-01。根拠は[利用者の実装修正指示](../development/MODEL_CONFIRMATION_TASK.md)。R28/AC64〜66/IMP-041。
+状態: Accepted / 2026-12-01。根拠は[利用者の実装修正指示](../development/MODEL_CONFIRMATION_TASK.md)。R28/AC64〜66/IMP-042。
 
 ## 背景
 

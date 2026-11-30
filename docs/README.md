@@ -99,4 +99,4 @@
 
 ## 2026-12-01 モデルの確認時刻・変更項目・修正案内
 
-[依頼](development/MODEL_CONFIRMATION_TASK.md)、[ADR0017](adr/0017-fact-scoped-model-confirmation.md)、[検証](verification/model-confirmation/RUN_RESULTS.md)。R28/AC64〜66/IMP-041。料金・能力の確認は自動時刻/変更factsに改訂し、旧来の資料期限による日数失効は撤去する。短い送信・復旧承認/予算時計保護は別で維持する。
+[依頼](development/MODEL_CONFIRMATION_TASK.md)、[ADR0017](adr/0017-fact-scoped-model-confirmation.md)、[検証](verification/model-confirmation/RUN_RESULTS.md)。R28/AC64〜66/IMP-042。料金・能力の確認は自動時刻/変更factsに改訂し、旧来の資料期限による日数失効は撤去する。短い送信・復旧承認/予算時計保護は別で維持する。

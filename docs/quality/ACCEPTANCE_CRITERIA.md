@@ -188,7 +188,7 @@ PNG/JPEG（5MB以内、縦横4096px以内）を中央正方形で128px PNGへ変
 [設計](../design/CURRENT_ACTIVITY.md)、[テスト/結果](../verification/current-activity/RUN_RESULTS.md)。Fake検証は実LLMの意味的合格ではない。
 
 
-## AC64〜66 モデル確認の簡素化（R28 / IMP-041）
+## AC64〜66 モデル確認の簡素化（R28 / IMP-042）
 
 - AC64: 日時入力・期限入力なし。client日時ではなくnative時計で必要な確認部分をstampし、旧期限・日数経過は停止理由にしない。旧DB・履歴・同command receiptを保全する。
 - AC65: native facts比較で表示名/メモは維持、上限は能力、課金特性は料金、接続先/認証/モデルIDは両方だけを確認する。関係しない確認の時刻を保持し、比較不能の旧版を自動で確認済みにしない。
