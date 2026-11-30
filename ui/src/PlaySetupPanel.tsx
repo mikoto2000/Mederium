@@ -3,6 +3,16 @@ export type SetupTarget = PlaySetupIssue["target"];
 const messages: Record<string, string> = {
   ClockReview: "予算の期間更新を確認してください。",
   AccountingReviewRequired: "未確定の利用を利用明細で確認してください。",
+  MoneyProtectionUnavailable:
+    "金額上限を保証する料金情報が不足しています。接続先で料金を設定するか、API利用料金の設定で上限なしの利用を確認してください。",
+  MoneyPolicyMissing:
+    "API利用料金の上限を設定するか、上限なしで利用するかを確認してください。",
+  MoneyConsentMissing:
+    "このモデルの現在の接続・料金条件で、上限なしの利用を確認してください。",
+  LegacyActivityBudget:
+    "旧金額方式の活動予算です。新しい方式と容量を設定してください。",
+  ActivityMethodUnavailable:
+    "このモデルで利用できる活動予算方式を接続テストで確認してください。",
   GlobalBudgetMissing: "全体予算が未設定です。全体予算を設定してください。",
   ActivityBudgetMissing: "活動予算が未設定です。活動予算を設定してください。",
   AppDailyBudgetUnavailable:
