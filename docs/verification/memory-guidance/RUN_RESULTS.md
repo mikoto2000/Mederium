@@ -18,3 +18,10 @@ R23 / AC55 / IMP-036、ADR0016。専用branch codex/memory-failure-guidance、�
 ## セキュリティ自己レビュー
 
 通常通知は保存済み固定code/HTTP分類だけ。任意provider文字列・本文・鍵・内部メーターを返さない。生成前目標は対象hash/計測key/step状態に束縛し、Prepared/送信済み要求を上書きしない。精算・Unknown・元記憶・coverage・head CAS・有限上限・同一ID再送禁止の回帰を確認する。独立した第三者レビューは未実施。最終全CIと差分レビューは追記する。
+
+
+## PRと全CI
+
+[PR #23](https://github.com/mikoto2000/Mederium/pull/23)。初回clean HEAD 9c69898の全39項目CIはRust製品全試験とUI64件が成功後、試験fixture HTMLのPrettier検査で停止した。書式を修正し、最新HEADで再実行する。nativeの追加試験で50%目標を改変した要求の拒否、Preparedの元目標保持、旧None要求の互換を確認した。失敗ログを成功で上書きせず保持する。
+
+Actionsの2ワークフローはdisabled_manually。PR22限定のCI代替承認は今回へ流用しない。実装と検証を具体化し、hosted CIまたは今回の代替承認の条件が揃うまでマージ・main回帰・清掃は未完了。最終SHA/CI/レビュー/mergeの証跡は同PRへ記録する。

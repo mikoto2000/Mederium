@@ -1,24 +1,196 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Memory guidance fixture</title></head><body><div id="root"></div><pre id="layout-result" hidden></pre><script type="module">
-import React,{useState} from 'react';
-import {createRoot} from 'react-dom/client';
-import {MemoryPanel} from '/ui/src/MemoryPanel.tsx';
-import {ModelRegistration} from '/ui/src/ModelRegistration.tsx';
-import {ActionDialog} from '/ui/src/ActionDialog.tsx';
-const scene=new URLSearchParams(location.search).get('scene');
-import '/ui/src/style.css';
-const h=React.createElement;
-function Fixture(){const [target,setTarget]=useState('観察');if(scene==='model') return h('main',null,h(ActionDialog,{title:'garden-modelの情報入力',buttonLabel:'モデル情報を確認・変更'},h(ModelRegistration,{value:{id:'p',connectionId:'c',modelId:'garden-model',contextLimit:512000,maxOutput:256000,billingClass:'Unknown',source:'',revision:1},connections:[{id:'c',name:'架空の接続先'}],busy:false,listModels:async()=>[],save:()=>{}})));return h(React.Fragment,null,h('nav',{'aria-label':'メインナビゲーション'},...['観察','箱庭の管理','接続先','予算'].map(x=>h('button',{key:x,onClick:()=>setTarget(x)},x))),h('main',null,h(MemoryPanel,{agents:[{id:'a',name:'アリス'},{id:'b',name:'ルナ'},{id:'c',name:'シオン'}],records:[{agentId:'a',jobId:'j1',kind:'Connection',reason:'OutputTruncated'},{agentId:'b',jobId:'j2',kind:'Review',reason:'ProcessingLimit'},{agentId:'c',jobId:'j3',kind:'Review',reason:'ResponseUnknown'}],canRecover:false,onNavigate:setTarget,onReview:async()=>{throw Error('No network');}}),h('p',{id:'target',hidden:true},target)),h('footer',null,'Mederium v0.1.0'));}
-createRoot(document.getElementById('root')).render(h(Fixture));
-const wait=()=>new Promise(r=>setTimeout(r,100));
-await wait();await wait();
-const errors=[];const need=(ok,s)=>{if(!ok)errors.push(s)};
-if(scene==='model'){document.querySelector('main button').click();await wait();const dialog=document.querySelector('dialog');need(dialog.open,'information dialog opens');need(dialog.textContent.includes('garden-modelの情報入力'),'information heading');for(const field of dialog.querySelectorAll('input[name],select[name],textarea[name]')){const ids=(field.getAttribute('aria-describedby')??'').split(' ');need(ids.some(id=>id.includes('-hint-')&&document.getElementById(id)),'field explanation '+field.name);}const rect=dialog.getBoundingClientRect();need(rect.left>=0&&rect.right<=innerWidth&&rect.bottom<=innerHeight,'dialog fits');need(dialog.scrollHeight>dialog.clientHeight||innerHeight>dialog.scrollHeight,'long form can scroll');}else{
-const text=document.querySelector('main').textContent;
-need(text.includes('出力上限に達して'),'truncated explanation');need(text.includes('今回許可された整理の回数'),'finite limit explanation');need(text.includes('詳細な停止理由が記録されていません'),'legacy not guessed');need(text.includes('まず一時停止または停止'),'disabled recovery explained');
-let b=[...document.querySelectorAll('main button')].find(x=>x.textContent==='接続先・モデルを確認');need(b&&!b.disabled,'settings navigation available');b?.click();await wait();need(document.getElementById('target').textContent==='接続先','settings navigation works');
-b=[...document.querySelectorAll('main button')].find(x=>x.textContent==='予算・利用明細を確認');b?.click();await wait();need(document.getElementById('target').textContent==='予算','budget navigation works');
-need([...document.querySelectorAll('main button')].filter(x=>x.textContent==='続行に必要な利用上限を確認').every(x=>x.disabled),'running recovery disabled');
-}
-need(document.documentElement.scrollWidth<=innerWidth,'horizontal overflow');if(scene!=='model')need(!document.querySelector('main select'),'no internal controls');
-const result={passed:errors.length===0,viewport:[innerWidth,innerHeight],errors};document.getElementById('layout-result').textContent=JSON.stringify(result);
-</script></body></html>
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Memory guidance fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <pre id="layout-result" hidden></pre>
+    <script type="module">
+      import React, { useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { MemoryPanel } from "/ui/src/MemoryPanel.tsx";
+      import { ModelRegistration } from "/ui/src/ModelRegistration.tsx";
+      import { ActionDialog } from "/ui/src/ActionDialog.tsx";
+      const scene = new URLSearchParams(location.search).get("scene");
+      import "/ui/src/style.css";
+      const h = React.createElement;
+      function Fixture() {
+        const [target, setTarget] = useState("観察");
+        if (scene === "model")
+          return h(
+            "main",
+            null,
+            h(
+              ActionDialog,
+              {
+                title: "garden-modelの情報入力",
+                buttonLabel: "モデル情報を確認・変更",
+              },
+              h(ModelRegistration, {
+                value: {
+                  id: "p",
+                  connectionId: "c",
+                  modelId: "garden-model",
+                  contextLimit: 512000,
+                  maxOutput: 256000,
+                  billingClass: "Unknown",
+                  source: "",
+                  revision: 1,
+                },
+                connections: [{ id: "c", name: "架空の接続先" }],
+                busy: false,
+                listModels: async () => [],
+                save: () => {},
+              }),
+            ),
+          );
+        return h(
+          React.Fragment,
+          null,
+          h(
+            "nav",
+            { "aria-label": "メインナビゲーション" },
+            ...["観察", "箱庭の管理", "接続先", "予算"].map((x) =>
+              h("button", { key: x, onClick: () => setTarget(x) }, x),
+            ),
+          ),
+          h(
+            "main",
+            null,
+            h(MemoryPanel, {
+              agents: [
+                { id: "a", name: "アリス" },
+                { id: "b", name: "ルナ" },
+                { id: "c", name: "シオン" },
+              ],
+              records: [
+                {
+                  agentId: "a",
+                  jobId: "j1",
+                  kind: "Connection",
+                  reason: "OutputTruncated",
+                },
+                {
+                  agentId: "b",
+                  jobId: "j2",
+                  kind: "Review",
+                  reason: "ProcessingLimit",
+                },
+                {
+                  agentId: "c",
+                  jobId: "j3",
+                  kind: "Review",
+                  reason: "ResponseUnknown",
+                },
+              ],
+              canRecover: false,
+              onNavigate: setTarget,
+              onReview: async () => {
+                throw Error("No network");
+              },
+            }),
+            h("p", { id: "target", hidden: true }, target),
+          ),
+          h("footer", null, "Mederium v0.1.0"),
+        );
+      }
+      createRoot(document.getElementById("root")).render(h(Fixture));
+      const wait = () => new Promise((r) => setTimeout(r, 100));
+      await wait();
+      await wait();
+      const errors = [];
+      const need = (ok, s) => {
+        if (!ok) errors.push(s);
+      };
+      if (scene === "model") {
+        document.querySelector("main button").click();
+        await wait();
+        const dialog = document.querySelector("dialog");
+        need(dialog.open, "information dialog opens");
+        need(
+          dialog.textContent.includes("garden-modelの情報入力"),
+          "information heading",
+        );
+        for (const field of dialog.querySelectorAll(
+          "input[name],select[name],textarea[name]",
+        )) {
+          const ids = (field.getAttribute("aria-describedby") ?? "").split(" ");
+          need(
+            ids.some(
+              (id) => id.includes("-hint-") && document.getElementById(id),
+            ),
+            "field explanation " + field.name,
+          );
+        }
+        const rect = dialog.getBoundingClientRect();
+        need(
+          rect.left >= 0 &&
+            rect.right <= innerWidth &&
+            rect.bottom <= innerHeight,
+          "dialog fits",
+        );
+        need(
+          dialog.scrollHeight > dialog.clientHeight ||
+            innerHeight > dialog.scrollHeight,
+          "long form can scroll",
+        );
+      } else {
+        const text = document.querySelector("main").textContent;
+        need(text.includes("出力上限に達して"), "truncated explanation");
+        need(
+          text.includes("今回許可された整理の回数"),
+          "finite limit explanation",
+        );
+        need(
+          text.includes("詳細な停止理由が記録されていません"),
+          "legacy not guessed",
+        );
+        need(
+          text.includes("まず一時停止または停止"),
+          "disabled recovery explained",
+        );
+        let b = [...document.querySelectorAll("main button")].find(
+          (x) => x.textContent === "接続先・モデルを確認",
+        );
+        need(b && !b.disabled, "settings navigation available");
+        b?.click();
+        await wait();
+        need(
+          document.getElementById("target").textContent === "接続先",
+          "settings navigation works",
+        );
+        b = [...document.querySelectorAll("main button")].find(
+          (x) => x.textContent === "予算・利用明細を確認",
+        );
+        b?.click();
+        await wait();
+        need(
+          document.getElementById("target").textContent === "予算",
+          "budget navigation works",
+        );
+        need(
+          [...document.querySelectorAll("main button")]
+            .filter((x) => x.textContent === "続行に必要な利用上限を確認")
+            .every((x) => x.disabled),
+          "running recovery disabled",
+        );
+      }
+      need(
+        document.documentElement.scrollWidth <= innerWidth,
+        "horizontal overflow",
+      );
+      if (scene !== "model")
+        need(!document.querySelector("main select"), "no internal controls");
+      const result = {
+        passed: errors.length === 0,
+        viewport: [innerWidth, innerHeight],
+        errors,
+      };
+      document.getElementById("layout-result").textContent =
+        JSON.stringify(result);
+    </script>
+  </body>
+</html>

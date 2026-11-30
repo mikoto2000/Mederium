@@ -259,6 +259,13 @@ mod tests {
     };
 
     pub(crate) async fn prepare_job(store: &SqliteStore, agent: &str) -> (MemoryJob, Request) {
+        prepare_job_with_goal(store, agent, None).await
+    }
+    async fn prepare_job_with_goal(
+        store: &SqliteStore,
+        agent: &str,
+        goal_source: Option<u64>,
+    ) -> (MemoryJob, Request) {
         store
             .set_member("memory-test-join", agent, true, 0)
             .await
@@ -339,7 +346,7 @@ mod tests {
                 end: s.text.len(),
             })
             .collect();
-        let step = store
+        let mut step = store
             .plan_memory_step(
                 &uuid::Uuid::new_v4().to_string(),
                 &job.id,
@@ -349,6 +356,15 @@ mod tests {
             )
             .await
             .unwrap();
+        if let Some(tokens) = goal_source {
+            let before = MemoryMeasured {
+                key: job.measurement_key(),
+                content_hash: hash(&step.input),
+                tokens,
+            };
+            store.freeze_memory_goal(&step.id, &before).await.unwrap();
+            step = store.memory_step(&step.id).await.unwrap();
+        }
         let execution = uuid::Uuid::new_v4().to_string();
         store
             .start_memory_attempt(
@@ -371,6 +387,56 @@ mod tests {
         (job, request)
     }
 
+    #[tokio::test]
+    async fn advisory_goal_is_bound_to_the_native_request_and_prepared_goals_do_not_change() {
+        let (store, owner, route, _) = exact_fixture().await;
+        let InferenceOwner::ConnectionTest { profile_id, .. } = owner else {
+            unreachable!()
+        };
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.model_profile_id = Some(profile_id);
+        let id = agent.id.clone();
+        store.save_agent_dto(agent).await.unwrap();
+        let (job, request) = prepare_job_with_goal(&store, &id, Some(1414)).await;
+        let input: serde_json::Value = serde_json::from_str(&request.input).unwrap();
+        assert_eq!(input["sizeGoal"]["targetTokens"], 707);
+        let owner = InferenceOwner::Agent {
+            agent_id: id,
+            turn_id: None,
+        };
+        store
+            .prepare_input_count(&request, &owner, &route, 100)
+            .await
+            .unwrap();
+        let mut changed = request.clone();
+        let mut input = input;
+        input["sizeGoal"]["targetTokens"] = serde_json::json!(1);
+        changed.input = input.to_string();
+        assert!(matches!(
+            store
+                .prepare_input_count(&changed, &owner, &route, 100)
+                .await,
+            Err(Error::GateClosed)
+        ));
+        let step_id: String = sqlx::query_scalar("SELECT id FROM memory_steps WHERE job_id=?")
+            .bind(&job.id)
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        let wrong = MemoryMeasured {
+            key: job.measurement_key(),
+            content_hash: "NOT-THE-SOURCE".into(),
+            tokens: 999,
+        };
+        assert_eq!(
+            store.freeze_memory_goal(&step_id, &wrong).await.unwrap(),
+            Some(1414)
+        );
+        store
+            .prepare_input_count(&request, &owner, &route, 100)
+            .await
+            .unwrap();
+    }
     #[tokio::test]
     async fn metadata_count_can_measure_after_last_agent_slot_but_cannot_generate() {
         let (store, owner, route, _) = exact_fixture().await;

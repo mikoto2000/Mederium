@@ -12,7 +12,7 @@
 
 生記憶上限は次LLM入力の制限で、保存された経験を無断削除する上限ではない。公開履歴は全件保持、圧縮済み生経験を通常判断/発話へ再注入しない。要約LLMだけが指定対象範囲を処理できる。本人の人格/モデル編集でも記憶を維持し、個別記憶の直接編集は提供しない。
 
-文脈はsystem+SOUL+WORLD+PLACE+参加者名+必要な本人元気+既存要約+対象経験+最大出力+adapter overhead+安全marginの合計。raw=min(8192,残文脈50%)、summary=min(2048,20%)を初期候補にし、モデルprofileの合計検証を優先する。SOUL等の必須固定部分と最低出力だけで収まらなければMemoryConfigurationBlocked、設定短縮/モデル変更へ誘導する。モデル能力の手動補完/見積り確度は[LLM_INTEGRATION](../design/LLM_INTEGRATION.md)。
+文脈はsystem+SOUL+WORLD+PLACE+参加者名+必要な本人元気+既存要約+対象経験+最大出力+adapter overhead+安全marginの合計。旧初期候補のraw=min(8192,残文脈50%)、summary=min(2048,20%)は履歴とし、現在の目標・生成枠はR23節を参照する。モデルprofileの合計検証を優先する。SOUL等の必須固定部分と最低出力だけで収まらなければMemoryConfigurationBlocked、設定短縮/モデル変更へ誘導する。モデル能力の手動補完/見積り確度は[LLM_INTEGRATION](../design/LLM_INTEGRATION.md)。
 
 ## 分割・再圧縮（H-04）
 
