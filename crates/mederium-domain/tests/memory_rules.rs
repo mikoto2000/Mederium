@@ -63,16 +63,18 @@ fn recursive_scalar_splits_cover_original_bytes_without_token_assumptions() {
 }
 
 #[test]
-fn every_job_has_finite_depth_steps_and_strict_token_progress() {
+fn every_job_has_finite_depth_steps_without_mandatory_size_reduction() {
     let mut limits = JobLimits::new(16, 128).unwrap();
-    assert!(limits.accept_progress(10, 10).is_err());
-    assert!(limits.accept_progress(10, 11).is_err());
+    assert!(limits.accept_summary(10, 512).is_ok());
+    assert!(limits.accept_summary(11, 512).is_ok());
+    assert!(limits.accept_summary(513, 512).is_err());
+    assert!(limits.accept_summary(1, 0).is_err());
     assert!(limits.start_step(17).is_err());
     for _ in 0..128 {
         limits.start_step(16).unwrap();
     }
     assert!(limits.start_step(1).is_err());
-    assert_eq!(limits.accept_progress(10, 9), Ok(()));
+    assert_eq!(limits.accept_summary(9, 512), Ok(()));
     assert!(JobLimits::new(17, 128).is_err());
     assert!(JobLimits::new(16, 129).is_err());
 }
@@ -122,4 +124,14 @@ fn planner_preserves_turn_groups_before_refining_to_events_and_fragments() {
         },
     ];
     assert_eq!(next_window(&waiting).unwrap().unwrap().start, 1);
+}
+
+#[test]
+fn summary_size_target_is_half_rounded_up_and_never_a_completion_requirement() {
+    use mederium_domain::memory::summary_target_tokens;
+    assert_eq!(summary_target_tokens(1414), 707);
+    assert_eq!(summary_target_tokens(1413), 707);
+    assert_eq!(summary_target_tokens(1), 1);
+    assert_eq!(summary_target_tokens(0), 1);
+    assert_eq!(summary_target_tokens(u64::MAX), u64::MAX / 2 + 1);
 }

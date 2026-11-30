@@ -140,6 +140,7 @@ pub struct MemoryStep {
     pub input: String,
     pub output_source: Option<String>,
     pub output_limit: u32,
+    pub source_tokens: Option<u64>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct MemoryNode {
@@ -202,6 +203,7 @@ pub enum MemoryFailure {
     ResultMissing,
     BudgetWaiting,
     NoProgress,
+    SummaryValidationFailed,
     LimitReached,
     ConfigurationBlocked,
     Interrupted,
@@ -214,6 +216,7 @@ impl MemoryFailure {
             Self::ResultMissing => "MemoryResultMissing",
             Self::BudgetWaiting => "MemoryBudgetWaiting",
             Self::NoProgress => "MemoryNoProgress",
+            Self::SummaryValidationFailed => "MemorySummaryValidationFailed",
             Self::LimitReached => "MemoryLimitReached",
             Self::ConfigurationBlocked => "MemoryConfigurationBlocked",
             Self::Interrupted => "MemoryInterrupted",

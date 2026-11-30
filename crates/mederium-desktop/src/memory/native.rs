@@ -96,7 +96,13 @@ pub(crate) async fn validate_summary_in(
     }
     let step = steps::step_in(tx, &step_id).await?;
     if let Some(request) = request {
-        let expected = runner::summary_request(&job, &step.ranges, execution, step.output_limit)?;
+        let expected = runner::summary_request(
+            &job,
+            &step.ranges,
+            execution,
+            step.output_limit,
+            step.source_tokens,
+        )?;
         if expected.input != request.input || expected.max_output != request.max_output {
             return Err(Error::GateClosed);
         }
@@ -354,9 +360,14 @@ mod tests {
             )
             .await
             .unwrap();
-        let request =
-            crate::memory::runner::summary_request(&job, &ranges, &execution, step.output_limit)
-                .unwrap();
+        let request = crate::memory::runner::summary_request(
+            &job,
+            &ranges,
+            &execution,
+            step.output_limit,
+            step.source_tokens,
+        )
+        .unwrap();
         (job, request)
     }
 
@@ -595,6 +606,7 @@ mod tests {
             &step.ranges,
             &execution,
             step.output_limit,
+            step.source_tokens,
         )
         .unwrap();
         let mut setting = store

@@ -1488,3 +1488,105 @@ async fn oversized_persisted_job_is_rejected_before_loading_but_can_be_reevaluat
     store.close().await;
     std::fs::remove_file(path).unwrap();
 }
+
+struct CompletedLongSummary<'a> {
+    inner: SubjectiveMock<'a>,
+    output: String,
+    seen_limits: Vec<u32>,
+}
+impl mederium_desktop::memory::MemoryBackend for CompletedLongSummary<'_> {
+    async fn measure(
+        &mut self,
+        job: &mederium_desktop::memory::MemoryJob,
+        text: &str,
+    ) -> Result<mederium_desktop::memory::MemoryMeasured, mederium_desktop::memory::MemoryWorkError>
+    {
+        mederium_desktop::memory::MemoryBackend::measure(&mut self.inner, job, text).await
+    }
+    async fn fits(
+        &mut self,
+        job: &mederium_desktop::memory::MemoryJob,
+        request: &mederium_engine::gateway::Request,
+    ) -> Result<bool, mederium_desktop::memory::MemoryWorkError> {
+        mederium_desktop::memory::MemoryBackend::fits(&mut self.inner, job, request).await
+    }
+    async fn generate(
+        &mut self,
+        job: &mederium_desktop::memory::MemoryJob,
+        request: &mederium_engine::gateway::Request,
+    ) -> Result<String, mederium_desktop::memory::MemoryWorkError> {
+        self.inner.calls += 1;
+        let body: serde_json::Value = serde_json::from_str(&request.input).unwrap();
+        let pieces = body["data"]["segments"].as_array().unwrap();
+        let source = pieces
+            .iter()
+            .map(|p| p["text"].as_str().unwrap().chars().count())
+            .sum::<usize>()
+            + pieces.len().saturating_sub(1);
+        assert_eq!(
+            body["sizeGoal"]["targetTokens"],
+            source.div_ceil(2).max(1) as u64
+        );
+        self.seen_limits.push(request.max_output);
+        if self.output.chars().count() > request.max_output as usize {
+            return Err(mederium_desktop::memory::MemoryWorkError::Blocked(
+                mederium_desktop::memory::MemoryFailure::ProviderFailed,
+            ));
+        }
+        billed_mock(
+            self.inner.store,
+            &job.agent_id,
+            &request.execution_id,
+            &self.output,
+        )
+        .await;
+        Ok(self.output.clone())
+    }
+}
+#[tokio::test]
+async fn completed_summary_can_miss_size_goal_without_a_smaller_generation_ceiling() {
+    use mederium_desktop::memory::{run_memory_job, MemoryFailure, MemoryRunOutcome};
+    for length in [400, 513] {
+        let (store, agent) = history(100).await;
+        let timeline = store.simulation_timeline(1000).await.unwrap().len();
+        let mut options = MemoryJobOptions::mock(false);
+        options.target_tokens = 32;
+        options.output_limit = 512;
+        options.max_steps = 1;
+        let job = store
+            .begin_memory_job("soft-size-job", &agent, &options)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut backend = CompletedLongSummary {
+            inner: SubjectiveMock {
+                store: &store,
+                calls: 0,
+                measurements: 0,
+                source_limit: usize::MAX,
+                wait_once: false,
+            },
+            output: "覚".repeat(length),
+            seen_limits: vec![],
+        };
+        let outcome = run_memory_job(&store, &mut backend, &job.id).await.unwrap();
+        assert_eq!(backend.seen_limits, vec![512]);
+        assert_eq!(backend.inner.calls, 1);
+        if length == 400 {
+            assert!(matches!(outcome, MemoryRunOutcome::Committed));
+            let active = store.active_memory(&agent).await.unwrap();
+            assert_eq!(active.summary.chars().count(), 400);
+            assert_eq!(active.retained_turns, 80);
+        } else {
+            assert!(matches!(
+                outcome,
+                MemoryRunOutcome::Blocked(MemoryFailure::ProviderFailed)
+            ));
+            assert_eq!(store.memory_head(&agent).await.unwrap().revision, 0);
+        }
+        assert_eq!(
+            store.simulation_timeline(1000).await.unwrap().len(),
+            timeline
+        );
+    }
+}
