@@ -80,7 +80,7 @@ pub struct ModelContractDto {
     pub pricing: PricingDto,
 }
 fn money(value: &str) -> Result<i64, Error> {
-    parse_budget_amount(BudgetUnit::MoneyNanoUsd, value)
+    parse_budget_amount(BudgetUnit::MoneyNanoUsd, value).map_err(|_| Error::ModelPricingInvalid)
 }
 impl PricingDto {
     fn validated(&self, billing: &str, now_ms: i64) -> Result<Pricing, Error> {
@@ -130,12 +130,15 @@ impl PricingDto {
                     }
                     CachePricingDto::UnknownDiscount => CachePricing::UnknownDiscount,
                 };
-                Ok(Pricing::Tokens(TokenPrices::new(
-                    money(input_per_million)?,
-                    money(output_per_million)?,
-                    cache,
-                    money(request_fee)?,
-                )?))
+                Ok(Pricing::Tokens(
+                    TokenPrices::new(
+                        money(input_per_million)?,
+                        money(output_per_million)?,
+                        cache,
+                        money(request_fee)?,
+                    )
+                    .map_err(|_| Error::ModelPricingInvalid)?,
+                ))
             }
         }
     }

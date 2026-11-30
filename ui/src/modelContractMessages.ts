@@ -16,7 +16,7 @@ export const modelContractMessages: Record<string, string> = {
   ModelFixedSnapshotRequired:
     "「モデル情報を確認・変更」で日付付きの固定モデルIDを設定してください。OpenAI Responsesの公式計数では更新される別名を利用できません。",
   ModelPricingInvalid:
-    "「料金・能力を設定」で選択した料金方式の金額を確認してください。固定料金は0より大きいUSD、従量料金は0以上のUSDで入力し、全課金項目の確認にチェックしてください。",
+    "「料金・能力を設定」で選択した料金方式の金額を確認してください。固定料金は0より大きいUSD、従量料金は0以上のUSDで入力し、キャッシュ入力単価は通常の入力単価以下にしてください。全課金項目の確認にもチェックしてください。",
   ModelContractChanged:
     "開いた後にモデルまたは接続先が変更されました。この画面を閉じて「料金・能力を設定」を開き直してください。入力し直す必要がある変更項目を表示します。",
   ModelTariffRejected:

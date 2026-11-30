@@ -174,7 +174,10 @@ fn token_pricing_needs_all_components_and_never_uses_unverified_estimates_for_pa
             money_per_million: "3".into(),
         };
     }
-    assert!(ValidatedModelContract::new(&profile, &contract, 200).is_err());
+    assert!(matches!(
+        ValidatedModelContract::new(&profile, &contract, 200),
+        Err(Error::ModelPricingInvalid)
+    ));
 }
 
 #[test]
