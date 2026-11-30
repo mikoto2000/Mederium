@@ -64,3 +64,12 @@
 最終差分レビューで、接続試験の事前案内から古いサンプル本文の複製を除き、送信前のnative確認本文を参照する表示にした。活動予算の案内も必須の金銭上限・時計手動確認を要求する旧文言を修正した。
 
 df1375aの全CIは製品Rust/UI62・画面12・スクロール3・通常/DEV frontend境界まで合格後、隔離計数fixtureで停止した。fixtureがsetup前の時刻をsetup後の証拠検証へ渡し、秒境界を越えると証拠が未来となる競合だった。読取り時の現在時刻で検証するよう修正し、同fixture2件は合格。製品の証拠期限・未来時刻拒否は変更していない。最終38項目はこの修正を含む最新clean HEADで再実行する。
+
+
+## 全ローカルCIと最終文書更新
+
+製品対象コミット `2fbcf615242feaec4bd220c482c0dec21f3dbeb6` のclean HEADで `scripts/local_ci.ps1` 全38項目が合格した。証跡は `F:/project/mederium/.workflow-state/budget-separation-ci-release/summary.json`（passed=true、head一致、38 stepsすべてexitCode=0）。GitHubのDocumentation/Product Foundationは利用者の指定どおりdisabled_manuallyのままで、リモートCIの成功とは扱わない。
+
+全CI後の更新は、本記録と改善バックログへの文書追記だけ。関連IMPの今回の実装範囲と未実装計画、分類/優先度/判断理由/PRを補った。最終HEADについて製品コード・fixture・設定・依存が上記CI対象と同一であること、文書検査と差分whitespaceが合格することを確認してPRへ記録する。コード変更のない文書追記でRust/ブラウザー試験の結果を別コミットへ偽って付け替えない。
+
+通常マージの実SHA、mainへの取り込みとマージ後回帰、専用worktree清掃の最終結果・全コミット一覧は[PR #20](https://github.com/mikoto2000/Mederium/pull/20)を参照。
