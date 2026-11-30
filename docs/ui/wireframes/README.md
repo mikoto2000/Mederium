@@ -43,3 +43,8 @@
 新規作成のsample/file/custom状態はscreenshots-v06/M04-sample.png、M04-file.png、M04-custom.png。現行画像は公開テーマ例O01-theme-published.pngを含め合計27枚、旧版26枚と別ディレクトリに保存する。
 
 後続の依頼者イメージ11枚は[参照索引](../references/README.md)。新住人v3/アプリ設定v2を優先した。通常観察に常設sidebarを置かず、検証用索引/操作はアプリ枠の外にある。D01は非モーダルでTab離脱可。モデル名やURLを実接続許可とみなさない。
+
+
+## R22/IMP-028による更新
+
+2026-11-30: 活動Money選択を除き、Requests/Tokensに改訂。M06は上限なしの明示確認と方式結果、M07は任意金額上限/不明料金件数、I02は費用方針→承認付き試験→方式推奨へ更新。旧screenshots-v06と提供PNGは履歴として保持し、今回製品/架空fixtureの画像は別版へ保存する。defaults/tutorial全体は引き続き計画であり製品実装済みではない。

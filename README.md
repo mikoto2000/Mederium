@@ -4,7 +4,7 @@
 
 マルチエージェント・テキスト箱庭シミュレーター。愛でる（Mederu）と Terrarium を組み合わせた名称。
 
-Windows x64向けPhase 4のMemory Alphaを実装しました。Tauri v2 / Rust / React / TypeScript / SQLiteで、実LLMの会話観察・テーマ投入・OSキー保管・3方式の予算・利用実績/不明会計の管理を行えます。初期状態は停止中です。接続先とモデル・予算を準備し、観察画面で明示的に開始します。[Phase 3の検証](docs/verification/phase-3/RUN_RESULTS.md)と[対応条件](docs/verification/phase-3/LIMITATIONS.md)を確認してください。個別の主観記憶・有限の段階圧縮・明示的復旧は[Phase 4の検証](docs/verification/phase-4/RUN_RESULTS.md)を参照してください。実LLMによる記憶品質と全OS版は未検証です。Phase 0の隔離検証は[別の結果](docs/verification/phase-0/SUMMARY.md)として保持します。
+Windows x64向けPhase 4のMemory Alphaを実装しました。Tauri v2 / Rust / React / TypeScript / SQLiteで、実LLMの会話観察・テーマ投入・OSキー保管・回数/トークンの活動予算と任意の金銭保護・利用実績/不明会計の管理を行えます。初期状態は停止中です。接続先とモデル・予算を準備し、観察画面で明示的に開始します。[Phase 3の検証](docs/verification/phase-3/RUN_RESULTS.md)と[対応条件](docs/verification/phase-3/LIMITATIONS.md)を確認してください。個別の主観記憶・有限の段階圧縮・明示的復旧は[Phase 4の検証](docs/verification/phase-4/RUN_RESULTS.md)を参照してください。実LLMによる記憶品質と全OS版は未検証です。Phase 0の隔離検証は[別の結果](docs/verification/phase-0/SUMMARY.md)として保持します。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)
@@ -34,11 +34,11 @@ cargo run -p mederium-desktop --features app-shell,custom-protocol --locked
 
 `custom-protocol`はbuild済み画面を埋め込み、別プロジェクトの開発serverへ接続しません。画面からサンプル世界・場・3人格の作成、各定義と接続先/モデルの登録・編集ができます。接続先登録は通信許可ではなく、人格のモデル選択だけでも推論は始まりません。SQLiteはOSのアプリデータディレクトリへ保存し、再起動時に自動実行しません。
 
-サンプルを読み込むと「箱庭の管理」へ進みます。住人を場に招き、接続先・モデル・料金と活動/全体予算を準備してください。観察画面の「会話を始める準備」から不足する設定へ移動できます。モデル一覧は接続先を確認後に取得でき、上限の情報がないモデルは手入力できます。登録時のメモは任意です。設定の保存や参加だけで推論は始まらず、「開始」で実LLMの会話を始めます。モック/ステップ試験の操作は通常版にはありません。元気は活動予算から算出した値を表示します。テーマは封筒から届けます。初期の会話間隔は180秒です。
+サンプルを読み込むと「箱庭の管理」へ進みます。住人を場に招き、接続先・モデル・活動予算と、金額上限を使うかどうかを準備してください。観察画面の「会話を始める準備」から不足する設定へ移動できます。モデル一覧は接続先を確認後に取得でき、上限の情報がないモデルは手入力できます。登録時のメモは任意です。設定の保存や参加だけで推論は始まらず、「開始」で実LLMの会話を始めます。モック/ステップ試験の操作は通常版にはありません。元気は活動予算から算出した値を表示します。テーマは封筒から届けます。初期の会話間隔は180秒です。
 
 通常回帰は `cargo test --workspace --locked`、`npm test`、`python scripts/check_product.py`、`python scripts/check_docs.py`、`python scripts/test_tauri_startup.py`。実LLMの隔離probeは通常テストから呼びません。macOSは未検証、Linux nativeは既知依存問題の解消まで無効です。一般公開用installerはまだ作成しません。
 
-実LLMを使う場合は、接続先とモデルを登録し、確認済みの料金/能力資料・期限を保存します。「APIキーを登録・変更」のダイアログでキーを保管し、接続先の確認・承認、本人/全体の有限予算と接続確認用の回数枠を設定してください。観察画面での開始は明示操作です。公式OpenAI Responsesは日付付き固定モデルIDと入力計数を用い、回数/token/金額方式を扱います。互換/自己管理の確認済み無課金・固定1要求料金は回数方式に対応し、未証明のtoken推定で厳密token/従量課金を有効化しません。各種エラー/Unknown/時計確認から自動再送・自動再開せず、画面の実績・保留と復旧操作を確認します。利用手順と試験は[実行記録](docs/verification/phase-3/RUN_RESULTS.md)を参照してください。
+実LLMを使う場合は、接続先とモデルを登録し、確認済みの料金/能力資料・期限を保存します。「APIキーを登録・変更」のダイアログでキーを保管し、接続先の確認・承認、本人の有限活動予算・金額上限の利用方針と接続確認用の回数枠を設定してください。観察画面での開始は明示操作です。公式OpenAI Responsesは日付付き固定モデルIDと入力計数を用い、回数/token活動方式を扱います。互換/自己管理の確認済み無課金・固定1要求料金は回数方式に対応し、未証明のtoken推定で厳密token/従量課金を有効化しません。各種エラー/Unknown/時計確認から自動再送・自動再開せず、画面の実績・保留と復旧操作を確認します。利用手順と試験は[実行記録](docs/verification/phase-3/RUN_RESULTS.md)を参照してください。
 
 MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です。サンプルの世界・場・住人を選んで始められる設計とし、すべての Markdown を手書きする必要はありません。
 
@@ -59,3 +59,6 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 通常版では記憶本文を閲覧・編集できません。開発者向けの独立した読み取り専用検査版は[手順と保存先](docs/verification/phase-4/DEVELOPER_INSPECTOR.md)を参照してください。これは記憶の最小検査機能であり、全DEV画面/trace出力の完成ではありません。
 
 会話欄のレイアウト回帰は `npm run test:layout` で実行できます。インストール済みChrome/Chromiumを使い、架空の会話だけでスクロールと新着追従を検証します。標準の場所にない場合は `MEDERIUM_LAYOUT_BROWSER` に実行可能ファイルを指定してください。ブラウザーの自動インストールや実LLM呼出しは行いません。
+
+
+活動予算と金額上限は[独立した設定](docs/adr/0015-activity-and-money-separation.md)です。料金不明でも、上限なしを接続・モデル条件ごとに明示確認すれば回数方式で利用できます。不明料金は0にせず、確認済み利用額と不明件数を分けて記録します。上限を使う場合は安全な最大費用と従来の予約・精算が必要です。旧金額活動方式は履歴を残し、新方式と容量の設定を案内します。今回の変更は実API試験を実施していません。

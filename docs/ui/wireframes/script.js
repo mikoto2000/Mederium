@@ -200,42 +200,12 @@ all("[data-background-file]").forEach((input) =>
 );
 function renderTest() {
   const examples = {
-    free: [
-      "推論正常 / usage入力42・出力18・合計60（架空API実測） / 無課金確認済み / 安全token上限あり",
-      "金額: 対象外候補（活動指標として減らない）",
-      "トークン: 利用可能",
-      "回数: 利用可能",
-    ],
-    paid: [
-      "推論正常 / usage完全 / 使用料: 単価から計算（架空） / 有限金銭・token予約可能",
-      "金額: 利用可能",
-      "トークン: 利用可能",
-      "回数: 利用可能（全体金銭枠を別途強制）",
-    ],
-    missing: [
-      "推論正常 / 使用量を確定できません / 固定1要求料金の根拠・事前上限あり（架空）",
-      "金額: 利用可能（固定契約）",
-      "トークン: 利用不可（usage/保証上界なし）",
-      "回数: 利用可能",
-    ],
-    bound: [
-      "costは報告されますが安全な予約上限を構成できません。製品ではテストも送信不可。",
-      "金額: 利用不可 SAFE_MONEY_BOUND_MISSING",
-      "トークン: 利用不可",
-      "回数: 利用不可（計数と安全な開始は別条件）",
-    ],
-    unknown: [
-      "課金特性が不明。localhostや認証なしだけでは無料と判断しません。",
-      "金額: 追加設定必要 BILLING_UNKNOWN",
-      "トークン: 未確認・送信不可",
-      "回数: 追加設定必要・送信不可",
-    ],
-    timeout: [
-      "送信後timeoutの架空例 / 結果Missing / 使用料Unknown / 未確定口座hold保持",
-      "金額: 再確認必要",
-      "トークン: 再確認必要",
-      "回数: 証拠に応じ精算、同ID再送なし",
-    ],
+    free:["接続テストに成功しました（架空）。API利用料金：無課金確認済み。","トークン: 利用可能","回数: 利用可能"],
+    paid:["接続テストに成功しました（架空）。API利用料金：確認した料金から算出。","トークン: 利用可能","回数: 利用可能"],
+    missing:["接続テストに成功しました（架空）。使用量を確認できません。","トークン: 利用できません（必要な使用量を確認できません）","回数: 利用可能"],
+    bound:["上限なしを明示確認して接続テストに成功（架空）。報告料金だけでは安全な予約上限にはなりません。","トークン: 利用できません（安全な上限を確認できません）","回数: 利用可能"],
+    unknown:["上限なしを明示確認して接続テストに成功（架空）。この接続先のAPI利用料金は、Mederiumから確認できません。","トークン: 利用できません（安全な上限を確認できません）","回数: 利用可能"],
+    timeout:["接続テストは完了しませんでした（架空）。これまでの利用記録と保留は残ります。","トークン: 利用できません","回数: 利用できません（再送せず新しい承認が必要です）"],
   };
   const scenario = one("[data-scenario]").value;
   const result = one("[data-test-result]");
@@ -264,7 +234,7 @@ function renderTest() {
           [
             "推論結果",
             scenario === "bound" || scenario === "unknown"
-              ? "未実行・事前条件不足の説明例"
+              ? "正常（明示上限なしの架空例）"
               : scenario === "timeout"
                 ? "結果Missing"
                 : "正常（架空）",
@@ -307,3 +277,11 @@ window.addEventListener("hashchange", () => {
 });
 show(location.hash.slice(1) || "O01");
 renderTest();
+
+for (const checkbox of document.querySelectorAll("[data-money-protection]")) {
+ checkbox.addEventListener("change",()=>{
+   const card=checkbox.closest("section");
+   card.querySelector("[data-money-inputs]").hidden=!checkbox.checked;
+   card.querySelector("[data-money-notice]").hidden=checkbox.checked;
+ });
+}

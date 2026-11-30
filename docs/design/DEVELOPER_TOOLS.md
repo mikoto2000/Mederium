@@ -27,3 +27,10 @@ O03はDEV-Turns、O04はDEV-Agents/Memoryへ歴史的対応を保持。別window
 ## Phase 4 の限定実装
 
 冒頭の具体方式未採用/製品未変更は設計時点の記録。Phase 4の明示実装依頼で、記憶の読み取り専用検査に必要な `memory-dev` / 独立entry / 固定別保存先 / 別OS資格情報namespace / 3 read IPCだけを実装した。通常版ではcollector/DTO/handler/frontend/権限をcompile時に除外し、DBを作成せず既存のDEVコピーのみread-onlyで開く。全DEVタブ・live trace・JSONL・exportは将来の4.5Aであり未実装。[手順](../verification/phase-4/DEVELOPER_INSPECTOR.md)、[ADR0013](../adr/0013-observer-and-developer-builds.md)。
+
+
+## 2026-11-30: 予算・料金診断の追加
+
+独立memory-inspectorの住人詳細へ活動口座・B/付与/消費/予約/繰越/available/元気、金銭方針、adapter、方式試験根拠、直近料金source/amount/reasonをread-onlyで表示する。件数上限と切捨て表示を持ち、生snapshot/資格情報を返さない。通常app-shellには同Inspector DTO/commandを公開しない。JSONL全体は計画のまま。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

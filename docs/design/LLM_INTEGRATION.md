@@ -18,7 +18,7 @@ OpenAI/OpenRouter/任意の明示登録OpenAI互換を対象候補にする。Ch
 
 | 能力 | 金銭方式 | token方式 | 回数方式 |
 |---|---|---|---|
-| 料金 | 必須 | 有料接続は全体枠に必須 | 有料接続は全体枠に必須 |
+| 料金 | Protectedのみ必須 | Protectedのみ安全費用に必須 | 上限なしRequestsでは不明を許容 |
 | token利用量 | 課金方式で必要 | 実測または安全な上界推定 | 活動計数には不要。課金見積り用は別 |
 | 回数 | 全送信を追跡 | 全送信を追跡 | 1送信=1回が必須 |
 | 文脈/最大出力 | API取得または手動設定必須 | 同左 | 同左 |
@@ -86,25 +86,24 @@ AdapterはOpenAI/OpenRouter/Generic OpenAI-compatibleを候補とする。llama.
 | BudgetModeResolver | 上3つと課金特性/安全上界/必要条件から方式ごとstatusとreasonを返す純粋判定 |
 | Budget accounting / Energy | 原子予約/精算/Unknownとavailable/B。provider/model名を知らない |
 
-## 正式な判定表（設計上の契約、製品未実装）
+## 活動方式と金銭保護の判定（R22/ADR0015）
 
-全方式共通の送信条件: 有効context/output/出力契約、経路/認証許可、余力、scope guard解除、送信gate達成。下表はこれらが正常な場合。`M`=有限安全金銭予約かつ根拠ある精算、`T`=有限安全token予約かつ実測確定または既存で許された安全上界精算。未保証推定はM/Tに含めない。usageありだけではTを満たさない。
+| 接続試験の観測 | Requests | Tokens | 費用の扱い |
+|---|---|---|---|
+| 推論・必要形式成功、有効usage、安全token上界 | 利用可能 | 利用可能 | 取得根拠を独立評価 |
+| 推論・必要形式成功、usageなし | 利用可能 | 利用不可 | 不明はnull |
+| 成功、未保証推定だけ | 利用可能 | 利用不可 | 推定を安全上界としない |
+| 推論または必要JSON形式失敗 | 利用不可 | 利用不可 | 判明料金は失敗でも記録 |
 
-| 条件 | 金額活動 | token活動 | 回数活動 | 理由 |
-|---|---|---|---|---|
-| Paid、Mあり、Tあり | 利用可能 | 利用可能 | 利用可能 | 全体金銭枠は全方式で別途強制 |
-| Paid、Mあり、usageなし/Tなし | 利用可能 | 利用不可 | 利用可能 | 固定1要求料金等でMを満たせる場合、usage不要 |
-| Paid、Mあり、usage欠落、保証上界でT精算可 | 利用可能 | 利用可能（上界使用を明示） | 利用可能 | 推定実績をAPI実測と表示しない |
-| Paid、cost報告あり、事前上限なし | 利用不可 | 利用不可 | 利用不可 | SAFE_MONEY_BOUND_MISSING、testも送れない |
-| Paid、単価不明/失効、他の有限契約なし | 追加設定必要 | 追加設定必要 | 追加設定必要 | PRICE_REQUIRED、送信不可 |
-| VerifiedNoCharge、Tあり | 対象外（推奨Q43） | 利用可能 | 利用可能 | 金銭0は活動指標にならない、全体0枠は可 |
-| VerifiedNoCharge、Tなし/未保証推定のみ | 対象外（推奨Q43） | 利用不可 | 利用可能 | 回数の計数はusageに依存しない |
-| Unknown課金 | 追加設定必要 | 追加設定必要 | 追加設定必要 | BILLING_UNKNOWN、送信不可 |
-| 観測未実施/設定revision不一致 | 未確認 | 未確認 | 未確認 | TEST_REQUIRED、保存したadapter名から合格にしない |
-| Paidで必須金銭証拠が本番で欠落/不正 | 再確認必要 | 再確認必要 | 再確認必要 | 金銭Unknown/guardを保持、全方式の送信条件を再評価 |
-| token証拠だけ欠落、金銭/回数条件は健全 | 金銭条件で判定 | 再確認必要 | 回数条件で判定 | token活動口座のUnknown/guardがあればその所有者は停止。任意usage欠落だけで無料回数を拒否しない |
+方式適合性は送信許可ではない。Protectedは従来のM=安全な最大金額と5口座予約が必要、Uncappedは明示確認と活動口座予約、未設定は送信不可。認証/経路/context/guard/旧保留/同一ID再送禁止は共通。料金を取得できてもUncappedを選べる。料金不明だけではUncapped Requestsを拒否しない。
 
-「利用可能」は運用開始の無条件許可ではない。全体枠不足/guard/文脈不適合を別blockerとして返す。必要条件が不足している場合は優先してその理由を示す。例: 課金Unknownかつtest未実施ならBILLING_UNKNOWNとTEST_REQUIREDを両方表示。回数はアプリ自身が計数できても有料上限不足なら開始不可。回数確定の時点/送信不明時のholdは既存会計に従う。
+既存公式OpenAI Responsesは同一本文の公式入力計数と固定モデル条件で上界を構成する。汎用互換/Chat Completionsはusageが返るだけでは安全なtoken予約を保証しない。実レスポンスを毎回検証し、Tokensのusage欠落をRequestsへ自動変更しない。
+
+接続テストは固定の架空本文・判断JSON形式を使い、住人の活動口座に触れず独立回数口座で行う。金額方針の確認は試験前、方式結果は試験後。試験成功は料金上界や出力すべての品質保証ではない。
+
+### Provider情報の範囲
+
+既存OpenAI/OpenRouter/Compatible adapterを再利用する。OpenRouterの`usage.cost`は報告料金であり予約上界ではない。[公式Usage Accounting](https://openrouter.ai/docs/cookbook/administration/usage-accounting)を2026-11-30に確認。[公式FAQの通貨契約](https://openrouter.ai/docs/faq#credit-and-billing-systems)に基づきUSDとして扱う。指数表記も整数演算でnanoUSDへ正確に変換できる非負数値のみ採用し、BYOKで外部料金の全量を確認できない場合や不正/未対応形式はUnknownへ。生provider本文を料金根拠として保存しない。使用量の不足と料金報告は別に判定する。新規SDKやモデル網羅表は不要。
 
 ## 接続testと保存・無効化
 

@@ -105,3 +105,10 @@ TauriはRust/OS store/set-onlyのまま。運営serverへ秘密を送信/保存�
 通常UIの非公開化はCSS隠蔽でなくquery/IPC/eventのallowlistで強制。debug command/権限/JS import/trace writerが通常配布物に存在しないことを検査し、runtime解除なし。DB外部調査を禁止する暗号化基盤は追加しない。DEVも資格情報/Authorization/認証URL/provider error原文を表示・保存しない。trace allowlistとsecret echo隔離、ローカル容量/削除を検証する。
 
 default変更/metadata取得/取込/サンプル選択を送信承認と誤認しない。接続testも専用口座/全体上限/永続guard/intent/単発claimを通す。古い観測/価格・改変model ID・同IDのreplayでgateを迂回しない。新依存/素材なし、OS font/CSS/自作文字モチーフでモックを構成する。
+
+
+## 2026-11-30: 任意上限の承認境界
+
+未設定を同意としない。world+profile/connection/contract revisionをnativeで結びつけ、rendererが口座/費用/本文を注入できない従来gatewayを維持。切替でguard/Unknown/負債を消さない。料金parserは生JSON数値を固定小数点へ検証し、float/欠落0補完を禁止。無課金は証拠付き区分でありUnknownとは別。診断は固定allowlist・独立read-only、キー/生レスポンス/秘密参照を追加しない。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

@@ -46,3 +46,10 @@
 | Budget Mode Availability | 計数/予約/精算/全体上限から導く方式別可否と理由 |
 
 会計・エラー・復旧・送信先は柔らかい比喩で曖昧にしない。翻訳は表示層に限定しIPC IDを翻訳しない。
+
+
+## 2026-11-30: 活動予算と料金事実
+
+活動予算=Requests/Tokensで元気を決める量。金銭保護=任意のapp/world日次/月次USD制約。Unconfigured=未選択（送信不可）、Uncapped=明示確認済みの金額制限なし、Protected=厳密金額保護。Unknown料金=nullであり0ではない。Calculated/Estimated/APIReported/VerifiedNoChargeは互いに別の取得根拠。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

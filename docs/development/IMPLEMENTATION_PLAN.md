@@ -106,3 +106,10 @@ P0詳細は[PHASE_0_PLAN](../verification/PHASE_0_PLAN.md)。NFR01を守るnativ
 ## Phase 4後続依頼による実装範囲の更新
 
 P3はmain f3c28b3へマージ済み。P4の[PR #12](https://github.com/mikoto2000/Mederium/pull/12)でhead/coverage/有限圧縮/復旧と、最新情報境界に必要な4.5A-1の独立DEV最小検査を前倒しした。[検証記録](../verification/phase-4/RUN_RESULTS.md)を参照。4.5A-2のtrace/JSONLとその他4.5/5/6は未着手で、次フェーズへ自動移行しない。
+
+
+## 2026-11-30: 活動・金銭分離の実装依頼
+
+IMP-028/R22/ADR0015をP4後の独立改善として実装する。既存gateway/会計/DEVを再利用。default LLM/新住人template/全tutorialは従来4.5B/P5計画を維持し、方式をRequests/Tokens・費用確認→試験→方式提案へ改訂する。ZIP/JSONL/全47画面を完了扱いにしない。専用worktree、小さいRed/Green、PR/レビュー/ローカルCI/通常merge/回帰/清掃を実施する。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。

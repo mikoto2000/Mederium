@@ -70,3 +70,8 @@
 ## 通常版UIの再評価
 
 後続依頼の[全47画面レビューと採用判断](ui/PLAYER_UI_REVIEW.md)、[R21/AC45〜47](quality/ACCEPTANCE_CRITERIA.md)、[検証記録](verification/playable-ui/RUN_RESULTS.md)、[IMP-027](product/IMPROVEMENT_BACKLOG.md)。通常版の記憶整理運用カードを撤去し、内部制御はシステムへ、診断は独立DEVへ集約する。元気は最新の明示指示により通常表示へ採用。原本と旧証跡は保全し、全47画面や次フェーズを完了扱いにしない。
+
+
+## 活動・金銭分離の改訂
+
+[依頼正本](development/BUDGET_SEPARATION_TASK.md)、[ADR0015](adr/0015-activity-and-money-separation.md)、[影響・実装テスト](development/BUDGET_SEPARATION_IMPACT.md)。R22/AC48–54/IMP-028。旧金額活動・金額上限必須の部分を置換し、履歴資料は保持する。ZIP/defaults/tutorial/trace全体の未実装は計画と区別する。

@@ -7,7 +7,7 @@
 |domain plan|5口座必須、料金必須|明示上限なしの単一活動口座経路。Requests/Tokensと金銭枯渇の元気独立、既存保護不変|
 |native contract/binding|Unknown価格を拒否、固定5口座|契約の形式検証と最終方針gateを分離。凍結条件/承認revisionを送信直前に再検証|
 |response/evidence|全料金と5口座を要求|上限なしRequestsのusageなし成功、Unknown料金、Tokens保留とguard維持|
-|storage/archive|35 migrations、旧金額活動|非破壊migration、新形式と旧import/restore、Unknown/予約・記憶保全|
+|storage/archive|35 migrations、旧金額活動|非破壊migration、Unknown/予約・記憶保全。ZIPは製品未実装のため形式/旧版復元の計画を改訂|
 |probe|有限独立回数、短文応答|必要形式とusage/上界から方式判定。結果/適合性と最終gateは別|
 |UI|金額活動選択、全体予算必須|2方式、推奨Requests、独立した任意上限/説明/承認、設定不足の具体的導線|
 |料金表示|既知金額の実績|取得根拠と既知分/不明件数、過去単価凍結|
@@ -20,10 +20,10 @@
 2. 新Money活動設定を拒否、既存Money口座/保留は読める。方針未設定/移行保護/明示承認/revision失効/guardをfixture検証。
 3. native予約・送信意図・精算・late evidence。usage欠落Requests成功と料金Unknown、TokensのUnknown保留、再送禁止。
 4. probe方式判定・結果保存/失効・独立回数予算・実出力形式検証。
-5. migration/archiveの往復と旧形式復元。上限再有効化の当期既知/不明利用。
+5. schema35→36と旧データ保全。ZIPは未実装のため形式・旧版変換/復元の計画を改訂。上限再有効化の当期既知/不明利用。
 6. UIの選択肢/説明/承認/互換性/初期設定、normal/DEV情報境界。架空データGUIとスクロール回帰。
 7. docs/traceability、security review、clean HEADローカルCI、PR/レビュー/通常merge、main回帰、worktree片付け。
 
 ## 証跡
 
-未実施。実施後は検証記録へのリンク・対象SHA・未検証事項を記入する。
+個別fixture検証は[実行記録](../verification/budget-separation/RUN_RESULTS.md)、[安全性レビュー](../verification/budget-separation/SECURITY_REVIEW.md)へ記録。最終CI/マージは未完了。

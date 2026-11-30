@@ -47,3 +47,10 @@ LLM defaultは動的解決し、実turn開始でeffective profile/parameter/pric
 予算defaultは新規agentの明示作成時に確認してコピーし、同一transactionでtemplate revision/独立budget設定を保存。draft保存では口座付与しない。有限初回付与は既存の作成承認として別途明示し、template保存そのものでは付与しない。既存agentのB/G/C/H/available/Unknown/補充履歴/元気は変更しない。数値既定なし、利用者が方式/容量/補充を選ぶ。app/world金銭上限は別。
 
 未設定/非互換はdraft可・実行不可、理由を通知。勝手なmodel fallback/方式変換/補充/圧縮なし。既存agentを無条件inheritへ変換しない。app defaultの変更と個別口座の単位変更は別操作。
+
+
+## 2026-11-30: 活動方式・初期設定の改訂
+
+活動方式はRequests/Tokensのみ。新規推奨Requests、容量100/手動は設定の初期値で、既存住人への再付与ではない。接続確認は別の有限回数枠。アプリdefault LLM/新住人budget templateは計画を維持し、LLM継承先を変更すると互換性を再検証、非互換を通知し方式・元気・履歴を自動変換しない。新default容量変更を既存へ適用しない。金額保護は独立方針で未設定と上限なしを区別する。
+
+今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
