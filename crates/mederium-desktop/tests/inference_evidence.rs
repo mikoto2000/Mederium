@@ -5,6 +5,197 @@ use mederium_desktop::response_contract::parse_chat_response;
 use mederium_domain::budget::Pricing;
 
 #[tokio::test]
+async fn result_failure_categories_survive_reopen_without_private_response_data() {
+    use mederium_desktop::response_contract::ResultFailure;
+    let path = std::env::temp_dir().join(format!(
+        "mederium-result-failure-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let s = populate(SqliteStore::open(&path).await.unwrap()).await;
+    let pool =
+        sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+    let mut parsed = parse_chat_response(br#"{"id":"PRIVATE_PROVIDER_ID","choices":[{"index":0,"message":{"role":"assistant","content":"PRIVATE_REPLY","reasoning_content":"PRIVATE_REASONING"},"finish_reason":"length"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#);
+    assert_eq!(parsed.result, Err(ResultFailure::Truncated));
+    let cases = [
+        (ResultFailure::Truncated, "Truncated"),
+        (ResultFailure::Empty, "Empty"),
+        (ResultFailure::Malformed, "Malformed"),
+        (ResultFailure::Missing, "Missing"),
+        (ResultFailure::PurposeContract, "PurposeContract"),
+        (ResultFailure::CredentialEcho, "CredentialEcho"),
+        (ResultFailure::HttpStatus, "HttpStatus"),
+        (ResultFailure::ToolRequested, "ToolRequested"),
+        (ResultFailure::Refused, "Refused"),
+        (ResultFailure::Unsupported, "Unsupported"),
+    ];
+    s.reserve_budget_plan("diagnostic-e", &freeze(&s).await)
+        .await
+        .unwrap();
+    s.record_send_intent("diagnostic-e").await.unwrap();
+    for (index, (failure, expected)) in cases.into_iter().enumerate() {
+        // Revisions belong to one sent execution; they never cause another send.
+        // Keep every category in a separate receipt while reusing finite fixture capacity.
+        let revision = index as i64 + 1;
+        parsed.result = Err(failure);
+        s.record_inference_evidence(
+            "diagnostic-e",
+            revision,
+            &parsed,
+            Pricing::FixedRequest(2),
+            true,
+        )
+        .await
+        .unwrap();
+        let raw: String = sqlx::query_scalar("SELECT evidence_json FROM inference_evidence WHERE execution_id='diagnostic-e' AND revision=?").bind(revision).fetch_one(&pool).await.unwrap();
+        let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["resultFailure"], expected);
+        assert_eq!(
+            value["result"],
+            if failure == ResultFailure::Missing {
+                "Missing"
+            } else {
+                "Invalid"
+            }
+        );
+        assert_eq!(value["usage"], "complete");
+        assert!(!raw.contains("PRIVATE_"));
+        s.record_inference_evidence(
+            "diagnostic-e",
+            revision,
+            &parsed,
+            Pricing::FixedRequest(2),
+            true,
+        )
+        .await
+        .unwrap();
+        parsed.result = Err(if failure == ResultFailure::Empty {
+            ResultFailure::Refused
+        } else {
+            ResultFailure::Empty
+        });
+        assert_eq!(
+            s.record_inference_evidence(
+                "diagnostic-e",
+                revision,
+                &parsed,
+                Pricing::FixedRequest(2),
+                true
+            )
+            .await,
+            Err(Error::Conflict)
+        );
+        parsed.result = Ok("PRIVATE_REPLY".into());
+        assert_eq!(
+            s.record_inference_evidence(
+                "diagnostic-e",
+                revision,
+                &parsed,
+                Pricing::FixedRequest(2),
+                true
+            )
+            .await,
+            Err(Error::Conflict)
+        );
+    }
+    parsed.result = Ok("PRIVATE_REPLY".into());
+    s.record_inference_evidence("diagnostic-e", 11, &parsed, Pricing::FixedRequest(2), true)
+        .await
+        .unwrap();
+    let raw: String =
+        sqlx::query_scalar("SELECT evidence_json FROM inference_evidence WHERE revision=11")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert!(value.get("resultFailure").is_none());
+    assert!(!raw.contains("PRIVATE_"));
+    assert_eq!(
+        s.execution_money_total("diagnostic-e").await.unwrap(),
+        Some(2)
+    );
+    for account in IDS {
+        assert_eq!(
+            s.reservation_state("diagnostic-e", account).await.unwrap(),
+            "Settled"
+        );
+    }
+    s.close().await;
+    pool.close().await;
+    let reopened = SqliteStore::open(&path).await.unwrap();
+    let pool = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&path)
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    let reason: String = sqlx::query_scalar("SELECT json_extract(evidence_json,'$.resultFailure') FROM inference_evidence WHERE revision=1").fetch_one(&pool).await.unwrap();
+    assert_eq!(reason, "Truncated");
+    reopened.close().await;
+    pool.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn legacy_result_receipts_remain_verbatim_and_do_not_repeat_settlement() {
+    let path = std::env::temp_dir().join(format!(
+        "mederium-legacy-result-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let s = populate(SqliteStore::open(&path).await.unwrap()).await;
+    s.reserve_budget_plan("legacy-result-e", &freeze(&s).await)
+        .await
+        .unwrap();
+    s.record_send_intent("legacy-result-e").await.unwrap();
+    let parsed = parse_chat_response(br#"{"choices":[{"index":0,"message":{"role":"assistant","content":""},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#);
+    assert_eq!(
+        parsed.result,
+        Err(mederium_desktop::response_contract::ResultFailure::Empty)
+    );
+    s.record_inference_evidence(
+        "legacy-result-e",
+        1,
+        &parsed,
+        Pricing::FixedRequest(2),
+        true,
+    )
+    .await
+    .unwrap();
+    let pool =
+        sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+    sqlx::query("UPDATE inference_evidence SET evidence_json=json_remove(evidence_json,'$.resultFailure') WHERE execution_id='legacy-result-e'").execute(&pool).await.unwrap();
+    let old: String = sqlx::query_scalar("SELECT evidence_json FROM inference_evidence")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    s.record_inference_evidence(
+        "legacy-result-e",
+        1,
+        &parsed,
+        Pricing::FixedRequest(2),
+        true,
+    )
+    .await
+    .unwrap();
+    let retained: String = sqlx::query_scalar("SELECT evidence_json FROM inference_evidence")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(old, retained);
+    assert_eq!(
+        s.execution_money_total("legacy-result-e").await.unwrap(),
+        Some(2)
+    );
+    s.close().await;
+    pool.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
 async fn failed_result_settles_known_money_once_across_four_constraints() {
     let s = fixture().await;
     let plan = freeze(&s).await;

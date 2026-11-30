@@ -85,6 +85,20 @@ impl SqliteStore {
             "reasoningOutput":tokens.and_then(|t|t.reasoning_output_tokens()),
             "money":money,"transportConfirmed":transport_confirmed,
             "result":result_status,"unsupportedBilling":response.unsupported_billing});
+        if let Err(failure) = response.result.as_ref() {
+            evidence["resultFailure"] = json!(match failure {
+                ResultFailure::PurposeContract => "PurposeContract",
+                ResultFailure::Missing => "Missing",
+                ResultFailure::CredentialEcho => "CredentialEcho",
+                ResultFailure::HttpStatus => "HttpStatus",
+                ResultFailure::Malformed => "Malformed",
+                ResultFailure::Truncated => "Truncated",
+                ResultFailure::ToolRequested => "ToolRequested",
+                ResultFailure::Refused => "Refused",
+                ResultFailure::Empty => "Empty",
+                ResultFailure::Unsupported => "Unsupported",
+            });
+        }
         if response.unsupported_billing {
             evidence["billingRejection"] = json!(response.billing_rejection);
         }
@@ -217,6 +231,11 @@ fn same_recorded_evidence(prior: &str, next: &str) -> bool {
     if prior.get("billingRejection").is_none() {
         if let Some(object) = next.as_object_mut() {
             object.remove("billingRejection");
+        }
+    }
+    if prior.get("resultFailure").is_none() {
+        if let Some(object) = next.as_object_mut() {
+            object.remove("resultFailure");
         }
     }
     prior == next
