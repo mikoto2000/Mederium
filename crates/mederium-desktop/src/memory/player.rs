@@ -164,8 +164,8 @@ impl crate::storage::SqliteStore {
                 Some("MemoryBudgetWaiting") => "Budget",
                 Some("MemoryInputCountUnavailable") => "InputCount",
                 Some("MemoryInterrupted") => "Interrupted",
-                Some("MemoryProviderFailed") => {
-                    let evidence: Option<(Option<String>,Option<i64>)> = sqlx::query_as("SELECT json_extract(e.evidence_json,'$.resultFailure'),h.status FROM memory_jobs j JOIN memory_steps s ON s.job_id=j.id JOIN memory_attempts a ON a.step_id=s.id AND a.job_generation=j.generation LEFT JOIN inference_evidence e ON e.execution_id=a.execution_id AND e.revision=(SELECT max(n.revision) FROM inference_evidence n WHERE n.execution_id=a.execution_id) LEFT JOIN native_header_receipts h ON h.execution_id=a.execution_id WHERE j.id=? AND j.agent_id=? AND j.failure='MemoryProviderFailed' AND j.status NOT IN ('Committed','Superseded') ORDER BY a.rowid DESC LIMIT 1")
+                Some("MemoryProviderFailed" | "MemoryResultMissing") => {
+                    let evidence: Option<(Option<String>,Option<i64>)> = sqlx::query_as("SELECT json_extract(e.evidence_json,'$.resultFailure'),h.status FROM memory_jobs j JOIN memory_steps s ON s.job_id=j.id JOIN memory_attempts a ON a.step_id=s.id AND a.job_generation=j.generation LEFT JOIN inference_evidence e ON e.execution_id=a.execution_id AND e.revision=(SELECT max(n.revision) FROM inference_evidence n WHERE n.execution_id=a.execution_id) LEFT JOIN native_header_receipts h ON h.execution_id=a.execution_id WHERE j.id=? AND j.agent_id=? AND j.failure IN ('MemoryProviderFailed','MemoryResultMissing') AND j.status NOT IN ('Committed','Superseded') ORDER BY a.rowid DESC LIMIT 1")
                         .bind(&notice.job_id).bind(&notice.agent_id).fetch_optional(&mut *tx).await.map_err(storage)?;
                     match evidence {
                         Some((reason, status)) => response_reason(reason.as_deref(), status),
@@ -233,6 +233,26 @@ mod tests {
             assert!(!value.to_string().contains("PRIVATE-"));
             assert!(!value.to_string().contains("resultFailure"));
         }
+        // Startup can replace the job's failure with ResultMissing. The
+        // completed attempt's recorded cause must remain visible.
+        sqlx::query("UPDATE memory_jobs SET failure='MemoryResultMissing'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE inference_evidence SET evidence_json='{\"result\":\"Invalid\",\"resultFailure\":\"Truncated\"}'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let records = store.memory_statuses().await.unwrap();
+        assert_eq!(
+            serde_json::to_value(store.player_memory_notices(&records).await.unwrap()).unwrap()[0]
+                ["reason"],
+            "OutputTruncated"
+        );
+        sqlx::query("UPDATE memory_jobs SET failure='MemoryProviderFailed'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
         // New recovery generation must never inherit the previous attempt's cause.
         sqlx::query("UPDATE memory_jobs SET generation=2")
             .execute(&store.pool)
