@@ -36,3 +36,5 @@
 - 証跡: `.workflow-state/dialogue-speaker-evidence/{method-red,connection-red}.log`。実APIなし。
 
 旧判定は新しい明示接続確認で更新し、自動再送/保留消去/未証明token解放なし。tokenを証明できない自己管理接続では、住人の活動予算をリクエスト回数にする必要がある。先行CI b9ff896は追加不具合修正のためnormal-release-registry前で中断し、全項目成功とは扱わない。修正後の全CIを別ReportDirectoryで実行する。
+
+追加修正後CI 7531945のproduct-testsで既存のobserved_method_matrix fixtureがConnectionTestにも4keyを返していたことを検出。fixtureを正しい3keyへ直し、完全usage＋計数済み上限ならtoken=true、不足usage/本文失敗ならtoken=falseという既存のmatrixを維持する。失敗した実行は成功扱いせず、修正後HEADで全CIを再実行する。
