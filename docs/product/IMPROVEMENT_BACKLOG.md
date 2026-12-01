@@ -82,7 +82,7 @@
 | IMP-028 | 活動予算と任意の金銭保護の分離 | SPEC/UX | 2026-11-30ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R05/R08/R10/R15/R17/R18/R22 | AC48–54 |
 | IMP-029 | 情景描写・環境イベントの投入 | FEATURE | 2026-11-30ユーザーAlpha体験評価 | P1（案） | 未決定 | 設計中 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-030 | 沈黙の頻発・話題の固定化と会話内容の反復 | QUALITY | 2026-11-30〜12-01ユーザーAlpha体験評価 | P1（案） | 保留 | 調査中 | 未定 | 未採番（候補） | 未採番（候補） |
-| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30ユーザー提案 | P1 | 採用 | 設計済み | C0/C3（IMP-043と統合） | R31 | AC88〜89 |
+| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30ユーザー提案 | P1 | 採用 | 実装中 | C0/C3（IMP-043と統合） | R31 | AC88〜89 |
 | IMP-032 | 住人の現在の行動の公開表示 | FEATURE/UX | 2026-11-30ユーザー提案 | P1 | 採用 | 検証中 | 4.5 | R27 | AC59〜63 |
 | IMP-033 | コンパクト観察モード | FEATURE/UX | AI提案・2026-11-30ユーザー登録依頼 | P2（案） | 未決定 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-034 | 応答失敗の診断分類を保存 | QUALITY | 2026-11-30ユーザー実装依頼 | P1 | 採用 | 検証中 | P4後改善 | R05/R06/R08/R09/R15 | AC09/AC17/AC22/AC44（限定） |
@@ -1533,7 +1533,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 登録日: 2026-11-30
 - 優先度: P1
 - 採否: 採用
-- 対応状況: 設計済み
+- 対応状況: 実装中
 - 対応フェーズ: C0/C3（IMP-043と統合）
 - 関連要求: R31
 - 関連受け入れ条件: AC88〜89
@@ -1558,7 +1558,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 ### 現在の実装状況
 
-基点main e50fd35のTurnMachine::newは参加抽選を行う旧製品。C0で[後継契約](../design/ENERGY_WORLD_TOKENS.md)を設計済み、C3実装は未着手。全適格者独立判断・精算後元気比の厳密重み・最大一発話をIMP-043と統合する。
+基点main e50fd35のTurnMachine::newは参加抽選を行う旧製品。C0で[後継契約](../design/ENERGY_WORLD_TOKENS.md)を設計済み、C3専用worktreeで精算後元気比の純domain重みを実装し4件が局所Green。実TurnMachine/Native/cohort/正常commitへの結合は未完了。全適格者独立判断・精算後元気比の厳密重み・最大一発話をIMP-043と統合する。
 
 ### 実装・検証の根拠
 
@@ -1578,7 +1578,10 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 
 2026-12-01 C0: 採用を維持し設計済みへ。R31/AC88〜89/ADR0020。旧参加drawを除き、発言権・個別情報境界・Unknownの安全性を残す。製品実装/性能比較/実品質は後続。
 
+2026-12-01 C3着手: 採用を維持し対応状況を実装中へ。C2の通常merge/全CI/main回帰/cleanup後に専用worktreeを作成。正の小元気を消さないchecked u128/容量LCM重み、保存済みcapacity、応答順不変・overflow拒否の純domain4件をRed→Green。[C3記録](../verification/resource-turn-integration/RUN_RESULTS.md)。確率参加の実廃止・全員判断/最大一発話/失敗全体化・Native切替は未完了。
+
 <a id="imp-032"></a>
+
 
 ## IMP-032 住人の現在の行動の公開表示
 
@@ -2267,11 +2270,13 @@ C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DE
 
 2026-12-01 C2着手: C1記録PR38を通常merge06488ee、main文書回帰・専用worktree/ローカル2branch削除まで完了。採用/実装中を維持し、C2専用worktreeで純domainの固定容量/元気予約・精算/定性的疲労を5件Red→Green。[C2記録](../verification/energy-system/RUN_RESULTS.md)。stamina/回復・care/native統合は未完了で、製品実行入口は旧のまま。
 
-<a id="imp-044"></a>
-
 2026-12-01 C2継続: IMP-043の採用/実装中を維持。持続力candidateと事実の保存、固定容量/二重補充禁止、元気口座、care受理対象固定、活気を隔離実装。[PR39](https://github.com/mikoto2000/Mederium/pull/39)と[C2記録](../verification/energy-system/RUN_RESULTS.md)に証拠を追記。標準CI/統合は未完了、C3〜C5と実品質の完了へ読み替えない。
 
 2026-12-01 C2統合: 採用/実装中を維持。自己レビューの再試行revision不足を追加Redで修正後、headad202b2の全標準48項目を再実行し成功（流用0）。PR39通常merge5063764と同一treeのmainでRust598/UI80/境界/docs/台帳12件が成功。[C2 CI manifest](../verification/energy-system/CI_RESULTS.json)と検証記録を正本とし、C3〜C5/実品質は残す。記録追補/cleanupは別記。
+
+<a id="imp-044"></a>
+
+
 
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
