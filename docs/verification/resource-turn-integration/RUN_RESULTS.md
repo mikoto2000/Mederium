@@ -53,3 +53,8 @@ G2ターン7件成功。正常発話で25token実消費（判断7×2＋発話11�
 
 
 resource payload未定義Red→decision-v4/utterance-v3を新engineの明示allowlistから凍結し、計数・生成のmodel/messagesを同じResponsesPayloadへ固定した。数値元気/容量/比率/kind/他者SOUL・内面/routing IDを入力へ足さず、本人の定性的疲労・有効な公開活動・本人の経験だけを使う。持続力入力はSOULだけ。安全上限portは完全な生成wire bytesを受け取り、reasoningを含む総出力上界が未証明なら拒否する。2件成功。これらは構造上のpayload/条件付き算術であり、計数値/生成/送信の承認ではない。Nativeでの実計数claim・catalog/route/keyのfresh bindingは後続。
+
+
+トークン契約API未定義Red→料金とは独立した不変revision表を追加。固定モデルID・profile/connectionの現在revision・入力計数方式・reasoningを含む総出力上限の明示確認・出典・モデル表示名だけを使い、料金不明でもその理由で拒否しない。未確認の出力上界は保存できるが送信準備を拒否する。profile/connection改訂後は旧確認を流用せず、commandの同一再生はmetadata receiptだけ返す。停止境界でのみ契約を改訂し、口座やguardは更新しない。新しいNativeターン準備でもこの契約revision/名称を照合し、scene source CASに含める。
+
+契約2/G2保存3/起動復旧2/ターン7/payload2件、Native全targets Clippyが成功。ここで支持する実計数方式は既存のOpenAI Responses固定snapshot向けであり、未証明の互換方式を解放する実装ではない。HTTP計数claimとfresh route/credentialの実接続・Driver切替は後続。

@@ -1,0 +1,212 @@
+//! Native token-only capability evidence. No price, currency or request budget.
+use crate::{
+    catalog::{ConnectionDto, ProfileDto},
+    generation2::Generation2Store,
+};
+use mederium_domain::{
+    configuration::ModelProfileId,
+    resources::model::{ModelTokenContract, OutputCoverage},
+    Error,
+};
+use serde::{Deserialize, Serialize};
+use sqlx::{Sqlite, Transaction};
+fn storage(_: sqlx::Error) -> Error {
+    Error::Storage
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TokenModelSetting {
+    pub profile_id: String,
+    pub profile_revision: i64,
+    pub connection_revision: i64,
+    pub revision: i64,
+    pub model_name: String,
+    pub adapter: String,
+    pub input_method: String,
+    pub total_output_confirmed: bool,
+    pub evidence_source: String,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TokenModelReceipt {
+    pub revision: i64,
+}
+pub struct LoadedTokenModel {
+    setting: TokenModelSetting,
+    profile: ProfileDto,
+    connection: ConnectionDto,
+    contract: ModelTokenContract,
+}
+impl LoadedTokenModel {
+    pub fn model_name(&self) -> &str {
+        &self.setting.model_name
+    }
+    pub fn contract(&self) -> &ModelTokenContract {
+        &self.contract
+    }
+    pub fn profile(&self) -> &ProfileDto {
+        &self.profile
+    }
+    pub fn connection(&self) -> &ConnectionDto {
+        &self.connection
+    }
+}
+fn validate(value: &TokenModelSetting) -> Result<(), Error> {
+    ModelProfileId::parse(&value.profile_id)?;
+    let bounded = |text: &str, max: usize| {
+        !text.is_empty()
+            && text.trim() == text
+            && text.chars().count() <= max
+            && !text.chars().any(char::is_control)
+    };
+    if value.revision < 0
+        || value.profile_revision <= 0
+        || value.connection_revision <= 0
+        || !bounded(&value.model_name, 500)
+        || !bounded(&value.evidence_source, 1000)
+        || value.adapter != "OpenAIResponses"
+        || value.input_method != "OpenAIExactInputTokens"
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
+}
+async fn sources_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    value: &TokenModelSetting,
+) -> Result<(ProfileDto, ConnectionDto), Error> {
+    let profile = crate::model_contract_storage::profile_in(tx, &value.profile_id).await?;
+    let connection: String = sqlx::query_scalar("SELECT data FROM connections WHERE id=?")
+        .bind(&profile.connection_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?
+        .ok_or(Error::ModelContractMissing)?;
+    let connection: ConnectionDto =
+        serde_json::from_str(&connection).map_err(|_| Error::Storage)?;
+    if profile.revision != value.profile_revision
+        || connection.revision != value.connection_revision
+    {
+        return Err(Error::ModelContractChanged);
+    }
+    if !matches!(profile.verification.as_str(), "Manual" | "DocVerified") {
+        return Err(Error::ModelVerificationRequired);
+    }
+    // Names/aliases alone are not capability evidence. A fixed snapshot is an
+    // additional prerequisite for binding a remote count to a later generation.
+    let date_start = profile
+        .model_id
+        .len()
+        .checked_sub(10)
+        .ok_or(Error::ModelFixedSnapshotRequired)?;
+    if date_start <= 1
+        || profile.model_id.as_bytes().get(date_start - 1) != Some(&b'-')
+        || !profile
+            .model_id
+            .get(date_start..)
+            .is_some_and(|date| date.parse::<jiff::civil::Date>().is_ok())
+    {
+        return Err(Error::ModelFixedSnapshotRequired);
+    }
+    Ok((profile, connection))
+}
+pub(crate) async fn load_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    profile: &str,
+) -> Result<LoadedTokenModel, Error> {
+    ModelProfileId::parse(profile)?;
+    let data:String=sqlx::query_scalar("SELECT data FROM resource_token_model_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1").bind(profile).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::ModelContractMissing)?;
+    let setting: TokenModelSetting = serde_json::from_str(&data).map_err(|_| Error::Storage)?;
+    validate(&setting)?;
+    if setting.profile_id != profile || setting.revision <= 0 {
+        return Err(Error::InvariantViolation);
+    }
+    let (profile, connection) = sources_in(tx, &setting).await?;
+    if !setting.total_output_confirmed {
+        return Err(Error::GateClosed);
+    }
+    let contract = ModelTokenContract::new(
+        setting.revision,
+        i64::from(profile.context_limit),
+        i64::from(profile.max_output),
+        true,
+        OutputCoverage::TotalIncludingReasoning,
+    )?;
+    Ok(LoadedTokenModel {
+        setting,
+        profile,
+        connection,
+        contract,
+    })
+}
+impl Generation2Store {
+    pub async fn save_token_model(
+        &self,
+        command: &str,
+        mut value: TokenModelSetting,
+    ) -> Result<TokenModelReceipt, Error> {
+        let command_id = uuid::Uuid::parse_str(command).map_err(|_| Error::InvalidInput)?;
+        if command_id.is_nil() || command_id.to_string() != command {
+            return Err(Error::InvalidInput);
+        }
+        validate(&value)?;
+        let semantic = serde_json::to_string(&value).map_err(|_| Error::InvalidInput)?;
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let prior: Option<(String, String, String)> =
+            sqlx::query_as("SELECT operation,request,receipt FROM resource_commands WHERE id=?")
+                .bind(command)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if let Some((operation, request, receipt)) = prior {
+            return if operation == "SaveTokenModel" && request == semantic {
+                serde_json::from_str(&receipt).map_err(|_| Error::Storage)
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        let stopped:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM checkpoint WHERE singleton=1 AND lifecycle IN ('Stopped','Paused') AND run_intent=0 AND NOT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL))").fetch_one(&mut *tx).await.map_err(storage)?;
+        if !stopped {
+            return Err(Error::GateClosed);
+        }
+        sources_in(&mut tx, &value).await?;
+        let revision:i64=sqlx::query_scalar("SELECT COALESCE(max(revision),0) FROM resource_token_model_versions WHERE profile_id=?").bind(&value.profile_id).fetch_one(&mut *tx).await.map_err(storage)?;
+        if revision != value.revision {
+            return Err(Error::Conflict);
+        }
+        value.revision = revision.checked_add(1).ok_or(Error::Overflow)?;
+        let data = serde_json::to_string(&value).map_err(|_| Error::Storage)?;
+        sqlx::query("INSERT INTO resource_token_model_versions VALUES(?,?,?,?,?)")
+            .bind(&value.profile_id)
+            .bind(value.revision)
+            .bind(value.profile_revision)
+            .bind(value.connection_revision)
+            .bind(data)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        let receipt = TokenModelReceipt {
+            revision: value.revision,
+        };
+        sqlx::query("INSERT INTO resource_commands VALUES(?,'SaveTokenModel',?,?)")
+            .bind(command)
+            .bind(semantic)
+            .bind(serde_json::to_string(&receipt).map_err(|_| Error::Storage)?)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
+    }
+    pub async fn load_token_model(&self, profile: &str) -> Result<LoadedTokenModel, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let loaded = load_in(&mut tx, profile).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(loaded)
+    }
+}

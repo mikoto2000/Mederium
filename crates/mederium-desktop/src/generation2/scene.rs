@@ -156,6 +156,7 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
             .await
             .map_err(storage)?;
     let contracts:Vec<(String,i64)>=sqlx::query_as("SELECT profile_id,max(revision) FROM model_contract_versions GROUP BY profile_id ORDER BY profile_id").fetch_all(&mut **tx).await.map_err(storage)?;
+    let token_contracts:Vec<(String,i64)>=sqlx::query_as("SELECT profile_id,max(revision) FROM resource_token_model_versions GROUP BY profile_id ORDER BY profile_id").fetch_all(&mut **tx).await.map_err(storage)?;
     let routes:Vec<(String,i64)>=sqlx::query_as("SELECT connection_id,max(revision) FROM connection_route_approvals GROUP BY connection_id ORDER BY connection_id").fetch_all(&mut **tx).await.map_err(storage)?;
     let credentials: Vec<(String, i64)> = sqlx::query_as(
         "SELECT connection_id,revision FROM credential_states ORDER BY connection_id",
@@ -163,7 +164,7 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
     .fetch_all(&mut **tx)
     .await
     .map_err(storage)?;
-    let static_value: Value = json!({"world":world,"place":place,"agents":static_agents,"connections":connections,"profiles":profiles,"contracts":contracts,"routes":routes,"credentials":credentials,"mode":mode,"vigor":vigor,"budgetRevision":budget_revision});
+    let static_value: Value = json!({"world":world,"place":place,"agents":static_agents,"connections":connections,"profiles":profiles,"contracts":contracts,"tokenContracts":token_contracts,"routes":routes,"credentials":credentials,"mode":mode,"vigor":vigor,"budgetRevision":budget_revision});
     let static_fingerprint = hash(&static_value)?;
     let fingerprint = hash(
         &json!({"static":static_fingerprint,"balances":balances,"publications":publications,"budget":{"period":budget.get::<String,_>("current_period"),"mode":budget.get::<String,_>("mode"),"capacity":budget.get::<Option<i64>,_>("capacity"),"consumed":budget.get::<i64,_>("consumed"),"held":budget.get::<i64,_>("held")}}),

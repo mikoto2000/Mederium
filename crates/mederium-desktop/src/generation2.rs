@@ -85,6 +85,12 @@ impl Generation2Store {
     pub async fn catalog(&self) -> Result<Catalog, Error> {
         self.catalog.catalog().await
     }
+    pub async fn save_connection(&self, value: catalog::ConnectionDto) -> Result<(), Error> {
+        self.catalog.save_connection(value).await
+    }
+    pub async fn save_profile(&self, value: catalog::ProfileDto) -> Result<(), Error> {
+        self.catalog.save_profile(value).await
+    }
     pub async fn save_world(&self, value: WorldDto) -> Result<(), Error> {
         let value = catalog::normalize_world(value)?;
         let mut tx = self
