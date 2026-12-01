@@ -1,0 +1,369 @@
+import { useRef, useState } from "react";
+import type {
+  Place,
+  ResourceApplicationService,
+  SampleDraft,
+  Snapshot,
+} from "./resourceApplication.js";
+import { ActionDialog } from "./ActionDialog.js";
+import { AgentAvatar } from "./AgentAvatar.js";
+import { ResourceGauge } from "./ResourceObserver.js";
+import {
+  ResourceResidentEditor,
+  ResourceTokenSettings,
+  ResourceWorldEditor,
+} from "./ResourceEditors.js";
+export type ResourceCommand = (
+  work: () => Promise<unknown>,
+  notice: string,
+) => Promise<boolean>;
+function ResourcePlaceEditor({
+  value,
+  worldId,
+  busy,
+  save,
+}: {
+  value: Place | null;
+  worldId: string;
+  busy: boolean;
+  save: (value: Place) => Promise<boolean>;
+}) {
+  const [id] = useState(() => value?.id ?? crypto.randomUUID());
+  const submitting = useRef(false);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (submitting.current) return;
+        submitting.current = true;
+        const form = new FormData(event.currentTarget);
+        void save({
+          id,
+          worldId,
+          name: String(form.get("name") ?? ""),
+          markdown: String(form.get("markdown") ?? ""),
+          revision: value?.revision ?? 0,
+        }).finally(() => {
+          submitting.current = false;
+        });
+      }}
+    >
+      <label>
+        場の名前
+        <input
+          name="name"
+          required
+          maxLength={100}
+          defaultValue={value?.name ?? ""}
+          disabled={busy}
+        />
+      </label>
+      <label>
+        場の様子
+        <textarea
+          name="markdown"
+          defaultValue={value?.markdown ?? ""}
+          maxLength={65536}
+          disabled={busy}
+        />
+      </label>
+      <button disabled={busy}>場を保存</button>
+    </form>
+  );
+}
+export function ResourceManagement({
+  snapshot,
+  service,
+  busy,
+  command,
+}: {
+  snapshot: Snapshot;
+  service: ResourceApplicationService;
+  busy: boolean;
+  command: ResourceCommand;
+}) {
+  const [samples, setSamples] = useState<SampleDraft | null>(null);
+  const catalog = snapshot.editingCatalog;
+  const world = catalog.world;
+  const tokens = snapshot.settings.worldTokens;
+  const memberships = new Map(
+    snapshot.editingMemberships.map((m) => [m.agentId, m.present]),
+  );
+  const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
+  return (
+    <section className="management-hub" aria-label="箱庭の管理">
+      <h2>箱庭の管理</h2>
+      {snapshot.legacyDataPresent && (
+        <p className="notice">
+          以前の保存データがあります。現在の箱庭は新しい保存領域を使っています。
+        </p>
+      )}
+      {!world && (
+        <section className="settings-card">
+          <h3>ローカルから箱庭を始める</h3>
+          <p>
+            クラウドの設定やMarkdownの手書きは不要です。まずはサンプルを確認して、世界と住人を登録できます。登録だけでは外部送信しません。
+          </p>
+          <button
+            disabled={busy}
+            onClick={() =>
+              void command(async () => {
+                setSamples(await service.sampleDefinitions());
+              }, "サンプル案を読み込みました。")
+            }
+          >
+            サンプルを確認
+          </button>
+          {samples && (
+            <div>
+              <h4>{samples.world.name}</h4>
+              <p className="definition-preview">{samples.world.markdown}</p>
+              <h4>{samples.place.name}</h4>
+              <p>{samples.place.markdown}</p>
+              {samples.agents.map((agent, index) => (
+                <article key={index}>
+                  <h4>{agent.name}</h4>
+                  <p className="definition-preview">{agent.markdown}</p>
+                </article>
+              ))}
+              <p>
+                WORLDとSOULは登録確定後に変更できません。持続力評価と場への招待は登録後に行えます。
+              </p>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void command(
+                    () => service.loadSamples(samples),
+                    "サンプルを登録しました。",
+                  )
+                }
+              >
+                この内容で登録確定
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+      <section className="settings-card">
+        <h3>世界と場</h3>
+        <ActionDialog
+          title={world ? "世界の設定" : "自分で世界を登録"}
+          busy={busy}
+        >
+          <ResourceWorldEditor
+            key={`${world?.id}:${world?.revision}`}
+            value={world ?? undefined}
+            busy={busy}
+            save={(value) =>
+              command(
+                () => service.saveWorld(value),
+                "世界の設定を受け付けました。",
+              )
+            }
+          />
+        </ActionDialog>
+        {world && (
+          <ActionDialog title="場の設定" busy={busy}>
+            <ResourcePlaceEditor
+              key={`${catalog.place?.id}:${catalog.place?.revision}`}
+              value={catalog.place}
+              worldId={world.id}
+              busy={busy}
+              save={(value) =>
+                command(
+                  () => service.savePlace(value),
+                  "場の設定を受け付けました。",
+                )
+              }
+            />
+          </ActionDialog>
+        )}
+      </section>
+      {world && (
+        <>
+          <section className="settings-card">
+            <h3>住人たち</h3>
+            <div className="resident-cards">
+              {catalog.agents.map((agent) => {
+                const resident = residents.get(agent.id);
+                const present = memberships.get(agent.id) === true;
+                return (
+                  <article key={agent.id} className="resident-card">
+                    <h4>
+                      <AgentAvatar
+                        name={agent.name}
+                        iconDataUrl={agent.iconDataUrl}
+                      />
+                      {agent.name}
+                    </h4>
+                    {resident && (
+                      <ResourceGauge name={agent.name} gauge={resident.gauge} />
+                    )}
+                    <p>{present ? "参加中" : "招待待ち"}</p>
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        void command(
+                          () => service.setMember(agent.id, !present),
+                          present
+                            ? "退出を受け付けました。"
+                            : "招待を受け付けました。",
+                        )
+                      }
+                    >
+                      {present ? "場から退出" : "場に招く"}
+                    </button>
+                    <ActionDialog
+                      title={`${agent.name}の設定`}
+                      buttonLabel="設定を見る"
+                      busy={busy}
+                    >
+                      <ResourceResidentEditor
+                        key={`${agent.id}:${agent.revision}`}
+                        value={agent}
+                        worldId={world.id}
+                        profiles={catalog.profiles}
+                        busy={busy}
+                        save={(value) =>
+                          command(
+                            () => service.saveAgent(value),
+                            "住人の設定を受け付けました。",
+                          )
+                        }
+                      />
+                    </ActionDialog>
+                    {resident?.canAssess && (
+                      <ActionDialog
+                        title={`${agent.name}の持続力を評価`}
+                        buttonLabel="準備を進める"
+                        busy={busy}
+                      >
+                        <p>
+                          SOULを設定済みの接続先へ送信し、世界トークンとAPI利用料金を消費します。成功した評価は一度だけ確定し、元気の量を決めます。
+                        </p>
+                        <button
+                          disabled={busy || !snapshot.realInferenceEnabled}
+                          onClick={() =>
+                            void command(
+                              () => service.assessStamina(agent.id),
+                              "持続力評価の結果を確認しました。",
+                            )
+                          }
+                        >
+                          1回だけ評価する
+                        </button>
+                      </ActionDialog>
+                    )}
+                    {resident?.assessmentExecutionId && (
+                      <p className="notice">
+                        前の評価は未確定です。会話を止めて、利用実績と承認付きの復旧を確認してください。
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+            <ActionDialog title="新しい住人を登録" busy={busy}>
+              <ResourceResidentEditor
+                worldId={world.id}
+                profiles={catalog.profiles}
+                busy={busy}
+                save={(value, assess) =>
+                  command(
+                    () => service.registerResident(value, assess),
+                    "住人を登録しました。準備待ちの場合は設定を確認してください。",
+                  )
+                }
+              />
+            </ActionDialog>
+            <ActionDialog
+              title="住人たちをお世話する"
+              buttonLabel="お世話"
+              busy={busy}
+            >
+              <p>
+                準備済みの住人全員に、参加中かどうかにかかわらず届きます。未確定の利用の保留は残ります。外部送信は行いません。
+              </p>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void command(
+                    () => service.care(world.id),
+                    "お世話を受け付けました。",
+                  )
+                }
+              >
+                お世話を届ける
+              </button>
+            </ActionDialog>
+          </section>
+          <section className="settings-card">
+            <h3>世界のトークン</h3>
+            {tokens ? (
+              <>
+                <dl>
+                  <dt>残量</dt>
+                  <dd>{tokens.available ?? "上限なし"}</dd>
+                  <dt>確定した利用</dt>
+                  <dd>{tokens.consumed}</dd>
+                  <dt>現在期間の保留</dt>
+                  <dd>{tokens.held}</dd>
+                  <dt>全期間の保留</dt>
+                  <dd>{tokens.retainedHolds}</dd>
+                </dl>
+                {tokens.admissionBlocked && (
+                  <p className="notice">
+                    未確定の利用や精算を確認するまで、新しい会話を待機します。
+                  </p>
+                )}
+              </>
+            ) : (
+              <p>世界の上限を確認してから、外部送信を始められます。</p>
+            )}
+            <ActionDialog title="世界の上限設定" busy={busy}>
+              <ResourceTokenSettings
+                key={tokens?.revision ?? 0}
+                value={tokens ?? undefined}
+                busy={busy}
+                save={(value) =>
+                  command(
+                    () =>
+                      service.configureWorld(
+                        world.id,
+                        tokens?.revision ?? 0,
+                        value,
+                      ),
+                    "世界の上限を保存しました。",
+                  )
+                }
+              />
+            </ActionDialog>
+            {tokens?.cycle === "Manual" && (
+              <ActionDialog title="新しい期間に更新" busy={busy}>
+                <p>
+                  過去期間の利用・保留と履歴を残し、新しい期間を始めます。会話は自動開始しません。
+                </p>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void command(
+                      () => service.renewWorldPeriod(world.id, tokens.revision),
+                      "新しい期間へ更新しました。",
+                    )
+                  }
+                >
+                  期間を更新する
+                </button>
+              </ActionDialog>
+            )}
+          </section>
+        </>
+      )}
+      {snapshot.pending.some((p) => p.status === "Accepted") && (
+        <p role="status">
+          受け付けた変更は、安全な処理の区切りで反映されます。
+        </p>
+      )}
+    </section>
+  );
+}
