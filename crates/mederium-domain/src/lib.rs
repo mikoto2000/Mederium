@@ -2,6 +2,7 @@
 pub mod budget;
 pub mod configuration;
 pub mod memory;
+pub mod resources;
 pub mod turn;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
