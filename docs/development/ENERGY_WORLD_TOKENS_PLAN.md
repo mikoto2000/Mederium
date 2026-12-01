@@ -1,0 +1,32 @@
+# C0〜C5 詳細実装計画
+
+[依頼](PERFORMANCE_ENERGY_TASK.md)、[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[影響分類](ENERGY_WORLD_TOKENS_IMPACT.md)。A/Bは完了。C0は仕様・文書のみ。各フェーズは最新mainの専用worktree/branch、細粒度TDD commit、独立PR、local CI/自己レビュー、expected head通常merge、main回帰、cleanupを終えてから次へ。第三者レビュー・未達OS/実APIを自己レビュー/Fakeで合格扱いにしない。
+
+| Phase | 主な実装/成果物 | 受入境界 |
+|---|---|---|
+| C0 | R29〜32/AC77〜94/ADR0020、全影響分類、資源/period/Unknown/回復/行動/DEV/保存先契約 | 文書/参照/台帳/設計レビュー。製品変更なし、重大未決なしでC1へ |
+| C1 | 純domain token usage/provenance/上界/period/cohort・account別精算、SQLite G2 resource ledger、モデル能力/接続試験の新token契約 | AC77〜82、予約/claim/crash/Unknown/超過/clock。不確定値を0化しない。G2隔離fixtureへ追加し旧実行入口は未切替 |
+| C2 | stamina-v1、固定capacity/energy、activityKind/keep/fatigue、回復plan/care receipt、G2永続化 | AC83〜87、5容量/3活気/不在/0/二重/失敗/モデル変更。正常生成品質は未評価。追加毎turn callなし |
+| C3 | engine抽選参加廃止/厳密重み、native frozen cohort、記憶→判断→発話→atomic commit/recovery、G2 pathへ全実行を切替 | AC78〜89、正常沈黙/失敗/無推論/休眠/refill/再起動。旧経路をrendererから到達不能にする |
+| C4 | world設定/観察gauge/care/dormancy/alert/usage/CSV、能力確認案内、旧料金/口座/Requests/legacy schema/DTO/試験撤去 | AC90〜92、DOM/CSV境界、書式/狭幅。G2新規schemaだけを製品へ残し旧ファイル非破壊を検証 |
+| C5 | diagnostic-dev独立build/JSONL、既存Inspector回帰、profile操作更新・A比較、決定的長時間Fake、有限Alpha評価計画 | AC93〜94と全統合。normal/Inspector/diagnosticのDebug/Release、漏洩/rotation/障害、未実測の改善を言わない |
+
+## 小さなRed→Greenの順序
+
+C1は正規化内数/Unknown→world設定/period→同時予約/重複ID→facts/口座別精算→過予約/時計/休眠・意図の順。C2はレベルparser→固定容量→消費/整数回復→kind継続→care→再起動。C3は全員判断→精算後抽選→cohort不足→正常commitの冪等回復→部分失敗/中断→全員元気不足/再開→native経路のG2切替。C4はnative公開DTO/CSVを先に境界試験しUIへ接続、不要旧経路を最後に削除する。C5はtyped記録→bounded writer→観測不変性→3構成の隔離→長時間/比較。
+
+既存試験が旧仕様を要求する場合は、対象の廃止を記録し同等の必要な安全振る舞いを新試験で置換してから削除する。通らない試験を無条件で捨てたり、Unknown/元記憶保護を弱めたりしない。通常試験はFake/ローカルのみ。
+
+## 中間フェーズの制約
+
+C1/C2のG2作成/操作は隔離テスト・新service内部のみ。製品起動はC3まで旧の確認済み安全経路を維持し、新予算で旧gatewayを呼ぶ混在を禁止する。C3の切替後、旧API/表/fixtureはC4撤去までの一時的な実装資産であり、利用者向け互換機能ではない。C4完了時にsource/IPC/DTO/UI/schema/testsの残存検索を行い、旧会計を理由とする入力や停止を残さない。
+
+新世代namespaceでもG1〜G6を構成ごとに再確認する。real inference gateの再利用は旧金額保護の撤去と別であり、未検証の経路をtrueへ変えない。通常のschema初期化/起動/設定保存で勝手にstaminaや活動LLMを呼ばず、登録時の明示した評価と専用再試行だけを許可する。
+
+## 性能と後続Alpha
+
+Aの1在席者/FixedClock+Random/SQLite memory/DemoGateway即時、5組×10turn、Debug/Release・計測OFF/ONを可能な限り維持する。新仕様のstaminaは事前にFakeで確定し、測定区間への作成評価を混ぜない。比較しない差分（新usage token消費/回復等）も明記する。複数在席者は別条件で、参加人数/生成call/summary/会計・commit/回復/新token判定/logの時間を記録する。span合計を重なる実経過/HTTP call数と混同しない。
+
+C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別count）、3住人・5レベルの別境界試験、全3活気、休息/maintenance/care、不在、全員元気不足、世界cap/更新/Unknown/復旧、記憶圧縮、モデル変更、再起動を含める。exact expected countersとledger/頭/行動/公開timelineの整合を検証する。
+
+実モデル評価はC5で有限計画を作成するだけ。対象接続/モデル/人数/ターン/出力/金額とtokenの二つの予算/実行期限/中止条件を提示し、別許可があるまで実行しない。活気/持続力/休息とお手入れの自然さ、疲労反復/沈黙話題固定/観察の気楽さを人間評価し、機械試験と分ける。
