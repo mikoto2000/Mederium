@@ -1574,6 +1574,8 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 
 ### 更新履歴
 
+2026-12-02 C3b-2 metadata: PR45 draftで固定モデル一覧GETを同じ停止中backendへ接続。LLM実行/能力契約の自動承認なし。取得claim/outcomeを分離し、未承認/応答喪失/不正情報/記録障害と同ID再送0を追加localhost2件/4 HTTPで確認、Clippy成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
+
 2026-12-02 C3b-2経路/中断: PR45 draftでNative経路確認を単一leaseへ接続。操作開始epochにより、登録事前確認中の電源/Pause後に送信を開き直すRedを修正した。Native lib245/ignored26、全resource固定TLS11件/131 HTTP、Clippyが成功。製品入口切替・全CI・C4/C5は未完了で採用/実装中を維持。
 
 2026-12-02 C3b-2継続: [PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで登録確認から一回の評価・公開DTO・停止中設定/確認を局所検証。旧Unknown隔離解除後の新usage超過は違反revision別に隔離し、記録障害でもNative送信を閉じるRed→Green修正。Native lib240/ignored26、対象integration6、全resource固定TLS11件/131 HTTPとClippyが成功。[記録](../verification/resource-app-cutover/RUN_RESULTS.md)。製品入口切替/全CI・C4/C5は未完了で採用/実装中を維持。
@@ -2284,6 +2286,8 @@ C3aは[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](..
 C3b製品turn/G2安全切替とNative Memory明示有限復旧、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500正常turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
+
+2026-12-02 C3b-2 metadata: PR45 draftで固定モデル一覧GETを同じ停止中backendへ接続。LLM実行/能力契約の自動承認なし。取得claim/outcomeを分離し、未承認/応答喪失/不正情報/記録障害と同ID再送0を追加localhost2件/4 HTTPで確認、Clippy成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
 
 2026-12-02 C3b-2経路/中断: PR45 draftでNative経路確認を単一leaseへ接続。操作開始epochにより、登録事前確認中の電源/Pause後に送信を開き直すRedを修正した。Native lib245/ignored26、全resource固定TLS11件/131 HTTP、Clippyが成功。製品入口切替・全CI・C4/C5は未完了で採用/実装中を維持。
 

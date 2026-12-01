@@ -42,3 +42,14 @@ NativePower変更を登録のclock事前観測に注入したところ、中断�
 追加5件で、経路handleの電源失効/再起動receipt、DNS中の共通lease保持とsnapshot取得・電源取消し/drop、Stop後に信号だけ再有効化しても旧操作のpermitが閉じること、登録事前確認中の電源/Pause後のbackend起動0を確認した。DNS fixture初回はinterface無しとして既存の必須観測条件により拒否されたため、実際に観測したinterfaceを返すfixtureへ修正した。製品側のinterface検証を弱めていない。
 
 最新Native desktop lib245 passed / 0 failed / 26 ignored、全resource固定TLS11件/HTTP131、Native全targets Clippyが成功。新依存・実LLM/有料API/OSキー/信頼設定変更なし。共通Native runnerの固定TLSと差替えclock/networkによる証拠であり、実OS電源通知を含む製品全経路の証拠ではない。モデル一覧・公開管理/IPC/必要UI・App/Power/読み取り専用Inspectorの原子的G2切替と全CIは未完了。
+
+
+## 断面5: モデル一覧は別の一回metadata GET
+
+未定義API Redから、固定/v1/modelsのGETを同じ停止中backend/lease/時計/network/取消しへ接続した。Nativeで接続revision・現在のDNS/経路同意・G2専用credential adapterを確認し、10秒接続/5秒body idle/20秒total/2MiB/4096モデルの既存上限を使う。rendererからURL/任意HTTP/資格値は受け取らない。モデルIDと明記された上限の一覧は提案情報で、token能力契約の自動作成/承認やLLM生成を行わない。
+
+新schema25で、固定の取得ID・接続revision/表示名・Native UTC/World/期間を持つimmutableなmetadata claimとoutcomeを保存する。LLMのresource execution/World/元気とは別口座ではなく、独立したmetadata通信記録である。HTTP前にclaimを保存し、同じIDは応答喪失や記録障害後も再送しない。transportのNotDispatched/Unknown/ResponseHeadersからUnsent/Unknown/Failedを区別し、outcome無しも未確定として残す。raw body/モデル一覧本文/資格情報/URLはこの記録へ保存しない。任意の一覧取得の失敗で、生成能力を自動否定/承認したり接続隔離を解除したりしない。
+
+localhostの追加2件/4 HTTPで、未承認時HTTP前の拒否、正常GET1回・mutex/Txを待機へ持ち越さないこと、モデル能力契約/LLM実行0、同ID再送0、応答header喪失のUnknown、不正モデル情報のFailed、outcome保存障害でclaim保全、immutable記録を確認した。Native全targets Clippyが成功。直前の断面4の全lib245/ignored26・固定TLS11件/131 HTTPとは別の局所証拠であり、この断面後の全標準CIは未実施。
+
+新依存・実LLM/有料API/OSキー利用・信頼設定変更なし。この追加試験はauth noneの固定HTTPと差替えnetworkによる証拠で、実G2 OS vault+Bearer全経路ではない。公開管理/IPC/必要UIとApp/Power/読み取り専用Inspectorの原子的G2切替は引き続き未完了。

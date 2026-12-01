@@ -610,6 +610,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     mod clock_contracts;
     mod memory_recovery_contracts;
+    mod model_list_contracts;
     mod registration_contracts;
     mod route_contracts;
     struct Time(AtomicU64);

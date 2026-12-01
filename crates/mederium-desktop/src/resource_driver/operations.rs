@@ -6,6 +6,7 @@ use crate::{
     resource_probe::ResourceProbeReview,
 };
 mod memory_recovery;
+pub(super) mod model_list;
 mod registration;
 mod routes;
 mod settings;
