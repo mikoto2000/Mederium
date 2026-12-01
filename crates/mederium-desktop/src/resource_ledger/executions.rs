@@ -294,7 +294,9 @@ pub(super) async fn check_reserved_in(
             return Err(Error::GateClosed);
         }
     }
-    if super::retry::check_dispatch_in(tx, &reserved.id, session).await? {
+    if super::retry::check_dispatch_in(tx, &reserved.id, session).await?
+        || super::memory_scope::check_dispatch_in(tx, &reserved.id, session).await?
+    {
         Ok(())
     } else {
         world_guard_in(tx, &reserved.world, false).await

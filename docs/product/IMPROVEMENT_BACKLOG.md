@@ -1540,7 +1540,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 関連する改善項目: [IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-032](#imp-032)、[IMP-043](#imp-043)
 - 関連ADR: ADR0020
 - 関連Issue: なし
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3進行中draft）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1有限Memory復旧、検証中draft）
 
 ### 背景・問題
 
@@ -1560,6 +1560,8 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 main81e6606にC3a内部基盤を統合済み。純domain/engineとNative全適格者判断、精算後厳密重み・最大一発話、全員cohort、原子commit/care/管理境界を結合した。head a5c4b46の全52 CIと同一treeのmain回帰（Rust667/UI80）が成功。製品入口は引き続き既存Alphaの参加抽選経路で、C3b切替・C5長時間/性能比較は未完了。採用/実装中を維持する。
 
+C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定まで局所検証し、[記録](../verification/resource-product-cutover/RUN_RESULTS.md)へ分離。単一Driver接続と有限上限を局所確認し、製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。
+
 ### 実装・検証の根拠
 
 [`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `TurnMachine::new`、[`crates/mederium-domain/src/turn.rs`](../../crates/mederium-domain/src/turn.rs) `participation`、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。登録commit `23fe1b8` は文書のみ。
@@ -1571,6 +1573,15 @@ C3aの正本は[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証�
 IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装・検証を行う。旧方式の比較記録: 3人元気85固定の条件なら判断数期待値は2.55→3（約17.65%増）だが、総費用/発話率や長時間の増加を保証しない。予約・判断/発話の計数・トークン・元気消費・実時間を比較し、実LLMは別許可後。
 
 ### 更新履歴
+
+2026-12-02 C3b細分化: 依頼3節に従い、PR43をC3b-1有限Memory/単一Driver統合として標準CIへ進める。確認/承認通信0・再起動receiptのみ・1025記録端点・生成1での途中段階保全・固定TLS lease/care境界を局所確認。登録/公開DTO/必要UIとApp/Power/Inspectorの原子的切替はC3b-2の別PRへ継続し、C4/C5も残す。要件・採用/実装中・実API別許可は維持。
+
+
+2026-12-02 C3b有限workflow: PR43で明示復旧のhead確定と中断/再承認を局所確認。desktop lib232/ignored24、全resource固定TLS9件/119 HTTPとClippy/資料・境界・台帳が成功。通常World guardは閉じたまま。Driver/製品入口切替とC4/C5・最新52 CI/統合は未完了。採用/実装中を維持する。
+
+
+2026-12-02 C3b継続: PR43で有限Memory承認と新予約まで局所検証。desktop lib229/ignored23、追加固定TLS2件/5 HTTP、Native Clippy/資料・境界が成功。全52 CI/merge/製品入口/長時間評価は未完了。採否「採用」・対応状況「実装中」は変更しない。
+
 
 2026-11-30: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「未決定」/対応状況「未着手」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
@@ -2167,7 +2178,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3進行中draft）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1有限Memory復旧、検証中draft）
 
 ### 背景・問題
 
@@ -2254,6 +2265,8 @@ main81e6606にC3aの47断面を統合済み。Native cohort/finite Memory/入力
 
 A/B/C0/C1/C2は各検証記録の範囲で統合済み。製品の予算/元気入口は既存Alphaのまま。C3bのNative Memory明示有限復旧・登録確認/公開DTO/必要UIとApp/Power/InspectorのG2切替、C4通常UI/利用量/CSV/旧撤去、C5診断/長時間/性能/有限Alpha計画は未完了。採用/実装中を維持し、実モデル品質や全OS/実OS＋G2 Bearer全体をFake合格へ読み替えない。
 
+C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定まで局所検証し、[記録](../verification/resource-product-cutover/RUN_RESULTS.md)へ分離。単一Driver接続と有限上限を局所確認し、製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。
+
 ### 実装・検証の根拠
 
 C0は文書のみ。[設計レビュー/検証](../verification/energy-budget-design/RUN_RESULTS.md)、R29〜32/AC77〜94/ADR0020。Phase1〜4のPR5/6/7/12と最新mainのancestor・既存コードを再確認。Fake/実モデル品質/製品完成を区別する。
@@ -2265,6 +2278,15 @@ C3aは[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](..
 C3b製品turn/G2安全切替とNative Memory明示有限復旧、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500正常turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
+
+2026-12-02 C3b細分化: 依頼3節に従い、PR43をC3b-1有限Memory/単一Driver統合として標準CIへ進める。確認/承認通信0・再起動receiptのみ・1025記録端点・生成1での途中段階保全・固定TLS lease/care境界を局所確認。登録/公開DTO/必要UIとApp/Power/Inspectorの原子的切替はC3b-2の別PRへ継続し、C4/C5も残す。要件・採用/実装中・実API別許可は維持。
+
+
+2026-12-02 C3b有限workflow: PR43で明示復旧のhead確定と中断/再承認を局所確認。desktop lib232/ignored24、全resource固定TLS9件/119 HTTPとClippy/資料・境界・台帳が成功。通常World guardは閉じたまま。Driver/製品入口切替とC4/C5・最新52 CI/統合は未完了。採用/実装中を維持する。
+
+
+2026-12-02 C3b継続: PR43で有限Memory承認と新予約まで局所検証。desktop lib229/ignored23、追加固定TLS2件/5 HTTP、Native Clippy/資料・境界が成功。全52 CI/merge/製品入口/長時間評価は未完了。採否「採用」・対応状況「実装中」は変更しない。
+
 
 2026-12-01: ユーザーの設計合意を台帳へ登録。採用/未着手。IMP-031の採用と統合、IMP-028の後継、IMP-006/007/032との関連を明記。要求/AC/ADR改訂や実装は未実施。
 

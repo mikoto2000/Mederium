@@ -35,6 +35,9 @@ pub enum ResourceMemoryBatchOutcome {
 #[allow(async_fn_in_trait)]
 pub(crate) trait MemoryNetwork {
     fn clock(&self) -> &ResourceClockSession;
+    async fn refresh(&mut self) -> Result<(), MemoryWorkError> {
+        Ok(())
+    }
     fn utc(&self) -> i64;
     async fn count(
         &mut self,
@@ -79,6 +82,13 @@ impl<
         F: DispatchPermit,
     > MemoryNetwork for NativeNetwork<'_, '_, R, N, C, F>
 {
+    async fn refresh(&mut self) -> Result<(), MemoryWorkError> {
+        self.gateway
+            .refresh(self.clock)
+            .await
+            .map(|_| ())
+            .map_err(network_error)
+    }
     fn clock(&self) -> &ResourceClockSession {
         self.clock
     }
@@ -92,10 +102,17 @@ impl<
         &mut self,
         draft: &NativeResourceDraft,
     ) -> Result<CountedResourceInput, MemoryWorkError> {
-        self.gateway
-            .count(draft, self.flight, self.clock, self.cancel.clone())
-            .await
-            .map_err(network_error)
+        if draft.recovery_binding().is_some() {
+            self.gateway
+                .count_memory_recovery(draft, self.flight, self.clock, self.cancel.clone())
+                .await
+                .map_err(network_error)
+        } else {
+            self.gateway
+                .count(draft, self.flight, self.clock, self.cancel.clone())
+                .await
+                .map_err(network_error)
+        }
     }
     async fn generate(
         &mut self,
@@ -138,6 +155,11 @@ pub async fn run_resource_memory_jobs<
     };
     run_with_network(store, &mut network, jobs, signal, flight, cancel).await
 }
+mod recovery;
+#[cfg(test)]
+use recovery::run_recovery_with_network;
+pub use recovery::run_resource_memory_recovery;
+
 type CountReply = Result<(Box<NativeResourceDraft>, CountedResourceInput), MemoryWorkError>;
 struct Proposal {
     draft: Box<NativeResourceDraft>,
@@ -534,7 +556,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         dispatch_permit::PermitSignal, generation2::Generation2Store,
@@ -563,6 +585,16 @@ mod tests {
             draft: &NativeResourceDraft,
         ) -> Result<CountedResourceInput, super::MemoryWorkError> {
             draft.validate_source(self.store).await?;
+            if let Some(binding) = draft.recovery_binding() {
+                binding
+                    .validate_count(
+                        self.store,
+                        draft,
+                        &self.clock,
+                        self.clock.observed_reading().unwrap(),
+                    )
+                    .await?;
+            }
             if let Some(c) = self
                 .store
                 .resources()
@@ -583,6 +615,17 @@ mod tests {
                     self.utc(),
                 )
                 .await?;
+            if let Some(binding) = draft.recovery_binding() {
+                binding
+                    .link_count(
+                        self.store,
+                        &count,
+                        draft,
+                        &self.clock,
+                        self.clock.observed_reading().unwrap(),
+                    )
+                    .await?;
+            }
             let claim = self
                 .store
                 .resources()
@@ -670,7 +713,8 @@ mod tests {
             Ok(text)
         }
     }
-    type Fixture = (
+    mod recovery_contracts;
+    pub(crate) type Fixture = (
         Arc<Generation2Store>,
         Arc<PermitSignal>,
         ResourceClockSession,
@@ -681,7 +725,7 @@ mod tests {
     async fn fixture(source_repeats: usize) -> Fixture {
         fixture_mode(source_repeats, true).await
     }
-    async fn fixture_mode(source_repeats: usize, create_jobs: bool) -> Fixture {
+    pub(crate) async fn fixture_mode(source_repeats: usize, create_jobs: bool) -> Fixture {
         let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
         let store = Arc::new(store);
         let mut catalog = store.catalog().await.unwrap();
@@ -756,6 +800,7 @@ mod tests {
             world_id,
         )
     }
+
     #[tokio::test]
     async fn finite_workers_fund_every_job_before_the_first_summary_and_commit_own_heads() {
         let (store, signal, clock, jobs, agents, world_id) = fixture(20).await;

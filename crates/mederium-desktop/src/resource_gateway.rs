@@ -95,6 +95,7 @@ impl NativeHttpSource for crate::resource_probe::ApprovedResourceProbe {
         Self::validate_source(self, store).await
     }
 }
+mod memory_recovery;
 mod stamina_retry;
 pub(super) trait NativeFixedCountSource: NativeHttpSource {
     fn payload(&self) -> &crate::resource_payload::FrozenResourcePayload;
@@ -171,7 +172,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             test_root: None,
         }
     }
-    async fn refresh(
+    pub(crate) async fn refresh(
         &self,
         clock: &mut ResourceClockSession,
     ) -> Result<i64, ResourceGatewayFailure> {
@@ -278,6 +279,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         clock: &mut ResourceClockSession,
         mut cancel: watch::Receiver<bool>,
     ) -> Result<CountedResourceInput, ResourceGatewayFailure> {
+        if draft.recovery_binding().is_some() {
+            return Err(Error::GateClosed.into());
+        }
         self.current(draft, flight, &cancel)?;
         draft.validate_source(self.store).await?;
         let utc = self.refresh(clock).await?;
@@ -2246,5 +2250,367 @@ pub(crate) mod tests {
         );
         server.finish();
         store.close().await;
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_finite_memory_count_keeps_old_holds_and_reuses_only_the_same_wire()
+    {
+        use crate::{
+            memory::{MemoryCountPreparation, MemoryRecoveryChoice},
+            transport::tls_contract::Certificates,
+        };
+        use loopback::Loopback;
+        let _local_tls = LOCAL_TLS_LOCK.lock().await;
+        let certificates = Certificates::create_for_host("api.openai.com");
+        let (store, signal, mut clock, jobs, agents, world) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let connection = store.catalog().await.unwrap().connections.remove(0);
+        let route = RouteSnapshot::new(
+            &connection.url,
+            &["127.0.0.1:443".parse().unwrap()],
+            "fixture",
+            Some(1),
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), &connection.id, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let old = crate::memory::resource_recovery::tests::hold_unknown_summary_fixture(
+            &store, &agents[0], &world, &clock,
+        )
+        .await;
+        let now = || {
+            Ok(ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            })
+        };
+        crate::resource_stamina_retry::tests::confirm_connection_fixture(
+            &store,
+            signal.permit(),
+            &clock,
+            now().unwrap(),
+        )
+        .await;
+        let prepared = store
+            .prepare_resource_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Continue { max_steps: 2 },
+                signal.permit(),
+                &clock,
+                now().unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(prepared.review().retained_holds, "549");
+        let active = store
+            .approve_resource_memory_recovery(
+                &uuid::Uuid::new_v4().to_string(),
+                &prepared,
+                &clock,
+                now().unwrap(),
+            )
+            .await
+            .unwrap()
+            .grant
+            .unwrap()
+            .activate(&store, &clock, now().unwrap())
+            .await
+            .unwrap();
+        let MemoryCountPreparation::Ready(draft) = active
+            .prepare_meter(&store, &jobs[0], "私の庭での記憶")
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        let balance = store.resources().world(&world).await.unwrap().unwrap();
+        let mut server =
+            super::tls_fixture::FixedServer::probe(&certificates.directory, "probe-cap");
+        let mut gateway = super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
+        gateway.test_root = Some(certificates.root());
+        let (_cancel, receive) = tokio::sync::watch::channel(false);
+        assert!(matches!(
+            gateway
+                .count(&draft, &signal.permit(), &mut clock, receive.clone())
+                .await,
+            Err(super::ResourceGatewayFailure::Admission(
+                mederium_domain::Error::GateClosed
+            ))
+        ));
+        let counted = gateway
+            .count_memory_recovery(&draft, &signal.permit(), &mut clock, receive.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            counted
+                .measured_input(draft.payload(), draft.token_contract())
+                .unwrap(),
+            37
+        );
+        let reused = gateway
+            .count_memory_recovery(&draft, &signal.permit(), &mut clock, receive.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            reused
+                .measured_input(draft.payload(), draft.token_contract())
+                .unwrap(),
+            37
+        );
+        let measured = store
+            .complete_resource_memory_count(draft, counted)
+            .await
+            .unwrap();
+        assert_eq!(measured.tokens(), 37);
+        let after = store.resources().world(&world).await.unwrap().unwrap();
+        assert_eq!(
+            (balance.consumed, balance.held),
+            (after.consumed, after.held)
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT held FROM resource_energy_holds WHERE execution_id=?"
+            )
+            .bind(&old)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+            549
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            1
+        );
+        let mut tx = store.resources().pool.begin().await.unwrap();
+        assert_eq!(
+            crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world).await,
+            Err(mederium_domain::Error::AccountingReviewRequired)
+        );
+        tx.commit().await.unwrap();
+        active.finish(&store).await.unwrap();
+        server.finish();
+        drop(gateway);
+        std::sync::Arc::try_unwrap(store)
+            .ok()
+            .unwrap()
+            .close()
+            .await;
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_memory_recovery_reserves_a_new_id_and_stops_on_new_unknown() {
+        use crate::{memory::MemoryRecoveryChoice, transport::tls_contract::Certificates};
+        use loopback::Loopback;
+        let _local_tls = LOCAL_TLS_LOCK.lock().await;
+        for unknown in [false, true] {
+            let certificates = Certificates::create_for_host("api.openai.com");
+            let (store, signal, mut clock, jobs, agents, world) =
+                crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+            sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let connection = store.catalog().await.unwrap().connections.remove(0);
+            let route = RouteSnapshot::new(
+                &connection.url,
+                &["127.0.0.1:443".parse().unwrap()],
+                "fixture",
+                Some(1),
+            )
+            .unwrap();
+            let service = RouteConsentService::new();
+            let review = service
+                .review(store.native_catalog(), &connection.id, 1, &route, 0)
+                .await
+                .unwrap();
+            service
+                .approve_generation2(
+                    &store,
+                    &uuid::Uuid::new_v4().to_string(),
+                    &review.review_id,
+                    PlaintextConsent::Denied,
+                    &route,
+                    1,
+                )
+                .await
+                .unwrap();
+            let old = crate::memory::resource_recovery::tests::hold_unknown_summary_fixture(
+                &store, &agents[0], &world, &clock,
+            )
+            .await;
+            let now = || {
+                Ok(ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                })
+            };
+            crate::resource_stamina_retry::tests::confirm_connection_fixture(
+                &store,
+                signal.permit(),
+                &clock,
+                now().unwrap(),
+            )
+            .await;
+            let prepared = store
+                .prepare_resource_memory_recovery(
+                    &jobs[0],
+                    MemoryRecoveryChoice::Continue { max_steps: 1 },
+                    signal.permit(),
+                    &clock,
+                    now().unwrap(),
+                )
+                .await
+                .unwrap();
+            let active = store
+                .approve_resource_memory_recovery(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &prepared,
+                    &clock,
+                    now().unwrap(),
+                )
+                .await
+                .unwrap()
+                .grant
+                .unwrap()
+                .activate(&store, &clock, now().unwrap())
+                .await
+                .unwrap();
+            let job = store.native_catalog().memory_job(&jobs[0]).await.unwrap();
+            let frontier = store
+                .native_catalog()
+                .memory_frontier(&jobs[0])
+                .await
+                .unwrap();
+            let step = store
+                .native_catalog()
+                .plan_frontier_step(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &jobs[0],
+                    job.generation,
+                    frontier.revision,
+                    0,
+                    frontier.nodes.len(),
+                    512,
+                )
+                .await
+                .unwrap();
+            let execution = uuid::Uuid::new_v4().to_string();
+            active
+                .start_attempt(&store, &step.id, &execution, &clock, now().unwrap())
+                .await
+                .unwrap();
+            let draft = active
+                .prepare_summary_draft(&store, &jobs[0], &execution)
+                .await
+                .unwrap();
+            let balance = store.resources().world(&world).await.unwrap().unwrap();
+            let mut server =
+                super::tls_fixture::FixedServer::memory_recovery(&certificates.directory, unknown);
+            let mut gateway =
+                super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
+            gateway.test_root = Some(certificates.root());
+            let (_cancel, receive) = tokio::sync::watch::channel(false);
+            let counted = gateway
+                .count_memory_recovery(&draft, &signal.permit(), &mut clock, receive.clone())
+                .await
+                .unwrap();
+            let attempt = active
+                .reserve_summary(&store, draft, counted, &clock, now().unwrap())
+                .await
+                .unwrap();
+            let result = gateway
+                .execute_summary(
+                    &attempt.draft,
+                    &attempt.reservation,
+                    &signal.permit(),
+                    &mut clock,
+                    receive,
+                )
+                .await;
+            if unknown {
+                assert!(matches!(
+                    result,
+                    Err(super::ResourceGatewayFailure::Admission(
+                        mederium_domain::Error::AccountingReviewRequired
+                    ))
+                ));
+                assert!(active
+                    .validate(&store, &clock, now().unwrap())
+                    .await
+                    .is_err());
+            } else {
+                assert_eq!(result.unwrap(), "私は庭で静かに過ごした。");
+                active
+                    .validate(&store, &clock, now().unwrap())
+                    .await
+                    .unwrap();
+            }
+            let after = store.resources().world(&world).await.unwrap().unwrap();
+            assert_eq!(
+                after.consumed,
+                balance.consumed + if unknown { 0 } else { 40 }
+            );
+            assert_eq!(after.held, if unknown { 1098 } else { 549 });
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT held FROM resource_energy_holds WHERE execution_id=?"
+                )
+                .bind(&old)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+                549
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM memory_candidates WHERE execution_id=?"
+                )
+                .bind(&execution)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+                1
+            );
+            assert_eq!(
+                store
+                    .native_catalog()
+                    .memory_head(&agents[0])
+                    .await
+                    .unwrap()
+                    .revision,
+                0
+            );
+            active.finish(&store).await.unwrap();
+            server.finish();
+            drop(gateway);
+            std::sync::Arc::try_unwrap(store)
+                .ok()
+                .unwrap()
+                .close()
+                .await;
+        }
     }
 }

@@ -40,7 +40,7 @@ impl ResourceClockSession {
     pub(crate) fn observed_reading(&self) -> Option<ClockReading> {
         self.last_observation
     }
-    pub(super) fn review_session(&self) -> &str {
+    pub(crate) fn review_session(&self) -> &str {
         &self.session_id
     }
     pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
@@ -436,4 +436,8 @@ pub(super) async fn check_clock_in(
         return Err(Error::StaleBudgetSnapshot);
     }
     Ok(())
+}
+
+pub(super) async fn approval_epoch_in(tx: &mut Transaction<'_, Sqlite>) -> Result<i64, Error> {
+    sqlx::query_scalar("SELECT COALESCE(max(clock_revision),0) FROM resource_clock_reviews WHERE approved_command_id IS NOT NULL").fetch_one(&mut **tx).await.map_err(storage)
 }

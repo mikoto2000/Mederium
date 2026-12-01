@@ -5,6 +5,7 @@ use crate::{
     resource_ledger::{ProbeCountScopeReceipt, ResourceResidentView},
     resource_probe::ResourceProbeReview,
 };
+mod memory_recovery;
 fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     if state.run.active()
         || state.run.run_intent()
@@ -55,10 +56,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.observe_epoch(&mut state);
         require_stopped(&state)?;
         self.cancel();
-        state.probe_review = None;
-        state.approved_probe = None;
-        state.stamina_retry_review = None;
-        state.approved_stamina_retry = None;
+        state.clear_stopped_handles();
         self.store.store_credential(command, secret).await
     }
     pub async fn remove_credential(
@@ -77,10 +75,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.observe_epoch(&mut state);
         require_stopped(&state)?;
         self.cancel();
-        state.probe_review = None;
-        state.approved_probe = None;
-        state.stamina_retry_review = None;
-        state.approved_stamina_retry = None;
+        state.clear_stopped_handles();
         self.store.remove_credential(command).await
     }
     async fn observe_stopped(&self, state: &mut DriverState<D>) -> Result<(), Error> {
@@ -119,10 +114,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let mut state = self.state.lock().await;
         self.observe_stopped(&mut state).await?;
         self.admission.activate();
-        state.probe_review = None;
-        state.approved_probe = None;
-        state.stamina_retry_review = None;
-        state.approved_stamina_retry = None;
+        state.clear_stopped_handles();
         let prepared = self
             .store
             .prepare_resource_probe(
@@ -232,10 +224,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let mut state = self.state.lock().await;
         self.observe_stopped(&mut state).await?;
         self.admission.activate();
-        state.probe_review = None;
-        state.approved_probe = None;
-        state.stamina_retry_review = None;
-        state.approved_stamina_retry = None;
+        state.clear_stopped_handles();
         let prepared = self
             .store
             .prepare_stamina_retry(
@@ -353,10 +342,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let mut state = self.state.lock().await;
         self.observe_stopped(&mut state).await?;
         self.admission.activate();
-        state.probe_review = None;
-        state.approved_probe = None;
-        state.stamina_retry_review = None;
-        state.approved_stamina_retry = None;
+        state.clear_stopped_handles();
         let admission = self.admission.permit();
         drop(state);
         self.run_stopped_leased(

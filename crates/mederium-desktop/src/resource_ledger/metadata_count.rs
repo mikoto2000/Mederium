@@ -14,14 +14,14 @@ pub struct ReservedMetadataCount {
     identity: RequestIdentity,
 }
 impl ReservedMetadataCount {
-    pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
+    pub(crate) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
         if self.owner == ledger.instance_id {
             Ok(())
         } else {
             Err(Error::GateClosed)
         }
     }
-    pub(super) fn count_id(&self) -> &str {
+    pub(crate) fn count_id(&self) -> &str {
         &self.id
     }
 }
@@ -86,7 +86,7 @@ impl CountedResourceInput {
     }
 }
 async fn epoch_in(tx: &mut Transaction<'_, Sqlite>) -> Result<i64, Error> {
-    sqlx::query_scalar("SELECT COALESCE(max(clock_revision),0) FROM resource_clock_reviews WHERE approved_command_id IS NOT NULL").fetch_one(&mut **tx).await.map_err(storage)
+    super::clock::approval_epoch_in(tx).await
 }
 async fn fresh_in(
     tx: &mut Transaction<'_, Sqlite>,

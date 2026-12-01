@@ -154,11 +154,6 @@ impl SqliteStore {
         if !resource {
             Self::check_guard(&mut tx).await?;
         }
-        let prior: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_jobs WHERE id=? OR (agent_id=? AND status NOT IN ('Committed','Superseded'))")
-            .bind(id).bind(agent).fetch_one(&mut *tx).await.map_err(storage)?;
-        if prior != 0 {
-            return Err(Error::Conflict);
-        }
         let agent_json: String = sqlx::query_scalar("SELECT data FROM agents WHERE id=?")
             .bind(agent)
             .fetch_optional(&mut *tx)
@@ -177,176 +172,9 @@ impl SqliteStore {
                 return Err(Error::GateClosed);
             }
         }
-        let world_json: String = sqlx::query_scalar("SELECT data FROM worlds WHERE id=?")
-            .bind(&owner.world_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(storage)?;
-        let world: WorldDto = serde_json::from_str(&world_json).map_err(|_| Error::Storage)?;
-        let place_json: String = sqlx::query_scalar("SELECT data FROM places WHERE world_id=?")
-            .bind(&owner.world_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(storage)?;
-        let place: PlaceDto = serde_json::from_str(&place_json).map_err(|_| Error::Storage)?;
-        let head = head_in(&mut tx, agent).await?;
-        let turn_count:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut *tx).await.map_err(storage)?;
-        check_resource_size(turn_count, 0)?;
-        let turns: Vec<(String,i64)> = sqlx::query_as("SELECT t.id,t.number FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number")
-            .bind(agent).bind(head.compacted_through).fetch_all(&mut *tx).await.map_err(storage)?;
-        let count = compression_turn_count(
-            turns.len() as u64,
-            world.memory_turns,
-            world.compression_percent,
-            options.token_pressure,
-        )? as usize;
-        if count == 0 && !options.token_pressure {
-            tx.commit().await.map_err(storage)?;
-            return Ok(None);
-        }
-        let selected = &turns[..count];
-        let through = selected
-            .last()
-            .map(|t| t.1)
-            .unwrap_or(head.compacted_through);
-        let participants_json: Vec<String> = sqlx::query_scalar("SELECT a.data FROM agents a JOIN memberships m ON m.agent_id=a.id WHERE m.present=1 ORDER BY a.id").fetch_all(&mut *tx).await.map_err(storage)?;
-        let participants = participants_json
-            .iter()
-            .map(|s| {
-                serde_json::from_str::<AgentDto>(s)
-                    .map(|a| a.name)
-                    .map_err(|_| Error::Storage)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let (profile_id, profile_revision, contract_revision, contract_semantics) = if resource {
-            let profile = owner
-                .model_profile_id
-                .as_deref()
-                .ok_or(Error::ModelContractMissing)?;
-            let model = crate::resource_model::load_in(&mut tx, profile).await?;
-            if options.context_limit > model.profile().context_limit
-                || options.output_limit > model.profile().max_output
-                || options.measurement_method != "OpenAIExactInputTokens"
-            {
-                return Err(Error::GateClosed);
-            }
-            (
-                Some(profile.into()),
-                Some(model.profile().revision),
-                Some(model.contract().revision()),
-                None,
-            )
-        } else if options.mode == "Native" {
-            let profile_id = owner.model_profile_id.clone().ok_or(Error::GateClosed)?;
-            let (data, revision): (String, i64) =
-                sqlx::query_as("SELECT data,revision FROM model_profiles WHERE id=?")
-                    .bind(&profile_id)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(storage)?;
-            let profile: ProfileDto = serde_json::from_str(&data).map_err(|_| Error::Storage)?;
-            if options.context_limit > profile.context_limit
-                || options.output_limit > profile.max_output
-            {
-                return Err(Error::GateClosed);
-            }
-            let (revision_contract, bound_profile, spec, bound_connection): (i64,i64,String,i64) = sqlx::query_as(
-                "SELECT revision,profile_revision,spec_json,connection_revision FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1",
-            )
-            .bind(&profile_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(storage)?.ok_or(Error::GateClosed)?;
-            let spec: crate::model_contract::ModelContractDto =
-                serde_json::from_str(&spec).map_err(|_| Error::Storage)?;
-            let connection_revision: i64 =
-                sqlx::query_scalar("SELECT revision FROM connections WHERE id=?")
-                    .bind(&profile.connection_id)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(storage)?;
-            if bound_profile != revision
-                || options.measurement_method != spec.estimation.policy
-                || connection_revision != bound_connection
-            {
-                return Err(Error::GateClosed);
-            }
-            (
-                Some(profile_id),
-                Some(revision),
-                Some(revision_contract),
-                Some(super::contract_semantics(&spec, bound_connection)?),
-            )
-        } else {
-            (None, None, None, None)
-        };
-        let context = MemoryContext {
-            options: options.clone(),
-            name: owner.name,
-            soul: owner.markdown,
-            world: world.markdown,
-            place: place.markdown,
-            participants,
-            agent_revision: owner.revision,
-            world_revision: world.revision,
-            profile_id,
-            profile_revision,
-            contract_revision,
-            contract_semantics,
-            prompt_revision: if resource {
-                RESOURCE_SUMMARY_REVISION
-            } else {
-                SUMMARY_REVISION
-            }
-            .into(),
-        };
-        let mut sources: Vec<(String, Option<String>, i64, String)> = vec![];
-        if !head.summary.is_empty() {
-            sources.push(("PreviousSummary".into(), None, 0, head.summary));
-        }
-        check_experience_size(&mut tx, agent, head.compacted_through, through).await?;
-        let rows=sqlx::query("SELECT e.id,t.number,e.visibility,e.kind,e.payload FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND t.outcome IS NOT NULL AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence")
-            .bind(agent).bind(head.compacted_through).bind(through).bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
-        for r in rows {
-            sources.push((
-                "Experience".into(),
-                Some(r.get(0)),
-                r.get(1),
-                project(
-                    &r.get::<String, _>(2),
-                    &r.get::<String, _>(3),
-                    &r.get::<String, _>(4),
-                )?,
-            ));
-        }
-        let context_json = serde_json::to_string(&context).map_err(|_| Error::Storage)?;
-        let snapshot_hash = hash(
-            &serde_json::to_string(&(&context_json, selected, &sources))
-                .map_err(|_| Error::Storage)?,
-        );
-        sqlx::query("INSERT OR IGNORE INTO memory_heads(agent_id) VALUES(?)")
-            .bind(agent)
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
-        sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash) VALUES(?,?,?,?,?,?,?)")
-            .bind(id).bind(agent).bind(head.revision).bind(count as i64).bind(through).bind(context_json).bind(snapshot_hash).execute(&mut *tx).await.map_err(storage)?;
-        for (turn, number) in selected {
-            sqlx::query("INSERT INTO memory_job_turns VALUES(?,?,?)")
-                .bind(id)
-                .bind(turn)
-                .bind(number)
-                .execute(&mut *tx)
-                .await
-                .map_err(storage)?;
-        }
-        for (ordinal, (kind, event, turn, text)) in sources.into_iter().enumerate() {
-            sqlx::query("INSERT INTO memory_sources(id,job_id,ordinal,kind,event_id,turn_number,text,content_hash) VALUES(?,?,?,?,?,?,?,?)")
-                .bind(format!("{id}:source:{ordinal}")).bind(id).bind(ordinal as i64).bind(kind).bind(event).bind(turn).bind(&text).bind(hash(&text)).execute(&mut *tx).await.map_err(storage)?;
-        }
-        let job = job_in(&mut tx, id).await?;
+        let result = capture_job_in(&mut tx, id, agent, options, resource).await?;
         tx.commit().await.map_err(storage)?;
-        Ok(Some(job))
+        Ok(result)
     }
     pub async fn memory_statuses(&self) -> Result<Vec<MemoryStatus>, Error> {
         let rows = sqlx::query("SELECT a.id,COALESCE(h.revision,0),COALESCE(h.compacted_through,0),j.id,COALESCE(j.status,'Ready'),COALESCE(j.started_steps,0),j.failure,(SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=a.id AND t.number>COALESCE(h.compacted_through,0) AND t.outcome IS NOT NULL) FROM agents a LEFT JOIN memory_heads h ON h.agent_id=a.id LEFT JOIN memory_jobs j ON j.agent_id=a.id AND j.status NOT IN ('Committed','Superseded') ORDER BY a.id")
@@ -365,6 +193,199 @@ impl SqliteStore {
             })
             .collect())
     }
+}
+
+/// Snapshot bookkeeping only. Callers retain their own admission checks and
+/// transaction; this function grants no count, reservation or network access.
+pub(super) async fn capture_job_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    agent: &str,
+    options: &MemoryJobOptions,
+    resource: bool,
+) -> Result<Option<MemoryJob>, Error> {
+    options.validate()?;
+    if id.is_empty() || id.len() > 128 || (resource && options.mode != "Native") {
+        return Err(Error::InvalidInput);
+    }
+    let prior: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_jobs WHERE id=? OR (agent_id=? AND status NOT IN ('Committed','Superseded'))")
+            .bind(id).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
+    if prior != 0 {
+        return Err(Error::Conflict);
+    }
+    let agent_json: String = sqlx::query_scalar("SELECT data FROM agents WHERE id=?")
+        .bind(agent)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+    let owner: AgentDto = serde_json::from_str(&agent_json).map_err(|_| Error::Storage)?;
+    let world_json: String = sqlx::query_scalar("SELECT data FROM worlds WHERE id=?")
+        .bind(&owner.world_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+    let world: WorldDto = serde_json::from_str(&world_json).map_err(|_| Error::Storage)?;
+    let place_json: String = sqlx::query_scalar("SELECT data FROM places WHERE world_id=?")
+        .bind(&owner.world_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+    let place: PlaceDto = serde_json::from_str(&place_json).map_err(|_| Error::Storage)?;
+    let head = head_in(tx, agent).await?;
+    let turn_count:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut **tx).await.map_err(storage)?;
+    check_resource_size(turn_count, 0)?;
+    let turns: Vec<(String,i64)> = sqlx::query_as("SELECT t.id,t.number FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number")
+            .bind(agent).bind(head.compacted_through).fetch_all(&mut **tx).await.map_err(storage)?;
+    let count = compression_turn_count(
+        turns.len() as u64,
+        world.memory_turns,
+        world.compression_percent,
+        options.token_pressure,
+    )? as usize;
+    if count == 0 && !options.token_pressure {
+        return Ok(None);
+    }
+    let selected = &turns[..count];
+    let through = selected
+        .last()
+        .map(|t| t.1)
+        .unwrap_or(head.compacted_through);
+    let participants_json: Vec<String> = sqlx::query_scalar("SELECT a.data FROM agents a JOIN memberships m ON m.agent_id=a.id WHERE m.present=1 ORDER BY a.id").fetch_all(&mut **tx).await.map_err(storage)?;
+    let participants = participants_json
+        .iter()
+        .map(|s| {
+            serde_json::from_str::<AgentDto>(s)
+                .map(|a| a.name)
+                .map_err(|_| Error::Storage)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let (profile_id, profile_revision, contract_revision, contract_semantics) = if resource {
+        let profile = owner
+            .model_profile_id
+            .as_deref()
+            .ok_or(Error::ModelContractMissing)?;
+        let model = crate::resource_model::load_in(tx, profile).await?;
+        if options.context_limit > model.profile().context_limit
+            || options.output_limit > model.profile().max_output
+            || options.measurement_method != "OpenAIExactInputTokens"
+        {
+            return Err(Error::GateClosed);
+        }
+        (
+            Some(profile.into()),
+            Some(model.profile().revision),
+            Some(model.contract().revision()),
+            None,
+        )
+    } else if options.mode == "Native" {
+        let profile_id = owner.model_profile_id.clone().ok_or(Error::GateClosed)?;
+        let (data, revision): (String, i64) =
+            sqlx::query_as("SELECT data,revision FROM model_profiles WHERE id=?")
+                .bind(&profile_id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+        let profile: ProfileDto = serde_json::from_str(&data).map_err(|_| Error::Storage)?;
+        if options.context_limit > profile.context_limit
+            || options.output_limit > profile.max_output
+        {
+            return Err(Error::GateClosed);
+        }
+        let (revision_contract, bound_profile, spec, bound_connection): (i64,i64,String,i64) = sqlx::query_as(
+                "SELECT revision,profile_revision,spec_json,connection_revision FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1",
+            )
+            .bind(&profile_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?.ok_or(Error::GateClosed)?;
+        let spec: crate::model_contract::ModelContractDto =
+            serde_json::from_str(&spec).map_err(|_| Error::Storage)?;
+        let connection_revision: i64 =
+            sqlx::query_scalar("SELECT revision FROM connections WHERE id=?")
+                .bind(&profile.connection_id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+        if bound_profile != revision
+            || options.measurement_method != spec.estimation.policy
+            || connection_revision != bound_connection
+        {
+            return Err(Error::GateClosed);
+        }
+        (
+            Some(profile_id),
+            Some(revision),
+            Some(revision_contract),
+            Some(super::contract_semantics(&spec, bound_connection)?),
+        )
+    } else {
+        (None, None, None, None)
+    };
+    let context = MemoryContext {
+        options: options.clone(),
+        name: owner.name,
+        soul: owner.markdown,
+        world: world.markdown,
+        place: place.markdown,
+        participants,
+        agent_revision: owner.revision,
+        world_revision: world.revision,
+        profile_id,
+        profile_revision,
+        contract_revision,
+        contract_semantics,
+        prompt_revision: if resource {
+            RESOURCE_SUMMARY_REVISION
+        } else {
+            SUMMARY_REVISION
+        }
+        .into(),
+    };
+    let mut sources: Vec<(String, Option<String>, i64, String)> = vec![];
+    if !head.summary.is_empty() {
+        sources.push(("PreviousSummary".into(), None, 0, head.summary));
+    }
+    check_experience_size(tx, agent, head.compacted_through, through).await?;
+    let rows=sqlx::query("SELECT e.id,t.number,e.visibility,e.kind,e.payload FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND t.outcome IS NOT NULL AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence")
+            .bind(agent).bind(head.compacted_through).bind(through).bind(agent).fetch_all(&mut **tx).await.map_err(storage)?;
+    for r in rows {
+        sources.push((
+            "Experience".into(),
+            Some(r.get(0)),
+            r.get(1),
+            project(
+                &r.get::<String, _>(2),
+                &r.get::<String, _>(3),
+                &r.get::<String, _>(4),
+            )?,
+        ));
+    }
+    let context_json = serde_json::to_string(&context).map_err(|_| Error::Storage)?;
+    let snapshot_hash = hash(
+        &serde_json::to_string(&(&context_json, selected, &sources)).map_err(|_| Error::Storage)?,
+    );
+    sqlx::query("INSERT OR IGNORE INTO memory_heads(agent_id) VALUES(?)")
+        .bind(agent)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash) VALUES(?,?,?,?,?,?,?)")
+            .bind(id).bind(agent).bind(head.revision).bind(count as i64).bind(through).bind(context_json).bind(snapshot_hash).execute(&mut **tx).await.map_err(storage)?;
+    for (turn, number) in selected {
+        sqlx::query("INSERT INTO memory_job_turns VALUES(?,?,?)")
+            .bind(id)
+            .bind(turn)
+            .bind(number)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+    }
+    for (ordinal, (kind, event, turn, text)) in sources.into_iter().enumerate() {
+        sqlx::query("INSERT INTO memory_sources(id,job_id,ordinal,kind,event_id,turn_number,text,content_hash) VALUES(?,?,?,?,?,?,?,?)")
+                .bind(format!("{id}:source:{ordinal}")).bind(id).bind(ordinal as i64).bind(kind).bind(event).bind(turn).bind(&text).bind(hash(&text)).execute(&mut **tx).await.map_err(storage)?;
+    }
+    let job = job_in(tx, id).await?;
+    Ok(Some(job))
 }
 
 // Operational allocation limits, never token/fee evidence. Refuse, never truncate.

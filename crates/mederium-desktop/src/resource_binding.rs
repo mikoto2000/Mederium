@@ -55,12 +55,35 @@ pub struct NativeResourceDraft {
     identity: RequestIdentity,
     signal: SignalPermit,
     kind: DraftOwner,
+    recovery: Option<crate::memory::resource_recovery::RecoveryDraftBinding>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SourcePurpose {
     Stamina,
     Normal,
     Readiness,
+}
+pub(crate) struct RecoveryModelSource {
+    pub fingerprint: String,
+    pub context_limit: u32,
+    pub output_limit: u32,
+    pub connection_name: String,
+    pub model_id: String,
+    pub model_name: String,
+}
+pub(crate) async fn recovery_model_source_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<RecoveryModelSource, Error> {
+    let source = source_in(tx, agent, "", SourcePurpose::Readiness).await?;
+    Ok(RecoveryModelSource {
+        fingerprint: source.fingerprint,
+        context_limit: source.model.profile().context_limit,
+        output_limit: source.model.profile().max_output,
+        connection_name: source.model.connection().name.clone(),
+        model_id: source.model.profile().model_id.clone(),
+        model_name: source.model.model_name().into(),
+    })
 }
 /// Configuration readiness only: this constructs no payload, execution, count
 /// or network permit. A safety quarantine must never become an energy skip.
@@ -224,6 +247,11 @@ impl NativeResourceDraft {
     pub(crate) fn signal(&self) -> &SignalPermit {
         &self.signal
     }
+    pub(crate) fn recovery_binding(
+        &self,
+    ) -> Option<&crate::memory::resource_recovery::RecoveryDraftBinding> {
+        self.recovery.as_ref()
+    }
     pub fn token_contract(&self) -> &mederium_domain::resources::model::ModelTokenContract {
         self.source.model.contract()
     }
@@ -258,12 +286,17 @@ impl NativeResourceDraft {
         if self.owner != store.resources().owner_instance() || !self.signal.is_current() {
             return Err(Error::GateClosed);
         }
+        if let Some(recovery) = &self.recovery {
+            recovery.validate_source_in(tx).await?;
+        }
         let current = source_in(
             tx,
             &self.source.agent.id,
             &self.generation,
             if matches!(self.kind, DraftOwner::Stamina) {
                 SourcePurpose::Stamina
+            } else if self.recovery.is_some() {
+                SourcePurpose::Readiness
             } else {
                 SourcePurpose::Normal
             },
@@ -371,17 +404,29 @@ impl NativeResourceDraft {
             Err(Error::InvalidInput)
         }
     }
-    pub(crate) async fn for_memory_count_in(
+    pub(crate) async fn for_memory_count_with_recovery_in(
         store: &Generation2Store,
         tx: &mut Transaction<'_, Sqlite>,
         signal: SignalPermit,
         binding: crate::memory::resource_count::MemoryCountSource,
+        recovery: Option<crate::memory::resource_recovery::RecoveryDraftBinding>,
     ) -> Result<Self, Error> {
         if !signal.is_current() {
             return Err(Error::GateClosed);
         }
         let generation = binding.execution().to_owned();
-        let source = source_in(tx, binding.agent(), &generation, SourcePurpose::Normal).await?;
+        if let Some(scope) = &recovery {
+            if scope.job() != binding.job() {
+                return Err(Error::GateClosed);
+            }
+            scope.validate_source_in(tx).await?;
+        }
+        let purpose = if recovery.is_some() {
+            SourcePurpose::Readiness
+        } else {
+            SourcePurpose::Normal
+        };
+        let source = source_in(tx, binding.agent(), &generation, purpose).await?;
         let payload = FrozenResourcePayload::for_summary(
             &source.model.profile().model_id,
             binding.output(),
@@ -416,6 +461,7 @@ impl NativeResourceDraft {
             identity,
             signal,
             kind: DraftOwner::MemoryCount(binding),
+            recovery,
         })
     }
     pub(crate) async fn for_memory_in(
@@ -424,11 +470,31 @@ impl NativeResourceDraft {
         signal: SignalPermit,
         binding: crate::memory::resource::MemoryDraftSource,
     ) -> Result<Self, Error> {
+        Self::for_memory_with_recovery_in(store, tx, signal, binding, None).await
+    }
+    pub(crate) async fn for_memory_with_recovery_in(
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+        signal: SignalPermit,
+        binding: crate::memory::resource::MemoryDraftSource,
+        recovery: Option<crate::memory::resource_recovery::RecoveryDraftBinding>,
+    ) -> Result<Self, Error> {
         if !signal.is_current() {
             return Err(Error::GateClosed);
         }
         let generation = binding.execution().to_owned();
-        let source = source_in(tx, binding.agent(), &generation, SourcePurpose::Normal).await?;
+        if let Some(scope) = &recovery {
+            if scope.job() != binding.job() {
+                return Err(Error::GateClosed);
+            }
+            scope.validate_source_in(tx).await?;
+        }
+        let purpose = if recovery.is_some() {
+            SourcePurpose::Readiness
+        } else {
+            SourcePurpose::Normal
+        };
+        let source = source_in(tx, binding.agent(), &generation, purpose).await?;
         let payload = FrozenResourcePayload::for_summary(
             &source.model.profile().model_id,
             binding.output(),
@@ -463,6 +529,7 @@ impl NativeResourceDraft {
             identity,
             signal,
             kind: DraftOwner::Memory(binding),
+            recovery,
         })
     }
     pub fn turn_request(
@@ -537,6 +604,7 @@ impl NativeResourceDraft {
             payload,
             identity,
             signal,
+            recovery: None,
             kind: DraftOwner::Turn {
                 id: turn.into(),
                 static_fingerprint: static_fingerprint.into(),
@@ -673,6 +741,7 @@ impl Generation2Store {
             identity,
             signal,
             kind: DraftOwner::Stamina,
+            recovery: None,
         })
     }
 }

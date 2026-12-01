@@ -289,3 +289,37 @@ pub(super) async fn execute_stamina_retry_work<C: Clock + Send + Sync>(
         .execute_stamina_retry(retry, &flight, clock, cancel)
         .await
 }
+
+pub(super) struct MemoryRecoveryWork<'a, C> {
+    pub grant: crate::memory::ResourceMemoryRecoveryGrant,
+    pub time: &'a C,
+}
+pub(super) async fn execute_memory_recovery_work<C: Clock + Send + Sync>(
+    store: &Arc<Generation2Store>,
+    grant: crate::memory::ResourceMemoryRecoveryGrant,
+    time: &C,
+    clock: &mut ResourceClockSession,
+    flight: ResourceFlight,
+    cancel: watch::Receiver<bool>,
+) -> Result<crate::memory::MemoryRunOutcome, crate::resource_gateway::ResourceGatewayFailure> {
+    let active = grant
+        .activate(
+            store,
+            clock,
+            clock.observed_reading().ok_or(Error::GateClosed)?,
+        )
+        .await?;
+    let time = || now(time);
+    let gateway = ResourceGateway::new(
+        store,
+        &OsAddressResolver,
+        &NativeNetworkSource,
+        &time,
+        limits(),
+    );
+    crate::memory::resource_runner::run_resource_memory_recovery(
+        store, &gateway, active, &flight, clock, cancel,
+    )
+    .await
+    .map_err(crate::resource_gateway::ResourceGatewayFailure::Admission)
+}

@@ -116,6 +116,16 @@ impl SqliteStore {
         generation: i64,
         current: impl FnOnce() -> bool,
     ) -> Result<(), Error> {
+        self.commit_empty_memory_job_with_workflow(job_id, generation, current, None)
+            .await
+    }
+    pub(super) async fn commit_empty_memory_job_with_workflow(
+        &self,
+        job_id: &str,
+        generation: i64,
+        current: impl FnOnce() -> bool,
+        workflow: Option<&super::resource_recovery::MemoryWorkflowPermit<'_>>,
+    ) -> Result<(), Error> {
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -126,6 +136,12 @@ impl SqliteStore {
         }
         let job = snapshot::job_in(&mut tx, job_id).await?;
         steps::context_current(&mut tx, &job).await?;
+        if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
+            match workflow {
+                Some(permit) => permit.validate_in(&mut tx, &job).await?,
+                None => resource::guard_in(&mut tx, &job).await?,
+            };
+        }
         let head = snapshot::head_in(&mut tx, &job.agent_id).await?;
         let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
             .bind(job_id)
@@ -180,6 +196,17 @@ impl SqliteStore {
         step_id: &str,
         current: impl FnOnce() -> bool,
     ) -> Result<(), Error> {
+        self.commit_memory_head_checked_with_workflow(job_id, generation, step_id, current, None)
+            .await
+    }
+    pub(super) async fn commit_memory_head_checked_with_workflow(
+        &self,
+        job_id: &str,
+        generation: i64,
+        step_id: &str,
+        current: impl FnOnce() -> bool,
+        workflow: Option<&super::resource_recovery::MemoryWorkflowPermit<'_>>,
+    ) -> Result<(), Error> {
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -191,10 +218,13 @@ impl SqliteStore {
         let job = snapshot::job_in(&mut tx, job_id).await?;
         steps::context_current(&mut tx, &job).await?;
         if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
-            resource::guard_in(&mut tx, &job).await?;
+            match workflow {
+                Some(permit) => permit.validate_in(&mut tx, &job).await?,
+                None => resource::guard_in(&mut tx, &job).await?,
+            };
             let executions:Vec<String>=sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.id=a.step_id WHERE s.job_id=? AND a.state='Accepted'").bind(&job.id).fetch_all(&mut *tx).await.map_err(storage)?;
             for execution in executions {
-                resource::accounted_in(&mut tx, &job, &execution).await?;
+                resource::accounted_with_workflow_in(&mut tx, &job, &execution, workflow).await?;
             }
         }
         let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")

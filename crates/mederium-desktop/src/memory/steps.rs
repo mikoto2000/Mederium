@@ -260,6 +260,20 @@ impl SqliteStore {
         execution: &str,
         replaces: Option<&str>,
     ) -> Result<MemoryAttempt, Error> {
+        self.start_memory_attempt_with_workflow(
+            command, step_id, expected, execution, replaces, None,
+        )
+        .await
+    }
+    pub(super) async fn start_memory_attempt_with_workflow(
+        &self,
+        command: &str,
+        step_id: &str,
+        expected: i64,
+        execution: &str,
+        replaces: Option<&str>,
+        workflow: Option<&super::resource_recovery::MemoryWorkflowPermit<'_>>,
+    ) -> Result<MemoryAttempt, Error> {
         if command.is_empty()
             || execution.is_empty()
             || command.len() > 128
@@ -299,7 +313,10 @@ impl SqliteStore {
             });
         }
         if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
-            resource::guard_in(&mut tx, &job).await?;
+            match workflow {
+                Some(permit) => permit.validate_in(&mut tx, &job).await?,
+                None => resource::guard_in(&mut tx, &job).await?,
+            };
         } else {
             Self::check_guard(&mut tx).await?;
         }
@@ -490,6 +507,14 @@ impl SqliteStore {
         &self,
         step_id: &str,
     ) -> Result<Option<MemoryAttempt>, Error> {
+        self.resume_unsent_memory_attempt_with_workflow(step_id, None)
+            .await
+    }
+    pub(super) async fn resume_unsent_memory_attempt_with_workflow(
+        &self,
+        step_id: &str,
+        workflow: Option<&super::resource_recovery::MemoryWorkflowPermit<'_>>,
+    ) -> Result<Option<MemoryAttempt>, Error> {
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -498,7 +523,10 @@ impl SqliteStore {
         let step = step_in(&mut tx, step_id).await?;
         let job = snapshot::job_in(&mut tx, &step.job_id).await?;
         if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
-            resource::guard_in(&mut tx, &job).await?;
+            match workflow {
+                Some(permit) => permit.validate_in(&mut tx, &job).await?,
+                None => resource::guard_in(&mut tx, &job).await?,
+            };
         } else {
             Self::check_guard(&mut tx).await?;
         }
@@ -550,6 +578,18 @@ impl SqliteStore {
         before: MemoryMeasured,
         after: MemoryMeasured,
         current: impl FnOnce() -> bool,
+    ) -> Result<(), Error> {
+        self.accept_memory_result_with_workflow(lease, text, before, after, current, None)
+            .await
+    }
+    pub(super) async fn accept_memory_result_with_workflow(
+        &self,
+        lease: &MemoryAttempt,
+        text: &str,
+        before: MemoryMeasured,
+        after: MemoryMeasured,
+        current: impl FnOnce() -> bool,
+        workflow: Option<&super::resource_recovery::MemoryWorkflowPermit<'_>>,
     ) -> Result<(), Error> {
         if (!lease.fresh && !lease.postprocess)
             || text.trim().is_empty()
@@ -611,7 +651,8 @@ impl SqliteStore {
             .accept_summary(after.tokens, step.output_limit)?;
         candidates::validate_execution(&mut tx, &job, &lease.execution_id).await?;
         if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
-            resource::accounted_in(&mut tx, &job, &lease.execution_id).await?;
+            resource::accounted_with_workflow_in(&mut tx, &job, &lease.execution_id, workflow)
+                .await?;
         }
         let ordinal: i64 = sqlx::query_scalar(
             "SELECT COALESCE(max(ordinal),-1)+1 FROM memory_sources WHERE job_id=?",

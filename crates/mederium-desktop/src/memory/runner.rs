@@ -26,6 +26,52 @@ pub trait MemoryBackend {
     fn is_current(&self) -> bool {
         true
     }
+    /// Workflow ports preserve ordinary admission by default. A native finite
+    /// recovery backend must separately supply its opaque transaction permit.
+    async fn begin_attempt(
+        &mut self,
+        store: &SqliteStore,
+        step: &str,
+        execution: &str,
+    ) -> Result<MemoryAttempt, Error> {
+        store
+            .start_memory_attempt(&uuid::Uuid::new_v4().to_string(), step, 0, execution, None)
+            .await
+    }
+    async fn resume_unsent(
+        &mut self,
+        store: &SqliteStore,
+        step: &str,
+    ) -> Result<Option<MemoryAttempt>, Error> {
+        store.resume_unsent_memory_attempt(step).await
+    }
+    async fn accept_result(
+        &mut self,
+        store: &SqliteStore,
+        lease: &MemoryAttempt,
+        text: &str,
+        before: MemoryMeasured,
+        after: MemoryMeasured,
+    ) -> Result<(), Error> {
+        store
+            .accept_memory_result_checked(lease, text, before, after, || self.is_current())
+            .await
+    }
+    async fn commit_empty(&mut self, store: &SqliteStore, job: &MemoryJob) -> Result<(), Error> {
+        store
+            .commit_empty_memory_job(&job.id, job.generation, || self.is_current())
+            .await
+    }
+    async fn commit_head(
+        &mut self,
+        store: &SqliteStore,
+        job: &MemoryJob,
+        step: &str,
+    ) -> Result<(), Error> {
+        store
+            .commit_memory_head_checked(&job.id, job.generation, step, || self.is_current())
+            .await
+    }
     fn preferred_cut(&self, _source: &str, _start: usize, _end: usize) -> Option<usize> {
         None
     }
@@ -189,9 +235,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
             tx.commit().await.map_err(storage)?;
         }
         if job.source_turn_count > 0 && job.sources.iter().all(|s| s.kind == "PreviousSummary") {
-            store
-                .commit_empty_memory_job(job_id, job.generation, || backend.is_current())
-                .await?;
+            backend.commit_empty(store,&job).await?;
             return Ok(MemoryRunOutcome::Committed);
         }
         let started: i64 = sqlx::query_scalar("SELECT started_steps FROM memory_jobs WHERE id=?")
@@ -209,7 +253,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 None
             };
             let unused = if candidate.is_none() && step.status == "Prepared" {
-                store.resume_unsent_memory_attempt(&id).await?
+                backend.resume_unsent(store,&id).await?
             } else {
                 None
             };
@@ -250,15 +294,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
                     unused
                 } else {
                     let execution = uuid::Uuid::new_v4().to_string();
-                    store
-                        .start_memory_attempt(
-                            &uuid::Uuid::new_v4().to_string(),
-                            &step.id,
-                            0,
-                            &execution,
-                            None,
-                        )
-                        .await?
+                    backend.begin_attempt(store,&step.id,&execution).await?
                 };
                 let request = summary_request(
                     &job,
@@ -326,8 +362,8 @@ pub async fn run_memory_job<B: MemoryBackend>(
                     .await?;
                 return Err(Error::GateClosed);
             }
-            match store
-                .accept_memory_result_checked(&lease, &text, before, after, || backend.is_current())
+            match backend
+                .accept_result(store,&lease, &text, before, after)
                 .await
             {
                 Ok(()) => {}
@@ -391,11 +427,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 .map_err(storage)?;
                 return Err(Error::GateClosed);
             }
-            store
-                .commit_memory_head_checked(job_id, job.generation, &producer, || {
-                    backend.is_current()
-                })
-                .await?;
+            backend.commit_head(store,&job,&producer).await?;
             return Ok(MemoryRunOutcome::Committed);
         };
         if started >= i64::from(job.options().max_steps) {

@@ -26,6 +26,9 @@ pub(crate) struct MemoryCountSource {
     output: u32,
 }
 impl MemoryCountSource {
+    pub(crate) fn job(&self) -> &str {
+        &self.job
+    }
     pub(crate) fn agent(&self) -> &str {
         &self.agent
     }
@@ -83,7 +86,7 @@ impl Generation2Store {
         signal: SignalPermit,
     ) -> Result<MemoryCountPreparation, Error> {
         let request = native::meter_request(text);
-        self.prepare_resource_memory_count(job, &request, text, signal)
+        self.prepare_resource_memory_count(job, &request, text, signal, None)
             .await
     }
     /// Native finite-planner request only. This endpoint can only count input;
@@ -94,7 +97,18 @@ impl Generation2Store {
         request: &Request,
         signal: SignalPermit,
     ) -> Result<MemoryCountPreparation, Error> {
-        self.prepare_resource_memory_count(job, request, &request.input, signal)
+        self.prepare_resource_memory_count(job, request, &request.input, signal, None)
+            .await
+    }
+    pub(super) async fn prepare_recovery_memory_count(
+        &self,
+        job: &str,
+        request: &Request,
+        text: &str,
+        signal: SignalPermit,
+        recovery: &ActiveResourceMemoryRecovery,
+    ) -> Result<MemoryCountPreparation, Error> {
+        self.prepare_resource_memory_count(job, request, text, signal, Some(recovery))
             .await
     }
     async fn prepare_resource_memory_count(
@@ -103,6 +117,7 @@ impl Generation2Store {
         request: &Request,
         text: &str,
         signal: SignalPermit,
+        recovery: Option<&ActiveResourceMemoryRecovery>,
     ) -> Result<MemoryCountPreparation, Error> {
         if !signal.is_current()
             || request.input.len() > 1024 * 1024
@@ -117,6 +132,10 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        let recovery_binding = match recovery {
+            Some(active) => Some(active.binding_in(self, &mut tx, job_id).await?),
+            None => None,
+        };
         let job = snapshot::job_in(&mut tx, job_id).await?;
         validate_job_in(&mut tx, &job).await?;
         if request.max_output > job.options().output_limit {
@@ -191,7 +210,14 @@ impl Generation2Store {
             input: request.input.clone(),
             output: request.max_output,
         };
-        let draft = NativeResourceDraft::for_memory_count_in(self, &mut tx, signal, source).await?;
+        let draft = NativeResourceDraft::for_memory_count_with_recovery_in(
+            self,
+            &mut tx,
+            signal,
+            source,
+            recovery_binding,
+        )
+        .await?;
         tx.commit().await.map_err(storage)?;
         Ok(MemoryCountPreparation::Ready(Box::new(draft)))
     }
