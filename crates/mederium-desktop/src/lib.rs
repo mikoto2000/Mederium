@@ -56,6 +56,7 @@ pub mod profile;
 mod profile_environment;
 mod purpose_contract;
 pub mod reconciliation;
+pub mod resource_binding;
 pub mod resource_decision_contract;
 pub mod resource_ledger;
 pub mod resource_model;

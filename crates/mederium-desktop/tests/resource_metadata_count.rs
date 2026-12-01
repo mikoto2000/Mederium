@@ -183,6 +183,18 @@ async fn stale_source_or_clock_cannot_claim_and_invalid_count_never_becomes_zero
         .await
         .unwrap();
     let payload = FrozenResourcePayload::for_stamina("fixture-model", 512, "SOUL").unwrap();
+    let mismatched = FrozenResourcePayload::for_stamina("another-model", 512, "SOUL").unwrap();
+    assert!(ledger
+        .prepare_metadata_count(
+            COUNT,
+            GENERATION,
+            &mismatched,
+            &identity(&mismatched),
+            &clock,
+            1000
+        )
+        .await
+        .is_err());
     let reservation = ledger
         .prepare_metadata_count(
             COUNT,

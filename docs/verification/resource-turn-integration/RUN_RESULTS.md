@@ -63,3 +63,10 @@ resource payload未定義Red→decision-v4/utterance-v3を新engineの明示allo
 入力計数port未定義Red→非生成metadata HTTPのintent/一回claim/headers/completionを、生成execution・世界/元気会計と別表にした。生成IDごとに計数IDは一つで再送不可、完全payload hash/identity/総出力上限/Native session/120秒の単調期限/時計確認epochを固定する。有効な2xx headersと数値evidenceの後だけ計数を確定し、失敗はNULLで保持して0にしない。同一計数を別payload/別契約/期限切れ予約に転用できず、生成予約Rは保存された入力数と総出力上限に一致しなければ拒否する。
 
 追加の実際のRedとして、計数IDを次の生成IDへ再使用できることを確認し、両種別をまたぐID再使用も拒否した。計数/生成のUTC時刻は履歴用に記録するがprivate本文を保存しない。計数2/資源43/ターン7/世界27/契約2件・Native全targets Clippy成功。これらはNative内部の条件付き保存portであり、数値evidence単体でHTTP承認や生成permitにならない。実catalog/route/key/lifecycle/Memoryを再確認するfactory/gatewayの接続は引き続き未完了。実HTTP/LLM/有料APIなし、新依存なし。
+
+
+持続力draft factory未定義Red→保存された本人定義/Pending・モデル契約/接続・経路承認・資格情報metadata・活動方式revisionからNative identityを構築する。SOUL以外を評価payloadへ入れず、準備後の方式/モデル変更、経路未承認、別store、停止→再開で古くなったSignalPermitを拒否する。OSキーもHTTPも準備では読まない。既存経路承認が旧execution表を参照する実失敗を確認し、G2型で呼ぶ承認経路では新しい未完生成/計数claimを検査するようにした。旧表を新DBへ追加する回避はしない。C3切替用の旧呼出し資産はC4で削除する。
+
+計数再起動の追加Red（claimedだが終端なし）→G2排他openで未完のclaimed計数だけFailed/入力数NULLに確定し、元intent/claim/headersと未claim intentを保持する。生成execution/0usage/世界creditを作らず再送しない。別モデルのwire payloadでもidentityのモデル名義で計数準備できる追加Red→wire modelIdとの一致を要求した。Native source1/起動復旧3/G2保存3/計数2/payload2件、Native全targets Clippy成功。実通信gateway/normal turnのfactory接続・Memory wave・Driver切替は未完了。
+
+2026-12-01の追加指示: 未リリースのため旧DB互換・移行は不要。互換機能を追加せず、新仕様への置換と必要な安全性の試験へ集中する。旧DB自体の削除は行わない。

@@ -70,6 +70,9 @@ impl Generation2Store {
         }
         Ok(product)
     }
+    pub(crate) fn native_catalog(&self) -> &SqliteStore {
+        &self.catalog
+    }
     pub fn resources(&self) -> &ResourceLedger {
         &self.resources
     }

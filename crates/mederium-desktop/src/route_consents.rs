@@ -141,6 +141,12 @@ async fn replay_in(
     })
     .transpose()
 }
+// Explicit native composition during the C3 cutover; no runtime DB probing,
+// renderer generation switch, legacy fallback or data migration is performed.
+struct ApprovalTarget<'a> {
+    store: &'a SqliteStore,
+    generation2: bool,
+}
 impl RouteConsentService {
     pub fn new() -> Self {
         Self::default()
@@ -231,6 +237,51 @@ impl RouteConsentService {
         observed: &RouteSnapshot,
         now_ms: u64,
     ) -> Result<RouteConsentReceipt, Error> {
+        self.approve_target(
+            ApprovalTarget {
+                store,
+                generation2: false,
+            },
+            command,
+            review,
+            consent,
+            observed,
+            now_ms,
+        )
+        .await
+    }
+    pub async fn approve_generation2(
+        &self,
+        store: &crate::generation2::Generation2Store,
+        command: &str,
+        review: &str,
+        consent: PlaintextConsent,
+        observed: &RouteSnapshot,
+        now_ms: u64,
+    ) -> Result<RouteConsentReceipt, Error> {
+        self.approve_target(
+            ApprovalTarget {
+                store: store.native_catalog(),
+                generation2: true,
+            },
+            command,
+            review,
+            consent,
+            observed,
+            now_ms,
+        )
+        .await
+    }
+    async fn approve_target(
+        &self,
+        target: ApprovalTarget<'_>,
+        command: &str,
+        review: &str,
+        consent: PlaintextConsent,
+        observed: &RouteSnapshot,
+        now_ms: u64,
+    ) -> Result<RouteConsentReceipt, Error> {
+        let store = target.store;
         ConnectionId::parse(command)?;
         ConnectionId::parse(review)?;
         let mut tx = store
@@ -252,7 +303,11 @@ impl RouteConsentService {
             return Err(Error::GateClosed);
         }
         SqliteStore::ensure_budget_stopped_in(&mut tx).await?;
-        let unfinished:i64=sqlx::query_scalar("SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')").fetch_one(&mut *tx).await.map_err(storage)?;
+        let unfinished: i64 = if target.generation2 {
+            sqlx::query_scalar("SELECT (SELECT count(*) FROM resource_executions e WHERE NOT EXISTS(SELECT 1 FROM resource_communication_facts c WHERE c.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts u WHERE u.execution_id=e.id)) + (SELECT count(*) FROM resource_metadata_claims c WHERE NOT EXISTS(SELECT 1 FROM resource_metadata_completions f WHERE f.count_id=c.count_id))").fetch_one(&mut *tx).await.map_err(storage)?
+        } else {
+            sqlx::query_scalar("SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')").fetch_one(&mut *tx).await.map_err(storage)?
+        };
         if unfinished != 0 {
             return Err(Error::Conflict);
         }

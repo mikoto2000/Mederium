@@ -1,0 +1,398 @@
+//! Native-owned resource payload and source binding. No renderer constructor.
+//! Source validation is necessary but does not grant network dispatch authority.
+use crate::{
+    catalog::AgentDto,
+    dispatch_permit::{DispatchPermit, SignalPermit},
+    generation2::Generation2Store,
+    resource_ledger::{
+        CountedResourceInput, NativeRequestFacts, PreparedResourceRequest, RequestIdentity,
+        StaminaPreparation, TokenPurpose,
+    },
+    resource_model::LoadedTokenModel,
+    resource_payload::FrozenResourcePayload,
+    route_policy::{RouteApproval, RouteSnapshot},
+    storage::SqliteStore,
+};
+use mederium_domain::{configuration::AgentId, Error};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use sqlx::{Row, Sqlite, Transaction};
+fn storage(_: sqlx::Error) -> Error {
+    Error::Storage
+}
+fn digest(value: &impl serde::Serialize) -> Result<String, Error> {
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(value).map_err(|_| Error::Storage)?)
+    ))
+}
+struct Source {
+    agent: AgentDto,
+    resident_revision: i64,
+    model: LoadedTokenModel,
+    route: RouteSnapshot,
+    route_revision: i64,
+    credential_revision: Option<i64>,
+    fingerprint: String,
+}
+/// This is native-owned and non-cloneable. It carries no raw credentials, and
+/// none of its constructors accept renderer-supplied context or model facts.
+pub struct NativeResourceDraft {
+    owner: uuid::Uuid,
+    generation: String,
+    source: Source,
+    payload: FrozenResourcePayload,
+    identity: RequestIdentity,
+    signal: SignalPermit,
+}
+async fn stamina_source_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    generation: &str,
+) -> Result<Source, Error> {
+    AgentId::parse(agent)?;
+    let mode: (String, i64) =
+        sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    if mode.0 != "Native" {
+        return Err(Error::GateClosed);
+    }
+    SqliteStore::ensure_budget_stopped_in(tx).await?;
+    let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.soul_sha256,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+    let agent: AgentDto =
+        serde_json::from_str(&row.get::<String, _>("data")).map_err(|_| Error::Storage)?;
+    let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
+    let state: String = row.get("state");
+    if soul_hash != row.get::<String, _>("soul_sha256")
+        || !(state == "Pending"
+            || (state == "Evaluating"
+                && row.get::<Option<String>, _>("active_execution").as_deref() == Some(generation)))
+    {
+        return Err(Error::GateClosed);
+    }
+    let profile = agent
+        .model_profile_id
+        .as_deref()
+        .ok_or(Error::ModelContractMissing)?;
+    let model = crate::resource_model::load_in(tx, profile).await?;
+    // Existing counted-provider verification supports this precise protocol
+    // and canonical origin. Unknown compatible endpoints remain closed.
+    if !crate::native_gateway::COUNTED_PROVIDER_READY
+        || model.connection().url != "https://api.openai.com/v1"
+    {
+        return Err(Error::GateClosed);
+    }
+    let connection = model.connection();
+    let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision).await?;
+    let route_revision: i64 = sqlx::query_scalar(
+        "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
+    )
+    .bind(&connection.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let credential:Option<(i64,i64,Option<i64>,String)>=sqlx::query_as("SELECT config_revision,revision,generation,state FROM credential_states WHERE connection_id=?").bind(&connection.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let credential_revision = match connection.auth_mode.as_str() {
+        "none" => None,
+        "bearer" => match &credential {
+            Some((revision, credential_revision, Some(_), state))
+                if *revision == connection.revision && state == "Stored" =>
+            {
+                Some(*credential_revision)
+            }
+            _ => return Err(Error::CredentialUnavailable),
+        },
+        _ => return Err(Error::GateClosed),
+    };
+    let source: Value = json!({"agentId":agent.id,"worldId":agent.world_id,"agentRevision":agent.revision,"soulSha256":soul_hash,"profile":model.profile(),"contractRevision":model.contract().revision(),"modelName":model.model_name(),"connection":connection,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode});
+    let fingerprint = digest(&source)?;
+    Ok(Source {
+        agent,
+        resident_revision: row.get("revision"),
+        model,
+        route,
+        route_revision,
+        credential_revision,
+        fingerprint,
+    })
+}
+impl NativeResourceDraft {
+    pub fn generation_id(&self) -> &str {
+        &self.generation
+    }
+    pub fn identity(&self) -> &RequestIdentity {
+        &self.identity
+    }
+    pub fn payload(&self) -> &FrozenResourcePayload {
+        &self.payload
+    }
+    pub fn route(&self) -> &RouteSnapshot {
+        &self.source.route
+    }
+    pub async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
+        if self.owner != store.resources().owner_instance() || !self.signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        let current = stamina_source_in(&mut tx, &self.source.agent.id, &self.generation).await?;
+        if current.fingerprint != self.source.fingerprint || !self.signal.is_current() {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        tx.commit().await.map_err(storage)
+    }
+    pub async fn revalidate_route(
+        &self,
+        store: &Generation2Store,
+        observed: &RouteSnapshot,
+    ) -> Result<RouteApproval, Error> {
+        self.validate_source(store).await?;
+        store
+            .native_catalog()
+            .connection_route_approval(
+                &self.identity.facts().connection_id,
+                self.identity.facts().connection_revision,
+                self.identity.facts().route_revision,
+                observed,
+            )
+            .await
+    }
+    pub fn stamina_preparation(
+        &self,
+        counted: CountedResourceInput,
+        world_revision: i64,
+    ) -> Result<StaminaPreparation, Error> {
+        if counted.generation_id() != self.generation {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let bound = counted.reservation(&self.payload, self.source.model.contract())?;
+        let request = PreparedResourceRequest::from_native_snapshot(
+            &self.generation,
+            Some(&self.source.agent.id),
+            None,
+            TokenPurpose::Stamina,
+            bound,
+            self.identity.clone(),
+        )?;
+        StaminaPreparation::from_native_snapshot(
+            &self.source.agent.world_id,
+            world_revision,
+            self.source.resident_revision,
+            &self.source.agent.markdown,
+            request,
+        )
+    }
+}
+impl Generation2Store {
+    /// Invoked only by the exclusive native registration/evaluation operation.
+    /// General save/startup never calls this factory or performs HTTP.
+    pub async fn prepare_stamina_draft(
+        &self,
+        agent: &str,
+        signal: SignalPermit,
+    ) -> Result<NativeResourceDraft, Error> {
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let generation = uuid::Uuid::new_v4().to_string();
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let source = stamina_source_in(&mut tx, agent, &generation).await?;
+        let payload = FrozenResourcePayload::for_stamina(
+            &source.model.profile().model_id,
+            source.model.profile().max_output,
+            &source.agent.markdown,
+        )?;
+        let connection = source.model.connection();
+        let profile = source.model.profile();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.id.clone(),
+            model_id: profile.model_id.clone(),
+            model_name: source.model.model_name().into(),
+            connection_revision: connection.revision,
+            profile_revision: profile.revision,
+            contract_revision: source.model.contract().revision(),
+            route_revision: source.route_revision,
+            credential_revision: source.credential_revision,
+            agent_revision: Some(source.agent.revision),
+            memory_revision: None,
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: source.fingerprint.clone(),
+        })?;
+        tx.commit().await.map_err(storage)?;
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        Ok(NativeResourceDraft {
+            owner: self.resources().owner_instance(),
+            generation,
+            source,
+            payload,
+            identity,
+            signal,
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use crate::{
+        catalog::{AgentDto, ConnectionDto, ProfileDto, WorldDto},
+        dispatch_permit::PermitSignal,
+        generation2::Generation2Store,
+        resource_model::TokenModelSetting,
+        route_consents::RouteConsentService,
+        route_policy::{PlaintextConsent, RouteSnapshot},
+    };
+    use std::sync::Arc;
+    const WORLD: &str = "11111111-1111-4111-8111-111111111111";
+    const AGENT: &str = "33333333-3333-4333-8333-333333333333";
+    const CONNECTION: &str = "55555555-5555-4555-8555-555555555555";
+    const PROFILE: &str = "66666666-6666-4666-8666-666666666666";
+    async fn fixture() -> (Generation2Store, Arc<PermitSignal>) {
+        let store = Generation2Store::memory().await.unwrap();
+        store
+            .save_world(WorldDto {
+                id: WORLD.into(),
+                name: "world".into(),
+                markdown: "WORLD must not enter stamina".into(),
+                revision: 0,
+                interval_seconds: 180,
+                memory_turns: 100,
+                compression_percent: 20,
+            })
+            .await
+            .unwrap();
+        store
+            .save_connection(ConnectionDto {
+                id: CONNECTION.into(),
+                name: "bound connection".into(),
+                url: "https://api.openai.com/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .save_profile(ProfileDto {
+                id: PROFILE.into(),
+                connection_id: CONNECTION.into(),
+                model_id: "fixture-2026-01-01".into(),
+                context_limit: 4096,
+                max_output: 512,
+                billing_class: "Unknown".into(),
+                verification: "Manual".into(),
+                source: "offline fixture".into(),
+                confirmed_at: "".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                TokenModelSetting {
+                    profile_id: PROFILE.into(),
+                    profile_revision: 1,
+                    connection_revision: 1,
+                    revision: 0,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .save_agent(AgentDto {
+                id: AGENT.into(),
+                world_id: WORLD.into(),
+                name: "resident".into(),
+                markdown: "own SOUL".into(),
+                revision: 0,
+                model_profile_id: Some(PROFILE.into()),
+                icon_data_url: None,
+            })
+            .await
+            .unwrap();
+        let signal = Arc::new(PermitSignal::new());
+        signal.activate();
+        (store, signal)
+    }
+    #[tokio::test]
+    async fn stamina_draft_reads_native_sources_and_rejects_mode_route_or_lifecycle_changes() {
+        let (store, signal) = fixture().await;
+        assert!(store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .is_err());
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .is_err());
+        let route = RouteSnapshot::new(
+            "https://api.openai.com/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let draft = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(draft.identity().facts().connection_name, "bound connection");
+        assert_eq!(draft.identity().facts().model_name, "Frozen model");
+        assert_eq!(draft.identity().facts().agent_revision, Some(1));
+        assert_eq!(draft.identity().facts().memory_revision, None);
+        let body = String::from_utf8_lossy(draft.payload().generation_body());
+        assert!(body.contains("own SOUL"));
+        assert!(!body.contains("WORLD must not enter stamina"));
+        draft.validate_source(&store).await.unwrap();
+        signal.close();
+        signal.activate();
+        assert!(draft.validate_source(&store).await.is_err());
+        let fresh = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE inference_mode SET revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(fresh.validate_source(&store).await.is_err());
+        let before_edit = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+        profile.max_output = 1024;
+        store.save_profile(profile).await.unwrap();
+        assert!(before_edit.validate_source(&store).await.is_err());
+        store.close().await;
+    }
+}

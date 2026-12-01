@@ -21,7 +21,10 @@ fn identity() -> RequestIdentity {
     identity_for("stamina-v1", None)
 }
 fn identity_for(version: &str, memory_revision: Option<i64>) -> RequestIdentity {
-    RequestIdentity::from_native_facts(NativeRequestFacts {
+    RequestIdentity::from_native_facts(facts_for(version, memory_revision)).unwrap()
+}
+fn facts_for(version: &str, memory_revision: Option<i64>) -> NativeRequestFacts {
+    NativeRequestFacts {
         connection_id: "55555555-5555-4555-8555-555555555555".into(),
         connection_name: "offline fixture".into(),
         profile_id: "66666666-6666-4666-8666-666666666666".into(),
@@ -37,8 +40,7 @@ fn identity_for(version: &str, memory_revision: Option<i64>) -> RequestIdentity 
         prompt_version: version.into(),
         payload_sha256: "a".repeat(64),
         safety_sha256: "b".repeat(64),
-    })
-    .unwrap()
+    }
 }
 fn request() -> PreparedResourceRequest {
     PreparedResourceRequest::from_native_snapshot(
@@ -471,4 +473,96 @@ async fn restart_recovers_stamina_facts_without_resending_or_converting_unknown_
         again.close().await;
         cleanup(&dir);
     }
+}
+
+#[tokio::test]
+async fn restart_closes_only_incomplete_claimed_metadata_without_zero_usage_or_resend() {
+    let dir = std::env::temp_dir().join(format!(
+        "mederium-g2-count-restart-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let (product, clock) = fixture(&dir).await;
+    let payload = mederium_desktop::resource_payload::FrozenResourcePayload::for_stamina(
+        "offline-fixture",
+        40,
+        "soul",
+    )
+    .unwrap();
+    let mut facts = facts_for("stamina-v1", None);
+    facts.payload_sha256 = payload.payload_sha256();
+    facts.model_id = "offline-fixture".into();
+    let identity = RequestIdentity::from_native_facts(facts).unwrap();
+    let count = "77777777-7777-4777-8777-777777777772";
+    let reserved = product
+        .resources()
+        .prepare_metadata_count(count, EXEC, &payload, &identity, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = product
+        .resources()
+        .claim_metadata_count(&reserved, &identity, &clock, 1000)
+        .await
+        .unwrap();
+    product
+        .resources()
+        .record_metadata_headers(&claim, 200)
+        .await
+        .unwrap();
+    product
+        .resources()
+        .prepare_metadata_count(
+            "77777777-7777-4777-8777-777777777773",
+            "77777777-7777-4777-8777-777777777774",
+            &payload,
+            &identity,
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    product.close().await;
+    for _ in 0..2 {
+        let product = Generation2Store::open(&dir).await.unwrap();
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(dir.join("generation-2/mederium.db"))
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        let completion: Option<(String, Option<i64>)> = sqlx::query_as(
+            "SELECT status,input_tokens FROM resource_metadata_completions WHERE count_id=?",
+        )
+        .bind(count)
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+        assert_eq!(completion, Some(("Failed".into(), None)));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_completions")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(product
+            .resources()
+            .record_metadata_headers(&claim, 200)
+            .await
+            .is_err());
+        let world = product.resources().world(WORLD).await.unwrap().unwrap();
+        assert_eq!((world.consumed, world.held), (0, 0));
+        pool.close().await;
+        product.close().await;
+    }
+    cleanup(&dir);
 }

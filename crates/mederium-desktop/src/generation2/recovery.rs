@@ -22,6 +22,10 @@ impl Generation2Store {
         if changed != 1 {
             return Err(Error::InvariantViolation);
         }
+        // Previous metadata attempts are never resent. A claimed count with
+        // no final body remains a failed, quantity-unknown HTTP attempt; retain
+        // its original intent/claim/headers and leave unclaimed intents alone.
+        sqlx::query("INSERT INTO resource_metadata_completions(count_id,status,input_tokens) SELECT c.count_id,'Failed',NULL FROM resource_metadata_claims c WHERE NOT EXISTS(SELECT 1 FROM resource_metadata_completions f WHERE f.count_id=c.count_id)").execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         let executions=sqlx::query("SELECT e.id,EXISTS(SELECT 1 FROM stamina_attempts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM stamina_completions c WHERE c.execution_id=a.execution_id)) AS stamina_pending FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE (NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) AND (u.execution_id IS NULL OR u.total IS NULL OR EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))) OR EXISTS(SELECT 1 FROM stamina_attempts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM stamina_completions c WHERE c.execution_id=a.execution_id)) ORDER BY e.created_ms,e.id").fetch_all(&self.resources.pool).await.map_err(storage)?;
         for row in executions {

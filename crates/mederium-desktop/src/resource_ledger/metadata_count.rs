@@ -139,6 +139,7 @@ impl ResourceLedger {
         uuid(generation)?;
         session.check_owner(self)?;
         if count == generation
+            || identity.facts().model_id != payload.model_id()
             || identity.facts().payload_sha256 != payload.payload_sha256()
             || identity.facts().prompt_version != payload.version()
         {
