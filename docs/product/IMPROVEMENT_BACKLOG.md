@@ -95,7 +95,7 @@
 | IMP-041 | 処理時間プロファイルログ | FEATURE/PERFORMANCE | 2026-12-01ユーザー依頼 | P1 | 採用 | 完了 | 4.5A（優先着手） | R15（関連） | AC70〜72 |
 | IMP-042 | モデル確認の自動時刻・期限撤去・項目別再確認と修正案内 | SPEC/UX | 2026-12-01ユーザー実装修正依頼 | P1 | 採用 | 検証中 | P4後改善 | R28/R08/R16/R17/R22 | AC64〜66 |
 | IMP-043 | 元気の自律回復と世界単位トークン予算への再設計 | SPEC/FEATURE/UX | 2026-12-01ユーザー合意 | P1 | 採用 | 未着手 | 4.5（案） | 未採番 | 未採番 |
-| IMP-044 | WORLD.md・SOUL.mdの登録確定後の不変化 | SPEC | 2026-12-01ユーザー合意 | P1 | 採用 | 実装中 | Phase B | R01 | AC73〜76 |
+| IMP-044 | WORLD.md・SOUL.mdの登録確定後の不変化 | SPEC | 2026-12-01ユーザー合意 | P1 | 採用 | 完了 | Phase B | R01 | AC73〜76 |
 | IMP-045 | 発話本文への話者名の混入防止 | QUALITY/UX | 2026-12-01ユーザー不具合報告 | P1 | 採用 | 検証中 | P4後改善 | R03/R10/R11 | AC67 |
 | IMP-046 | 接続確認成功後の活動方式の誤判定修正 | QUALITY/UX | 2026-12-01ユーザー不具合報告 | P1 | 採用 | 検証中 | P4後改善 | R08/R17/R22 | AC68 |
 | IMP-047 | 連続する正常沈黙の観察表示集約 | UX | 2026-12-01ユーザー実装依頼 | P1 | 採用 | 検証中 | P4後改善 | R11/R16 | AC69 |
@@ -2243,14 +2243,14 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 - 登録日: 2026-12-01
 - 優先度: P1
 - 採否: 採用
-- 対応状況: 実装中
+- 対応状況: 完了
 - 対応フェーズ: Phase B
 - 関連要求: R01
 - 関連受け入れ条件: AC73〜76
 - 関連する改善項目: [IMP-043](#imp-043)、[IMP-032](#imp-032)
 - 関連ADR: ADR0019
 - 関連Issue: なし
-- 関連PR: 作業中、作成後に記録
+- 関連PR: [#34](https://github.com/mikoto2000/Mederium/pull/34)（実装・通常マージ済み）
 
 ### 背景・問題
 
@@ -2266,21 +2266,23 @@ WORLD.mdは世界の登録確定後、SOUL.mdは住人の登録確定後に不�
 
 ### 現在の実装状況
 
-Phase B専用worktreeでdomain/queue/共通保存/SQLiteの本文差替え拒否、登録後閲覧専用UI、サンプル登録前確認・修正を実装。main統合前であり完了ではない。PLACE/管理情報編集、履歴/MemoryHead/現在行動の保持を回帰する。
+main c9c88fcでdomain/queue/共通保存/SQLiteの本文差替え拒否、登録後閲覧専用UI、サンプル登録前確認・修正を統合。PLACE/管理情報編集、履歴/個別経験/MemoryHead/現在行動の保持、file再起動を検証。Windows Alphaの採用範囲で完了。
 
 ### 実装・検証の根拠
 
-[契約](../design/IMMUTABLE_DEFINITIONS.md)、[実行記録](../verification/immutable-definitions/RUN_RESULTS.md)、R01/AC73〜76/ADR0019。初期commit b50412aの登録後編集部分を今回置換。短いRed/Greenと実IPC/UI/native試験を実施、最終CI/mainは別途記録する。
+[契約](../design/IMMUTABLE_DEFINITIONS.md)、[実行記録](../verification/immutable-definitions/RUN_RESULTS.md)、R01/AC73〜76/ADR0019。初期commit b50412aの登録後編集部分を今回置換。短いRed/Greenと実IPC/UI/native試験に加え、同head3b89ddfで全48工程成功、main c9c88fcでRust全回帰/UI80件/境界/文書に成功。CI manifestと未検証を実行記録へ記載。
 
 ### 残作業・未検証事項
 
-最終48工程local CI、PR通常マージ、main回帰、worktree後片付け。ファイル取込/ZIPランタイム、別OS/実GUI、SOUL評価実装・品質は未実施。評価実装はC2の別範囲。
+今回範囲の残ACなし。ファイル取込/ZIPランタイム、別OS/実GUI、SOUL評価実装・品質は未実施であり今回完了に含めない。評価実装はC2の別範囲。追補記録統合と後片付けの実結果は追補PR/root作業記録で確認。
 
 ### 更新履歴
 
 2026-12-01: ユーザーの明示採用により登録。採用/未着手。IMP-043の持続力評価と連携し、独立した仕様変更として追跡。
 
 2026-12-01 Phase B着手: Aのmain15644fbから専用worktree。採否は採用を維持、対応を実装中へ。新しい定義本文は登録前に確認・修正可能、登録後は固定。
+
+2026-12-01 Phase B受入: PR34を通常マージ、main c9c88fcの回帰と同一treeを確認。採否は採用を維持し、対応を完了へ。R01/AC73〜76/ADR0019。固定SOULの提供と、後続C2の評価実装・実品質を区別する。
 
 <a id="imp-045"></a>
 
