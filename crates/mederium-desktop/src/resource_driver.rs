@@ -1,0 +1,788 @@
+//! One resource scheduler and one exclusive operation lease. Runtime locks
+//! protect short state/storage work; no lock or transaction spans HTTP.
+use crate::{
+    dispatch_permit::{DispatchPermit, PermitSignal, SignalPermit},
+    generation2::Generation2Store,
+    resource_ledger::ResourceClockSession,
+    resource_turn_runner::ResourceTurnOutcome,
+};
+use mederium_domain::{
+    budget::{ClockReading, ClockStatus},
+    resources::world::{Policy, RunState, WorldRun},
+    Error,
+};
+use mederium_engine::{Clock, RandomSource};
+use std::{
+    future::Future,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex as SyncMutex,
+    },
+};
+use tokio::sync::{watch, Mutex};
+mod native;
+
+#[derive(Clone, Copy)]
+pub enum ResourceControl {
+    Start,
+    Pause,
+    Stop,
+}
+pub struct ResourceDriverStatus {
+    pub lifecycle: &'static str,
+    pub run_intent: bool,
+    pub busy: bool,
+    pub last_error: Option<Error>,
+}
+pub struct ResourceNetworkSession {
+    permit: SignalPermit,
+    #[cfg(windows)]
+    _watch: Option<crate::network_watch::NetworkWatch>,
+}
+impl ResourceNetworkSession {
+    fn native() -> Result<Self, Error> {
+        #[cfg(windows)]
+        {
+            let watch =
+                crate::network_watch::NetworkWatch::start().map_err(|_| Error::GateClosed)?;
+            Ok(Self {
+                permit: watch.permit(),
+                _watch: Some(watch),
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            Err(Error::GateClosed)
+        }
+    }
+    #[cfg(test)]
+    fn fixture(permit: SignalPermit) -> Self {
+        Self {
+            permit,
+            #[cfg(windows)]
+            _watch: None,
+        }
+    }
+}
+#[derive(Clone)]
+pub(crate) struct ResourceFlight {
+    signal: SignalPermit,
+    network: SignalPermit,
+}
+impl DispatchPermit for ResourceFlight {
+    fn is_current(&self) -> bool {
+        self.signal.is_current() && self.network.is_current()
+    }
+    fn register_waker(&self, waker: &std::task::Waker) {
+        self.signal.register_waker(waker);
+        self.network.register_waker(waker);
+    }
+    fn clear_waker(&self) {
+        self.signal.clear_waker();
+        self.network.clear_waker();
+    }
+}
+pub(crate) trait ResourceCycleBackend: Sync {
+    fn execute(
+        &self,
+        clock: &mut ResourceClockSession,
+        random: &mut (dyn RandomSource + Send),
+        admission: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> impl Future<Output = Result<ResourceTurnOutcome, Error>> + Send;
+}
+struct DriverState<D> {
+    run: WorldRun,
+    clock: Option<ResourceClockSession>,
+    random: Option<D>,
+    session: Option<ResourceNetworkSession>,
+    observed_epoch: u64,
+    last_error: Option<Error>,
+    dormant_budget: Option<String>,
+    was_guarded: bool,
+}
+pub struct ResourceDriver<C, D> {
+    store: Arc<Generation2Store>,
+    time: C,
+    state: Mutex<DriverState<D>>,
+    busy: AtomicBool,
+    admission: Arc<PermitSignal>,
+    flight: Arc<PermitSignal>,
+    epoch: AtomicU64,
+    suspended: AtomicBool,
+    closing: AtomicBool,
+    cancellation: SyncMutex<Option<watch::Sender<bool>>>,
+}
+struct Lease<'a>(&'a AtomicBool);
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+fn storage(_: sqlx::Error) -> Error {
+    Error::Storage
+}
+impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub async fn new(store: Arc<Generation2Store>, time: C, random: D) -> Result<Arc<Self>, Error> {
+        let interval = store
+            .catalog()
+            .await?
+            .world
+            .map(|w| u64::from(w.interval_seconds) * 1000)
+            .unwrap_or(180_000);
+        let clock = store.resources().clock_session().await?;
+        let driver = Arc::new(Self {
+            store,
+            time,
+            state: Mutex::new(DriverState {
+                run: WorldRun::recovered_scheduler(interval)?,
+                clock: Some(clock),
+                random: Some(random),
+                session: None,
+                observed_epoch: 0,
+                last_error: None,
+                dormant_budget: None,
+                was_guarded: false,
+            }),
+            busy: AtomicBool::new(false),
+            admission: Arc::new(PermitSignal::new()),
+            flight: Arc::new(PermitSignal::new()),
+            epoch: AtomicU64::new(0),
+            suspended: AtomicBool::new(false),
+            closing: AtomicBool::new(false),
+            cancellation: SyncMutex::new(None),
+        });
+        let state = driver.state.lock().await;
+        driver.persist(&state).await?;
+        drop(state);
+        Ok(driver)
+    }
+    pub fn store(&self) -> &Arc<Generation2Store> {
+        &self.store
+    }
+    fn reading(&self) -> Result<ClockReading, Error> {
+        Ok(ClockReading {
+            utc_ms: self
+                .time
+                .accounting_utc_seconds()?
+                .checked_mul(1000)
+                .ok_or(Error::Overflow)?,
+            monotonic_ms: self.time.monotonic_millis(),
+        })
+    }
+    fn lease(&self) -> Result<Lease<'_>, Error> {
+        self.busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Error::Conflict)?;
+        Ok(Lease(&self.busy))
+    }
+    fn cancel(&self) {
+        self.admission.close();
+        self.flight.close();
+        if let Some(sender) = self
+            .cancellation
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+        {
+            sender.send_replace(true);
+        }
+    }
+    /// Called synchronously by native notifications. Resume invalidates again;
+    /// it never activates old admission/flight tokens or creates run intent.
+    pub fn notify_power(&self, suspended: bool) {
+        self.suspended.store(suspended, Ordering::Release);
+        let _ = self
+            .epoch
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |e| {
+                Some(e.saturating_add(1))
+            });
+        self.cancel();
+    }
+    pub fn notify_close(&self) {
+        self.closing.store(true, Ordering::Release);
+        self.notify_power(true);
+    }
+    fn observe_epoch(&self, state: &mut DriverState<D>) {
+        let epoch = self.epoch.load(Ordering::Acquire);
+        if epoch != state.observed_epoch
+            || self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+        {
+            state.run.sleep();
+            state.observed_epoch = epoch;
+        }
+    }
+    async fn persist(&self, state: &DriverState<D>) -> Result<(), Error> {
+        sqlx::query("UPDATE checkpoint SET lifecycle=?,run_intent=? WHERE singleton=1")
+            .bind(state.run.state().value())
+            .bind(i64::from(state.run.run_intent()))
+            .execute(&self.store.resources().pool)
+            .await
+            .map_err(storage)?;
+        Ok(())
+    }
+    async fn readiness(&self) -> Result<(usize, bool, String), Error> {
+        let prep = self
+            .store
+            .prepare_turn(&uuid::Uuid::new_v4().to_string())
+            .await?;
+        let world = self.store.catalog().await?.world.ok_or(Error::GateClosed)?;
+        let mut tx = self.store.resources().pool.begin().await.map_err(storage)?;
+        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world.id).await?;
+        tx.commit().await.map_err(storage)?;
+        let balance = self
+            .store
+            .resources()
+            .world(&world.id)
+            .await?
+            .ok_or(Error::GateClosed)?;
+        let available = match balance.configuration.policy {
+            Policy::Uncapped => true,
+            Policy::Capped { capacity, .. } => {
+                i128::from(capacity) - i128::from(balance.consumed) - i128::from(balance.held) > 0
+            }
+            Policy::Unconfirmed => return Err(Error::GateClosed),
+        };
+        Ok((
+            prep.contexts().len(),
+            available,
+            format!(
+                "{}:{}:{}:{}",
+                balance.revision, balance.period_id, balance.consumed, balance.held
+            ),
+        ))
+    }
+    pub async fn status(&self) -> ResourceDriverStatus {
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        ResourceDriverStatus {
+            lifecycle: state.run.state().value(),
+            run_intent: state.run.run_intent(),
+            busy: self.busy.load(Ordering::Acquire),
+            last_error: state.last_error,
+        }
+    }
+    pub async fn control(
+        &self,
+        command: ResourceControl,
+        inference_enabled: bool,
+    ) -> Result<(), Error> {
+        match command {
+            ResourceControl::Start => {
+                if !inference_enabled {
+                    return Err(Error::GateClosed);
+                }
+                self.start_with_session(ResourceNetworkSession::native()?, inference_enabled)
+                    .await
+            }
+            ResourceControl::Pause | ResourceControl::Stop => {
+                self.admission.close();
+                if matches!(command, ResourceControl::Stop) {
+                    self.cancel();
+                }
+                let mut state = self.state.lock().await;
+                self.observe_epoch(&mut state);
+                if matches!(command, ResourceControl::Stop) {
+                    state.run.stop();
+                } else {
+                    state.run.pause();
+                }
+                if !state.run.active() {
+                    state.session = None;
+                }
+                self.persist(&state).await
+            }
+        }
+    }
+    async fn start_with_session(
+        &self,
+        session: ResourceNetworkSession,
+        inference_enabled: bool,
+    ) -> Result<(), Error> {
+        let _lease = self.lease()?;
+        if !inference_enabled
+            || !session.permit.is_current()
+            || self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+            || self.epoch.load(Ordering::Acquire) == u64::MAX
+        {
+            return Err(Error::GateClosed);
+        }
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        let now = self.reading()?;
+        let clock = state.clock.as_mut().ok_or(Error::Conflict)?;
+        if self.store.resources().observe_clock(clock, now).await? != ClockStatus::Trusted {
+            return Err(Error::AccountingReviewRequired);
+        }
+        let (_, ready, _) = self.readiness().await?;
+        state.run.start_at(now.monotonic_ms, true, false)?;
+        if !ready {
+            state.run.dormant();
+        }
+        state.last_error = None;
+        state.dormant_budget = None;
+        state.session = Some(session);
+        self.admission.activate();
+        self.flight.activate();
+        self.persist(&state).await
+    }
+    async fn care_boundary(&self) -> Result<(), Error> {
+        if let Some(world) = self.store.catalog().await?.world {
+            for command in self
+                .store
+                .resources()
+                .pending_care_commands(&world.id)
+                .await?
+            {
+                self.store
+                    .resources()
+                    .apply_care_at_boundary(&command)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+    pub async fn care(
+        &self,
+        command: &str,
+        world: &str,
+    ) -> Result<crate::resource_ledger::CareAcceptance, Error> {
+        let accepted = self.store.resources().accept_care(command, world).await?;
+        if let Ok(_lease) = self.lease() {
+            self.care_boundary().await?;
+        }
+        Ok(accepted)
+    }
+    pub async fn tick_native(&self) -> Result<Option<ResourceTurnOutcome>, Error> {
+        self.tick(&native::NativeCycle {
+            store: &self.store,
+            time: &self.time,
+        })
+        .await
+    }
+    pub(crate) async fn tick<B: ResourceCycleBackend>(
+        &self,
+        backend: &B,
+    ) -> Result<Option<ResourceTurnOutcome>, Error> {
+        let _lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        let now = self.reading()?;
+        let clock = state.clock.as_mut().ok_or(Error::Conflict)?;
+        if self.store.resources().observe_clock(clock, now).await? != ClockStatus::Trusted {
+            state.run.sleep();
+            state.last_error = Some(Error::AccountingReviewRequired);
+            self.cancel();
+            self.persist(&state).await?;
+            return Ok(None);
+        }
+        // Clock/period observation continues while waiting, without generation.
+        if matches!(state.run.state(), RunState::Running | RunState::Dormant) {
+            match self.readiness().await {
+                Ok((members, ready, budget)) => {
+                    let changed = state.run.state() != RunState::Dormant
+                        || state.was_guarded
+                        || state.dormant_budget.as_ref() != Some(&budget);
+                    state
+                        .run
+                        .reconsider(now.monotonic_ms, members, ready && changed, false)?;
+                    state.was_guarded = false;
+                }
+                Err(error) => {
+                    state.run.reconsider(now.monotonic_ms, 1, false, true)?;
+                    state.last_error = Some(error);
+                    state.was_guarded = true;
+                    self.persist(&state).await?;
+                    return Ok(None);
+                }
+            }
+        }
+        if !state.run.begin(now.monotonic_ms)? {
+            self.persist(&state).await?;
+            drop(state);
+            self.care_boundary().await?;
+            return Ok(None);
+        }
+        let session = state.session.as_ref().ok_or(Error::GateClosed)?;
+        let flight = ResourceFlight {
+            signal: self.flight.permit(),
+            network: session.permit.clone(),
+        };
+        if !flight.is_current() {
+            state.run.sleep();
+            state.run.finish(now.monotonic_ms)?;
+            self.persist(&state).await?;
+            return Ok(None);
+        }
+        self.persist(&state).await?;
+        if state.clock.is_none() || state.random.is_none() {
+            state.run.fail();
+            self.cancel();
+            self.persist(&state).await?;
+            return Err(Error::InvariantViolation);
+        }
+        let mut clock = state.clock.take().ok_or(Error::InvariantViolation)?;
+        let mut random = state.random.take().ok_or(Error::InvariantViolation)?;
+        let (cancel, receive) = watch::channel(false);
+        *self.cancellation.lock().unwrap_or_else(|p| p.into_inner()) = Some(cancel);
+        drop(state);
+        // No driver mutex, SQLite transaction or key lease spans this await.
+        let result = backend
+            .execute(
+                &mut clock,
+                &mut random,
+                self.admission.permit(),
+                flight.clone(),
+                receive,
+            )
+            .await;
+        let boundary = self.care_boundary().await;
+        let mut state = self.state.lock().await;
+        state.clock = Some(clock);
+        state.random = Some(random);
+        self.cancellation
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        self.observe_epoch(&mut state);
+        if !flight.is_current()
+            && !matches!(state.run.state(), RunState::Stopping | RunState::Stopped)
+        {
+            state.run.sleep();
+        }
+        match &result {
+            Ok(ResourceTurnOutcome::Dormant) => {
+                state.run.dormant();
+                state.dormant_budget = self.readiness().await.ok().map(|(_, _, stamp)| stamp);
+            }
+            Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity { .. }) => {
+                state.run.pause();
+                state.last_error = Some(Error::InvalidInput);
+            }
+            Ok(ResourceTurnOutcome::Completed { receipt, failure })
+                if failure.is_some()
+                    || matches!(receipt.outcome.as_str(), "failed" | "interrupted") =>
+            {
+                state.run.pause();
+                state.last_error = Some(Error::GateClosed);
+            }
+            Err(error) => {
+                state.run.pause();
+                state.last_error = Some(*error);
+            }
+            _ => {}
+        }
+        if boundary.is_err() {
+            state.run.fail();
+            state.last_error = boundary.err();
+        }
+        let finished = self
+            .reading()
+            .and_then(|r| state.run.finish(r.monotonic_ms));
+        if let Err(error) = finished {
+            state.run.fail();
+            state.last_error = Some(error);
+        }
+        if !matches!(state.run.state(), RunState::Running | RunState::Dormant) {
+            self.admission.close();
+            self.flight.close();
+            state.session = None;
+        }
+        self.persist(&state).await?;
+        result.map(Some)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    struct Time(AtomicU64);
+    impl mederium_engine::Clock for Time {
+        fn monotonic_millis(&self) -> u64 {
+            self.0.load(Ordering::Acquire)
+        }
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            Ok(1 + i64::try_from(self.0.load(Ordering::Acquire) / 1000).unwrap())
+        }
+    }
+    struct Random;
+    impl mederium_engine::RandomSource for Random {
+        fn next_u64(&mut self) -> Result<u64, Error> {
+            panic!("controller makes no extra draws")
+        }
+    }
+    struct Blocking {
+        entered: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+        pause_is_graceful: bool,
+    }
+    impl ResourceCycleBackend for Blocking {
+        async fn execute(
+            &self,
+            _: &mut ResourceClockSession,
+            _: &mut (dyn mederium_engine::RandomSource + Send),
+            admission: SignalPermit,
+            flight: ResourceFlight,
+            cancel: watch::Receiver<bool>,
+        ) -> Result<ResourceTurnOutcome, Error> {
+            self.entered.notify_one();
+            self.release.notified().await;
+            assert!(!admission.is_current());
+            assert_eq!(flight.is_current(), self.pause_is_graceful);
+            assert_eq!(*cancel.borrow(), !self.pause_is_graceful);
+            Ok(ResourceTurnOutcome::Completed {
+                receipt: crate::generation2::TurnReceipt {
+                    turn_id: "fixture-only".into(),
+                    number: 1,
+                    outcome: "interrupted".into(),
+                },
+                failure: None,
+            })
+        }
+    }
+    async fn fixture() -> Arc<ResourceDriver<Time, Random>> {
+        let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+        ResourceDriver::new(Arc::new(store), Time(AtomicU64::new(0)), Random)
+            .await
+            .unwrap()
+    }
+    #[tokio::test]
+    async fn pause_closes_admission_but_stop_cancels_flight_and_neither_releases_the_busy_lease() {
+        for pause in [true, false] {
+            let driver = fixture().await;
+            assert_eq!(driver.status().await.lifecycle, "Paused");
+            let network = Arc::new(PermitSignal::new());
+            network.activate();
+            driver
+                .start_with_session(ResourceNetworkSession::fixture(network.permit()), true)
+                .await
+                .unwrap();
+            let backend = Arc::new(Blocking {
+                entered: tokio::sync::Notify::new(),
+                release: tokio::sync::Notify::new(),
+                pause_is_graceful: pause,
+            });
+            let task = {
+                let driver = driver.clone();
+                let backend = backend.clone();
+                tokio::spawn(async move { driver.tick(&*backend).await })
+            };
+            backend.entered.notified().await;
+            driver
+                .control(
+                    if pause {
+                        ResourceControl::Pause
+                    } else {
+                        ResourceControl::Stop
+                    },
+                    true,
+                )
+                .await
+                .unwrap();
+            assert!(matches!(
+                driver
+                    .start_with_session(ResourceNetworkSession::fixture(network.permit()), true)
+                    .await,
+                Err(Error::Conflict)
+            ));
+            assert!(driver.status().await.busy);
+            backend.release.notify_one();
+            task.await.unwrap().unwrap();
+            let state = driver.status().await;
+            assert!(!state.busy && !state.run_intent);
+            assert_eq!(state.lifecycle, if pause { "Paused" } else { "Stopped" });
+        }
+    }
+    #[tokio::test]
+    async fn power_resume_never_revives_old_work_or_run_intent() {
+        let driver = fixture().await;
+        let network = Arc::new(PermitSignal::new());
+        network.activate();
+        driver
+            .start_with_session(ResourceNetworkSession::fixture(network.permit()), true)
+            .await
+            .unwrap();
+        let backend = Arc::new(Blocking {
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+            pause_is_graceful: false,
+        });
+        let task = {
+            let driver = driver.clone();
+            let backend = backend.clone();
+            tokio::spawn(async move { driver.tick(&*backend).await })
+        };
+        backend.entered.notified().await;
+        driver.notify_power(true);
+        driver.notify_power(false);
+        backend.release.notify_one();
+        task.await.unwrap().unwrap();
+        let state = driver.status().await;
+        assert_eq!(state.lifecycle, "Paused");
+        assert!(!state.busy && !state.run_intent);
+        assert_eq!(driver.store.lifecycle().await.unwrap(), "Paused");
+    }
+    #[tokio::test]
+    async fn care_is_accepted_during_work_but_applied_once_after_the_cancelled_work_joins() {
+        let driver = fixture().await;
+        let agent = driver.store.catalog().await.unwrap().agents.remove(0);
+        let network = Arc::new(PermitSignal::new());
+        network.activate();
+        driver
+            .start_with_session(ResourceNetworkSession::fixture(network.permit()), true)
+            .await
+            .unwrap();
+        let backend = Arc::new(Blocking {
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+            pause_is_graceful: false,
+        });
+        let task = {
+            let driver = driver.clone();
+            let backend = backend.clone();
+            tokio::spawn(async move { driver.tick(&*backend).await })
+        };
+        backend.entered.notified().await;
+        // Conditional known-cost fixture; this test makes no generation claim.
+        sqlx::query("UPDATE resident_energy SET raw=60000,revision=revision+1 WHERE agent_id=?")
+            .bind(&agent.id)
+            .execute(&driver.store.resources().pool)
+            .await
+            .unwrap();
+        let command = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaae";
+        driver.care(command, &agent.world_id).await.unwrap();
+        assert_eq!(
+            driver
+                .store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            60000
+        );
+        driver.control(ResourceControl::Stop, true).await.unwrap();
+        assert!(driver.status().await.busy);
+        backend.release.notify_one();
+        task.await.unwrap().unwrap();
+        assert_eq!(
+            driver
+                .store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            85000
+        );
+        driver.care(command, &agent.world_id).await.unwrap();
+        assert_eq!(
+            driver
+                .store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            85000
+        );
+    }
+    struct Immediate {
+        calls: AtomicU64,
+        dormant: bool,
+    }
+    impl ResourceCycleBackend for Immediate {
+        async fn execute(
+            &self,
+            _: &mut ResourceClockSession,
+            _: &mut (dyn RandomSource + Send),
+            _: SignalPermit,
+            _: ResourceFlight,
+            _: watch::Receiver<bool>,
+        ) -> Result<ResourceTurnOutcome, Error> {
+            self.calls.fetch_add(1, Ordering::AcqRel);
+            Ok(if self.dormant {
+                ResourceTurnOutcome::Dormant
+            } else {
+                ResourceTurnOutcome::Completed {
+                    receipt: crate::generation2::TurnReceipt {
+                        turn_id: "controller-fixture".into(),
+                        number: 1,
+                        outcome: "silent".into(),
+                    },
+                    failure: None,
+                }
+            })
+        }
+    }
+    #[tokio::test]
+    async fn waiting_observes_the_clock_without_extra_work_and_dormant_wakes_only_after_budget_change(
+    ) {
+        for dormant in [false, true] {
+            let driver = fixture().await;
+            let network = Arc::new(PermitSignal::new());
+            network.activate();
+            driver
+                .start_with_session(ResourceNetworkSession::fixture(network.permit()), true)
+                .await
+                .unwrap();
+            let backend = Immediate {
+                calls: AtomicU64::new(0),
+                dormant,
+            };
+            driver.tick(&backend).await.unwrap();
+            for at in (15000..180000).step_by(15000) {
+                driver.time.0.store(at, Ordering::Release);
+                assert!(driver.tick(&backend).await.unwrap().is_none());
+            }
+            assert_eq!(backend.calls.load(Ordering::Acquire), 1);
+            if dormant {
+                let world = driver.store.catalog().await.unwrap().world.unwrap();
+                let balance = driver
+                    .store
+                    .resources()
+                    .world(&world.id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let mut config = balance.configuration;
+                config.policy =
+                    Policy::capped(10000, mederium_domain::resources::world::Cycle::Manual)
+                        .unwrap();
+                driver
+                    .store
+                    .resources()
+                    .configure(
+                        "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc",
+                        &world.id,
+                        balance.revision,
+                        config,
+                        166000,
+                    )
+                    .await
+                    .unwrap();
+                driver.tick(&backend).await.unwrap();
+            } else {
+                driver.time.0.store(180000, Ordering::Release);
+                driver.tick(&backend).await.unwrap();
+            }
+            assert_eq!(backend.calls.load(Ordering::Acquire), 2);
+            driver.control(ResourceControl::Pause, true).await.unwrap();
+            driver.tick(&backend).await.unwrap();
+            assert_eq!(backend.calls.load(Ordering::Acquire), 2);
+            assert!(!driver.status().await.run_intent);
+        }
+    }
+}

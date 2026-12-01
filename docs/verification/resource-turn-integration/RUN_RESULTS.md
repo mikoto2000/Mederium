@@ -163,3 +163,8 @@ Native worker2件（Fake network/条件付き保存fixture）が成功。二人�
 設定未完の評価済み住人まで判断集合へ入る実Red（期待1/実際2）を確認し、Native sourceと同じモデル/能力/固定ID/送信先承認/キーmetadataの現在値から適格性を決めるよう修正した。準備の適格性検査はpayload・計数・予約・送信権限を生成せず、lifecycleとは別に検証する。未設定の住人を元気不足にせず、適格者ゼロではターン行を作らない。接続の安全保留は設定不足として除外せず全体を閉じる。
 
 Native source3件が成功。二人の評価済み住人のうちモデル未設定者は判断集合から除外、残る一人のdraftだけを作成し、接続保留時は準備拒否、全員未設定では無料回復ターン0件を確認した。保留はSQL条件付きfixtureで、復旧/接続確認の実HTTP試験ではない。新依存・HTTP/実LLM呼出しなし。
+
+
+排他ResourceDriver API未定義Red→WorldRunを唯一の資源schedulerとし、一回のoperation leaseでclock/randomと実行を所有する制御を追加した。開始のNative設定/世界guard/時計検査、判断前の有限Memory batch、単一ターンrunnerを接続する。driver mutex/transactionはHTTPをまたがず、処理がjoinしてclock/randomを戻すまでbusyを解除しない。一時停止は新規admissionを閉じ、停止・電源イベントはflight/取消も同期的に閉じる。再開は古いtokenやrun intentを復活させない。
+
+制御4件（Fake backend/条件付き状態fixture）が成功。pause/stop後に新しい開始が割り込めないこと、power suspend→resume後Paused/intentなし、15秒の時計観測中に余分な仕事を起動しないこと、Dormantは予算の現在値変更時だけ再評価、処理中careは費用反映後の境界で一回だけ60000→85000を適用し同ID再送で増えないことを確認した。Fake backendのreceiptは制御試験専用で、Nativeターン確定の証明ではない。実Native cycle入口は既存の一括Memory/一回ターン経路を呼び、追加LLM・自動再送・抽選を持たない。実HTTPを通すdriver統合、明示復旧、製品起動/Inspector切替は引き続き未完了。新依存・実API呼出しなし。
