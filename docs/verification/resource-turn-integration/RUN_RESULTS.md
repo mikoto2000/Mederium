@@ -28,3 +28,8 @@ Generation2Store未定義Red→同一resource poolへcatalog/管理/ターン/Me
 未完ターンをInterruptedにし、checkpointをPaused/intent=falseへ一transactionで保存。正常経験/自律回復/新しい生成要求を作らず、受理済みテーマを保持する。careが再起動後に適用されない追加Red→全既知コスト精算後の安全境界で一度だけqueueを適用。判断の7tokenを先に引いた後のcare creditが7となる順序と再open冪等を確認した。起動復旧2件（持続力4断面、care有無）・G2保存3件・Native Clippyが成功。
 
 起動復旧は既存のMemory head/source/candidateを初期化せず保持する。未完Memory jobの新adapter結合・独立候補後処理・明示復旧、通常ターンの原子commit/回復、OSキーnamespace、製品起動/driver/Native通信は未完了であり、これらの合格には読み替えない。実LLM/有料APIなし。
+
+
+キーnamespaceの旧値が残る実際のRed→Generation2を含む固定serviceへ変更し、通常版/InspectorとDebugのworktree digestを分離した。Releaseはsource checkoutを実行時に参照せず固定namespaceを使う。旧serviceの読込/削除/コピー/fallbackを追加していない。headless native buildにもbuild時のworktree IDを埋め込む。通常/Inspector各Debug・Releaseの4構成でnamespace試験成功、OS資格情報への実アクセスは0。
+
+build scriptの実依存sha2をCargo外のrustcで解決できない既存起動fixtureの失敗も確認した。fixtureはCargo --locked --offline --message-format=jsonで得た実際のheadless build artifactを実行する形へ変更し、stub依存や固定artifact推測を避けた。Windows/Android/iOS/Linuxというtarget入力でWindows linker flagの有無を確認する起動3件が成功（他OS製品実行の証拠ではない）。Native Clippy/製品境界/空白も成功。標準local CIにDEV Debug/Release・通常Releaseのnamespace確認3項目を追加し、C3標準は現時点51項目。全51項目の実行と製品のG2起動切替はこれからであり、C2の48件記録を変更しない。新依存なし。

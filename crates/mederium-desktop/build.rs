@@ -1,9 +1,16 @@
-#[cfg(any(feature = "app-shell", feature = "memory-dev"))]
 #[path = "src/worktree_identity.rs"]
 mod worktree_identity;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // Headless native debug builds also need their own credential namespace.
+    // Only the digest is embedded; no executable needs its source path later.
+    println!("cargo:rerun-if-changed=src/worktree_identity.rs");
+    let id = worktree_identity::id(std::path::Path::new(
+        &std::env::var("CARGO_MANIFEST_DIR").expect("Cargo source directory"),
+    ))
+    .expect("Development worktree identity could not be configured");
+    println!("cargo:rustc-env=MEDERIUM_WORKTREE_ID={id}");
     // Build scripts run on the host; these arguments belong only to Windows targets.
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
     if target_os == "windows" {
@@ -31,12 +38,6 @@ fn main() {
             // merge in the compiler process, not only this build-script process.
             println!("cargo:rustc-env=TAURI_CONFIG={config}");
         }
-        println!("cargo:rerun-if-changed=src/worktree_identity.rs");
-        let id = worktree_identity::id(std::path::Path::new(
-            &std::env::var("CARGO_MANIFEST_DIR").expect("Cargo source directory"),
-        ))
-        .expect("Development worktree identity could not be configured");
-        println!("cargo:rustc-env=MEDERIUM_WORKTREE_ID={id}");
         let attributes = tauri_build::Attributes::new();
         let attributes = if target_os == "windows" {
             let icon =

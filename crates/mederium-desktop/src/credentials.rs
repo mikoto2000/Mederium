@@ -1,15 +1,36 @@
 use mederium_domain::{configuration::ConnectionId, Error};
 use zeroize::Zeroizing;
-#[cfg(feature = "memory-inspector")]
-const SERVICE_NAMESPACE: &str = "Mederium.MemoryInspector";
-#[cfg(not(feature = "memory-inspector"))]
-const SERVICE_NAMESPACE: &str = "Mederium.Desktop";
+#[cfg(all(feature = "memory-inspector", not(debug_assertions)))]
+const SERVICE_NAMESPACE: &str = "Mederium.MemoryInspector.Generation2";
+#[cfg(all(not(feature = "memory-inspector"), not(debug_assertions)))]
+const SERVICE_NAMESPACE: &str = "Mederium.Desktop.Generation2";
+#[cfg(all(feature = "memory-inspector", debug_assertions))]
+const SERVICE_NAMESPACE: &str = concat!(
+    "Mederium.MemoryInspector.Generation2.Worktree.",
+    env!("MEDERIUM_WORKTREE_ID")
+);
+#[cfg(all(not(feature = "memory-inspector"), debug_assertions))]
+const SERVICE_NAMESPACE: &str = concat!(
+    "Mederium.Desktop.Generation2.Worktree.",
+    env!("MEDERIUM_WORKTREE_ID")
+);
 #[test]
 fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
-    if cfg!(feature = "memory-inspector") {
-        assert_eq!(SERVICE_NAMESPACE, "Mederium.MemoryInspector");
+    let base = if cfg!(feature = "memory-inspector") {
+        "Mederium.MemoryInspector.Generation2"
     } else {
-        assert_eq!(SERVICE_NAMESPACE, "Mederium.Desktop");
+        "Mederium.Desktop.Generation2"
+    };
+    assert!(SERVICE_NAMESPACE.starts_with(base));
+    assert_ne!(SERVICE_NAMESPACE, "Mederium.Desktop");
+    assert_ne!(SERVICE_NAMESPACE, "Mederium.MemoryInspector");
+    if cfg!(debug_assertions) {
+        let id = option_env!("MEDERIUM_WORKTREE_ID")
+            .expect("Every native debug build needs an isolated source identity");
+        assert_eq!(id.len(), 64);
+        assert_eq!(SERVICE_NAMESPACE, format!("{base}.Worktree.{id}"));
+    } else {
+        assert_eq!(SERVICE_NAMESPACE, base);
     }
 }
 
