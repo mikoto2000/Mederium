@@ -363,8 +363,104 @@ mod memory_tests {
                 .held(),
             549
         );
-        store.resources().cancel_unclaimed(execution).await.unwrap();
         let draft = &attempt.draft;
+        store
+            .resources()
+            .record_send_intent(&attempt.reservation, &clock, 1000)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(&attempt.reservation, draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        let usage = crate::resource_ledger::ResourceUsage::Normalized(
+            mederium_domain::resources::usage::NormalizedUsage::resolve(
+                mederium_domain::resources::usage::Report::Valid(
+                    mederium_domain::resources::usage::ReportedUsage::new(
+                        Some(37),
+                        Some(3),
+                        None,
+                        None,
+                        Some(40),
+                    )
+                    .unwrap(),
+                ),
+                None,
+                None,
+            )
+            .unwrap(),
+        );
+        store
+            .resources()
+            .record_outcome(
+                &claim,
+                crate::resource_ledger::NativeOutcome {
+                    communication: crate::resource_ledger::CommunicationFact::Response,
+                    result: crate::resource_ledger::ResultFact::Valid,
+                    usage,
+                },
+            )
+            .await
+            .unwrap();
+        let text = "私は庭で静かに過ごした。";
+        draft.record_summary_candidate(&store, text).await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM memory_candidates")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            1
+        );
+        let candidate = store
+            .native_catalog()
+            .resume_memory_candidate(&step.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let before = crate::memory::resource::fixture_measurement(&job, &step.input, 100);
+        let after = crate::memory::resource::fixture_measurement(&job, text, 3);
+        assert!(store
+            .native_catalog()
+            .accept_memory_result(&candidate.attempt, text, before, after)
+            .await
+            .is_err());
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&agent.id)
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+        store.resources().settle_world(execution).await.unwrap();
+        store.resources().settle_energy(execution).await.unwrap();
+        let before = crate::memory::resource::fixture_measurement(&job, &step.input, 100);
+        let after = crate::memory::resource::fixture_measurement(&job, text, 3);
+        store
+            .native_catalog()
+            .accept_memory_result(&candidate.attempt, text, before, after)
+            .await
+            .unwrap();
+        store
+            .native_catalog()
+            .commit_memory_head(&job.id, job.generation, &step.id)
+            .await
+            .unwrap();
+        let head = store.native_catalog().memory_head(&agent.id).await.unwrap();
+        assert_eq!(
+            (head.revision, head.compacted_through, head.summary),
+            (1, 2, text.into())
+        );
+        let balance = store
+            .resources()
+            .world(&agent.world_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((balance.consumed, balance.held), (40, 0));
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
             .execute(&store.resources().pool)
             .await
@@ -399,7 +495,7 @@ mod memory_tests {
                 .await
                 .unwrap()
                 .revision,
-            0
+            1
         );
         store.close().await;
     }
@@ -651,6 +747,208 @@ mod memory_tests {
                 .unwrap()
                 .revision,
             0
+        );
+        // A successful earlier wave remains committed when the next wave has
+        // a valid body but incomplete usage. Unknown never promotes that body.
+        let attempt = &wave.attempts[0];
+        store
+            .resources()
+            .record_send_intent(&attempt.reservation, &clock, 1000)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(&attempt.reservation, attempt.draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        let normalized = |unknown| {
+            crate::resource_ledger::ResourceUsage::Normalized(
+                mederium_domain::resources::usage::NormalizedUsage::resolve(
+                    mederium_domain::resources::usage::Report::Valid(
+                        mederium_domain::resources::usage::ReportedUsage::new(
+                            Some(37),
+                            if unknown { None } else { Some(3) },
+                            None,
+                            None,
+                            if unknown { None } else { Some(40) },
+                        )
+                        .unwrap(),
+                    ),
+                    None,
+                    None,
+                )
+                .unwrap(),
+            )
+        };
+        store
+            .resources()
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: ResultFact::Valid,
+                    usage: normalized(false),
+                },
+            )
+            .await
+            .unwrap();
+        let text = "私は静かに過ごした。";
+        attempt
+            .draft
+            .record_summary_candidate(&store, text)
+            .await
+            .unwrap();
+        store.resources().settle_world(executions[0]).await.unwrap();
+        store
+            .resources()
+            .settle_energy(executions[0])
+            .await
+            .unwrap();
+        let step_id: String =
+            sqlx::query_scalar("SELECT step_id FROM memory_attempts WHERE execution_id=?")
+                .bind(executions[0])
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        let step = store.native_catalog().memory_step(&step_id).await.unwrap();
+        let job = store.native_catalog().memory_job(jobs[0]).await.unwrap();
+        let candidate = store
+            .native_catalog()
+            .resume_memory_candidate(&step_id)
+            .await
+            .unwrap()
+            .unwrap();
+        store
+            .native_catalog()
+            .accept_memory_result(
+                &candidate.attempt,
+                text,
+                crate::memory::resource::fixture_measurement(&job, &step.input, 100),
+                crate::memory::resource::fixture_measurement(&job, text, 3),
+            )
+            .await
+            .unwrap();
+        store
+            .native_catalog()
+            .commit_memory_head(&job.id, job.generation, &step_id)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE resident_energy SET raw=capacity,revision=revision+1 WHERE agent_id=?")
+            .bind(&second.id)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let draft = store
+            .prepare_resource_summary_draft(jobs[1], executions[1], signal.permit())
+            .await
+            .unwrap();
+        let counted = store
+            .resources()
+            .complete_metadata_count(&claims[1], &evidence)
+            .await
+            .unwrap();
+        let next = store
+            .reserve_resource_memory_wave(vec![(draft, counted)], &clock, 1000)
+            .await
+            .unwrap();
+        let attempt = &next.attempts[0];
+        store
+            .resources()
+            .record_send_intent(&attempt.reservation, &clock, 1000)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(&attempt.reservation, attempt.draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        store
+            .resources()
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: ResultFact::Valid,
+                    usage: normalized(true),
+                },
+            )
+            .await
+            .unwrap();
+        attempt
+            .draft
+            .record_summary_candidate(&store, text)
+            .await
+            .unwrap();
+        assert!(store.resources().settle_world(executions[1]).await.is_err());
+        assert!(store
+            .resources()
+            .settle_energy(executions[1])
+            .await
+            .is_err());
+        let step_id: String =
+            sqlx::query_scalar("SELECT step_id FROM memory_attempts WHERE execution_id=?")
+                .bind(executions[1])
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        let step = store.native_catalog().memory_step(&step_id).await.unwrap();
+        let job = store.native_catalog().memory_job(jobs[1]).await.unwrap();
+        let candidate = store
+            .native_catalog()
+            .resume_memory_candidate(&step_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(store
+            .native_catalog()
+            .accept_memory_result(
+                &candidate.attempt,
+                text,
+                crate::memory::resource::fixture_measurement(&job, &step.input, 100),
+                crate::memory::resource::fixture_measurement(&job, text, 3)
+            )
+            .await
+            .is_err());
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&first.id)
+                .await
+                .unwrap()
+                .revision,
+            1
+        );
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&second.id)
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (40, 549));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM memory_candidates")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            store
+                .resources()
+                .resource_resident(&second.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .held(),
+            549
         );
         store.close().await;
     }

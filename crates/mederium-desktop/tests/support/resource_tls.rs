@@ -25,6 +25,17 @@ impl FixedServer {
             if invalid { 2 } else { 3 },
         )
     }
+    pub(crate) fn memory(directory: &Path, unknown: bool) -> Self {
+        Self::start_mode(
+            directory,
+            if unknown {
+                "memory-unknown"
+            } else {
+                "memory-known"
+            },
+            2,
+        )
+    }
     fn start_mode(directory: &Path, mode: &str, rounds: usize) -> Self {
         let mut child = Command::new("python")
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/counted_tls_server.py"))

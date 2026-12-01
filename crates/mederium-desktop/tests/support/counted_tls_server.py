@@ -12,7 +12,7 @@ context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 assert 1 <= rounds <= 3
 mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
-assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid")
+assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown")
 completed = 0
 common = None
 with socket.socket() as listener:
@@ -73,6 +73,13 @@ with socket.socket() as listener:
                 else:
                     text = "resident：架空の庭です。"
                 reply["output"][0]["content"][0]["text"] = text
+                completed += 1
+            if mode in ("memory-known", "memory-unknown") and not path.endswith("input_tokens"):
+                reply["output"][0]["content"][0]["text"] = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False) if completed == 0 else "私は庭で静かに過ごした。"
+                if completed == 1 and mode == "memory-unknown":
+                    del reply["usage"]["output_tokens"]
+                    del reply["usage"]["output_tokens_details"]
+                    del reply["usage"]["total_tokens"]
                 completed += 1
             encoded = json.dumps(reply, ensure_ascii=False).encode()
             stream.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(encoded)}\r\nConnection: close\r\n\r\n".encode() + encoded)

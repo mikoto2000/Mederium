@@ -273,6 +273,18 @@ impl NativeResourceDraft {
         }
         Ok(())
     }
+    /// Preserve a received selected summary before postprocessing or account
+    /// completion. This grants no send or head-promotion authority.
+    pub(crate) async fn record_summary_candidate(
+        &self,
+        store: &Generation2Store,
+        text: &str,
+    ) -> Result<(), Error> {
+        if self.owner != store.resources().owner_instance() {
+            return Err(Error::GateClosed);
+        }
+        self.memory_source()?.record_candidate(store, text).await
+    }
     pub(crate) fn memory_source(
         &self,
     ) -> Result<&crate::memory::resource::MemoryDraftSource, Error> {

@@ -41,6 +41,30 @@ impl MemoryDraftSource {
     pub(crate) fn output(&self) -> u32 {
         self.output
     }
+    pub(crate) async fn record_candidate(
+        &self,
+        store: &Generation2Store,
+        text: &str,
+    ) -> Result<(), Error> {
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        self.validate_in(&mut tx, true).await?;
+        let job = snapshot::job_in(&mut tx, &self.job).await?;
+        let step = steps::step_in(&mut tx, &self.step).await?;
+        let attempt = MemoryAttempt {
+            job_id: self.job.clone(),
+            step_id: self.step.clone(),
+            execution_id: self.execution.clone(),
+            job_generation: job.generation,
+            step_generation: step.generation,
+            fresh: true,
+            postprocess: false,
+        };
+        tx.commit().await.map_err(storage)?;
+        store
+            .native_catalog()
+            .record_memory_candidate(&attempt, text)
+            .await
+    }
     pub(crate) async fn validate_in(
         &self,
         tx: &mut Transaction<'_, Sqlite>,
@@ -271,4 +295,26 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)?;
         Ok(ResourceMemoryWave { attempts, skipped })
     }
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_measurement(job: &MemoryJob, text: &str, tokens: u64) -> MemoryMeasured {
+    MemoryMeasured {
+        key: job.measurement_key(),
+        content_hash: hash(text),
+        tokens,
+    }
+}
+
+pub(super) async fn accounted_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    job: &MemoryJob,
+    execution: &str,
+) -> Result<(), Error> {
+    guard_in(tx, job).await?;
+    let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_effective_usage u WHERE u.execution_id=? AND u.total IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=u.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)))").bind(execution).fetch_one(&mut **tx).await.map_err(storage)?;
+    if !ready {
+        return Err(Error::AccountingReviewRequired);
+    }
+    Ok(())
 }

@@ -591,6 +591,9 @@ impl SqliteStore {
         JobLimits::new(job.options().max_depth, job.options().max_steps)?
             .accept_summary(after.tokens, step.output_limit)?;
         candidates::validate_execution(&mut tx, &job, &lease.execution_id).await?;
+        if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
+            resource::accounted_in(&mut tx, &job, &lease.execution_id).await?;
+        }
         let ordinal: i64 = sqlx::query_scalar(
             "SELECT COALESCE(max(ordinal),-1)+1 FROM memory_sources WHERE job_id=?",
         )

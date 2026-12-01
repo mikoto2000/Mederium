@@ -119,3 +119,10 @@ Native要約factory未定義Red→保存されたjob/有限step/選択済みatte
 Memory wave API未定義Red→全active job集合とNative draft/計数receiptを同一transactionで照合し、個別元気を満たす全対象だけを世界/元気へ一括予約する。住人ID順の一部だけを渡す要求は拒否し、合計世界予算不足では生成execution/hold/wave証跡を一件も残さない。個別元気不足のjobは生成予約せず識別し、capacityを超えるRは専用の準備エラーとする。
 
 G2記憶2件成功。一括証跡の最後の書込故障で全生成/世界/元気をrollbackすること、二人のR549+549にcap800では先行一人も予約しないこと、片方だけ元気不足なら他方のR549を予約できること、本人経験が相互混入しないこと、元headを保持することを確認した。計数fixtureは非生成の条件付き保存portだけでHTTPなし。製品境界/資料/空白検査成功。有限plannerと実HTTP/Driverの接続は後続。新依存・実APIなし。
+
+
+Native候補保存API未定義Red→要約の有効本文を独立精算/後処理前に候補として保存し、世界/元気の最新usage revisionの精算が揃うまでstaging採用とhead更新を拒否する。正式wave・選択された有限attempt・Response/Valid・本人/head revisionを検証し、旧execution/予約表を新候補経路で参照しない。候補書込が失敗しても両口座の精算を独立に試み、事実を再送せず回復できる構造を保つ。
+
+G2記憶2件が成功。精算前の候補保存/採用拒否、精算後の範囲検証とhead確定、前waveの成功headを保ったまま後waveがUnknownになり元head/候補/両holdを維持することを確認した。
+
+要約も単発ResourceGatewayへ接続し、固定localhost TLS試験を拡張。既知では世界80token・元気99960/hold0で要約確定、output usage欠落では世界40+hold53・元気100000+hold53、本文候補は残るがheadは未更新。計数/生成各2claimだけで再生成なし。既存の持続力3断面・正常/不正判断と合わせ2試験/7断面/24固定local HTTPが成功。後処理の進捗指標は条件付き保存fixture（100/3）で、実Native計数backend/有限plannerの一括実行接続は後続。外部LLM/実キー/OS信頼変更なし、新依存なし。境界/資料/空白検査成功。
