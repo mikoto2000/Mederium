@@ -124,6 +124,17 @@ async fn an_opaque_claim_from_another_store_cannot_attach_facts_even_with_the_sa
     ));
 }
 #[tokio::test]
+async fn a_clock_session_cannot_authorize_reservations_in_another_store() {
+    let (_first, clock1) = fixture(100).await;
+    let (second, _clock2) = fixture(100).await;
+    assert!(matches!(
+        second
+            .reserve_cohort(WORLD, 1, vec![request(X1, 1)], &clock1, 1000)
+            .await,
+        Err(Error::GateClosed)
+    ));
+}
+#[tokio::test]
 async fn late_usage_is_settled_against_the_original_period_after_manual_renewal() {
     let (ledger, mut clock) = fixture(100).await;
     let c = claim(&ledger, &clock, X1, 40).await;

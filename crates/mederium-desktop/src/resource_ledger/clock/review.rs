@@ -113,6 +113,7 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         reading: ClockReading,
     ) -> Result<ResourceClockReview, Error> {
+        session.check_owner(self)?;
         if reading.utc_ms < 0 {
             return Err(Error::InvalidInput);
         }
@@ -179,6 +180,7 @@ impl ResourceLedger {
         session: &mut ResourceClockSession,
         reading: ClockReading,
     ) -> Result<ClockApprovalReceipt, Error> {
+        session.check_owner(self)?;
         uuid(command)?;
         uuid(review_id)?;
         let request = serde_json::to_string(&serde_json::json!({"reviewId":review_id}))

@@ -30,12 +30,20 @@ fn review_value(value: Option<&str>) -> Result<Option<ClockReview>, Error> {
     })
 }
 pub struct ResourceClockSession {
+    ledger_id: uuid::Uuid,
     clock: BudgetClock,
     revision: i64,
     session_id: String,
     last_observation: Option<ClockReading>,
 }
 impl ResourceClockSession {
+    pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
+        if self.ledger_id == ledger.store_id {
+            Ok(())
+        } else {
+            Err(Error::GateClosed)
+        }
+    }
     pub fn status(&self) -> ClockStatus {
         self.clock.status()
     }
@@ -171,6 +179,7 @@ impl ResourceLedger {
         .await
         .map_err(storage)?;
         Ok(ResourceClockSession {
+            ledger_id: self.store_id,
             clock: BudgetClock::restore(water, review_value(review.as_deref())?),
             revision,
             session_id: uuid::Uuid::new_v4().to_string(),
@@ -182,6 +191,7 @@ impl ResourceLedger {
         session: &mut ResourceClockSession,
         reading: ClockReading,
     ) -> Result<ClockStatus, Error> {
+        session.check_owner(self)?;
         if reading.utc_ms < 0 {
             return Err(Error::InvalidInput);
         }
@@ -272,6 +282,7 @@ impl ResourceLedger {
         session: &mut ResourceClockSession,
         reading: ClockReading,
     ) -> Result<PeriodRenewalReceipt, Error> {
+        session.check_owner(self)?;
         uuid(command)?;
         WorldId::parse(world)?;
         if expected_revision <= 0 {

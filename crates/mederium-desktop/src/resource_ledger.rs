@@ -28,13 +28,14 @@ pub use outcomes::{
     AbandonedResource, CommunicationFact, NativeOutcome, ResourceUsage, ResultFact,
     WorldSettlementReceipt,
 };
-const SCHEMAS: [&str; 6] = [
+const SCHEMAS: [&str; 7] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
     include_str!("../schema/resources_0004.sql"),
     include_str!("../schema/resources_0005.sql"),
     include_str!("../schema/resources_0006.sql"),
+    include_str!("../schema/resources_0007.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -122,6 +123,7 @@ pub struct WorldTokenView {
 pub struct ResourceLedger {
     pub(crate) pool: SqlitePool,
     instance_id: uuid::Uuid,
+    store_id: uuid::Uuid,
 }
 impl ResourceLedger {
     pub async fn memory() -> Result<Self, Error> {
@@ -146,17 +148,21 @@ impl ResourceLedger {
             )
             .await
             .map_err(storage)?;
-        let ledger = Self {
+        let mut ledger = Self {
             pool,
             instance_id: uuid::Uuid::new_v4(),
+            store_id: uuid::Uuid::nil(),
         };
-        if let Err(error) = ledger.initialize().await {
-            ledger.pool.close().await;
-            return Err(error);
-        }
+        ledger.store_id = match ledger.initialize().await {
+            Ok(id) => id,
+            Err(error) => {
+                ledger.pool.close().await;
+                return Err(error);
+            }
+        };
         Ok(ledger)
     }
-    async fn initialize(&self) -> Result<(), Error> {
+    async fn initialize(&self) -> Result<uuid::Uuid, Error> {
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -193,6 +199,13 @@ impl ResourceLedger {
                     .execute(&mut *tx)
                     .await
                     .map_err(storage)?;
+                if version == 7 {
+                    sqlx::query("INSERT INTO resource_store_identity(singleton,id) VALUES(1,?)")
+                        .bind(uuid::Uuid::new_v4().to_string())
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(storage)?;
+                }
                 sqlx::query("INSERT INTO resource_schema VALUES(2,?,?)")
                     .bind(version)
                     .bind(source)
@@ -201,7 +214,17 @@ impl ResourceLedger {
                     .map_err(storage)?;
             }
         }
-        tx.commit().await.map_err(storage)
+        let id: String =
+            sqlx::query_scalar("SELECT id FROM resource_store_identity WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let parsed = uuid::Uuid::parse_str(&id).map_err(|_| Error::Storage)?;
+        if parsed.to_string() != id || parsed.is_nil() {
+            return Err(Error::Storage);
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(parsed)
     }
     pub async fn close(&self) {
         self.pool.close().await;

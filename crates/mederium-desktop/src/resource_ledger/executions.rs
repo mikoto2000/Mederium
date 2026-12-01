@@ -237,6 +237,7 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         utc_ms: i64,
     ) -> Result<Vec<ReservedResourceRequest>, Error> {
+        session.check_owner(self)?;
         crate::profile::measure(
             crate::profile::Operation::BudgetReserve,
             crate::profile::Ids::default(),
@@ -369,6 +370,7 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         utc_ms: i64,
     ) -> Result<(), Error> {
+        session.check_owner(self)?;
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -401,6 +403,7 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         utc_ms: i64,
     ) -> Result<ResourceDispatchClaim, Error> {
+        session.check_owner(self)?;
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
