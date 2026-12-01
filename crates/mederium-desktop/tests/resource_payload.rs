@@ -127,3 +127,21 @@ fn stamina_contains_only_soul_and_safe_bound_receives_the_complete_frozen_wire_b
         .is_err());
     assert!(FrozenResourcePayload::for_stamina("fixture-model", 512, &"x".repeat(65537)).is_err());
 }
+
+#[test]
+fn summary_system_preserves_subjective_voice_without_management_metadata() {
+    let payload =
+        FrozenResourcePayload::for_summary("fixture-model", 512, "私が経験した庭の会話").unwrap();
+    let value: serde_json::Value = serde_json::from_slice(payload.generation_body()).unwrap();
+    let system = value["input"][0]["content"].as_str().unwrap();
+    assert!(system.contains("主観") && system.contains("一人称"));
+    assert!(system.contains("管理時刻") && system.contains("処理状態"));
+    let data: serde_json::Value =
+        serde_json::from_str(value["input"][1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        data,
+        serde_json::json!({"ownMemorySource":"私が経験した庭の会話"})
+    );
+    let count: serde_json::Value = serde_json::from_slice(payload.count_body()).unwrap();
+    assert_eq!(value["input"], count["input"]);
+}

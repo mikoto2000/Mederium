@@ -126,3 +126,8 @@ Native候補保存API未定義Red→要約の有効本文を独立精算/後処�
 G2記憶2件が成功。精算前の候補保存/採用拒否、精算後の範囲検証とhead確定、前waveの成功headを保ったまま後waveがUnknownになり元head/候補/両holdを維持することを確認した。
 
 要約も単発ResourceGatewayへ接続し、固定localhost TLS試験を拡張。既知では世界80token・元気99960/hold0で要約確定、output usage欠落では世界40+hold53・元気100000+hold53、本文候補は残るがheadは未更新。計数/生成各2claimだけで再生成なし。既存の持続力3断面・正常/不正判断と合わせ2試験/7断面/24固定local HTTPが成功。後処理の進捗指標は条件付き保存fixture（100/3）で、実Native計数backend/有限plannerの一括実行接続は後続。外部LLM/実キー/OS信頼変更なし、新依存なし。境界/資料/空白検査成功。
+
+
+記憶計数API未定義Red→本人job/世代・現在token契約・本文hash・完全wire hashへ結合した非生成の進捗計数/fit計数を追加した。生成用draftと別のNative owner型であり、dispatchと生成予約への転用は常に拒否する。job世代ごと1024件までの有限cacheを使い、完了済みmetadata factがあればcache書込前の中断からも再計数せず復元する。失敗/未確定を0へ変換しない。cached値も現在wireの有効な2xx/Complete receiptと照合する。
+
+G2記憶2件でmetric55の保存/復元/再利用、文脈4096を超える5500の入力を分割判断用に計測できても生成へ使えないこと、計測だけでは生成executionが増えないことを確認した。Native Memory sourceは現在head revisionも照合する。別の実Redとして一人称/主観の要約指示欠落を確認し、技術・管理情報を本文へ書かない固定system指示と併せて明示した。payload3/計数3/G2記憶2/固定localhost TLS2（7断面/24 HTTP）・Native全targets Clippy・境界/資料/空白が成功。進捗計数の新port自体は条件付き保存fixtureであり、有限planner/backendの実行接続は後続。新依存・外部APIなし。

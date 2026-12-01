@@ -104,6 +104,9 @@ async fn binding_in(
         return Err(Error::GateClosed);
     }
     steps::context_current(tx, &job).await?;
+    if snapshot::head_in(tx, &job.agent_id).await?.revision != job.expected_head_revision {
+        return Err(Error::StaleBudgetSnapshot);
+    }
     let row=sqlx::query("SELECT s.id,s.generation,s.job_generation,a.generation AS attempt_generation,a.job_generation AS attempt_job_generation FROM memory_steps s JOIN memory_attempts a ON a.execution_id=s.selected_execution_id JOIN memory_jobs j ON j.id=s.job_id WHERE s.job_id=? AND a.execution_id=? AND s.status='Prepared' AND a.state='Prepared' AND j.status='Running'").bind(job_id).bind(execution).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
     if row.get::<i64, _>("generation") != row.get::<i64, _>("attempt_generation")
         || row.get::<i64, _>("job_generation") != job.generation

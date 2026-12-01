@@ -45,6 +45,20 @@ impl CountedResourceInput {
     pub fn generation_id(&self) -> &str {
         &self.generation
     }
+    /// Progress metric only; context admission still uses reservation().
+    pub(crate) fn measured_input(
+        &self,
+        payload: &FrozenResourcePayload,
+        contract: &ModelTokenContract,
+    ) -> Result<i64, Error> {
+        if payload.payload_sha256() != self.payload_hash
+            || i64::from(payload.max_output_tokens()) != self.output
+            || contract.revision() != self.contract_revision
+        {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        Ok(self.input)
+    }
     pub fn reservation(
         &self,
         payload: &FrozenResourcePayload,

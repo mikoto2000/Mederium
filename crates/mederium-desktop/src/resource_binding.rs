@@ -29,6 +29,7 @@ fn digest(value: &impl serde::Serialize) -> Result<String, Error> {
 enum DraftOwner {
     Stamina,
     Memory(crate::memory::resource::MemoryDraftSource),
+    MemoryCount(crate::memory::resource_count::MemoryCountSource),
     Turn {
         id: String,
         static_fingerprint: String,
@@ -240,11 +241,17 @@ impl NativeResourceDraft {
         if let DraftOwner::Memory(source) = &self.kind {
             source.validate_in(tx, false).await?;
         }
+        if let DraftOwner::MemoryCount(source) = &self.kind {
+            source.validate_in(tx).await?;
+        }
         Ok(())
     }
     /// Generation needs the formal cohort link, beyond source/count readiness.
     pub async fn validate_dispatch_source(&self, store: &Generation2Store) -> Result<(), Error> {
         self.validate_source(store).await?;
+        if matches!(self.kind, DraftOwner::MemoryCount(_)) {
+            return Err(Error::GateClosed);
+        }
         if let DraftOwner::Turn {
             id,
             static_fingerprint,
@@ -310,6 +317,62 @@ impl NativeResourceDraft {
             counted.reservation(&self.payload, self.token_contract())?,
             self.identity.clone(),
         )
+    }
+    pub(crate) fn memory_count_source(
+        &self,
+    ) -> Result<&crate::memory::resource_count::MemoryCountSource, Error> {
+        if let DraftOwner::MemoryCount(source) = &self.kind {
+            Ok(source)
+        } else {
+            Err(Error::InvalidInput)
+        }
+    }
+    pub(crate) async fn for_memory_count_in(
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+        signal: SignalPermit,
+        binding: crate::memory::resource_count::MemoryCountSource,
+    ) -> Result<Self, Error> {
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let generation = binding.execution().to_owned();
+        let source = source_in(tx, binding.agent(), &generation, true).await?;
+        let payload = FrozenResourcePayload::for_summary(
+            &source.model.profile().model_id,
+            binding.output(),
+            binding.input(),
+        )?;
+        let connection = source.model.connection();
+        let profile = source.model.profile();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.id.clone(),
+            model_id: profile.model_id.clone(),
+            model_name: source.model.model_name().into(),
+            connection_revision: connection.revision,
+            profile_revision: profile.revision,
+            contract_revision: source.model.contract().revision(),
+            route_revision: source.route_revision,
+            credential_revision: source.credential_revision,
+            agent_revision: Some(source.agent.revision),
+            memory_revision: Some(binding.memory_revision()),
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: digest(
+                &json!({"source":source.fingerprint,"memoryCount":binding.fingerprint()}),
+            )?,
+        })?;
+        Ok(Self {
+            owner: store.resources().owner_instance(),
+            generation,
+            source,
+            payload,
+            identity,
+            signal,
+            kind: DraftOwner::MemoryCount(binding),
+        })
     }
     pub(crate) async fn for_memory_in(
         store: &Generation2Store,

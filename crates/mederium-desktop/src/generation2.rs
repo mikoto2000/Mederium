@@ -226,6 +226,133 @@ mod memory_tests {
             .memory_frontier(&job.id)
             .await
             .is_ok());
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let meter = store
+            .prepare_resource_memory_meter(&job.id, &job.sources[0].text, signal.permit())
+            .await
+            .unwrap();
+        let meter = match meter {
+            crate::memory::resource_count::MemoryCountPreparation::Ready(draft) => draft,
+            _ => panic!("expected fresh count"),
+        };
+        assert!(meter.validate_dispatch_source(&store).await.is_err());
+        let meter_count = store
+            .resources()
+            .prepare_metadata_count(
+                "99999999-9999-4999-8999-999999999999",
+                meter.generation_id(),
+                meter.payload(),
+                meter.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let meter_claim = store
+            .resources()
+            .claim_metadata_count(&meter_count, meter.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_metadata_headers(&meter_claim, 200)
+            .await
+            .unwrap();
+        let evidence = crate::input_token_count::parse_input_count(
+            br#"{"object":"response.input_tokens","input_tokens":55}"#,
+        )
+        .unwrap();
+        let counted = store
+            .resources()
+            .complete_metadata_count(&meter_claim, &evidence)
+            .await
+            .unwrap();
+        // Recover a completed metadata fact even if the process had not yet
+        // copied the progress metric into the Memory cache. No second count.
+        let recovered = store
+            .prepare_resource_memory_meter(&job.id, &job.sources[0].text, signal.permit())
+            .await
+            .unwrap();
+        assert!(
+            matches!(recovered,crate::memory::resource_count::MemoryCountPreparation::Cached(value) if value.tokens()==55)
+        );
+        let measured = store
+            .complete_resource_memory_count(meter, counted)
+            .await
+            .unwrap();
+        assert_eq!(measured.tokens(), 55);
+        let cached = store
+            .prepare_resource_memory_meter(&job.id, &job.sources[0].text, signal.permit())
+            .await
+            .unwrap();
+        assert!(
+            matches!(cached,crate::memory::resource_count::MemoryCountPreparation::Cached(value) if value.tokens()==55)
+        );
+        let fit_request=mederium_engine::gateway::Request{execution_id:uuid::Uuid::new_v4().to_string(),purpose:mederium_engine::gateway::Purpose::Summary,input:serde_json::json!({"ownMemory":job.sources.iter().map(|s|s.text.as_str()).collect::<Vec<_>>()}).to_string(),max_output:512};
+        let fit = match store
+            .prepare_resource_memory_fit(&job.id, &fit_request, signal.permit())
+            .await
+            .unwrap()
+        {
+            crate::memory::MemoryCountPreparation::Ready(draft) => draft,
+            _ => panic!("fresh fit count"),
+        };
+        assert!(fit.validate_dispatch_source(&store).await.is_err());
+        let fit_count = store
+            .resources()
+            .prepare_metadata_count(
+                "99999999-9999-4999-8999-999999999998",
+                fit.generation_id(),
+                fit.payload(),
+                fit.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let fit_claim = store
+            .resources()
+            .claim_metadata_count(&fit_count, fit.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_metadata_headers(&fit_claim, 200)
+            .await
+            .unwrap();
+        let fit_evidence = crate::input_token_count::parse_input_count(
+            br#"{"object":"response.input_tokens","input_tokens":5500}"#,
+        )
+        .unwrap();
+        let counted = store
+            .resources()
+            .complete_metadata_count(&fit_claim, &fit_evidence)
+            .await
+            .unwrap();
+        assert!(fit.summary_request(counted).is_err());
+        let counted = store
+            .resources()
+            .complete_metadata_count(&fit_claim, &fit_evidence)
+            .await
+            .unwrap();
+        let measured = store
+            .complete_resource_memory_count(fit, counted)
+            .await
+            .unwrap();
+        assert_eq!(measured.tokens(), 5500); // Can measure oversized source for refinement, never send it.
+        assert!(
+            matches!(store.prepare_resource_memory_fit(&job.id,&fit_request,signal.permit()).await.unwrap(),crate::memory::MemoryCountPreparation::Cached(value) if value.tokens()==5500)
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            1
+        ); // Assessment fixture only.
         let frontier = store
             .native_catalog()
             .memory_frontier(&job.id)
