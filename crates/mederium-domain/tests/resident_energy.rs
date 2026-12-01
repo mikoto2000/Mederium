@@ -1,0 +1,154 @@
+use mederium_domain::{
+    resources::{
+        energy::{Energy, EnergyAdmission, EnergySettlement, Fatigue, StaminaLevel, CAPACITIES},
+        usage::{NormalizedUsage, Report, ReportedUsage},
+    },
+    Error,
+};
+fn usage(total: Option<i64>) -> NormalizedUsage {
+    NormalizedUsage::resolve(
+        total
+            .map(|n| {
+                Report::Valid(ReportedUsage::new(Some(n), Some(0), None, None, Some(n)).unwrap())
+            })
+            .unwrap_or(Report::Missing),
+        None,
+        None,
+    )
+    .unwrap()
+}
+#[test]
+fn stamina_fixes_one_of_five_capacities_and_a_reservation_larger_than_capacity_is_a_preparation_error(
+) {
+    assert_eq!(CAPACITIES, [60000, 80000, 100000, 120000, 140000]);
+    for level in 1..=5 {
+        let level = StaminaLevel::new(level).unwrap();
+        let energy = Energy::full(level);
+        assert_eq!(
+            energy.capacity(),
+            CAPACITIES[usize::from(level.value() - 1)]
+        );
+        assert_eq!(energy.raw(), energy.capacity());
+        assert_eq!(energy.held(), 0);
+        assert_eq!(
+            energy.admission(energy.capacity()),
+            Ok(EnergyAdmission::Ready)
+        );
+        assert_eq!(
+            energy.admission(energy.capacity() + 1),
+            Ok(EnergyAdmission::ExceedsCapacity)
+        );
+    }
+    assert!(StaminaLevel::new(0).is_err());
+    assert!(StaminaLevel::new(6).is_err());
+}
+#[test]
+fn unknown_keeps_the_hold_and_full_overrun_spend_preserves_a_negative_raw_balance() {
+    let e = Energy::restore(StaminaLevel::new(1).unwrap(), 10, 0)
+        .unwrap()
+        .reserve(10)
+        .unwrap();
+    assert_eq!(
+        e.settle(10, 10, 0, usage(None)),
+        Ok(EnergySettlement::Unknown)
+    );
+    let EnergySettlement::Known {
+        energy,
+        delta,
+        overrun,
+        ..
+    } = e.settle(10, 10, 0, usage(Some(25))).unwrap()
+    else {
+        panic!("known usage")
+    };
+    assert_eq!(
+        (
+            energy.raw(),
+            energy.held(),
+            energy.available(),
+            delta,
+            overrun
+        ),
+        (-15, 0, 0, 25, true)
+    );
+    assert_eq!(energy.admission(1), Ok(EnergyAdmission::Insufficient));
+    assert_eq!(
+        energy.admission(60001),
+        Ok(EnergyAdmission::ExceedsCapacity)
+    );
+}
+#[test]
+fn target_corrections_and_recovery_do_not_create_capacity_above_the_fixed_limit() {
+    let e = Energy::restore(StaminaLevel::new(1).unwrap(), 59900, 0).unwrap();
+    let restored = e.recover(2500).unwrap();
+    assert_eq!(
+        (restored.requested, restored.applied, restored.energy.raw()),
+        (15000, 100, 60000)
+    );
+    let EnergySettlement::Known {
+        energy,
+        delta,
+        discarded_credit,
+        ..
+    } = restored
+        .energy
+        .settle(100, 0, 100, usage(Some(50)))
+        .unwrap()
+    else {
+        panic!("known correction")
+    };
+    assert_eq!((energy.raw(), delta, discarded_credit), (60000, -50, 50));
+    assert!(energy.recover(10001).is_err());
+    assert!(energy.reserve(0).is_err());
+}
+#[test]
+fn care_recovers_raw_energy_without_releasing_a_held_obligation_or_forgiving_negative_spend() {
+    let e = Energy::restore(StaminaLevel::new(1).unwrap(), -10000, 20000).unwrap();
+    let r = e.recover(2500).unwrap();
+    assert_eq!(
+        (r.energy.raw(), r.energy.held(), r.energy.available()),
+        (5000, 20000, 0)
+    );
+    let extreme = Energy::restore(StaminaLevel::new(1).unwrap(), i64::MIN, 1).unwrap();
+    assert_eq!(extreme.available(), 0);
+    assert!(matches!(
+        extreme.settle(1, 1, 0, usage(Some(i64::MAX))),
+        Err(Error::Overflow)
+    ));
+}
+#[test]
+fn fatigue_uses_exact_available_capacity_boundaries_and_only_projects_a_qualitative_label() {
+    let level = StaminaLevel::new(1).unwrap();
+    for (raw, held, fatigue) in [
+        (45000, 0, Fatigue::Full),
+        (44999, 0, Fatigue::Ordinary),
+        (30000, 0, Fatigue::Ordinary),
+        (29999, 0, Fatigue::SomewhatTired),
+        (15000, 0, Fatigue::SomewhatTired),
+        (14999, 0, Fatigue::VeryTired),
+        (60000, 15000, Fatigue::Full),
+        (1, 0, Fatigue::VeryTired),
+        (-1, 0, Fatigue::VeryTired),
+    ] {
+        assert_eq!(
+            Energy::restore(level, raw, held).unwrap().fatigue(),
+            fatigue
+        );
+    }
+    assert_eq!(
+        [
+            Fatigue::Full.label(),
+            Fatigue::Ordinary.label(),
+            Fatigue::SomewhatTired.label(),
+            Fatigue::VeryTired.label()
+        ],
+        [
+            "元気いっぱい",
+            "普段どおり",
+            "少し疲れている",
+            "かなり疲れている"
+        ]
+    );
+    assert!(Energy::restore(level, 60001, 0).is_err());
+    assert!(Energy::restore(level, 1, -1).is_err());
+}

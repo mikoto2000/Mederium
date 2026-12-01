@@ -2262,6 +2262,8 @@ C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DE
 
 2026-12-01 C1統合: 採否/対応状況は採用/実装中を維持。追加拒否試験後の最新head141499eで48項目すべてを再実行し成功。PR37通常merge0b76876と同treeのmainでRust561/UI80/境界/文書/台帳12件を再確認。C1記録/cleanupとC2〜C5は残工程であり、新製品全体や実品質の完了へ読み替えない。
 
+2026-12-01 C2着手: C1記録PR38を通常merge06488ee、main文書回帰・専用worktree/ローカル2branch削除まで完了。採用/実装中を維持し、C2専用worktreeで純domainの固定容量/元気予約・精算/定性的疲労を5件Red→Green。[C2記録](../verification/energy-system/RUN_RESULTS.md)。stamina/回復・care/native統合は未完了で、製品実行入口は旧のまま。
+
 <a id="imp-044"></a>
 
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
