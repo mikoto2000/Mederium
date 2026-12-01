@@ -172,7 +172,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             test_root: None,
         }
     }
-    async fn refresh(
+    pub(crate) async fn refresh(
         &self,
         clock: &mut ResourceClockSession,
     ) -> Result<i64, ResourceGatewayFailure> {

@@ -112,4 +112,4 @@
 
 2026-12-02 C3a: [個別判断・原子turnとG2内部基盤](verification/resource-turn-integration/RUN_RESULTS.md)・[52項目CI manifest](verification/resource-turn-integration/CI_RESULTS.json)。PR41を通常mergeし、main回帰まで確認。製品入口のG2切替はC3b、通常UI/旧撤去はC4、診断/長時間/比較はC5の残作業。
 
-2026-12-02 C3b進行中: [製品G2切替・有限Memory復旧の局所記録](verification/resource-product-cutover/RUN_RESULTS.md)。PR43 draftで承認/再評価・Native計数・新予約を検証。全workflow/製品入口切替/C4/C5は未完了。
+2026-12-02 C3b進行中: [製品G2切替・有限Memory復旧の局所記録](verification/resource-product-cutover/RUN_RESULTS.md)。PR43 draftで承認/再評価・Native計数・新予約・両口座精算からhead確定まで局所検証。単一Driver/製品入口切替/C4/C5は未完了。

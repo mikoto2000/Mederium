@@ -46,4 +46,4 @@ C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別cou
 
 ## C3b進行状況
 
-[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。有限Memory承認/再評価・一回起動・Native計数と旧Unknown保持下の新ID/新予約・既知精算まで局所確認。[C3b記録](../verification/resource-product-cutover/RUN_RESULTS.md)。desktop lib229/ignored23、追加固定TLS2件/5 HTTPが成功。段階採用/head確定・単一Driver接続、登録時一回評価と公開DTO/必要UI、App/Power/Inspector切替は残工程。C3b全52 CI/merge/main回帰は未実施。C4/C5の範囲と実API別許可は維持する。
+[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。有限Memory承認/再評価・一回起動・Native計数と旧Unknown保持下の新ID/新予約・両口座精算・段階採用/head確定まで局所確認。[C3b記録](../verification/resource-product-cutover/RUN_RESULTS.md)。desktop lib232/ignored24、全resource固定TLS9件/119 HTTPが成功。単一Driver接続、登録時一回評価と公開DTO/必要UI、App/Power/Inspector切替は残工程。C3b全52 CI/merge/main回帰は未実施。C4/C5の範囲と実API別許可は維持する。

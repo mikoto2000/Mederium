@@ -4,7 +4,7 @@ base main1f1ffeb（C3a実装PR41・記録PR42/main回帰/専用worktree cleanup�
 
 ## 現在の境界
 
-現在はMemoryのtoken-only承認/再評価・一回起動・有限Native計数・承認jobの新ID/新予約/実HTTPと既知精算まで局所検証済み。記憶の段階採用/最終headの限定workflow、単一Driver/製品IPC、登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用InspectorのG2切替は未完了。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
+現在はMemoryのtoken-only承認/再評価・一回起動・有限Native計数・承認jobの新ID/新予約/実HTTP・両口座精算から段階採用/最終headの限定workflowまで局所検証済み。単一Driver/製品IPC、登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用InspectorのG2切替は未完了。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
 
 ## 短いTDD
 
@@ -49,3 +49,15 @@ R29〜R32 / ADR0020。自身の新holdまたは既知精算だけを承認snapsh
 条件付き試験では旧World/本人H549を維持して新IDへR549を積み、既知40tokenの両口座精算後はlive検証成功、新UnknownではH計1098を保持し継続拒否、候補1/head0を確認。固定localhost TLSの追加1件はKnown/Unknownの2シナリオ・HTTP4回で同じ新予約/送信/精算/候補保全を確認した（旧Unknown/別probeのみC1条件付きfixture）。実LLM/有料API/OSキー/信頼設定変更なし。新依存なし。計数枠/生成枠の端点と全workflow/Driver結合は後続。
 
 最新desktop全lib回帰229 passed / 0 failed / 23 ignored、Native全targets Clippy、製品境界/資料218件/空白検査が成功。全libの初回はlocalhost制限下で既存通信テスト9件が失敗（220 passed/23 ignored）。同sourceをlocalhost許可条件で再実行し成功した。初回の失敗ログを成功証拠へ含めない。最新全52 CI/製品G2切替/全C3b完了ではない。
+
+## C3b断面5: 同じ有限プランナーで段階採用・head確定
+
+R29〜R32 / ADR0020。専用runnerの未定義API Redから、既存の有限プランナーを一つの承認jobに対して直列実行するNative復旧runnerを追加した。通常cohortをprefixで資金付与する経路ではなく、停止中の別の有限操作である。MemoryBackendのworkflow portは既定で従来のguardを使い、復旧backendだけがNative所有のactive/G2/clockのborrow permitを渡す。Nativeのclockを更新し、job/generation/現在source/期限/epoch/全期間budgetを同一Tx内で再照合してattempt開始・既知候補の段階採用・最終head CASを行う。通常の空経験head確定にもresource guardを維持した。
+
+段階採用とhead更新はlatest usageがKnownで全required account精算済みの場合だけ進む。通常活動のWorld guardは閉鎖したまま、未関連job/headを変更しない。通信待機中のTx/mutexを追加していない。直列network futureが戻った後は、独立した精算の不足分を再試行し、未claimの予約だけ取消し、Unknown Hと候補を保全してrunをFinishedにする。quotaを返還しない。
+
+Fakeの全workflowでhead1/through1・別住人head0・旧World/本人H549・Paused/intent0を確認。中断4シナリオ（新Unknown、期限切れ、取消し、Energy receipt書込み障害）で候補1/staging0/head0・既知cost/旧H保持を確認した。片口座障害ではWorldを先に精算し、障害除去後のEnergy精算で費用を二重計上しない。新承認では既知候補だけを追加生成0回で後処理でき、Unknown候補は別ID/別予約/新生成を必要とすることも確認。
+
+固定localhost TLSで計数5/生成1（HTTP6）から段階採用・head確定まで通過。旧保留549と通常guard閉鎖を確認した。最新の全resource固定TLS回帰9件/HTTP119が成功（C3a 6件/108 + C3b追加3件/11）。desktop lib232 passed / 0 failed / 24 ignored、Native全targets Clippy、製品境界/資料218件/台帳12件/空白検査が成功。新依存・実LLM/有料API/実キー/OS信頼設定変更なし。実モデル記憶品質ではなく固定TLSと条件付きFakeの証拠である。
+
+単一Driverの停止中操作leaseへの接続、製品IPC/登録/公開DTO/必要UI/App/Power/Inspector切替は次の断面。最新全52 CIやC3b/IMP-043完了へ読み替えない。

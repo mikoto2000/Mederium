@@ -672,6 +672,25 @@ impl MemoryWorkflowPermit<'_> {
     }
 }
 impl ActiveResourceMemoryRecovery {
+    pub(crate) fn is_current(&self) -> bool {
+        self.signal.is_current()
+    }
+    pub(crate) fn review_id(&self) -> &str {
+        &self.review
+    }
+    pub(crate) async fn job_id(&self, store: &Generation2Store) -> Result<String, Error> {
+        if self.owner != store.resources().owner_instance() {
+            return Err(Error::GateClosed);
+        }
+        sqlx::query_scalar(
+            "SELECT job_id FROM resource_memory_recovery_approvals WHERE review_id=?",
+        )
+        .bind(&self.review)
+        .fetch_one(&store.resources().pool)
+        .await
+        .map_err(storage)
+    }
+
     pub async fn prepare_summary_draft(
         &self,
         store: &Generation2Store,

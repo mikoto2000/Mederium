@@ -56,6 +56,9 @@ impl FixedServer {
             1,
         )
     }
+    pub(crate) fn memory_recovery_cycle(directory: &Path) -> Self {
+        Self::start_mode(directory, "memory-recovery-cycle", 3)
+    }
     pub(crate) fn memory_pressure(directory: &Path) -> Self {
         Self::start_mode(directory, "memory-pressure", 40)
     }

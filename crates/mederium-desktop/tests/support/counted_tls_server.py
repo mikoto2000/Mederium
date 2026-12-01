@@ -11,8 +11,8 @@ context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
-assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry", "memory-recovery", "memory-recovery-unknown")
-assert 1 <= rounds <= (40 if mode == "memory-pressure" else 8 if mode in ("memory-cycle", "memory-pressure") else 3)
+assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle")
+assert 1 <= rounds <= (40 if mode == "memory-pressure" else 8 if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else 3)
 completed = 0
 normal_decisions = 0
 common = None
@@ -22,7 +22,7 @@ with socket.socket() as listener:
     listener.listen(2)
     listener.settimeout(8)
     print("READY", flush=True)
-    paths = (None,) * (rounds * 2) if mode in ("memory-cycle", "memory-pressure") else ("/v1/responses/input_tokens", "/v1/responses") * rounds
+    paths = (None,) * (rounds * 2) if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else ("/v1/responses/input_tokens", "/v1/responses") * rounds
     if mode == "probe-cap":
         paths = ("/v1/responses/input_tokens",)
     if mode == "normal-oversized":
@@ -58,10 +58,10 @@ with socket.socket() as listener:
                 common = current
                 counted_inputs.add(encoded_input)
                 assert set(value) == {"model", "input", "truncation"}
-                reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode in ("memory-cycle", "memory-pressure") else 37}
+                reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else 37}
             else:
-                assert encoded_input in counted_inputs if mode in ("memory-cycle", "memory-pressure") else current == common
-                assert value["max_output_tokens"] == (512 if mode in ("memory-cycle", "memory-pressure", "memory-recovery", "memory-recovery-unknown") else 16)
+                assert encoded_input in counted_inputs if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else current == common
+                assert value["max_output_tokens"] == (512 if mode in ("memory-cycle", "memory-pressure", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle") else 16)
                 assert value["store"] is False and value["stream"] is False
                 assert value["service_tier"] == "default"
                 reply = {"status": "completed", "service_tier": "default", "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "架空の庭です。"}]}], "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}, "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
@@ -120,8 +120,8 @@ with socket.socket() as listener:
                     del reply["usage"]["output_tokens_details"]
                     del reply["usage"]["total_tokens"]
                 completed += 1
-            if mode in ("memory-cycle", "memory-pressure") and not path.endswith("input_tokens"):
-                if mode in ("memory-cycle", "memory-pressure") and "wantsToSpeak" in value["input"][0]["content"]:
+            if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") and not path.endswith("input_tokens"):
+                if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") and "wantsToSpeak" in value["input"][0]["content"]:
                     normal_decisions += 1
                     reply["output"][0]["content"][0]["text"] = json.dumps({"wantsToSpeak": False, "speakingDesire": 0, "reason": "庭を眺めている", "currentActivity": None, "activityKind": None}, ensure_ascii=False)
                 else:

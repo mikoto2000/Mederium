@@ -1560,7 +1560,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 main81e6606にC3a内部基盤を統合済み。純domain/engineとNative全適格者判断、精算後厳密重み・最大一発話、全員cohort、原子commit/care/管理境界を結合した。head a5c4b46の全52 CIと同一treeのmain回帰（Rust667/UI80）が成功。製品入口は引き続き既存Alphaの参加抽選経路で、C3b切替・C5長時間/性能比較は未完了。採用/実装中を維持する。
 
-C3bは[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/既知精算まで局所検証し、[記録](../verification/resource-product-cutover/RUN_RESULTS.md)へ分離。全workflow/製品入口切替/C4/C5は未完了で、採用/実装中を維持する。
+C3bは[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定まで局所検証し、[記録](../verification/resource-product-cutover/RUN_RESULTS.md)へ分離。単一Driver/製品入口切替/C4/C5は未完了で、採用/実装中を維持する。
 
 ### 実装・検証の根拠
 
@@ -1573,6 +1573,9 @@ C3aの正本は[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証�
 IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装・検証を行う。旧方式の比較記録: 3人元気85固定の条件なら判断数期待値は2.55→3（約17.65%増）だが、総費用/発話率や長時間の増加を保証しない。予約・判断/発話の計数・トークン・元気消費・実時間を比較し、実LLMは別許可後。
 
 ### 更新履歴
+
+2026-12-02 C3b有限workflow: PR43で明示復旧のhead確定と中断/再承認を局所確認。desktop lib232/ignored24、全resource固定TLS9件/119 HTTPとClippy/資料・境界・台帳が成功。通常World guardは閉じたまま。Driver/製品入口切替とC4/C5・最新52 CI/統合は未完了。採用/実装中を維持する。
+
 
 2026-12-02 C3b継続: PR43で有限Memory承認と新予約まで局所検証。desktop lib229/ignored23、追加固定TLS2件/5 HTTP、Native Clippy/資料・境界が成功。全52 CI/merge/製品入口/長時間評価は未完了。採否「採用」・対応状況「実装中」は変更しない。
 
@@ -2259,7 +2262,7 @@ main81e6606にC3aの47断面を統合済み。Native cohort/finite Memory/入力
 
 A/B/C0/C1/C2は各検証記録の範囲で統合済み。製品の予算/元気入口は既存Alphaのまま。C3bのNative Memory明示有限復旧・登録確認/公開DTO/必要UIとApp/Power/InspectorのG2切替、C4通常UI/利用量/CSV/旧撤去、C5診断/長時間/性能/有限Alpha計画は未完了。採用/実装中を維持し、実モデル品質や全OS/実OS＋G2 Bearer全体をFake合格へ読み替えない。
 
-C3bは[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/既知精算まで局所検証し、[記録](../verification/resource-product-cutover/RUN_RESULTS.md)へ分離。全workflow/製品入口切替/C4/C5は未完了で、採用/実装中を維持する。
+C3bは[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定まで局所検証し、[記録](../verification/resource-product-cutover/RUN_RESULTS.md)へ分離。単一Driver/製品入口切替/C4/C5は未完了で、採用/実装中を維持する。
 
 ### 実装・検証の根拠
 
@@ -2272,6 +2275,9 @@ C3aは[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](..
 C3b製品turn/G2安全切替とNative Memory明示有限復旧、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500正常turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
+
+2026-12-02 C3b有限workflow: PR43で明示復旧のhead確定と中断/再承認を局所確認。desktop lib232/ignored24、全resource固定TLS9件/119 HTTPとClippy/資料・境界・台帳が成功。通常World guardは閉じたまま。Driver/製品入口切替とC4/C5・最新52 CI/統合は未完了。採用/実装中を維持する。
+
 
 2026-12-02 C3b継続: PR43で有限Memory承認と新予約まで局所検証。desktop lib229/ignored23、追加固定TLS2件/5 HTTP、Native Clippy/資料・境界が成功。全52 CI/merge/製品入口/長時間評価は未完了。採否「採用」・対応状況「実装中」は変更しない。
 
