@@ -1,5 +1,7 @@
 # IMP-032 現在の公開行動: 詳細設計・影響分析
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。decision-v3/utterance-v2は履歴。後継v4/v3でactivityKindを加え、null pairで本文・kindを継続。同じ本文のkindだけ変更は拒否。正常atomic確定と他者公開snapshot境界を維持。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 2026-12-01 / Phase 4.5 / R27 / AC59〜63。正本依頼は[CURRENT_ACTIVITY_TASK](../development/CURRENT_ACTIVITY_TASK.md)。基点main `864e8c2`（PR27）。既存P1〜4の統合状況は[POST_ALPHA_IMPACT](../development/POST_ALPHA_IMPACT.md)と[計画](../development/IMPLEMENTATION_PLAN.md)を参照。今回の許可はIMP-032製品実装のみで、実LLM/有料API/ローカルモデル推論は行わない。
 
 ## 採用する契約

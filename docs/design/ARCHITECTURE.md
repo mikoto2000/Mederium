@@ -1,5 +1,7 @@
 # 基本設計: アーキテクチャ
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。純domainに資源/正規化/抽選/回復、engineに凍結turn。nativeがclock/RNG/LLM/storage portと短transactionを担いReactはserviceのみ。G2世代とDEV実行buildを分離。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 ## Phase 0 の反映（2026-11-28）
 
 [ADR0012](../adr/0012-phase-zero-evidence-and-gates.md)によりWindows基盤からCONDITIONAL GO。3crate最小probeのdomain依存0/fake Store交換、React service SSR、Tauriの業務permission/CSPを実測。製品API/非同期effect全体は未検証。native依存をdomain/engine公開型へ漏らさず、P1でgraphとcontractを機械検査する。probeを製品workspaceへ昇格しない。解放条件は[SUMMARY G1〜G6](../verification/phase-0/SUMMARY.md)。

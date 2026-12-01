@@ -1,5 +1,7 @@
 # イベントカタログ（論理案）
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](../design/ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。正常発話/沈黙/ActivityChangedは維持。Dormant/refill/careは技術・管理receiptであり住人が眠る/感謝する公開物語イベントにしない。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 H-08補足: 管理適用時のテーマ/入退出は管理安全境界で所属/設定へ反映し、公開内容をpublication_pendingへ積む。下表の公開event/本人経験は次の実turnで一回だけ確定する。管理適用だけのTurnStartedは作らない。参加直後退出など複数変更はFIFOで移送し、公開時の参加者/経験配布規則を同snapshotに固定する。
 
 M-08補足: `DebtIssued/Assigned/Absorbed/Reversed/Refunded`はManagementの追記会計イベント。payloadはdebtId/executionId/accountId/originEvidenceRevision/allocationPeriodId/amount/operationKey、訂正時は元allocation参照を持つ。usage_entriesと同transaction・一意operationKeyで二重控除/還元を防ぐ。請求実績のUsageRecordedと債務予算控除を合算しない。公開履歴/LLMへ投影しない。

@@ -1,5 +1,7 @@
 # ADR0017: モデル確認を日数ではなく変更された事実に結び付ける
 
+> 2026-12-01: [ADR0020](0020-energy-and-world-token-cap.md)で料金必須確認を撤去するが、変更factsに結び付ける能力/文脈/出力/計数・revision確認と具体的案内は維持する。
+
 状態: Accepted / 2026-12-01。根拠は[利用者の実装修正指示](../development/MODEL_CONFIRMATION_TASK.md)。R28/AC64〜66/IMP-042。
 
 ## 背景

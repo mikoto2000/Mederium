@@ -1,5 +1,7 @@
 # 基本設計: データと原子性
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。G2専用DBへworld token periods、resource executions/usage facts/account別receipts、stamina/energy/kind/recovery/care/alert receipts。旧DB移行・削除なし、C3切替/C4旧schema撤去。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 ## Phase 1の物理化
 
 製品migrationは`crates/mederium-desktop/migrations/`へ追加。定義/接続/profileは型検証済みJSON本文とid/revision/FKの投影列を持ち、SQLite CHECKでJSONと列の一致を検証する。WORLD/PLACEはsingleton/UNIQUEで単一に制限する。秘密は本文にも列にも保存しない。migration適用は同一transactionで版と正本SQL全文を保存・照合し、将来版/不一致は起動拒否する（全文比較はchecksum一致より強い同一性確認）。公開portable形式はこの物理schemaに依存させない。

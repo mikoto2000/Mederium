@@ -1,5 +1,7 @@
 # 記憶管理仕様
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](../design/ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。圧縮は本人energyとworld tokenへ計上する。元記憶/coverage/head CAS/承認新実行は維持。回復/care/Dormantで架空の経験や記憶を生成しない。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 ## Phase 0 の検証範囲
 
 [V11](../verification/phase-0/V11-MEMORY.md)でscalar/UTF-8 coverage、SQLiteの選択attempt+revision CAS、元本文/staging保持、無縮小/深さ16/128呼出し停止を確認。graphemeをまたぐ表示上の分割はあり得る。元データは結合で完全復元する。raw8192/summary2048/深さ16/128段階は品質・負荷の適正値を実証した値ではなく候補。P2/P4で予算/kill復旧/再注入抑止を製品DBで統合し、実要約品質は別評価する。

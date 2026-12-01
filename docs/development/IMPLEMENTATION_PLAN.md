@@ -1,5 +1,7 @@
 # フェーズ別実装計画
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](../design/ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。A/B終了後C0→C1世界token→C2元気→C3安全なG2実行切替→C4 UI/usage/旧撤去→C5 DEV/統合比較。各独立worktree/PR/通常merge/main回帰/cleanup。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 状態: 2026-11-28のPhase 1〜4依頼により製品実装を開始する。[総合報告](../verification/phase-0/SUMMARY.md)のCONDITIONAL GOとG1〜G6は維持する。実API利用の包括許可はない。関連全R/AC、対応は [REQUIREMENTS_TRACEABILITY](../quality/REQUIREMENTS_TRACEABILITY.md)。
 
 ## 2026-11-30棚卸しによる現在地

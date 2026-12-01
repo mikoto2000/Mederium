@@ -1,5 +1,7 @@
 # 状態遷移（基本設計案）
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](../design/ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。BudgetWaitingの世界予算不足をDormantとして扱い、runIntentと安全guardに従って更新後再開。明示pause/stop/restartは自動開始しない。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 第2回レビューの管理境界規則は末尾節を正本とする。「次境界」は管理安全境界を指し、次turn開始を必要としない。
 
 | BudgetWaiting中の操作 | 安全境界の処理と再評価 |

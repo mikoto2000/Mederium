@@ -57,8 +57,8 @@
 | IMP-003 | 内部状態の非公開化 | SPEC | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R14 | AC39 |
 | IMP-004 | 開始後MEMORYの非公開化 | SPEC | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R14 | AC39 |
 | IMP-005 | 開発者向け専用ビルド | FEATURE | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R15 | AC39 |
-| IMP-006 | 開発者デバッグ画面 | FEATURE | ユーザー決定 | P1 | 採用 | 一部実装済み | 4.5A | R15 | AC39/AC44 |
-| IMP-007 | ターン単位ファイル出力 | FEATURE | ユーザー決定 | P1 | 採用 | 設計中 | 4.5A | R15 | AC39/AC44 |
+| IMP-006 | 開発者デバッグ画面 | FEATURE | ユーザー決定 | P1 | 採用 | 一部実装済み | 4.5A/C5（今回範囲） | R15/R32 | AC39/AC44/AC93 |
+| IMP-007 | ターン単位ファイル出力 | FEATURE | ユーザー決定 | P1 | 採用 | 設計中 | 4.5A/C5（今回範囲） | R15/R32 | AC39/AC44/AC93 |
 | IMP-008 | 初期MEMORY | FEATURE | 追加候補 | P2 | 未決定 | 設計中 | 4.5C | R20 | AC43 |
 | IMP-009 | 自然言語の気分・関心事・意図 | FEATURE | 追加候補 | P2 | 未決定 | 設計中 | 4.5C | R20 | AC43 |
 | IMP-010 | 日常会話の記憶圧縮 | QUALITY | 改善候補 | P1 | 未決定 | 一部実装済み | 4.5C | R20 | AC43 |
@@ -77,12 +77,12 @@
 | IMP-023 | 実推論接続能力確認 | FEATURE | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
 | IMP-024 | 活動予算方式判定と理由 | UX | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
 | IMP-025 | モデル網羅Capability保守回避 | SPEC | 設計方向 | P1 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
-| IMP-026 | LLM変更時の予算互換性 | FEATURE | AI提案・安全条件 | P0 | 採用 | 一部実装済み | 4.5B | R17/R22 | AC40/AC49/AC50 |
+| IMP-026 | LLM変更時の予算互換性 | FEATURE | AI提案・安全条件 | P0 | 採用 | 一部実装済み | C1/C3（安全範囲） | R17/R29〜31 | AC79〜84 |
 | IMP-027 | 通常版を「遊べる箱庭」に整える | UX/SPEC | ユーザー体験評価 | P1（案） | 採用 | 完了 | P4後改善 | R06/R08/R14/R15/R16/R21/NFR02 | AC45〜47/AC26 |
 | IMP-028 | 活動予算と任意の金銭保護の分離 | SPEC/UX | 2026-11-30ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R05/R08/R10/R15/R17/R18/R22 | AC48–54 |
 | IMP-029 | 情景描写・環境イベントの投入 | FEATURE | 2026-11-30ユーザーAlpha体験評価 | P1（案） | 未決定 | 設計中 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-030 | 沈黙の頻発・話題の固定化と会話内容の反復 | QUALITY | 2026-11-30〜12-01ユーザーAlpha体験評価 | P1（案） | 保留 | 調査中 | 未定 | 未採番（候補） | 未採番（候補） |
-| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30ユーザー提案 | P1 | 採用 | 設計中 | 4.5（案、IMP-043と統合） | 未採番（候補） | 未採番（候補） |
+| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30ユーザー提案 | P1 | 採用 | 設計済み | C0/C3（IMP-043と統合） | R31 | AC88〜89 |
 | IMP-032 | 住人の現在の行動の公開表示 | FEATURE/UX | 2026-11-30ユーザー提案 | P1 | 採用 | 検証中 | 4.5 | R27 | AC59〜63 |
 | IMP-033 | コンパクト観察モード | FEATURE/UX | AI提案・2026-11-30ユーザー登録依頼 | P2（案） | 未決定 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-034 | 応答失敗の診断分類を保存 | QUALITY | 2026-11-30ユーザー実装依頼 | P1 | 採用 | 検証中 | P4後改善 | R05/R06/R08/R09/R15 | AC09/AC17/AC22/AC44（限定） |
@@ -94,7 +94,7 @@
 | IMP-040 | 手元画像による住人アイコン | UX | 2026-12-01ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R26/R16 | AC58 |
 | IMP-041 | 処理時間プロファイルログ | FEATURE/PERFORMANCE | 2026-12-01ユーザー依頼 | P1 | 採用 | 完了 | 4.5A（優先着手） | R15（関連） | AC70〜72 |
 | IMP-042 | モデル確認の自動時刻・期限撤去・項目別再確認と修正案内 | SPEC/UX | 2026-12-01ユーザー実装修正依頼 | P1 | 採用 | 検証中 | P4後改善 | R28/R08/R16/R17/R22 | AC64〜66 |
-| IMP-043 | 元気の自律回復と世界単位トークン予算への再設計 | SPEC/FEATURE/UX | 2026-12-01ユーザー合意 | P1 | 採用 | 未着手 | 4.5（案） | 未採番 | 未採番 |
+| IMP-043 | 元気の自律回復と世界単位トークン予算への再設計 | SPEC/FEATURE/UX | 2026-12-01ユーザー合意 | P1 | 採用 | 設計済み | C0〜C5 | R29〜32 | AC77〜94 |
 | IMP-044 | WORLD.md・SOUL.mdの登録確定後の不変化 | SPEC | 2026-12-01ユーザー合意 | P1 | 採用 | 完了 | Phase B | R01 | AC73〜76 |
 | IMP-045 | 発話本文への話者名の混入防止 | QUALITY/UX | 2026-12-01ユーザー不具合報告 | P1 | 採用 | 検証中 | P4後改善 | R03/R10/R11 | AC67 |
 | IMP-046 | 接続確認成功後の活動方式の誤判定修正 | QUALITY/UX | 2026-12-01ユーザー不具合報告 | P1 | 採用 | 検証中 | P4後改善 | R08/R17/R22 | AC68 |
@@ -344,11 +344,11 @@ Windows最小専用ビルドの残作業なし。全DEV機能/traceはIMP-006/00
 - 優先度: P1
 - 採否: 採用
 - 対応状況: 一部実装済み
-- 対応フェーズ: 4.5A（当初予定。前倒し実績は下記）
-- 関連要求: R15
-- 関連受け入れ条件: AC39/AC44
+- 対応フェーズ: 4.5A/C5（今回範囲）
+- 関連要求: R15/R32
+- 関連受け入れ条件: AC39/AC44/AC93
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-007](#imp-007)、[IMP-010](#imp-010)、[IMP-030](#imp-030)、[IMP-043](#imp-043)
-- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
 - 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
@@ -384,6 +384,8 @@ DEVにターン/住人/LLM/予算/記憶/イベント等の観測画面を設け
 
 2026-12-01後続合意: IMP-043の新規診断項目はIMP-007のファイル出力を優先する。新しい専用分析画面は今回作らない。既存Memory Inspectorを削除する指示ではなく、既存の実装実績・採否を維持する。
 
+2026-12-01 C0影響追補: 既存read-only Inspectorを保持。C5で資源/判断/会計JSONLと別diagnostic-dev実行buildを追加する設計。新分析画面/全DEV機能は今回対象外。採用/一部実装済みを維持、R32/AC93/ADR0020を関連追加し、新実装は未実施。 [影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)。
+
 <a id="imp-007"></a>
 
 ## IMP-007 ターン単位ファイル出力
@@ -394,11 +396,11 @@ DEVにターン/住人/LLM/予算/記憶/イベント等の観測画面を設け
 - 優先度: P1
 - 採否: 採用
 - 対応状況: 設計中
-- 対応フェーズ: 4.5A（当初予定。前倒し実績は下記）
-- 関連要求: R15
-- 関連受け入れ条件: AC39/AC44
+- 対応フェーズ: 4.5A/C5（今回範囲）
+- 関連要求: R15/R32
+- 関連受け入れ条件: AC39/AC44/AC93
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-006](#imp-006)、[IMP-030](#imp-030)、[IMP-041](#imp-041)、[IMP-043](#imp-043)
-- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
 - 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
@@ -435,6 +437,8 @@ trace形式の文書・DEVモックのみ。製品のターン単位writer/expor
 2026-12-01追補: IMP-041の処理時間計測を優先着手する。診断ログと共通の安全な出力基盤を利用できる場合は再利用するが、IMP-007全体の完成を前提とせず、プロファイルログの導入だけでIMP-007を完了扱いにしない。
 
 2026-12-01後続合意: IMP-043の持続力評価・元気増減・行動種別・定性的疲労・判断省略・発言権抽選・世界予算・休眠再開の診断をDEV限定JSONLファイルへ逐次出力する方針を採用。run/turn/agent/execution等で関連付け、ローカルでrotation、欠損/失敗を明示、秘密を除外する。専用分析画面は不要。通常版の利用量CSVおよびIMP-041のオプトイン性能計測とは公開境界・用途を分離する。実装状況は設計中のまま。
+
+2026-12-01 C0影響追補: C0でC5指定のJSONL範囲・有限writer/欠損/秘密隔離を設計。全文MEMORY復元/全trace候補の残作業と分け、採用/設計中を維持。R32/AC93/ADR0020。writer実装/合格は後続で記録する。 [影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)。
 
 <a id="imp-008"></a>
 
@@ -1080,6 +1084,8 @@ template採否、適用範囲/未設定/draft・コピー契約、AC40検証。
 
 2026-11-29: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「未決定」/対応状況「設計中」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
+2026-12-01 C0影響追補: 住人別固定活動予算はIMP-043で廃止するため、そのdefault templateを完成させる追加実装は行わない。未決定の採否は維持し、別の世界設定template/共通LLMの採用へ転用しない。基点mainには旧初期値100が残り、C4で旧方式とともに撤去予定。 [影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)。
+
 <a id="imp-022"></a>
 
 ## IMP-022 default利用による作成簡素化
@@ -1274,11 +1280,11 @@ OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能�
 - 優先度: P0
 - 採否: 採用
 - 対応状況: 一部実装済み
-- 対応フェーズ: 4.5B（当初予定。前倒し実績は下記）
-- 関連要求: R17/R22
-- 関連受け入れ条件: AC40/AC49/AC50
+- 対応フェーズ: C1/C3（安全範囲をIMP-043へ統合）
+- 関連要求: R17/R29〜31
+- 関連受け入れ条件: AC79〜84（旧範囲AC40/49/50は履歴）
 - 関連する改善項目: [IMP-020](#imp-020)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
-- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)
+- 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
 - 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
 
@@ -1304,11 +1310,13 @@ LLMの条件変更が活動方式と既存会計を壊すのを防ぎたい。
 
 ### 残作業・未検証事項
 
-AC40のdefault一括互換フローの扱いを、未決IMP-020/Q44と分離して決める。既存安全制約は維持。default採否前に実装を開始しない。
+C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座別精算・Unknownを新token契約へ移す。モデル変更で元気補充/持続力再評価/世界予算reset禁止。旧活動方式/金銭互換は廃止対象で追加完成させない。未採用default一括変更/共通LLMは今回対象外、採否を変更しない。
 
 ### 更新履歴
 
 2026-11-29: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「採用」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
+
+2026-12-01 C0再評価: 採用/一部実装済みを維持。旧実装実績は保持し、上記の安全範囲をR29〜31/ADR0020/IMP-043へ統合。旧金銭・Requests互換/未採用defaultの追加実装は不要。新仕様の製品検証は未実施。
 
 <a id="imp-027"></a>
 
@@ -1403,6 +1411,8 @@ Requests/Tokens活動と任意金額保護を分離。未設定/明示上限な�
 2026-11-30: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
 2026-12-01後続合意: IMP-043により今後は回数方式・住人別の固定活動予算・アプリ/世界の金銭上限保護を廃止し、回復可能な住人の元気と世界単位のトークン予算に置換する。IMP-028の採用/完了は旧仕様の実装実績として保持する。新仕様の実装済みを意味しない。未リリースのため旧データ互換・移行機能は不要だが、既存ファイルの自動削除は行わない。
+
+2026-12-01 C0影響追補: 旧採用範囲の採用/完了とPR13/20等の実績は履歴として保持。後継IMP-043/ADR0020で金銭保護/料金表/Requests/住人予算を廃止し、Unknown/予約・精算/承認新IDの安全性を維持する。新仕様の完成を旧合格から導かない。 [影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)。
 
 <a id="imp-029"></a>
 
@@ -1517,12 +1527,12 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 登録日: 2026-11-30
 - 優先度: P1
 - 採否: 採用
-- 対応状況: 設計中
-- 対応フェーズ: 4.5（案、IMP-043と統合）
-- 関連要求: 未採番（候補）
-- 関連受け入れ条件: 未採番（候補）
+- 対応状況: 設計済み
+- 対応フェーズ: C0/C3（IMP-043と統合）
+- 関連要求: R31
+- 関連受け入れ条件: AC88〜89
 - 関連する改善項目: [IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-032](#imp-032)、[IMP-043](#imp-043)
-- 関連ADR: 関連ADRの新設なし
+- 関連ADR: ADR0020
 - 関連Issue: なし
 - 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
 
@@ -1542,7 +1552,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 ### 現在の実装状況
 
-TurnMachine::newはenergyでparticipationを抽選し、候補の重みにもenergyを使う現行仕様。見直し分岐なし。
+基点main e50fd35のTurnMachine::newは参加抽選を行う旧製品。C0で[後継契約](../design/ENERGY_WORLD_TOKENS.md)を設計済み、C3実装は未着手。全適格者独立判断・精算後元気比の厳密重み・最大一発話をIMP-043と統合する。
 
 ### 実装・検証の根拠
 
@@ -1550,7 +1560,7 @@ TurnMachine::newはenergyでparticipationを抽選し、候補の重みにもene
 
 ### 残作業・未検証事項
 
-IMP-043と一体で新しい予約・回復・疲労投影の詳細設計、実装、検証を行う。旧方式の比較記録: 3人元気85固定の条件なら判断数期待値は2.55→3（約17.65%増）だが、総費用/発話率や長時間の増加を保証しない。予約・判断/発話の計数・トークン・元気消費・実時間を比較し、実LLMは別許可後。
+IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装・検証を行う。旧方式の比較記録: 3人元気85固定の条件なら判断数期待値は2.55→3（約17.65%増）だが、総費用/発話率や長時間の増加を保証しない。予約・判断/発話の計数・トークン・元気消費・実時間を比較し、実LLMは別許可後。
 
 ### 更新履歴
 
@@ -1559,6 +1569,8 @@ IMP-043と一体で新しい予約・回復・疲労投影の詳細設計、実�
 2026-12-01設計追補: [今回の調査/設計案](../design/AMBIENT_OBSERVATION_DESIGN.md)、[比較計画](../quality/AMBIENT_OBSERVATION_EVALUATION.md)、[テスト/依存/実装順](../development/AMBIENT_OBSERVATION_PLAN.md)を作成。採否「未決定」/対応状況「設計中」。設計整理は製品実装/実LLM比較の承認ではない。新方式の採用を先取りしない。関連設計PRは#27。
 
 2026-12-01後続合意: 採否を「採用」へ変更。元気による判断参加抽選を廃止し、発言権の重みは維持する。IMP-043と統合して実装するため現時点では設計中。沈黙入力除外や一括判断は採用しない。
+
+2026-12-01 C0: 採用を維持し設計済みへ。R31/AC88〜89/ADR0020。旧参加drawを除き、発言権・個別情報境界・Unknownの安全性を残す。製品実装/性能比較/実品質は後続。
 
 <a id="imp-032"></a>
 
@@ -2130,14 +2142,14 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 登録日: 2026-12-01
 - 優先度: P1
 - 採否: 採用
-- 対応状況: 未着手
-- 対応フェーズ: 4.5（案）
-- 関連要求: 未採番（R05/R06/R08/R15/R16/R17/R18/R22/R25/R27等の改訂影響を調査）
-- 関連受け入れ条件: 未採番
+- 対応状況: 設計済み
+- 対応フェーズ: C0〜C5
+- 関連要求: R29〜32（R05/R06/R08/R15/R16/R17/R18/R22/R25/R27等の後継影響）
+- 関連受け入れ条件: AC77〜94
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
-- 関連ADR: [ADR0006](../adr/0006-budget-based-energy.md)、[ADR0010](../adr/0010-budget-settlement-and-recovery.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)（既存、改訂/後継検討）
+- 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: なし（今回登録のみ）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計のみ）
 
 ### 背景・問題
 
@@ -2220,19 +2232,21 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-新仕様の製品実装・検証は未着手。現行の個別活動予算/金銭保護、判断参加抽選、公開行動と診断の実装は旧仕様または関連基盤であり、新しい回復・世界トークンキャップの実装証拠ではない。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替、C1以降の新実装・検証は未実施。Aの計測とBの不変SOULは完了し利用可能。
 
 ### 実装・検証の根拠
 
-既存仕様: [BUDGET_ACCOUNTING](../simulation/BUDGET_ACCOUNTING.md)、[SIMULATION_RULES](../simulation/SIMULATION_RULES.md)、[CURRENT_ACTIVITY](../design/CURRENT_ACTIVITY.md)、[PROMPT_SPECIFICATION](../design/PROMPT_SPECIFICATION.md)、[INFORMATION_BOUNDARIES](../simulation/INFORMATION_BOUNDARIES.md)、[UI_SPECIFICATION](../ui/UI_SPECIFICATION.md)、[DIAGNOSTIC_TRACE_FORMAT](../design/DIAGNOSTIC_TRACE_FORMAT.md)。今回の登録はユーザーの設計協議に基づく。新機能の合格証跡なし。
+C0は文書のみ。[設計レビュー/検証](../verification/energy-budget-design/RUN_RESULTS.md)、R29〜32/AC77〜94/ADR0020。Phase1〜4のPR5/6/7/12と最新mainのancestor・既存コードを再確認。Fake/実モデル品質/製品完成を区別する。
 
 ### 残作業・未検証事項
 
-関連要求/AC/ADR・予算gateway/予約精算/clock・状態遷移・持続力評価・schema・判断契約・回復commit・通知・CSV・設定・通常/DEVの公開境界・テスト・旧金銭機能除去の影響設計。決定的Fakeでゼロ元気からの回復、全員元気不足、上限/上限なし、並列予約、使用量不明、期間更新、休眠/明示停止/再開、二重回復防止、失敗時消費、個別情報隔離、CSV漏洩防止を検証。実LLMでの生活リズム・会話固定化・消費量・活気3段階の効果は別途許可を得てAlpha評価。IMP-030の沈黙入力除外は保留のまま。
+C1 world token、C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
 
 2026-12-01: ユーザーの設計合意を台帳へ登録。採用/未着手。IMP-031の採用と統合、IMP-028の後継、IMP-006/007/032との関連を明記。要求/AC/ADR改訂や実装は未実施。
+
+2026-12-01 C0: 採否は採用を維持、対応を設計済みへ。登録/採用/実装許可は依頼正本、今回の実績は詳細設計のみ。cohort予約/Unknown/回復atomic/kind Keep/新世代/DEV分離を確定し、重大未決なしでC1へ進む。
 
 <a id="imp-044"></a>
 

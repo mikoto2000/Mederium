@@ -31,3 +31,5 @@
 
 
 - [0019 登録済みWORLD・SOUL本文固定](0019-immutable-registered-definitions.md): Accepted、R01/IMP-044/AC73〜76。
+
+- [0020 元気・世界token capの分離](0020-energy-and-world-token-cap.md): Accepted、R29〜32/IMP-043、0006/0015の対象部分の後継。

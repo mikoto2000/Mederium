@@ -1,5 +1,7 @@
 # 依存関係の方針
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](../design/ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。C0は依存変更なし。C1〜C5も既存native/runtime/JSON/calendar/writerと標準整数/CSVを優先し、新tokenizer全対応やplugin基盤を先取りしない。必要な追加はlicense/MSRV/必要性を個別確認。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 ## Phase 4の直接利用
 
 既存lock内のunicode-segmentation `=1.13.3`をnative adapterだけで直接利用し、本文fragmentの分割位置を可能な範囲で書記素境界に寄せる。単一の巨大書記素はdomainのUnicode scalar分割に戻し、token計測とは区別する。ローカルregistryの同梱manifest/MSRV 1.85.0とLICENSE-MIT/Apacheを確認した（MIT OR Apache-2.0）。新しいpackage/versionは追加しない。domain/engineの依存は増やさない。
