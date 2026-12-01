@@ -49,6 +49,7 @@ pub mod network_watch;
 #[cfg(windows)]
 pub mod power;
 pub mod process_lock;
+pub mod profile;
 mod purpose_contract;
 pub mod reconciliation;
 pub mod response_contract;
