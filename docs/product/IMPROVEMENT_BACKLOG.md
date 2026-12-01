@@ -94,7 +94,7 @@
 | IMP-040 | 手元画像による住人アイコン | UX | 2026-12-01ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R26/R16 | AC58 |
 | IMP-041 | 処理時間プロファイルログ | FEATURE/PERFORMANCE | 2026-12-01ユーザー依頼 | P1 | 採用 | 完了 | 4.5A（優先着手） | R15（関連） | AC70〜72 |
 | IMP-042 | モデル確認の自動時刻・期限撤去・項目別再確認と修正案内 | SPEC/UX | 2026-12-01ユーザー実装修正依頼 | P1 | 採用 | 検証中 | P4後改善 | R28/R08/R16/R17/R22 | AC64〜66 |
-| IMP-043 | 元気の自律回復と世界単位トークン予算への再設計 | SPEC/FEATURE/UX | 2026-12-01ユーザー合意 | P1 | 採用 | 設計済み | C0〜C5 | R29〜32 | AC77〜94 |
+| IMP-043 | 元気の自律回復と世界単位トークン予算への再設計 | SPEC/FEATURE/UX | 2026-12-01ユーザー合意 | P1 | 採用 | 実装中 | C0〜C5 | R29〜32 | AC77〜94 |
 | IMP-044 | WORLD.md・SOUL.mdの登録確定後の不変化 | SPEC | 2026-12-01ユーザー合意 | P1 | 採用 | 完了 | Phase B | R01 | AC73〜76 |
 | IMP-045 | 発話本文への話者名の混入防止 | QUALITY/UX | 2026-12-01ユーザー不具合報告 | P1 | 採用 | 検証中 | P4後改善 | R03/R10/R11 | AC67 |
 | IMP-046 | 接続確認成功後の活動方式の誤判定修正 | QUALITY/UX | 2026-12-01ユーザー不具合報告 | P1 | 採用 | 検証中 | P4後改善 | R08/R17/R22 | AC68 |
@@ -1286,7 +1286,7 @@ OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能�
 - 関連する改善項目: [IMP-020](#imp-020)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
-- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装draft）
 
 ### 背景・問題
 
@@ -1304,6 +1304,8 @@ LLMの条件変更が活動方式と既存会計を壊すのを防ぎたい。
 
 個別モデル変更で承認/観測revision失効、準備と送信前に互換性を検証し非互換送信を停止。方式・残量・旧Unknownは保持。default変更の一括影響preview/保存blockはない。
 
+C1の未merge隔離実装では、料金と独立したtoken能力/総出力/Estimator port、native凍結identity再確認、Unknown保持/数量追記/全量超過精算・修正contract有限review/旧contract拒否を追加。モデル変更の製品導線や実モデル能力の検証はC3以後であり、新仕様へ切替済みとはしない。[C1 draft PR37](https://github.com/mikoto2000/Mederium/pull/37)。
+
 ### 実装・検証の根拠
 
 [`crates/mederium-desktop/src/driver/contracts.rs`](../../crates/mederium-desktop/src/driver/contracts.rs)、[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `check_activity_method_in`、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/tests/inference_binding.rs`](../../crates/mederium-desktop/tests/inference_binding.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のrevision競合/失効試験。
@@ -1312,11 +1314,15 @@ LLMの条件変更が活動方式と既存会計を壊すのを防ぎたい。
 
 C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座別精算・Unknownを新token契約へ移す。モデル変更で元気補充/持続力再評価/世界予算reset禁止。旧活動方式/金銭互換は廃止対象で追加完成させない。未採用default一括変更/共通LLMは今回対象外、採否を変更しない。
 
+[C1記録](../verification/world-token-budget/RUN_RESULTS.md)、[resources/model.rs](../../crates/mederium-domain/src/resources/model.rs)、[resource_ledger](../../crates/mederium-desktop/src/resource_ledger.rs)のdomain model4/usage8/world7、native期間・初期化27/実行台帳38は局所Green。最終local CI/main統合、C3の実行入口への接続は未完了。
+
 ### 更新履歴
 
 2026-11-29: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「採用」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
 2026-12-01 C0再評価: 採用/一部実装済みを維持。旧実装実績は保持し、上記の安全範囲をR29〜31/ADR0020/IMP-043へ統合。旧金銭・Requests互換/未採用defaultの追加実装は不要。新仕様の製品検証は未実施。
+
+2026-12-01 C1: 採用/一部実装済みを維持。新token契約の隔離試験と修正契約reviewを追加。旧実装実績・未採用defaultの範囲は変更せず、C3の実行入口/実測は未完了。
 
 <a id="imp-027"></a>
 
@@ -2142,14 +2148,14 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 登録日: 2026-12-01
 - 優先度: P1
 - 採否: 採用
-- 対応状況: 設計済み
+- 対応状況: 実装中
 - 対応フェーズ: C0〜C5
 - 関連要求: R29〜32（R05/R06/R08/R15/R16/R17/R18/R22/R25/R27等の後継影響）
 - 関連受け入れ条件: AC77〜94
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計のみ）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1進行中draft）
 
 ### 背景・問題
 
@@ -2232,7 +2238,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替、C1以降の新実装・検証は未実施。Aの計測とBの不変SOULは完了し利用可能。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。未mergeの隔離試験であり、Energy口座・新gateway/G2起動・通常UIは未接続。最終local CI/main統合は未完了。Aの計測とBの不変SOULは完了し利用可能。
 
 ### 実装・検証の根拠
 
@@ -2240,13 +2246,19 @@ C0は文書のみ。[設計レビュー/検証](../verification/energy-budget-de
 
 ### 残作業・未検証事項
 
-C1 world token、C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
+C1の最終local CI/自己レビュー/main統合・回帰・cleanup、C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
 
 2026-12-01: ユーザーの設計合意を台帳へ登録。採用/未着手。IMP-031の採用と統合、IMP-028の後継、IMP-006/007/032との関連を明記。要求/AC/ADR改訂や実装は未実施。
 
 2026-12-01 C0: 採否は採用を維持、対応を設計済みへ。登録/採用/実装許可は依頼正本、今回の実績は詳細設計のみ。cohort予約/Unknown/回復atomic/kind Keep/新世代/DEV分離を確定し、重大未決なしでC1へ進む。
+
+2026-12-01 C1着手: 採用を維持し実装中へ。新resource domainは隔離・無依存、usage7/world7とClippyを確認。未マージの部分実装であり新製品完成や実品質を意味しない。[C1記録](../verification/world-token-budget/RUN_RESULTS.md)。
+
+2026-12-01 C1会計追補: 採否/対応状況は採用/実装中を維持。上記19件+23件+38件の局所実績を追加し、数量証拠・超過review・有限復旧/接続確認の実装範囲と残工程を分離。旧起動経路を有効な新製品として扱わず、実LLMは未実行。
+
+2026-12-01 C1自己レビュー追補: head71776beの標準local CI48件成功後、空のschema識別表がある外国DBの拒否不足を追加Redで検出・修正。SQL source不一致/未知の将来版の保持、upgrade途中失敗の全rollbackも加えて初期化・期間27件。最新headの標準CI再検証とmain統合は残工程として維持。
 
 <a id="imp-044"></a>
 
