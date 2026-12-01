@@ -2477,3 +2477,189 @@ fn request_snapshot_requires_a_bounded_frozen_model_display_name() {
         assert!(RequestIdentity::from_native_facts(original.clone()).is_err());
     }
 }
+
+#[tokio::test]
+async fn native_no_dispatch_releases_both_holds_without_usage_and_cannot_revive_the_claim() {
+    use mederium_desktop::resource_ledger::AbandonedResource;
+    use mederium_desktop::transport::{RequestEvidence, TransportError, TransportFailure};
+    let path = std::env::temp_dir().join(format!(
+        "mederium-native-no-send-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 200).await;
+    let mut reservations = ledger
+        .reserve_cohort(WORLD, 1, vec![request(X1, 40)], &clock, 1000)
+        .await
+        .unwrap();
+    let reserved = reservations.remove(0);
+    ledger
+        .record_send_intent(&reserved, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_dispatch(&reserved, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    let failure = TransportError {
+        kind: TransportFailure::Cancelled,
+        evidence: RequestEvidence::NotDispatched,
+    };
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TRIGGER fail_native_cancel BEFORE UPDATE OF held ON resident_energy WHEN NEW.held=0 BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&pool).await.unwrap();
+    assert!(ledger
+        .record_transport_failure(&claim, &failure)
+        .await
+        .is_err());
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 40);
+    assert_eq!(
+        ledger
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap()
+            .held(),
+        40
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM resource_transport_failures WHERE execution_id=?"
+        )
+        .bind(X1)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
+    sqlx::raw_sql("DROP TRIGGER fail_native_cancel;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    ledger
+        .record_transport_failure(&claim, &failure)
+        .await
+        .unwrap();
+    ledger
+        .record_transport_failure(&claim, &failure)
+        .await
+        .unwrap();
+    let world = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((world.consumed, world.held), (0, 0));
+    let energy = ledger
+        .resource_resident(AGENT)
+        .await
+        .unwrap()
+        .unwrap()
+        .energy
+        .unwrap();
+    assert_eq!((energy.raw(), energy.held()), (100000, 0));
+    assert_eq!(
+        ledger.recover_abandoned_execution(X1).await.unwrap(),
+        AbandonedResource::CancelledUnsent
+    );
+    assert!(ledger
+        .claim_dispatch(&reserved, &identity(), &clock, 1000)
+        .await
+        .is_err());
+    assert!(ledger.record_headers(&claim, 200).await.is_err());
+    assert!(ledger
+        .record_outcome(&claim, outcome(Some(0), false))
+        .await
+        .is_err());
+    for query in [
+        "SELECT count(*) FROM resource_usage_versions WHERE execution_id=?",
+        "SELECT count(*) FROM resource_communication_facts WHERE execution_id=?",
+    ] {
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .bind(X1)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+#[tokio::test]
+async fn response_headers_or_unknown_send_never_become_proven_unsent() {
+    use mederium_desktop::transport::{RequestEvidence, TransportError, TransportFailure};
+    for observed_headers in [false, true] {
+        let (ledger, clock) = fixture(200).await;
+        let claim = if observed_headers {
+            claim(&ledger, &clock, X1, 40).await
+        } else {
+            let mut reservations = ledger
+                .reserve_cohort(WORLD, 1, vec![request(X1, 40)], &clock, 1000)
+                .await
+                .unwrap();
+            let reserved = reservations.remove(0);
+            ledger
+                .record_send_intent(&reserved, &clock, 1000)
+                .await
+                .unwrap();
+            ledger
+                .claim_dispatch(&reserved, &identity(), &clock, 1000)
+                .await
+                .unwrap()
+        };
+
+        let no_send = TransportError {
+            kind: TransportFailure::Cancelled,
+            evidence: RequestEvidence::NotDispatched,
+        };
+        if observed_headers {
+            assert!(ledger
+                .record_transport_failure(&claim, &no_send)
+                .await
+                .is_err());
+        }
+        let failure = TransportError {
+            kind: TransportFailure::BodyIdleTimeout,
+            evidence: if observed_headers {
+                RequestEvidence::ResponseHeaders { status: 200 }
+            } else {
+                RequestEvidence::Unknown
+            },
+        };
+        ledger
+            .record_transport_failure(&claim, &failure)
+            .await
+            .unwrap();
+        ledger
+            .record_transport_failure(&claim, &failure)
+            .await
+            .unwrap();
+        assert!(ledger
+            .record_transport_failure(&claim, &no_send)
+            .await
+            .is_err());
+        let world = ledger.world(WORLD).await.unwrap().unwrap();
+        assert_eq!((world.consumed, world.held), (0, 40));
+        assert_eq!(
+            ledger
+                .resource_resident(AGENT)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .held(),
+            40
+        );
+        assert!(ledger.settle_world(X1).await.is_err());
+        assert!(ledger.settle_energy(X1).await.is_err());
+        ledger.close().await;
+    }
+}
