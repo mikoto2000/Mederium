@@ -8,7 +8,8 @@
 | C1 | 純domain token usage/provenance/上界/period/cohort・account別精算、SQLite G2 resource ledger、モデル能力/接続試験の新token契約 | AC77〜82、予約/claim/crash/Unknown/超過/clock。不確定値を0化しない。G2隔離fixtureへ追加し旧実行入口は未切替 |
 | C2 | stamina-v1、固定capacity/energy、activityKind/keep/fatigue、回復plan/care receipt、G2永続化 | AC83〜87、5容量/3活気/不在/0/二重/失敗/モデル変更。正常生成品質は未評価。追加毎turn callなし |
 | C3a | 内部の全員判断/厳密重み、native frozen cohort・有限Memory wave・atomic commit/recovery、G2 store/gateway/排他Driver/管理境界 | AC78〜89/94の内部境界。Fake/固定localhostのみ、製品入口は切り替えず混在させない |
-| C3b | Native Memory明示有限復旧、登録時一回評価、公開DTO/必要最小UI、App/Power/InspectorのG2実行切替 | C3全体の統合。旧経路をrendererから到達不能にし、正常/失敗/休眠/設定/再起動とG1〜G6を確認 |
+| C3b-1 | Native Memory明示有限復旧、同一Driver停止中leaseへの接続、有限計数/生成/累積R、旧Unknown保持、新ID、段階採用/head確定 | 再評価/再承認/clock/途中中断/口座別障害/保全/有限上限を確認。製品入口は引き続き既存Alphaで隔離 |
+| C3b-2 | 登録時一回評価、公開DTO/必要最小UI、App/Power/Inspectorの原子的なG2実行切替 | C3全体の統合。旧経路をrendererから到達不能にし、正常/失敗/休眠/設定/再起動とG1〜G6を確認 |
 | C4 | world設定/観察gauge/care/dormancy/alert/usage/CSV、能力確認案内、旧料金/口座/Requests/legacy schema/DTO/試験撤去 | AC90〜92、DOM/CSV境界、書式/狭幅。G2新規schemaだけを製品へ残し旧ファイル非破壊を検証 |
 | C5 | diagnostic-dev独立build/JSONL、既存Inspector回帰、profile操作更新・A比較、決定的長時間Fake、有限Alpha評価計画 | AC93〜94と全統合。normal/Inspector/diagnosticのDebug/Release、漏洩/rotation/障害、未実測の改善を言わない |
 
@@ -20,7 +21,7 @@ C1は正規化内数/Unknown→world設定/period→同時予約/重複ID→fact
 
 ## 中間フェーズの制約
 
-C1/C2のG2作成/操作は隔離テスト・新service内部のみ。製品起動はC3bまで旧の確認済み安全経路を維持し、新予算で旧gatewayを呼ぶ混在を禁止する。C3の切替後、旧API/表/fixtureはC4撤去までの一時的な実装資産であり、利用者向け互換機能ではない。C4完了時にsource/IPC/DTO/UI/schema/testsの残存検索を行い、旧会計を理由とする入力や停止を残さない。
+C1/C2のG2作成/操作は隔離テスト・新service内部のみ。製品起動はC3b-2まで旧の確認済み安全経路を維持し、新予算で旧gatewayを呼ぶ混在を禁止する。C3の切替後、旧API/表/fixtureはC4撤去までの一時的な実装資産であり、利用者向け互換機能ではない。C4完了時にsource/IPC/DTO/UI/schema/testsの残存検索を行い、旧会計を理由とする入力や停止を残さない。
 
 新世代namespaceでもG1〜G6を構成ごとに再確認する。real inference gateの再利用は旧金額保護の撤去と別であり、未検証の経路をtrueへ変えない。通常のschema初期化/起動/一般設定保存で勝手にstaminaや活動LLMを呼ばず、登録時の明示した評価と専用再試行だけを許可する。
 
@@ -38,7 +39,7 @@ C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別cou
 
 ## C3の細分化（2026-12-02）
 
-依頼3節が認める細分化を適用する。内部統合の差分が大きいため、[PR41](https://github.com/mikoto2000/Mederium/pull/41)をC3a内部基盤として検証し、製品入口の原子的な切替をC3bの別worktree/PRへ分ける。要件・採用仕様・C3全体の完了条件は減らさない。互換layerや利用者向け切替flagは追加しない。C3aのmainでは新G2実行は製品IPCへ露出せず、C1/C2と同じ隔離境界を維持する。C3bで新予算と旧gateway/UIを混在させず、必要最小の新公開DTO/UIを同時に切り替え、C4で表示の完成と不要旧実装の撤去を行う。実APIは別許可のまま。
+依頼3節が認める細分化を適用する。内部統合の差分が大きいため、[PR41](https://github.com/mikoto2000/Mederium/pull/41)をC3a内部基盤として検証し、製品入口の原子的な切替をC3bの別worktree/PRへ分ける。要件・採用仕様・C3全体の完了条件は減らさない。互換layerや利用者向け切替flagは追加しない。C3aのmainでは新G2実行は製品IPCへ露出せず、C1/C2と同じ隔離境界を維持する。C3b-2で新予算と旧gateway/UIを混在させず、必要最小の新公開DTO/UIを同時に切り替え、C4で表示の完成と不要旧実装の撤去を行う。実APIは別許可のまま。
 
 ## C3a統合実績
 
@@ -47,3 +48,9 @@ C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別cou
 ## C3b進行状況
 
 [PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。有限Memory承認/再評価・一回起動・Native計数と旧Unknown保持下の新ID/新予約・両口座精算・段階採用/head確定まで局所確認。[C3b記録](../verification/resource-product-cutover/RUN_RESULTS.md)。desktop lib232/ignored24、全resource固定TLS9件/119 HTTPが成功。単一Driver接続、登録時一回評価と公開DTO/必要UI、App/Power/Inspector切替は残工程。C3b全52 CI/merge/main回帰は未実施。C4/C5の範囲と実API別許可は維持する。
+
+## C3bの細分化（2026-12-02）
+
+依頼3節の細分化を適用し、[PR43](https://github.com/mikoto2000/Mederium/pull/43)をC3b-1の有限Memory復旧/単一Driver統合で区切る。復旧だけでも会計・通信・候補・段階/headと中断を横断する差分となったため、独立した検証/自己レビュー/通常merge/main回帰/cleanupを行う。登録時評価と公開DTO/必要UI・App/Power/読み取り専用Inspectorの原子的G2切替はC3b-2の別worktree/PRへ続ける。要件、C3全体の完了条件、C4/C5、実APIの別許可は変更しない。旧DB互換/移行/利用者向け切替flagは追加しない。
+
+C3b-1は局所試験を完了し、最新headの標準52項目・自己レビュー・通常merge/main回帰はこれから実施する。計数記録の1024+1端点と生成上限1での途中段階保全を確認。Driverの確認/承認は通信0、再起動ではreceiptだけを返しhandleを復元しない。固定TLSでは共通lease/時計保持と精算後careも確認した。[検証記録](../verification/resource-product-cutover/RUN_RESULTS.md)。

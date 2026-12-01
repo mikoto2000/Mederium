@@ -1,10 +1,10 @@
-# Phase C3b 製品G2切替・明示有限復旧
+# Phase C3b-1 明示有限Memory復旧・単一Driver統合
 
 base main1f1ffeb（C3a実装PR41・記録PR42/main回帰/専用worktree cleanup完了後）。専用codex/resource-product-cutover。R29〜31/AC78〜89・94/ADR0020/IMP-031・043。実API・有料LLMなし。[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)。
 
 ## 現在の境界
 
-現在はMemoryのtoken-only承認/再評価・一回起動・有限Native計数・承認jobの新ID/新予約/実HTTP・両口座精算から段階採用/最終headの限定workflowまで局所検証済み。単一Driver/製品IPC、登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用InspectorのG2切替は未完了。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
+現在はMemoryのtoken-only承認/再評価・一回起動・有限Native計数・承認jobの新ID/新予約/実HTTP・両口座精算から段階採用/最終headの限定workflowまで局所検証済み。単一Driverの停止中leaseへ接続済み。製品IPC・登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用Inspectorの原子的G2切替はC3b-2へ残す。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
 
 ## 短いTDD
 
@@ -61,3 +61,15 @@ Fakeの全workflowでhead1/through1・別住人head0・旧World/本人H549・Pau
 固定localhost TLSで計数5/生成1（HTTP6）から段階採用・head確定まで通過。旧保留549と通常guard閉鎖を確認した。最新の全resource固定TLS回帰9件/HTTP119が成功（C3a 6件/108 + C3b追加3件/11）。desktop lib232 passed / 0 failed / 24 ignored、Native全targets Clippy、製品境界/資料218件/台帳12件/空白検査が成功。新依存・実LLM/有料API/実キー/OS信頼設定変更なし。実モデル記憶品質ではなく固定TLSと条件付きFakeの証拠である。
 
 単一Driverの停止中操作leaseへの接続、製品IPC/登録/公開DTO/必要UI/App/Power/Inspector切替は次の断面。最新全52 CIやC3b/IMP-043完了へ読み替えない。
+
+## C3b-1断面6: 停止中の単一Driverへ接続
+
+R29〜R32 / ADR0020。未実装APIのRedを確認し、review/approve/executeを同じ停止中leaseへ接続した。確認と承認では通信/新予約を行わず、Nativeのprepared/grantをactor内に保持する。同commandは同receiptで、再起動後はreceiptだけを返しgrantを再構築しない。別操作は同じleaseで競合し、power/credential変更/別reviewでは保管handleを破棄・失効させる。実行中は時計とnetwork sessionをjoinまで保持し、結果の精算後にcare/管理境界を適用する。
+
+Driverの時計を二度読みした場合の秒境界を試験し、StaleBudgetSnapshotとなるRedを確認。確認/承認/起動では直前にactorが観測した一つのreadingを使い、Native送信では引き続き各gateway境界で更新するよう修正した。確認/承認それぞれ時計一回・通信0を確認。
+
+Nativeの計数用記録1024とSummary用記録1を実際に作り、計1025の端点、追加計測拒否/重複link拒否/終了後失効、metadata claim0/新生成予約0を確認した。これは条件付き保存試験で、1025回の実通信ではない。別の大きい元経験fixtureでは上限1生成で停止し、累積Rが提示上限以下、staging1/head0・旧H549を保つことを確認した。
+
+追加固定localhost TLS1件/HTTP6で、復旧中に共通leaseと時計を保持し、別reviewを拒否、careを2名分受理しても処理中は適用せず、既知消費とhead確定後だけ適用することを確認。World/本人の旧H549は維持し、再適用で二重回復しない。OS watcherと実OSキーを含む全体経路ではなく、固定network fixtureと同じNative runnerの証拠である。
+
+現在の局所結果は上記と各断面の記録まで。最新headの全52 CI/自己レビュー/通常merge/main回帰/cleanupは未完了。依頼3節による細分化を[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)へ反映し、PR43をC3b-1として区切る。製品入口の登録・公開DTO/UI・App/Power/Inspector切替はC3b-2で継続し、C4/C5も残す。C3全体/IMP-031・043を完了とはしない。新依存・外部LLM/有料API/実キー利用なし。

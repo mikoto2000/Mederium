@@ -119,6 +119,18 @@ struct DriverState<D> {
     approved_probe: Option<crate::resource_probe::ApprovedResourceProbe>,
     stamina_retry_review: Option<crate::resource_stamina_retry::PreparedStaminaRetry>,
     approved_stamina_retry: Option<crate::resource_stamina_retry::ApprovedStaminaRetry>,
+    memory_recovery_review: Option<crate::memory::PreparedResourceMemoryRecovery>,
+    approved_memory_recovery: Option<crate::memory::ApprovedResourceMemoryRecovery>,
+}
+impl<D> DriverState<D> {
+    fn clear_stopped_handles(&mut self) {
+        self.probe_review = None;
+        self.approved_probe = None;
+        self.stamina_retry_review = None;
+        self.approved_stamina_retry = None;
+        self.memory_recovery_review = None;
+        self.approved_memory_recovery = None;
+    }
 }
 pub struct ResourceDriver<C, D> {
     store: Arc<Generation2Store>,
@@ -167,6 +179,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 approved_probe: None,
                 stamina_retry_review: None,
                 approved_stamina_retry: None,
+                memory_recovery_review: None,
+                approved_memory_recovery: None,
             }),
             busy: AtomicBool::new(false),
             admission: Arc::new(PermitSignal::new()),
@@ -234,6 +248,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             || self.closing.load(Ordering::Acquire)
         {
             state.run.sleep();
+            state.clear_stopped_handles();
             state.observed_epoch = epoch;
         }
     }
@@ -535,6 +550,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+    mod memory_recovery_contracts;
     struct Time(AtomicU64);
     impl mederium_engine::Clock for Time {
         fn monotonic_millis(&self) -> u64 {
@@ -1066,6 +1082,174 @@ mod tests {
                 .unwrap()
                 .held,
             549
+        );
+        assert!(!recovered.status().await.busy);
+    }
+
+    struct AdvancingClock(AtomicU64);
+    impl Clock for AdvancingClock {
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            Ok(1 + self.0.fetch_add(1, Ordering::AcqRel) as i64)
+        }
+        fn monotonic_millis(&self) -> u64 {
+            self.0.load(Ordering::Acquire).saturating_sub(1) * 1000
+        }
+    }
+    #[tokio::test]
+    async fn memory_recovery_uses_one_coherent_clock_observation_per_review_or_approval() {
+        use crate::memory::MemoryRecoveryChoice;
+        let (store, _, _, jobs, _, _) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        let driver = ResourceDriver::new(store, AdvancingClock(AtomicU64::new(0)), Random)
+            .await
+            .unwrap();
+        let review = driver
+            .review_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Continue { max_steps: 1 },
+                true,
+            )
+            .await
+            .unwrap();
+        assert_eq!(driver.time.0.load(Ordering::Acquire), 1);
+        let receipt = driver
+            .approve_memory_recovery(&uuid::Uuid::new_v4().to_string(), &review.review_id, true)
+            .await
+            .unwrap();
+        assert_eq!(receipt.generation, 2);
+        assert_eq!(driver.time.0.load(Ordering::Acquire), 2);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&driver.store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    #[tokio::test]
+    async fn memory_recovery_review_and_approval_share_the_lease_and_restart_returns_only_a_receipt(
+    ) {
+        use crate::memory::MemoryRecoveryChoice;
+        let (store, signal, clock, jobs, agents, world) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        crate::memory::resource_recovery::tests::hold_unknown_summary_fixture(
+            &store, &agents[0], &world, &clock,
+        )
+        .await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        crate::resource_stamina_retry::tests::confirm_connection_fixture(
+            &store,
+            signal.permit(),
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await;
+        let driver = ResourceDriver::new(store, Time(AtomicU64::new(0)), Random)
+            .await
+            .unwrap();
+        assert!(matches!(
+            driver
+                .review_memory_recovery(
+                    &jobs[0],
+                    MemoryRecoveryChoice::Continue { max_steps: 2 },
+                    false
+                )
+                .await,
+            Err(Error::GateClosed)
+        ));
+        let lease = driver.lease().unwrap();
+        assert!(matches!(
+            driver
+                .review_memory_recovery(
+                    &jobs[0],
+                    MemoryRecoveryChoice::Continue { max_steps: 2 },
+                    true
+                )
+                .await,
+            Err(Error::Conflict)
+        ));
+        drop(lease);
+        let review = driver
+            .review_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Continue { max_steps: 2 },
+                true,
+            )
+            .await
+            .unwrap();
+        let command = uuid::Uuid::new_v4().to_string();
+        let receipt = driver
+            .approve_memory_recovery(&command, &review.review_id, true)
+            .await
+            .unwrap();
+        assert_eq!(
+            driver
+                .approve_memory_recovery(&command, &review.review_id, true)
+                .await
+                .unwrap(),
+            receipt
+        );
+        assert!(driver.state.lock().await.approved_memory_recovery.is_some());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&driver.store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(!driver.status().await.run_intent);
+        let store = driver.store.clone();
+        drop(driver);
+        let recovered = ResourceDriver::new(store, Time(AtomicU64::new(0)), Random)
+            .await
+            .unwrap();
+        assert_eq!(
+            recovered
+                .approve_memory_recovery(&command, &review.review_id, true)
+                .await
+                .unwrap(),
+            receipt
+        );
+        assert!(recovered
+            .state
+            .lock()
+            .await
+            .approved_memory_recovery
+            .is_none());
+        assert!(matches!(
+            recovered
+                .execute_approved_memory_recovery(&review.review_id, true)
+                .await,
+            Err(crate::resource_gateway::ResourceGatewayFailure::Admission(
+                Error::InvalidInput
+            ))
+        ));
+        assert_eq!(
+            recovered
+                .store
+                .resources()
+                .world(&world)
+                .await
+                .unwrap()
+                .unwrap()
+                .held,
+            549
+        );
+        assert_eq!(
+            recovered
+                .store
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap()
+                .revision,
+            0
         );
         assert!(!recovered.status().await.busy);
     }

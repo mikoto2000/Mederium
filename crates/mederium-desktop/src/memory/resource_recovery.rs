@@ -456,6 +456,10 @@ async fn validate_activation_in(
     Ok(())
 }
 impl ResourceMemoryRecoveryGrant {
+    pub(crate) fn signal(&self) -> &SignalPermit {
+        &self.signal
+    }
+
     /// Validates only activation before any work. It grants no direct request.
     pub async fn validate_approval(
         &self,

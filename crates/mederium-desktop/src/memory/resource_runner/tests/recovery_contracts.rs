@@ -749,3 +749,248 @@ async fn finite_recovery_commits_only_its_approved_head_and_keeps_old_world_and_
         "Finished"
     );
 }
+
+#[tokio::test]
+async fn finite_recovery_reaches_the_measurement_and_metadata_caps_without_refilling_or_sending() {
+    use crate::memory::{MemoryCountPreparation, MemoryRecoveryChoice};
+    let (store, signal, clock, jobs, _, _) = fixture(20).await;
+    sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let now = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let prepared = store
+        .prepare_resource_memory_recovery(
+            &jobs[0],
+            MemoryRecoveryChoice::Continue { max_steps: 1 },
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await
+        .unwrap();
+    assert_eq!(prepared.review().max_metadata_requests, 1025);
+    let active = store
+        .approve_resource_memory_recovery(&uuid::Uuid::new_v4().to_string(), &prepared, &clock, now)
+        .await
+        .unwrap()
+        .grant
+        .unwrap()
+        .activate(&store, &clock, now)
+        .await
+        .unwrap();
+    let job = store.native_catalog().memory_job(&jobs[0]).await.unwrap();
+    let frontier = store
+        .native_catalog()
+        .memory_frontier(&jobs[0])
+        .await
+        .unwrap();
+    let step = store
+        .native_catalog()
+        .plan_frontier_step(
+            &uuid::Uuid::new_v4().to_string(),
+            &jobs[0],
+            job.generation,
+            frontier.revision,
+            0,
+            frontier.nodes.len(),
+            512,
+        )
+        .await
+        .unwrap();
+    let execution = uuid::Uuid::new_v4().to_string();
+    active
+        .start_attempt(&store, &step.id, &execution, &clock, now)
+        .await
+        .unwrap();
+    for index in 0..1024 {
+        let MemoryCountPreparation::Ready(draft) = active
+            .prepare_meter(
+                &store,
+                &jobs[0],
+                &format!("own bounded measurement {index}"),
+            )
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        let count = store
+            .resources()
+            .prepare_metadata_count(
+                &uuid::Uuid::new_v4().to_string(),
+                draft.generation_id(),
+                draft.payload(),
+                draft.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        draft
+            .recovery_binding()
+            .unwrap()
+            .link_count(&store, &count, &draft, &clock, now)
+            .await
+            .unwrap();
+    }
+    assert!(matches!(
+        active
+            .prepare_meter(&store, &jobs[0], "another bounded measurement")
+            .await,
+        Err(Error::GateClosed)
+    ));
+    let summary = active
+        .prepare_summary_draft(&store, &jobs[0], &execution)
+        .await
+        .unwrap();
+    let count = store
+        .resources()
+        .prepare_metadata_count(
+            &uuid::Uuid::new_v4().to_string(),
+            summary.generation_id(),
+            summary.payload(),
+            summary.identity(),
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    let binding = summary.recovery_binding().unwrap();
+    binding
+        .link_count(&store, &count, &summary, &clock, now)
+        .await
+        .unwrap();
+    assert!(matches!(
+        binding
+            .link_count(&store, &count, &summary, &clock, now)
+            .await,
+        Err(Error::AlreadySent)
+    ));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_memory_recovery_metadata")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        1025
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_memory_recovery_executions")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    active.finish(&store).await.unwrap();
+    assert_eq!(
+        binding.validate_count(&store, &summary, &clock, now).await,
+        Err(Error::GateClosed)
+    );
+}
+
+#[tokio::test]
+async fn a_finite_generation_cap_preserves_partial_staging_without_an_extra_summary_or_head_commit()
+{
+    use crate::memory::{MemoryFailure, MemoryRecoveryChoice, MemoryRunOutcome};
+    let (store, signal, clock, jobs, agents, world) = fixture(200).await;
+    crate::memory::resource_recovery::tests::hold_unknown_summary_fixture(
+        &store, &agents[0], &world, &clock,
+    )
+    .await;
+    sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let now = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    crate::resource_stamina_retry::tests::confirm_connection_fixture(
+        &store,
+        signal.permit(),
+        &clock,
+        now,
+    )
+    .await;
+    let prepared = store
+        .prepare_resource_memory_recovery(
+            &jobs[0],
+            MemoryRecoveryChoice::Continue { max_steps: 1 },
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await
+        .unwrap();
+    let ceiling = prepared.review().max_tokens.parse::<i64>().unwrap();
+    let active = store
+        .approve_resource_memory_recovery(&uuid::Uuid::new_v4().to_string(), &prepared, &clock, now)
+        .await
+        .unwrap()
+        .grant
+        .unwrap()
+        .activate(&store, &clock, now)
+        .await
+        .unwrap();
+    let flight = Arc::new(PermitSignal::new());
+    flight.activate();
+    let (_cancel, receive) = watch::channel(false);
+    let mut network = FakeNetwork {
+        store: &store,
+        clock,
+        generated: 0,
+        metadata: 0,
+        reserved_before_first: 0,
+    };
+    let result = run_recovery_with_network(&store, &mut network, active, &flight.permit(), receive)
+        .await
+        .unwrap();
+    assert!(matches!(
+        result,
+        MemoryRunOutcome::Blocked(MemoryFailure::LimitReached)
+    ));
+    assert_eq!(network.generated, 1);
+    let (count,reserved):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(e.reservation_total),0) FROM resource_memory_recovery_executions s JOIN resource_executions e ON e.id=s.execution_id").fetch_one(&store.resources().pool).await.unwrap();
+    assert_eq!(count, 1);
+    assert!(reserved > 0 && reserved <= ceiling);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM memory_sources WHERE job_id=? AND kind='Staging'"
+        )
+        .bind(&jobs[0])
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        store
+            .native_catalog()
+            .memory_head(&agents[0])
+            .await
+            .unwrap()
+            .revision,
+        0
+    );
+    assert_eq!(
+        store.resources().world(&world).await.unwrap().unwrap().held,
+        549
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT state FROM resource_memory_recovery_runs")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        "Finished"
+    );
+}
