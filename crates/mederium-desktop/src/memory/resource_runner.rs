@@ -534,7 +534,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         dispatch_permit::PermitSignal, generation2::Generation2Store,
@@ -670,7 +670,7 @@ mod tests {
             Ok(text)
         }
     }
-    type Fixture = (
+    pub(crate) type Fixture = (
         Arc<Generation2Store>,
         Arc<PermitSignal>,
         ResourceClockSession,
@@ -681,7 +681,7 @@ mod tests {
     async fn fixture(source_repeats: usize) -> Fixture {
         fixture_mode(source_repeats, true).await
     }
-    async fn fixture_mode(source_repeats: usize, create_jobs: bool) -> Fixture {
+    pub(crate) async fn fixture_mode(source_repeats: usize, create_jobs: bool) -> Fixture {
         let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
         let store = Arc::new(store);
         let mut catalog = store.catalog().await.unwrap();

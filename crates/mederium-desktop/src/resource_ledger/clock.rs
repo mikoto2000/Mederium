@@ -40,7 +40,7 @@ impl ResourceClockSession {
     pub(crate) fn observed_reading(&self) -> Option<ClockReading> {
         self.last_observation
     }
-    pub(super) fn review_session(&self) -> &str {
+    pub(crate) fn review_session(&self) -> &str {
         &self.session_id
     }
     pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {

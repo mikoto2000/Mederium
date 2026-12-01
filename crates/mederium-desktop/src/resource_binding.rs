@@ -62,6 +62,26 @@ enum SourcePurpose {
     Normal,
     Readiness,
 }
+pub(crate) struct RecoveryModelSource {
+    pub fingerprint: String,
+    pub context_limit: u32,
+    pub connection_name: String,
+    pub model_id: String,
+    pub model_name: String,
+}
+pub(crate) async fn recovery_model_source_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<RecoveryModelSource, Error> {
+    let source = source_in(tx, agent, "", SourcePurpose::Readiness).await?;
+    Ok(RecoveryModelSource {
+        fingerprint: source.fingerprint,
+        context_limit: source.model.profile().context_limit,
+        connection_name: source.model.connection().name.clone(),
+        model_id: source.model.profile().model_id.clone(),
+        model_name: source.model.model_name().into(),
+    })
+}
 /// Configuration readiness only: this constructs no payload, execution, count
 /// or network permit. A safety quarantine must never become an energy skip.
 pub(crate) async fn decision_eligible_in(

@@ -58,7 +58,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 23] = [
+pub(crate) const SCHEMAS: [&str; 24] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -82,6 +82,7 @@ pub(crate) const SCHEMAS: [&str; 23] = [
     include_str!("../schema/resources_0021.sql"),
     include_str!("../schema/resources_0022.sql"),
     include_str!("../schema/resources_0023.sql"),
+    include_str!("../schema/resources_0024.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -432,5 +433,27 @@ impl ResourceLedger {
             })
         })
         .transpose()
+    }
+}
+
+pub(crate) struct RecoveryBudgetSnapshot {
+    pub encoded: String,
+    pub retained_holds: i64,
+}
+impl ResourceLedger {
+    pub(crate) async fn recovery_budget_snapshot_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        world: &str,
+        session: &ResourceClockSession,
+        reading: mederium_domain::budget::ClockReading,
+    ) -> Result<RecoveryBudgetSnapshot, Error> {
+        session.check_owner(self)?;
+        clock::check_clock_in(tx, session, reading.utc_ms).await?;
+        let snapshot = retry::snapshot_in(tx, world, None).await?;
+        Ok(RecoveryBudgetSnapshot {
+            encoded: snapshot.encode()?,
+            retained_holds: snapshot.retained()?,
+        })
     }
 }

@@ -219,16 +219,21 @@ pub(crate) mod tests {
                 .await,
             Err(Error::GateClosed)
         ));
+        confirm_connection_fixture(&store, old.signal().clone(), &clock, now).await;
+        (store, old, clock, now)
+    }
+    pub(crate) async fn confirm_connection_fixture(
+        store: &crate::generation2::Generation2Store,
+        signal: crate::dispatch_permit::SignalPermit,
+        clock: &ResourceClockSession,
+        now: ClockReading,
+    ) {
+        let catalog = store.catalog().await.unwrap();
+        let world = catalog.world.clone().unwrap();
         // Conditional C1 storage fixture: a separate finite approved probe is
         // known and settled. Actual full-wire probe HTTP is covered by TLS tests.
         let prepared = store
-            .prepare_resource_probe(
-                &catalog.profiles[0].id,
-                1000,
-                old.signal().clone(),
-                &clock,
-                now,
-            )
+            .prepare_resource_probe(&catalog.profiles[0].id, 1000, signal.clone(), clock, now)
             .await
             .unwrap();
         let identity = prepared.identity().clone();
@@ -247,7 +252,7 @@ pub(crate) mod tests {
                 &probe_id,
                 ReservationBound::new(37, 16, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
                 &identity,
-                &clock,
+                clock,
                 now,
             )
             .await
@@ -258,7 +263,7 @@ pub(crate) mod tests {
                 &uuid::Uuid::new_v4().to_string(),
                 &review.review_id,
                 &identity,
-                &clock,
+                clock,
                 now,
             )
             .await
@@ -267,7 +272,7 @@ pub(crate) mod tests {
             .unwrap();
         let claim = store
             .resources()
-            .claim_token_probe(&approved, &identity, &clock, now)
+            .claim_token_probe(&approved, &identity, clock, now)
             .await
             .unwrap();
         store.resources().record_headers(&claim, 200).await.unwrap();
@@ -302,7 +307,6 @@ pub(crate) mod tests {
             .finish_connection_probe(&probe_id, guard, &identity)
             .await
             .unwrap();
-        (store, old, clock, now)
     }
     #[tokio::test]
     async fn stamina_retry_preview_and_approval_keep_old_unknown_and_never_start_an_evaluation() {
