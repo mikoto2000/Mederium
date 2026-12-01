@@ -1,6 +1,6 @@
 # Phase C1 世界トークン予算
 
-base main76c0344、専用codex/world-token-budget。[draft PR37](https://github.com/mikoto2000/Mederium/pull/37)で進行中。A/B/C0は通常merge/main回帰/cleanup済み。R29/AC77〜82/ADR0020。C1は隔離実装であり、製品runtimeのG2切替はC3、旧経路撤去はC4。
+base main76c0344、専用codex/world-token-budget。[PR37](https://github.com/mikoto2000/Mederium/pull/37)をhead141499e、通常merge0b76876で統合済み。A/B/C0は通常merge/main回帰/cleanup済み。R29/AC77〜82のC1範囲/ADR0020。C1は隔離実装であり、Energy口座はC2、製品runtimeのG2切替はC3、旧経路撤去はC4。
 
 ## 短いTDD
 
@@ -38,6 +38,27 @@ world復旧API未定義Red→旧Unknown/全period C/H/設定を凍結した5分/
 
 head71776beの標準local CI48項目がすべて成功（Rust557件/失敗0/ignore15、UI80件、normal/DEV Debug/Release・registry/profile・ローカルTLS等）。その後の自己レビューで、移行履歴が空の識別表だけを持つ外国DBに追加schemaを作れる不足を実際のRedで確認。既存markerの空履歴を拒否し、外国payload不変、SQL source不一致/未知の将来版を上書きしないこと、upgrade途中の全DDL/metadata rollbackと再開を検証し、初期化・期間27件/実行台帳38件・対象ClippyがGreen。最新headの標準CIはこれから再実行する。過去headのCIを最新head合格へ読み替えない。
 
+## 最終検証と自己レビュー
+
+最新head141499eの標準local CI48/48成功。Rust561件/失敗0/ignore15、UI80件/失敗0。全stepをこのheadで実行し、過去headの結果保持による代用は0件。[CI集計と各logのSHA-256](CI_RESULTS.json)。通常/DEV Debug/Release、registry/profile、Clippy、ローカルTLS/Native、ブラウザー境界、安全・文書・台帳を含む。前head71776beの48件合格も局所記録として保持し、最新結果と区別した。
+
+通常merge0b76876と検証head141499eのtreeはともに3d4725d83321c6d208309324fc60b97b155f9346。元のclean mainをfast-forwardし、Rust561件/失敗0/ignore15、UI80件、製品境界、文書、台帳12件を再確認した。実行logはローカルの.workflow-state/world-token-budget/ci-141499eとmain-0b76876へ保管し、GitHub Actions artifactが生成されたとはしない。
+
+GitHubのDocumentation/Product Foundationはdisabled_manuallyでcheck未生成。READMEの常設local CI+レビュー代替方針に従う。review/thread/commentはマージ直前0件であり、第三者承認と自己レビューを区別する。自己レビューでは空markerの拒否不足を実際のRedで修正し、最新headの全CIを再実行した。新依存なし、秘密/URL/本文/Memoryを持つ新log/renderer DTO/IPC/HTTP経路なし。ストア/nonce/期限/設定・数量revision/一回claim/履歴保全を確認した。
+
+## C1の受入範囲と後続検証
+
+| AC | C1で確認した範囲 | 後続に残す範囲 |
+|---|---|---|
+| AC77 | policy/期間/C/H保持、未確定拒否、revision再確認 | 実profile変更のnative導線はC3 |
+| AC78 | 正規化/内数/根拠/Unknown/総出力/Estimator | 実provider/parser・計数receiptの結合はC3 |
+| AC79 | World cohort/競合/rollback/intent/claim | Energy同時予約はC2、実network/G1〜G6はC3 |
+| AC80 | 独立facts、World/Probe精算、追記/差分、Unknown/超過/review/新ID | Energy精算はC2、元記憶CAS・turn復旧はC3 |
+| AC81 | IANA/半開期間/DST/Manual/繰越なし/時計/再起動/初期化 | 実runtime lifecycle結合はC3 |
+| AC82 | 純domainのDormant/intent/guard/最小witness | 実Scheduler・theme/care/行動保全はC2/C3 |
+
+finite recoveryの会計claimを、通常turnの全対象cohortや正常commit/元記憶CASを迂回する部分再送へ使用しない。C2は同一poolでEnergy口座と復旧snapshot/guardを拡張し、C3はauthoritative native factsと固定probe本文/計数receipt/既存通信permitを結合する。
+
 ## 現在位置
 
-SQLite設定/期間/時計・初期化27件、実行台帳・通信/結果/usage・World/ConnectionTest口座の精算/Unknown/上界違反review・有限接続確認/新ID復旧38件、domain usage8/world7/model4を確認済み。旧Unknownを保持する有限新IDのworld復旧承認も追加済み。最終local CI/自己レビュー/PR merge/main回帰/cleanupは未完了。Energy口座の登録/精算はC2、既存input count・固定probe本文とnetwork permitのG2接続/実行入口切替はC3、旧DTO/料金経路の撤去はC4。新資源はまだ製品実行入口へ接続していない。実LLM/有料APIなし。自己レビューと第三者レビューを区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
+C1の隔離実装・最新標準CI・通常merge・main回帰は完了。[記録PR38](https://github.com/mikoto2000/Mederium/pull/38)に文書統合と専用worktree/ローカルbranchの後片付けの実施結果を保存する。IMP-043全体は実装中、IMP-026は一部実装済みを維持する。C1締め時点ではC2〜C5は未着手。実LLM/有料API・実モデル品質・他OS/実GUI操作は未検証。既存の未検証gateを解放していない。
