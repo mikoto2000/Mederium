@@ -189,3 +189,10 @@ Native probe HTTP API未定義Red→承認済み固定sampleの一回計数→�
 固定localhost probe4断面が成功。世界予算未設定・住人Pendingのまま、Knownは独立口座40/hold0で古い接続保留を解除、Unknownは0/hold53保持、上界違反は全量1200/hold0を計上して隔離。承認max40に対してR53ではmetadata一回だけ・生成claim/実行/holdゼロ。Known/Unknown/overrunは各metadata一回・生成一回だけ。追加7 HTTPにより標準local-resource-tlsは全4件/43固定HTTPで成功。外部API・実キー・OS信頼変更なし。
 
 scope/source/probe契約3（新TLSは通常回帰でignored）、制御4、接続隔離1、G2保存3、最新全targets Clippy・境界/資料/空白も成功。明示probeは低level Native経路までであり、排他Driverの停止中operation/製品IPCへの接続、Memory復旧、入力圧力、App/Inspector切替・最新全52 CIは引き続き未完了。新依存なし。
+
+
+停止中operation API未定義Red→接続確認と明示持続力評価も通常turnと同じ排他lease/clockを使うNative操作へ接続した。世界のrun intentやRunning状態は作らず、pause/stopを受けても通信/精算が戻るまで次の開始を拒否し、network監視scope/clockを保持する。終了後にcare境界を処理してclockを戻し、古いadmission/flightを閉じる。probe review/approvalと実行を分け、承認自体ではHTTPしない。Native継続中に別のscheduler/operation slotを追加していない。
+
+Driver6件が成功。新しい停止中Fake操作で世界Pausedのままbusy/clock貸出し・開始拒否、stop後も監視scopeをjoinまで保持、終了後Stopped/clock返却を確認。probe review/approvalはmetadata/生成claimを増やさず、同commandは同receipt、driver再生成後の承認再生で送信handleを復元せず実行を拒否する。scope/sourceのread-only DTOだけをClone可能にし、Native許可/要求はClone/Deserialize不可を維持した。Native全targets Clippy・境界/資料/空白も成功。
+
+停止中のNative paid経路は一回gatewayを呼ぶ構成で、今回の追加制御試験はFake/条件付きfixture。製品IPC/登録確認からの一回評価導線、Unknown下の明示Memory/Stamina新ID復旧、入力圧力、App/Inspector切替・全52 CIは引き続き未完了。実API・新依存なし。

@@ -3,7 +3,7 @@ use super::*;
 use crate::resource_payload::FrozenResourcePayload;
 use mederium_domain::budget::ClockReading;
 use sqlx::{Sqlite, Transaction};
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProbeCountScopeReview {
     pub review_id: String,

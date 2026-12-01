@@ -94,7 +94,7 @@ async fn source_in(
         retained_world,
     })
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceProbeReview {
     pub budget: ProbeCountScopeReview,

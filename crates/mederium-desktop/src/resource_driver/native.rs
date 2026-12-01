@@ -104,3 +104,95 @@ where
     }
     run_resource_turn(store, gateway, admission, flight, clock, random, cancel).await
 }
+
+pub(super) struct ProbeWork<'a, C> {
+    pub probe: crate::resource_probe::ApprovedResourceProbe,
+    pub time: &'a C,
+}
+pub(super) struct StaminaWork<'a, C> {
+    pub agent: String,
+    pub time: &'a C,
+}
+fn now<C: Clock>(time: &C) -> Result<ClockReading, Error> {
+    Ok(ClockReading {
+        utc_ms: time
+            .accounting_utc_seconds()?
+            .checked_mul(1000)
+            .ok_or(Error::Overflow)?,
+        monotonic_ms: time.monotonic_millis(),
+    })
+}
+fn limits() -> TransportLimits {
+    TransportLimits {
+        connect: Duration::from_secs(10),
+        body_idle: Duration::from_secs(30),
+        total: Duration::from_secs(120),
+        max_body: 1024 * 1024,
+    }
+}
+pub(super) async fn execute_probe_work<C: Clock + Send + Sync>(
+    store: &Arc<Generation2Store>,
+    probe: crate::resource_probe::ApprovedResourceProbe,
+    time: &C,
+    clock: &mut ResourceClockSession,
+    flight: ResourceFlight,
+    cancel: watch::Receiver<bool>,
+) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
+    let time = || now(time);
+    let gateway = ResourceGateway::new(
+        store,
+        &OsAddressResolver,
+        &NativeNetworkSource,
+        &time,
+        limits(),
+    );
+    gateway.execute_probe(probe, &flight, clock, cancel).await
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn execute_stamina_work<C: Clock + Send + Sync>(
+    store: &Arc<Generation2Store>,
+    agent: &str,
+    time: &C,
+    clock: &mut ResourceClockSession,
+    admission: SignalPermit,
+    flight: ResourceFlight,
+    cancel: watch::Receiver<bool>,
+) -> Result<
+    crate::resource_ledger::ResourceResidentView,
+    crate::resource_gateway::ResourceGatewayFailure,
+> {
+    let time = || now(time);
+    let gateway = ResourceGateway::new(
+        store,
+        &OsAddressResolver,
+        &NativeNetworkSource,
+        &time,
+        limits(),
+    );
+    let draft = store.prepare_stamina_draft(agent, admission).await?;
+    let count = gateway
+        .count(&draft, &flight, clock, cancel.clone())
+        .await?;
+    let world = store
+        .resources()
+        .world(draft.world_id())
+        .await?
+        .ok_or(Error::GateClosed)?;
+    let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
+    let reserved = store
+        .resources()
+        .begin_stamina(
+            draft.stamina_preparation(count, world.revision)?,
+            clock,
+            utc,
+        )
+        .await?;
+    gateway
+        .execute_stamina(draft, &reserved, &flight, clock, cancel)
+        .await?;
+    store
+        .resources()
+        .resource_resident(agent)
+        .await?
+        .ok_or(Error::InvariantViolation.into())
+}

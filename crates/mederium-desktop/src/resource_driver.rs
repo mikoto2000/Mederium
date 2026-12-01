@@ -21,6 +21,7 @@ use std::{
 };
 use tokio::sync::{watch, Mutex};
 mod native;
+mod operations;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
 
@@ -94,6 +95,17 @@ pub(crate) trait ResourceCycleBackend: Sync {
         cancel: watch::Receiver<bool>,
     ) -> impl Future<Output = Result<ResourceTurnOutcome, Error>> + Send;
 }
+pub(crate) trait ResourceStoppedBackend: Send {
+    type Output: Send;
+    fn execute(
+        self,
+        store: &Arc<Generation2Store>,
+        clock: &mut ResourceClockSession,
+        admission: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> impl Future<Output = Result<Self::Output, crate::resource_gateway::ResourceGatewayFailure>> + Send;
+}
 struct DriverState<D> {
     run: WorldRun,
     clock: Option<ResourceClockSession>,
@@ -103,6 +115,8 @@ struct DriverState<D> {
     last_error: Option<Error>,
     dormant_budget: Option<String>,
     was_guarded: bool,
+    probe_review: Option<crate::resource_probe::PreparedResourceProbe>,
+    approved_probe: Option<crate::resource_probe::ApprovedResourceProbe>,
 }
 pub struct ResourceDriver<C, D> {
     store: Arc<Generation2Store>,
@@ -146,6 +160,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 last_error: None,
                 dormant_budget: None,
                 was_guarded: false,
+                probe_review: None,
+                approved_probe: None,
             }),
             busy: AtomicBool::new(false),
             admission: Arc::new(PermitSignal::new()),
@@ -291,7 +307,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 } else {
                     state.run.pause();
                 }
-                if !state.run.active() {
+                if !state.run.active() && !self.busy.load(Ordering::Acquire) {
                     state.session = None;
                 }
                 self.persist(&state).await
@@ -791,5 +807,139 @@ mod tests {
             assert_eq!(backend.calls.load(Ordering::Acquire), 2);
             assert!(!driver.status().await.run_intent);
         }
+    }
+    struct HeldStopped {
+        entered: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+    }
+    impl ResourceStoppedBackend for HeldStopped {
+        type Output = ();
+        async fn execute(
+            self,
+            _: &Arc<Generation2Store>,
+            _: &mut ResourceClockSession,
+            admission: SignalPermit,
+            flight: ResourceFlight,
+            cancel: watch::Receiver<bool>,
+        ) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
+            assert!(admission.is_current() && flight.is_current());
+            self.entered.notify_one();
+            self.release.notified().await;
+            assert!(!admission.is_current() && !flight.is_current() && *cancel.borrow());
+            Ok(())
+        }
+    }
+    #[tokio::test]
+    async fn stopped_operations_share_the_same_lease_without_starting_the_world_or_releasing_clock_early(
+    ) {
+        let driver = fixture().await;
+        let network = Arc::new(PermitSignal::new());
+        network.activate();
+        driver.admission.activate();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let task = {
+            let driver = driver.clone();
+            let entered = entered.clone();
+            let release = release.clone();
+            let session = ResourceNetworkSession::fixture(network.permit());
+            tokio::spawn(async move {
+                let admission = driver.admission.permit();
+                driver
+                    .run_stopped(HeldStopped { entered, release }, session, admission, true)
+                    .await
+            })
+        };
+        entered.notified().await;
+        assert_eq!(driver.store.lifecycle().await.unwrap(), "Paused");
+        assert!(driver.status().await.busy);
+        assert!(driver.state.lock().await.clock.is_none());
+        assert!(matches!(
+            driver
+                .start_with_session(ResourceNetworkSession::fixture(network.permit()), true)
+                .await,
+            Err(Error::Conflict)
+        ));
+        driver.control(ResourceControl::Stop, true).await.unwrap();
+        assert!(driver.state.lock().await.session.is_some());
+        assert!(driver.status().await.busy);
+        release.notify_one();
+        task.await.unwrap().unwrap();
+        assert!(driver.state.lock().await.clock.is_some());
+        assert!(driver.state.lock().await.session.is_none());
+        let status = driver.status().await;
+        assert_eq!(status.lifecycle, "Stopped");
+        assert!(!status.busy && !status.run_intent);
+    }
+    #[tokio::test]
+    async fn probe_review_and_approval_do_not_send_and_restart_replay_does_not_rehydrate_the_handle(
+    ) {
+        let driver = fixture().await;
+        let profile = driver.store.catalog().await.unwrap().profiles.remove(0);
+        let baseline: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(&driver.store.resources().pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            driver
+                .review_connection_probe(&profile.id, 1000, false)
+                .await,
+            Err(Error::GateClosed)
+        ));
+        let review = driver
+            .review_connection_probe(&profile.id, 1000, true)
+            .await
+            .unwrap();
+        let command = "cccccccc-cccc-4ccc-8ccc-cccccccccccd";
+        let receipt = driver
+            .approve_connection_probe(command, &review.budget.review_id, true)
+            .await
+            .unwrap();
+        assert_eq!(
+            driver
+                .approve_connection_probe(command, &review.budget.review_id, true)
+                .await
+                .unwrap(),
+            receipt
+        );
+        assert!(driver.state.lock().await.approved_probe.is_some());
+        assert!(!driver.status().await.run_intent);
+        assert_eq!(driver.status().await.lifecycle, "Paused");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&driver.store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+                .fetch_one(&driver.store.resources().pool)
+                .await
+                .unwrap(),
+            baseline
+        );
+        let store = driver.store.clone();
+        drop(driver);
+        let recovered = ResourceDriver::new(store, Time(AtomicU64::new(0)), Random)
+            .await
+            .unwrap();
+        assert_eq!(
+            recovered
+                .approve_connection_probe(command, &review.budget.review_id, true)
+                .await
+                .unwrap(),
+            receipt
+        );
+        assert!(recovered.state.lock().await.approved_probe.is_none());
+        assert!(matches!(
+            recovered
+                .execute_approved_connection_probe(&review.budget.review_id, true)
+                .await,
+            Err(crate::resource_gateway::ResourceGatewayFailure::Admission(
+                Error::InvalidInput
+            ))
+        ));
+        assert!(!recovered.status().await.busy);
     }
 }
