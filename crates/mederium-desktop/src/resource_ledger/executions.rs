@@ -70,8 +70,11 @@ impl RequestIdentity {
         }
         Ok(Self { facts })
     }
-    fn encode(&self) -> Result<String, Error> {
+    pub(super) fn encode(&self) -> Result<String, Error> {
         serde_json::to_string(&self.facts).map_err(|_| Error::Storage)
+    }
+    pub(super) fn facts(&self) -> &NativeRequestFacts {
+        &self.facts
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -178,7 +181,7 @@ pub struct ResourceExecutionView {
     pub has_send_intent: bool,
     pub has_dispatch_claim: bool,
 }
-fn evidence_name(evidence: BoundEvidence) -> &'static str {
+pub(super) fn evidence_name(evidence: BoundEvidence) -> &'static str {
     match evidence {
         BoundEvidence::VerifiedEnvelope => "VerifiedEnvelope",
         BoundEvidence::ExactTokenizer => "ExactTokenizer",
@@ -205,6 +208,7 @@ async fn check_reserved_in(
     if reserved.ledger_id != ledger_id {
         return Err(Error::GateClosed);
     }
+    super::overrun_review::check_contract_floor_in(tx, &reserved.identity).await?;
     let row=sqlx::query("SELECT e.world_id,e.period_id,e.configuration_revision,e.identity,s.revision,s.current_period FROM resource_executions e JOIN world_token_settings s ON s.world_id=e.world_id WHERE e.id=?")
         .bind(&reserved.id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
     if row.get::<String, _>("world_id") != reserved.world
@@ -268,6 +272,9 @@ impl ResourceLedger {
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
         world_guard_in(&mut tx, world, true).await?;
+        for request in &requests {
+            super::overrun_review::check_contract_floor_in(&mut tx, &request.identity).await?;
+        }
         let row=sqlx::query("SELECT s.revision,s.mode,s.capacity,s.cycle,s.current_period,p.capacity AS period_capacity,p.consumed,p.held,p.revision AS period_revision,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?")
             .bind(world).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         if row.get::<i64, _>("revision") != expected_revision {

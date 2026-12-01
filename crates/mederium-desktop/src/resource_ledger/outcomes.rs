@@ -94,7 +94,7 @@ pub(super) async fn check_guard_in(
     world: &str,
     admission: bool,
 ) -> Result<(), Error> {
-    let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND (u.total IS NULL OR EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND v.total>e.reservation_total) OR (? AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))))").bind(world).bind(admission).fetch_one(&mut **tx).await.map_err(storage)?;
+    let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND (u.total IS NULL OR EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper) AND v.revision>COALESCE((SELECT max(a.violation_revision) FROM resource_overrun_acks a WHERE a.execution_id=e.id),0)) OR (? AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))))").bind(world).bind(admission).fetch_one(&mut **tx).await.map_err(storage)?;
     if blocked {
         Err(Error::AccountingReviewRequired)
     } else {
@@ -272,7 +272,7 @@ impl ResourceLedger {
         if let Some(r)=sqlx::query("SELECT r.target,r.delta,r.released,r.overrun FROM resource_account_versions r JOIN resource_effective_usage u ON u.execution_id=r.execution_id AND u.revision=r.usage_revision WHERE r.execution_id=? AND r.account='World'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)? {
             return Ok(WorldSettlementReceipt{target:r.get("target"),delta:r.get("delta"),released:r.get("released"),overrun:r.get("overrun")});
         }
-        let row=sqlx::query("SELECT e.reservation_total,h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.consumed,p.held,p.revision,u.total,u.revision AS usage_revision FROM resource_executions e JOIN resource_world_holds h ON h.execution_id=e.id JOIN world_token_periods p ON p.id=h.period_id JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::AccountingReviewRequired)?;
+        let row=sqlx::query("SELECT e.reservation_total,e.input_upper,e.output_upper,h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.consumed,p.held,p.revision,u.total,u.revision AS usage_revision,json_extract(u.evidence,'$.input.tokens') AS actual_input,json_extract(u.evidence,'$.output.tokens') AS actual_output FROM resource_executions e JOIN resource_world_holds h ON h.execution_id=e.id JOIN world_token_periods p ON p.id=h.period_id JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::AccountingReviewRequired)?;
         let target: i64 = row
             .get::<Option<i64>, _>("total")
             .ok_or(Error::AccountingReviewRequired)?;
@@ -284,7 +284,13 @@ impl ResourceLedger {
             row.get("accounted"),
             target,
         )?;
-        let overrun = target > row.get::<i64, _>("reservation_total");
+        let overrun = target > row.get::<i64, _>("reservation_total")
+            || row
+                .get::<Option<i64>, _>("actual_input")
+                .is_some_and(|n| n > row.get::<i64, _>("input_upper"))
+            || row
+                .get::<Option<i64>, _>("actual_output")
+                .is_some_and(|n| n > row.get::<i64, _>("output_upper"));
         sqlx::query("UPDATE world_token_periods SET consumed=?,held=?,revision=? WHERE id=?")
             .bind(plan.consumed)
             .bind(plan.held)

@@ -34,7 +34,7 @@ fn outcome(total: Option<i64>, valid: bool) -> NativeOutcome {
                 total
                     .map(|n| {
                         Report::Valid(
-                            ReportedUsage::new(Some(n), Some(0), None, None, Some(n)).unwrap(),
+                            ReportedUsage::new(Some(0), Some(n), None, None, Some(n)).unwrap(),
                         )
                     })
                     .unwrap_or(Report::Missing),
@@ -47,11 +47,283 @@ fn outcome(total: Option<i64>, valid: bool) -> NativeOutcome {
 }
 fn reported(total: i64) -> NormalizedUsage {
     NormalizedUsage::resolve(
-        Report::Valid(ReportedUsage::new(Some(total), Some(0), None, None, Some(total)).unwrap()),
+        Report::Valid(ReportedUsage::new(Some(0), Some(total), None, None, Some(total)).unwrap()),
         None,
         None,
     )
     .unwrap()
+}
+fn corrected_identity() -> RequestIdentity {
+    let mut f = facts();
+    f.contract_revision = 2;
+    f.profile_revision = 2;
+    RequestIdentity::from_native_facts(f).unwrap()
+}
+fn corrected_bound() -> ReservationBound {
+    ReservationBound::new(0, 120, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap()
+}
+#[tokio::test]
+async fn a_component_upper_bound_violation_is_guarded_even_when_the_total_fits_the_reservation() {
+    let (ledger, clock) = fixture(200).await;
+    let prepared = PreparedResourceRequest::from_native_snapshot(
+        X1,
+        Some(AGENT),
+        Some(TURN),
+        TokenPurpose::Decision,
+        ReservationBound::new(20, 80, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+        identity(),
+    )
+    .unwrap();
+    let mut r = ledger
+        .reserve_cohort(WORLD, 1, vec![prepared], &clock, 1000)
+        .await
+        .unwrap();
+    let r = r.remove(0);
+    ledger.record_send_intent(&r, &clock, 1000).await.unwrap();
+    let c = ledger
+        .claim_dispatch(&r, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&c, 200).await.unwrap();
+    let usage = NormalizedUsage::resolve(
+        Report::Valid(ReportedUsage::new(Some(60), Some(0), None, None, Some(60)).unwrap()),
+        None,
+        None,
+    )
+    .unwrap();
+    ledger
+        .record_outcome(
+            &c,
+            NativeOutcome {
+                communication: CommunicationFact::Response,
+                result: ResultFact::Valid,
+                usage: ResourceUsage::Normalized(usage),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(ledger.settle_world(X1).await.unwrap().overrun);
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+}
+#[tokio::test]
+async fn overrun_review_requires_a_corrected_contract_and_keeps_full_spend_and_old_contract_blocked(
+) {
+    let (ledger, clock) = fixture(100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(Some(120), false))
+        .await
+        .unwrap();
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    assert!(ledger
+        .prepare_overrun_review(X1, &corrected_identity(), corrected_bound(), &clock, t)
+        .await
+        .is_err());
+    ledger.settle_world(X1).await.unwrap();
+    assert!(ledger
+        .prepare_overrun_review(X1, &identity(), corrected_bound(), &clock, t)
+        .await
+        .is_err());
+    let q = ledger
+        .prepare_overrun_review(X1, &corrected_identity(), corrected_bound(), &clock, t)
+        .await
+        .unwrap();
+    assert_eq!(q.actual, "120");
+    let restarted = ledger.clock_session().await.unwrap();
+    assert!(ledger
+        .approve_overrun_review(X4, &q.review_id, &corrected_identity(), &restarted, t)
+        .await
+        .is_err());
+    assert!(ledger
+        .approve_overrun_review(
+            X4,
+            &q.review_id,
+            &corrected_identity(),
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 300000
+            }
+        )
+        .await
+        .is_err());
+    assert!(ledger
+        .approve_overrun_review(X4, &q.review_id, &identity(), &clock, t)
+        .await
+        .is_err());
+    let ack = ledger
+        .approve_overrun_review(X4, &q.review_id, &corrected_identity(), &clock, t)
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger
+            .approve_overrun_review(X4, &q.review_id, &corrected_identity(), &clock, t)
+            .await
+            .unwrap(),
+        ack
+    );
+    let current = || {
+        PreparedResourceRequest::from_native_snapshot(
+            X2,
+            Some(AGENT),
+            Some(TURN),
+            TokenPurpose::Decision,
+            ReservationBound::new(0, 1, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            corrected_identity(),
+        )
+        .unwrap()
+    };
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![current()], &clock, 1000)
+            .await,
+        Err(Error::BudgetInsufficient)
+    ));
+    let w = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((w.consumed, w.held), (120, 0));
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
+            .await,
+        Err(Error::GateClosed)
+    ));
+}
+#[tokio::test]
+async fn overrun_acknowledgement_and_command_receipt_commit_together() {
+    let path = std::env::temp_dir().join(format!(
+        "mederium-resource-overrun-review-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 200).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(Some(120), false))
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let q = ledger
+        .prepare_overrun_review(X1, &corrected_identity(), corrected_bound(), &clock, t)
+        .await
+        .unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TRIGGER fail_overrun_ack BEFORE INSERT ON resource_commands WHEN NEW.operation='ApproveOverrun' BEGIN SELECT RAISE(ABORT,'fixture-overrun'); END;").execute(&pool).await.unwrap();
+    assert!(ledger
+        .approve_overrun_review(X4, &q.review_id, &corrected_identity(), &clock, t)
+        .await
+        .is_err());
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+    sqlx::raw_sql("DROP TRIGGER fail_overrun_ack;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    ledger
+        .approve_overrun_review(X4, &q.review_id, &corrected_identity(), &clock, t)
+        .await
+        .unwrap();
+    let w = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((w.consumed, w.held), (120, 0));
+    assert!(
+        sqlx::query("DELETE FROM resource_overrun_acks WHERE execution_id=?")
+            .bind(X1)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+#[tokio::test]
+async fn another_unknown_cannot_be_cleared_by_overrun_review_or_a_later_quantity_correction() {
+    use mederium_desktop::resource_ledger::QuantityEvidenceSource;
+    let (ledger, clock) = fixture(200).await;
+    let r = ledger
+        .reserve_cohort(
+            WORLD,
+            1,
+            vec![request(X1, 40), request(X2, 40)],
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    for item in &r {
+        ledger.record_send_intent(item, &clock, 1000).await.unwrap();
+    }
+    let c1 = ledger
+        .claim_dispatch(&r[0], &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    let c2 = ledger
+        .claim_dispatch(&r[1], &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&c1, 200).await.unwrap();
+    ledger.record_headers(&c2, 200).await.unwrap();
+    ledger
+        .record_outcome(&c1, outcome(Some(120), true))
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    ledger
+        .record_outcome(&c2, outcome(None, false))
+        .await
+        .unwrap();
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    assert!(ledger
+        .prepare_overrun_review(X1, &corrected_identity(), corrected_bound(), &clock, t)
+        .await
+        .is_err());
+    let q = ledger
+        .prepare_usage_review(
+            X1,
+            reported(25),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            t,
+        )
+        .await
+        .unwrap();
+    ledger
+        .approve_usage_review(X4, &q.review_id, &clock, t)
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X3, 1)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 40);
 }
 #[tokio::test]
 async fn confirmed_quantity_evidence_is_appended_and_unknown_is_settled_without_overwriting_it() {
@@ -130,7 +402,7 @@ async fn later_reported_evidence_changes_only_the_account_delta_and_keeps_prior_
         Report::Missing,
         None,
         Some(
-            mederium_domain::resources::usage::LocalCounts::new(Some(70), Some(0), true, true)
+            mederium_domain::resources::usage::LocalCounts::new(Some(0), Some(70), true, true)
                 .unwrap(),
         ),
     )
@@ -306,7 +578,7 @@ async fn concurrent_usage_quotes_cannot_overwrite_newer_evidence_or_downgrade_re
         Report::Missing,
         None,
         Some(
-            mederium_domain::resources::usage::LocalCounts::new(Some(10), Some(0), true, true)
+            mederium_domain::resources::usage::LocalCounts::new(Some(0), Some(10), true, true)
                 .unwrap(),
         ),
     )
