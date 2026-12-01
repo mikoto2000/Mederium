@@ -51,6 +51,7 @@ try {
     [1182, 832, "registered"],
     [500, 650, "registered"],
     [800, 600, "draft"],
+    [500, 650, "sample"],
   ]) {
     const suffix = `${width}-${scene}`;
     const profile = await mkdtemp(path.join(output, "immutable-browser-"));

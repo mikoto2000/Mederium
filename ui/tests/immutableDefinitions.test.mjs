@@ -6,6 +6,7 @@ import {
   WorldEditor,
   AgentEditor,
   PlaceEditor,
+  SampleEditor,
 } from "../../.test-build/App.js";
 const h = React.createElement;
 const world = {
@@ -76,4 +77,22 @@ test("PLACE stays editable after registration and resident model and icon remain
   );
   assert.match(resident, /<select[^>]*name="profile"/);
   assert.match(resident, /type="file"/);
+});
+
+test("sample definitions can be reviewed and edited before one explicit registration", () => {
+  const definition = { name: "sample", markdown: "<draft>" };
+  const html = renderToStaticMarkup(
+    h(SampleEditor, {
+      draft: {
+        world: definition,
+        place: definition,
+        agents: [definition, definition, definition],
+      },
+      busy: false,
+      save: () => {},
+    }),
+  );
+  assert.equal((html.match(/<textarea/g) ?? []).length, 5);
+  assert.match(html, /内容を確認して登録を確定する/);
+  assert.match(html, /登録後は変更できません/);
 });

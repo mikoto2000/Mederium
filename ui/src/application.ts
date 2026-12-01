@@ -467,7 +467,8 @@ export interface ApplicationService {
   saveActivityBudget(value: ActivityBudget): Promise<void>;
   grantActivityBudget(value: BudgetGrant): Promise<void>;
   snapshot(): Promise<Snapshot>;
-  loadSamples(): Promise<void>;
+  sampleDefinitions(): Promise<SampleDraft>;
+  loadSamples(value: SampleDraft): Promise<void>;
   saveWorld(value: World): Promise<void>;
   savePlace(value: Place): Promise<void>;
   saveAgent(value: Agent): Promise<void>;
@@ -481,4 +482,14 @@ export interface ApplicationService {
     secret: string,
   ): Promise<CredentialReceipt>;
   deleteCredential(target: CredentialTarget): Promise<CredentialReceipt>;
+}
+
+export interface SampleDefinition {
+  name: string;
+  markdown: string;
+}
+export interface SampleDraft {
+  world: SampleDefinition;
+  place: SampleDefinition;
+  agents: [SampleDefinition, SampleDefinition, SampleDefinition];
 }

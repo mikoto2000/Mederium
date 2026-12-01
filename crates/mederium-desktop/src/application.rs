@@ -447,8 +447,15 @@ async fn save_profile(
         .map_err(safe)
 }
 #[tauri::command]
-async fn load_samples(state: State<'_, ApplicationService>) -> Result<(), String> {
-    state.driver.load_samples().await.map_err(safe)
+async fn sample_definitions() -> SampleDraft {
+    sample_draft()
+}
+#[tauri::command]
+async fn load_samples(
+    state: State<'_, ApplicationService>,
+    value: SampleDraft,
+) -> Result<(), String> {
+    state.driver.register_samples(value).await.map_err(safe)
 }
 #[tauri::command]
 async fn accounting_execution(
@@ -742,6 +749,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         save_agent,
         save_connection,
         save_profile,
+        sample_definitions,
         load_samples,
         set_credential,
         delete_credential,
@@ -910,7 +918,12 @@ mod tests {
             local
         )
         .is_ok());
-        assert!(invoke("load_samples", serde_json::json!({}), local).is_ok());
+        assert!(invoke(
+            "load_samples",
+            serde_json::json!({"value": sample_draft()}),
+            local
+        )
+        .is_ok());
         let definitions = invoke("snapshot", serde_json::json!({}), local)
             .unwrap()
             .deserialize::<serde_json::Value>()

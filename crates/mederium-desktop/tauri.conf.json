@@ -4,9 +4,7 @@
   "version": "0.1.0",
   "identifier": "dev.mederium.desktop",
   "build": {
-    "features": [
-      "app-shell"
-    ],
+    "features": ["app-shell"],
     "frontendDist": "../../dist",
     "devUrl": "http://127.0.0.1:1426",
     "beforeDevCommand": "npm run dev",
@@ -29,9 +27,7 @@
       "capabilities": [
         {
           "identifier": "main",
-          "windows": [
-            "main"
-          ],
+          "windows": ["main"],
           "permissions": [
             "allow-snapshot",
             "allow-list-connection-models",
@@ -56,6 +52,7 @@
             "allow-save-connection",
             "allow-save-profile",
             "allow-load-samples",
+            "allow-sample-definitions",
             "allow-set-credential",
             "allow-delete-credential",
             "allow-simulation-control",

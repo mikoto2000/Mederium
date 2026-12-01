@@ -24,6 +24,7 @@ import { ReconciliationPanel } from "./ReconciliationPanel.js";
 import { MemoryPanel } from "./MemoryPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
+  SampleDraft,
   ApplicationService,
   PlaySetupIssue,
   Snapshot,
@@ -360,18 +361,18 @@ function AppContent({
                   <p>
                     世界・場・3人の人格をサンプルから用意できます。自分で世界と人格を登録することもできます。
                   </p>
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await service.loadSamples();
-                        setTab("箱庭の管理");
-                      })
-                    }
-                  >
-                    サンプルの世界・場・3人を読み込む
-                  </button>
+                  <ActionDialog title="サンプルを確認して始める" busy={busy}>
+                    <SampleRegistration
+                      service={service}
+                      busy={busy}
+                      save={(value) =>
+                        void run(async () => {
+                          await service.loadSamples(value);
+                          setTab("箱庭の管理");
+                        })
+                      }
+                    />
+                  </ActionDialog>
                   <SetupAnchor code="WorldMissing">
                     <ActionDialog title="自分で世界を作る" busy={busy}>
                       <WorldEditor
@@ -1109,5 +1110,103 @@ function ProfileEditor({
       save={save}
       listModels={listModels}
     />
+  );
+}
+
+function SampleRegistration({
+  service,
+  busy,
+  save,
+}: {
+  service: ApplicationService;
+  busy: boolean;
+  save: (value: SampleDraft) => void;
+}) {
+  const [draft, setDraft] = useState<SampleDraft>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    service.sampleDefinitions().then(
+      (value) => {
+        if (active) setDraft(value);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [service]);
+  if (failed)
+    return (
+      <p role="alert">
+        サンプルを読み込めませんでした。画面を開き直してください。
+      </p>
+    );
+  return draft ? (
+    <SampleEditor draft={draft} busy={busy} save={save} />
+  ) : (
+    <p role="status">サンプルを読み込んでいます。</p>
+  );
+}
+export function SampleEditor({
+  draft,
+  busy,
+  save,
+}: {
+  draft: SampleDraft;
+  busy: boolean;
+  save: (value: SampleDraft) => void;
+}) {
+  const definitions = [draft.world, draft.place, ...draft.agents];
+  return (
+    <Editor
+      title="サンプルの登録内容"
+      busy={busy}
+      saveLabel="内容を確認して登録を確定する"
+      onSave={(data) => {
+        const values = definitions.map((_, index) => ({
+          name: text(data, `sample-name-${index}`),
+          markdown: text(data, `sample-body-${index}`),
+        }));
+        save({
+          world: values[0],
+          place: values[1],
+          agents: [values[2], values[3], values[4]],
+        });
+      }}
+    >
+      <p>
+        内容は登録前に修正できます。WORLD.md・SOUL.mdは登録後は変更できません。
+      </p>
+      {definitions.map((value, index) => (
+        <section key={index}>
+          <h3>
+            {index === 0
+              ? "世界 / WORLD.md"
+              : index === 1
+                ? "場 / PLACE.md"
+                : `住人${index - 1} / SOUL.md`}
+          </h3>
+          <Field label="表示名">
+            <input
+              name={`sample-name-${index}`}
+              defaultValue={value.name}
+              required
+              maxLength={100}
+            />
+          </Field>
+          <Field label="本文">
+            <textarea
+              name={`sample-body-${index}`}
+              defaultValue={value.markdown}
+              rows={8}
+              maxLength={65536}
+            />
+          </Field>
+        </section>
+      ))}
+    </Editor>
   );
 }

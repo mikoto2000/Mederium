@@ -69,6 +69,50 @@ pub struct Catalog {
     pub profiles: Vec<ProfileDto>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SampleDefinition {
+    pub name: String,
+    pub markdown: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SampleDraft {
+    pub world: SampleDefinition,
+    pub place: SampleDefinition,
+    pub agents: [SampleDefinition; 3],
+}
+pub fn sample_draft() -> SampleDraft {
+    let definition = |name: &str, markdown: &str| SampleDefinition {
+        name: name.into(),
+        markdown: markdown.into(),
+    };
+    SampleDraft {
+        world: definition(
+            "いつもの日常",
+            include_str!("../../../examples/worlds/default/WORLD.md"),
+        ),
+        place: definition(
+            "ラウンジ",
+            include_str!("../../../examples/worlds/default/places/lounge/PLACE.md"),
+        ),
+        agents: [
+            definition(
+                "アリス",
+                include_str!("../../../examples/agents/alice/SOUL.md"),
+            ),
+            definition(
+                "ルナ",
+                include_str!("../../../examples/agents/luna/SOUL.md"),
+            ),
+            definition(
+                "シオン",
+                include_str!("../../../examples/agents/shion/SOUL.md"),
+            ),
+        ],
+    }
+}
+
 impl SqliteStore {
     pub async fn catalog(&self) -> Result<Catalog, Error> {
         crate::profile::measure(
@@ -96,6 +140,15 @@ impl SqliteStore {
         .await
     }
     pub async fn load_samples(&self) -> Result<(), Error> {
+        self.register_samples(sample_draft()).await
+    }
+    pub async fn register_samples(&self, draft: SampleDraft) -> Result<(), Error> {
+        for item in [&draft.world, &draft.place]
+            .into_iter()
+            .chain(draft.agents.iter())
+        {
+            definition(&item.name, &item.markdown, 0).validate()?;
+        }
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -114,8 +167,8 @@ impl SqliteStore {
             Table::World,
             &WorldDto {
                 id: world_id.into(),
-                name: "いつもの日常".into(),
-                markdown: include_str!("../../../examples/worlds/default/WORLD.md").into(),
+                name: draft.world.name,
+                markdown: draft.world.markdown,
                 revision: 0,
                 interval_seconds: 180,
                 memory_turns: 100,
@@ -129,30 +182,20 @@ impl SqliteStore {
             &PlaceDto {
                 id: "22222222-2222-4222-8222-222222222222".into(),
                 world_id: world_id.into(),
-                name: "ラウンジ".into(),
-                markdown: include_str!("../../../examples/worlds/default/places/lounge/PLACE.md")
-                    .into(),
+                name: draft.place.name,
+                markdown: draft.place.markdown,
                 revision: 0,
             },
         )
         .await?;
-        for (id, name, soul) in [
-            (
-                "33333333-3333-4333-8333-333333333333",
-                "アリス",
-                include_str!("../../../examples/agents/alice/SOUL.md"),
-            ),
-            (
-                "44444444-4444-4444-8444-444444444444",
-                "ルナ",
-                include_str!("../../../examples/agents/luna/SOUL.md"),
-            ),
-            (
-                "55555555-5555-4555-8555-555555555555",
-                "シオン",
-                include_str!("../../../examples/agents/shion/SOUL.md"),
-            ),
-        ] {
+        for (id, definition) in [
+            "33333333-3333-4333-8333-333333333333",
+            "44444444-4444-4444-8444-444444444444",
+            "55555555-5555-4555-8555-555555555555",
+        ]
+        .into_iter()
+        .zip(draft.agents)
+        {
             write_record(
                 &mut tx,
                 Table::Agent,
@@ -160,8 +203,8 @@ impl SqliteStore {
                     icon_data_url: None,
                     id: id.into(),
                     world_id: world_id.into(),
-                    name: name.into(),
-                    markdown: soul.into(),
+                    name: definition.name,
+                    markdown: definition.markdown,
                     revision: 0,
                     model_profile_id: None,
                 },

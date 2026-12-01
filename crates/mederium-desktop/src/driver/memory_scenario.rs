@@ -102,6 +102,7 @@ async fn memory_budget_wait_retains_run_intent_and_grant_issues_only_a_fresh_per
         failed_execution: None,
         summary_calls: 0,
         decision_calls: 0,
+        configuration_changed: false,
         saw_recalled_after_edit: false,
         saw_activity_in_summary: false,
     };
@@ -154,6 +155,7 @@ struct Campaign {
     failed_execution: Option<String>,
     summary_calls: usize,
     decision_calls: usize,
+    configuration_changed: bool,
     saw_recalled_after_edit: bool,
     saw_activity_in_summary: bool,
 }
@@ -169,10 +171,11 @@ impl LlmGateway for Campaign {
                 assert!(!request.input.contains(marker));
             }
         }
-        if value["data"]["soul"]
-            .as_str()
-            .unwrap()
-            .contains("NEW-PERSONA")
+        if self.configuration_changed
+            && value["data"]["soul"]
+                .as_str()
+                .unwrap()
+                .contains("SOUL-OWNER-0")
             && request.input.contains(SUMMARY)
         {
             self.saw_recalled_after_edit = true;
@@ -206,7 +209,11 @@ impl LlmGateway for Campaign {
 async fn memory_alpha_hundred_product_turns_preserve_absence_recall_recovery_and_restart() {
     let path = std::env::temp_dir().join(format!("mederium-alpha-{}.db", uuid::Uuid::new_v4()));
     let store = SqliteStore::open(&path).await.unwrap();
-    store.load_samples().await.unwrap();
+    let mut draft = crate::catalog::sample_draft();
+    for (index, agent) in draft.agents.iter_mut().enumerate() {
+        agent.markdown = format!("私は庭の住人。SOUL-OWNER-{index}");
+    }
+    store.register_samples(draft).await.unwrap();
     // The configurable lower threshold exercises repeated compression and
     // recovery within 100 real driver turns; the default 100/20 boundary has
     // its separate storage/driver tests.
@@ -216,10 +223,8 @@ async fn memory_alpha_hundred_product_turns_preserve_absence_recall_recovery_and
     let mut agents = store.catalog().await.unwrap().agents;
     agents.sort_by(|a, b| a.id.cmp(&b.id));
     let mut markers = vec![];
-    for (index, agent) in agents.iter_mut().enumerate() {
-        agent.markdown = format!("私は庭の住人。SOUL-OWNER-{index}");
+    for (index, agent) in agents.iter().enumerate() {
         markers.push((agent.id.clone(), format!("SOUL-OWNER-{index}")));
-        store.save_agent_dto(agent.clone()).await.unwrap();
         store
             .set_member(&format!("campaign-join-{index}"), &agent.id, true, 0)
             .await
@@ -256,6 +261,7 @@ async fn memory_alpha_hundred_product_turns_preserve_absence_recall_recovery_and
         failed_execution: None,
         summary_calls: 0,
         decision_calls: 0,
+        configuration_changed: false,
         saw_recalled_after_edit: false,
         saw_activity_in_summary: false,
     };
@@ -342,7 +348,7 @@ async fn memory_alpha_hundred_product_turns_preserve_absence_recall_recovery_and
                 .into_iter()
                 .find(|a| a.id == agents[0].id)
                 .unwrap();
-            changed.markdown = "私は新しい人格。NEW-PERSONA".into();
+            changed.name = "新しい表示名".into();
             changed.model_profile_id = Some(profile_id);
             state.store.save_agent_dto(changed).await.unwrap();
             assert_eq!(
@@ -354,9 +360,7 @@ async fn memory_alpha_hundred_product_turns_preserve_absence_recall_recovery_and
                     .summary,
                 before
             );
-            campaign
-                .markers
-                .push((agents[0].id.clone(), "NEW-PERSONA".into()));
+            campaign.configuration_changed = true;
         }
         if turn == 55 {
             campaign.armed = true;
@@ -481,7 +485,7 @@ async fn memory_alpha_hundred_product_turns_preserve_absence_recall_recovery_and
             .await
             .unwrap();
         assert_eq!(detail.summary, heads[0].1);
-        assert!(detail.soul.contains("NEW-PERSONA"));
+        assert!(detail.soul.contains("SOUL-OWNER-0"));
         inspector.close().await;
     }
     if let Some(destination) = std::env::var_os("MEDERIUM_PHASE4_FIXTURE_OUTPUT") {

@@ -11,7 +11,12 @@
       import React from "react";
       import { createRoot } from "react-dom/client";
       import { flushSync } from "react-dom";
-      import { WorldEditor, AgentEditor, PlaceEditor } from "/ui/src/App.tsx";
+      import {
+        WorldEditor,
+        AgentEditor,
+        PlaceEditor,
+        SampleEditor,
+      } from "/ui/src/App.tsx";
       import "/ui/src/style.css";
       const h = React.createElement,
         errors = [],
@@ -75,49 +80,84 @@
             ),
           ),
         );
-        const forms = [...document.querySelectorAll("form")];
-        for (let i = 0; i < 3; i++) {
-          const form = forms[i];
-          form.querySelector('[name="name"]').value = "変更した表示名";
-          if (i < 2 && scene === "registered") {
-            check(
-              !form.querySelector('textarea[name="markdown"]'),
-              "registered body must not have an editor",
-            );
-            check(
-              form.querySelector("pre").textContent === body,
-              "body remains exact text",
-            );
-            const injected = document.createElement("input");
-            injected.name = "markdown";
-            injected.value = "must not replace registered body";
-            form.append(injected);
-          } else {
-            form.querySelector('textarea[name="markdown"]').value =
-              i === 2 ? "PLACE revised" : "draft revised";
-          }
-          if (i === 1) form.querySelector('[name="profile"]').value = "two";
+        if (scene === "sample") {
+          const definition = { name: "sample", markdown: "sample body" };
+          flushSync(() =>
+            createRoot(
+              document
+                .getElementById("root")
+                .appendChild(document.createElement("div")),
+            ).render(
+              h(SampleEditor, {
+                ...common,
+                draft: {
+                  world: definition,
+                  place: definition,
+                  agents: [definition, definition, definition],
+                },
+              }),
+            ),
+          );
+          const form = [...document.querySelectorAll("form")].at(-1);
+          form.querySelector('[name="sample-body-0"]').value = "reviewed world";
+          form.querySelector('[name="sample-body-2"]').value = "reviewed soul";
           form.dispatchEvent(
             new Event("submit", { bubbles: true, cancelable: true }),
           );
+          check(
+            saved.length === 1 &&
+              saved[0].world.markdown === "reviewed world" &&
+              saved[0].agents[0].markdown === "reviewed soul",
+            "reviewed sample definitions reach registration",
+          );
+        } else {
+          const forms = [...document.querySelectorAll("form")];
+          for (let i = 0; i < 3; i++) {
+            const form = forms[i];
+            form.querySelector('[name="name"]').value = "変更した表示名";
+            if (i < 2 && scene === "registered") {
+              check(
+                !form.querySelector('textarea[name="markdown"]'),
+                "registered body must not have an editor",
+              );
+              check(
+                form.querySelector("pre").textContent === body,
+                "body remains exact text",
+              );
+              const injected = document.createElement("input");
+              injected.name = "markdown";
+              injected.value = "must not replace registered body";
+              form.append(injected);
+            } else {
+              form.querySelector('textarea[name="markdown"]').value =
+                i === 2 ? "PLACE revised" : "draft revised";
+            }
+            if (i === 1) form.querySelector('[name="profile"]').value = "two";
+            form.dispatchEvent(
+              new Event("submit", { bubbles: true, cancelable: true }),
+            );
+          }
+          check(saved.length === 3, "all metadata/draft/place saves run");
+          check(
+            saved[0].markdown ===
+              (scene === "registered" ? body : "draft revised"),
+            "WORLD keeps original CRLF body or saves draft",
+          );
+          check(
+            saved[1].markdown ===
+              (scene === "registered" ? body : "draft revised"),
+            "SOUL keeps original CRLF body or saves draft",
+          );
+          check(saved[1].modelProfileId === "two", "model remains editable");
+          check(
+            saved[2].markdown === "PLACE revised",
+            "PLACE remains editable",
+          );
+          check(
+            saved.every((v) => v.name === "変更した表示名"),
+            "names remain editable",
+          );
         }
-        check(saved.length === 3, "all metadata/draft/place saves run");
-        check(
-          saved[0].markdown ===
-            (scene === "registered" ? body : "draft revised"),
-          "WORLD keeps original CRLF body or saves draft",
-        );
-        check(
-          saved[1].markdown ===
-            (scene === "registered" ? body : "draft revised"),
-          "SOUL keeps original CRLF body or saves draft",
-        );
-        check(saved[1].modelProfileId === "two", "model remains editable");
-        check(saved[2].markdown === "PLACE revised", "PLACE remains editable");
-        check(
-          saved.every((v) => v.name === "変更した表示名"),
-          "names remain editable",
-        );
         check(
           !document.querySelector("script[src*=untrusted]"),
           "body is not executed",

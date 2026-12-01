@@ -22,7 +22,10 @@ async fn populate(s: SqliteStore) -> SqliteStore {
     populate_with_activity(s, BudgetUnit::Requests).await
 }
 async fn populate_with_activity(s: SqliteStore, activity_unit: BudgetUnit) -> SqliteStore {
-    s.load_samples().await.unwrap();
+    populate_with_definitions(s, activity_unit, mederium_desktop::catalog::sample_draft()).await
+}
+async fn populate_with_definitions(s: SqliteStore, activity_unit: BudgetUnit, draft: mederium_desktop::catalog::SampleDraft) -> SqliteStore {
+    s.register_samples(draft).await.unwrap();
     let catalog = s.catalog().await.unwrap();
     let world = catalog.world.unwrap().id;
     let agent = catalog.agents[0].id.clone();

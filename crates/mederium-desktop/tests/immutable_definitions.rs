@@ -197,3 +197,31 @@ async fn rejected_soul_change_and_metadata_rename_preserve_experiences_memory_an
         timeline
     );
 }
+
+#[tokio::test]
+async fn sample_draft_is_editable_before_atomic_registration_only() {
+    let store = SqliteStore::memory().await.unwrap();
+    let mut draft = mederium_desktop::catalog::sample_draft();
+    assert!(store.catalog().await.unwrap().world.is_none());
+    draft.world.markdown = "reviewed world\r\n".into();
+    draft.agents[0].markdown = "reviewed soul\r\n".into();
+    store.register_samples(draft.clone()).await.unwrap();
+    let saved = store.catalog().await.unwrap();
+    assert_eq!(saved.world.unwrap().markdown, draft.world.markdown);
+    assert_eq!(saved.agents[0].markdown, draft.agents[0].markdown);
+    draft.agents[0].markdown.push_str("overwrite");
+    assert_eq!(store.register_samples(draft).await, Err(Error::Conflict));
+}
+
+#[tokio::test]
+async fn invalid_sample_draft_leaves_no_partial_registration() {
+    let store = SqliteStore::memory().await.unwrap();
+    let mut draft = mederium_desktop::catalog::sample_draft();
+    draft.agents[2].name.clear();
+    assert_eq!(
+        store.register_samples(draft).await,
+        Err(Error::InvalidInput)
+    );
+    let catalog = store.catalog().await.unwrap();
+    assert!(catalog.world.is_none() && catalog.place.is_none() && catalog.agents.is_empty());
+}
