@@ -1,0 +1,210 @@
+//! Observer projections are an allowlist. Private resource state is never serialized.
+use mederium_domain::resources::energy::Energy;
+use serde::Serialize;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnergyGauge {
+    ratio: Option<f64>,
+    label: &'static str,
+}
+impl EnergyGauge {
+    pub fn new(energy: Option<Energy>) -> Self {
+        match energy {
+            Some(energy) => Self {
+                ratio: Some(energy.available() as f64 / energy.capacity() as f64),
+                label: energy.fatigue().label(),
+            },
+            None => Self {
+                ratio: None,
+                label: "準備待ち",
+            },
+        }
+    }
+}
+
+use crate::{
+    catalog::{AgentDto, ConnectionDto, PlaceDto, ProfileDto, WorldDto},
+    generation2::Generation2Store,
+    turns::{Membership, PublishedEvent},
+};
+use mederium_domain::{resources::energy::StaminaLevel, Error};
+use serde::Deserialize;
+use sqlx::Row;
+
+/// Current token capability metadata. Retired financial fields cannot cross IPC.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerProfile {
+    pub id: String,
+    pub connection_id: String,
+    pub model_id: String,
+    pub context_limit: u32,
+    pub max_output: u32,
+    pub verification: String,
+    pub source: String,
+    pub confirmed_at: String,
+    pub revision: i64,
+}
+impl From<ProfileDto> for PlayerProfile {
+    fn from(p: ProfileDto) -> Self {
+        Self {
+            id: p.id,
+            connection_id: p.connection_id,
+            model_id: p.model_id,
+            context_limit: p.context_limit,
+            max_output: p.max_output,
+            verification: p.verification,
+            source: p.source,
+            confirmed_at: p.confirmed_at,
+            revision: p.revision,
+        }
+    }
+}
+impl From<PlayerProfile> for ProfileDto {
+    fn from(p: PlayerProfile) -> Self {
+        Self {
+            id: p.id,
+            connection_id: p.connection_id,
+            model_id: p.model_id,
+            context_limit: p.context_limit,
+            max_output: p.max_output,
+            verification: p.verification,
+            source: p.source,
+            confirmed_at: p.confirmed_at,
+            revision: p.revision,
+            billing_class: "Unknown".into(),
+        }
+    }
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerCatalog {
+    pub world: Option<WorldDto>,
+    pub place: Option<PlaceDto>,
+    pub agents: Vec<AgentDto>,
+    pub connections: Vec<ConnectionDto>,
+    pub profiles: Vec<PlayerProfile>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerResident {
+    pub id: String,
+    pub gauge: EnergyGauge,
+    pub assessment_state: String,
+    pub activity: Option<String>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerStoreSnapshot {
+    pub catalog: PlayerCatalog,
+    pub residents: Vec<PlayerResident>,
+    pub memberships: Vec<Membership>,
+    pub timeline: Vec<PublishedEvent>,
+    pub legacy_data_present: bool,
+}
+fn storage(_: sqlx::Error) -> Error {
+    Error::Storage
+}
+fn decode<T: serde::de::DeserializeOwned>(s: String) -> Result<T, Error> {
+    serde_json::from_str(&s).map_err(|_| Error::Storage)
+}
+impl Generation2Store {
+    /// A read transaction supplies one consistent observer projection. No clock,
+    /// recovery, credentials or HTTP are touched by snapshot polling.
+    pub async fn player_snapshot(&self) -> Result<PlayerStoreSnapshot, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let world = sqlx::query_scalar::<_, String>("SELECT data FROM worlds WHERE singleton=1")
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?
+            .map(decode)
+            .transpose()?;
+        let place = sqlx::query_scalar::<_, String>("SELECT data FROM places LIMIT 1")
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?
+            .map(decode)
+            .transpose()?;
+        let agents = sqlx::query_scalar::<_, String>("SELECT data FROM agents ORDER BY id")
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(storage)?
+            .into_iter()
+            .map(decode)
+            .collect::<Result<Vec<AgentDto>, _>>()?;
+        let connections =
+            sqlx::query_scalar::<_, String>("SELECT data FROM connections ORDER BY id")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(storage)?
+                .into_iter()
+                .map(decode)
+                .collect::<Result<Vec<ConnectionDto>, _>>()?;
+        let profiles =
+            sqlx::query_scalar::<_, String>("SELECT data FROM model_profiles ORDER BY id")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(storage)?
+                .into_iter()
+                .map(|s| decode::<ProfileDto>(s).map(Into::into))
+                .collect::<Result<Vec<_>, _>>()?;
+        let rows=sqlx::query("SELECT r.agent_id,r.state,s.stamina_level,e.capacity,e.raw,e.held,c.text FROM resource_residents r LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id LEFT JOIN resident_energy e ON e.agent_id=r.agent_id LEFT JOIN current_activities c ON c.agent_id=r.agent_id ORDER BY r.agent_id").fetch_all(&mut *tx).await.map_err(storage)?;
+        let mut residents = Vec::new();
+        for row in rows {
+            let state: String = row.get("state");
+            let energy = if state == "Assessed" {
+                Some(Energy::restore_assessed(
+                    StaminaLevel::new(
+                        row.get::<i64, _>("stamina_level")
+                            .try_into()
+                            .map_err(|_| Error::Storage)?,
+                    )?,
+                    row.get("capacity"),
+                    row.get("raw"),
+                    row.get("held"),
+                )?)
+            } else {
+                None
+            };
+            residents.push(PlayerResident {
+                id: row.get("agent_id"),
+                gauge: EnergyGauge::new(energy),
+                assessment_state: state,
+                activity: row.get("text"),
+            });
+        }
+        let memberships =
+            sqlx::query("SELECT agent_id,present,revision FROM memberships ORDER BY agent_id")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(storage)?
+                .into_iter()
+                .map(|r| Membership {
+                    agent_id: r.get(0),
+                    present: r.get(1),
+                    revision: r.get(2),
+                })
+                .collect();
+        // Allowlisted public kinds and payload fields: private or future events
+        // cannot become visible just because their visibility was misclassified.
+        let timeline=sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' AND e.kind IN ('UtterancePublished','ThemeIntroduced','AgentJoined','AgentLeft') ORDER BY e.sequence DESC LIMIT 1000").fetch_all(&mut *tx).await.map_err(storage)?.into_iter().rev().map(|r| {
+            let p:serde_json::Value=decode(r.get("payload"))?;
+            Ok(PublishedEvent{sequence:r.get("sequence"),turn_number:r.get("number"),kind:r.get("kind"),speaker_id:r.get("subject_agent_id"),text:p["text"].as_str().ok_or(Error::Storage)?.into(),speaker:p["speaker"].as_str().map(str::to_owned)})
+        }).collect::<Result<Vec<_>,Error>>()?;
+        tx.commit().await.map_err(storage)?;
+        Ok(PlayerStoreSnapshot {
+            catalog: PlayerCatalog {
+                world,
+                place,
+                agents,
+                connections,
+                profiles,
+            },
+            residents,
+            memberships,
+            timeline,
+            legacy_data_present: self.legacy_data_present(),
+        })
+    }
+}
