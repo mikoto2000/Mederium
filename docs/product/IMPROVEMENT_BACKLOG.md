@@ -2232,7 +2232,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替、C1専用worktreeでusage根拠/上界、world一括予約・精算/休眠意図の純domainを実装し14件をRed→Green。隔離SQLiteの初期設定/期間保持・再open/旧DB拒否/所有者FK/自動暦更新・clock・手動更新を18件で確認。原子予約/精算/明示clock review/新gateway統合は未実施、製品起動は未切替。Aの計測とBの不変SOULは完了し利用可能。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替、C1専用worktreeでusage根拠/上界、world一括予約・精算/休眠意図の純domainを実装し14件をRed→Green。隔離SQLiteの初期設定/期間保持・再open/旧DB拒否/所有者FK/自動暦更新・clock・手動更新・明示reviewを23件で確認。原子予約/精算/新gateway統合は未実施、製品起動は未切替。Aの計測とBの不変SOULは完了し利用可能。
 
 ### 実装・検証の根拠
 

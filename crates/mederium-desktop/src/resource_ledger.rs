@@ -14,11 +14,15 @@ use sqlx::{
 use std::{path::Path, time::Duration};
 
 mod clock;
-pub use clock::{PeriodRenewalReceipt, ResourceClockSession};
-const SCHEMAS: [&str; 3] = [
+pub use clock::{
+    ClockApprovalReceipt, ClockGrantPreview, PeriodRenewalReceipt, ResourceClockReview,
+    ResourceClockSession,
+};
+const SCHEMAS: [&str; 4] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
+    include_str!("../schema/resources_0004.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

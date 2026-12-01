@@ -3,6 +3,9 @@ use super::*;
 use mederium_domain::budget::{BudgetClock, ClockReading, ClockReview, ClockStatus, PeriodWindow};
 use sqlx::{Sqlite, Transaction};
 
+mod review;
+pub use review::{ClockApprovalReceipt, ClockGrantPreview, ResourceClockReview};
+
 fn review_name(status: ClockStatus) -> Option<&'static str> {
     match status {
         ClockStatus::Trusted => None,
@@ -29,6 +32,7 @@ fn review_value(value: Option<&str>) -> Result<Option<ClockReview>, Error> {
 pub struct ResourceClockSession {
     clock: BudgetClock,
     revision: i64,
+    session_id: String,
 }
 impl ResourceClockSession {
     pub fn status(&self) -> ClockStatus {
@@ -62,7 +66,7 @@ struct PeriodPlan {
     capacity: Option<i64>,
 }
 impl PeriodState {
-    fn plan(&self, utc_ms: i64) -> Result<Option<PeriodPlan>, Error> {
+    fn plan(&self, utc_ms: i64, confirmed: bool) -> Result<Option<PeriodPlan>, Error> {
         let Some(end) = self.ends else {
             return Ok(None);
         };
@@ -70,7 +74,7 @@ impl PeriodState {
             return Ok(None);
         }
         let (starts, ends) = if self.next_cycle == Cycle::Manual {
-            (end, None)
+            (if confirmed { end.max(utc_ms) } else { end }, None)
         } else {
             let kind = if self.next_cycle == Cycle::Daily {
                 RefillKind::Daily
@@ -88,12 +92,22 @@ impl PeriodState {
                     crate::budget_calendar::calendar_window(kind, &self.next_timezone, utc_ms)?;
                 let current = PeriodWindow::new(self.starts, end)?;
                 mederium_domain::budget::timezone_transition_window(
-                    current, minimum, observed, utc_ms, false,
+                    current, minimum, observed, utc_ms, confirmed,
                 )?
             } else {
-                let first =
-                    crate::budget_calendar::calendar_window(kind, &self.next_timezone, end)?;
-                PeriodWindow::new(end, first.end_ms())?
+                let first = crate::budget_calendar::calendar_window(
+                    kind,
+                    &self.next_timezone,
+                    if confirmed { utc_ms } else { end },
+                )?;
+                PeriodWindow::new(
+                    if confirmed {
+                        end.max(first.start_ms())
+                    } else {
+                        end
+                    },
+                    first.end_ms(),
+                )?
             };
             if utc_ms >= first.end_ms() {
                 return Err(Error::Conflict);
@@ -158,6 +172,7 @@ impl ResourceLedger {
         Ok(ResourceClockSession {
             clock: BudgetClock::restore(water, review_value(review.as_deref())?),
             revision,
+            session_id: uuid::Uuid::new_v4().to_string(),
         })
     }
     pub async fn observe_clock(
@@ -198,7 +213,7 @@ impl ResourceLedger {
         let mut plans = vec![];
         if next.status() == ClockStatus::Trusted {
             for period in periods {
-                match period.plan(reading.utc_ms) {
+                match period.plan(reading.utc_ms, false) {
                     Ok(Some(plan)) => plans.push(plan),
                     Ok(None) => {}
                     Err(Error::Conflict) => {

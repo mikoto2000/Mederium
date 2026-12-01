@@ -15,6 +15,8 @@ base main76c0344、専用codex/world-token-budget。A/B/C0は通常merge/main回
 
 - sticky reviewの定期読取で承認epochが進む追加Red→不変reviewはepoch維持。手動更新API未定義Red→明示更新/冪等receipt/次cycle適用/clock guardをGreen。旧periodの使用量/hold保持と繰越なし、receipt失敗でperiod/closure rollbackも確認しnative18件Green。手動操作の前に独立して保存した時計観測は、予算付与失敗でも消さない。
 
+- clock review API未定義Red→server-ownedの有限preview/approvalを実装。候補UTCの現在一期間だけを計画し、古い隣接windowのままでConflictになる途中失敗を修正。5分の単調時計期限、actor session UUID、clock epoch/全設定・期間・保留snapshot、同command receiptで再確認/再起動/重複を保護。旧C/H保持、承認receipt失敗でclock/period/quote claimを全rollbackしてnative23件Green、対象Clippy成功。
+
 ## 現在位置
 
-SQLite初期設定/期間保持・自動暦更新/時計/手動更新の隔離18件は実装済み。原子予約・execution/usage facts/口座別精算、明示clock review、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと実品質を区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
+SQLite初期設定/期間保持・自動暦更新/時計/手動更新・明示reviewの隔離23件は実装済み。原子予約・execution/usage facts/口座別精算、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと実品質を区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
