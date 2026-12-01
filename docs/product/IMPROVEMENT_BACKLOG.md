@@ -1574,6 +1574,8 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 
 ### 更新履歴
 
+2026-12-02 C3b-2登録/招待: G2隔離基盤の自動参加を、現行Alphaと同じ別招待へ整合。Q52の将来の既定設定は未決のまま。サンプル/登録/renameと明示招待を検証し、全Rust708/ignored26・固定TLS11件/131 HTTP・Clippyが成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
+
 2026-12-02 C3b-2 Dormant/更新: PR45 draftでidle予算編集・Native入力変更時の再評価と明示手動更新を接続。既存intentだけを維持し、Pausedを開始しない。手動更新後も旧H549と通常guard閉鎖を確認。最新Native lib250/ignored26、固定TLS11件/131 HTTP、Clippyが成功。公開管理/製品入口・全CI・C4/C5は未完了で採用/実装中を維持。
 
 2026-12-02 C3b-2 metadata: PR45 draftで固定モデル一覧GETを同じ停止中backendへ接続。LLM実行/能力契約の自動承認なし。取得claim/outcomeを分離し、未承認/応答喪失/不正情報/記録障害と同ID再送0を追加localhost2件/4 HTTPで確認、Clippy成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
@@ -2288,6 +2290,8 @@ C3aは[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](..
 C3b製品turn/G2安全切替とNative Memory明示有限復旧、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500正常turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
+
+2026-12-02 C3b-2登録/招待: G2隔離基盤の自動参加を、現行Alphaと同じ別招待へ整合。Q52の将来の既定設定は未決のまま。サンプル/登録/renameと明示招待を検証し、全Rust708/ignored26・固定TLS11件/131 HTTP・Clippyが成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
 
 2026-12-02 C3b-2 Dormant/更新: PR45 draftでidle予算編集・Native入力変更時の再評価と明示手動更新を接続。既存intentだけを維持し、Pausedを開始しない。手動更新後も旧H549と通常guard閉鎖を確認。最新Native lib250/ignored26、固定TLS11件/131 HTTP、Clippyが成功。公開管理/製品入口・全CI・C4/C5は未完了で採用/実装中を維持。
 

@@ -226,6 +226,12 @@ async fn fixture(
         )
         .await
         .unwrap();
+    // This fixture begins with both residents explicitly present; registration
+    // itself no longer chooses automatic participation.
+    sqlx::query("UPDATE memberships SET present=1")
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query("UPDATE resident_energy SET raw=?")
         .bind(raw)
         .execute(&pool)

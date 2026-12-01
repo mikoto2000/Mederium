@@ -73,3 +73,73 @@ async fn registration_is_pending_and_replay_never_becomes_a_later_assessment_tri
     drop(driver);
     Arc::try_unwrap(store).ok().unwrap().close().await;
 }
+
+#[tokio::test]
+async fn registration_and_samples_wait_for_an_explicit_invitation() {
+    let store = Generation2Store::memory().await.unwrap();
+    store.register_samples(sample_draft()).await.unwrap();
+    let sample = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    assert_eq!(sample["memberships"].as_array().unwrap().len(), 3);
+    assert!(
+        sample["memberships"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["present"] == false),
+        "registration must not silently adopt Q52 automatic participation"
+    );
+    let mut existing = store.catalog().await.unwrap().agents.remove(0);
+    existing.name = "renamed".into();
+    store.save_agent(existing).await.unwrap();
+    let fresh = AgentDto {
+        id: uuid::Uuid::new_v4().to_string(),
+        world_id: store.catalog().await.unwrap().world.unwrap().id,
+        name: "fresh".into(),
+        markdown: "SOUL".into(),
+        revision: 0,
+        model_profile_id: None,
+        icon_data_url: None,
+    };
+    store.save_agent(fresh.clone()).await.unwrap();
+    let value = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    assert_eq!(value["memberships"].as_array().unwrap().len(), 4);
+    assert!(value["memberships"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|m| m["present"] == false));
+    store
+        .accept_resource_change(
+            &uuid::Uuid::new_v4().to_string(),
+            mederium_desktop::resource_management::ResourceChange::Member {
+                agent_id: fresh.id.clone(),
+                present: true,
+                revision: 1,
+            },
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+    store.apply_resource_management_boundary().await.unwrap();
+    let value = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    assert_eq!(
+        value["memberships"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["present"] == true)
+            .count(),
+        1
+    );
+    assert_eq!(
+        value["memberships"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["present"] == true)
+            .unwrap()["agentId"],
+        fresh.id
+    );
+    store.close().await;
+}

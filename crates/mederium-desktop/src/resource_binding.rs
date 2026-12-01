@@ -1086,6 +1086,13 @@ pub(crate) mod tests {
             .settle_world(stamina.generation_id())
             .await
             .unwrap();
+        // Explicit initial-presence precondition for normal-turn fixtures. Product
+        // registration remains absent and requires a separate invitation.
+        sqlx::query("UPDATE memberships SET present=1 WHERE agent_id=?")
+            .bind(agent)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
     }
     #[tokio::test]
     async fn decision_drafts_require_a_native_preparation_and_formal_whole_turn_link() {

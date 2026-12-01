@@ -164,7 +164,7 @@ pub(super) async fn register_agent(
     agent: &AgentDto,
 ) -> Result<(), Error> {
     ResourceLedger::register_resident_in(tx, &agent.world_id, &agent.id, &agent.markdown).await?;
-    sqlx::query("INSERT INTO memberships VALUES(?,1,1) ON CONFLICT(agent_id) DO NOTHING")
+    sqlx::query("INSERT INTO memberships VALUES(?,0,1) ON CONFLICT(agent_id) DO NOTHING")
         .bind(&agent.id)
         .execute(&mut **tx)
         .await

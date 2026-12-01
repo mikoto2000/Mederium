@@ -66,3 +66,12 @@ Dormantの再評価stampへ既にNativeで計算済みのstatic input fingerprin
 追加3件でDormantの既存intentとadmissionだけの維持、Paused後の設定では開始しないこと、Native入力変更時の一回再評価、同一入力pollで追加処理0、手動更新のreceipt再送/旧Hと履歴保全を確認した。前2件はcontrollerの条件付きbackendで、実HTTPの資金不足/復旧証拠へ読み替えない。
 
 最新Native desktop lib250 passed / 0 failed / 26 ignored、全resource固定TLS11件/HTTP131、Native全targets Clippyが成功。モデル一覧の固定HTTP4回は上の断面5と別枠。新依存・実LLM/有料API/OSキー/信頼設定変更なし。公開管理/IPC/必要UIとApp/Power/読み取り専用Inspectorの原子的G2切替・全標準CIは未完了。
+
+
+## 断面7: 登録と招待を分離したまま製品へ接続
+
+G2の隔離基盤は登録時にpresent=1を置いていたが、現在のAlphaの登録/サンプル作成は招待を自動設定しない。未決Q52の表示例onを製品切替で採用しないため、[未決事項](../../product/OPEN_ISSUES.md)へ差を記録し、G2登録も招待待ちへ整合した。作成後参加の既定設定/選択UIは未決のまま。登録後は一回評価の有無にかかわらず別の明示招待を使う。
+
+サンプル/個別登録/renameで勝手に参加しないRedから、登録とPending/参加待ちを同一transactionで作る共通処理へ集約した。既存参加状態はmetadata保存で変えない。通常turn fixtureは初期参加をテスト側で明示し、登録→招待→退出・themeの試験では両方向の公開通知とLLM実行0を保持した。初回の回帰は退出を前提としたfixture1件と固定TLSの初期参加fixture1件が失敗したため、製品側を戻さず、各fixtureの初期状態/操作を明示して再確認した。
+
+全Rust workspace708 passed / 0 failed / 26 ignored、全resource固定TLS11件/HTTP131、Native全targets Clippyが成功。新依存・実LLM/有料API/OSキー/信頼設定変更なし。旧DBの互換・移行・削除・コピーではなく、製品の招待操作を保つ整合である。公開管理DTOと画面/製品入口の切替・全標準CIは引き続き未完了。

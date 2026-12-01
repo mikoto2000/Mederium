@@ -1554,6 +1554,13 @@ pub(crate) mod tests {
                 )
                 .await
                 .unwrap();
+            // The normal/Memory scenario explicitly starts with this assessed
+            // resident present. Registration itself leaves invitation separate.
+            sqlx::query("UPDATE memberships SET present=1 WHERE agent_id=?")
+                .bind(&agent.id)
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
             if memory {
                 let mut current_world = store.catalog().await.unwrap().world.unwrap();
                 current_world.memory_turns = 1;
