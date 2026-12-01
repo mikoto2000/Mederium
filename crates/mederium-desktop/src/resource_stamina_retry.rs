@@ -108,7 +108,7 @@ pub(crate) mod tests {
     use mederium_domain::{
         budget::ClockReading,
         resources::{
-            usage::{BoundEvidence, NormalizedUsage, Report, ReservationBound},
+            usage::{BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound},
             world::{Cycle, Policy},
         },
         Error,
@@ -206,6 +206,102 @@ pub(crate) mod tests {
             .finish_stamina(old.generation_id())
             .await
             .unwrap();
+        assert!(matches!(
+            store
+                .prepare_stamina_retry(
+                    &agent.id,
+                    old.generation_id(),
+                    1000,
+                    old.signal().clone(),
+                    &clock,
+                    now
+                )
+                .await,
+            Err(Error::GateClosed)
+        ));
+        // Conditional C1 storage fixture: a separate finite approved probe is
+        // known and settled. Actual full-wire probe HTTP is covered by TLS tests.
+        let prepared = store
+            .prepare_resource_probe(
+                &catalog.profiles[0].id,
+                1000,
+                old.signal().clone(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let identity = prepared.identity().clone();
+        let probe_id = prepared.review().budget.execution_id.clone();
+        let guard = store
+            .resources()
+            .resource_connection_hold(&identity.facts().connection_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .revision;
+        let review = store
+            .resources()
+            .review_token_probe(
+                &world.id,
+                &probe_id,
+                ReservationBound::new(37, 16, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+                &identity,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let approved = store
+            .resources()
+            .approve_token_probe(
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                &identity,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap()
+            .request
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_token_probe(&approved, &identity, &clock, now)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        store
+            .resources()
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: ResultFact::Valid,
+                    usage: ResourceUsage::Normalized(
+                        NormalizedUsage::resolve(
+                            Report::Valid(
+                                ReportedUsage::new(Some(0), Some(7), None, None, Some(7)).unwrap(),
+                            ),
+                            None,
+                            None,
+                        )
+                        .unwrap(),
+                    ),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .resources()
+            .settle_token_probe(&probe_id)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .finish_connection_probe(&probe_id, guard, &identity)
+            .await
+            .unwrap();
         (store, old, clock, now)
     }
     #[tokio::test]
@@ -268,10 +364,12 @@ pub(crate) mod tests {
             ResidentAssessmentState::Pending
         );
         assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
-                .fetch_one(&store.resources().pool)
-                .await
-                .unwrap(),
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM resource_executions WHERE scope='World'"
+            )
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
             1
         );
         assert_eq!(
