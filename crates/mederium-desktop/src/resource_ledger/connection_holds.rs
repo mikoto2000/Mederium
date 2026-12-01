@@ -205,6 +205,28 @@ impl ResourceLedger {
         .await?;
         tx.commit().await.map_err(storage)
     }
+    pub async fn quarantine_probe(
+        &self,
+        reserved: &ReservedTokenProbe,
+        issue: ResourceConnectionIssue,
+    ) -> Result<(), Error> {
+        reserved.check_owner(self)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let connection:String=sqlx::query_scalar("SELECT json_extract(identity,'$.connectionId') FROM resource_executions WHERE id=? AND scope='ConnectionTest'").bind(reserved.execution_id()).fetch_one(&mut *tx).await.map_err(storage)?;
+        quarantine_in(
+            &mut tx,
+            reserved.execution_id(),
+            "Generation",
+            &connection,
+            issue,
+        )
+        .await?;
+        tx.commit().await.map_err(storage)
+    }
     pub async fn finish_connection_probe(
         &self,
         id: &str,

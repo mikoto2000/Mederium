@@ -36,6 +36,65 @@ impl From<Error> for ResourceGatewayFailure {
         Self::Admission(value)
     }
 }
+mod probe;
+/// Only the two native-owned source types implement this internal boundary.
+/// It reuses route/key/transport checks without granting resource authority.
+pub(crate) trait NativeHttpSource: Sync {
+    fn signal(&self) -> &crate::dispatch_permit::SignalPermit;
+    fn route(&self) -> &crate::route_policy::RouteSnapshot;
+    fn identity(&self) -> &crate::resource_ledger::RequestIdentity;
+    fn validate_source(
+        &self,
+        store: &Generation2Store,
+    ) -> impl Future<Output = Result<(), Error>> + Send;
+    fn revalidate_route(
+        &self,
+        store: &Generation2Store,
+        observed: &crate::route_policy::RouteSnapshot,
+    ) -> impl Future<Output = Result<crate::route_policy::RouteApproval, Error>> + Send {
+        async move {
+            self.validate_source(store).await?;
+            let facts = self.identity().facts();
+            store
+                .native_catalog()
+                .connection_route_approval(
+                    &facts.connection_id,
+                    facts.connection_revision,
+                    facts.route_revision,
+                    observed,
+                )
+                .await
+        }
+    }
+}
+impl NativeHttpSource for NativeResourceDraft {
+    fn signal(&self) -> &crate::dispatch_permit::SignalPermit {
+        NativeResourceDraft::signal(self)
+    }
+    fn route(&self) -> &crate::route_policy::RouteSnapshot {
+        NativeResourceDraft::route(self)
+    }
+    fn identity(&self) -> &crate::resource_ledger::RequestIdentity {
+        NativeResourceDraft::identity(self)
+    }
+    async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
+        NativeResourceDraft::validate_source(self, store).await
+    }
+}
+impl NativeHttpSource for crate::resource_probe::ApprovedResourceProbe {
+    fn signal(&self) -> &crate::dispatch_permit::SignalPermit {
+        Self::signal(self)
+    }
+    fn route(&self) -> &crate::route_policy::RouteSnapshot {
+        Self::route(self)
+    }
+    fn identity(&self) -> &crate::resource_ledger::RequestIdentity {
+        Self::identity(self)
+    }
+    async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
+        Self::validate_source(self, store).await
+    }
+}
 struct CountHeaders<'a> {
     ledger: &'a ResourceLedger,
     claim: &'a MetadataCountClaim,
@@ -105,9 +164,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         }
         Ok(reading.utc_ms)
     }
-    fn current<F: DispatchPermit>(
+    fn current<S: NativeHttpSource, F: DispatchPermit>(
         &self,
-        draft: &NativeResourceDraft,
+        draft: &S,
         flight: &F,
         cancel: &watch::Receiver<bool>,
     ) -> Result<(), ResourceGatewayFailure> {
@@ -121,9 +180,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Ok(())
         }
     }
-    async fn transport<F: DispatchPermit>(
+    async fn transport<S: NativeHttpSource, F: DispatchPermit>(
         &self,
-        draft: &NativeResourceDraft,
+        draft: &S,
         flight: &F,
         endpoint: ModelEndpoint,
     ) -> Result<PinnedTransport, ResourceGatewayFailure> {
@@ -1700,6 +1759,142 @@ pub(crate) mod tests {
             }
             server.finish();
             Arc::try_unwrap(store).ok().unwrap().close().await;
+        }
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_finite_probe_keeps_world_unconfirmed_and_retains_unknown_or_overrun(
+    ) {
+        use crate::transport::tls_contract::Certificates;
+        use loopback::Loopback;
+        let _local_tls = LOCAL_TLS_LOCK.lock().await;
+        let certificates = Certificates::create_for_host("api.openai.com");
+        for mode in ["probe-known", "probe-unknown", "probe-overrun", "probe-cap"] {
+            let mut server = super::tls_fixture::FixedServer::probe(&certificates.directory, mode);
+            let (store, signal) = crate::resource_binding::tests::fixture().await;
+            let catalog = store.catalog().await.unwrap();
+            let profile = &catalog.profiles[0];
+            let connection = &catalog.connections[0];
+            let world = catalog.world.as_ref().unwrap();
+            sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let route = RouteSnapshot::new(
+                &connection.url,
+                &["127.0.0.1:443".parse().unwrap()],
+                "fixture",
+                Some(1),
+            )
+            .unwrap();
+            let service = RouteConsentService::new();
+            let review = service
+                .review(store.native_catalog(), &connection.id, 1, &route, 0)
+                .await
+                .unwrap();
+            service
+                .approve_generation2(
+                    &store,
+                    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac",
+                    &review.review_id,
+                    PlaintextConsent::Denied,
+                    &route,
+                    1,
+                )
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason) VALUES('old-unknown','Generation',?,'RecoveredUnknown')").bind(&connection.id).execute(&store.resources().pool).await.unwrap();
+            let mut clock = store.resources().clock_session().await.unwrap();
+            let now = || {
+                Ok(ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                })
+            };
+            store
+                .resources()
+                .observe_clock(&mut clock, now().unwrap())
+                .await
+                .unwrap();
+            let prepared = store
+                .prepare_resource_probe(
+                    &profile.id,
+                    if mode == "probe-cap" { 40 } else { 1000 },
+                    signal.permit(),
+                    &clock,
+                    now().unwrap(),
+                )
+                .await
+                .unwrap();
+            let (receipt, probe) = prepared
+                .approve(
+                    &store,
+                    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                    &clock,
+                    now().unwrap(),
+                )
+                .await
+                .unwrap();
+            let mut gateway =
+                super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
+            gateway.test_root = Some(certificates.root());
+            let (_cancel, receive) = tokio::sync::watch::channel(false);
+            let result = gateway
+                .execute_probe(probe.unwrap(), &signal.permit(), &mut clock, receive)
+                .await;
+            assert_eq!(result.is_ok(), mode == "probe-known", "{mode}: {result:?}");
+            assert!(store.resources().world(&world.id).await.unwrap().is_none());
+            let accounts: Option<(i64, i64)> = sqlx::query_as(
+                "SELECT accounted,held FROM resource_probe_holds WHERE execution_id=?",
+            )
+            .bind(&receipt.execution_id)
+            .fetch_optional(&store.resources().pool)
+            .await
+            .unwrap();
+            assert_eq!(
+                accounts,
+                match mode {
+                    "probe-known" => Some((40, 0)),
+                    "probe-unknown" => Some((0, 53)),
+                    "probe-overrun" => Some((1200, 0)),
+                    _ => None,
+                }
+            );
+            assert_eq!(
+                store
+                    .resources()
+                    .resource_connection_hold(&connection.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .active,
+                mode != "probe-known"
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                    .fetch_one(&store.resources().pool)
+                    .await
+                    .unwrap(),
+                1
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+                    .fetch_one(&store.resources().pool)
+                    .await
+                    .unwrap(),
+                i64::from(mode != "probe-cap")
+            );
+            assert!(store
+                .resources()
+                .resource_resident(&catalog.agents[0].id)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .is_none());
+            server.finish();
+            store.close().await;
         }
     }
 }

@@ -29,3 +29,11 @@ CREATE TRIGGER resource_probe_scope_metadata_immutable_update BEFORE UPDATE ON r
 BEGIN SELECT RAISE(ABORT,'ProbeScopeImmutable'); END;
 CREATE TRIGGER resource_probe_scope_metadata_immutable_delete BEFORE DELETE ON resource_probe_scope_metadata
 BEGIN SELECT RAISE(ABORT,'ProbeScopeImmutable'); END;
+CREATE TABLE resource_probe_scope_generations (
+ scope_id TEXT PRIMARY KEY REFERENCES resource_probe_scope_approvals(review_id),
+ execution_id TEXT NOT NULL UNIQUE REFERENCES resource_executions(id)
+) STRICT;
+CREATE TRIGGER resource_probe_scope_generations_immutable_update BEFORE UPDATE ON resource_probe_scope_generations
+BEGIN SELECT RAISE(ABORT,'ProbeScopeImmutable'); END;
+CREATE TRIGGER resource_probe_scope_generations_immutable_delete BEFORE DELETE ON resource_probe_scope_generations
+BEGIN SELECT RAISE(ABORT,'ProbeScopeImmutable'); END;

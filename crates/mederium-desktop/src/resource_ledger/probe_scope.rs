@@ -204,6 +204,80 @@ impl ResourceLedger {
         }
         tx.commit().await.map_err(storage)
     }
+    #[allow(clippy::too_many_arguments)]
+    pub async fn probe_generation_bound(
+        &self,
+        scope: &ProbeCountScope,
+        counted: &CountedResourceInput,
+        payload: &FrozenResourcePayload,
+        contract: &mederium_domain::resources::model::ModelTokenContract,
+        current: &RequestIdentity,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<mederium_domain::resources::usage::ReservationBound, Error> {
+        if scope.owner != self.instance_id {
+            return Err(Error::GateClosed);
+        }
+        session.check_owner(self)?;
+        let bound = counted.reservation(payload, contract)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let scope_row = fresh_in(&mut tx, &scope.review, current, session, reading).await?;
+        if counted.generation_id() != scope_row.get::<String, _>("generation_id") {
+            return Err(Error::GateClosed);
+        }
+        if bound.total() > scope_row.get::<i64, _>("max_tokens") {
+            return Err(Error::BudgetInsufficient);
+        }
+        let count:Option<(String,String,i64,i64)>=sqlx::query_as("SELECT m.generation_id,m.identity,c.input_tokens,m.max_total_output FROM resource_probe_scope_metadata s JOIN resource_metadata_counts m ON m.id=s.count_id JOIN resource_metadata_completions c ON c.count_id=m.id AND c.status='Complete' JOIN resource_metadata_headers h ON h.count_id=m.id AND h.status BETWEEN 200 AND 299 WHERE s.scope_id=?").bind(&scope.review).fetch_optional(&mut *tx).await.map_err(storage)?;
+        if count
+            != Some((
+                counted.generation_id().into(),
+                current.encode()?,
+                bound.input_upper(),
+                bound.max_total_output(),
+            ))
+        {
+            return Err(Error::GateClosed);
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(bound)
+    }
+    pub async fn link_probe_generation(
+        &self,
+        scope: &ProbeCountScope,
+        reserved: &ReservedTokenProbe,
+        current: &RequestIdentity,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<(), Error> {
+        if scope.owner != self.instance_id {
+            return Err(Error::GateClosed);
+        }
+        session.check_owner(self)?;
+        reserved.check_owner(self)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let scope_row = fresh_in(&mut tx, &scope.review, current, session, reading).await?;
+        let row=sqlx::query("SELECT e.identity,e.reservation_total,e.input_upper,e.output_upper,m.input_tokens,c.max_total_output AS counted_output FROM resource_executions e JOIN resource_probe_scope_metadata l ON l.scope_id=? JOIN resource_metadata_counts c ON c.id=l.count_id AND c.generation_id=e.id JOIN resource_metadata_completions m ON m.count_id=c.id AND m.status='Complete' WHERE e.id=? AND e.scope='ConnectionTest'").bind(&scope.review).bind(reserved.execution_id()).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        if reserved.execution_id() != scope_row.get::<String, _>("generation_id")
+            || row.get::<String, _>("identity") != current.encode()?
+            || row.get::<i64, _>("reservation_total") > scope_row.get::<i64, _>("max_tokens")
+            || row.get::<i64, _>("input_upper") != row.get::<i64, _>("input_tokens")
+            || row.get::<i64, _>("output_upper") != row.get::<i64, _>("counted_output")
+        {
+            return Err(Error::GateClosed);
+        }
+        sqlx::query("INSERT INTO resource_probe_scope_generations VALUES(?,?)")
+            .bind(&scope.review)
+            .bind(reserved.execution_id())
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)
+    }
     pub async fn link_probe_metadata(
         &self,
         scope: &ProbeCountScope,

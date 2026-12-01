@@ -182,3 +182,10 @@ Native probeは現在の確認済み固定モデル・route/key metadata・接�
 scope1/Native source1（条件付きC1予約を含む）と既存probe契約1が成功。世界予算なし、承認再生で新handleなし、一回link、別store/再起動session/5分期限で拒否、固定wireにSOUL/Memory/技術情報なし、自己probe R53後もsource有効、未claim取消可能・世界会計なし・Signal閉鎖で拒否を確認した。HTTP・実LLM・実キーなし、新依存なし。
 
 G2保存3/計数3・最新Native全targets Clippy・境界/資料/空白も成功。Scope/Native sourceの試験は条件付き保存portであり、接続確認HTTPの完成とは扱わない。
+
+
+Native probe HTTP API未定義Red→承認済み固定sampleの一回計数→完全payload/契約/同scopeのreceipt検証→Rが承認max以下であること→独立ConnectionTest予約/一回claim→HTTP→事実/使用量/精算→捕捉した接続issueだけの解除を接続した。二つのNative source型だけが内部transport境界を実装し、既存のDNS/route/キー/peer/取消/ヘッダー/秘密本文破棄を再利用する。通常世界・元気の入場条件を緩めるboolや任意HTTP/promptの入口は設けない。
+
+固定localhost probe4断面が成功。世界予算未設定・住人Pendingのまま、Knownは独立口座40/hold0で古い接続保留を解除、Unknownは0/hold53保持、上界違反は全量1200/hold0を計上して隔離。承認max40に対してR53ではmetadata一回だけ・生成claim/実行/holdゼロ。Known/Unknown/overrunは各metadata一回・生成一回だけ。追加7 HTTPにより標準local-resource-tlsは全4件/43固定HTTPで成功。外部API・実キー・OS信頼変更なし。
+
+scope/source/probe契約3（新TLSは通常回帰でignored）、制御4、接続隔離1、G2保存3、最新全targets Clippy・境界/資料/空白も成功。明示probeは低level Native経路までであり、排他Driverの停止中operation/製品IPCへの接続、Memory復旧、入力圧力、App/Inspector切替・最新全52 CIは引き続き未完了。新依存なし。

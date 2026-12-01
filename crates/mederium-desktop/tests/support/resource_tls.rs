@@ -36,6 +36,9 @@ impl FixedServer {
             2,
         )
     }
+    pub(crate) fn probe(directory: &Path, mode: &str) -> Self {
+        Self::start_mode(directory, mode, 1)
+    }
     pub(crate) fn memory_runner(directory: &Path) -> Self {
         Self::start_mode(directory, "memory-runner", 6)
     }
@@ -58,7 +61,7 @@ impl FixedServer {
         Self {
             child,
             output,
-            expected: rounds * 2,
+            expected: if mode == "probe-cap" { 1 } else { rounds * 2 },
         }
     }
     pub(crate) fn finish(&mut self) {
