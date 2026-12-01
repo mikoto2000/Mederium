@@ -395,6 +395,13 @@ impl Turn {
         self.stage = Stage::Complete;
         Ok(())
     }
+    /// A required native preparation/transport/contract failure cannot become
+    /// a successful silence, even if no speaker was selected yet.
+    pub fn fail_unpublished(&mut self) {
+        self.stage = Stage::Complete;
+        self.outcome = Some(Outcome::Failed);
+        self.utterance = None;
+    }
     pub fn interrupt_unpublished(&mut self) {
         self.stage = Stage::Complete;
         self.outcome = Some(Outcome::Interrupted);

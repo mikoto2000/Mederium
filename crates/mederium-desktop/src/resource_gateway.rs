@@ -1577,105 +1577,32 @@ pub(crate) mod tests {
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
-            let prep = store
-                .prepare_turn("44444444-4444-4444-8444-444444444444")
-                .await
-                .unwrap();
-            let mut drafts = store
-                .prepare_decision_drafts(&prep, signal.permit())
-                .await
-                .unwrap();
-            let draft = drafts.pop().unwrap();
-            let counted = gateway
-                .count(&draft, &flight.permit(), &mut clock, receive.clone())
-                .await
-                .unwrap();
-            let request = draft.turn_request(counted).unwrap();
-            let mut turn = match store
-                .begin_turn(prep, vec![request], &clock, 1000)
-                .await
-                .unwrap()
-            {
-                crate::generation2::TurnStart::Active(turn) => turn,
-                _ => panic!("expected active"),
+            struct Draws(usize);
+            impl mederium_engine::RandomSource for Draws {
+                fn next_u64(&mut self) -> Result<u64, mederium_domain::Error> {
+                    self.0 += 1;
+                    Ok(u64::MAX)
+                }
+            }
+            let mut random = Draws(0);
+            let outcome = crate::resource_turn_runner::run_resource_turn(
+                &store,
+                &gateway,
+                signal.permit(),
+                &flight.permit(),
+                &mut clock,
+                &mut random,
+                receive.clone(),
+            )
+            .await
+            .unwrap();
+            let crate::resource_turn_runner::ResourceTurnOutcome::Completed { receipt, failure } =
+                outcome
+            else {
+                panic!("expected a completed turn");
             };
-            let decision = gateway
-                .execute_decision(
-                    &draft,
-                    &turn.requests()[0],
-                    &flight.permit(),
-                    &mut clock,
-                    receive.clone(),
-                )
-                .await;
-            if invalid {
-                assert!(matches!(
-                    decision,
-                    Err(super::ResourceGatewayFailure::Result(
-                        crate::response_contract::ResultFailure::PurposeContract
-                    ))
-                ));
-            }
-            let energy = store
-                .resources()
-                .resource_resident(&agent.id)
-                .await
-                .unwrap()
-                .unwrap()
-                .energy
-                .unwrap();
-            assert_eq!(energy.raw(), 99960);
-            turn.machine_mut()
-                .record_decision(
-                    &agent.id,
-                    decision.map_err(|_| mederium_domain::Error::InvalidInput),
-                    energy,
-                    true,
-                )
-                .unwrap();
-            if invalid {
-                turn.machine_mut().arbitrate(0).unwrap();
-            } else {
-                let mut utterances = store
-                    .prepare_utterance_drafts(&turn, signal.permit())
-                    .await
-                    .unwrap();
-                let utterance = utterances.pop().unwrap();
-                let counted = gateway
-                    .count(&utterance, &flight.permit(), &mut clock, receive.clone())
-                    .await
-                    .unwrap();
-                let request = utterance.turn_request(counted).unwrap();
-                let energy = store
-                    .resources()
-                    .resource_resident(&agent.id)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .energy
-                    .unwrap();
-                turn.machine_mut()
-                    .refresh_candidate(&agent.id, energy, true)
-                    .unwrap();
-                turn.machine_mut().arbitrate(0).unwrap();
-                let reserved = store
-                    .reserve_turn_utterance(&turn, request, &clock, 1000)
-                    .await
-                    .unwrap();
-                turn.machine_mut().take_utterance().unwrap();
-                let text = gateway
-                    .execute_utterance(
-                        &utterance,
-                        &reserved,
-                        &flight.permit(),
-                        &mut clock,
-                        receive.clone(),
-                    )
-                    .await
-                    .unwrap();
-                turn.machine_mut().finish_utterance(Ok(text)).unwrap();
-            }
-            let receipt = store.commit_turn_checked(&mut turn, || true).await.unwrap();
+            assert_eq!(failure.is_some(), invalid, "{failure:?}");
+            assert_eq!(random.0, usize::from(!invalid));
             assert_eq!(receipt.outcome, if invalid { "failed" } else { "spoken" });
             let balance = store.resources().world(&world.id).await.unwrap().unwrap();
             assert_eq!(
@@ -1712,8 +1639,9 @@ pub(crate) mod tests {
             assert_eq!(experienced, if invalid { 0 } else { 1 });
             if !invalid {
                 assert_eq!(
-                    turn.machine().utterance(),
-                    Some((agent.id.as_str(), "架空の庭です。"))
+                    sqlx::query_scalar::<_, String>("SELECT json_extract(payload,'$.text') FROM simulation_events WHERE kind='UtterancePublished'")
+                        .fetch_one(&store.resources().pool).await.unwrap(),
+                    "架空の庭です。"
                 );
             }
             server.finish();

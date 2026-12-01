@@ -153,3 +153,8 @@ Native worker2件（Fake network/条件付き保存fixture）が成功。二人�
 資源scheduler API未定義Red→C1のWorldRunへ待機時刻/active/手動stepを統合し、新runtimeは一つの状態機械でRunning/Pausing/Paused/Stopping/Stopped/Dormant/Errorとrun intentを扱う。元のDormant意図/guard契約を保持し、別の資源lifecycleを並立させない。既存製品用schedulerは起動切替/C4撤去までの資産であり、新runtimeで併用しない。
 
 純domain scheduler4件と世界token7件成功。長い処理の後も重複/追いつき連続実行なし、同じ間隔保存で待機を再設定しない、休眠からの再開は以前の意図+予算/guard条件だけ、pause/stop/step/restartは意図を作らないこと、単調逆行/期限overflow後にactiveが詰まらず閉じることを確認した。domain Clippy成功。これは排他Driver/OSイベント/製品起動の切替完了ではない。新依存・HTTP/LLM呼出しなし。
+
+
+一回ターン実行API未定義Red→Nativeの全判断計数/一括予約・各判断・全候補の安全な発話量確認・偏りのない一回抽選・当選者だけの予約/発話・原子的確定を接続した。必要処理が失敗したら正常沈黙へ変換せず全体Failed、取消はInterrupted。残る未claim予約だけを解放し、claim済みの事実/Unknown holdは維持する。最終source/精算fenceの失敗も正常経験や回復を確定しない。
+
+固定localhost TLSの既存正常/不正判断試験を手動組立から新runnerへ置換して成功。正常は一回だけ乱数を消費して世界120token/元気99920/公開一発話、契約不正は乱数0回・世界80token/元気99960・正常経験/行動/回復なし。固定fixtureの乱数0が棄却域に入り試験が失敗したため、棄却されない固定値へ修正した。実モデルtokenizer/外部APIは使用せず、Memoryの既知/Unknown断面も同じ試験で保持。製品Driver/起動切替は未完了。新依存なし。
