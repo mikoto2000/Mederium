@@ -1286,7 +1286,7 @@ OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能�
 - 関連する改善項目: [IMP-020](#imp-020)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
-- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）
 
 ### 背景・問題
 
@@ -1314,7 +1314,7 @@ C1のmain統合済み隔離実装では、料金と独立したtoken能力/総�
 
 C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座別精算・Unknownを新token契約へ移す。モデル変更で元気補充/持続力再評価/世界予算reset禁止。旧活動方式/金銭互換は廃止対象で追加完成させない。未採用default一括変更/共通LLMは今回対象外、採否を変更しない。
 
-[C1記録](../verification/world-token-budget/RUN_RESULTS.md)、[resources/model.rs](../../crates/mederium-domain/src/resources/model.rs)、[resource_ledger](../../crates/mederium-desktop/src/resource_ledger.rs)のdomain model4/usage8/world7、native期間・初期化27/実行台帳38は局所Green。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。C1記録/cleanupと、C3の実行入口への接続は未完了。
+[C1記録](../verification/world-token-budget/RUN_RESULTS.md)、[resources/model.rs](../../crates/mederium-domain/src/resources/model.rs)、[resource_ledger](../../crates/mederium-desktop/src/resource_ledger.rs)のdomain model4/usage8/world7、native期間・初期化27/実行台帳38は局所Green。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。C3の実行入口への接続は未完了。
 
 ### 更新履歴
 
@@ -2155,7 +2155,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）
 
 ### 背景・問題
 
@@ -2238,7 +2238,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1記録/cleanupは未完了。Aの計測とBの不変SOULは完了し利用可能。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。Aの計測とBの不変SOULは完了し利用可能。
 
 ### 実装・検証の根拠
 
@@ -2246,7 +2246,7 @@ C0は文書のみ。[設計レビュー/検証](../verification/energy-budget-de
 
 ### 残作業・未検証事項
 
-C1記録の統合・cleanup、C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
+C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
 

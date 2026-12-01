@@ -389,5 +389,6 @@
   "realLlmUsed": false,
   "paidApiUsed": false,
   "localEvidenceDirectory": ".workflow-state/world-token-budget",
-  "scopeNote": "Isolated resource ports only; Energy C2 and native G2/turn/network/memory integration C3 remain. CI logs are retained locally, not included as hosted Actions artifacts."
+  "scopeNote": "Isolated resource ports only; Energy C2 and native G2/turn/network/memory integration C3 remain. CI logs are retained locally, not included as hosted Actions artifacts.",
+  "recordPr": "https://github.com/mikoto2000/Mederium/pull/38"
 }

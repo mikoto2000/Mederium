@@ -61,4 +61,4 @@ finite recoveryの会計claimを、通常turnの全対象cohortや正常commit/�
 
 ## 現在位置
 
-C1の隔離実装・最新標準CI・通常merge・main回帰は完了。記録用PRの統合と専用worktree/ローカルbranch cleanupは残工程。IMP-043全体は実装中、IMP-026は一部実装済みを維持する。C2〜C5は未着手。実LLM/有料API・実モデル品質・他OS/実GUI操作は未検証。既存の未検証gateを解放していない。
+C1の隔離実装・最新標準CI・通常merge・main回帰は完了。[記録PR38](https://github.com/mikoto2000/Mederium/pull/38)に文書統合と専用worktree/ローカルbranchの後片付けの実施結果を保存する。IMP-043全体は実装中、IMP-026は一部実装済みを維持する。C1締め時点ではC2〜C5は未着手。実LLM/有料API・実モデル品質・他OS/実GUI操作は未検証。既存の未検証gateを解放していない。
