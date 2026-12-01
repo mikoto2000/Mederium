@@ -21,6 +21,8 @@ use std::{
 };
 use tokio::sync::{watch, Mutex};
 mod native;
+#[cfg(test)]
+pub(crate) use native::run_cycle_with_gateway;
 
 #[derive(Clone, Copy)]
 pub enum ResourceControl {
@@ -295,6 +297,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 self.persist(&state).await
             }
         }
+    }
+    #[cfg(test)]
+    pub(crate) async fn start_fixture(&self, network: SignalPermit) -> Result<(), Error> {
+        self.start_with_session(ResourceNetworkSession::fixture(network), true)
+            .await
     }
     async fn start_with_session(
         &self,

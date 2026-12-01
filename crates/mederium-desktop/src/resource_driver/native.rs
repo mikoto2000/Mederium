@@ -43,52 +43,64 @@ impl<C: Clock + Send + Sync> ResourceCycleBackend for NativeCycle<'_, C> {
                 max_body: 1024 * 1024,
             },
         );
-        let prep = self
-            .store
-            .prepare_turn(&uuid::Uuid::new_v4().to_string())
-            .await?;
-        let mut jobs = Vec::new();
-        for context in prep.contexts() {
-            let active:Option<String>=sqlx::query_scalar("SELECT id FROM memory_jobs WHERE agent_id=? AND status NOT IN ('Committed','Superseded')")
-                .bind(&context.agent_id).fetch_optional(&self.store.resources().pool).await.map_err(storage)?;
-            if let Some(job) = active {
-                jobs.push(job);
-            } else if let Some(job) = self
-                .store
-                .begin_resource_memory_job(
-                    &uuid::Uuid::new_v4().to_string(),
-                    &context.agent_id,
-                    false,
-                )
-                .await?
-            {
-                jobs.push(job.id);
-            }
-        }
-        if !jobs.is_empty() {
-            match run_resource_memory_jobs(
-                self.store,
-                &gateway,
-                &jobs,
-                admission.clone(),
-                &flight,
-                clock,
-                cancel.clone(),
-            )
-            .await?
-            {
-                ResourceMemoryBatchOutcome::Committed
-                | ResourceMemoryBatchOutcome::EnergyDelayed { .. } => {}
-                ResourceMemoryBatchOutcome::Dormant => return Ok(ResourceTurnOutcome::Dormant),
-                ResourceMemoryBatchOutcome::EnergyRequestExceedsCapacity { agent_id } => {
-                    return Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity { agent_id })
-                }
-                ResourceMemoryBatchOutcome::Blocked(_) => return Err(Error::GateClosed),
-            }
-        }
-        run_resource_turn(
+        run_cycle_with_gateway(
             self.store, &gateway, admission, &flight, clock, random, cancel,
         )
         .await
     }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_cycle_with_gateway<R, N, C, F>(
+    store: &Arc<Generation2Store>,
+    gateway: &ResourceGateway<'_, R, N, C>,
+    admission: SignalPermit,
+    flight: &F,
+    clock: &mut ResourceClockSession,
+    random: &mut (dyn RandomSource + Send),
+    cancel: watch::Receiver<bool>,
+) -> Result<ResourceTurnOutcome, Error>
+where
+    R: crate::network_observation::AddressResolver,
+    N: crate::network_observation::NetworkSource,
+    C: Fn() -> Result<ClockReading, Error>,
+    F: DispatchPermit + Clone + 'static,
+{
+    let prep = store
+        .prepare_turn(&uuid::Uuid::new_v4().to_string())
+        .await?;
+    let mut jobs = Vec::new();
+    for context in prep.contexts() {
+        let active:Option<String>=sqlx::query_scalar("SELECT id FROM memory_jobs WHERE agent_id=? AND status NOT IN ('Committed','Superseded')")
+                .bind(&context.agent_id).fetch_optional(&store.resources().pool).await.map_err(storage)?;
+        if let Some(job) = active {
+            jobs.push(job);
+        } else if let Some(job) = store
+            .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &context.agent_id, false)
+            .await?
+        {
+            jobs.push(job.id);
+        }
+    }
+    if !jobs.is_empty() {
+        match run_resource_memory_jobs(
+            store,
+            gateway,
+            &jobs,
+            admission.clone(),
+            flight,
+            clock,
+            cancel.clone(),
+        )
+        .await?
+        {
+            ResourceMemoryBatchOutcome::Committed
+            | ResourceMemoryBatchOutcome::EnergyDelayed { .. } => {}
+            ResourceMemoryBatchOutcome::Dormant => return Ok(ResourceTurnOutcome::Dormant),
+            ResourceMemoryBatchOutcome::EnergyRequestExceedsCapacity { agent_id } => {
+                return Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity { agent_id })
+            }
+            ResourceMemoryBatchOutcome::Blocked(_) => return Err(Error::GateClosed),
+        }
+    }
+    run_resource_turn(store, gateway, admission, flight, clock, random, cancel).await
 }

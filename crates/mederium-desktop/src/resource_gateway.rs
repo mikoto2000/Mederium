@@ -1573,36 +1573,90 @@ pub(crate) mod tests {
                 store.close().await;
                 continue;
             }
-            sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
-                .execute(&store.resources().pool)
-                .await
-                .unwrap();
-            struct Draws(usize);
+            drop(gateway);
+            let store = Arc::new(store);
+            struct FixedTime;
+            impl mederium_engine::Clock for FixedTime {
+                fn monotonic_millis(&self) -> u64 {
+                    0
+                }
+                fn accounting_utc_seconds(&self) -> Result<i64, mederium_domain::Error> {
+                    Ok(1)
+                }
+            }
+            struct Draws(Arc<std::sync::atomic::AtomicUsize>);
             impl mederium_engine::RandomSource for Draws {
                 fn next_u64(&mut self) -> Result<u64, mederium_domain::Error> {
-                    self.0 += 1;
+                    self.0.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                     Ok(u64::MAX)
                 }
             }
-            let mut random = Draws(0);
-            let outcome = crate::resource_turn_runner::run_resource_turn(
-                &store,
-                &gateway,
-                signal.permit(),
-                &flight.permit(),
-                &mut clock,
-                &mut random,
-                receive.clone(),
+            type TimeFn = fn() -> Result<ClockReading, mederium_domain::Error>;
+            struct FixedCycle<'a> {
+                store: &'a Arc<Generation2Store>,
+                gateway: &'a super::ResourceGateway<'a, Loopback, Loopback, TimeFn>,
+            }
+            impl crate::resource_driver::ResourceCycleBackend for FixedCycle<'_> {
+                async fn execute(
+                    &self,
+                    clock: &mut crate::resource_ledger::ResourceClockSession,
+                    random: &mut (dyn mederium_engine::RandomSource + Send),
+                    admission: crate::dispatch_permit::SignalPermit,
+                    flight: crate::resource_driver::ResourceFlight,
+                    cancel: tokio::sync::watch::Receiver<bool>,
+                ) -> Result<crate::resource_turn_runner::ResourceTurnOutcome, mederium_domain::Error>
+                {
+                    crate::resource_driver::run_cycle_with_gateway(
+                        self.store,
+                        self.gateway,
+                        admission,
+                        &flight,
+                        clock,
+                        random,
+                        cancel,
+                    )
+                    .await
+                }
+            }
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let driver = crate::resource_driver::ResourceDriver::new(
+                store.clone(),
+                FixedTime,
+                Draws(calls.clone()),
             )
             .await
             .unwrap();
+            driver.start_fixture(flight.permit()).await.unwrap();
+            let time: TimeFn = || {
+                Ok(ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                })
+            };
+            let mut gateway =
+                super::ResourceGateway::new(&store, &Loopback, &Loopback, &time, limits());
+            gateway.test_root = Some(certificates.root());
+            let backend = FixedCycle {
+                store: &store,
+                gateway: &gateway,
+            };
+            let outcome = driver.tick(&backend).await.unwrap().unwrap();
             let crate::resource_turn_runner::ResourceTurnOutcome::Completed { receipt, failure } =
                 outcome
             else {
-                panic!("expected a completed turn");
+                panic!("expected completed turn")
             };
             assert_eq!(failure.is_some(), invalid, "{failure:?}");
-            assert_eq!(random.0, usize::from(!invalid));
+            assert_eq!(
+                calls.load(std::sync::atomic::Ordering::Acquire),
+                usize::from(!invalid)
+            );
+            assert_eq!(
+                driver.status().await.lifecycle,
+                if invalid { "Paused" } else { "Running" }
+            );
+            drop(driver);
+            drop(gateway);
             assert_eq!(receipt.outcome, if invalid { "failed" } else { "spoken" });
             let balance = store.resources().world(&world.id).await.unwrap().unwrap();
             assert_eq!(
@@ -1645,7 +1699,7 @@ pub(crate) mod tests {
                 );
             }
             server.finish();
-            store.close().await;
+            Arc::try_unwrap(store).ok().unwrap().close().await;
         }
     }
 }

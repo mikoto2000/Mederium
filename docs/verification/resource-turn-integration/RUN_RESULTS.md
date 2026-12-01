@@ -168,3 +168,8 @@ Native source3件が成功。二人の評価済み住人のうちモデル未設
 排他ResourceDriver API未定義Red→WorldRunを唯一の資源schedulerとし、一回のoperation leaseでclock/randomと実行を所有する制御を追加した。開始のNative設定/世界guard/時計検査、判断前の有限Memory batch、単一ターンrunnerを接続する。driver mutex/transactionはHTTPをまたがず、処理がjoinしてclock/randomを戻すまでbusyを解除しない。一時停止は新規admissionを閉じ、停止・電源イベントはflight/取消も同期的に閉じる。再開は古いtokenやrun intentを復活させない。
 
 制御4件（Fake backend/条件付き状態fixture）が成功。pause/stop後に新しい開始が割り込めないこと、power suspend→resume後Paused/intentなし、15秒の時計観測中に余分な仕事を起動しないこと、Dormantは予算の現在値変更時だけ再評価、処理中careは費用反映後の境界で一回だけ60000→85000を適用し同ID再送で増えないことを確認した。Fake backendのreceiptは制御試験専用で、Nativeターン確定の証明ではない。実Native cycle入口は既存の一括Memory/一回ターン経路を呼び、追加LLM・自動再送・抽選を持たない。実HTTPを通すdriver統合、明示復旧、製品起動/Inspector切替は引き続き未完了。新依存・実API呼出しなし。
+
+
+Driver結合API未定義Red→本番のNative cycle処理を、注入gatewayでも同じMemory準備/有限batch→単一turnを通る内部関数へ抽出し、固定localhost TLSの正常/不正判断試験をResourceDriver.start/tick経由へ置換した。試験用network sessionはcfg(test)限定で、製品ではOSの変更通知scopeを必須とする。
+
+全local-resource-tls 3件/36固定HTTPと制御4件が成功。正常のDriverはRunningを維持、不正判断後はPaused。初回持続力のHTTP後に、新Driver所有の時計/乱数・Native source・計数/予約・生成・独立精算・原子確定を通し、既存の使用量/経験/回復のassertionを保持。有限Memory workerの両head確定も成功。Native gatewayの外側だけをFakeに置き換える制御試験とは区別する。実tokenizer/意味品質・本番起動/Inspector切替・明示復旧は未検証/未完了。外部API・実キー・OS信頼変更・新依存なし。
