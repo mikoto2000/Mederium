@@ -24,6 +24,9 @@ pub struct TurnPreparation {
     contexts: Vec<Context>,
 }
 impl TurnPreparation {
+    pub(crate) fn readiness_fingerprint(&self) -> &str {
+        &self.state.static_fingerprint
+    }
     pub fn contexts(&self) -> &[Context] {
         &self.contexts
     }

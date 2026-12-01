@@ -53,3 +53,16 @@ NativePower変更を登録のclock事前観測に注入したところ、中断�
 localhostの追加2件/4 HTTPで、未承認時HTTP前の拒否、正常GET1回・mutex/Txを待機へ持ち越さないこと、モデル能力契約/LLM実行0、同ID再送0、応答header喪失のUnknown、不正モデル情報のFailed、outcome保存障害でclaim保全、immutable記録を確認した。Native全targets Clippyが成功。直前の断面4の全lib245/ignored26・固定TLS11件/131 HTTPとは別の局所証拠であり、この断面後の全標準CIは未実施。
 
 新依存・実LLM/有料API/OSキー利用・信頼設定変更なし。この追加試験はauth noneの固定HTTPと差替えnetworkによる証拠で、実G2 OS vault+Bearer全経路ではない。公開管理/IPC/必要UIとApp/Power/読み取り専用Inspectorの原子的G2切替は引き続き未完了。
+
+
+## 断面6: 予算変更からのDormant再評価・明示手動更新
+
+R29〜R32 / AC77/79/81/82/94の部分証拠。製品設定portがDormantの予算変更を拒むGateClosedと、Native PLACE等の入力が変わっても最低Rを再評価しないRedを確認した。予算設定は単一leaseで現在の処理が終わったidle境界に限り、Paused/Stoppedだけでなく既存intentのRunning待機/Dormantでも保存できるようにした。既存admissionを開き直さず、intent無しなら閉じたままにする。時計異常時はintentを止める。
+
+Dormantの再評価stampへ既にNativeで計算済みのstatic input fingerprintを加えた。予算量/期間/消費だけでなく、membership/PLACE/モデル等が変わって最低Rが変わり得る場合に一度再評価する。入力と予算が同じpollではbackendへ入らない。追加の時計/抽選乱数を読まず、prep UUIDをstampに含めない。
+
+手動期間更新API未定義のRedから、Native時計・同じlease・現在のworld revisionで明示更新するportを追加した。自動周期を任意にリセットする入口ではなく、既存ledgerのManual制約を使う。同commandは同receiptで期間を増やさず、元期間のC/H・Unknown履歴を残す。新期間へ移っても旧H549があれば通常guardはAccountingReviewRequiredのまま。
+
+追加3件でDormantの既存intentとadmissionだけの維持、Paused後の設定では開始しないこと、Native入力変更時の一回再評価、同一入力pollで追加処理0、手動更新のreceipt再送/旧Hと履歴保全を確認した。前2件はcontrollerの条件付きbackendで、実HTTPの資金不足/復旧証拠へ読み替えない。
+
+最新Native desktop lib250 passed / 0 failed / 26 ignored、全resource固定TLS11件/HTTP131、Native全targets Clippyが成功。モデル一覧の固定HTTP4回は上の断面5と別枠。新依存・実LLM/有料API/OSキー/信頼設定変更なし。公開管理/IPC/必要UIとApp/Power/読み取り専用Inspectorの原子的G2切替・全標準CIは未完了。

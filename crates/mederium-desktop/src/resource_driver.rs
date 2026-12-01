@@ -342,8 +342,12 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             prep.contexts().len(),
             available,
             format!(
-                "{}:{}:{}:{}",
-                balance.revision, balance.period_id, balance.consumed, balance.held
+                "{}:{}:{}:{}:{}",
+                balance.revision,
+                balance.period_id,
+                balance.consumed,
+                balance.held,
+                prep.readiness_fingerprint()
             ),
         ))
     }
@@ -608,6 +612,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+    mod budget_port_contracts;
     mod clock_contracts;
     mod memory_recovery_contracts;
     mod model_list_contracts;
