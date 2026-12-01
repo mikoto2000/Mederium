@@ -21,3 +21,6 @@ BEGIN SELECT RAISE(ABORT,'ResourceTransportContradiction'); END;
 CREATE TRIGGER resource_usage_refuse_unsent BEFORE INSERT ON resource_usage_facts
 WHEN EXISTS(SELECT 1 FROM resource_unsent_receipts WHERE execution_id=NEW.execution_id)
 BEGIN SELECT RAISE(ABORT,'ResourceTransportContradiction'); END;
+CREATE TRIGGER resource_metadata_header_refuse_unsent BEFORE INSERT ON resource_metadata_headers
+WHEN EXISTS(SELECT 1 FROM resource_metadata_completions WHERE count_id=NEW.count_id AND status='NotDispatched')
+BEGIN SELECT RAISE(ABORT,'MetadataTransportContradiction'); END;

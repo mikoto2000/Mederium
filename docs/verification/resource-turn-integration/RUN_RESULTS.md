@@ -80,3 +80,10 @@ Transportの新しいtoken応答API未定義Red→HTTPエラー/既知秘密のe
 Native transport失敗port未定義Red→通信のNotDispatched証拠と、送信有無不明/応答headers後の切断を別の不変factとして扱う。Nativeで未送信が証明された場合だけ世界・元気のholdを同時に解放し、合成0usageを作らない。最後の元気書込の故障でfact/世界/元気すべてrollbackする。既知headersやUnknownを未送信へ変更できず、旧claimは再送不可。未送信receipt後のheaders/usage追加をSQLでも拒否し、再起動復旧でUnknownへ変えない。
 
 資源45/G2ターン7/起動復旧3/持続力12/計数2件・Native全targets Clippy成功。送信なしの証拠はNative transportからだけ入力し、APIエラー本文やURL、キーをfactへ保存しない。新依存・実APIなし。
+
+
+新ResourceGateway未定義Red→Native source/時計/世界の最低必要量を検査してから、一回のmetadata countと、別の生成予約/claim/headers/持続力評価/精算を接続した。予算未確定ではDNS以前に計数を止め、計数証跡のない予約はDNS以前に取消してPendingへ戻す。count/gen双方が同じ全payload・モデル・改訂・上限へ結合され、HTTP待ちの間はDB transactionを持たず15秒間隔で注入時計を観測する。開始前と送信中の権限を分ける既存StartedFlightを共有し、同じIDを再送しない。
+
+計数にもNative transportのNotDispatched終端を追加し、数量NULLの送信不明失敗と区別する。既存の未リリースG2 schema定義を直接更新し、旧形式への互換変換は追加していない。gateway事前停止2/計数3件が成功。固定localhost:443 TLSの新統合試験では計数→R53予約→評価を2回実施し、既知usageは40を精算してhold0、output usage欠落はhold53を保持する。どちらも有効な評価は一回Assessed/初期元気100000となり、計数と生成は各一回。外部LLM・実APIキー・OS信頼ストア変更なし。ローカルTLS1件成功（既知/Unknownの2断面、計4 HTTP）。
+
+標準local CIへ新しいlocal-resource-tlsを追加し、現時点52項目。最新全52項目はまだ未実行。接続quarantine/明示probe・normal factory/gateway・Memory wave・排他Driver・製品/InspectorのG2切替は引き続き未完了であり、この局所wire確認だけではC3を完了にしない。

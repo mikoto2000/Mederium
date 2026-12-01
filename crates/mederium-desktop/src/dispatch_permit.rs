@@ -156,6 +156,40 @@ pub async fn guard<P: DispatchPermit, F: Future>(
     .await
 }
 
+pub(crate) struct StartedFlight<'a, A, F> {
+    admission: &'a A,
+    flight: &'a F,
+    started: AtomicBool,
+}
+impl<A: DispatchPermit, F: DispatchPermit> DispatchPermit for StartedFlight<'_, A, F> {
+    fn is_current(&self) -> bool {
+        if !self.flight.is_current() {
+            return false;
+        }
+        if !self.started.load(Ordering::Acquire) {
+            if !self.admission.is_current() {
+                return false;
+            }
+            self.started.store(true, Ordering::Release);
+        }
+        true
+    }
+    fn register_waker(&self, waker: &std::task::Waker) {
+        self.flight.register_waker(waker);
+    }
+    fn clear_waker(&self) {
+        self.flight.clear_waker();
+    }
+}
+impl<'a, A, F> StartedFlight<'a, A, F> {
+    pub(crate) fn new(admission: &'a A, flight: &'a F) -> Self {
+        Self {
+            admission,
+            flight,
+            started: AtomicBool::new(false),
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

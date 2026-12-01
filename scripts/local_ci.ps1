@@ -82,6 +82,7 @@ try {
     Invoke-CiStep 'product-boundaries' 'python' @('scripts/check_product.py')
     Invoke-CiStep 'tauri-startup-contracts' 'python' @('scripts/test_tauri_startup.py')
     Invoke-CiStep 'local-counted-tls' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','counted_tls_tests','--locked','--','--ignored')
+    Invoke-CiStep 'local-resource-tls' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','local_resource_tls','--locked','--','--ignored')
     Invoke-CiStep 'local-native-turns' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','windows_native_','--locked','--','--ignored')
     Invoke-CiStep 'documents' 'python' @('scripts/check_docs.py')
     Invoke-CiStep 'backlog-validator' 'python' @('-m','unittest','discover','-s','scripts','-p','test_backlog_contract.py','-v')

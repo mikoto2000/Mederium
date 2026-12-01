@@ -111,6 +111,52 @@ pub(super) async fn validate_generation_in(
     Ok(())
 }
 impl ResourceLedger {
+    pub(crate) async fn validate_reserved_count(
+        &self,
+        reserved: &ReservedResourceRequest,
+        payload: &FrozenResourcePayload,
+        contract: &ModelTokenContract,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<(), Error> {
+        reserved.check_owner(self)?;
+        session.check_owner(self)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc).await?;
+        let row=sqlx::query("SELECT e.agent_id,e.turn_id,e.purpose,e.identity,e.input_upper,e.output_upper,e.reservation_total,e.bound_evidence FROM resource_executions e WHERE e.id=?").bind(reserved.execution_id()).fetch_one(&mut *tx).await.map_err(storage)?;
+        if row.get::<String, _>("identity") != reserved.identity().encode()?
+            || row.get::<String, _>("bound_evidence") != "VerifiedRemoteCount"
+        {
+            return Err(Error::GateClosed);
+        }
+        let bound = ReservationBound::new(
+            row.get("input_upper"),
+            row.get("output_upper"),
+            row.get("reservation_total"),
+            Some(BoundEvidence::VerifiedRemoteCount),
+        )?;
+        let request = PreparedResourceRequest {
+            id: reserved.execution_id().into(),
+            agent: row.get("agent_id"),
+            turn: row.get("turn_id"),
+            purpose: TokenPurpose::parse(&row.get::<String, _>("purpose"))?,
+            bound,
+            identity: reserved.identity().clone(),
+        };
+        validate_generation_in(&mut tx, &request, session).await?;
+        let r=sqlx::query("SELECT c.input_tokens FROM resource_metadata_counts m JOIN resource_metadata_completions c ON c.count_id=m.id WHERE m.generation_id=? AND c.status='Complete'").bind(reserved.execution_id()).fetch_one(&mut *tx).await.map_err(storage)?;
+        let counted = CountedResourceInput {
+            generation: reserved.execution_id().into(),
+            payload_hash: request.identity().facts().payload_sha256.clone(),
+            output: bound.max_total_output(),
+            contract_revision: request.identity().facts().contract_revision,
+            input: r.get("input_tokens"),
+        };
+        if counted.reservation(payload, contract)? != bound {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        tx.commit().await.map_err(storage)
+    }
     /// Read-only receipt verification, not a dispatch permit. The native
     /// gateway must also revalidate current catalog/route/key/lifecycle sources.
     pub async fn validate_counted_request(
@@ -335,6 +381,56 @@ impl ResourceLedger {
         };
         tx.commit().await.map_err(storage)?;
         Ok(counted)
+    }
+    pub async fn record_metadata_transport_failure(
+        &self,
+        claim: &MetadataCountClaim,
+        failure: &crate::transport::TransportError,
+    ) -> Result<(), Error> {
+        use crate::transport::RequestEvidence;
+        if !matches!(failure.evidence, RequestEvidence::NotDispatched) {
+            if let RequestEvidence::ResponseHeaders { status } = failure.evidence {
+                self.record_metadata_headers(claim, status).await?;
+            }
+            return self.fail_metadata_count(claim).await;
+        }
+        if claim.owner != self.instance_id {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let header: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_metadata_headers WHERE count_id=?)",
+        )
+        .bind(&claim.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if header {
+            return Err(Error::Conflict);
+        }
+        let prior: Option<String> =
+            sqlx::query_scalar("SELECT status FROM resource_metadata_completions WHERE count_id=?")
+                .bind(&claim.id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if let Some(prior) = prior {
+            return if prior == "NotDispatched" {
+                Ok(())
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        sqlx::query("INSERT INTO resource_metadata_completions VALUES(?,'NotDispatched',NULL)")
+            .bind(&claim.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)
     }
     pub async fn fail_metadata_count(&self, claim: &MetadataCountClaim) -> Result<(), Error> {
         if claim.owner != self.instance_id {

@@ -238,3 +238,71 @@ async fn stale_source_or_clock_cannot_claim_and_invalid_count_never_becomes_zero
         .is_err());
     ledger.close().await;
 }
+
+#[tokio::test]
+async fn transport_proven_unsent_metadata_is_distinct_from_an_unknown_failed_http_attempt() {
+    use mederium_desktop::transport::{RequestEvidence, TransportError, TransportFailure};
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    let payload = FrozenResourcePayload::for_stamina("fixture-model", 512, "SOUL").unwrap();
+    let reserved = ledger
+        .prepare_metadata_count(
+            COUNT,
+            GENERATION,
+            &payload,
+            &identity(&payload),
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_metadata_count(&reserved, &identity(&payload), &clock, 1000)
+        .await
+        .unwrap();
+    let failure = TransportError {
+        kind: TransportFailure::DispatchInvalidated,
+        evidence: RequestEvidence::NotDispatched,
+    };
+    ledger
+        .record_metadata_transport_failure(&claim, &failure)
+        .await
+        .unwrap();
+    ledger
+        .record_metadata_transport_failure(&claim, &failure)
+        .await
+        .unwrap();
+    assert!(ledger.record_metadata_headers(&claim, 200).await.is_err());
+    assert!(ledger
+        .complete_metadata_count(
+            &claim,
+            &parse_input_count(br#"{"object":"response.input_tokens","input_tokens":0}"#).unwrap()
+        )
+        .await
+        .is_err());
+    assert!(ledger
+        .record_metadata_transport_failure(
+            &claim,
+            &TransportError {
+                kind: TransportFailure::Connect,
+                evidence: RequestEvidence::Unknown
+            }
+        )
+        .await
+        .is_err());
+    assert!(ledger
+        .claim_metadata_count(&reserved, &identity(&payload), &clock, 1000)
+        .await
+        .is_err());
+    ledger.close().await;
+}

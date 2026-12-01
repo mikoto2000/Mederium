@@ -6,6 +6,44 @@ use mederium_domain::resources::{
 };
 use sqlx::{Sqlite, Transaction};
 impl ResourceLedger {
+    /// A lower-bound rejection before one metadata count. This neither reserves
+    /// tokens nor treats a partial payload estimate as a safe generation bound.
+    pub(crate) async fn preflight_resource_count(
+        &self,
+        world: &str,
+        minimum_output: i64,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<(), Error> {
+        if minimum_output <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        session.check_owner(self)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc).await?;
+        super::executions::world_guard_in(&mut tx, world, true).await?;
+        let r=sqlx::query("SELECT s.capacity,s.mode,p.capacity AS period_capacity,p.consumed,p.held,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?").bind(world).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        let capacity: Option<i64> = r.get("capacity");
+        if capacity != r.get::<Option<i64>, _>("period_capacity") {
+            return Err(Error::InvariantViolation);
+        }
+        if utc < r.get::<i64, _>("starts_ms")
+            || r.get::<Option<i64>, _>("ends_ms")
+                .is_some_and(|end| utc >= end)
+        {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        if capacity.is_some_and(|cap| {
+            i128::from(cap)
+                - i128::from(r.get::<i64, _>("consumed"))
+                - i128::from(r.get::<i64, _>("held"))
+                < i128::from(minimum_output)
+        }) {
+            return Err(Error::BudgetInsufficient);
+        }
+        tx.commit().await.map_err(storage)
+    }
+
     pub(crate) async fn normal_commit_guard_in(
         tx: &mut Transaction<'_, Sqlite>,
         world: &str,

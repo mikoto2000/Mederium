@@ -17,9 +17,9 @@ CREATE TABLE resource_metadata_claims (count_id TEXT PRIMARY KEY REFERENCES reso
 CREATE TABLE resource_metadata_headers (count_id TEXT PRIMARY KEY REFERENCES resource_metadata_claims(count_id), status INTEGER NOT NULL CHECK(status BETWEEN 100 AND 599)) STRICT;
 CREATE TABLE resource_metadata_completions (
  count_id TEXT PRIMARY KEY REFERENCES resource_metadata_claims(count_id),
- status TEXT NOT NULL CHECK(status IN ('Complete','Failed')),
+ status TEXT NOT NULL CHECK(status IN ('Complete','Failed','NotDispatched')),
  input_tokens INTEGER CHECK(input_tokens>=0),
- CHECK((status='Complete' AND input_tokens IS NOT NULL) OR (status='Failed' AND input_tokens IS NULL))
+ CHECK((status='Complete' AND input_tokens IS NOT NULL) OR (status IN ('Failed','NotDispatched') AND input_tokens IS NULL))
 ) STRICT;
 CREATE TRIGGER resource_metadata_counts_immutable_update BEFORE UPDATE ON resource_metadata_counts
 BEGIN SELECT RAISE(ABORT,'MetadataCountImmutable'); END;

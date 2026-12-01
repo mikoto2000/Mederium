@@ -119,6 +119,15 @@ async fn stamina_source_in(
     })
 }
 impl NativeResourceDraft {
+    pub(crate) fn signal(&self) -> &SignalPermit {
+        &self.signal
+    }
+    pub fn token_contract(&self) -> &mederium_domain::resources::model::ModelTokenContract {
+        self.source.model.contract()
+    }
+    pub fn world_id(&self) -> &str {
+        &self.source.agent.world_id
+    }
     pub fn generation_id(&self) -> &str {
         &self.generation
     }
@@ -237,7 +246,7 @@ impl Generation2Store {
     }
 }
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::{
         catalog::{AgentDto, ConnectionDto, ProfileDto, WorldDto},
         dispatch_permit::PermitSignal,
@@ -251,7 +260,7 @@ mod tests {
     const AGENT: &str = "33333333-3333-4333-8333-333333333333";
     const CONNECTION: &str = "55555555-5555-4555-8555-555555555555";
     const PROFILE: &str = "66666666-6666-4666-8666-666666666666";
-    async fn fixture() -> (Generation2Store, Arc<PermitSignal>) {
+    pub(crate) async fn fixture() -> (Generation2Store, Arc<PermitSignal>) {
         let store = Generation2Store::memory().await.unwrap();
         store
             .save_world(WorldDto {

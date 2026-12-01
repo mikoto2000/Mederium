@@ -181,6 +181,17 @@ pub struct ReservedResourceRequest {
     identity: RequestIdentity,
 }
 impl ReservedResourceRequest {
+    pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
+        if self.ledger_id == ledger.instance_id {
+            Ok(())
+        } else {
+            Err(Error::GateClosed)
+        }
+    }
+    pub(super) fn identity(&self) -> &RequestIdentity {
+        &self.identity
+    }
+
     pub fn execution_id(&self) -> &str {
         &self.id
     }
