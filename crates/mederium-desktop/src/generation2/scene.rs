@@ -131,8 +131,10 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
             experiences.push(Experience::Public(publication_text(publication)?));
         }
         let memory_revision: i64 = r.get("memory_revision");
+        let eligible = mode.0 != "Native"
+            || crate::resource_binding::decision_eligible_in(tx, &agent.id).await?;
         agents.insert(agent.id.clone(), (agent.revision, memory_revision));
-        static_agents.push(json!({"id":agent.id,"revision":agent.revision,"name":agent.name,"soulHash":hash(&agent.markdown)?,"profile":agent.model_profile_id,"membership":r.get::<i64,_>("membership_revision"),"memory":memory_revision,"activity":activity.as_ref().map(|a|(a.text(),a.kind().value())),"level":level.value(),"capacity":energy.capacity()}));
+        static_agents.push(json!({"id":agent.id,"revision":agent.revision,"name":agent.name,"soulHash":hash(&agent.markdown)?,"profile":agent.model_profile_id,"membership":r.get::<i64,_>("membership_revision"),"memory":memory_revision,"activity":activity.as_ref().map(|a|(a.text(),a.kind().value())),"level":level.value(),"capacity":energy.capacity(),"eligible":eligible}));
         balances.push(json!({"id":agent.id,"raw":energy.raw(),"held":energy.held(),"revision":r.get::<i64,_>("energy_revision")}));
         residents.push(Resident {
             id: agent.id,
@@ -140,8 +142,8 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
             soul: agent.markdown,
             activity,
             energy,
-            can_decide: true,
-            can_speak: true,
+            can_decide: eligible,
+            can_speak: eligible,
             experiences,
         });
     }

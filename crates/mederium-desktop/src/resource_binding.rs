@@ -56,12 +56,41 @@ pub struct NativeResourceDraft {
     signal: SignalPermit,
     kind: DraftOwner,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourcePurpose {
+    Stamina,
+    Normal,
+    Readiness,
+}
+/// Configuration readiness only: this constructs no payload, execution, count
+/// or network permit. A safety quarantine must never become an energy skip.
+pub(crate) async fn decision_eligible_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<bool, Error> {
+    match source_in(tx, agent, "", SourcePurpose::Readiness).await {
+        Ok(_) => Ok(true),
+        Err(
+            Error::GateClosed
+            | Error::CredentialUnavailable
+            | Error::ModelContractMissing
+            | Error::ModelContractChanged
+            | Error::ModelVerificationRequired
+            | Error::ModelFixedSnapshotRequired
+            | Error::ModelCapabilitiesChanged
+            | Error::ModelApiFormatInvalid
+            | Error::ModelSourceRequired,
+        ) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
 async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
     generation: &str,
-    normal: bool,
+    purpose: SourcePurpose,
 ) -> Result<Source, Error> {
+    let normal = purpose != SourcePurpose::Stamina;
     AgentId::parse(agent)?;
     let mode: (String, i64) =
         sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
@@ -71,7 +100,7 @@ async fn source_in(
     if mode.0 != "Native" {
         return Err(Error::GateClosed);
     }
-    if normal {
+    if purpose == SourcePurpose::Normal {
         let running: bool =
             sqlx::query_scalar("SELECT lifecycle='Running' FROM checkpoint WHERE singleton=1")
                 .fetch_one(&mut **tx)
@@ -80,7 +109,7 @@ async fn source_in(
         if !running {
             return Err(Error::GateClosed);
         }
-    } else {
+    } else if purpose == SourcePurpose::Stamina {
         SqliteStore::ensure_budget_stopped_in(tx).await?;
     }
     let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.soul_sha256,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
@@ -114,7 +143,15 @@ async fn source_in(
     }
     let connection = model.connection();
     let connection_guard_revision =
-        crate::resource_ledger::ResourceLedger::connection_ready_in(tx, &connection.id).await?;
+        crate::resource_ledger::ResourceLedger::connection_ready_in(tx, &connection.id)
+            .await
+            .map_err(|error| {
+                if purpose == SourcePurpose::Readiness && error == Error::GateClosed {
+                    Error::AccountingReviewRequired
+                } else {
+                    error
+                }
+            })?;
     let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision).await?;
     let route_revision: i64 = sqlx::query_scalar(
         "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
@@ -222,7 +259,11 @@ impl NativeResourceDraft {
             tx,
             &self.source.agent.id,
             &self.generation,
-            !matches!(self.kind, DraftOwner::Stamina),
+            if matches!(self.kind, DraftOwner::Stamina) {
+                SourcePurpose::Stamina
+            } else {
+                SourcePurpose::Normal
+            },
         )
         .await?;
         if current.fingerprint != self.source.fingerprint || !self.signal.is_current() {
@@ -337,7 +378,7 @@ impl NativeResourceDraft {
             return Err(Error::GateClosed);
         }
         let generation = binding.execution().to_owned();
-        let source = source_in(tx, binding.agent(), &generation, true).await?;
+        let source = source_in(tx, binding.agent(), &generation, SourcePurpose::Normal).await?;
         let payload = FrozenResourcePayload::for_summary(
             &source.model.profile().model_id,
             binding.output(),
@@ -384,7 +425,7 @@ impl NativeResourceDraft {
             return Err(Error::GateClosed);
         }
         let generation = binding.execution().to_owned();
-        let source = source_in(tx, binding.agent(), &generation, true).await?;
+        let source = source_in(tx, binding.agent(), &generation, SourcePurpose::Normal).await?;
         let payload = FrozenResourcePayload::for_summary(
             &source.model.profile().model_id,
             binding.output(),
@@ -453,7 +494,7 @@ impl NativeResourceDraft {
             return Err(Error::GateClosed);
         }
         let generation = uuid::Uuid::new_v4().to_string();
-        let source = source_in(tx, &context.agent_id, &generation, true).await?;
+        let source = source_in(tx, &context.agent_id, &generation, SourcePurpose::Normal).await?;
         let purpose = if context.own_decision.is_some() {
             TokenPurpose::Utterance
         } else {
@@ -554,7 +595,7 @@ impl Generation2Store {
         }
         let generation = uuid::Uuid::new_v4().to_string();
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let source = source_in(&mut tx, agent, &generation, false).await?;
+        let source = source_in(&mut tx, agent, &generation, SourcePurpose::Stamina).await?;
         let payload = FrozenResourcePayload::for_stamina(
             &source.model.profile().model_id,
             source.model.profile().max_output,
@@ -1145,6 +1186,87 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert!(draft.validate_dispatch_source(&store).await.is_err());
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn configured_residents_define_the_decision_set_and_missing_settings_are_never_free_recovery(
+    ) {
+        use mederium_domain::Error;
+        let (store, signal, clock) = assessed_fixture().await;
+        let mut second = store.catalog().await.unwrap().agents.remove(0);
+        second.id = "33333333-3333-4333-8333-333333333334".into();
+        second.name = "Second".into();
+        second.revision = 0;
+        store.save_agent(second.clone()).await.unwrap();
+        assess_registered_fixture(&store, &second.id, &signal, &clock).await;
+        second = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|a| a.id == second.id)
+            .unwrap();
+        second.model_profile_id = None;
+        store.save_agent(second).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let prep = store
+            .prepare_turn("44444444-4444-4444-8444-444444444444")
+            .await
+            .unwrap();
+        assert_eq!(prep.contexts().len(), 1);
+        assert_eq!(prep.contexts()[0].agent_id, AGENT);
+        assert_eq!(
+            store
+                .prepare_decision_drafts(&prep, signal.permit())
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        // A safety hold is not a per-resident energy skip.
+        sqlx::query("INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason) VALUES('fixture','Generation',?,'RecoveredUnknown')").bind(CONNECTION).execute(&store.resources().pool).await.unwrap();
+        assert!(matches!(
+            store
+                .prepare_turn("55555555-5555-4555-8555-555555555555")
+                .await,
+            Err(Error::AccountingReviewRequired)
+        ));
+        // Missing configuration alone cannot invent a zero-cost normal turn.
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let mut first = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|a| a.id == AGENT)
+            .unwrap();
+        first.model_profile_id = None;
+        store.save_agent(first).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store
+                .prepare_turn("66666666-6666-4666-8666-666666666666")
+                .await,
+            Err(Error::GateClosed)
+        ));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM simulation_turns")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
         store.close().await;
     }
 }

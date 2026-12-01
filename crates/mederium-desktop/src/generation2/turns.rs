@@ -162,6 +162,9 @@ impl Generation2Store {
         }
         let state = scene::load_in(&mut tx).await?;
         let contexts = Turn::new(state.scene.clone())?.decision_contexts();
+        if contexts.is_empty() {
+            return Err(Error::GateClosed);
+        }
         tx.commit().await.map_err(storage)?;
         Ok(TurnPreparation {
             owner: self.resources.owner_instance(),
@@ -324,7 +327,14 @@ impl Generation2Store {
             return Err(Error::StaleBudgetSnapshot);
         }
         let mut state = preparation.state;
-        if requests.len() != state.scene.residents.len() {
+        if requests.len()
+            != state
+                .scene
+                .residents
+                .iter()
+                .filter(|r| r.can_decide)
+                .count()
+        {
             return Err(Error::InvalidInput);
         }
         let mut agents = BTreeSet::new();
@@ -376,6 +386,9 @@ impl Generation2Store {
                 .iter_mut()
                 .find(|r| r.id == agent)
                 .ok_or(Error::InvalidInput)?;
+            if !resident.can_decide {
+                return Err(Error::InvalidInput);
+            }
             let bound = request.bound();
             bounds.push(bound);
             match resident.energy.admission(bound.total())? {
