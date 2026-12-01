@@ -98,3 +98,9 @@ AC77/78/80/83/90/94の部分証拠。Pendingを初回評価可能/既存試行�
 世界残量は文字列、Uncappedはnullで公開し、過去期間H/Unknown等による通常会計guardを読み取りだけで投影する。公開snapshotには最大100件の実行会計と記憶の復旧通知、credential metadataを追加。秘密を読むvaultは呼ばず、既存credential metadata処理を同じread transactionで使える形へ共通化した。会計は実行時の接続名/モデル名、scope、usage各量とH/Rだけを列挙し、agent/purpose/内部identityを出さない。Unknownは空欄と状態を保持し、hold行の欠落をゼロ扱いしない。
 
 未定義API/欠落fieldのRedから、binding5件と公開snapshot/設定5件が成功。失敗後の無承認再評価禁止、出力上限にも足りない予算でmetadata claim0、名前変更後も実行時名称保持、正常な評価結果+Unknownで元気確定済み・H40/残量4960/guard維持、理由非公開を確認した。共通初回ガード変更時のNative lib251 passed/26 ignored、固定TLS11件、最終Native全targets Clippyが成功。追加管理投影後の全標準CIは未実施。新依存・実LLM/有料API/OSキー読み出しなし。画面・製品入口の原子的切替は引き続き未完了。
+
+## 断面11: 現行公開DTOだけで描画する観察画面
+
+AC90の部分証拠。既存のファンタジー観察スタイルと小円形封筒を使う独立ResourceObserverを追加した。元気はNative ratioをCSS transformだけに使い、通常文字/ARIA/hidden/dataへ数値・容量・内部活動kindを出さない。PendingはNativeの準備待ちラベルを保つ。公開会話/参加者/活動/テーマだけを描き、描画時に評価や開始を呼ばない。テーマの同時送信は同期refで抑止し、閲覧中は新着で末尾へ強制移動しない。
+
+module欠落のRedから、割合がCSSに限られること、準備待ちに架空のゼロを入れないこと、公開出来事/参加者/封筒と描画時service呼出し0を追加2件で確認。全UI85 passed/0 failed、Prettier、製品構造checkと差分検査が成功。まだmain.tsx/Native registryへ接続していない。新依存・実LLM/有料API/キー利用なし。製品入口の原子的切替、実画面検証、全標準CIは未完了。
