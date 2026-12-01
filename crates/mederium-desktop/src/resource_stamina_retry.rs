@@ -103,7 +103,7 @@ impl Generation2Store {
     }
 }
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::resource_ledger::*;
     use mederium_domain::{
         budget::ClockReading,
@@ -113,8 +113,12 @@ mod tests {
         },
         Error,
     };
-    #[tokio::test]
-    async fn stamina_retry_preview_and_approval_keep_old_unknown_and_never_start_an_evaluation() {
+    pub(crate) async fn failed_fixture() -> (
+        crate::generation2::Generation2Store,
+        crate::resource_binding::NativeResourceDraft,
+        ResourceClockSession,
+        ClockReading,
+    ) {
         let (store, old) = crate::resource_gateway::tests::fixture().await;
         let catalog = store.catalog().await.unwrap();
         let world = catalog.world.unwrap();
@@ -202,6 +206,14 @@ mod tests {
             .finish_stamina(old.generation_id())
             .await
             .unwrap();
+        (store, old, clock, now)
+    }
+    #[tokio::test]
+    async fn stamina_retry_preview_and_approval_keep_old_unknown_and_never_start_an_evaluation() {
+        let (store, old, clock, now) = failed_fixture().await;
+        let catalog = store.catalog().await.unwrap();
+        let world = catalog.world.unwrap();
+        let agent = &catalog.agents[0];
         let preview = store
             .prepare_stamina_retry(
                 &agent.id,

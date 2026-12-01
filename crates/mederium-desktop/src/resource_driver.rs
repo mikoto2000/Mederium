@@ -117,6 +117,8 @@ struct DriverState<D> {
     was_guarded: bool,
     probe_review: Option<crate::resource_probe::PreparedResourceProbe>,
     approved_probe: Option<crate::resource_probe::ApprovedResourceProbe>,
+    stamina_retry_review: Option<crate::resource_stamina_retry::PreparedStaminaRetry>,
+    approved_stamina_retry: Option<crate::resource_stamina_retry::ApprovedStaminaRetry>,
 }
 pub struct ResourceDriver<C, D> {
     store: Arc<Generation2Store>,
@@ -162,6 +164,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 was_guarded: false,
                 probe_review: None,
                 approved_probe: None,
+                stamina_retry_review: None,
+                approved_stamina_retry: None,
             }),
             busy: AtomicBool::new(false),
             admission: Arc::new(PermitSignal::new()),
@@ -943,6 +947,77 @@ mod tests {
                 Error::InvalidInput
             ))
         ));
+        assert!(!recovered.status().await.busy);
+    }
+    #[tokio::test]
+    async fn stamina_retry_approval_is_finite_stopped_and_restart_never_rehydrates_dispatch() {
+        let (store, old, _, _) = crate::resource_stamina_retry::tests::failed_fixture().await;
+        let agent = store.catalog().await.unwrap().agents.remove(0).id;
+        let driver = ResourceDriver::new(Arc::new(store), Time(AtomicU64::new(0)), Random)
+            .await
+            .unwrap();
+        assert!(matches!(
+            driver
+                .review_stamina_retry(&agent, old.generation_id(), 1000, false)
+                .await,
+            Err(Error::GateClosed)
+        ));
+        let review = driver
+            .review_stamina_retry(&agent, old.generation_id(), 1000, true)
+            .await
+            .unwrap();
+        let command = uuid::Uuid::new_v4().to_string();
+        let receipt = driver
+            .approve_stamina_retry(&command, &review.review_id, true)
+            .await
+            .unwrap();
+        assert_eq!(
+            driver
+                .approve_stamina_retry(&command, &review.review_id, true)
+                .await
+                .unwrap(),
+            receipt
+        );
+        assert!(driver.state.lock().await.approved_stamina_retry.is_some());
+        assert!(!driver.status().await.run_intent);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&driver.store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        let store = driver.store.clone();
+        drop(driver);
+        let recovered = ResourceDriver::new(store, Time(AtomicU64::new(0)), Random)
+            .await
+            .unwrap();
+        assert_eq!(
+            recovered
+                .approve_stamina_retry(&command, &review.review_id, true)
+                .await
+                .unwrap(),
+            receipt
+        );
+        assert!(matches!(
+            recovered
+                .execute_approved_stamina_retry(&review.review_id, true)
+                .await,
+            Err(crate::resource_gateway::ResourceGatewayFailure::Admission(
+                Error::InvalidInput
+            ))
+        ));
+        assert_eq!(
+            recovered
+                .store
+                .resources()
+                .world(old.world_id())
+                .await
+                .unwrap()
+                .unwrap()
+                .held,
+            549
+        );
         assert!(!recovered.status().await.busy);
     }
 }

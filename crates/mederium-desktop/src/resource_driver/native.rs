@@ -264,3 +264,28 @@ pub(super) async fn execute_stamina_work<C: Clock + Send + Sync>(
         .await?
         .ok_or(Error::InvariantViolation.into())
 }
+
+pub(super) struct StaminaRetryWork<'a, C> {
+    pub retry: crate::resource_stamina_retry::ApprovedStaminaRetry,
+    pub time: &'a C,
+}
+pub(super) async fn execute_stamina_retry_work<C: Clock + Send + Sync>(
+    store: &Arc<Generation2Store>,
+    retry: crate::resource_stamina_retry::ApprovedStaminaRetry,
+    time: &C,
+    clock: &mut ResourceClockSession,
+    flight: ResourceFlight,
+    cancel: watch::Receiver<bool>,
+) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
+    let time = || now(time);
+    let gateway = ResourceGateway::new(
+        store,
+        &OsAddressResolver,
+        &NativeNetworkSource,
+        &time,
+        limits(),
+    );
+    gateway
+        .execute_stamina_retry(retry, &flight, clock, cancel)
+        .await
+}

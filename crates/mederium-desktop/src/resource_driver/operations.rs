@@ -35,6 +35,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.cancel();
         state.probe_review = None;
         state.approved_probe = None;
+        state.stamina_retry_review = None;
+        state.approved_stamina_retry = None;
         self.store.store_credential(command, secret).await
     }
     pub async fn remove_credential(
@@ -55,6 +57,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.cancel();
         state.probe_review = None;
         state.approved_probe = None;
+        state.stamina_retry_review = None;
+        state.approved_stamina_retry = None;
         self.store.remove_credential(command).await
     }
     async fn observe_stopped(&self, state: &mut DriverState<D>) -> Result<(), Error> {
@@ -95,6 +99,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.admission.activate();
         state.probe_review = None;
         state.approved_probe = None;
+        state.stamina_retry_review = None;
+        state.approved_stamina_retry = None;
         let prepared = self
             .store
             .prepare_resource_probe(
@@ -190,6 +196,126 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         )
         .await
     }
+    pub async fn review_stamina_retry(
+        &self,
+        agent: &str,
+        old_execution: &str,
+        max_tokens: i64,
+        inference_enabled: bool,
+    ) -> Result<crate::resource_ledger::StaminaRetryScopeReview, Error> {
+        let _lease = self.lease()?;
+        if !inference_enabled {
+            return Err(Error::GateClosed);
+        }
+        let mut state = self.state.lock().await;
+        self.observe_stopped(&mut state).await?;
+        self.admission.activate();
+        state.probe_review = None;
+        state.approved_probe = None;
+        state.stamina_retry_review = None;
+        state.approved_stamina_retry = None;
+        let prepared = self
+            .store
+            .prepare_stamina_retry(
+                agent,
+                old_execution,
+                max_tokens,
+                self.admission.permit(),
+                state.clock.as_ref().ok_or(Error::Conflict)?,
+                self.reading()?,
+            )
+            .await?;
+        let view = prepared.review().clone();
+        state.stamina_retry_review = Some(prepared);
+        Ok(view)
+    }
+    pub async fn approve_stamina_retry(
+        &self,
+        command: &str,
+        review: &str,
+        inference_enabled: bool,
+    ) -> Result<crate::resource_ledger::StaminaRetryScopeReceipt, Error> {
+        let _lease = self.lease()?;
+        if !inference_enabled {
+            return Err(Error::GateClosed);
+        }
+        let mut state = self.state.lock().await;
+        self.observe_stopped(&mut state).await?;
+        if let Some((operation, request, receipt)) = sqlx::query_as::<_, (String, String, String)>(
+            "SELECT operation,request,receipt FROM resource_commands WHERE id=?",
+        )
+        .bind(command)
+        .fetch_optional(&self.store.resources().pool)
+        .await
+        .map_err(storage)?
+        {
+            let request: serde_json::Value =
+                serde_json::from_str(&request).map_err(|_| Error::Storage)?;
+            return if operation == "ApproveStaminaRetryScope" && request["reviewId"] == review {
+                serde_json::from_str(&receipt).map_err(|_| Error::Storage)
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        if state
+            .stamina_retry_review
+            .as_ref()
+            .is_none_or(|p| p.review().review_id != review)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let prepared = state
+            .stamina_retry_review
+            .take()
+            .ok_or(Error::InvalidInput)?;
+        let (receipt, retry) = prepared
+            .approve(
+                &self.store,
+                command,
+                state.clock.as_ref().ok_or(Error::Conflict)?,
+                self.reading()?,
+            )
+            .await?;
+        state.approved_stamina_retry = retry;
+        Ok(receipt)
+    }
+    pub async fn execute_approved_stamina_retry(
+        &self,
+        review: &str,
+        inference_enabled: bool,
+    ) -> Result<(), ResourceGatewayFailure> {
+        let lease = self.lease()?;
+        if !inference_enabled {
+            return Err(Error::GateClosed.into());
+        }
+        let mut state = self.state.lock().await;
+        self.observe_stopped(&mut state).await?;
+        if state
+            .approved_stamina_retry
+            .as_ref()
+            .is_none_or(|p| p.receipt().review_id != review)
+        {
+            return Err(Error::InvalidInput.into());
+        }
+        let session = ResourceNetworkSession::native()?;
+        let retry = state
+            .approved_stamina_retry
+            .take()
+            .ok_or(Error::InvalidInput)?;
+        let admission = retry.draft().signal().clone();
+        drop(state);
+        self.run_stopped_leased(
+            native::StaminaRetryWork {
+                retry,
+                time: &self.time,
+            },
+            session,
+            admission,
+            inference_enabled,
+            lease,
+        )
+        .await
+    }
     /// Explicit assessment command only. Registration/settings/startup do not
     /// call this implicitly; a received successful assessment remains a CAS.
     pub async fn assess_stamina(
@@ -207,6 +333,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.admission.activate();
         state.probe_review = None;
         state.approved_probe = None;
+        state.stamina_retry_review = None;
+        state.approved_stamina_retry = None;
         let admission = self.admission.permit();
         drop(state);
         self.run_stopped_leased(
@@ -321,5 +449,20 @@ impl<C: Clock + Send + Sync> ResourceStoppedBackend for native::StaminaWork<'_, 
             cancel,
         )
         .await
+    }
+}
+
+impl<C: Clock + Send + Sync> ResourceStoppedBackend for native::StaminaRetryWork<'_, C> {
+    type Output = ();
+    async fn execute(
+        self,
+        store: &Arc<Generation2Store>,
+        clock: &mut ResourceClockSession,
+        _: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), ResourceGatewayFailure> {
+        native::execute_stamina_retry_work(store, self.retry, self.time, clock, flight, cancel)
+            .await
     }
 }

@@ -229,3 +229,8 @@ cb26b17時点の中間cargo test --workspace --lockedは全crate/doc testが成�
 新ID持続力再試行のHTTP API未定義Redを確認し、封印された承認scopeの一回計数→同一full-wire証拠→C1新予約→Pending評価CAS→一回dispatchへ接続した。接続確認と再試行は内部の固定計数transportを共有するが、通常World guardは変更しない。準備中の失敗は新しい未送信予約だけを取り消し、旧execution/Unknown保留を維持する。
 
 固定localhost TLSの新規試験1件が成功。無効な初回評価はPending/H53、有限の接続確認で接続隔離だけを解除し、通常countは依然AccountingReviewRequiredとして拒否、新ID評価でAssessedとなった後も世界C40/H53・元hold53を維持する。metadata3/dispatch3の6固定HTTPで、同ID再送や有料APIなし。Native全targets Clippyも成功。Driver/IPCへの明示復旧接続とMemory復旧は後続作業であり、この断面の完了と混同しない。
+
+
+Driverの再試行API未定義Red→明示Stamina review/approval/executeを同じ停止中lease/clock/network/取消境界へ接続した。新しいreview/設定変更は古い承認handleを無効化する。承認自体はHTTPせず、通常開始/自動再開の意図を作らない。
+
+Driver全7件が成功。新規条件付きUnknown fixtureで、推論gateなしは拒否、承認の同command再生は同receipt、metadata claim0、再生成Driverの承認再生では送信handleなし/実行拒否、旧hold549維持を確認した。実HTTP側は前断面の固定TLS6件/合計102 HTTPが成功している。実API・実キー・新依存なし。製品IPC/登録管理・G2起動切替、Memoryの明示復旧と最新全52 CIは引き続き未完了。
