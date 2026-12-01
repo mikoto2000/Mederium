@@ -905,7 +905,7 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
-    async fn local_resource_tls_finite_memory_workers_commit_both_heads_with_exact_http_counts() {
+    async fn local_resource_tls_cycle_commits_both_memory_heads_before_all_independent_decisions() {
         use crate::{
             resource_gateway::{
                 tests::{loopback::Loopback, LOCAL_TLS_LOCK},
@@ -919,7 +919,7 @@ mod tests {
         use std::time::Duration;
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
         let certificates = Certificates::create_for_host("api.openai.com");
-        let (store, signal, mut clock, jobs, agents, world_id) = fixture(2).await;
+        let (store, signal, mut clock, _jobs, agents, world_id) = fixture(2).await;
         signal.close();
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
             .execute(&store.resources().pool)
@@ -960,7 +960,7 @@ mod tests {
             .await
             .unwrap();
         signal.activate();
-        let mut server = FixedServer::memory_runner(&certificates.directory);
+        let mut server = FixedServer::memory_cycle(&certificates.directory);
         let now = || {
             Ok(ClockReading {
                 utc_ms: 1000,
@@ -983,18 +983,26 @@ mod tests {
         let flight = Arc::new(PermitSignal::new());
         flight.activate();
         let (_cancel, receive) = watch::channel(false);
-        let outcome = run_resource_memory_jobs(
+        struct NoDraw;
+        impl mederium_engine::RandomSource for NoDraw {
+            fn next_u64(&mut self) -> Result<u64, Error> {
+                panic!("all false: no participation or speaker draw")
+            }
+        }
+        let outcome = crate::resource_driver::run_cycle_with_gateway(
             &store,
             &gateway,
-            &jobs,
             signal.permit(),
             &flight.permit(),
             &mut clock,
+            &mut NoDraw,
             receive,
         )
         .await
         .unwrap();
-        assert!(matches!(outcome, ResourceMemoryBatchOutcome::Committed));
+        assert!(
+            matches!(outcome, crate::resource_turn_runner::ResourceTurnOutcome::Completed{receipt,failure:None} if receipt.outcome=="silent" && receipt.number==2)
+        );
         for agent in agents {
             let head = store.native_catalog().memory_head(&agent).await.unwrap();
             assert_eq!((head.revision, head.compacted_through), (1, 1));
@@ -1005,7 +1013,7 @@ mod tests {
                 .fetch_one(&store.resources().pool)
                 .await
                 .unwrap(),
-            10
+            12
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_memory_wave_executions")

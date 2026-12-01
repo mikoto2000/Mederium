@@ -196,3 +196,8 @@ scope/source/probe契約3（新TLSは通常回帰でignored）、制御4、接�
 Driver6件が成功。新しい停止中Fake操作で世界Pausedのままbusy/clock貸出し・開始拒否、stop後も監視scopeをjoinまで保持、終了後Stopped/clock返却を確認。probe review/approvalはmetadata/生成claimを増やさず、同commandは同receipt、driver再生成後の承認再生で送信handleを復元せず実行を拒否する。scope/sourceのread-only DTOだけをClone可能にし、Native許可/要求はClone/Deserialize不可を維持した。Native全targets Clippy・境界/資料/空白も成功。
 
 停止中のNative paid経路は一回gatewayを呼ぶ構成で、今回の追加制御試験はFake/条件付きfixture。製品IPC/登録確認からの一回評価導線、Unknown下の明示Memory/Stamina新ID復旧、入力圧力、App/Inspector切替・全52 CIは引き続き未完了。実API・新依存なし。
+
+
+有限workerの固定TLS試験を、本番と同じNative cycleの「両Memory head確定→全適格者の個別判断→正常沈黙」まで拡張した。metadata12回・生成4回（要約2/判断2）の16固定HTTPで、二人のheadは各一回、次turn number2はsilent、全員希望なしのため乱数要求0回。準備状態の評価は条件付きfixtureであり、初回持続力HTTPはこの断面へ含めない。未確定記憶を判断入力へ流用せず、正常沈黙の公開/本人経験と回復を通常の原子確定経路で保存する。
+
+標準local-resource-tls全4件は合計47固定HTTPで成功、最新Native全targets Clippy成功。旧standalone worker専用のfixture modeを残さず、現在検証するNative cycleへ置換した。外部API・実キー・OS信頼変更・新依存なし。C3の製品起動切替/明示復旧等は引き続き未完了。

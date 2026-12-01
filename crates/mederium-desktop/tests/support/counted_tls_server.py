@@ -1,4 +1,4 @@
-"""Two fixed loopback TLS replies. No model, remote DNS or external service."""
+"""Fixed bounded loopback TLS replies. No model, remote DNS or external service."""
 from pathlib import Path
 import json
 import socket
@@ -11,8 +11,8 @@ context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
-assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "memory-runner", "probe-known", "probe-unknown", "probe-overrun", "probe-cap")
-assert 1 <= rounds <= (6 if mode == "memory-runner" else 3)
+assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle")
+assert 1 <= rounds <= (8 if mode == "memory-cycle" else 3)
 completed = 0
 common = None
 counted_inputs = set()
@@ -21,7 +21,7 @@ with socket.socket() as listener:
     listener.listen(2)
     listener.settimeout(8)
     print("READY", flush=True)
-    paths = (None,) * (rounds * 2) if mode == "memory-runner" else ("/v1/responses/input_tokens", "/v1/responses") * rounds
+    paths = (None,) * (rounds * 2) if mode == "memory-cycle" else ("/v1/responses/input_tokens", "/v1/responses") * rounds
     if mode == "probe-cap":
         paths = ("/v1/responses/input_tokens",)
     for expected_path in paths:
@@ -55,10 +55,10 @@ with socket.socket() as listener:
                 common = current
                 counted_inputs.add(encoded_input)
                 assert set(value) == {"model", "input", "truncation"}
-                reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode == "memory-runner" else 37}
+                reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode == "memory-cycle" else 37}
             else:
-                assert encoded_input in counted_inputs if mode == "memory-runner" else current == common
-                assert value["max_output_tokens"] == (512 if mode == "memory-runner" else 16)
+                assert encoded_input in counted_inputs if mode == "memory-cycle" else current == common
+                assert value["max_output_tokens"] == (512 if mode == "memory-cycle" else 16)
                 assert value["store"] is False and value["stream"] is False
                 assert value["service_tier"] == "default"
                 reply = {"status": "completed", "service_tier": "default", "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "架空の庭です。"}]}], "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}, "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
@@ -100,10 +100,13 @@ with socket.socket() as listener:
                     del reply["usage"]["output_tokens_details"]
                     del reply["usage"]["total_tokens"]
                 completed += 1
-            if mode == "memory-runner" and not path.endswith("input_tokens"):
-                own = json.loads(value["input"][1]["content"])["ownMemorySource"]
-                assert "memoryMeter" not in json.loads(own)
-                reply["output"][0]["content"][0]["text"] = "私は庭で静かに過ごした。"
+            if mode == "memory-cycle" and not path.endswith("input_tokens"):
+                if mode == "memory-cycle" and "wantsToSpeak" in value["input"][0]["content"]:
+                    reply["output"][0]["content"][0]["text"] = json.dumps({"wantsToSpeak": False, "speakingDesire": 0, "reason": "庭を眺めている", "currentActivity": None, "activityKind": None}, ensure_ascii=False)
+                else:
+                    own = json.loads(value["input"][1]["content"])["ownMemorySource"]
+                    assert "memoryMeter" not in json.loads(own)
+                    reply["output"][0]["content"][0]["text"] = "私は庭で静かに過ごした。"
                 reply["usage"]["input_tokens"] = input_quantity
                 reply["usage"]["total_tokens"] = input_quantity + 3
             encoded = json.dumps(reply, ensure_ascii=False).encode()

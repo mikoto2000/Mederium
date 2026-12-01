@@ -39,8 +39,8 @@ impl FixedServer {
     pub(crate) fn probe(directory: &Path, mode: &str) -> Self {
         Self::start_mode(directory, mode, 1)
     }
-    pub(crate) fn memory_runner(directory: &Path) -> Self {
-        Self::start_mode(directory, "memory-runner", 6)
+    pub(crate) fn memory_cycle(directory: &Path) -> Self {
+        Self::start_mode(directory, "memory-cycle", 8)
     }
     fn start_mode(directory: &Path, mode: &str, rounds: usize) -> Self {
         let mut child = Command::new("python")
