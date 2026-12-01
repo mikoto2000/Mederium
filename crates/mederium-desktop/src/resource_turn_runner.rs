@@ -18,8 +18,12 @@ pub enum ResourceTurnOutcome {
         failure: Option<ResourceGatewayFailure>,
     },
     Dormant,
+    NeedsMemory {
+        agent_ids: Vec<String>,
+    },
     EnergyRequestExceedsCapacity {
         agent_id: String,
+        before_dispatch: bool,
     },
 }
 enum Abort {
@@ -100,6 +104,7 @@ where
     let drafts = store.prepare_decision_drafts(&prep, signal.clone()).await?;
     let mut prepared = Vec::new();
     let mut decisions = Vec::new();
+    let mut pressure = Vec::new();
     for draft in drafts {
         let count = match gateway.count(&draft, flight, clock, cancel.clone()).await {
             Ok(count) => count,
@@ -109,6 +114,14 @@ where
             Err(ResourceGatewayFailure::Admission(error)) => return Err(error),
             Err(_) => return Err(Error::GateClosed),
         };
+        let total = count
+            .measured_input(draft.payload(), draft.token_contract())?
+            .checked_add(i64::from(draft.payload().max_output_tokens()))
+            .ok_or(Error::Overflow)?;
+        if total > draft.token_contract().context_limit() {
+            pressure.push(draft.agent_id().to_owned());
+            continue;
+        }
         let request = draft.turn_request(count)?;
         let agent = request
             .agent_id()
@@ -117,11 +130,19 @@ where
         prepared.push(request);
         decisions.push((agent, draft));
     }
+    if !pressure.is_empty() {
+        return Ok(ResourceTurnOutcome::NeedsMemory {
+            agent_ids: pressure,
+        });
+    }
     let mut turn = match store.begin_turn(prep, prepared, clock, utc(clock)?).await? {
         TurnStart::Active(turn) => turn,
         TurnStart::Dormant => return Ok(ResourceTurnOutcome::Dormant),
         TurnStart::EnergyRequestExceedsCapacity { agent_id } => {
-            return Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity { agent_id })
+            return Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity {
+                agent_id,
+                before_dispatch: true,
+            })
         }
     };
     let advance: Result<(), Abort> = async {
@@ -224,9 +245,10 @@ where
     };
     Ok(match advance {
         Err(Abort::Dormant) => ResourceTurnOutcome::Dormant,
-        Err(Abort::Capacity(agent_id)) => {
-            ResourceTurnOutcome::EnergyRequestExceedsCapacity { agent_id }
-        }
+        Err(Abort::Capacity(agent_id)) => ResourceTurnOutcome::EnergyRequestExceedsCapacity {
+            agent_id,
+            before_dispatch: false,
+        },
         _ => ResourceTurnOutcome::Completed { receipt, failure },
     })
 }

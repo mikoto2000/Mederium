@@ -227,6 +227,9 @@ impl NativeResourceDraft {
     pub fn token_contract(&self) -> &mederium_domain::resources::model::ModelTokenContract {
         self.source.model.contract()
     }
+    pub fn agent_id(&self) -> &str {
+        &self.source.agent.id
+    }
     pub fn world_id(&self) -> &str {
         &self.source.agent.world_id
     }

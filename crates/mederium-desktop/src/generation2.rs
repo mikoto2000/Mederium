@@ -138,12 +138,18 @@ impl Generation2Store {
     }
     /// Native actor-only snapshot of the owner's normal Memory sources. This
     /// prepares finite work; it reserves nothing and never performs HTTP.
+    pub(crate) async fn has_resource_memory_source(&self, agent: &str) -> Result<bool, Error> {
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id WHERE h.agent_id=? AND length(s.text)>0) OR EXISTS(SELECT 1 FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.outcome IS NOT NULL AND t.number>COALESCE((SELECT compacted_through FROM memory_heads WHERE agent_id=?),0))").bind(agent).bind(agent).bind(agent).fetch_one(&self.resources.pool).await.map_err(storage)
+    }
     pub async fn begin_resource_memory_job(
         &self,
         id: &str,
         agent: &str,
         token_pressure: bool,
     ) -> Result<Option<crate::memory::MemoryJob>, Error> {
+        if token_pressure && !self.has_resource_memory_source(agent).await? {
+            return Ok(None);
+        }
         let mut tx = self.resources.pool.begin().await.map_err(storage)?;
         let profile: String = sqlx::query_scalar(
             "SELECT model_profile_id FROM agents WHERE id=? AND model_profile_id IS NOT NULL",

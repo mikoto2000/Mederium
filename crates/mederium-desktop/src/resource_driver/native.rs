@@ -97,11 +97,79 @@ where
             | ResourceMemoryBatchOutcome::EnergyDelayed { .. } => {}
             ResourceMemoryBatchOutcome::Dormant => return Ok(ResourceTurnOutcome::Dormant),
             ResourceMemoryBatchOutcome::EnergyRequestExceedsCapacity { agent_id } => {
-                return Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity { agent_id })
+                return Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity {
+                    agent_id,
+                    before_dispatch: false,
+                })
             }
             ResourceMemoryBatchOutcome::Blocked(_) => return Err(Error::GateClosed),
         }
     }
+    let outcome = run_resource_turn(
+        store,
+        gateway,
+        admission.clone(),
+        flight,
+        clock,
+        random,
+        cancel.clone(),
+    )
+    .await?;
+    let pressure = match &outcome {
+        ResourceTurnOutcome::NeedsMemory { agent_ids } => agent_ids.clone(),
+        ResourceTurnOutcome::EnergyRequestExceedsCapacity {
+            agent_id,
+            before_dispatch: true,
+        } => vec![agent_id.clone()],
+        _ => return Ok(outcome),
+    };
+    // This is still before every decision reservation/send. Never redo a paid
+    // decision after an utterance failure, and never summarize empty background.
+    for agent in &pressure {
+        if !store.has_resource_memory_source(agent).await? {
+            return Ok(outcome);
+        }
+    }
+    for agent in &pressure {
+        let active:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=? AND status NOT IN ('Committed','Superseded'))").bind(agent).fetch_one(&store.resources().pool).await.map_err(storage)?;
+        if !active {
+            store
+                .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), agent, true)
+                .await?
+                .ok_or(Error::InvariantViolation)?;
+        }
+    }
+    let current = store
+        .prepare_turn(&uuid::Uuid::new_v4().to_string())
+        .await?;
+    let mut jobs = Vec::new();
+    for context in current.contexts() {
+        if let Some(job)=sqlx::query_scalar::<_,String>("SELECT id FROM memory_jobs WHERE agent_id=? AND status NOT IN ('Committed','Superseded')").bind(&context.agent_id).fetch_optional(&store.resources().pool).await.map_err(storage)? {jobs.push(job);}
+    }
+    match run_resource_memory_jobs(
+        store,
+        gateway,
+        &jobs,
+        admission.clone(),
+        flight,
+        clock,
+        cancel.clone(),
+    )
+    .await?
+    {
+        ResourceMemoryBatchOutcome::Committed
+        | ResourceMemoryBatchOutcome::EnergyDelayed { .. } => {}
+        ResourceMemoryBatchOutcome::Dormant => return Ok(ResourceTurnOutcome::Dormant),
+        ResourceMemoryBatchOutcome::EnergyRequestExceedsCapacity { agent_id } => {
+            return Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity {
+                agent_id,
+                before_dispatch: false,
+            })
+        }
+        ResourceMemoryBatchOutcome::Blocked(_) => return Err(Error::GateClosed),
+    }
+    // At most one finite pressure batch in this cycle. A second failure remains
+    // preparation-required; it cannot create an unbounded recovery/generation loop.
     run_resource_turn(store, gateway, admission, flight, clock, random, cancel).await
 }
 

@@ -1342,14 +1342,17 @@ pub(crate) mod tests {
         use std::sync::Arc;
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
         let certificates = Certificates::create_for_host("api.openai.com");
-        for (invalid, memory, unknown) in [
-            (false, false, false),
-            (true, false, false),
-            (false, true, false),
-            (false, true, true),
+        for (invalid, memory, unknown, pressure) in [
+            (false, false, false, false),
+            (true, false, false, false),
+            (false, true, false, false),
+            (false, true, true, false),
+            (false, false, false, true),
         ] {
             let mut server = if memory {
                 super::tls_fixture::FixedServer::memory(&certificates.directory, unknown)
+            } else if pressure {
+                super::tls_fixture::FixedServer::normal_oversized(&certificates.directory)
             } else {
                 super::tls_fixture::FixedServer::normal(&certificates.directory, invalid)
             };
@@ -1700,6 +1703,53 @@ pub(crate) mod tests {
                 gateway: &gateway,
             };
             let outcome = driver.tick(&backend).await.unwrap().unwrap();
+            if pressure {
+                assert!(
+                    matches!(outcome,crate::resource_turn_runner::ResourceTurnOutcome::NeedsMemory{agent_ids} if agent_ids==vec![agent.id.clone()])
+                );
+                assert_eq!(driver.status().await.lifecycle, "Paused");
+                assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 0);
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM simulation_turns")
+                        .fetch_one(&store.resources().pool)
+                        .await
+                        .unwrap(),
+                    0
+                );
+                let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+                assert_eq!((balance.consumed, balance.held), (40, 0));
+                assert_eq!(
+                    store
+                        .resources()
+                        .resource_resident(&agent.id)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .energy
+                        .unwrap()
+                        .raw(),
+                    100000
+                );
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+                        .fetch_one(&store.resources().pool)
+                        .await
+                        .unwrap(),
+                    1
+                );
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                        .fetch_one(&store.resources().pool)
+                        .await
+                        .unwrap(),
+                    2
+                );
+                server.finish();
+                drop(driver);
+                drop(gateway);
+                Arc::try_unwrap(store).ok().unwrap().close().await;
+                continue;
+            }
             let crate::resource_turn_runner::ResourceTurnOutcome::Completed { receipt, failure } =
                 outcome
             else {

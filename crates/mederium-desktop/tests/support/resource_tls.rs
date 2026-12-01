@@ -25,6 +25,9 @@ impl FixedServer {
             if invalid { 2 } else { 3 },
         )
     }
+    pub(crate) fn normal_oversized(directory: &Path) -> Self {
+        Self::start_mode(directory, "normal-oversized", 2)
+    }
     pub(crate) fn memory(directory: &Path, unknown: bool) -> Self {
         Self::start_mode(
             directory,
@@ -38,6 +41,9 @@ impl FixedServer {
     }
     pub(crate) fn probe(directory: &Path, mode: &str) -> Self {
         Self::start_mode(directory, mode, 1)
+    }
+    pub(crate) fn memory_pressure(directory: &Path) -> Self {
+        Self::start_mode(directory, "memory-pressure", 40)
     }
     pub(crate) fn memory_cycle(directory: &Path) -> Self {
         Self::start_mode(directory, "memory-cycle", 8)
@@ -61,16 +67,25 @@ impl FixedServer {
         Self {
             child,
             output,
-            expected: if mode == "probe-cap" { 1 } else { rounds * 2 },
+            expected: if mode == "probe-cap" {
+                1
+            } else if mode == "normal-oversized" {
+                3
+            } else {
+                rounds * 2
+            },
         }
     }
     pub(crate) fn finish(&mut self) {
+        self.finish_exact(self.expected);
+    }
+    pub(crate) fn finish_exact(&mut self, expected: usize) {
         let mut rest = String::new();
         self.output.read_to_string(&mut rest).unwrap();
         assert!(self.child.wait().unwrap().success());
         assert_eq!(
             rest.lines().filter(|line| *line == "REQUEST_OK").count(),
-            self.expected
+            expected
         );
     }
 }

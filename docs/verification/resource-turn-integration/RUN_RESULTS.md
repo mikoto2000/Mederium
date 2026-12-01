@@ -206,3 +206,12 @@ Driver6件が成功。新しい停止中Fake操作で世界Pausedのままbusy/c
 G2キー保存の実試験で旧executions表参照によるStorage Redを確認し、G2用の固定資源実行/metadata通信fenceを追加した。同じ秘密保管・失敗/再生/cleanup/CASエンジンを使い、G2は旧DB/tableの検出・fallback・コピーを行わない。現在のAlpha入口はC3起動切替後のC4撤去対象として区別する。Driverは停止中の同じlease内でキー変更/削除し、古いprobe review/許可を無効化する。無料のキー設定に時計の確認や世界予算を必須にしない。
 
 資格情報14件成功/OS検査1件ignored、Driver6件・Native全targets Clippy成功。新規G2+Fake vaultで保存→dispatch lease→sensitive header→削除、SQLite/返却JSONにdummy値なし、旧executions/budget_accounts表0を確認。別の条件付きC1 probe予約で処理中はOS書込0、Interrupted/Unknown終了後はキー修復可能だが独立保留53tokenは維持する。Unknown精算はAccountingReviewRequiredとして拒否し、0へ精算しない。実OSキー・実APIを使わず、Bearer HTTP全体の実OS確認と製品IPC切替は未検証/未完了。新依存なし。
+
+
+2026-12-02: 入力圧力API未定義Red→判断計数のinput+固定total outputが文脈上限を超えた場合は、生成予約前のNeedsMemoryとして扱う。Rが本人capacityを超える場合も、判断送信前と、有料判断後の発話準備失敗を区別し、後者で判断を自動再実行しない。安全なRを作れない状態を無料回復に置換しない。
+
+本人の未整理経験または既存要約がある場合だけ、既存の有限Memory planner/cohortへ一回接続してから判断を初回準備し直す。SOUL/WORLD/PLACEだけを縮めるための無用な要約は行わず、整理後も入らない場合は準備待ちのまま閉じる。同cycleの追加pressure batchは最大一回で、既存のstep/計数/文脈/元気/世界予約上限は維持する。人数/IDのprefixへ資金を配らず、全current active jobのwaveで検証する。
+
+固定TLSで、整理対象なし・判断input5000/context4096の場合はStamina既知40tokenだけを保持、判断生成/turn/回復/乱数は0、metadataは評価/判断の各一回だけでPausedとなることを確認。別の二人・長い本人経験ではthreshold100未満からpressureを検出し、metadata38/生成8（要約6/初回判断2）の46固定HTTPで両head1と正常沈黙turn2を確定した。pressure前の判断生成は0で、有料判断は各人一回だけ。全falseのためdraw0。計数はfixtureのUTF8 byte oracleで、実tokenizerの証明ではない。
+
+標準local-resource-tls全5件/96固定HTTP、Native worker2（TLS2件は通常ignored）、原子turn7/計数3・最新Native全targets Clippy・境界/資料/空白が成功。外部API・実キー・OS信頼変更・新依存なし。Unknown下のNative明示復旧、製品管理/IPC/G2起動/Inspector切替・最新全52 CI等は引き続き未完了。

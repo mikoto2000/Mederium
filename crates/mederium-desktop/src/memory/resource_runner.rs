@@ -670,16 +670,18 @@ mod tests {
             Ok(text)
         }
     }
-    async fn fixture(
-        source_repeats: usize,
-    ) -> (
+    type Fixture = (
         Arc<Generation2Store>,
         Arc<PermitSignal>,
         ResourceClockSession,
         Vec<String>,
         Vec<String>,
         String,
-    ) {
+    );
+    async fn fixture(source_repeats: usize) -> Fixture {
+        fixture_mode(source_repeats, true).await
+    }
+    async fn fixture_mode(source_repeats: usize, create_jobs: bool) -> Fixture {
         let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
         let store = Arc::new(store);
         let mut catalog = store.catalog().await.unwrap();
@@ -696,7 +698,7 @@ mod tests {
         .await;
         let mut world = catalog.world.unwrap();
         let world_id = world.id.clone();
-        world.memory_turns = 1;
+        world.memory_turns = if create_jobs { 1 } else { 100 };
         world.compression_percent = 100;
         store.save_world(world).await.unwrap();
         store
@@ -732,12 +734,14 @@ mod tests {
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
-            let job = store
-                .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, false)
-                .await
-                .unwrap()
-                .unwrap();
-            jobs.push(job.id);
+            if create_jobs {
+                let job = store
+                    .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, false)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                jobs.push(job.id);
+            }
         }
         sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
             .execute(&store.resources().pool)
@@ -1026,6 +1030,167 @@ mod tests {
         assert!(balance.consumed > 0);
         assert_eq!(balance.held, 0);
         server.finish();
+        drop(gateway);
+        match Arc::try_unwrap(store) {
+            Ok(store) => store.close().await,
+            Err(_) => panic!("worker datastore ownership leaked"),
+        }
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_pressure_compresses_only_owned_memory_before_any_paid_decision() {
+        use crate::{
+            resource_gateway::{
+                tests::{loopback::Loopback, LOCAL_TLS_LOCK},
+                tls_fixture::FixedServer,
+                ResourceGateway,
+            },
+            route_consents::RouteConsentService,
+            route_policy::{PlaintextConsent, RouteSnapshot},
+            transport::{tls_contract::Certificates, TransportLimits},
+        };
+        use std::time::Duration;
+        let _local_tls = LOCAL_TLS_LOCK.lock().await;
+        let certificates = Certificates::create_for_host("api.openai.com");
+        let (store, signal, mut clock, initial_jobs, agents, world_id) =
+            fixture_mode(80, false).await;
+        signal.close();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let connection = store.catalog().await.unwrap().connections.remove(0);
+        let route = RouteSnapshot::new(
+            &connection.url,
+            &["127.0.0.1:443".parse().unwrap()],
+            "fixture",
+            Some(1),
+        )
+        .unwrap();
+        let consent = RouteConsentService::new();
+        let review = consent
+            .review(
+                store.native_catalog(),
+                &connection.id,
+                connection.revision,
+                &route,
+                0,
+            )
+            .await
+            .unwrap();
+        consent
+            .approve_generation2(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        signal.activate();
+        assert!(initial_jobs.is_empty());
+        let baseline_claims: i64 =
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        let mut server = FixedServer::memory_pressure(&certificates.directory);
+        let now = || {
+            Ok(ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            })
+        };
+        let mut gateway = ResourceGateway::new(
+            &store,
+            &Loopback,
+            &Loopback,
+            &now,
+            TransportLimits {
+                connect: Duration::from_secs(2),
+                body_idle: Duration::from_secs(2),
+                total: Duration::from_secs(5),
+                max_body: 16384,
+            },
+        );
+        gateway.test_root = Some(certificates.root());
+        let flight = Arc::new(PermitSignal::new());
+        flight.activate();
+        let (_cancel, receive) = watch::channel(false);
+        struct NoDraw;
+        impl mederium_engine::RandomSource for NoDraw {
+            fn next_u64(&mut self) -> Result<u64, Error> {
+                panic!("all false: no participation or speaker draw")
+            }
+        }
+        let outcome = crate::resource_driver::run_cycle_with_gateway(
+            &store,
+            &gateway,
+            signal.permit(),
+            &flight.permit(),
+            &mut clock,
+            &mut NoDraw,
+            receive,
+        )
+        .await
+        .unwrap();
+        assert!(
+            matches!(outcome, crate::resource_turn_runner::ResourceTurnOutcome::Completed{receipt,failure:None} if receipt.outcome=="silent" && receipt.number==2)
+        );
+        for agent in agents {
+            let head = store.native_catalog().memory_head(&agent).await.unwrap();
+            assert_eq!((head.revision, head.compacted_through), (1, 1));
+            assert_eq!(head.summary, "私は庭で静かに過ごした。");
+        }
+        let metadata: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        let generated: i64 =
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap()
+                - baseline_claims;
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM resource_executions WHERE purpose='Decision'"
+            )
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+            2
+        );
+        let jobs: Vec<String> = sqlx::query_scalar("SELECT id FROM memory_jobs")
+            .fetch_all(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(jobs.len(), 2);
+        for job in jobs {
+            assert!(
+                store
+                    .native_catalog()
+                    .memory_job(&job)
+                    .await
+                    .unwrap()
+                    .context
+                    .options
+                    .token_pressure
+            );
+        }
+        assert!((6..=80).contains(&(metadata + generated)));
+        eprintln!("fixed localhost pressure fixture: metadata={metadata}, generation={generated}");
+        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
+        assert!(balance.consumed > 0);
+        assert_eq!(balance.held, 0);
+        server.finish_exact(usize::try_from(metadata + generated).unwrap());
         drop(gateway);
         match Arc::try_unwrap(store) {
             Ok(store) => store.close().await,
