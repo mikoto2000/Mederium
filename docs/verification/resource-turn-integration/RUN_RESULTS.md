@@ -45,3 +45,8 @@ build scriptの実依存sha2をCargo外のrustcで解決できない既存起動
 発話予約API未定義Red→純engineが選んだ一人だけに、世界・元気を同一transactionで予約するNative portを追加した。非当選者・二重発話・別turn・prompt不一致・判断時の設定/記憶/契約/route/credential snapshot不一致を拒否し、全必須判断の有効結果と最新独立精算を要求する。発話の成功後も同じ当選者の予約との対応を確定時に検証する。port単独はHTTP送信権限ではない。
 
 G2ターン7件成功。正常発話で25token実消費（判断7×2＋発話11）、発話者の本人REST回復はなし・他者MAINTENANCE回復だけ5000を確認した。一件の必須判断不正では全体Failed、発話/通常経験/行動変更/自律回復なし、既知コスト14と受理済みテーマを保持。実gateway/driverの切替・Memory waveとC4/C5は未完了。
+
+
+中間回帰（4b4f9e7からビルドしたworkspaceバイナリ）: Rust 622 passed / 0 failed / 15 ignored。既定sandboxではlocalhost HTTP接続9件がConnect/Unknownとなったため、外部LLMなしのローカル接続を許可して同じworkspace試験を再実行し成功した。後続の表示名差分と最終51項目の証拠には流用しない。
+
+モデル表示名のフィールド欠落Red→NativeRequestFactsへ必須の不変modelNameを追加し、IDとは別に保存する。名称変更で既存identityが変わらず、新identityとの差が残ること、空白/制御文字/過長の表示名拒否を確認。発話予約でも判断時の表示名との一致を要求する。更新したfixtureで資源43/G2ターン7/起動復旧2/持続力12件が成功。履歴UIとCSVはC4でこの凍結値を読む。新依存/実LLM呼出しなし。

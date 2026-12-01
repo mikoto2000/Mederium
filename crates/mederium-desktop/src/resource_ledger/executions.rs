@@ -19,6 +19,7 @@ pub struct NativeRequestFacts {
     pub connection_name: String,
     pub profile_id: String,
     pub model_id: String,
+    pub model_name: String,
     pub connection_revision: i64,
     pub profile_revision: i64,
     pub contract_revision: i64,
@@ -51,6 +52,7 @@ impl RequestIdentity {
         };
         if !bounded_text(&facts.connection_name, 100)
             || !bounded_text(&facts.model_id, 500)
+            || !bounded_text(&facts.model_name, 500)
             || !bounded_text(&facts.prompt_version, 100)
             || [
                 facts.connection_revision,

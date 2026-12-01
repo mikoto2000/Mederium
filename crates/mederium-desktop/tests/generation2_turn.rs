@@ -36,6 +36,7 @@ fn identity_prompt(prompt: &str, stamina: bool) -> RequestIdentity {
         connection_name: "offline fixture".into(),
         profile_id: "66666666-6666-4666-8666-666666666666".into(),
         model_id: "offline fixture".into(),
+        model_name: "offline fixture model".into(),
         connection_revision: 1,
         profile_revision: 1,
         contract_revision: 1,

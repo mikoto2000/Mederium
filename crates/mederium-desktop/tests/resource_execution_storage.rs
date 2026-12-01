@@ -1823,6 +1823,7 @@ fn facts() -> NativeRequestFacts {
         connection_name: "offline fixture".into(),
         profile_id: "66666666-6666-4666-8666-666666666666".into(),
         model_id: "offline-fixture".into(),
+        model_name: "offline fixture model".into(),
         connection_revision: 1,
         profile_revision: 1,
         contract_revision: 1,
@@ -2457,4 +2458,22 @@ async fn registered_request_snapshot_and_hold_history_cannot_be_rewritten_or_del
     pool.close().await;
     ledger.close().await;
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn request_snapshot_requires_a_bounded_frozen_model_display_name() {
+    let mut original = facts();
+    original.model_name = "評価用モデル".into();
+    let frozen = RequestIdentity::from_native_facts(original.clone()).unwrap();
+    original.model_name = "変更後のモデル".into();
+    assert!(frozen != RequestIdentity::from_native_facts(original.clone()).unwrap());
+    for invalid in [
+        "".to_owned(),
+        " hidden ".into(),
+        "name\ncontrol".into(),
+        "あ".repeat(501),
+    ] {
+        original.model_name = invalid;
+        assert!(RequestIdentity::from_native_facts(original.clone()).is_err());
+    }
 }

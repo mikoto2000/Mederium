@@ -446,6 +446,7 @@ impl Generation2Store {
             "connectionName",
             "profileId",
             "modelId",
+            "modelName",
             "connectionRevision",
             "profileRevision",
             "contractRevision",
