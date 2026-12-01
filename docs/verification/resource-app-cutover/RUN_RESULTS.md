@@ -152,3 +152,9 @@ AC77/78/80/83/90/94の部分証拠。管理画面へ接続/モデルの段階表
 経路確認の中間結果で共通dialogが閉じないようcloseOnSuccess=falseを追加し、既存dialogの既定動作は維持した。新規接続/モデルformは成功した後だけ新しいUUIDへ移り、同じ登録の意図を再送しない。
 
 module欠落のRedから、描画でservice呼出し0、送信先/料金/手入力/総出力/キーpassword表示、旧walletや能力の自動採用無し、受理済みpreviewと適用前のネットワーク操作抑止を追加2件で確認。全UI94 passed/0 failed、Prettier/フロントbuild/製品構造check/差分検査が成功。SSR・型/buildの証拠であり、実submit/キー保護/経路承認の全経路は未検証。Native registry/App/Power/Inspectorの原子的切替、必要な復旧UI、実画面/最新全標準CIは後続。新依存・実LLM/有料API/OSキー利用なし。
+
+## 断面18: 住人のモデル選択と評価確認に現在の送信先を表示
+
+AC83/90の部分証拠。住人editorで選んだモデルの接続名/API URLを表示し、個別の持続力評価の確認にも現在適用済みの送信先を出す。登録/モデル選択には適用済みcatalogを使い、未反映または適用失敗の編集previewを実送信先として案内しない。編集用previewとNative送信sourceの区別を維持した。
+
+送信先が表示されないRedから、登録済みモデルの確認した接続名/URLの表示を追加1件で確認。全UI95 passed/0 failed、Prettier/差分検査が成功。反映前のモデル能力を自動採用せず、Nativeの現行source確認と予約・一回claimを置き換えない。実submit/Native全経路/最新全標準CIと製品入口切替は引き続き後続。新依存・実LLM/有料API/キー利用なし。

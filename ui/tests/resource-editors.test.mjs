@@ -67,3 +67,24 @@ test("world token settings preserve exact decimal strings without legacy wallets
   assert.match(html, /API利用料金/);
   assert.doesNotMatch(html, /Requests|住人別予算|ナノドル|name="money"/);
 });
+test("resident model confirmation identifies the current recipient before external sending", () => {
+  const html = render(ResourceResidentEditor, {
+    value: {
+      id: "a",
+      worldId: "w",
+      name: "アリス",
+      markdown: "固定SOUL",
+      revision: 1,
+      modelProfileId: "p",
+    },
+    worldId: "w",
+    profiles: [{ id: "p", connectionId: "c", modelId: "fixed-2026-01-01" }],
+    connections: [
+      { id: "c", name: "確認した接続", url: "https://api.openai.com/v1" },
+    ],
+    busy: false,
+    save: () => {},
+  });
+  assert.match(html, /確認した接続/);
+  assert.match(html, /https:\/\/api.openai.com\/v1/);
+});

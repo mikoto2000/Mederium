@@ -11,6 +11,7 @@ import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import {
   ResourceResidentEditor,
+  ResourceRecipient,
   ResourceTokenSettings,
   ResourceWorldEditor,
 } from "./ResourceEditors.js";
@@ -223,7 +224,8 @@ export function ResourceManagement({
                         key={`${agent.id}:${agent.revision}`}
                         value={agent}
                         worldId={world.id}
-                        profiles={catalog.profiles}
+                        profiles={snapshot.catalog.profiles}
+                        connections={snapshot.catalog.connections}
                         busy={busy}
                         save={(value) =>
                           command(
@@ -239,6 +241,15 @@ export function ResourceManagement({
                         buttonLabel="準備を進める"
                         busy={busy}
                       >
+                        <ResourceRecipient
+                          profileId={
+                            snapshot.catalog.agents.find(
+                              (a) => a.id === agent.id,
+                            )?.modelProfileId ?? null
+                          }
+                          profiles={snapshot.catalog.profiles}
+                          connections={snapshot.catalog.connections}
+                        />
                         <p>
                           SOULを設定済みの接続先へ送信し、世界トークンとAPI利用料金を消費します。成功した評価は一度だけ確定し、元気の量を決めます。
                         </p>
@@ -267,7 +278,8 @@ export function ResourceManagement({
             <ActionDialog title="新しい住人を登録" busy={busy}>
               <ResourceResidentEditor
                 worldId={world.id}
-                profiles={catalog.profiles}
+                profiles={snapshot.catalog.profiles}
+                connections={snapshot.catalog.connections}
                 busy={busy}
                 save={(value, assess) =>
                   command(

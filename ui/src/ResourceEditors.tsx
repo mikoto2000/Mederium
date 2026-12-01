@@ -2,10 +2,31 @@ import { useRef, useState } from "react";
 import type {
   Agent,
   Profile,
+  Connection,
   World,
   WorldConfiguration,
 } from "./resourceApplication.js";
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
+export function ResourceRecipient({
+  profileId,
+  profiles,
+  connections,
+}: {
+  profileId: string | null;
+  profiles: Profile[];
+  connections: Connection[];
+}) {
+  const profile = profiles.find((p) => p.id === profileId);
+  const connection =
+    profile && connections.find((c) => c.id === profile.connectionId);
+  return profile && connection ? (
+    <p>
+      送信先: {connection.name} · {connection.url} / モデル: {profile.modelId}
+    </p>
+  ) : (
+    <p>送信先とモデルは、接続設定から確認できます。</p>
+  );
+}
 
 export function ResourceWorldEditor({
   value,
@@ -86,18 +107,23 @@ export function ResourceResidentEditor({
   value,
   worldId,
   profiles,
+  connections,
   busy,
   save,
 }: {
   value?: Agent;
   worldId: string;
   profiles: Profile[];
+  connections: Connection[];
   busy: boolean;
   save: (value: Agent, assessWhenReady: boolean) => Promise<boolean>;
 }) {
   const [id, setId] = useState(() => value?.id ?? crypto.randomUUID());
   const submitting = useRef(false);
   const registered = !!value && value.revision > 0;
+  const [selectedProfile, setSelectedProfile] = useState(
+    value?.modelProfileId ?? "",
+  );
   return (
     <form
       onSubmit={(event) => {
@@ -120,6 +146,7 @@ export function ResourceResidentEditor({
             if (ok && !registered) {
               element.reset();
               setId(crypto.randomUUID());
+              setSelectedProfile("");
             }
           })
           .finally(() => {
@@ -156,7 +183,8 @@ export function ResourceResidentEditor({
         会話に使うモデル
         <select
           name="profile"
-          defaultValue={value?.modelProfileId ?? ""}
+          value={selectedProfile}
+          onChange={(event) => setSelectedProfile(event.target.value)}
           disabled={busy}
         >
           <option value="">あとで設定する</option>
@@ -167,6 +195,11 @@ export function ResourceResidentEditor({
           ))}
         </select>
       </label>
+      <ResourceRecipient
+        profileId={selectedProfile || null}
+        profiles={profiles}
+        connections={connections}
+      />
       {!registered && (
         <>
           <label>
