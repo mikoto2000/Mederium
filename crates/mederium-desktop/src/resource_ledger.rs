@@ -18,7 +18,9 @@ mod clock;
 mod energy;
 pub use care::{CareAcceptance, CareReceipt};
 mod executions;
+mod metadata_count;
 mod outcomes;
+pub use metadata_count::{CountedResourceInput, MetadataCountClaim, ReservedMetadataCount};
 mod probe;
 mod residents;
 pub use energy::EnergySettlementReceipt;
@@ -45,7 +47,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 17] = [
+pub(crate) const SCHEMAS: [&str; 18] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -63,6 +65,7 @@ pub(crate) const SCHEMAS: [&str; 17] = [
     include_str!("../schema/resources_0015.sql"),
     include_str!("../schema/resources_0016.sql"),
     include_str!("../schema/resources_0017.sql"),
+    include_str!("../schema/resources_0018.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

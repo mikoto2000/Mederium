@@ -90,6 +90,9 @@ impl FrozenResourcePayload {
     pub fn generation_body(&self) -> &[u8] {
         self.payload.generation_body()
     }
+    pub fn max_output_tokens(&self) -> u32 {
+        self.payload.max_output_tokens()
+    }
     pub fn payload_sha256(&self) -> String {
         format!("{:x}", Sha256::digest(self.generation_body()))
     }

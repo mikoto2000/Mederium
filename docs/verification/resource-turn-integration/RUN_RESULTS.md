@@ -58,3 +58,8 @@ resource payload未定義Red→decision-v4/utterance-v3を新engineの明示allo
 トークン契約API未定義Red→料金とは独立した不変revision表を追加。固定モデルID・profile/connectionの現在revision・入力計数方式・reasoningを含む総出力上限の明示確認・出典・モデル表示名だけを使い、料金不明でもその理由で拒否しない。未確認の出力上界は保存できるが送信準備を拒否する。profile/connection改訂後は旧確認を流用せず、commandの同一再生はmetadata receiptだけ返す。停止境界でのみ契約を改訂し、口座やguardは更新しない。新しいNativeターン準備でもこの契約revision/名称を照合し、scene source CASに含める。
 
 契約2/G2保存3/起動復旧2/ターン7/payload2件、Native全targets Clippyが成功。ここで支持する実計数方式は既存のOpenAI Responses固定snapshot向けであり、未証明の互換方式を解放する実装ではない。HTTP計数claimとfresh route/credentialの実接続・Driver切替は後続。
+
+
+入力計数port未定義Red→非生成metadata HTTPのintent/一回claim/headers/completionを、生成execution・世界/元気会計と別表にした。生成IDごとに計数IDは一つで再送不可、完全payload hash/identity/総出力上限/Native session/120秒の単調期限/時計確認epochを固定する。有効な2xx headersと数値evidenceの後だけ計数を確定し、失敗はNULLで保持して0にしない。同一計数を別payload/別契約/期限切れ予約に転用できず、生成予約Rは保存された入力数と総出力上限に一致しなければ拒否する。
+
+追加の実際のRedとして、計数IDを次の生成IDへ再使用できることを確認し、両種別をまたぐID再使用も拒否した。計数/生成のUTC時刻は履歴用に記録するがprivate本文を保存しない。計数2/資源43/ターン7/世界27/契約2件・Native全targets Clippy成功。これらはNative内部の条件付き保存portであり、数値evidence単体でHTTP承認や生成permitにならない。実catalog/route/key/lifecycle/Memoryを再確認するfactory/gatewayの接続は引き続き未完了。実HTTP/LLM/有料APIなし、新依存なし。

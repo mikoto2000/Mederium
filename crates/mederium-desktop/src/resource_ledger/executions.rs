@@ -387,7 +387,8 @@ impl ResourceLedger {
         }
         for request in &requests {
             let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=?)")
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=? UNION ALL SELECT 1 FROM resource_metadata_counts WHERE id=?)")
+                    .bind(&request.id)
                     .bind(&request.id)
                     .fetch_one(&mut **tx)
                     .await

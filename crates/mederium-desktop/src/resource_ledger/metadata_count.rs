@@ -1,0 +1,367 @@
+//! Finite native count receipts. These do not authorize HTTP or generation;
+//! the gateway must first bind actual catalog, route, credentials and lifecycle.
+use super::*;
+use crate::{input_token_count::InputCountEvidence, resource_payload::FrozenResourcePayload};
+use mederium_domain::resources::{
+    model::{InputEstimator, InputUpperBound, ModelTokenContract},
+    usage::{BoundEvidence, ReservationBound},
+};
+use sha2::{Digest, Sha256};
+use sqlx::{Sqlite, Transaction};
+pub struct ReservedMetadataCount {
+    owner: uuid::Uuid,
+    id: String,
+    identity: RequestIdentity,
+}
+pub struct MetadataCountClaim {
+    owner: uuid::Uuid,
+    id: String,
+}
+impl MetadataCountClaim {
+    pub fn count_id(&self) -> &str {
+        &self.id
+    }
+}
+pub struct CountedResourceInput {
+    generation: String,
+    payload_hash: String,
+    output: i64,
+    contract_revision: i64,
+    input: i64,
+}
+impl CountedResourceInput {
+    pub fn generation_id(&self) -> &str {
+        &self.generation
+    }
+    pub fn reservation(
+        &self,
+        payload: &FrozenResourcePayload,
+        contract: &ModelTokenContract,
+    ) -> Result<ReservationBound, Error> {
+        if payload.payload_sha256() != self.payload_hash
+            || i64::from(payload.max_output_tokens()) != self.output
+            || contract.revision() != self.contract_revision
+        {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        struct Count<'a>(&'a CountedResourceInput);
+        impl InputEstimator for Count<'_> {
+            fn upper_bound(&self, _: i64, bytes: &[u8]) -> Result<Option<InputUpperBound>, Error> {
+                if format!("{:x}", Sha256::digest(bytes)) != self.0.payload_hash {
+                    return Err(Error::StaleBudgetSnapshot);
+                }
+                Ok(Some(InputUpperBound::new(
+                    self.0.input,
+                    BoundEvidence::VerifiedRemoteCount,
+                )?))
+            }
+        }
+        payload.reservation(contract, &Count(self))
+    }
+}
+async fn epoch_in(tx: &mut Transaction<'_, Sqlite>) -> Result<i64, Error> {
+    sqlx::query_scalar("SELECT COALESCE(max(clock_revision),0) FROM resource_clock_reviews WHERE approved_command_id IS NOT NULL").fetch_one(&mut **tx).await.map_err(storage)
+}
+async fn fresh_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    row: &sqlx::sqlite::SqliteRow,
+    session: &ResourceClockSession,
+) -> Result<(), Error> {
+    let now = i64::try_from(
+        session
+            .observed_reading()
+            .ok_or(Error::GateClosed)?
+            .monotonic_ms,
+    )
+    .map_err(|_| Error::Overflow)?;
+    if row.get::<String, _>("session_id") != session.review_session()
+        || row.get::<i64, _>("clock_epoch") != epoch_in(tx).await?
+        || now < row.get::<i64, _>("created_mono")
+        || now >= row.get::<i64, _>("expires_mono")
+    {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    Ok(())
+}
+pub(super) async fn validate_generation_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    request: &PreparedResourceRequest,
+    session: &ResourceClockSession,
+) -> Result<(), Error> {
+    let row=sqlx::query("SELECT m.*,h.status AS http_status,c.status AS completion,c.input_tokens FROM resource_metadata_counts m JOIN resource_metadata_claims d ON d.count_id=m.id JOIN resource_metadata_headers h ON h.count_id=m.id JOIN resource_metadata_completions c ON c.count_id=m.id WHERE m.generation_id=?").bind(request.execution_id()).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+    fresh_in(tx, &row, session).await?;
+    let expected_prompt = match request.purpose() {
+        TokenPurpose::Decision => "decision-v4",
+        TokenPurpose::Utterance => "utterance-v3",
+        TokenPurpose::Summary => "summary-v1",
+        TokenPurpose::Stamina => "stamina-v1",
+        TokenPurpose::ConnectionTest => "connection-test-v2",
+    };
+    if row.get::<String, _>("identity") != request.identity().encode()?
+        || row.get::<String, _>("generation_sha256") != request.identity().facts().payload_sha256
+        || row.get::<String, _>("completion") != "Complete"
+        || !(200..300).contains(&row.get::<i64, _>("http_status"))
+        || row.get::<i64, _>("input_tokens") != request.bound().input_upper()
+        || row.get::<i64, _>("max_total_output") != request.bound().max_total_output()
+        || request.identity().facts().prompt_version != expected_prompt
+        || request.bound().evidence() != BoundEvidence::VerifiedRemoteCount
+    {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    Ok(())
+}
+impl ResourceLedger {
+    /// Read-only receipt verification, not a dispatch permit. The native
+    /// gateway must also revalidate current catalog/route/key/lifecycle sources.
+    pub async fn validate_counted_request(
+        &self,
+        request: &PreparedResourceRequest,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<(), Error> {
+        session.check_owner(self)?;
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc).await?;
+        validate_generation_in(&mut tx, request, session).await?;
+        tx.commit().await.map_err(storage)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub async fn prepare_metadata_count(
+        &self,
+        count: &str,
+        generation: &str,
+        payload: &FrozenResourcePayload,
+        identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<ReservedMetadataCount, Error> {
+        uuid(count)?;
+        uuid(generation)?;
+        session.check_owner(self)?;
+        if count == generation
+            || identity.facts().payload_sha256 != payload.payload_sha256()
+            || identity.facts().prompt_version != payload.version()
+        {
+            return Err(Error::InvalidInput);
+        }
+        let now = i64::try_from(
+            session
+                .observed_reading()
+                .ok_or(Error::GateClosed)?
+                .monotonic_ms,
+        )
+        .map_err(|_| Error::Overflow)?;
+        let expires = now.checked_add(120_000).ok_or(Error::Overflow)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc).await?;
+        super::overrun_review::check_contract_floor_in(&mut tx, identity).await?;
+        let epoch = epoch_in(&mut tx).await?;
+        let used: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id IN (?,?) UNION ALL SELECT 1 FROM resource_metadata_counts WHERE id IN (?,?) OR generation_id IN (?,?))",
+        )
+        .bind(count)
+        .bind(generation)
+        .bind(count)
+        .bind(generation)
+        .bind(count)
+        .bind(generation)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if used {
+            return Err(Error::AlreadySent);
+        }
+        sqlx::query("INSERT INTO resource_metadata_counts VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(count)
+            .bind(generation)
+            .bind(identity.encode()?)
+            .bind(format!("{:x}", Sha256::digest(payload.count_body())))
+            .bind(payload.payload_sha256())
+            .bind(i64::from(payload.max_output_tokens()))
+            .bind(session.review_session())
+            .bind(epoch)
+            .bind(utc)
+            .bind(now)
+            .bind(expires)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(ReservedMetadataCount {
+            owner: self.instance_id,
+            id: count.into(),
+            identity: identity.clone(),
+        })
+    }
+    pub async fn claim_metadata_count(
+        &self,
+        reserved: &ReservedMetadataCount,
+        current: &RequestIdentity,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<MetadataCountClaim, Error> {
+        if reserved.owner != self.instance_id || &reserved.identity != current {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        session.check_owner(self)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc).await?;
+        super::overrun_review::check_contract_floor_in(&mut tx, current).await?;
+        let row = sqlx::query("SELECT * FROM resource_metadata_counts WHERE id=?")
+            .bind(&reserved.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
+        fresh_in(&mut tx, &row, session).await?;
+        if row.get::<String, _>("identity") != current.encode()? {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let prior: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_metadata_claims WHERE count_id=?)",
+        )
+        .bind(&reserved.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if prior {
+            return Err(Error::AlreadySent);
+        }
+        sqlx::query("INSERT INTO resource_metadata_claims VALUES(?,?)")
+            .bind(&reserved.id)
+            .bind(utc)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(MetadataCountClaim {
+            owner: self.instance_id,
+            id: reserved.id.clone(),
+        })
+    }
+    pub async fn record_metadata_headers(
+        &self,
+        claim: &MetadataCountClaim,
+        status: u16,
+    ) -> Result<(), Error> {
+        if claim.owner != self.instance_id {
+            return Err(Error::GateClosed);
+        }
+        if !(100..=599).contains(&status) {
+            return Err(Error::InvalidInput);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let prior: Option<i64> =
+            sqlx::query_scalar("SELECT status FROM resource_metadata_headers WHERE count_id=?")
+                .bind(&claim.id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if let Some(prior) = prior {
+            return if prior == i64::from(status) {
+                Ok(())
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        sqlx::query("INSERT INTO resource_metadata_headers VALUES(?,?)")
+            .bind(&claim.id)
+            .bind(i64::from(status))
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)
+    }
+    pub async fn complete_metadata_count(
+        &self,
+        claim: &MetadataCountClaim,
+        evidence: &InputCountEvidence,
+    ) -> Result<CountedResourceInput, Error> {
+        if claim.owner != self.instance_id {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let header: Option<i64> =
+            sqlx::query_scalar("SELECT status FROM resource_metadata_headers WHERE count_id=?")
+                .bind(&claim.id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if !header.is_some_and(|s| (200..300).contains(&s)) {
+            return Err(Error::GateClosed);
+        }
+        let prior: Option<(String, Option<i64>)> = sqlx::query_as(
+            "SELECT status,input_tokens FROM resource_metadata_completions WHERE count_id=?",
+        )
+        .bind(&claim.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if let Some((status, input)) = prior {
+            if status != "Complete" || input != Some(evidence.input_tokens()) {
+                return Err(Error::Conflict);
+            }
+        } else {
+            sqlx::query("INSERT INTO resource_metadata_completions VALUES(?,'Complete',?)")
+                .bind(&claim.id)
+                .bind(evidence.input_tokens())
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
+        let r=sqlx::query("SELECT generation_id,generation_sha256,max_total_output,json_extract(identity,'$.contractRevision') AS contract_revision FROM resource_metadata_counts WHERE id=?").bind(&claim.id).fetch_one(&mut *tx).await.map_err(storage)?;
+        let counted = CountedResourceInput {
+            generation: r.get("generation_id"),
+            payload_hash: r.get("generation_sha256"),
+            output: r.get("max_total_output"),
+            contract_revision: r.get("contract_revision"),
+            input: evidence.input_tokens(),
+        };
+        tx.commit().await.map_err(storage)?;
+        Ok(counted)
+    }
+    pub async fn fail_metadata_count(&self, claim: &MetadataCountClaim) -> Result<(), Error> {
+        if claim.owner != self.instance_id {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let prior: Option<String> =
+            sqlx::query_scalar("SELECT status FROM resource_metadata_completions WHERE count_id=?")
+                .bind(&claim.id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if let Some(prior) = prior {
+            return if prior == "Failed" {
+                Ok(())
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        sqlx::query("INSERT INTO resource_metadata_completions VALUES(?,'Failed',NULL)")
+            .bind(&claim.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)
+    }
+}
