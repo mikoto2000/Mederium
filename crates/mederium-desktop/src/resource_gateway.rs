@@ -357,16 +357,22 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         {
             Ok(response) => response,
             Err(error) => {
-                if let Some(issue) = ResourceConnectionIssue::for_transport(error.kind) {
-                    self.store
-                        .resources()
-                        .quarantine_metadata(&reserved, issue)
-                        .await?;
-                }
-                self.store
+                let recorded = self
+                    .store
                     .resources()
                     .record_metadata_transport_failure(&claim, &error)
-                    .await?;
+                    .await;
+                let quarantine =
+                    if let Some(issue) = ResourceConnectionIssue::for_transport(error.kind) {
+                        self.store
+                            .resources()
+                            .quarantine_metadata(&reserved, issue)
+                            .await
+                    } else {
+                        Ok(())
+                    };
+                recorded?;
+                quarantine?;
                 return Err(ResourceGatewayFailure::Transport(error.kind));
             }
         };
@@ -378,11 +384,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 } else {
                     ResourceConnectionIssue::ProviderRejected
                 };
-                self.store
+                let recorded = self.store.resources().fail_metadata_count(&claim).await;
+                let quarantine = self
+                    .store
                     .resources()
                     .quarantine_metadata(&reserved, issue)
-                    .await?;
-                self.store.resources().fail_metadata_count(&claim).await?;
+                    .await;
+                recorded?;
+                quarantine?;
                 return Err(ResourceGatewayFailure::Result(failure));
             }
         };
@@ -491,12 +500,6 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         {
             Ok(response) => response,
             Err(error) => {
-                if let Some(issue) = ResourceConnectionIssue::for_transport(error.kind) {
-                    self.store
-                        .resources()
-                        .quarantine_generation(reserved, issue)
-                        .await?;
-                }
                 let facts = self
                     .store
                     .resources()
@@ -505,8 +508,18 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 let fixed = self
                     .finish_resource_attempt(draft, reserved.execution_id())
                     .await;
+                let quarantine =
+                    if let Some(issue) = ResourceConnectionIssue::for_transport(error.kind) {
+                        self.store
+                            .resources()
+                            .quarantine_generation(reserved, issue)
+                            .await
+                    } else {
+                        Ok(())
+                    };
                 facts?;
                 fixed?;
+                quarantine?;
                 return Err(ResourceGatewayFailure::Transport(error.kind));
             }
         };
@@ -605,12 +618,6 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         } else {
             None
         };
-        if let Some(issue) = issue {
-            self.store
-                .resources()
-                .quarantine_generation(reserved, issue)
-                .await?;
-        }
         self.store
             .resources()
             .record_outcome(
@@ -643,6 +650,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .resources()
             .settle_energy(reserved.execution_id())
             .await;
+        let quarantine = if let Some(issue) = issue {
+            self.store
+                .resources()
+                .quarantine_generation(reserved, issue)
+                .await
+        } else {
+            Ok(())
+        };
+        quarantine?;
         candidate?;
         if !known {
             return Err(Error::AccountingReviewRequired.into());
@@ -687,12 +703,6 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         } else {
             None
         };
-        if let Some(issue) = issue {
-            self.store
-                .resources()
-                .quarantine_generation(reserved, issue)
-                .await?;
-        }
         self.store
             .resources()
             .record_stamina_observation(
@@ -717,6 +727,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .resources()
             .finish_stamina(reserved.execution_id())
             .await;
+        let quarantine = if let Some(issue) = issue {
+            self.store
+                .resources()
+                .quarantine_generation(reserved, issue)
+                .await
+        } else {
+            Ok(())
+        };
+        quarantine?;
         let settled = settled?;
         let view = fixed?;
         if settled.is_some_and(|receipt| receipt.overrun) {
@@ -1161,191 +1180,231 @@ pub(crate) mod tests {
         use std::sync::Arc;
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
         let certificates = Certificates::create_for_host("api.openai.com");
-        let mut server = super::tls_fixture::FixedServer::start(&certificates.directory);
-        for case in 0..3 {
-            let unknown = case == 1;
-            let overrun = case == 2;
-            let (store, signal) = crate::resource_binding::tests::fixture().await;
-            let mut catalog = store.catalog().await.unwrap();
-            let mut profile = catalog.profiles.remove(0);
-            profile.max_output = 16;
-            store.save_profile(profile.clone()).await.unwrap();
-            store
-                .save_token_model(
-                    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad",
-                    TokenModelSetting {
-                        profile_id: profile.id.clone(),
-                        profile_revision: 2,
-                        connection_revision: 1,
-                        revision: 1,
-                        model_name: "Frozen model".into(),
-                        adapter: "OpenAIResponses".into(),
-                        input_method: "OpenAIExactInputTokens".into(),
-                        total_output_confirmed: true,
-                        evidence_source: "fixed localhost TLS fixture".into(),
-                    },
-                )
-                .await
-                .unwrap();
-            let world = catalog.world.unwrap();
-            let agent = catalog.agents.remove(0);
-            let connection = catalog.connections.remove(0);
-            store
-                .resources()
-                .configure(
-                    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                    &world.id,
-                    0,
-                    WorldConfiguration {
-                        policy: Policy::capped(1000, Cycle::Manual).unwrap(),
-                        cycle: Cycle::Manual,
-                        timezone: "UTC".into(),
-                        alert_enabled: true,
-                        alert_threshold: 20,
-                    },
-                    1000,
-                )
-                .await
-                .unwrap();
-            sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
-                .execute(&store.resources().pool)
-                .await
-                .unwrap();
-            let route = RouteSnapshot::new(
-                &connection.url,
-                &["127.0.0.1:443".parse().unwrap()],
-                "fixture",
-                Some(1),
-            )
-            .unwrap();
-            let service = RouteConsentService::new();
-            let review = service
-                .review(store.native_catalog(), &connection.id, 1, &route, 0)
-                .await
-                .unwrap();
-            service
-                .approve_generation2(
-                    &store,
-                    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac",
-                    &review.review_id,
-                    PlaintextConsent::Denied,
-                    &route,
-                    1,
-                )
-                .await
-                .unwrap();
-            let draft = store
-                .prepare_stamina_draft(&agent.id, signal.permit())
-                .await
-                .unwrap();
-            let id = draft.generation_id().to_owned();
-            let now = || {
-                Ok(ClockReading {
-                    utc_ms: 1000,
-                    monotonic_ms: 0,
-                })
-            };
-            let mut gateway =
-                super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
-            gateway.test_root = Some(certificates.root());
-            let flight = Arc::new(PermitSignal::new());
-            flight.activate();
-            let mut clock = store.resources().clock_session().await.unwrap();
-            let (_cancel, receive) = tokio::sync::watch::channel(false);
-            let counted = gateway
-                .count(&draft, &flight.permit(), &mut clock, receive.clone())
-                .await
-                .unwrap();
-            let reserved = store
-                .resources()
-                .begin_stamina(draft.stamina_preparation(counted, 1).unwrap(), &clock, 1000)
-                .await
-                .unwrap();
-            assert_eq!(
+        for fail_quarantine in [false, true] {
+            let mut server = super::tls_fixture::FixedServer::start(&certificates.directory);
+            for case in 0..3 {
+                let unknown = case == 1;
+                let overrun = case == 2;
+                let (store, signal) = crate::resource_binding::tests::fixture().await;
+                let mut catalog = store.catalog().await.unwrap();
+                let mut profile = catalog.profiles.remove(0);
+                profile.max_output = 16;
+                store.save_profile(profile.clone()).await.unwrap();
+                store
+                    .save_token_model(
+                        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad",
+                        TokenModelSetting {
+                            profile_id: profile.id.clone(),
+                            profile_revision: 2,
+                            connection_revision: 1,
+                            revision: 1,
+                            model_name: "Frozen model".into(),
+                            adapter: "OpenAIResponses".into(),
+                            input_method: "OpenAIExactInputTokens".into(),
+                            total_output_confirmed: true,
+                            evidence_source: "fixed localhost TLS fixture".into(),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                let world = catalog.world.unwrap();
+                let agent = catalog.agents.remove(0);
+                let connection = catalog.connections.remove(0);
                 store
                     .resources()
-                    .world(&world.id)
+                    .configure(
+                        "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                        &world.id,
+                        0,
+                        WorldConfiguration {
+                            policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                            cycle: Cycle::Manual,
+                            timezone: "UTC".into(),
+                            alert_enabled: true,
+                            alert_threshold: 20,
+                        },
+                        1000,
+                    )
                     .await
-                    .unwrap()
-                    .unwrap()
-                    .held,
-                53
-            );
-            let result = gateway
-                .execute_stamina(draft, &reserved, &flight.permit(), &mut clock, receive)
-                .await;
-            if unknown || overrun {
+                    .unwrap();
+                sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+                    .execute(&store.resources().pool)
+                    .await
+                    .unwrap();
+                let route = RouteSnapshot::new(
+                    &connection.url,
+                    &["127.0.0.1:443".parse().unwrap()],
+                    "fixture",
+                    Some(1),
+                )
+                .unwrap();
+                let service = RouteConsentService::new();
+                let review = service
+                    .review(store.native_catalog(), &connection.id, 1, &route, 0)
+                    .await
+                    .unwrap();
+                service
+                    .approve_generation2(
+                        &store,
+                        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac",
+                        &review.review_id,
+                        PlaintextConsent::Denied,
+                        &route,
+                        1,
+                    )
+                    .await
+                    .unwrap();
+                let draft = store
+                    .prepare_stamina_draft(&agent.id, signal.permit())
+                    .await
+                    .unwrap();
+                let id = draft.generation_id().to_owned();
+                let now = || {
+                    Ok(ClockReading {
+                        utc_ms: 1000,
+                        monotonic_ms: 0,
+                    })
+                };
+                let mut gateway =
+                    super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
+                gateway.test_root = Some(certificates.root());
+                let flight = Arc::new(PermitSignal::new());
+                flight.activate();
+                let mut clock = store.resources().clock_session().await.unwrap();
+                let (_cancel, receive) = tokio::sync::watch::channel(false);
+                let counted = gateway
+                    .count(&draft, &flight.permit(), &mut clock, receive.clone())
+                    .await
+                    .unwrap();
+                let reserved = store
+                    .resources()
+                    .begin_stamina(draft.stamina_preparation(counted, 1).unwrap(), &clock, 1000)
+                    .await
+                    .unwrap();
                 assert_eq!(
-                    result,
-                    Err(super::ResourceGatewayFailure::Admission(
-                        mederium_domain::Error::AccountingReviewRequired
-                    ))
+                    store
+                        .resources()
+                        .world(&world.id)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .held,
+                    53
                 );
-            } else {
-                result.unwrap();
-            }
-            let balance = store.resources().world(&world.id).await.unwrap().unwrap();
-            assert_eq!(
-                (balance.consumed, balance.held),
-                if unknown {
-                    (0, 53)
-                } else if overrun {
-                    (1200, 0)
-                } else {
-                    (40, 0)
+                if fail_quarantine && unknown {
+                    sqlx::raw_sql("CREATE TRIGGER reject_quarantine BEFORE INSERT ON resource_connection_issues BEGIN SELECT RAISE(ABORT,'InjectedQuarantineFailure'); END;") .execute(&store.resources().pool).await.unwrap();
                 }
-            );
-            let resident = store
-                .resources()
-                .resource_resident(&agent.id)
-                .await
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                resident.state,
-                crate::resource_ledger::ResidentAssessmentState::Assessed
-            );
-            assert_eq!(resident.energy.unwrap().raw(), 100000);
-            assert_eq!(
-                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
-                    .fetch_one(&store.resources().pool)
-                    .await
-                    .unwrap(),
-                1
-            );
-            assert_eq!(
-                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
-                    .fetch_one(&store.resources().pool)
-                    .await
-                    .unwrap(),
-                1
-            );
-            let totals: Vec<Option<i64>> = sqlx::query_scalar(
-                "SELECT total FROM resource_usage_versions WHERE execution_id=?",
-            )
-            .bind(&id)
-            .fetch_all(&store.resources().pool)
-            .await
-            .unwrap();
-            assert_eq!(
-                totals,
-                vec![if unknown {
-                    None
-                } else if overrun {
-                    Some(1200)
+                let result = gateway
+                    .execute_stamina(draft, &reserved, &flight.permit(), &mut clock, receive)
+                    .await;
+                if fail_quarantine && unknown {
+                    assert_eq!(
+                        result,
+                        Err(super::ResourceGatewayFailure::Admission(
+                            mederium_domain::Error::Storage
+                        ))
+                    );
+                    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM resource_usage_versions WHERE execution_id=?").bind(&id).fetch_one(&store.resources().pool).await.unwrap(),1,"received Unknown fact must survive an independent quarantine write failure");
+                } else if unknown || overrun {
+                    assert_eq!(
+                        result,
+                        Err(super::ResourceGatewayFailure::Admission(
+                            mederium_domain::Error::AccountingReviewRequired
+                        ))
+                    );
                 } else {
-                    Some(40)
-                }]
-            );
-            let hold = store
-                .resources()
-                .resource_connection_hold(&connection.id)
+                    result.unwrap();
+                }
+                let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+                assert_eq!(
+                    (balance.consumed, balance.held),
+                    if unknown {
+                        (0, 53)
+                    } else if overrun {
+                        (1200, 0)
+                    } else {
+                        (40, 0)
+                    }
+                );
+                let resident = store
+                    .resources()
+                    .resource_resident(&agent.id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    resident.state,
+                    crate::resource_ledger::ResidentAssessmentState::Assessed
+                );
+                assert_eq!(resident.energy.unwrap().raw(), 100000);
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                        .fetch_one(&store.resources().pool)
+                        .await
+                        .unwrap(),
+                    1
+                );
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+                        .fetch_one(&store.resources().pool)
+                        .await
+                        .unwrap(),
+                    1
+                );
+                let totals: Vec<Option<i64>> = sqlx::query_scalar(
+                    "SELECT total FROM resource_usage_versions WHERE execution_id=?",
+                )
+                .bind(&id)
+                .fetch_all(&store.resources().pool)
                 .await
                 .unwrap();
-            assert_eq!(hold.is_some_and(|hold| hold.active), unknown || overrun);
-            store.close().await;
+                assert_eq!(
+                    totals,
+                    vec![if unknown {
+                        None
+                    } else if overrun {
+                        Some(1200)
+                    } else {
+                        Some(40)
+                    }]
+                );
+                if fail_quarantine && unknown {
+                    let mut tx = store.resources().pool.begin().await.unwrap();
+                    assert!(
+                        crate::resource_ledger::ResourceLedger::connection_ready_in(
+                            &mut tx,
+                            &connection.id
+                        )
+                        .await
+                        .is_err(),
+                        "unmaterialized terminal issue must still close the connection"
+                    );
+                    tx.commit().await.unwrap();
+                    sqlx::raw_sql("DROP TRIGGER reject_quarantine")
+                        .execute(&store.resources().pool)
+                        .await
+                        .unwrap();
+                    store
+                        .prepare_resource_probe(
+                            &profile.id,
+                            1000,
+                            signal.permit(),
+                            &clock,
+                            now().unwrap(),
+                        )
+                        .await
+                        .unwrap();
+                }
+                let hold = store
+                    .resources()
+                    .resource_connection_hold(&connection.id)
+                    .await
+                    .unwrap();
+                assert_eq!(hold.is_some_and(|hold| hold.active), unknown || overrun);
+                store.close().await;
+            }
+            server.finish();
         }
-        server.finish();
     }
     #[cfg(windows)]
     #[tokio::test]

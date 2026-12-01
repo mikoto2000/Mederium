@@ -80,6 +80,15 @@ async fn quarantine_in(
     sqlx::query("INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason) VALUES(?,?,?,?)").bind(source).bind(kind).bind(connection).bind(issue.value()).execute(&mut **tx).await.map_err(storage)?;
     Ok(())
 }
+// A failed quarantine write must not turn already durable terminal evidence
+// into a ready connection. Active HTTP without terminal facts is excluded.
+async fn unmaterialized_terminal_issue_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    connection: &str,
+) -> Result<bool, Error> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_communication_facts f ON f.execution_id=e.id LEFT JOIN resource_header_facts h ON h.execution_id=e.id LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE json_extract(e.identity,'$.connectionId')=? AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=e.id) AND (h.http_status NOT BETWEEN 200 AND 299 OR u.total IS NULL OR EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)))) OR EXISTS(SELECT 1 FROM resource_metadata_counts m JOIN resource_metadata_completions f ON f.count_id=m.id WHERE json_extract(m.identity,'$.connectionId')=? AND f.status='Failed' AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=m.id))")
+    .bind(connection).bind(connection).fetch_one(&mut **tx).await.map_err(storage)
+}
 impl ResourceLedger {
     /// Called only after old work is stopped/joined. Missing terminal facts are
     /// quarantined conservatively, without releasing any quantity/account hold.
@@ -89,9 +98,11 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let generated=sqlx::query("SELECT e.id,json_extract(e.identity,'$.connectionId') AS connection_id,h.http_status,u.total FROM resource_executions e JOIN connections c ON c.id=json_extract(e.identity,'$.connectionId') LEFT JOIN resource_header_facts h ON h.execution_id=e.id LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=e.id) AND (h.http_status NOT BETWEEN 200 AND 299 OR u.total IS NULL)").fetch_all(&mut *tx).await.map_err(storage)?;
+        let generated=sqlx::query("SELECT e.id,json_extract(e.identity,'$.connectionId') AS connection_id,h.http_status,u.total,EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)) AS overrun FROM resource_executions e JOIN connections c ON c.id=json_extract(e.identity,'$.connectionId') LEFT JOIN resource_header_facts h ON h.execution_id=e.id LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=e.id) AND (h.http_status NOT BETWEEN 200 AND 299 OR u.total IS NULL OR EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)))").fetch_all(&mut *tx).await.map_err(storage)?;
         for row in generated {
-            let issue = if row
+            let issue = if row.get::<bool, _>("overrun") {
+                ResourceConnectionIssue::SecurityRejected
+            } else if row
                 .get::<Option<i64>, _>("http_status")
                 .is_some_and(|s| !(200..300).contains(&s))
             {
@@ -142,7 +153,7 @@ impl ResourceLedger {
         connection: &str,
     ) -> Result<i64, Error> {
         let (revision, last, through, _) = state_in(tx, connection).await?;
-        if last > through {
+        if last > through || unmaterialized_terminal_issue_in(tx, connection).await? {
             Err(Error::GateClosed)
         } else {
             Ok(revision)

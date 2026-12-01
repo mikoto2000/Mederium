@@ -4,7 +4,7 @@ base mainf04e72e、専用codex/resource-turn-integration。[Draft PR41](https://
 
 ## 現在の境界（2026-12-02）
 
-[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)をC3a内部基盤とC3b製品入口切替へ細分化した。C3a候補は43断面のRed→Greenを含み、純domain/engine・G2 catalog/Memory/resource同一pool・Native固定payload/count/gateway・全員判断/cohort/原子commit・単一Driver・care/管理境界・別probe・新ID Stamina再試行を結合している。正常/失敗/Unknown/超過/取消と入力圧力をFake/固定localhostで検証した。
+[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)をC3a内部基盤とC3b製品入口切替へ細分化した。C3a候補は45断面のRed→Greenを含み、純domain/engine・G2 catalog/Memory/resource同一pool・Native固定payload/count/gateway・全員判断/cohort/原子commit・単一Driver・care/管理境界・別probe・新ID Stamina再試行を結合している。正常/失敗/Unknown/超過/取消と入力圧力をFake/固定localhostで検証した。
 
 製品App/Power/Inspectorは旧入口のまま。Native Memory明示有限復旧・登録時評価/IPC/G2起動/必要最小公開UIはC3b、旧実装撤去と通常UI完成はC4、診断/500正常turn/性能/Alpha有限計画はC5へ残す。C3aの局所Greenや後述の中間workspace成功を、最新全52 CI/自己レビュー/merge/main回帰の証拠へ流用しない。C3全体・IMP-031/043の完了とは扱わない。
 
@@ -255,3 +255,8 @@ Driver7件が成功。pause/stopそれぞれのblocked Fake処理中にテーマ
 自己レビュー: 再起動前にAcceptedの管理変更がDriver生成直後にも未適用となるRedを確認。Driver生成の最初にG2境界適用を完了し、その後にinterval/clock/schedulerを作る順へ修正した。再起動後はApplied、Paused/意図false、metadata0を確認。これは保存済み無料変更だけを適用し、startup評価や通常推論を起動しない。
 
 実装/安全レビューの対象はR29〜31/AC78〜89・94、IMP-031/043。旧DB/キーを開く経路、新IPC/新normal UIへの露出、任意コード/実API/新依存をこのC3aに追加していない。独立レビューではなく自己レビュー。C3bの製品G1〜G6切替/公開DTO、C4/C5の残作業は現在位置に列挙したまま。
+
+
+自己レビューの故障注入で、接続隔離INSERT失敗時に受信済みUnknown使用量factが0件となるRedを確認した。通常/持続力/計数の受信事実を先に保存し、対象口座の精算と評価確定を隔離保存とは独立に試みる順へ修正。次に、隔離の追記が未保存でもterminal factから接続を閉じる追加Redを確認し、readinessに保守的な検査を追加した。実行中でterminal事実のないHTTPを勝手にUnknownとする判定には使わない。
+
+明示probeの準備は停止中排他操作で未記録issueを追記してからguard revisionを捕捉する。起動復旧も超過の既存証拠をSecurityRejectedとして保全し、probeが観測していないissueを消す処理は追加しない。元Unknown/保留は解放しない。固定Stamina TLSの通常3条件にUnknown時の隔離故障検査を含む3条件を追加し、12固定HTTPが成功した。故障Unknownでもusage fact1・Assessed一回・世界C0/H53を保持し、接続readyを拒否、故障解除後のprobe準備ではissueを追記する。probe source1/Native全targets Clippyも成功。全6固定TLSの最新回帰は標準52 CIで改めて実行する。

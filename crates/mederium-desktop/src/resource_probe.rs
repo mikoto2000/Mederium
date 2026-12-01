@@ -237,6 +237,9 @@ impl Generation2Store {
         if !signal.is_current() {
             return Err(Error::GateClosed);
         }
+        // Called under the exclusive stopped native operation. Materialize
+        // terminal issues before capturing the explicit probe's guard revision.
+        self.resources().recover_connection_issues().await?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         let generation = uuid::Uuid::new_v4().to_string();
         let source = source_in(&mut tx, profile, &generation).await?;
