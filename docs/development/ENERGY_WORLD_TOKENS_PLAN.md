@@ -61,3 +61,9 @@ C3b-1は最新headの標準52項目・自己レビュー・通常merge・同tree
 [PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで、許可リスト公開DTO、登録確認から一回だけのNative評価、停止中世界/モデル設定・時計/usage確認を実装中。旧Unknown隔離解除後の新usage超過をRed→Greenで修正し、違反revision別の隔離と記録障害時のNative送信閉鎖を確認した。Native lib250/ignored26、対象integration6、固定resource TLS11件/131 HTTP、Clippyが成功。Dormantで既存intentだけを保つ予算編集・入力変更の再評価と、旧Unknownを保つ明示手動更新も接続した。経路確認と操作開始epochも接続し、事前確認中の電源/Pauseで送信を開き直すRedを修正した。[局所記録](../verification/resource-app-cutover/RUN_RESULTS.md)。モデル一覧も別の有限metadata GETへ接続し、追加localhost2件/4 HTTPとClippyを確認。製品IPC/必要UI・App/Power/読み取り専用Inspectorの原子的切替と全CIは未完了。C4/C5・採用/実装中・実API別許可は維持する。
 
 C3b-2登録の整合: Q52の作成後参加は未決のまま、現行Alphaの別招待操作を保つためG2登録/サンプルも招待待ちにした。初期参加を必要とするfixtureへ前提を明示し、全Rust708/ignored26・固定resource TLS11件/131 HTTP・Clippyが成功。旧DB互換処理は追加しない。
+
+## C3b-2統合済みの範囲
+
+PR45を通常merge c999e96（検証head ad01b56・同tree e6e95ee）。通常App/Power/readonly Inspector/権限/ResourceAppはG2へ切替済み。全52標準CI・実Wry Debug/Releaseの所有ダミー鍵削除・固定TLSのG2 Bearerと会計・所有HWND合成通知、main Rust717/UI101と資料回帰が成功した。[記録](../verification/resource-app-cutover/RUN_RESULTS.md)・[manifest](../verification/resource-app-cutover/CI_RESULTS.json)。各C3断面の当時の未接続記録は履歴として保持する。
+
+次はC4の専用worktreeで活気/alert/usage/CSV/旧内部経路整理を行い、C5の独立診断・500正常Fakeターン・性能比較・有限Alpha計画へ続ける。実API/有料利用や実モデル品質・実スリープの検証完了ではない。旧DBの互換/移行は実装しない。

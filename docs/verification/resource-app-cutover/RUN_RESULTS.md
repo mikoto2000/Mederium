@@ -198,3 +198,15 @@ Memory Inspectorは独立した開発者保存先のG2 DBをreadonly/query_only�
 実Wry Debugの通常registry/raw入力/OS保管/同ID再実行なし/秘密非返却/削除が成功し、cleanupComplete=true。G2 OS保管から固定localhost TLSへのBearer取得とcount/生成・Known/Unknown/超過の事実・保留を確認し、試験所有のUUIDダミー鍵を削除した。所有HWNDへの合成通知でfocusでは継続・suspendで意図無効化・resumeで自動再開なし・破棄時subscription解放を確認した。実際のOSスリープ試験とは区別する。
 
 Phase Aの計測を新Driver cycle/turn/待機/count/送信/decision/utterance/summary/発言抽選へ接続。共通transportのheaders/body、資源ledgerの予約/精算spanを維持し、業務時計・乱数・リクエストを追加しない。最新全標準CI・Release Wry・統合レビューはこの断面の後続で確認する。C4/C5と関連IMPの採用/実装中は継続。
+
+## C3b-2統合とmain回帰
+
+[PR45](https://github.com/mikoto2000/Mederium/pull/45)を検証済みhead ad01b560aa0ae8ba7426fdd3fb1768d5b4d0a36b指定で通常merge c999e96a3e320d0b1a43224ff9ced859ebca0dfdした。標準52項目を同headで新規実行し全成功、流用0。Rust workspace717 passed/0 failed/28 ignored、UI101、固定resource TLS12件/143 HTTP、Native5件が成功。通常/開発者のDebug・Release、registry/資格情報namespace/profile/read-only Inspector/Clippy/資料/台帳と隔離安全試験を含む。全52ログのSHA256・22コミット・実Wry binary/結果/ログのSHA256を[manifest](CI_RESULTS.json)へ記録した。
+
+確定コードの実Wry Debug/Releaseはいずれもpassed=true、dummyOnly=true、cleanupComplete=true、実推論無効。独自root証明書を固定localhost clientだけへ渡し、OSの証明書信頼は変更していない。G2 OS credentialのBearer送信と同じNativeの会計を検証し、試験所有UUIDのダミー鍵を削除した。所有HWNDの合成電源通知は実OSスリープとは区別する。WebView終了時のChrome class解放の診断出力があったが、試験判定・OS鍵削除・process終了は成功した。秘密本文/そのhashは証跡へ記録しない。
+
+検証headとmerge後mainのtreeはともにe6e95ee3796fb31327f402f0c247b40f3c2f1318。mainでRust717/0/28 ignored、UI101/0、製品境界/資料/台帳12/ambient4が成功した。main回帰の3ログのSHA256もmanifestへ記録した。各断面の当時の未完了記載を保持し、この節を現在の統合状況とする。
+
+自己レビューは同一担当であり第三者レビューではない。GitHub review/thread/comment各0、Documentation/Product Foundationはdisabled_manually、検証head/merge mainのworkflow実行0。READMEの承認済みローカルCI・自己レビュー代替に従い、強制や保護迂回なしでマージした。新依存なし。実LLM/有料API・実モデル品質・実tokenizer精度・実OSスリープは未検証。
+
+App/Power/readonly Inspectorの通常入口はG2へ切替済み。C4の活気/残量アラート/任意期間の利用量/CSV/旧内部経路撤去、C5の独立診断build/500正常Fakeターン/性能比較/有限Alpha計画は継続し、IMP-026/031/043全体の完了とはしない。記録追補を別PRで通常mergeし、main資料回帰と専用worktree/ブランチの安全なcleanup後にC4へ進む。
