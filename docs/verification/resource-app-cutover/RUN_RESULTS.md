@@ -75,3 +75,12 @@ G2の隔離基盤は登録時にpresent=1を置いていたが、現在のAlpha�
 サンプル/個別登録/renameで勝手に参加しないRedから、登録とPending/参加待ちを同一transactionで作る共通処理へ集約した。既存参加状態はmetadata保存で変えない。通常turn fixtureは初期参加をテスト側で明示し、登録→招待→退出・themeの試験では両方向の公開通知とLLM実行0を保持した。初回の回帰は退出を前提としたfixture1件と固定TLSの初期参加fixture1件が失敗したため、製品側を戻さず、各fixtureの初期状態/操作を明示して再確認した。
 
 全Rust workspace708 passed / 0 failed / 26 ignored、全resource固定TLS11件/HTTP131、Native全targets Clippyが成功。新依存・実LLM/有料API/OSキー/信頼設定変更なし。旧DBの互換・移行・削除・コピーではなく、製品の招待操作を保つ整合である。公開管理DTOと画面/製品入口の切替・全標準CIは引き続き未完了。
+
+
+## 断面8: G2画面用のservice/adapter
+
+未定義moduleのRedから、新しい公開protocol型とTauri専用adapterを追加した。トークン量は文字列のまま、管理のaccepted/applied revisionを保持してNativeへ渡す。登録の確認bool、設定保存、確認/承認/実行は別の明示RPCで、adapterが推論・再送・モデル能力承認を追加しない。credentialは既存と同じbinary入力で送り、拒否時もbufferをzero化する。key read、旧金銭/Requests/住人別予算、mock/mode切替、保存先/旧DB移行のAPIを設けない。
+
+追加3件で、snapshot/保存/登録から余分な評価や開始を呼ばないこと、2^53を超える量の厳密転送、受理/適用revision、失敗時の1回呼出し、binary credential bufferの拒否後zero化とread API無しを確認。全UI83 passed / 0 failed、TypeScript/Prettierが成功。新依存なし。固定依存は専用worktreeへlockfile通り導入した。
+
+このadapterはまだmain.tsxやNativeの製品registryへ接続していない。公開管理/残るsnapshot fieldと画面・App/Power/Inspectorの原子的切替は後続で、旧gatewayとの混在や新しい利用者向け切替flagは追加していない。実LLM/有料API/キー利用なし。最新全標準CIとC3全体は未完了。
