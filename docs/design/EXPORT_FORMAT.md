@@ -88,3 +88,8 @@ R22/ADR0015。fullはmoney policy、条件revision付き確認、fee facts（sou
 ## 2026-12-01 公開行動の追加（R27 / IMP-032）
 
 [確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。
+
+
+## IMP-044による取込先の制約
+
+[登録済み定義契約](IMMUTABLE_DEFINITIONS.md)を優先する。単独WORLD/SOUL/definitionsの編集取込は新規世界データ/住人のdraftへ限定し、既存本文へ明示保存して上書きする旧記述を置換する。fullは保存定義を新規復元データとして保持する。既存IDのSOUL上書き・full本文差替えモードは設けない。現在、ファイル取込/ZIP製品ランタイムは未実装。

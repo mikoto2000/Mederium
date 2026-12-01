@@ -24,7 +24,11 @@ async fn binding_fixture() -> (
     RouteSnapshot,
     String,
 ) {
-    let store = fixture().await;
+    binding_fixture_with_store(fixture().await).await
+}
+async fn binding_fixture_with_store(store: SqliteStore) -> (
+    SqliteStore, String, String, ProfileDto, ModelContractSettingDto, RouteSnapshot, String,
+) {
     let world = store.catalog().await.unwrap().world.unwrap().id;
     let connection = uuid::Uuid::new_v4().to_string();
     let profile_id = uuid::Uuid::new_v4().to_string();

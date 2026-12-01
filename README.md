@@ -85,3 +85,6 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 
 
 通常版Releaseを含む起動時性能計測は `MEDERIUM_PROFILE=1` で有効化できます（既定OFF）。[保存先・容量制限・分析方法](docs/design/PERFORMANCE_PROFILE.md)。本文や個別記憶を記録せず、実LLMの追加呼出しは行いません。
+
+
+WORLD.md・SOUL.mdは登録前に確認・修正でき、登録確定後は閲覧のみです。サンプルも確認画面で編集してから登録します。名前・アイコン・モデル設定とPLACE.mdは引き続き変更できます。[登録の境界と復元契約](docs/design/IMMUTABLE_DEFINITIONS.md)。

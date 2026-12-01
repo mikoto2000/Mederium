@@ -100,6 +100,7 @@ fn main() {
                 "save_agent",
                 "save_connection",
                 "save_profile",
+                "sample_definitions",
                 "load_samples",
                 "set_credential",
                 "delete_credential",

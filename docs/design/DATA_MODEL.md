@@ -188,3 +188,8 @@ agent_public_activities(agent_id/place_id/text/revision/committed_turn_id)の独
 ## R28: 確認時刻と変更項目別の再確認
 
 料金・能力の資料期限による失効は[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)で置換する。確認時刻をnativeで記録し、旧期限は互換読込だけ。変更factsに応じた能力/料金の確認と固定codeによる具体的修正案内を追加し、旧spec/receiptを保持する。予算時計/短い承認TTL/Unknown/会計ガードは変更しない。[検証](../verification/model-confirmation/RUN_RESULTS.md)。
+
+
+## migration0039: WORLD/SOUL本文固定
+
+[契約](IMMUTABLE_DEFINITIONS.md)。worlds/agentsのJSON markdownは登録後不変。同一IDのUPDATE/INSERT(REPLACE含む)と初回accepted previewとの差替えをtriggerで拒否。共通保存/queueでもdomain規則を適用する。設定revisionはメタ情報更新用として継続し、固定本文のversionと混同しない。既存本文・経験・記憶・行動・会計のデータ変換はしない。

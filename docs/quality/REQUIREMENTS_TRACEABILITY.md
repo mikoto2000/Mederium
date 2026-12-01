@@ -192,3 +192,8 @@ Domainの半量目標・有限上限はmemory_rules、出力枠分離/非短縮�
 | 要求 | AC | 実装/検証 |
 |---|---|---|
 | R15 / IMP-041 | AC70〜72 | [ログ契約](../design/PERFORMANCE_PROFILE.md)、profile unit/環境subprocess/Fake turn、[結果](../verification/performance-profile/RUN_RESULTS.md) |
+
+
+## R01の後続改訂
+
+IMP-044 / ADR0019 / AC73〜76 → domain configuration、desktop catalog/management/migration0039、AppのWorldEditor/AgentEditor/SampleEditor、immutable_definitions integration/実IPC/UI80件/Chromium4条件。[実行証跡](../verification/immutable-definitions/RUN_RESULTS.md)。

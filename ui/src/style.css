@@ -3,6 +3,17 @@
   color: #27342f;
   background: #f5f3ed;
 }
+.registered-definition {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 22rem;
+  padding: 0.8rem;
+  border: 1px solid #d9e2d8;
+  border-radius: 0.6rem;
+  background: #f7f8f2;
+  font: inherit;
+}
 .mock-notice {
   border-left: 3px solid #8f6740;
   padding: 0.6rem 1rem;

@@ -24,6 +24,7 @@ import { ReconciliationPanel } from "./ReconciliationPanel.js";
 import { MemoryPanel } from "./MemoryPanel.js";
 import type { FormEvent, ReactNode } from "react";
 import type {
+  SampleDraft,
   ApplicationService,
   PlaySetupIssue,
   Snapshot,
@@ -38,6 +39,8 @@ type Tab = "箱庭の管理" | "観察" | "世界と場" | "住人" | "接続先
 const messages: Record<string, string> = {
   ...modelContractMessages,
   Conflict: "ほかの変更と競合しました。最新の設定を読み込み直してください。",
+  DefinitionImmutable:
+    "登録したWORLD.md・SOUL.mdは変更できません。別の基本設定は新しい世界のデータ・住人として登録してください。名前やモデルなどの設定は変更できます。",
   InvalidInput: "入力内容を確認してください。",
   GateClosed:
     "この操作を実行できる状態ではありません。会話を一時停止し、開始前の準備に表示される対象の設定を確認してください。",
@@ -59,11 +62,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 function Editor({
   title,
+  saveLabel = "保存する",
   busy,
   onSave,
   children,
 }: {
   title: string;
+  saveLabel?: string;
   busy: boolean;
   onSave: (data: FormData) => void;
   children: ReactNode;
@@ -78,7 +83,7 @@ function Editor({
       <fieldset disabled={busy}>
         {children}
         <button className="primary" type="submit">
-          保存する
+          {saveLabel}
         </button>
       </fieldset>
     </form>
@@ -356,18 +361,18 @@ function AppContent({
                   <p>
                     世界・場・3人の人格をサンプルから用意できます。自分で世界と人格を登録することもできます。
                   </p>
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await service.loadSamples();
-                        setTab("箱庭の管理");
-                      })
-                    }
-                  >
-                    サンプルの世界・場・3人を読み込む
-                  </button>
+                  <ActionDialog title="サンプルを確認して始める" busy={busy}>
+                    <SampleRegistration
+                      service={service}
+                      busy={busy}
+                      save={(value) =>
+                        void run(async () => {
+                          await service.loadSamples(value);
+                          setTab("箱庭の管理");
+                        })
+                      }
+                    />
+                  </ActionDialog>
                   <SetupAnchor code="WorldMissing">
                     <ActionDialog title="自分で世界を作る" busy={busy}>
                       <WorldEditor
@@ -851,16 +856,18 @@ export function WorldEditor({
   busy: boolean;
   save: (v: World) => void;
 }) {
+  const registered = (value?.revision ?? 0) > 0;
   return (
     <Editor
       title="世界の設定"
+      saveLabel={registered ? "設定を保存する" : "登録を確定する"}
       busy={busy}
       onSave={(d) =>
         save({
           id: value?.id ?? "",
           revision: value?.revision ?? 0,
           name: text(d, "name"),
-          markdown: text(d, "markdown"),
+          markdown: registered ? value!.markdown : text(d, "markdown"),
           intervalSeconds: number(d, "interval"),
           memoryTurns: value?.memoryTurns ?? 100,
           compressionPercent: value?.compressionPercent ?? 20,
@@ -875,9 +882,24 @@ export function WorldEditor({
           maxLength={100}
         />
       </Field>
-      <Field label="世界の背景">
-        <textarea name="markdown" rows={10} defaultValue={value?.markdown} />
-      </Field>
+      {registered ? (
+        <section className="config-group">
+          <h3>WORLD.md（閲覧のみ）</h3>
+          <p className="hint">
+            登録した世界の基本設定です。別の設定で始める場合は、新しい世界のデータとして登録してください。
+          </p>
+          <pre className="registered-definition" tabIndex={0}>
+            {value!.markdown}
+          </pre>
+        </section>
+      ) : (
+        <Field label="世界の背景（WORLD.md）">
+          <textarea name="markdown" rows={10} defaultValue={value?.markdown} />
+          <span className="hint">
+            内容をご確認ください。登録後は変更できません。
+          </span>
+        </Field>
+      )}
       <section className="config-group">
         <h3>会話の進み方</h3>
         <Field label="会話の間隔（1〜86,400秒）">
@@ -946,11 +968,13 @@ export function AgentEditor({
   busy: boolean;
   save: (v: Agent) => void;
 }) {
+  const registered = (value?.revision ?? 0) > 0;
   const [icon, setIcon] = useState(value?.iconDataUrl ?? null);
   const [iconLoading, setIconLoading] = useState(false);
   return (
     <Editor
       title={value?.name ?? "新しい住人"}
+      saveLabel={registered ? "設定を保存する" : "登録を確定する"}
       busy={busy || iconLoading}
       onSave={(d) =>
         save({
@@ -958,7 +982,7 @@ export function AgentEditor({
           worldId,
           revision: value?.revision ?? 0,
           name: text(d, "name"),
-          markdown: text(d, "markdown"),
+          markdown: registered ? value!.markdown : text(d, "markdown"),
           modelProfileId: text(d, "profile") || null,
           iconDataUrl: icon,
         })
@@ -978,9 +1002,24 @@ export function AgentEditor({
           defaultValue={value?.name}
         />
       </Field>
-      <Field label="人格・性格">
-        <textarea name="markdown" rows={8} defaultValue={value?.markdown} />
-      </Field>
+      {registered ? (
+        <section className="config-group">
+          <h3>SOUL.md（閲覧のみ）</h3>
+          <p className="hint">
+            登録した住人の基本設定です。別の人格は新しい住人として登録してください。
+          </p>
+          <pre className="registered-definition" tabIndex={0}>
+            {value!.markdown}
+          </pre>
+        </section>
+      ) : (
+        <Field label="人格・性格（SOUL.md）">
+          <textarea name="markdown" rows={8} defaultValue={value?.markdown} />
+          <span className="hint">
+            内容をご確認ください。登録後は変更できません。
+          </span>
+        </Field>
+      )}
       <Field label="利用モデル">
         <select name="profile" defaultValue={value?.modelProfileId ?? ""}>
           <option value="">未設定</option>
@@ -1071,5 +1110,103 @@ function ProfileEditor({
       save={save}
       listModels={listModels}
     />
+  );
+}
+
+function SampleRegistration({
+  service,
+  busy,
+  save,
+}: {
+  service: ApplicationService;
+  busy: boolean;
+  save: (value: SampleDraft) => void;
+}) {
+  const [draft, setDraft] = useState<SampleDraft>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    service.sampleDefinitions().then(
+      (value) => {
+        if (active) setDraft(value);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [service]);
+  if (failed)
+    return (
+      <p role="alert">
+        サンプルを読み込めませんでした。画面を開き直してください。
+      </p>
+    );
+  return draft ? (
+    <SampleEditor draft={draft} busy={busy} save={save} />
+  ) : (
+    <p role="status">サンプルを読み込んでいます。</p>
+  );
+}
+export function SampleEditor({
+  draft,
+  busy,
+  save,
+}: {
+  draft: SampleDraft;
+  busy: boolean;
+  save: (value: SampleDraft) => void;
+}) {
+  const definitions = [draft.world, draft.place, ...draft.agents];
+  return (
+    <Editor
+      title="サンプルの登録内容"
+      busy={busy}
+      saveLabel="内容を確認して登録を確定する"
+      onSave={(data) => {
+        const values = definitions.map((_, index) => ({
+          name: text(data, `sample-name-${index}`),
+          markdown: text(data, `sample-body-${index}`),
+        }));
+        save({
+          world: values[0],
+          place: values[1],
+          agents: [values[2], values[3], values[4]],
+        });
+      }}
+    >
+      <p>
+        内容は登録前に修正できます。WORLD.md・SOUL.mdは登録後は変更できません。
+      </p>
+      {definitions.map((value, index) => (
+        <section key={index}>
+          <h3>
+            {index === 0
+              ? "世界 / WORLD.md"
+              : index === 1
+                ? "場 / PLACE.md"
+                : `住人${index - 1} / SOUL.md`}
+          </h3>
+          <Field label="表示名">
+            <input
+              name={`sample-name-${index}`}
+              defaultValue={value.name}
+              required
+              maxLength={100}
+            />
+          </Field>
+          <Field label="本文">
+            <textarea
+              name={`sample-body-${index}`}
+              defaultValue={value.markdown}
+              rows={8}
+              maxLength={65536}
+            />
+          </Field>
+        </section>
+      ))}
+    </Editor>
   );
 }

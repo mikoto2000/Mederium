@@ -120,3 +120,8 @@ default変更/metadata取得/取込/サンプル選択を送信承認と誤認�
 
 
 IMP-041 / ADR0018: [性能ログ](PERFORMANCE_PROFILE.md)の入力を固定enum・整数・UUIDに限定し、renderer payload・本文・秘密・生エラー・URLを受け取らない。有限queueのtry_send・4MiB固定リング・OS排他lockにより、容量/二重writer/書込失敗を業務処理から隔離する。実行時にDEV情報を解放しない。[自己レビューと検証](../verification/performance-profile/RUN_RESULTS.md)。
+
+
+## IMP-044 登録定義の整合性レビュー
+
+[契約](IMMUTABLE_DEFINITIONS.md)。rendererのreadonlyを信頼せず、queue/共通保存/SQLiteで拒否する。エラーは静的DefinitionImmutable。サンプルpreviewは静的本文の読取りだけ、確定DTOは固定構造/文字数・byte数検証、空データへのatomic保存。秘密/外部パス/任意実行は追加しない。triggerを消す外部DB改変を防ぐ暗号学的保護とは主張しない。新依存/追加LLMなし。

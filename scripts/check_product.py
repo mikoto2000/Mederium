@@ -18,7 +18,7 @@ security = config["app"]["security"]
 assert "*" not in security["csp"] and "unsafe-eval" not in security["csp"]
 assert "http:" not in security["csp"].replace("http://ipc.localhost", "")
 permissions = set(security["capabilities"][0]["permissions"])
-expected = {"snapshot", "save-world", "save-place", "save-agent", "save-connection", "save-profile", "load-samples", "set-credential", "delete-credential", "simulation-control", "set-member", "introduce-theme"}
+expected = {"snapshot", "save-world", "save-place", "save-agent", "save-connection", "save-profile", "load-samples", "sample-definitions", "set-credential", "delete-credential", "simulation-control", "set-member", "introduce-theme"}
 expected.update({"save-global-budget", "save-activity-budget", "grant-activity-budget"})
 expected.add("confirm-budget-clock")
 expected.add("save-budget-timezone")

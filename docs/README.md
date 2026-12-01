@@ -103,3 +103,6 @@
 
 
 2026-12-01: [性能・不変定義・元気/世界予算の依頼](development/PERFORMANCE_ENERGY_TASK.md)。A→B→C0〜C5の順で独立PRと検証を行う。[Phase Aログ仕様](design/PERFORMANCE_PROFILE.md)、[検証記録](verification/performance-profile/RUN_RESULTS.md)、[ADR0018](adr/0018-local-performance-profile.md)。後続の元気再設計はPhase Aの成果から完了と扱わない。
+
+
+2026-12-01 Phase B: [登録済み定義](design/IMMUTABLE_DEFINITIONS.md)、[ADR0019](adr/0019-immutable-registered-definitions.md)、[実行記録](verification/immutable-definitions/RUN_RESULTS.md)。R01/AC73〜76/IMP-044。C0以後の元気・予算実装は別工程。

@@ -28,3 +28,6 @@
 
 
 - [0018 通常版も利用可能なローカル性能計測](0018-local-performance-profile.md): Accepted、IMP-041/R15/AC70〜72。
+
+
+- [0019 登録済みWORLD・SOUL本文固定](0019-immutable-registered-definitions.md): Accepted、R01/IMP-044/AC73〜76。

@@ -167,3 +167,8 @@ IMP-037は後続フェーズでPlaywrightを採用する。実AppのApplicationS
 
 
 IMP-041 / AC70〜72: profile単体、環境変数を分離したsubprocess、Fakeターンの結果・会計・乱数列同一性、容量/rotation/書込失敗を検証する。通常/DEV×Debug/Releaseの共通起動処理を試験し、有限Fake baselineを記録する。実LLMを通常テストへ追加しない。[検証記録](../verification/performance-profile/RUN_RESULTS.md)。
+
+
+## IMP-044 / AC73〜76
+
+[検証記録](../verification/immutable-definitions/RUN_RESULTS.md)。domain Red/Green、native直接DTO/queue/SQLite/再起動/履歴保持、Tauri実registryからの拒否、UI staticと実Chromiumでdraft/readonly/元本文維持/サンプル確認・修正/狭幅を検証する。標準local_ciへimmutable-definition-uiを追加（計48工程）。ファイル取込/ZIPランタイムと実LLMは対象外。

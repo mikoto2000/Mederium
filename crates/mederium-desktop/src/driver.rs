@@ -608,11 +608,14 @@ impl Driver {
         self.boundary(&mut state).await
     }
     pub async fn load_samples(&self) -> Result<(), Error> {
+        self.register_samples(crate::catalog::sample_draft()).await
+    }
+    pub async fn register_samples(&self, draft: crate::catalog::SampleDraft) -> Result<(), Error> {
         let mut state = self.state.lock().await;
         if state.active.is_some() || self.operations.is_busy() {
             return Err(Error::Conflict);
         }
-        state.store.load_samples().await?;
+        state.store.register_samples(draft).await?;
         self.boundary(&mut state).await
     }
     pub async fn control(&self, id: &str, action: Control) -> Result<(), Error> {

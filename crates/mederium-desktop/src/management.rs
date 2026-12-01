@@ -53,6 +53,17 @@ pub enum Change {
     },
 }
 impl Change {
+    fn validate_registered_definition(&self, registered: Option<&Self>) -> Result<(), Error> {
+        let bodies = match (self, registered) {
+            (Self::World(value), Some(Self::World(old))) => Some((&old.markdown, &value.markdown)),
+            (Self::Agent(value), Some(Self::Agent(old))) => Some((&old.markdown, &value.markdown)),
+            _ => None,
+        };
+        if let Some((old, value)) = bodies {
+            mederium_domain::configuration::validate_registered_markdown(Some(old), value)?;
+        }
+        Ok(())
+    }
     fn normalize(self) -> Result<Self, Error> {
         Ok(match self {
             Self::BudgetTimezone(v) => Self::BudgetTimezone(v.normalize()?),
@@ -395,8 +406,8 @@ impl SqliteStore {
         .execute(&mut *tx)
         .await
         .map_err(storage)?;
-        let (accepted, applied): (i64, i64) = sqlx::query_as(
-            "SELECT accepted_revision,applied_revision FROM management_targets WHERE target=?",
+        let (accepted, applied, preview): (i64, i64, String) = sqlx::query_as(
+            "SELECT accepted_revision,applied_revision,preview FROM management_targets WHERE target=?",
         )
         .bind(&target)
         .fetch_one(&mut *tx)
@@ -409,6 +420,14 @@ impl SqliteStore {
         .fetch_one(&mut *tx)
         .await
         .map_err(storage)?;
+        let registered: Option<Change> = if initial > 0 {
+            serde_json::from_str(&payload).map_err(|_| Error::Storage)?
+        } else if pending > 0 {
+            serde_json::from_str(&preview).map_err(|_| Error::Storage)?
+        } else {
+            None
+        };
+        change.validate_registered_definition(registered.as_ref())?;
         let (next, before) = mederium_engine::management::accept_revision(
             accepted,
             applied,
@@ -480,12 +499,24 @@ impl SqliteStore {
                             .map_err(storage)?;
                         ("Applied", None)
                     }
-                    Err(Error::Conflict | Error::InvalidInput | Error::Overflow) => {
+                    Err(
+                        error @ (Error::Conflict
+                        | Error::InvalidInput
+                        | Error::Overflow
+                        | Error::DefinitionImmutable),
+                    ) => {
                         sqlx::raw_sql("ROLLBACK TO apply_command; RELEASE apply_command")
                             .execute(&mut *tx)
                             .await
                             .map_err(storage)?;
-                        ("Rejected", Some("Conflict"))
+                        (
+                            "Rejected",
+                            Some(if error == Error::DefinitionImmutable {
+                                "DefinitionImmutable"
+                            } else {
+                                "Conflict"
+                            }),
+                        )
                     }
                     Err(error) => return Err(error),
                 }

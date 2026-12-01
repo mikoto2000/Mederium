@@ -51,7 +51,7 @@ AC01〜AC13は不変。以下はNFR01/NFR02の追加条件であり、Web/同期
 | AC21 | R06 | 要約結果Missingに対して利用者が追加費用を承認すると、旧実行/holdを保持した新ID/新予約で失われた段階だけ復旧できる。旧遅延応答は二重headを作らない |
 | AC22 | R07 | 技術障害/予算/要約管理イベントを保存しても、全用途の本人入力に技術sentinelを含めず、障害から架空の感情/出来事を作らない |
 | AC23 | R10 | 独立Markdown+metadataのfull/definitionsを検証し、Unknownを含むfullもPausedで公開履歴/通常復旧metadataを閲覧復元（記憶本文はDEV）できる。会計guard解除前推論0、実績/hold非巻戻し、別installationはgrant=0 |
-| AC24 | R01 | 同turnでテーマ/所属/SOUL/予算変更を保留しても対象別revisionとFIFOで適用でき、同対象競合/失敗依存/同command再送/crash復旧を重複なしで扱う |
+| AC24 | R01 | 同turnでテーマ/所属/住人管理情報/予算変更を保留しても対象別revisionとFIFOで適用でき、同対象競合/失敗依存/同command再送/crash復旧を重複なしで扱う |
 | AC25 | R11 | 初期設定で全体予算日/月1組を確認するとapp/world制約を同額リンクで設定できる。高度独立後は差を表示し、無制限化/本人補充による全体解除なし |
 | AC26 | R05 | 当選予約時にsnapshot変化/保存失敗/不変条件違反を注入すると、それぞれ中断/StorageFatal/InvariantViolationとして扱い、再抽選や障害隠蔽なし |
 
@@ -222,3 +222,13 @@ PNG/JPEG（5MB以内、縦横4096px以内）を中央正方形で128px PNGへ変
 - AC72: 本文/認証/非公開値を記録せず、同じFake入力の結果・会計・乱数消費が一致する。writer障害でも製品結果を変えず、追加LLM/外部送信なし。
 
 [証跡](../verification/performance-profile/RUN_RESULTS.md)。CIによる4構成の共通起動関数試験と、未検証のGUI/実LLM/他OSを区別する。
+
+
+## AC73〜76 登録済み定義（R01 / IMP-044）
+
+- AC73: 登録済みと初回Accepted未適用のWORLD/SOUL本文差替えを、直接IPC/queue/DTO/SQLite UPDATE・REPLACEから拒否する。Rejected初回登録は修正再登録できる。
+- AC74: 手動・サンプルの初回登録前は内容確認・修正が可能。登録後は本文を閲覧できるが編集欄/本文保存はない。管理情報保存は元のCRLFを含む本文を保持する。
+- AC75: PLACE/名前/アイコン/モデルは編集可能。本文差替え拒否/管理情報変更で会話履歴/個別経験/MemoryHead/現在行動を破壊しない。file再起動で定義を保持する。
+- AC76: 全入口を棚卸し、未実装の.md/ZIPを区別する。将来full復元は新規復元データとして保存本文を保持し、既存SOULを上書きしない契約をレビューする。持続力評価の実施・品質は今回の合格条件に含めない。
+
+根拠: [実行記録](../verification/immutable-definitions/RUN_RESULTS.md)。

@@ -60,7 +60,7 @@ impl mederium_engine::gateway::ExecutionStore for SqliteStore {
     }
 }
 
-pub(crate) const MIGRATIONS: [&str; 38] = [
+pub(crate) const MIGRATIONS: [&str; 39] = [
     include_str!("../migrations/0001_foundation.sql"),
     include_str!("../migrations/0002_configuration.sql"),
     include_str!("../migrations/0003_open_marker.sql"),
@@ -99,6 +99,7 @@ pub(crate) const MIGRATIONS: [&str; 38] = [
     include_str!("../migrations/0036_budget_separation.sql"),
     include_str!("../migrations/0037_current_activities.sql"),
     include_str!("../migrations/0038_model_confirmation_facts.sql"),
+    include_str!("../migrations/0039_immutable_definitions.sql"),
 ];
 
 impl SqliteStore {

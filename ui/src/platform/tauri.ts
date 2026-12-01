@@ -141,8 +141,13 @@ export class TauriPlatformAdapter implements ApplicationService {
       ...this.versions(target, value.revision),
     });
   }
-  loadSamples() {
-    return this.call<void>("load_samples");
+  sampleDefinitions() {
+    return this.call<import("../application.js").SampleDraft>(
+      "sample_definitions",
+    );
+  }
+  loadSamples(value: import("../application.js").SampleDraft) {
+    return this.call<void>("load_samples", { value });
   }
   saveWorld(value: World) {
     return this.save("save_world", `world:${value.id}`, value);

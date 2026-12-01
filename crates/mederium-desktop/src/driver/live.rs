@@ -1190,7 +1190,21 @@ mod tests {
         }
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let (store, world, profile, _, mut setting, _, _) = binding_fixture().await;
+        let mut draft = crate::catalog::sample_draft();
+        for (index, agent) in draft.agents.iter_mut().enumerate() {
+            agent.markdown = if blocked_context {
+                "fictional garden ".repeat(500)
+            } else {
+                format!("private-soul-marker-{index}")
+            };
+        }
+        let store = populate_with_definitions(
+            SqliteStore::memory().await.unwrap(),
+            BudgetUnit::Requests,
+            draft,
+        )
+        .await;
+        let (store, world, profile, _, mut setting, _, _) = binding_fixture_with_store(store).await;
         let mut profile_setting = store.catalog().await.unwrap().profiles.remove(0);
         profile_setting.max_output = 512;
         if blocked_context {
@@ -1202,11 +1216,6 @@ mod tests {
         agents.truncate(residents);
         let mut accounts = vec![IDS[0].to_owned()];
         for (index, agent) in agents.iter_mut().enumerate() {
-            agent.markdown = if blocked_context {
-                "fictional garden ".repeat(500)
-            } else {
-                format!("private-soul-marker-{index}")
-            };
             agent.model_profile_id = Some(profile.clone());
             store.save_agent_dto(agent.clone()).await.unwrap();
             store

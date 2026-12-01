@@ -64,3 +64,6 @@ LLM defaultは動的解決し、実turn開始でeffective profile/parameter/pric
 ## R28: 確認時刻と変更項目別の再確認
 
 料金・能力の資料期限による失効は[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)で置換する。確認時刻をnativeで記録し、旧期限は互換読込だけ。変更factsに応じた能力/料金の確認と固定codeによる具体的修正案内を追加し、旧spec/receiptを保持する。予算時計/短い承認TTL/Unknown/会計ガードは変更しない。[検証](../verification/model-confirmation/RUN_RESULTS.md)。
+
+
+2026-12-01 IMP-044: WORLD/SOUL本文は初回登録Accepted以後不変。PLACE/管理情報の設定更新は可能。[登録境界](../design/IMMUTABLE_DEFINITIONS.md)を優先する。
