@@ -114,3 +114,8 @@ G2記憶snapshot1件・Native source2件・Native全targets Clippy・境界/資�
 Native要約factory未定義Red→保存されたjob/有限step/選択済みattemptから要約要求を再構成し、元の経験範囲・job/step世代・head revision・固定出力枠・token契約・route/key metadataとSignalPermitへ結合した。任意本文やrenderer DTOから生成要求を作らない。準備/計数だけでは送信できず、後続の不変wave linkを必要とする。
 
 実行時Redとして、既存attempt開始が旧会計guard表を参照してStorageになることを確認し、新しいMemory protocolでは世界token guardを使うように修正した。G2記憶1件で本人経験2turnの要約payload、未送信状態、設定変更後の拒否、元head保全を確認。製品境界/資料/空白が成功。全waveの予約・要約HTTP・Driver切替は未完了。新依存/実APIなし。
+
+
+Memory wave API未定義Red→全active job集合とNative draft/計数receiptを同一transactionで照合し、個別元気を満たす全対象だけを世界/元気へ一括予約する。住人ID順の一部だけを渡す要求は拒否し、合計世界予算不足では生成execution/hold/wave証跡を一件も残さない。個別元気不足のjobは生成予約せず識別し、capacityを超えるRは専用の準備エラーとする。
+
+G2記憶2件成功。一括証跡の最後の書込故障で全生成/世界/元気をrollbackすること、二人のR549+549にcap800では先行一人も予約しないこと、片方だけ元気不足なら他方のR549を予約できること、本人経験が相互混入しないこと、元headを保持することを確認した。計数fixtureは非生成の条件付き保存portだけでHTTPなし。製品境界/資料/空白検査成功。有限plannerと実HTTP/Driverの接続は後続。新依存・実APIなし。

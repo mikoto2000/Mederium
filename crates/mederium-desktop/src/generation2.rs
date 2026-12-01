@@ -179,7 +179,7 @@ mod memory_tests {
     #[tokio::test]
     async fn resource_memory_snapshot_uses_the_current_token_contract_and_preserves_private_coverage(
     ) {
-        let (store, signal, _clock) = crate::resource_binding::tests::assessed_fixture().await;
+        let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
         let mut catalog = store.catalog().await.unwrap();
         let agent = catalog.agents.remove(0);
         let mut world = catalog.world.unwrap();
@@ -270,6 +270,101 @@ mod memory_tests {
         assert!(!body.contains("100000") && !body.contains("staminaLevel"));
         draft.validate_source(&store).await.unwrap();
         assert!(draft.validate_dispatch_source(&store).await.is_err());
+        let count = store
+            .resources()
+            .prepare_metadata_count(
+                "cccccccc-cccc-4ccc-8ccc-cccccccccccf",
+                execution,
+                draft.payload(),
+                draft.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let count_claim = store
+            .resources()
+            .claim_metadata_count(&count, draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_metadata_headers(&count_claim, 200)
+            .await
+            .unwrap();
+        let evidence = crate::input_token_count::parse_input_count(
+            br#"{"object":"response.input_tokens","input_tokens":37}"#,
+        )
+        .unwrap();
+        let counted = store
+            .resources()
+            .complete_metadata_count(&count_claim, &evidence)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TRIGGER fail_wave_last BEFORE INSERT ON resource_memory_wave_executions BEGIN SELECT RAISE(ABORT,'injected'); END").execute(&store.resources().pool).await.unwrap();
+        assert!(store
+            .reserve_resource_memory_wave(vec![(draft, counted)], &clock, 1000)
+            .await
+            .is_err());
+        let balance = store
+            .resources()
+            .world(&agent.world_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((balance.consumed, balance.held), (0, 0));
+        assert!(store
+            .resources()
+            .execution(execution)
+            .await
+            .unwrap()
+            .is_none());
+        sqlx::query("DROP TRIGGER fail_wave_last")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let draft = store
+            .prepare_resource_summary_draft(&job.id, execution, signal.permit())
+            .await
+            .unwrap();
+        let counted = store
+            .resources()
+            .complete_metadata_count(&count_claim, &evidence)
+            .await
+            .unwrap();
+        let wave = store
+            .reserve_resource_memory_wave(vec![(draft, counted)], &clock, 1000)
+            .await
+            .unwrap();
+        assert_eq!(wave.attempts.len(), 1);
+        assert!(wave.skipped.is_empty());
+        let attempt = &wave.attempts[0];
+        attempt
+            .draft
+            .validate_dispatch_source(&store)
+            .await
+            .unwrap();
+        let balance = store
+            .resources()
+            .world(&agent.world_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((balance.consumed, balance.held), (0, 549));
+        assert_eq!(
+            store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .held(),
+            549
+        );
+        store.resources().cancel_unclaimed(execution).await.unwrap();
+        let draft = &attempt.draft;
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
             .execute(&store.resources().pool)
             .await
@@ -301,6 +396,257 @@ mod memory_tests {
             store
                 .native_catalog()
                 .memory_head(&agent.id)
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn memory_wave_funds_no_job_prefix_and_excludes_only_personal_energy_shortage() {
+        use crate::{
+            dispatch_permit::PermitSignal, memory::ResourceMemoryWaveFailure, resource_ledger::*,
+        };
+        use mederium_domain::resources::world::{Cycle, Policy};
+        use std::sync::Arc;
+        let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
+        let mut catalog = store.catalog().await.unwrap();
+        let first = catalog.agents.remove(0);
+        let mut second = first.clone();
+        second.id = "33333333-3333-4333-8333-333333333334".into();
+        second.name = "other".into();
+        second.markdown = "other private SOUL".into();
+        second.revision = 0;
+        store.save_agent(second.clone()).await.unwrap();
+        crate::resource_binding::tests::assess_registered_fixture(
+            &store, &second.id, &signal, &clock,
+        )
+        .await;
+        let mut world = catalog.world.unwrap();
+        world.memory_turns = 1;
+        world.compression_percent = 100;
+        let world_id = world.id.clone();
+        store.save_world(world).await.unwrap();
+        store
+            .resources()
+            .configure(
+                "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc",
+                &world_id,
+                1,
+                WorldConfiguration {
+                    policy: Policy::capped(800, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: true,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES('past',1,'{}','[]','silent')").execute(&store.resources().pool).await.unwrap();
+        let jobs = [
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+        ];
+        let executions = [
+            "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
+            "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2",
+        ];
+        let evidence = crate::input_token_count::parse_input_count(
+            br#"{"object":"response.input_tokens","input_tokens":37}"#,
+        )
+        .unwrap();
+        let mut claims = Vec::new();
+        for (i, agent) in [first.clone(), second.clone()].iter().enumerate() {
+            sqlx::query("INSERT INTO experienced_turns VALUES(?,'past')")
+                .bind(&agent.id)
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let event = format!("event-{i}");
+            sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,'past',?,'Self','SpeakingIntentDeclared',?)").bind(&event).bind(&agent.id).bind(serde_json::json!({"reason":format!("own private {i}"),"wantsToSpeak":false}).to_string()).execute(&store.resources().pool).await.unwrap();
+            sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+                .bind(&agent.id)
+                .bind(&event)
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let job = store
+                .begin_resource_memory_job(jobs[i], &agent.id, false)
+                .await
+                .unwrap()
+                .unwrap();
+            let frontier = store
+                .native_catalog()
+                .memory_frontier(&job.id)
+                .await
+                .unwrap();
+            let step = store
+                .native_catalog()
+                .plan_frontier_step(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &job.id,
+                    job.generation,
+                    frontier.revision,
+                    0,
+                    frontier.nodes.len(),
+                    512,
+                )
+                .await
+                .unwrap();
+            store
+                .native_catalog()
+                .start_memory_attempt(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &step.id,
+                    0,
+                    executions[i],
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        for i in 0..2 {
+            let draft = store
+                .prepare_resource_summary_draft(jobs[i], executions[i], signal.permit())
+                .await
+                .unwrap();
+            let body = String::from_utf8_lossy(draft.payload().generation_body());
+            assert!(body.contains(&format!("own private {i}")));
+            assert!(!body.contains(&format!("own private {}", 1 - i)));
+            let count = store
+                .resources()
+                .prepare_metadata_count(
+                    &uuid::Uuid::new_v4().to_string(),
+                    executions[i],
+                    draft.payload(),
+                    draft.identity(),
+                    &clock,
+                    1000,
+                )
+                .await
+                .unwrap();
+            let claim = store
+                .resources()
+                .claim_metadata_count(&count, draft.identity(), &clock, 1000)
+                .await
+                .unwrap();
+            store
+                .resources()
+                .record_metadata_headers(&claim, 200)
+                .await
+                .unwrap();
+            store
+                .resources()
+                .complete_metadata_count(&claim, &evidence)
+                .await
+                .unwrap();
+            claims.push(claim);
+        }
+        async fn inputs(
+            store: &super::Generation2Store,
+            signal: &Arc<PermitSignal>,
+            jobs: &[&str; 2],
+            executions: &[&str; 2],
+            claims: &[MetadataCountClaim],
+        ) -> Vec<(
+            crate::resource_binding::NativeResourceDraft,
+            CountedResourceInput,
+        )> {
+            let evidence = crate::input_token_count::parse_input_count(
+                br#"{"object":"response.input_tokens","input_tokens":37}"#,
+            )
+            .unwrap();
+            let mut result = Vec::new();
+            for i in 0..2 {
+                result.push((
+                    store
+                        .prepare_resource_summary_draft(jobs[i], executions[i], signal.permit())
+                        .await
+                        .unwrap(),
+                    store
+                        .resources()
+                        .complete_metadata_count(&claims[i], &evidence)
+                        .await
+                        .unwrap(),
+                ));
+            }
+            result
+        }
+        let mut partial = inputs(&store, &signal, &jobs, &executions, &claims).await;
+        assert!(matches!(
+            store
+                .reserve_resource_memory_wave(vec![partial.remove(0)], &clock, 1000)
+                .await,
+            Err(ResourceMemoryWaveFailure::Native(
+                mederium_domain::Error::StaleBudgetSnapshot
+            ))
+        ));
+        assert!(matches!(
+            store
+                .reserve_resource_memory_wave(
+                    inputs(&store, &signal, &jobs, &executions, &claims).await,
+                    &clock,
+                    1000
+                )
+                .await,
+            Err(ResourceMemoryWaveFailure::Native(
+                mederium_domain::Error::BudgetInsufficient
+            ))
+        ));
+        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (0, 0));
+        for execution in executions {
+            assert!(store
+                .resources()
+                .execution(execution)
+                .await
+                .unwrap()
+                .is_none());
+        }
+        sqlx::query("UPDATE resident_energy SET raw=0,revision=revision+1 WHERE agent_id=?")
+            .bind(&second.id)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let wave = store
+            .reserve_resource_memory_wave(
+                inputs(&store, &signal, &jobs, &executions, &claims).await,
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        assert_eq!(wave.attempts.len(), 1);
+        assert_eq!(wave.attempts[0].reservation.execution_id(), executions[0]);
+        assert_eq!(wave.skipped, vec![jobs[1]]);
+        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (0, 549));
+        assert!(store
+            .resources()
+            .execution(executions[1])
+            .await
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&first.id)
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&second.id)
                 .await
                 .unwrap()
                 .revision,

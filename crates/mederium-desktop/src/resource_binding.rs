@@ -205,12 +205,20 @@ impl NativeResourceDraft {
         &self.source.route
     }
     pub async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        self.validate_source_in(store, &mut tx).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub(crate) async fn validate_source_in(
+        &self,
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+    ) -> Result<(), Error> {
         if self.owner != store.resources().owner_instance() || !self.signal.is_current() {
             return Err(Error::GateClosed);
         }
-        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
         let current = source_in(
-            &mut tx,
+            tx,
             &self.source.agent.id,
             &self.generation,
             !matches!(self.kind, DraftOwner::Stamina),
@@ -226,13 +234,13 @@ impl NativeResourceDraft {
         } = &self.kind
         {
             store
-                .validate_turn_draft_in(&mut tx, id, static_fingerprint, None)
+                .validate_turn_draft_in(tx, id, static_fingerprint, None)
                 .await?;
         }
         if let DraftOwner::Memory(source) = &self.kind {
-            source.validate_in(&mut tx, false).await?;
+            source.validate_in(tx, false).await?;
         }
-        tx.commit().await.map_err(storage)
+        Ok(())
     }
     /// Generation needs the formal cohort link, beyond source/count readiness.
     pub async fn validate_dispatch_source(&self, store: &Generation2Store) -> Result<(), Error> {
@@ -264,6 +272,15 @@ impl NativeResourceDraft {
             tx.commit().await.map_err(storage)?;
         }
         Ok(())
+    }
+    pub(crate) fn memory_source(
+        &self,
+    ) -> Result<&crate::memory::resource::MemoryDraftSource, Error> {
+        if let DraftOwner::Memory(source) = &self.kind {
+            Ok(source)
+        } else {
+            Err(Error::InvalidInput)
+        }
     }
     pub fn summary_request(
         &self,
@@ -669,10 +686,7 @@ pub(crate) mod tests {
         use crate::{catalog::PlaceDto, resource_ledger::*};
         use mederium_domain::{
             budget::ClockReading,
-            resources::{
-                usage::{BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound},
-                world::{Cycle, Policy},
-            },
+            resources::world::{Cycle, Policy},
         };
         let (store, signal) = fixture().await;
         sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
@@ -741,14 +755,49 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
+        assess_registered_fixture(&store, AGENT, &signal, &clock).await;
+        (store, signal, clock)
+    }
+    pub(crate) async fn assess_registered_fixture(
+        store: &Generation2Store,
+        agent: &str,
+        signal: &Arc<PermitSignal>,
+        clock: &crate::resource_ledger::ResourceClockSession,
+    ) {
+        use crate::resource_ledger::*;
+        use mederium_domain::resources::usage::{
+            BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound,
+        };
+        let owner = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|a| a.id == agent)
+            .unwrap();
+        let world_revision = store
+            .resources()
+            .world(&owner.world_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .revision;
+        let resident_revision = store
+            .resources()
+            .resource_resident(agent)
+            .await
+            .unwrap()
+            .unwrap()
+            .revision;
         // Conditional fixture ports create a completed prior assessment; no HTTP.
         let stamina = store
-            .prepare_stamina_draft(AGENT, signal.permit())
+            .prepare_stamina_draft(agent, signal.permit())
             .await
             .unwrap();
         let req = PreparedResourceRequest::from_native_snapshot(
             stamina.generation_id(),
-            Some(AGENT),
+            Some(agent),
             None,
             TokenPurpose::Stamina,
             ReservationBound::new(0, 40, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
@@ -758,20 +807,27 @@ pub(crate) mod tests {
         let r = store
             .resources()
             .begin_stamina(
-                StaminaPreparation::from_native_snapshot(WORLD, 1, 1, "own SOUL", req).unwrap(),
-                &clock,
+                StaminaPreparation::from_native_snapshot(
+                    &owner.world_id,
+                    world_revision,
+                    resident_revision,
+                    &owner.markdown,
+                    req,
+                )
+                .unwrap(),
+                clock,
                 1000,
             )
             .await
             .unwrap();
         store
             .resources()
-            .record_send_intent(&r, &clock, 1000)
+            .record_send_intent(&r, clock, 1000)
             .await
             .unwrap();
         let claim = store
             .resources()
-            .claim_dispatch(&r, stamina.identity(), &clock, 1000)
+            .claim_dispatch(&r, stamina.identity(), clock, 1000)
             .await
             .unwrap();
         store.resources().record_headers(&claim, 200).await.unwrap();
@@ -804,7 +860,6 @@ pub(crate) mod tests {
             .settle_world(stamina.generation_id())
             .await
             .unwrap();
-        (store, signal, clock)
     }
     #[tokio::test]
     async fn decision_drafts_require_a_native_preparation_and_formal_whole_turn_link() {

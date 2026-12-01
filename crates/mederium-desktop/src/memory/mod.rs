@@ -9,6 +9,7 @@ pub(crate) mod native;
 pub mod player;
 mod recovery;
 pub(crate) mod resource;
+pub use resource::{ResourceMemoryWave, ResourceMemoryWaveAttempt, ResourceMemoryWaveFailure};
 mod runner;
 pub use recovery::{
     MemoryRecoveryChoice, MemoryRecoveryQuote, MemoryRecoveryReceipt, MemoryRecoveryReview,
