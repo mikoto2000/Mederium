@@ -28,6 +28,7 @@ fn digest(value: &impl serde::Serialize) -> Result<String, Error> {
 }
 enum DraftOwner {
     Stamina,
+    Memory(crate::memory::resource::MemoryDraftSource),
     Turn {
         id: String,
         static_fingerprint: String,
@@ -54,7 +55,7 @@ pub struct NativeResourceDraft {
     signal: SignalPermit,
     kind: DraftOwner,
 }
-async fn stamina_source_in(
+async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
     generation: &str,
@@ -208,11 +209,11 @@ impl NativeResourceDraft {
             return Err(Error::GateClosed);
         }
         let mut tx = store.resources().pool.begin().await.map_err(storage)?;
-        let current = stamina_source_in(
+        let current = source_in(
             &mut tx,
             &self.source.agent.id,
             &self.generation,
-            matches!(self.kind, DraftOwner::Turn { .. }),
+            !matches!(self.kind, DraftOwner::Stamina),
         )
         .await?;
         if current.fingerprint != self.source.fingerprint || !self.signal.is_current() {
@@ -227,6 +228,9 @@ impl NativeResourceDraft {
             store
                 .validate_turn_draft_in(&mut tx, id, static_fingerprint, None)
                 .await?;
+        }
+        if let DraftOwner::Memory(source) = &self.kind {
+            source.validate_in(&mut tx, false).await?;
         }
         tx.commit().await.map_err(storage)
     }
@@ -254,7 +258,76 @@ impl NativeResourceDraft {
                 .await?;
             tx.commit().await.map_err(storage)?;
         }
+        if let DraftOwner::Memory(source) = &self.kind {
+            let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+            source.validate_in(&mut tx, true).await?;
+            tx.commit().await.map_err(storage)?;
+        }
         Ok(())
+    }
+    pub fn summary_request(
+        &self,
+        counted: CountedResourceInput,
+    ) -> Result<PreparedResourceRequest, Error> {
+        if !matches!(self.kind, DraftOwner::Memory(_)) || counted.generation_id() != self.generation
+        {
+            return Err(Error::InvalidInput);
+        }
+        PreparedResourceRequest::from_native_snapshot(
+            &self.generation,
+            Some(&self.source.agent.id),
+            None,
+            TokenPurpose::Summary,
+            counted.reservation(&self.payload, self.token_contract())?,
+            self.identity.clone(),
+        )
+    }
+    pub(crate) async fn for_memory_in(
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+        signal: SignalPermit,
+        binding: crate::memory::resource::MemoryDraftSource,
+    ) -> Result<Self, Error> {
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let generation = binding.execution().to_owned();
+        let source = source_in(tx, binding.agent(), &generation, true).await?;
+        let payload = FrozenResourcePayload::for_summary(
+            &source.model.profile().model_id,
+            binding.output(),
+            binding.input(),
+        )?;
+        let connection = source.model.connection();
+        let profile = source.model.profile();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.id.clone(),
+            model_id: profile.model_id.clone(),
+            model_name: source.model.model_name().into(),
+            connection_revision: connection.revision,
+            profile_revision: profile.revision,
+            contract_revision: source.model.contract().revision(),
+            route_revision: source.route_revision,
+            credential_revision: source.credential_revision,
+            agent_revision: Some(source.agent.revision),
+            memory_revision: Some(binding.memory_revision()),
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: digest(
+                &json!({"source":source.fingerprint,"memory":binding.fingerprint()}),
+            )?,
+        })?;
+        Ok(Self {
+            owner: store.resources().owner_instance(),
+            generation,
+            source,
+            payload,
+            identity,
+            signal,
+            kind: DraftOwner::Memory(binding),
+        })
     }
     pub fn turn_request(
         &self,
@@ -288,7 +361,7 @@ impl NativeResourceDraft {
             return Err(Error::GateClosed);
         }
         let generation = uuid::Uuid::new_v4().to_string();
-        let source = stamina_source_in(tx, &context.agent_id, &generation, true).await?;
+        let source = source_in(tx, &context.agent_id, &generation, true).await?;
         let purpose = if context.own_decision.is_some() {
             TokenPurpose::Utterance
         } else {
@@ -389,7 +462,7 @@ impl Generation2Store {
         }
         let generation = uuid::Uuid::new_v4().to_string();
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let source = stamina_source_in(&mut tx, agent, &generation, false).await?;
+        let source = source_in(&mut tx, agent, &generation, false).await?;
         let payload = FrozenResourcePayload::for_stamina(
             &source.model.profile().model_id,
             source.model.profile().max_output,

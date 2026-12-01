@@ -298,7 +298,11 @@ impl SqliteStore {
                 postprocess: false,
             });
         }
-        Self::check_guard(&mut tx).await?;
+        if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
+            resource::guard_in(&mut tx, &job).await?;
+        } else {
+            Self::check_guard(&mut tx).await?;
+        }
         context_current(&mut tx, &job).await?;
         frontier::validate_step_in(&mut tx, &job, &step).await?;
         let row: (String, i64) =

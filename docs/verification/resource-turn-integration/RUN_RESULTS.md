@@ -109,3 +109,8 @@ Native transport失敗port未定義Red→通信のNotDispatched証拠と、送�
 G2記憶snapshot API未定義Red→既存の本人経験/要約source・有限DAG/coverage・head CASを再利用する準備を追加した。旧金額・回数guardではなく世界token guardと現在token契約を検査し、新しいMemory処理のprotocol revisionを固定する。未評価住人は整理対象にしない。実行途中のprofile/token契約変更は旧jobへ黙って反映せず拒否する。旧DB形式への変換や旧DB読み取りは追加していない。
 
 G2記憶snapshot1件・Native source2件・Native全targets Clippy・境界/資料/空白が成功。本人経験2turnのsource保持とhead未更新、モデル変更後の計画拒否を確認。これはwave予約・要約HTTP・製品Driverの完成ではない。新依存・実APIなし。
+
+
+Native要約factory未定義Red→保存されたjob/有限step/選択済みattemptから要約要求を再構成し、元の経験範囲・job/step世代・head revision・固定出力枠・token契約・route/key metadataとSignalPermitへ結合した。任意本文やrenderer DTOから生成要求を作らない。準備/計数だけでは送信できず、後続の不変wave linkを必要とする。
+
+実行時Redとして、既存attempt開始が旧会計guard表を参照してStorageになることを確認し、新しいMemory protocolでは世界token guardを使うように修正した。G2記憶1件で本人経験2turnの要約payload、未送信状態、設定変更後の拒否、元head保全を確認。製品境界/資料/空白が成功。全waveの予約・要約HTTP・Driver切替は未完了。新依存/実APIなし。

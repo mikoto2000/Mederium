@@ -8,6 +8,7 @@ pub mod inspector;
 pub(crate) mod native;
 pub mod player;
 mod recovery;
+pub(crate) mod resource;
 mod runner;
 pub use recovery::{
     MemoryRecoveryChoice, MemoryRecoveryQuote, MemoryRecoveryReceipt, MemoryRecoveryReview,

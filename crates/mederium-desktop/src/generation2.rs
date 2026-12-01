@@ -179,7 +179,7 @@ mod memory_tests {
     #[tokio::test]
     async fn resource_memory_snapshot_uses_the_current_token_contract_and_preserves_private_coverage(
     ) {
-        let (store, _signal, _clock) = crate::resource_binding::tests::assessed_fixture().await;
+        let (store, signal, _clock) = crate::resource_binding::tests::assessed_fixture().await;
         let mut catalog = store.catalog().await.unwrap();
         let agent = catalog.agents.remove(0);
         let mut world = catalog.world.unwrap();
@@ -226,10 +226,59 @@ mod memory_tests {
             .memory_frontier(&job.id)
             .await
             .is_ok());
+        let frontier = store
+            .native_catalog()
+            .memory_frontier(&job.id)
+            .await
+            .unwrap();
+        let step = store
+            .native_catalog()
+            .plan_frontier_step(
+                "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbe",
+                &job.id,
+                job.generation,
+                frontier.revision,
+                0,
+                frontier.nodes.len(),
+                512,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let execution = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+        store
+            .native_catalog()
+            .start_memory_attempt(
+                "ffffffff-ffff-4fff-8fff-ffffffffffff",
+                &step.id,
+                0,
+                execution,
+                None,
+            )
+            .await
+            .unwrap();
+        let draft = store
+            .prepare_resource_summary_draft(&job.id, execution, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(draft.payload().version(), "summary-v1");
+        let body = String::from_utf8_lossy(draft.payload().generation_body());
+        assert!(body.contains("本人の経験1") && body.contains("本人の経験2"));
+        assert!(!body.contains("100000") && !body.contains("staminaLevel"));
+        draft.validate_source(&store).await.unwrap();
+        assert!(draft.validate_dispatch_source(&store).await.is_err());
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         // A prepared memory job cannot silently adopt a changed model contract.
         let mut profile = store.catalog().await.unwrap().profiles.remove(0);
         profile.max_output = 256;
         store.save_profile(profile).await.unwrap();
+        assert!(draft.validate_source(&store).await.is_err());
         let frontier = store
             .native_catalog()
             .memory_frontier(&job.id)
