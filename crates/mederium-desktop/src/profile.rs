@@ -171,7 +171,7 @@ impl ProfileRun {
                 for row in receiver {
                     if writer.write(&row).is_err() {
                         failed.store(true, Ordering::Relaxed);
-                        eprintln!("MederiumProfileWriteFailed");
+                        let _ = writeln!(io::stderr(), "MederiumProfileWriteFailed");
                         return;
                     }
                 }
@@ -195,7 +195,7 @@ impl ProfileRun {
                 };
                 if writer.write(&summary).is_err() {
                     failed.store(true, Ordering::Relaxed);
-                    eprintln!("MederiumProfileWriteFailed");
+                    let _ = writeln!(io::stderr(), "MederiumProfileWriteFailed");
                 }
             })?;
         let profile = Profile(Some(inner));
@@ -227,7 +227,7 @@ impl ProfileRun {
     pub fn from_environment(path: &Path) -> Self {
         let enabled = std::env::var_os("MEDERIUM_PROFILE").is_some_and(|v| v == "1");
         let run = Self::start(path, enabled).unwrap_or_else(|_| {
-            eprintln!("MederiumProfileUnavailable");
+            let _ = writeln!(io::stderr(), "MederiumProfileUnavailable");
             Self {
                 profile: Profile::default(),
                 worker: None,
@@ -662,6 +662,10 @@ mod tests {
     #[test]
     #[ignore = "isolated subprocess for environment opt-in test"]
     fn environment_probe() {
+        if std::env::var_os("MEDERIUM_PROFILE_PROOF_BARRIER").is_some() {
+            let mut ready = [0u8];
+            std::io::Read::read_exact(&mut std::io::stdin(), &mut ready).unwrap();
+        }
         let dir = std::path::PathBuf::from(std::env::var_os("MEDERIUM_PROFILE_PROOF_DIR").unwrap());
         let run = ProfileRun::from_environment(&dir);
         measure_sync(Operation::Snapshot, Ids::default(), || Ok::<_, ()>(())).unwrap();
@@ -732,5 +736,32 @@ mod tests {
             assert!(file.unwrap().metadata().unwrap().len() <= 1024);
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn an_unwritable_warning_stream_does_not_abort_startup() {
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::write(&path, b"existing file must be preserved").unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "profile::tests::environment_probe",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("MEDERIUM_PROFILE_PROOF_DIR", &path)
+            .env("MEDERIUM_PROFILE", "1")
+            .env("MEDERIUM_PROFILE_PROOF_BARRIER", "1")
+            .stdin(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stderr.take());
+        child.stdin.take().unwrap().write_all(b"1").unwrap();
+        assert!(child.wait().unwrap().success());
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"existing file must be preserved"
+        );
+        std::fs::remove_file(path).unwrap();
     }
 }

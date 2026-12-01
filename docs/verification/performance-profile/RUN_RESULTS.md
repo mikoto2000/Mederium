@@ -35,3 +35,5 @@ PR [#32](https://github.com/mikoto2000/Mederium/pull/32)。a3641faの全CIはRus
 ## 自己レビュー修正
 
 DEV実読込のmemoryRead欠落を既存read-only試験でRedとして確認し、agents/detail/stepの固定処理名計測へ修正。本文やLimitReached等の私的状態を性能ログへ渡さないassertを追加。入力計数・精算のexecution UUIDを関連付け、並行spanの時間重なりとFake公開本文/話者/sequence/turn番号の同一性も明示検証する。壁時計の参照点が得られない場合は0を合成せず計測起動を無効化する。
+
+警告出力の追加Red: stderr pipeの読み手を閉じたsubprocessで、ログ起動失敗のeprintlnがpanicし起動を失敗させることを再現。警告を失敗無視のwritelnへ置換し、ファイルが出せずstderrも閉じている場合でもstartup成功・既存ファイル保持を検証する。a346173の途中CIもこの修正のため中断し、最終SHAで全CIを再実行する。
