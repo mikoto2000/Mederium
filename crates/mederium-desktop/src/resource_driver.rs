@@ -70,7 +70,7 @@ impl ResourceNetworkSession {
 }
 #[derive(Clone)]
 pub(crate) struct ResourceFlight {
-    signal: SignalPermit,
+    signal: OperationPermit,
     network: SignalPermit,
 }
 impl DispatchPermit for ResourceFlight {
@@ -116,6 +116,7 @@ struct DriverState<D> {
     last_error: Option<Error>,
     dormant_budget: Option<String>,
     was_guarded: bool,
+    route_review: Option<(String, u64)>,
     probe_review: Option<crate::resource_probe::PreparedResourceProbe>,
     approved_probe: Option<crate::resource_probe::ApprovedResourceProbe>,
     stamina_retry_review: Option<crate::resource_stamina_retry::PreparedStaminaRetry>,
@@ -125,6 +126,7 @@ struct DriverState<D> {
 }
 impl<D> DriverState<D> {
     fn clear_stopped_handles(&mut self) {
+        self.route_review = None;
         self.probe_review = None;
         self.approved_probe = None;
         self.stamina_retry_review = None;
@@ -136,19 +138,57 @@ impl<D> DriverState<D> {
 pub struct ResourceDriver<C, D> {
     store: Arc<Generation2Store>,
     time: C,
+    route_consents: crate::route_consents::RouteConsentService,
     state: Mutex<DriverState<D>>,
     busy: AtomicBool,
     admission: Arc<PermitSignal>,
     flight: Arc<PermitSignal>,
-    epoch: AtomicU64,
+    epoch: Arc<AtomicU64>,
     suspended: AtomicBool,
     closing: AtomicBool,
     cancellation: SyncMutex<Option<watch::Sender<bool>>>,
 }
-struct Lease<'a>(&'a AtomicBool);
+/// A permission belongs to the operation's original lifecycle epoch. Closing
+/// then activating a signal cannot reauthorize a pre-suspend/pre-stop operation.
+#[derive(Clone)]
+struct OperationPermit {
+    signal: SignalPermit,
+    epoch: Arc<AtomicU64>,
+    issued: u64,
+}
+impl DispatchPermit for OperationPermit {
+    fn is_current(&self) -> bool {
+        self.issued != u64::MAX
+            && self.epoch.load(Ordering::Acquire) == self.issued
+            && self.signal.is_current()
+    }
+    fn register_waker(&self, waker: &std::task::Waker) {
+        self.signal.register_waker(waker);
+    }
+    fn clear_waker(&self) {
+        self.signal.clear_waker();
+    }
+}
+struct Lease<'a> {
+    busy: &'a AtomicBool,
+    epoch: Arc<AtomicU64>,
+    issued: u64,
+}
+impl Lease<'_> {
+    fn is_current(&self) -> bool {
+        self.issued != u64::MAX && self.epoch.load(Ordering::Acquire) == self.issued
+    }
+    fn permit(&self, signal: SignalPermit) -> OperationPermit {
+        OperationPermit {
+            signal,
+            epoch: self.epoch.clone(),
+            issued: self.issued,
+        }
+    }
+}
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        self.busy.store(false, Ordering::Release);
     }
 }
 fn storage(_: sqlx::Error) -> Error {
@@ -167,6 +207,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let driver = Arc::new(Self {
             store,
             time,
+            route_consents: crate::route_consents::RouteConsentService::new(),
             state: Mutex::new(DriverState {
                 run: WorldRun::recovered_scheduler(interval)?,
                 clock: Some(clock),
@@ -176,6 +217,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 last_error: None,
                 dormant_budget: None,
                 was_guarded: false,
+                route_review: None,
                 probe_review: None,
                 approved_probe: None,
                 stamina_retry_review: None,
@@ -186,7 +228,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             busy: AtomicBool::new(false),
             admission: Arc::new(PermitSignal::new()),
             flight: Arc::new(PermitSignal::new()),
-            epoch: AtomicU64::new(0),
+            epoch: Arc::new(AtomicU64::new(0)),
             suspended: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             cancellation: SyncMutex::new(None),
@@ -213,7 +255,16 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::Conflict)?;
-        Ok(Lease(&self.busy))
+        let issued = self.epoch.load(Ordering::Acquire);
+        if issued == u64::MAX {
+            self.busy.store(false, Ordering::Release);
+            return Err(Error::GateClosed);
+        }
+        Ok(Lease {
+            busy: &self.busy,
+            epoch: self.epoch.clone(),
+            issued,
+        })
     }
     fn cancel(&self) {
         self.admission.close();
@@ -231,6 +282,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     /// it never activates old admission/flight tokens or creates run intent.
     pub fn notify_power(&self, suspended: bool) {
         self.suspended.store(suspended, Ordering::Release);
+        self.invalidate_operation_epoch();
+    }
+    fn invalidate_operation_epoch(&self) {
         let _ = self
             .epoch
             .try_update(Ordering::AcqRel, Ordering::Acquire, |e| {
@@ -319,7 +373,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             ResourceControl::Pause | ResourceControl::Stop => {
                 self.admission.close();
                 if matches!(command, ResourceControl::Stop) {
-                    self.cancel();
+                    self.invalidate_operation_epoch();
                 }
                 let mut state = self.state.lock().await;
                 self.observe_epoch(&mut state);
@@ -345,7 +399,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         session: ResourceNetworkSession,
         inference_enabled: bool,
     ) -> Result<(), Error> {
-        let _lease = self.lease()?;
+        let lease = self.lease()?;
         if !inference_enabled
             || !session.permit.is_current()
             || self.suspended.load(Ordering::Acquire)
@@ -362,6 +416,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             return Err(Error::AccountingReviewRequired);
         }
         let (_, ready, _) = self.readiness().await?;
+        if !lease.is_current() {
+            return Err(Error::GateClosed);
+        }
         state.run.start_at(now.monotonic_ms, true, false)?;
         if !ready {
             state.run.dormant();
@@ -412,7 +469,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         &self,
         backend: &B,
     ) -> Result<Option<ResourceTurnOutcome>, Error> {
-        let _lease = self.lease()?;
+        let lease = self.lease()?;
         self.care_boundary().await?;
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
@@ -457,7 +514,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
         let session = state.session.as_ref().ok_or(Error::GateClosed)?;
         let flight = ResourceFlight {
-            signal: self.flight.permit(),
+            signal: lease.permit(self.flight.permit()),
             network: session.permit.clone(),
         };
         if !flight.is_current() {
@@ -554,6 +611,7 @@ mod tests {
     mod clock_contracts;
     mod memory_recovery_contracts;
     mod registration_contracts;
+    mod route_contracts;
     struct Time(AtomicU64);
     impl mederium_engine::Clock for Time {
         fn monotonic_millis(&self) -> u64 {

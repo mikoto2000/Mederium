@@ -360,3 +360,137 @@ async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fa
     drop(driver);
     Arc::try_unwrap(store).ok().unwrap().close().await;
 }
+
+async fn registration_preflight_lifecycle_case(power: bool) {
+    use super::*;
+    use crate::{
+        resource_ledger::{ResourceResidentView, WorldConfiguration},
+        route_consents::RouteConsentService,
+        route_policy::{PlaintextConsent, RouteSnapshot},
+    };
+    use mederium_domain::resources::world::Cycle;
+    type Callback = Arc<SyncMutex<Option<Box<dyn Fn() + Send + Sync>>>>;
+    struct EventTime(Callback);
+    impl Clock for EventTime {
+        fn monotonic_millis(&self) -> u64 {
+            0
+        }
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            if let Some(event) = self.0.lock().unwrap().take() {
+                event();
+            }
+            Ok(1)
+        }
+    }
+    struct CountBackend(Arc<AtomicU64>);
+    impl ResourceStoppedBackend for CountBackend {
+        type Output = ResourceResidentView;
+        async fn execute(
+            self,
+            _: &Arc<Generation2Store>,
+            _: &mut ResourceClockSession,
+            _: SignalPermit,
+            _: ResourceFlight,
+            _: watch::Receiver<bool>,
+        ) -> Result<Self::Output, crate::resource_gateway::ResourceGatewayFailure> {
+            self.0.fetch_add(1, Ordering::AcqRel);
+            Err(Error::GateClosed.into())
+        }
+    }
+    let (store, network) = crate::resource_binding::tests::fixture().await;
+    let catalog = store.catalog().await.unwrap();
+    let world = catalog.world.unwrap();
+    let connection = &catalog.connections[0];
+    store
+        .resources()
+        .configure(
+            &uuid::Uuid::new_v4().to_string(),
+            &world.id,
+            0,
+            WorldConfiguration {
+                policy: Policy::capped(10000, Cycle::Manual).unwrap(),
+                cycle: Cycle::Manual,
+                timezone: "UTC".into(),
+                alert_enabled: true,
+                alert_threshold: 20,
+            },
+            1000,
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let route = RouteSnapshot::new(
+        &connection.url,
+        &["8.8.8.8:443".parse().unwrap()],
+        "fixture",
+        Some(1),
+    )
+    .unwrap();
+    let routes = RouteConsentService::new();
+    let review = routes
+        .review(store.native_catalog(), &connection.id, 1, &route, 0)
+        .await
+        .unwrap();
+    routes
+        .approve_generation2(
+            &store,
+            &uuid::Uuid::new_v4().to_string(),
+            &review.review_id,
+            PlaintextConsent::Denied,
+            &route,
+            1,
+        )
+        .await
+        .unwrap();
+    let store = Arc::new(store);
+    let event: Callback = Arc::new(SyncMutex::new(None));
+    let driver = ResourceDriver::new(store.clone(), EventTime(event.clone()), Random)
+        .await
+        .unwrap();
+    let weak = Arc::downgrade(&driver);
+    *event.lock().unwrap() = Some(Box::new(move || {
+        let driver = weak.upgrade().unwrap();
+        if power {
+            driver.notify_power(true);
+            driver.notify_power(false);
+        } else {
+            driver.admission.close();
+        }
+    }));
+    let mut agent = catalog.agents[0].clone();
+    agent.id = uuid::Uuid::new_v4().to_string();
+    agent.revision = 0;
+    let entered = Arc::new(AtomicU64::new(0));
+    let receipt = driver
+        .register_resident_fixture(
+            &uuid::Uuid::new_v4().to_string(),
+            agent,
+            true,
+            true,
+            CountBackend(entered.clone()),
+            ResourceNetworkSession::fixture(network.permit()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.assessment_state, "Pending");
+    assert_eq!(
+        entered.load(Ordering::Acquire),
+        0,
+        "resumed power cannot reactivate this preflight's paid work"
+    );
+    assert!(!driver.status().await.run_intent);
+    drop(driver);
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+}
+
+#[tokio::test]
+async fn native_power_change_during_registration_preflight_cannot_reopen_paid_work() {
+    registration_preflight_lifecycle_case(true).await;
+}
+#[tokio::test]
+async fn pause_during_registration_preflight_cannot_reopen_paid_admission() {
+    registration_preflight_lifecycle_case(false).await;
+}

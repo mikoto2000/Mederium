@@ -1560,7 +1560,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 main81e6606にC3a内部基盤を統合済み。純domain/engineとNative全適格者判断、精算後厳密重み・最大一発話、全員cohort、原子commit/care/管理境界を結合した。head a5c4b46の全52 CIと同一treeのmain回帰（Rust667/UI80）が成功。製品入口は引き続き既存Alphaの参加抽選経路で、C3b切替・C5長時間/性能比較は未完了。採用/実装中を維持する。
 
-C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。 C3b-2の登録/公開DTO/停止中設定・usage確認は[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで局所検証中。新usage超過の隔離を修正し、製品入口切替と全CIは未完了。
+C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。 C3b-2の登録/公開DTO/停止中設定・usage確認は[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで局所検証中。新usage超過の隔離と事前確認中の電源/Pause後の再開を修正し、経路確認も接続した。Native lib245/ignored26・固定TLS11件/131 HTTPは成功し、製品入口切替と全CIは未完了。
 
 ### 実装・検証の根拠
 
@@ -1573,6 +1573,8 @@ C3aの正本は[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証�
 IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装・検証を行う。旧方式の比較記録: 3人元気85固定の条件なら判断数期待値は2.55→3（約17.65%増）だが、総費用/発話率や長時間の増加を保証しない。予約・判断/発話の計数・トークン・元気消費・実時間を比較し、実LLMは別許可後。
 
 ### 更新履歴
+
+2026-12-02 C3b-2経路/中断: PR45 draftでNative経路確認を単一leaseへ接続。操作開始epochにより、登録事前確認中の電源/Pause後に送信を開き直すRedを修正した。Native lib245/ignored26、全resource固定TLS11件/131 HTTP、Clippyが成功。製品入口切替・全CI・C4/C5は未完了で採用/実装中を維持。
 
 2026-12-02 C3b-2継続: [PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで登録確認から一回の評価・公開DTO・停止中設定/確認を局所検証。旧Unknown隔離解除後の新usage超過は違反revision別に隔離し、記録障害でもNative送信を閉じるRed→Green修正。Native lib240/ignored26、対象integration6、全resource固定TLS11件/131 HTTPとClippyが成功。[記録](../verification/resource-app-cutover/RUN_RESULTS.md)。製品入口切替/全CI・C4/C5は未完了で採用/実装中を維持。
 
@@ -2269,7 +2271,7 @@ main81e6606にC3aの47断面を統合済み。Native cohort/finite Memory/入力
 
 A/B/C0/C1/C2は各検証記録の範囲で統合済み。製品の予算/元気入口は既存Alphaのまま。C3bのNative Memory明示有限復旧・登録確認/公開DTO/必要UIとApp/Power/InspectorのG2切替、C4通常UI/利用量/CSV/旧撤去、C5診断/長時間/性能/有限Alpha計画は未完了。採用/実装中を維持し、実モデル品質や全OS/実OS＋G2 Bearer全体をFake合格へ読み替えない。
 
-C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。 C3b-2の登録/公開DTO/停止中設定・usage確認は[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで局所検証中。新usage超過の隔離を修正し、製品入口切替と全CIは未完了。
+C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。 C3b-2の登録/公開DTO/停止中設定・usage確認は[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで局所検証中。新usage超過の隔離と事前確認中の電源/Pause後の再開を修正し、経路確認も接続した。Native lib245/ignored26・固定TLS11件/131 HTTPは成功し、製品入口切替と全CIは未完了。
 
 ### 実装・検証の根拠
 
@@ -2282,6 +2284,8 @@ C3aは[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](..
 C3b製品turn/G2安全切替とNative Memory明示有限復旧、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500正常turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
+
+2026-12-02 C3b-2経路/中断: PR45 draftでNative経路確認を単一leaseへ接続。操作開始epochにより、登録事前確認中の電源/Pause後に送信を開き直すRedを修正した。Native lib245/ignored26、全resource固定TLS11件/131 HTTP、Clippyが成功。製品入口切替・全CI・C4/C5は未完了で採用/実装中を維持。
 
 2026-12-02 C3b-2継続: [PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで登録確認から一回の評価・公開DTO・停止中設定/確認を局所検証。旧Unknown隔離解除後の新usage超過は違反revision別に隔離し、記録障害でもNative送信を閉じるRed→Green修正。Native lib240/ignored26、対象integration6、全resource固定TLS11件/131 HTTPとClippyが成功。[記録](../verification/resource-app-cutover/RUN_RESULTS.md)。製品入口切替/全CI・C4/C5は未完了で採用/実装中を維持。
 

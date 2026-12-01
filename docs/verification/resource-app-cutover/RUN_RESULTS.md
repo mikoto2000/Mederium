@@ -31,3 +31,14 @@ R29〜R32 / AC78/80/81/83/90の部分証拠。世界トークン設定をNative�
 接続probe/Stamina再試行の確認/承認にも、秒ごとに進む時計でStaleBudgetSnapshotとなるRedがあった。C3b-1 Memoryと同じくactorで直前に観測した一つのreadingを使い、各操作1回観測/確認・承認通信0/旧H549維持を確認した。Native送信境界での新しい観測は維持する。
 
 最新Native desktop lib240 passed / 0 failed / 26 ignored、対象integration6 passed、全targets Clippy、全resource固定TLS11件/HTTP131、製品境界/資料219件/台帳12/空白検査が成功。新依存・実LLM/有料API/OSキー/信頼設定変更なし。固定TLSで実tokenizer精度・モデル品質・実OS watcher全経路は主張しない。製品IPC/UI/App/Power/Inspector切替と全標準CIは未完了。
+
+
+## 断面4: Native経路確認と操作開始epoch
+
+R29〜R32 / AC79/80/81/83/94の部分証拠。経路確認API未定義のRedから、同じ停止中leaseを使うNative DNS/ネットワーク観測・再観測・G2経路承認を追加した。rendererからroute snapshotは受け取らない。新しい確認は他の停止中handleを失効させ、電源変更で確認handleを使えなくする。再起動後の同command再送は保存済みreceiptだけで、新しいDNS観測やhandleの復元を行わない。
+
+NativePower変更を登録のclock事前観測に注入したところ、中断前の処理が新しいadmission/flightを開き直し、差替えbackendへ入るRedを確認した。leaseと送信permitを操作開始時のepochへ結合し、Stop/電源変更でepochを無効化する。古いleaseからsignalを再有効化しても送信permitは閉じたまま。登録/直接評価のadmissionはclock観測より前に取得し、Pauseで閉じた信号も開き直さない。Native送信は引き続き現在のsignal/networkとsourceを照合し、共通停止中leaseで前後を再確認する。
+
+追加5件で、経路handleの電源失効/再起動receipt、DNS中の共通lease保持とsnapshot取得・電源取消し/drop、Stop後に信号だけ再有効化しても旧操作のpermitが閉じること、登録事前確認中の電源/Pause後のbackend起動0を確認した。DNS fixture初回はinterface無しとして既存の必須観測条件により拒否されたため、実際に観測したinterfaceを返すfixtureへ修正した。製品側のinterface検証を弱めていない。
+
+最新Native desktop lib245 passed / 0 failed / 26 ignored、全resource固定TLS11件/HTTP131、Native全targets Clippyが成功。新依存・実LLM/有料API/OSキー/信頼設定変更なし。共通Native runnerの固定TLSと差替えclock/networkによる証拠であり、実OS電源通知を含む製品全経路の証拠ではない。モデル一覧・公開管理/IPC/必要UI・App/Power/読み取り専用Inspectorの原子的G2切替と全CIは未完了。

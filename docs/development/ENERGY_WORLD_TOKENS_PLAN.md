@@ -58,4 +58,4 @@ C3b-1は最新headの標準52項目・自己レビュー・通常merge・同tree
 
 ## C3b-2進捗（2026-12-02）
 
-[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで、許可リスト公開DTO、登録確認から一回だけのNative評価、停止中世界/モデル設定・時計/usage確認を実装中。旧Unknown隔離解除後の新usage超過をRed→Greenで修正し、違反revision別の隔離と記録障害時のNative送信閉鎖を確認した。Native lib240/ignored26、対象integration6、固定resource TLS11件/131 HTTP、Clippyが成功。[局所記録](../verification/resource-app-cutover/RUN_RESULTS.md)。経路/モデル一覧・製品IPC/必要UI・App/Power/読み取り専用Inspectorの原子的切替と全CIは未完了。C4/C5・採用/実装中・実API別許可は維持する。
+[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで、許可リスト公開DTO、登録確認から一回だけのNative評価、停止中世界/モデル設定・時計/usage確認を実装中。旧Unknown隔離解除後の新usage超過をRed→Greenで修正し、違反revision別の隔離と記録障害時のNative送信閉鎖を確認した。Native lib245/ignored26、対象integration6、固定resource TLS11件/131 HTTP、Clippyが成功。経路確認と操作開始epochも接続し、事前確認中の電源/Pauseで送信を開き直すRedを修正した。[局所記録](../verification/resource-app-cutover/RUN_RESULTS.md)。モデル一覧・製品IPC/必要UI・App/Power/読み取り専用Inspectorの原子的切替と全CIは未完了。C4/C5・採用/実装中・実API別許可は維持する。

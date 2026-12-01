@@ -7,6 +7,7 @@ use crate::{
 };
 mod memory_recovery;
 mod registration;
+mod routes;
 mod settings;
 pub use registration::RegistrationReceipt;
 fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
@@ -363,10 +364,13 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
         let session = ResourceNetworkSession::native()?;
         let mut state = self.state.lock().await;
-        self.observe_stopped(&mut state).await?;
         self.admission.activate();
-        state.clear_stopped_handles();
         let admission = self.admission.permit();
+        self.observe_stopped(&mut state).await?;
+        if !lease.is_current() || !admission.is_current() {
+            return Err(Error::GateClosed.into());
+        }
+        state.clear_stopped_handles();
         drop(state);
         self.run_stopped_leased(
             native::StaminaWork {
@@ -398,16 +402,23 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         session: ResourceNetworkSession,
         admission: SignalPermit,
         inference_enabled: bool,
-        _lease: Lease<'_>,
+        lease: Lease<'_>,
     ) -> Result<B::Output, ResourceGatewayFailure> {
-        if !inference_enabled || !admission.is_current() || !session.permit.is_current() {
+        if !inference_enabled
+            || !admission.is_current()
+            || !session.permit.is_current()
+            || !lease.is_current()
+        {
             return Err(Error::GateClosed.into());
         }
         let mut state = self.state.lock().await;
         self.observe_stopped(&mut state).await?;
+        if !admission.is_current() || !lease.is_current() {
+            return Err(Error::GateClosed.into());
+        }
         self.flight.activate();
         let flight = ResourceFlight {
-            signal: self.flight.permit(),
+            signal: lease.permit(self.flight.permit()),
             network: session.permit.clone(),
         };
         state.session = Some(session);
