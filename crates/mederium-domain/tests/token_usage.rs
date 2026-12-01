@@ -140,3 +140,18 @@ fn partial_report_total_cannot_contradict_known_or_fallback_components() {
         Ok(Some(112))
     );
 }
+
+#[test]
+fn normalization_retains_original_report_details_for_request_audit() {
+    let original = ReportedUsage::new(Some(100), Some(40), Some(25), Some(10), Some(140)).unwrap();
+    let usage = NormalizedUsage::resolve(Report::Valid(original), None, None).unwrap();
+    assert_eq!(usage.reported(), Some(original));
+    assert_eq!(usage.reported().unwrap().cached_input(), Some(25));
+    assert_eq!(usage.reported().unwrap().reasoning_output(), Some(10));
+    assert_eq!(
+        NormalizedUsage::resolve(Report::Missing, None, None)
+            .unwrap()
+            .reported(),
+        None
+    );
+}

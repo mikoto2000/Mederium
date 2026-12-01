@@ -255,7 +255,7 @@ impl ResourceLedger {
                     (window.start_ms(), Some(window.end_ms()))
                 }
             };
-            sqlx::query("INSERT INTO world_token_settings VALUES(?,1,?,?,?,?,?,?,?)")
+            sqlx::query("INSERT INTO world_token_settings(world_id,revision,mode,capacity,cycle,timezone,alert_enabled,alert_threshold,current_period) VALUES(?,1,?,?,?,?,?,?,?)")
                 .bind(world)
                 .bind(mode)
                 .bind(capacity)
@@ -267,7 +267,7 @@ impl ResourceLedger {
                 .execute(&mut *tx)
                 .await
                 .map_err(storage)?;
-            sqlx::query("INSERT INTO world_token_periods VALUES(?,?,?,?,?,?,?,0,0,1)")
+            sqlx::query("INSERT INTO world_token_periods(id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision) VALUES(?,?,?,?,?,?,?,0,0,1)")
                 .bind(&period_id)
                 .bind(world)
                 .bind(starts)

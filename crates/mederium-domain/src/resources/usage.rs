@@ -105,6 +105,7 @@ impl LocalCounts {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NormalizedUsage {
+    reported: Option<ReportedUsage>,
     input: Quantity,
     output: Quantity,
 }
@@ -130,6 +131,7 @@ impl NormalizedUsage {
             .unwrap_or(Quantity::Unknown)
         };
         let usage = Self {
+            reported: report,
             input: pick(
                 report.and_then(|n| n.input),
                 tokenizer.and_then(|n| n.input),
@@ -149,6 +151,9 @@ impl NormalizedUsage {
             }
         }
         Ok(usage)
+    }
+    pub fn reported(&self) -> Option<ReportedUsage> {
+        self.reported
     }
     pub fn input(&self) -> Quantity {
         self.input
