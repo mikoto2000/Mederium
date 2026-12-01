@@ -1,0 +1,657 @@
+//! Atomic normal publication and autonomous recovery. No HTTP/renderer source.
+use super::{
+    scene::{self, NativeScene, Publication},
+    *,
+};
+use crate::resource_ledger::{
+    PreparedResourceRequest, ReservedResourceRequest, ResourceClockSession, TokenPurpose,
+};
+use mederium_domain::resources::{
+    activity::{Activity, ActivityKind},
+    energy::{Energy, EnergyAdmission, StaminaLevel},
+    recovery::{plan_recovery, RecoveryOutcome, ResidentEnergy, Vigor},
+};
+use mederium_engine::resource_turn::{Context, Outcome, Turn};
+use serde_json::{json, Value};
+use sqlx::{Row, Sqlite, Transaction};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub struct TurnPreparation {
+    owner: uuid::Uuid,
+    id: String,
+    state: NativeScene,
+    contexts: Vec<Context>,
+}
+impl TurnPreparation {
+    pub fn contexts(&self) -> &[Context] {
+        &self.contexts
+    }
+}
+struct FrozenResident {
+    id: String,
+    name: String,
+    activity: Option<Activity>,
+    level: StaminaLevel,
+    capacity: i64,
+}
+pub struct ActiveTurn {
+    owner: uuid::Uuid,
+    id: String,
+    number: i64,
+    world: String,
+    static_fingerprint: String,
+    residents: Vec<FrozenResident>,
+    publications: Vec<Publication>,
+    vigor: Vigor,
+    selected: BTreeSet<String>,
+    requests: Vec<ReservedResourceRequest>,
+    machine: Turn,
+    free: bool,
+}
+impl ActiveTurn {
+    pub fn turn_id(&self) -> &str {
+        &self.id
+    }
+    pub fn requests(&self) -> &[ReservedResourceRequest] {
+        &self.requests
+    }
+    pub fn machine(&self) -> &Turn {
+        &self.machine
+    }
+    pub fn machine_mut(&mut self) -> &mut Turn {
+        &mut self.machine
+    }
+}
+pub enum TurnStart {
+    Active(Box<ActiveTurn>),
+    Dormant,
+    EnergyRequestExceedsCapacity { agent_id: String },
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnReceipt {
+    pub turn_id: String,
+    pub number: i64,
+    pub outcome: String,
+}
+fn id(value: &str) -> Result<(), Error> {
+    if uuid::Uuid::parse_str(value).is_ok_and(|id| !id.is_nil() && id.to_string() == value) {
+        Ok(())
+    } else {
+        Err(Error::InvalidInput)
+    }
+}
+fn outcome_name(outcome: Outcome) -> &'static str {
+    match outcome {
+        Outcome::Spoken => "spoken",
+        Outcome::Silent => "silent",
+        Outcome::Failed => "failed",
+        Outcome::Interrupted => "interrupted",
+    }
+}
+async fn no_active(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
+    let active: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL)")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    if active {
+        Err(Error::Conflict)
+    } else {
+        Ok(())
+    }
+}
+async fn append(
+    tx: &mut Transaction<'_, Sqlite>,
+    turn: &str,
+    subject: Option<&str>,
+    visibility: &str,
+    kind: &str,
+    payload: Value,
+    recipients: &[String],
+) -> Result<(), Error> {
+    let event = uuid::Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,?,?,?,?,?)").bind(&event).bind(turn).bind(subject).bind(visibility).bind(kind).bind(payload.to_string()).execute(&mut **tx).await.map_err(storage)?;
+    for agent in recipients {
+        sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+            .bind(agent)
+            .bind(&event)
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+    }
+    Ok(())
+}
+fn proposal(turn: &ActiveTurn) -> Result<(String, &'static str), Error> {
+    let outcome = outcome_name(turn.machine.outcome().ok_or(Error::Conflict)?);
+    let activities: Vec<_> = turn
+        .machine
+        .activity_updates()
+        .into_iter()
+        .map(|(id, a)| json!({"id":id,"text":a.text(),"kind":a.kind().value()}))
+        .collect();
+    let private: Vec<_> = turn
+        .machine
+        .private_experiences()
+        .into_iter()
+        .map(|e| {
+            let (kind, payload) = crate::turns::experience_payload(&e.experience);
+            json!({"id":e.agent_id,"kind":kind,"payload":payload})
+        })
+        .collect();
+    let hash = scene::hash(
+        &json!({"source":turn.static_fingerprint,"outcome":outcome,"utterance":turn.machine.utterance(),"activities":activities,"private":private}),
+    )?;
+    Ok((hash, outcome))
+}
+impl Generation2Store {
+    /// Native actor preparation only. It may count these immutable contexts,
+    /// then must submit every resident's prepared safe bound together.
+    pub async fn prepare_turn(&self, turn_id: &str) -> Result<TurnPreparation, Error> {
+        id(turn_id)?;
+        let mut tx = self.resources.pool.begin().await.map_err(storage)?;
+        no_active(&mut tx).await?;
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE id=?)")
+                .bind(turn_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if exists {
+            return Err(Error::Conflict);
+        }
+        let state = scene::load_in(&mut tx).await?;
+        let contexts = Turn::new(state.scene.clone())?.decision_contexts();
+        tx.commit().await.map_err(storage)?;
+        Ok(TurnPreparation {
+            owner: self.resources.owner_instance(),
+            id: turn_id.into(),
+            state,
+            contexts,
+        })
+    }
+    pub async fn begin_turn(
+        &self,
+        preparation: TurnPreparation,
+        requests: Vec<PreparedResourceRequest>,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<TurnStart, Error> {
+        if preparation.owner != self.resources.owner_instance() {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self
+            .resources
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        no_active(&mut tx).await?;
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE id=?)")
+                .bind(&preparation.id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if exists {
+            return Err(Error::Conflict);
+        }
+        let lifecycle: String =
+            sqlx::query_scalar("SELECT lifecycle FROM checkpoint WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if lifecycle != "Running" {
+            return Err(Error::GateClosed);
+        }
+        let current = scene::load_in(&mut tx).await?;
+        if current.fingerprint != preparation.state.fingerprint {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let mut state = preparation.state;
+        if requests.len() != state.scene.residents.len() {
+            return Err(Error::InvalidInput);
+        }
+        let mut agents = BTreeSet::new();
+        let mut execution_ids = BTreeSet::new();
+        let mut eligible = Vec::new();
+        let mut bounds = Vec::new();
+        let mut selected = BTreeSet::new();
+        for request in requests {
+            let agent = request.agent_id().ok_or(Error::InvalidInput)?.to_owned();
+            if request.turn_id() != Some(preparation.id.as_str())
+                || request.purpose() != TokenPurpose::Decision
+                || !agents.insert(agent.clone())
+                || !execution_ids.insert(request.execution_id().to_owned())
+            {
+                return Err(Error::InvalidInput);
+            }
+            let expected = state.agents.get(&agent).ok_or(Error::InvalidInput)?;
+            ResourceLedger::check_turn_identity_in(&mut tx, request.identity()).await?;
+            let facts = request.identity().facts();
+            if facts.agent_revision != Some(expected.0)
+                || facts.memory_revision != Some(expected.1)
+                || facts.prompt_version != "decision-v4"
+            {
+                return Err(Error::StaleBudgetSnapshot);
+            }
+            if state.mode == "Native" {
+                let actual=sqlx::query("SELECT a.model_profile_id,p.revision AS profile_revision,p.connection_id,json_extract(p.data,'$.modelId') AS model_id,c.revision AS connection_revision FROM agents a JOIN model_profiles p ON p.id=a.model_profile_id JOIN connections c ON c.id=p.connection_id WHERE a.id=?").bind(&agent).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::ModelContractMissing)?;
+                if actual.get::<String, _>("model_profile_id") != facts.profile_id
+                    || actual.get::<String, _>("connection_id") != facts.connection_id
+                    || actual.get::<String, _>("model_id") != facts.model_id
+                    || actual.get::<i64, _>("profile_revision") != facts.profile_revision
+                    || actual.get::<i64, _>("connection_revision") != facts.connection_revision
+                {
+                    return Err(Error::StaleBudgetSnapshot);
+                }
+            }
+            let resident = state
+                .scene
+                .residents
+                .iter_mut()
+                .find(|r| r.id == agent)
+                .ok_or(Error::InvalidInput)?;
+            let bound = request.bound();
+            bounds.push(bound);
+            match resident.energy.admission(bound.total())? {
+                EnergyAdmission::ExceedsCapacity => {
+                    return Ok(TurnStart::EnergyRequestExceedsCapacity { agent_id: agent })
+                }
+                EnergyAdmission::Insufficient => resident.can_decide = false,
+                EnergyAdmission::Ready => {
+                    selected.insert(agent);
+                    eligible.push(request);
+                }
+            }
+        }
+        let free = eligible.is_empty();
+        let reserved = if free {
+            if !self
+                .resources
+                .recovery_turn_in(&mut tx, &state.world_id, &bounds, session, utc)
+                .await?
+            {
+                sqlx::query("UPDATE checkpoint SET lifecycle='Dormant' WHERE singleton=1")
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+                tx.commit().await.map_err(storage)?;
+                return Ok(TurnStart::Dormant);
+            }
+            vec![]
+        } else {
+            sqlx::query("SAVEPOINT normal_cohort")
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+            match self
+                .resources
+                .reserve_turn_in(
+                    &mut tx,
+                    &state.world_id,
+                    state.budget_revision,
+                    eligible,
+                    session,
+                    utc,
+                )
+                .await
+            {
+                Ok(reserved) => {
+                    sqlx::query("RELEASE normal_cohort")
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(storage)?;
+                    reserved
+                }
+                Err(Error::BudgetInsufficient) => {
+                    sqlx::query("ROLLBACK TO normal_cohort")
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(storage)?;
+                    sqlx::query("RELEASE normal_cohort")
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(storage)?;
+                    sqlx::query("UPDATE checkpoint SET lifecycle='Dormant' WHERE singleton=1")
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(storage)?;
+                    tx.commit().await.map_err(storage)?;
+                    return Ok(TurnStart::Dormant);
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let previous: i64 =
+            sqlx::query_scalar("SELECT COALESCE(max(number),0) FROM simulation_turns")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let number = previous.checked_add(1).ok_or(Error::Overflow)?;
+        let ids: Vec<String> = state.scene.residents.iter().map(|r| r.id.clone()).collect();
+        let archive = json!({"worldId":state.world_id,"sourceHash":state.static_fingerprint,"agents":state.scene.residents.iter().map(|r|json!({"id":r.id,"name":r.name})).collect::<Vec<_>>()});
+        sqlx::query(
+            "INSERT INTO simulation_turns(id,number,snapshot,participant_ids) VALUES(?,?,?,?)",
+        )
+        .bind(&preparation.id)
+        .bind(number)
+        .bind(archive.to_string())
+        .bind(json!(ids).to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        for request in &reserved {
+            let agent: String =
+                sqlx::query_scalar("SELECT agent_id FROM resource_executions WHERE id=?")
+                    .bind(request.execution_id())
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            sqlx::query("INSERT INTO generation2_turn_executions VALUES(?,?,?,'Decision')")
+                .bind(request.execution_id())
+                .bind(&preparation.id)
+                .bind(agent)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
+        if free {
+            let minimum = bounds
+                .iter()
+                .map(|b| b.total())
+                .min()
+                .ok_or(Error::GateClosed)?;
+            sqlx::query("INSERT INTO turn_no_inference_witness VALUES(?,?,?,?,?)")
+                .bind(&preparation.id)
+                .bind(&state.world_id)
+                .bind(state.budget_revision)
+                .bind(minimum)
+                .bind(&state.fingerprint)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
+        let residents = state
+            .scene
+            .residents
+            .iter()
+            .map(|r| FrozenResident {
+                id: r.id.clone(),
+                name: r.name.clone(),
+                activity: r.activity.clone(),
+                level: r.energy.level(),
+                capacity: r.energy.capacity(),
+            })
+            .collect();
+        let machine = Turn::new(state.scene)?;
+        let active = ActiveTurn {
+            owner: self.resources.owner_instance(),
+            id: preparation.id,
+            number,
+            world: state.world_id,
+            static_fingerprint: state.static_fingerprint,
+            residents,
+            publications: state.publications,
+            vigor: state.vigor,
+            selected,
+            requests: reserved,
+            machine,
+            free,
+        };
+        tx.commit().await.map_err(storage)?;
+        Ok(TurnStart::Active(Box::new(active)))
+    }
+    /// The final lifecycle predicate is checked under the write boundary and
+    /// again before commit. Cancellation rolls back tentative normal changes,
+    /// then finalizes Interrupted without normal experience or recovery.
+    pub async fn commit_turn_checked(
+        &self,
+        turn: &mut ActiveTurn,
+        current: impl Fn() -> bool + Send,
+    ) -> Result<TurnReceipt, Error> {
+        if turn.owner != self.resources.owner_instance() {
+            return Err(Error::GateClosed);
+        }
+        for _ in 0..2 {
+            let mut tx = self
+                .resources
+                .pool
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(storage)?;
+            let prior: Option<String> =
+                sqlx::query_scalar("SELECT terminal_result FROM simulation_turns WHERE id=?")
+                    .bind(&turn.id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            let (original_hash, original_outcome) = proposal(turn)?;
+            if let Some(prior) = prior {
+                let value: Value = serde_json::from_str(&prior).map_err(|_| Error::Storage)?;
+                return if value["proposalHash"].as_str() == Some(&original_hash) {
+                    Ok(TurnReceipt {
+                        turn_id: turn.id.clone(),
+                        number: turn.number,
+                        outcome: original_outcome.into(),
+                    })
+                } else {
+                    Err(Error::Conflict)
+                };
+            }
+            if !current() {
+                turn.machine.interrupt_unpublished();
+            }
+            let (proposal_hash, outcome) = proposal(turn)?;
+            let normal = matches!(
+                turn.machine.outcome(),
+                Some(Outcome::Spoken | Outcome::Silent)
+            );
+            if normal {
+                self.normal_commit_in(&mut tx, turn).await?;
+            }
+            let changed=sqlx::query("UPDATE simulation_turns SET outcome=?,terminal_result=? WHERE id=? AND outcome IS NULL").bind(outcome).bind(json!({"proposalHash":proposal_hash,"outcome":outcome}).to_string()).bind(&turn.id).execute(&mut *tx).await.map_err(storage)?.rows_affected();
+            if changed != 1 {
+                return Err(Error::Conflict);
+            }
+            if normal && !current() {
+                tx.rollback().await.map_err(storage)?;
+                turn.machine.interrupt_unpublished();
+                continue;
+            }
+            tx.commit().await.map_err(storage)?;
+            return Ok(TurnReceipt {
+                turn_id: turn.id.clone(),
+                number: turn.number,
+                outcome: outcome.into(),
+            });
+        }
+        Err(Error::InvariantViolation)
+    }
+    async fn normal_commit_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        turn: &ActiveTurn,
+    ) -> Result<(), Error> {
+        ResourceLedger::normal_commit_guard_in(tx, &turn.world).await?;
+        if scene::load_in(tx).await?.static_fingerprint != turn.static_fingerprint {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let decisions:Vec<String>=sqlx::query_scalar("SELECT agent_id FROM generation2_turn_executions WHERE turn_id=? AND role='Decision' ORDER BY agent_id").bind(&turn.id).fetch_all(&mut **tx).await.map_err(storage)?;
+        if decisions.into_iter().collect::<BTreeSet<_>>() != turn.selected {
+            return Err(Error::InvariantViolation);
+        }
+        let missing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions x LEFT JOIN resource_communication_facts c ON c.execution_id=x.execution_id LEFT JOIN resource_result_facts f ON f.execution_id=x.execution_id LEFT JOIN resource_effective_usage u ON u.execution_id=x.execution_id WHERE x.turn_id=? AND (c.status IS NULL OR c.status!='Response' OR f.status IS NULL OR f.status!='Valid' OR u.total IS NULL OR EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision))))").bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
+        if missing {
+            return Err(Error::AccountingReviewRequired);
+        }
+        let utterances: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM generation2_turn_executions WHERE turn_id=? AND role='Utterance'",
+        )
+        .bind(&turn.id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if utterances != i64::from(turn.machine.outcome() == Some(Outcome::Spoken)) {
+            return Err(Error::InvariantViolation);
+        }
+        if turn.free {
+            let witness: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM turn_no_inference_witness WHERE turn_id=?)",
+            )
+            .bind(&turn.id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+            if !witness || !turn.selected.is_empty() {
+                return Err(Error::InvariantViolation);
+            }
+        }
+        let ids: Vec<String> = turn.residents.iter().map(|r| r.id.clone()).collect();
+        for agent in &ids {
+            sqlx::query("INSERT INTO experienced_turns VALUES(?,?)")
+                .bind(agent)
+                .bind(&turn.id)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
+        }
+        for publication in &turn.publications {
+            let actual:Option<(String,String,String,Option<String>)>=sqlx::query_as("SELECT command_id,kind,text,subject_agent_id FROM publication_pending WHERE sequence=?").bind(publication.sequence).fetch_optional(&mut **tx).await.map_err(storage)?;
+            if actual
+                != Some((
+                    publication.command.clone(),
+                    publication.kind.clone(),
+                    publication.text.clone(),
+                    publication.subject.clone(),
+                ))
+            {
+                return Err(Error::StaleBudgetSnapshot);
+            }
+            append(
+                tx,
+                &turn.id,
+                publication.subject.as_deref(),
+                "Place",
+                &publication.kind,
+                json!({"text":scene::publication_text(publication)?}),
+                &ids,
+            )
+            .await?;
+            sqlx::query("DELETE FROM publication_pending WHERE sequence=?")
+                .bind(publication.sequence)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
+        }
+        let updates: BTreeMap<String, Activity> =
+            turn.machine.activity_updates().into_iter().collect();
+        for (agent, activity) in &updates {
+            let resident = turn
+                .residents
+                .iter()
+                .find(|r| &r.id == agent)
+                .ok_or(Error::InvariantViolation)?;
+            sqlx::query("INSERT INTO current_activities VALUES(?,?,?) ON CONFLICT(agent_id) DO UPDATE SET text=excluded.text,turn_id=excluded.turn_id").bind(agent).bind(activity.text()).bind(&turn.id).execute(&mut **tx).await.map_err(storage)?;
+            sqlx::query("INSERT INTO current_activity_kinds VALUES(?,?,?) ON CONFLICT(agent_id) DO UPDATE SET kind=excluded.kind,turn_id=excluded.turn_id").bind(agent).bind(activity.kind().value()).bind(&turn.id).execute(&mut **tx).await.map_err(storage)?;
+            append(tx,&turn.id,Some(agent),"Place","ActivityChanged",json!({"text":format!("{}: {}",resident.name,activity.text()),"currentActivity":activity.text()}),&ids).await?;
+        }
+        for private in turn.machine.private_experiences() {
+            if !ids.contains(&private.agent_id) {
+                return Err(Error::InvariantViolation);
+            }
+            let (kind, payload) = crate::turns::experience_payload(&private.experience);
+            append(
+                tx,
+                &turn.id,
+                Some(&private.agent_id),
+                "Self",
+                kind,
+                payload,
+                std::slice::from_ref(&private.agent_id),
+            )
+            .await?;
+        }
+        if let Some((speaker, text)) = turn.machine.utterance() {
+            let resident = turn
+                .residents
+                .iter()
+                .find(|r| r.id == speaker)
+                .ok_or(Error::InvariantViolation)?;
+            append(
+                tx,
+                &turn.id,
+                Some(speaker),
+                "Place",
+                "UtterancePublished",
+                json!({"text":text,"speaker":resident.name}),
+                &ids,
+            )
+            .await?;
+        } else {
+            append(
+                tx,
+                &turn.id,
+                None,
+                "Place",
+                "SilenceRecorded",
+                json!({"text":"場は静かだった。"}),
+                &ids,
+            )
+            .await?;
+        }
+        let mut states = Vec::new();
+        let mut before = BTreeMap::new();
+        for resident in &turn.residents {
+            let r = sqlx::query("SELECT capacity,raw,held FROM resident_energy WHERE agent_id=?")
+                .bind(&resident.id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+            if r.get::<i64, _>("capacity") != resident.capacity {
+                return Err(Error::InvariantViolation);
+            }
+            let energy = Energy::restore_assessed(
+                resident.level,
+                resident.capacity,
+                r.get("raw"),
+                r.get("held"),
+            )?;
+            before.insert(resident.id.as_str(), energy);
+            let kind = updates
+                .get(&resident.id)
+                .or(resident.activity.as_ref())
+                .map(Activity::kind)
+                .unwrap_or(ActivityKind::Normal);
+            states.push(ResidentEnergy {
+                id: &resident.id,
+                energy,
+                present: true,
+                kind,
+            });
+        }
+        let speaker = turn.machine.utterance().map(|(id, _)| id);
+        for grant in plan_recovery(&states, speaker, turn.vigor, RecoveryOutcome::Normal)? {
+            let previous = before[grant.id];
+            sqlx::query("UPDATE resident_energy SET raw=?,revision=revision+1 WHERE agent_id=?")
+                .bind(grant.energy.raw())
+                .bind(grant.id)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
+            sqlx::query("INSERT INTO turn_recovery_receipts VALUES(?,?,?,?,?,?,?,?,?)")
+                .bind(&turn.id)
+                .bind(grant.id)
+                .bind(previous.raw())
+                .bind(grant.energy.raw())
+                .bind(previous.held())
+                .bind(grant.own_requested)
+                .bind(grant.own_applied)
+                .bind(grant.other_requested)
+                .bind(grant.other_applied)
+                .execute(&mut **tx)
+                .await
+                .map_err(storage)?;
+        }
+        Ok(())
+    }
+}

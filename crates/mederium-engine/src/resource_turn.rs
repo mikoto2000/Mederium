@@ -70,6 +70,7 @@ pub struct Resident {
     pub can_speak: bool,
     pub experiences: Vec<Experience>,
 }
+#[derive(Clone)]
 pub struct Scene {
     pub world: String,
     pub place: String,

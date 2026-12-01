@@ -73,7 +73,7 @@ impl RequestIdentity {
     pub(super) fn encode(&self) -> Result<String, Error> {
         serde_json::to_string(&self.facts).map_err(|_| Error::Storage)
     }
-    pub(super) fn facts(&self) -> &NativeRequestFacts {
+    pub(crate) fn facts(&self) -> &NativeRequestFacts {
         &self.facts
     }
 }
@@ -114,6 +114,24 @@ pub struct PreparedResourceRequest {
     pub(super) identity: RequestIdentity,
 }
 impl PreparedResourceRequest {
+    pub(crate) fn execution_id(&self) -> &str {
+        &self.id
+    }
+    pub(crate) fn agent_id(&self) -> Option<&str> {
+        self.agent.as_deref()
+    }
+    pub(crate) fn turn_id(&self) -> Option<&str> {
+        self.turn.as_deref()
+    }
+    pub(crate) fn purpose(&self) -> TokenPurpose {
+        self.purpose
+    }
+    pub(crate) fn bound(&self) -> ReservationBound {
+        self.bound
+    }
+    pub(crate) fn identity(&self) -> &RequestIdentity {
+        &self.identity
+    }
     /// Supplied only by native preparation. No Deserialize/IPC constructor is
     /// provided. A resource reservation never establishes model/route authority.
     pub fn from_native_snapshot(

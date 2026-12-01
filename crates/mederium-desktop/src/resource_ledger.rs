@@ -23,6 +23,7 @@ mod probe;
 mod residents;
 pub use energy::EnergySettlementReceipt;
 mod retry;
+mod turn_admission;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
 pub use residents::{ResidentAssessmentState, ResourceResidentView, StaminaPreparation};
 pub use retry::{ApprovedWorldRetry, WorldRetryReceipt, WorldRetryReview};
@@ -44,7 +45,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-const SCHEMAS: [&str; 15] = [
+const SCHEMAS: [&str; 16] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -60,6 +61,7 @@ const SCHEMAS: [&str; 15] = [
     include_str!("../schema/resources_0013.sql"),
     include_str!("../schema/resources_0014.sql"),
     include_str!("../schema/resources_0015.sql"),
+    include_str!("../schema/resources_0016.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -150,6 +152,9 @@ pub struct ResourceLedger {
     store_id: uuid::Uuid,
 }
 impl ResourceLedger {
+    pub(crate) fn owner_instance(&self) -> uuid::Uuid {
+        self.instance_id
+    }
     pub async fn memory() -> Result<Self, Error> {
         Self::connect(SqliteConnectOptions::new().in_memory(true)).await
     }

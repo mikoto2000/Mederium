@@ -223,12 +223,20 @@ impl SqliteStore {
     }
     pub async fn active_memory(&self, agent: &str) -> Result<ActiveMemory, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let head = snapshot::head_in(&mut tx, agent).await?;
+        let memory = Self::active_memory_in(&mut tx, agent).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(memory)
+    }
+    pub(crate) async fn active_memory_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        agent: &str,
+    ) -> Result<ActiveMemory, Error> {
+        let head = snapshot::head_in(tx, agent).await?;
         let retained_turns:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL")
-            .bind(agent).bind(head.compacted_through).fetch_one(&mut *tx).await.map_err(storage)?;
-        snapshot::check_experience_size(&mut tx, agent, head.compacted_through, i64::MAX).await?;
+            .bind(agent).bind(head.compacted_through).fetch_one(&mut **tx).await.map_err(storage)?;
+        snapshot::check_experience_size(tx, agent, head.compacted_through, i64::MAX).await?;
         let rows=sqlx::query("SELECT e.visibility,e.kind,e.payload FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence")
-            .bind(agent).bind(head.compacted_through).bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
+            .bind(agent).bind(head.compacted_through).bind(agent).fetch_all(&mut **tx).await.map_err(storage)?;
         let experiences = rows
             .iter()
             .map(|row| {
@@ -245,7 +253,6 @@ impl SqliteStore {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        tx.commit().await.map_err(storage)?;
         Ok(ActiveMemory {
             summary: head.summary,
             experiences,

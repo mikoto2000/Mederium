@@ -25,8 +25,7 @@ fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
     assert_ne!(SERVICE_NAMESPACE, "Mederium.Desktop");
     assert_ne!(SERVICE_NAMESPACE, "Mederium.MemoryInspector");
     if cfg!(debug_assertions) {
-        let id = option_env!("MEDERIUM_WORKTREE_ID")
-            .expect("Every native debug build needs an isolated source identity");
+        let id = env!("MEDERIUM_WORKTREE_ID");
         assert_eq!(id.len(), 64);
         assert_eq!(SERVICE_NAMESPACE, format!("{base}.Worktree.{id}"));
     } else {
