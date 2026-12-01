@@ -44,6 +44,17 @@ impl ResourceLedger {
         tx.commit().await.map_err(storage)
     }
 
+    pub(crate) async fn check_turn_count_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        request: &PreparedResourceRequest,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<(), Error> {
+        session.check_owner(self)?;
+        super::clock::check_clock_in(tx, session, utc).await?;
+        super::metadata_count::validate_generation_in(tx, request, session).await
+    }
     pub(crate) async fn normal_commit_guard_in(
         tx: &mut Transaction<'_, Sqlite>,
         world: &str,

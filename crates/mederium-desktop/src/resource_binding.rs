@@ -26,6 +26,13 @@ fn digest(value: &impl serde::Serialize) -> Result<String, Error> {
         Sha256::digest(serde_json::to_vec(value).map_err(|_| Error::Storage)?)
     ))
 }
+enum DraftOwner {
+    Stamina,
+    Turn {
+        id: String,
+        static_fingerprint: String,
+    },
+}
 struct Source {
     agent: AgentDto,
     resident_revision: i64,
@@ -44,11 +51,13 @@ pub struct NativeResourceDraft {
     payload: FrozenResourcePayload,
     identity: RequestIdentity,
     signal: SignalPermit,
+    kind: DraftOwner,
 }
 async fn stamina_source_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
     generation: &str,
+    normal: bool,
 ) -> Result<Source, Error> {
     AgentId::parse(agent)?;
     let mode: (String, i64) =
@@ -59,16 +68,32 @@ async fn stamina_source_in(
     if mode.0 != "Native" {
         return Err(Error::GateClosed);
     }
-    SqliteStore::ensure_budget_stopped_in(tx).await?;
+    if normal {
+        let running: bool =
+            sqlx::query_scalar("SELECT lifecycle='Running' FROM checkpoint WHERE singleton=1")
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+        if !running {
+            return Err(Error::GateClosed);
+        }
+    } else {
+        SqliteStore::ensure_budget_stopped_in(tx).await?;
+    }
     let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.soul_sha256,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
     let agent: AgentDto =
         serde_json::from_str(&row.get::<String, _>("data")).map_err(|_| Error::Storage)?;
     let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
     let state: String = row.get("state");
     if soul_hash != row.get::<String, _>("soul_sha256")
-        || !(state == "Pending"
-            || (state == "Evaluating"
-                && row.get::<Option<String>, _>("active_execution").as_deref() == Some(generation)))
+        || if normal {
+            state != "Assessed"
+        } else {
+            !(state == "Pending"
+                || (state == "Evaluating"
+                    && row.get::<Option<String>, _>("active_execution").as_deref()
+                        == Some(generation)))
+        }
     {
         return Err(Error::GateClosed);
     }
@@ -147,11 +172,131 @@ impl NativeResourceDraft {
             return Err(Error::GateClosed);
         }
         let mut tx = store.resources().pool.begin().await.map_err(storage)?;
-        let current = stamina_source_in(&mut tx, &self.source.agent.id, &self.generation).await?;
+        let current = stamina_source_in(
+            &mut tx,
+            &self.source.agent.id,
+            &self.generation,
+            matches!(self.kind, DraftOwner::Turn { .. }),
+        )
+        .await?;
         if current.fingerprint != self.source.fingerprint || !self.signal.is_current() {
             return Err(Error::StaleBudgetSnapshot);
         }
+        if let DraftOwner::Turn {
+            id,
+            static_fingerprint,
+            ..
+        } = &self.kind
+        {
+            store
+                .validate_turn_draft_in(&mut tx, id, static_fingerprint, None)
+                .await?;
+        }
         tx.commit().await.map_err(storage)
+    }
+    /// Generation needs the formal cohort link, beyond source/count readiness.
+    pub async fn validate_dispatch_source(&self, store: &Generation2Store) -> Result<(), Error> {
+        self.validate_source(store).await?;
+        if let DraftOwner::Turn {
+            id,
+            static_fingerprint,
+            ..
+        } = &self.kind
+        {
+            let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+            store
+                .validate_turn_draft_in(
+                    &mut tx,
+                    id,
+                    static_fingerprint,
+                    Some((
+                        &self.generation,
+                        &self.source.agent.id,
+                        self.payload.purpose(),
+                    )),
+                )
+                .await?;
+            tx.commit().await.map_err(storage)?;
+        }
+        Ok(())
+    }
+    pub fn turn_request(
+        &self,
+        counted: CountedResourceInput,
+    ) -> Result<PreparedResourceRequest, Error> {
+        let DraftOwner::Turn { id, .. } = &self.kind else {
+            return Err(Error::InvalidInput);
+        };
+        if counted.generation_id() != self.generation {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        PreparedResourceRequest::from_native_snapshot(
+            &self.generation,
+            Some(&self.source.agent.id),
+            Some(id),
+            self.payload.purpose(),
+            counted.reservation(&self.payload, self.token_contract())?,
+            self.identity.clone(),
+        )
+    }
+    pub(crate) async fn for_turn_in(
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+        signal: SignalPermit,
+        context: &mederium_engine::resource_turn::Context,
+        turn: &str,
+        static_fingerprint: &str,
+        memory_revision: i64,
+    ) -> Result<Self, Error> {
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let generation = uuid::Uuid::new_v4().to_string();
+        let source = stamina_source_in(tx, &context.agent_id, &generation, true).await?;
+        let purpose = if context.own_decision.is_some() {
+            TokenPurpose::Utterance
+        } else {
+            TokenPurpose::Decision
+        };
+        let payload = FrozenResourcePayload::for_context(
+            &source.model.profile().model_id,
+            source.model.profile().max_output,
+            purpose,
+            context,
+        )?;
+        let connection = source.model.connection();
+        let profile = source.model.profile();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.id.clone(),
+            model_id: profile.model_id.clone(),
+            model_name: source.model.model_name().into(),
+            connection_revision: connection.revision,
+            profile_revision: profile.revision,
+            contract_revision: source.model.contract().revision(),
+            route_revision: source.route_revision,
+            credential_revision: source.credential_revision,
+            agent_revision: Some(source.agent.revision),
+            memory_revision: Some(memory_revision),
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: digest(
+                &json!({"source":source.fingerprint,"turn":turn,"scene":static_fingerprint}),
+            )?,
+        })?;
+        Ok(Self {
+            owner: store.resources().owner_instance(),
+            generation,
+            source,
+            payload,
+            identity,
+            signal,
+            kind: DraftOwner::Turn {
+                id: turn.into(),
+                static_fingerprint: static_fingerprint.into(),
+            },
+        })
     }
     pub async fn revalidate_route(
         &self,
@@ -174,7 +319,7 @@ impl NativeResourceDraft {
         counted: CountedResourceInput,
         world_revision: i64,
     ) -> Result<StaminaPreparation, Error> {
-        if counted.generation_id() != self.generation {
+        if !matches!(self.kind, DraftOwner::Stamina) || counted.generation_id() != self.generation {
             return Err(Error::StaleBudgetSnapshot);
         }
         let bound = counted.reservation(&self.payload, self.source.model.contract())?;
@@ -208,7 +353,7 @@ impl Generation2Store {
         }
         let generation = uuid::Uuid::new_v4().to_string();
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let source = stamina_source_in(&mut tx, agent, &generation).await?;
+        let source = stamina_source_in(&mut tx, agent, &generation, false).await?;
         let payload = FrozenResourcePayload::for_stamina(
             &source.model.profile().model_id,
             source.model.profile().max_output,
@@ -244,6 +389,7 @@ impl Generation2Store {
             payload,
             identity,
             signal,
+            kind: DraftOwner::Stamina,
         })
     }
 }
@@ -404,6 +550,229 @@ pub(crate) mod tests {
         profile.max_output = 1024;
         store.save_profile(profile).await.unwrap();
         assert!(before_edit.validate_source(&store).await.is_err());
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn decision_drafts_require_a_native_preparation_and_formal_whole_turn_link() {
+        use crate::{catalog::PlaceDto, resource_binding::NativeResourceDraft, resource_ledger::*};
+        use mederium_domain::{
+            budget::ClockReading,
+            resources::{
+                usage::{BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound},
+                world::{Cycle, Policy},
+            },
+        };
+        let (store, signal) = fixture().await;
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            "https://api.openai.com/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        store
+            .save_place(PlaceDto {
+                id: "22222222-2222-4222-8222-222222222222".into(),
+                world_id: WORLD.into(),
+                name: "place".into(),
+                markdown: "public place".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .resources()
+            .configure(
+                "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                WORLD,
+                0,
+                WorldConfiguration {
+                    policy: Policy::capped(5000, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: true,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        let mut clock = store.resources().clock_session().await.unwrap();
+        store
+            .resources()
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                },
+            )
+            .await
+            .unwrap();
+        // Conditional fixture ports create a completed prior assessment; no HTTP.
+        let stamina = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        let req = PreparedResourceRequest::from_native_snapshot(
+            stamina.generation_id(),
+            Some(AGENT),
+            None,
+            TokenPurpose::Stamina,
+            ReservationBound::new(0, 40, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            stamina.identity().clone(),
+        )
+        .unwrap();
+        let r = store
+            .resources()
+            .begin_stamina(
+                StaminaPreparation::from_native_snapshot(WORLD, 1, 1, "own SOUL", req).unwrap(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_send_intent(&r, &clock, 1000)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(&r, stamina.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        let usage = ResourceUsage::Normalized(
+            NormalizedUsage::resolve(
+                Report::Valid(ReportedUsage::new(Some(0), Some(0), None, None, Some(0)).unwrap()),
+                None,
+                None,
+            )
+            .unwrap(),
+        );
+        store
+            .resources()
+            .record_stamina_observation(
+                &claim,
+                CommunicationFact::Response,
+                usage,
+                Some(r#"{"staminaLevel":3,"reason":"fixture"}"#),
+                &[],
+            )
+            .await
+            .unwrap();
+        store
+            .resources()
+            .finish_stamina(stamina.generation_id())
+            .await
+            .unwrap();
+        store
+            .resources()
+            .settle_world(stamina.generation_id())
+            .await
+            .unwrap();
+        let turn = "44444444-4444-4444-8444-444444444444";
+        let prep = store.prepare_turn(turn).await.unwrap();
+        assert!(store
+            .prepare_decision_drafts(&prep, signal.permit())
+            .await
+            .is_err());
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let drafts: Vec<NativeResourceDraft> = store
+            .prepare_decision_drafts(&prep, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(drafts.len(), 1);
+        let draft = &drafts[0];
+        assert_eq!(draft.identity().facts().memory_revision, Some(0));
+        assert_eq!(draft.payload().version(), "decision-v4");
+        let body = String::from_utf8_lossy(draft.payload().generation_body());
+        assert!(body.contains("public place") && body.contains("own SOUL"));
+        assert!(!body.contains("staminaLevel") && !body.contains("100000"));
+        draft.validate_source(&store).await.unwrap();
+        // Source/count readiness alone cannot grant generation before the cohort.
+        assert!(draft.validate_dispatch_source(&store).await.is_err());
+        let req = PreparedResourceRequest::from_native_snapshot(
+            draft.generation_id(),
+            Some(AGENT),
+            Some(turn),
+            TokenPurpose::Decision,
+            ReservationBound::new(0, 40, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            draft.identity().clone(),
+        )
+        .unwrap();
+        assert!(store
+            .begin_turn(prep, vec![req], &clock, 1000)
+            .await
+            .is_err());
+        let prep = store.prepare_turn(turn).await.unwrap();
+        let count = store
+            .resources()
+            .prepare_metadata_count(
+                "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                draft.generation_id(),
+                draft.payload(),
+                draft.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_metadata_count(&count, draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_metadata_headers(&claim, 200)
+            .await
+            .unwrap();
+        let evidence = crate::input_token_count::parse_input_count(
+            br#"{"object":"response.input_tokens","input_tokens":37}"#,
+        )
+        .unwrap();
+        let counted = store
+            .resources()
+            .complete_metadata_count(&claim, &evidence)
+            .await
+            .unwrap();
+        let req = draft.turn_request(counted).unwrap();
+        let active = store
+            .begin_turn(prep, vec![req], &clock, 1000)
+            .await
+            .unwrap();
+        assert!(matches!(active, crate::generation2::TurnStart::Active(_)));
+        draft.validate_dispatch_source(&store).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(draft.validate_dispatch_source(&store).await.is_err());
         store.close().await;
     }
 }

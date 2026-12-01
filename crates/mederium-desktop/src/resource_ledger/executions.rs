@@ -88,7 +88,7 @@ pub enum TokenPurpose {
     ConnectionTest,
 }
 impl TokenPurpose {
-    pub(super) fn value(self) -> &'static str {
+    pub(crate) fn value(self) -> &'static str {
         match self {
             Self::Decision => "Decision",
             Self::Utterance => "Utterance",

@@ -3,6 +3,7 @@ use super::{
     scene::{self, NativeScene, Publication},
     *,
 };
+use crate::dispatch_permit::DispatchPermit;
 use crate::resource_ledger::{
     PreparedResourceRequest, ReservedResourceRequest, ResourceClockSession, TokenPurpose,
 };
@@ -169,6 +170,82 @@ impl Generation2Store {
             contexts,
         })
     }
+    pub async fn prepare_decision_drafts(
+        &self,
+        preparation: &TurnPreparation,
+        signal: crate::dispatch_permit::SignalPermit,
+    ) -> Result<Vec<crate::resource_binding::NativeResourceDraft>, Error> {
+        if preparation.owner != self.resources.owner_instance() || !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self.resources.pool.begin().await.map_err(storage)?;
+        no_active(&mut tx).await?;
+        let current = scene::load_in(&mut tx).await?;
+        if current.fingerprint != preparation.state.fingerprint || current.mode != "Native" {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let mut drafts = Vec::new();
+        for context in &preparation.contexts {
+            let memory = current
+                .agents
+                .get(&context.agent_id)
+                .ok_or(Error::StaleBudgetSnapshot)?
+                .1;
+            drafts.push(
+                crate::resource_binding::NativeResourceDraft::for_turn_in(
+                    self,
+                    &mut tx,
+                    signal.clone(),
+                    context,
+                    &preparation.id,
+                    &current.static_fingerprint,
+                    memory,
+                )
+                .await?,
+            );
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(drafts)
+    }
+    pub(crate) async fn validate_turn_draft_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        turn: &str,
+        fingerprint: &str,
+        dispatch: Option<(&str, &str, TokenPurpose)>,
+    ) -> Result<(), Error> {
+        let current = scene::load_in(tx).await?;
+        if current.static_fingerprint != fingerprint || current.mode != "Native" {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let terminal: Option<Option<String>> =
+            sqlx::query_scalar("SELECT outcome FROM simulation_turns WHERE id=?")
+                .bind(turn)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(storage)?;
+        if terminal.as_ref().is_some_and(Option::is_some) {
+            return Err(Error::GateClosed);
+        }
+        if let Some((execution, agent, purpose)) = dispatch {
+            let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions WHERE execution_id=? AND turn_id=? AND agent_id=? AND role=?)").bind(execution).bind(turn).bind(agent).bind(purpose.value()).fetch_one(&mut **tx).await.map_err(storage)?;
+            if !linked || terminal != Some(None) {
+                return Err(Error::GateClosed);
+            }
+        } else {
+            let other: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL AND id<>?)",
+            )
+            .bind(turn)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+            if other {
+                return Err(Error::GateClosed);
+            }
+        }
+        Ok(())
+    }
     pub async fn begin_turn(
         &self,
         preparation: TurnPreparation,
@@ -235,6 +312,9 @@ impl Generation2Store {
                 return Err(Error::StaleBudgetSnapshot);
             }
             if state.mode == "Native" {
+                self.resources
+                    .check_turn_count_in(&mut tx, &request, session, utc)
+                    .await?;
                 let actual=sqlx::query("SELECT a.model_profile_id,p.revision AS profile_revision,p.connection_id,json_extract(p.data,'$.modelId') AS model_id,c.revision AS connection_revision FROM agents a JOIN model_profiles p ON p.id=a.model_profile_id JOIN connections c ON c.id=p.connection_id WHERE a.id=?").bind(&agent).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::ModelContractMissing)?;
                 let model = crate::resource_model::load_in(&mut tx, &facts.profile_id).await?;
                 if model.contract().revision() != facts.contract_revision

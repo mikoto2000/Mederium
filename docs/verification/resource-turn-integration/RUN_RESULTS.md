@@ -92,3 +92,8 @@ Native transport失敗port未定義Red→通信のNotDispatched証拠と、送�
 接続隔離API未定義Red→接続の不変issue/release証拠を数量保留と分離した。設定変更では解除せず、明示承認された有限probeの有効結果・既知usage・最新独立精算・上限遵守を確認して、その時点のissue集合だけを解除する。古い成功probeの再生で後発issueは解除されない。通常draftのsourceに接続guard revisionを含め、再起動時にも未確定通信から隔離を復元する。
 
 接続1/起動復旧3/資源45/計数3件とNative全targets Clippy、製品境界・資料・空白検査が成功。固定localhost TLS試験を3断面へ拡張し、既知40・Unknown保留53・上限超過1200の全額精算を確認した。3回とも有効な持続力評価は一度だけ確定し、Unknown/上限超過では接続も隔離される（計6 HTTP、外部API・実キーなし）。通常ターンfactory/gateway、実probe送信、Memory wave、排他Driverと製品切替は未完了。関連R29〜32/AC77〜94の部分検証でありC3全体の完了ではない。新依存なし。
+
+
+通常判断factory未定義Red→Nativeの凍結TurnPreparationから全員分のdecision-v4 draftを構築する。本人Memory revision・モデル/接続/route/key metadata・scene hashとSignalPermitを保持し、count準備と正式なターンexecution linkによる生成許可を区別した。停止後や別ターンのsourceでは送信準備を拒否する。
+
+追加Redで、計数receiptなしのNativeターン開始が成功することを確認した。全判断について同一transactionで有効なremote count・完全payload/identity・上限・Native session/期限を検査し、全員元気不足の無推論回復でも未証明Rを使えないようにした。Native source2件・全targets Clippy・製品境界/資料/空白検査成功。これは通常HTTP gatewayと製品Driver切替の完了ではない。実API・新依存なし。
