@@ -47,10 +47,10 @@ C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別cou
 
 ## C3b進行状況
 
-[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。有限Memory承認/再評価・一回起動・Native計数と旧Unknown保持下の新ID/新予約・両口座精算・段階採用/head確定まで局所確認。[C3b記録](../verification/resource-product-cutover/RUN_RESULTS.md)。desktop lib232/ignored24、全resource固定TLS9件/119 HTTPが成功。単一Driver接続、登録時一回評価と公開DTO/必要UI、App/Power/Inspector切替は残工程。C3b全52 CI/merge/main回帰は未実施。C4/C5の範囲と実API別許可は維持する。
+[PR43](https://github.com/mikoto2000/Mederium/pull/43)をC3b-1として通常merge2a74927。有限Memory復旧と単一Driver停止中leaseを統合し、head56ac30bの標準52項目が全て成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。登録時一回評価と公開DTO/必要UI、App/Power/Inspector切替はC3b-2。C4/C5と実API別許可も維持する。
 
 ## C3bの細分化（2026-12-02）
 
 依頼3節の細分化を適用し、[PR43](https://github.com/mikoto2000/Mederium/pull/43)をC3b-1の有限Memory復旧/単一Driver統合で区切る。復旧だけでも会計・通信・候補・段階/headと中断を横断する差分となったため、独立した検証/自己レビュー/通常merge/main回帰/cleanupを行う。登録時評価と公開DTO/必要UI・App/Power/読み取り専用Inspectorの原子的G2切替はC3b-2の別worktree/PRへ続ける。要件、C3全体の完了条件、C4/C5、実APIの別許可は変更しない。旧DB互換/移行/利用者向け切替flagは追加しない。
 
-C3b-1は局所試験を完了し、最新headの標準52項目・自己レビュー・通常merge/main回帰はこれから実施する。計数記録の1024+1端点と生成上限1での途中段階保全を確認。Driverの確認/承認は通信0、再起動ではreceiptだけを返しhandleを復元しない。固定TLSでは共通lease/時計保持と精算後careも確認した。[検証記録](../verification/resource-product-cutover/RUN_RESULTS.md)。
+C3b-1は最新headの標準52項目・自己レビュー・通常merge・同tree main回帰（Rust688/UI80・境界/資料/台帳）を確認した。計数記録の1024+1端点と生成上限1での途中段階保全を確認。Driverの確認/承認は通信0、再起動ではreceiptだけを返しhandleを復元しない。固定TLSでは共通lease/時計保持と精算後careも確認した。[検証記録](../verification/resource-product-cutover/RUN_RESULTS.md)。

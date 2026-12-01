@@ -4,7 +4,7 @@ base main1f1ffeb（C3a実装PR41・記録PR42/main回帰/専用worktree cleanup�
 
 ## 現在の境界
 
-現在はMemoryのtoken-only承認/再評価・一回起動・有限Native計数・承認jobの新ID/新予約/実HTTP・両口座精算から段階採用/最終headの限定workflowまで局所検証済み。単一Driverの停止中leaseへ接続済み。製品IPC・登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用Inspectorの原子的G2切替はC3b-2へ残す。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
+PR43を通常merge2a74927。Memoryのtoken-only承認/再評価・一回起動・有限Native計数・承認jobの新ID/新予約/実HTTP・両口座精算から段階採用/最終headまで、単一Driverの停止中leaseに統合した。最新head56ac30bの標準52項目を新規実行し全て成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[CI manifest](CI_RESULTS.json)。製品IPC・登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用Inspectorの原子的G2切替はC3b-2へ残す。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
 
 ## 短いTDD
 
@@ -73,3 +73,13 @@ Nativeの計数用記録1024とSummary用記録1を実際に作り、計1025の�
 追加固定localhost TLS1件/HTTP6で、復旧中に共通leaseと時計を保持し、別reviewを拒否、careを2名分受理しても処理中は適用せず、既知消費とhead確定後だけ適用することを確認。World/本人の旧H549は維持し、再適用で二重回復しない。OS watcherと実OSキーを含む全体経路ではなく、固定network fixtureと同じNative runnerの証拠である。
 
 現在の局所結果は上記と各断面の記録まで。最新headの全52 CI/自己レビュー/通常merge/main回帰/cleanupは未完了。依頼3節による細分化を[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)へ反映し、PR43をC3b-1として区切る。製品入口の登録・公開DTO/UI・App/Power/Inspector切替はC3b-2で継続し、C4/C5も残す。C3全体/IMP-031・043を完了とはしない。新依存・外部LLM/有料API/実キー利用なし。
+
+## C3b-1統合とmain回帰
+
+[PR43](https://github.com/mikoto2000/Mederium/pull/43)を検証済みhead56ac30bad28b79adb4398a0de750ed1d2343c188指定で通常merge2a74927c5d739bdca8c4823908b48daecf50c516した。標準52項目を最新headで新規実行し全成功、流用0。Rust688 passed / 0 failed / 25 ignored、UI80、固定resource TLS10件/125 HTTP。normal/DEVのDebug・Release、registry/資格namespace/profile/read-only Inspector/ブラウザー境界/Clippy/資料・台帳を含む。全52ログのSHA256とmain回帰2ログのSHA256は[manifest](CI_RESULTS.json)。
+
+検証headとmerge後mainのtreeはともに0fe8156b3d88e11c47fb2f516098cddf4a21afb8。mainでRust688/0/25 ignored、UI80/0、製品境界/資料/台帳12/ambient4が成功した。上の各断面は当時の局所証拠として保持し、この節を現在の統合状況とする。
+
+自己レビューは同一担当によるもので第三者レビューではない。GitHubのreview/thread/commentは0件、hosted Documentation/Product Foundation workflowはdisabled_manuallyでheadの実行なし。READMEのローカルCI・自己レビュー代替方針に従った。時計二重観測はRed→Greenで修正済み。新依存・実LLM/有料APIなし。G2の実OS vaultとBearerの全経路・実モデル品質・実tokenizer精度は未検証で、実API許可へ読み替えない。
+
+登録時一回評価・公開DTO/必要UI・App/Power/読み取り専用Inspectorの原子的切替はC3b-2、表示/usage/CSV/alert/旧撤去はC4、診断/500正常Fakeターン/性能比較/有限実Alpha計画はC5。C3全体/IMP-031・043は採用/実装中を維持する。記録追補を通常mergeしmain資料回帰・専用worktree/ローカルbranchの安全なcleanup後、次の専用worktreeで続ける。
