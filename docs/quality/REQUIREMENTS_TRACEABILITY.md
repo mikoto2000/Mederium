@@ -1,5 +1,7 @@
 # 要件・受け入れ基準の追跡
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](../design/ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。R29/AC77〜82→C1 ledger、R30/AC83〜87→C2 energy、R31/AC88〜89→C3 engine/native、R32/AC90〜94→C3/C4/C5 UI/世代/diag/統合。IMP026/031は043へ統合。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 2026-11-30: [全33件棚卸し](IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)で最終main `b66f593`（当初c368e5c後の並行更新を含む）、PR/merge/検証記録を再照合した。項目ごとの現在の採否/対応状況は[改善バックログ](../product/IMPROVEMENT_BACKLOG.md)を正本とする。下表はR/AC/証拠の対応であり、一部条件の検証をAC全体/phase全体の達成とはしない。
 
 ## Alpha追加追跡

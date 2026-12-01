@@ -1,5 +1,7 @@
 # セキュリティ要求・基本方針
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。金銭機能廃止を送信安全guardの撤去と混同しない。G1〜G6/秘密/SSRF/一回claim/Unknown/元記憶を維持。新store世代/CSV/DEV型の隔離を検証する。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 ## Phase 0 実測と未解放範囲
 
 Windows dummy keystore CRUD、Tauri custom command権限/不正引数/IPC拒否/CSP/外部遷移の12項目を確認した。Windows storeの既定Enterpriseを暗黙使用せず、明示target・Local保存・同一entry直列化を候補にする。Tauri AppManifest::commandsで生成したpermissionのうち業務allowlistだけをcapabilityへ許可し、fs/http/shell pluginは追加しない。script/img/connectの遮断はCSPイベントを観測した。raw HTML無効と外部画像/リンクrenderer制限を別に保つ。

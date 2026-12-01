@@ -1,5 +1,7 @@
 # 情報公開範囲 v0.6
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](../design/ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。本人には定性的疲労だけを追加。数値energy/capacity/率/world予算/他者energyはLLMへ渡さない。kind/持続力理由/抽選・usage用途内訳はDEV限定。normal CSVも同じallowlist。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 R07/R14/R15、ADR0013。2026-11-29の確定改訂。保存visibility、本人LLM投影、通常observer投影、管理投影、DEV投影を別にする。画面上で隠すだけでは足りず、通常IPCにprivate payloadを返さない。
 
 | 情報 | 本人LLM | 他者LLM | 通常観察 | 通常管理 | DEV |

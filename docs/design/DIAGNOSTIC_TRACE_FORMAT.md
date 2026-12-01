@@ -1,5 +1,7 @@
 # 診断トレース形式候補 v1
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。C5の採用範囲は資源/判断/会計のDEV JSONL。旧全MEMORY復元/金銭trace候補は今回対象外。diagnostic-dev限定、schemaVersion1・queue256/record16KiB/file8MiB×4、normal profileと型/保存先を分離。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 IMP-007、R15、ADR0013。ターン単位自動記録は確定。JSONL/下記数値/完全snapshot頻度は提案。通常版にwriter/組立処理を含めない。
 
 ## ファイルとレコード

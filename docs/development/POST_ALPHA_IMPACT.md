@@ -57,3 +57,8 @@ G1〜G6は対象構成ごとに判定する。PR #7のActions停止は当該PR�
 過去のPhase進捗調査は当時の記録。今回の確定追加依頼は活動・金銭分離であり、最新main d85dce9から専用作業する。旧金額活動・全方式必須料金の設計部分はADR0015で置換。default/tutorial/JSONL/ZIPの未実装部分を先行完了としない。
 
 今回の正本: [ADR0015](../adr/0015-activity-and-money-separation.md) / R22 / IMP-028。旧3方式・料金必須の記述に優先する。
+
+
+## 2026-12-01 C0での最新main再確認
+
+基点e50fd35でPhase1〜4のPR5/6/7/12をclosed/mergedおよびancestorとして確認。旧main=P2/P4未開始の記述は履歴。Windows Alphaの既実装と未実施の実品質・他OS等を区別し、[今回の影響分類](ENERGY_WORLD_TOKENS_IMPACT.md)を後続作業の正本にする。A/BはPR32〜35・main回帰/cleanup済み、C0は設計のみ。

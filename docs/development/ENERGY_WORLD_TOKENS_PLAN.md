@@ -21,7 +21,7 @@ C1は正規化内数/Unknown→world設定/period→同時予約/重複ID→fact
 
 C1/C2のG2作成/操作は隔離テスト・新service内部のみ。製品起動はC3まで旧の確認済み安全経路を維持し、新予算で旧gatewayを呼ぶ混在を禁止する。C3の切替後、旧API/表/fixtureはC4撤去までの一時的な実装資産であり、利用者向け互換機能ではない。C4完了時にsource/IPC/DTO/UI/schema/testsの残存検索を行い、旧会計を理由とする入力や停止を残さない。
 
-新世代namespaceでもG1〜G6を構成ごとに再確認する。real inference gateの再利用は旧金額保護の撤去と別であり、未検証の経路をtrueへ変えない。通常のschema初期化/起動/設定保存で勝手にstaminaや活動LLMを呼ばず、登録時の明示した評価と専用再試行だけを許可する。
+新世代namespaceでもG1〜G6を構成ごとに再確認する。real inference gateの再利用は旧金額保護の撤去と別であり、未検証の経路をtrueへ変えない。通常のschema初期化/起動/一般設定保存で勝手にstaminaや活動LLMを呼ばず、登録時の明示した評価と専用再試行だけを許可する。
 
 ## 性能と後続Alpha
 

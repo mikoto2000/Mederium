@@ -1,5 +1,7 @@
 # 開発者観測基盤
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。既存read-only Memory Inspectorを保持。実行診断は別compile-time diagnostic-dev/identifier/storeで既存UI/Driverを再利用し、新分析画面を追加しない。通常版から内部writerへ到達させない。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 R14/R15、ADR0013。確定: 専用ビルド/通常版除外/読取診断/ターンファイル出力。以下の具体方式は推奨設計、採否待ち。製品コード未変更。
 
 ## ビルド境界

@@ -1,5 +1,7 @@
 # 画面一覧
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](../design/ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。新設分析dashboardは不要。既存管理導線にworld token/usageを統合、観察へcare/Dormantを追加。既存Inspectorは保持。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 既存15画面+11ダイアログのIDを保持。v0.6はO03/O04をDEV専用へ移管し、通常M00入口を提案。複数世界/場一覧なし。
 
 Phase 1はI01/I02/M01〜M06の最小設定、Phase 2はO01とD01〜03、Phase 3はM07/D04/D10と実LLM設定、Phase 4の通常運用復旧はM07/D10、O03/O04の内部表示はDEV専用とする。表はMVP全体であり、Alphaで全画面を実装済みと意味しない。詳細意匠・完全データ管理はPhase 5。

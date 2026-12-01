@@ -232,3 +232,31 @@ PNG/JPEG（5MB以内、縦横4096px以内）を中央正方形で128px PNGへ変
 - AC76: 全入口を棚卸し、未実装の.md/ZIPを区別する。将来full復元は新規復元データとして保存本文を保持し、既存SOULを上書きしない契約をレビューする。持続力評価の実施・品質は今回の合格条件に含めない。
 
 根拠: [実行記録](../verification/immutable-definitions/RUN_RESULTS.md)。
+
+
+## AC77〜94 元気・世界トークン予算（R29〜32）
+
+2026-12-01 C0で設計確定。条件と境界/失敗試験の正本は[受入試験表](ENERGY_WORLD_TOKENS_TEST_PLAN.md)、業務契約は[詳細設計](../design/ENERGY_WORLD_TOKENS.md)。C0の設計検証と後続製品試験の実行結果を区別する。
+
+| ID | 条件 |
+|---|---|
+| AC77 | 世界の明示有限/上限なし、日/月/手動と途中変更、モデル変更でresetなし |
+| AC78 | 正規化input+output/内数/根拠とUnknown、安全上界不明時の無送信 |
+| AC79 | 世界/元気atomic・公平cohort予約、一回send claim、凍結revision、LLM待機中transactionなし |
+| AC80 | 通信/結果/usage/口座別精算、Unknown保持・全量超過・承認新ID復旧、実績/元記憶保全 |
+| AC81 | 半開暦期間/繰越なし/clock guard/old hold/重複更新防止 |
+| AC82 | 予算Dormantと実行意図に従う再開、pause/stop/restartで自動開始なし、架空イベントなし |
+| AC83 | stamina5段階/材料なし3/失敗Pending、明示再試行、成功固定/永続化/本人元気非消費 |
+| AC84 | token元気/5容量/整数境界・疲労、世界予算と独立、capacity超え無限回復待ちなし |
+| AC85 | 3活気の排他的本人回復/一回他者効果、発話/不在/失敗/休眠の境界 |
+| AC86 | world全員care25%/不在/上限/Pending、冪等receipt/安全境界、世界予算/LLM/経験無変更 |
+| AC87 | decision-v4のkind/nullable Keep/Set整合、本文構造検証、秘密非共有 |
+| AC88 | 適格全員独立判断・参加抽選廃止・精算後厳密重み/応答順不変/最大一発話 |
+| AC89 | 正常commit/経験/行動/回復atomic、二重なし/失敗回復なし/無推論とDormant区別/沈黙入力維持 |
+| AC90 | 通常UIの新設定/観察/案内/情報境界、旧money/Requests撤去、IMP042/046/047回帰 |
+| AC91 | world/period/revisionの残量alertと明示変更再arm、重複・Uncapped発火なし |
+| AC92 | request単位snapshotとworld/期間/model利用集計・根拠・安全CSV・現在cap別枠 |
+| AC93 | DEV限定JSONL/有限writer/欠損・障害隔離/normal非混入/追加LLM・RNGなし/profile回帰 |
+| AC94 | G2の永続性/旧データ非破壊/再起動、500正常turn Fake/A比較、別許可の有限Alpha計画 |
+
+旧ACの金額/回数/住人予算/確率参加を前提とする部分はADR0020の対象範囲で後継条件へ置換する。既存phaseの実績は履歴に残し、廃止機能の追加実装や新試験の成功扱いにしない。

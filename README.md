@@ -88,3 +88,6 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 
 
 WORLD.md・SOUL.mdは登録前に確認・修正でき、登録確定後は閲覧のみです。サンプルも確認画面で編集してから登録します。名前・アイコン・モデル設定とPLACE.mdは引き続き変更できます。[登録の境界と復元契約](docs/design/IMMUTABLE_DEFINITIONS.md)。
+
+
+2026-12-01: [元気・世界トークン予算の後継設計](docs/design/ENERGY_WORLD_TOKENS.md)をC0で確定。現在の製品は切替前で、C1〜C5を独立検証して反映します。新仕様は別データ世代から開始し、既存ファイルを削除・移行しません。

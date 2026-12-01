@@ -106,3 +106,6 @@
 
 
 2026-12-01 Phase B: [登録済み定義](design/IMMUTABLE_DEFINITIONS.md)、[ADR0019](adr/0019-immutable-registered-definitions.md)、[実行記録](verification/immutable-definitions/RUN_RESULTS.md)。R01/AC73〜76/IMP-044。C0以後の元気・予算実装は別工程。
+
+
+2026-12-01 C0: [元気・世界token契約](design/ENERGY_WORLD_TOKENS.md)、[影響分類](development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C0〜C5計画](development/ENERGY_WORLD_TOKENS_PLAN.md)、[試験表](quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)、[ADR0020](adr/0020-energy-and-world-token-cap.md)。設計と未切替製品を区別する。

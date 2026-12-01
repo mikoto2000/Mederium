@@ -1,5 +1,7 @@
 # ADR 0015: 活動量と任意の金銭保護を分離する
 
+> 2026-12-01: 金銭保護/料金表/住人固定活動方式・移行の部分は[ADR0020](0020-energy-and-world-token-cap.md)が後継。Unknown/送信上界/承認新実行/本文とusageの分離の安全性は維持。以下は旧採用範囲の理由・検証履歴。
+
 - Status: Accepted (2026-11-30の明示実装依頼)
 - Source: [依頼正本](../development/BUDGET_SEPARATION_TASK.md)
 - Requirements: R22 / AC48–AC54 / IMP-028

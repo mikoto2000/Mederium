@@ -50,7 +50,7 @@ request本体/設定snapshotは不変。usageの推定・報告・手動確認�
 
 ## 6. 持続力と元気
 
-`Pending`/`Evaluating(execution)`/`Assessed(level,capacity,reason,sourceSoul,modelSnapshot)`を保存する。初回登録時に設定/送信許可/世界予算が揃っている場合だけ、本人LLMに不変SOULのみを一回評価させる。WORLD/PLACE/他者/記憶/元気を評価入力に入れない。登録は評価を待たず可能、Pending住人は活動不可。条件が未達なら送信せずPending、条件が後から揃っても黙って再送せず明示的評価/再試行を使う。
+`Pending`/`Evaluating(execution)`/`Assessed(level,capacity,reason,sourceSoul,modelSnapshot)`を保存する。初回登録画面で一回の評価送信・世界予算消費を説明し、その登録確定を当該一回の明示承認とする。活動開始承認とは分ける。初回登録時に設定/送信許可/世界予算が揃っている場合だけ、本人LLMに不変SOULのみを一回評価させる。WORLD/PLACE/他者/記憶/元気を評価入力に入れない。登録は評価を待たず可能、Pending住人は活動不可。条件が未達なら送信せずPending、条件が後から揃っても黙って再送せず明示的評価/再試行を使う。
 
 stamina-v1は重複/未知key禁止の2key JSON `{staminaLevel:1..5の整数,reason:非空文字列}`。reasonは500文字/2048bytes以下。社交性/外向性と混同せず身体的/精神的な活動持続力を評価。判断材料なしは3という指示を固定する。空/空白SOULで3以外は不正、非空SOULの材料十分性は意味評価の限界としてAlphaで確認する。通信/契約不正を3成功へ置換しない。
 
@@ -66,7 +66,7 @@ utterance-v3には本人の有効なstaged行動と判断精算後の定性的�
 
 ## 8. 抽選・正常確定・回復
 
-記憶整理→全対象の独立判断→全判断精算→発言権→当選者のみ発話→精算→正常commit。抽選はwants=true、desire>0、発話元気/設定を満たす候補から最大一人。weightは判断精算後の元気比×desire。容量が違うためraw token残量をそのまま比率と混同しない。`desire * max(0,raw-held) / capacity`を浮動小数点/整数パーセント化せず、有理数を共通の厳密整数スケールへ写してchecked u128で抽選する（容量5種のLCM=8,400,000）。正の小候補を丸め0にしない。乱数portのunbiased bounded drawを一回の抽選に使い、応答完了順を使わない。
+記憶整理→全対象の独立判断→全判断精算→発言権→当選者のみ発話→精算→正常commit。抽選はwants=true、desire>0、発話元気/設定を満たす候補から最大一人。weightは判断精算後の元気比×desire。容量が違うためraw token残量をそのまま比率と混同しない。`desire * max(0,raw-held) / capacity`を浮動小数点/整数パーセント化せず、有理数を共通の厳密整数スケールへ写してchecked u128で抽選する（暫定容量5種のLCM=8,400,000。容量定数からchecked計算し、調整後に固定値を流用しない）。正の小候補を丸め0にしない。乱数portのunbiased bounded drawを一回の抽選に使い、応答完了順を使わない。
 
 一人でも必要な判断/発話が通信/契約不正で失敗したターンはFailed、停止・取消はInterruptedとする。全員へ自律回復なし、staged公開行動/通常経験の確定なし。既に発生した使用量と成功した記憶整理は保持する。失敗を正常沈黙にしない。当選者失敗時の再抽選/自動再送なし。全員希望なし/適正な元気省略だけの場合は正常沈黙。正常沈黙の保存/本人経験/判断・発話・記憶入力とIMP-047表示集約を維持する。
 
@@ -98,7 +98,7 @@ G2は新schema世代2・初版logical version1とschema正本照合を持つ。�
 
 alertはアプリ内通知のみ。有限cap、enabled、残量比<=閾値で一度、通知で停止しない。key=(world,period,alertRevision)、receiptを永続化してrestart/同snapshotで重複しない。cap/閾値/enabledの実際の明示変更でrevisionを一度進め再arm、同じ値の再保存は再armしない。Uncappedは発火なし。新periodは新key、過去通知を削除しない。
 
-利用量は既存管理導線の一画面で世界・半開期間・接続/モデル別のinput/output/生成request数とReported/推定/Unknown件数。接続確認は別scopeとして見分ける。要求時の接続/モデルID・表示名snapshotを使い、後の名称変更で履歴を再ラベルしない。現在予算periodのcap/残量/率は別枠、任意検索期間へcapを按分しない。住人別/用途別集計・金額・グラフ・新分析dashboardなし。
+利用量は既存管理導線の一画面で世界・半開期間・接続/モデル別のinput/output/生成request数とReported/推定/Unknown件数。接続確認は別scopeとして見分ける。要求時の接続/モデルID・表示名snapshotを使い、後の名称変更で履歴を再ラベルしない。生成request数はdispatch claim済みかつ未送信証明のない要求を一度数え、送信可能性Unknownの件数を別記する。予約だけ/未送信証明ありは生成回数0、計数metadata HTTPは別種とする。現在予算periodのcap/残量/率は別枠、任意検索期間へcapを按分しない。住人別/用途別集計・金額・グラフ・新分析dashboardなし。
 
 CSVはnativeで同じ通常allowlistから生成し、UTF-8 BOM/CRLF/全field引用・二重引用符escape。外部由来textの先頭空白/制御文字を考慮し、=,+,-,@始まり等のformula候補へapostropheを付ける。整数counterは検証済み非負十進数、Unknownは空値+明示statusであり0にしない。秘密/URL認証/個別MEMORY/prompt/reason/kind/agent別用途別内訳を含めない。任意pathをIPCで受けず、ユーザーの保存操作/既存platform adapterへ集約する。
 

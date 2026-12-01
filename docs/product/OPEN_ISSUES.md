@@ -257,3 +257,12 @@ Q50追記: 後続依頼によりPR #9もローカル検証・レビューをCI�
 ## IMP-044による旧編集仕様の解消
 
 2026-12-01 Phase B依頼により、旧R01/AC24/情報境界/取込仕様のWORLD/SOUL登録後編集許可を[ADR0019](../adr/0019-immutable-registered-definitions.md)で置換。PLACE/管理情報は編集可能。単独.md/ZIPは未実装の将来契約へ新規作成境界を明記。1データ1世界の制約は今回拡張せず、新世界データ作成導線はC0の世代設計で扱う。持続力評価の実装はC2でありBの未決条件にはしない。
+
+
+## IMP-043 / C0の後継契約と解消事項
+
+[ADR0020](../adr/0020-energy-and-world-token-cap.md)と[確定契約](../design/ENERGY_WORLD_TOKENS.md)で、旧R05/R06/R08/R22・ADR0006/0015の住人固定予算/回数/金銭保護と新仕様の矛盾を解消する。初期版の維持安全条件（Unknown/部分精算/承認新実行/元記憶）を削除対象に含めない。
+
+実装細則はcohort全体atomic予約、全低元気時の次判断最小上界witness/R>capacityは準備エラー、整数bp切捨て、null pair Keep、部分失敗は全ターンFailed/回復なし、Pending careは対象外、alert period/revision一回、新DB世代2別path、read-only Inspector保持と別DEV実行buildに確定。重大な製品仕様の未決なし。C1以降の実装許可は依頼正本に存在し、実API許可は別。
+
+意味的な持続力/行動分類、疲労表現反復、暫定回復量の体験はC5の有限Alpha計画へ残す。既存のAOD-Q01/08の該当範囲はこの後継契約へ統合、沈黙入力除外/情景/共通default等の未採用は維持する。追加の安全矛盾が判明したらここへ証拠を追記し、guardを迂回しない。

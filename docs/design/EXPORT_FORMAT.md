@@ -1,5 +1,7 @@
 # 基本設計: ZIP形式・復元
 
+> 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。将来G2 fullは固定stamina/energy/kind/usage/Unknown/guardと本文・元記憶を新規復元データに保持、Paused。definitionsは新Pending住人。旧世代archive互換実装はしない。秘密を含めない。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
+
 状態: 2026-11-28 外部レビュー修正版。関連R01/R09/R10/NFR01、M-04/M-05。形式名mederium-archive、formatVersion=2（活動・金銭分離を反映した計画。ZIP入出力の製品実装・配布データはまだない）。DB schemaVersionとarchive versionは独立。SQLiteは実行時正本、ZIPは論理可搬形式でDBファイル/DDL/rowid/Tauri pathを含めない。
 
 ## Markdown+metadataの採用
