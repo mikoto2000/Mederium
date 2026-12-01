@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import tomllib
+import re
 
 root = Path(__file__).resolve().parents[1]
 manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
@@ -18,20 +19,26 @@ security = config["app"]["security"]
 assert "*" not in security["csp"] and "unsafe-eval" not in security["csp"]
 assert "http:" not in security["csp"].replace("http://ipc.localhost", "")
 permissions = set(security["capabilities"][0]["permissions"])
-expected = {"snapshot", "save-world", "save-place", "save-agent", "save-connection", "save-profile", "load-samples", "sample-definitions", "set-credential", "delete-credential", "simulation-control", "set-member", "introduce-theme"}
-expected.update({"save-global-budget", "save-activity-budget", "grant-activity-budget"})
-expected.add("confirm-budget-clock")
-expected.add("save-budget-timezone")
-expected.update({"review-connection-route", "approve-connection-route"})
-expected.add("save-model-contract")
-expected.add("save-money-policy")
-expected.add("list-connection-models")
-expected.add("save-connection-test-budget")
-expected.add("reconcile-execution")
-expected.add("accounting-execution")
-expected.update({"review-memory-recovery", "approve-memory-recovery"})
-expected.update({"review-connection-test", "approve-connection-test", "cancel-connection-test"})
+expected = {
+    "snapshot", "sample-definitions", "load-samples", "apply-change", "register-resident",
+    "simulation-control", "care", "save-world-tokens", "renew-world-period", "save-token-model",
+    "enable-native", "review-connection-route", "approve-connection-route", "list-connection-models",
+    "assess-stamina", "review-stamina-retry", "approve-stamina-retry", "execute-stamina-retry",
+    "review-connection-probe", "approve-connection-probe", "execute-connection-probe",
+    "review-memory-recovery", "approve-memory-recovery", "execute-memory-recovery",
+    "review-clock", "approve-clock", "review-usage", "approve-usage", "set-credential", "delete-credential",
+}
 assert permissions == {f"allow-{name}" for name in expected}
+application = (root / "crates/mederium-desktop/src/application.rs").read_text(encoding="utf-8-sig")
+registry = re.search(r"tauri::generate_handler!\[([^]]+)\]", application).group(1)
+assert {name.strip().replace("_", "-") for name in registry.split(",") if name.strip()} == expected
+assert "Generation2Store::open(&dir)" in application
+assert "SqliteStore::open" not in application and "DatastoreLock::acquire" not in application
+for scoped in ("control_scoped", "assess_stamina_scoped", "list_connection_models_scoped", "register_resident_scoped"):
+    assert scoped in application, scoped
+main = (root / "ui/src/main.tsx").read_text(encoding="utf-8")
+assert "ResourceApp" in main and "TauriResourceAdapter" in main
+assert '"./App.js"' not in main and '"./platform/tauri.js"' not in main
 for path in (root / "crates").glob("*/src/**/*.rs"):
     text = path.read_text(encoding="utf-8")
     assert "std::process::Command" not in text, path

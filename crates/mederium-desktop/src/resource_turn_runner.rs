@@ -95,6 +95,31 @@ where
     F: DispatchPermit,
     D: RandomSource + ?Sized,
 {
+    crate::profile::measure(
+        crate::profile::Operation::TurnPoll,
+        crate::profile::Ids::default(),
+        run_resource_turn_profiled(store, gateway, signal, flight, clock, random, cancel),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_resource_turn_profiled<R, N, C, F, D>(
+    store: &Generation2Store,
+    gateway: &ResourceGateway<'_, R, N, C>,
+    signal: SignalPermit,
+    flight: &F,
+    clock: &mut ResourceClockSession,
+    random: &mut D,
+    cancel: watch::Receiver<bool>,
+) -> Result<ResourceTurnOutcome, Error>
+where
+    R: AddressResolver,
+    N: NetworkSource,
+    C: Fn() -> Result<ClockReading, Error>,
+    F: DispatchPermit,
+    D: RandomSource + ?Sized,
+{
     if !signal.is_current() || !current(flight, &cancel) {
         return Err(Error::GateClosed);
     }
@@ -191,7 +216,11 @@ where
         } else {
             uniform_below_u128(random, total)?
         };
-        turn.machine_mut().arbitrate(draw)?;
+        crate::profile::measure_sync(
+            crate::profile::Operation::SpeakerLottery,
+            crate::profile::Ids::default(),
+            || turn.machine_mut().arbitrate(draw),
+        )?;
         if let Some(speaker) = turn.machine().pending_speaker() {
             let index = candidates
                 .iter()

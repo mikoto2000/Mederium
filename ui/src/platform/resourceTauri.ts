@@ -1,0 +1,320 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  ResourceApplicationService,
+  Snapshot,
+  TargetVersion,
+  ResourceChange,
+  World,
+  Place,
+  Agent,
+  Connection,
+  Profile,
+  SampleDraft,
+  WorldConfiguration,
+  TokenModelSetting,
+  CredentialTarget,
+  CredentialReceipt,
+  RouteReview,
+  PlaintextConsent,
+  DiscoveredModel,
+  ProbeReview,
+  StaminaRetryReview,
+  MemoryReview,
+  ClockReview,
+  UsageReview,
+} from "../resourceApplication.js";
+type Call = <T>(
+  command: string,
+  args?: Record<string, unknown> | Uint8Array,
+) => Promise<T>;
+/** One explicit RPC per service operation. No local rules, inference or retry. */
+export class TauriResourceAdapter implements ResourceApplicationService {
+  private targets = new Map<string, TargetVersion>();
+  private members = new Map<string, number>();
+  private operationContext: Snapshot["operationContext"] | null = null;
+  private contextVersion = 0;
+  constructor(
+    private call: Call = invoke,
+    private commandId: () => string = () => crypto.randomUUID(),
+  ) {}
+  async snapshot() {
+    const issued = this.contextVersion;
+    const value = await this.call<Snapshot>("snapshot");
+    if (issued === this.contextVersion)
+      this.operationContext = value.operationContext ?? null;
+    this.targets = new Map(value.targets.map((t) => [t.target, t]));
+    this.members = new Map(
+      value.memberships.map((m) => [m.agentId, m.revision]),
+    );
+    return value;
+  }
+  private context() {
+    if (
+      !this.operationContext ||
+      typeof this.operationContext.sessionId !== "string" ||
+      typeof this.operationContext.epoch !== "string"
+    )
+      throw "GateClosed";
+    return { ...this.operationContext };
+  }
+  private versions(target: string, revision: number) {
+    const version = this.targets.get(target);
+    return {
+      expectedAccepted: version?.acceptedRevision ?? revision,
+      expectedApplied: version?.appliedRevision ?? revision,
+    };
+  }
+  private change(value: ResourceChange, target: string, revision: number) {
+    return this.call<void>("apply_change", {
+      commandId: this.commandId(),
+      value,
+      ...this.versions(target, revision),
+    });
+  }
+  sampleDefinitions() {
+    return this.call<SampleDraft>("sample_definitions");
+  }
+  loadSamples(value: SampleDraft) {
+    return this.call<void>("load_samples", { value });
+  }
+  saveWorld(value: World) {
+    return this.change(
+      { kind: "World", value },
+      `world:${value.id}`,
+      value.revision,
+    );
+  }
+  savePlace(value: Place) {
+    return this.change(
+      { kind: "Place", value },
+      `place:${value.id}`,
+      value.revision,
+    );
+  }
+  saveAgent(value: Agent) {
+    return this.change(
+      { kind: "Agent", value },
+      `agent:${value.id}`,
+      value.revision,
+    );
+  }
+  saveConnection(value: Connection) {
+    return this.change(
+      { kind: "Connection", value },
+      `connection:${value.id}`,
+      value.revision,
+    );
+  }
+  saveProfile(value: Profile) {
+    return this.change(
+      { kind: "Profile", value },
+      `profile:${value.id}`,
+      value.revision,
+    );
+  }
+  async registerResident(value: Agent, assessWhenReady: boolean) {
+    const operationContext = this.context();
+    return this.call<{
+      agentId: string;
+      replayed: boolean;
+      assessmentState: string;
+      preparationRequired: boolean;
+    }>("register_resident", {
+      commandId: this.commandId(),
+      value,
+      assessWhenReady,
+      operationContext,
+    });
+  }
+  setMember(agentId: string, present: boolean) {
+    const target = `membership:${agentId}`;
+    const preview = this.targets.get(target)?.preview;
+    const revision =
+      preview?.kind === "Member"
+        ? preview.value.revision
+        : (this.members.get(agentId) ?? 0);
+    return this.change(
+      { kind: "Member", value: { agentId, present, revision } },
+      target,
+      revision,
+    );
+  }
+  introduceTheme(text: string) {
+    return this.call<void>("apply_change", {
+      commandId: this.commandId(),
+      value: { kind: "Theme", value: { text } },
+      expectedAccepted: 0,
+      expectedApplied: 0,
+    });
+  }
+  async control(action: "Start" | "Pause" | "Stop") {
+    if (action === "Start")
+      return this.call<void>("simulation_control", {
+        action,
+        operationContext: this.context(),
+      });
+    if (action === "Stop") {
+      this.contextVersion++;
+      this.operationContext = null;
+    }
+    return this.call<void>("simulation_control", { action });
+  }
+  care(worldId: string) {
+    return this.call<{ commandId: string; eligible: number; excluded: number }>(
+      "care",
+      { commandId: this.commandId(), worldId },
+    );
+  }
+  configureWorld(worldId: string, revision: number, value: WorldConfiguration) {
+    return this.call("save_world_tokens", {
+      commandId: this.commandId(),
+      worldId,
+      revision,
+      value,
+    });
+  }
+  renewWorldPeriod(worldId: string, revision: number) {
+    return this.call("renew_world_period", {
+      commandId: this.commandId(),
+      worldId,
+      revision,
+    });
+  }
+  saveTokenModel(value: TokenModelSetting) {
+    return this.call<{ revision: number }>("save_token_model", {
+      commandId: this.commandId(),
+      value,
+    });
+  }
+  enableNativeMode(revision: number) {
+    return this.call<void>("enable_native", {
+      commandId: this.commandId(),
+      revision,
+    });
+  }
+  private async credential(
+    command: "set_credential" | "delete_credential",
+    target: CredentialTarget,
+    secret?: string,
+  ) {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        ...target,
+        commandId: this.commandId(),
+        ...(secret === undefined ? {} : { secret }),
+      }),
+    );
+    try {
+      return await this.call<CredentialReceipt>(command, bytes);
+    } finally {
+      bytes.fill(0);
+    }
+  }
+  setCredential(target: CredentialTarget, secret: string) {
+    return this.credential("set_credential", target, secret);
+  }
+  deleteCredential(target: CredentialTarget) {
+    return this.credential("delete_credential", target);
+  }
+  reviewRoute(
+    connectionId: string,
+    connectionRevision: number,
+    networkInterface: number | null,
+  ) {
+    return this.call<RouteReview>("review_connection_route", {
+      connectionId,
+      connectionRevision,
+      networkInterface,
+    });
+  }
+  approveRoute(reviewId: string, consent: PlaintextConsent) {
+    return this.call("approve_connection_route", {
+      commandId: this.commandId(),
+      reviewId,
+      consent,
+    });
+  }
+  async listConnectionModels(connectionId: string, connectionRevision: number) {
+    const operationContext = this.context();
+    return this.call<DiscoveredModel[]>("list_connection_models", {
+      requestId: this.commandId(),
+      connectionId,
+      connectionRevision,
+      operationContext,
+    });
+  }
+  async assessStamina(agentId: string) {
+    return this.call<void>("assess_stamina", {
+      agentId,
+      operationContext: this.context(),
+    });
+  }
+  reviewStaminaRetry(
+    agentId: string,
+    oldExecutionId: string,
+    maxTokens: string,
+  ) {
+    return this.call<StaminaRetryReview>("review_stamina_retry", {
+      agentId,
+      oldExecutionId,
+      maxTokens,
+    });
+  }
+  approveStaminaRetry(reviewId: string) {
+    return this.call("approve_stamina_retry", {
+      commandId: this.commandId(),
+      reviewId,
+    });
+  }
+  executeStaminaRetry(reviewId: string) {
+    return this.call<void>("execute_stamina_retry", { reviewId });
+  }
+  reviewProbe(profileId: string, maxTokens: string) {
+    return this.call<ProbeReview>("review_connection_probe", {
+      profileId,
+      maxTokens,
+    });
+  }
+  approveProbe(reviewId: string) {
+    return this.call("approve_connection_probe", {
+      commandId: this.commandId(),
+      reviewId,
+    });
+  }
+  executeProbe(reviewId: string) {
+    return this.call<void>("execute_connection_probe", { reviewId });
+  }
+  reviewMemoryRecovery(jobId: string, action: "Continue" | "Reevaluate") {
+    return this.call<MemoryReview>("review_memory_recovery", {
+      jobId,
+      choice: { action },
+    });
+  }
+  approveMemoryRecovery(reviewId: string) {
+    return this.call("approve_memory_recovery", {
+      commandId: this.commandId(),
+      reviewId,
+    });
+  }
+  executeMemoryRecovery(reviewId: string) {
+    return this.call<void>("execute_memory_recovery", { reviewId });
+  }
+  reviewClock() {
+    return this.call<ClockReview>("review_clock");
+  }
+  approveClock(reviewId: string) {
+    return this.call("approve_clock", {
+      commandId: this.commandId(),
+      reviewId,
+    });
+  }
+  reviewUsage(executionId: string, value: { input: string; output: string }) {
+    return this.call<UsageReview>("review_usage", { executionId, value });
+  }
+  approveUsage(reviewId: string) {
+    return this.call("approve_usage", {
+      commandId: this.commandId(),
+      reviewId,
+    });
+  }
+}

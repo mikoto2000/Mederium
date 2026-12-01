@@ -277,6 +277,21 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         draft: &NativeResourceDraft,
         flight: &F,
         clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<CountedResourceInput, ResourceGatewayFailure> {
+        crate::profile::measure(
+            crate::profile::Operation::TokenCount,
+            crate::profile::Ids::execution(draft.generation_id()),
+            self.count_profiled(draft, flight, clock, cancel),
+        )
+        .await
+    }
+
+    async fn count_profiled<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        flight: &F,
+        clock: &mut ResourceClockSession,
         mut cancel: watch::Receiver<bool>,
     ) -> Result<CountedResourceInput, ResourceGatewayFailure> {
         if draft.recovery_binding().is_some() {
@@ -424,6 +439,22 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         reserved: &ReservedResourceRequest,
         flight: &F,
         clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(ResourceDispatchClaim, TransportResponse), ResourceGatewayFailure> {
+        crate::profile::measure(
+            crate::profile::Operation::LlmRequest,
+            crate::profile::Ids::execution(draft.generation_id()),
+            self.attempt_profiled(draft, reserved, flight, clock, cancel),
+        )
+        .await
+    }
+
+    async fn attempt_profiled<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
         mut cancel: watch::Receiver<bool>,
     ) -> Result<(ResourceDispatchClaim, TransportResponse), ResourceGatewayFailure> {
         if draft.generation_id() != reserved.execution_id() {
@@ -537,6 +568,21 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         clock: &mut ResourceClockSession,
         cancel: watch::Receiver<bool>,
     ) -> Result<mederium_engine::resource_turn::Decision, ResourceGatewayFailure> {
+        crate::profile::measure(
+            crate::profile::Operation::Decision,
+            crate::profile::Ids::execution(draft.generation_id()),
+            self.execute_decision_profiled(draft, reserved, flight, clock, cancel),
+        )
+        .await
+    }
+    async fn execute_decision_profiled<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<mederium_engine::resource_turn::Decision, ResourceGatewayFailure> {
         if draft.payload().purpose() != TokenPurpose::Decision {
             return Err(Error::InvalidInput.into());
         }
@@ -556,6 +602,21 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         clock: &mut ResourceClockSession,
         cancel: watch::Receiver<bool>,
     ) -> Result<String, ResourceGatewayFailure> {
+        crate::profile::measure(
+            crate::profile::Operation::Utterance,
+            crate::profile::Ids::execution(draft.generation_id()),
+            self.execute_utterance_profiled(draft, reserved, flight, clock, cancel),
+        )
+        .await
+    }
+    async fn execute_utterance_profiled<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<String, ResourceGatewayFailure> {
         if draft.payload().purpose() != TokenPurpose::Utterance {
             return Err(Error::InvalidInput.into());
         }
@@ -568,6 +629,21 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         }
     }
     pub async fn execute_summary<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<String, ResourceGatewayFailure> {
+        crate::profile::measure(
+            crate::profile::Operation::MemoryCompression,
+            crate::profile::Ids::execution(draft.generation_id()),
+            self.execute_summary_profiled(draft, reserved, flight, clock, cancel),
+        )
+        .await
+    }
+    async fn execute_summary_profiled<F: DispatchPermit>(
         &self,
         draft: &NativeResourceDraft,
         reserved: &ReservedResourceRequest,
@@ -1176,6 +1252,25 @@ pub(crate) mod tests {
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
     async fn local_resource_tls_count_reserve_stamina_preserves_known_and_unknown_costs() {
+        stamina_tls_contract(false).await;
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Fixed localhost TLS and an owned dummy-only G2 OS credential; no external API"]
+    async fn local_resource_tls_generation2_bearer_reads_os_vault_and_cleans_owned_key() {
+        stamina_tls_contract(true).await;
+    }
+    #[cfg(windows)]
+    async fn stamina_tls_contract(bearer: bool) {
+        struct OwnedKey(Option<String>);
+        impl Drop for OwnedKey {
+            fn drop(&mut self) {
+                if let Some(id) = &self.0 {
+                    let _ = crate::credentials::Generation2CredentialVault.delete(id, 1);
+                }
+            }
+        }
+
         use crate::{
             dispatch_permit::PermitSignal, resource_model::TokenModelSetting,
             transport::tls_contract::Certificates,
@@ -1185,23 +1280,59 @@ pub(crate) mod tests {
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
         let certificates = Certificates::create_for_host("api.openai.com");
         for fail_quarantine in [false, true] {
-            let mut server = super::tls_fixture::FixedServer::start(&certificates.directory);
+            let mut server = if bearer && !fail_quarantine {
+                super::tls_fixture::FixedServer::bearer(&certificates.directory)
+            } else {
+                super::tls_fixture::FixedServer::start(&certificates.directory)
+            };
             for case in 0..3 {
                 let unknown = case == 1;
                 let overrun = case == 2;
                 let (store, signal) = crate::resource_binding::tests::fixture().await;
                 let mut catalog = store.catalog().await.unwrap();
                 let mut profile = catalog.profiles.remove(0);
+                let mut owned = OwnedKey(None);
+                if bearer && !fail_quarantine && case == 0 {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    let mut connection = catalog.connections[0].clone();
+                    connection.id = id.clone();
+                    connection.auth_mode = "bearer".into();
+                    connection.revision = 0;
+                    store.save_connection(connection.clone()).await.unwrap();
+                    connection.revision = 1;
+                    catalog.connections[0] = connection;
+                    profile.connection_id = id.clone();
+                    profile.id = uuid::Uuid::new_v4().to_string();
+                    profile.revision = 0;
+                    catalog.agents[0].model_profile_id = Some(profile.id.clone());
+                    owned.0 = Some(id.clone());
+                    store
+                        .store_credential(
+                            &crate::credential_commands::CredentialMutation {
+                                command_id: uuid::Uuid::new_v4().to_string(),
+                                connection_id: id,
+                                connection_revision: 1,
+                                credential_revision: 0,
+                            },
+                            zeroize::Zeroizing::new("DUMMY-G2-BEARER-FIXTURE".into()),
+                        )
+                        .await
+                        .unwrap();
+                }
                 profile.max_output = 16;
                 store.save_profile(profile.clone()).await.unwrap();
+                if owned.0.is_some() {
+                    store.save_agent(catalog.agents[0].clone()).await.unwrap();
+                }
+
                 store
                     .save_token_model(
                         "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad",
                         TokenModelSetting {
                             profile_id: profile.id.clone(),
-                            profile_revision: 2,
+                            profile_revision: if owned.0.is_some() { 1 } else { 2 },
                             connection_revision: 1,
-                            revision: 1,
+                            revision: if owned.0.is_some() { 0 } else { 1 },
                             model_name: "Frozen model".into(),
                             adapter: "OpenAIResponses".into(),
                             input_method: "OpenAIExactInputTokens".into(),
@@ -1405,6 +1536,24 @@ pub(crate) mod tests {
                     .await
                     .unwrap();
                 assert_eq!(hold.is_some_and(|hold| hold.active), unknown || overrun);
+                if let Some(id) = &owned.0 {
+                    store
+                        .remove_credential(&crate::credential_commands::CredentialMutation {
+                            command_id: uuid::Uuid::new_v4().to_string(),
+                            connection_id: id.clone(),
+                            connection_revision: 1,
+                            credential_revision: 1,
+                        })
+                        .await
+                        .unwrap();
+                    assert!(crate::credentials::Generation2CredentialVault
+                        .read_for_dispatch(id, 1)
+                        .is_err());
+                    let encoded =
+                        serde_json::to_string(&store.player_snapshot().await.unwrap()).unwrap();
+                    assert!(!encoded.contains("DUMMY-G2-BEARER-FIXTURE"));
+                }
+
                 store.close().await;
             }
             server.finish();
@@ -1552,6 +1701,13 @@ pub(crate) mod tests {
                     &mut clock,
                     receive.clone(),
                 )
+                .await
+                .unwrap();
+            // The normal/Memory scenario explicitly starts with this assessed
+            // resident present. Registration itself leaves invitation separate.
+            sqlx::query("UPDATE memberships SET present=1 WHERE agent_id=?")
+                .bind(&agent.id)
+                .execute(&store.resources().pool)
                 .await
                 .unwrap();
             if memory {

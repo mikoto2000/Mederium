@@ -1326,6 +1326,8 @@ C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座
 
 <a id="imp-027"></a>
 
+2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
+
 ## IMP-027 通常版を「遊べる箱庭」に整える
 
 - 分類: UX/SPEC
@@ -1560,7 +1562,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 main81e6606にC3a内部基盤を統合済み。純domain/engineとNative全適格者判断、精算後厳密重み・最大一発話、全員cohort、原子commit/care/管理境界を結合した。head a5c4b46の全52 CIと同一treeのmain回帰（Rust667/UI80）が成功。製品入口は引き続き既存Alphaの参加抽選経路で、C3b切替・C5長時間/性能比較は未完了。採用/実装中を維持する。
 
-C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。
+C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。 C3b-2の登録/公開DTO/停止中設定・usage確認は[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで局所検証中。新usage超過の隔離と事前確認中の電源/Pause後の再開を修正し、経路確認も接続した。Native lib245/ignored26・固定TLS11件/131 HTTPは成功し、製品入口切替と全CIは未完了。
 
 ### 実装・検証の根拠
 
@@ -1573,6 +1575,16 @@ C3aの正本は[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証�
 IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装・検証を行う。旧方式の比較記録: 3人元気85固定の条件なら判断数期待値は2.55→3（約17.65%増）だが、総費用/発話率や長時間の増加を保証しない。予約・判断/発話の計数・トークン・元気消費・実時間を比較し、実LLMは別許可後。
 
 ### 更新履歴
+
+2026-12-02 C3b-2登録/招待: G2隔離基盤の自動参加を、現行Alphaと同じ別招待へ整合。Q52の将来の既定設定は未決のまま。サンプル/登録/renameと明示招待を検証し、全Rust708/ignored26・固定TLS11件/131 HTTP・Clippyが成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
+
+2026-12-02 C3b-2 Dormant/更新: PR45 draftでidle予算編集・Native入力変更時の再評価と明示手動更新を接続。既存intentだけを維持し、Pausedを開始しない。手動更新後も旧H549と通常guard閉鎖を確認。最新Native lib250/ignored26、固定TLS11件/131 HTTP、Clippyが成功。公開管理/製品入口・全CI・C4/C5は未完了で採用/実装中を維持。
+
+2026-12-02 C3b-2 metadata: PR45 draftで固定モデル一覧GETを同じ停止中backendへ接続。LLM実行/能力契約の自動承認なし。取得claim/outcomeを分離し、未承認/応答喪失/不正情報/記録障害と同ID再送0を追加localhost2件/4 HTTPで確認、Clippy成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
+
+2026-12-02 C3b-2経路/中断: PR45 draftでNative経路確認を単一leaseへ接続。操作開始epochにより、登録事前確認中の電源/Pause後に送信を開き直すRedを修正した。Native lib245/ignored26、全resource固定TLS11件/131 HTTP、Clippyが成功。製品入口切替・全CI・C4/C5は未完了で採用/実装中を維持。
+
+2026-12-02 C3b-2継続: [PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで登録確認から一回の評価・公開DTO・停止中設定/確認を局所検証。旧Unknown隔離解除後の新usage超過は違反revision別に隔離し、記録障害でもNative送信を閉じるRed→Green修正。Native lib240/ignored26、対象integration6、全resource固定TLS11件/131 HTTPとClippyが成功。[記録](../verification/resource-app-cutover/RUN_RESULTS.md)。製品入口切替/全CI・C4/C5は未完了で採用/実装中を維持。
 
 2026-12-02 C3b-1統合: PR43通常merge2a74927。head56ac30bの全52 CI（流用0、Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）と同tree main Rust688/UI80・境界/資料/台帳が成功。自己レビューで時計の二重観測をRed→Green修正。製品切替C3b-2・C4/C5は未完了。採用/実装中を維持する。
 
@@ -1601,6 +1613,7 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 
 <a id="imp-032"></a>
 
+2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
 
 ## IMP-032 住人の現在の行動の公開表示
 
@@ -2267,7 +2280,7 @@ main81e6606にC3aの47断面を統合済み。Native cohort/finite Memory/入力
 
 A/B/C0/C1/C2は各検証記録の範囲で統合済み。製品の予算/元気入口は既存Alphaのまま。C3bのNative Memory明示有限復旧・登録確認/公開DTO/必要UIとApp/Power/InspectorのG2切替、C4通常UI/利用量/CSV/旧撤去、C5診断/長時間/性能/有限Alpha計画は未完了。採用/実装中を維持し、実モデル品質や全OS/実OS＋G2 Bearer全体をFake合格へ読み替えない。
 
-C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。
+C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。 C3b-2の登録/公開DTO/停止中設定・usage確認は[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで局所検証中。新usage超過の隔離と事前確認中の電源/Pause後の再開を修正し、経路確認も接続した。Native lib245/ignored26・固定TLS11件/131 HTTPは成功し、製品入口切替と全CIは未完了。
 
 ### 実装・検証の根拠
 
@@ -2280,6 +2293,16 @@ C3aは[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](..
 C3b製品turn/G2安全切替とNative Memory明示有限復旧、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500正常turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
+
+2026-12-02 C3b-2登録/招待: G2隔離基盤の自動参加を、現行Alphaと同じ別招待へ整合。Q52の将来の既定設定は未決のまま。サンプル/登録/renameと明示招待を検証し、全Rust708/ignored26・固定TLS11件/131 HTTP・Clippyが成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
+
+2026-12-02 C3b-2 Dormant/更新: PR45 draftでidle予算編集・Native入力変更時の再評価と明示手動更新を接続。既存intentだけを維持し、Pausedを開始しない。手動更新後も旧H549と通常guard閉鎖を確認。最新Native lib250/ignored26、固定TLS11件/131 HTTP、Clippyが成功。公開管理/製品入口・全CI・C4/C5は未完了で採用/実装中を維持。
+
+2026-12-02 C3b-2 metadata: PR45 draftで固定モデル一覧GETを同じ停止中backendへ接続。LLM実行/能力契約の自動承認なし。取得claim/outcomeを分離し、未承認/応答喪失/不正情報/記録障害と同ID再送0を追加localhost2件/4 HTTPで確認、Clippy成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
+
+2026-12-02 C3b-2経路/中断: PR45 draftでNative経路確認を単一leaseへ接続。操作開始epochにより、登録事前確認中の電源/Pause後に送信を開き直すRedを修正した。Native lib245/ignored26、全resource固定TLS11件/131 HTTP、Clippyが成功。製品入口切替・全CI・C4/C5は未完了で採用/実装中を維持。
+
+2026-12-02 C3b-2継続: [PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで登録確認から一回の評価・公開DTO・停止中設定/確認を局所検証。旧Unknown隔離解除後の新usage超過は違反revision別に隔離し、記録障害でもNative送信を閉じるRed→Green修正。Native lib240/ignored26、対象integration6、全resource固定TLS11件/131 HTTPとClippyが成功。[記録](../verification/resource-app-cutover/RUN_RESULTS.md)。製品入口切替/全CI・C4/C5は未完了で採用/実装中を維持。
 
 2026-12-02 C3b-1統合: PR43通常merge2a74927。head56ac30bの全52 CI（流用0、Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）と同tree main Rust688/UI80・境界/資料/台帳が成功。自己レビューで時計の二重観測をRed→Green修正。製品切替C3b-2・C4/C5は未完了。採用/実装中を維持する。
 
@@ -2324,7 +2347,7 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 <a id="imp-044"></a>
 
-
+2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
 
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 

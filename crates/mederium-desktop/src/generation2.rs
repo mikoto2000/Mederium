@@ -10,6 +10,7 @@ use mederium_domain::Error;
 use std::path::Path;
 mod management;
 mod recovery;
+mod registration;
 mod scene;
 mod turns;
 pub use turns::{ActiveTurn, TurnPreparation, TurnReceipt, TurnStart};
@@ -128,13 +129,7 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
         catalog::write_record(&mut tx, Table::Agent, &value).await?;
-        ResourceLedger::register_resident_in(&mut tx, &value.world_id, &value.id, &value.markdown)
-            .await?;
-        sqlx::query("INSERT INTO memberships VALUES(?,1,1) ON CONFLICT(agent_id) DO NOTHING")
-            .bind(&value.id)
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
+        management::register_agent(&mut tx, &value).await?;
         tx.commit().await.map_err(storage)
     }
     /// Native actor-only snapshot of the owner's normal Memory sources. This
@@ -1202,10 +1197,10 @@ mod management_tests {
         );
         store
             .accept_resource_change(
-                "leave",
+                "invite",
                 crate::resource_management::ResourceChange::Member {
                     agent_id: agent.id.clone(),
-                    present: false,
+                    present: true,
                     revision: 1,
                 },
                 1,
@@ -1234,10 +1229,10 @@ mod management_tests {
         );
         store
             .accept_resource_change(
-                "return",
+                "leave",
                 crate::resource_management::ResourceChange::Member {
                     agent_id: agent.id.clone(),
-                    present: true,
+                    present: false,
                     revision: 2,
                 },
                 2,

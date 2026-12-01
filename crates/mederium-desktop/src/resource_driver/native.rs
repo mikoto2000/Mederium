@@ -65,6 +65,30 @@ where
     C: Fn() -> Result<ClockReading, Error>,
     F: DispatchPermit + Clone + 'static,
 {
+    crate::profile::measure(
+        crate::profile::Operation::Turn,
+        crate::profile::Ids::default(),
+        run_cycle_profiled(store, gateway, admission, flight, clock, random, cancel),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_cycle_profiled<R, N, C, F>(
+    store: &Arc<Generation2Store>,
+    gateway: &ResourceGateway<'_, R, N, C>,
+    admission: SignalPermit,
+    flight: &F,
+    clock: &mut ResourceClockSession,
+    random: &mut (dyn RandomSource + Send),
+    cancel: watch::Receiver<bool>,
+) -> Result<ResourceTurnOutcome, Error>
+where
+    R: crate::network_observation::AddressResolver,
+    N: crate::network_observation::NetworkSource,
+    C: Fn() -> Result<ClockReading, Error>,
+    F: DispatchPermit + Clone + 'static,
+{
     let prep = store
         .prepare_turn(&uuid::Uuid::new_v4().to_string())
         .await?;
@@ -237,7 +261,29 @@ pub(super) async fn execute_stamina_work<C: Clock + Send + Sync>(
         &time,
         limits(),
     );
-    let draft = store.prepare_stamina_draft(agent, admission).await?;
+    execute_stamina_with_gateway(store, &gateway, agent, clock, admission, flight, cancel).await
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn execute_stamina_with_gateway<R, N, F>(
+    store: &Arc<Generation2Store>,
+    gateway: &ResourceGateway<'_, R, N, F>,
+    agent: &str,
+    clock: &mut ResourceClockSession,
+    admission: SignalPermit,
+    flight: ResourceFlight,
+    cancel: watch::Receiver<bool>,
+) -> Result<
+    crate::resource_ledger::ResourceResidentView,
+    crate::resource_gateway::ResourceGatewayFailure,
+>
+where
+    R: crate::network_observation::AddressResolver,
+    N: crate::network_observation::NetworkSource,
+    F: Fn() -> Result<ClockReading, Error>,
+{
+    let draft = store
+        .prepare_initial_stamina_draft(agent, admission)
+        .await?;
     let count = gateway
         .count(&draft, &flight, clock, cancel.clone())
         .await?;

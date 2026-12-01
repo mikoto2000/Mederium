@@ -241,6 +241,9 @@ impl WorldRun {
     pub fn next_due(&self) -> u64 {
         self.next_due
     }
+    pub fn last_observed_millis(&self) -> u64 {
+        self.last_observed
+    }
     pub fn may_dispatch(&self) -> bool {
         self.state == RunState::Running && (self.run_intent || self.manual_step)
     }

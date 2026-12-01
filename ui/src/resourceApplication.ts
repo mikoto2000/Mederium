@@ -1,0 +1,345 @@
+/** Generation-2 public protocol. Native owns every rule and quantity. */
+export type World = {
+  id: string;
+  name: string;
+  markdown: string;
+  revision: number;
+  intervalSeconds: number;
+  memoryTurns: number;
+  compressionPercent: number;
+};
+export type Place = {
+  id: string;
+  worldId: string;
+  name: string;
+  markdown: string;
+  revision: number;
+};
+export type Agent = {
+  id: string;
+  worldId: string;
+  name: string;
+  markdown: string;
+  revision: number;
+  modelProfileId: string | null;
+  iconDataUrl?: string | null;
+};
+export type Connection = {
+  id: string;
+  name: string;
+  url: string;
+  authMode: string;
+  revision: number;
+};
+export type Profile = {
+  id: string;
+  connectionId: string;
+  modelId: string;
+  contextLimit: number;
+  maxOutput: number;
+  verification: string;
+  source: string;
+  confirmedAt: string;
+  revision: number;
+};
+export type Catalog = {
+  world: World | null;
+  place: Place | null;
+  agents: Agent[];
+  connections: Connection[];
+  profiles: Profile[];
+};
+export type SampleDraft = {
+  world: { name: string; markdown: string };
+  place: { name: string; markdown: string };
+  agents: [
+    { name: string; markdown: string },
+    { name: string; markdown: string },
+    { name: string; markdown: string },
+  ];
+};
+export type Membership = {
+  agentId: string;
+  present: boolean;
+  revision: number;
+};
+export type ResourceChange =
+  | { kind: "World"; value: World }
+  | { kind: "Place"; value: Place }
+  | { kind: "Agent"; value: Agent }
+  | { kind: "Connection"; value: Connection }
+  | { kind: "Profile"; value: Profile }
+  | { kind: "Member"; value: Membership }
+  | { kind: "Theme"; value: { text: string } };
+export type TargetVersion = {
+  target: string;
+  acceptedRevision: number;
+  appliedRevision: number;
+  preview: ResourceChange | null;
+};
+export type Gauge = { ratio: number | null; label: string };
+export type Resident = {
+  id: string;
+  gauge: Gauge;
+  assessmentState: string;
+  activity: string | null;
+  canAssess: boolean;
+  assessmentExecutionId: string | null;
+};
+export type WorldConfiguration = {
+  mode: "Capped" | "Uncapped";
+  limit: string | null;
+  cycle: "Daily" | "Monthly" | "Manual";
+  timezone: string;
+  alertEnabled: boolean;
+  alertThreshold: number;
+};
+export type WorldTokens = WorldConfiguration & {
+  worldId: string;
+  consumed: string;
+  held: string;
+  retainedHolds: string;
+  revision: number;
+  periodId: string;
+  startsMs: number;
+  endsMs: number | null;
+  effectiveCycle: string;
+  effectiveTimezone: string;
+  available: string | null;
+  admissionBlocked: boolean;
+};
+export type TokenModelSetting = {
+  profileId: string;
+  profileRevision: number;
+  connectionRevision: number;
+  revision: number;
+  modelName: string;
+  adapter: string;
+  inputMethod: string;
+  totalOutputConfirmed: boolean;
+  evidenceSource: string;
+};
+export type Settings = {
+  worldTokens: WorldTokens | null;
+  tokenModels: TokenModelSetting[];
+  nativeMode: boolean;
+  modeRevision: number;
+  clockReview: string | null;
+  clockRevision: number;
+};
+export type CredentialTarget = {
+  connectionId: string;
+  connectionRevision: number;
+  credentialRevision: number;
+};
+export type CredentialReceipt = {
+  revision: number;
+  replayed: boolean;
+  cleanupPending: boolean;
+};
+export type RouteReview = {
+  reviewId: string;
+  connectionId: string;
+  connectionRevision: number;
+  approvalRevision: number;
+  url: string;
+  addresses: string[];
+  network: string;
+  interface: number | null;
+  authMode: string;
+  plaintext: boolean;
+  expiresInMs: number;
+};
+export type PlaintextConsent = "Denied" | "BodyOnly" | "DedicatedKeyAndBody";
+export type FiniteReview = {
+  reviewId: string;
+  executionId: string;
+  maxTokens: string;
+  maxMetadataRequests: number;
+  maxGenerations: number;
+  expiresAtMs: number;
+};
+export type ProbeReview = {
+  budget: FiniteReview;
+  connectionName: string;
+  modelId: string;
+  modelName: string;
+  retainedProbeTokens: string;
+  retainedWorldTokens: string;
+};
+export type StaminaRetryReview = FiniteReview & {
+  oldExecutionId: string;
+  retainedHolds: string;
+};
+export type MemoryReview = {
+  reviewId: string;
+  jobId: string;
+  agentId: string;
+  maxGenerations: number;
+  maxMetadataRequests: number;
+  maxTokens: string;
+  retainedHolds: string;
+  connectionName: string;
+  modelId: string;
+  modelName: string;
+  expiresAtMs: number;
+};
+export type ClockReview = {
+  reviewId: string;
+  reason: string;
+  candidateUtcMs: number;
+  grants: {
+    worldId: string;
+    startsMs: number;
+    endsMs: number | null;
+    capacity: string | null;
+    retainedHolds: string;
+  }[];
+};
+export type UsageReview = {
+  reviewId: string;
+  executionId: string;
+  total: string;
+  input: string;
+  output: string;
+  inputSource: string;
+  outputSource: string;
+  source: string;
+};
+export type AccountingExecution = {
+  executionId: string;
+  connectionName: string;
+  modelId: string;
+  modelName: string;
+  scope: string;
+  status: string;
+  input: string | null;
+  output: string | null;
+  total: string | null;
+  held: string;
+  reservation: string;
+  usageRevision: number;
+};
+export type DiscoveredModel = {
+  id: string;
+  contextLimit: number | null;
+  maxOutput: number | null;
+};
+export type Snapshot = {
+  operationContext: { sessionId: string; epoch: string };
+  appVersion: string;
+  browserStorageDisabled: boolean;
+  realInferenceEnabled: boolean;
+  credentialStorageEnabled: boolean;
+  automaticRunEnabled: boolean;
+  lifecycle: string;
+  runIntent: boolean;
+  busy: boolean;
+  lastError: string | null;
+  catalog: Catalog;
+  editingCatalog: Catalog;
+  residents: Resident[];
+  memberships: Membership[];
+  editingMemberships: Membership[];
+  targets: TargetVersion[];
+  timeline: {
+    sequence: number;
+    turnNumber: number;
+    kind: string;
+    text: string;
+    speaker: string | null;
+    speakerId: string | null;
+  }[];
+  themes: { id: string; text: string }[];
+  pending: {
+    id: string;
+    target: string;
+    status: string;
+    safeCode: string | null;
+  }[];
+  settings: Settings;
+  legacyDataPresent: boolean;
+  credentialStates: {
+    connectionId: string;
+    metadata: {
+      revision: number;
+      connectionRevision: number;
+      state: string;
+      cleanupPending: boolean;
+    };
+  }[];
+  memoryNotices: { agentId: string; jobId: string; status: string }[];
+  accountingExecutions: AccountingExecution[];
+};
+export interface ResourceApplicationService {
+  snapshot(): Promise<Snapshot>;
+  sampleDefinitions(): Promise<SampleDraft>;
+  loadSamples(value: SampleDraft): Promise<void>;
+  saveWorld(value: World): Promise<void>;
+  savePlace(value: Place): Promise<void>;
+  saveAgent(value: Agent): Promise<void>;
+  saveConnection(value: Connection): Promise<void>;
+  saveProfile(value: Profile): Promise<void>;
+  registerResident(
+    value: Agent,
+    assessWhenReady: boolean,
+  ): Promise<{
+    agentId: string;
+    replayed: boolean;
+    assessmentState: string;
+    preparationRequired: boolean;
+  }>;
+  setMember(agentId: string, present: boolean): Promise<void>;
+  introduceTheme(text: string): Promise<void>;
+  control(action: "Start" | "Pause" | "Stop"): Promise<void>;
+  care(
+    worldId: string,
+  ): Promise<{ commandId: string; eligible: number; excluded: number }>;
+  configureWorld(
+    worldId: string,
+    revision: number,
+    value: WorldConfiguration,
+  ): Promise<unknown>;
+  renewWorldPeriod(worldId: string, revision: number): Promise<unknown>;
+  saveTokenModel(value: TokenModelSetting): Promise<{ revision: number }>;
+  enableNativeMode(revision: number): Promise<void>;
+  setCredential(
+    target: CredentialTarget,
+    secret: string,
+  ): Promise<CredentialReceipt>;
+  deleteCredential(target: CredentialTarget): Promise<CredentialReceipt>;
+  reviewRoute(
+    connectionId: string,
+    connectionRevision: number,
+    networkInterface: number | null,
+  ): Promise<RouteReview>;
+  approveRoute(reviewId: string, consent: PlaintextConsent): Promise<unknown>;
+  listConnectionModels(
+    connectionId: string,
+    connectionRevision: number,
+  ): Promise<DiscoveredModel[]>;
+  assessStamina(agentId: string): Promise<void>;
+  reviewStaminaRetry(
+    agentId: string,
+    oldExecutionId: string,
+    maxTokens: string,
+  ): Promise<StaminaRetryReview>;
+  approveStaminaRetry(reviewId: string): Promise<unknown>;
+  executeStaminaRetry(reviewId: string): Promise<void>;
+  reviewProbe(profileId: string, maxTokens: string): Promise<ProbeReview>;
+  approveProbe(reviewId: string): Promise<unknown>;
+  executeProbe(reviewId: string): Promise<void>;
+  reviewMemoryRecovery(
+    jobId: string,
+    action: "Continue" | "Reevaluate",
+  ): Promise<MemoryReview>;
+  approveMemoryRecovery(reviewId: string): Promise<unknown>;
+  executeMemoryRecovery(reviewId: string): Promise<void>;
+  reviewClock(): Promise<ClockReview>;
+  approveClock(reviewId: string): Promise<unknown>;
+  reviewUsage(
+    executionId: string,
+    value: { input: string; output: string },
+  ): Promise<UsageReview>;
+  approveUsage(reviewId: string): Promise<unknown>;
+}

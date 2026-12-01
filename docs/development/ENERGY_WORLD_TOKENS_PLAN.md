@@ -54,3 +54,10 @@ C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別cou
 依頼3節の細分化を適用し、[PR43](https://github.com/mikoto2000/Mederium/pull/43)をC3b-1の有限Memory復旧/単一Driver統合で区切る。復旧だけでも会計・通信・候補・段階/headと中断を横断する差分となったため、独立した検証/自己レビュー/通常merge/main回帰/cleanupを行う。登録時評価と公開DTO/必要UI・App/Power/読み取り専用Inspectorの原子的G2切替はC3b-2の別worktree/PRへ続ける。要件、C3全体の完了条件、C4/C5、実APIの別許可は変更しない。旧DB互換/移行/利用者向け切替flagは追加しない。
 
 C3b-1は最新headの標準52項目・自己レビュー・通常merge・同tree main回帰（Rust688/UI80・境界/資料/台帳）を確認した。計数記録の1024+1端点と生成上限1での途中段階保全を確認。Driverの確認/承認は通信0、再起動ではreceiptだけを返しhandleを復元しない。固定TLSでは共通lease/時計保持と精算後careも確認した。[検証記録](../verification/resource-product-cutover/RUN_RESULTS.md)。
+
+
+## C3b-2進捗（2026-12-02）
+
+[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで、許可リスト公開DTO、登録確認から一回だけのNative評価、停止中世界/モデル設定・時計/usage確認を実装中。旧Unknown隔離解除後の新usage超過をRed→Greenで修正し、違反revision別の隔離と記録障害時のNative送信閉鎖を確認した。Native lib250/ignored26、対象integration6、固定resource TLS11件/131 HTTP、Clippyが成功。Dormantで既存intentだけを保つ予算編集・入力変更の再評価と、旧Unknownを保つ明示手動更新も接続した。経路確認と操作開始epochも接続し、事前確認中の電源/Pauseで送信を開き直すRedを修正した。[局所記録](../verification/resource-app-cutover/RUN_RESULTS.md)。モデル一覧も別の有限metadata GETへ接続し、追加localhost2件/4 HTTPとClippyを確認。製品IPC/必要UI・App/Power/読み取り専用Inspectorの原子的切替と全CIは未完了。C4/C5・採用/実装中・実API別許可は維持する。
+
+C3b-2登録の整合: Q52の作成後参加は未決のまま、現行Alphaの別招待操作を保つためG2登録/サンプルも招待待ちにした。初期参加を必要とするfixtureへ前提を明示し、全Rust708/ignored26・固定resource TLS11件/131 HTTP・Clippyが成功。旧DB互換処理は追加しない。

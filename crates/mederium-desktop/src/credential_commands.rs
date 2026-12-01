@@ -347,24 +347,36 @@ impl SqliteStore {
         })
     }
     pub async fn credential_state(&self, connection: &str) -> Result<CredentialState, Error> {
-        ConnectionId::parse(connection)?;
-        let row=sqlx::query("SELECT c.revision,s.config_revision,s.revision,s.state,EXISTS(SELECT 1 FROM credential_operations o WHERE o.connection_id=c.id AND o.state='CleanupPending') FROM connections c LEFT JOIN credential_states s ON s.connection_id=c.id WHERE c.id=?")
-            .bind(connection).fetch_optional(&self.pool).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
-        let connection_revision: i64 = row.get(0);
-        let bound: Option<i64> = row.get(1);
-        let revision: Option<i64> = row.get(2);
-        let state: Option<String> = row.get(3);
-        let mut state = state.unwrap_or("Empty".into());
-        if state == "Stored" && bound != Some(connection_revision) {
-            state = "RequiresRebind".into();
-        }
-        Ok(CredentialState {
-            revision: revision.unwrap_or(0),
-            connection_revision,
-            state,
-            cleanup_pending: row.get(4),
-        })
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let state = credential_state_in(&mut tx, connection).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(state)
     }
+}
+
+/// Metadata only, usable in an existing consistent read transaction. This
+/// never instantiates a vault or reads a secret.
+pub(crate) async fn credential_state_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    connection: &str,
+) -> Result<CredentialState, Error> {
+    ConnectionId::parse(connection)?;
+    let row=sqlx::query("SELECT c.revision,s.config_revision,s.revision,s.state,EXISTS(SELECT 1 FROM credential_operations o WHERE o.connection_id=c.id AND o.state='CleanupPending') FROM connections c LEFT JOIN credential_states s ON s.connection_id=c.id WHERE c.id=?")
+            .bind(connection).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
+    let connection_revision: i64 = row.get(0);
+    let bound: Option<i64> = row.get(1);
+    let revision: Option<i64> = row.get(2);
+    let state: Option<String> = row.get(3);
+    let mut state = state.unwrap_or("Empty".into());
+    if state == "Stored" && bound != Some(connection_revision) {
+        state = "RequiresRebind".into();
+    }
+    Ok(CredentialState {
+        revision: revision.unwrap_or(0),
+        connection_revision,
+        state,
+        cleanup_pending: row.get(4),
+    })
 }
 
 impl crate::generation2::Generation2Store {

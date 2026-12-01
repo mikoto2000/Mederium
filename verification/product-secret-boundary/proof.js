@@ -38,7 +38,7 @@
     if (stored.revision !== 1 || stored.replayed) throw 0;
     snapshot = await invoke("snapshot");
     if (JSON.stringify(snapshot).includes(seed.dummy)) throw 0;
-    if (snapshot.credentialStates.find(state => state.connectionId === seed.connectionId)?.state !== "Stored") throw 0;
+    if (snapshot.credentialStates.find(state => state.connectionId === seed.connectionId)?.metadata.state !== "Stored") throw 0;
     const replay = await raw("set_credential", { ...envelope, secret: "DIFFERENT-DUMMY-NOT-A-KEY" });
     if (!replay.replayed || replay.revision !== 1) throw 0;
     let noReader = false;
@@ -49,7 +49,7 @@
     if (removed.revision !== 2 || removed.cleanupPending) throw 0;
     snapshot = await invoke("snapshot");
     const state = snapshot.credentialStates.find(state => state.connectionId === seed.connectionId);
-    if (state?.state !== "Empty" || state.revision !== 2 || JSON.stringify(snapshot).includes(seed.dummy)) throw 0;
+    if (state?.metadata.state !== "Empty" || state.metadata.revision !== 2 || JSON.stringify(snapshot).includes(seed.dummy)) throw 0;
     passed = true;
   } catch {
     // Do not stringify a native/JS exception or a payload into DOM/logs/results.

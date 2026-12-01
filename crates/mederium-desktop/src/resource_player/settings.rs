@@ -1,0 +1,154 @@
+use super::*;
+use crate::{resource_ledger::WorldConfiguration, resource_model::TokenModelSetting};
+use mederium_domain::resources::world::{Cycle, Policy};
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerWorldConfiguration {
+    pub mode: String,
+    pub limit: Option<String>,
+    pub cycle: String,
+    pub timezone: String,
+    pub alert_enabled: bool,
+    pub alert_threshold: u8,
+}
+impl TryFrom<PlayerWorldConfiguration> for WorldConfiguration {
+    type Error = Error;
+    fn try_from(value: PlayerWorldConfiguration) -> Result<Self, Error> {
+        let cycle = match value.cycle.as_str() {
+            "Daily" => Cycle::Daily,
+            "Monthly" => Cycle::Monthly,
+            "Manual" => Cycle::Manual,
+            _ => return Err(Error::InvalidInput),
+        };
+        let policy = match (value.mode.as_str(), value.limit) {
+            ("Capped", Some(limit)) => {
+                let n = limit.parse::<i64>().map_err(|_| Error::InvalidInput)?;
+                if limit != n.to_string() {
+                    return Err(Error::InvalidInput);
+                }
+                Policy::capped(n, cycle)?
+            }
+            ("Uncapped", None) => Policy::Uncapped,
+            _ => return Err(Error::InvalidInput),
+        };
+        Ok(Self {
+            policy,
+            cycle,
+            timezone: value.timezone,
+            alert_enabled: value.alert_enabled,
+            alert_threshold: value.alert_threshold,
+        })
+    }
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerWorldTokens {
+    pub world_id: String,
+    pub mode: String,
+    pub limit: Option<String>,
+    pub consumed: String,
+    pub held: String,
+    pub available: Option<String>,
+    pub admission_blocked: bool,
+    pub retained_holds: String,
+    pub revision: i64,
+    pub period_id: String,
+    pub starts_ms: i64,
+    pub ends_ms: Option<i64>,
+    pub cycle: String,
+    pub timezone: String,
+    pub effective_cycle: String,
+    pub effective_timezone: String,
+    pub alert_enabled: bool,
+    pub alert_threshold: u8,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerSettingsSnapshot {
+    pub world_tokens: Option<PlayerWorldTokens>,
+    pub token_models: Vec<TokenModelSetting>,
+    pub native_mode: bool,
+    pub mode_revision: i64,
+    pub clock_review: Option<String>,
+    pub clock_revision: i64,
+}
+impl Generation2Store {
+    /// Read-only metadata. No OS secret is read, and no native clock is advanced.
+    pub async fn player_settings(&self) -> Result<PlayerSettingsSnapshot, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let row=sqlx::query("SELECT s.world_id,s.mode,s.capacity,s.revision,s.current_period,s.cycle,s.timezone,s.alert_enabled,s.alert_threshold,p.consumed,p.held,p.starts_ms,p.ends_ms,p.cycle AS effective_cycle,p.timezone AS effective_timezone,(SELECT COALESCE(sum(held),0) FROM world_token_periods old WHERE old.world_id=s.world_id) AS retained_holds FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period JOIN worlds w ON w.id=s.world_id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?;
+        let admission_blocked = if let Some(row) = &row {
+            match crate::resource_ledger::ResourceLedger::normal_commit_guard_in(
+                &mut tx,
+                &row.get::<String, _>("world_id"),
+            )
+            .await
+            {
+                Ok(()) => false,
+                Err(Error::AccountingReviewRequired) => true,
+                Err(error) => return Err(error),
+            }
+        } else {
+            false
+        };
+        let world_tokens = row
+            .map(|r| {
+                let capacity: Option<i64> = r.get("capacity");
+                let available = capacity
+                    .map(|n| {
+                        i64::try_from(
+                            i128::from(n)
+                                - i128::from(r.get::<i64, _>("consumed"))
+                                - i128::from(r.get::<i64, _>("held")),
+                        )
+                        .map(|n| n.to_string())
+                        .map_err(|_| Error::Overflow)
+                    })
+                    .transpose()?;
+                Ok(PlayerWorldTokens {
+                    world_id: r.get("world_id"),
+                    mode: r.get("mode"),
+                    limit: r.get::<Option<i64>, _>("capacity").map(|n| n.to_string()),
+                    consumed: r.get::<i64, _>("consumed").to_string(),
+                    held: r.get::<i64, _>("held").to_string(),
+                    available,
+                    admission_blocked,
+                    retained_holds: r.get::<i64, _>("retained_holds").to_string(),
+                    revision: r.get("revision"),
+                    period_id: r.get("current_period"),
+                    starts_ms: r.get("starts_ms"),
+                    ends_ms: r.get("ends_ms"),
+                    cycle: r.get("cycle"),
+                    timezone: r.get("timezone"),
+                    effective_cycle: r.get("effective_cycle"),
+                    effective_timezone: r.get("effective_timezone"),
+                    alert_enabled: r.get("alert_enabled"),
+                    alert_threshold: r
+                        .get::<i64, _>("alert_threshold")
+                        .try_into()
+                        .map_err(|_| Error::Storage)?,
+                })
+            })
+            .transpose()?;
+        let token_models=sqlx::query_scalar::<_,String>("SELECT data FROM resource_token_model_versions v WHERE revision=(SELECT max(revision) FROM resource_token_model_versions latest WHERE latest.profile_id=v.profile_id) ORDER BY profile_id").fetch_all(&mut *tx).await.map_err(storage)?.into_iter().map(decode).collect::<Result<Vec<_>,_>>()?;
+        let (mode, mode_revision): (String, i64) =
+            sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let (clock_review, clock_revision): (Option<String>, i64) =
+            sqlx::query_as("SELECT review,revision FROM resource_clock WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(PlayerSettingsSnapshot {
+            world_tokens,
+            token_models,
+            native_mode: mode == "Native",
+            mode_revision,
+            clock_review,
+            clock_revision,
+        })
+    }
+}

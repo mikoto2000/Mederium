@@ -64,6 +64,7 @@ pub mod resource_ledger;
 pub mod resource_management;
 pub mod resource_model;
 pub mod resource_payload;
+pub mod resource_player;
 pub mod resource_probe;
 pub mod resource_response;
 pub mod resource_stamina_retry;

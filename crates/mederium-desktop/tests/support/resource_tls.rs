@@ -11,6 +11,9 @@ pub(crate) struct FixedServer {
     expected: usize,
 }
 impl FixedServer {
+    pub(crate) fn bearer(directory: &Path) -> Self {
+        Self::start_mode(directory, "stamina-mixed-bearer", 3)
+    }
     pub(crate) fn start(directory: &Path) -> Self {
         Self::start_mode(directory, "stamina-mixed", 3)
     }

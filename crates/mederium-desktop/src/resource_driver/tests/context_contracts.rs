@@ -1,0 +1,100 @@
+use super::*;
+#[tokio::test]
+async fn stopped_renderer_intents_cannot_start_late_network_work() {
+    let driver = fixture().await;
+    let context = driver.operation_context();
+    let serialized = serde_json::to_value(&context).unwrap();
+    assert_eq!(serialized["epoch"], "0");
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let mut agent = driver.store.catalog().await.unwrap().agents.remove(0);
+    agent.id = uuid::Uuid::new_v4().to_string();
+    agent.revision = 0;
+    driver.store.save_agent(agent.clone()).await.unwrap();
+    assert_eq!(
+        driver
+            .assess_stamina_scoped(&agent.id, true, &context)
+            .await
+            .err(),
+        Some(crate::resource_gateway::ResourceGatewayFailure::Admission(
+            Error::GateClosed
+        ))
+    );
+    assert_eq!(
+        driver
+            .control_scoped(ResourceControl::Start, true, &context)
+            .await,
+        Err(Error::GateClosed)
+    );
+    assert_eq!(
+        driver
+            .list_connection_models_scoped(
+                &uuid::Uuid::new_v4().to_string(),
+                &driver.store.catalog().await.unwrap().connections[0].id,
+                1,
+                true,
+                &context
+            )
+            .await
+            .err(),
+        Some(Error::GateClosed)
+    );
+    agent.id = uuid::Uuid::new_v4().to_string();
+    let receipt = driver
+        .register_resident_scoped(
+            &uuid::Uuid::new_v4().to_string(),
+            agent,
+            true,
+            true,
+            &context,
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.assessment_state, "Pending");
+    assert!(receipt.preparation_required);
+    let metadata: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    let generations: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        (metadata, generations),
+        (0, 1),
+        "only the prior offline fixture assessment"
+    );
+    assert!(!driver.status().await.run_intent);
+    let store = driver.store.clone();
+    drop(driver);
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+}
+
+#[tokio::test]
+async fn operation_context_is_process_owned_and_preserves_large_epochs_as_strings() {
+    let driver = fixture().await;
+    driver.epoch.store(9_007_199_254_740_993, Ordering::Release);
+    let context = driver.operation_context();
+    let mut value = serde_json::to_value(&context).unwrap();
+    assert_eq!(value["epoch"], "9007199254740993");
+    let lease = driver.lease().unwrap();
+    driver.check_context(&context, &lease).unwrap();
+    value["sessionId"] = serde_json::json!(uuid::Uuid::new_v4().to_string());
+    let other: OperationContext = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(driver.check_context(&other, &lease), Err(Error::GateClosed));
+    value["epoch"] = serde_json::json!(9007199254740993_u64);
+    assert!(serde_json::from_value::<OperationContext>(value.clone()).is_err());
+    value = serde_json::to_value(&context).unwrap();
+    value["epoch"] = serde_json::json!("09007199254740993");
+    let malformed: OperationContext = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(
+        driver.check_context(&malformed, &lease),
+        Err(Error::InvalidInput)
+    );
+    value["extra"] = serde_json::json!("rejected");
+    assert!(serde_json::from_value::<OperationContext>(value).is_err());
+    drop(lease);
+    let store = driver.store.clone();
+    drop(driver);
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+}

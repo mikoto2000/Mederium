@@ -77,7 +77,11 @@ pub fn run() {
             app.manage(crate::profile::ProfileRun::from_environment(
                 &app.path().app_data_dir()?.join("profiles-dev"),
             ));
-            let path = app.path().app_data_dir()?.join("mederium.db");
+            let path = app
+                .path()
+                .app_data_dir()?
+                .join("generation-2")
+                .join("mederium.db");
             let inspector =
                 tauri::async_runtime::block_on(MemoryInspector::open_read_only(&path)).ok();
             app.manage(InspectorService(inspector));

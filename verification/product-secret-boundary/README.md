@@ -26,7 +26,7 @@ Get-Content (Join-Path $proofDirectory 'proof.json')
 - 同じcommand IDへ別dummy値を渡しても既存receiptだけを返し、OS書換えを繰り返さないこと。
 - 秘密取得commandの拒否と、ダミーの削除/cleanup完了。
 
-`proof.json`へ合否・release/Wry・cleanup結果と所有connection IDを記録する。`owned-connection.json`はこの試験の所有対象を示す。APIキー本文・そのhash・生のエラーは証跡へ保存しない。`proof.db`をreadonlyで検査すると、credential操作2件、Empty/revision2、推論0件を確認できる。取得済みの[実行記録](../../docs/verification/phase-3/g1-release-wry.json)にはbinaryのSHA256と確認結果を記録している。
+`proof.json`へ合否・release/Wry・cleanup結果と所有connection IDを記録する。`owned-connection.json`はこの試験の所有対象を示す。APIキー本文・そのhash・生のエラーは証跡へ保存しない。`generation-2/mederium.db`をreadonlyで検査すると、credential操作2件、Empty/revision2、推論0件を確認できる。旧世代の[実行記録](../../docs/verification/phase-3/g1-release-wry.json)にはbinaryのSHA256と確認結果を記録している。
 
 set/delete後と終了時に、この試験が作ったUUIDのOS entryをcleanupする。DB/profileはignored領域へ残す。既存の利用DB・browser profile・保存passwordを開く処理はない。Microsoftのpassword新規保存設定がfalseでも、以前から保存されていたpasswordの候補表示が残る場合はある。この試験は新規profileを使用する。
 

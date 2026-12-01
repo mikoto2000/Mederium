@@ -37,7 +37,16 @@ export type InspectorDetail = {
   agentId: string;
   name: string;
   soul: string;
-  energy: number;
+  energy: {
+    staminaLevel: number;
+    capacity: string;
+    raw: string;
+    held: string;
+    available: string;
+    fatigue: string;
+    activityKind: string | null;
+  } | null;
+  assessmentState: string;
   recordedActivity: string;
   summary: string;
   headRevision: number;
@@ -64,16 +73,15 @@ export type InspectorStepDetail = {
     state: string;
     failure: string | null;
   }[];
-  fees: {
+  accounts: {
     executionId: string;
-    accountId: string;
-    unit: string;
+    account: string;
     reserved: string;
-    accounted: string;
-    held: string;
+    accounted: string | null;
+    held: string | null;
     state: string;
   }[];
-  feesTruncated: boolean;
+  accountsTruncated: boolean;
 };
 export interface InspectorService {
   agents(): Promise<InspectorAgent[]>;

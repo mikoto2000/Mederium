@@ -3,10 +3,9 @@
 use mederium_desktop::{
     catalog::ConnectionDto,
     credential_commands::CredentialMutation,
-    driver::Driver,
-    process_lock::DatastoreLock,
+    generation2::Generation2Store,
+    resource_driver::ResourceDriver,
     runtime::{SystemClock, SystemRandom},
-    storage::SqliteStore,
 };
 use std::{
     path::PathBuf,
@@ -17,6 +16,7 @@ use std::{
     time::Duration,
 };
 use tauri::Manager;
+type Driver = ResourceDriver<SystemClock, SystemRandom>;
 
 fn main() {
     if run().is_err() {
@@ -42,29 +42,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         directory.join("owned-connection.json"),
         serde_json::to_vec(&serde_json::json!({"connectionId":connection,"dummyOnly":true}))?,
     )?;
-    let lock = DatastoreLock::acquire(&directory).map_err(|_| "Proof lock unavailable")?;
-    let driver = Arc::new(
-        tauri::async_runtime::block_on(async {
-            let store = SqliteStore::open(&directory.join("proof.db")).await?;
-            store
-                .save_connection(ConnectionDto {
-                    id: connection.clone(),
-                    name: "G1 fictional connection".into(),
-                    url: "https://fixture.invalid/v1".into(),
-                    auth_mode: "bearer".into(),
-                    revision: 0,
-                })
-                .await?;
-            Driver::with_datastore_lock(
-                store,
-                Box::<SystemClock>::default(),
-                Box::new(SystemRandom),
-                lock,
-            )
-            .await
-        })
-        .map_err(|_| "Proof datastore unavailable")?,
-    );
+    let driver = tauri::async_runtime::block_on(async {
+        let store = Arc::new(Generation2Store::open(&directory).await?);
+        store
+            .save_connection(ConnectionDto {
+                id: connection.clone(),
+                name: "G1 fictional connection".into(),
+                url: "https://fixture.invalid/v1".into(),
+                auth_mode: "bearer".into(),
+                revision: 0,
+            })
+            .await?;
+        Driver::new(store, SystemClock::default(), SystemRandom).await
+    })
+    .map_err(|_| "Proof datastore unavailable")?;
     let browser = Arc::new(AtomicBool::new(false));
     let seed = serde_json::json!({"connectionId":connection,"setCommand":uuid::Uuid::new_v4().to_string(),"deleteCommand":uuid::Uuid::new_v4().to_string(),"dummy":format!("DUMMY-PRODUCT-G1-{}",uuid::Uuid::new_v4())});
     let script = format!(
@@ -99,7 +90,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     let driver=report_driver.clone();let directory=report_directory.clone();let connection=report_connection.clone();
                     tauri::async_runtime::spawn(async move {
                         let clean=cleanup(&driver,&connection).await;
-                        let snapshot=driver.snapshot().await.ok();
+                        let snapshot=driver.store().player_snapshot().await.ok();
                         let empty=snapshot.as_ref().and_then(|s|s.credential_states.iter().find(|c|c.connection_id==connection)).is_some_and(|c|c.metadata.state=="Empty"&&!c.metadata.cleanup_pending);
                         let result=serde_json::json!({"passed":passed&&clean&&empty,"dummyOnly":true,"realInferenceEnabled":false,"cleanupComplete":clean&&empty,"connectionId":connection,"runtime":"Wry","release":!cfg!(debug_assertions)});
                         let _=std::fs::write(directory.join("proof.json"),serde_json::to_vec_pretty(&result).unwrap_or_default());
@@ -138,7 +129,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 async fn cleanup(driver: &Arc<Driver>, connection: &str) -> bool {
     driver.wait_idle().await;
-    let Ok(snapshot) = driver.snapshot().await else {
+    let Ok(snapshot) = driver.store().player_snapshot().await else {
         return false;
     };
     let Some(state) = snapshot
@@ -152,12 +143,15 @@ async fn cleanup(driver: &Arc<Driver>, connection: &str) -> bool {
         return true;
     }
     driver
-        .remove_credential(&CredentialMutation {
-            command_id: uuid::Uuid::new_v4().to_string(),
-            connection_id: connection.to_owned(),
-            connection_revision: state.metadata.connection_revision,
-            credential_revision: state.metadata.revision,
-        })
+        .remove_credential(
+            &CredentialMutation {
+                command_id: uuid::Uuid::new_v4().to_string(),
+                connection_id: connection.to_owned(),
+                connection_revision: state.metadata.connection_revision,
+                credential_revision: state.metadata.revision,
+            },
+            true,
+        )
         .await
         .is_ok_and(|receipt| !receipt.cleanup_pending)
 }

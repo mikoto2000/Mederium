@@ -62,11 +62,20 @@ async fn quarantine_in(
     connection: &str,
     issue: ResourceConnectionIssue,
 ) -> Result<(), Error> {
+    let evidence_revision = if kind == "Generation"
+        && issue == ResourceConnectionIssue::SecurityRejected
+    {
+        sqlx::query_scalar::<_, i64>("SELECT COALESCE(max(v.revision),0) FROM resource_usage_versions v JOIN resource_executions e ON e.id=v.execution_id WHERE e.id=? AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)")
+            .bind(source).fetch_one(&mut **tx).await.map_err(storage)?
+    } else {
+        0
+    };
     let prior: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT source_kind,connection_id,reason FROM resource_connection_issues WHERE source_id=? AND reason=?",
+        "SELECT source_kind,connection_id,reason FROM resource_connection_issues WHERE source_id=? AND reason=? AND evidence_revision=?",
     )
     .bind(source)
     .bind(issue.value())
+    .bind(evidence_revision)
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)?;
@@ -77,8 +86,32 @@ async fn quarantine_in(
             Err(Error::Conflict)
         };
     }
-    sqlx::query("INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason) VALUES(?,?,?,?)").bind(source).bind(kind).bind(connection).bind(issue.value()).execute(&mut **tx).await.map_err(storage)?;
+    sqlx::query("INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason,evidence_revision) VALUES(?,?,?,?,?)").bind(source).bind(kind).bind(connection).bind(issue.value()).bind(evidence_revision).execute(&mut **tx).await.map_err(storage)?;
     Ok(())
+}
+// Each newly observed violating usage revision is independent evidence. An
+// older released Unknown (or older violation) does not acknowledge it.
+macro_rules! generation_issues {
+    ($tail:literal) => { concat!(r#"
+        WITH observations AS (
+          SELECT e.id,json_extract(e.identity,'$.connectionId') AS connection_id,
+            h.http_status,u.total,
+            EXISTS(SELECT 1 FROM resource_communication_facts f WHERE f.execution_id=e.id) AS terminal,
+            COALESCE((SELECT max(v.revision) FROM resource_usage_versions v WHERE v.execution_id=e.id
+              AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper
+                   OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)),0) AS violation_revision
+          FROM resource_executions e JOIN connections c ON c.id=json_extract(e.identity,'$.connectionId')
+          LEFT JOIN resource_header_facts h ON h.execution_id=e.id
+          LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+          WHERE EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id)
+            AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
+        ), pending AS (
+          SELECT *, CASE WHEN violation_revision>0 THEN 'SecurityRejected'
+                      WHEN http_status NOT BETWEEN 200 AND 299 THEN 'ProviderRejected'
+                      ELSE 'RecoveredUnknown' END AS reason
+          FROM observations WHERE violation_revision>0 OR http_status NOT BETWEEN 200 AND 299 OR total IS NULL
+        )
+        "#, $tail) };
 }
 // A failed quarantine write must not turn already durable terminal evidence
 // into a ready connection. Active HTTP without terminal facts is excluded.
@@ -86,8 +119,8 @@ async fn unmaterialized_terminal_issue_in(
     tx: &mut Transaction<'_, Sqlite>,
     connection: &str,
 ) -> Result<bool, Error> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_communication_facts f ON f.execution_id=e.id LEFT JOIN resource_header_facts h ON h.execution_id=e.id LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE json_extract(e.identity,'$.connectionId')=? AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=e.id) AND (h.http_status NOT BETWEEN 200 AND 299 OR u.total IS NULL OR EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)))) OR EXISTS(SELECT 1 FROM resource_metadata_counts m JOIN resource_metadata_completions f ON f.count_id=m.id WHERE json_extract(m.identity,'$.connectionId')=? AND f.status='Failed' AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=m.id))")
-    .bind(connection).bind(connection).fetch_one(&mut **tx).await.map_err(storage)
+    sqlx::query_scalar(generation_issues!("SELECT EXISTS(SELECT 1 FROM pending p WHERE p.connection_id=? AND p.terminal AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=p.id AND i.reason=p.reason AND i.evidence_revision=p.violation_revision)) OR EXISTS(SELECT 1 FROM resource_metadata_counts m JOIN resource_metadata_completions f ON f.count_id=m.id WHERE json_extract(m.identity,'$.connectionId')=? AND f.status='Failed' AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=m.id))"))
+        .bind(connection).bind(connection).fetch_one(&mut **tx).await.map_err(storage)
 }
 impl ResourceLedger {
     /// Called only after old work is stopped/joined. Missing terminal facts are
@@ -98,17 +131,14 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let generated=sqlx::query("SELECT e.id,json_extract(e.identity,'$.connectionId') AS connection_id,h.http_status,u.total,EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)) AS overrun FROM resource_executions e JOIN connections c ON c.id=json_extract(e.identity,'$.connectionId') LEFT JOIN resource_header_facts h ON h.execution_id=e.id LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=e.id) AND (h.http_status NOT BETWEEN 200 AND 299 OR u.total IS NULL OR EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)))").fetch_all(&mut *tx).await.map_err(storage)?;
+        let generated=sqlx::query(generation_issues!("SELECT p.id,p.connection_id,p.reason FROM pending p WHERE NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=p.id AND i.reason=p.reason AND i.evidence_revision=p.violation_revision)"))
+            .fetch_all(&mut *tx).await.map_err(storage)?;
         for row in generated {
-            let issue = if row.get::<bool, _>("overrun") {
-                ResourceConnectionIssue::SecurityRejected
-            } else if row
-                .get::<Option<i64>, _>("http_status")
-                .is_some_and(|s| !(200..300).contains(&s))
-            {
-                ResourceConnectionIssue::ProviderRejected
-            } else {
-                ResourceConnectionIssue::RecoveredUnknown
+            let issue = match row.get::<String, _>("reason").as_str() {
+                "SecurityRejected" => ResourceConnectionIssue::SecurityRejected,
+                "ProviderRejected" => ResourceConnectionIssue::ProviderRejected,
+                "RecoveredUnknown" => ResourceConnectionIssue::RecoveredUnknown,
+                _ => return Err(Error::Storage),
             };
             quarantine_in(
                 &mut tx,
@@ -292,5 +322,144 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         tx.commit().await.map_err(storage)
+    }
+}
+
+#[cfg(test)]
+mod late_usage_tests {
+    use super::*;
+    use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
+    #[tokio::test]
+    async fn late_usage_overrun_creates_fresh_security_evidence_after_an_unknown_issue_was_released(
+    ) {
+        for fail_write in [false, true] {
+            let (store, old, clock, now) =
+                crate::resource_stamina_retry::tests::failed_fixture().await;
+            let connection = &old.identity().facts().connection_id;
+            let previous = store
+                .resources()
+                .resource_connection_hold(connection)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(!previous.active);
+            for total in [1500, 1600] {
+                let usage = NormalizedUsage::resolve(
+                    Report::Valid(
+                        ReportedUsage::new(
+                            Some(total - 600),
+                            Some(600),
+                            Some(0),
+                            Some(0),
+                            Some(total),
+                        )
+                        .unwrap(),
+                    ),
+                    None,
+                    None,
+                )
+                .unwrap();
+                let review = store
+                    .resources()
+                    .prepare_usage_review(
+                        old.generation_id(),
+                        usage,
+                        super::super::QuantityEvidenceSource::ProviderStatement,
+                        &clock,
+                        now,
+                    )
+                    .await
+                    .unwrap();
+                store
+                    .resources()
+                    .approve_usage_review(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &review.review_id,
+                        &clock,
+                        now,
+                    )
+                    .await
+                    .unwrap();
+                store
+                    .resources()
+                    .settle_world(old.generation_id())
+                    .await
+                    .unwrap();
+                // A previously materialized/released Unknown issue cannot hide
+                // a new violation, even if its new quarantine INSERT fails.
+                let mut tx = store.resources().pool.begin().await.unwrap();
+                assert_eq!(
+                    ResourceLedger::connection_ready_in(&mut tx, connection)
+                        .await
+                        .err(),
+                    Some(Error::GateClosed)
+                );
+                tx.commit().await.unwrap();
+                if fail_write {
+                    sqlx::raw_sql("CREATE TRIGGER fail_issue BEFORE INSERT ON resource_connection_issues BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&store.resources().pool).await.unwrap();
+                    assert_eq!(
+                        store.resources().recover_connection_issues().await.err(),
+                        Some(Error::Storage)
+                    );
+                    let mut tx = store.resources().pool.begin().await.unwrap();
+                    assert_eq!(
+                        ResourceLedger::connection_ready_in(&mut tx, connection)
+                            .await
+                            .err(),
+                        Some(Error::GateClosed)
+                    );
+                    tx.commit().await.unwrap();
+                    sqlx::raw_sql("DROP TRIGGER fail_issue")
+                        .execute(&store.resources().pool)
+                        .await
+                        .unwrap();
+                }
+                store.resources().recover_connection_issues().await.unwrap();
+                let fresh = store
+                    .resources()
+                    .resource_connection_hold(connection)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert!(fresh.active);
+                assert_eq!(fresh.reason, "SecurityRejected");
+                assert_eq!(
+                    fresh.revision,
+                    previous.revision + if total == 1500 { 1 } else { 2 }
+                );
+                store.resources().recover_connection_issues().await.unwrap();
+                assert_eq!(
+                    store
+                        .resources()
+                        .resource_connection_hold(connection)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .revision,
+                    fresh.revision
+                );
+            }
+            assert_eq!(
+                store
+                    .resources()
+                    .usage_history(old.generation_id())
+                    .await
+                    .unwrap()
+                    .len(),
+                3
+            );
+            let world = store.catalog().await.unwrap().world.unwrap();
+            assert_eq!(
+                store
+                    .resources()
+                    .world(&world.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .held,
+                0
+            );
+            store.close().await;
+        }
     }
 }
