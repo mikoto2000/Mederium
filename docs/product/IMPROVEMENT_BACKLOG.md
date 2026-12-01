@@ -2274,7 +2274,7 @@ C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DE
 
 2026-12-01 C2統合: 採用/実装中を維持。自己レビューの再試行revision不足を追加Redで修正後、headad202b2の全標準48項目を再実行し成功（流用0）。PR39通常merge5063764と同一treeのmainでRust598/UI80/境界/docs/台帳12件が成功。[C2 CI manifest](../verification/energy-system/CI_RESULTS.json)と検証記録を正本とし、C3〜C5/実品質は残す。記録追補/cleanupは別記。
 
-2026-12-01 C3着手: C2記録PR40通常mergef04e72eとmain文書回帰、専用worktree/所有2branchの削除まで完了。採用/実装中を維持。C3専用worktreeで厳密重み4/乱数2/新engine7/G2保存3件が局所Green。[C3記録](../verification/resource-turn-integration/RUN_RESULTS.md)。製品入口/Native安全結合・正常commit/回復・C4〜C5は未完了。
+2026-12-01 C3着手: C2記録PR40通常mergef04e72eとmain文書回帰、専用worktree/所有2branchの削除まで完了。採用/実装中を維持。C3専用worktreeで厳密重み4/乱数2/新engine7/G2保存3/起動復旧2件が局所Green。[C3記録](../verification/resource-turn-integration/RUN_RESULTS.md)。製品入口/Native安全結合・正常commit/回復・C4〜C5は未完了。
 
 <a id="imp-044"></a>
 

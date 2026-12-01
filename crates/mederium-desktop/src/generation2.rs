@@ -8,6 +8,7 @@ use crate::{
 };
 use mederium_domain::Error;
 use std::path::Path;
+mod recovery;
 
 pub struct Generation2Store {
     resources: ResourceLedger,
@@ -54,18 +55,17 @@ impl Generation2Store {
             resources.close().await;
             return Err(Error::Conflict);
         }
-        sqlx::query(
-            "UPDATE checkpoint SET lifecycle='Paused',run_intent=0,opened_once=1 WHERE singleton=1",
-        )
-        .execute(&resources.pool)
-        .await
-        .map_err(storage)?;
-        Ok(Self {
+        let product = Self {
             resources,
             catalog,
             _lock: lock,
             legacy_data_present: old,
-        })
+        };
+        if let Err(error) = product.recover_runtime().await {
+            product.resources.close().await;
+            return Err(error);
+        }
+        Ok(product)
     }
     pub fn resources(&self) -> &ResourceLedger {
         &self.resources

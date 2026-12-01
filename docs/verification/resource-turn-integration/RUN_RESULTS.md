@@ -21,3 +21,10 @@ resource_turn未定義Red→新しい純engine7件Green。参加drawなしで全
 Generation2Store未定義Red→同一resource poolへcatalog/管理/ターン/Memory/経路・資格情報metadataの新規logical schema1を追加。旧の金銭/住人予算/Requests会計表を作らず、旧MIGRATIONSを実行しない。native app-data下generation-2/mederium.dbと同ディレクトリのOS lockを使用し、旧root DBは存在確認だけ。旧DB/WAL/SHMへSQLiteでないsentinelを置き、非読込・非コピー・非破壊と二重open拒否を確認。未来schemaは拒否して元履歴を保持する。
 
 定義の保存とPending資源登録を同transactionにし、Pending insert失敗でagent定義もrollback。WORLD/SOULのraw SQL更新は拒否、名前変更では評価状態/revisionを初期化しない。新規/再open Paused。G2保存3件と既存資源42/世界27/持続力12件、Native lib+G2試験Clippy・製品境界が成功。OSキーnamespaceの実接続、未完turn/Memoryの起動復旧、Native/gateway/製品起動の切替はまだ未実装で、ここまでの保存portを稼働経路の完了としない。
+
+
+再起動の実際のRed（Evaluatingが残る）→G2専用openの排他OS lock下で、未送信の証明/Unknown/保存候補を区別した復旧を追加。通信しないまま旧予約を取消すか、送信済みMissingをUnknownで保持し、既知usageは独立口座へ精算、持続力候補は再送なしに一回確定する。候補有効・usage Unknownでも確定し、世界Hは保持。再openで元気を満タンへ戻さない。汎用ResourceLedgerのpool openへ自動復旧を追加していない。
+
+未完ターンをInterruptedにし、checkpointをPaused/intent=falseへ一transactionで保存。正常経験/自律回復/新しい生成要求を作らず、受理済みテーマを保持する。careが再起動後に適用されない追加Red→全既知コスト精算後の安全境界で一度だけqueueを適用。判断の7tokenを先に引いた後のcare creditが7となる順序と再open冪等を確認した。起動復旧2件（持続力4断面、care有無）・G2保存3件・Native Clippyが成功。
+
+起動復旧は既存のMemory head/source/candidateを初期化せず保持する。未完Memory jobの新adapter結合・独立候補後処理・明示復旧、通常ターンの原子commit/回復、OSキーnamespace、製品起動/driver/Native通信は未完了であり、これらの合格には読み替えない。実LLM/有料APIなし。
