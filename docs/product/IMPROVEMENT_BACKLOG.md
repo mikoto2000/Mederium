@@ -2241,7 +2241,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。Aの計測とBの不変SOULは完了し利用可能。 C2専用worktreeでは純domain元気6件・行動/回復6件とstamina-v1契約5件・decision-v4契約4件が局所Green。持続力の一回永続確定、World+Energy原子予約/独立精算、有限新ID復旧、受理時対象固定のcare/活気保存を隔離実装し、保存12件/会計42件が局所Green。標準CI/通常merge/main回帰/cleanupは未完了。正常turn回復/安全境界と製品結合はC3。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。Aの計測とBの不変SOULは完了し利用可能。 C2専用worktreeでは純domain元気6件・行動/回復6件とstamina-v1契約5件・decision-v4契約4件が局所Green。持続力の一回永続確定、World+Energy原子予約/独立精算、有限新ID復旧、受理時対象固定のcare/活気保存を隔離実装し、保存12件/会計42件が局所Green。最新headad202b2の標準local CI48項目とPR39通常merge5063764/main598件・UI80件回帰は完了。記録追補/cleanupを進め、正常turn回復/安全境界と製品結合はC3。
 
 ### 実装・検証の根拠
 
@@ -2270,6 +2270,8 @@ C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DE
 <a id="imp-044"></a>
 
 2026-12-01 C2継続: IMP-043の採用/実装中を維持。持続力candidateと事実の保存、固定容量/二重補充禁止、元気口座、care受理対象固定、活気を隔離実装。[PR39](https://github.com/mikoto2000/Mederium/pull/39)と[C2記録](../verification/energy-system/RUN_RESULTS.md)に証拠を追記。標準CI/統合は未完了、C3〜C5と実品質の完了へ読み替えない。
+
+2026-12-01 C2統合: 採用/実装中を維持。自己レビューの再試行revision不足を追加Redで修正後、headad202b2の全標準48項目を再実行し成功（流用0）。PR39通常merge5063764と同一treeのmainでRust598/UI80/境界/docs/台帳12件が成功。[C2 CI manifest](../verification/energy-system/CI_RESULTS.json)と検証記録を正本とし、C3〜C5/実品質は残す。記録追補/cleanupは別記。
 
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 

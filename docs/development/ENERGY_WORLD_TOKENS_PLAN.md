@@ -30,3 +30,7 @@ Aの1在席者/FixedClock+Random/SQLite memory/DemoGateway即時、5組×10turn�
 C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別count）、3住人・5レベルの別境界試験、全3活気、休息/maintenance/care、不在、全員元気不足、世界cap/更新/Unknown/復旧、記憶圧縮、モデル変更、再起動を含める。exact expected countersとledger/頭/行動/公開timelineの整合を検証する。
 
 実モデル評価はC5で有限計画を作成するだけ。対象接続/モデル/人数/ターン/出力/金額とtokenの二つの予算/実行期限/中止条件を提示し、別許可があるまで実行しない。活気/持続力/休息とお手入れの自然さ、疲労反復/沈黙話題固定/観察の気楽さを人間評価し、機械試験と分ける。
+
+## C2統合実績
+
+[PR39](https://github.com/mikoto2000/Mederium/pull/39)を通常merge5063764。隔離portの標準48項目とmain Rust598/UI80回帰が成功。[検証記録](../verification/energy-system/RUN_RESULTS.md)・[CI manifest](../verification/energy-system/CI_RESULTS.json)に受入境界を記録する。C3の実turn/G2/native安全結合、C4のUI/旧撤去、C5は未完了であり、実LLMを実行していない。

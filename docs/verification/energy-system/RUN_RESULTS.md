@@ -1,6 +1,6 @@
 # Phase C2 持続力・元気・回復
 
-base main06488ee、専用codex/energy-system。[draft PR39](https://github.com/mikoto2000/Mederium/pull/39)で進行中。A/B/C0/C1は通常merge/main回帰/cleanup済み。R30/AC83〜87/ADR0020/IMP-043。C2は隔離domain/native実装であり、製品turn/G2の切替はC3、UIはC4。実LLM/有料APIなし。
+base main06488ee、専用codex/energy-system。[実装PR39](https://github.com/mikoto2000/Mederium/pull/39)を通常merge5063764。A/B/C0/C1は通常merge/main回帰/cleanup済み。R30/AC83〜87/ADR0020/IMP-043。C2は隔離domain/native実装であり、製品turn/G2の切替はC3、UIはC4。実LLM/有料APIなし。
 
 ## 短いTDD
 
@@ -16,7 +16,7 @@ decision-v4未定義Red→必須5key/両nullable必須/同本文kind-only変更�
 
 ## 現在位置
 
-純domain元気6件・行動回復6件、Native stamina契約5件・decision契約4件、持続力/元気/care保存12件と会計実行42件・world保存27件が局所Green。C2の隔離保存portを実装済み。全標準CI、PRレビュー/main統合・回帰・cleanupは未完了。C3の正常commit/回復・care境界と製品入口への結合、C4のUI、実モデル品質は未検証。IMP-043は採用/実装中を維持する。
+純domain元気6件・行動回復6件、Native stamina契約5件・decision契約4件、持続力/元気/care保存12件と会計実行42件・world保存27件が局所Green。C2の隔離保存portを実装済み。最新headの全標準CI48項目とPR39通常merge/main回帰は完了。記録追補と専用worktree/branch cleanupを進める。C3の正常commit/回復・care境界と製品入口への結合、C4のUI、実モデル品質は未検証。IMP-043は採用/実装中を維持する。
 
 保存済みcapacityの復元は現在の既定値から再計算せず、75000の保存値とi64最大値付近も検証した。Native持続力保存6件Green。予算設定前Pending登録、固定SOUL digest/owner、世界予約とEvaluatingの同時commit、検証済み候補と通信/結果/usageの保存、一回の初期満タン確定を検証。保存失敗は候補を残してrollback、再起動後は再送なしで確定し、再登録/再確定で補充しない。利用量Unknownは有効評価を破棄せず世界holdを保持する。汎用Stamina予約のsend intent迂回を実際の失敗から遮断した。
 
@@ -38,3 +38,20 @@ Unknown評価再試行未定義Red→有限の新ID/新予約承認をPending住
 新しいIPC/HTTP/任意実行入口は追加していない。SOULはdigest/空判定だけ、持続力は閉じた契約とdecoded資格情報echo検査を通過した限定候補だけを保存する。元応答・prompt・秘密は新しい台帳に渡さない。resource claimと実transport/資格/route権限を区別し、C3前の製品混在は禁止。新依存なし、既存sha2/sqlx/serdeの範囲。自己レビューは第三者レビュー・実モデル意味品質の合格ではない。
 
 自己レビューで有限Stamina再試行の住人revision必須検査の不足を発見し、stamina-revisionの実際のRedから追加した。初回と同じnative agent revisionを要求し、欠落ではPendingのまま結合を拒否、未送信取消でも元Unknown holdを保持する。head948406aの標準CIはRust597/UI80と観察/予算/モデルUIまで成功後、自ら中断したもので全CI成功ではない。修正後の最新HEADで標準48項目を最初から再実行する。
+
+
+## 最終検証とmain回帰
+
+最新headad202b2で標準local CI48/48が成功し、過去headの成功項目の流用は0。Rust598件/失敗0/ignore15、UI80件/失敗0、通常版・既存DEVのDebug/Release・registry/profile・Clippy、全ブラウザ回帰、ローカルTLS/Native安全試験、文書・台帳を確認した。[CI manifest](CI_RESULTS.json)に48ログのSHA-256を記録。head948406aの中断は最終合格に含めない。
+
+[PR39](https://github.com/mikoto2000/Mederium/pull/39)はhead条件付き通常merge50637646b7255ad67bc4a8f610435e545a7b5b93。mainのtree91b5fd82c7f141074eccb42bead487806185f5e4が検証済みheadと一致し、mainでもRust598/UI80/境界/docs/台帳12件が成功した。merge前reviews/threads/commentsは空。第三者レビューは未実施。hosted Documentation/Product Foundationはdisabled_manually/checkなしで、READMEの既存承認に基づくlocal CI・自己レビュー代替を使用し、強制mergeしていない。
+
+| AC | C2で確認した隔離範囲 | 後続に残る範囲 |
+|---|---|---|
+| AC83 | strict stamina-v1/一回CAS/5容量/固定値復元/失敗保留/再起動候補 | 実catalog・登録/再試行の明示導線とHTTPはC3、実モデル品質は別許可 |
+| AC84 | input+output元気口座/独立精算/負raw/整数回復plan/全活気・不在・失敗 | 正常turn commitとの原子結合と無推論turnはC3 |
+| AC85 | care対象受理時固定/25%/現在raw/上限/H維持/receipt rollback・冪等 | 排他actorの正常/失敗/中断/停止境界へのqueue結合はC3、buttonはC4 |
+| AC86 | 行動pair/Keep/種別変更制約/回復分類と秘密echo排除 | 実turn staging/公開行動・経験の原子保存はC3 |
+| AC87 | 定性的fatigue・本人stagingだけのprompt入力/容量・kind非投影 | 実payloadの情報境界はC3、通常DOMはC4、意味品質は未評価 |
+
+C2の隔離実装・標準CI・通常merge・main回帰を完了。記録追補/cleanupの実結果は追補PRとroot作業記録で確認する。IMP-043全体は採用/実装中、IMP-032の既存採用/検証中を維持し、C3〜C5や実モデル評価を完了扱いにしない。実LLM/有料API・他OSは未検証。G1〜G6の未検証経路を解放していない。
