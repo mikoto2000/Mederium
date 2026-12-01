@@ -336,6 +336,15 @@ impl Turn {
         }
         Ok(())
     }
+    /// Native admission may reserve only this winner, once arbitration is over.
+    /// This identifies a candidate; it grants no resource or transport permit.
+    pub fn pending_speaker(&self) -> Option<&str> {
+        if matches!(self.stage, Stage::Arbitrated | Stage::Generating) {
+            self.winner.as_deref()
+        } else {
+            None
+        }
+    }
     pub fn take_utterance(&mut self) -> Result<Option<Context>, Error> {
         if matches!(
             self.outcome,

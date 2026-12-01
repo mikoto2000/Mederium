@@ -28,6 +28,9 @@ const DECISIONS: [&str; 2] = [
     "77777777-7777-4777-8777-777777777772",
 ];
 fn identity(stamina: bool) -> RequestIdentity {
+    identity_prompt(if stamina { "stamina-v1" } else { "decision-v4" }, stamina)
+}
+fn identity_prompt(prompt: &str, stamina: bool) -> RequestIdentity {
     RequestIdentity::from_native_facts(NativeRequestFacts {
         connection_id: "55555555-5555-4555-8555-555555555555".into(),
         connection_name: "offline fixture".into(),
@@ -40,7 +43,7 @@ fn identity(stamina: bool) -> RequestIdentity {
         credential_revision: None,
         agent_revision: Some(1),
         memory_revision: if stamina { None } else { Some(0) },
-        prompt_version: if stamina { "stamina-v1" } else { "decision-v4" }.into(),
+        prompt_version: prompt.into(),
         payload_sha256: "a".repeat(64),
         safety_sha256: "b".repeat(64),
     })
@@ -259,6 +262,25 @@ async fn decide_with(
     turn: &mut mederium_desktop::generation2::ActiveTurn,
     costs: [i64; 2],
 ) {
+    decide_votes(product, clock, turn, costs, false).await;
+}
+async fn decide_votes(
+    product: &Generation2Store,
+    clock: &ResourceClockSession,
+    turn: &mut mederium_desktop::generation2::ActiveTurn,
+    costs: [i64; 2],
+    wants: bool,
+) {
+    decide_results(product, clock, turn, costs, wants, false).await;
+}
+async fn decide_results(
+    product: &Generation2Store,
+    clock: &ResourceClockSession,
+    turn: &mut mederium_desktop::generation2::ActiveTurn,
+    costs: [i64; 2],
+    wants: bool,
+    last_failed: bool,
+) {
     for i in 0..2 {
         let reserved = &turn.requests()[i];
         product
@@ -278,7 +300,11 @@ async fn decide_with(
                 &c,
                 NativeOutcome {
                     communication: CommunicationFact::Response,
-                    result: ResultFact::Valid,
+                    result: if last_failed && i == 1 {
+                        ResultFact::Invalid
+                    } else {
+                        ResultFact::Valid
+                    },
                     usage: usage(costs[i]),
                 },
             )
@@ -308,18 +334,36 @@ async fn decide_with(
             ActivityKind::Maintenance
         };
         let decision = Decision::new(
-            false,
-            0,
+            wants,
+            if wants { 50 } else { 0 },
             "validated fixture".into(),
             ActivityUpdate::Set(Activity::new(format!("new-{i}"), kind).unwrap()),
         )
         .unwrap();
         turn.machine_mut()
-            .record_decision(AGENTS[i], Ok(decision), energy, true)
+            .record_decision(
+                AGENTS[i],
+                if last_failed && i == 1 {
+                    Err(mederium_domain::Error::InvalidInput)
+                } else {
+                    Ok(decision)
+                },
+                energy,
+                true,
+            )
             .unwrap();
     }
     turn.machine_mut().arbitrate(0).unwrap();
-    assert_eq!(turn.machine().outcome(), Some(Outcome::Silent));
+    assert_eq!(
+        turn.machine().outcome(),
+        if last_failed {
+            Some(Outcome::Failed)
+        } else if wants {
+            None
+        } else {
+            Some(Outcome::Silent)
+        }
+    );
 }
 
 #[tokio::test]
@@ -622,6 +666,211 @@ async fn cancellation_at_final_fence_rolls_back_normal_changes_and_is_idempotent
             .unwrap(),
         receipt
     );
+    for query in [
+        "SELECT count(*) FROM simulation_events",
+        "SELECT count(*) FROM turn_recovery_receipts",
+        "SELECT count(*) FROM experienced_turns",
+        "SELECT count(*) FROM current_activities",
+    ] {
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM publication_pending")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        14
+    );
+    for agent in AGENTS {
+        assert_eq!(
+            product
+                .resources()
+                .resource_resident(agent)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            39993
+        );
+    }
+    close(product, pool, dir).await;
+}
+
+#[tokio::test]
+async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
+    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let prepared = product.prepare_turn(TURN).await.unwrap();
+    let TurnStart::Active(mut turn) = product
+        .begin_turn(prepared, decision_requests(), &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("cohort should fit")
+    };
+    decide_votes(&product, &clock, &mut turn, [7, 7], true).await;
+    let context = turn.machine_mut().take_utterance().unwrap().unwrap();
+    assert_eq!(context.agent_id, AGENTS[0]);
+    let prepare = |id: &str, agent: &str| {
+        PreparedResourceRequest::from_native_snapshot(
+            id,
+            Some(agent),
+            Some(TURN),
+            TokenPurpose::Utterance,
+            ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            identity_prompt("utterance-v3", false),
+        )
+        .unwrap()
+    };
+    let speech = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    assert!(product
+        .reserve_turn_utterance(&turn, prepare(speech, AGENTS[1]), &clock, 1000)
+        .await
+        .is_err());
+    assert!(product
+        .resources()
+        .execution(speech)
+        .await
+        .unwrap()
+        .is_none());
+    let request = product
+        .reserve_turn_utterance(&turn, prepare(speech, AGENTS[0]), &clock, 1000)
+        .await
+        .unwrap();
+    assert!(product
+        .reserve_turn_utterance(
+            &turn,
+            prepare("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab", AGENTS[0]),
+            &clock,
+            1000
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .held,
+        40
+    );
+    product
+        .resources()
+        .record_send_intent(&request, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = product
+        .resources()
+        .claim_dispatch(
+            &request,
+            &identity_prompt("utterance-v3", false),
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    product
+        .resources()
+        .record_headers(&claim, 200)
+        .await
+        .unwrap();
+    product
+        .resources()
+        .record_outcome(
+            &claim,
+            NativeOutcome {
+                communication: CommunicationFact::Response,
+                result: ResultFact::Valid,
+                usage: usage(11),
+            },
+        )
+        .await
+        .unwrap();
+    product.resources().settle_world(speech).await.unwrap();
+    product.resources().settle_energy(speech).await.unwrap();
+    turn.machine_mut()
+        .finish_utterance(Ok("声".into()))
+        .unwrap();
+    let receipt = product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .unwrap();
+    assert_eq!(receipt.outcome, "spoken");
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        25
+    );
+    // Speaker has no own REST recovery, but the other maintainer benefits it.
+    for (agent, raw) in AGENTS.iter().zip([44982, 49993]) {
+        assert_eq!(
+            product
+                .resources()
+                .resource_resident(agent)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            raw
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM simulation_events WHERE kind='UtterancePublished'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    close(product, pool, dir).await;
+}
+
+#[tokio::test]
+async fn one_invalid_required_decision_fails_everyone_without_recovery_or_theme_consumption() {
+    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let preparation = product.prepare_turn(TURN).await.unwrap();
+    let TurnStart::Active(mut turn) = product
+        .begin_turn(preparation, decision_requests(), &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("fits")
+    };
+    decide_results(&product, &clock, &mut turn, [7, 7], true, true).await;
+    assert_eq!(turn.machine().total_weight().unwrap(), 0);
+    assert!(turn.machine_mut().take_utterance().unwrap().is_none());
+    let receipt = product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .unwrap();
+    assert_eq!(receipt.outcome, "failed");
     for query in [
         "SELECT count(*) FROM simulation_events",
         "SELECT count(*) FROM turn_recovery_receipts",

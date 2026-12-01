@@ -40,3 +40,8 @@ build scriptの実依存sha2をCargo外のrustcで解決できない既存起動
 正常沈黙で公開イベント・本人経験・活動本文/kind・終端・排他的な回復receiptを一括確定する。最後の回復書込を故障させると全正常変更がrollbackし、既知usage/精算済み元気と未消化テーマは残る。最終停止境界での取消もrollbackしてInterruptedに確定し、再確定は冪等。精算済みでも上限違反guardを迂回して確定できる追加Redを確認し、世界guardを最終transaction内でも検証した。未使用の安全上限による回復証拠にも、過去の契約改訂floorを適用する。
 
 この段階のG2ターン5件は正常沈黙・全員予約不足・無推論回復・書込故障・上限違反・最終取消を検証する。発話予約/実gateway、Memory wave、製品driver/起動の切替は未完了。旧driverからはまだ使用されない。実LLM/有料APIなし、新依存なし。
+
+
+発話予約API未定義Red→純engineが選んだ一人だけに、世界・元気を同一transactionで予約するNative portを追加した。非当選者・二重発話・別turn・prompt不一致・判断時の設定/記憶/契約/route/credential snapshot不一致を拒否し、全必須判断の有効結果と最新独立精算を要求する。発話の成功後も同じ当選者の予約との対応を確定時に検証する。port単独はHTTP送信権限ではない。
+
+G2ターン7件成功。正常発話で25token実消費（判断7×2＋発話11）、発話者の本人REST回復はなし・他者MAINTENANCE回復だけ5000を確認した。一件の必須判断不正では全体Failed、発話/通常経験/行動変更/自律回復なし、既知コスト14と受理済みテーマを保持。実gateway/driverの切替・Memory waveとC4/C5は未完了。

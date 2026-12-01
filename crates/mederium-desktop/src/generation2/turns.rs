@@ -401,6 +401,104 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)?;
         Ok(TurnStart::Active(Box::new(active)))
     }
+    /// One winner only; this reservation does not authorize a network send.
+    pub async fn reserve_turn_utterance(
+        &self,
+        turn: &ActiveTurn,
+        request: PreparedResourceRequest,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<ReservedResourceRequest, Error> {
+        if turn.owner != self.resources.owner_instance() {
+            return Err(Error::GateClosed);
+        }
+        let speaker = turn.machine.pending_speaker().ok_or(Error::Conflict)?;
+        if request.purpose() != TokenPurpose::Utterance
+            || request.turn_id() != Some(turn.id.as_str())
+            || request.agent_id() != Some(speaker)
+            || request.identity().facts().prompt_version != "utterance-v3"
+        {
+            return Err(Error::InvalidInput);
+        }
+        let mut tx = self
+            .resources
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let active: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM simulation_turns t JOIN checkpoint c ON c.singleton=1 WHERE t.id=? AND t.outcome IS NULL AND c.lifecycle='Running')").bind(&turn.id).fetch_one(&mut *tx).await.map_err(storage)?;
+        if !active {
+            return Err(Error::GateClosed);
+        }
+        let state = scene::load_in(&mut tx).await?;
+        if state.static_fingerprint != turn.static_fingerprint {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        Self::settled_turn_requests_in(&mut tx, turn).await?;
+        let previous: Option<String>=sqlx::query_scalar("SELECT e.identity FROM generation2_turn_executions x JOIN resource_executions e ON e.id=x.execution_id WHERE x.turn_id=? AND x.agent_id=? AND x.role='Decision'").bind(&turn.id).bind(speaker).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let previous: Value = serde_json::from_str(&previous.ok_or(Error::InvariantViolation)?)
+            .map_err(|_| Error::Storage)?;
+        let actual =
+            serde_json::to_value(request.identity().facts()).map_err(|_| Error::Storage)?;
+        // Only the prompt and its payload change between these two calls.
+        for key in [
+            "connectionId",
+            "connectionName",
+            "profileId",
+            "modelId",
+            "connectionRevision",
+            "profileRevision",
+            "contractRevision",
+            "routeRevision",
+            "credentialRevision",
+            "agentRevision",
+            "memoryRevision",
+            "safetySha256",
+        ] {
+            if previous[key] != actual[key] {
+                return Err(Error::StaleBudgetSnapshot);
+            }
+        }
+        let exists: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions WHERE turn_id=? AND role='Utterance')").bind(&turn.id).fetch_one(&mut *tx).await.map_err(storage)?;
+        if exists {
+            return Err(Error::AlreadySent);
+        }
+        let mut reserved = self
+            .resources
+            .reserve_turn_in(
+                &mut tx,
+                &turn.world,
+                state.budget_revision,
+                vec![request],
+                session,
+                utc,
+            )
+            .await?;
+        let request = reserved.pop().ok_or(Error::InvariantViolation)?;
+        sqlx::query("INSERT INTO generation2_turn_executions VALUES(?,?,?,'Utterance')")
+            .bind(request.execution_id())
+            .bind(&turn.id)
+            .bind(speaker)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(request)
+    }
+    async fn settled_turn_requests_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        turn: &ActiveTurn,
+    ) -> Result<(), Error> {
+        let decisions:Vec<String>=sqlx::query_scalar("SELECT agent_id FROM generation2_turn_executions WHERE turn_id=? AND role='Decision' ORDER BY agent_id").bind(&turn.id).fetch_all(&mut **tx).await.map_err(storage)?;
+        if decisions.into_iter().collect::<BTreeSet<_>>() != turn.selected {
+            return Err(Error::InvariantViolation);
+        }
+        let missing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions x LEFT JOIN resource_communication_facts c ON c.execution_id=x.execution_id LEFT JOIN resource_result_facts f ON f.execution_id=x.execution_id LEFT JOIN resource_effective_usage u ON u.execution_id=x.execution_id WHERE x.turn_id=? AND (c.status IS NULL OR c.status!='Response' OR f.status IS NULL OR f.status!='Valid' OR u.total IS NULL OR EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision))))").bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
+        if missing {
+            return Err(Error::AccountingReviewRequired);
+        }
+        Ok(())
+    }
     /// The final lifecycle predicate is checked under the write boundary and
     /// again before commit. Cancellation rolls back tentative normal changes,
     /// then finalizes Interrupted without normal experience or recovery.
@@ -476,14 +574,7 @@ impl Generation2Store {
         if scene::load_in(tx).await?.static_fingerprint != turn.static_fingerprint {
             return Err(Error::StaleBudgetSnapshot);
         }
-        let decisions:Vec<String>=sqlx::query_scalar("SELECT agent_id FROM generation2_turn_executions WHERE turn_id=? AND role='Decision' ORDER BY agent_id").bind(&turn.id).fetch_all(&mut **tx).await.map_err(storage)?;
-        if decisions.into_iter().collect::<BTreeSet<_>>() != turn.selected {
-            return Err(Error::InvariantViolation);
-        }
-        let missing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions x LEFT JOIN resource_communication_facts c ON c.execution_id=x.execution_id LEFT JOIN resource_result_facts f ON f.execution_id=x.execution_id LEFT JOIN resource_effective_usage u ON u.execution_id=x.execution_id WHERE x.turn_id=? AND (c.status IS NULL OR c.status!='Response' OR f.status IS NULL OR f.status!='Valid' OR u.total IS NULL OR EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision))))").bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
-        if missing {
-            return Err(Error::AccountingReviewRequired);
-        }
+        Self::settled_turn_requests_in(tx, turn).await?;
         let utterances: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM generation2_turn_executions WHERE turn_id=? AND role='Utterance'",
         )
@@ -493,6 +584,12 @@ impl Generation2Store {
         .map_err(storage)?;
         if utterances != i64::from(turn.machine.outcome() == Some(Outcome::Spoken)) {
             return Err(Error::InvariantViolation);
+        }
+        if let Some((speaker, _)) = turn.machine.utterance() {
+            let reserved_speaker:String=sqlx::query_scalar("SELECT agent_id FROM generation2_turn_executions WHERE turn_id=? AND role='Utterance'").bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
+            if reserved_speaker != speaker {
+                return Err(Error::InvariantViolation);
+            }
         }
         if turn.free {
             let witness: bool = sqlx::query_scalar(
