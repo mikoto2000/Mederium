@@ -8,7 +8,9 @@ base main06488ee、専用codex/energy-system。A/B/C0/C1は通常merge/main回�
 - 元気の正creditはcapacityで上限を設け、過去の回復後に届いた数量訂正では全target/deltaと適用しなかったcreditを区別する。世界会計とは独立し、世界usageをclipしない。
 - domain all-targets Clippy、製品境界、差分空白検査成功。新依存なし。既存の旧元気/engine/実行入口/UIは未変更。
 
+activity/recovery未定義Red→純domain6件Green。行動本文とkindのnullable pair/Keep/同本文kindだけ変更拒否、単一行・64文字/256bytesを検証。活気3種の排他的本人回復、他者MAINTENANCE一回、発話者の恩恵・提供、不在/失敗/中断の0回復、5容量の上限・hold維持を確認した。旧engineの検証・実行経路は変更せず、新domainはC3の凍結scene/正常commitへ結合する。
+
 ## 現在位置
 
-純domainの元気5件、stamina-v1 parser/prompt5件が局所Green。一回評価の永続化、activityKind、回復plan/care、同一poolのWorld+Energy予約/口座別精算/復旧snapshot、永続化・最終CI/PR/main/cleanupは未完了。IMP-043は採用/実装中を維持し、局所試験を製品全体や実モデル品質の完了と扱わない。
+純domainの元気5件、stamina-v1 parser/prompt5件が局所Green。activityKind/回復planも純domain6件Green。一回評価の永続化、decision-v4 JSON/care、同一poolのWorld+Energy予約/口座別精算/復旧snapshot、永続化・最終CI/PR/main/cleanupは未完了。IMP-043は採用/実装中を維持し、局所試験を製品全体や実モデル品質の完了と扱わない。
 stamina-v1未定義Red→厳密な2key parserとSOULだけを受けるpromptを追加。未知/欠落/重複key、整数以外、level範囲、reasonの非空/500文字/2048bytes、空SOULの3以外を拒否し5件Green。JSON unicode escapeで隠された資格情報のechoも、decoded reasonで拒否して永続化可能なassessmentへ渡さない。private assessment/promptはDebug/Serializeを持たない。身体的・精神的持続力を評価し、社交性/外向性と区別、容量/回復率/世界情報を入力へ渡さない。LLMの意味的評価品質は未検証。通常のstartup/設定保存/turn/gatewayへは未接続。
