@@ -397,7 +397,9 @@ async fn legacy_expired_contract_migrates_without_rewriting_receipts_or_guessing
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("DELETE FROM schema_migrations WHERE version=38")
+        sqlx::raw_sql("DROP TRIGGER immutable_world_markdown_update; DROP TRIGGER immutable_world_markdown_insert; DROP TRIGGER immutable_agent_markdown_update; DROP TRIGGER immutable_agent_markdown_insert;")
+            .execute(&pool).await.unwrap();
+        sqlx::query("DELETE FROM schema_migrations WHERE version>=38")
             .execute(&pool)
             .await
             .unwrap();

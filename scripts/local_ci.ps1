@@ -51,6 +51,7 @@ try {
     Invoke-CiStep 'observation-scroll-layout' 'npm' @('run','test:layout')
     Invoke-CiStep 'budget-policy-ui' 'npm' @('run','test:budget-ui')
     Invoke-CiStep 'model-confirmation-ui' 'npm' @('run','test:model-confirmation')
+    Invoke-CiStep 'immutable-definition-ui' 'npm' @('run','test:immutable-definitions')
     Invoke-CiStep 'memory-notice-ui' 'npm' @('run','test:memory-ui')
     Invoke-CiStep 'frontend-build' 'npm' @('run','build')
     Invoke-CiStep 'developer-frontend-build' 'npm' @('run','build:memory-dev')

@@ -38,6 +38,8 @@ type Tab = "箱庭の管理" | "観察" | "世界と場" | "住人" | "接続先
 const messages: Record<string, string> = {
   ...modelContractMessages,
   Conflict: "ほかの変更と競合しました。最新の設定を読み込み直してください。",
+  DefinitionImmutable:
+    "登録したWORLD.md・SOUL.mdは変更できません。別の基本設定は新しい世界のデータ・住人として登録してください。名前やモデルなどの設定は変更できます。",
   InvalidInput: "入力内容を確認してください。",
   GateClosed:
     "この操作を実行できる状態ではありません。会話を一時停止し、開始前の準備に表示される対象の設定を確認してください。",
@@ -59,11 +61,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 function Editor({
   title,
+  saveLabel = "保存する",
   busy,
   onSave,
   children,
 }: {
   title: string;
+  saveLabel?: string;
   busy: boolean;
   onSave: (data: FormData) => void;
   children: ReactNode;
@@ -78,7 +82,7 @@ function Editor({
       <fieldset disabled={busy}>
         {children}
         <button className="primary" type="submit">
-          保存する
+          {saveLabel}
         </button>
       </fieldset>
     </form>
@@ -851,16 +855,18 @@ export function WorldEditor({
   busy: boolean;
   save: (v: World) => void;
 }) {
+  const registered = (value?.revision ?? 0) > 0;
   return (
     <Editor
       title="世界の設定"
+      saveLabel={registered ? "設定を保存する" : "登録を確定する"}
       busy={busy}
       onSave={(d) =>
         save({
           id: value?.id ?? "",
           revision: value?.revision ?? 0,
           name: text(d, "name"),
-          markdown: text(d, "markdown"),
+          markdown: registered ? value!.markdown : text(d, "markdown"),
           intervalSeconds: number(d, "interval"),
           memoryTurns: value?.memoryTurns ?? 100,
           compressionPercent: value?.compressionPercent ?? 20,
@@ -875,9 +881,24 @@ export function WorldEditor({
           maxLength={100}
         />
       </Field>
-      <Field label="世界の背景">
-        <textarea name="markdown" rows={10} defaultValue={value?.markdown} />
-      </Field>
+      {registered ? (
+        <section className="config-group">
+          <h3>WORLD.md（閲覧のみ）</h3>
+          <p className="hint">
+            登録した世界の基本設定です。別の設定で始める場合は、新しい世界のデータとして登録してください。
+          </p>
+          <pre className="registered-definition" tabIndex={0}>
+            {value!.markdown}
+          </pre>
+        </section>
+      ) : (
+        <Field label="世界の背景（WORLD.md）">
+          <textarea name="markdown" rows={10} defaultValue={value?.markdown} />
+          <span className="hint">
+            内容をご確認ください。登録後は変更できません。
+          </span>
+        </Field>
+      )}
       <section className="config-group">
         <h3>会話の進み方</h3>
         <Field label="会話の間隔（1〜86,400秒）">
@@ -946,11 +967,13 @@ export function AgentEditor({
   busy: boolean;
   save: (v: Agent) => void;
 }) {
+  const registered = (value?.revision ?? 0) > 0;
   const [icon, setIcon] = useState(value?.iconDataUrl ?? null);
   const [iconLoading, setIconLoading] = useState(false);
   return (
     <Editor
       title={value?.name ?? "新しい住人"}
+      saveLabel={registered ? "設定を保存する" : "登録を確定する"}
       busy={busy || iconLoading}
       onSave={(d) =>
         save({
@@ -958,7 +981,7 @@ export function AgentEditor({
           worldId,
           revision: value?.revision ?? 0,
           name: text(d, "name"),
-          markdown: text(d, "markdown"),
+          markdown: registered ? value!.markdown : text(d, "markdown"),
           modelProfileId: text(d, "profile") || null,
           iconDataUrl: icon,
         })
@@ -978,9 +1001,24 @@ export function AgentEditor({
           defaultValue={value?.name}
         />
       </Field>
-      <Field label="人格・性格">
-        <textarea name="markdown" rows={8} defaultValue={value?.markdown} />
-      </Field>
+      {registered ? (
+        <section className="config-group">
+          <h3>SOUL.md（閲覧のみ）</h3>
+          <p className="hint">
+            登録した住人の基本設定です。別の人格は新しい住人として登録してください。
+          </p>
+          <pre className="registered-definition" tabIndex={0}>
+            {value!.markdown}
+          </pre>
+        </section>
+      ) : (
+        <Field label="人格・性格（SOUL.md）">
+          <textarea name="markdown" rows={8} defaultValue={value?.markdown} />
+          <span className="hint">
+            内容をご確認ください。登録後は変更できません。
+          </span>
+        </Field>
+      )}
       <Field label="利用モデル">
         <select name="profile" defaultValue={value?.modelProfileId ?? ""}>
           <option value="">未設定</option>

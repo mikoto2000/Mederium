@@ -810,7 +810,7 @@ async fn generic_memory_runner_commits_subjective_summary_with_one_billed_genera
 }
 
 #[tokio::test]
-async fn runner_rejects_stale_persona_before_any_model_operation() {
+async fn runner_rejects_stale_agent_configuration_before_any_model_operation() {
     use mederium_desktop::memory::run_memory_job;
     let (store, agent) = history(100).await;
     let job = store
@@ -826,7 +826,7 @@ async fn runner_rejects_stale_persona_before_any_model_operation() {
         .into_iter()
         .find(|a| a.id == agent)
         .unwrap();
-    changed.markdown.push_str("\n新しい人格");
+    changed.name.push_str("（新しい表示名）");
     store.save_agent_dto(changed).await.unwrap();
     let mut backend = SubjectiveMock {
         store: &store,

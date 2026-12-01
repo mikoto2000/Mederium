@@ -46,6 +46,7 @@ fn safe(error: Error) -> String {
     match error {
         Error::InvalidInput => "InvalidInput",
         Error::Conflict => "Conflict",
+        Error::DefinitionImmutable => "DefinitionImmutable",
         Error::StaleBudgetSnapshot => "StaleBudgetSnapshot",
         Error::InvariantViolation => "InvariantViolation",
         Error::GateClosed => "GateClosed",
@@ -910,6 +911,30 @@ mod tests {
         )
         .is_ok());
         assert!(invoke("load_samples", serde_json::json!({}), local).is_ok());
+        let definitions = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        for (command, original) in [
+            ("save_world", definitions["catalog"]["world"].clone()),
+            ("save_agent", definitions["catalog"]["agents"][0].clone()),
+        ] {
+            let mut replacement = original;
+            replacement["markdown"] = serde_json::json!("replacement through direct IPC");
+            assert_eq!(invoke(command, serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"expectedAccepted":1,"expectedApplied":1,"value":replacement}), local).unwrap_err(), serde_json::json!("DefinitionImmutable"));
+        }
+        let unchanged = invoke("snapshot", serde_json::json!({}), local)
+            .unwrap()
+            .deserialize::<serde_json::Value>()
+            .unwrap();
+        assert_eq!(
+            unchanged["catalog"]["world"]["markdown"],
+            definitions["catalog"]["world"]["markdown"]
+        );
+        assert_eq!(
+            unchanged["catalog"]["agents"][0]["markdown"],
+            definitions["catalog"]["agents"][0]["markdown"]
+        );
         let contract_connection = uuid::Uuid::new_v4().to_string();
         let contract_profile = uuid::Uuid::new_v4().to_string();
         assert!(invoke("save_connection", serde_json::json!({"commandId":"ipc-contract-connection","expectedAccepted":0,"expectedApplied":0,"value":{"id":contract_connection,"name":"fixture","url":"http://localhost:8888/v1","authMode":"none","revision":0}}),local).is_ok());
