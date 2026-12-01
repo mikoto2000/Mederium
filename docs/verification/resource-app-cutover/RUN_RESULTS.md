@@ -134,3 +134,11 @@ AC81/82/94の部分証拠。既存のowned HWND/subclass/登録解除処理を�
 trait欠落のRedから、電源message分類とG2へのSuspend/Resume伝達の2件が成功。再開だけでintentを戻さず、fixtureの既存評価以外の実行を増やさない。Native全targets Clippyに加え、app-shell/custom-protocol/secret-boundary-proof/playable-proof/tauri/testの全targets Clippyが成功。最初の補助checkはtauri/test feature無しで既存registryテストを含めたため失敗し、標準CIと同じfeatureで検証し直した。
 
 この追加試験はNative受け口/分類の証拠で、G2 Driverを実際の所有ウィンドウへ設置した全経路証拠ではない。新依存・実LLM/有料API/OSキー利用なし。原子的な製品setup切替と実ウィンドウ検証、最新全標準CIは後続。
+
+## 断面16: G2 Appの読込・操作・エラー表示
+
+AC90/94の部分証拠。新しいserviceだけを使うResourceAppを追加し、観察と管理をまとめた。Native snapshotを受け取るまで残量/状態を仮置きしない。同時readは一つにまとめ、操作は同期refで重複を抑止し、古いread完了→明示操作一回→保存結果readの順で確認する。失敗した操作を自動再送しない。非表示中はUI read pollを控えるだけで、Nativeの会話/power stateを変更しない。pollエラーは操作のfeedbackと分け、読込復帰で古いpollエラーを消す。
+
+エラーは既知codeの日本語だけを表示し、任意のNative/transport文字列を反射しない。module欠落のRedに加え、未知名constructorがObject prototypeからfunctionへ解決されるRedを確認し、own propertyのallowlistだけへ修正した。初期読込に仮の残量・runtime modeを作らずserviceを呼ばないSSR試験、任意の本文/例外/object/prototype名を反射しない試験を追加。全UI92 passed/0 failed、Prettier、フロントエンドbuildと差分検査が成功。
+
+SSRと型/buildの証拠であり、実ブラウザのsubmit/Native registry/製品起動の検証ではない。main.tsxはまだ旧入口のまま。接続/モデル/必要復旧UI、Native IPC、App/Power/Inspectorの原子的切替、性能計測spanの引継ぎ、実画面/全標準CIは後続。新依存・実LLM/有料API/キー利用なし。
