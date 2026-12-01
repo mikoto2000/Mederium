@@ -37,3 +37,25 @@ PR [#32](https://github.com/mikoto2000/Mederium/pull/32)。a3641faの全CIはRus
 DEV実読込のmemoryRead欠落を既存read-only試験でRedとして確認し、agents/detail/stepの固定処理名計測へ修正。本文やLimitReached等の私的状態を性能ログへ渡さないassertを追加。入力計数・精算のexecution UUIDを関連付け、並行spanの時間重なりとFake公開本文/話者/sequence/turn番号の同一性も明示検証する。壁時計の参照点が得られない場合は0を合成せず計測起動を無効化する。
 
 警告出力の追加Red: stderr pipeの読み手を閉じたsubprocessで、ログ起動失敗のeprintlnがpanicし起動を失敗させることを再現。警告を失敗無視のwritelnへ置換し、ファイルが出せずstderrも閉じている場合でもstartup成功・既存ファイル保持を検証する。a346173の途中CIもこの修正のため中断し、最終SHAで全CIを再実行する。
+
+14401e8の全CIでは通常/DEVの4ビルドと通常ReleaseのIPC登録が合格後、新規normal-debug-profileのコマンドが既存application::testsのtauri::testを利用するためのtauri/test feature不足でコンパイル失敗した。製品ビルドの失敗ではない。新規4テストコマンドを既存registry試験と同じtauri/test付きへ修正する。4種類の製品ビルド自体はテストfeatureなしで検証する。
+
+## 最終コードの4構成と基準値
+
+製品コード14401e8（以後の変更はCIコマンド/記録のみ）で、通常/DEV×Debug/Releaseのprofile対象試験各10件成功。2件のignoredは直接実行用environment helperと有限baselineであり、helperは有効/無効/閉じたstderrのsubprocessから、baselineは以下のコマンドから実行済み。通常Releaseを含め、共通の実起動関数from_environmentがJSONLを作成し、OFFは作成しない。GUI配布exe操作の合格とは区別する。
+
+CIの同時実行を止めて再測定した正本値（Windows x64 / Rust1.99.1 / 5組×10turn / 1在席者 / SQLite memory / FixedClock/Random / DemoGateway即時）:
+
+| 条件 | turns | p50 µs | p95 µs | mean µs | calls | committed summaries |
+|---|---|---|---|---|---|---|
+| Debug OFF | 50 | 30021 | 32851 | 29483 | 100 | 0 |
+| Debug ON | 50 | 29981 | 31984 | 29929 | 100 | 0 |
+| Release OFF | 50 | 30409 | 31740 | 29752 | 100 | 0 |
+| Release ON | 50 | 30911 | 31763 | 30522 | 100 | 0 |
+
+```powershell
+cargo +1.99.1 test -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test profile_mock_baseline --locked -- --ignored --nocapture
+cargo +1.99.1 test --release -p mederium-desktop --lib --features app-shell,custom-protocol,tauri/test profile_mock_baseline --locked -- --ignored --nocapture
+```
+
+平均はDebug約+1.5%、Release約+2.6%。単発の有限計測で統計的な上限や改善を保証しない。計測起動・writer終了待ちは各turn時間の外。LLM通信/GUI/記憶圧縮/rotation時の性能はこのbaselineから評価しない。以前の途中Debug値とCI同時実行中の暫定Release値を最終値へ混ぜない。LLM呼出し回数はexecutions正本から集計し、親子で重なるspanのcount/合計をリクエスト回数/turn実経過と混同しない。
