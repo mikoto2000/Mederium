@@ -234,3 +234,8 @@ cb26b17時点の中間cargo test --workspace --lockedは全crate/doc testが成�
 Driverの再試行API未定義Red→明示Stamina review/approval/executeを同じ停止中lease/clock/network/取消境界へ接続した。新しいreview/設定変更は古い承認handleを無効化する。承認自体はHTTPせず、通常開始/自動再開の意図を作らない。
 
 Driver全7件が成功。新規条件付きUnknown fixtureで、推論gateなしは拒否、承認の同command再生は同receipt、metadata claim0、再生成Driverの承認再生では送信handleなし/実行拒否、旧hold549維持を確認した。実HTTP側は前断面の固定TLS6件/合計102 HTTPが成功している。実API・実キー・新依存なし。製品IPC/登録管理・G2起動切替、Memoryの明示復旧と最新全52 CIは引き続き未完了。
+
+
+G2サンプル/management API未定義Red→新世代のサンプル5定義と3住人Pending/参加を一括登録した。無効な最後の人格で一部登録を残さず、既存WORLD/SOULの不変条件を維持する。新しい管理入力は定義/接続/モデル/参加/テーマだけに限定し、旧会計やmock補充を受け付けない。既存の受理revision/CAS queueを再利用し、適用はG2専用の固定adapterでPending同時登録・参加通知を処理する。DB検出/fallback/互換selectorは追加しない。
+
+G2管理2件が成功。全員Pending/元気未生成/生成実行0、旧executions/budget_accounts表0、サンプル再登録はConflict、確定WORLD本文変更と未適用人格のSOUL置換はDefinitionImmutableを確認。受理→境界適用の新規人格はPending、退出/再参加/テーマが旧予算表なしで適用される。まだDriverへのqueue適用と製品IPCは未接続。実API・実キー・新依存なし。

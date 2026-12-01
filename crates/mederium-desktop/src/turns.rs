@@ -579,7 +579,7 @@ async fn no_active_turn(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
         Err(Error::Conflict)
     }
 }
-async fn receipt_exists(
+pub(crate) async fn receipt_exists(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
     fingerprint: &str,
@@ -596,7 +596,7 @@ async fn receipt_exists(
         None => Ok(false),
     }
 }
-async fn save_receipt(
+pub(crate) async fn save_receipt(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
     fingerprint: &str,

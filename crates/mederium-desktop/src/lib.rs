@@ -61,6 +61,7 @@ pub mod resource_decision_contract;
 pub mod resource_driver;
 pub mod resource_gateway;
 pub mod resource_ledger;
+pub mod resource_management;
 pub mod resource_model;
 pub mod resource_payload;
 pub mod resource_probe;

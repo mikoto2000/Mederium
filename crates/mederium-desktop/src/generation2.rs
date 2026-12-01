@@ -8,6 +8,7 @@ use crate::{
 };
 use mederium_domain::Error;
 use std::path::Path;
+mod management;
 mod recovery;
 mod scene;
 mod turns;
@@ -1098,5 +1099,159 @@ mod memory_tests {
             549
         );
         store.close().await;
+    }
+}
+
+#[cfg(test)]
+mod management_tests {
+    use super::*;
+    use crate::resource_ledger::ResidentAssessmentState;
+    #[tokio::test]
+    async fn sample_registration_is_atomic_pending_immutable_and_has_no_old_accounts() {
+        let store = Generation2Store::memory().await.unwrap();
+        let mut invalid = crate::catalog::sample_draft();
+        invalid.agents[2].name = String::new();
+        assert!(store.register_samples(invalid).await.is_err());
+        assert!(store.catalog().await.unwrap().world.is_none());
+        store
+            .register_samples(crate::catalog::sample_draft())
+            .await
+            .unwrap();
+        let catalog = store.catalog().await.unwrap();
+        assert_eq!(catalog.agents.len(), 3);
+        for agent in &catalog.agents {
+            let resident = store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resident.state, ResidentAssessmentState::Pending);
+            assert!(resident.energy.is_none());
+        }
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM sqlite_schema WHERE name IN ('executions','budget_accounts')"
+            )
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        let mut world = catalog.world.unwrap();
+        world.markdown.push_str("changed");
+        assert_eq!(
+            store.save_world(world).await,
+            Err(Error::DefinitionImmutable)
+        );
+        assert_eq!(
+            store.register_samples(crate::catalog::sample_draft()).await,
+            Err(Error::Conflict)
+        );
+    }
+    #[tokio::test]
+    async fn queued_registration_applies_pending_atomically_and_member_theme_need_no_old_budget() {
+        let store = Generation2Store::memory().await.unwrap();
+        store
+            .register_samples(crate::catalog::sample_draft())
+            .await
+            .unwrap();
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.id = uuid::Uuid::new_v4().to_string();
+        agent.revision = 0;
+        store
+            .accept_resource_change(
+                "new-agent",
+                crate::resource_management::ResourceChange::Agent(agent.clone()),
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+        let mut changed = agent.clone();
+        changed.markdown.push_str("changed");
+        changed.revision = 1;
+        assert_eq!(
+            store
+                .accept_resource_change(
+                    "replace-pending",
+                    crate::resource_management::ResourceChange::Agent(changed),
+                    1,
+                    0
+                )
+                .await,
+            Err(Error::DefinitionImmutable)
+        );
+        store.apply_resource_management_boundary().await.unwrap();
+        assert_eq!(
+            store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .state,
+            ResidentAssessmentState::Pending
+        );
+        store
+            .accept_resource_change(
+                "leave",
+                crate::resource_management::ResourceChange::Member {
+                    agent_id: agent.id.clone(),
+                    present: false,
+                    revision: 1,
+                },
+                1,
+                1,
+            )
+            .await
+            .unwrap();
+        store
+            .accept_resource_change(
+                "theme",
+                crate::resource_management::ResourceChange::Theme {
+                    text: "季節の手紙".into(),
+                },
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+        store.apply_resource_management_boundary().await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM publication_pending")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            2
+        );
+        store
+            .accept_resource_change(
+                "return",
+                crate::resource_management::ResourceChange::Member {
+                    agent_id: agent.id.clone(),
+                    present: true,
+                    revision: 2,
+                },
+                2,
+                2,
+            )
+            .await
+            .unwrap();
+        store.apply_resource_management_boundary().await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
     }
 }
