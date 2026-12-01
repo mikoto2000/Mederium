@@ -6,9 +6,10 @@ use crate::{
     network_observation::{observe_route, AddressResolver, NetworkSource},
     resource_binding::NativeResourceDraft,
     resource_ledger::{
-        CommunicationFact, CountedResourceInput, MetadataCountClaim, ReservedResourceRequest,
-        ResidentAssessmentState, ResourceClockSession, ResourceConnectionIssue,
-        ResourceDispatchClaim, ResourceLedger, ResourceUsage,
+        CommunicationFact, CountedResourceInput, MetadataCountClaim, NativeOutcome,
+        ReservedResourceRequest, ResidentAssessmentState, ResourceClockSession,
+        ResourceConnectionIssue, ResourceDispatchClaim, ResourceLedger, ResourceUsage, ResultFact,
+        TokenPurpose,
     },
     response_contract::ResultFailure,
     route_policy::AuthMode,
@@ -58,6 +59,10 @@ impl HeaderObserver for GenerationHeaders<'_> {
             .await
             .map_err(|_| HeaderObservationFailure)
     }
+}
+enum NormalResult {
+    Decision(mederium_engine::resource_turn::Decision),
+    Utterance(String),
 }
 pub struct ResourceGateway<'a, R, N, C> {
     store: &'a Generation2Store,
@@ -302,20 +307,30 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         draft.validate_source(self.store).await?;
         Ok(counted)
     }
-    pub async fn execute_stamina<F: DispatchPermit>(
+    async fn finish_resource_attempt(
         &self,
-        draft: NativeResourceDraft,
+        draft: &NativeResourceDraft,
+        id: &str,
+    ) -> Result<(), Error> {
+        if draft.payload().purpose() == TokenPurpose::Stamina {
+            self.store.resources().finish_stamina(id).await?;
+        }
+        Ok(())
+    }
+    async fn attempt<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
         reserved: &ReservedResourceRequest,
         flight: &F,
         clock: &mut ResourceClockSession,
         mut cancel: watch::Receiver<bool>,
-    ) -> Result<(), ResourceGatewayFailure> {
+    ) -> Result<(ResourceDispatchClaim, TransportResponse), ResourceGatewayFailure> {
         if draft.generation_id() != reserved.execution_id() {
             return Err(Error::InvalidInput.into());
         }
         let before_claim = async {
-            self.current(&draft, flight, &cancel)?;
-            draft.validate_source(self.store).await?;
+            self.current(draft, flight, &cancel)?;
+            draft.validate_dispatch_source(self.store).await?;
             let utc = self.refresh(clock).await?;
             self.store
                 .resources()
@@ -328,11 +343,11 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 )
                 .await?;
             let transport = self
-                .transport(&draft, flight, ModelEndpoint::Responses)
+                .transport(draft, flight, ModelEndpoint::Responses)
                 .await?;
             let utc = self.refresh(clock).await?;
-            self.current(&draft, flight, &cancel)?;
-            draft.validate_source(self.store).await?;
+            self.current(draft, flight, &cancel)?;
+            draft.validate_dispatch_source(self.store).await?;
             self.store
                 .resources()
                 .record_send_intent(reserved, clock, utc)
@@ -362,9 +377,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     .cancel_unclaimed(reserved.execution_id())
                     .await;
                 let fixed = self
-                    .store
-                    .resources()
-                    .finish_stamina(reserved.execution_id())
+                    .finish_resource_attempt(draft, reserved.execution_id())
                     .await;
                 cancel?;
                 fixed?;
@@ -402,15 +415,149 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     .record_transport_failure(&claim, &error)
                     .await;
                 let fixed = self
-                    .store
-                    .resources()
-                    .finish_stamina(reserved.execution_id())
+                    .finish_resource_attempt(draft, reserved.execution_id())
                     .await;
                 facts?;
                 fixed?;
                 return Err(ResourceGatewayFailure::Transport(error.kind));
             }
         };
+        Ok((claim, response))
+    }
+    pub async fn execute_decision<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<mederium_engine::resource_turn::Decision, ResourceGatewayFailure> {
+        if draft.payload().purpose() != TokenPurpose::Decision {
+            return Err(Error::InvalidInput.into());
+        }
+        match self
+            .execute_normal(draft, reserved, flight, clock, cancel)
+            .await?
+        {
+            NormalResult::Decision(d) => Ok(d),
+            _ => Err(Error::InvalidInput.into()),
+        }
+    }
+    pub async fn execute_utterance<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<String, ResourceGatewayFailure> {
+        if draft.payload().purpose() != TokenPurpose::Utterance {
+            return Err(Error::InvalidInput.into());
+        }
+        match self
+            .execute_normal(draft, reserved, flight, clock, cancel)
+            .await?
+        {
+            NormalResult::Utterance(text) => Ok(text),
+            _ => Err(Error::InvalidInput.into()),
+        }
+    }
+    async fn execute_normal<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<NormalResult, ResourceGatewayFailure> {
+        let (claim, response) = self
+            .attempt(draft, reserved, flight, clock, cancel.clone())
+            .await?;
+        let status = response.status;
+        let parsed = response.into_resource_contract();
+        let known = matches!(parsed.usage,ResourceUsage::Normalized(u) if u.total()?.is_some());
+        let validated = match parsed.result {
+            Ok(text) => match draft.payload().purpose() {
+                TokenPurpose::Decision => draft.parse_decision(&text).map(NormalResult::Decision),
+                TokenPurpose::Utterance => draft
+                    .validate_utterance(&text)
+                    .map(|()| NormalResult::Utterance(text)),
+                _ => Err(ResultFailure::PurposeContract),
+            },
+            Err(failure) => Err(failure),
+        };
+        let issue = if matches!(validated, Err(ResultFailure::CredentialEcho)) {
+            Some(ResourceConnectionIssue::SecurityRejected)
+        } else if !(200..300).contains(&status) {
+            Some(ResourceConnectionIssue::ProviderRejected)
+        } else if !known {
+            Some(ResourceConnectionIssue::RecoveredUnknown)
+        } else {
+            None
+        };
+        if let Some(issue) = issue {
+            self.store
+                .resources()
+                .quarantine_generation(reserved, issue)
+                .await?;
+        }
+        self.store
+            .resources()
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: if validated.is_ok() {
+                        ResultFact::Valid
+                    } else {
+                        ResultFact::Invalid
+                    },
+                    usage: parsed.usage,
+                },
+            )
+            .await?;
+        // Each account is attempted even if the other account fails. Facts are
+        // already durable, and startup can finish only missing target deltas.
+        let world = self
+            .store
+            .resources()
+            .settle_world(reserved.execution_id())
+            .await;
+        let energy = self
+            .store
+            .resources()
+            .settle_energy(reserved.execution_id())
+            .await;
+        if !known {
+            return Err(Error::AccountingReviewRequired.into());
+        }
+        let overrun = world?.overrun | energy?.overrun;
+        if overrun {
+            self.store
+                .resources()
+                .quarantine_generation(reserved, ResourceConnectionIssue::SecurityRejected)
+                .await?;
+            return Err(Error::AccountingReviewRequired.into());
+        }
+        if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
+            return Err(ResourceGatewayFailure::Invalidated);
+        }
+        validated.map_err(ResourceGatewayFailure::Result)
+    }
+    pub async fn execute_stamina<F: DispatchPermit>(
+        &self,
+        draft: NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), ResourceGatewayFailure> {
+        if draft.payload().purpose() != TokenPurpose::Stamina {
+            return Err(Error::InvalidInput.into());
+        }
+        let (claim, response) = self
+            .attempt(&draft, reserved, flight, clock, cancel.clone())
+            .await?;
         let status = response.status;
         let parsed = response.into_resource_contract();
         let known =
@@ -659,6 +806,30 @@ mod tests {
         let flight_signal = std::sync::Arc::new(crate::dispatch_permit::PermitSignal::new());
         flight_signal.activate();
         let id = draft.generation_id().to_owned();
+        assert!(matches!(
+            gateway
+                .execute_decision(
+                    &draft,
+                    &reserved,
+                    &flight_signal.permit(),
+                    &mut clock,
+                    receive.clone()
+                )
+                .await,
+            Err(super::ResourceGatewayFailure::Admission(
+                mederium_domain::Error::InvalidInput
+            ))
+        ));
+        assert_eq!(
+            store
+                .resources()
+                .world(&world.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .held,
+            40
+        );
         assert!(gateway
             .execute_stamina(
                 draft,
@@ -703,15 +874,11 @@ mod tests {
         store.close().await;
     }
     #[cfg(windows)]
-    #[tokio::test]
-    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
-    async fn local_resource_tls_count_reserve_stamina_preserves_known_and_unknown_costs() {
-        use crate::{
-            dispatch_permit::PermitSignal, resource_model::TokenModelSetting,
-            transport::tls_contract::Certificates,
-        };
-        use std::sync::Arc;
-        struct Loopback;
+    static LOCAL_TLS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    #[cfg(windows)]
+    mod loopback {
+        use super::*;
+        pub(super) struct Loopback;
         impl AddressResolver for Loopback {
             async fn resolve(
                 &self,
@@ -739,6 +906,18 @@ mod tests {
                 })
             }
         }
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_count_reserve_stamina_preserves_known_and_unknown_costs() {
+        use crate::{
+            dispatch_permit::PermitSignal, resource_model::TokenModelSetting,
+            transport::tls_contract::Certificates,
+        };
+        use loopback::Loopback;
+        use std::sync::Arc;
+        let _local_tls = LOCAL_TLS_LOCK.lock().await;
         let certificates = Certificates::create_for_host("api.openai.com");
         let mut server = super::tls_fixture::FixedServer::start(&certificates.directory);
         for case in 0..3 {
@@ -925,5 +1104,285 @@ mod tests {
             store.close().await;
         }
         server.finish();
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_normal_turn_accounts_invalid_decisions_without_normal_publication()
+    {
+        use crate::{
+            catalog::PlaceDto, dispatch_permit::PermitSignal, resource_model::TokenModelSetting,
+            transport::tls_contract::Certificates,
+        };
+        use loopback::Loopback;
+        use std::sync::Arc;
+        let _local_tls = LOCAL_TLS_LOCK.lock().await;
+        let certificates = Certificates::create_for_host("api.openai.com");
+        for invalid in [false, true] {
+            let mut server =
+                super::tls_fixture::FixedServer::normal(&certificates.directory, invalid);
+            let (store, signal) = crate::resource_binding::tests::fixture().await;
+            let mut catalog = store.catalog().await.unwrap();
+            let mut profile = catalog.profiles.remove(0);
+            profile.max_output = 16;
+            store.save_profile(profile.clone()).await.unwrap();
+            store
+                .save_token_model(
+                    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad",
+                    TokenModelSetting {
+                        profile_id: profile.id.clone(),
+                        profile_revision: 2,
+                        connection_revision: 1,
+                        revision: 1,
+                        model_name: "Frozen model".into(),
+                        adapter: "OpenAIResponses".into(),
+                        input_method: "OpenAIExactInputTokens".into(),
+                        total_output_confirmed: true,
+                        evidence_source: "fixed localhost TLS fixture".into(),
+                    },
+                )
+                .await
+                .unwrap();
+            let world = catalog.world.unwrap();
+            let agent = catalog.agents.remove(0);
+            let connection = catalog.connections.remove(0);
+            store
+                .resources()
+                .configure(
+                    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                    &world.id,
+                    0,
+                    WorldConfiguration {
+                        policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                        cycle: Cycle::Manual,
+                        timezone: "UTC".into(),
+                        alert_enabled: true,
+                        alert_threshold: 20,
+                    },
+                    1000,
+                )
+                .await
+                .unwrap();
+            sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let route = RouteSnapshot::new(
+                &connection.url,
+                &["127.0.0.1:443".parse().unwrap()],
+                "fixture",
+                Some(1),
+            )
+            .unwrap();
+            let service = RouteConsentService::new();
+            let review = service
+                .review(store.native_catalog(), &connection.id, 1, &route, 0)
+                .await
+                .unwrap();
+            service
+                .approve_generation2(
+                    &store,
+                    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac",
+                    &review.review_id,
+                    PlaintextConsent::Denied,
+                    &route,
+                    1,
+                )
+                .await
+                .unwrap();
+
+            store
+                .save_place(PlaceDto {
+                    id: "22222222-2222-4222-8222-222222222222".into(),
+                    world_id: world.id.clone(),
+                    name: "place".into(),
+                    markdown: "public place".into(),
+                    revision: 0,
+                })
+                .await
+                .unwrap();
+            let now = || {
+                Ok(ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                })
+            };
+            let mut gateway =
+                super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
+            gateway.test_root = Some(certificates.root());
+            let flight = Arc::new(PermitSignal::new());
+            flight.activate();
+            let mut clock = store.resources().clock_session().await.unwrap();
+            let (_cancel, receive) = tokio::sync::watch::channel(false);
+
+            let draft = store
+                .prepare_stamina_draft(&agent.id, signal.permit())
+                .await
+                .unwrap();
+            let counted = gateway
+                .count(&draft, &flight.permit(), &mut clock, receive.clone())
+                .await
+                .unwrap();
+            let reserved = store
+                .resources()
+                .begin_stamina(draft.stamina_preparation(counted, 1).unwrap(), &clock, 1000)
+                .await
+                .unwrap();
+            gateway
+                .execute_stamina(
+                    draft,
+                    &reserved,
+                    &flight.permit(),
+                    &mut clock,
+                    receive.clone(),
+                )
+                .await
+                .unwrap();
+            sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let prep = store
+                .prepare_turn("44444444-4444-4444-8444-444444444444")
+                .await
+                .unwrap();
+            let mut drafts = store
+                .prepare_decision_drafts(&prep, signal.permit())
+                .await
+                .unwrap();
+            let draft = drafts.pop().unwrap();
+            let counted = gateway
+                .count(&draft, &flight.permit(), &mut clock, receive.clone())
+                .await
+                .unwrap();
+            let request = draft.turn_request(counted).unwrap();
+            let mut turn = match store
+                .begin_turn(prep, vec![request], &clock, 1000)
+                .await
+                .unwrap()
+            {
+                crate::generation2::TurnStart::Active(turn) => turn,
+                _ => panic!("expected active"),
+            };
+            let decision = gateway
+                .execute_decision(
+                    &draft,
+                    &turn.requests()[0],
+                    &flight.permit(),
+                    &mut clock,
+                    receive.clone(),
+                )
+                .await;
+            if invalid {
+                assert!(matches!(
+                    decision,
+                    Err(super::ResourceGatewayFailure::Result(
+                        crate::response_contract::ResultFailure::PurposeContract
+                    ))
+                ));
+            }
+            let energy = store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap();
+            assert_eq!(energy.raw(), 99960);
+            turn.machine_mut()
+                .record_decision(
+                    &agent.id,
+                    decision.map_err(|_| mederium_domain::Error::InvalidInput),
+                    energy,
+                    true,
+                )
+                .unwrap();
+            if invalid {
+                turn.machine_mut().arbitrate(0).unwrap();
+            } else {
+                let mut utterances = store
+                    .prepare_utterance_drafts(&turn, signal.permit())
+                    .await
+                    .unwrap();
+                let utterance = utterances.pop().unwrap();
+                let counted = gateway
+                    .count(&utterance, &flight.permit(), &mut clock, receive.clone())
+                    .await
+                    .unwrap();
+                let request = utterance.turn_request(counted).unwrap();
+                let energy = store
+                    .resources()
+                    .resource_resident(&agent.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .energy
+                    .unwrap();
+                turn.machine_mut()
+                    .refresh_candidate(&agent.id, energy, true)
+                    .unwrap();
+                turn.machine_mut().arbitrate(0).unwrap();
+                let reserved = store
+                    .reserve_turn_utterance(&turn, request, &clock, 1000)
+                    .await
+                    .unwrap();
+                turn.machine_mut().take_utterance().unwrap();
+                let text = gateway
+                    .execute_utterance(
+                        &utterance,
+                        &reserved,
+                        &flight.permit(),
+                        &mut clock,
+                        receive.clone(),
+                    )
+                    .await
+                    .unwrap();
+                turn.machine_mut().finish_utterance(Ok(text)).unwrap();
+            }
+            let receipt = store.commit_turn_checked(&mut turn, || true).await.unwrap();
+            assert_eq!(receipt.outcome, if invalid { "failed" } else { "spoken" });
+            let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+            assert_eq!(
+                (balance.consumed, balance.held),
+                (if invalid { 80 } else { 120 }, 0)
+            );
+            let energy = store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap();
+            assert_eq!(energy.raw(), if invalid { 99960 } else { 99920 });
+            let recoveries: i64 = sqlx::query_scalar("SELECT count(*) FROM turn_recovery_receipts")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+            assert_eq!(recoveries, if invalid { 0 } else { 1 });
+            let activity:Option<(String,String)>=sqlx::query_as("SELECT c.text,k.kind FROM current_activities c JOIN current_activity_kinds k USING(agent_id)").fetch_optional(&store.resources().pool).await.unwrap();
+            assert_eq!(
+                activity,
+                if invalid {
+                    None
+                } else {
+                    Some(("椅子で休む".into(), "REST".into()))
+                }
+            );
+            let experienced: i64 = sqlx::query_scalar("SELECT count(*) FROM experienced_turns")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+            assert_eq!(experienced, if invalid { 0 } else { 1 });
+            if !invalid {
+                assert_eq!(
+                    turn.machine().utterance(),
+                    Some((agent.id.as_str(), "架空の庭です。"))
+                );
+            }
+            server.finish();
+            store.close().await;
+        }
     }
 }

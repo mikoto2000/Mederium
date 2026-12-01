@@ -207,6 +207,45 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)?;
         Ok(drafts)
     }
+    /// Count every prospective speaker before the one unbiased draw. Only the
+    /// winner later obtains an execution link and a resource reservation.
+    pub async fn prepare_utterance_drafts(
+        &self,
+        turn: &ActiveTurn,
+        signal: crate::dispatch_permit::SignalPermit,
+    ) -> Result<Vec<crate::resource_binding::NativeResourceDraft>, Error> {
+        if turn.owner != self.resources.owner_instance() || !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let contexts = turn.machine.prospective_utterances()?;
+        let mut tx = self.resources.pool.begin().await.map_err(storage)?;
+        self.validate_turn_draft_in(&mut tx, &turn.id, &turn.static_fingerprint, None)
+            .await?;
+        Self::settled_turn_requests_in(&mut tx, turn).await?;
+        let current = scene::load_in(&mut tx).await?;
+        let mut drafts = Vec::new();
+        for context in contexts {
+            let memory = current
+                .agents
+                .get(&context.agent_id)
+                .ok_or(Error::StaleBudgetSnapshot)?
+                .1;
+            drafts.push(
+                crate::resource_binding::NativeResourceDraft::for_turn_in(
+                    self,
+                    &mut tx,
+                    signal.clone(),
+                    &context,
+                    &turn.id,
+                    &turn.static_fingerprint,
+                    memory,
+                )
+                .await?,
+            );
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(drafts)
+    }
     pub(crate) async fn validate_turn_draft_in(
         &self,
         tx: &mut Transaction<'_, Sqlite>,
@@ -521,6 +560,11 @@ impl Generation2Store {
             return Err(Error::StaleBudgetSnapshot);
         }
         Self::settled_turn_requests_in(&mut tx, turn).await?;
+        if state.mode == "Native" {
+            self.resources
+                .check_turn_count_in(&mut tx, &request, session, utc)
+                .await?;
+        }
         let previous: Option<String>=sqlx::query_scalar("SELECT e.identity FROM generation2_turn_executions x JOIN resource_executions e ON e.id=x.execution_id WHERE x.turn_id=? AND x.agent_id=? AND x.role='Decision'").bind(&turn.id).bind(speaker).fetch_optional(&mut *tx).await.map_err(storage)?;
         let previous: Value = serde_json::from_str(&previous.ok_or(Error::InvariantViolation)?)
             .map_err(|_| Error::Storage)?;

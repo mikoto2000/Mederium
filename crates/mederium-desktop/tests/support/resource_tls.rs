@@ -8,14 +8,29 @@ use std::{
 pub(crate) struct FixedServer {
     child: Child,
     output: BufReader<ChildStdout>,
+    expected: usize,
 }
 impl FixedServer {
     pub(crate) fn start(directory: &Path) -> Self {
+        Self::start_mode(directory, "stamina-mixed", 3)
+    }
+    pub(crate) fn normal(directory: &Path, invalid: bool) -> Self {
+        Self::start_mode(
+            directory,
+            if invalid {
+                "normal-invalid"
+            } else {
+                "normal-turn"
+            },
+            if invalid { 2 } else { 3 },
+        )
+    }
+    fn start_mode(directory: &Path, mode: &str, rounds: usize) -> Self {
         let mut child = Command::new("python")
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/counted_tls_server.py"))
             .arg(directory)
-            .arg("3")
-            .arg("stamina-mixed")
+            .arg(rounds.to_string())
+            .arg(mode)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -26,13 +41,20 @@ impl FixedServer {
         let mut ready = String::new();
         output.read_line(&mut ready).unwrap();
         assert_eq!(ready.trim(), "READY");
-        Self { child, output }
+        Self {
+            child,
+            output,
+            expected: rounds * 2,
+        }
     }
     pub(crate) fn finish(&mut self) {
         let mut rest = String::new();
         self.output.read_to_string(&mut rest).unwrap();
         assert!(self.child.wait().unwrap().success());
-        assert_eq!(rest.lines().filter(|line| *line == "REQUEST_OK").count(), 6);
+        assert_eq!(
+            rest.lines().filter(|line| *line == "REQUEST_OK").count(),
+            self.expected
+        );
     }
 }
 impl Drop for FixedServer {

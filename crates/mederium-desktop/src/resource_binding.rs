@@ -36,6 +36,7 @@ enum DraftOwner {
 struct Source {
     agent: AgentDto,
     resident_revision: i64,
+    activity: Option<mederium_domain::resources::activity::Activity>,
     model: LoadedTokenModel,
     route: RouteSnapshot,
     route_revision: i64,
@@ -135,9 +136,19 @@ async fn stamina_source_in(
     };
     let source: Value = json!({"agentId":agent.id,"worldId":agent.world_id,"agentRevision":agent.revision,"soulSha256":soul_hash,"profile":model.profile(),"contractRevision":model.contract().revision(),"modelName":model.model_name(),"connection":connection,"connectionGuardRevision":connection_guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode});
     let fingerprint = digest(&source)?;
+    let activity:Option<(String,String)>=sqlx::query_as("SELECT c.text,k.kind FROM current_activities c JOIN current_activity_kinds k USING(agent_id) WHERE c.agent_id=?").bind(&agent.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let activity = activity
+        .map(|(text, kind)| {
+            mederium_domain::resources::activity::Activity::new(
+                text,
+                mederium_domain::resources::activity::ActivityKind::parse(&kind)?,
+            )
+        })
+        .transpose()?;
     Ok(Source {
         agent,
         resident_revision: row.get("revision"),
+        activity,
         model,
         route,
         route_revision,
@@ -146,6 +157,31 @@ async fn stamina_source_in(
     })
 }
 impl NativeResourceDraft {
+    pub(crate) fn parse_decision(
+        &self,
+        text: &str,
+    ) -> Result<mederium_engine::resource_turn::Decision, crate::response_contract::ResultFailure>
+    {
+        if self.payload.purpose() != TokenPurpose::Decision {
+            return Err(crate::response_contract::ResultFailure::PurposeContract);
+        }
+        let parsed = crate::resource_decision_contract::parse_decision_v4(
+            text,
+            self.source.activity.as_ref(),
+            &[],
+        )?;
+        let (wants, desire, reason, update) = parsed.into_parts();
+        mederium_engine::resource_turn::Decision::new(wants, desire, reason, update)
+            .map_err(|_| crate::response_contract::ResultFailure::PurposeContract)
+    }
+    pub(crate) fn validate_utterance(
+        &self,
+        text: &str,
+    ) -> Result<(), crate::response_contract::ResultFailure> {
+        mederium_engine::resource_turn::validated_speaker_utterance(text, &self.source.agent.name)
+            .map(|_| ())
+            .map_err(|_| crate::response_contract::ResultFailure::PurposeContract)
+    }
     pub(crate) fn signal(&self) -> &SignalPermit {
         &self.signal
     }
@@ -766,8 +802,129 @@ pub(crate) mod tests {
             .begin_turn(prep, vec![req], &clock, 1000)
             .await
             .unwrap();
-        assert!(matches!(active, crate::generation2::TurnStart::Active(_)));
+        let mut active = match active {
+            crate::generation2::TurnStart::Active(active) => active,
+            _ => panic!("expected active"),
+        };
         draft.validate_dispatch_source(&store).await.unwrap();
+        assert!(store
+            .prepare_utterance_drafts(&active, signal.permit())
+            .await
+            .is_err());
+        let reserved = &active.requests()[0];
+        store
+            .resources()
+            .record_send_intent(reserved, &clock, 1000)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(reserved, draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        let usage = ResourceUsage::Normalized(
+            NormalizedUsage::resolve(
+                Report::Valid(ReportedUsage::new(Some(37), Some(3), None, None, Some(40)).unwrap()),
+                None,
+                None,
+            )
+            .unwrap(),
+        );
+        store
+            .resources()
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: ResultFact::Valid,
+                    usage,
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .resources()
+            .settle_world(draft.generation_id())
+            .await
+            .unwrap();
+        store
+            .resources()
+            .settle_energy(draft.generation_id())
+            .await
+            .unwrap();
+        let energy = store
+            .resources()
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap();
+        let decision = mederium_engine::resource_turn::Decision::new(
+            true,
+            100,
+            "休む".into(),
+            mederium_domain::resources::activity::ActivityUpdate::Set(
+                mederium_domain::resources::activity::Activity::new(
+                    "椅子で休む".into(),
+                    mederium_domain::resources::activity::ActivityKind::Rest,
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap();
+        active
+            .machine_mut()
+            .record_decision(AGENT, Ok(decision), energy, true)
+            .unwrap();
+        let utterances = store
+            .prepare_utterance_drafts(&active, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(utterances.len(), 1);
+        let utterance = &utterances[0];
+        let body = String::from_utf8_lossy(utterance.payload().generation_body());
+        assert!(body.contains("椅子で休む"));
+        let input: serde_json::Value =
+            serde_json::from_slice(utterance.payload().generation_body()).unwrap();
+        let encoded = input.to_string();
+        assert!(!encoded.contains("activityKind") && !encoded.contains("100000"));
+        assert!(utterance.validate_dispatch_source(&store).await.is_err());
+        let count = store
+            .resources()
+            .prepare_metadata_count(
+                "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                utterance.generation_id(),
+                utterance.payload(),
+                utterance.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_metadata_count(&count, utterance.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_metadata_headers(&claim, 200)
+            .await
+            .unwrap();
+        let counted = store
+            .resources()
+            .complete_metadata_count(&claim, &evidence)
+            .await
+            .unwrap();
+        let request = utterance.turn_request(counted).unwrap();
+        active.machine_mut().arbitrate(0).unwrap();
+        store
+            .reserve_turn_utterance(&active, request, &clock, 1000)
+            .await
+            .unwrap();
+        utterance.validate_dispatch_source(&store).await.unwrap();
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
             .execute(&store.resources().pool)
             .await

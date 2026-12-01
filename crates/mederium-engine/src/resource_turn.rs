@@ -12,6 +12,18 @@ use mederium_domain::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Shared validation; callers may validate before accounting without stripping
+/// twice. The engine publishes the returned body exactly once.
+pub fn validated_speaker_utterance<'a>(text: &'a str, name: &str) -> Result<&'a str, Error> {
+    let text = validated_utterance(text)?;
+    let body = text
+        .strip_prefix(name)
+        .filter(|_| !name.is_empty())
+        .map(|tail| tail.trim_start_matches([' ', '\t', '\u{3000}']))
+        .and_then(|tail| tail.strip_prefix([':', '：']))
+        .unwrap_or(text);
+    validated_utterance(body)
+}
 #[derive(Clone)]
 pub struct Decision {
     wants: bool,
@@ -371,14 +383,9 @@ impl Turn {
             .find(|r| Some(&r.id) == self.winner.as_ref())
             .ok_or(Error::Conflict)?;
         self.utterance = result.ok().and_then(|s| {
-            let text = validated_utterance(&s).ok()?;
-            let body = text
-                .strip_prefix(&speaker.name)
-                .filter(|_| !speaker.name.is_empty())
-                .map(|tail| tail.trim_start_matches([' ', '\t', '\u{3000}']))
-                .and_then(|tail| tail.strip_prefix([':', '：']))
-                .unwrap_or(text);
-            validated_utterance(body).map(str::to_owned).ok()
+            validated_speaker_utterance(&s, &speaker.name)
+                .map(str::to_owned)
+                .ok()
         });
         self.outcome = Some(if self.utterance.is_some() {
             Outcome::Spoken

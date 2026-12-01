@@ -12,7 +12,7 @@ context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 assert 1 <= rounds <= 3
 mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
-assert mode in ("utterance", "stamina-mixed")
+assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid")
 completed = 0
 common = None
 with socket.socket() as listener:
@@ -61,6 +61,18 @@ with socket.socket() as listener:
                     reply["usage"]["input_tokens"] = 900
                     reply["usage"]["output_tokens"] = 300
                     reply["usage"]["total_tokens"] = 1200
+                completed += 1
+            if mode in ("normal-turn", "normal-invalid") and not path.endswith("input_tokens"):
+                if completed == 0:
+                    text = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False)
+                elif completed == 1:
+                    decision = {"wantsToSpeak": True, "speakingDesire": 100, "reason": "ひと休み", "currentActivity": "椅子で休む", "activityKind": "REST"}
+                    if mode == "normal-invalid":
+                        del decision["activityKind"]
+                    text = json.dumps(decision, ensure_ascii=False)
+                else:
+                    text = "resident：架空の庭です。"
+                reply["output"][0]["content"][0]["text"] = text
                 completed += 1
             encoded = json.dumps(reply, ensure_ascii=False).encode()
             stream.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(encoded)}\r\nConnection: close\r\n\r\n".encode() + encoded)

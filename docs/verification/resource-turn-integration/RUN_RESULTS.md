@@ -97,3 +97,10 @@ Native transport失敗port未定義Red→通信のNotDispatched証拠と、送�
 通常判断factory未定義Red→Nativeの凍結TurnPreparationから全員分のdecision-v4 draftを構築する。本人Memory revision・モデル/接続/route/key metadata・scene hashとSignalPermitを保持し、count準備と正式なターンexecution linkによる生成許可を区別した。停止後や別ターンのsourceでは送信準備を拒否する。
 
 追加Redで、計数receiptなしのNativeターン開始が成功することを確認した。全判断について同一transactionで有効なremote count・完全payload/identity・上限・Native session/期限を検査し、全員元気不足の無推論回復でも未証明Rを使えないようにした。Native source2件・全targets Clippy・製品境界/資料/空白検査成功。これは通常HTTP gatewayと製品Driver切替の完了ではない。実API・新依存なし。
+
+
+通常gateway未定義Red→判断/発話も同じ一回のNative計数・予約・正式turn link・送信claim・headersと独立口座精算へ接続した。持続力要求を判断として送る誤用は拒否し、既存持続力予約を取消さない。送信処理を共有し、全payloadのfresh sourceとcountを送信直前に再検証する。発話のspeaker label除去/空本文判定は純engineと共有し、二重に除去しない。
+
+発話factory未定義Red→全判断の有効結果/既知usage/最新精算後に、本人の判断後行動・定性的疲労と他者の確定公開情報だけを使う。抽選前の候補計数は生成許可にならず、選ばれた一人だけの正式予約/linkを要求する。Native発話予約でも有効な計数receiptを必須とした。
+
+固定localhost TLS2件が成功。持続力の既知/Unknown/上限超過3断面に加え、評価→判断→発話→正常確定（世界120token、元気99920、REST本人回復なし）と、不正判断→全体Failed（世界80token・元気99960を保持、正常経験/行動/回復なし）を実wireで確認した。合計16 HTTPすべて固定ローカルfixture、外部API・実キー・OS信頼変更なし。G2ターン7/Native source2・境界/資料/空白も成功。製品Driver/Memory waveの切替は未完了。新依存なし。
