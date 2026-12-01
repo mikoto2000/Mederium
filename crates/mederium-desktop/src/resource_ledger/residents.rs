@@ -87,7 +87,7 @@ impl ResourceLedger {
         if !super::retry::check_dispatch_in(&mut tx, reserved.execution_id(), session).await? {
             return Err(Error::GateClosed);
         }
-        let r=sqlx::query("SELECT e.world_id,e.agent_id FROM resource_executions e JOIN resource_retry_approvals a ON a.execution_id=e.id JOIN resource_retry_reviews q ON q.id=a.review_id JOIN stamina_completions c ON c.execution_id=q.old_execution_id WHERE e.id=? AND e.purpose='Stamina' AND e.turn_id IS NULL AND json_extract(e.identity,'$.promptVersion')='stamina-v1' AND json_extract(e.identity,'$.memoryRevision') IS NULL AND c.successful=0")
+        let r=sqlx::query("SELECT e.world_id,e.agent_id FROM resource_executions e JOIN resource_retry_approvals a ON a.execution_id=e.id JOIN resource_retry_reviews q ON q.id=a.review_id JOIN stamina_completions c ON c.execution_id=q.old_execution_id WHERE e.id=? AND e.purpose='Stamina' AND e.turn_id IS NULL AND json_extract(e.identity,'$.promptVersion')='stamina-v1' AND json_extract(e.identity,'$.memoryRevision') IS NULL AND json_extract(e.identity,'$.agentRevision')>0 AND c.successful=0")
             .bind(reserved.execution_id()).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         let agent: String = r.get("agent_id");
         let changed=sqlx::query("UPDATE resource_residents SET state='Evaluating',active_execution=?,revision=revision+1 WHERE agent_id=? AND world_id=? AND soul_sha256=? AND state='Pending' AND revision=?")

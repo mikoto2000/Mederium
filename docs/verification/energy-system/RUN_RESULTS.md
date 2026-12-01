@@ -16,7 +16,7 @@ decision-v4未定義Red→必須5key/両nullable必須/同本文kind-only変更�
 
 ## 現在位置
 
-純domain元気6件・行動回復6件、Native stamina契約5件・decision契約4件、持続力/元気/care保存11件と会計実行42件・world保存27件が局所Green。C2の隔離保存portを実装済み。全標準CI、PRレビュー/main統合・回帰・cleanupは未完了。C3の正常commit/回復・care境界と製品入口への結合、C4のUI、実モデル品質は未検証。IMP-043は採用/実装中を維持する。
+純domain元気6件・行動回復6件、Native stamina契約5件・decision契約4件、持続力/元気/care保存12件と会計実行42件・world保存27件が局所Green。C2の隔離保存portを実装済み。全標準CI、PRレビュー/main統合・回帰・cleanupは未完了。C3の正常commit/回復・care境界と製品入口への結合、C4のUI、実モデル品質は未検証。IMP-043は採用/実装中を維持する。
 
 保存済みcapacityの復元は現在の既定値から再計算せず、75000の保存値とi64最大値付近も検証した。Native持続力保存6件Green。予算設定前Pending登録、固定SOUL digest/owner、世界予約とEvaluatingの同時commit、検証済み候補と通信/結果/usageの保存、一回の初期満タン確定を検証。保存失敗は候補を残してrollback、再起動後は再送なしで確定し、再登録/再確定で補充しない。利用量Unknownは有効評価を破棄せず世界holdを保持する。汎用Stamina予約のsend intent迂回を実際の失敗から遮断した。
 
@@ -31,8 +31,10 @@ care未定義Red→受理時に評価済み/対象外を固定し、queue/comman
 
 Unknown評価再試行未定義Red→有限の新ID/新予約承認をPending住人へ結び付け、一回評価の同時実行を防ぐ。元のUnknown holdは残し、追加予約や同ID再送を行わない。元気不足の復旧quoteが成功してしまう実際のRedも確認し、quote時と承認時の両方で元気残量を確認する。
 
-会計42件では同一住人へのcohort予約不足で全ID/世界H/元気Hをrollback、Unknown後のcareでもH/guard維持、全量超過による負raw、お手入れ後の数量訂正でcapを超えたcreditの限定廃棄と世界会計の独立、元のusage履歴/超過guard保持を確認した。保存11件は失敗/reopen/候補/固定容量/二重防止を含む。Native Clippy、製品境界、docs/backlog12件、差分空白検査成功。
+会計42件では同一住人へのcohort予約不足で全ID/世界H/元気Hをrollback、Unknown後のcareでもH/guard維持、全量超過による負raw、お手入れ後の数量訂正でcapを超えたcreditの限定廃棄と世界会計の独立、元のusage履歴/超過guard保持を確認した。保存12件は失敗/reopen/候補/固定容量/二重防止を含む。Native Clippy、製品境界、docs/backlog12件、差分空白検査成功。
 
 ## セキュリティ自己レビュー
 
 新しいIPC/HTTP/任意実行入口は追加していない。SOULはdigest/空判定だけ、持続力は閉じた契約とdecoded資格情報echo検査を通過した限定候補だけを保存する。元応答・prompt・秘密は新しい台帳に渡さない。resource claimと実transport/資格/route権限を区別し、C3前の製品混在は禁止。新依存なし、既存sha2/sqlx/serdeの範囲。自己レビューは第三者レビュー・実モデル意味品質の合格ではない。
+
+自己レビューで有限Stamina再試行の住人revision必須検査の不足を発見し、stamina-revisionの実際のRedから追加した。初回と同じnative agent revisionを要求し、欠落ではPendingのまま結合を拒否、未送信取消でも元Unknown holdを保持する。head948406aの標準CIはRust597/UI80と観察/予算/モデルUIまで成功後、自ら中断したもので全CI成功ではない。修正後の最新HEADで標準48項目を最初から再実行する。
