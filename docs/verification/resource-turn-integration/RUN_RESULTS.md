@@ -4,7 +4,7 @@ base mainf04e72e、専用codex/resource-turn-integration。[Draft PR41](https://
 
 ## 現在の境界（2026-12-02）
 
-[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)をC3a内部基盤とC3b製品入口切替へ細分化した。C3a候補は46断面のRed→Greenを含み、純domain/engine・G2 catalog/Memory/resource同一pool・Native固定payload/count/gateway・全員判断/cohort/原子commit・単一Driver・care/管理境界・別probe・新ID Stamina再試行を結合している。正常/失敗/Unknown/超過/取消と入力圧力をFake/固定localhostで検証した。
+[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)をC3a内部基盤とC3b製品入口切替へ細分化した。C3a候補は47断面のRed→Greenを含み、純domain/engine・G2 catalog/Memory/resource同一pool・Native固定payload/count/gateway・全員判断/cohort/原子commit・単一Driver・care/管理境界・別probe・新ID Stamina再試行を結合している。正常/失敗/Unknown/超過/取消と入力圧力をFake/固定localhostで検証した。
 
 製品App/Power/Inspectorは旧入口のまま。Native Memory明示有限復旧・登録時評価/IPC/G2起動/必要最小公開UIはC3b、旧実装撤去と通常UI完成はC4、診断/500正常turn/性能/Alpha有限計画はC5へ残す。C3aの局所Greenや後述の中間workspace成功を、最新全52 CI/自己レビュー/merge/main回帰の証拠へ流用しない。C3全体・IMP-031/043の完了とは扱わない。
 
@@ -265,3 +265,10 @@ Driver7件が成功。pause/stopそれぞれのblocked Fake処理中にテーマ
 全52 CIの初回ef0c9c0はproduct-testsで停止（desktop 213成功/2失敗/21 ignored）。新しい保守的接続guardにより、旧Unknown後の接続確認を省いていたsource/Driverの条件付きfixture2件がGateClosedとなった。製品guardを弱めず、fixtureに別会計の有限承認済みprobeの既知7token・精算・captured issue解除を追加した。旧World使用量はC0/H549を維持し、scope承認だけではWorld execution1件/metadata0のまま。これはC1保存条件付きfixtureであり、実full-wire probeは固定TLSで検証する。
 
 再試行の関連2件がGreen（固定TLSの1件は通常ignoredのまま）。接続確認前の再試行はGateClosedを明示検証し、再生/再起動で送信handleなし、変更後scope staleを維持する。最新headで標準52項目を先頭から再実行し、初回の不完全結果を成功として流用しない。
+
+
+C3a/C3b分割の自己レビューで、既存product入口まで新OSキーnamespaceへ切り替わる中間状態を検出した。0cc3a66のCIはRust全体/フロントエンド/scroll/budget UIまで成功したが、修正必要な候補のため本人CI processをコマンド/ID照合して中止し、全52成功とは扱わない。
+
+固定adapterのnamespace API未定義Red→G2専用CredentialVaultを追加し、G2保存/削除/dispatchとtoken gatewayのBearer transportをその型に結合した。既存Alpha入口は既存adapterの固定namespaceを維持し、G2はGeneration2およびDebug worktree/build別の固定namespaceだけを参照する。共通の検証/OS store実装を使うが、利用者向けのnamespace選択・旧キーへのfallback・コピー/移行はなく、旧adapterはC3b切替後のC4撤去対象である。
+
+namespace1/資格情報14件成功（OS dummy1件はignoredのまま）、Native全targets Clippy・境界/資料/空白が成功。固定定数は実際のread/set/deleteが使うadapter内の値を検証し、旧入口とG2の一致を拒否する。実OS/実キーの追加試験は行っていない。最新headで全52を先頭から再実行する。

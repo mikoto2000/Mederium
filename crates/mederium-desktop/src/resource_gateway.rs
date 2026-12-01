@@ -221,8 +221,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let approval = draft.revalidate_route(self.store, &fresh).await?;
         let facts = draft.identity().facts();
         let result = if let Some(credential_revision) = facts.credential_revision {
-            PinnedTransport::authenticated_at_endpoint(
-                self.store.native_catalog(),
+            PinnedTransport::authenticated_generation2_at_endpoint(
+                self.store,
                 &approval,
                 &fresh,
                 &DispatchCredentialRef {

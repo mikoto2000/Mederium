@@ -296,6 +296,27 @@ impl PinnedTransport {
         );
         Ok(transport)
     }
+    pub(crate) async fn authenticated_generation2_at_endpoint(
+        store: &crate::generation2::Generation2Store,
+        approval: &RouteApproval,
+        route: &RouteSnapshot,
+        reference: &DispatchCredentialRef,
+        limits: TransportLimits,
+        endpoint: ModelEndpoint,
+    ) -> Result<Self, TransportFailure> {
+        approval
+            .revalidate(route, AuthMode::Bearer, reference.consent_revision)
+            .map_err(|_| TransportFailure::GateClosed)?;
+        let mut transport =
+            Self::build_at_endpoint(route, reference.consent_revision, limits, endpoint)?;
+        transport.credential = Some(
+            store
+                .dispatch_credential(reference, route)
+                .await
+                .map_err(|_| TransportFailure::CredentialUnavailable)?,
+        );
+        Ok(transport)
+    }
     #[cfg(test)]
     fn build(
         route: &RouteSnapshot,

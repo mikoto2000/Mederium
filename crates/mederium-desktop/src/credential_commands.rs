@@ -1,6 +1,8 @@
 //! Credential operation metadata only. Secrets never enter a durable command.
 use crate::{
-    credential_lease::CredentialLease, credentials::CredentialVault, route_policy::RouteSnapshot,
+    credential_lease::CredentialLease,
+    credentials::{CredentialVault, Generation2CredentialVault},
+    route_policy::RouteSnapshot,
     storage::SqliteStore,
 };
 use mederium_domain::{configuration::ConnectionId, Error};
@@ -62,6 +64,17 @@ impl CredentialBackend for CredentialVault {
     }
     fn delete(&self, connection: &str, generation: i64) -> Result<(), Error> {
         CredentialVault::delete(self, connection, generation)
+    }
+}
+impl CredentialBackend for Generation2CredentialVault {
+    fn read(&self, connection: &str, generation: i64) -> Result<Zeroizing<String>, Error> {
+        self.read_for_dispatch(connection, generation)
+    }
+    fn store(&self, connection: &str, generation: i64, secret: &str) -> Result<(), Error> {
+        self.set(connection, generation, Zeroizing::new(secret.into()))
+    }
+    fn delete(&self, connection: &str, generation: i64) -> Result<(), Error> {
+        Generation2CredentialVault::delete(self, connection, generation)
     }
 }
 impl SqliteStore {
@@ -355,19 +368,29 @@ impl SqliteStore {
 }
 
 impl crate::generation2::Generation2Store {
+    pub(crate) async fn dispatch_credential(
+        &self,
+        reference: &DispatchCredentialRef,
+        route: &RouteSnapshot,
+    ) -> Result<CredentialLease, Error> {
+        self.native_catalog()
+            .lease_with(reference, route, &Generation2CredentialVault)
+            .await
+    }
+
     pub async fn store_credential(
         &self,
         command: &CredentialMutation,
         secret: Zeroizing<String>,
     ) -> Result<CredentialReceipt, Error> {
-        self.mutate_credential_with(command, Some(secret.as_str()), &CredentialVault)
+        self.mutate_credential_with(command, Some(secret.as_str()), &Generation2CredentialVault)
             .await
     }
     pub async fn remove_credential(
         &self,
         command: &CredentialMutation,
     ) -> Result<CredentialReceipt, Error> {
-        self.mutate_credential_with(command, None, &CredentialVault)
+        self.mutate_credential_with(command, None, &Generation2CredentialVault)
             .await
     }
     pub async fn credential_state(&self, connection: &str) -> Result<CredentialState, Error> {
