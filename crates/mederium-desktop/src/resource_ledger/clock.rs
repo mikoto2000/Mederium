@@ -210,6 +210,16 @@ impl ResourceLedger {
                 }
             }
         }
+        // An unchanged sticky review has no new clock fact. Keep its epoch
+        // stable while a human reviews a finite approval; trusted observations
+        // still advance the epoch to protect the actor's monotonic anchor.
+        if matches!(next.status(), ClockStatus::Review(_))
+            && next.status() == session.clock.status()
+            && next.high_water_utc_ms() == session.clock.high_water_utc_ms()
+        {
+            tx.commit().await.map_err(storage)?;
+            return Ok(next.status());
+        }
         for plan in plans {
             advance_in(&mut tx, plan).await?;
         }
@@ -220,5 +230,142 @@ impl ResourceLedger {
         session.clock = next;
         session.revision = next_revision;
         Ok(session.clock.status())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeriodRenewalReceipt {
+    pub world_id: String,
+    pub configuration_revision: i64,
+    pub previous_period_id: String,
+    pub period_id: String,
+}
+impl ResourceLedger {
+    pub async fn renew_manual(
+        &self,
+        command: &str,
+        world: &str,
+        expected_revision: i64,
+        session: &mut ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<PeriodRenewalReceipt, Error> {
+        uuid(command)?;
+        WorldId::parse(world)?;
+        if expected_revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        let request = serde_json::to_string(
+            &serde_json::json!({"world":world,"expectedRevision":expected_revision}),
+        )
+        .map_err(|_| Error::Storage)?;
+        let replay: Option<(String, String, String)> =
+            sqlx::query_as("SELECT operation,request,receipt FROM resource_commands WHERE id=?")
+                .bind(command)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(storage)?;
+        if let Some((operation, previous, receipt)) = replay {
+            if operation != "ManualRenew" || previous != request {
+                return Err(Error::Conflict);
+            }
+            return serde_json::from_str(&receipt).map_err(|_| Error::Storage);
+        }
+        // Recording a clock observation is independent of approving a refill.
+        // A detected anomaly remains durable even when renewal is denied.
+        if self.observe_clock(session, reading).await? != ClockStatus::Trusted {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let replay: Option<(String, String, String)> =
+            sqlx::query_as("SELECT operation,request,receipt FROM resource_commands WHERE id=?")
+                .bind(command)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if let Some((operation, previous, receipt)) = replay {
+            if operation != "ManualRenew" || previous != request {
+                return Err(Error::Conflict);
+            }
+            return serde_json::from_str(&receipt).map_err(|_| Error::Storage);
+        }
+        let (review, clock_revision): (Option<String>, i64) =
+            sqlx::query_as("SELECT review,revision FROM resource_clock WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if review.is_some() {
+            return Err(Error::GateClosed);
+        }
+        if clock_revision != session.revision {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let revision: i64 =
+            sqlx::query_scalar("SELECT revision FROM world_token_settings WHERE world_id=?")
+                .bind(world)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?
+                .ok_or(Error::InvalidInput)?;
+        if revision != expected_revision {
+            return Err(Error::Conflict);
+        }
+        let current = periods_in(&mut tx)
+            .await?
+            .into_iter()
+            .find(|p| p.world == world)
+            .ok_or(Error::Storage)?;
+        if current.cycle != Cycle::Manual || reading.utc_ms <= current.starts {
+            return Err(Error::InvalidInput);
+        }
+        let ends = match current.next_cycle {
+            Cycle::Manual => None,
+            cycle => Some(
+                crate::budget_calendar::calendar_window(
+                    if cycle == Cycle::Daily {
+                        RefillKind::Daily
+                    } else {
+                        RefillKind::Monthly
+                    },
+                    &current.next_timezone,
+                    reading.utc_ms,
+                )?
+                .end_ms(),
+            ),
+        };
+        sqlx::query("INSERT INTO resource_period_closures(period_id,world_id,closed_ms,command_id) VALUES(?,?,?,?)").bind(&current.id).bind(world).bind(reading.utc_ms).bind(command).execute(&mut *tx).await.map_err(storage)?;
+        let previous_period_id = current.id.clone();
+        advance_in(
+            &mut tx,
+            PeriodPlan {
+                current: current.id,
+                world: world.into(),
+                starts: reading.utc_ms,
+                ends,
+                cycle: current.next_cycle,
+                timezone: current.next_timezone,
+                capacity: current.next_capacity,
+            },
+        )
+        .await?;
+        let period_id: String =
+            sqlx::query_scalar("SELECT current_period FROM world_token_settings WHERE world_id=?")
+                .bind(world)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let receipt = PeriodRenewalReceipt {
+            world_id: world.into(),
+            configuration_revision: revision,
+            previous_period_id,
+            period_id,
+        };
+        sqlx::query("INSERT INTO resource_commands(id,operation,request,receipt) VALUES(?,'ManualRenew',?,?)").bind(command).bind(request).bind(serde_json::to_string(&receipt).map_err(|_|Error::Storage)?).execute(&mut *tx).await.map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
     }
 }
