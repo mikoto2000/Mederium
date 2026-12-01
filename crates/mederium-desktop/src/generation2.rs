@@ -136,7 +136,127 @@ impl Generation2Store {
             .map_err(storage)?;
         tx.commit().await.map_err(storage)
     }
+    /// Native actor-only snapshot of the owner's normal Memory sources. This
+    /// prepares finite work; it reserves nothing and never performs HTTP.
+    pub async fn begin_resource_memory_job(
+        &self,
+        id: &str,
+        agent: &str,
+        token_pressure: bool,
+    ) -> Result<Option<crate::memory::MemoryJob>, Error> {
+        let mut tx = self.resources.pool.begin().await.map_err(storage)?;
+        let profile: String = sqlx::query_scalar(
+            "SELECT model_profile_id FROM agents WHERE id=? AND model_profile_id IS NOT NULL",
+        )
+        .bind(agent)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?
+        .ok_or(Error::ModelContractMissing)?;
+        let model = crate::resource_model::load_in(&mut tx, &profile).await?;
+        let options = crate::memory::MemoryJobOptions {
+            token_pressure,
+            mode: "Native".into(),
+            context_limit: model.profile().context_limit,
+            target_tokens: model.profile().max_output.min(512),
+            output_limit: model.profile().max_output,
+            measurement_method: "OpenAIExactInputTokens".into(),
+            max_depth: 16,
+            max_steps: 128,
+        };
+        tx.commit().await.map_err(storage)?;
+        self.catalog
+            .begin_resource_memory_job(id, agent, &options)
+            .await
+    }
     pub async fn close(self) {
         self.resources.close().await;
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    #[tokio::test]
+    async fn resource_memory_snapshot_uses_the_current_token_contract_and_preserves_private_coverage(
+    ) {
+        let (store, _signal, _clock) = crate::resource_binding::tests::assessed_fixture().await;
+        let mut catalog = store.catalog().await.unwrap();
+        let agent = catalog.agents.remove(0);
+        let mut world = catalog.world.unwrap();
+        world.memory_turns = 1;
+        world.compression_percent = 100;
+        store.save_world(world).await.unwrap();
+        for (number, suffix) in [(1, "1"), (2, "2")] {
+            let turn = format!("44444444-4444-4444-8444-44444444444{suffix}");
+            sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES(?,?,'{}','[]','silent')").bind(&turn).bind(number).execute(&store.resources().pool).await.unwrap();
+            sqlx::query("INSERT INTO experienced_turns VALUES(?,?)")
+                .bind(&agent.id)
+                .bind(&turn)
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,?,?,'Self','SpeakingIntentDeclared',?)").bind(format!("event-{suffix}")).bind(&turn).bind(&agent.id).bind(serde_json::json!({"reason":format!("本人の経験{suffix}"),"wantsToSpeak":false}).to_string()).execute(&store.resources().pool).await.unwrap();
+            sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+                .bind(&agent.id)
+                .bind(format!("event-{suffix}"))
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+        }
+        let job = store
+            .begin_resource_memory_job("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf", &agent.id, false)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(job.source_turn_count, 2);
+        assert_eq!(job.sources.len(), 2);
+        assert!(job.sources[0].text.contains("本人の経験1"));
+        assert!(job.sources.iter().all(|s| !s.text.contains("100000")));
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&agent.id)
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+        assert!(store
+            .native_catalog()
+            .memory_frontier(&job.id)
+            .await
+            .is_ok());
+        // A prepared memory job cannot silently adopt a changed model contract.
+        let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+        profile.max_output = 256;
+        store.save_profile(profile).await.unwrap();
+        let frontier = store
+            .native_catalog()
+            .memory_frontier(&job.id)
+            .await
+            .unwrap();
+        assert!(store
+            .native_catalog()
+            .plan_frontier_step(
+                "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbf",
+                &job.id,
+                job.generation,
+                frontier.revision,
+                0,
+                frontier.nodes.len(),
+                256
+            )
+            .await
+            .is_err());
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&agent.id)
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+        store.close().await;
     }
 }

@@ -588,9 +588,12 @@ pub(crate) mod tests {
         assert!(before_edit.validate_source(&store).await.is_err());
         store.close().await;
     }
-    #[tokio::test]
-    async fn decision_drafts_require_a_native_preparation_and_formal_whole_turn_link() {
-        use crate::{catalog::PlaceDto, resource_binding::NativeResourceDraft, resource_ledger::*};
+    pub(crate) async fn assessed_fixture() -> (
+        Generation2Store,
+        Arc<PermitSignal>,
+        crate::resource_ledger::ResourceClockSession,
+    ) {
+        use crate::{catalog::PlaceDto, resource_ledger::*};
         use mederium_domain::{
             budget::ClockReading,
             resources::{
@@ -728,6 +731,15 @@ pub(crate) mod tests {
             .settle_world(stamina.generation_id())
             .await
             .unwrap();
+        (store, signal, clock)
+    }
+    #[tokio::test]
+    async fn decision_drafts_require_a_native_preparation_and_formal_whole_turn_link() {
+        use crate::{resource_binding::NativeResourceDraft, resource_ledger::*};
+        use mederium_domain::resources::usage::{
+            BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound,
+        };
+        let (store, signal, clock) = assessed_fixture().await;
         let turn = "44444444-4444-4444-8444-444444444444";
         let prep = store.prepare_turn(turn).await.unwrap();
         assert!(store

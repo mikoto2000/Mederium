@@ -104,3 +104,8 @@ Native transport失敗port未定義Red→通信のNotDispatched証拠と、送�
 発話factory未定義Red→全判断の有効結果/既知usage/最新精算後に、本人の判断後行動・定性的疲労と他者の確定公開情報だけを使う。抽選前の候補計数は生成許可にならず、選ばれた一人だけの正式予約/linkを要求する。Native発話予約でも有効な計数receiptを必須とした。
 
 固定localhost TLS2件が成功。持続力の既知/Unknown/上限超過3断面に加え、評価→判断→発話→正常確定（世界120token、元気99920、REST本人回復なし）と、不正判断→全体Failed（世界80token・元気99960を保持、正常経験/行動/回復なし）を実wireで確認した。合計16 HTTPすべて固定ローカルfixture、外部API・実キー・OS信頼変更なし。G2ターン7/Native source2・境界/資料/空白も成功。製品Driver/Memory waveの切替は未完了。新依存なし。
+
+
+G2記憶snapshot API未定義Red→既存の本人経験/要約source・有限DAG/coverage・head CASを再利用する準備を追加した。旧金額・回数guardではなく世界token guardと現在token契約を検査し、新しいMemory処理のprotocol revisionを固定する。未評価住人は整理対象にしない。実行途中のprofile/token契約変更は旧jobへ黙って反映せず拒否する。旧DB形式への変換や旧DB読み取りは追加していない。
+
+G2記憶snapshot1件・Native source2件・Native全targets Clippy・境界/資料/空白が成功。本人経験2turnのsource保持とhead未更新、モデル変更後の計画拒否を確認。これはwave予約・要約HTTP・製品Driverの完成ではない。新依存・実APIなし。

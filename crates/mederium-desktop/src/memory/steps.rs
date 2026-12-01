@@ -12,7 +12,10 @@ pub(super) async fn context_current(
     if row.0 != job.context.agent_revision
         || row.1 != job.context.world_revision
         || row.3 != job.context.options.mode
-        || job.context.prompt_revision != SUMMARY_REVISION
+        || !matches!(
+            job.context.prompt_revision.as_str(),
+            SUMMARY_REVISION | RESOURCE_SUMMARY_REVISION
+        )
     {
         return Err(Error::Conflict);
     }
@@ -24,6 +27,20 @@ pub(super) async fn context_current(
     if job.context.options.mode == "Native" {
         if row.2 != job.context.profile_id {
             return Err(Error::Conflict);
+        }
+        if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
+            let profile = job
+                .context
+                .profile_id
+                .as_deref()
+                .ok_or(Error::ModelContractMissing)?;
+            let model = crate::resource_model::load_in(tx, profile).await?;
+            if Some(model.profile().revision) != job.context.profile_revision
+                || Some(model.contract().revision()) != job.context.contract_revision
+            {
+                return Err(Error::Conflict);
+            }
+            return Ok(());
         }
         let current: (i64,Option<i64>)=sqlx::query_as("SELECT p.revision,(SELECT max(revision) FROM model_contract_versions v WHERE v.profile_id=p.id) FROM model_profiles p WHERE p.id=?")
             .bind(&job.context.profile_id).fetch_one(&mut **tx).await.map_err(storage)?;
