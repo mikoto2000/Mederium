@@ -55,6 +55,7 @@ pub mod profile;
 mod profile_environment;
 mod purpose_contract;
 pub mod reconciliation;
+pub mod resource_ledger;
 pub mod response_contract;
 pub mod responses_payload;
 pub mod route_consents;

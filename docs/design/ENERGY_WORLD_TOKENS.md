@@ -38,7 +38,7 @@ request本体/設定snapshotは不変。usageの推定・報告・手動確認�
 
 ## 5. 世界予算・期間・時計・休眠
 
-設定はConfirmed(Uncapped | Capped(capacity, Daily/Monthly/Manual))と未確定を区別する。自由=Manualは有限上限であり、Uncappedとは別。初期画面は日次を選択候補、容量は自動承認しない。アラートは初期ON/残量20%を今回の最小初期値とする。上限なしでも全usageを記録し、上界/Unknown/安全guardを維持する。
+設定はConfirmed(Uncapped | Capped(capacity, Daily/Monthly/Manual))と未確定を区別する。自由=Manualは有限上限であり、Uncappedとは別。初期画面は日次を選択候補、容量は自動承認しない。アラートは初期ON/残量20%を今回の最小初期値とする。上限なしでも全usageを記録し、上界/Unknown/安全guardを維持する。Uncappedにも選択済みcycle（初期候補Daily）を会計期間として保持し、同期間で有限へ変更した際の利用を捨てない。cycle変更は現在期間をresetせず次期間から、Manualからの変更は明示の期間更新から適用する。
 
 期間は開始含む/終了含まない。日次/月次は世界の確認済みIANA timezoneで暦計算し、DSTを24h固定で扱わない。新世界の候補timezoneはOSの解決可能なIANA名、取得不能ならUTCを表示して確認。timezoneは高度設定。途中変更は停止境界・次の重複しない期間から適用し、過去実績を別期間へ付け替えない。Manual更新は新period ID、command IDで一回だけ。未消費量を繰り越さず、欠落した過去期間をまとめて付与しない。
 
@@ -98,7 +98,7 @@ G2は新schema世代2・初版logical version1とschema正本照合を持つ。�
 
 alertはアプリ内通知のみ。有限cap、enabled、残量比<=閾値で一度、通知で停止しない。key=(world,period,alertRevision)、receiptを永続化してrestart/同snapshotで重複しない。cap/閾値/enabledの実際の明示変更でrevisionを一度進め再arm、同じ値の再保存は再armしない。Uncappedは発火なし。新periodは新key、過去通知を削除しない。
 
-利用量は既存管理導線の一画面で世界・半開期間・接続/モデル別のinput/output/生成request数とReported/推定/Unknown件数。接続確認は別scopeとして見分ける。要求時の接続/モデルID・表示名snapshotを使い、後の名称変更で履歴を再ラベルしない。生成request数はdispatch claim済みかつ未送信証明のない要求を一度数え、送信可能性Unknownの件数を別記する。予約だけ/未送信証明ありは生成回数0、計数metadata HTTPは別種とする。現在予算periodのcap/残量/率は別枠、任意検索期間へcapを按分しない。住人別/用途別集計・金額・グラフ・新分析dashboardなし。
+nativeとUIのtoken容量・利用量の受渡しは検証済み十進文字列を用い、JavaScript Numberで大整数を丸めない。利用量は既存管理導線の一画面で世界・半開期間・接続/モデル別のinput/output/生成request数とReported/推定/Unknown件数。接続確認は別scopeとして見分ける。要求時の接続/モデルID・表示名snapshotを使い、後の名称変更で履歴を再ラベルしない。生成request数はdispatch claim済みかつ未送信証明のない要求を一度数え、送信可能性Unknownの件数を別記する。予約だけ/未送信証明ありは生成回数0、計数metadata HTTPは別種とする。現在予算periodのcap/残量/率は別枠、任意検索期間へcapを按分しない。住人別/用途別集計・金額・グラフ・新分析dashboardなし。
 
 CSVはnativeで同じ通常allowlistから生成し、UTF-8 BOM/CRLF/全field引用・二重引用符escape。外部由来textの先頭空白/制御文字を考慮し、=,+,-,@始まり等のformula候補へapostropheを付ける。整数counterは検証済み非負十進数、Unknownは空値+明示statusであり0にしない。秘密/URL認証/個別MEMORY/prompt/reason/kind/agent別用途別内訳を含めない。任意pathをIPCで受けず、ユーザーの保存操作/既存platform adapterへ集約する。
 

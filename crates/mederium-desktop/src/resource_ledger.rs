@@ -1,0 +1,334 @@
+//! Isolated generation-2 resource persistence. Not selected by the application
+//! until the C3 cutover. No legacy schema, credentials, HTTP or runtime fallback.
+use mederium_domain::{
+    budget::RefillKind,
+    configuration::WorldId,
+    resources::world::{Cycle, Policy},
+    Error,
+};
+use serde::{Deserialize, Serialize};
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous},
+    Row, SqlitePool,
+};
+use std::{path::Path, time::Duration};
+
+const SCHEMAS: [&str; 1] = [include_str!("../schema/resources_0001.sql")];
+fn storage(error: sqlx::Error) -> Error {
+    if error
+        .as_database_error()
+        .is_some_and(|e| e.is_unique_violation() || e.is_foreign_key_violation())
+    {
+        Error::Conflict
+    } else {
+        Error::Storage
+    }
+}
+fn cycle_name(cycle: Cycle) -> &'static str {
+    match cycle {
+        Cycle::Daily => "Daily",
+        Cycle::Monthly => "Monthly",
+        Cycle::Manual => "Manual",
+    }
+}
+fn cycle_value(value: &str) -> Result<Cycle, Error> {
+    match value {
+        "Daily" => Ok(Cycle::Daily),
+        "Monthly" => Ok(Cycle::Monthly),
+        "Manual" => Ok(Cycle::Manual),
+        _ => Err(Error::Storage),
+    }
+}
+fn uuid(value: &str) -> Result<(), Error> {
+    if uuid::Uuid::parse_str(value).is_ok_and(|id| id.to_string() == value) {
+        Ok(())
+    } else {
+        Err(Error::InvalidInput)
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorldConfiguration {
+    pub policy: Policy,
+    /// Also retained for uncapped accounting, so switching to a finite cap
+    /// cannot discard usage accumulated in the same active period.
+    pub cycle: Cycle,
+    pub timezone: String,
+    pub alert_enabled: bool,
+    pub alert_threshold: u8,
+}
+impl WorldConfiguration {
+    fn validate(&self) -> Result<(), Error> {
+        match self.policy {
+            Policy::Unconfirmed => return Err(Error::InvalidInput),
+            Policy::Capped { capacity, cycle } if capacity <= 0 || cycle != self.cycle => {
+                return Err(Error::InvalidInput)
+            }
+            _ => {}
+        }
+        if self.alert_threshold > 100 || self.timezone.len() > 100 {
+            return Err(Error::InvalidInput);
+        }
+        jiff::tz::TimeZone::get(&self.timezone).map_err(|_| Error::InvalidInput)?;
+        Ok(())
+    }
+    fn mode_capacity(&self) -> (&'static str, Option<i64>) {
+        match self.policy {
+            Policy::Capped { capacity, .. } => ("Capped", Some(capacity)),
+            _ => ("Uncapped", None),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConfigurationReceipt {
+    pub world_id: String,
+    pub revision: i64,
+    pub period_id: String,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorldTokenView {
+    pub configuration: WorldConfiguration,
+    pub revision: i64,
+    pub period_id: String,
+    pub starts_ms: i64,
+    pub ends_ms: Option<i64>,
+    pub effective_cycle: Cycle,
+    pub effective_timezone: String,
+    pub consumed: i64,
+    pub held: i64,
+}
+pub struct ResourceLedger {
+    pub(crate) pool: SqlitePool,
+}
+impl ResourceLedger {
+    pub async fn memory() -> Result<Self, Error> {
+        Self::connect(SqliteConnectOptions::new().in_memory(true)).await
+    }
+    pub async fn open(path: &Path) -> Result<Self, Error> {
+        Self::connect(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true),
+        )
+        .await
+    }
+    async fn connect(options: SqliteConnectOptions) -> Result<Self, Error> {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                options
+                    .foreign_keys(true)
+                    .synchronous(SqliteSynchronous::Full)
+                    .busy_timeout(Duration::from_secs(5)),
+            )
+            .await
+            .map_err(storage)?;
+        let ledger = Self { pool };
+        if let Err(error) = ledger.initialize().await {
+            ledger.pool.close().await;
+            return Err(error);
+        }
+        Ok(ledger)
+    }
+    async fn initialize(&self) -> Result<(), Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='resource_schema')").fetch_one(&mut *tx).await.map_err(storage)?;
+        let tables: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if !exists && tables != 0 {
+            return Err(Error::Conflict);
+        }
+        sqlx::query("CREATE TABLE IF NOT EXISTS resource_schema(generation INTEGER NOT NULL CHECK(generation=2),version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT").execute(&mut *tx).await.map_err(storage)?;
+        let installed: Vec<(i64, i64, String)> = sqlx::query_as(
+            "SELECT generation,version,source FROM resource_schema ORDER BY version",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if installed.len() > SCHEMAS.len() {
+            return Err(Error::Conflict);
+        }
+        for (index, source) in SCHEMAS.into_iter().enumerate() {
+            let version = (index + 1) as i64;
+            if let Some(record) = installed.get(index) {
+                if record != &(2, version, source.to_owned()) {
+                    return Err(Error::Conflict);
+                }
+            } else {
+                sqlx::raw_sql(source)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+                sqlx::query("INSERT INTO resource_schema VALUES(2,?,?)")
+                    .bind(version)
+                    .bind(source)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            }
+        }
+        tx.commit().await.map_err(storage)
+    }
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+    pub async fn configure(
+        &self,
+        command: &str,
+        world: &str,
+        expected_revision: i64,
+        configuration: WorldConfiguration,
+        utc_ms: i64,
+    ) -> Result<ConfigurationReceipt, Error> {
+        uuid(command)?;
+        WorldId::parse(world)?;
+        configuration.validate()?;
+        if expected_revision < 0 || utc_ms < 0 {
+            return Err(Error::InvalidInput);
+        }
+        let (mode, capacity) = configuration.mode_capacity();
+        let request=serde_json::to_string(&serde_json::json!({"world":world,"expectedRevision":expected_revision,"mode":mode,"capacity":capacity,"cycle":cycle_name(configuration.cycle),"timezone":configuration.timezone,"alertEnabled":configuration.alert_enabled,"alertThreshold":configuration.alert_threshold})).map_err(|_|Error::InvalidInput)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let previous: Option<(String, String, String)> =
+            sqlx::query_as("SELECT operation,request,receipt FROM resource_commands WHERE id=?")
+                .bind(command)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if let Some((operation, previous, receipt)) = previous {
+            if operation != "Configure" || previous != request {
+                return Err(Error::Conflict);
+            }
+            return serde_json::from_str(&receipt).map_err(|_| Error::Storage);
+        }
+        let current: Option<(i64, String)> = sqlx::query_as(
+            "SELECT revision,current_period FROM world_token_settings WHERE world_id=?",
+        )
+        .bind(world)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let (revision, period_id) = if let Some((revision, period_id)) = current {
+            if revision != expected_revision {
+                return Err(Error::Conflict);
+            }
+            let next = revision.checked_add(1).ok_or(Error::Overflow)?;
+            sqlx::query("UPDATE world_token_settings SET revision=?,mode=?,capacity=?,cycle=?,timezone=?,alert_enabled=?,alert_threshold=? WHERE world_id=? AND revision=?")
+                .bind(next).bind(mode).bind(capacity).bind(cycle_name(configuration.cycle)).bind(&configuration.timezone).bind(configuration.alert_enabled).bind(configuration.alert_threshold as i64).bind(world).bind(revision).execute(&mut *tx).await.map_err(storage)?;
+            sqlx::query("UPDATE world_token_periods SET capacity=?,revision=revision+1 WHERE id=?")
+                .bind(capacity)
+                .bind(&period_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+            (next, period_id)
+        } else {
+            if expected_revision != 0 {
+                return Err(Error::Conflict);
+            }
+            let period_id = uuid::Uuid::new_v4().to_string();
+            let (starts, ends) = match configuration.cycle {
+                Cycle::Manual => (utc_ms, None),
+                cycle => {
+                    let kind = if cycle == Cycle::Daily {
+                        RefillKind::Daily
+                    } else {
+                        RefillKind::Monthly
+                    };
+                    let window = crate::budget_calendar::calendar_window(
+                        kind,
+                        &configuration.timezone,
+                        utc_ms,
+                    )?;
+                    (window.start_ms(), Some(window.end_ms()))
+                }
+            };
+            sqlx::query("INSERT INTO world_token_settings VALUES(?,1,?,?,?,?,?,?,?)")
+                .bind(world)
+                .bind(mode)
+                .bind(capacity)
+                .bind(cycle_name(configuration.cycle))
+                .bind(&configuration.timezone)
+                .bind(configuration.alert_enabled)
+                .bind(configuration.alert_threshold as i64)
+                .bind(&period_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+            sqlx::query("INSERT INTO world_token_periods VALUES(?,?,?,?,?,?,?,0,0,1)")
+                .bind(&period_id)
+                .bind(world)
+                .bind(starts)
+                .bind(ends)
+                .bind(cycle_name(configuration.cycle))
+                .bind(&configuration.timezone)
+                .bind(capacity)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+            (1, period_id)
+        };
+        let receipt = ConfigurationReceipt {
+            world_id: world.into(),
+            revision,
+            period_id,
+        };
+        let encoded = serde_json::to_string(&receipt).map_err(|_| Error::Storage)?;
+        sqlx::query("INSERT INTO resource_commands VALUES(?,'Configure',?,?)")
+            .bind(command)
+            .bind(request)
+            .bind(encoded)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
+    }
+    pub async fn world(&self, world: &str) -> Result<Option<WorldTokenView>, Error> {
+        WorldId::parse(world)?;
+        let row=sqlx::query("SELECT s.revision,s.mode,s.capacity,s.cycle,s.timezone,s.alert_enabled,s.alert_threshold,s.current_period,p.starts_ms,p.ends_ms,p.cycle AS effective_cycle,p.timezone AS effective_timezone,p.consumed,p.held FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?")
+            .bind(world).fetch_optional(&self.pool).await.map_err(storage)?;
+        row.map(|r| {
+            let cycle = cycle_value(&r.get::<String, _>("cycle"))?;
+            let policy = match r.get::<String, _>("mode").as_str() {
+                "Capped" => Policy::capped(
+                    r.get::<Option<i64>, _>("capacity").ok_or(Error::Storage)?,
+                    cycle,
+                )?,
+                "Uncapped" => Policy::Uncapped,
+                _ => return Err(Error::Storage),
+            };
+            Ok(WorldTokenView {
+                configuration: WorldConfiguration {
+                    policy,
+                    cycle,
+                    timezone: r.get("timezone"),
+                    alert_enabled: r.get("alert_enabled"),
+                    alert_threshold: u8::try_from(r.get::<i64, _>("alert_threshold"))
+                        .map_err(|_| Error::Storage)?,
+                },
+                revision: r.get("revision"),
+                period_id: r.get("current_period"),
+                starts_ms: r.get("starts_ms"),
+                ends_ms: r.get("ends_ms"),
+                effective_cycle: cycle_value(&r.get::<String, _>("effective_cycle"))?,
+                effective_timezone: r.get("effective_timezone"),
+                consumed: r.get("consumed"),
+                held: r.get("held"),
+            })
+        })
+        .transpose()
+    }
+}

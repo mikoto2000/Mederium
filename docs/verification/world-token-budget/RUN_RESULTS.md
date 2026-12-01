@@ -8,6 +8,9 @@ base main76c0344、専用codex/world-token-budget。A/B/C0は通常merge/main回
 - resources::world未定義Red→7件Green。明示policy/ManualとUncapped、一括cohort/負残量/途中cap変更、Unknown hold保持/超過全量/冪等target、全低元気witness、Dormantと明示intent/guardを検証。
 - domain all-targets Clippy成功、新依存なし。既存の料金/旧予算型は中間実装の間だけ残し、追加完成/恒久互換層は作らない。
 
+- ResourceLedgerの未定義Red→初期設定/冪等command/再open/外国DB拒否の4件Green。worldとperiodの所有者FK不足を追加Red→複合FK/照会owner条件で5件Green。新世代の初期schemaを別moduleで保持し、旧Storeへのmigrationやruntime選択は変更しない。
+- native対象Clippy、製品境界検査、差分空白検査に成功。上限なしにもcycleを保持し、cap/cycle/timezone変更で現在period/消費/holdをresetしない（新cycle適用は次period、手動は明示更新）。native/UI数量は十進文字列で受渡す契約を補足。
+
 ## 現在位置
 
-SQLiteの原子予約・execution/usage facts/口座別精算、period/時計、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと実品質を区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
+SQLite初期設定/期間保持5件は実装済み。原子予約・execution/usage facts/口座別精算、period更新/時計、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと実品質を区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
