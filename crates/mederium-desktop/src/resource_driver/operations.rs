@@ -16,6 +16,28 @@ fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     }
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub async fn accept_change(
+        &self,
+        command: &str,
+        change: crate::resource_management::ResourceChange,
+        accepted: i64,
+        applied: i64,
+    ) -> Result<(), Error> {
+        self.store
+            .accept_resource_change(command, change, accepted, applied)
+            .await?;
+        if let Ok(_lease) = self.lease() {
+            self.care_boundary().await?;
+        }
+        Ok(())
+    }
+    pub async fn register_samples(&self, draft: crate::catalog::SampleDraft) -> Result<(), Error> {
+        let _lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.store.register_samples(draft).await
+    }
     pub async fn store_credential(
         &self,
         command: &crate::credential_commands::CredentialMutation,

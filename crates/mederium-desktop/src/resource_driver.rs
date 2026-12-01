@@ -357,6 +357,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.persist(&state).await
     }
     async fn care_boundary(&self) -> Result<(), Error> {
+        self.store.apply_resource_management_boundary().await?;
         if let Some(world) = self.store.catalog().await?.world {
             for command in self
                 .store
@@ -395,6 +396,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         backend: &B,
     ) -> Result<Option<ResourceTurnOutcome>, Error> {
         let _lease = self.lease()?;
+        self.care_boundary().await?;
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
         let now = self.reading()?;
@@ -405,6 +407,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             self.cancel();
             self.persist(&state).await?;
             return Ok(None);
+        }
+        if let Some(world) = self.store.catalog().await?.world {
+            state
+                .run
+                .set_interval(u64::from(world.interval_seconds) * 1000, now.monotonic_ms)?;
         }
         // Clock/period observation continues while waiting, without generation.
         if matches!(state.run.state(), RunState::Running | RunState::Dormant) {
@@ -429,8 +436,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
         if !state.run.begin(now.monotonic_ms)? {
             self.persist(&state).await?;
-            drop(state);
-            self.care_boundary().await?;
             return Ok(None);
         }
         let session = state.session.as_ref().ok_or(Error::GateClosed)?;
@@ -602,6 +607,33 @@ mod tests {
             };
             backend.entered.notified().await;
             driver
+                .accept_change(
+                    "queued-theme",
+                    crate::resource_management::ResourceChange::Theme {
+                        text: "休憩の手紙".into(),
+                    },
+                    0,
+                    0,
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                driver
+                    .store
+                    .native_catalog()
+                    .management_status("queued-theme")
+                    .await
+                    .unwrap(),
+                "Accepted"
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM publication_pending")
+                    .fetch_one(&driver.store.resources().pool)
+                    .await
+                    .unwrap(),
+                0
+            );
+            driver
                 .control(
                     if pause {
                         ResourceControl::Pause
@@ -621,6 +653,22 @@ mod tests {
             assert!(driver.status().await.busy);
             backend.release.notify_one();
             task.await.unwrap().unwrap();
+            assert_eq!(
+                driver
+                    .store
+                    .native_catalog()
+                    .management_status("queued-theme")
+                    .await
+                    .unwrap(),
+                "Applied"
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM publication_pending")
+                    .fetch_one(&driver.store.resources().pool)
+                    .await
+                    .unwrap(),
+                1
+            );
             let state = driver.status().await;
             assert!(!state.busy && !state.run_intent);
             assert_eq!(state.lifecycle, if pause { "Paused" } else { "Stopped" });

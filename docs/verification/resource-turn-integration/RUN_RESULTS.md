@@ -239,3 +239,8 @@ Driver全7件が成功。新規条件付きUnknown fixtureで、推論gateなし
 G2サンプル/management API未定義Red→新世代のサンプル5定義と3住人Pending/参加を一括登録した。無効な最後の人格で一部登録を残さず、既存WORLD/SOULの不変条件を維持する。新しい管理入力は定義/接続/モデル/参加/テーマだけに限定し、旧会計やmock補充を受け付けない。既存の受理revision/CAS queueを再利用し、適用はG2専用の固定adapterでPending同時登録・参加通知を処理する。DB検出/fallback/互換selectorは追加しない。
 
 G2管理2件が成功。全員Pending/元気未生成/生成実行0、旧executions/budget_accounts表0、サンプル再登録はConflict、確定WORLD本文変更と未適用人格のSOUL置換はDefinitionImmutableを確認。受理→境界適用の新規人格はPending、退出/再参加/テーマが旧予算表なしで適用される。まだDriverへのqueue適用と製品IPCは未接続。実API・実キー・新依存なし。
+
+
+Driver管理API未定義Red→受理された定義/参加/テーマは同じ永続queueへ保存し、排他leaseを取得できる安全境界でG2専用adapterが適用する。通信中に設定を先行反映せず、正常/中断した処理がjoinした後に適用する。careの受理対象snapshotは先に固定され、新登録者を後から追加しない。無料管理は時計review/推論gateを必須にせず、間隔変更は次のscheduler判定で同じdomain set_intervalへ渡す。
+
+Driver7件が成功。pause/stopそれぞれのblocked Fake処理中にテーマがAcceptedのままpublication0、join後にApplied/publication1となり、開始を重複できないことを確認した。独立した新scheduler・通信中DB transaction/driver mutex・自動再送は追加していない。サンプル登録も同じleaseと停止状態に限定した。製品起動/IPC切替とMemory明示復旧は引き続き未完了。実API・実キー・新依存なし。
