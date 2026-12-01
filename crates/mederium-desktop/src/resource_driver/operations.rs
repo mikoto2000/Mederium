@@ -32,6 +32,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.store
             .accept_resource_change(command, change, accepted, applied)
             .await?;
+        self.wake.notify_one();
         if let Ok(_lease) = self.lease() {
             self.care_boundary().await?;
         }

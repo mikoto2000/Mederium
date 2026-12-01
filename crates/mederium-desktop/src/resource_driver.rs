@@ -19,9 +19,10 @@ use std::{
         Arc, Mutex as SyncMutex,
     },
 };
-use tokio::sync::{watch, Mutex};
+use tokio::sync::{watch, Mutex, Notify};
 mod native;
 mod operations;
+mod scheduler;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
 pub use operations::RegistrationReceipt;
@@ -147,6 +148,8 @@ pub struct ResourceDriver<C, D> {
     suspended: AtomicBool,
     closing: AtomicBool,
     cancellation: SyncMutex<Option<watch::Sender<bool>>>,
+    wake: Notify,
+    idle: Arc<Notify>,
 }
 /// A permission belongs to the operation's original lifecycle epoch. Closing
 /// then activating a signal cannot reauthorize a pre-suspend/pre-stop operation.
@@ -173,6 +176,7 @@ struct Lease<'a> {
     busy: &'a AtomicBool,
     epoch: Arc<AtomicU64>,
     issued: u64,
+    idle: Arc<Notify>,
 }
 impl Lease<'_> {
     fn is_current(&self) -> bool {
@@ -189,6 +193,7 @@ impl Lease<'_> {
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
         self.busy.store(false, Ordering::Release);
+        self.idle.notify_waiters();
     }
 }
 fn storage(_: sqlx::Error) -> Error {
@@ -232,6 +237,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             suspended: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             cancellation: SyncMutex::new(None),
+            wake: Notify::new(),
+            idle: Arc::new(Notify::new()),
         });
         let state = driver.state.lock().await;
         driver.persist(&state).await?;
@@ -258,12 +265,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let issued = self.epoch.load(Ordering::Acquire);
         if issued == u64::MAX {
             self.busy.store(false, Ordering::Release);
+            self.idle.notify_waiters();
             return Err(Error::GateClosed);
         }
         Ok(Lease {
             busy: &self.busy,
             epoch: self.epoch.clone(),
             issued,
+            idle: self.idle.clone(),
         })
     }
     fn cancel(&self) {
@@ -283,6 +292,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     pub fn notify_power(&self, suspended: bool) {
         self.suspended.store(suspended, Ordering::Release);
         self.invalidate_operation_epoch();
+        self.wake.notify_one();
     }
     fn invalidate_operation_epoch(&self) {
         let _ = self
@@ -389,7 +399,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 if !state.run.active() && !self.busy.load(Ordering::Acquire) {
                     state.session = None;
                 }
-                self.persist(&state).await
+                let result = self.persist(&state).await;
+                self.wake.notify_one();
+                result
             }
         }
     }
@@ -432,7 +444,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         state.session = Some(session);
         self.admission.activate();
         self.flight.activate();
-        self.persist(&state).await
+        let result = self.persist(&state).await;
+        self.wake.notify_one();
+        result
     }
     async fn care_boundary(&self) -> Result<(), Error> {
         self.store.apply_resource_management_boundary().await?;
@@ -457,6 +471,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         world: &str,
     ) -> Result<crate::resource_ledger::CareAcceptance, Error> {
         let accepted = self.store.resources().accept_care(command, world).await?;
+        self.wake.notify_one();
         if let Ok(_lease) = self.lease() {
             self.care_boundary().await?;
         }
@@ -618,6 +633,7 @@ mod tests {
     mod model_list_contracts;
     mod registration_contracts;
     mod route_contracts;
+    mod scheduler_contracts;
     struct Time(AtomicU64);
     impl mederium_engine::Clock for Time {
         fn monotonic_millis(&self) -> u64 {

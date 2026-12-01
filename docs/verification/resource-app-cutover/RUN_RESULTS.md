@@ -118,3 +118,11 @@ AC77/83/90/94の部分証拠。新しいserviceを使う管理画面を追加。
 module欠落のRedから、ローカル初期導線・描画時service呼出し0・移行操作無し、Native残量/準備待ち/明示招待/内部元気値無しを追加2件で確認。全UI90 passed/0 failed、Prettierと差分検査が成功。Native管理投影までの全Rust workspaceは711 passed/0 failed/26 ignored（81 suites、admin-workspace.log）。
 
 管理画面部品はまだ製品入口へ接続していない。接続・モデル準備/復旧の必要操作、Native registry/App/Power/Inspectorの原子的G2切替、実画面検証・全標準CIは未完了。新依存・実LLM/有料API/キー利用なし。
+
+## 断面14: 通知駆動のG2 background schedulerと終了待ち
+
+AC81/82/94の部分証拠。G2 DriverへNative backendを使うbackground入口を追加し、起動/管理変更/世界予算変更/お世話/電源の通知または15秒以内の時計heartbeatまで待機する構成にした。次の期限はドメインの既に観測した単調時計値から求め、待ち時間計算のために時計/抽選乱数を追加取得しない。owner gate喪失はintentを外し、復帰だけでは自動再開しない。新しいruntime mode selectorはない。
+
+終了要求は一度だけ受け付け、既存のoperation epoch/flightを無効化する。idle待ちは短周期pollではなく、lease解放の通知を登録してからbusyを確認し、通知の取りこぼしを避ける。元flightの終了前にidleを返さない。
+
+API欠落のRedから、3件でPaused起動時backend0、Startで即時起床、Dormantの同一入力でbackend1回のまま、管理変更で一回再評価、短い固定時計試験の高速idle loop抑止、owner gate喪失/復帰でbackend0・intent無し、shutdownの一回受付/元flight待ちを確認した。全Native targets Clippyが成功。この局所試験を長時間CPU測定や実OS電源通知の証拠に読み替えない。新依存・実LLM/有料API/OSキー利用なし。製品App/Power/Inspector/registryへの原子的接続、性能計測spanのG2実行経路への引継ぎ、実画面・最新全標準CIは後続。

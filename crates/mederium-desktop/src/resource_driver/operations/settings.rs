@@ -63,6 +63,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         if !state.run.run_intent() {
             self.admission.close();
         }
+        self.wake.notify_one();
         Ok(receipt)
     }
     /// Explicit manual renewal only. Old periods and all their Unknown holds
@@ -103,6 +104,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         if !state.run.run_intent() {
             self.admission.close();
         }
+        self.wake.notify_one();
         Ok(receipt)
     }
     pub async fn save_token_model(

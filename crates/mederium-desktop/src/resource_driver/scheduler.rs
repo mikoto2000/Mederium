@@ -1,0 +1,76 @@
+//! Wait on changes or the bounded clock heartbeat, never a fast idle DB poll.
+use super::*;
+use std::time::Duration;
+impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub fn request_shutdown(&self) -> bool {
+        if self.closing.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        self.notify_power(true);
+        true
+    }
+    pub async fn wait_idle(&self) {
+        loop {
+            let idle = self.idle.notified();
+            tokio::pin!(idle);
+            idle.as_mut().enable();
+            if !self.busy.load(Ordering::Acquire) {
+                return;
+            }
+            idle.await;
+        }
+    }
+    pub async fn run_background(self: Arc<Self>, enabled: impl Fn() -> bool + Send + Sync) {
+        self.run_background_using(
+            &native::NativeCycle {
+                store: &self.store,
+                time: &self.time,
+            },
+            enabled,
+        )
+        .await;
+    }
+    pub(super) async fn run_background_using<B: ResourceCycleBackend>(
+        &self,
+        backend: &B,
+        enabled: impl Fn() -> bool + Send + Sync,
+    ) {
+        while !self.closing.load(Ordering::Acquire) {
+            let wake = self.wake.notified();
+            tokio::pin!(wake);
+            wake.as_mut().enable();
+            if !enabled() && self.status().await.run_intent {
+                // Losing the native owner gate removes intent. Regaining it
+                // requires a new explicit Start, never an automatic resume.
+                let _ = self.control(ResourceControl::Pause, false).await;
+            }
+            if let Err(error) = self.tick(backend).await {
+                if error == Error::Conflict {
+                    self.wait_idle().await;
+                    continue;
+                }
+                let mut state = self.state.lock().await;
+                state.run.pause();
+                state.last_error = Some(error);
+                self.cancel();
+                let _ = self.persist(&state).await;
+            }
+            if self.closing.load(Ordering::Acquire) {
+                break;
+            }
+            let delay = {
+                let state = self.state.lock().await;
+                if state.run.may_dispatch() && !state.run.active() {
+                    state
+                        .run
+                        .next_due()
+                        .saturating_sub(state.run.last_observed_millis())
+                        .min(15_000)
+                } else {
+                    15_000
+                }
+            };
+            tokio::select! { _ = wake => {}, _ = tokio::time::sleep(Duration::from_millis(delay)) => {} }
+        }
+    }
+}
