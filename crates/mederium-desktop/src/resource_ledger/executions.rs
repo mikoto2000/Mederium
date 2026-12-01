@@ -86,7 +86,7 @@ pub enum TokenPurpose {
     ConnectionTest,
 }
 impl TokenPurpose {
-    fn value(self) -> &'static str {
+    pub(super) fn value(self) -> &'static str {
         match self {
             Self::Decision => "Decision",
             Self::Utterance => "Utterance",
@@ -95,14 +95,23 @@ impl TokenPurpose {
             Self::ConnectionTest => "ConnectionTest",
         }
     }
+    pub(super) fn parse(value: &str) -> Result<Self, Error> {
+        match value {
+            "Decision" => Ok(Self::Decision),
+            "Utterance" => Ok(Self::Utterance),
+            "Summary" => Ok(Self::Summary),
+            "Stamina" => Ok(Self::Stamina),
+            _ => Err(Error::Storage),
+        }
+    }
 }
 pub struct PreparedResourceRequest {
-    id: String,
-    agent: Option<String>,
-    turn: Option<String>,
-    purpose: TokenPurpose,
-    bound: ReservationBound,
-    identity: RequestIdentity,
+    pub(super) id: String,
+    pub(super) agent: Option<String>,
+    pub(super) turn: Option<String>,
+    pub(super) purpose: TokenPurpose,
+    pub(super) bound: ReservationBound,
+    pub(super) identity: RequestIdentity,
 }
 impl PreparedResourceRequest {
     /// Supplied only by native preparation. No Deserialize/IPC constructor is
@@ -210,6 +219,7 @@ async fn check_reserved_in(
     tx: &mut Transaction<'_, Sqlite>,
     reserved: &ReservedResourceRequest,
     ledger_id: uuid::Uuid,
+    session: &ResourceClockSession,
 ) -> Result<(), Error> {
     if reserved.ledger_id != ledger_id {
         return Err(Error::GateClosed);
@@ -236,7 +246,11 @@ async fn check_reserved_in(
     if cancelled {
         return Err(Error::AlreadySent);
     }
-    world_guard_in(tx, &reserved.world, false).await
+    if super::retry::check_dispatch_in(tx, &reserved.id, session).await? {
+        Ok(())
+    } else {
+        world_guard_in(tx, &reserved.world, false).await
+    }
 }
 impl ResourceLedger {
     pub async fn reserve_cohort(
@@ -263,6 +277,29 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         utc_ms: i64,
     ) -> Result<Vec<ReservedResourceRequest>, Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
+        world_guard_in(&mut tx, world, true).await?;
+        let reserved = self
+            .reserve_world_in(&mut tx, world, expected_revision, requests, utc_ms)
+            .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(reserved)
+    }
+    /// Internal account mutation after a caller has checked its native clock and
+    /// either the ordinary guard or one specific, finite recovery approval.
+    pub(super) async fn reserve_world_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        world: &str,
+        expected_revision: i64,
+        requests: Vec<PreparedResourceRequest>,
+        utc_ms: i64,
+    ) -> Result<Vec<ReservedResourceRequest>, Error> {
         WorldId::parse(world)?;
         if requests.is_empty() || expected_revision <= 0 {
             return Err(Error::InvalidInput);
@@ -271,18 +308,11 @@ impl ResourceLedger {
         if requests.iter().any(|r| !ids.insert(&r.id)) {
             return Err(Error::AlreadySent);
         }
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        world_guard_in(&mut tx, world, true).await?;
         for request in &requests {
-            super::overrun_review::check_contract_floor_in(&mut tx, &request.identity).await?;
+            super::overrun_review::check_contract_floor_in(tx, &request.identity).await?;
         }
         let row=sqlx::query("SELECT s.revision,s.mode,s.capacity,s.cycle,s.current_period,p.capacity AS period_capacity,p.consumed,p.held,p.revision AS period_revision,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?")
-            .bind(world).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+            .bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         if row.get::<i64, _>("revision") != expected_revision {
             return Err(Error::StaleBudgetSnapshot);
         }
@@ -312,7 +342,7 @@ impl ResourceLedger {
             "SELECT COALESCE(sum(held),0) FROM resource_world_holds WHERE period_id=?",
         )
         .bind(&period)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
         if aggregate != held {
@@ -322,7 +352,7 @@ impl ResourceLedger {
             let exists: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=?)")
                     .bind(&request.id)
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await
                     .map_err(storage)?;
             if exists {
@@ -339,13 +369,13 @@ impl ResourceLedger {
         let mut reserved = vec![];
         for request in requests {
             sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,?,'World',?,?,?,?,?,?,?,?,?,?)")
-                .bind(&request.id).bind(&cohort).bind(world).bind(&period).bind(&request.agent).bind(&request.turn).bind(request.purpose.value()).bind(expected_revision).bind(request.identity.encode()?).bind(request.bound.input_upper()).bind(request.bound.max_total_output()).bind(request.bound.total()).bind(evidence_name(request.bound.evidence())).bind(utc_ms).execute(&mut *tx).await.map_err(storage)?;
-            sqlx::query("INSERT INTO resource_world_holds(execution_id,world_id,period_id,held,accounted,revision) VALUES(?,?,?,?,0,1)").bind(&request.id).bind(world).bind(&period).bind(request.bound.total()).execute(&mut *tx).await.map_err(storage)?;
+                .bind(&request.id).bind(&cohort).bind(world).bind(&period).bind(&request.agent).bind(&request.turn).bind(request.purpose.value()).bind(expected_revision).bind(request.identity.encode()?).bind(request.bound.input_upper()).bind(request.bound.max_total_output()).bind(request.bound.total()).bind(evidence_name(request.bound.evidence())).bind(utc_ms).execute(&mut **tx).await.map_err(storage)?;
+            sqlx::query("INSERT INTO resource_world_holds(execution_id,world_id,period_id,held,accounted,revision) VALUES(?,?,?,?,0,1)").bind(&request.id).bind(world).bind(&period).bind(request.bound.total()).execute(&mut **tx).await.map_err(storage)?;
             sqlx::query(
                 "INSERT INTO resource_required_accounts(execution_id,account) VALUES(?,'World')",
             )
             .bind(&request.id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
             reserved.push(ReservedResourceRequest {
@@ -368,13 +398,12 @@ impl ResourceLedger {
         .bind(period_revision)
         .bind(&period)
         .bind(row.get::<i64, _>("period_revision"))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(storage)?;
         if changed.rows_affected() != 1 {
             return Err(Error::Conflict);
         }
-        tx.commit().await.map_err(storage)?;
         Ok(reserved)
     }
     pub async fn record_send_intent(
@@ -390,7 +419,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        check_reserved_in(&mut tx, reserved, self.instance_id).await?;
+        check_reserved_in(&mut tx, reserved, self.instance_id, session).await?;
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_send_intents WHERE execution_id=?)",
         )
@@ -433,7 +462,7 @@ impl ResourceLedger {
             return Err(Error::AlreadySent);
         }
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        check_reserved_in(&mut tx, reserved, self.instance_id).await?;
+        check_reserved_in(&mut tx, reserved, self.instance_id, session).await?;
         if current_identity != &reserved.identity {
             return Err(Error::StaleBudgetSnapshot);
         }

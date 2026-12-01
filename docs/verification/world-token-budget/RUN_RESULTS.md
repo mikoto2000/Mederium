@@ -34,6 +34,8 @@ base main76c0344、専用codex/world-token-budget。[draft PR37](https://github.
 
 接続確認token port未定義Red→world未確定でも専用有限承認だけで一件を予約し、ConnectionTest口座でusage/Unknownを保持する。別承認の追加試行も旧holdを表示し、同ID再送・command replayでのhandle再発行を禁止。未送信取消/中断復旧の実失敗Redと、probe上界違反後の旧契約送信を許す実失敗Redを修正。通常の判断prompt/住人記憶をprobeへ流用できる実失敗Redも追加し、connection-test-v2/非住人snapshotを要求した。承認・精算の保存失敗rollback、別Ledger handle拒否、scope独立、Unknown保持、必要な新contract revisionを検証し実行台帳33件/期間23件・対象Clippyが通過。resource port単独では固定架空本文やHTTPを承認せず、C3で既存FICTIONAL_SAMPLE/計数receipt/network permitを再検証する。
 
+world復旧API未定義Red→旧Unknown/全period C/H/設定を凍結した5分/session付き一件承認を追加。新ID/新turnが必要で、旧hold/数量事実へ書かない。承認と新予約/command receiptを同transactionで確定し、通常のworld guardは解除しない。dispatch時も承認後snapshotと期限を再確認。次periodの旧holdを重ねて消費せず、旧periodへ残す。残量不足、設定変更、期限/別session、承認保存失敗rollback、期限切れ新予約だけの取消を検証し38件Green。これは会計portであり、C3の通常turn全対象cohort・正常commitや元記憶CASを迂回する部分再送は許可しない。
+
 ## 現在位置
 
-SQLite設定/期間/時計23件、実行台帳・通信/結果/usage・各資源口座の精算/Unknown/上界違反review・有限接続確認33件、domain usage8/world7/model4を確認済み。旧Unknownを保持する有限新IDのworld復旧承認、最終local CI/自己レビュー/PR merge/main回帰/cleanupは未完了。Energy口座の登録/精算はC2、既存input count・固定probe本文とnetwork permitのG2接続/実行入口切替はC3、旧DTO/料金経路の撤去はC4。新資源はまだ製品実行入口へ接続していない。実LLM/有料APIなし。自己レビューと第三者レビューを区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
+SQLite設定/期間/時計23件、実行台帳・通信/結果/usage・World/ConnectionTest口座の精算/Unknown/上界違反review・有限接続確認/新ID復旧38件、domain usage8/world7/model4を確認済み。旧Unknownを保持する有限新IDのworld復旧承認も追加済み。最終local CI/自己レビュー/PR merge/main回帰/cleanupは未完了。Energy口座の登録/精算はC2、既存input count・固定probe本文とnetwork permitのG2接続/実行入口切替はC3、旧DTO/料金経路の撤去はC4。新資源はまだ製品実行入口へ接続していない。実LLM/有料APIなし。自己レビューと第三者レビューを区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
