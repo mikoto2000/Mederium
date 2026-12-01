@@ -351,7 +351,7 @@ impl Driver {
     /// has registered successfully. G2's Windows x64/S3 matrix is recorded in
     /// docs/verification/phase-2. Native HTTP additionally requires the public
     /// G1/G3 gate and each model/route/budget contract; this flag never starts it.
-    #[cfg(all(feature = "app-shell", windows, target_arch = "x86_64"))]
+    #[cfg(all(test, feature = "app-shell", windows, target_arch = "x86_64"))]
     pub(crate) async fn enable_verified_windows_continuous(&self) -> Result<(), Error> {
         let mut state = self.state.lock().await;
         let power = *self.power.borrow();

@@ -70,7 +70,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     15_000
                 }
             };
-            tokio::select! { _ = wake => {}, _ = tokio::time::sleep(Duration::from_millis(delay)) => {} }
+            let _ = crate::profile::measure(crate::profile::Operation::TurnWait, crate::profile::Ids::default(), async {
+                tokio::select! { _ = wake => {}, _ = tokio::time::sleep(Duration::from_millis(delay)) => {} }
+                Ok::<_, Error>(())
+            }).await;
         }
     }
 }

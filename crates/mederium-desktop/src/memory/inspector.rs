@@ -1,6 +1,7 @@
 //! Compiled only into the separate developer build. All queries are read-only.
 use super::*;
-use crate::{catalog::AgentDto, storage::SqliteStore};
+use crate::catalog::AgentDto;
+mod resources;
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
     Row, SqlitePool,
@@ -64,7 +65,8 @@ pub struct InspectorDetail {
     pub agent_id: String,
     pub name: String,
     pub soul: String,
-    pub energy: u8,
+    pub energy: Option<InspectorEnergy>,
+    pub assessment_state: String,
     pub recorded_activity: String,
     pub summary: String,
     pub head_revision: i64,
@@ -90,13 +92,23 @@ pub struct InspectorAttempt {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct InspectorFee {
-    pub execution_id: String,
-    pub account_id: String,
-    pub unit: String,
-    pub reserved: String,
-    pub accounted: String,
+pub struct InspectorEnergy {
+    pub stamina_level: u8,
+    pub capacity: String,
+    pub raw: String,
     pub held: String,
+    pub available: String,
+    pub fatigue: &'static str,
+    pub activity_kind: Option<String>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectorAccount {
+    pub execution_id: String,
+    pub account: String,
+    pub reserved: String,
+    pub accounted: Option<String>,
+    pub held: Option<String>,
     pub state: String,
 }
 #[derive(Serialize)]
@@ -107,8 +119,8 @@ pub struct InspectorStepDetail {
     pub input: String,
     pub output: Option<String>,
     pub attempts: Vec<InspectorAttempt>,
-    pub fees: Vec<InspectorFee>,
-    pub fees_truncated: bool,
+    pub accounts: Vec<InspectorAccount>,
+    pub accounts_truncated: bool,
 }
 
 impl MemoryInspector {
@@ -131,6 +143,10 @@ impl MemoryInspector {
             )
             .await
             .map_err(storage)?;
+        if let Err(error) = resources::validate_generation(&pool).await {
+            pool.close().await;
+            return Err(error);
+        }
         Ok(Self { pool })
     }
     pub async fn close(&self) {
@@ -171,34 +187,7 @@ impl MemoryInspector {
             .map_err(storage)?
             .ok_or(Error::InvalidInput)?;
         let owner: AgentDto = serde_json::from_str(&data).map_err(|_| Error::Storage)?;
-        let mode: String = sqlx::query_scalar("SELECT mode FROM inference_mode WHERE singleton=1")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(storage)?;
-        let energy = if mode == "Native" {
-            let account:Option<String>=sqlx::query_scalar("SELECT account_id FROM budget_account_definitions WHERE agent_id=? AND owner_kind='agent' AND active=1").bind(agent).fetch_optional(&mut *tx).await.map_err(storage)?;
-            if let Some(account) = account {
-                SqliteStore::current_period_in(&mut tx, &account)
-                    .await?
-                    .balance
-                    .energy()
-            } else {
-                0
-            }
-        } else {
-            let budget: Option<(i64, i64, i64, i64)> = sqlx::query_as(
-                "SELECT base_capacity,grant_total,consumed,held FROM budget_accounts WHERE id=?",
-            )
-            .bind(format!("mock:{agent}"))
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(storage)?;
-            if let Some((base, granted, consumed, held)) = budget {
-                mederium_domain::energy(base, granted, consumed, held, 0)?
-            } else {
-                0
-            }
-        };
+        let (assessment_state, energy) = resources::energy_in(&mut tx, agent).await?;
         let head = snapshot::head_in(&mut tx, agent).await?;
         let retained_turns:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut *tx).await.map_err(storage)?;
         let checkpoint: String =
@@ -298,32 +287,7 @@ impl MemoryInspector {
         }
         // Closed, read-only diagnostic projection. Never return raw snapshots,
         // provider data, keys, credential references or authentication state.
-        let rows=sqlx::query("SELECT account_id,unit,active FROM budget_account_definitions WHERE agent_id=? AND owner_kind='agent' ORDER BY active DESC,account_id LIMIT 129").bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
-        let accounts_truncated = rows.len() > 128;
-        let mut accounts = Vec::new();
-        for row in rows.into_iter().take(128) {
-            let id: String = row.get(0);
-            let b = SqliteStore::current_period_in(&mut tx, &id).await?.balance;
-            accounts.push(serde_json::json!({"id":id,"unit":row.get::<String,_>(1),"active":row.get::<bool,_>(2),"capacity":b.capacity().to_string(),"granted":b.granted().to_string(),"consumed":b.consumed().to_string(),"held":b.held().to_string(),"carriedHolds":b.carried_holds().to_string(),"available":b.available()?.to_string(),"energy":b.energy()}));
-        }
-        let policy: Option<String> =
-            sqlx::query_scalar("SELECT mode FROM money_policies WHERE world_id=?")
-                .bind(&owner.world_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(storage)?;
-        let adapter:Option<String>=sqlx::query_scalar("SELECT json_extract(spec_json,'$.adapter') FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1").bind(&owner.model_profile_id).fetch_optional(&mut *tx).await.map_err(storage)?;
-        let method: Option<(bool, bool, String)> = sqlx::query_as(
-            "SELECT requests,tokens,reason FROM connection_method_evidence WHERE profile_id=?",
-        )
-        .bind(&owner.model_profile_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(storage)?;
-        let fees=sqlx::query("SELECT execution_id,source,amount_nano_usd,reason FROM fee_facts WHERE agent_id=? ORDER BY occurred_ms DESC,revision DESC LIMIT 51").bind(agent).fetch_all(&mut *tx).await.map_err(storage)?;
-        let fees_truncated = fees.len() > 50;
-        let fees:Vec<_>=fees.into_iter().take(50).map(|r|serde_json::json!({"executionId":r.get::<String,_>(0),"source":r.get::<String,_>(1),"amountNanoUsd":r.get::<Option<i64>,_>(2).map(|n|n.to_string()),"reason":r.get::<String,_>(3)})).collect();
-        let budget_diagnostics = serde_json::json!({"accounts":accounts,"accountsTruncated":accounts_truncated,"moneyPolicy":policy.unwrap_or_else(||"Unconfigured".into()),"adapter":adapter,"connectionMethodEvidence":method,"fees":fees,"feesTruncated":fees_truncated});
+        let budget_diagnostics = resources::budget_in(&mut tx, &owner.world_id, agent).await?;
         tx.commit().await.map_err(storage)?;
         Ok(InspectorDetail {
             budget_diagnostics,
@@ -331,6 +295,7 @@ impl MemoryInspector {
             name: owner.name,
             soul: owner.markdown,
             energy,
+            assessment_state,
             recorded_activity: checkpoint,
             summary: head.summary,
             head_revision: head.revision,
@@ -353,21 +318,7 @@ impl MemoryInspector {
         let step = steps::step_in(&mut tx, id).await?;
         let output:Option<String>=sqlx::query_scalar("SELECT COALESCE((SELECT text FROM memory_sources WHERE id=s.output_source_id),(SELECT text FROM memory_candidates WHERE execution_id=s.selected_execution_id)) FROM memory_steps s WHERE id=?").bind(id).fetch_one(&mut *tx).await.map_err(storage)?;
         let attempts=sqlx::query("SELECT execution_id,generation,job_generation,state,failure FROM memory_attempts WHERE step_id=? ORDER BY generation DESC LIMIT 128").bind(id).fetch_all(&mut *tx).await.map_err(storage)?.into_iter().map(|r|InspectorAttempt{execution_id:r.get(0),generation:r.get(1),job_generation:r.get(2),state:r.get(3),failure:r.get(4)}).collect();
-        let rows=sqlx::query("SELECT r.execution_id,r.account_id,r.reserved_amount,r.accounted_total,r.held_remaining,r.state,COALESCE(d.unit,'requests') FROM reservations r JOIN memory_attempts a ON a.execution_id=r.execution_id LEFT JOIN budget_account_definitions d ON d.account_id=r.account_id WHERE a.step_id=? ORDER BY a.generation,r.account_id LIMIT 641").bind(id).fetch_all(&mut *tx).await.map_err(storage)?;
-        let fees_truncated = rows.len() > 640;
-        let fees = rows
-            .into_iter()
-            .take(640)
-            .map(|r| InspectorFee {
-                execution_id: r.get(0),
-                account_id: r.get(1),
-                unit: r.get(6),
-                reserved: r.get::<i64, _>(2).to_string(),
-                accounted: r.get::<i64, _>(3).to_string(),
-                held: r.get::<i64, _>(4).to_string(),
-                state: r.get(5),
-            })
-            .collect();
+        let (accounts, accounts_truncated) = resources::step_accounts_in(&mut tx, id).await?;
         tx.commit().await.map_err(storage)?;
         Ok(InspectorStepDetail {
             id: step.id,
@@ -375,8 +326,8 @@ impl MemoryInspector {
             input: step.input,
             output,
             attempts,
-            fees,
-            fees_truncated,
+            accounts,
+            accounts_truncated,
         })
     }).await
     }
@@ -385,13 +336,14 @@ impl MemoryInspector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::SqliteStore;
+    use crate::{catalog::sample_draft, generation2::Generation2Store};
     #[tokio::test]
     async fn inspector_reads_existing_private_data_but_the_connection_cannot_write() {
-        let path =
-            std::env::temp_dir().join(format!("mederium-inspector-{}.db", uuid::Uuid::new_v4()));
-        let store = SqliteStore::open(&path).await.unwrap();
-        store.load_samples().await.unwrap();
+        let directory =
+            std::env::temp_dir().join(format!("mederium-inspector-{}", uuid::Uuid::new_v4()));
+        let path = directory.join("generation-2/mederium.db");
+        let store = Generation2Store::open(&directory).await.unwrap();
+        store.register_samples(sample_draft()).await.unwrap();
         let agent = store.catalog().await.unwrap().agents.remove(0);
         let context = MemoryContext {
             options: MemoryJobOptions::mock(false),
@@ -409,8 +361,12 @@ mod tests {
             prompt_revision: SUMMARY_REVISION.into(),
         };
         sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,generation,started_steps,status,failure) VALUES('fixture-job',?,0,0,0,?,'fixture',2,3,'LimitReached','MemoryLimitReached')")
-            .bind(&agent.id).bind(serde_json::to_string(&context).unwrap()).execute(&store.pool).await.unwrap();
-        sqlx::query("INSERT INTO memory_generation_receipts VALUES('fixture-command','fixture-job',1,2,3,0,8,0,NULL,'[]','fixture')").execute(&store.pool).await.unwrap();
+            .bind(&agent.id).bind(serde_json::to_string(&context).unwrap()).execute(&store.resources().pool).await.unwrap();
+        sqlx::query("INSERT INTO memory_generation_receipts VALUES('fixture-command','fixture-job',1,2,3,0,8,0,NULL,'[]','fixture')").execute(&store.resources().pool).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1 WHERE singleton=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         store.close().await;
         let inspector = MemoryInspector::open_read_only(&path).await.unwrap();
         assert_eq!(inspector.agents().await.unwrap().len(), 3);
@@ -431,7 +387,11 @@ mod tests {
         assert!(!log.contains(&agent.markdown));
         assert!(!log.contains("LimitReached"));
         std::fs::remove_dir_all(logdir).unwrap();
-        assert!(detail.budget_diagnostics["accounts"].is_array());
+        assert!(detail.budget_diagnostics["executions"].is_array());
+        assert!(detail.energy.is_none());
+        assert_eq!(detail.assessment_state, "Pending");
+        assert!(detail.budget_diagnostics.get("moneyPolicy").is_none());
+        assert_eq!(detail.recorded_activity, "Running");
         assert_eq!(detail.soul, agent.markdown);
         assert_eq!(detail.jobs[0].status, "LimitReached");
         assert_eq!(detail.jobs[0].started_steps, 3);
@@ -446,10 +406,50 @@ mod tests {
             .execute(&inspector.pool)
             .await
             .is_err());
+        let unchanged: (String, i64) =
+            sqlx::query_as("SELECT lifecycle,run_intent FROM checkpoint WHERE singleton=1")
+                .fetch_one(&inspector.pool)
+                .await
+                .unwrap();
+        assert_eq!(unchanged, ("Running".into(), 1));
         inspector.close().await;
-        let reopened = SqliteStore::open(&path).await.unwrap();
+        let reopened = Generation2Store::open(&directory).await.unwrap();
         assert_eq!(reopened.catalog().await.unwrap().agents.len(), 3);
         reopened.close().await;
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(directory.join("generation-2/mederium.lock")).unwrap();
+        std::fs::remove_dir(directory.join("generation-2")).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
+    #[tokio::test]
+    async fn inspector_never_creates_or_upgrades_a_missing_or_foreign_store() {
+        let path = std::env::temp_dir().join(format!(
+            "mederium-foreign-inspector-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        assert!(MemoryInspector::open_read_only(&path).await.is_err());
+        assert!(!path.exists());
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE sentinel(value TEXT NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO sentinel VALUES('unchanged')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        let before = std::fs::read(&path).unwrap();
+        assert!(MemoryInspector::open_read_only(&path).await.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
         std::fs::remove_file(path).unwrap();
     }
 }

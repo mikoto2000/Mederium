@@ -1,0 +1,271 @@
+use super::*;
+use crate::{generation2::Generation2Store, resource_driver::ResourceDriver};
+#[test]
+fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands() {
+    let driver = tauri::async_runtime::block_on(async {
+        ResourceDriver::new(
+            Arc::new(Generation2Store::memory().await.unwrap()),
+            SystemClock::default(),
+            SystemRandom,
+        )
+        .await
+        .unwrap()
+    });
+    let app = with_commands(tauri::test::mock_builder())
+        .manage(ApplicationService {
+            driver: driver.clone(),
+            native_inference_ready: true,
+            credential_storage_ready: true,
+            browser_storage_disabled: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        })
+        .build(tauri::generate_context!())
+        .unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let invoke = |command: &str, value: serde_json::Value, origin: &str| {
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: origin.parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(value),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+    };
+    let local = "http://tauri.localhost";
+    let value = invoke("snapshot", serde_json::json!({}), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert!(value["operationContext"]["sessionId"].is_string());
+    assert_eq!(value["operationContext"]["epoch"], "0");
+    assert!(value["settings"]["worldTokens"].is_null());
+    assert_eq!(value["accountingExecutions"], serde_json::json!([]));
+    assert!(value.get("budgets").is_none());
+    assert!(value.get("moneyPolicy").is_none());
+    let old = value["operationContext"].clone();
+    invoke(
+        "simulation_control",
+        serde_json::json!({"action":"Stop"}),
+        local,
+    )
+    .unwrap();
+    let rejected = invoke(
+        "simulation_control",
+        serde_json::json!({"action":"Start","operationContext":old}),
+        local,
+    )
+    .unwrap_err();
+    assert_eq!(rejected, serde_json::json!("GateClosed"));
+    let mut malformed = old.clone();
+    malformed["epoch"] = serde_json::json!("00");
+    assert_eq!(
+        invoke(
+            "simulation_control",
+            serde_json::json!({"action":"Start","operationContext":malformed}),
+            local
+        )
+        .unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    for command in [
+        "save_money_policy",
+        "save_global_budget",
+        "save_activity_budget",
+        "grant_activity_budget",
+        "save_connection_test_budget",
+        "set_inference_mode",
+        "grant_mock",
+        "dev_memory_agents",
+        "get_credential",
+    ] {
+        assert!(
+            invoke(command, serde_json::json!({}), local).is_err(),
+            "retired/foreign command {command} escaped"
+        );
+    }
+    assert!(invoke("snapshot", serde_json::json!({}), "https://remote.invalid").is_err());
+    let claims = tauri::async_runtime::block_on(async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(&driver.store().resources().pool)
+            .await
+            .unwrap()
+    });
+    assert_eq!(claims, 0);
+}
+
+#[test]
+fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors() {
+    let driver = tauri::async_runtime::block_on(async {
+        ResourceDriver::new(
+            Arc::new(Generation2Store::memory().await.unwrap()),
+            SystemClock::default(),
+            SystemRandom,
+        )
+        .await
+        .unwrap()
+    });
+    let browser = Arc::new(AtomicBool::new(false));
+    let app = with_commands(tauri::test::mock_builder())
+        .manage(ApplicationService {
+            driver: driver.clone(),
+            native_inference_ready: true,
+            credential_storage_ready: true,
+            browser_storage_disabled: browser.clone(),
+        })
+        .build(tauri::generate_context!())
+        .unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let invoke = |command: &str, body: tauri::ipc::InvokeBody| {
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body,
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+    };
+    let value = invoke(
+        "snapshot",
+        tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    assert_eq!(value["credentialStorageEnabled"], false);
+    assert_eq!(value["realInferenceEnabled"], false);
+    let secret = "DUMMY-PRIVATE-INPUT-NOT-A-KEY";
+    let input = serde_json::json!({"commandId":uuid::Uuid::new_v4().to_string(),"connectionId":uuid::Uuid::new_v4().to_string(),"connectionRevision":1,"credentialRevision":0,"secret":secret});
+    assert_eq!(
+        invoke(
+            "set_credential",
+            tauri::ipc::InvokeBody::Json(input.clone())
+        )
+        .unwrap_err(),
+        serde_json::json!("InvalidInput")
+    );
+    for field in [
+        "commandId",
+        "connectionId",
+        "connectionRevision",
+        "credentialRevision",
+    ] {
+        let mut invalid = input.clone();
+        invalid[field] = serde_json::json!(secret);
+        let error = invoke(
+            "set_credential",
+            tauri::ipc::InvokeBody::Raw(serde_json::to_vec(&invalid).unwrap()),
+        )
+        .unwrap_err();
+        assert_eq!(error, serde_json::json!("InvalidInput"));
+        assert!(!error.to_string().contains(secret));
+    }
+    assert_eq!(
+        invoke(
+            "set_credential",
+            tauri::ipc::InvokeBody::Raw(serde_json::to_vec(&input).unwrap())
+        )
+        .unwrap_err(),
+        serde_json::json!("GateClosed")
+    );
+    let invalid = serde_json::json!({"commandId":secret,"value":{"kind":"Profile","value":{"maxOutput":secret}},"expectedAccepted":0,"expectedApplied":0});
+    let error = invoke("apply_change", tauri::ipc::InvokeBody::Json(invalid)).unwrap_err();
+    assert_eq!(error, serde_json::json!("InvalidInput"));
+    assert!(!error.to_string().contains(secret));
+    browser.store(true, Ordering::Release);
+    let value = invoke(
+        "snapshot",
+        tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    assert_eq!(value["credentialStorageEnabled"], true);
+    assert!(!value.to_string().contains(secret));
+    let rows = tauri::async_runtime::block_on(async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM credential_operations")
+            .fetch_one(&driver.store().resources().pool)
+            .await
+            .unwrap()
+    });
+    assert_eq!(
+        rows, 0,
+        "malformed or gated mutations never reach OS storage"
+    );
+    invoke(
+        "load_samples",
+        tauri::ipc::InvokeBody::Json(serde_json::json!({"value":catalog::sample_draft()})),
+    )
+    .unwrap();
+    let value = invoke(
+        "snapshot",
+        tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    assert_eq!(value["residents"].as_array().unwrap().len(), 3);
+    assert!(value["residents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["assessmentState"] == "Pending"));
+    assert!(value["memberships"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|m| m["present"] == false));
+    for forbidden in [
+        "billingClass",
+        "moneyPolicy",
+        "staminaLevel",
+        "activityKind",
+        "memorySummary",
+    ] {
+        assert!(
+            !value.to_string().contains(forbidden),
+            "normal DTO leaked {forbidden}"
+        );
+    }
+    let claims = tauri::async_runtime::block_on(async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(&driver.store().resources().pool)
+            .await
+            .unwrap()
+    });
+    assert_eq!(
+        claims, 0,
+        "offline sample confirmation cannot evaluate or infer"
+    );
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn development_context_isolates_db_lock_webview_cache_and_logs_before_setup() {
+    let app = tauri::test::mock_builder()
+        .build(application_context(tauri::generate_context!()).unwrap())
+        .unwrap();
+    let root = app.path().app_data_dir().unwrap();
+    assert_eq!(app.config().identifier, "dev.mederium.desktop");
+    assert_ne!(
+        root,
+        app.path().data_dir().unwrap().join("dev.mederium.desktop")
+    );
+    assert_eq!(app.path().app_config_dir().unwrap(), root);
+    assert_eq!(app.path().app_local_data_dir().unwrap(), root);
+    assert_eq!(app.path().app_cache_dir().unwrap(), root.join("caches"));
+    assert_eq!(app.path().app_log_dir().unwrap(), root.join("logs"));
+    assert!(root.to_string_lossy().contains("dev.mederium.development"));
+}

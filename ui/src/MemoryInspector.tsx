@@ -136,17 +136,21 @@ export function MemoryInspector({ service }: { service: InspectorService }) {
           <section className="card">
             <h2>{detail.name}の保存状態</h2>
             <p>
-              元気 {detail.energy} / 記録上の状態 {detail.recordedActivity} /
-              未圧縮 {detail.retainedTurns} ターン / head revision{" "}
-              {detail.headRevision}
+              持続力評価 {detail.assessmentState} / 記録上の状態{" "}
+              {detail.recordedActivity} / 未圧縮 {detail.retainedTurns} ターン /
+              head revision {detail.headRevision}
             </p>
+            <details>
+              <summary>元気の診断</summary>
+              <pre>{JSON.stringify(detail.energy, null, 2)}</pre>
+            </details>
             <p>整理済み範囲：ターン {detail.compactedThrough} まで</p>
             <details>
               <summary>現在のSOUL</summary>
               <pre>{detail.soul}</pre>
             </details>
             <details>
-              <summary>活動・利用料金の診断</summary>
+              <summary>世界トークン・実行会計の診断</summary>
               <pre>{JSON.stringify(detail.budgetDiagnostics, null, 2)}</pre>
             </details>
             <h3>累積記憶要約</h3>
@@ -281,13 +285,16 @@ export function MemoryInspector({ service }: { service: InspectorService }) {
               {attempt.generation} / {attempt.state} / {attempt.failure}
             </p>
           ))}
-          {step.fees.map((fee) => (
-            <p key={`${fee.executionId}:${fee.accountId}`}>
-              {fee.executionId} / {fee.accountId} / 予約 {fee.reserved}・実績{" "}
-              {fee.accounted}・保留 {fee.held}（{fee.unit}） / {fee.state}
+          {step.accounts.map((account) => (
+            <p key={`${account.executionId}:${account.account}`}>
+              {account.executionId} / {account.account} / 予約{" "}
+              {account.reserved}・実績 {account.accounted ?? "未確定"}・保留{" "}
+              {account.held ?? "要確認"} / {account.state}
             </p>
           ))}
-          {step.feesTruncated && <p>利用明細は直近640口座行までの表示です。</p>}
+          {step.accountsTruncated && (
+            <p>利用明細は直近640口座行までの表示です。</p>
+          )}
         </section>
       )}
     </main>

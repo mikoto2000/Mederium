@@ -162,6 +162,92 @@ mod tests {
         drop(driver);
         Arc::try_unwrap(store).ok().unwrap().close().await;
     }
+    #[tokio::test(flavor = "current_thread")]
+    #[ignore = "Owned native HWND fixture; sends only synthetic messages to its own window"]
+    async fn windows_native_resource_power_window_invalidates_context_and_releases_subscription() {
+        use crate::runtime::{SystemClock, SystemRandom};
+        struct Window(HWND);
+        impl Drop for Window {
+            fn drop(&mut self) {
+                // SAFETY: this test creates and drops the window on its UI thread.
+                unsafe {
+                    DestroyWindow(self.0);
+                }
+            }
+        }
+        let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+        let store = Arc::new(store);
+        let driver = crate::resource_driver::ResourceDriver::new(
+            store.clone(),
+            SystemClock::default(),
+            SystemRandom,
+        )
+        .await
+        .unwrap();
+        let signal = Arc::new(crate::dispatch_permit::PermitSignal::new());
+        signal.activate();
+        driver.start_fixture(signal.permit()).await.unwrap();
+        let before = serde_json::to_value(driver.operation_context()).unwrap();
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: built-in class, valid strings, no parent or foreign HWND.
+        let window = Window(unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                class.as_ptr(),
+                0,
+                0,
+                0,
+                1,
+                1,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        });
+        assert!(!window.0.is_null());
+        let owners = Arc::strong_count(&driver);
+        // SAFETY: this test exclusively owns the live HWND on this thread.
+        unsafe {
+            install(window.0, driver.clone()).unwrap();
+        }
+        assert_eq!(Arc::strong_count(&driver), owners + 1);
+        // SAFETY: synchronous messages target only the test's own HWND.
+        unsafe {
+            SendMessageW(window.0, WM_ACTIVATE, 0, 0);
+        }
+        assert!(driver.status().await.run_intent);
+        assert_eq!(
+            serde_json::to_value(driver.operation_context()).unwrap(),
+            before
+        );
+        unsafe {
+            SendMessageW(window.0, WM_POWERBROADCAST, PBT_APMSUSPEND as usize, 0);
+        }
+        assert!(!driver.status().await.run_intent);
+        assert_ne!(
+            serde_json::to_value(driver.operation_context()).unwrap(),
+            before
+        );
+        unsafe {
+            SendMessageW(
+                window.0,
+                WM_POWERBROADCAST,
+                PBT_APMRESUMEAUTOMATIC as usize,
+                0,
+            );
+        }
+        assert!(!driver.status().await.run_intent);
+        drop(window);
+        assert_eq!(
+            Arc::strong_count(&driver),
+            owners,
+            "WM_NCDESTROY releases subscription owner"
+        );
+        drop(driver);
+        Arc::try_unwrap(store).ok().unwrap().close().await;
+    }
     #[test]
     fn only_real_power_message_kinds_map_to_suspend_or_resume_signals() {
         assert!(matches!(

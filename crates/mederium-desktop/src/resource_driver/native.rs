@@ -65,6 +65,30 @@ where
     C: Fn() -> Result<ClockReading, Error>,
     F: DispatchPermit + Clone + 'static,
 {
+    crate::profile::measure(
+        crate::profile::Operation::Turn,
+        crate::profile::Ids::default(),
+        run_cycle_profiled(store, gateway, admission, flight, clock, random, cancel),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_cycle_profiled<R, N, C, F>(
+    store: &Arc<Generation2Store>,
+    gateway: &ResourceGateway<'_, R, N, C>,
+    admission: SignalPermit,
+    flight: &F,
+    clock: &mut ResourceClockSession,
+    random: &mut (dyn RandomSource + Send),
+    cancel: watch::Receiver<bool>,
+) -> Result<ResourceTurnOutcome, Error>
+where
+    R: crate::network_observation::AddressResolver,
+    N: crate::network_observation::NetworkSource,
+    C: Fn() -> Result<ClockReading, Error>,
+    F: DispatchPermit + Clone + 'static,
+{
     let prep = store
         .prepare_turn(&uuid::Uuid::new_v4().to_string())
         .await?;

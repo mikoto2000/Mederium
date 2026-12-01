@@ -186,3 +186,15 @@ AC79/80/82/90の部分証拠。画面の操作順序を単一のgateへ集約し
 ResourceAppに全体の停止要求ボタンと、busyな共通dialogの停止要求を追加。通常の操作queueを通さずStopだけを要求し、新しい開始・推論を割り込ませない。停止中は新しい操作を控え、Nativeの保存状態を読み直す。画面非表示はNative停止へ変換しない。旧Appのfeedbackには新callbackが無いため、既定dialog挙動を変更しない。製品文言も実装名ではなく時刻・送信先・安全条件を説明する形へ整えた。
 
 module欠落のRedから、古いread待機中の中断でwrite0、送信済み処理の重複0と結果read維持、失敗一回のままで次の明示意図を受け付けることを追加2件で確認。全UI101 passed/0 failed、Prettier/フロントbuild/製品構造check/差分検査が成功。Nativeとの実RPC順序・実dialogでの中断は未検証であり、断面20の元contextを使う製品registryへ原子的に接続してから確認する。新依存・実LLM/有料API/キー利用なし。
+
+## 断面22: App・Power・InspectorをG2へ原子的に切替
+
+AC79〜90/94の部分証拠。通常AppはResourceDriver・Generation2Store・ResourceAppへ接続し、registry/build permissions/CSPの30コマンドを一致させた。旧料金・回数・Mock/step・秘密取得のIPCを登録しない。Start/評価/モデル一覧/登録は元OperationContextへ結び付ける。型不正のJSON/raw入力も固定エラーとし、原入力を返さない。G2専用ディレクトリとlockだけを開き、旧DBの互換処理・移行・コピーを行わない。
+
+Memory Inspectorは独立した開発者保存先のG2 DBをreadonly/query_onlyで開く。25個のschemaと世代を検査し、回復処理や鍵アクセスを行わない。Pendingの元気を仮の値で埋めず、世界トークン／実行・口座別の診断を開発者側だけへ返す。既存Memory・checkpointを変えない試験2件と、実registry3件が成功。
+
+過去の有料campaignのCLI・文書は現仕様から退役し、過去文書をHISTORICALとして保全した。現行playable binaryはG2のPending3名・無通信画面fixtureのみ（2件成功）。counted binaryは有限Alpha計画の検証のみ（3件成功）で、鍵・通信・推論の実行経路を持たない。これらは500正常ターンや実モデル品質の代替証拠ではない。
+
+実Wry Debugの通常registry/raw入力/OS保管/同ID再実行なし/秘密非返却/削除が成功し、cleanupComplete=true。G2 OS保管から固定localhost TLSへのBearer取得とcount/生成・Known/Unknown/超過の事実・保留を確認し、試験所有のUUIDダミー鍵を削除した。所有HWNDへの合成通知でfocusでは継続・suspendで意図無効化・resumeで自動再開なし・破棄時subscription解放を確認した。実際のOSスリープ試験とは区別する。
+
+Phase Aの計測を新Driver cycle/turn/待機/count/送信/decision/utterance/summary/発言抽選へ接続。共通transportのheaders/body、資源ledgerの予約/精算spanを維持し、業務時計・乱数・リクエストを追加しない。最新全標準CI・Release Wry・統合レビューはこの断面の後続で確認する。C4/C5と関連IMPの採用/実装中は継続。

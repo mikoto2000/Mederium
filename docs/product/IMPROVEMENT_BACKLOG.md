@@ -1326,6 +1326,8 @@ C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座
 
 <a id="imp-027"></a>
 
+2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
+
 ## IMP-027 通常版を「遊べる箱庭」に整える
 
 - 分類: UX/SPEC
@@ -1611,6 +1613,7 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 
 <a id="imp-032"></a>
 
+2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
 
 ## IMP-032 住人の現在の行動の公開表示
 
@@ -2344,7 +2347,7 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 <a id="imp-044"></a>
 
-
+2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
 
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
