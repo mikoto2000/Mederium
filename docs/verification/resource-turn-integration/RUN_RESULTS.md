@@ -9,3 +9,5 @@ resource lottery未定義Red→純domain4件Green。重みは欲求×精算後av
 実engine/Native/HTTP/起動/UIはまだ旧経路。全適格者の個別判断・一部失敗による全体Failed・正常commitと回復/care境界、同一poolのcatalog/記憶/資源、実native factsとG1〜G6、G2保存先/キー分離・起動Pausedをこれから結合する。C4のUI/旧撤去、C5の診断・長時間・性能は後続。局所算術試験を製品全体の完了とは扱わない。
 
 C2記録のAC84〜87説明対応のずれを正本試験計画に従って訂正した。C2の実装・試験・総受入範囲は変えていない。IMP-031は採用を維持し、対応状況だけを設計済みから実装中へ更新した。
+
+u128抽選sampler未定義Red→既存の小さなboundは同じu64 samplerへ委譲し、広いboundは独立した2wordを合わせてrejection samplingする。modulo bias、上位bit切捨て、OS失敗のfallback、故障した乱数源の無限loopを避け、乱数試験2件とengine全target Clippyが成功。実turnへの接続はまだ行っていない。
