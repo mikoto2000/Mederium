@@ -224,3 +224,8 @@ cb26b17時点の中間cargo test --workspace --lockedは全crate/doc testが成�
 条件付き保存fixture1件が成功。旧Interrupted/Unknown評価はPending・世界C0/H549を保持し、preview/承認では実行1件/metadata0件のまま、新IDは旧IDと異なる。同command再生はreceiptだけでscope handleなし、別native sessionで拒否、cap変更後はsnapshot staleで拒否。G2保存3/資源45と最新Native全targets Clippy・境界/資料/空白も成功。新schema23は未リリースG2の直接更新で、旧DB互換/移行/fallbackなし。
 
 この断面はscope/sourceのみで、再試行HTTP・新予約/一回評価・Driver操作/製品IPCへの接続、Memoryの有限復旧は未完了。実API・実キー・新依存なし。
+
+
+新ID持続力再試行のHTTP API未定義Redを確認し、封印された承認scopeの一回計数→同一full-wire証拠→C1新予約→Pending評価CAS→一回dispatchへ接続した。接続確認と再試行は内部の固定計数transportを共有するが、通常World guardは変更しない。準備中の失敗は新しい未送信予約だけを取り消し、旧execution/Unknown保留を維持する。
+
+固定localhost TLSの新規試験1件が成功。無効な初回評価はPending/H53、有限の接続確認で接続隔離だけを解除し、通常countは依然AccountingReviewRequiredとして拒否、新ID評価でAssessedとなった後も世界C40/H53・元hold53を維持する。metadata3/dispatch3の6固定HTTPで、同ID再送や有料APIなし。Native全targets Clippyも成功。Driver/IPCへの明示復旧接続とMemory復旧は後続作業であり、この断面の完了と混同しない。

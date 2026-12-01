@@ -559,6 +559,44 @@ impl NativeResourceDraft {
             )
             .await
     }
+    pub(crate) fn stamina_retry_request(
+        &self,
+        counted: CountedResourceInput,
+    ) -> Result<PreparedResourceRequest, Error> {
+        if !matches!(self.kind, DraftOwner::Stamina) || counted.generation_id() != self.generation {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        PreparedResourceRequest::from_native_snapshot(
+            &self.generation,
+            Some(&self.source.agent.id),
+            None,
+            TokenPurpose::Stamina,
+            counted.reservation(&self.payload, self.source.model.contract())?,
+            self.identity.clone(),
+        )
+    }
+    pub(crate) async fn attach_stamina_retry(
+        &self,
+        store: &Generation2Store,
+        reserved: crate::resource_ledger::ReservedResourceRequest,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
+        if !matches!(self.kind, DraftOwner::Stamina) || reserved.execution_id() != self.generation {
+            return Err(Error::GateClosed);
+        }
+        self.validate_source(store).await?;
+        store
+            .resources()
+            .attach_stamina_retry(
+                reserved,
+                self.source.resident_revision,
+                &self.source.agent.markdown,
+                clock,
+                utc_ms,
+            )
+            .await
+    }
     pub fn stamina_preparation(
         &self,
         counted: CountedResourceInput,

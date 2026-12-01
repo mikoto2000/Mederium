@@ -7,9 +7,9 @@ fn reading(clock: &ResourceClockSession) -> Result<ClockReading, Error> {
 impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error>>
     ResourceGateway<'_, R, N, C>
 {
-    async fn count_probe<F: DispatchPermit>(
+    pub(super) async fn count_fixed<S: NativeFixedCountSource, F: DispatchPermit>(
         &self,
-        draft: &ApprovedResourceProbe,
+        draft: &S,
         flight: &F,
         clock: &mut ResourceClockSession,
         mut cancel: watch::Receiver<bool>,
@@ -17,7 +17,7 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         self.refresh(clock).await?;
         self.current(draft, flight, &cancel)?;
         draft
-            .validate_scope(self.store, clock, reading(clock)?)
+            .validate_count_scope(self.store, clock, reading(clock)?)
             .await?;
         let reserved = self
             .store
@@ -31,15 +31,8 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                 reading(clock)?.utc_ms,
             )
             .await?;
-        self.store
-            .resources()
-            .link_probe_metadata(
-                draft.count_scope(),
-                &reserved,
-                draft.identity(),
-                clock,
-                reading(clock)?,
-            )
+        draft
+            .link_count(self.store, &reserved, clock, reading(clock)?)
             .await?;
         let transport = match self
             .transport(draft, flight, ModelEndpoint::ResponseInputTokens)
@@ -61,7 +54,7 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         self.refresh(clock).await?;
         self.current(draft, flight, &cancel)?;
         draft
-            .validate_scope(self.store, clock, reading(clock)?)
+            .validate_count_scope(self.store, clock, reading(clock)?)
             .await?;
         let claim = self
             .store
@@ -135,7 +128,7 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         self.refresh(clock).await?;
         self.current(draft, flight, &cancel)?;
         draft
-            .validate_scope(self.store, clock, reading(clock)?)
+            .validate_count_scope(self.store, clock, reading(clock)?)
             .await?;
         Ok(count)
     }
@@ -150,7 +143,7 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         mut cancel: watch::Receiver<bool>,
     ) -> Result<(), ResourceGatewayFailure> {
         let count = self
-            .count_probe(&draft, flight, clock, cancel.clone())
+            .count_fixed(&draft, flight, clock, cancel.clone())
             .await?;
         let bound = self
             .store

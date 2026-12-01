@@ -11,7 +11,7 @@ context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
-assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure")
+assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry")
 assert 1 <= rounds <= (40 if mode == "memory-pressure" else 8 if mode in ("memory-cycle", "memory-pressure") else 3)
 completed = 0
 normal_decisions = 0
@@ -75,6 +75,15 @@ with socket.socket() as listener:
                 reply["usage"]["input_tokens"] = 900
                 reply["usage"]["output_tokens"] = 300
                 reply["usage"]["total_tokens"] = 1200
+            if mode == "stamina-retry" and not path.endswith("input_tokens"):
+                if completed == 0:
+                    reply["output"][0]["content"][0]["text"] = "not a stamina assessment"
+                    del reply["usage"]["output_tokens"]
+                    del reply["usage"]["output_tokens_details"]
+                    del reply["usage"]["total_tokens"]
+                elif completed == 2:
+                    reply["output"][0]["content"][0]["text"] = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False)
+                completed += 1
             if mode == "stamina-mixed" and not path.endswith("input_tokens"):
                 reply["output"][0]["content"][0]["text"] = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False)
                 if completed == 1:

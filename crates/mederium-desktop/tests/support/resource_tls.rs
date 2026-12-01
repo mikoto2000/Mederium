@@ -14,6 +14,9 @@ impl FixedServer {
     pub(crate) fn start(directory: &Path) -> Self {
         Self::start_mode(directory, "stamina-mixed", 3)
     }
+    pub(crate) fn stamina_retry(directory: &Path) -> Self {
+        Self::start_mode(directory, "stamina-retry", 3)
+    }
     pub(crate) fn normal(directory: &Path, invalid: bool) -> Self {
         Self::start_mode(
             directory,

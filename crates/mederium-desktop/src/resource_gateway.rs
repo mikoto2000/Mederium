@@ -37,7 +37,7 @@ impl From<Error> for ResourceGatewayFailure {
     }
 }
 mod probe;
-/// Only the two native-owned source types implement this internal boundary.
+/// Only native-owned source types implement this internal boundary.
 /// It reuses route/key/transport checks without granting resource authority.
 pub(crate) trait NativeHttpSource: Sync {
     fn signal(&self) -> &crate::dispatch_permit::SignalPermit;
@@ -94,6 +94,24 @@ impl NativeHttpSource for crate::resource_probe::ApprovedResourceProbe {
     async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
         Self::validate_source(self, store).await
     }
+}
+mod stamina_retry;
+pub(super) trait NativeFixedCountSource: NativeHttpSource {
+    fn payload(&self) -> &crate::resource_payload::FrozenResourcePayload;
+    fn generation_id(&self) -> &str;
+    fn validate_count_scope(
+        &self,
+        store: &Generation2Store,
+        clock: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> impl Future<Output = Result<(), Error>> + Send;
+    fn link_count(
+        &self,
+        store: &Generation2Store,
+        reserved: &crate::resource_ledger::ReservedMetadataCount,
+        clock: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> impl Future<Output = Result<(), Error>> + Send;
 }
 struct CountHeaders<'a> {
     ledger: &'a ResourceLedger,
@@ -1946,5 +1964,228 @@ pub(crate) mod tests {
             server.finish();
             store.close().await;
         }
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_stamina_retry_uses_new_id_and_keeps_original_unknown_after_probe() {
+        use crate::{
+            resource_ledger::ResidentAssessmentState, resource_model::TokenModelSetting,
+            transport::tls_contract::Certificates,
+        };
+        use loopback::Loopback;
+        let _local_tls = LOCAL_TLS_LOCK.lock().await;
+        let certificates = Certificates::create_for_host("api.openai.com");
+        let mut server = super::tls_fixture::FixedServer::stamina_retry(&certificates.directory);
+        let (store, signal) = crate::resource_binding::tests::fixture().await;
+        let mut catalog = store.catalog().await.unwrap();
+        let mut profile = catalog.profiles.remove(0);
+        profile.max_output = 16;
+        store.save_profile(profile.clone()).await.unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad",
+                TokenModelSetting {
+                    profile_id: profile.id.clone(),
+                    profile_revision: 2,
+                    connection_revision: 1,
+                    revision: 1,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "fixed localhost TLS fixture".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let world = catalog.world.unwrap();
+        let agent = &catalog.agents[0];
+        let connection = &catalog.connections[0];
+        store
+            .resources()
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                &world.id,
+                0,
+                WorldConfiguration {
+                    policy: Policy::capped(10000, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: true,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            &connection.url,
+            &["127.0.0.1:443".parse().unwrap()],
+            "fixture",
+            Some(1),
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), &connection.id, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let now = || {
+            Ok(ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            })
+        };
+        let mut clock = store.resources().clock_session().await.unwrap();
+        let mut gateway = super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
+        gateway.test_root = Some(certificates.root());
+        let (_cancel, receive) = tokio::sync::watch::channel(false);
+        let original = store
+            .prepare_stamina_draft(&agent.id, signal.permit())
+            .await
+            .unwrap();
+        let old = original.generation_id().to_owned();
+        let count = gateway
+            .count(&original, &signal.permit(), &mut clock, receive.clone())
+            .await
+            .unwrap();
+        let reserved = store
+            .resources()
+            .begin_stamina(
+                original.stamina_preparation(count, 1).unwrap(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        assert!(gateway
+            .execute_stamina(
+                original,
+                &reserved,
+                &signal.permit(),
+                &mut clock,
+                receive.clone()
+            )
+            .await
+            .is_err());
+        assert_eq!(
+            store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .state,
+            ResidentAssessmentState::Pending
+        );
+        let preview = store
+            .prepare_resource_probe(&profile.id, 1000, signal.permit(), &clock, now().unwrap())
+            .await
+            .unwrap();
+        let (_, probe) = preview
+            .approve(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &clock,
+                now().unwrap(),
+            )
+            .await
+            .unwrap();
+        gateway
+            .execute_probe(
+                probe.unwrap(),
+                &signal.permit(),
+                &mut clock,
+                receive.clone(),
+            )
+            .await
+            .unwrap();
+        let preview = store
+            .prepare_stamina_retry(
+                &agent.id,
+                &old,
+                1000,
+                signal.permit(),
+                &clock,
+                now().unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(preview.review().retained_holds, "53");
+        let (receipt, retry) = preview
+            .approve(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &clock,
+                now().unwrap(),
+            )
+            .await
+            .unwrap();
+        let retry = retry.unwrap();
+        assert!(matches!(
+            gateway
+                .count(retry.draft(), &signal.permit(), &mut clock, receive.clone())
+                .await,
+            Err(super::ResourceGatewayFailure::Admission(
+                mederium_domain::Error::AccountingReviewRequired
+            ))
+        ));
+        gateway
+            .execute_stamina_retry(retry, &signal.permit(), &mut clock, receive)
+            .await
+            .unwrap();
+        assert_ne!(receipt.execution_id, old);
+        let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (40, 53));
+        let assessed = store
+            .resources()
+            .resource_resident(&agent.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(assessed.state, ResidentAssessmentState::Assessed);
+        assert_eq!(assessed.energy.unwrap().raw(), 100000);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT held FROM resource_world_holds WHERE execution_id=?"
+            )
+            .bind(&old)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+            53
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            3
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            3
+        );
+        server.finish();
+        store.close().await;
     }
 }
