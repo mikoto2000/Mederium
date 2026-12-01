@@ -61,6 +61,7 @@ jiff = "=1.0.3"
 tauri = { version = "=2.12.7", optional = true, features = [] }
 sha2 = "=0.10.9"
 unicode-segmentation = "=1.13.3"
+pin-project-lite = "=0.2.18"
 base64 = "=0.22.1"
 png = "=0.18.1"
 

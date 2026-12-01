@@ -183,41 +183,48 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         flight: &F,
         cancel: watch::Receiver<bool>,
     ) -> Result<crate::inference_binding::CountedResponsesDraft, GatewayFailure> {
-        self.store
-            .reserve_prepared_inference(prepared.prepared(), (self.now_ms)()?)
-            .await?;
-        let (response, claim) = self
-            .send_reserved(prepared.prepared(), admission, flight, cancel.clone())
-            .await?;
-        let status = response.status;
-        let count = match response.into_input_count() {
-            Ok(count) => count,
-            Err(reason) => {
-                let facts = crate::response_contract::ParsedResponse {
-                    reported_fee_nano_usd: None,
-                    result: Err(reason),
-                    usage: crate::response_contract::UsageEvidence::Missing,
-                    unsupported_billing: false,
-                    billing_rejection: Default::default(),
-                };
+        crate::profile::measure(
+            crate::profile::Operation::TokenCount,
+            crate::profile::Ids::execution(prepared.prepared().execution_id()),
+            async {
                 self.store
-                    .record_native_response(&claim, status, &facts)
+                    .reserve_prepared_inference(prepared.prepared(), (self.now_ms)()?)
                     .await?;
-                return Err(GatewayFailure::Result(reason));
-            }
-        };
-        let counted = self
-            .store
-            .complete_input_count(prepared, claim, status, count, (self.now_ms)()?)
-            .await?;
-        if !admission.is_current()
-            || !flight.is_current()
-            || *cancel.borrow()
-            || cancel.has_changed().is_err()
-        {
-            return Err(GatewayFailure::Invalidated);
-        }
-        Ok(counted)
+                let (response, claim) = self
+                    .send_reserved(prepared.prepared(), admission, flight, cancel.clone())
+                    .await?;
+                let status = response.status;
+                let count = match response.into_input_count() {
+                    Ok(count) => count,
+                    Err(reason) => {
+                        let facts = crate::response_contract::ParsedResponse {
+                            reported_fee_nano_usd: None,
+                            result: Err(reason),
+                            usage: crate::response_contract::UsageEvidence::Missing,
+                            unsupported_billing: false,
+                            billing_rejection: Default::default(),
+                        };
+                        self.store
+                            .record_native_response(&claim, status, &facts)
+                            .await?;
+                        return Err(GatewayFailure::Result(reason));
+                    }
+                };
+                let counted = self
+                    .store
+                    .complete_input_count(prepared, claim, status, count, (self.now_ms)()?)
+                    .await?;
+                if !admission.is_current()
+                    || !flight.is_current()
+                    || *cancel.borrow()
+                    || cancel.has_changed().is_err()
+                {
+                    return Err(GatewayFailure::Invalidated);
+                }
+                Ok(counted)
+            },
+        )
+        .await
     }
     async fn send_reserved<A: DispatchPermit, F: DispatchPermit>(
         &self,
@@ -311,31 +318,38 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
         flight: &F,
         cancel: watch::Receiver<bool>,
     ) -> Result<String, GatewayFailure> {
-        let (response, claim) = self
-            .send_reserved(&prepared, admission, flight, cancel.clone())
-            .await?;
-        let status = response.status;
-        let mut parsed = response.into_contract();
-        if let Ok(text) = &parsed.result {
-            if !valid_purpose(prepared.purpose(), text) {
-                parsed.result = Err(ResultFailure::PurposeContract);
-            }
-        }
-        self.store
-            .record_native_response(&claim, status, &parsed)
-            .await?;
-        if self
-            .store
-            .connection_hold(&prepared.connection().id)
-            .await?
-            .is_some_and(|hold| hold.active)
-        {
-            return Err(Error::GateClosed.into());
-        }
-        if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
-            return Err(GatewayFailure::Invalidated);
-        }
-        parsed.result.map_err(GatewayFailure::Result)
+        crate::profile::measure(
+            crate::profile::Operation::LlmRequest,
+            crate::profile::Ids::execution(prepared.execution_id()),
+            async {
+                let (response, claim) = self
+                    .send_reserved(&prepared, admission, flight, cancel.clone())
+                    .await?;
+                let status = response.status;
+                let mut parsed = response.into_contract();
+                if let Ok(text) = &parsed.result {
+                    if !valid_purpose(prepared.purpose(), text) {
+                        parsed.result = Err(ResultFailure::PurposeContract);
+                    }
+                }
+                self.store
+                    .record_native_response(&claim, status, &parsed)
+                    .await?;
+                if self
+                    .store
+                    .connection_hold(&prepared.connection().id)
+                    .await?
+                    .is_some_and(|hold| hold.active)
+                {
+                    return Err(Error::GateClosed.into());
+                }
+                if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
+                    return Err(GatewayFailure::Invalidated);
+                }
+                parsed.result.map_err(GatewayFailure::Result)
+            },
+        )
+        .await
     }
 }
 fn count_preparation_failure(failure: GatewayFailure) -> GatewayFailure {

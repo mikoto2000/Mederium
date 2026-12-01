@@ -2152,6 +2152,7 @@ dependencies = [
  "keyring-core",
  "mederium-domain",
  "mederium-engine",
+ "pin-project-lite",
  "png",
  "reqwest",
  "serde",

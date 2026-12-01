@@ -137,16 +137,23 @@ impl MemoryInspector {
         self.pool.close().await;
     }
     pub async fn agents(&self) -> Result<Vec<InspectorAgent>, Error> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT id,json_extract(data,'$.name') FROM agents ORDER BY id LIMIT 1000",
+        crate::profile::measure(
+            crate::profile::Operation::SqliteRead,
+            crate::profile::Ids::default(),
+            async {
+                let rows: Vec<(String, String)> = sqlx::query_as(
+                    "SELECT id,json_extract(data,'$.name') FROM agents ORDER BY id LIMIT 1000",
+                )
+                .fetch_all(&self.pool)
+                .await
+                .map_err(storage)?;
+                Ok(rows
+                    .into_iter()
+                    .map(|(id, name)| InspectorAgent { id, name })
+                    .collect())
+            },
         )
-        .fetch_all(&self.pool)
         .await
-        .map_err(storage)?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, name)| InspectorAgent { id, name })
-            .collect())
     }
     pub async fn detail(
         &self,
@@ -155,6 +162,7 @@ impl MemoryInspector {
         source_after: Option<i64>,
         experience_after: i64,
     ) -> Result<InspectorDetail, Error> {
+        crate::profile::measure(crate::profile::Operation::MemoryRead, crate::profile::Ids::agent(agent), async {
         let mut tx = self.pool.begin().await.map_err(storage)?;
         let data: String = sqlx::query_scalar("SELECT data FROM agents WHERE id=?")
             .bind(agent)
@@ -337,8 +345,10 @@ impl MemoryInspector {
             next_source_ordinal,
             steps_truncated,
         })
+    }).await
     }
     pub async fn step(&self, id: &str) -> Result<InspectorStepDetail, Error> {
+        crate::profile::measure(crate::profile::Operation::MemoryRead, crate::profile::Ids::default(), async {
         let mut tx = self.pool.begin().await.map_err(storage)?;
         let step = steps::step_in(&mut tx, id).await?;
         let output:Option<String>=sqlx::query_scalar("SELECT COALESCE((SELECT text FROM memory_sources WHERE id=s.output_source_id),(SELECT text FROM memory_candidates WHERE execution_id=s.selected_execution_id)) FROM memory_steps s WHERE id=?").bind(id).fetch_one(&mut *tx).await.map_err(storage)?;
@@ -368,6 +378,7 @@ impl MemoryInspector {
             fees,
             fees_truncated,
         })
+    }).await
     }
 }
 
@@ -403,7 +414,23 @@ mod tests {
         store.close().await;
         let inspector = MemoryInspector::open_read_only(&path).await.unwrap();
         assert_eq!(inspector.agents().await.unwrap().len(), 3);
-        let detail = inspector.detail(&agent.id, None, None, 0).await.unwrap();
+        let logdir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let run = crate::profile::ProfileRun::start(&logdir, true).unwrap();
+        let detail = run
+            .profile()
+            .measure(
+                crate::profile::Operation::Snapshot,
+                crate::profile::Ids::agent(&agent.id),
+                inspector.detail(&agent.id, None, None, 0),
+            )
+            .await
+            .unwrap();
+        run.finish();
+        let log = std::fs::read_to_string(logdir.join("profile-0.jsonl")).unwrap();
+        assert!(log.contains("\"operation\":\"memoryRead\""));
+        assert!(!log.contains(&agent.markdown));
+        assert!(!log.contains("LimitReached"));
+        std::fs::remove_dir_all(logdir).unwrap();
         assert!(detail.budget_diagnostics["accounts"].is_array());
         assert_eq!(detail.soul, agent.markdown);
         assert_eq!(detail.jobs[0].status, "LimitReached");

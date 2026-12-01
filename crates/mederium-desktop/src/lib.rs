@@ -49,6 +49,10 @@ pub mod network_watch;
 #[cfg(windows)]
 pub mod power;
 pub mod process_lock;
+pub mod profile;
+#[cfg(test)]
+#[path = "../tests/support/profile_environment.rs"]
+mod profile_environment;
 mod purpose_contract;
 pub mod reconciliation;
 pub mod response_contract;

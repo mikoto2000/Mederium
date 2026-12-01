@@ -100,3 +100,6 @@
 ## 2026-12-01 モデルの確認時刻・変更項目・修正案内
 
 [依頼](development/MODEL_CONFIRMATION_TASK.md)、[ADR0017](adr/0017-fact-scoped-model-confirmation.md)、[検証](verification/model-confirmation/RUN_RESULTS.md)。R28/AC64〜66/IMP-042。料金・能力の確認は自動時刻/変更factsに改訂し、旧来の資料期限による日数失効は撤去する。短い送信・復旧承認/予算時計保護は別で維持する。
+
+
+2026-12-01: [性能・不変定義・元気/世界予算の依頼](development/PERFORMANCE_ENERGY_TASK.md)。A→B→C0〜C5の順で独立PRと検証を行う。[Phase Aログ仕様](design/PERFORMANCE_PROFILE.md)、[検証記録](verification/performance-profile/RUN_RESULTS.md)、[ADR0018](adr/0018-local-performance-profile.md)。後続の元気再設計はPhase Aの成果から完了と扱わない。

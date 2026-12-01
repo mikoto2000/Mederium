@@ -103,3 +103,6 @@ Tokio/reqwest/SQLx/OS storeはnative adapter/driverへ閉じ込める。domain/e
 ## 2026-12-01 ローカル画像の検証
 
 png=0.18.1とbase64=0.22.1をdesktop adapterの直接依存に追加。両版とも既存Cargo.lockの推移依存として固定済みで、新しい版/JS依存は追加しない。pngは画素・容量制限下の実デコードとメタデータを除いた再符号化、base64はdata URLの安全なdecode/encodeのために使用する。独自codec/独自base64解析を避ける。ローカルregistryの各版Cargo.tomlとLICENSE-MITを確認し、いずれもMIT OR Apache-2.0。MIT通知の同梱義務は既存の配布方針に従う。汎用画像編集/ネット画像取得/モデル画像入力は実装しない。PNG/JPEGの入口変換はWebView標準codec/canvas、nativeは小さなPNGだけを受け取る。
+
+
+2026-12-01 IMP-041: 既存lockのpin-project-lite=0.2.18をdesktopの直接依存として使用。ローカルregistryのCargo.toml（MSRV1.37 / Apache-2.0 OR MIT）とLICENSE-MITを確認。単一Futureの安全なpin射影に必要で、手書きunsafe・disabled時の追加heap allocationを避ける。新package/version/OS依存は追加しない。

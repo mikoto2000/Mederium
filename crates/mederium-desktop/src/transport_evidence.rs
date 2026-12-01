@@ -112,13 +112,20 @@ impl SqliteStore {
         status: u16,
         response: &ParsedResponse,
     ) -> Result<(), Error> {
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        Self::record_native_response_in(&mut tx, claim, status, response).await?;
-        tx.commit().await.map_err(storage)
+        crate::profile::measure(
+            crate::profile::Operation::BudgetSettle,
+            crate::profile::Ids::execution(claim.execution_id()),
+            async {
+                let mut tx = self
+                    .pool
+                    .begin_with("BEGIN IMMEDIATE")
+                    .await
+                    .map_err(storage)?;
+                Self::record_native_response_in(&mut tx, claim, status, response).await?;
+                tx.commit().await.map_err(storage)
+            },
+        )
+        .await
     }
     pub(crate) async fn record_native_response_in(
         tx: &mut Transaction<'_, Sqlite>,

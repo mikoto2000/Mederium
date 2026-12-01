@@ -51,3 +51,6 @@ Self保存は本人LLMに全文を渡す許可でも通常UI閲覧許可でも�
 ## 2026-12-01 公開行動の追加（R27 / IMP-032）
 
 [確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。
+
+
+通常版でも起動時opt-inの[性能ログ](../design/PERFORMANCE_PROFILE.md)へ固定処理名/単調時刻/UUIDを出力できる（ADR0018）。これはDEVの内面・MEMORY・判断理由・重み等を公開する許可ではない。DTO/IPCや実行時DEV切替を追加しない。

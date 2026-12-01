@@ -71,20 +71,29 @@ pub struct Catalog {
 
 impl SqliteStore {
     pub async fn catalog(&self) -> Result<Catalog, Error> {
-        let mut tx = self.pool.begin().await.map_err(|_| Error::Storage)?;
-        let result = Catalog {
-            world: read_rows::<WorldDto>(&mut tx, "SELECT data FROM worlds")
-                .await?
-                .pop(),
-            place: read_rows::<PlaceDto>(&mut tx, "SELECT data FROM places")
-                .await?
-                .pop(),
-            agents: read_rows(&mut tx, "SELECT data FROM agents ORDER BY id").await?,
-            connections: read_rows(&mut tx, "SELECT data FROM connections ORDER BY id").await?,
-            profiles: read_rows(&mut tx, "SELECT data FROM model_profiles ORDER BY id").await?,
-        };
-        tx.commit().await.map_err(|_| Error::Storage)?;
-        Ok(result)
+        crate::profile::measure(
+            crate::profile::Operation::SqliteRead,
+            crate::profile::Ids::default(),
+            async {
+                let mut tx = self.pool.begin().await.map_err(|_| Error::Storage)?;
+                let result = Catalog {
+                    world: read_rows::<WorldDto>(&mut tx, "SELECT data FROM worlds")
+                        .await?
+                        .pop(),
+                    place: read_rows::<PlaceDto>(&mut tx, "SELECT data FROM places")
+                        .await?
+                        .pop(),
+                    agents: read_rows(&mut tx, "SELECT data FROM agents ORDER BY id").await?,
+                    connections: read_rows(&mut tx, "SELECT data FROM connections ORDER BY id")
+                        .await?,
+                    profiles: read_rows(&mut tx, "SELECT data FROM model_profiles ORDER BY id")
+                        .await?,
+                };
+                tx.commit().await.map_err(|_| Error::Storage)?;
+                Ok(result)
+            },
+        )
+        .await
     }
     pub async fn load_samples(&self) -> Result<(), Error> {
         let mut tx = self

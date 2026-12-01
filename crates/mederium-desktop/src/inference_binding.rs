@@ -738,13 +738,20 @@ impl SqliteStore {
         prepared: &PreparedInference,
         now_ms: i64,
     ) -> Result<(), Error> {
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        Self::reserve_prepared_inference_in(&mut tx, prepared, now_ms).await?;
-        tx.commit().await.map_err(storage)
+        crate::profile::measure(
+            crate::profile::Operation::BudgetReserve,
+            crate::profile::Ids::execution(prepared.execution_id()),
+            async {
+                let mut tx = self
+                    .pool
+                    .begin_with("BEGIN IMMEDIATE")
+                    .await
+                    .map_err(storage)?;
+                Self::reserve_prepared_inference_in(&mut tx, prepared, now_ms).await?;
+                tx.commit().await.map_err(storage)
+            },
+        )
+        .await
     }
     async fn reserve_prepared_inference_in(
         tx: &mut Transaction<'_, Sqlite>,

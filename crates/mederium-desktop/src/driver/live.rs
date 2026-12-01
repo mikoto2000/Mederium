@@ -83,65 +83,77 @@ impl<G: LlmGateway> RunBackend<'_, G> {
         context: &AgentContext,
         purpose: Purpose,
     ) -> Result<String, Error> {
-        match self {
-            Self::Native {
-                decisions,
-                candidates,
-                candidate_inputs_ready,
-            } => {
-                let cached = if matches!(&purpose, Purpose::Decision) {
-                    Some(
-                        decisions
-                            .remove(&context.agent_id)
-                            .ok_or(Error::StaleBudgetSnapshot)?,
-                    )
-                } else if matches!(&purpose, Purpose::Utterance) && *candidate_inputs_ready {
-                    Some(
-                        candidates
-                            .remove(&context.agent_id)
-                            .ok_or(Error::StaleBudgetSnapshot)?,
-                    )
-                } else {
-                    None
-                };
-                driver
-                    .execute_native_turn_request(turn, context, purpose, cached)
-                    .await
-            }
-            Self::Mock(gateway) => {
-                let handle = ActorStore {
-                    driver: driver.clone(),
-                    turn_id: turn.to_owned(),
-                };
-                let request = request(context, purpose.clone())?;
-                match gateway::execute(
-                    &handle,
-                    *gateway,
-                    &request,
-                    &[(format!("mock:{}", context.agent_id), 1)],
-                )
-                .await
-                {
-                    Ok(response) => {
-                        let valid = match purpose {
-                            Purpose::Decision => parse_decision(&response.text).is_ok(),
-                            Purpose::Utterance => {
-                                mederium_domain::turn::validated_utterance(&response.text).is_ok()
-                            }
-                            _ => false,
+        crate::profile::measure(
+            match purpose {
+                Purpose::Decision => crate::profile::Operation::Decision,
+                _ => crate::profile::Operation::Utterance,
+            },
+            crate::profile::Ids::agent(&context.agent_id),
+            async {
+                match self {
+                    Self::Native {
+                        decisions,
+                        candidates,
+                        candidate_inputs_ready,
+                    } => {
+                        let cached = if matches!(&purpose, Purpose::Decision) {
+                            Some(
+                                decisions
+                                    .remove(&context.agent_id)
+                                    .ok_or(Error::StaleBudgetSnapshot)?,
+                            )
+                        } else if matches!(&purpose, Purpose::Utterance) && *candidate_inputs_ready
+                        {
+                            Some(
+                                candidates
+                                    .remove(&context.agent_id)
+                                    .ok_or(Error::StaleBudgetSnapshot)?,
+                            )
+                        } else {
+                            None
                         };
-                        handle
-                            .result_status(&request.execution_id, &response.text, valid)
-                            .await?;
-                        Ok(response.text)
+                        driver
+                            .execute_native_turn_request(turn, context, purpose, cached)
+                            .await
                     }
-                    Err(error) => {
-                        handle.interrupt(&request.execution_id).await?;
-                        Err(error)
+                    Self::Mock(gateway) => {
+                        let handle = ActorStore {
+                            driver: driver.clone(),
+                            turn_id: turn.to_owned(),
+                        };
+                        let request = request(context, purpose.clone())?;
+                        match gateway::execute(
+                            &handle,
+                            *gateway,
+                            &request,
+                            &[(format!("mock:{}", context.agent_id), 1)],
+                        )
+                        .await
+                        {
+                            Ok(response) => {
+                                let valid = match purpose {
+                                    Purpose::Decision => parse_decision(&response.text).is_ok(),
+                                    Purpose::Utterance => {
+                                        mederium_domain::turn::validated_utterance(&response.text)
+                                            .is_ok()
+                                    }
+                                    _ => false,
+                                };
+                                handle
+                                    .result_status(&request.execution_id, &response.text, valid)
+                                    .await?;
+                                Ok(response.text)
+                            }
+                            Err(error) => {
+                                handle.interrupt(&request.execution_id).await?;
+                                Err(error)
+                            }
+                        }
                     }
                 }
-            }
-        }
+            },
+        )
+        .await
     }
     pub(super) async fn prepare_candidates(
         &mut self,

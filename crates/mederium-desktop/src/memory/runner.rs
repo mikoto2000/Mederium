@@ -165,6 +165,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
     backend: &mut B,
     job_id: &str,
 ) -> Result<MemoryRunOutcome, Error> {
+    crate::profile::measure(crate::profile::Operation::MemoryCompression, crate::profile::Ids::default(), async {
     for _ in 0..4096 {
         if !backend.is_current() {
             return Err(Error::GateClosed);
@@ -522,4 +523,5 @@ pub async fn run_memory_job<B: MemoryBackend>(
     }
     let job = store.memory_job(job_id).await?;
     blocked(store, &job, MemoryFailure::LimitReached).await
+}).await
 }
