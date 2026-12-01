@@ -45,6 +45,17 @@ impl FixedServer {
     pub(crate) fn probe(directory: &Path, mode: &str) -> Self {
         Self::start_mode(directory, mode, 1)
     }
+    pub(crate) fn memory_recovery(directory: &Path, unknown: bool) -> Self {
+        Self::start_mode(
+            directory,
+            if unknown {
+                "memory-recovery-unknown"
+            } else {
+                "memory-recovery"
+            },
+            1,
+        )
+    }
     pub(crate) fn memory_pressure(directory: &Path) -> Self {
         Self::start_mode(directory, "memory-pressure", 40)
     }

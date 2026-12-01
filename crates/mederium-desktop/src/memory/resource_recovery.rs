@@ -109,7 +109,8 @@ async fn fingerprint_in(
         .collect();
     Ok(hash(&serde_json::json!({"job":state,"source":source,"head":[head.revision,head.compacted_through],"frontier":frontier,"steps":steps,"sources":sources}).to_string()))
 }
-fn check_time(
+async fn check_time(
+    tx: &mut Transaction<'_, Sqlite>,
     row: &sqlx::sqlite::SqliteRow,
     clock: &ResourceClockSession,
     now: ClockReading,
@@ -118,6 +119,8 @@ fn check_time(
     if row.get::<String, _>("session_id") != clock.review_session()
         || mono < row.get::<i64, _>("created_mono")
         || mono >= row.get::<i64, _>("expires_mono")
+        || crate::resource_ledger::ResourceLedger::recovery_clock_epoch_in(tx).await?
+            != row.get::<i64, _>("clock_epoch")
     {
         Err(Error::GateClosed)
     } else {
@@ -251,8 +254,10 @@ impl Generation2Store {
             model_name: source.model_name,
             expires_at_ms: now.utc_ms.checked_add(300000).ok_or(Error::Overflow)?,
         };
+        let epoch =
+            crate::resource_ledger::ResourceLedger::recovery_clock_epoch_in(&mut tx).await?;
         sqlx::query(
-            "INSERT INTO resource_memory_recovery_reviews VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO resource_memory_recovery_reviews VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
         .bind(&view.review_id)
         .bind(job_id)
@@ -263,6 +268,7 @@ impl Generation2Store {
         .bind(fingerprint)
         .bind(budget.encoded)
         .bind(clock.review_session())
+        .bind(epoch)
         .bind(created)
         .bind(expires)
         .bind(i64::from(max))
@@ -323,7 +329,7 @@ impl Generation2Store {
             .fetch_one(&mut *tx)
             .await
             .map_err(storage)?;
-        check_time(&row, clock, now)?;
+        check_time(&mut tx, &row, clock, now).await?;
         let action = RecoveryAction::parse(&row.get::<String, _>("action"))?;
         let job = snapshot::job_in(&mut tx, &prepared.view.job_id).await?;
         if action == RecoveryAction::Continue {
@@ -433,7 +439,7 @@ async fn validate_activation_in(
     now: ClockReading,
 ) -> Result<(), Error> {
     let row=sqlx::query("SELECT q.*,a.job_id AS active_job_id,a.activation_fingerprint,a.generation AS approved_generation FROM resource_memory_recovery_reviews q JOIN resource_memory_recovery_approvals a ON a.review_id=q.id WHERE q.id=?").bind(review).fetch_one(&mut **tx).await.map_err(storage)?;
-    check_time(&row, clock, now)?;
+    check_time(tx, &row, clock, now).await?;
     let job = snapshot::job_in(tx, &row.get::<String, _>("active_job_id")).await?;
     let source = crate::resource_binding::recovery_model_source_in(tx, &job.agent_id).await?;
     let budget = store
@@ -530,14 +536,11 @@ impl RecoveryDraftBinding {
             .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
-        check_time(&row, clock, now)?;
-        let budget = store
+        check_time(tx, &row, clock, now).await?;
+        store
             .resources()
-            .recovery_budget_snapshot_in(tx, &row.get::<String, _>("world_id"), clock, now)
+            .check_memory_recovery_budget_in(tx, &self.review, clock, now)
             .await?;
-        if budget.encoded != row.get::<String, _>("budget_snapshot") {
-            return Err(Error::StaleBudgetSnapshot);
-        }
         Ok(row)
     }
     pub(crate) async fn validate_count(
@@ -649,7 +652,112 @@ impl RecoveryDraftBinding {
         Ok(())
     }
 }
+pub(super) struct MemoryWorkflowPermit<'a> {
+    active: &'a ActiveResourceMemoryRecovery,
+    store: &'a Generation2Store,
+    clock: &'a ResourceClockSession,
+    now: ClockReading,
+}
+impl MemoryWorkflowPermit<'_> {
+    pub(super) async fn validate_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        job: &MemoryJob,
+    ) -> Result<(), Error> {
+        let binding = self.active.binding_in(self.store, tx, &job.id).await?;
+        binding
+            .validate_live_in(tx, self.store, self.clock, self.now)
+            .await?;
+        Ok(())
+    }
+}
 impl ActiveResourceMemoryRecovery {
+    pub async fn prepare_summary_draft(
+        &self,
+        store: &Generation2Store,
+        job: &str,
+        execution: &str,
+    ) -> Result<crate::resource_binding::NativeResourceDraft, Error> {
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        let recovery = self.binding_in(store, &mut tx, job).await?;
+        let source = resource::binding_in(&mut tx, job, execution).await?;
+        let draft = crate::resource_binding::NativeResourceDraft::for_memory_with_recovery_in(
+            store,
+            &mut tx,
+            self.signal.clone(),
+            source,
+            Some(recovery),
+        )
+        .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(draft)
+    }
+    pub async fn reserve_summary(
+        &self,
+        store: &Generation2Store,
+        draft: crate::resource_binding::NativeResourceDraft,
+        counted: crate::resource_ledger::CountedResourceInput,
+        clock: &ResourceClockSession,
+        now: ClockReading,
+    ) -> Result<ResourceMemoryWaveAttempt, Error> {
+        let mut tx = store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let binding = self
+            .binding_in(store, &mut tx, draft.memory_source()?.job())
+            .await?;
+        if draft.recovery_binding() != Some(&binding) {
+            return Err(Error::GateClosed);
+        }
+        draft.validate_source_in(store, &mut tx).await?;
+        binding.validate_live_in(&mut tx, store, clock, now).await?;
+        let request = draft.summary_request(counted)?;
+        let reservation = store
+            .resources()
+            .reserve_memory_recovery_in(&mut tx, &self.review, request, clock, now)
+            .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(ResourceMemoryWaveAttempt { draft, reservation })
+    }
+
+    pub(super) fn workflow<'a>(
+        &'a self,
+        store: &'a Generation2Store,
+        clock: &'a ResourceClockSession,
+        now: ClockReading,
+    ) -> MemoryWorkflowPermit<'a> {
+        MemoryWorkflowPermit {
+            active: self,
+            store,
+            clock,
+            now,
+        }
+    }
+    pub async fn start_attempt(
+        &self,
+        store: &Generation2Store,
+        step: &str,
+        execution: &str,
+        clock: &ResourceClockSession,
+        now: ClockReading,
+    ) -> Result<MemoryAttempt, Error> {
+        let permit = self.workflow(store, clock, now);
+        store
+            .native_catalog()
+            .start_memory_attempt_with_workflow(
+                &uuid::Uuid::new_v4().to_string(),
+                step,
+                0,
+                execution,
+                None,
+                Some(&permit),
+            )
+            .await
+    }
+
     pub(super) async fn binding_in(
         &self,
         store: &Generation2Store,
@@ -1664,6 +1772,405 @@ pub(crate) mod tests {
                 .unwrap()
                 .link_count(&store, &other, &next, &clock, now)
                 .await,
+            Err(Error::GateClosed)
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    #[tokio::test]
+    async fn only_the_active_approved_job_can_start_new_memory_work_while_old_unknown_is_retained()
+    {
+        let (store, signal, clock, jobs, agents, world) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        hold_unknown_summary_fixture(&store, &agents[0], &world, &clock).await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        crate::resource_stamina_retry::tests::confirm_connection_fixture(
+            &store,
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await;
+        let prepared = store
+            .prepare_resource_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Continue { max_steps: 2 },
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let active = store
+            .approve_resource_memory_recovery(
+                &uuid::Uuid::new_v4().to_string(),
+                &prepared,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap()
+            .grant
+            .unwrap()
+            .activate(&store, &clock, now)
+            .await
+            .unwrap();
+        let job = store.native_catalog().memory_job(&jobs[0]).await.unwrap();
+        let frontier = store
+            .native_catalog()
+            .memory_frontier(&jobs[0])
+            .await
+            .unwrap();
+        let step = store
+            .native_catalog()
+            .plan_frontier_step(
+                &uuid::Uuid::new_v4().to_string(),
+                &jobs[0],
+                job.generation,
+                frontier.revision,
+                0,
+                frontier.nodes.len(),
+                512,
+            )
+            .await
+            .unwrap();
+        let execution = uuid::Uuid::new_v4().to_string();
+        assert!(matches!(
+            store
+                .native_catalog()
+                .start_memory_attempt(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &step.id,
+                    0,
+                    &execution,
+                    None
+                )
+                .await,
+            Err(Error::AccountingReviewRequired)
+        ));
+        let attempt = active
+            .start_attempt(&store, &step.id, &execution, &clock, now)
+            .await
+            .unwrap();
+        assert_eq!(attempt.execution_id(), execution);
+        active.validate(&store, &clock, now).await.unwrap();
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+        let mut tx = store.resources().pool.begin().await.unwrap();
+        assert_eq!(
+            crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world).await,
+            Err(Error::AccountingReviewRequired)
+        );
+        tx.commit().await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    #[tokio::test]
+    async fn a_new_summary_reservation_preserves_old_holds_and_only_its_own_known_cost_remains_admissible(
+    ) {
+        use crate::resource_ledger::*;
+        use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
+        for unknown in [false, true] {
+            let (store, signal, clock, jobs, agents, world) =
+                crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+            let old = hold_unknown_summary_fixture(&store, &agents[0], &world, &clock).await;
+            sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let now = ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            };
+            crate::resource_stamina_retry::tests::confirm_connection_fixture(
+                &store,
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await;
+            let prepared = store
+                .prepare_resource_memory_recovery(
+                    &jobs[0],
+                    MemoryRecoveryChoice::Continue { max_steps: 1 },
+                    signal.permit(),
+                    &clock,
+                    now,
+                )
+                .await
+                .unwrap();
+            let active = store
+                .approve_resource_memory_recovery(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &prepared,
+                    &clock,
+                    now,
+                )
+                .await
+                .unwrap()
+                .grant
+                .unwrap()
+                .activate(&store, &clock, now)
+                .await
+                .unwrap();
+            let job = store.native_catalog().memory_job(&jobs[0]).await.unwrap();
+            let frontier = store
+                .native_catalog()
+                .memory_frontier(&jobs[0])
+                .await
+                .unwrap();
+            let step = store
+                .native_catalog()
+                .plan_frontier_step(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &jobs[0],
+                    job.generation,
+                    frontier.revision,
+                    0,
+                    frontier.nodes.len(),
+                    512,
+                )
+                .await
+                .unwrap();
+            let execution = uuid::Uuid::new_v4().to_string();
+            active
+                .start_attempt(&store, &step.id, &execution, &clock, now)
+                .await
+                .unwrap();
+            let draft = active
+                .prepare_summary_draft(&store, &jobs[0], &execution)
+                .await
+                .unwrap();
+            // Conditional count/account proof. Fixed TLS covers actual wire separately.
+            let metadata = store
+                .resources()
+                .prepare_metadata_count(
+                    &uuid::Uuid::new_v4().to_string(),
+                    draft.generation_id(),
+                    draft.payload(),
+                    draft.identity(),
+                    &clock,
+                    1000,
+                )
+                .await
+                .unwrap();
+            draft
+                .recovery_binding()
+                .unwrap()
+                .link_count(&store, &metadata, &draft, &clock, now)
+                .await
+                .unwrap();
+            let count_claim = store
+                .resources()
+                .claim_metadata_count(&metadata, draft.identity(), &clock, 1000)
+                .await
+                .unwrap();
+            store
+                .resources()
+                .record_metadata_headers(&count_claim, 200)
+                .await
+                .unwrap();
+            let evidence = crate::input_token_count::parse_input_count(
+                br#"{"object":"response.input_tokens","input_tokens":37}"#,
+            )
+            .unwrap();
+            let counted = store
+                .resources()
+                .complete_metadata_count(&count_claim, &evidence)
+                .await
+                .unwrap();
+            let balance = store.resources().world(&world).await.unwrap().unwrap();
+            let attempt = active
+                .reserve_summary(&store, draft, counted, &clock, now)
+                .await
+                .unwrap();
+            attempt
+                .draft
+                .validate_dispatch_source(&store)
+                .await
+                .unwrap();
+            store
+                .resources()
+                .record_send_intent(&attempt.reservation, &clock, 1000)
+                .await
+                .unwrap();
+            let claim = store
+                .resources()
+                .claim_dispatch(&attempt.reservation, attempt.draft.identity(), &clock, 1000)
+                .await
+                .unwrap();
+            store.resources().record_headers(&claim, 200).await.unwrap();
+            store
+                .resources()
+                .record_outcome(
+                    &claim,
+                    NativeOutcome {
+                        communication: CommunicationFact::Response,
+                        result: ResultFact::Valid,
+                        usage: ResourceUsage::Normalized(
+                            NormalizedUsage::resolve(
+                                if unknown {
+                                    Report::Missing
+                                } else {
+                                    Report::Valid(
+                                        ReportedUsage::new(Some(37), Some(3), None, None, Some(40))
+                                            .unwrap(),
+                                    )
+                                },
+                                None,
+                                None,
+                            )
+                            .unwrap(),
+                        ),
+                    },
+                )
+                .await
+                .unwrap();
+            attempt
+                .draft
+                .record_summary_candidate(&store, "私は庭を眺めた。")
+                .await
+                .unwrap();
+            if unknown {
+                assert_eq!(
+                    active.validate(&store, &clock, now).await,
+                    Err(Error::AccountingReviewRequired)
+                );
+                assert!(store.resources().settle_world(&execution).await.is_err());
+            } else {
+                store.resources().settle_world(&execution).await.unwrap();
+                store.resources().settle_energy(&execution).await.unwrap();
+                active.validate(&store, &clock, now).await.unwrap();
+            }
+            let after = store.resources().world(&world).await.unwrap().unwrap();
+            assert_eq!(
+                after.consumed,
+                balance.consumed + if unknown { 0 } else { 40 }
+            );
+            assert_eq!(after.held, if unknown { 1098 } else { 549 });
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT held FROM resource_world_holds WHERE execution_id=?"
+                )
+                .bind(&old)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+                549
+            );
+            assert_eq!(
+                store
+                    .native_catalog()
+                    .memory_head(&agents[0])
+                    .await
+                    .unwrap()
+                    .revision,
+                0
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM memory_candidates WHERE execution_id=?"
+                )
+                .bind(&execution)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+                1
+            );
+        }
+    }
+    #[tokio::test]
+    async fn an_explicit_clock_confirmation_invalidates_an_earlier_memory_approval_epoch() {
+        let (store, signal, mut clock, jobs, _, _) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        let prepared = store
+            .prepare_resource_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Continue { max_steps: 2 },
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let active = store
+            .approve_resource_memory_recovery(
+                &uuid::Uuid::new_v4().to_string(),
+                &prepared,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap()
+            .grant
+            .unwrap()
+            .activate(&store, &clock, now)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 999,
+                    monotonic_ms: 10,
+                },
+            )
+            .await
+            .unwrap();
+        let confirmed = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 20,
+        };
+        let review = store
+            .resources()
+            .prepare_clock_review(&clock, confirmed)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .approve_clock_review(
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                &mut clock,
+                confirmed,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            active.validate(&store, &clock, confirmed).await,
             Err(Error::GateClosed)
         );
         assert_eq!(

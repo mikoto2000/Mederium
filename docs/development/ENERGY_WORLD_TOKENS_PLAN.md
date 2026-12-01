@@ -43,3 +43,7 @@ C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別cou
 ## C3a統合実績
 
 [PR41](https://github.com/mikoto2000/Mederium/pull/41)を通常merge81e6606。head a5c4b46の標準52項目がすべて成功（Rust667/ignored21、UI80、固定resource TLS6件/108 HTTP）。同一treeのmainでもRust667/UI80/境界/資料/台帳回帰が成功。[検証記録](../verification/resource-turn-integration/RUN_RESULTS.md)・[CI manifest](../verification/resource-turn-integration/CI_RESULTS.json)。製品入口は既存Alphaのままで、C3bのNative Memory復旧・登録確認/公開DTO/必要UI・App/Power/Inspector切替、C4/C5は未完了。実APIは未使用。記録追補/cleanup後にC3bの別worktreeを開始する。
+
+## C3b進行状況
+
+[PR43](https://github.com/mikoto2000/Mederium/pull/43)で実装中。有限Memory承認/再評価・一回起動・Native計数と旧Unknown保持下の新ID/新予約・既知精算まで局所確認。[C3b記録](../verification/resource-product-cutover/RUN_RESULTS.md)。desktop lib229/ignored23、追加固定TLS2件/5 HTTPが成功。段階採用/head確定・単一Driver接続、登録時一回評価と公開DTO/必要UI、App/Power/Inspector切替は残工程。C3b全52 CI/merge/main回帰は未実施。C4/C5の範囲と実API別許可は維持する。

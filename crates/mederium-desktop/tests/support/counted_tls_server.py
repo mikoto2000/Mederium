@@ -11,7 +11,7 @@ context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
-assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry")
+assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry", "memory-recovery", "memory-recovery-unknown")
 assert 1 <= rounds <= (40 if mode == "memory-pressure" else 8 if mode in ("memory-cycle", "memory-pressure") else 3)
 completed = 0
 normal_decisions = 0
@@ -61,10 +61,16 @@ with socket.socket() as listener:
                 reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode in ("memory-cycle", "memory-pressure") else 37}
             else:
                 assert encoded_input in counted_inputs if mode in ("memory-cycle", "memory-pressure") else current == common
-                assert value["max_output_tokens"] == (512 if mode in ("memory-cycle", "memory-pressure") else 16)
+                assert value["max_output_tokens"] == (512 if mode in ("memory-cycle", "memory-pressure", "memory-recovery", "memory-recovery-unknown") else 16)
                 assert value["store"] is False and value["stream"] is False
                 assert value["service_tier"] == "default"
                 reply = {"status": "completed", "service_tier": "default", "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "架空の庭です。"}]}], "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}, "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
+            if mode in ("memory-recovery", "memory-recovery-unknown") and not path.endswith("input_tokens"):
+                reply["output"][0]["content"][0]["text"] = "私は庭で静かに過ごした。"
+                if mode == "memory-recovery-unknown":
+                    del reply["usage"]["output_tokens"]
+                    del reply["usage"]["output_tokens_details"]
+                    del reply["usage"]["total_tokens"]
             if mode == "normal-oversized" and path.endswith("input_tokens") and completed == 1:
                 reply["input_tokens"] = 5000
             if mode == "probe-unknown" and not path.endswith("input_tokens"):

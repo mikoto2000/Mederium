@@ -4,7 +4,7 @@ base main1f1ffeb（C3a実装PR41・記録PR42/main回帰/専用worktree cleanup�
 
 ## 現在の境界
 
-最初の断面はMemoryのtoken-only review/approvalだけ。Native Memory新予約・有限計数/実HTTP・Unknown限定workflow例外、単一Driver/製品IPC、登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用InspectorのG2切替は未完了。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
+現在はMemoryのtoken-only承認/再評価・一回起動・有限Native計数・承認jobの新ID/新予約/実HTTPと既知精算まで局所検証済み。記憶の段階採用/最終headの限定workflow、単一Driver/製品IPC、登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用InspectorのG2切替は未完了。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
 
 ## 短いTDD
 
@@ -37,3 +37,15 @@ metadata linkはappend-only、同count/generationは一度だけ、他のrequest
 記憶回帰22 passed / 0 failed / 2 ignored、Native全targets Clippy、製品境界/資料218件/空白検査が成功。foreign receiptの初回は重複判定が先に働きAlreadySentとなったため、receiptの所有照合を先に行ってGateClosedで拒否するよう修正し再確認した。固定localhost TLSの専用試験1件/HTTP1回が成功し、旧UnknownのWorld H549/本人H549保持、通常guard閉鎖、同wire完了計数の再利用HTTP0を確認した。初回TLSビルドのArc所有権誤りはfixtureを解放してからcloseするよう修正した。
 
 新依存なし。外部LLM/有料API/実キー/OS信頼設定変更なし。旧Unknown作成と既知probe精算は明記したC1条件付きfixtureで、実通信証拠は新Native計数HTTP1回。生成・復旧workflow/head確定はまだ未実装。現時点のlive判定は初期budget snapshot一致であり、後続の新予約/自身の既知精算を許す専用検証が必要。通常World guardに例外は追加していない。
+
+## C3b断面4: 自身の既知消費と新ID Summary予約
+
+R29〜R32 / ADR0020。自身の新holdまたは既知精算だけを承認snapshotへ逆算できる純判定を追加した。World/本人のhold/accounted/revisionをsingleton予約ごとに照合し、全期間の旧Unknown/元hold、本人capacity、他の消費、設定revision/期間を一致させる。新Unknownまたは未精算の既知usageでは停止する。通常World guardは変更せず、承認run/job/generation/5分期限と新実行別の正式linkだけに限定する。
+
+承認jobのstart attempt、Nativeで再構成したSummary full-wire計数、metadata receipt照合、生成数/累積R上限、World+本人の同pool原子新予約、一回dispatchを追加した。累積Rは予約総量を使い、精算/送信前取消を追加枠へ戻さない。受信した候補は新Unknownでも保全するが、段階採用/head更新は未追加のまま。元head/raw sourcesと旧Hは保持する。Native Source/clock/経路/資格metadataと接続quarantineを従来同様に確認し、Tx/アプリmutexをHTTP待機へ持ち越さない。
+
+自己レビューで時計再確認後の古い承認epochを試験し、OkとなるRedを確認。承認へclock epochを保存し、approval/activation/live/dispatchで時計再確認後の利用を拒否するよう修正した。共通metadataのepoch取得は同じSQLを共通化しただけで権限を拡張しない。
+
+条件付き試験では旧World/本人H549を維持して新IDへR549を積み、既知40tokenの両口座精算後はlive検証成功、新UnknownではH計1098を保持し継続拒否、候補1/head0を確認。固定localhost TLSの追加1件はKnown/Unknownの2シナリオ・HTTP4回で同じ新予約/送信/精算/候補保全を確認した（旧Unknown/別probeのみC1条件付きfixture）。実LLM/有料API/OSキー/信頼設定変更なし。新依存なし。計数枠/生成枠の端点と全workflow/Driver結合は後続。
+
+最新desktop全lib回帰229 passed / 0 failed / 23 ignored、Native全targets Clippy、製品境界/資料218件/空白検査が成功。全libの初回はlocalhost制限下で既存通信テスト9件が失敗（220 passed/23 ignored）。同sourceをlocalhost許可条件で再実行し成功した。初回の失敗ログを成功証拠へ含めない。最新全52 CI/製品G2切替/全C3b完了ではない。

@@ -75,7 +75,7 @@ impl MemoryDraftSource {
             return Err(Error::StaleBudgetSnapshot);
         }
         if dispatch {
-            let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_memory_wave_executions WHERE execution_id=? AND job_id=?)").bind(&self.execution).bind(&self.job).fetch_one(&mut **tx).await.map_err(storage)?;
+            let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_memory_wave_executions WHERE execution_id=?1 AND job_id=?2 UNION ALL SELECT 1 FROM resource_memory_recovery_executions e JOIN resource_memory_recovery_approvals a ON a.review_id=e.review_id WHERE e.execution_id=?1 AND a.job_id=?2)").bind(&self.execution).bind(&self.job).fetch_one(&mut **tx).await.map_err(storage)?;
             if !linked {
                 return Err(Error::GateClosed);
             }
@@ -94,7 +94,7 @@ pub(super) async fn guard_in(
         .map_err(storage)?;
     crate::resource_ledger::ResourceLedger::normal_commit_guard_in(tx, &world).await
 }
-async fn binding_in(
+pub(super) async fn binding_in(
     tx: &mut Transaction<'_, Sqlite>,
     job_id: &str,
     execution: &str,

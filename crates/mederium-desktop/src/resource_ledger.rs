@@ -35,6 +35,7 @@ pub use energy::EnergySettlementReceipt;
 pub use stamina_scope::{
     ApprovedStaminaRetryScope, StaminaRetryScope, StaminaRetryScopeReceipt, StaminaRetryScopeReview,
 };
+mod memory_scope;
 mod retry;
 mod turn_admission;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
@@ -455,5 +456,22 @@ impl ResourceLedger {
             encoded: snapshot.encode()?,
             retained_holds: snapshot.retained()?,
         })
+    }
+    pub(crate) async fn recovery_clock_epoch_in(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    ) -> Result<i64, Error> {
+        clock::approval_epoch_in(tx).await
+    }
+    pub(crate) async fn check_memory_recovery_budget_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        review: &str,
+        session: &ResourceClockSession,
+        reading: mederium_domain::budget::ClockReading,
+    ) -> Result<(), Error> {
+        session.check_owner(self)?;
+        memory_scope::check_in(tx, review, session, reading, None)
+            .await
+            .map(|_| ())
     }
 }

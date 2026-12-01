@@ -9,6 +9,7 @@ CREATE TABLE resource_memory_recovery_reviews (
  fingerprint TEXT NOT NULL CHECK(length(fingerprint)=64),
  budget_snapshot TEXT NOT NULL CHECK(json_valid(budget_snapshot)),
  session_id TEXT NOT NULL,
+ clock_epoch INTEGER NOT NULL CHECK(clock_epoch>=0),
  created_mono INTEGER NOT NULL CHECK(created_mono>=0),
  expires_mono INTEGER NOT NULL CHECK(expires_mono>created_mono),
  max_generations INTEGER NOT NULL CHECK(max_generations BETWEEN 1 AND 128),
@@ -52,3 +53,14 @@ CREATE TRIGGER resource_memory_recovery_metadata_no_update BEFORE UPDATE ON reso
 BEGIN SELECT RAISE(ABORT,'MemoryCountImmutable'); END;
 CREATE TRIGGER resource_memory_recovery_metadata_no_delete BEFORE DELETE ON resource_memory_recovery_metadata
 BEGIN SELECT RAISE(ABORT,'MemoryCountImmutable'); END;
+
+CREATE TABLE resource_memory_recovery_executions (
+ review_id TEXT NOT NULL REFERENCES resource_memory_recovery_runs(review_id),
+ execution_id TEXT PRIMARY KEY REFERENCES resource_executions(id),
+ step_id TEXT NOT NULL REFERENCES memory_steps(id),
+ dispatch_snapshot TEXT NOT NULL CHECK(json_valid(dispatch_snapshot))
+) STRICT;
+CREATE TRIGGER resource_memory_recovery_execution_no_update BEFORE UPDATE ON resource_memory_recovery_executions
+BEGIN SELECT RAISE(ABORT,'MemoryRecoveryExecutionImmutable'); END;
+CREATE TRIGGER resource_memory_recovery_execution_no_delete BEFORE DELETE ON resource_memory_recovery_executions
+BEGIN SELECT RAISE(ABORT,'MemoryRecoveryExecutionImmutable'); END;

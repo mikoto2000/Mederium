@@ -260,6 +260,20 @@ impl SqliteStore {
         execution: &str,
         replaces: Option<&str>,
     ) -> Result<MemoryAttempt, Error> {
+        self.start_memory_attempt_with_workflow(
+            command, step_id, expected, execution, replaces, None,
+        )
+        .await
+    }
+    pub(super) async fn start_memory_attempt_with_workflow(
+        &self,
+        command: &str,
+        step_id: &str,
+        expected: i64,
+        execution: &str,
+        replaces: Option<&str>,
+        workflow: Option<&super::resource_recovery::MemoryWorkflowPermit<'_>>,
+    ) -> Result<MemoryAttempt, Error> {
         if command.is_empty()
             || execution.is_empty()
             || command.len() > 128
@@ -299,7 +313,10 @@ impl SqliteStore {
             });
         }
         if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
-            resource::guard_in(&mut tx, &job).await?;
+            match workflow {
+                Some(permit) => permit.validate_in(&mut tx, &job).await?,
+                None => resource::guard_in(&mut tx, &job).await?,
+            };
         } else {
             Self::check_guard(&mut tx).await?;
         }
