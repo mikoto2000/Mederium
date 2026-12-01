@@ -212,6 +212,7 @@ impl ResourceLedger {
             return Err(Error::AlreadySent);
         }
         let world: String = old_row.get("world_id");
+        super::energy::admission_in(&mut tx, &world, &request).await?;
         let snapshot = snapshot_in(&mut tx, &world, None).await?;
         let available = snapshot.after(request.bound)?;
         let retained = snapshot.retained()?;

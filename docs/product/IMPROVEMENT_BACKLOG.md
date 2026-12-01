@@ -2241,7 +2241,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。Aの計測とBの不変SOULは完了し利用可能。 C2専用worktreeでは純domain元気6件・行動/回復6件とstamina-v1契約5件・decision-v4契約4件が局所Green。持続力の永続確定・World+Energy原子予約・回復/careのnative確定は未実装。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。Aの計測とBの不変SOULは完了し利用可能。 C2専用worktreeでは純domain元気6件・行動/回復6件とstamina-v1契約5件・decision-v4契約4件が局所Green。持続力の一回永続確定、World+Energy原子予約/独立精算、有限新ID復旧、受理時対象固定のcare/活気保存を隔離実装し、保存11件/会計42件が局所Green。標準CI/通常merge/main回帰/cleanupは未完了。正常turn回復/安全境界と製品結合はC3。
 
 ### 実装・検証の根拠
 
@@ -2268,6 +2268,8 @@ C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DE
 2026-12-01 C2着手: C1記録PR38を通常merge06488ee、main文書回帰・専用worktree/ローカル2branch削除まで完了。採用/実装中を維持し、C2専用worktreeで純domainの固定容量/元気予約・精算/定性的疲労を5件Red→Green。[C2記録](../verification/energy-system/RUN_RESULTS.md)。stamina/回復・care/native統合は未完了で、製品実行入口は旧のまま。
 
 <a id="imp-044"></a>
+
+2026-12-01 C2継続: IMP-043の採用/実装中を維持。持続力candidateと事実の保存、固定容量/二重補充禁止、元気口座、care受理対象固定、活気を隔離実装。[PR39](https://github.com/mikoto2000/Mederium/pull/39)と[C2記録](../verification/energy-system/RUN_RESULTS.md)に証拠を追記。標準CI/統合は未完了、C3〜C5と実品質の完了へ読み替えない。
 
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
@@ -2458,3 +2460,4 @@ React表示直前の純粋投影observationTimelineを追加。正常沈黙の�
 2026-12-01: 依頼を採用・実装着手。表示集約のRed→Greenと実画面回帰を追加し、採否「採用」/対応状況「検証中」を独立記録。沈黙の内部イベント除外やLLM入力変更はしない。
 
 2026-12-01検証追補（IMP-047）: コードd8db2a5の全ローカルCI42項目成功。表示76件、実画面5ケースで集約/同じ行の更新/公開イベント順序/再取得/再生成/閲覧位置を検証。時間枠不足の先行失敗を記録し、10秒の有限枠にした最新HEADで成功。採用/検証中を維持し、人間の実環境確認と区別する。
+

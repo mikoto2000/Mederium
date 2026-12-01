@@ -18,6 +18,169 @@ const X2: &str = "77777777-7777-4777-8777-777777777772";
 const X3: &str = "77777777-7777-4777-8777-777777777773";
 const X4: &str = "77777777-7777-4777-8777-777777777774";
 #[tokio::test]
+async fn energy_shortage_rolls_back_a_whole_cohort_and_care_never_releases_unknown_holds() {
+    let path = std::env::temp_dir().join(format!(
+        "mederium-energy-cohort-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 100).await;
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE resident_energy SET raw=50 WHERE agent_id=?")
+        .bind(AGENT)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger
+            .reserve_cohort(
+                WORLD,
+                1,
+                vec![request(X1, 30), request(X2, 40)],
+                &clock,
+                1000
+            )
+            .await,
+        Err(Error::BudgetInsufficient)
+    ));
+    assert!(ledger.execution(X1).await.unwrap().is_none());
+    assert!(ledger.execution(X2).await.unwrap().is_none());
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 0);
+    assert_eq!(
+        ledger
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap()
+            .held(),
+        0
+    );
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(None, false))
+        .await
+        .unwrap();
+    assert!(ledger.settle_energy(X1).await.is_err());
+    ledger.accept_care(X3, WORLD).await.unwrap();
+    ledger.apply_care_at_boundary(X3).await.unwrap();
+    let e = ledger
+        .resource_resident(AGENT)
+        .await
+        .unwrap()
+        .unwrap()
+        .energy
+        .unwrap();
+    assert_eq!((e.raw(), e.held()), (25050, 40));
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 40);
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+#[tokio::test]
+async fn full_overrun_debt_care_and_late_quantity_correction_keep_independent_history() {
+    use mederium_desktop::resource_ledger::QuantityEvidenceSource;
+    let (ledger, clock) = fixture(100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(Some(100007), true))
+        .await
+        .unwrap();
+    assert!(ledger.settle_world(X1).await.unwrap().overrun);
+    assert!(ledger.settle_energy(X1).await.unwrap().overrun);
+    let e = ledger
+        .resource_resident(AGENT)
+        .await
+        .unwrap()
+        .unwrap()
+        .energy
+        .unwrap();
+    assert_eq!((e.raw(), e.held()), (-7, 0));
+    ledger.accept_care(X2, WORLD).await.unwrap();
+    ledger.apply_care_at_boundary(X2).await.unwrap();
+    assert_eq!(
+        ledger
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap()
+            .raw(),
+        24993
+    );
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let q = ledger
+        .prepare_usage_review(
+            X1,
+            reported(0),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            t,
+        )
+        .await
+        .unwrap();
+    ledger
+        .approve_usage_review(X4, &q.review_id, &clock, t)
+        .await
+        .unwrap();
+    let correction = ledger.settle_energy(X1).await.unwrap();
+    assert_eq!(
+        (
+            correction.target,
+            correction.delta,
+            correction.discarded_credit
+        ),
+        (0, -100007, 25000)
+    );
+    assert_eq!(
+        ledger
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap()
+            .raw(),
+        100000
+    );
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().consumed, 100007);
+    assert_eq!(ledger.settle_world(X1).await.unwrap().delta, -100007);
+    assert_eq!(
+        ledger
+            .usage_history(X1)
+            .await
+            .unwrap()
+            .iter()
+            .map(|v| v.total)
+            .collect::<Vec<_>>(),
+        vec![Some(100007), Some(0)]
+    );
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X3, 1)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+}
+#[tokio::test]
 async fn failed_energy_settlement_keeps_facts_and_recovery_finishes_only_missing_accounts() {
     let path = std::env::temp_dir().join(format!(
         "mederium-energy-settle-{}.db",
@@ -118,6 +281,24 @@ async fn energy_changes_invalidate_a_finite_world_retry_quote() {
         Err(Error::StaleBudgetSnapshot)
     ));
     assert!(ledger.execution(X2).await.unwrap().is_none());
+    sqlx::query("UPDATE resident_energy SET raw=0,revision=revision+1 WHERE agent_id=?")
+        .bind(AGENT)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let next = PreparedResourceRequest::from_native_snapshot(
+        X3,
+        Some(AGENT),
+        Some("44444444-4444-4444-8444-444444444445"),
+        TokenPurpose::Decision,
+        ReservationBound::new(0, 20, 20, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+        new_identity.clone(),
+    )
+    .unwrap();
+    assert!(matches!(
+        ledger.review_world_retry(X1, next, &clock, reading).await,
+        Err(Error::BudgetInsufficient)
+    ));
     pool.close().await;
     ledger.close().await;
     std::fs::remove_file(path).unwrap();

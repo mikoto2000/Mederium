@@ -61,6 +61,50 @@ pub(super) fn soul_hash(soul: &str) -> Result<String, Error> {
     Ok(format!("{:x}", Sha256::digest(soul.as_bytes())))
 }
 impl ResourceLedger {
+    /// Binds exactly the already approved new execution; this creates no second
+    /// reservation and never removes the old Unknown hold or its facts.
+    pub async fn attach_stamina_retry(
+        &self,
+        reserved: ReservedResourceRequest,
+        resident_revision: i64,
+        soul: &str,
+        session: &ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<ReservedResourceRequest, Error> {
+        session.check_owner(self)?;
+        let hash = soul_hash(soul)?;
+        if resident_revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
+        super::executions::check_reserved_in(&mut tx, &reserved, self.instance_id, session, false)
+            .await?;
+        if !super::retry::check_dispatch_in(&mut tx, reserved.execution_id(), session).await? {
+            return Err(Error::GateClosed);
+        }
+        let r=sqlx::query("SELECT e.world_id,e.agent_id FROM resource_executions e JOIN resource_retry_approvals a ON a.execution_id=e.id JOIN resource_retry_reviews q ON q.id=a.review_id JOIN stamina_completions c ON c.execution_id=q.old_execution_id WHERE e.id=? AND e.purpose='Stamina' AND e.turn_id IS NULL AND json_extract(e.identity,'$.promptVersion')='stamina-v1' AND json_extract(e.identity,'$.memoryRevision') IS NULL AND c.successful=0")
+            .bind(reserved.execution_id()).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        let agent: String = r.get("agent_id");
+        let changed=sqlx::query("UPDATE resource_residents SET state='Evaluating',active_execution=?,revision=revision+1 WHERE agent_id=? AND world_id=? AND soul_sha256=? AND state='Pending' AND revision=?")
+            .bind(reserved.execution_id()).bind(&agent).bind(r.get::<String,_>("world_id")).bind(hash).bind(resident_revision).execute(&mut *tx).await.map_err(storage)?.rows_affected();
+        if changed != 1 {
+            return Err(Error::Conflict);
+        }
+        sqlx::query("INSERT INTO stamina_attempts VALUES(?,?,?)")
+            .bind(reserved.execution_id())
+            .bind(agent)
+            .bind(resident_revision.checked_add(1).ok_or(Error::Overflow)?)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(reserved)
+    }
     pub async fn begin_stamina(
         &self,
         preparation: StaminaPreparation,

@@ -14,7 +14,7 @@ pub struct EnergySettlementReceipt {
     pub overrun: bool,
     pub discarded_credit: i64,
 }
-fn restore(row: &sqlx::sqlite::SqliteRow) -> Result<Energy, Error> {
+pub(super) fn restore(row: &sqlx::sqlite::SqliteRow) -> Result<Energy, Error> {
     Energy::restore_assessed(
         StaminaLevel::new(
             row.get::<i64, _>("stamina_level")
@@ -26,13 +26,13 @@ fn restore(row: &sqlx::sqlite::SqliteRow) -> Result<Energy, Error> {
         row.get("held"),
     )
 }
-pub(super) async fn reserve_in(
+pub(super) async fn admission_in(
     tx: &mut Transaction<'_, Sqlite>,
     world: &str,
     request: &PreparedResourceRequest,
-) -> Result<(), Error> {
+) -> Result<Option<(Energy, i64)>, Error> {
     if request.purpose == TokenPurpose::Stamina {
-        return Ok(());
+        return Ok(None);
     }
     let agent = request.agent.as_deref().ok_or(Error::InvalidInput)?;
     let row=sqlx::query("SELECT a.stamina_level,e.capacity,e.raw,e.held,e.revision FROM resident_energy e JOIN resident_assessments a USING(agent_id) JOIN resource_residents r USING(agent_id) WHERE e.agent_id=? AND r.world_id=? AND r.state='Assessed'").bind(agent).bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
@@ -47,13 +47,20 @@ pub(super) async fn reserve_in(
         return Err(Error::InvariantViolation);
     }
     let next = restore(&row)?.reserve(request.bound.total())?;
+    Ok(Some((next, row.get("revision"))))
+}
+pub(super) async fn reserve_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: &str,
+    request: &PreparedResourceRequest,
+) -> Result<(), Error> {
+    let Some((next, revision)) = admission_in(tx, world, request).await? else {
+        return Ok(());
+    };
+    let agent = request.agent.as_deref().ok_or(Error::InvalidInput)?;
     sqlx::query("UPDATE resident_energy SET held=?,revision=? WHERE agent_id=?")
         .bind(next.held())
-        .bind(
-            row.get::<i64, _>("revision")
-                .checked_add(1)
-                .ok_or(Error::Overflow)?,
-        )
+        .bind(revision.checked_add(1).ok_or(Error::Overflow)?)
         .bind(agent)
         .execute(&mut **tx)
         .await

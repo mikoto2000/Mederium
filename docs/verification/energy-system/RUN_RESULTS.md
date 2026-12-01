@@ -16,10 +16,23 @@ decision-v4未定義Red→必須5key/両nullable必須/同本文kind-only変更�
 
 ## 現在位置
 
-純domainの元気6件、stamina-v1 parser/prompt5件が局所Green。activityKind/回復planも純domain6件Green。decision-v4/utterance-v3のNative契約4件もGreen。一回評価の永続化、care、同一poolのWorld+Energy予約/口座別精算/復旧snapshot、永続化・最終CI/PR/main/cleanupは未完了。IMP-043は採用/実装中を維持し、局所試験を製品全体や実モデル品質の完了と扱わない。
+純domain元気6件・行動回復6件、Native stamina契約5件・decision契約4件、持続力/元気/care保存11件と会計実行42件・world保存27件が局所Green。C2の隔離保存portを実装済み。全標準CI、PRレビュー/main統合・回帰・cleanupは未完了。C3の正常commit/回復・care境界と製品入口への結合、C4のUI、実モデル品質は未検証。IMP-043は採用/実装中を維持する。
 
 保存済みcapacityの復元は現在の既定値から再計算せず、75000の保存値とi64最大値付近も検証した。Native持続力保存6件Green。予算設定前Pending登録、固定SOUL digest/owner、世界予約とEvaluatingの同時commit、検証済み候補と通信/結果/usageの保存、一回の初期満タン確定を検証。保存失敗は候補を残してrollback、再起動後は再送なしで確定し、再登録/再確定で補充しない。利用量Unknownは有効評価を破棄せず世界holdを保持する。汎用Stamina予約のsend intent迂回を実際の失敗から遮断した。
 
 局所回帰はdomain12、Native80（resource実行38/world27/stamina保存6/parser5/decision4）成功。Native lib+stamina保存Clippy成功。通常実行/HTTP/IPC/UIには未接続。世界+元気同時予約/独立精算、有限復旧の元気snapshot、careの保存は引き続き未完了。新依存なし。秘密/元応答/SOUL本文を新保存表へ渡さず、検証済みreasonだけを限定保存する。
 
 世界+元気の同一transaction予約、評価必須、未送信取消で両H解放、口座別の数量revision/target/delta/credit廃棄保存を追加。世界精算後も元気精算前のHは保持し、失敗した元気receiptはraw/H更新もrollback。復旧は両口座を個別に試行する。有限復旧quote/dispatch snapshotは各元気容量/raw/H/revisionとhold全履歴を含み、元気変更後の承認を実際のRedから拒否した。既存C1 fixtureは正式なPending→Fake評価0cost→確定ポートで準備し、必要な試験では両口座を明示精算した。resource実行40件、stamina保存8件とNative Clippyが局所Green。care/活気保存と追加境界検証は未完了。
+
+
+## care・活気と復旧
+
+care未定義Red→受理時に評価済み/対象外を固定し、queue/command receiptを同時保存。後の評価成功へ遡って付与せず、適用時の現在rawへ固定capacityの25%を加える。対象の在席・不在に依存せず、回復率をrenderer引数に持たない。safe-boundary portは回復/個別receipt/完了を一transactionにし、完了保存失敗で全rollback、同IDは同receiptで再補充しない。活気3値の既定はModerateで、変更だけでは元気を付与しない。C3の排他actorから正常/失敗/中断/停止境界へ結合する。
+
+Unknown評価再試行未定義Red→有限の新ID/新予約承認をPending住人へ結び付け、一回評価の同時実行を防ぐ。元のUnknown holdは残し、追加予約や同ID再送を行わない。元気不足の復旧quoteが成功してしまう実際のRedも確認し、quote時と承認時の両方で元気残量を確認する。
+
+会計42件では同一住人へのcohort予約不足で全ID/世界H/元気Hをrollback、Unknown後のcareでもH/guard維持、全量超過による負raw、お手入れ後の数量訂正でcapを超えたcreditの限定廃棄と世界会計の独立、元のusage履歴/超過guard保持を確認した。保存11件は失敗/reopen/候補/固定容量/二重防止を含む。Native Clippy、製品境界、docs/backlog12件、差分空白検査成功。
+
+## セキュリティ自己レビュー
+
+新しいIPC/HTTP/任意実行入口は追加していない。SOULはdigest/空判定だけ、持続力は閉じた契約とdecoded資格情報echo検査を通過した限定候補だけを保存する。元応答・prompt・秘密は新しい台帳に渡さない。resource claimと実transport/資格/route権限を区別し、C3前の製品混在は禁止。新依存なし、既存sha2/sqlx/serdeの範囲。自己レビューは第三者レビュー・実モデル意味品質の合格ではない。
