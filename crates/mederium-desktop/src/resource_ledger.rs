@@ -14,10 +14,12 @@ use sqlx::{
 use std::{path::Path, time::Duration};
 
 mod clock;
+mod energy;
 mod executions;
 mod outcomes;
 mod probe;
 mod residents;
+pub use energy::EnergySettlementReceipt;
 mod retry;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
 pub use residents::{ResidentAssessmentState, ResourceResidentView, StaminaPreparation};
@@ -40,7 +42,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-const SCHEMAS: [&str; 12] = [
+const SCHEMAS: [&str; 13] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -53,6 +55,7 @@ const SCHEMAS: [&str; 12] = [
     include_str!("../schema/resources_0010.sql"),
     include_str!("../schema/resources_0011.sql"),
     include_str!("../schema/resources_0012.sql"),
+    include_str!("../schema/resources_0013.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

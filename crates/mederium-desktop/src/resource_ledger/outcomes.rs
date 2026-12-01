@@ -250,11 +250,24 @@ impl ResourceLedger {
             self.cancel_unclaimed(id).await?;
             Ok(AbandonedResource::CancelledUnsent)
         } else if total.is_some() {
-            Ok(AbandonedResource::Settled(if probe {
+            let world_result = if probe {
                 self.settle_token_probe(id).await?
             } else {
-                self.settle_world(id).await?
-            }))
+                let world = self.settle_world(id).await;
+                let has_energy: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_required_accounts WHERE execution_id=? AND account='Energy')")
+                    .bind(id).fetch_one(&self.pool).await.map_err(storage)?;
+                let energy = if has_energy {
+                    self.settle_energy(id).await.map(|_| ())
+                } else {
+                    Ok(())
+                };
+                // Each account gets an attempt even if its peer failed. Both
+                // retain their own durable target/delta receipt on retry.
+                let receipt = world?;
+                energy?;
+                receipt
+            };
+            Ok(AbandonedResource::Settled(world_result))
         } else {
             Ok(AbandonedResource::Unknown)
         }
@@ -407,6 +420,7 @@ impl ResourceLedger {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
+        super::energy::cancel_in(&mut tx, id).await?;
         tx.commit().await.map_err(storage)
     }
 }

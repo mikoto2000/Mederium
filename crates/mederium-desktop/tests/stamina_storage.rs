@@ -386,6 +386,147 @@ async fn finalization_failure_and_restart_keep_the_candidate_and_never_refill_tw
     let _ = std::fs::remove_file(path);
 }
 
+async fn assess(ledger: &ResourceLedger, clock: &ResourceClockSession) {
+    ledger
+        .register_resource_resident(WORLD, AGENT, "長く歩ける")
+        .await
+        .unwrap();
+    let r = ledger
+        .begin_stamina(preparation(EXEC, 1), clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_send_intent(&r, clock, 1000).await.unwrap();
+    let c = ledger
+        .claim_dispatch(&r, &identity(), clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&c, 200).await.unwrap();
+    ledger
+        .record_stamina_observation(
+            &c,
+            CommunicationFact::Response,
+            usage(Some(0)),
+            Some(r#"{"staminaLevel":3,"reason":"標準"}"#),
+            &[],
+        )
+        .await
+        .unwrap();
+    ledger.finish_stamina(EXEC).await.unwrap();
+    ledger.settle_world(EXEC).await.unwrap();
+}
+fn decision(id: &str, amount: i64) -> PreparedResourceRequest {
+    PreparedResourceRequest::from_native_snapshot(
+        id,
+        Some(AGENT),
+        Some("44444444-4444-4444-8444-444444444444"),
+        TokenPurpose::Decision,
+        ReservationBound::new(0, amount, amount, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+        identity(),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn activity_requires_assessment_and_reserves_both_accounts_atomically() {
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let clock = configured(&ledger).await;
+    let x = "77777777-7777-4777-8777-777777777772";
+    assert!(ledger
+        .reserve_cohort(WORLD, 1, vec![decision(x, 40)], &clock, 1000)
+        .await
+        .is_err());
+    assert!(ledger.execution(x).await.unwrap().is_none());
+    assess(&ledger, &clock).await;
+    let r = ledger
+        .reserve_cohort(WORLD, 1, vec![decision(x, 40)], &clock, 1000)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    let energy = ledger
+        .resource_resident(AGENT)
+        .await
+        .unwrap()
+        .unwrap()
+        .energy
+        .unwrap();
+    assert_eq!((energy.raw(), energy.held()), (100000, 40));
+    ledger.cancel_unclaimed(r.execution_id()).await.unwrap();
+    assert_eq!(
+        ledger
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap()
+            .held(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn usage_is_settled_independently_for_world_and_energy_once() {
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let clock = configured(&ledger).await;
+    assess(&ledger, &clock).await;
+    let x = "77777777-7777-4777-8777-777777777772";
+    let r = ledger
+        .reserve_cohort(WORLD, 1, vec![decision(x, 40)], &clock, 1000)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    ledger.record_send_intent(&r, &clock, 1000).await.unwrap();
+    let c = ledger
+        .claim_dispatch(&r, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&c, 200).await.unwrap();
+    ledger
+        .record_outcome(
+            &c,
+            mederium_desktop::resource_ledger::NativeOutcome {
+                communication: CommunicationFact::Response,
+                result: mederium_desktop::resource_ledger::ResultFact::Invalid,
+                usage: usage(Some(7)),
+            },
+        )
+        .await
+        .unwrap();
+    ledger.settle_world(x).await.unwrap();
+    assert_eq!(
+        ledger
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap()
+            .held(),
+        40
+    );
+    let receipt = ledger.settle_energy(x).await.unwrap();
+    assert_eq!(
+        (
+            receipt.target,
+            receipt.delta,
+            receipt.released,
+            receipt.discarded_credit
+        ),
+        (7, 7, 40, 0)
+    );
+    assert_eq!(ledger.settle_energy(x).await.unwrap(), receipt);
+    let e = ledger
+        .resource_resident(AGENT)
+        .await
+        .unwrap()
+        .unwrap()
+        .energy
+        .unwrap();
+    assert_eq!((e.raw(), e.held()), (99993, 0));
+}
+
 #[tokio::test]
 async fn pending_registration_needs_no_budget_and_never_changes_its_soul_or_owner() {
     let ledger = ResourceLedger::memory().await.unwrap();

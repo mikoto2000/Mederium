@@ -394,6 +394,7 @@ impl ResourceLedger {
             .execute(&mut **tx)
             .await
             .map_err(storage)?;
+            super::energy::reserve_in(tx, world, &request).await?;
             reserved.push(ReservedResourceRequest {
                 ledger_id: self.instance_id,
                 id: request.id,

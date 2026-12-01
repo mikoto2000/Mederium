@@ -21,3 +21,5 @@ decision-v4未定義Red→必須5key/両nullable必須/同本文kind-only変更�
 保存済みcapacityの復元は現在の既定値から再計算せず、75000の保存値とi64最大値付近も検証した。Native持続力保存6件Green。予算設定前Pending登録、固定SOUL digest/owner、世界予約とEvaluatingの同時commit、検証済み候補と通信/結果/usageの保存、一回の初期満タン確定を検証。保存失敗は候補を残してrollback、再起動後は再送なしで確定し、再登録/再確定で補充しない。利用量Unknownは有効評価を破棄せず世界holdを保持する。汎用Stamina予約のsend intent迂回を実際の失敗から遮断した。
 
 局所回帰はdomain12、Native80（resource実行38/world27/stamina保存6/parser5/decision4）成功。Native lib+stamina保存Clippy成功。通常実行/HTTP/IPC/UIには未接続。世界+元気同時予約/独立精算、有限復旧の元気snapshot、careの保存は引き続き未完了。新依存なし。秘密/元応答/SOUL本文を新保存表へ渡さず、検証済みreasonだけを限定保存する。
+
+世界+元気の同一transaction予約、評価必須、未送信取消で両H解放、口座別の数量revision/target/delta/credit廃棄保存を追加。世界精算後も元気精算前のHは保持し、失敗した元気receiptはraw/H更新もrollback。復旧は両口座を個別に試行する。有限復旧quote/dispatch snapshotは各元気容量/raw/H/revisionとhold全履歴を含み、元気変更後の承認を実際のRedから拒否した。既存C1 fixtureは正式なPending→Fake評価0cost→確定ポートで準備し、必要な試験では両口座を明示精算した。resource実行40件、stamina保存8件とNative Clippyが局所Green。care/活気保存と追加境界検証は未完了。
