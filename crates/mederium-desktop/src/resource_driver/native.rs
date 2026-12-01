@@ -237,6 +237,26 @@ pub(super) async fn execute_stamina_work<C: Clock + Send + Sync>(
         &time,
         limits(),
     );
+    execute_stamina_with_gateway(store, &gateway, agent, clock, admission, flight, cancel).await
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn execute_stamina_with_gateway<R, N, F>(
+    store: &Arc<Generation2Store>,
+    gateway: &ResourceGateway<'_, R, N, F>,
+    agent: &str,
+    clock: &mut ResourceClockSession,
+    admission: SignalPermit,
+    flight: ResourceFlight,
+    cancel: watch::Receiver<bool>,
+) -> Result<
+    crate::resource_ledger::ResourceResidentView,
+    crate::resource_gateway::ResourceGatewayFailure,
+>
+where
+    R: crate::network_observation::AddressResolver,
+    N: crate::network_observation::NetworkSource,
+    F: Fn() -> Result<ClockReading, Error>,
+{
     let draft = store.prepare_stamina_draft(agent, admission).await?;
     let count = gateway
         .count(&draft, &flight, clock, cancel.clone())

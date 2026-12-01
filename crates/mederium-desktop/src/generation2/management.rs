@@ -159,7 +159,10 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)
     }
 }
-async fn register_agent(tx: &mut Transaction<'_, Sqlite>, agent: &AgentDto) -> Result<(), Error> {
+pub(super) async fn register_agent(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &AgentDto,
+) -> Result<(), Error> {
     ResourceLedger::register_resident_in(tx, &agent.world_id, &agent.id, &agent.markdown).await?;
     sqlx::query("INSERT INTO memberships VALUES(?,1,1) ON CONFLICT(agent_id) DO NOTHING")
         .bind(&agent.id)

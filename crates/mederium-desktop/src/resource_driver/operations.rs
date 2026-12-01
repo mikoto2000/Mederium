@@ -6,6 +6,8 @@ use crate::{
     resource_probe::ResourceProbeReview,
 };
 mod memory_recovery;
+mod registration;
+pub use registration::RegistrationReceipt;
 fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     if state.run.active()
         || state.run.run_intent()

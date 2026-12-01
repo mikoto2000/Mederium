@@ -10,6 +10,7 @@ use mederium_domain::Error;
 use std::path::Path;
 mod management;
 mod recovery;
+mod registration;
 mod scene;
 mod turns;
 pub use turns::{ActiveTurn, TurnPreparation, TurnReceipt, TurnStart};

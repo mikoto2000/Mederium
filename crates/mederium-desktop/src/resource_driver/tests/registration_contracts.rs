@@ -1,0 +1,277 @@
+#[cfg(windows)]
+mod tls {
+    use super::super::*;
+    use crate::{
+        catalog::AgentDto,
+        resource_gateway::{
+            tests::{loopback::Loopback, LOCAL_TLS_LOCK},
+            tls_fixture::FixedServer,
+            ResourceGateway, ResourceGatewayFailure,
+        },
+        resource_ledger::{ResidentAssessmentState, ResourceResidentView, WorldConfiguration},
+        resource_model::TokenModelSetting,
+        route_consents::RouteConsentService,
+        route_policy::{PlaintextConsent, RouteSnapshot},
+        transport::{tls_contract::Certificates, TransportLimits},
+    };
+    use mederium_domain::resources::world::Cycle;
+    struct TlsAssessment {
+        agent: String,
+        root: reqwest::Certificate,
+    }
+    impl ResourceStoppedBackend for TlsAssessment {
+        type Output = ResourceResidentView;
+        async fn execute(
+            self,
+            store: &Arc<Generation2Store>,
+            clock: &mut ResourceClockSession,
+            admission: SignalPermit,
+            flight: ResourceFlight,
+            cancel: watch::Receiver<bool>,
+        ) -> Result<Self::Output, ResourceGatewayFailure> {
+            let now = || {
+                Ok(ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                })
+            };
+            let mut gateway = ResourceGateway::new(
+                store,
+                &Loopback,
+                &Loopback,
+                &now,
+                TransportLimits {
+                    connect: std::time::Duration::from_secs(2),
+                    body_idle: std::time::Duration::from_secs(2),
+                    total: std::time::Duration::from_secs(5),
+                    max_body: 16384,
+                },
+            );
+            gateway.test_root = Some(self.root);
+            native::execute_stamina_with_gateway(
+                store,
+                &gateway,
+                &self.agent,
+                clock,
+                admission,
+                flight,
+                cancel,
+            )
+            .await
+        }
+    }
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_registration_assesses_once_even_when_valid_usage_is_unknown_or_overrun(
+    ) {
+        let _tls = LOCAL_TLS_LOCK.lock().await;
+        let cert = Certificates::create_for_host("api.openai.com");
+        let mut server = FixedServer::start(&cert.directory);
+        for case in 0..3 {
+            let (store, signal) = crate::resource_binding::tests::fixture().await;
+            let catalog = store.catalog().await.unwrap();
+            let world = catalog.world.unwrap();
+            let connection = &catalog.connections[0];
+            let mut profile = catalog.profiles[0].clone();
+            profile.max_output = 16;
+            store.save_profile(profile.clone()).await.unwrap();
+            store
+                .save_token_model(
+                    &uuid::Uuid::new_v4().to_string(),
+                    TokenModelSetting {
+                        profile_id: profile.id.clone(),
+                        profile_revision: 2,
+                        connection_revision: 1,
+                        revision: 1,
+                        model_name: "Fixed model".into(),
+                        adapter: "OpenAIResponses".into(),
+                        input_method: "OpenAIExactInputTokens".into(),
+                        total_output_confirmed: true,
+                        evidence_source: "fixed localhost fixture".into(),
+                    },
+                )
+                .await
+                .unwrap();
+            store
+                .resources()
+                .configure(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &world.id,
+                    0,
+                    WorldConfiguration {
+                        policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                        cycle: Cycle::Manual,
+                        timezone: "UTC".into(),
+                        alert_enabled: true,
+                        alert_threshold: 20,
+                    },
+                    1000,
+                )
+                .await
+                .unwrap();
+            sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let route = RouteSnapshot::new(
+                &connection.url,
+                &["127.0.0.1:443".parse().unwrap()],
+                "fixture",
+                Some(1),
+            )
+            .unwrap();
+            let routes = RouteConsentService::new();
+            let review = routes
+                .review(store.native_catalog(), &connection.id, 1, &route, 0)
+                .await
+                .unwrap();
+            routes
+                .approve_generation2(
+                    &store,
+                    &uuid::Uuid::new_v4().to_string(),
+                    &review.review_id,
+                    PlaintextConsent::Denied,
+                    &route,
+                    1,
+                )
+                .await
+                .unwrap();
+            let store = Arc::new(store);
+            let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
+                .await
+                .unwrap();
+            let agent = AgentDto {
+                id: uuid::Uuid::new_v4().to_string(),
+                world_id: world.id.clone(),
+                name: "registered".into(),
+                markdown: " ".into(),
+                revision: 0,
+                model_profile_id: Some(profile.id.clone()),
+                icon_data_url: None,
+            };
+            let command = uuid::Uuid::new_v4().to_string();
+            let result = driver
+                .register_resident_fixture(
+                    &command,
+                    agent.clone(),
+                    true,
+                    true,
+                    TlsAssessment {
+                        agent: agent.id.clone(),
+                        root: cert.root(),
+                    },
+                    ResourceNetworkSession::fixture(signal.permit()),
+                )
+                .await
+                .unwrap();
+            assert_eq!(result.assessment_state, "Assessed");
+            assert!(!result.replayed);
+            assert_eq!(result.preparation_required, case != 0);
+            let resident = store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resident.state, ResidentAssessmentState::Assessed);
+            assert_eq!(resident.energy.unwrap().raw(), 100000);
+            assert_eq!(
+                resident.energy.unwrap().level().value(),
+                3,
+                "empty SOUL must receive a real valid level3"
+            );
+            let replay = driver
+                .register_resident(&command, agent.clone(), true, true)
+                .await
+                .unwrap();
+            assert!(replay.replayed);
+            assert_eq!(replay.assessment_state, "Assessed");
+            for query in [
+                "SELECT count(*) FROM resource_metadata_claims",
+                "SELECT count(*) FROM resource_dispatch_claims",
+                "SELECT count(*) FROM stamina_attempts",
+            ] {
+                let n: i64 = sqlx::query_scalar(query)
+                    .fetch_one(&store.resources().pool)
+                    .await
+                    .unwrap();
+                assert_eq!(n, 1);
+            }
+            let tokens = store.resources().world(&world.id).await.unwrap().unwrap();
+            assert_eq!(
+                (tokens.consumed, tokens.held),
+                match case {
+                    0 => (40, 0),
+                    1 => (0, 53),
+                    _ => (1200, 0),
+                }
+            );
+            assert_eq!(driver.status().await.lifecycle, "Paused");
+            assert!(!driver.status().await.run_intent);
+            drop(driver);
+            Arc::try_unwrap(store).ok().unwrap().close().await;
+        }
+        server.finish();
+    }
+}
+
+#[tokio::test]
+async fn pending_registration_is_atomic_and_missing_configuration_never_counts_or_runs() {
+    use super::*;
+    let store = Arc::new(Generation2Store::memory().await.unwrap());
+    store
+        .register_samples(crate::catalog::sample_draft())
+        .await
+        .unwrap();
+    let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
+        .await
+        .unwrap();
+    let mut agent = store.catalog().await.unwrap().agents.remove(0);
+    agent.id = uuid::Uuid::new_v4().to_string();
+    agent.revision = 0;
+    let command = uuid::Uuid::new_v4().to_string();
+    sqlx::raw_sql("CREATE TRIGGER fail_pending BEFORE INSERT ON resource_residents BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&store.resources().pool).await.unwrap();
+    assert_eq!(
+        driver
+            .register_resident(&command, agent.clone(), true, true)
+            .await
+            .err(),
+        Some(Error::Storage)
+    );
+    assert_eq!(store.catalog().await.unwrap().agents.len(), 3);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_commands WHERE id=?")
+            .bind(&command)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::raw_sql("DROP TRIGGER fail_pending")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let receipt = driver
+        .register_resident(&command, agent, true, true)
+        .await
+        .unwrap();
+    assert_eq!(receipt.assessment_state, "Pending");
+    assert!(receipt.preparation_required);
+    for query in [
+        "SELECT count(*) FROM resource_metadata_claims",
+        "SELECT count(*) FROM resource_dispatch_claims",
+        "SELECT count(*) FROM stamina_attempts",
+    ] {
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    assert!(!driver.status().await.run_intent);
+    assert!(!driver.status().await.busy);
+    drop(driver);
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+}

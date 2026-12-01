@@ -24,6 +24,7 @@ mod native;
 mod operations;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
+pub use operations::RegistrationReceipt;
 
 #[derive(Clone, Copy)]
 pub enum ResourceControl {
@@ -551,6 +552,7 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
     mod memory_recovery_contracts;
+    mod registration_contracts;
     struct Time(AtomicU64);
     impl mederium_engine::Clock for Time {
         fn monotonic_millis(&self) -> u64 {
