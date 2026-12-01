@@ -1,0 +1,903 @@
+//! Native Memory execution. Finite planner workers yield count requests and
+//! generation proposals; one coordinator funds a whole wave before any send.
+use super::{
+    MemoryBackend, MemoryCountPreparation, MemoryFailure, MemoryJob, MemoryMeasured,
+    MemoryRunOutcome, MemoryWorkError,
+};
+use crate::{
+    dispatch_permit::{DispatchPermit, SignalPermit},
+    generation2::Generation2Store,
+    network_observation::{AddressResolver, NetworkSource},
+    resource_binding::NativeResourceDraft,
+    resource_gateway::{ResourceGateway, ResourceGatewayFailure},
+    resource_ledger::{CountedResourceInput, ResourceClockSession},
+};
+use mederium_domain::{budget::ClockReading, Error};
+use mederium_engine::gateway::Request;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+    pin::Pin,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+use tokio::sync::{mpsc, oneshot, watch};
+#[derive(Debug)]
+pub enum ResourceMemoryBatchOutcome {
+    Committed,
+    EnergyDelayed { jobs: Vec<String> },
+    Dormant,
+    Blocked(MemoryFailure),
+    EnergyRequestExceedsCapacity { agent_id: String },
+}
+#[allow(async_fn_in_trait)]
+pub(crate) trait MemoryNetwork {
+    fn clock(&self) -> &ResourceClockSession;
+    fn utc(&self) -> i64;
+    async fn count(
+        &mut self,
+        draft: &NativeResourceDraft,
+    ) -> Result<CountedResourceInput, MemoryWorkError>;
+    async fn generate(
+        &mut self,
+        attempt: &super::ResourceMemoryWaveAttempt,
+    ) -> Result<String, MemoryWorkError>;
+}
+fn preparation(error: Error) -> MemoryWorkError {
+    match error {
+        Error::AlreadySent => MemoryWorkError::Blocked(MemoryFailure::InputCountUnavailable),
+        Error::BudgetInsufficient => MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting),
+        Error::AccountingReviewRequired => MemoryWorkError::Blocked(MemoryFailure::ResultMissing),
+        Error::InvalidInput => MemoryWorkError::InputTooLarge,
+        _ => MemoryWorkError::Infrastructure(error),
+    }
+}
+fn network_error(error: ResourceGatewayFailure) -> MemoryWorkError {
+    match error {
+        ResourceGatewayFailure::Admission(error) => preparation(error),
+        ResourceGatewayFailure::Invalidated => MemoryWorkError::Infrastructure(Error::GateClosed),
+        ResourceGatewayFailure::Transport(_) => {
+            MemoryWorkError::Blocked(MemoryFailure::ProviderFailed)
+        }
+        ResourceGatewayFailure::Result(_) => {
+            MemoryWorkError::Blocked(MemoryFailure::SummaryValidationFailed)
+        }
+    }
+}
+struct NativeNetwork<'a, 'g, R, N, C, F> {
+    gateway: &'a ResourceGateway<'g, R, N, C>,
+    flight: &'a F,
+    clock: &'a mut ResourceClockSession,
+    cancel: watch::Receiver<bool>,
+}
+impl<
+        R: AddressResolver,
+        N: NetworkSource,
+        C: Fn() -> Result<ClockReading, Error>,
+        F: DispatchPermit,
+    > MemoryNetwork for NativeNetwork<'_, '_, R, N, C, F>
+{
+    fn clock(&self) -> &ResourceClockSession {
+        self.clock
+    }
+    fn utc(&self) -> i64 {
+        self.clock
+            .observed_reading()
+            .map(|r| r.utc_ms)
+            .unwrap_or(i64::MIN)
+    }
+    async fn count(
+        &mut self,
+        draft: &NativeResourceDraft,
+    ) -> Result<CountedResourceInput, MemoryWorkError> {
+        self.gateway
+            .count(draft, self.flight, self.clock, self.cancel.clone())
+            .await
+            .map_err(network_error)
+    }
+    async fn generate(
+        &mut self,
+        attempt: &super::ResourceMemoryWaveAttempt,
+    ) -> Result<String, MemoryWorkError> {
+        self.gateway
+            .execute_summary(
+                &attempt.draft,
+                &attempt.reservation,
+                self.flight,
+                self.clock,
+                self.cancel.clone(),
+            )
+            .await
+            .map_err(network_error)
+    }
+}
+/// The native actor owns the one clock/network port. Workers never hold a
+/// transaction or application mutex across a count/generation HTTP wait.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_resource_memory_jobs<
+    R: AddressResolver,
+    N: NetworkSource,
+    C: Fn() -> Result<ClockReading, Error>,
+    F: DispatchPermit + Clone + 'static,
+>(
+    store: &Arc<Generation2Store>,
+    gateway: &ResourceGateway<'_, R, N, C>,
+    jobs: &[String],
+    signal: SignalPermit,
+    flight: &F,
+    clock: &mut ResourceClockSession,
+    cancel: watch::Receiver<bool>,
+) -> Result<ResourceMemoryBatchOutcome, Error> {
+    let mut network = NativeNetwork {
+        gateway,
+        flight,
+        clock,
+        cancel: cancel.clone(),
+    };
+    run_with_network(store, &mut network, jobs, signal, flight, cancel).await
+}
+type CountReply = Result<(Box<NativeResourceDraft>, CountedResourceInput), MemoryWorkError>;
+struct Proposal {
+    draft: Box<NativeResourceDraft>,
+    counted: CountedResourceInput,
+    reply: oneshot::Sender<Result<String, MemoryWorkError>>,
+}
+enum Event {
+    Count {
+        draft: Box<NativeResourceDraft>,
+        reply: oneshot::Sender<CountReply>,
+    },
+    Generate {
+        index: usize,
+        proposal: Proposal,
+    },
+}
+struct QueuedBackend<F> {
+    store: Arc<Generation2Store>,
+    flight: Arc<F>,
+    signal: SignalPermit,
+    cancel: watch::Receiver<bool>,
+    events: mpsc::Sender<Event>,
+    aborted: Arc<AtomicBool>,
+    index: usize,
+}
+impl<F: DispatchPermit> QueuedBackend<F> {
+    async fn counted(&self, draft: Box<NativeResourceDraft>) -> CountReply {
+        if !self.is_current() {
+            return Err(Error::GateClosed.into());
+        }
+        let (reply, receive) = oneshot::channel();
+        self.events
+            .send(Event::Count { draft, reply })
+            .await
+            .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?;
+        receive
+            .await
+            .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?
+    }
+    async fn metric(
+        &self,
+        prepared: MemoryCountPreparation,
+    ) -> Result<MemoryMeasured, MemoryWorkError> {
+        match prepared {
+            MemoryCountPreparation::Cached(value) => Ok(value),
+            MemoryCountPreparation::Ready(draft) => {
+                let (draft, counted) = self.counted(draft).await?;
+                self.store
+                    .complete_resource_memory_count(draft, counted)
+                    .await
+                    .map_err(preparation)
+            }
+        }
+    }
+    async fn raw_measure(
+        &self,
+        job: &MemoryJob,
+        text: &str,
+    ) -> Result<MemoryMeasured, MemoryWorkError> {
+        if !self.is_current() {
+            return Err(Error::GateClosed.into());
+        }
+        let prepared = self
+            .store
+            .prepare_resource_memory_meter(&job.id, text, self.signal.clone())
+            .await
+            .map_err(preparation)?;
+        self.metric(prepared).await
+    }
+}
+impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
+    fn is_current(&self) -> bool {
+        !self.aborted.load(Ordering::SeqCst)
+            && self.signal.is_current()
+            && self.flight.is_current()
+            && !*self.cancel.borrow()
+            && self.cancel.has_changed().is_ok()
+    }
+    async fn measure(
+        &mut self,
+        job: &MemoryJob,
+        text: &str,
+    ) -> Result<MemoryMeasured, MemoryWorkError> {
+        let baseline = self.raw_measure(job, "").await?;
+        let measured = self.raw_measure(job, text).await?;
+        measured.without_frame(baseline).map_err(Into::into)
+    }
+    async fn fits(&mut self, job: &MemoryJob, request: &Request) -> Result<bool, MemoryWorkError> {
+        if !self.is_current() {
+            return Err(Error::GateClosed.into());
+        }
+        let prepared = self
+            .store
+            .prepare_resource_memory_fit(&job.id, request, self.signal.clone())
+            .await
+            .map_err(preparation)?;
+        let measured = self.metric(prepared).await?;
+        let total = u128::from(measured.tokens()) + u128::from(request.max_output);
+        if total > u128::from(job.options().context_limit) {
+            return Ok(false);
+        }
+        let energy = self
+            .store
+            .resources()
+            .resource_resident(&job.agent_id)
+            .await?
+            .and_then(|r| r.energy)
+            .ok_or(Error::GateClosed)?;
+        Ok(!matches!(
+            energy.admission(i64::try_from(total).map_err(|_| Error::Overflow)?)?,
+            mederium_domain::resources::energy::EnergyAdmission::ExceedsCapacity
+        ))
+    }
+    async fn generate(
+        &mut self,
+        job: &MemoryJob,
+        request: &Request,
+    ) -> Result<String, MemoryWorkError> {
+        if !self.is_current() {
+            return Err(Error::GateClosed.into());
+        }
+        let draft = self
+            .store
+            .prepare_resource_summary_draft(&job.id, &request.execution_id, self.signal.clone())
+            .await
+            .map_err(preparation)?;
+        let (draft, counted) = self.counted(Box::new(draft)).await?;
+        let (reply, receive) = oneshot::channel();
+        self.events
+            .send(Event::Generate {
+                index: self.index,
+                proposal: Proposal {
+                    draft,
+                    counted,
+                    reply,
+                },
+            })
+            .await
+            .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?;
+        receive
+            .await
+            .map_err(|_| MemoryWorkError::Infrastructure(Error::GateClosed))?
+    }
+}
+type Worker =
+    Pin<Box<dyn Future<Output = (usize, Result<MemoryRunOutcome, Error>)> + Send + 'static>>;
+struct WorkerInputs<F> {
+    store: Arc<Generation2Store>,
+    flight: Arc<F>,
+    signal: SignalPermit,
+    cancel: watch::Receiver<bool>,
+    events: mpsc::Sender<Event>,
+    aborted: Arc<AtomicBool>,
+}
+impl<F: DispatchPermit + Clone + 'static> WorkerInputs<F> {
+    fn start(&self, index: usize, job: String) -> Worker {
+        let mut backend = QueuedBackend {
+            store: self.store.clone(),
+            flight: self.flight.clone(),
+            signal: self.signal.clone(),
+            cancel: self.cancel.clone(),
+            events: self.events.clone(),
+            aborted: self.aborted.clone(),
+            index,
+        };
+        let store = backend.store.clone();
+        Box::pin(async move {
+            let result = super::run_memory_job(store.native_catalog(), &mut backend, &job).await;
+            (index, result)
+        })
+    }
+}
+#[derive(Clone)]
+enum Stop {
+    Dormant,
+    Blocked(MemoryFailure),
+    Infrastructure(Error),
+    Exceeds(String),
+}
+impl Stop {
+    fn error(&self) -> MemoryWorkError {
+        match self {
+            Self::Dormant => MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting),
+            Self::Blocked(cause) => MemoryWorkError::Blocked(*cause),
+            Self::Infrastructure(error) => MemoryWorkError::Infrastructure(*error),
+            Self::Exceeds(_) => MemoryWorkError::Blocked(MemoryFailure::ConfigurationBlocked),
+        }
+    }
+    fn outcome(self) -> Result<ResourceMemoryBatchOutcome, Error> {
+        match self {
+            Self::Dormant => Ok(ResourceMemoryBatchOutcome::Dormant),
+            Self::Blocked(cause) => Ok(ResourceMemoryBatchOutcome::Blocked(cause)),
+            Self::Infrastructure(error) => Err(error),
+            Self::Exceeds(agent_id) => {
+                Ok(ResourceMemoryBatchOutcome::EnergyRequestExceedsCapacity { agent_id })
+            }
+        }
+    }
+}
+fn stop_from_error(error: &MemoryWorkError) -> Stop {
+    match error {
+        MemoryWorkError::Infrastructure(error) => Stop::Infrastructure(*error),
+        MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting) => Stop::Dormant,
+        MemoryWorkError::Blocked(cause) => Stop::Blocked(*cause),
+        MemoryWorkError::InputTooLarge => Stop::Blocked(MemoryFailure::ConfigurationBlocked),
+    }
+}
+enum Next {
+    Event(Event),
+    Done(usize, Result<MemoryRunOutcome, Error>),
+}
+pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone + 'static>(
+    store: &Arc<Generation2Store>,
+    network: &mut P,
+    jobs: &[String],
+    signal: SignalPermit,
+    flight: &F,
+    cancel: watch::Receiver<bool>,
+) -> Result<ResourceMemoryBatchOutcome, Error> {
+    if jobs.is_empty() {
+        return Ok(ResourceMemoryBatchOutcome::Committed);
+    }
+    if jobs.iter().collect::<BTreeSet<_>>().len() != jobs.len() {
+        return Err(Error::InvalidInput);
+    }
+    let (events, mut receive) = mpsc::channel(jobs.len());
+    let inputs = WorkerInputs {
+        store: store.clone(),
+        flight: Arc::new(flight.clone()),
+        signal,
+        cancel,
+        events,
+        aborted: Arc::new(AtomicBool::new(false)),
+    };
+    let mut workers = tokio::task::JoinSet::new();
+    for (index, job) in jobs.iter().enumerate() {
+        workers.spawn(inputs.start(index, job.clone()));
+    }
+    let mut done = BTreeSet::<usize>::new();
+    let mut delayed = BTreeSet::<usize>::new();
+    let mut waiting = BTreeMap::<usize, Proposal>::new();
+    let mut stop: Option<Stop> = None;
+    let result=async {
+    loop {
+        if done.len() == jobs.len() {
+            return if let Some(stop) = stop {
+                stop.outcome()
+            } else if delayed.is_empty() {
+                Ok(ResourceMemoryBatchOutcome::Committed)
+            } else {
+                Ok(ResourceMemoryBatchOutcome::EnergyDelayed {
+                    jobs: delayed.into_iter().map(|i| jobs[i].clone()).collect(),
+                })
+            };
+        }
+        if let Some(cause) = &stop {
+            inputs.aborted.store(true, Ordering::SeqCst);
+            for (_, proposal) in std::mem::take(&mut waiting) {
+                let _ = proposal.reply.send(Err(cause.error()));
+            }
+        } else if !waiting.is_empty() && waiting.len() + done.len() == jobs.len() {
+            // Rejoin energy-delayed workers at each later finite wave. They
+            // reuse a proven never-reserved attempt/count, never resend an ID.
+            if !delayed.is_empty() {
+                for index in std::mem::take(&mut delayed) {
+                    done.remove(&index);
+                    workers.spawn(inputs.start(index,jobs[index].clone()));
+                }
+                continue;
+            }
+            let proposals = std::mem::take(&mut waiting);
+            let mut replies = BTreeMap::new();
+            let mut drafts = Vec::new();
+            for (index, proposal) in proposals {
+                replies.insert(
+                    proposal.draft.generation_id().to_owned(),
+                    (index, proposal.reply),
+                );
+                drafts.push((*proposal.draft, proposal.counted));
+            }
+            match store
+                .reserve_resource_memory_wave(drafts, network.clock(), network.utc())
+                .await
+            {
+                Ok(wave) => {
+                    for job in &wave.skipped {
+                        let index = jobs
+                            .iter()
+                            .position(|id| id == job)
+                            .ok_or(Error::InvariantViolation)?;
+                        delayed.insert(index);
+                    }
+                    let mut failure = None;
+                    for attempt in &wave.attempts {
+                        let (_, reply) = replies
+                            .remove(attempt.reservation.execution_id())
+                            .ok_or(Error::InvariantViolation)?;
+                        let result = if let Some(cause) = &failure {
+                            store
+                                .resources()
+                                .cancel_unclaimed(attempt.reservation.execution_id())
+                                .await?;
+                            Err(Stop::error(cause))
+                        } else {
+                            network.generate(attempt).await
+                        };
+                        if let Err(error) = &result {
+                            failure = Some(stop_from_error(error));
+                        }
+                        let _ = reply.send(result);
+                    }
+                    for (_, (index, reply)) in replies {
+                        if !delayed.contains(&index) {
+                            return Err(Error::InvariantViolation);
+                        }
+                        let _ =
+                            reply.send(Err(MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting)));
+                    }
+                    if failure.is_some() {
+                        stop = failure;
+                    }
+                }
+                Err(error) => {
+                    let cause = match error {
+                        super::ResourceMemoryWaveFailure::Native(Error::BudgetInsufficient) => {
+                            Stop::Dormant
+                        }
+                        super::ResourceMemoryWaveFailure::Native(error) => {
+                            Stop::Infrastructure(error)
+                        }
+                        super::ResourceMemoryWaveFailure::EnergyRequestExceedsCapacity {
+                            agent_id,
+                        } => Stop::Exceeds(agent_id),
+                    };
+                    for (_, (_, reply)) in replies {
+                        let _ = reply.send(Err(cause.error()));
+                    }
+                    stop = Some(cause);
+                }
+            }
+            continue;
+        }
+        let next=tokio::select! {
+            result=workers.join_next()=>{let (index,result)=result.ok_or(Error::InvariantViolation)?.map_err(|_|Error::Storage)?;Next::Done(index,result)},
+            event=receive.recv()=>Next::Event(event.ok_or(Error::InvariantViolation)?),
+        };
+        match next {
+            Next::Done(index, result) => {
+                done.insert(index);
+                match result {
+                    Ok(MemoryRunOutcome::Committed) => {}
+                    Ok(MemoryRunOutcome::Blocked(MemoryFailure::BudgetWaiting))
+                        if delayed.contains(&index) => {}
+                    Ok(MemoryRunOutcome::Blocked(cause)) => {
+                        if stop.is_none() {
+                            stop = Some(if matches!(cause, MemoryFailure::BudgetWaiting) {
+                                Stop::Dormant
+                            } else {
+                                Stop::Blocked(cause)
+                            });
+                        }
+                    }
+                    Err(error) => {
+                        if stop.is_none() {
+                            stop = Some(Stop::Infrastructure(error));
+                        }
+                    }
+                }
+            }
+            Next::Event(Event::Generate { index, proposal }) => {
+                if let Some(cause) = &stop {
+                    let _ = proposal.reply.send(Err(cause.error()));
+                } else if waiting.insert(index, proposal).is_some() {
+                    return Err(Error::Conflict);
+                }
+            }
+            Next::Event(Event::Count { draft, reply }) => {
+                if let Some(cause) = &stop {
+                    let _ = reply.send(Err(cause.error()));
+                    continue;
+                }
+                let result = network.count(&draft).await;
+                if let Err(error) = &result {
+                    stop = Some(stop_from_error(error));
+                }
+                let _ = reply.send(result.map(|counted| (draft, counted)));
+            }
+        }
+    }
+    }.await;
+    inputs.aborted.store(true, Ordering::SeqCst);
+    workers.shutdown().await;
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        dispatch_permit::PermitSignal, generation2::Generation2Store,
+        resource_binding::NativeResourceDraft, resource_ledger::*,
+    };
+    use mederium_domain::resources::{
+        usage::{NormalizedUsage, Report, ReportedUsage},
+        world::{Cycle, Policy},
+    };
+    struct FakeNetwork<'a> {
+        store: &'a Generation2Store,
+        clock: ResourceClockSession,
+        generated: usize,
+        metadata: usize,
+        reserved_before_first: i64,
+    }
+    impl MemoryNetwork for FakeNetwork<'_> {
+        fn clock(&self) -> &ResourceClockSession {
+            &self.clock
+        }
+        fn utc(&self) -> i64 {
+            self.clock.observed_reading().unwrap().utc_ms
+        }
+        async fn count(
+            &mut self,
+            draft: &NativeResourceDraft,
+        ) -> Result<CountedResourceInput, super::MemoryWorkError> {
+            draft.validate_source(self.store).await?;
+            if let Some(c) = self
+                .store
+                .resources()
+                .restore_completed_count(draft)
+                .await?
+            {
+                return Ok(c);
+            }
+            let count = self
+                .store
+                .resources()
+                .prepare_metadata_count(
+                    &uuid::Uuid::new_v4().to_string(),
+                    draft.generation_id(),
+                    draft.payload(),
+                    draft.identity(),
+                    &self.clock,
+                    self.utc(),
+                )
+                .await?;
+            let claim = self
+                .store
+                .resources()
+                .claim_metadata_count(&count, draft.identity(), &self.clock, self.utc())
+                .await?;
+            self.store
+                .resources()
+                .record_metadata_headers(&claim, 200)
+                .await?;
+            let bytes = format!(
+                "{{\"object\":\"response.input_tokens\",\"input_tokens\":{}}}",
+                draft.payload().generation_body().len()
+            );
+            let evidence = crate::input_token_count::parse_input_count(bytes.as_bytes()).unwrap();
+            self.metadata += 1;
+            Ok(self
+                .store
+                .resources()
+                .complete_metadata_count(&claim, &evidence)
+                .await?)
+        }
+        async fn generate(
+            &mut self,
+            attempt: &crate::memory::ResourceMemoryWaveAttempt,
+        ) -> Result<String, super::MemoryWorkError> {
+            attempt.draft.validate_dispatch_source(self.store).await?;
+            if self.generated == 0 {
+                self.reserved_before_first =
+                    sqlx::query_scalar("SELECT count(*) FROM resource_memory_wave_executions")
+                        .fetch_one(&self.store.resources().pool)
+                        .await
+                        .unwrap();
+            }
+            let ledger = self.store.resources();
+            let id = attempt.reservation.execution_id();
+            ledger
+                .record_send_intent(&attempt.reservation, &self.clock, self.utc())
+                .await?;
+            let claim = ledger
+                .claim_dispatch(
+                    &attempt.reservation,
+                    attempt.draft.identity(),
+                    &self.clock,
+                    self.utc(),
+                )
+                .await?;
+            ledger.record_headers(&claim, 200).await?;
+            let input = i64::try_from(attempt.draft.payload().generation_body().len()).unwrap();
+            ledger
+                .record_outcome(
+                    &claim,
+                    NativeOutcome {
+                        communication: CommunicationFact::Response,
+                        result: ResultFact::Valid,
+                        usage: ResourceUsage::Normalized(
+                            NormalizedUsage::resolve(
+                                Report::Valid(
+                                    ReportedUsage::new(
+                                        Some(input),
+                                        Some(3),
+                                        None,
+                                        None,
+                                        Some(input + 3),
+                                    )
+                                    .unwrap(),
+                                ),
+                                None,
+                                None,
+                            )
+                            .unwrap(),
+                        ),
+                    },
+                )
+                .await?;
+            let text = "私は庭で静かに過ごした。".to_owned();
+            attempt
+                .draft
+                .record_summary_candidate(self.store, &text)
+                .await?;
+            let world = ledger.settle_world(id).await;
+            let energy = ledger.settle_energy(id).await;
+            world?;
+            energy?;
+            self.generated += 1;
+            Ok(text)
+        }
+    }
+    async fn fixture() -> (
+        Arc<Generation2Store>,
+        Arc<PermitSignal>,
+        ResourceClockSession,
+        Vec<String>,
+        Vec<String>,
+        String,
+    ) {
+        let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
+        let store = Arc::new(store);
+        let mut catalog = store.catalog().await.unwrap();
+        let first = catalog.agents.remove(0);
+        let mut second = first.clone();
+        second.id = "33333333-3333-4333-8333-333333333335".into();
+        second.name = "other".into();
+        second.markdown = "other SOUL".into();
+        second.revision = 0;
+        store.save_agent(second.clone()).await.unwrap();
+        crate::resource_binding::tests::assess_registered_fixture(
+            &store, &second.id, &signal, &clock,
+        )
+        .await;
+        let mut world = catalog.world.unwrap();
+        let world_id = world.id.clone();
+        world.memory_turns = 1;
+        world.compression_percent = 100;
+        store.save_world(world).await.unwrap();
+        store
+            .resources()
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                &world_id,
+                1,
+                WorldConfiguration {
+                    policy: Policy::capped(100000, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: true,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES('past',1,'{}','[]','silent')").execute(&store.resources().pool).await.unwrap();
+        let mut jobs = Vec::new();
+        for (i, agent) in [first.clone(), second.clone()].iter().enumerate() {
+            let event = format!("event-{i}");
+            sqlx::query("INSERT INTO experienced_turns VALUES(?,'past')")
+                .bind(&agent.id)
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,'past',?,'Self','SpeakingIntentDeclared',?)").bind(&event).bind(&agent.id).bind(serde_json::json!({"wantsToSpeak":false,"reason":"私は庭を眺めていた。".repeat(20)}).to_string()).execute(&store.resources().pool).await.unwrap();
+            sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+                .bind(&agent.id)
+                .bind(&event)
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let job = store
+                .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, false)
+                .await
+                .unwrap()
+                .unwrap();
+            jobs.push(job.id);
+        }
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        (
+            store,
+            signal,
+            clock,
+            jobs,
+            vec![first.id, second.id],
+            world_id,
+        )
+    }
+    #[tokio::test]
+    async fn finite_workers_fund_every_job_before_the_first_summary_and_commit_own_heads() {
+        let (store, signal, clock, jobs, agents, world_id) = fixture().await;
+        let flight = std::sync::Arc::new(PermitSignal::new());
+        flight.activate();
+        let (_cancel, receive) = tokio::sync::watch::channel(false);
+        let mut network = FakeNetwork {
+            store: &store,
+            clock,
+            generated: 0,
+            metadata: 0,
+            reserved_before_first: 0,
+        };
+        let outcome = run_with_network(
+            &store,
+            &mut network,
+            &jobs,
+            signal.permit(),
+            &flight.permit(),
+            receive,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(outcome, ResourceMemoryBatchOutcome::Committed));
+        assert_eq!(network.generated, 2);
+        assert_eq!(network.reserved_before_first, 2);
+        for agent in agents {
+            let head = store.native_catalog().memory_head(&agent).await.unwrap();
+            assert_eq!((head.revision, head.compacted_through), (1, 1));
+            assert_eq!(head.summary, "私は庭で静かに過ごした。");
+        }
+        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
+        assert!(balance.consumed > 0);
+        assert_eq!(balance.held, 0);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            network.metadata as i64
+        );
+        drop(network);
+        match Arc::try_unwrap(store) {
+            Ok(store) => store.close().await,
+            Err(_) => panic!("worker datastore ownership leaked"),
+        }
+    }
+    #[tokio::test]
+    async fn all_personal_energy_delays_make_no_generation_or_world_charge() {
+        let (store, signal, clock, jobs, agents, world_id) = fixture().await;
+        sqlx::query("UPDATE resident_energy SET raw=0,revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let flight = Arc::new(PermitSignal::new());
+        flight.activate();
+        let (_cancel, receive) = watch::channel(false);
+        let mut network = FakeNetwork {
+            store: &store,
+            clock,
+            generated: 0,
+            metadata: 0,
+            reserved_before_first: 0,
+        };
+        let outcome = run_with_network(
+            &store,
+            &mut network,
+            &jobs,
+            signal.permit(),
+            &flight.permit(),
+            receive,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(outcome,ResourceMemoryBatchOutcome::EnergyDelayed{jobs} if jobs.len()==2));
+        assert_eq!(network.generated, 0);
+        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (0, 0));
+        for agent in agents {
+            assert_eq!(
+                store
+                    .native_catalog()
+                    .memory_head(&agent)
+                    .await
+                    .unwrap()
+                    .revision,
+                0
+            );
+        }
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM memory_attempts WHERE state='Prepared'"
+            )
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+            2
+        );
+        let metadata_before = network.metadata;
+        let original: Vec<String> =
+            sqlx::query_scalar("SELECT execution_id FROM memory_attempts ORDER BY execution_id")
+                .fetch_all(&store.resources().pool)
+                .await
+                .unwrap();
+        sqlx::query("UPDATE resident_energy SET raw=capacity,revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        for elapsed in [50_000, 100_000, 150_000] {
+            store
+                .resources()
+                .observe_clock(
+                    &mut network.clock,
+                    ClockReading {
+                        utc_ms: 1000 + elapsed,
+                        monotonic_ms: elapsed as u64,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let (_cancel, receive) = watch::channel(false);
+        let outcome = run_with_network(
+            &store,
+            &mut network,
+            &jobs,
+            signal.permit(),
+            &flight.permit(),
+            receive,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(outcome, ResourceMemoryBatchOutcome::Committed));
+        assert_eq!(network.generated, 2);
+        let generated: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM resource_executions WHERE purpose='Summary' ORDER BY id",
+        )
+        .fetch_all(&store.resources().pool)
+        .await
+        .unwrap();
+        assert_eq!(original, generated);
+        // Only the new after-text progress metric can add counts. Neither the
+        // old metadata HTTP nor a generation is resent after waiting.
+        assert_eq!(network.metadata - metadata_before, 2);
+        drop(network);
+        match Arc::try_unwrap(store) {
+            Ok(store) => store.close().await,
+            Err(_) => panic!("worker datastore ownership leaked"),
+        }
+    }
+}

@@ -10,6 +10,7 @@ pub mod player;
 mod recovery;
 pub(crate) mod resource;
 pub(crate) mod resource_count;
+pub mod resource_runner;
 pub use resource::{ResourceMemoryWave, ResourceMemoryWaveAttempt, ResourceMemoryWaveFailure};
 pub use resource_count::MemoryCountPreparation;
 mod runner;

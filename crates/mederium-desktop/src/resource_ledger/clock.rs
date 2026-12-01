@@ -37,7 +37,7 @@ pub struct ResourceClockSession {
     last_observation: Option<ClockReading>,
 }
 impl ResourceClockSession {
-    pub(super) fn observed_reading(&self) -> Option<ClockReading> {
+    pub(crate) fn observed_reading(&self) -> Option<ClockReading> {
         self.last_observation
     }
     pub(super) fn review_session(&self) -> &str {
