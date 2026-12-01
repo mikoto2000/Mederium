@@ -49,9 +49,11 @@ Unknown評価再試行未定義Red→有限の新ID/新予約承認をPending住
 | AC | C2で確認した隔離範囲 | 後続に残る範囲 |
 |---|---|---|
 | AC83 | strict stamina-v1/一回CAS/5容量/固定値復元/失敗保留/再起動候補 | 実catalog・登録/再試行の明示導線とHTTPはC3、実モデル品質は別許可 |
-| AC84 | input+output元気口座/独立精算/負raw/整数回復plan/全活気・不在・失敗 | 正常turn commitとの原子結合と無推論turnはC3 |
-| AC85 | care対象受理時固定/25%/現在raw/上限/H維持/receipt rollback・冪等 | 排他actorの正常/失敗/中断/停止境界へのqueue結合はC3、buttonはC4 |
-| AC86 | 行動pair/Keep/種別変更制約/回復分類と秘密echo排除 | 実turn staging/公開行動・経験の原子保存はC3 |
-| AC87 | 定性的fatigue・本人stagingだけのprompt入力/容量・kind非投影 | 実payloadの情報境界はC3、通常DOMはC4、意味品質は未評価 |
+| AC84 | input+output元気口座/独立精算/負raw/5容量/75・50・25%の定性的fatigue | 実payloadの情報境界はC3、通常DOMはC4 |
+| AC85 | 全3活気の排他的本人回復・他者MAINTENANCE一回/不在・失敗・中断0 | 正常turn commitとの原子結合と無推論turnはC3 |
+| AC86 | care対象受理時固定/25%/現在raw/上限/H維持/receipt rollback・冪等 | 排他actorの正常/失敗/中断/停止境界へのqueue結合はC3、buttonはC4 |
+| AC87 | decision-v4行動pair/Keep/種別変更制約/本人staging/秘密echo排除 | 実turn staging/公開行動・経験の原子保存はC3、意味品質は未評価 |
 
 C2の隔離実装・標準CI・通常merge・main回帰を完了。記録追補/cleanupの実結果は追補PRとroot作業記録で確認する。IMP-043全体は採用/実装中、IMP-032の既存採用/検証中を維持し、C3〜C5や実モデル評価を完了扱いにしない。実LLM/有料API・他OSは未検証。G1〜G6の未検証経路を解放していない。
+
+2026-12-01 C3開始時の記録訂正: 上表のAC84〜87の説明対応を正本の受入試験計画へ一致させた。以前の記録では回復/care/行動の番号対応が一行ずれていた。実装・試験・AC83〜87という総範囲は変更しない。C2 cleanupはPR40通常mergef04e72e/main文書回帰後に通常worktree remove・所有2branch -dまで完了し、directory/登録/refの不在を確認。別作業model-catalogは維持した。

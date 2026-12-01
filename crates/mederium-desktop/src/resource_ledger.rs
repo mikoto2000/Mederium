@@ -17,12 +17,26 @@ mod care;
 mod clock;
 mod energy;
 pub use care::{CareAcceptance, CareReceipt};
+mod connection_holds;
 mod executions;
+mod metadata_count;
 mod outcomes;
+mod transport_failure;
+pub use connection_holds::{ResourceConnectionHold, ResourceConnectionIssue};
+pub use metadata_count::{CountedResourceInput, MetadataCountClaim, ReservedMetadataCount};
 mod probe;
+mod probe_scope;
+pub use probe_scope::{
+    ApprovedProbeCountScope, ProbeCountScope, ProbeCountScopeReceipt, ProbeCountScopeReview,
+};
 mod residents;
+mod stamina_scope;
 pub use energy::EnergySettlementReceipt;
+pub use stamina_scope::{
+    ApprovedStaminaRetryScope, StaminaRetryScope, StaminaRetryScopeReceipt, StaminaRetryScopeReview,
+};
 mod retry;
+mod turn_admission;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
 pub use residents::{ResidentAssessmentState, ResourceResidentView, StaminaPreparation};
 pub use retry::{ApprovedWorldRetry, WorldRetryReceipt, WorldRetryReview};
@@ -44,7 +58,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-const SCHEMAS: [&str; 14] = [
+pub(crate) const SCHEMAS: [&str; 23] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -59,6 +73,15 @@ const SCHEMAS: [&str; 14] = [
     include_str!("../schema/resources_0012.sql"),
     include_str!("../schema/resources_0013.sql"),
     include_str!("../schema/resources_0014.sql"),
+    include_str!("../schema/resources_0015.sql"),
+    include_str!("../schema/resources_0016.sql"),
+    include_str!("../schema/resources_0017.sql"),
+    include_str!("../schema/resources_0018.sql"),
+    include_str!("../schema/resources_0019.sql"),
+    include_str!("../schema/resources_0020.sql"),
+    include_str!("../schema/resources_0021.sql"),
+    include_str!("../schema/resources_0022.sql"),
+    include_str!("../schema/resources_0023.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -149,6 +172,9 @@ pub struct ResourceLedger {
     store_id: uuid::Uuid,
 }
 impl ResourceLedger {
+    pub(crate) fn owner_instance(&self) -> uuid::Uuid {
+        self.instance_id
+    }
     pub async fn memory() -> Result<Self, Error> {
         Self::connect(SqliteConnectOptions::new().in_memory(true)).await
     }

@@ -158,6 +158,18 @@ impl NormalizedUsage {
         }
         Ok(usage)
     }
+    /// A native adapter may discover components outside its verified report
+    /// coverage. Keep the original numeric evidence but never fill these holes
+    /// with an earlier fallback or a reported total from another component.
+    pub fn restrict_coverage(mut self, covers_input: bool, covers_output: bool) -> Self {
+        if !covers_input {
+            self.input = Quantity::Unknown;
+        }
+        if !covers_output {
+            self.output = Quantity::Unknown;
+        }
+        self
+    }
     pub fn reported(&self) -> Option<ReportedUsage> {
         self.reported
     }

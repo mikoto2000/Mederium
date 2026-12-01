@@ -1,0 +1,921 @@
+//! Native persistence fixtures only: no transport or real provider is invoked.
+use mederium_desktop::{
+    catalog::{AgentDto, PlaceDto, WorldDto},
+    generation2::{Generation2Store, TurnStart},
+    resource_ledger::{
+        CommunicationFact, NativeOutcome, NativeRequestFacts, PreparedResourceRequest,
+        RequestIdentity, ResourceClockSession, ResourceUsage, ResultFact, StaminaPreparation,
+        TokenPurpose, WorldConfiguration,
+    },
+};
+use mederium_domain::{
+    budget::ClockReading,
+    resources::{
+        activity::{Activity, ActivityKind, ActivityUpdate},
+        usage::{BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound},
+        world::{Cycle, Policy},
+    },
+};
+use mederium_engine::resource_turn::{Decision, Outcome};
+const WORLD: &str = "11111111-1111-4111-8111-111111111111";
+const AGENTS: [&str; 2] = [
+    "33333333-3333-4333-8333-333333333331",
+    "33333333-3333-4333-8333-333333333332",
+];
+const TURN: &str = "44444444-4444-4444-8444-444444444444";
+const DECISIONS: [&str; 2] = [
+    "77777777-7777-4777-8777-777777777771",
+    "77777777-7777-4777-8777-777777777772",
+];
+fn identity(stamina: bool) -> RequestIdentity {
+    identity_prompt(if stamina { "stamina-v1" } else { "decision-v4" }, stamina)
+}
+fn identity_prompt(prompt: &str, stamina: bool) -> RequestIdentity {
+    RequestIdentity::from_native_facts(NativeRequestFacts {
+        connection_id: "55555555-5555-4555-8555-555555555555".into(),
+        connection_name: "offline fixture".into(),
+        profile_id: "66666666-6666-4666-8666-666666666666".into(),
+        model_id: "offline fixture".into(),
+        model_name: "offline fixture model".into(),
+        connection_revision: 1,
+        profile_revision: 1,
+        contract_revision: 1,
+        route_revision: 1,
+        credential_revision: None,
+        agent_revision: Some(1),
+        memory_revision: if stamina { None } else { Some(0) },
+        prompt_version: prompt.into(),
+        payload_sha256: "a".repeat(64),
+        safety_sha256: "b".repeat(64),
+    })
+    .unwrap()
+}
+fn usage(tokens: i64) -> ResourceUsage {
+    ResourceUsage::Normalized(
+        NormalizedUsage::resolve(
+            Report::Valid(
+                ReportedUsage::new(Some(0), Some(tokens), None, None, Some(tokens)).unwrap(),
+            ),
+            None,
+            None,
+        )
+        .unwrap(),
+    )
+}
+fn decision_requests() -> Vec<PreparedResourceRequest> {
+    AGENTS
+        .iter()
+        .zip(DECISIONS)
+        .map(|(agent, id)| {
+            PreparedResourceRequest::from_native_snapshot(
+                id,
+                Some(agent),
+                Some(TURN),
+                TokenPurpose::Decision,
+                ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+                identity(false),
+            )
+            .unwrap()
+        })
+        .collect()
+}
+async fn fixture(
+    cap: i64,
+    raw: i64,
+) -> (
+    Generation2Store,
+    ResourceClockSession,
+    sqlx::SqlitePool,
+    std::path::PathBuf,
+) {
+    let dir = std::env::temp_dir().join(format!("mederium-g2-turn-{}", uuid::Uuid::new_v4()));
+    let product = Generation2Store::open(&dir).await.unwrap();
+    product
+        .save_world(WorldDto {
+            id: WORLD.into(),
+            name: "world".into(),
+            markdown: "world".into(),
+            revision: 0,
+            interval_seconds: 180,
+            memory_turns: 100,
+            compression_percent: 20,
+        })
+        .await
+        .unwrap();
+    product
+        .save_place(PlaceDto {
+            id: "22222222-2222-4222-8222-222222222222".into(),
+            world_id: WORLD.into(),
+            name: "place".into(),
+            markdown: "place".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    product
+        .resources()
+        .configure(
+            "88888888-8888-4888-8888-888888888888",
+            WORLD,
+            0,
+            WorldConfiguration {
+                policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                cycle: Cycle::Manual,
+                timezone: "UTC".into(),
+                alert_enabled: true,
+                alert_threshold: 20,
+            },
+            1000,
+        )
+        .await
+        .unwrap();
+    let mut clock = product.resources().clock_session().await.unwrap();
+    product
+        .resources()
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    for (i, agent) in AGENTS.iter().enumerate() {
+        product
+            .save_agent(AgentDto {
+                id: (*agent).into(),
+                world_id: WORLD.into(),
+                name: format!("resident-{i}"),
+                markdown: "soul".into(),
+                revision: 0,
+                model_profile_id: None,
+                icon_data_url: None,
+            })
+            .await
+            .unwrap();
+        let id = format!("99999999-9999-4999-8999-99999999999{}", i + 1);
+        let request = PreparedResourceRequest::from_native_snapshot(
+            &id,
+            Some(agent),
+            None,
+            TokenPurpose::Stamina,
+            ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            identity(true),
+        )
+        .unwrap();
+        let r = product
+            .resources()
+            .begin_stamina(
+                StaminaPreparation::from_native_snapshot(WORLD, 1, 1, "soul", request).unwrap(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        product
+            .resources()
+            .record_send_intent(&r, &clock, 1000)
+            .await
+            .unwrap();
+        let c = product
+            .resources()
+            .claim_dispatch(&r, &identity(true), &clock, 1000)
+            .await
+            .unwrap();
+        product.resources().record_headers(&c, 200).await.unwrap();
+        product
+            .resources()
+            .record_stamina_observation(
+                &c,
+                CommunicationFact::Response,
+                usage(0),
+                Some(r#"{"staminaLevel":3,"reason":"標準"}"#),
+                &[],
+            )
+            .await
+            .unwrap();
+        product.resources().finish_stamina(&id).await.unwrap();
+        product.resources().settle_world(&id).await.unwrap();
+    }
+    if cap != 1000 {
+        product
+            .resources()
+            .configure(
+                "88888888-8888-4888-8888-888888888889",
+                WORLD,
+                1,
+                WorldConfiguration {
+                    policy: Policy::capped(cap, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: true,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+    }
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(dir.join("generation-2/mederium.db"))
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE resident_energy SET raw=?")
+        .bind(raw)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO management_receipts VALUES('theme','fixture')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO publication_pending(command_id,kind,text) VALUES('theme','ThemeIntroduced','keep theme')").execute(&pool).await.unwrap();
+    (product, clock, pool, dir)
+}
+async fn close(product: Generation2Store, pool: sqlx::SqlitePool, dir: std::path::PathBuf) {
+    pool.close().await;
+    product.close().await;
+    std::fs::remove_file(dir.join("generation-2/mederium.db")).unwrap();
+    std::fs::remove_file(dir.join("generation-2/mederium.lock")).unwrap();
+    std::fs::remove_dir(dir.join("generation-2")).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
+async fn decide(
+    product: &Generation2Store,
+    clock: &ResourceClockSession,
+    turn: &mut mederium_desktop::generation2::ActiveTurn,
+) {
+    decide_with(product, clock, turn, [7, 7]).await;
+}
+async fn decide_with(
+    product: &Generation2Store,
+    clock: &ResourceClockSession,
+    turn: &mut mederium_desktop::generation2::ActiveTurn,
+    costs: [i64; 2],
+) {
+    decide_votes(product, clock, turn, costs, false).await;
+}
+async fn decide_votes(
+    product: &Generation2Store,
+    clock: &ResourceClockSession,
+    turn: &mut mederium_desktop::generation2::ActiveTurn,
+    costs: [i64; 2],
+    wants: bool,
+) {
+    decide_results(product, clock, turn, costs, wants, false).await;
+}
+async fn decide_results(
+    product: &Generation2Store,
+    clock: &ResourceClockSession,
+    turn: &mut mederium_desktop::generation2::ActiveTurn,
+    costs: [i64; 2],
+    wants: bool,
+    last_failed: bool,
+) {
+    for i in 0..2 {
+        let reserved = &turn.requests()[i];
+        product
+            .resources()
+            .record_send_intent(reserved, clock, 1000)
+            .await
+            .unwrap();
+        let c = product
+            .resources()
+            .claim_dispatch(reserved, &identity(false), clock, 1000)
+            .await
+            .unwrap();
+        product.resources().record_headers(&c, 200).await.unwrap();
+        product
+            .resources()
+            .record_outcome(
+                &c,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: if last_failed && i == 1 {
+                        ResultFact::Invalid
+                    } else {
+                        ResultFact::Valid
+                    },
+                    usage: usage(costs[i]),
+                },
+            )
+            .await
+            .unwrap();
+        product
+            .resources()
+            .settle_world(DECISIONS[i])
+            .await
+            .unwrap();
+        product
+            .resources()
+            .settle_energy(DECISIONS[i])
+            .await
+            .unwrap();
+        let energy = product
+            .resources()
+            .resource_resident(AGENTS[i])
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap();
+        let kind = if i == 0 {
+            ActivityKind::Rest
+        } else {
+            ActivityKind::Maintenance
+        };
+        let decision = Decision::new(
+            wants,
+            if wants { 50 } else { 0 },
+            "validated fixture".into(),
+            ActivityUpdate::Set(Activity::new(format!("new-{i}"), kind).unwrap()),
+        )
+        .unwrap();
+        turn.machine_mut()
+            .record_decision(
+                AGENTS[i],
+                if last_failed && i == 1 {
+                    Err(mederium_domain::Error::InvalidInput)
+                } else {
+                    Ok(decision)
+                },
+                energy,
+                true,
+            )
+            .unwrap();
+    }
+    turn.machine_mut().arbitrate(0).unwrap();
+    assert_eq!(
+        turn.machine().outcome(),
+        if last_failed {
+            Some(Outcome::Failed)
+        } else if wants {
+            None
+        } else {
+            Some(Outcome::Silent)
+        }
+    );
+}
+
+#[tokio::test]
+async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_once() {
+    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let prepared = product.prepare_turn(TURN).await.unwrap();
+    assert_eq!(prepared.contexts().len(), 2);
+    let TurnStart::Active(mut turn) = product
+        .begin_turn(prepared, decision_requests(), &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("cohort should fit")
+    };
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .held,
+        80
+    );
+    decide(&product, &clock, &mut turn).await;
+    let receipt = product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .unwrap();
+    assert_eq!(receipt.outcome, "silent");
+    for (agent, raw) in AGENTS.iter().zip([59993, 49993]) {
+        assert_eq!(
+            product
+                .resources()
+                .resource_resident(agent)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            raw
+        );
+    }
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        14
+    );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM turn_recovery_receipts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+    let experienced: i64 = sqlx::query_scalar("SELECT count(*) FROM experienced_turns")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(experienced, 2);
+    let kinds: Vec<String> =
+        sqlx::query_scalar("SELECT kind FROM current_activity_kinds ORDER BY agent_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kinds, vec!["REST", "MAINTENANCE"]);
+    assert_eq!(
+        product
+            .commit_turn_checked(&mut turn, || false)
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(
+        product
+            .resources()
+            .resource_resident(AGENTS[0])
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap()
+            .raw(),
+        59993
+    );
+    close(product, pool, dir).await;
+}
+
+#[tokio::test]
+async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spent_usage() {
+    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let prepared = product.prepare_turn(TURN).await.unwrap();
+    let TurnStart::Active(mut turn) = product
+        .begin_turn(prepared, decision_requests(), &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("cohort should fit")
+    };
+    decide(&product, &clock, &mut turn).await;
+    sqlx::raw_sql("CREATE TRIGGER fail_last_recovery BEFORE INSERT ON turn_recovery_receipts WHEN NEW.agent_id='33333333-3333-4333-8333-333333333332' BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&pool).await.unwrap();
+    assert!(product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .is_err());
+    for query in [
+        "SELECT count(*) FROM simulation_events",
+        "SELECT count(*) FROM current_activities",
+        "SELECT count(*) FROM current_activity_kinds",
+        "SELECT count(*) FROM experienced_turns",
+        "SELECT count(*) FROM turn_recovery_receipts",
+    ] {
+        let count: i64 = sqlx::query_scalar(query).fetch_one(&pool).await.unwrap();
+        assert_eq!(count, 0);
+    }
+    let terminal: Option<String> =
+        sqlx::query_scalar("SELECT outcome FROM simulation_turns WHERE id=?")
+            .bind(TURN)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(terminal.is_none());
+    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM publication_pending")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(pending, 1);
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        14
+    );
+    for agent in AGENTS {
+        assert_eq!(
+            product
+                .resources()
+                .resource_resident(agent)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            39993
+        );
+    }
+    sqlx::raw_sql("DROP TRIGGER fail_last_recovery;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .unwrap();
+    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM publication_pending")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(pending, 0);
+    close(product, pool, dir).await;
+}
+
+#[tokio::test]
+async fn world_shortage_funds_no_prefix_and_zero_energy_needs_a_real_world_witness() {
+    for (cap, raw, free) in [(60, 40000, false), (20, 0, false), (1000, 0, true)] {
+        let (product, clock, pool, dir) = fixture(cap, raw).await;
+        let prepared = product.prepare_turn(TURN).await.unwrap();
+        let started = product
+            .begin_turn(prepared, decision_requests(), &clock, 1000)
+            .await
+            .unwrap();
+        if free {
+            let TurnStart::Active(mut turn) = started else {
+                panic!("witness should fit")
+            };
+            assert!(turn.requests().is_empty());
+            assert!(turn.machine().decision_contexts().is_empty());
+            turn.machine_mut().arbitrate(0).unwrap();
+            product
+                .commit_turn_checked(&mut turn, || true)
+                .await
+                .unwrap();
+            for agent in AGENTS {
+                assert_eq!(
+                    product
+                        .resources()
+                        .resource_resident(agent)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .energy
+                        .unwrap()
+                        .raw(),
+                    5000
+                );
+            }
+        } else {
+            assert!(matches!(started, TurnStart::Dormant));
+            assert_eq!(product.lifecycle().await.unwrap(), "Dormant");
+            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM simulation_turns")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(count, 0);
+            for agent in AGENTS {
+                let e = product
+                    .resources()
+                    .resource_resident(agent)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .energy
+                    .unwrap();
+                assert_eq!((e.raw(), e.held()), (raw, 0));
+            }
+        }
+        for id in DECISIONS {
+            assert!(product.resources().execution(id).await.unwrap().is_none());
+        }
+        let world = product.resources().world(WORLD).await.unwrap().unwrap();
+        assert_eq!((world.consumed, world.held), (0, 0));
+        close(product, pool, dir).await;
+    }
+}
+
+#[tokio::test]
+async fn overrun_guard_blocks_normal_commit_even_after_every_account_is_settled() {
+    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let prepared = product.prepare_turn(TURN).await.unwrap();
+    let TurnStart::Active(mut turn) = product
+        .begin_turn(prepared, decision_requests(), &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("cohort should fit")
+    };
+    decide_with(&product, &clock, &mut turn, [7, 51]).await;
+    assert_eq!(
+        product.commit_turn_checked(&mut turn, || true).await,
+        Err(mederium_domain::Error::AccountingReviewRequired)
+    );
+    for query in [
+        "SELECT count(*) FROM simulation_events",
+        "SELECT count(*) FROM turn_recovery_receipts",
+        "SELECT count(*) FROM experienced_turns",
+    ] {
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        58
+    );
+    close(product, pool, dir).await;
+}
+
+#[tokio::test]
+async fn cancellation_at_final_fence_rolls_back_normal_changes_and_is_idempotent() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let prepared = product.prepare_turn(TURN).await.unwrap();
+    let TurnStart::Active(mut turn) = product
+        .begin_turn(prepared, decision_requests(), &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("cohort should fit")
+    };
+    decide(&product, &clock, &mut turn).await;
+    let calls = AtomicUsize::new(0);
+    let receipt = product
+        .commit_turn_checked(&mut turn, || calls.fetch_add(1, Ordering::SeqCst) == 0)
+        .await
+        .unwrap();
+    assert_eq!(receipt.outcome, "interrupted");
+    assert_eq!(
+        product
+            .commit_turn_checked(&mut turn, || false)
+            .await
+            .unwrap(),
+        receipt
+    );
+    for query in [
+        "SELECT count(*) FROM simulation_events",
+        "SELECT count(*) FROM turn_recovery_receipts",
+        "SELECT count(*) FROM experienced_turns",
+        "SELECT count(*) FROM current_activities",
+    ] {
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM publication_pending")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        14
+    );
+    for agent in AGENTS {
+        assert_eq!(
+            product
+                .resources()
+                .resource_resident(agent)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            39993
+        );
+    }
+    close(product, pool, dir).await;
+}
+
+#[tokio::test]
+async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
+    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let prepared = product.prepare_turn(TURN).await.unwrap();
+    let TurnStart::Active(mut turn) = product
+        .begin_turn(prepared, decision_requests(), &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("cohort should fit")
+    };
+    decide_votes(&product, &clock, &mut turn, [7, 7], true).await;
+    let context = turn.machine_mut().take_utterance().unwrap().unwrap();
+    assert_eq!(context.agent_id, AGENTS[0]);
+    let prepare = |id: &str, agent: &str| {
+        PreparedResourceRequest::from_native_snapshot(
+            id,
+            Some(agent),
+            Some(TURN),
+            TokenPurpose::Utterance,
+            ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            identity_prompt("utterance-v3", false),
+        )
+        .unwrap()
+    };
+    let speech = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    assert!(product
+        .reserve_turn_utterance(&turn, prepare(speech, AGENTS[1]), &clock, 1000)
+        .await
+        .is_err());
+    assert!(product
+        .resources()
+        .execution(speech)
+        .await
+        .unwrap()
+        .is_none());
+    let request = product
+        .reserve_turn_utterance(&turn, prepare(speech, AGENTS[0]), &clock, 1000)
+        .await
+        .unwrap();
+    assert!(product
+        .reserve_turn_utterance(
+            &turn,
+            prepare("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab", AGENTS[0]),
+            &clock,
+            1000
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .held,
+        40
+    );
+    product
+        .resources()
+        .record_send_intent(&request, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = product
+        .resources()
+        .claim_dispatch(
+            &request,
+            &identity_prompt("utterance-v3", false),
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    product
+        .resources()
+        .record_headers(&claim, 200)
+        .await
+        .unwrap();
+    product
+        .resources()
+        .record_outcome(
+            &claim,
+            NativeOutcome {
+                communication: CommunicationFact::Response,
+                result: ResultFact::Valid,
+                usage: usage(11),
+            },
+        )
+        .await
+        .unwrap();
+    product.resources().settle_world(speech).await.unwrap();
+    product.resources().settle_energy(speech).await.unwrap();
+    turn.machine_mut()
+        .finish_utterance(Ok("声".into()))
+        .unwrap();
+    let receipt = product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .unwrap();
+    assert_eq!(receipt.outcome, "spoken");
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        25
+    );
+    // Speaker has no own REST recovery, but the other maintainer benefits it.
+    for (agent, raw) in AGENTS.iter().zip([44982, 49993]) {
+        assert_eq!(
+            product
+                .resources()
+                .resource_resident(agent)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            raw
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM simulation_events WHERE kind='UtterancePublished'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    close(product, pool, dir).await;
+}
+
+#[tokio::test]
+async fn one_invalid_required_decision_fails_everyone_without_recovery_or_theme_consumption() {
+    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let preparation = product.prepare_turn(TURN).await.unwrap();
+    let TurnStart::Active(mut turn) = product
+        .begin_turn(preparation, decision_requests(), &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("fits")
+    };
+    decide_results(&product, &clock, &mut turn, [7, 7], true, true).await;
+    assert_eq!(turn.machine().total_weight().unwrap(), 0);
+    assert!(turn.machine_mut().take_utterance().unwrap().is_none());
+    let receipt = product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .unwrap();
+    assert_eq!(receipt.outcome, "failed");
+    for query in [
+        "SELECT count(*) FROM simulation_events",
+        "SELECT count(*) FROM turn_recovery_receipts",
+        "SELECT count(*) FROM experienced_turns",
+        "SELECT count(*) FROM current_activities",
+    ] {
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM publication_pending")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        14
+    );
+    for agent in AGENTS {
+        assert_eq!(
+            product
+                .resources()
+                .resource_resident(agent)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            39993
+        );
+    }
+    close(product, pool, dir).await;
+}

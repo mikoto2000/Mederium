@@ -1,0 +1,274 @@
+# Phase C3a 個別判断・原子ターン・G2内部基盤
+
+base mainf04e72e、専用codex/resource-turn-integration。[Draft PR41](https://github.com/mikoto2000/Mederium/pull/41)。A/B/C0/C1/C2の通常merge/main回帰/cleanup後に開始。R29〜31/AC78〜89・94/ADR0020/IMP-043・031・032。実LLM/有料APIなし。
+
+## 現在の境界（2026-12-02）
+
+[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)をC3a内部基盤とC3b製品入口切替へ細分化した。C3a候補は47断面のRed→Greenを含み、純domain/engine・G2 catalog/Memory/resource同一pool・Native固定payload/count/gateway・全員判断/cohort/原子commit・単一Driver・care/管理境界・別probe・新ID Stamina再試行を結合している。正常/失敗/Unknown/超過/取消と入力圧力をFake/固定localhostで検証した。
+
+製品App/Power/Inspectorは旧入口のまま。Native Memory明示有限復旧・登録時評価/IPC/G2起動/必要最小公開UIはC3b、旧実装撤去と通常UI完成はC4、診断/500正常turn/性能/Alpha有限計画はC5へ残す。C3aの局所Greenや後述の中間workspace成功を、最新全52 CI/自己レビュー/merge/main回帰の証拠へ流用しない。C3全体・IMP-031/043の完了とは扱わない。
+
+## 短いTDDの履歴
+
+resource lottery未定義Red→純domain4件Green。重みは欲求×精算後available/固定capacityをchecked u128の容量LCMで厳密に整数化する。1tokenだけの正の候補、本人hold、異なる保存済み容量、応答順に依存しないID順、全false/0/予約不可の除外、重複・範囲外・overflow拒否を確認。乱数や参加抽選はこのportに持たない。domain all-targets Clippy成功、新依存なし。
+
+実engine/Native/HTTP/起動/UIはまだ旧経路。全適格者の個別判断・一部失敗による全体Failed・正常commitと回復/care境界、同一poolのcatalog/記憶/資源、実native factsとG1〜G6、G2保存先/キー分離・起動Pausedをこれから結合する。C4のUI/旧撤去、C5の診断・長時間・性能は後続。局所算術試験を製品全体の完了とは扱わない。
+
+C2記録のAC84〜87説明対応のずれを正本試験計画に従って訂正した。C2の実装・試験・総受入範囲は変えていない。IMP-031は採用を維持し、対応状況だけを設計済みから実装中へ更新した。
+
+u128抽選sampler未定義Red→既存の小さなboundは同じu64 samplerへ委譲し、広いboundは独立した2wordを合わせてrejection samplingする。modulo bias、上位bit切捨て、OS失敗のfallback、故障した乱数源の無限loopを避け、乱数試験2件とengine全target Clippyが成功。実turnへの接続はまだ行っていない。
+
+
+resource_turn未定義Red→新しい純engine7件Green。参加drawなしで全適格者へ個別contextを作り、必須判断の一件失敗でも全体Failed/再抽選なし/通常行動・経験なしとする。型付きcontextは本人SOUL・定性的fatigue・本人stagingと他者の確定公開行動だけを持ち、kind/元気数値を持たない。post-settle厳密比の候補、全falseの正常沈黙、発話失敗・未公開中断、重複/不足応答とkind-only変更を確認。判断用contextのfatigueが応答記録後に変わる追加Redから、判断snapshotと発話用post-decisionを分離した。既存Memoryの経験allowlistへ公開行動本文だけを写し、kindを入れない。
+
+現時点は新engineが局所Greenで、旧driver/起動/native gatewayからは未接続。資源口座・正常commit/回復/careと同一poolへの結合、実際のnative payload・権限・G2切替/旧入口遮断は引き続き未完了。engine全target Clippy・製品境界・文書・台帳12件成功、新依存なし。
+
+
+Generation2Store未定義Red→同一resource poolへcatalog/管理/ターン/Memory/経路・資格情報metadataの新規logical schema1を追加。旧の金銭/住人予算/Requests会計表を作らず、旧MIGRATIONSを実行しない。native app-data下generation-2/mederium.dbと同ディレクトリのOS lockを使用し、旧root DBは存在確認だけ。旧DB/WAL/SHMへSQLiteでないsentinelを置き、非読込・非コピー・非破壊と二重open拒否を確認。未来schemaは拒否して元履歴を保持する。
+
+定義の保存とPending資源登録を同transactionにし、Pending insert失敗でagent定義もrollback。WORLD/SOULのraw SQL更新は拒否、名前変更では評価状態/revisionを初期化しない。新規/再open Paused。G2保存3件と既存資源42/世界27/持続力12件、Native lib+G2試験Clippy・製品境界が成功。OSキーnamespaceの実接続、未完turn/Memoryの起動復旧、Native/gateway/製品起動の切替はまだ未実装で、ここまでの保存portを稼働経路の完了としない。
+
+
+再起動の実際のRed（Evaluatingが残る）→G2専用openの排他OS lock下で、未送信の証明/Unknown/保存候補を区別した復旧を追加。通信しないまま旧予約を取消すか、送信済みMissingをUnknownで保持し、既知usageは独立口座へ精算、持続力候補は再送なしに一回確定する。候補有効・usage Unknownでも確定し、世界Hは保持。再openで元気を満タンへ戻さない。汎用ResourceLedgerのpool openへ自動復旧を追加していない。
+
+未完ターンをInterruptedにし、checkpointをPaused/intent=falseへ一transactionで保存。正常経験/自律回復/新しい生成要求を作らず、受理済みテーマを保持する。careが再起動後に適用されない追加Red→全既知コスト精算後の安全境界で一度だけqueueを適用。判断の7tokenを先に引いた後のcare creditが7となる順序と再open冪等を確認した。起動復旧2件（持続力4断面、care有無）・G2保存3件・Native Clippyが成功。
+
+起動復旧は既存のMemory head/source/candidateを初期化せず保持する。未完Memory jobの新adapter結合・独立候補後処理・明示復旧、通常ターンの原子commit/回復、OSキーnamespace、製品起動/driver/Native通信は未完了であり、これらの合格には読み替えない。実LLM/有料APIなし。
+
+
+キーnamespaceの旧値が残る実際のRed→Generation2を含む固定serviceへ変更し、通常版/InspectorとDebugのworktree digestを分離した。Releaseはsource checkoutを実行時に参照せず固定namespaceを使う。旧serviceの読込/削除/コピー/fallbackを追加していない。headless native buildにもbuild時のworktree IDを埋め込む。通常/Inspector各Debug・Releaseの4構成でnamespace試験成功、OS資格情報への実アクセスは0。
+
+build scriptの実依存sha2をCargo外のrustcで解決できない既存起動fixtureの失敗も確認した。fixtureはCargo --locked --offline --message-format=jsonで得た実際のheadless build artifactを実行する形へ変更し、stub依存や固定artifact推測を避けた。Windows/Android/iOS/Linuxというtarget入力でWindows linker flagの有無を確認する起動3件が成功（他OS製品実行の証拠ではない）。Native Clippy/製品境界/空白も成功。標準local CIにDEV Debug/Release・通常Releaseのnamespace確認3項目を追加し、C3標準は現時点51項目。全51項目の実行と製品のG2起動切替はこれからであり、C2の48件記録を変更しない。新依存なし。
+
+
+通常ターンのNative API未定義Red→同一poolで凍結した本人Memory/公開行動/定性的疲労から判断contextを準備し、全適格者分の世界・元気予約とターン開始を一transactionにした。全員分が入らない場合は一人分も予約せずDormant、全員元気不足の場合は安全な最小判断Rが世界予算に収まる証拠がある場合だけ無推論ターンを開始する。証拠は生成要求や0usageに変換しない。元気容量を超える要求は準備エラーとする。
+
+正常沈黙で公開イベント・本人経験・活動本文/kind・終端・排他的な回復receiptを一括確定する。最後の回復書込を故障させると全正常変更がrollbackし、既知usage/精算済み元気と未消化テーマは残る。最終停止境界での取消もrollbackしてInterruptedに確定し、再確定は冪等。精算済みでも上限違反guardを迂回して確定できる追加Redを確認し、世界guardを最終transaction内でも検証した。未使用の安全上限による回復証拠にも、過去の契約改訂floorを適用する。
+
+この段階のG2ターン5件は正常沈黙・全員予約不足・無推論回復・書込故障・上限違反・最終取消を検証する。発話予約/実gateway、Memory wave、製品driver/起動の切替は未完了。旧driverからはまだ使用されない。実LLM/有料APIなし、新依存なし。
+
+
+発話予約API未定義Red→純engineが選んだ一人だけに、世界・元気を同一transactionで予約するNative portを追加した。非当選者・二重発話・別turn・prompt不一致・判断時の設定/記憶/契約/route/credential snapshot不一致を拒否し、全必須判断の有効結果と最新独立精算を要求する。発話の成功後も同じ当選者の予約との対応を確定時に検証する。port単独はHTTP送信権限ではない。
+
+G2ターン7件成功。正常発話で25token実消費（判断7×2＋発話11）、発話者の本人REST回復はなし・他者MAINTENANCE回復だけ5000を確認した。一件の必須判断不正では全体Failed、発話/通常経験/行動変更/自律回復なし、既知コスト14と受理済みテーマを保持。実gateway/driverの切替・Memory waveとC4/C5は未完了。
+
+
+中間回帰（4b4f9e7からビルドしたworkspaceバイナリ）: Rust 622 passed / 0 failed / 15 ignored。既定sandboxではlocalhost HTTP接続9件がConnect/Unknownとなったため、外部LLMなしのローカル接続を許可して同じworkspace試験を再実行し成功した。後続の表示名差分と最終51項目の証拠には流用しない。
+
+モデル表示名のフィールド欠落Red→NativeRequestFactsへ必須の不変modelNameを追加し、IDとは別に保存する。名称変更で既存identityが変わらず、新identityとの差が残ること、空白/制御文字/過長の表示名拒否を確認。発話予約でも判断時の表示名との一致を要求する。更新したfixtureで資源43/G2ターン7/起動復旧2/持続力12件が成功。履歴UIとCSVはC4でこの凍結値を読む。新依存/実LLM呼出しなし。
+
+
+resource payload未定義Red→decision-v4/utterance-v3を新engineの明示allowlistから凍結し、計数・生成のmodel/messagesを同じResponsesPayloadへ固定した。数値元気/容量/比率/kind/他者SOUL・内面/routing IDを入力へ足さず、本人の定性的疲労・有効な公開活動・本人の経験だけを使う。持続力入力はSOULだけ。安全上限portは完全な生成wire bytesを受け取り、reasoningを含む総出力上界が未証明なら拒否する。2件成功。これらは構造上のpayload/条件付き算術であり、計数値/生成/送信の承認ではない。Nativeでの実計数claim・catalog/route/keyのfresh bindingは後続。
+
+
+トークン契約API未定義Red→料金とは独立した不変revision表を追加。固定モデルID・profile/connectionの現在revision・入力計数方式・reasoningを含む総出力上限の明示確認・出典・モデル表示名だけを使い、料金不明でもその理由で拒否しない。未確認の出力上界は保存できるが送信準備を拒否する。profile/connection改訂後は旧確認を流用せず、commandの同一再生はmetadata receiptだけ返す。停止境界でのみ契約を改訂し、口座やguardは更新しない。新しいNativeターン準備でもこの契約revision/名称を照合し、scene source CASに含める。
+
+契約2/G2保存3/起動復旧2/ターン7/payload2件、Native全targets Clippyが成功。ここで支持する実計数方式は既存のOpenAI Responses固定snapshot向けであり、未証明の互換方式を解放する実装ではない。HTTP計数claimとfresh route/credentialの実接続・Driver切替は後続。
+
+
+入力計数port未定義Red→非生成metadata HTTPのintent/一回claim/headers/completionを、生成execution・世界/元気会計と別表にした。生成IDごとに計数IDは一つで再送不可、完全payload hash/identity/総出力上限/Native session/120秒の単調期限/時計確認epochを固定する。有効な2xx headersと数値evidenceの後だけ計数を確定し、失敗はNULLで保持して0にしない。同一計数を別payload/別契約/期限切れ予約に転用できず、生成予約Rは保存された入力数と総出力上限に一致しなければ拒否する。
+
+追加の実際のRedとして、計数IDを次の生成IDへ再使用できることを確認し、両種別をまたぐID再使用も拒否した。計数/生成のUTC時刻は履歴用に記録するがprivate本文を保存しない。計数2/資源43/ターン7/世界27/契約2件・Native全targets Clippy成功。これらはNative内部の条件付き保存portであり、数値evidence単体でHTTP承認や生成permitにならない。実catalog/route/key/lifecycle/Memoryを再確認するfactory/gatewayの接続は引き続き未完了。実HTTP/LLM/有料APIなし、新依存なし。
+
+
+持続力draft factory未定義Red→保存された本人定義/Pending・モデル契約/接続・経路承認・資格情報metadata・活動方式revisionからNative identityを構築する。SOUL以外を評価payloadへ入れず、準備後の方式/モデル変更、経路未承認、別store、停止→再開で古くなったSignalPermitを拒否する。OSキーもHTTPも準備では読まない。既存経路承認が旧execution表を参照する実失敗を確認し、G2型で呼ぶ承認経路では新しい未完生成/計数claimを検査するようにした。旧表を新DBへ追加する回避はしない。C3切替用の旧呼出し資産はC4で削除する。
+
+計数再起動の追加Red（claimedだが終端なし）→G2排他openで未完のclaimed計数だけFailed/入力数NULLに確定し、元intent/claim/headersと未claim intentを保持する。生成execution/0usage/世界creditを作らず再送しない。別モデルのwire payloadでもidentityのモデル名義で計数準備できる追加Red→wire modelIdとの一致を要求した。Native source1/起動復旧3/G2保存3/計数2/payload2件、Native全targets Clippy成功。実通信gateway/normal turnのfactory接続・Memory wave・Driver切替は未完了。
+
+2026-12-01の追加指示: 未リリースのため旧DB互換・移行は不要。互換機能を追加せず、新仕様への置換と必要な安全性の試験へ集中する。旧DB自体の削除は行わない。
+
+
+トークン応答parser未定義Red→料金・service tierを予算判定に使わず、Responsesの入力/出力/内数と元の部分報告を保持する。未知成分で計数範囲が未証明なら該当componentをUnknownへ制限し、元の報告値は残す。不正な数値/合計矛盾/重複はInvalidでありfallbackや0へ変換しない。既知の金額metadataだけを理由に有効なtokenをUnknownにしない。純domainのcoverage制限は既知値を増やせず、Unknownへ下げるだけとした。
+
+Transportの新しいtoken応答API未定義Red→HTTPエラー/既知秘密のechoで本文を棄却する場合も、先に抽出したtoken数量を保持する。秘密echo検出後は元のbytesと本文を消去し、数量だけを返す。応答2/Transport1件・Native全targets Clippy成功。旧driver/試験が参照する旧料金parserはC3切替・C4撤去対象であり、新実行経路の会計には使わない。実通信なし、新依存なし。
+
+
+Native transport失敗port未定義Red→通信のNotDispatched証拠と、送信有無不明/応答headers後の切断を別の不変factとして扱う。Nativeで未送信が証明された場合だけ世界・元気のholdを同時に解放し、合成0usageを作らない。最後の元気書込の故障でfact/世界/元気すべてrollbackする。既知headersやUnknownを未送信へ変更できず、旧claimは再送不可。未送信receipt後のheaders/usage追加をSQLでも拒否し、再起動復旧でUnknownへ変えない。
+
+資源45/G2ターン7/起動復旧3/持続力12/計数2件・Native全targets Clippy成功。送信なしの証拠はNative transportからだけ入力し、APIエラー本文やURL、キーをfactへ保存しない。新依存・実APIなし。
+
+
+新ResourceGateway未定義Red→Native source/時計/世界の最低必要量を検査してから、一回のmetadata countと、別の生成予約/claim/headers/持続力評価/精算を接続した。予算未確定ではDNS以前に計数を止め、計数証跡のない予約はDNS以前に取消してPendingへ戻す。count/gen双方が同じ全payload・モデル・改訂・上限へ結合され、HTTP待ちの間はDB transactionを持たず15秒間隔で注入時計を観測する。開始前と送信中の権限を分ける既存StartedFlightを共有し、同じIDを再送しない。
+
+計数にもNative transportのNotDispatched終端を追加し、数量NULLの送信不明失敗と区別する。既存の未リリースG2 schema定義を直接更新し、旧形式への互換変換は追加していない。gateway事前停止2/計数3件が成功。固定localhost:443 TLSの新統合試験では計数→R53予約→評価を2回実施し、既知usageは40を精算してhold0、output usage欠落はhold53を保持する。どちらも有効な評価は一回Assessed/初期元気100000となり、計数と生成は各一回。外部LLM・実APIキー・OS信頼ストア変更なし。ローカルTLS1件成功（既知/Unknownの2断面、計4 HTTP）。
+
+標準local CIへ新しいlocal-resource-tlsを追加し、現時点52項目。最新全52項目はまだ未実行。接続quarantine/明示probe・normal factory/gateway・Memory wave・排他Driver・製品/InspectorのG2切替は引き続き未完了であり、この局所wire確認だけではC3を完了にしない。
+
+
+接続隔離API未定義Red→接続の不変issue/release証拠を数量保留と分離した。設定変更では解除せず、明示承認された有限probeの有効結果・既知usage・最新独立精算・上限遵守を確認して、その時点のissue集合だけを解除する。古い成功probeの再生で後発issueは解除されない。通常draftのsourceに接続guard revisionを含め、再起動時にも未確定通信から隔離を復元する。
+
+接続1/起動復旧3/資源45/計数3件とNative全targets Clippy、製品境界・資料・空白検査が成功。固定localhost TLS試験を3断面へ拡張し、既知40・Unknown保留53・上限超過1200の全額精算を確認した。3回とも有効な持続力評価は一度だけ確定し、Unknown/上限超過では接続も隔離される（計6 HTTP、外部API・実キーなし）。通常ターンfactory/gateway、実probe送信、Memory wave、排他Driverと製品切替は未完了。関連R29〜32/AC77〜94の部分検証でありC3全体の完了ではない。新依存なし。
+
+
+通常判断factory未定義Red→Nativeの凍結TurnPreparationから全員分のdecision-v4 draftを構築する。本人Memory revision・モデル/接続/route/key metadata・scene hashとSignalPermitを保持し、count準備と正式なターンexecution linkによる生成許可を区別した。停止後や別ターンのsourceでは送信準備を拒否する。
+
+追加Redで、計数receiptなしのNativeターン開始が成功することを確認した。全判断について同一transactionで有効なremote count・完全payload/identity・上限・Native session/期限を検査し、全員元気不足の無推論回復でも未証明Rを使えないようにした。Native source2件・全targets Clippy・製品境界/資料/空白検査成功。これは通常HTTP gatewayと製品Driver切替の完了ではない。実API・新依存なし。
+
+
+通常gateway未定義Red→判断/発話も同じ一回のNative計数・予約・正式turn link・送信claim・headersと独立口座精算へ接続した。持続力要求を判断として送る誤用は拒否し、既存持続力予約を取消さない。送信処理を共有し、全payloadのfresh sourceとcountを送信直前に再検証する。発話のspeaker label除去/空本文判定は純engineと共有し、二重に除去しない。
+
+発話factory未定義Red→全判断の有効結果/既知usage/最新精算後に、本人の判断後行動・定性的疲労と他者の確定公開情報だけを使う。抽選前の候補計数は生成許可にならず、選ばれた一人だけの正式予約/linkを要求する。Native発話予約でも有効な計数receiptを必須とした。
+
+固定localhost TLS2件が成功。持続力の既知/Unknown/上限超過3断面に加え、評価→判断→発話→正常確定（世界120token、元気99920、REST本人回復なし）と、不正判断→全体Failed（世界80token・元気99960を保持、正常経験/行動/回復なし）を実wireで確認した。合計16 HTTPすべて固定ローカルfixture、外部API・実キー・OS信頼変更なし。G2ターン7/Native source2・境界/資料/空白も成功。製品Driver/Memory waveの切替は未完了。新依存なし。
+
+
+G2記憶snapshot API未定義Red→既存の本人経験/要約source・有限DAG/coverage・head CASを再利用する準備を追加した。旧金額・回数guardではなく世界token guardと現在token契約を検査し、新しいMemory処理のprotocol revisionを固定する。未評価住人は整理対象にしない。実行途中のprofile/token契約変更は旧jobへ黙って反映せず拒否する。旧DB形式への変換や旧DB読み取りは追加していない。
+
+G2記憶snapshot1件・Native source2件・Native全targets Clippy・境界/資料/空白が成功。本人経験2turnのsource保持とhead未更新、モデル変更後の計画拒否を確認。これはwave予約・要約HTTP・製品Driverの完成ではない。新依存・実APIなし。
+
+
+Native要約factory未定義Red→保存されたjob/有限step/選択済みattemptから要約要求を再構成し、元の経験範囲・job/step世代・head revision・固定出力枠・token契約・route/key metadataとSignalPermitへ結合した。任意本文やrenderer DTOから生成要求を作らない。準備/計数だけでは送信できず、後続の不変wave linkを必要とする。
+
+実行時Redとして、既存attempt開始が旧会計guard表を参照してStorageになることを確認し、新しいMemory protocolでは世界token guardを使うように修正した。G2記憶1件で本人経験2turnの要約payload、未送信状態、設定変更後の拒否、元head保全を確認。製品境界/資料/空白が成功。全waveの予約・要約HTTP・Driver切替は未完了。新依存/実APIなし。
+
+
+Memory wave API未定義Red→全active job集合とNative draft/計数receiptを同一transactionで照合し、個別元気を満たす全対象だけを世界/元気へ一括予約する。住人ID順の一部だけを渡す要求は拒否し、合計世界予算不足では生成execution/hold/wave証跡を一件も残さない。個別元気不足のjobは生成予約せず識別し、capacityを超えるRは専用の準備エラーとする。
+
+G2記憶2件成功。一括証跡の最後の書込故障で全生成/世界/元気をrollbackすること、二人のR549+549にcap800では先行一人も予約しないこと、片方だけ元気不足なら他方のR549を予約できること、本人経験が相互混入しないこと、元headを保持することを確認した。計数fixtureは非生成の条件付き保存portだけでHTTPなし。製品境界/資料/空白検査成功。有限plannerと実HTTP/Driverの接続は後続。新依存・実APIなし。
+
+
+Native候補保存API未定義Red→要約の有効本文を独立精算/後処理前に候補として保存し、世界/元気の最新usage revisionの精算が揃うまでstaging採用とhead更新を拒否する。正式wave・選択された有限attempt・Response/Valid・本人/head revisionを検証し、旧execution/予約表を新候補経路で参照しない。候補書込が失敗しても両口座の精算を独立に試み、事実を再送せず回復できる構造を保つ。
+
+G2記憶2件が成功。精算前の候補保存/採用拒否、精算後の範囲検証とhead確定、前waveの成功headを保ったまま後waveがUnknownになり元head/候補/両holdを維持することを確認した。
+
+要約も単発ResourceGatewayへ接続し、固定localhost TLS試験を拡張。既知では世界80token・元気99960/hold0で要約確定、output usage欠落では世界40+hold53・元気100000+hold53、本文候補は残るがheadは未更新。計数/生成各2claimだけで再生成なし。既存の持続力3断面・正常/不正判断と合わせ2試験/7断面/24固定local HTTPが成功。後処理の進捗指標は条件付き保存fixture（100/3）で、実Native計数backend/有限plannerの一括実行接続は後続。外部LLM/実キー/OS信頼変更なし、新依存なし。境界/資料/空白検査成功。
+
+
+記憶計数API未定義Red→本人job/世代・現在token契約・本文hash・完全wire hashへ結合した非生成の進捗計数/fit計数を追加した。生成用draftと別のNative owner型であり、dispatchと生成予約への転用は常に拒否する。job世代ごと1024件までの有限cacheを使い、完了済みmetadata factがあればcache書込前の中断からも再計数せず復元する。失敗/未確定を0へ変換しない。cached値も現在wireの有効な2xx/Complete receiptと照合する。
+
+G2記憶2件でmetric55の保存/復元/再利用、文脈4096を超える5500の入力を分割判断用に計測できても生成へ使えないこと、計測だけでは生成executionが増えないことを確認した。Native Memory sourceは現在head revisionも照合する。別の実Redとして一人称/主観の要約指示欠落を確認し、技術・管理情報を本文へ書かない固定system指示と併せて明示した。payload3/計数3/G2記憶2/固定localhost TLS2（7断面/24 HTTP）・Native全targets Clippy・境界/資料/空白が成功。進捗計数の新port自体は条件付き保存fixtureであり、有限planner/backendの実行接続は後続。新依存・外部APIなし。
+
+
+完了済み計数の待機試験で、150秒経過後のNative waveがStaleBudgetSnapshotになる実Redを確認した。計数HTTPの有限な送信期限と、固定モデル/同一完全payloadの完了済み数量証拠を分離し、後者はNativeの現在source/時計・新予約・一回claimの検証後に再利用する。C0の計数証跡再利用を詳細化したもので、未完/失敗を成功にせず、未claim計数HTTPの期限・明示復旧grantの期限・Unknown guardは緩めない。条件付きの公開receipt検証portも従来のsession/期限を維持する。
+
+G2記憶の150秒待機後予約とgateway3件が成功。完了済みcountを追加HTTP/DNSなしで復元し、計数claimは一回・生成execution/世界cost/holdは増えないこと、source改訂後に流用しないことを確認。計数3件の旧期限・不正/未確定拒否も成功、全targets Clippy・境界/資料/空白成功。これは数字を送信権限にする変更ではなく、Native generationは引き続き全現在条件と一回claimを要求する。新依存・外部APIなし。
+
+
+有限Memory実行API未定義Red→既存run_memory_jobの分割/結合・goal・depth/step制限・coverage/head CASを、Native計数/要約portと一括wave coordinatorへ接続した。各workerは一要求ずつbounded queueへ渡し、全対象の次段階が揃ってから予約する。通信は一つのNative clock/portが管理し、終了/失敗時はworkerをabort/joinしてから戻る。
+
+新試験で手動poll型workerが計数側のDB取得待ち中に進めず30秒後Storageになる実失敗を確認した。独立したTokio workerへ変更し、各transactionを通信待ちまで持ち越さない構成で解消。元気不足試験でも旧execution表を読む失敗が出たため、新protocolの失敗/未予約再開では資源表を使用した。計数だけを生成実行と数えず、一度でも生成予約された終端IDは再使用しない。
+
+Native worker2件（Fake network/条件付き保存fixture）が成功。二人分の予約を最初の生成前に確保して各headを一回確定、全員元気不足では生成0/世界C/H0で計画を保留、元気回復と150秒の待機後は元の未予約IDで初回生成し、旧計数HTTPを再送せず完了した。後者で増える計数は新しい要約本文の進捗計測2件だけ。入力のfitでは文脈上限と保存された元気容量の両方を使い、現在元気に合わせた不要な細分化はしない。Memory26/G2記憶2/Native source2・全targets Clippy・境界/資料/空白も成功。実HTTPを通す新coordinatorの検証と、排他Driver/製品切替は後続。新依存・外部APIなし。
+
+
+有限worker→Native計数/生成HTTP→独立精算→進捗計数→範囲検証/head CASの全経路を固定localhost TLSで確認した。二人分を一括予約し、metadata HTTP10回・要約生成2回の計12回だけで両headが一回ずつ確定、世界hold0。計数専用入力が生成endpointへ送られないこと、生成と同じmessagesが先に計数されることをfixture側でも検証する。後処理100/3の保存fixtureを使わず、固定サーバーが返す一貫した入力byte数によるFake計数で進捗/fitを通した（実モデルtokenizerの証明ではない）。初期評価状態も条件付き保存fixtureであり、評価の実HTTPはこの試験へ含めない。
+
+新しいlocal_resource_tls_finite_memory_workers 1件成功。標準local-resource-tlsフィルターは計3件/36固定local HTTPとなり、まとめた3件と共有fixtureを使う従来counted TLS1件も成功。Native workerの通常回帰2件・Native全targets Clippy・境界/資料/空白成功。製品Driver/Inspectorの起動切替と明示復旧等は引き続き未完了。実API・実キー・OS信頼変更・新依存なし。
+
+
+資源scheduler API未定義Red→C1のWorldRunへ待機時刻/active/手動stepを統合し、新runtimeは一つの状態機械でRunning/Pausing/Paused/Stopping/Stopped/Dormant/Errorとrun intentを扱う。元のDormant意図/guard契約を保持し、別の資源lifecycleを並立させない。既存製品用schedulerは起動切替/C4撤去までの資産であり、新runtimeで併用しない。
+
+純domain scheduler4件と世界token7件成功。長い処理の後も重複/追いつき連続実行なし、同じ間隔保存で待機を再設定しない、休眠からの再開は以前の意図+予算/guard条件だけ、pause/stop/step/restartは意図を作らないこと、単調逆行/期限overflow後にactiveが詰まらず閉じることを確認した。domain Clippy成功。これは排他Driver/OSイベント/製品起動の切替完了ではない。新依存・HTTP/LLM呼出しなし。
+
+
+一回ターン実行API未定義Red→Nativeの全判断計数/一括予約・各判断・全候補の安全な発話量確認・偏りのない一回抽選・当選者だけの予約/発話・原子的確定を接続した。必要処理が失敗したら正常沈黙へ変換せず全体Failed、取消はInterrupted。残る未claim予約だけを解放し、claim済みの事実/Unknown holdは維持する。最終source/精算fenceの失敗も正常経験や回復を確定しない。
+
+固定localhost TLSの既存正常/不正判断試験を手動組立から新runnerへ置換して成功。正常は一回だけ乱数を消費して世界120token/元気99920/公開一発話、契約不正は乱数0回・世界80token/元気99960・正常経験/行動/回復なし。固定fixtureの乱数0が棄却域に入り試験が失敗したため、棄却されない固定値へ修正した。実モデルtokenizer/外部APIは使用せず、Memoryの既知/Unknown断面も同じ試験で保持。製品Driver/起動切替は未完了。新依存なし。
+
+
+設定未完の評価済み住人まで判断集合へ入る実Red（期待1/実際2）を確認し、Native sourceと同じモデル/能力/固定ID/送信先承認/キーmetadataの現在値から適格性を決めるよう修正した。準備の適格性検査はpayload・計数・予約・送信権限を生成せず、lifecycleとは別に検証する。未設定の住人を元気不足にせず、適格者ゼロではターン行を作らない。接続の安全保留は設定不足として除外せず全体を閉じる。
+
+Native source3件が成功。二人の評価済み住人のうちモデル未設定者は判断集合から除外、残る一人のdraftだけを作成し、接続保留時は準備拒否、全員未設定では無料回復ターン0件を確認した。保留はSQL条件付きfixtureで、復旧/接続確認の実HTTP試験ではない。新依存・HTTP/実LLM呼出しなし。
+
+
+排他ResourceDriver API未定義Red→WorldRunを唯一の資源schedulerとし、一回のoperation leaseでclock/randomと実行を所有する制御を追加した。開始のNative設定/世界guard/時計検査、判断前の有限Memory batch、単一ターンrunnerを接続する。driver mutex/transactionはHTTPをまたがず、処理がjoinしてclock/randomを戻すまでbusyを解除しない。一時停止は新規admissionを閉じ、停止・電源イベントはflight/取消も同期的に閉じる。再開は古いtokenやrun intentを復活させない。
+
+制御4件（Fake backend/条件付き状態fixture）が成功。pause/stop後に新しい開始が割り込めないこと、power suspend→resume後Paused/intentなし、15秒の時計観測中に余分な仕事を起動しないこと、Dormantは予算の現在値変更時だけ再評価、処理中careは費用反映後の境界で一回だけ60000→85000を適用し同ID再送で増えないことを確認した。Fake backendのreceiptは制御試験専用で、Nativeターン確定の証明ではない。実Native cycle入口は既存の一括Memory/一回ターン経路を呼び、追加LLM・自動再送・抽選を持たない。実HTTPを通すdriver統合、明示復旧、製品起動/Inspector切替は引き続き未完了。新依存・実API呼出しなし。
+
+
+Driver結合API未定義Red→本番のNative cycle処理を、注入gatewayでも同じMemory準備/有限batch→単一turnを通る内部関数へ抽出し、固定localhost TLSの正常/不正判断試験をResourceDriver.start/tick経由へ置換した。試験用network sessionはcfg(test)限定で、製品ではOSの変更通知scopeを必須とする。
+
+全local-resource-tls 3件/36固定HTTPと制御4件が成功。正常のDriverはRunningを維持、不正判断後はPaused。初回持続力のHTTP後に、新Driver所有の時計/乱数・Native source・計数/予約・生成・独立精算・原子確定を通し、既存の使用量/経験/回復のassertionを保持。有限Memory workerの両head確定も成功。Native gatewayの外側だけをFakeに置き換える制御試験とは区別する。実tokenizer/意味品質・本番起動/Inspector切替・明示復旧は未検証/未完了。外部API・実キー・OS信頼変更・新依存なし。
+
+
+有限probe計数scope/Native source API未定義Red→世界の通常生成とは別に、明示承認した固定public sampleのmetadata一回・新しい生成一回・最大token枠を準備する。scopeはstore/session/current identity/5分期限へ結合し、同commandの承認再生はreceiptだけを返し送信handleを復元しない。metadata intentとの一回linkを保存し、未承認review自体は通信/生成/世界holdを作らない。新しい22番schemaは未リリースG2専用で、旧DB互換や移行は追加しない。
+
+Native probeは現在の確認済み固定モデル・route/key metadata・接続保留revision・Native停止状態・SignalPermitを読み、ユーザー本文/住人/記憶を受け取らない。固定挨拶だけの完全payloadを作り、旧probe/世界holdは表示して保持する。自分自身の新しいConnectionTest予約はsource snapshotの既存hold比較から除外し、既存hold合計の変化は失効させる。ここでは計数枠とsourceのみを接続し、通常世界guardやUnknownを解除しない。実HTTP・実usage精算・captured接続issue解除は後続。
+
+scope1/Native source1（条件付きC1予約を含む）と既存probe契約1が成功。世界予算なし、承認再生で新handleなし、一回link、別store/再起動session/5分期限で拒否、固定wireにSOUL/Memory/技術情報なし、自己probe R53後もsource有効、未claim取消可能・世界会計なし・Signal閉鎖で拒否を確認した。HTTP・実LLM・実キーなし、新依存なし。
+
+G2保存3/計数3・最新Native全targets Clippy・境界/資料/空白も成功。Scope/Native sourceの試験は条件付き保存portであり、接続確認HTTPの完成とは扱わない。
+
+
+Native probe HTTP API未定義Red→承認済み固定sampleの一回計数→完全payload/契約/同scopeのreceipt検証→Rが承認max以下であること→独立ConnectionTest予約/一回claim→HTTP→事実/使用量/精算→捕捉した接続issueだけの解除を接続した。二つのNative source型だけが内部transport境界を実装し、既存のDNS/route/キー/peer/取消/ヘッダー/秘密本文破棄を再利用する。通常世界・元気の入場条件を緩めるboolや任意HTTP/promptの入口は設けない。
+
+固定localhost probe4断面が成功。世界予算未設定・住人Pendingのまま、Knownは独立口座40/hold0で古い接続保留を解除、Unknownは0/hold53保持、上界違反は全量1200/hold0を計上して隔離。承認max40に対してR53ではmetadata一回だけ・生成claim/実行/holdゼロ。Known/Unknown/overrunは各metadata一回・生成一回だけ。追加7 HTTPにより標準local-resource-tlsは全4件/43固定HTTPで成功。外部API・実キー・OS信頼変更なし。
+
+scope/source/probe契約3（新TLSは通常回帰でignored）、制御4、接続隔離1、G2保存3、最新全targets Clippy・境界/資料/空白も成功。明示probeは低level Native経路までであり、排他Driverの停止中operation/製品IPCへの接続、Memory復旧、入力圧力、App/Inspector切替・最新全52 CIは引き続き未完了。新依存なし。
+
+
+停止中operation API未定義Red→接続確認と明示持続力評価も通常turnと同じ排他lease/clockを使うNative操作へ接続した。世界のrun intentやRunning状態は作らず、pause/stopを受けても通信/精算が戻るまで次の開始を拒否し、network監視scope/clockを保持する。終了後にcare境界を処理してclockを戻し、古いadmission/flightを閉じる。probe review/approvalと実行を分け、承認自体ではHTTPしない。Native継続中に別のscheduler/operation slotを追加していない。
+
+Driver6件が成功。新しい停止中Fake操作で世界Pausedのままbusy/clock貸出し・開始拒否、stop後も監視scopeをjoinまで保持、終了後Stopped/clock返却を確認。probe review/approvalはmetadata/生成claimを増やさず、同commandは同receipt、driver再生成後の承認再生で送信handleを復元せず実行を拒否する。scope/sourceのread-only DTOだけをClone可能にし、Native許可/要求はClone/Deserialize不可を維持した。Native全targets Clippy・境界/資料/空白も成功。
+
+停止中のNative paid経路は一回gatewayを呼ぶ構成で、今回の追加制御試験はFake/条件付きfixture。製品IPC/登録確認からの一回評価導線、Unknown下の明示Memory/Stamina新ID復旧、入力圧力、App/Inspector切替・全52 CIは引き続き未完了。実API・新依存なし。
+
+
+有限workerの固定TLS試験を、本番と同じNative cycleの「両Memory head確定→全適格者の個別判断→正常沈黙」まで拡張した。metadata12回・生成4回（要約2/判断2）の16固定HTTPで、二人のheadは各一回、次turn number2はsilent、全員希望なしのため乱数要求0回。準備状態の評価は条件付きfixtureであり、初回持続力HTTPはこの断面へ含めない。未確定記憶を判断入力へ流用せず、正常沈黙の公開/本人経験と回復を通常の原子確定経路で保存する。
+
+標準local-resource-tls全4件は合計47固定HTTPで成功、最新Native全targets Clippy成功。旧standalone worker専用のfixture modeを残さず、現在検証するNative cycleへ置換した。外部API・実キー・OS信頼変更・新依存なし。C3の製品起動切替/明示復旧等は引き続き未完了。
+
+
+G2キー保存の実試験で旧executions表参照によるStorage Redを確認し、G2用の固定資源実行/metadata通信fenceを追加した。同じ秘密保管・失敗/再生/cleanup/CASエンジンを使い、G2は旧DB/tableの検出・fallback・コピーを行わない。現在のAlpha入口はC3起動切替後のC4撤去対象として区別する。Driverは停止中の同じlease内でキー変更/削除し、古いprobe review/許可を無効化する。無料のキー設定に時計の確認や世界予算を必須にしない。
+
+資格情報14件成功/OS検査1件ignored、Driver6件・Native全targets Clippy成功。新規G2+Fake vaultで保存→dispatch lease→sensitive header→削除、SQLite/返却JSONにdummy値なし、旧executions/budget_accounts表0を確認。別の条件付きC1 probe予約で処理中はOS書込0、Interrupted/Unknown終了後はキー修復可能だが独立保留53tokenは維持する。Unknown精算はAccountingReviewRequiredとして拒否し、0へ精算しない。実OSキー・実APIを使わず、Bearer HTTP全体の実OS確認と製品IPC切替は未検証/未完了。新依存なし。
+
+
+2026-12-02: 入力圧力API未定義Red→判断計数のinput+固定total outputが文脈上限を超えた場合は、生成予約前のNeedsMemoryとして扱う。Rが本人capacityを超える場合も、判断送信前と、有料判断後の発話準備失敗を区別し、後者で判断を自動再実行しない。安全なRを作れない状態を無料回復に置換しない。
+
+本人の未整理経験または既存要約がある場合だけ、既存の有限Memory planner/cohortへ一回接続してから判断を初回準備し直す。SOUL/WORLD/PLACEだけを縮めるための無用な要約は行わず、整理後も入らない場合は準備待ちのまま閉じる。同cycleの追加pressure batchは最大一回で、既存のstep/計数/文脈/元気/世界予約上限は維持する。人数/IDのprefixへ資金を配らず、全current active jobのwaveで検証する。
+
+固定TLSで、整理対象なし・判断input5000/context4096の場合はStamina既知40tokenだけを保持、判断生成/turn/回復/乱数は0、metadataは評価/判断の各一回だけでPausedとなることを確認。別の二人・長い本人経験ではthreshold100未満からpressureを検出し、metadata38/生成8（要約6/初回判断2）の46固定HTTPで両head1と正常沈黙turn2を確定した。pressure前の判断生成は0で、有料判断は各人一回だけ。全falseのためdraw0。計数はfixtureのUTF8 byte oracleで、実tokenizerの証明ではない。
+
+標準local-resource-tls全5件/96固定HTTP、Native worker2（TLS2件は通常ignored）、原子turn7/計数3・最新Native全targets Clippy・境界/資料/空白が成功。外部API・実キー・OS信頼変更・新依存なし。Unknown下のNative明示復旧、製品管理/IPC/G2起動/Inspector切替・最新全52 CI等は引き続き未完了。
+
+
+cb26b17時点の中間cargo test --workspace --lockedは全crate/doc testが成功（実LLM/OS/manualのignoredは解除せず）。これは当該treeのRust回帰であり、後続差分や最新全52 CIの証拠へ流用しない。
+
+持続力の新ID再試行source/scope API未定義Red→失敗済みStamina completionと現在Pending住人・不変SOUL・Nativeモデル/route/key/Signalへ結合した一回計数scopeを追加した。通常World guardは維持し、旧Unknownを既知/0へ変換しない。承認時は既存C1の世界/全期間hold/元気/口座snapshotを照合し、store/session/5分期限と有限max tokenを固定する。これは新予約・HTTPの許可そのものではなく、次段の同payload計数証拠とC1明示新予約/評価CASを必要とする。
+
+条件付き保存fixture1件が成功。旧Interrupted/Unknown評価はPending・世界C0/H549を保持し、preview/承認では実行1件/metadata0件のまま、新IDは旧IDと異なる。同command再生はreceiptだけでscope handleなし、別native sessionで拒否、cap変更後はsnapshot staleで拒否。G2保存3/資源45と最新Native全targets Clippy・境界/資料/空白も成功。新schema23は未リリースG2の直接更新で、旧DB互換/移行/fallbackなし。
+
+この断面はscope/sourceのみで、再試行HTTP・新予約/一回評価・Driver操作/製品IPCへの接続、Memoryの有限復旧は未完了。実API・実キー・新依存なし。
+
+
+新ID持続力再試行のHTTP API未定義Redを確認し、封印された承認scopeの一回計数→同一full-wire証拠→C1新予約→Pending評価CAS→一回dispatchへ接続した。接続確認と再試行は内部の固定計数transportを共有するが、通常World guardは変更しない。準備中の失敗は新しい未送信予約だけを取り消し、旧execution/Unknown保留を維持する。
+
+固定localhost TLSの新規試験1件が成功。無効な初回評価はPending/H53、有限の接続確認で接続隔離だけを解除し、通常countは依然AccountingReviewRequiredとして拒否、新ID評価でAssessedとなった後も世界C40/H53・元hold53を維持する。metadata3/dispatch3の6固定HTTPで、同ID再送や有料APIなし。Native全targets Clippyも成功。Driver/IPCへの明示復旧接続とMemory復旧は後続作業であり、この断面の完了と混同しない。
+
+
+Driverの再試行API未定義Red→明示Stamina review/approval/executeを同じ停止中lease/clock/network/取消境界へ接続した。新しいreview/設定変更は古い承認handleを無効化する。承認自体はHTTPせず、通常開始/自動再開の意図を作らない。
+
+Driver全7件が成功。新規条件付きUnknown fixtureで、推論gateなしは拒否、承認の同command再生は同receipt、metadata claim0、再生成Driverの承認再生では送信handleなし/実行拒否、旧hold549維持を確認した。実HTTP側は前断面の固定TLS6件/合計102 HTTPが成功している。実API・実キー・新依存なし。製品IPC/登録管理・G2起動切替、Memoryの明示復旧と最新全52 CIは引き続き未完了。
+
+
+G2サンプル/management API未定義Red→新世代のサンプル5定義と3住人Pending/参加を一括登録した。無効な最後の人格で一部登録を残さず、既存WORLD/SOULの不変条件を維持する。新しい管理入力は定義/接続/モデル/参加/テーマだけに限定し、旧会計やmock補充を受け付けない。既存の受理revision/CAS queueを再利用し、適用はG2専用の固定adapterでPending同時登録・参加通知を処理する。DB検出/fallback/互換selectorは追加しない。
+
+G2管理2件が成功。全員Pending/元気未生成/生成実行0、旧executions/budget_accounts表0、サンプル再登録はConflict、確定WORLD本文変更と未適用人格のSOUL置換はDefinitionImmutableを確認。受理→境界適用の新規人格はPending、退出/再参加/テーマが旧予算表なしで適用される。まだDriverへのqueue適用と製品IPCは未接続。実API・実キー・新依存なし。
+
+
+Driver管理API未定義Red→受理された定義/参加/テーマは同じ永続queueへ保存し、排他leaseを取得できる安全境界でG2専用adapterが適用する。通信中に設定を先行反映せず、正常/中断した処理がjoinした後に適用する。careの受理対象snapshotは先に固定され、新登録者を後から追加しない。無料管理は時計review/推論gateを必須にせず、間隔変更は次のscheduler判定で同じdomain set_intervalへ渡す。
+
+Driver7件が成功。pause/stopそれぞれのblocked Fake処理中にテーマがAcceptedのままpublication0、join後にApplied/publication1となり、開始を重複できないことを確認した。独立した新scheduler・通信中DB transaction/driver mutex・自動再送は追加していない。サンプル登録も同じleaseと停止状態に限定した。製品起動/IPC切替とMemory明示復旧は引き続き未完了。実API・実キー・新依存なし。
+
+
+自己レビュー: 再起動前にAcceptedの管理変更がDriver生成直後にも未適用となるRedを確認。Driver生成の最初にG2境界適用を完了し、その後にinterval/clock/schedulerを作る順へ修正した。再起動後はApplied、Paused/意図false、metadata0を確認。これは保存済み無料変更だけを適用し、startup評価や通常推論を起動しない。
+
+実装/安全レビューの対象はR29〜31/AC78〜89・94、IMP-031/043。旧DB/キーを開く経路、新IPC/新normal UIへの露出、任意コード/実API/新依存をこのC3aに追加していない。独立レビューではなく自己レビュー。C3bの製品G1〜G6切替/公開DTO、C4/C5の残作業は現在位置に列挙したまま。
+
+
+自己レビューの故障注入で、接続隔離INSERT失敗時に受信済みUnknown使用量factが0件となるRedを確認した。通常/持続力/計数の受信事実を先に保存し、対象口座の精算と評価確定を隔離保存とは独立に試みる順へ修正。次に、隔離の追記が未保存でもterminal factから接続を閉じる追加Redを確認し、readinessに保守的な検査を追加した。実行中でterminal事実のないHTTPを勝手にUnknownとする判定には使わない。
+
+明示probeの準備は停止中排他操作で未記録issueを追記してからguard revisionを捕捉する。起動復旧も超過の既存証拠をSecurityRejectedとして保全し、probeが観測していないissueを消す処理は追加しない。元Unknown/保留は解放しない。固定Stamina TLSの通常3条件にUnknown時の隔離故障検査を含む3条件を追加し、12固定HTTPが成功した。故障Unknownでもusage fact1・Assessed一回・世界C0/H53を保持し、接続readyを拒否、故障解除後のprobe準備ではissueを追記する。probe source1/Native全targets Clippyも成功。全6固定TLSの最新回帰は標準52 CIで改めて実行する。
+
+
+全52 CIの初回ef0c9c0はproduct-testsで停止（desktop 213成功/2失敗/21 ignored）。新しい保守的接続guardにより、旧Unknown後の接続確認を省いていたsource/Driverの条件付きfixture2件がGateClosedとなった。製品guardを弱めず、fixtureに別会計の有限承認済みprobeの既知7token・精算・captured issue解除を追加した。旧World使用量はC0/H549を維持し、scope承認だけではWorld execution1件/metadata0のまま。これはC1保存条件付きfixtureであり、実full-wire probeは固定TLSで検証する。
+
+再試行の関連2件がGreen（固定TLSの1件は通常ignoredのまま）。接続確認前の再試行はGateClosedを明示検証し、再生/再起動で送信handleなし、変更後scope staleを維持する。最新headで標準52項目を先頭から再実行し、初回の不完全結果を成功として流用しない。
+
+
+C3a/C3b分割の自己レビューで、既存product入口まで新OSキーnamespaceへ切り替わる中間状態を検出した。0cc3a66のCIはRust全体/フロントエンド/scroll/budget UIまで成功したが、修正必要な候補のため本人CI processをコマンド/ID照合して中止し、全52成功とは扱わない。
+
+固定adapterのnamespace API未定義Red→G2専用CredentialVaultを追加し、G2保存/削除/dispatchとtoken gatewayのBearer transportをその型に結合した。既存Alpha入口は既存adapterの固定namespaceを維持し、G2はGeneration2およびDebug worktree/build別の固定namespaceだけを参照する。共通の検証/OS store実装を使うが、利用者向けのnamespace選択・旧キーへのfallback・コピー/移行はなく、旧adapterはC3b切替後のC4撤去対象である。
+
+namespace1/資格情報14件成功（OS dummy1件はignoredのまま）、Native全targets Clippy・境界/資料/空白が成功。固定定数は実際のread/set/deleteが使うadapter内の値を検証し、旧入口とG2の一致を拒否する。実OS/実キーの追加試験は行っていない。最新headで全52を先頭から再実行する。

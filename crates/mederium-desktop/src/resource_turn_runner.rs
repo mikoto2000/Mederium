@@ -1,0 +1,254 @@
+//! One native turn: complete decision cohort, one draw, one utterance and one
+//! atomic publication. The exclusive driver must complete Memory waves first.
+use crate::{
+    dispatch_permit::{DispatchPermit, SignalPermit},
+    generation2::{ActiveTurn, Generation2Store, TurnReceipt, TurnStart},
+    network_observation::{AddressResolver, NetworkSource},
+    resource_gateway::{ResourceGateway, ResourceGatewayFailure},
+    resource_ledger::{PreparedResourceRequest, ResourceClockSession},
+};
+use mederium_domain::{budget::ClockReading, resources::energy::EnergyAdmission, Error};
+use mederium_engine::{random::uniform_below_u128, RandomSource};
+use tokio::sync::watch;
+
+#[derive(Debug)]
+pub enum ResourceTurnOutcome {
+    Completed {
+        receipt: TurnReceipt,
+        failure: Option<ResourceGatewayFailure>,
+    },
+    Dormant,
+    NeedsMemory {
+        agent_ids: Vec<String>,
+    },
+    EnergyRequestExceedsCapacity {
+        agent_id: String,
+        before_dispatch: bool,
+    },
+}
+enum Abort {
+    Failure(ResourceGatewayFailure),
+    Dormant,
+    Capacity(String),
+}
+impl From<Error> for Abort {
+    fn from(error: Error) -> Self {
+        Self::Failure(error.into())
+    }
+}
+impl From<ResourceGatewayFailure> for Abort {
+    fn from(error: ResourceGatewayFailure) -> Self {
+        match error {
+            ResourceGatewayFailure::Admission(Error::BudgetInsufficient) => Self::Dormant,
+            error => Self::Failure(error),
+        }
+    }
+}
+fn current<F: DispatchPermit>(flight: &F, cancel: &watch::Receiver<bool>) -> bool {
+    flight.is_current() && !*cancel.borrow() && cancel.has_changed().is_ok()
+}
+fn utc(clock: &ResourceClockSession) -> Result<i64, Error> {
+    clock
+        .observed_reading()
+        .map(|r| r.utc_ms)
+        .ok_or(Error::GateClosed)
+}
+async fn energy(
+    store: &Generation2Store,
+    agent: &str,
+) -> Result<mederium_domain::resources::energy::Energy, Error> {
+    store
+        .resources()
+        .resource_resident(agent)
+        .await?
+        .and_then(|r| r.energy)
+        .ok_or(Error::InvariantViolation)
+}
+async fn cleanup(store: &Generation2Store, turn: &ActiveTurn) -> Result<(), Error> {
+    let ids: Vec<String> = sqlx::query_scalar("SELECT execution_id FROM generation2_turn_executions WHERE turn_id=? ORDER BY execution_id")
+        .bind(turn.turn_id()).fetch_all(&store.resources().pool).await.map_err(|_| Error::Storage)?;
+    for id in ids {
+        // A dispatch claim keeps its facts/hold. Only durable proof of no send
+        // can release it; cancelling the turn does not supply that proof.
+        match store.resources().cancel_unclaimed(&id).await {
+            Ok(()) | Err(Error::AccountingReviewRequired) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn run_resource_turn<R, N, C, F, D>(
+    store: &Generation2Store,
+    gateway: &ResourceGateway<'_, R, N, C>,
+    signal: SignalPermit,
+    flight: &F,
+    clock: &mut ResourceClockSession,
+    random: &mut D,
+    cancel: watch::Receiver<bool>,
+) -> Result<ResourceTurnOutcome, Error>
+where
+    R: AddressResolver,
+    N: NetworkSource,
+    C: Fn() -> Result<ClockReading, Error>,
+    F: DispatchPermit,
+    D: RandomSource + ?Sized,
+{
+    if !signal.is_current() || !current(flight, &cancel) {
+        return Err(Error::GateClosed);
+    }
+    let prep = store
+        .prepare_turn(&uuid::Uuid::new_v4().to_string())
+        .await?;
+    let drafts = store.prepare_decision_drafts(&prep, signal.clone()).await?;
+    let mut prepared = Vec::new();
+    let mut decisions = Vec::new();
+    let mut pressure = Vec::new();
+    for draft in drafts {
+        let count = match gateway.count(&draft, flight, clock, cancel.clone()).await {
+            Ok(count) => count,
+            Err(ResourceGatewayFailure::Admission(Error::BudgetInsufficient)) => {
+                return Ok(ResourceTurnOutcome::Dormant)
+            }
+            Err(ResourceGatewayFailure::Admission(error)) => return Err(error),
+            Err(_) => return Err(Error::GateClosed),
+        };
+        let total = count
+            .measured_input(draft.payload(), draft.token_contract())?
+            .checked_add(i64::from(draft.payload().max_output_tokens()))
+            .ok_or(Error::Overflow)?;
+        if total > draft.token_contract().context_limit() {
+            pressure.push(draft.agent_id().to_owned());
+            continue;
+        }
+        let request = draft.turn_request(count)?;
+        let agent = request
+            .agent_id()
+            .ok_or(Error::InvariantViolation)?
+            .to_owned();
+        prepared.push(request);
+        decisions.push((agent, draft));
+    }
+    if !pressure.is_empty() {
+        return Ok(ResourceTurnOutcome::NeedsMemory {
+            agent_ids: pressure,
+        });
+    }
+    let mut turn = match store.begin_turn(prep, prepared, clock, utc(clock)?).await? {
+        TurnStart::Active(turn) => turn,
+        TurnStart::Dormant => return Ok(ResourceTurnOutcome::Dormant),
+        TurnStart::EnergyRequestExceedsCapacity { agent_id } => {
+            return Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity {
+                agent_id,
+                before_dispatch: true,
+            })
+        }
+    };
+    let advance: Result<(), Abort> = async {
+        for (agent, draft) in decisions {
+            // Energy-skipped residents have no reservation, request or draw.
+            let Some(reserved) = turn
+                .requests()
+                .iter()
+                .find(|r| r.execution_id() == draft.generation_id())
+            else {
+                continue;
+            };
+            let decision = gateway
+                .execute_decision(&draft, reserved, flight, clock, cancel.clone())
+                .await?;
+            let settled = energy(store, &agent).await?;
+            turn.machine_mut()
+                .record_decision(&agent, Ok(decision), settled, true)?;
+        }
+        let utterances = store
+            .prepare_utterance_drafts(&turn, signal.clone())
+            .await?;
+        let mut candidates: Vec<(_, PreparedResourceRequest)> = Vec::new();
+        for draft in utterances {
+            let count = gateway.count(&draft, flight, clock, cancel.clone()).await?;
+            let request = draft.turn_request(count)?;
+            let agent = request
+                .agent_id()
+                .ok_or(Error::InvariantViolation)?
+                .to_owned();
+            let settled = energy(store, &agent).await?;
+            let ready = match settled.admission(request.bound().total())? {
+                EnergyAdmission::Ready => true,
+                EnergyAdmission::Insufficient => false,
+                EnergyAdmission::ExceedsCapacity => return Err(Abort::Capacity(agent)),
+            };
+            turn.machine_mut()
+                .refresh_candidate(&agent, settled, ready)?;
+            if ready {
+                candidates.push((draft, request));
+            }
+        }
+        let total = turn.machine().total_weight()?;
+        let draw = if total == 0 {
+            0
+        } else {
+            uniform_below_u128(random, total)?
+        };
+        turn.machine_mut().arbitrate(draw)?;
+        if let Some(speaker) = turn.machine().pending_speaker() {
+            let index = candidates
+                .iter()
+                .position(|(_, r)| r.agent_id() == Some(speaker))
+                .ok_or(Error::InvariantViolation)?;
+            let (draft, request) = candidates.swap_remove(index);
+            let reservation = match store
+                .reserve_turn_utterance(&turn, request, clock, utc(clock)?)
+                .await
+            {
+                Ok(reservation) => reservation,
+                Err(Error::BudgetInsufficient) => return Err(Abort::Dormant),
+                Err(error) => return Err(error.into()),
+            };
+            turn.machine_mut().take_utterance()?;
+            let text = gateway
+                .execute_utterance(&draft, &reservation, flight, clock, cancel.clone())
+                .await?;
+            turn.machine_mut().finish_utterance(Ok(text))?;
+        }
+        Ok(())
+    }
+    .await;
+    let mut failure = None;
+    match &advance {
+        Err(Abort::Failure(error)) => {
+            failure = Some(*error);
+            turn.machine_mut().fail_unpublished();
+        }
+        Err(Abort::Dormant | Abort::Capacity(_)) => turn.machine_mut().interrupt_unpublished(),
+        Ok(()) => {}
+    }
+    if !current(flight, &cancel) {
+        turn.machine_mut().interrupt_unpublished();
+    }
+    cleanup(store, &turn).await?;
+    let receipt = match store
+        .commit_turn_checked(&mut turn, || current(flight, &cancel))
+        .await
+    {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            // Never leave a tentative normal result after a final source or
+            // accounting fence fails. Durable facts remain independently paid.
+            failure = Some(error.into());
+            turn.machine_mut().fail_unpublished();
+            store
+                .commit_turn_checked(&mut turn, || current(flight, &cancel))
+                .await?
+        }
+    };
+    Ok(match advance {
+        Err(Abort::Dormant) => ResourceTurnOutcome::Dormant,
+        Err(Abort::Capacity(agent_id)) => ResourceTurnOutcome::EnergyRequestExceedsCapacity {
+            agent_id,
+            before_dispatch: false,
+        },
+        _ => ResourceTurnOutcome::Completed { receipt, failure },
+    })
+}

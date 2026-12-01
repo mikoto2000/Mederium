@@ -27,18 +27,28 @@ class TauriStartupTests(unittest.TestCase):
         self.assertNotIn("custom-protocol", enabled)
 
     def test_build_script_uses_target_os_for_windows_linker_arguments(self):
-        # Run the actual headless build script on this host for two Cargo targets.
-        scratch = ROOT / ".test-build"
-        scratch.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=scratch) as directory:
-            executable = Path(directory) / ("build-script.exe" if os.name == "nt" else "build-script")
-            subprocess.run(["rustc", str(CRATE / "build.rs"), "-o", str(executable)], check=True)
-            for target in ["windows", "android", "ios", "linux"]:
-                with self.subTest(target=target):
-                    env = {**os.environ, "CARGO_CFG_TARGET_OS": target, "CARGO_MANIFEST_DIR": str(CRATE)}
-                    output = subprocess.check_output([str(executable)], env=env, text=True)
-                    self.assertEqual("/MANIFEST:EMBED" in output, target == "windows")
-                    self.assertEqual("/MANIFESTINPUT:" in output, target == "windows")
+        # Use Cargo's real headless build artifact, including its actual sha2
+        # dependency for debug credential isolation. No stub compiler/dependency
+        # and no network are used. Test host and Cargo target independently.
+        built = subprocess.run(
+            ["cargo", "check", "-p", "mederium-desktop", "--lib", "--locked",
+             "--offline", "--message-format=json"], cwd=ROOT,
+            capture_output=True, text=True, check=True)
+        artifacts = [json.loads(line) for line in built.stdout.splitlines() if line.strip()]
+        own = [record for record in artifacts
+               if record.get("reason") == "compiler-artifact"
+               and "custom-build" in record["target"]["kind"]
+               and Path(record["target"]["src_path"]).resolve() == (CRATE / "build.rs").resolve()]
+        self.assertEqual(len(own), 1)
+        filename = "build-script-build.exe" if os.name == "nt" else "build-script-build"
+        executables = [Path(name) for name in own[0]["filenames"] if Path(name).name == filename]
+        self.assertEqual(len(executables), 1)
+        for target in ["windows", "android", "ios", "linux"]:
+            with self.subTest(target=target):
+                env = {**os.environ, "CARGO_CFG_TARGET_OS": target, "CARGO_MANIFEST_DIR": str(CRATE)}
+                output = subprocess.check_output([str(executables[0])], env=env, text=True)
+                self.assertEqual("/MANIFEST:EMBED" in output, target == "windows")
+                self.assertEqual("/MANIFESTINPUT:" in output, target == "windows")
 
     def test_release_storage_policy_keeps_existing_path_without_source_checkout(self):
         scratch = ROOT / ".test-build"

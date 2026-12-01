@@ -1,0 +1,323 @@
+//! Generation-2 bindings for the existing finite Memory planner. No HTTP or
+//! renderer-supplied source text. Whole-wave admission grants dispatch later.
+use super::*;
+use crate::{
+    dispatch_permit::SignalPermit, generation2::Generation2Store,
+    resource_binding::NativeResourceDraft,
+};
+use sqlx::{Row, Sqlite, Transaction};
+pub(crate) struct MemoryDraftSource {
+    job: String,
+    step: String,
+    execution: String,
+    agent: String,
+    memory_revision: i64,
+    fingerprint: String,
+    input: String,
+    output: u32,
+}
+impl MemoryDraftSource {
+    pub(crate) fn job(&self) -> &str {
+        &self.job
+    }
+    pub(crate) fn step(&self) -> &str {
+        &self.step
+    }
+    pub(crate) fn agent(&self) -> &str {
+        &self.agent
+    }
+    pub(crate) fn execution(&self) -> &str {
+        &self.execution
+    }
+    pub(crate) fn memory_revision(&self) -> i64 {
+        self.memory_revision
+    }
+    pub(crate) fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+    pub(crate) fn input(&self) -> &str {
+        &self.input
+    }
+    pub(crate) fn output(&self) -> u32 {
+        self.output
+    }
+    pub(crate) async fn record_candidate(
+        &self,
+        store: &Generation2Store,
+        text: &str,
+    ) -> Result<(), Error> {
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        self.validate_in(&mut tx, true).await?;
+        let job = snapshot::job_in(&mut tx, &self.job).await?;
+        let step = steps::step_in(&mut tx, &self.step).await?;
+        let attempt = MemoryAttempt {
+            job_id: self.job.clone(),
+            step_id: self.step.clone(),
+            execution_id: self.execution.clone(),
+            job_generation: job.generation,
+            step_generation: step.generation,
+            fresh: true,
+            postprocess: false,
+        };
+        tx.commit().await.map_err(storage)?;
+        store
+            .native_catalog()
+            .record_memory_candidate(&attempt, text)
+            .await
+    }
+    pub(crate) async fn validate_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        dispatch: bool,
+    ) -> Result<(), Error> {
+        let current = binding_in(tx, &self.job, &self.execution).await?;
+        if current.fingerprint != self.fingerprint {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        if dispatch {
+            let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_memory_wave_executions WHERE execution_id=? AND job_id=?)").bind(&self.execution).bind(&self.job).fetch_one(&mut **tx).await.map_err(storage)?;
+            if !linked {
+                return Err(Error::GateClosed);
+            }
+        }
+        Ok(())
+    }
+}
+pub(super) async fn guard_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    job: &MemoryJob,
+) -> Result<(), Error> {
+    let world: String = sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
+        .bind(&job.agent_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+    crate::resource_ledger::ResourceLedger::normal_commit_guard_in(tx, &world).await
+}
+async fn binding_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    job_id: &str,
+    execution: &str,
+) -> Result<MemoryDraftSource, Error> {
+    let job = snapshot::job_in(tx, job_id).await?;
+    if job.context.prompt_revision != RESOURCE_SUMMARY_REVISION {
+        return Err(Error::GateClosed);
+    }
+    steps::context_current(tx, &job).await?;
+    if snapshot::head_in(tx, &job.agent_id).await?.revision != job.expected_head_revision {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    let row=sqlx::query("SELECT s.id,s.generation,s.job_generation,a.generation AS attempt_generation,a.job_generation AS attempt_job_generation FROM memory_steps s JOIN memory_attempts a ON a.execution_id=s.selected_execution_id JOIN memory_jobs j ON j.id=s.job_id WHERE s.job_id=? AND a.execution_id=? AND s.status='Prepared' AND a.state='Prepared' AND j.status='Running'").bind(job_id).bind(execution).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+    if row.get::<i64, _>("generation") != row.get::<i64, _>("attempt_generation")
+        || row.get::<i64, _>("job_generation") != job.generation
+        || row.get::<i64, _>("attempt_job_generation") != job.generation
+    {
+        return Err(Error::Conflict);
+    }
+    let step = steps::step_in(tx, &row.get::<String, _>("id")).await?;
+    frontier::validate_step_in(tx, &job, &step).await?;
+    let request = runner::summary_request(
+        &job,
+        &step.ranges,
+        execution,
+        step.output_limit,
+        step.source_tokens,
+    )?;
+    let fingerprint=hash(&serde_json::json!({"job":job.id,"jobGeneration":job.generation,"expectedHead":job.expected_head_revision,"step":step.id,"stepGeneration":step.generation,"inputHash":hash(&request.input),"output":request.max_output}).to_string());
+    Ok(MemoryDraftSource {
+        job: job.id,
+        step: step.id,
+        execution: execution.into(),
+        agent: job.agent_id,
+        memory_revision: job.expected_head_revision,
+        fingerprint,
+        input: request.input,
+        output: request.max_output,
+    })
+}
+impl Generation2Store {
+    pub async fn prepare_resource_summary_draft(
+        &self,
+        job: &str,
+        execution: &str,
+        signal: SignalPermit,
+    ) -> Result<NativeResourceDraft, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let binding = binding_in(&mut tx, job, execution).await?;
+        let draft = NativeResourceDraft::for_memory_in(self, &mut tx, signal, binding).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(draft)
+    }
+}
+
+/// Native-only opaque requests. There is no serialization or renderer constructor.
+pub struct ResourceMemoryWaveAttempt {
+    pub draft: NativeResourceDraft,
+    pub reservation: crate::resource_ledger::ReservedResourceRequest,
+}
+pub struct ResourceMemoryWave {
+    pub attempts: Vec<ResourceMemoryWaveAttempt>,
+    /// Job IDs delayed by personal energy. No generation reservation was made.
+    pub skipped: Vec<String>,
+}
+#[derive(Debug)]
+pub enum ResourceMemoryWaveFailure {
+    Native(Error),
+    EnergyRequestExceedsCapacity { agent_id: String },
+}
+impl From<Error> for ResourceMemoryWaveFailure {
+    fn from(error: Error) -> Self {
+        Self::Native(error)
+    }
+}
+impl Generation2Store {
+    pub async fn reserve_resource_memory_wave(
+        &self,
+        drafts: Vec<(
+            NativeResourceDraft,
+            crate::resource_ledger::CountedResourceInput,
+        )>,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc: i64,
+    ) -> Result<ResourceMemoryWave, ResourceMemoryWaveFailure> {
+        use crate::resource_ledger::ResourceLedger;
+        use mederium_domain::resources::energy::{Energy, EnergyAdmission, StaminaLevel};
+        use std::collections::BTreeSet;
+        if drafts.is_empty() {
+            return Err(Error::InvalidInput.into());
+        }
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let running: bool =
+            sqlx::query_scalar("SELECT lifecycle='Running' FROM checkpoint WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if !running {
+            return Err(Error::GateClosed.into());
+        }
+        let world = drafts[0].0.world_id().to_owned();
+        ResourceLedger::normal_commit_guard_in(&mut tx, &world).await?;
+        let revision: i64 =
+            sqlx::query_scalar("SELECT revision FROM world_token_settings WHERE world_id=?")
+                .bind(&world)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let expected:Vec<String>=sqlx::query_scalar("SELECT j.id FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN memberships m ON m.agent_id=a.id AND m.present=1 JOIN resource_residents r ON r.agent_id=a.id AND r.state='Assessed' WHERE a.world_id=? AND json_extract(j.context_json,'$.prompt_revision')=? AND j.status IN ('Preparing','Running','BudgetWaiting') ORDER BY j.id").bind(&world).bind(RESOURCE_SUMMARY_REVISION).fetch_all(&mut *tx).await.map_err(storage)?;
+        // MemoryContext currently stores Rust snake_case field names. Comparing
+        // every active job prevents an ID-order funded prefix.
+        let expected: BTreeSet<_> = expected.into_iter().collect();
+        let mut jobs = BTreeSet::new();
+        let mut owners = BTreeSet::new();
+        let mut eligible = Vec::new();
+        let mut requests = Vec::new();
+        let mut skipped = Vec::new();
+        let mut participants = Vec::new();
+        for (draft, counted) in drafts {
+            draft.validate_source_in(self, &mut tx).await?;
+            let binding = draft.memory_source()?;
+            if draft.world_id() != world
+                || !jobs.insert(binding.job().to_owned())
+                || !owners.insert(binding.agent().to_owned())
+            {
+                return Err(Error::InvalidInput.into());
+            }
+            let request = draft.summary_request(counted)?;
+            self.resources()
+                .check_turn_count_in(&mut tx, &request, clock, utc)
+                .await?;
+            ResourceLedger::check_turn_identity_in(&mut tx, draft.identity()).await?;
+            let row=sqlx::query("SELECT a.stamina_level,e.capacity,e.raw,e.held FROM resident_energy e JOIN resident_assessments a USING(agent_id) WHERE e.agent_id=?").bind(binding.agent()).fetch_one(&mut *tx).await.map_err(storage)?;
+            let energy = Energy::restore_assessed(
+                StaminaLevel::new(
+                    u8::try_from(row.get::<i64, _>("stamina_level")).map_err(|_| Error::Storage)?,
+                )?,
+                row.get("capacity"),
+                row.get("raw"),
+                row.get("held"),
+            )?;
+            match energy.admission(request.bound().total())? {
+                EnergyAdmission::ExceedsCapacity => {
+                    return Err(ResourceMemoryWaveFailure::EnergyRequestExceedsCapacity {
+                        agent_id: binding.agent().into(),
+                    })
+                }
+                EnergyAdmission::Insufficient => {
+                    skipped.push(binding.job().into());
+                }
+                EnergyAdmission::Ready => {
+                    participants.push(serde_json::json!({"job":binding.job(),"step":binding.step(),"execution":draft.generation_id(),"source":binding.fingerprint()}));
+                    requests.push(request);
+                    eligible.push(draft);
+                }
+            }
+        }
+        if jobs != expected {
+            return Err(Error::StaleBudgetSnapshot.into());
+        }
+        if requests.is_empty() {
+            tx.commit().await.map_err(storage)?;
+            return Ok(ResourceMemoryWave {
+                attempts: vec![],
+                skipped,
+            });
+        }
+        let reserved = self
+            .resources()
+            .reserve_turn_in(&mut tx, &world, revision, requests, clock, utc)
+            .await?;
+        let wave = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO resource_memory_waves VALUES(?,?,?)")
+            .bind(&wave)
+            .bind(&world)
+            .bind(serde_json::to_string(&participants).map_err(|_| Error::Storage)?)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        let mut attempts = Vec::new();
+        for (draft, reservation) in eligible.into_iter().zip(reserved) {
+            if draft.generation_id() != reservation.execution_id() {
+                return Err(Error::InvariantViolation.into());
+            }
+            let binding = draft.memory_source()?;
+            sqlx::query("INSERT INTO resource_memory_wave_executions VALUES(?,?,?,?)")
+                .bind(draft.generation_id())
+                .bind(&wave)
+                .bind(binding.job())
+                .bind(binding.step())
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+            attempts.push(ResourceMemoryWaveAttempt { draft, reservation });
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(ResourceMemoryWave { attempts, skipped })
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_measurement(job: &MemoryJob, text: &str, tokens: u64) -> MemoryMeasured {
+    MemoryMeasured {
+        key: job.measurement_key(),
+        content_hash: hash(text),
+        tokens,
+    }
+}
+
+pub(super) async fn accounted_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    job: &MemoryJob,
+    execution: &str,
+) -> Result<(), Error> {
+    guard_in(tx, job).await?;
+    let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_effective_usage u WHERE u.execution_id=? AND u.total IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=u.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)))").bind(execution).fetch_one(&mut **tx).await.map_err(storage)?;
+    if !ready {
+        return Err(Error::AccountingReviewRequired);
+    }
+    Ok(())
+}

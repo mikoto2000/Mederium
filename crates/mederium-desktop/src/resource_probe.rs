@@ -1,0 +1,443 @@
+//! Fixed public probe source. It accepts no resident/Memory/user prompt and
+//! constructs no HTTP authority until a finite explicit scope is approved.
+use crate::{
+    dispatch_permit::{DispatchPermit, SignalPermit},
+    generation2::Generation2Store,
+    resource_ledger::{
+        NativeRequestFacts, ProbeCountScope, ProbeCountScopeReceipt, ProbeCountScopeReview,
+        RequestIdentity, ResourceClockSession, ResourceLedger,
+    },
+    resource_model::LoadedTokenModel,
+    resource_payload::FrozenResourcePayload,
+    route_policy::RouteSnapshot,
+    storage::SqliteStore,
+};
+use mederium_domain::{budget::ClockReading, Error};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use sqlx::{Sqlite, Transaction};
+fn storage(_: sqlx::Error) -> Error {
+    Error::Storage
+}
+struct Source {
+    generation: String,
+    model: LoadedTokenModel,
+    route: RouteSnapshot,
+    route_revision: i64,
+    credential_revision: Option<i64>,
+    guard_revision: i64,
+    fingerprint: String,
+    retained_probe: i64,
+    retained_world: i64,
+}
+async fn source_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    profile: &str,
+    generation: &str,
+) -> Result<Source, Error> {
+    SqliteStore::ensure_budget_stopped_in(tx).await?;
+    let mode: (String, i64) =
+        sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    if mode.0 != "Native" || !crate::native_gateway::COUNTED_PROVIDER_READY {
+        return Err(Error::GateClosed);
+    }
+    let model = crate::resource_model::load_in(tx, profile).await?;
+    let connection = model.connection();
+    if connection.url != "https://api.openai.com/v1" {
+        return Err(Error::GateClosed);
+    }
+    let (guard_revision, _) = ResourceLedger::connection_guard_in(tx, &connection.id).await?;
+    let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision).await?;
+    let route_revision: i64 = sqlx::query_scalar(
+        "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
+    )
+    .bind(&connection.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let credential:Option<(i64,i64,Option<i64>,String)>=sqlx::query_as("SELECT config_revision,revision,generation,state FROM credential_states WHERE connection_id=?").bind(&connection.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let credential_revision = match connection.auth_mode.as_str() {
+        "none" => None,
+        "bearer" => match &credential {
+            Some((revision, credential_revision, Some(_), state))
+                if *revision == connection.revision && state == "Stored" =>
+            {
+                Some(*credential_revision)
+            }
+            _ => return Err(Error::CredentialUnavailable),
+        },
+        _ => return Err(Error::GateClosed),
+    };
+    let retained_probe:i64=sqlx::query_scalar("SELECT COALESCE(sum(h.held),0) FROM resource_probe_holds h JOIN resource_executions e ON e.id=h.execution_id WHERE json_extract(e.identity,'$.profileId')=? AND e.id!=?").bind(profile).bind(generation).fetch_one(&mut **tx).await.map_err(storage)?;
+    let retained_world: i64 =
+        sqlx::query_scalar("SELECT COALESCE(sum(held),0) FROM resource_world_holds")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    let value = serde_json::json!({"profile":model.profile(),"modelName":model.model_name(),"contractRevision":model.contract().revision(),"connection":connection,"guardRevision":guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode,"retainedProbe":retained_probe,"retainedWorld":retained_world,"generation":generation});
+    let fingerprint = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&value).map_err(|_| Error::Storage)?)
+    );
+    Ok(Source {
+        generation: generation.into(),
+        model,
+        route,
+        route_revision,
+        credential_revision,
+        guard_revision,
+        fingerprint,
+        retained_probe,
+        retained_world,
+    })
+}
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceProbeReview {
+    pub budget: ProbeCountScopeReview,
+    pub connection_name: String,
+    pub model_id: String,
+    pub model_name: String,
+    pub retained_probe_tokens: String,
+    pub retained_world_tokens: String,
+}
+pub struct PreparedResourceProbe {
+    owner: uuid::Uuid,
+    world: String,
+    source: Source,
+    pub(crate) payload: FrozenResourcePayload,
+    identity: RequestIdentity,
+    signal: SignalPermit,
+    review: ResourceProbeReview,
+}
+pub struct ApprovedResourceProbe {
+    owner: uuid::Uuid,
+    world: String,
+    source: Source,
+    payload: FrozenResourcePayload,
+    identity: RequestIdentity,
+    signal: SignalPermit,
+    scope: ProbeCountScope,
+    receipt: ProbeCountScopeReceipt,
+}
+async fn validate(
+    store: &Generation2Store,
+    owner: uuid::Uuid,
+    source: &Source,
+    signal: &SignalPermit,
+) -> Result<(), Error> {
+    if owner != store.resources().owner_instance() || !signal.is_current() {
+        return Err(Error::GateClosed);
+    }
+    let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+    let current = source_in(&mut tx, &source.model.profile().id, &source.generation).await?;
+    if current.fingerprint != source.fingerprint || !signal.is_current() {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    tx.commit().await.map_err(storage)
+}
+impl PreparedResourceProbe {
+    pub fn identity(&self) -> &RequestIdentity {
+        &self.identity
+    }
+    pub fn review(&self) -> &ResourceProbeReview {
+        &self.review
+    }
+    pub async fn approve(
+        self,
+        store: &Generation2Store,
+        command: &str,
+        clock: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<(ProbeCountScopeReceipt, Option<ApprovedResourceProbe>), Error> {
+        validate(store, self.owner, &self.source, &self.signal).await?;
+        let approved = store
+            .resources()
+            .approve_probe_count_scope(
+                command,
+                &self.review.budget.review_id,
+                &self.identity,
+                clock,
+                reading,
+            )
+            .await?;
+        let receipt = approved.receipt;
+        let draft = approved.scope.map(|scope| ApprovedResourceProbe {
+            owner: self.owner,
+            world: self.world,
+            source: self.source,
+            payload: self.payload,
+            identity: self.identity,
+            signal: self.signal,
+            scope,
+            receipt: receipt.clone(),
+        });
+        Ok((receipt, draft))
+    }
+}
+impl ApprovedResourceProbe {
+    pub fn identity(&self) -> &RequestIdentity {
+        &self.identity
+    }
+    pub fn payload(&self) -> &FrozenResourcePayload {
+        &self.payload
+    }
+    pub fn generation_id(&self) -> &str {
+        &self.receipt.execution_id
+    }
+    pub fn world_id(&self) -> &str {
+        &self.world
+    }
+    pub fn route(&self) -> &RouteSnapshot {
+        &self.source.route
+    }
+    pub fn count_scope(&self) -> &ProbeCountScope {
+        &self.scope
+    }
+    pub fn receipt(&self) -> &ProbeCountScopeReceipt {
+        &self.receipt
+    }
+    pub fn signal(&self) -> &SignalPermit {
+        &self.signal
+    }
+    pub fn token_contract(&self) -> &mederium_domain::resources::model::ModelTokenContract {
+        self.source.model.contract()
+    }
+    pub fn connection_guard_revision(&self) -> i64 {
+        self.source.guard_revision
+    }
+    pub async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
+        validate(store, self.owner, &self.source, &self.signal).await
+    }
+    pub async fn validate_scope(
+        &self,
+        store: &Generation2Store,
+        clock: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<(), Error> {
+        self.validate_source(store).await?;
+        store
+            .resources()
+            .validate_probe_count_scope(&self.scope, &self.identity, clock, reading)
+            .await
+    }
+}
+impl Generation2Store {
+    pub async fn prepare_resource_probe(
+        &self,
+        profile: &str,
+        max_tokens: i64,
+        signal: SignalPermit,
+        clock: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<PreparedResourceProbe, Error> {
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        // Called under the exclusive stopped native operation. Materialize
+        // terminal issues before capturing the explicit probe's guard revision.
+        self.resources().recover_connection_issues().await?;
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let generation = uuid::Uuid::new_v4().to_string();
+        let source = source_in(&mut tx, profile, &generation).await?;
+        let world: String = sqlx::query_scalar("SELECT id FROM worlds WHERE singleton=1")
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?
+            .ok_or(Error::GateClosed)?;
+        let payload = FrozenResourcePayload::for_probe(
+            &source.model.profile().model_id,
+            source.model.profile().max_output.min(16),
+        )?;
+        let connection = source.model.connection();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.into(),
+            model_id: source.model.profile().model_id.clone(),
+            model_name: source.model.model_name().into(),
+            connection_revision: connection.revision,
+            profile_revision: source.model.profile().revision,
+            contract_revision: source.model.contract().revision(),
+            route_revision: source.route_revision,
+            credential_revision: source.credential_revision,
+            agent_revision: None,
+            memory_revision: None,
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: source.fingerprint.clone(),
+        })?;
+        tx.commit().await.map_err(storage)?;
+        let budget = self
+            .resources()
+            .review_probe_count_scope(
+                &world,
+                &generation,
+                &payload,
+                &identity,
+                max_tokens,
+                clock,
+                reading,
+            )
+            .await?;
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let review = ResourceProbeReview {
+            budget,
+            connection_name: connection.name.clone(),
+            model_id: source.model.profile().model_id.clone(),
+            model_name: source.model.model_name().into(),
+            retained_probe_tokens: source.retained_probe.to_string(),
+            retained_world_tokens: source.retained_world.to_string(),
+        };
+        Ok(PreparedResourceProbe {
+            owner: self.resources().owner_instance(),
+            world,
+            source,
+            payload,
+            identity,
+            signal,
+            review,
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn native_probe_contains_only_a_fixed_public_sample_and_requires_current_explicit_approval(
+    ) {
+        let (store, signal) = crate::resource_binding::tests::fixture().await;
+        let catalog = store.catalog().await.unwrap();
+        let profile = &catalog.profiles[0];
+        let connection = &catalog.connections[0];
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = crate::route_policy::RouteSnapshot::new(
+            &connection.url,
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = crate::route_consents::RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), &connection.id, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac",
+                &review.review_id,
+                crate::route_policy::PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let mut clock = store.resources().clock_session().await.unwrap();
+        let now = mederium_domain::budget::ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        store
+            .resources()
+            .observe_clock(&mut clock, now)
+            .await
+            .unwrap();
+        let probe = store
+            .prepare_resource_probe(&profile.id, 1000, signal.permit(), &clock, now)
+            .await
+            .unwrap();
+        let wire = String::from_utf8_lossy(probe.payload.generation_body());
+        assert!(wire.contains("こんにちは。"));
+        for private in [
+            "own SOUL",
+            "WORLD must",
+            "SOUL",
+            "MEMORY",
+            "resident",
+            "staminaLevel",
+            "activityKind",
+        ] {
+            assert!(!wire.contains(private));
+        }
+        assert_eq!(probe.identity().facts().agent_revision, None);
+        assert_eq!(probe.identity().facts().memory_revision, None);
+        assert_eq!(probe.review().budget.max_generations, 1);
+        assert_eq!(probe.review().budget.max_metadata_requests, 1);
+        assert!(store
+            .resources()
+            .world(&catalog.world.unwrap().id)
+            .await
+            .unwrap()
+            .is_none());
+        let (_, approved) = probe
+            .approve(&store, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", &clock, now)
+            .await
+            .unwrap();
+        let approved = approved.unwrap();
+        approved.validate_source(&store).await.unwrap();
+        // Conditional accounting fixture only: its own new probe reservation
+        // must not invalidate the captured source or alter the world budget.
+        let bound = mederium_domain::resources::usage::ReservationBound::new(
+            37,
+            16,
+            4096,
+            Some(mederium_domain::resources::usage::BoundEvidence::VerifiedRemoteCount),
+        )
+        .unwrap();
+        let reservation = store
+            .resources()
+            .review_token_probe(
+                approved.world_id(),
+                approved.generation_id(),
+                bound,
+                approved.identity(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        store
+            .resources()
+            .approve_token_probe(
+                "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                &reservation.review_id,
+                approved.identity(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        approved.validate_source(&store).await.unwrap();
+        store
+            .resources()
+            .cancel_unclaimed(approved.generation_id())
+            .await
+            .unwrap();
+        signal.close();
+        assert!(approved.validate_source(&store).await.is_err());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_counts")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            1
+        );
+        store.close().await;
+    }
+}

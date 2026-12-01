@@ -19,6 +19,7 @@ pub struct NativeRequestFacts {
     pub connection_name: String,
     pub profile_id: String,
     pub model_id: String,
+    pub model_name: String,
     pub connection_revision: i64,
     pub profile_revision: i64,
     pub contract_revision: i64,
@@ -51,6 +52,7 @@ impl RequestIdentity {
         };
         if !bounded_text(&facts.connection_name, 100)
             || !bounded_text(&facts.model_id, 500)
+            || !bounded_text(&facts.model_name, 500)
             || !bounded_text(&facts.prompt_version, 100)
             || [
                 facts.connection_revision,
@@ -73,7 +75,7 @@ impl RequestIdentity {
     pub(super) fn encode(&self) -> Result<String, Error> {
         serde_json::to_string(&self.facts).map_err(|_| Error::Storage)
     }
-    pub(super) fn facts(&self) -> &NativeRequestFacts {
+    pub(crate) fn facts(&self) -> &NativeRequestFacts {
         &self.facts
     }
 }
@@ -86,7 +88,7 @@ pub enum TokenPurpose {
     ConnectionTest,
 }
 impl TokenPurpose {
-    pub(super) fn value(self) -> &'static str {
+    pub(crate) fn value(self) -> &'static str {
         match self {
             Self::Decision => "Decision",
             Self::Utterance => "Utterance",
@@ -114,6 +116,24 @@ pub struct PreparedResourceRequest {
     pub(super) identity: RequestIdentity,
 }
 impl PreparedResourceRequest {
+    pub(crate) fn execution_id(&self) -> &str {
+        &self.id
+    }
+    pub(crate) fn agent_id(&self) -> Option<&str> {
+        self.agent.as_deref()
+    }
+    pub(crate) fn turn_id(&self) -> Option<&str> {
+        self.turn.as_deref()
+    }
+    pub(crate) fn purpose(&self) -> TokenPurpose {
+        self.purpose
+    }
+    pub(crate) fn bound(&self) -> ReservationBound {
+        self.bound
+    }
+    pub(crate) fn identity(&self) -> &RequestIdentity {
+        &self.identity
+    }
     /// Supplied only by native preparation. No Deserialize/IPC constructor is
     /// provided. A resource reservation never establishes model/route authority.
     pub fn from_native_snapshot(
@@ -161,6 +181,17 @@ pub struct ReservedResourceRequest {
     identity: RequestIdentity,
 }
 impl ReservedResourceRequest {
+    pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
+        if self.ledger_id == ledger.instance_id {
+            Ok(())
+        } else {
+            Err(Error::GateClosed)
+        }
+    }
+    pub(super) fn identity(&self) -> &RequestIdentity {
+        &self.identity
+    }
+
     pub fn execution_id(&self) -> &str {
         &self.id
     }
@@ -367,7 +398,8 @@ impl ResourceLedger {
         }
         for request in &requests {
             let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=?)")
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=? UNION ALL SELECT 1 FROM resource_metadata_counts WHERE id=?)")
+                    .bind(&request.id)
                     .bind(&request.id)
                     .fetch_one(&mut **tx)
                     .await

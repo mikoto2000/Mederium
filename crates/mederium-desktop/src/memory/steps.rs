@@ -12,7 +12,10 @@ pub(super) async fn context_current(
     if row.0 != job.context.agent_revision
         || row.1 != job.context.world_revision
         || row.3 != job.context.options.mode
-        || job.context.prompt_revision != SUMMARY_REVISION
+        || !matches!(
+            job.context.prompt_revision.as_str(),
+            SUMMARY_REVISION | RESOURCE_SUMMARY_REVISION
+        )
     {
         return Err(Error::Conflict);
     }
@@ -24,6 +27,20 @@ pub(super) async fn context_current(
     if job.context.options.mode == "Native" {
         if row.2 != job.context.profile_id {
             return Err(Error::Conflict);
+        }
+        if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
+            let profile = job
+                .context
+                .profile_id
+                .as_deref()
+                .ok_or(Error::ModelContractMissing)?;
+            let model = crate::resource_model::load_in(tx, profile).await?;
+            if Some(model.profile().revision) != job.context.profile_revision
+                || Some(model.contract().revision()) != job.context.contract_revision
+            {
+                return Err(Error::Conflict);
+            }
+            return Ok(());
         }
         let current: (i64,Option<i64>)=sqlx::query_as("SELECT p.revision,(SELECT max(revision) FROM model_contract_versions v WHERE v.profile_id=p.id) FROM model_profiles p WHERE p.id=?")
             .bind(&job.context.profile_id).fetch_one(&mut **tx).await.map_err(storage)?;
@@ -281,7 +298,11 @@ impl SqliteStore {
                 postprocess: false,
             });
         }
-        Self::check_guard(&mut tx).await?;
+        if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
+            resource::guard_in(&mut tx, &job).await?;
+        } else {
+            Self::check_guard(&mut tx).await?;
+        }
         context_current(&mut tx, &job).await?;
         frontier::validate_step_in(&mut tx, &job, &step).await?;
         let row: (String, i64) =
@@ -383,7 +404,7 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let generation: i64 = sqlx::query_scalar("SELECT generation FROM memory_jobs WHERE id=?")
+        let (generation,prompt_revision):(i64,String)=sqlx::query_as("SELECT generation,json_extract(context_json,'$.prompt_revision') FROM memory_jobs WHERE id=?")
             .bind(&lease.job_id)
             .fetch_one(&mut *tx)
             .await
@@ -412,8 +433,17 @@ impl SqliteStore {
                     | MemoryFailure::ProviderFailed
                     | MemoryFailure::ResultMissing
             );
-        let unused:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM executions WHERE id=?)+(SELECT count(*) FROM native_input_count_intents WHERE generation_execution_id=?)")
-            .bind(&lease.execution_id).bind(&lease.execution_id).fetch_one(&mut *tx).await.map_err(storage)?;
+        let unused: i64 = if prompt_revision == RESOURCE_SUMMARY_REVISION {
+            // A metadata count is not a generation attempt. Once a generation
+            // reservation exists, even an unsent terminal ID cannot be reused.
+            sqlx::query_scalar("SELECT count(*) FROM resource_executions WHERE id=?")
+                .bind(&lease.execution_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?
+        } else {
+            sqlx::query_scalar("SELECT (SELECT count(*) FROM executions WHERE id=?)+(SELECT count(*) FROM native_input_count_intents WHERE generation_execution_id=?)").bind(&lease.execution_id).bind(&lease.execution_id).fetch_one(&mut *tx).await.map_err(storage)?
+        };
         let failure = if !received
             && unused > 0
             && matches!(
@@ -453,8 +483,9 @@ impl SqliteStore {
             .bind(failure.status()).bind(failure.code()).bind(&lease.job_id).bind(lease.job_generation).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)
     }
-    /// Restore a previously allocated send right only when durable facts prove
-    /// that no reservation/count intent has ever existed for this unused ID.
+    /// Resume only a generation ID which has never had a reservation. A
+    /// completed non-generative count can remain evidence for the first send;
+    /// it does not revive any cancelled, claimed or uncertain generation.
     pub(super) async fn resume_unsent_memory_attempt(
         &self,
         step_id: &str,
@@ -464,16 +495,25 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        Self::check_guard(&mut tx).await?;
         let step = step_in(&mut tx, step_id).await?;
         let job = snapshot::job_in(&mut tx, &step.job_id).await?;
+        if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
+            resource::guard_in(&mut tx, &job).await?;
+        } else {
+            Self::check_guard(&mut tx).await?;
+        }
         if step.job_generation != job.generation {
             return Ok(None);
         }
         context_current(&mut tx, &job).await?;
         frontier::validate_step_in(&mut tx, &job, &step).await?;
-        let execution:Option<String>=sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.selected_execution_id=a.execution_id JOIN memory_jobs j ON j.id=s.job_id WHERE s.id=? AND s.status='Prepared' AND a.state='Prepared' AND a.generation=s.generation AND a.failure IN ('MemoryBudgetWaiting','MemoryInputCountUnavailable') AND j.status='BudgetWaiting' AND j.failure=a.failure AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM executions e WHERE e.id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM native_input_count_intents i WHERE i.generation_execution_id=a.execution_id)")
-            .bind(step_id).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let execution: Option<String> = if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION
+        {
+            sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.selected_execution_id=a.execution_id JOIN memory_jobs j ON j.id=s.job_id WHERE s.id=? AND s.status='Prepared' AND a.state='Prepared' AND a.generation=s.generation AND a.failure IN ('MemoryBudgetWaiting','MemoryInputCountUnavailable') AND j.status='BudgetWaiting' AND j.failure=a.failure AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM resource_executions e WHERE e.id=a.execution_id)").bind(step_id).fetch_optional(&mut *tx).await.map_err(storage)?
+        } else {
+            sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.selected_execution_id=a.execution_id JOIN memory_jobs j ON j.id=s.job_id WHERE s.id=? AND s.status='Prepared' AND a.state='Prepared' AND a.generation=s.generation AND a.failure IN ('MemoryBudgetWaiting','MemoryInputCountUnavailable') AND j.status='BudgetWaiting' AND j.failure=a.failure AND NOT EXISTS(SELECT 1 FROM memory_candidates c WHERE c.execution_id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM executions e WHERE e.id=a.execution_id) AND NOT EXISTS(SELECT 1 FROM native_input_count_intents i WHERE i.generation_execution_id=a.execution_id)")
+            .bind(step_id).fetch_optional(&mut *tx).await.map_err(storage)?
+        };
         let Some(execution_id) = execution else {
             return Ok(None);
         };
@@ -570,6 +610,9 @@ impl SqliteStore {
         JobLimits::new(job.options().max_depth, job.options().max_steps)?
             .accept_summary(after.tokens, step.output_limit)?;
         candidates::validate_execution(&mut tx, &job, &lease.execution_id).await?;
+        if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION {
+            resource::accounted_in(&mut tx, &job, &lease.execution_id).await?;
+        }
         let ordinal: i64 = sqlx::query_scalar(
             "SELECT COALESCE(max(ordinal),-1)+1 FROM memory_sources WHERE job_id=?",
         )

@@ -167,28 +167,67 @@ impl TokenBudget {
 pub enum RunState {
     Stopped,
     Running,
+    Pausing,
     Paused,
+    Stopping,
     Dormant,
+    Error,
 }
-/// Intent projection only. A Running value is never a network/dispatch permit;
-/// every real request still requires fresh budget, revision and safety claims.
+impl RunState {
+    pub fn value(self) -> &'static str {
+        match self {
+            Self::Stopped => "Stopped",
+            Self::Running => "Running",
+            Self::Pausing => "Pausing",
+            Self::Paused => "Paused",
+            Self::Stopping => "Stopping",
+            Self::Dormant => "Dormant",
+            Self::Error => "Error",
+        }
+    }
+}
+/// The resource scheduler has one lifecycle and one run intent. Its state is
+/// never a network permit: native source, budget, clock and dispatch claims
+/// remain mandatory. Time is injected monotonic input; no runtime dependency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorldRun {
     state: RunState,
     run_intent: bool,
+    active: bool,
+    manual_step: bool,
+    interval: u64,
+    last_observed: u64,
+    last_start: u64,
+    last_completion: Option<u64>,
+    next_due: u64,
 }
 impl WorldRun {
-    pub fn stopped() -> Self {
-        Self {
+    pub fn scheduler(interval: u64) -> Result<Self, Error> {
+        if interval == 0 {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self {
             state: RunState::Stopped,
             run_intent: false,
-        }
+            active: false,
+            manual_step: false,
+            interval,
+            last_observed: 0,
+            last_start: 0,
+            last_completion: None,
+            next_due: 0,
+        })
+    }
+    pub fn recovered_scheduler(interval: u64) -> Result<Self, Error> {
+        let mut run = Self::scheduler(interval)?;
+        run.state = RunState::Paused;
+        Ok(run)
+    }
+    pub fn stopped() -> Self {
+        Self::scheduler(180_000).expect("positive default interval")
     }
     pub fn recovered() -> Self {
-        Self {
-            state: RunState::Paused,
-            run_intent: false,
-        }
+        Self::recovered_scheduler(180_000).expect("positive default interval")
     }
     pub fn state(&self) -> RunState {
         self.state
@@ -196,12 +235,122 @@ impl WorldRun {
     pub fn run_intent(&self) -> bool {
         self.run_intent
     }
-    pub fn start(&mut self) -> Result<(), Error> {
-        if self.state == RunState::Running {
+    pub fn active(&self) -> bool {
+        self.active
+    }
+    pub fn next_due(&self) -> u64 {
+        self.next_due
+    }
+    pub fn may_dispatch(&self) -> bool {
+        self.state == RunState::Running && (self.run_intent || self.manual_step)
+    }
+    fn observe(&mut self, now: u64) -> Result<(), Error> {
+        if now < self.last_observed {
+            self.sleep();
+            return Err(Error::InvalidInput);
+        }
+        self.last_observed = now;
+        Ok(())
+    }
+    pub fn set_interval(&mut self, interval: u64, now: u64) -> Result<(), Error> {
+        if self.active {
             return Err(Error::Conflict);
         }
-        self.run_intent = true;
+        if interval == 0 {
+            return Err(Error::InvalidInput);
+        }
+        self.observe(now)?;
+        if interval == self.interval {
+            return Ok(());
+        }
+        if let Some(completed) = self.last_completion {
+            let Some(due) = self.last_start.checked_add(interval) else {
+                self.fail();
+                return Err(Error::Overflow);
+            };
+            self.next_due = due.max(completed);
+        }
+        self.interval = interval;
+        Ok(())
+    }
+    pub fn start(&mut self) -> Result<(), Error> {
+        self.start_at(self.last_observed, true, false)
+    }
+    pub fn start_at(&mut self, now: u64, ready: bool, guarded: bool) -> Result<(), Error> {
+        if guarded {
+            return Err(Error::AccountingReviewRequired);
+        }
+        if !ready {
+            return Err(Error::BudgetInsufficient);
+        }
+        if self.active
+            || !matches!(
+                self.state,
+                RunState::Stopped | RunState::Paused | RunState::Dormant
+            )
+        {
+            return Err(Error::Conflict);
+        }
+        self.observe(now)?;
         self.state = RunState::Running;
+        self.run_intent = true;
+        self.manual_step = false;
+        self.next_due = now;
+        self.last_completion = None;
+        Ok(())
+    }
+    pub fn step_at(&mut self, now: u64, ready: bool, guarded: bool) -> Result<(), Error> {
+        if guarded {
+            return Err(Error::AccountingReviewRequired);
+        }
+        if !ready {
+            return Err(Error::BudgetInsufficient);
+        }
+        if self.active || !matches!(self.state, RunState::Stopped | RunState::Paused) {
+            return Err(Error::Conflict);
+        }
+        self.observe(now)?;
+        self.state = RunState::Running;
+        self.run_intent = false;
+        self.manual_step = true;
+        self.next_due = now;
+        self.last_completion = None;
+        Ok(())
+    }
+    pub fn begin(&mut self, now: u64) -> Result<bool, Error> {
+        self.observe(now)?;
+        if !self.may_dispatch() || self.active || now < self.next_due {
+            return Ok(false);
+        }
+        self.active = true;
+        self.last_start = now;
+        Ok(true)
+    }
+    pub fn finish(&mut self, now: u64) -> Result<(), Error> {
+        if !self.active {
+            return Err(Error::Conflict);
+        }
+        self.active = false;
+        self.observe(now)?;
+        self.last_completion = Some(now);
+        if self.manual_step {
+            self.manual_step = false;
+            self.run_intent = false;
+            self.state = RunState::Paused;
+            return Ok(());
+        }
+        match self.state {
+            RunState::Running => {
+                let Some(due) = self.last_start.checked_add(self.interval) else {
+                    self.fail();
+                    return Err(Error::Overflow);
+                };
+                self.next_due = due.max(now);
+            }
+            RunState::Pausing => self.state = RunState::Paused,
+            RunState::Stopping => self.state = RunState::Stopped,
+            _ => {}
+        }
         Ok(())
     }
     pub fn dormant(&mut self) {
@@ -211,18 +360,77 @@ impl WorldRun {
     }
     pub fn pause(&mut self) {
         self.run_intent = false;
-        self.state = RunState::Paused;
+        self.manual_step = false;
+        if matches!(self.state, RunState::Stopping | RunState::Error) {
+            return;
+        }
+        self.state = if self.active {
+            RunState::Pausing
+        } else {
+            RunState::Paused
+        };
     }
     pub fn stop(&mut self) {
         self.run_intent = false;
-        self.state = RunState::Stopped;
+        self.manual_step = false;
+        if self.state == RunState::Error {
+            return;
+        }
+        self.state = if self.active {
+            RunState::Stopping
+        } else {
+            RunState::Stopped
+        };
+    }
+    pub fn sleep(&mut self) {
+        self.run_intent = false;
+        self.manual_step = false;
+        if self.state != RunState::Error {
+            self.state = RunState::Paused;
+        }
+    }
+    pub fn fail(&mut self) {
+        self.run_intent = false;
+        self.manual_step = false;
+        self.state = RunState::Error;
     }
     pub fn budget_changed(&mut self, ready: bool, guarded: bool) -> bool {
-        if self.state == RunState::Dormant && self.run_intent && ready && !guarded {
+        if !self.active && self.state == RunState::Dormant && self.run_intent && ready && !guarded {
             self.state = RunState::Running;
+            self.next_due = self.last_observed;
             true
         } else {
             false
         }
+    }
+    pub fn reconsider(
+        &mut self,
+        now: u64,
+        members: usize,
+        ready: bool,
+        guarded: bool,
+    ) -> Result<bool, Error> {
+        if self.active {
+            return Err(Error::Conflict);
+        }
+        self.observe(now)?;
+        if self.state == RunState::Error {
+            return Ok(false);
+        }
+        if members == 0 {
+            self.stop();
+            return Ok(false);
+        }
+        if self.state == RunState::Dormant {
+            return Ok(self.budget_changed(ready, guarded));
+        }
+        if self.run_intent && self.state == RunState::Running {
+            if guarded {
+                self.pause();
+            } else if !ready {
+                self.dormant();
+            }
+        }
+        Ok(false)
     }
 }

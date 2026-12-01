@@ -224,6 +224,16 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         let row=sqlx::query("SELECT e.scope,EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=e.id) AS claimed,u.status,u.total FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
+        let unsent: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_unsent_receipts WHERE execution_id=?)",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if unsent {
+            return Ok(AbandonedResource::CancelledUnsent);
+        }
         let probe = row.get::<String, _>("scope") == "ConnectionTest";
         let claimed: bool = row.get("claimed");
         let total: Option<i64> = row.get("total");
@@ -349,7 +359,8 @@ impl ResourceLedger {
         })
     }
     /// Proven unsent by the mandatory, durable dispatch-claim protocol. An intent
-    /// alone never authorizes HTTP. Claimed executions remain uncertain.
+    /// alone never authorizes HTTP. A claimed attempt needs a separate native
+    /// NotDispatched fact; absence of a response is never proof of no send.
     pub async fn cancel_unclaimed(&self, id: &str) -> Result<(), Error> {
         uuid(id)?;
         let mut tx = self
@@ -357,33 +368,40 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        Self::cancel_unsent_in(&mut tx, id).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub(super) async fn cancel_unsent_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+    ) -> Result<(), Error> {
         if sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM resource_unsent_receipts WHERE execution_id=?)",
         )
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(storage)?
         {
             return Ok(());
         }
         if sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=?)",
+            "SELECT EXISTS(SELECT 1 FROM resource_dispatch_claims c WHERE c.execution_id=? AND NOT EXISTS(SELECT 1 FROM resource_transport_failures f WHERE f.execution_id=c.execution_id AND f.evidence='NotDispatched'))",
         )
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(storage)?
         {
             return Err(Error::AccountingReviewRequired);
         }
-        if let Some(probe)=sqlx::query("SELECT h.held,h.accounted,h.revision FROM resource_probe_holds h JOIN resource_executions e ON e.id=h.execution_id WHERE h.execution_id=? AND e.scope='ConnectionTest'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)? {
+        if let Some(probe)=sqlx::query("SELECT h.held,h.accounted,h.revision FROM resource_probe_holds h JOIN resource_executions e ON e.id=h.execution_id WHERE h.execution_id=? AND e.scope='ConnectionTest'").bind(id).fetch_optional(&mut **tx).await.map_err(storage)? {
             if probe.get::<i64,_>("accounted")!=0 {return Err(Error::InvariantViolation);}
-            sqlx::query("UPDATE resource_probe_holds SET held=0,revision=? WHERE execution_id=?").bind(probe.get::<i64,_>("revision").checked_add(1).ok_or(Error::Overflow)?).bind(id).execute(&mut *tx).await.map_err(storage)?;
-            sqlx::query("INSERT INTO resource_unsent_receipts(execution_id,released) VALUES(?,?)").bind(id).bind(probe.get::<i64,_>("held")).execute(&mut *tx).await.map_err(storage)?;
-            return tx.commit().await.map_err(storage);
+            sqlx::query("UPDATE resource_probe_holds SET held=0,revision=? WHERE execution_id=?").bind(probe.get::<i64,_>("revision").checked_add(1).ok_or(Error::Overflow)?).bind(id).execute(&mut **tx).await.map_err(storage)?;
+            sqlx::query("INSERT INTO resource_unsent_receipts(execution_id,released) VALUES(?,?)").bind(id).bind(probe.get::<i64,_>("held")).execute(&mut **tx).await.map_err(storage)?;
+            return Ok(());
         }
-        let row=sqlx::query("SELECT h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.held,p.revision FROM resource_world_holds h JOIN world_token_periods p ON p.id=h.period_id WHERE h.execution_id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
+        let row=sqlx::query("SELECT h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.held,p.revision FROM resource_world_holds h JOIN world_token_periods p ON p.id=h.period_id WHERE h.execution_id=?").bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
         if row.get::<i64, _>("accounted") != 0 {
             return Err(Error::InvariantViolation);
         }
@@ -401,7 +419,7 @@ impl ResourceLedger {
                     .ok_or(Error::Overflow)?,
             )
             .bind(row.get::<String, _>("period_id"))
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         sqlx::query("UPDATE resource_world_holds SET held=0,revision=? WHERE execution_id=?")
@@ -411,16 +429,16 @@ impl ResourceLedger {
                     .ok_or(Error::Overflow)?,
             )
             .bind(id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
         sqlx::query("INSERT INTO resource_unsent_receipts(execution_id,released) VALUES(?,?)")
             .bind(id)
             .bind(own)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
-        super::energy::cancel_in(&mut tx, id).await?;
-        tx.commit().await.map_err(storage)
+        super::energy::cancel_in(tx, id).await?;
+        Ok(())
     }
 }

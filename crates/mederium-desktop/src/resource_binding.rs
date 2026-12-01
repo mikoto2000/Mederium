@@ -1,0 +1,1313 @@
+//! Native-owned resource payload and source binding. No renderer constructor.
+//! Source validation is necessary but does not grant network dispatch authority.
+use crate::{
+    catalog::AgentDto,
+    dispatch_permit::{DispatchPermit, SignalPermit},
+    generation2::Generation2Store,
+    resource_ledger::{
+        CountedResourceInput, NativeRequestFacts, PreparedResourceRequest, RequestIdentity,
+        StaminaPreparation, TokenPurpose,
+    },
+    resource_model::LoadedTokenModel,
+    resource_payload::FrozenResourcePayload,
+    route_policy::{RouteApproval, RouteSnapshot},
+    storage::SqliteStore,
+};
+use mederium_domain::{configuration::AgentId, Error};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use sqlx::{Row, Sqlite, Transaction};
+fn storage(_: sqlx::Error) -> Error {
+    Error::Storage
+}
+fn digest(value: &impl serde::Serialize) -> Result<String, Error> {
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(value).map_err(|_| Error::Storage)?)
+    ))
+}
+enum DraftOwner {
+    Stamina,
+    Memory(crate::memory::resource::MemoryDraftSource),
+    MemoryCount(crate::memory::resource_count::MemoryCountSource),
+    Turn {
+        id: String,
+        static_fingerprint: String,
+    },
+}
+struct Source {
+    agent: AgentDto,
+    resident_revision: i64,
+    activity: Option<mederium_domain::resources::activity::Activity>,
+    model: LoadedTokenModel,
+    route: RouteSnapshot,
+    route_revision: i64,
+    credential_revision: Option<i64>,
+    fingerprint: String,
+}
+/// This is native-owned and non-cloneable. It carries no raw credentials, and
+/// none of its constructors accept renderer-supplied context or model facts.
+pub struct NativeResourceDraft {
+    owner: uuid::Uuid,
+    generation: String,
+    source: Source,
+    payload: FrozenResourcePayload,
+    identity: RequestIdentity,
+    signal: SignalPermit,
+    kind: DraftOwner,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourcePurpose {
+    Stamina,
+    Normal,
+    Readiness,
+}
+/// Configuration readiness only: this constructs no payload, execution, count
+/// or network permit. A safety quarantine must never become an energy skip.
+pub(crate) async fn decision_eligible_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<bool, Error> {
+    match source_in(tx, agent, "", SourcePurpose::Readiness).await {
+        Ok(_) => Ok(true),
+        Err(
+            Error::GateClosed
+            | Error::CredentialUnavailable
+            | Error::ModelContractMissing
+            | Error::ModelContractChanged
+            | Error::ModelVerificationRequired
+            | Error::ModelFixedSnapshotRequired
+            | Error::ModelCapabilitiesChanged
+            | Error::ModelApiFormatInvalid
+            | Error::ModelSourceRequired,
+        ) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+async fn source_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    generation: &str,
+    purpose: SourcePurpose,
+) -> Result<Source, Error> {
+    let normal = purpose != SourcePurpose::Stamina;
+    AgentId::parse(agent)?;
+    let mode: (String, i64) =
+        sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    if mode.0 != "Native" {
+        return Err(Error::GateClosed);
+    }
+    if purpose == SourcePurpose::Normal {
+        let running: bool =
+            sqlx::query_scalar("SELECT lifecycle='Running' FROM checkpoint WHERE singleton=1")
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(storage)?;
+        if !running {
+            return Err(Error::GateClosed);
+        }
+    } else if purpose == SourcePurpose::Stamina {
+        SqliteStore::ensure_budget_stopped_in(tx).await?;
+    }
+    let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.soul_sha256,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+    let agent: AgentDto =
+        serde_json::from_str(&row.get::<String, _>("data")).map_err(|_| Error::Storage)?;
+    let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
+    let state: String = row.get("state");
+    if soul_hash != row.get::<String, _>("soul_sha256")
+        || if normal {
+            state != "Assessed"
+        } else {
+            !(state == "Pending"
+                || (state == "Evaluating"
+                    && row.get::<Option<String>, _>("active_execution").as_deref()
+                        == Some(generation)))
+        }
+    {
+        return Err(Error::GateClosed);
+    }
+    let profile = agent
+        .model_profile_id
+        .as_deref()
+        .ok_or(Error::ModelContractMissing)?;
+    let model = crate::resource_model::load_in(tx, profile).await?;
+    // Existing counted-provider verification supports this precise protocol
+    // and canonical origin. Unknown compatible endpoints remain closed.
+    if !crate::native_gateway::COUNTED_PROVIDER_READY
+        || model.connection().url != "https://api.openai.com/v1"
+    {
+        return Err(Error::GateClosed);
+    }
+    let connection = model.connection();
+    let connection_guard_revision =
+        crate::resource_ledger::ResourceLedger::connection_ready_in(tx, &connection.id)
+            .await
+            .map_err(|error| {
+                if purpose == SourcePurpose::Readiness && error == Error::GateClosed {
+                    Error::AccountingReviewRequired
+                } else {
+                    error
+                }
+            })?;
+    let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision).await?;
+    let route_revision: i64 = sqlx::query_scalar(
+        "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
+    )
+    .bind(&connection.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let credential:Option<(i64,i64,Option<i64>,String)>=sqlx::query_as("SELECT config_revision,revision,generation,state FROM credential_states WHERE connection_id=?").bind(&connection.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let credential_revision = match connection.auth_mode.as_str() {
+        "none" => None,
+        "bearer" => match &credential {
+            Some((revision, credential_revision, Some(_), state))
+                if *revision == connection.revision && state == "Stored" =>
+            {
+                Some(*credential_revision)
+            }
+            _ => return Err(Error::CredentialUnavailable),
+        },
+        _ => return Err(Error::GateClosed),
+    };
+    let source: Value = json!({"agentId":agent.id,"worldId":agent.world_id,"agentRevision":agent.revision,"soulSha256":soul_hash,"profile":model.profile(),"contractRevision":model.contract().revision(),"modelName":model.model_name(),"connection":connection,"connectionGuardRevision":connection_guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode});
+    let fingerprint = digest(&source)?;
+    let activity:Option<(String,String)>=sqlx::query_as("SELECT c.text,k.kind FROM current_activities c JOIN current_activity_kinds k USING(agent_id) WHERE c.agent_id=?").bind(&agent.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let activity = activity
+        .map(|(text, kind)| {
+            mederium_domain::resources::activity::Activity::new(
+                text,
+                mederium_domain::resources::activity::ActivityKind::parse(&kind)?,
+            )
+        })
+        .transpose()?;
+    Ok(Source {
+        agent,
+        resident_revision: row.get("revision"),
+        activity,
+        model,
+        route,
+        route_revision,
+        credential_revision,
+        fingerprint,
+    })
+}
+impl NativeResourceDraft {
+    pub(crate) fn parse_decision(
+        &self,
+        text: &str,
+    ) -> Result<mederium_engine::resource_turn::Decision, crate::response_contract::ResultFailure>
+    {
+        if self.payload.purpose() != TokenPurpose::Decision {
+            return Err(crate::response_contract::ResultFailure::PurposeContract);
+        }
+        let parsed = crate::resource_decision_contract::parse_decision_v4(
+            text,
+            self.source.activity.as_ref(),
+            &[],
+        )?;
+        let (wants, desire, reason, update) = parsed.into_parts();
+        mederium_engine::resource_turn::Decision::new(wants, desire, reason, update)
+            .map_err(|_| crate::response_contract::ResultFailure::PurposeContract)
+    }
+    pub(crate) fn validate_utterance(
+        &self,
+        text: &str,
+    ) -> Result<(), crate::response_contract::ResultFailure> {
+        mederium_engine::resource_turn::validated_speaker_utterance(text, &self.source.agent.name)
+            .map(|_| ())
+            .map_err(|_| crate::response_contract::ResultFailure::PurposeContract)
+    }
+    pub(crate) fn signal(&self) -> &SignalPermit {
+        &self.signal
+    }
+    pub fn token_contract(&self) -> &mederium_domain::resources::model::ModelTokenContract {
+        self.source.model.contract()
+    }
+    pub fn agent_id(&self) -> &str {
+        &self.source.agent.id
+    }
+    pub fn world_id(&self) -> &str {
+        &self.source.agent.world_id
+    }
+    pub fn generation_id(&self) -> &str {
+        &self.generation
+    }
+    pub fn identity(&self) -> &RequestIdentity {
+        &self.identity
+    }
+    pub fn payload(&self) -> &FrozenResourcePayload {
+        &self.payload
+    }
+    pub fn route(&self) -> &RouteSnapshot {
+        &self.source.route
+    }
+    pub async fn validate_source(&self, store: &Generation2Store) -> Result<(), Error> {
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        self.validate_source_in(store, &mut tx).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub(crate) async fn validate_source_in(
+        &self,
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+    ) -> Result<(), Error> {
+        if self.owner != store.resources().owner_instance() || !self.signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let current = source_in(
+            tx,
+            &self.source.agent.id,
+            &self.generation,
+            if matches!(self.kind, DraftOwner::Stamina) {
+                SourcePurpose::Stamina
+            } else {
+                SourcePurpose::Normal
+            },
+        )
+        .await?;
+        if current.fingerprint != self.source.fingerprint || !self.signal.is_current() {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        if let DraftOwner::Turn {
+            id,
+            static_fingerprint,
+            ..
+        } = &self.kind
+        {
+            store
+                .validate_turn_draft_in(tx, id, static_fingerprint, None)
+                .await?;
+        }
+        if let DraftOwner::Memory(source) = &self.kind {
+            source.validate_in(tx, false).await?;
+        }
+        if let DraftOwner::MemoryCount(source) = &self.kind {
+            source.validate_in(tx).await?;
+        }
+        Ok(())
+    }
+    /// Generation needs the formal cohort link, beyond source/count readiness.
+    pub async fn validate_dispatch_source(&self, store: &Generation2Store) -> Result<(), Error> {
+        self.validate_source(store).await?;
+        if matches!(self.kind, DraftOwner::MemoryCount(_)) {
+            return Err(Error::GateClosed);
+        }
+        if let DraftOwner::Turn {
+            id,
+            static_fingerprint,
+            ..
+        } = &self.kind
+        {
+            let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+            store
+                .validate_turn_draft_in(
+                    &mut tx,
+                    id,
+                    static_fingerprint,
+                    Some((
+                        &self.generation,
+                        &self.source.agent.id,
+                        self.payload.purpose(),
+                    )),
+                )
+                .await?;
+            tx.commit().await.map_err(storage)?;
+        }
+        if let DraftOwner::Memory(source) = &self.kind {
+            let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+            source.validate_in(&mut tx, true).await?;
+            tx.commit().await.map_err(storage)?;
+        }
+        Ok(())
+    }
+    /// Preserve a received selected summary before postprocessing or account
+    /// completion. This grants no send or head-promotion authority.
+    pub(crate) async fn record_summary_candidate(
+        &self,
+        store: &Generation2Store,
+        text: &str,
+    ) -> Result<(), Error> {
+        if self.owner != store.resources().owner_instance() {
+            return Err(Error::GateClosed);
+        }
+        self.memory_source()?.record_candidate(store, text).await
+    }
+    pub(crate) fn memory_source(
+        &self,
+    ) -> Result<&crate::memory::resource::MemoryDraftSource, Error> {
+        if let DraftOwner::Memory(source) = &self.kind {
+            Ok(source)
+        } else {
+            Err(Error::InvalidInput)
+        }
+    }
+    pub fn summary_request(
+        &self,
+        counted: CountedResourceInput,
+    ) -> Result<PreparedResourceRequest, Error> {
+        if !matches!(self.kind, DraftOwner::Memory(_)) || counted.generation_id() != self.generation
+        {
+            return Err(Error::InvalidInput);
+        }
+        PreparedResourceRequest::from_native_snapshot(
+            &self.generation,
+            Some(&self.source.agent.id),
+            None,
+            TokenPurpose::Summary,
+            counted.reservation(&self.payload, self.token_contract())?,
+            self.identity.clone(),
+        )
+    }
+    pub(crate) fn memory_count_source(
+        &self,
+    ) -> Result<&crate::memory::resource_count::MemoryCountSource, Error> {
+        if let DraftOwner::MemoryCount(source) = &self.kind {
+            Ok(source)
+        } else {
+            Err(Error::InvalidInput)
+        }
+    }
+    pub(crate) async fn for_memory_count_in(
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+        signal: SignalPermit,
+        binding: crate::memory::resource_count::MemoryCountSource,
+    ) -> Result<Self, Error> {
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let generation = binding.execution().to_owned();
+        let source = source_in(tx, binding.agent(), &generation, SourcePurpose::Normal).await?;
+        let payload = FrozenResourcePayload::for_summary(
+            &source.model.profile().model_id,
+            binding.output(),
+            binding.input(),
+        )?;
+        let connection = source.model.connection();
+        let profile = source.model.profile();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.id.clone(),
+            model_id: profile.model_id.clone(),
+            model_name: source.model.model_name().into(),
+            connection_revision: connection.revision,
+            profile_revision: profile.revision,
+            contract_revision: source.model.contract().revision(),
+            route_revision: source.route_revision,
+            credential_revision: source.credential_revision,
+            agent_revision: Some(source.agent.revision),
+            memory_revision: Some(binding.memory_revision()),
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: digest(
+                &json!({"source":source.fingerprint,"memoryCount":binding.fingerprint()}),
+            )?,
+        })?;
+        Ok(Self {
+            owner: store.resources().owner_instance(),
+            generation,
+            source,
+            payload,
+            identity,
+            signal,
+            kind: DraftOwner::MemoryCount(binding),
+        })
+    }
+    pub(crate) async fn for_memory_in(
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+        signal: SignalPermit,
+        binding: crate::memory::resource::MemoryDraftSource,
+    ) -> Result<Self, Error> {
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let generation = binding.execution().to_owned();
+        let source = source_in(tx, binding.agent(), &generation, SourcePurpose::Normal).await?;
+        let payload = FrozenResourcePayload::for_summary(
+            &source.model.profile().model_id,
+            binding.output(),
+            binding.input(),
+        )?;
+        let connection = source.model.connection();
+        let profile = source.model.profile();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.id.clone(),
+            model_id: profile.model_id.clone(),
+            model_name: source.model.model_name().into(),
+            connection_revision: connection.revision,
+            profile_revision: profile.revision,
+            contract_revision: source.model.contract().revision(),
+            route_revision: source.route_revision,
+            credential_revision: source.credential_revision,
+            agent_revision: Some(source.agent.revision),
+            memory_revision: Some(binding.memory_revision()),
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: digest(
+                &json!({"source":source.fingerprint,"memory":binding.fingerprint()}),
+            )?,
+        })?;
+        Ok(Self {
+            owner: store.resources().owner_instance(),
+            generation,
+            source,
+            payload,
+            identity,
+            signal,
+            kind: DraftOwner::Memory(binding),
+        })
+    }
+    pub fn turn_request(
+        &self,
+        counted: CountedResourceInput,
+    ) -> Result<PreparedResourceRequest, Error> {
+        let DraftOwner::Turn { id, .. } = &self.kind else {
+            return Err(Error::InvalidInput);
+        };
+        if counted.generation_id() != self.generation {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        PreparedResourceRequest::from_native_snapshot(
+            &self.generation,
+            Some(&self.source.agent.id),
+            Some(id),
+            self.payload.purpose(),
+            counted.reservation(&self.payload, self.token_contract())?,
+            self.identity.clone(),
+        )
+    }
+    pub(crate) async fn for_turn_in(
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+        signal: SignalPermit,
+        context: &mederium_engine::resource_turn::Context,
+        turn: &str,
+        static_fingerprint: &str,
+        memory_revision: i64,
+    ) -> Result<Self, Error> {
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let generation = uuid::Uuid::new_v4().to_string();
+        let source = source_in(tx, &context.agent_id, &generation, SourcePurpose::Normal).await?;
+        let purpose = if context.own_decision.is_some() {
+            TokenPurpose::Utterance
+        } else {
+            TokenPurpose::Decision
+        };
+        let payload = FrozenResourcePayload::for_context(
+            &source.model.profile().model_id,
+            source.model.profile().max_output,
+            purpose,
+            context,
+        )?;
+        let connection = source.model.connection();
+        let profile = source.model.profile();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.id.clone(),
+            model_id: profile.model_id.clone(),
+            model_name: source.model.model_name().into(),
+            connection_revision: connection.revision,
+            profile_revision: profile.revision,
+            contract_revision: source.model.contract().revision(),
+            route_revision: source.route_revision,
+            credential_revision: source.credential_revision,
+            agent_revision: Some(source.agent.revision),
+            memory_revision: Some(memory_revision),
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: digest(
+                &json!({"source":source.fingerprint,"turn":turn,"scene":static_fingerprint}),
+            )?,
+        })?;
+        Ok(Self {
+            owner: store.resources().owner_instance(),
+            generation,
+            source,
+            payload,
+            identity,
+            signal,
+            kind: DraftOwner::Turn {
+                id: turn.into(),
+                static_fingerprint: static_fingerprint.into(),
+            },
+        })
+    }
+    pub async fn revalidate_route(
+        &self,
+        store: &Generation2Store,
+        observed: &RouteSnapshot,
+    ) -> Result<RouteApproval, Error> {
+        self.validate_source(store).await?;
+        store
+            .native_catalog()
+            .connection_route_approval(
+                &self.identity.facts().connection_id,
+                self.identity.facts().connection_revision,
+                self.identity.facts().route_revision,
+                observed,
+            )
+            .await
+    }
+    pub(crate) fn stamina_retry_request(
+        &self,
+        counted: CountedResourceInput,
+    ) -> Result<PreparedResourceRequest, Error> {
+        if !matches!(self.kind, DraftOwner::Stamina) || counted.generation_id() != self.generation {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        PreparedResourceRequest::from_native_snapshot(
+            &self.generation,
+            Some(&self.source.agent.id),
+            None,
+            TokenPurpose::Stamina,
+            counted.reservation(&self.payload, self.source.model.contract())?,
+            self.identity.clone(),
+        )
+    }
+    pub(crate) async fn attach_stamina_retry(
+        &self,
+        store: &Generation2Store,
+        reserved: crate::resource_ledger::ReservedResourceRequest,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
+        if !matches!(self.kind, DraftOwner::Stamina) || reserved.execution_id() != self.generation {
+            return Err(Error::GateClosed);
+        }
+        self.validate_source(store).await?;
+        store
+            .resources()
+            .attach_stamina_retry(
+                reserved,
+                self.source.resident_revision,
+                &self.source.agent.markdown,
+                clock,
+                utc_ms,
+            )
+            .await
+    }
+    pub fn stamina_preparation(
+        &self,
+        counted: CountedResourceInput,
+        world_revision: i64,
+    ) -> Result<StaminaPreparation, Error> {
+        if !matches!(self.kind, DraftOwner::Stamina) || counted.generation_id() != self.generation {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let bound = counted.reservation(&self.payload, self.source.model.contract())?;
+        let request = PreparedResourceRequest::from_native_snapshot(
+            &self.generation,
+            Some(&self.source.agent.id),
+            None,
+            TokenPurpose::Stamina,
+            bound,
+            self.identity.clone(),
+        )?;
+        StaminaPreparation::from_native_snapshot(
+            &self.source.agent.world_id,
+            world_revision,
+            self.source.resident_revision,
+            &self.source.agent.markdown,
+            request,
+        )
+    }
+}
+impl Generation2Store {
+    /// Invoked only by the exclusive native registration/evaluation operation.
+    /// General save/startup never calls this factory or performs HTTP.
+    pub async fn prepare_stamina_draft(
+        &self,
+        agent: &str,
+        signal: SignalPermit,
+    ) -> Result<NativeResourceDraft, Error> {
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let generation = uuid::Uuid::new_v4().to_string();
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let source = source_in(&mut tx, agent, &generation, SourcePurpose::Stamina).await?;
+        let payload = FrozenResourcePayload::for_stamina(
+            &source.model.profile().model_id,
+            source.model.profile().max_output,
+            &source.agent.markdown,
+        )?;
+        let connection = source.model.connection();
+        let profile = source.model.profile();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.id.clone(),
+            model_id: profile.model_id.clone(),
+            model_name: source.model.model_name().into(),
+            connection_revision: connection.revision,
+            profile_revision: profile.revision,
+            contract_revision: source.model.contract().revision(),
+            route_revision: source.route_revision,
+            credential_revision: source.credential_revision,
+            agent_revision: Some(source.agent.revision),
+            memory_revision: None,
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: source.fingerprint.clone(),
+        })?;
+        tx.commit().await.map_err(storage)?;
+        if !signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        Ok(NativeResourceDraft {
+            owner: self.resources().owner_instance(),
+            generation,
+            source,
+            payload,
+            identity,
+            signal,
+            kind: DraftOwner::Stamina,
+        })
+    }
+}
+#[cfg(test)]
+pub(crate) mod tests {
+    use crate::{
+        catalog::{AgentDto, ConnectionDto, ProfileDto, WorldDto},
+        dispatch_permit::PermitSignal,
+        generation2::Generation2Store,
+        resource_model::TokenModelSetting,
+        route_consents::RouteConsentService,
+        route_policy::{PlaintextConsent, RouteSnapshot},
+    };
+    use std::sync::Arc;
+    const WORLD: &str = "11111111-1111-4111-8111-111111111111";
+    const AGENT: &str = "33333333-3333-4333-8333-333333333333";
+    const CONNECTION: &str = "55555555-5555-4555-8555-555555555555";
+    const PROFILE: &str = "66666666-6666-4666-8666-666666666666";
+    pub(crate) async fn fixture() -> (Generation2Store, Arc<PermitSignal>) {
+        let store = Generation2Store::memory().await.unwrap();
+        store
+            .save_world(WorldDto {
+                id: WORLD.into(),
+                name: "world".into(),
+                markdown: "WORLD must not enter stamina".into(),
+                revision: 0,
+                interval_seconds: 180,
+                memory_turns: 100,
+                compression_percent: 20,
+            })
+            .await
+            .unwrap();
+        store
+            .save_connection(ConnectionDto {
+                id: CONNECTION.into(),
+                name: "bound connection".into(),
+                url: "https://api.openai.com/v1".into(),
+                auth_mode: "none".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .save_profile(ProfileDto {
+                id: PROFILE.into(),
+                connection_id: CONNECTION.into(),
+                model_id: "fixture-2026-01-01".into(),
+                context_limit: 4096,
+                max_output: 512,
+                billing_class: "Unknown".into(),
+                verification: "Manual".into(),
+                source: "offline fixture".into(),
+                confirmed_at: "".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                TokenModelSetting {
+                    profile_id: PROFILE.into(),
+                    profile_revision: 1,
+                    connection_revision: 1,
+                    revision: 0,
+                    model_name: "Frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .save_agent(AgentDto {
+                id: AGENT.into(),
+                world_id: WORLD.into(),
+                name: "resident".into(),
+                markdown: "own SOUL".into(),
+                revision: 0,
+                model_profile_id: Some(PROFILE.into()),
+                icon_data_url: None,
+            })
+            .await
+            .unwrap();
+        let signal = Arc::new(PermitSignal::new());
+        signal.activate();
+        (store, signal)
+    }
+    #[tokio::test]
+    async fn stamina_draft_reads_native_sources_and_rejects_mode_route_or_lifecycle_changes() {
+        let (store, signal) = fixture().await;
+        assert!(store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .is_err());
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .is_err());
+        let route = RouteSnapshot::new(
+            "https://api.openai.com/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let draft = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(draft.identity().facts().connection_name, "bound connection");
+        assert_eq!(draft.identity().facts().model_name, "Frozen model");
+        assert_eq!(draft.identity().facts().agent_revision, Some(1));
+        assert_eq!(draft.identity().facts().memory_revision, None);
+        let body = String::from_utf8_lossy(draft.payload().generation_body());
+        assert!(body.contains("own SOUL"));
+        assert!(!body.contains("WORLD must not enter stamina"));
+        draft.validate_source(&store).await.unwrap();
+        signal.close();
+        signal.activate();
+        assert!(draft.validate_source(&store).await.is_err());
+        let fresh = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE inference_mode SET revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(fresh.validate_source(&store).await.is_err());
+        let before_edit = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+        profile.max_output = 1024;
+        store.save_profile(profile).await.unwrap();
+        assert!(before_edit.validate_source(&store).await.is_err());
+        store.close().await;
+    }
+    pub(crate) async fn assessed_fixture() -> (
+        Generation2Store,
+        Arc<PermitSignal>,
+        crate::resource_ledger::ResourceClockSession,
+    ) {
+        use crate::{catalog::PlaceDto, resource_ledger::*};
+        use mederium_domain::{
+            budget::ClockReading,
+            resources::world::{Cycle, Policy},
+        };
+        let (store, signal) = fixture().await;
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            "https://api.openai.com/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline-network",
+            None,
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac",
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        store
+            .save_place(PlaceDto {
+                id: "22222222-2222-4222-8222-222222222222".into(),
+                world_id: WORLD.into(),
+                name: "place".into(),
+                markdown: "public place".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .resources()
+            .configure(
+                "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                WORLD,
+                0,
+                WorldConfiguration {
+                    policy: Policy::capped(5000, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: true,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        let mut clock = store.resources().clock_session().await.unwrap();
+        store
+            .resources()
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                },
+            )
+            .await
+            .unwrap();
+        assess_registered_fixture(&store, AGENT, &signal, &clock).await;
+        (store, signal, clock)
+    }
+    pub(crate) async fn assess_registered_fixture(
+        store: &Generation2Store,
+        agent: &str,
+        signal: &Arc<PermitSignal>,
+        clock: &crate::resource_ledger::ResourceClockSession,
+    ) {
+        use crate::resource_ledger::*;
+        use mederium_domain::resources::usage::{
+            BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound,
+        };
+        let owner = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|a| a.id == agent)
+            .unwrap();
+        let world_revision = store
+            .resources()
+            .world(&owner.world_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .revision;
+        let resident_revision = store
+            .resources()
+            .resource_resident(agent)
+            .await
+            .unwrap()
+            .unwrap()
+            .revision;
+        // Conditional fixture ports create a completed prior assessment; no HTTP.
+        let stamina = store
+            .prepare_stamina_draft(agent, signal.permit())
+            .await
+            .unwrap();
+        let req = PreparedResourceRequest::from_native_snapshot(
+            stamina.generation_id(),
+            Some(agent),
+            None,
+            TokenPurpose::Stamina,
+            ReservationBound::new(0, 40, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            stamina.identity().clone(),
+        )
+        .unwrap();
+        let r = store
+            .resources()
+            .begin_stamina(
+                StaminaPreparation::from_native_snapshot(
+                    &owner.world_id,
+                    world_revision,
+                    resident_revision,
+                    &owner.markdown,
+                    req,
+                )
+                .unwrap(),
+                clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_send_intent(&r, clock, 1000)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(&r, stamina.identity(), clock, 1000)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        let usage = ResourceUsage::Normalized(
+            NormalizedUsage::resolve(
+                Report::Valid(ReportedUsage::new(Some(0), Some(0), None, None, Some(0)).unwrap()),
+                None,
+                None,
+            )
+            .unwrap(),
+        );
+        store
+            .resources()
+            .record_stamina_observation(
+                &claim,
+                CommunicationFact::Response,
+                usage,
+                Some(r#"{"staminaLevel":3,"reason":"fixture"}"#),
+                &[],
+            )
+            .await
+            .unwrap();
+        store
+            .resources()
+            .finish_stamina(stamina.generation_id())
+            .await
+            .unwrap();
+        store
+            .resources()
+            .settle_world(stamina.generation_id())
+            .await
+            .unwrap();
+    }
+    #[tokio::test]
+    async fn decision_drafts_require_a_native_preparation_and_formal_whole_turn_link() {
+        use crate::{resource_binding::NativeResourceDraft, resource_ledger::*};
+        use mederium_domain::resources::usage::{
+            BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound,
+        };
+        let (store, signal, clock) = assessed_fixture().await;
+        let turn = "44444444-4444-4444-8444-444444444444";
+        let prep = store.prepare_turn(turn).await.unwrap();
+        assert!(store
+            .prepare_decision_drafts(&prep, signal.permit())
+            .await
+            .is_err());
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let drafts: Vec<NativeResourceDraft> = store
+            .prepare_decision_drafts(&prep, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(drafts.len(), 1);
+        let draft = &drafts[0];
+        assert_eq!(draft.identity().facts().memory_revision, Some(0));
+        assert_eq!(draft.payload().version(), "decision-v4");
+        let body = String::from_utf8_lossy(draft.payload().generation_body());
+        assert!(body.contains("public place") && body.contains("own SOUL"));
+        assert!(!body.contains("staminaLevel") && !body.contains("100000"));
+        draft.validate_source(&store).await.unwrap();
+        // Source/count readiness alone cannot grant generation before the cohort.
+        assert!(draft.validate_dispatch_source(&store).await.is_err());
+        let req = PreparedResourceRequest::from_native_snapshot(
+            draft.generation_id(),
+            Some(AGENT),
+            Some(turn),
+            TokenPurpose::Decision,
+            ReservationBound::new(0, 40, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            draft.identity().clone(),
+        )
+        .unwrap();
+        assert!(store
+            .begin_turn(prep, vec![req], &clock, 1000)
+            .await
+            .is_err());
+        let prep = store.prepare_turn(turn).await.unwrap();
+        let count = store
+            .resources()
+            .prepare_metadata_count(
+                "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                draft.generation_id(),
+                draft.payload(),
+                draft.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_metadata_count(&count, draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_metadata_headers(&claim, 200)
+            .await
+            .unwrap();
+        let evidence = crate::input_token_count::parse_input_count(
+            br#"{"object":"response.input_tokens","input_tokens":37}"#,
+        )
+        .unwrap();
+        let counted = store
+            .resources()
+            .complete_metadata_count(&claim, &evidence)
+            .await
+            .unwrap();
+        let req = draft.turn_request(counted).unwrap();
+        let active = store
+            .begin_turn(prep, vec![req], &clock, 1000)
+            .await
+            .unwrap();
+        let mut active = match active {
+            crate::generation2::TurnStart::Active(active) => active,
+            _ => panic!("expected active"),
+        };
+        draft.validate_dispatch_source(&store).await.unwrap();
+        assert!(store
+            .prepare_utterance_drafts(&active, signal.permit())
+            .await
+            .is_err());
+        let reserved = &active.requests()[0];
+        store
+            .resources()
+            .record_send_intent(reserved, &clock, 1000)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(reserved, draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        let usage = ResourceUsage::Normalized(
+            NormalizedUsage::resolve(
+                Report::Valid(ReportedUsage::new(Some(37), Some(3), None, None, Some(40)).unwrap()),
+                None,
+                None,
+            )
+            .unwrap(),
+        );
+        store
+            .resources()
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: ResultFact::Valid,
+                    usage,
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .resources()
+            .settle_world(draft.generation_id())
+            .await
+            .unwrap();
+        store
+            .resources()
+            .settle_energy(draft.generation_id())
+            .await
+            .unwrap();
+        let energy = store
+            .resources()
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap();
+        let decision = mederium_engine::resource_turn::Decision::new(
+            true,
+            100,
+            "休む".into(),
+            mederium_domain::resources::activity::ActivityUpdate::Set(
+                mederium_domain::resources::activity::Activity::new(
+                    "椅子で休む".into(),
+                    mederium_domain::resources::activity::ActivityKind::Rest,
+                )
+                .unwrap(),
+            ),
+        )
+        .unwrap();
+        active
+            .machine_mut()
+            .record_decision(AGENT, Ok(decision), energy, true)
+            .unwrap();
+        let utterances = store
+            .prepare_utterance_drafts(&active, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(utterances.len(), 1);
+        let utterance = &utterances[0];
+        let body = String::from_utf8_lossy(utterance.payload().generation_body());
+        assert!(body.contains("椅子で休む"));
+        let input: serde_json::Value =
+            serde_json::from_slice(utterance.payload().generation_body()).unwrap();
+        let encoded = input.to_string();
+        assert!(!encoded.contains("activityKind") && !encoded.contains("100000"));
+        assert!(utterance.validate_dispatch_source(&store).await.is_err());
+        let count = store
+            .resources()
+            .prepare_metadata_count(
+                "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                utterance.generation_id(),
+                utterance.payload(),
+                utterance.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_metadata_count(&count, utterance.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_metadata_headers(&claim, 200)
+            .await
+            .unwrap();
+        let counted = store
+            .resources()
+            .complete_metadata_count(&claim, &evidence)
+            .await
+            .unwrap();
+        let request = utterance.turn_request(counted).unwrap();
+        active.machine_mut().arbitrate(0).unwrap();
+        store
+            .reserve_turn_utterance(&active, request, &clock, 1000)
+            .await
+            .unwrap();
+        utterance.validate_dispatch_source(&store).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(draft.validate_dispatch_source(&store).await.is_err());
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn configured_residents_define_the_decision_set_and_missing_settings_are_never_free_recovery(
+    ) {
+        use mederium_domain::Error;
+        let (store, signal, clock) = assessed_fixture().await;
+        let mut second = store.catalog().await.unwrap().agents.remove(0);
+        second.id = "33333333-3333-4333-8333-333333333334".into();
+        second.name = "Second".into();
+        second.revision = 0;
+        store.save_agent(second.clone()).await.unwrap();
+        assess_registered_fixture(&store, &second.id, &signal, &clock).await;
+        second = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|a| a.id == second.id)
+            .unwrap();
+        second.model_profile_id = None;
+        store.save_agent(second).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let prep = store
+            .prepare_turn("44444444-4444-4444-8444-444444444444")
+            .await
+            .unwrap();
+        assert_eq!(prep.contexts().len(), 1);
+        assert_eq!(prep.contexts()[0].agent_id, AGENT);
+        assert_eq!(
+            store
+                .prepare_decision_drafts(&prep, signal.permit())
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        // A safety hold is not a per-resident energy skip.
+        sqlx::query("INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason) VALUES('fixture','Generation',?,'RecoveredUnknown')").bind(CONNECTION).execute(&store.resources().pool).await.unwrap();
+        assert!(matches!(
+            store
+                .prepare_turn("55555555-5555-4555-8555-555555555555")
+                .await,
+            Err(Error::AccountingReviewRequired)
+        ));
+        // Missing configuration alone cannot invent a zero-cost normal turn.
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let mut first = store
+            .catalog()
+            .await
+            .unwrap()
+            .agents
+            .into_iter()
+            .find(|a| a.id == AGENT)
+            .unwrap();
+        first.model_profile_id = None;
+        store.save_agent(first).await.unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store
+                .prepare_turn("66666666-6666-4666-8666-666666666666")
+                .await,
+            Err(Error::GateClosed)
+        ));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM simulation_turns")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        store.close().await;
+    }
+}

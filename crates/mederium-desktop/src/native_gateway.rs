@@ -1,7 +1,7 @@
 //! Native single-attempt composition. The actor owns the immutable permit and
 //! publishes only after its own final lifecycle/turn commit fence.
 use crate::{
-    dispatch_permit::{self, DispatchPermit},
+    dispatch_permit::{self, DispatchPermit, StartedFlight},
     inference_binding::{ApprovedRecovery, InferenceOwner, PreparedInference},
     network_observation::{observe_route, AddressResolver, NetworkSource},
     response_contract::ResultFailure,
@@ -12,7 +12,6 @@ use crate::{
 };
 use mederium_domain::Error;
 use mederium_engine::gateway::Request;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -294,11 +293,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
             }
         };
         let observer = BoundHeaderObserver::new(self.store, &claim);
-        let permit = StartedFlight {
-            admission,
-            flight,
-            started: AtomicBool::new(false),
-        };
+        let permit = StartedFlight::new(admission, flight);
         let response = match transport
             .post_chat_observed(prepared.body(), &mut cancel, &permit, &observer)
             .await
@@ -364,33 +359,6 @@ fn count_preparation_failure(failure: GatewayFailure) -> GatewayFailure {
         | GatewayFailure::Transport(TransportFailure::ProgressPersistence)
         | GatewayFailure::Invalidated => failure,
         _ => GatewayFailure::InputCountUnavailable,
-    }
-}
-// The first transport poll must still be admitted. Once it starts, a normal
-// pause does not discard a completion; the immutable flight fence remains.
-struct StartedFlight<'a, A, F> {
-    admission: &'a A,
-    flight: &'a F,
-    started: AtomicBool,
-}
-impl<A: DispatchPermit, F: DispatchPermit> DispatchPermit for StartedFlight<'_, A, F> {
-    fn is_current(&self) -> bool {
-        if !self.flight.is_current() {
-            return false;
-        }
-        if !self.started.load(Ordering::Acquire) {
-            if !self.admission.is_current() {
-                return false;
-            }
-            self.started.store(true, Ordering::Release);
-        }
-        true
-    }
-    fn register_waker(&self, waker: &std::task::Waker) {
-        self.flight.register_waker(waker);
-    }
-    fn clear_waker(&self) {
-        self.flight.clear_waker();
     }
 }
 fn valid_purpose(purpose: &str, text: &str) -> bool {

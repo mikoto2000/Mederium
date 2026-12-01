@@ -1,0 +1,101 @@
+//! Token-only Responses observation. Prices/tier are not resource accounts.
+//! Preserve original partial reports; uncovered components never become zero.
+use crate::{resource_ledger::ResourceUsage, response_contract::ResultFailure};
+use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
+use serde::Deserialize;
+use serde_json::{value::RawValue, Value};
+use std::collections::BTreeMap;
+pub struct ResourceResponse {
+    pub result: Result<String, ResultFailure>,
+    pub usage: ResourceUsage,
+}
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    #[serde(borrow)]
+    usage: Option<&'a RawValue>,
+}
+#[derive(Default, Deserialize)]
+struct InputDetails {
+    cached_tokens: Option<i64>,
+    cache_write_tokens: Option<i64>,
+    cache_write_tokens_details: Option<Value>,
+    #[serde(flatten)]
+    other: BTreeMap<String, Value>,
+}
+impl InputDetails {
+    fn covered(&self) -> bool {
+        self.other.is_empty()
+            && match (self.cache_write_tokens, &self.cache_write_tokens_details) {
+                (None, None) | (Some(0), None) => true,
+                (Some(0), Some(Value::Null)) => true,
+                (Some(0), Some(Value::Object(fields))) => {
+                    fields.len() == 2
+                        && fields.get("ttl_12h_tokens").and_then(Value::as_i64) == Some(0)
+                        && fields.get("ttl_30m_tokens").and_then(Value::as_i64) == Some(0)
+                }
+                _ => false,
+            }
+    }
+}
+#[derive(Default, Deserialize)]
+struct OutputDetails {
+    reasoning_tokens: Option<i64>,
+    #[serde(flatten)]
+    other: BTreeMap<String, Value>,
+}
+#[derive(Deserialize)]
+struct Usage {
+    input_tokens: Option<i64>,
+    output_tokens: Option<i64>,
+    total_tokens: Option<i64>,
+    input_tokens_details: Option<InputDetails>,
+    output_tokens_details: Option<OutputDetails>,
+    #[serde(flatten)]
+    other: BTreeMap<String, Value>,
+}
+pub fn parse_resource_usage(body: &[u8]) -> ResourceUsage {
+    let parsed = (|| {
+        if body.len() > 2 * 1024 * 1024 {
+            return Err(());
+        }
+        let envelope: Envelope<'_> = serde_json::from_slice(body).map_err(|_| ())?;
+        let Some(raw) = envelope.usage else {
+            return NormalizedUsage::resolve(Report::Missing, None, None).map_err(|_| ());
+        };
+        let usage: Usage = serde_json::from_str(raw.get()).map_err(|_| ())?;
+        let input = usage.input_tokens_details.unwrap_or_default();
+        let output = usage.output_tokens_details.unwrap_or_default();
+        if input.cache_write_tokens.is_some_and(|n| n < 0) {
+            return Err(());
+        }
+        let report = ReportedUsage::new(
+            usage.input_tokens,
+            usage.output_tokens,
+            input.cached_tokens,
+            output.reasoning_tokens,
+            usage.total_tokens,
+        )
+        .map_err(|_| ())?;
+        let known_metadata = usage
+            .other
+            .keys()
+            .all(|k| matches!(k.as_str(), "cost" | "cost_details" | "total_cost"));
+        Ok(NormalizedUsage::resolve(Report::Valid(report), None, None)
+            .map_err(|_| ())?
+            .restrict_coverage(
+                known_metadata && input.covered(),
+                known_metadata && output.other.is_empty(),
+            ))
+    })();
+    match parsed {
+        Ok(usage) => ResourceUsage::Normalized(usage),
+        Err(()) => ResourceUsage::Invalid,
+    }
+}
+pub fn parse_responses_resource(body: &[u8]) -> ResourceResponse {
+    let parsed = crate::response_contract::parse_responses_response(body);
+    ResourceResponse {
+        result: parsed.result,
+        usage: parse_resource_usage(body),
+    }
+}

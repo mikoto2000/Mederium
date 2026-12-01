@@ -120,7 +120,29 @@ impl SqliteStore {
         agent: &str,
         options: &MemoryJobOptions,
     ) -> Result<Option<MemoryJob>, Error> {
+        self.begin_memory_job_with_contract(id, agent, options, false)
+            .await
+    }
+    pub(crate) async fn begin_resource_memory_job(
+        &self,
+        id: &str,
+        agent: &str,
+        options: &MemoryJobOptions,
+    ) -> Result<Option<MemoryJob>, Error> {
+        self.begin_memory_job_with_contract(id, agent, options, true)
+            .await
+    }
+    async fn begin_memory_job_with_contract(
+        &self,
+        id: &str,
+        agent: &str,
+        options: &MemoryJobOptions,
+        resource: bool,
+    ) -> Result<Option<MemoryJob>, Error> {
         options.validate()?;
+        if resource && options.mode != "Native" {
+            return Err(Error::GateClosed);
+        }
         if id.is_empty() || id.len() > 128 {
             return Err(Error::InvalidInput);
         }
@@ -129,7 +151,9 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        Self::check_guard(&mut tx).await?;
+        if !resource {
+            Self::check_guard(&mut tx).await?;
+        }
         let prior: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_jobs WHERE id=? OR (agent_id=? AND status NOT IN ('Committed','Superseded'))")
             .bind(id).bind(agent).fetch_one(&mut *tx).await.map_err(storage)?;
         if prior != 0 {
@@ -142,6 +166,17 @@ impl SqliteStore {
             .map_err(storage)?
             .ok_or(Error::InvalidInput)?;
         let owner: AgentDto = serde_json::from_str(&agent_json).map_err(|_| Error::Storage)?;
+        if resource {
+            crate::resource_ledger::ResourceLedger::normal_commit_guard_in(
+                &mut tx,
+                &owner.world_id,
+            )
+            .await?;
+            let assessed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_residents WHERE agent_id=? AND world_id=? AND state='Assessed')").bind(agent).bind(&owner.world_id).fetch_one(&mut *tx).await.map_err(storage)?;
+            if !assessed {
+                return Err(Error::GateClosed);
+            }
+        }
         let world_json: String = sqlx::query_scalar("SELECT data FROM worlds WHERE id=?")
             .bind(&owner.world_id)
             .fetch_one(&mut *tx)
@@ -183,9 +218,25 @@ impl SqliteStore {
                     .map_err(|_| Error::Storage)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let (profile_id, profile_revision, contract_revision, contract_semantics) = if options.mode
-            == "Native"
-        {
+        let (profile_id, profile_revision, contract_revision, contract_semantics) = if resource {
+            let profile = owner
+                .model_profile_id
+                .as_deref()
+                .ok_or(Error::ModelContractMissing)?;
+            let model = crate::resource_model::load_in(&mut tx, profile).await?;
+            if options.context_limit > model.profile().context_limit
+                || options.output_limit > model.profile().max_output
+                || options.measurement_method != "OpenAIExactInputTokens"
+            {
+                return Err(Error::GateClosed);
+            }
+            (
+                Some(profile.into()),
+                Some(model.profile().revision),
+                Some(model.contract().revision()),
+                None,
+            )
+        } else if options.mode == "Native" {
             let profile_id = owner.model_profile_id.clone().ok_or(Error::GateClosed)?;
             let (data, revision): (String, i64) =
                 sqlx::query_as("SELECT data,revision FROM model_profiles WHERE id=?")
@@ -242,7 +293,12 @@ impl SqliteStore {
             profile_revision,
             contract_revision,
             contract_semantics,
-            prompt_revision: SUMMARY_REVISION.into(),
+            prompt_revision: if resource {
+                RESOURCE_SUMMARY_REVISION
+            } else {
+                SUMMARY_REVISION
+            }
+            .into(),
         };
         let mut sources: Vec<(String, Option<String>, i64, String)> = vec![];
         if !head.summary.is_empty() {

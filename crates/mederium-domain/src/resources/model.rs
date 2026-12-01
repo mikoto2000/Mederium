@@ -61,6 +61,9 @@ impl ModelTokenContract {
             output_coverage,
         })
     }
+    pub fn context_limit(&self) -> i64 {
+        self.context_limit
+    }
     pub fn revision(&self) -> i64 {
         self.revision
     }

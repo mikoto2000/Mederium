@@ -8,6 +8,11 @@ pub mod inspector;
 pub(crate) mod native;
 pub mod player;
 mod recovery;
+pub(crate) mod resource;
+pub(crate) mod resource_count;
+pub mod resource_runner;
+pub use resource::{ResourceMemoryWave, ResourceMemoryWaveAttempt, ResourceMemoryWaveFailure};
+pub use resource_count::MemoryCountPreparation;
 mod runner;
 pub use recovery::{
     MemoryRecoveryChoice, MemoryRecoveryQuote, MemoryRecoveryReceipt, MemoryRecoveryReview,
@@ -19,6 +24,7 @@ use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 const SUMMARY_REVISION: &str = "summary-v2";
+pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v1";
 
 fn contract_semantics(
     spec: &crate::model_contract::ModelContractDto,

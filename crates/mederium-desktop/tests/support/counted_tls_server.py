@@ -1,4 +1,4 @@
-"""Two fixed loopback TLS replies. No model, remote DNS or external service."""
+"""Fixed bounded loopback TLS replies. No model, remote DNS or external service."""
 from pathlib import Path
 import json
 import socket
@@ -10,14 +10,24 @@ context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
-assert 1 <= rounds <= 3
+mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
+assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry")
+assert 1 <= rounds <= (40 if mode == "memory-pressure" else 8 if mode in ("memory-cycle", "memory-pressure") else 3)
+completed = 0
+normal_decisions = 0
 common = None
+counted_inputs = set()
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 443))
     listener.listen(2)
     listener.settimeout(8)
     print("READY", flush=True)
-    for path in ("/v1/responses/input_tokens", "/v1/responses") * rounds:
+    paths = (None,) * (rounds * 2) if mode in ("memory-cycle", "memory-pressure") else ("/v1/responses/input_tokens", "/v1/responses") * rounds
+    if mode == "probe-cap":
+        paths = ("/v1/responses/input_tokens",)
+    if mode == "normal-oversized":
+        paths = ("/v1/responses/input_tokens", "/v1/responses", "/v1/responses/input_tokens")
+    for expected_path in paths:
         connection, _ = listener.accept()
         connection.settimeout(5)
         with context.wrap_socket(connection, server_side=True) as stream:
@@ -28,7 +38,11 @@ with socket.socket() as listener:
                     raise OSError("bounded fixture header")
                 received += block
             headers, body = received.split(b"\r\n\r\n", 1)
-            assert headers.split(b"\r\n", 1)[0] == f"POST {path} HTTP/1.1".encode()
+            request_line = headers.split(b"\r\n", 1)[0]
+            path = request_line.split(b" ")[1].decode()
+            assert path in ("/v1/responses/input_tokens", "/v1/responses")
+            assert expected_path is None or path == expected_path
+            assert request_line == f"POST {path} HTTP/1.1".encode()
             length = int(next(h.split(b":", 1)[1] for h in headers.split(b"\r\n")[1:] if h.lower().startswith(b"content-length:")))
             assert 0 < length < 65536
             while len(body) < length:
@@ -38,16 +52,80 @@ with socket.socket() as listener:
                 body += block
             value = json.loads(body)
             current = {name: value[name] for name in ("model", "input", "truncation")}
+            encoded_input = json.dumps(current, ensure_ascii=False, separators=(",", ":"))
+            input_quantity = len(json.dumps(value["input"], ensure_ascii=False, separators=(",", ":")).encode())
             if path.endswith("input_tokens"):
                 common = current
+                counted_inputs.add(encoded_input)
                 assert set(value) == {"model", "input", "truncation"}
-                reply = {"object": "response.input_tokens", "input_tokens": 37}
+                reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode in ("memory-cycle", "memory-pressure") else 37}
             else:
-                assert current == common
-                assert value["max_output_tokens"] == 16
+                assert encoded_input in counted_inputs if mode in ("memory-cycle", "memory-pressure") else current == common
+                assert value["max_output_tokens"] == (512 if mode in ("memory-cycle", "memory-pressure") else 16)
                 assert value["store"] is False and value["stream"] is False
                 assert value["service_tier"] == "default"
                 reply = {"status": "completed", "service_tier": "default", "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "架空の庭です。"}]}], "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}, "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
+            if mode == "normal-oversized" and path.endswith("input_tokens") and completed == 1:
+                reply["input_tokens"] = 5000
+            if mode == "probe-unknown" and not path.endswith("input_tokens"):
+                del reply["usage"]["output_tokens"]
+                del reply["usage"]["output_tokens_details"]
+                del reply["usage"]["total_tokens"]
+            if mode == "probe-overrun" and not path.endswith("input_tokens"):
+                reply["usage"]["input_tokens"] = 900
+                reply["usage"]["output_tokens"] = 300
+                reply["usage"]["total_tokens"] = 1200
+            if mode == "stamina-retry" and not path.endswith("input_tokens"):
+                if completed == 0:
+                    reply["output"][0]["content"][0]["text"] = "not a stamina assessment"
+                    del reply["usage"]["output_tokens"]
+                    del reply["usage"]["output_tokens_details"]
+                    del reply["usage"]["total_tokens"]
+                elif completed == 2:
+                    reply["output"][0]["content"][0]["text"] = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False)
+                completed += 1
+            if mode == "stamina-mixed" and not path.endswith("input_tokens"):
+                reply["output"][0]["content"][0]["text"] = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False)
+                if completed == 1:
+                    del reply["usage"]["output_tokens"]
+                    del reply["usage"]["output_tokens_details"]
+                    del reply["usage"]["total_tokens"]
+                if completed == 2:
+                    reply["usage"]["input_tokens"] = 900
+                    reply["usage"]["output_tokens"] = 300
+                    reply["usage"]["total_tokens"] = 1200
+                completed += 1
+            if mode in ("normal-turn", "normal-invalid", "normal-oversized") and not path.endswith("input_tokens"):
+                if completed == 0:
+                    text = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False)
+                elif completed == 1:
+                    decision = {"wantsToSpeak": True, "speakingDesire": 100, "reason": "ひと休み", "currentActivity": "椅子で休む", "activityKind": "REST"}
+                    if mode == "normal-invalid":
+                        del decision["activityKind"]
+                    text = json.dumps(decision, ensure_ascii=False)
+                else:
+                    text = "resident：架空の庭です。"
+                reply["output"][0]["content"][0]["text"] = text
+                completed += 1
+            if mode in ("memory-known", "memory-unknown") and not path.endswith("input_tokens"):
+                reply["output"][0]["content"][0]["text"] = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False) if completed == 0 else "私は庭で静かに過ごした。"
+                if completed == 1 and mode == "memory-unknown":
+                    del reply["usage"]["output_tokens"]
+                    del reply["usage"]["output_tokens_details"]
+                    del reply["usage"]["total_tokens"]
+                completed += 1
+            if mode in ("memory-cycle", "memory-pressure") and not path.endswith("input_tokens"):
+                if mode in ("memory-cycle", "memory-pressure") and "wantsToSpeak" in value["input"][0]["content"]:
+                    normal_decisions += 1
+                    reply["output"][0]["content"][0]["text"] = json.dumps({"wantsToSpeak": False, "speakingDesire": 0, "reason": "庭を眺めている", "currentActivity": None, "activityKind": None}, ensure_ascii=False)
+                else:
+                    own = json.loads(value["input"][1]["content"])["ownMemorySource"]
+                    assert "memoryMeter" not in json.loads(own)
+                    reply["output"][0]["content"][0]["text"] = "私は庭で静かに過ごした。"
+                reply["usage"]["input_tokens"] = input_quantity
+                reply["usage"]["total_tokens"] = input_quantity + 3
             encoded = json.dumps(reply, ensure_ascii=False).encode()
             stream.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(encoded)}\r\nConnection: close\r\n\r\n".encode() + encoded)
             print("REQUEST_OK", flush=True)
+            if mode == "memory-pressure" and normal_decisions == 2:
+                break

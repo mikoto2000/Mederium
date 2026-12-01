@@ -7,7 +7,8 @@
 | C0 | R29〜32/AC77〜94/ADR0020、全影響分類、資源/period/Unknown/回復/行動/DEV/保存先契約 | 文書/参照/台帳/設計レビュー。製品変更なし、重大未決なしでC1へ |
 | C1 | 純domain token usage/provenance/上界/period/cohort・account別精算、SQLite G2 resource ledger、モデル能力/接続試験の新token契約 | AC77〜82、予約/claim/crash/Unknown/超過/clock。不確定値を0化しない。G2隔離fixtureへ追加し旧実行入口は未切替 |
 | C2 | stamina-v1、固定capacity/energy、activityKind/keep/fatigue、回復plan/care receipt、G2永続化 | AC83〜87、5容量/3活気/不在/0/二重/失敗/モデル変更。正常生成品質は未評価。追加毎turn callなし |
-| C3 | engine抽選参加廃止/厳密重み、native frozen cohort、記憶→判断→発話→atomic commit/recovery、G2 pathへ全実行を切替 | AC78〜89、正常沈黙/失敗/無推論/休眠/refill/再起動。旧経路をrendererから到達不能にする |
+| C3a | 内部の全員判断/厳密重み、native frozen cohort・有限Memory wave・atomic commit/recovery、G2 store/gateway/排他Driver/管理境界 | AC78〜89/94の内部境界。Fake/固定localhostのみ、製品入口は切り替えず混在させない |
+| C3b | Native Memory明示有限復旧、登録時一回評価、公開DTO/必要最小UI、App/Power/InspectorのG2実行切替 | C3全体の統合。旧経路をrendererから到達不能にし、正常/失敗/休眠/設定/再起動とG1〜G6を確認 |
 | C4 | world設定/観察gauge/care/dormancy/alert/usage/CSV、能力確認案内、旧料金/口座/Requests/legacy schema/DTO/試験撤去 | AC90〜92、DOM/CSV境界、書式/狭幅。G2新規schemaだけを製品へ残し旧ファイル非破壊を検証 |
 | C5 | diagnostic-dev独立build/JSONL、既存Inspector回帰、profile操作更新・A比較、決定的長時間Fake、有限Alpha評価計画 | AC93〜94と全統合。normal/Inspector/diagnosticのDebug/Release、漏洩/rotation/障害、未実測の改善を言わない |
 
@@ -19,7 +20,7 @@ C1は正規化内数/Unknown→world設定/period→同時予約/重複ID→fact
 
 ## 中間フェーズの制約
 
-C1/C2のG2作成/操作は隔離テスト・新service内部のみ。製品起動はC3まで旧の確認済み安全経路を維持し、新予算で旧gatewayを呼ぶ混在を禁止する。C3の切替後、旧API/表/fixtureはC4撤去までの一時的な実装資産であり、利用者向け互換機能ではない。C4完了時にsource/IPC/DTO/UI/schema/testsの残存検索を行い、旧会計を理由とする入力や停止を残さない。
+C1/C2のG2作成/操作は隔離テスト・新service内部のみ。製品起動はC3bまで旧の確認済み安全経路を維持し、新予算で旧gatewayを呼ぶ混在を禁止する。C3の切替後、旧API/表/fixtureはC4撤去までの一時的な実装資産であり、利用者向け互換機能ではない。C4完了時にsource/IPC/DTO/UI/schema/testsの残存検索を行い、旧会計を理由とする入力や停止を残さない。
 
 新世代namespaceでもG1〜G6を構成ごとに再確認する。real inference gateの再利用は旧金額保護の撤去と別であり、未検証の経路をtrueへ変えない。通常のschema初期化/起動/一般設定保存で勝手にstaminaや活動LLMを呼ばず、登録時の明示した評価と専用再試行だけを許可する。
 
@@ -34,3 +35,7 @@ C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別cou
 ## C2統合実績
 
 [PR39](https://github.com/mikoto2000/Mederium/pull/39)を通常merge5063764。隔離portの標準48項目とmain Rust598/UI80回帰が成功。[検証記録](../verification/energy-system/RUN_RESULTS.md)・[CI manifest](../verification/energy-system/CI_RESULTS.json)に受入境界を記録する。C3の実turn/G2/native安全結合、C4のUI/旧撤去、C5は未完了であり、実LLMを実行していない。
+
+## C3の細分化（2026-12-02）
+
+依頼3節が認める細分化を適用する。内部統合の差分が大きいため、[PR41](https://github.com/mikoto2000/Mederium/pull/41)をC3a内部基盤として検証し、製品入口の原子的な切替をC3bの別worktree/PRへ分ける。要件・採用仕様・C3全体の完了条件は減らさない。互換layerや利用者向け切替flagは追加しない。C3aのmainでは新G2実行は製品IPCへ露出せず、C1/C2と同じ隔離境界を維持する。C3bで新予算と旧gateway/UIを混在させず、必要最小の新公開DTO/UIを同時に切り替え、C4で表示の完成と不要旧実装の撤去を行う。実APIは別許可のまま。
