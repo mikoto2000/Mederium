@@ -9,6 +9,7 @@ import { ActionDialog } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
+import { ResourceRecovery } from "./ResourceRecovery.js";
 import {
   ResourceResidentEditor,
   ResourceRecipient,
@@ -375,6 +376,15 @@ export function ResourceManagement({
       <details>
         <summary>接続とモデルの設定</summary>
         <ResourceConnections
+          snapshot={snapshot}
+          service={service}
+          busy={busy}
+          command={command}
+        />
+      </details>
+      <details>
+        <summary>利用実績と復旧</summary>
+        <ResourceRecovery
           snapshot={snapshot}
           service={service}
           busy={busy}

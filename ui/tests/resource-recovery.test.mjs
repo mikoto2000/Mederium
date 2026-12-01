@@ -1,0 +1,78 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  ResourceRecovery,
+  ResourceRecoveryLimit,
+} from "../../.test-build/ResourceRecovery.js";
+test("finite recovery confirmation displays native limits and keeps the original hold", () => {
+  const calls = [];
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceRecoveryLimit, {
+      quote: {
+        maxTokens: "9007199254740993",
+        maxMetadataRequests: 3,
+        maxGenerations: 1,
+        retainedHolds: "549",
+      },
+      busy: false,
+      execute: () => calls.push("execute"),
+    }),
+  );
+  assert.match(html, /9007199254740993/);
+  assert.match(html, /549/);
+  assert.match(html, /元の保留/);
+  assert.match(html, /API利用料金/);
+  assert.deepEqual(calls, []);
+});
+test("unknown usage stays blank and recovery does not call services while rendering", () => {
+  const calls = [];
+  const snapshot = {
+    catalog: { agents: [], profiles: [], connections: [] },
+    residents: [],
+    memoryNotices: [],
+    settings: { clockReview: null },
+    realInferenceEnabled: false,
+    accountingExecutions: [
+      {
+        executionId: "e",
+        connectionName: "固定した接続名",
+        modelId: "fixed-2026-01-01",
+        modelName: "固定モデル",
+        scope: "World",
+        status: "Unknown",
+        input: null,
+        output: null,
+        total: null,
+        held: "549",
+        reservation: "600",
+        usageRevision: 1,
+      },
+    ],
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceRecovery, {
+      snapshot,
+      service: new Proxy(
+        {},
+        {
+          get:
+            (_, name) =>
+            (...args) =>
+              calls.push([name, args]),
+        },
+      ),
+      busy: false,
+      command: () => {},
+    }),
+  );
+  assert.match(html, /固定した接続名/);
+  assert.match(html, /未確定/);
+  assert.match(html, /549/);
+  assert.doesNotMatch(
+    html,
+    /value="0"|ナノドル|Requests|capacity|activityKind/,
+  );
+  assert.deepEqual(calls, []);
+});
