@@ -1540,7 +1540,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 関連する改善項目: [IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-032](#imp-032)、[IMP-043](#imp-043)
 - 関連ADR: ADR0020
 - 関連Issue: なし
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3進行中draft）
 
 ### 背景・問題
 
@@ -2161,7 +2161,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2進行中draft）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3進行中draft）
 
 ### 背景・問題
 
@@ -2273,6 +2273,8 @@ C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DE
 2026-12-01 C2継続: IMP-043の採用/実装中を維持。持続力candidateと事実の保存、固定容量/二重補充禁止、元気口座、care受理対象固定、活気を隔離実装。[PR39](https://github.com/mikoto2000/Mederium/pull/39)と[C2記録](../verification/energy-system/RUN_RESULTS.md)に証拠を追記。標準CI/統合は未完了、C3〜C5と実品質の完了へ読み替えない。
 
 2026-12-01 C2統合: 採用/実装中を維持。自己レビューの再試行revision不足を追加Redで修正後、headad202b2の全標準48項目を再実行し成功（流用0）。PR39通常merge5063764と同一treeのmainでRust598/UI80/境界/docs/台帳12件が成功。[C2 CI manifest](../verification/energy-system/CI_RESULTS.json)と検証記録を正本とし、C3〜C5/実品質は残す。記録追補/cleanupは別記。
+
+2026-12-01 C3着手: C2記録PR40通常mergef04e72eとmain文書回帰、専用worktree/所有2branchの削除まで完了。採用/実装中を維持。C3専用worktreeで厳密重み4/乱数2/新engine7/G2保存3件が局所Green。[C3記録](../verification/resource-turn-integration/RUN_RESULTS.md)。製品入口/Native安全結合・正常commit/回復・C4〜C5は未完了。
 
 <a id="imp-044"></a>
 

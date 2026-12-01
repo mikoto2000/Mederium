@@ -305,18 +305,28 @@ impl ResourceLedger {
         agent: &str,
         soul: &str,
     ) -> Result<ResourceResidentView, Error> {
-        WorldId::parse(world)?;
-        AgentId::parse(agent)?;
-        let hash = soul_hash(soul)?;
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        Self::register_resident_in(&mut tx, world, agent, soul).await?;
+        tx.commit().await.map_err(storage)?;
+        self.resource_resident(agent).await?.ok_or(Error::Storage)
+    }
+    pub(crate) async fn register_resident_in(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        world: &str,
+        agent: &str,
+        soul: &str,
+    ) -> Result<(), Error> {
+        WorldId::parse(world)?;
+        AgentId::parse(agent)?;
+        let hash = soul_hash(soul)?;
         if let Some(row) =
             sqlx::query("SELECT world_id,soul_sha256 FROM resource_residents WHERE agent_id=?")
                 .bind(agent)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut **tx)
                 .await
                 .map_err(storage)?
         {
@@ -331,12 +341,11 @@ impl ResourceLedger {
                 .bind(world)
                 .bind(hash)
                 .bind(soul.trim().is_empty())
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
         }
-        tx.commit().await.map_err(storage)?;
-        self.resource_resident(agent).await?.ok_or(Error::Storage)
+        Ok(())
     }
     pub async fn resource_resident(
         &self,

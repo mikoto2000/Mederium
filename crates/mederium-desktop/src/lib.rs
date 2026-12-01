@@ -32,6 +32,7 @@ mod development_storage;
 pub mod dispatch_permit;
 pub mod driver;
 pub mod fee_facts;
+pub mod generation2;
 pub mod inference_binding;
 pub mod inference_evidence;
 pub mod inference_mode;
