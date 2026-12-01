@@ -104,3 +104,9 @@ AC77/78/80/83/90/94の部分証拠。Pendingを初回評価可能/既存試行�
 AC90の部分証拠。既存のファンタジー観察スタイルと小円形封筒を使う独立ResourceObserverを追加した。元気はNative ratioをCSS transformだけに使い、通常文字/ARIA/hidden/dataへ数値・容量・内部活動kindを出さない。PendingはNativeの準備待ちラベルを保つ。公開会話/参加者/活動/テーマだけを描き、描画時に評価や開始を呼ばない。テーマの同時送信は同期refで抑止し、閲覧中は新着で末尾へ強制移動しない。
 
 module欠落のRedから、割合がCSSに限られること、準備待ちに架空のゼロを入れないこと、公開出来事/参加者/封筒と描画時service呼出し0を追加2件で確認。全UI85 passed/0 failed、Prettier、製品構造checkと差分検査が成功。まだmain.tsx/Native registryへ接続していない。新依存・実LLM/有料API/キー利用なし。製品入口の原子的切替、実画面検証、全標準CIは未完了。
+
+## 断面12: 登録確定・準備待ち・世界トークン設定の画面部品
+
+AC77/83/90の部分証拠。新しい公開protocolだけを受けるWORLD/住人/世界トークンのeditorを追加した。登録後のWORLD/SOULはreadOnlyで、名前/モデル等の編集を分ける。新規住人は同一form中で安定したUUIDと同期in-flight guardを持ち、外部送信・世界トークン/API料金を説明する一回評価の確認は初期未選択。設定不足/未確認は準備待ちで保存でき、後日の設定だけで自動評価しないことと招待が別操作であることを示す。
+
+世界上限はCappedの十進文字列またはUncappedのnullで保存する。上限なしは継続料金の確認を要し、周期/タイムゾーンと過去C/Hの保全を説明する。金銭/Requests/住人別walletを増やさない。module欠落のRedから、確定定義の読み取り専用、新規一回確認の未選択/説明、2^53超の文字列上限と旧wallet非表示を追加3件で確認。全UI88 passed/0 failed、Prettier/差分検査が成功。実submit/Native registry/実画面の検証と製品入口切替、全標準CIは未完了。新依存・実LLM/有料API/キー利用なし。
