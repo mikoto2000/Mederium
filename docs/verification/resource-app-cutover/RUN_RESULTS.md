@@ -142,3 +142,13 @@ AC90/94の部分証拠。新しいserviceだけを使うResourceAppを追加し�
 エラーは既知codeの日本語だけを表示し、任意のNative/transport文字列を反射しない。module欠落のRedに加え、未知名constructorがObject prototypeからfunctionへ解決されるRedを確認し、own propertyのallowlistだけへ修正した。初期読込に仮の残量・runtime modeを作らずserviceを呼ばないSSR試験、任意の本文/例外/object/prototype名を反射しない試験を追加。全UI92 passed/0 failed、Prettier、フロントエンドbuildと差分検査が成功。
 
 SSRと型/buildの証拠であり、実ブラウザのsubmit/Native registry/製品起動の検証ではない。main.tsxはまだ旧入口のまま。接続/モデル/必要復旧UI、Native IPC、App/Power/Inspectorの原子的切替、性能計測spanの引継ぎ、実画面/全標準CIは後続。新依存・実LLM/有料API/キー利用なし。
+
+## 断面17: 接続・モデル・キー・経路の明示準備
+
+AC77/78/80/83/90/94の部分証拠。管理画面へ接続/モデルの段階表示を接続した。接続先と認証、APIキー登録/削除、Nativeの経路確認/承認、明示モデル一覧GET、固定ID/上限の手入力、モデル安全条件の確認、外部送信の有効化を別の操作にした。保存や一覧取得だけで能力確定・持続力評価・会話を開始しない。キーはReact stateへ置かず、送信前に入力欄を消し、既存binary adapterへ渡す。raw read APIは増やさない。
+
+手入力に架空のcontext/output能力値を初期設定せず、総出力にreasoning等を含む根拠を別途確認する。Nativeが現在許可するResponses経路、外部送信とAPI料金を明記。既存モデル変更でC/H・確定元気をリセットしない。反映待ちの接続/モデルのpreviewは編集に使い、Nativeの現行revisionへ反映されるまで送信/キー/安全条件の操作を控える。
+
+経路確認の中間結果で共通dialogが閉じないようcloseOnSuccess=falseを追加し、既存dialogの既定動作は維持した。新規接続/モデルformは成功した後だけ新しいUUIDへ移り、同じ登録の意図を再送しない。
+
+module欠落のRedから、描画でservice呼出し0、送信先/料金/手入力/総出力/キーpassword表示、旧walletや能力の自動採用無し、受理済みpreviewと適用前のネットワーク操作抑止を追加2件で確認。全UI94 passed/0 failed、Prettier/フロントbuild/製品構造check/差分検査が成功。SSR・型/buildの証拠であり、実submit/キー保護/経路承認の全経路は未検証。Native registry/App/Power/Inspectorの原子的切替、必要な復旧UI、実画面/最新全標準CIは後続。新依存・実LLM/有料API/OSキー利用なし。

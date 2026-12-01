@@ -20,6 +20,7 @@ export function ActionDialog({
   busy = false,
   disabled = false,
   onClosed,
+  closeOnSuccess = true,
 }: {
   title: string;
   buttonLabel?: string;
@@ -27,6 +28,7 @@ export function ActionDialog({
   busy?: boolean;
   disabled?: boolean;
   onClosed?: () => void;
+  closeOnSuccess?: boolean;
 }) {
   const id = useId();
   const modal = useRef<HTMLDialogElement>(null);
@@ -40,10 +42,11 @@ export function ActionDialog({
       modal.current?.open &&
       feedback.version > openedAt &&
       feedback.notice &&
+      closeOnSuccess &&
       !locked
     )
       modal.current.close();
-  }, [feedback.version, feedback.notice, openedAt, locked]);
+  }, [feedback.version, feedback.notice, openedAt, locked, closeOnSuccess]);
   useEffect(() => {
     if (
       modal.current?.open &&

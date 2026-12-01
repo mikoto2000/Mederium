@@ -8,6 +8,7 @@ import type {
 import { ActionDialog } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceGauge } from "./ResourceObserver.js";
+import { ResourceConnections } from "./ResourceConnections.js";
 import {
   ResourceResidentEditor,
   ResourceTokenSettings,
@@ -359,6 +360,15 @@ export function ResourceManagement({
           </section>
         </>
       )}
+      <details>
+        <summary>接続とモデルの設定</summary>
+        <ResourceConnections
+          snapshot={snapshot}
+          service={service}
+          busy={busy}
+          command={command}
+        />
+      </details>
       {snapshot.pending.some((p) => p.status === "Accepted") && (
         <p role="status">
           受け付けた変更は、安全な処理の区切りで反映されます。

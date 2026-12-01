@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ResourceConnections } from "../../.test-build/ResourceConnections.js";
+test("resource connection preparation is explicit and does not infer model capabilities", () => {
+  const calls = [];
+  const snapshot = {
+    catalog: {
+      connections: [
+        {
+          id: "c",
+          revision: 1,
+          name: "接続先",
+          url: "https://api.openai.com/v1",
+          authMode: "bearer",
+        },
+      ],
+      profiles: [],
+    },
+    credentialStates: [
+      {
+        connectionId: "c",
+        metadata: {
+          revision: 0,
+          connectionRevision: 1,
+          state: "Empty",
+          cleanupPending: false,
+        },
+      },
+    ],
+    settings: { nativeMode: false, modeRevision: 0, tokenModels: [] },
+    credentialStorageEnabled: false,
+    realInferenceEnabled: false,
+  };
+  snapshot.editingCatalog = snapshot.catalog;
+  const service = new Proxy(
+    {},
+    {
+      get:
+        (_, name) =>
+        (...args) =>
+          calls.push([name, args]),
+    },
+  );
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceConnections, {
+      snapshot,
+      service,
+      busy: false,
+      command: () => {},
+    }),
+  );
+  assert.match(html, /https:\/\/api.openai.com\/v1/);
+  assert.match(html, /type="password"/);
+  assert.match(html, /autoComplete="off"/);
+  assert.match(html, /モデル一覧を取得/);
+  assert.match(html, /手入力/);
+  assert.match(html, /総出力上限/);
+  assert.match(html, /API利用料金/);
+  assert.doesNotMatch(html, /billingClass|ナノドル|Requests|name="money"|Mock/);
+  assert.deepEqual(calls, []);
+});
+test("accepted connection previews stay visible while network actions wait for application", () => {
+  const connection = {
+    id: "c",
+    revision: 1,
+    name: "以前の接続",
+    url: "https://api.openai.com/v1",
+    authMode: "bearer",
+  };
+  const snapshot = {
+    catalog: { connections: [connection], profiles: [] },
+    editingCatalog: {
+      connections: [{ ...connection, revision: 2, name: "受理済みの接続" }],
+      profiles: [],
+    },
+    credentialStates: [],
+    settings: { nativeMode: false, modeRevision: 0, tokenModels: [] },
+    credentialStorageEnabled: true,
+    realInferenceEnabled: true,
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceConnections, {
+      snapshot,
+      service: {},
+      busy: false,
+      command: () => {},
+    }),
+  );
+  assert.match(html, /受理済みの接続/);
+  assert.match(html, /変更は反映待ち/);
+  assert.match(html, /<button disabled="">モデル一覧を取得<\/button>/);
+});
