@@ -25,4 +25,13 @@ sandbox内の初回workspaceは通信fixtureの接続制限9件と、旧campaign
 
 ## 最終CI・PR・main・cleanup
 
-未完了。確定したSHAと結果を追記する。通常マージ条件はREADMEの常設local CI方針に従い、過去PRの個別例外を流用しない。
+- 実装PR [#34](https://github.com/mikoto2000/Mederium/pull/34)、head `3b89ddfce0eb18641da41139bdf3a152c8a9df3c`、通常merge main `c9c88fc3cc4095275986dcc917061236d5c836ba`。expected headを固定し、保護迂回/強制mergeなし。
+- [CI manifest](CI_RESULTS.json): 同じclean HEADで標準48工程を全実行・成功、開始/終了HEAD一致。Rust標準477件成功/0失敗（ignored15は別途ローカル明示試験・実API等であり未実行を合格へ合算しない）、UI80件、実Chromium4条件、通常/DEV×Debug/Releaseのビルド/登録/計測、Clippy、ローカルTLS/native、文書/台帳/隔離安全性を確認した。
+- Hosted Documentation/Product Foundationはdisabled_manually、check-runsは0。READMEの常設local CI方針を使用し、過去PRの個別例外を流用しない。自己レビューで重大未解決指摘なし。GitHub reviews/threadsなし、独立第三者レビュー未実施。
+- 元worktreeのclean mainをfast-forwardし、`git diff --exit-code 3b89ddf HEAD`でtree完全一致。mainでRust全回帰/UI80件/製品境界/文書検査に成功、main clean。全構成buildは同一treeの上記CIで検証済み。
+- IMP-044は採否=採用を維持、対応=完了へ。対象はWindows Alphaの登録定義固定。持続力評価の実装・品質やZIPランタイム/他OS/実機GUIは未実施と分ける。
+- 最終記録はmain統合・回帰後の文書専用追補PRへ保存する。追補main確認と専用worktree/ローカル2branch削除の結果は同PRおよびroot作業記録へ追記する。C0はB後片付け完了後。
+
+実装コミット: dd9d4a5 domain、e5ee30b native/SQLite/UI、1236309サンプル確認とfixture初期登録、3b89ddf仕様/受入条件とcampaign変更後の所有者対応。
+
+ローカル証跡はroot `.workflow-state/imp-044/ci-3b89ddf-pwsh/summary.json`と全step log、main-product-tests.log、main-ui-tests.log、各Red/Green/実行環境失敗log、state.mdに保持する。初回Windows PowerShell 5でのCI起動は配列引数伝達に失敗してrust-format前に終了し、同HEADをPowerShell 7 (`pwsh -NoProfile -File scripts/local_ci.ps1 ...`)で全48工程成功。途中失敗を成功扱いにせず保全する。
