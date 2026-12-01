@@ -42,7 +42,7 @@ DEV実読込のmemoryRead欠落を既存read-only試験でRedとして確認し�
 
 ## 最終コードの4構成と基準値
 
-製品コード14401e8（以後の変更はCIコマンド/記録のみ）で、通常/DEV×Debug/Releaseのprofile対象試験各10件成功。2件のignoredは直接実行用environment helperと有限baselineであり、helperは有効/無効/閉じたstderrのsubprocessから、baselineは以下のコマンドから実行済み。通常Releaseを含め、共通の実起動関数from_environmentがJSONLを作成し、OFFは作成しない。GUI配布exe操作の合格とは区別する。
+製品コード14401e8（以後の変更はCIコマンド/記録とcfg(test)補助の移設のみ）で、通常/DEV×Debug/Releaseのprofile対象試験各10件成功。2件のignoredは直接実行用environment helperと有限baselineであり、helperは有効/無効/閉じたstderrのsubprocessから、baselineは以下のコマンドから実行済み。通常Releaseを含め、共通の実起動関数from_environmentがJSONLを作成し、OFFは作成しない。GUI配布exe操作の合格とは区別する。
 
 CIの同時実行を止めて再測定した正本値（Windows x64 / Rust1.99.1 / 5組×10turn / 1在席者 / SQLite memory / FixedClock/Random / DemoGateway即時）:
 
@@ -59,3 +59,5 @@ cargo +1.99.1 test --release -p mederium-desktop --lib --features app-shell,cust
 ```
 
 平均はDebug約+1.5%、Release約+2.6%。単発の有限計測で統計的な上限や改善を保証しない。計測起動・writer終了待ちは各turn時間の外。LLM通信/GUI/記憶圧縮/rotation時の性能はこのbaselineから評価しない。以前の途中Debug値とCI同時実行中の暫定Release値を最終値へ混ぜない。LLM呼出し回数はexecutions正本から集計し、親子で重なるspanのcount/合計をリクエスト回数/turn実経過と混同しない。
+
+製品境界検査の追加Red: check_product.pyはcfg(test)内も含めsrc配下のstd::process::Commandを禁止するため、環境subprocess補助の配置を検出した。禁止ルールを緩和せず、補助3件をtests/support/profile_environment.rsへ移し、lib.rsのcfg(test)限定moduleから読み込む。製品の実行経路・計測内容は不変。境界検査とprofile対象10件がGreen。以後は変更のないUI入力/試験の成功を479f510から根拠SHA付きで保持し、変更の影響を受けるRust全体・全native build/registry・4構成・Clippy・安全性・文書を最新HEADで実行する。
