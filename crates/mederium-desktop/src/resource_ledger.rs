@@ -13,7 +13,12 @@ use sqlx::{
 };
 use std::{path::Path, time::Duration};
 
-const SCHEMAS: [&str; 1] = [include_str!("../schema/resources_0001.sql")];
+mod clock;
+pub use clock::ResourceClockSession;
+const SCHEMAS: [&str; 2] = [
+    include_str!("../schema/resources_0001.sql"),
+    include_str!("../schema/resources_0002.sql"),
+];
 fn storage(error: sqlx::Error) -> Error {
     if error
         .as_database_error()
@@ -238,6 +243,8 @@ impl ResourceLedger {
             if expected_revision != 0 {
                 return Err(Error::Conflict);
             }
+            sqlx::query("UPDATE resource_clock SET high_water_ms=?,revision=revision+1 WHERE singleton=1 AND high_water_ms IS NULL AND review IS NULL")
+                .bind(utc_ms).execute(&mut *tx).await.map_err(storage)?;
             let period_id = uuid::Uuid::new_v4().to_string();
             let (starts, ends) = match configuration.cycle {
                 Cycle::Manual => (utc_ms, None),

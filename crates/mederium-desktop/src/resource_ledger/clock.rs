@@ -1,0 +1,224 @@
+//! Single-actor clock anchor and atomic calendar rollover. No missed-period loop.
+use super::*;
+use mederium_domain::budget::{BudgetClock, ClockReading, ClockReview, ClockStatus, PeriodWindow};
+use sqlx::{Sqlite, Transaction};
+
+fn review_name(status: ClockStatus) -> Option<&'static str> {
+    match status {
+        ClockStatus::Trusted => None,
+        ClockStatus::Review(reason) => Some(match reason {
+            ClockReview::Backward => "backward",
+            ClockReview::Forward => "forward",
+            ClockReview::Monotonic => "monotonic",
+            ClockReview::Unobserved => "unobserved",
+            ClockReview::PeriodGap => "period_gap",
+        }),
+    }
+}
+fn review_value(value: Option<&str>) -> Result<Option<ClockReview>, Error> {
+    Ok(match value {
+        None => None,
+        Some("backward") => Some(ClockReview::Backward),
+        Some("forward") => Some(ClockReview::Forward),
+        Some("monotonic") => Some(ClockReview::Monotonic),
+        Some("unobserved") => Some(ClockReview::Unobserved),
+        Some("period_gap") => Some(ClockReview::PeriodGap),
+        _ => return Err(Error::Storage),
+    })
+}
+pub struct ResourceClockSession {
+    clock: BudgetClock,
+    revision: i64,
+}
+impl ResourceClockSession {
+    pub fn status(&self) -> ClockStatus {
+        self.clock.status()
+    }
+    pub fn high_water_ms(&self) -> Option<i64> {
+        self.clock.high_water_utc_ms()
+    }
+    pub fn revision(&self) -> i64 {
+        self.revision
+    }
+}
+struct PeriodState {
+    id: String,
+    world: String,
+    starts: i64,
+    ends: Option<i64>,
+    cycle: Cycle,
+    timezone: String,
+    next_cycle: Cycle,
+    next_timezone: String,
+    next_capacity: Option<i64>,
+}
+struct PeriodPlan {
+    current: String,
+    world: String,
+    starts: i64,
+    ends: Option<i64>,
+    cycle: Cycle,
+    timezone: String,
+    capacity: Option<i64>,
+}
+impl PeriodState {
+    fn plan(&self, utc_ms: i64) -> Result<Option<PeriodPlan>, Error> {
+        let Some(end) = self.ends else {
+            return Ok(None);
+        };
+        if utc_ms < end {
+            return Ok(None);
+        }
+        let (starts, ends) = if self.next_cycle == Cycle::Manual {
+            (end, None)
+        } else {
+            let kind = if self.next_cycle == Cycle::Daily {
+                RefillKind::Daily
+            } else {
+                RefillKind::Monthly
+            };
+            let first = if self.cycle == self.next_cycle && self.timezone != self.next_timezone {
+                let minimum = crate::budget_calendar::minimum_timezone_period(
+                    kind,
+                    &self.timezone,
+                    &self.next_timezone,
+                    end,
+                )?;
+                let observed =
+                    crate::budget_calendar::calendar_window(kind, &self.next_timezone, utc_ms)?;
+                let current = PeriodWindow::new(self.starts, end)?;
+                mederium_domain::budget::timezone_transition_window(
+                    current, minimum, observed, utc_ms, false,
+                )?
+            } else {
+                let first =
+                    crate::budget_calendar::calendar_window(kind, &self.next_timezone, end)?;
+                PeriodWindow::new(end, first.end_ms())?
+            };
+            if utc_ms >= first.end_ms() {
+                return Err(Error::Conflict);
+            }
+            (first.start_ms(), Some(first.end_ms()))
+        };
+        Ok(Some(PeriodPlan {
+            current: self.id.clone(),
+            world: self.world.clone(),
+            starts,
+            ends,
+            cycle: self.next_cycle,
+            timezone: self.next_timezone.clone(),
+            capacity: self.next_capacity,
+        }))
+    }
+}
+async fn periods_in(tx: &mut Transaction<'_, Sqlite>) -> Result<Vec<PeriodState>, Error> {
+    let rows=sqlx::query("SELECT p.id,p.world_id,p.starts_ms,p.ends_ms,p.cycle,p.timezone,s.cycle AS next_cycle,s.timezone AS next_timezone,s.capacity AS next_capacity FROM world_token_periods p JOIN world_token_settings s ON p.id=s.current_period AND p.world_id=s.world_id ORDER BY p.world_id").fetch_all(&mut **tx).await.map_err(storage)?;
+    rows.into_iter()
+        .map(|r| {
+            Ok(PeriodState {
+                id: r.get("id"),
+                world: r.get("world_id"),
+                starts: r.get("starts_ms"),
+                ends: r.get("ends_ms"),
+                cycle: cycle_value(&r.get::<String, _>("cycle"))?,
+                timezone: r.get("timezone"),
+                next_cycle: cycle_value(&r.get::<String, _>("next_cycle"))?,
+                next_timezone: r.get("next_timezone"),
+                next_capacity: r.get("next_capacity"),
+            })
+        })
+        .collect()
+}
+async fn advance_in(tx: &mut Transaction<'_, Sqlite>, plan: PeriodPlan) -> Result<(), Error> {
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO world_token_periods(id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision) VALUES(?,?,?,?,?,?,?,0,0,1)")
+        .bind(&id).bind(&plan.world).bind(plan.starts).bind(plan.ends).bind(cycle_name(plan.cycle)).bind(plan.timezone).bind(plan.capacity).execute(&mut **tx).await.map_err(storage)?;
+    let result = sqlx::query(
+        "UPDATE world_token_settings SET current_period=? WHERE world_id=? AND current_period=?",
+    )
+    .bind(&id)
+    .bind(plan.world)
+    .bind(plan.current)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if result.rows_affected() != 1 {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}
+impl ResourceLedger {
+    pub async fn clock_session(&self) -> Result<ResourceClockSession, Error> {
+        let (water, review, revision): (Option<i64>, Option<String>, i64) = sqlx::query_as(
+            "SELECT high_water_ms,review,revision FROM resource_clock WHERE singleton=1",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(storage)?;
+        Ok(ResourceClockSession {
+            clock: BudgetClock::restore(water, review_value(review.as_deref())?),
+            revision,
+        })
+    }
+    pub async fn observe_clock(
+        &self,
+        session: &mut ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<ClockStatus, Error> {
+        if reading.utc_ms < 0 {
+            return Err(Error::InvalidInput);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let revision: i64 =
+            sqlx::query_scalar("SELECT revision FROM resource_clock WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if revision != session.revision {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let periods = periods_in(&mut tx).await?;
+        let mut next = session.clock.clone();
+        if periods.iter().any(|p| reading.utc_ms < p.starts) {
+            next.require_review(ClockReview::Backward);
+        } else if periods
+            .iter()
+            .all(|p| p.ends.is_none_or(|end| reading.utc_ms < end))
+        {
+            // A missing restart anchor can be recovered inside the same period
+            // only; no quantity or calendar grant is changed by this shortcut.
+            next.observe_same_period(reading);
+        } else {
+            next.observe(reading);
+        }
+        let mut plans = vec![];
+        if next.status() == ClockStatus::Trusted {
+            for period in periods {
+                match period.plan(reading.utc_ms) {
+                    Ok(Some(plan)) => plans.push(plan),
+                    Ok(None) => {}
+                    Err(Error::Conflict) => {
+                        next.require_review(ClockReview::PeriodGap);
+                        plans.clear();
+                        break;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        for plan in plans {
+            advance_in(&mut tx, plan).await?;
+        }
+        let next_revision = revision.checked_add(1).ok_or(Error::Overflow)?;
+        sqlx::query("UPDATE resource_clock SET high_water_ms=?,review=?,revision=? WHERE singleton=1 AND revision=?")
+            .bind(next.high_water_utc_ms()).bind(review_name(next.status())).bind(next_revision).bind(revision).execute(&mut *tx).await.map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        session.clock = next;
+        session.revision = next_revision;
+        Ok(session.clock.status())
+    }
+}

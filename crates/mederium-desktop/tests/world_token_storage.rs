@@ -198,3 +198,405 @@ async fn period_reference_cannot_cross_world_ownership() {
     ledger.close().await;
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn trusted_adjacent_calendar_update_opens_exactly_one_fresh_period() {
+    use mederium_domain::budget::{ClockReading, ClockStatus};
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let first = ledger
+        .configure(
+            C1,
+            WORLD,
+            0,
+            config(Policy::capped(100, Cycle::Daily).unwrap(), Cycle::Daily),
+            1000,
+        )
+        .await
+        .unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    assert_eq!(
+        ledger
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0
+                }
+            )
+            .await
+            .unwrap(),
+        ClockStatus::Trusted
+    );
+    assert_eq!(
+        ledger
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 86_400_000,
+                    monotonic_ms: 86_399_000
+                }
+            )
+            .await
+            .unwrap(),
+        ClockStatus::Trusted
+    );
+    let next = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_ne!(next.period_id, first.period_id);
+    assert_eq!(
+        (next.starts_ms, next.ends_ms, next.consumed, next.held),
+        (86_400_000, Some(172_800_000), 0, 0)
+    );
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 86_400_000,
+                monotonic_ms: 86_399_000,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger.world(WORLD).await.unwrap().unwrap().period_id,
+        next.period_id
+    );
+}
+#[tokio::test]
+async fn clock_anomaly_is_sticky_and_stale_session_cannot_replace_the_anchor() {
+    use mederium_domain::budget::{ClockReading, ClockReview, ClockStatus};
+    let ledger = ResourceLedger::memory().await.unwrap();
+    ledger
+        .configure(C1, WORLD, 0, config(Policy::Uncapped, Cycle::Manual), 1000)
+        .await
+        .unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    let mut stale = ledger.clock_session().await.unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(ledger
+        .observe_clock(
+            &mut stale,
+            ClockReading {
+                utc_ms: 1001,
+                monotonic_ms: 1
+            }
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        ledger
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 999,
+                    monotonic_ms: 1
+                }
+            )
+            .await
+            .unwrap(),
+        ClockStatus::Review(ClockReview::Backward)
+    );
+    ledger
+        .configure(
+            C2,
+            WORLD,
+            1,
+            config(Policy::capped(1000, Cycle::Manual).unwrap(), Cycle::Manual),
+            1000,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 2000,
+                    monotonic_ms: 1000
+                }
+            )
+            .await
+            .unwrap(),
+        ClockStatus::Review(ClockReview::Backward)
+    );
+}
+#[tokio::test]
+async fn skipped_calendar_periods_require_review_without_accumulating_grants() {
+    use mederium_domain::budget::{ClockReading, ClockReview, ClockStatus};
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let first = ledger
+        .configure(
+            C1,
+            WORLD,
+            0,
+            config(Policy::capped(100, Cycle::Daily).unwrap(), Cycle::Daily),
+            1000,
+        )
+        .await
+        .unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 259_200_000,
+                    monotonic_ms: 259_199_000
+                }
+            )
+            .await
+            .unwrap(),
+        ClockStatus::Review(ClockReview::PeriodGap)
+    );
+    assert_eq!(
+        ledger.world(WORLD).await.unwrap().unwrap().period_id,
+        first.period_id
+    );
+}
+#[tokio::test]
+async fn manual_period_never_renews_from_elapsed_time_or_pending_cycle_edit() {
+    use mederium_domain::budget::ClockReading;
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let first = ledger
+        .configure(
+            C1,
+            WORLD,
+            0,
+            config(Policy::capped(100, Cycle::Manual).unwrap(), Cycle::Manual),
+            1000,
+        )
+        .await
+        .unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    ledger
+        .configure(
+            C2,
+            WORLD,
+            1,
+            config(Policy::capped(100, Cycle::Daily).unwrap(), Cycle::Daily),
+            1000,
+        )
+        .await
+        .unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 259_200_000,
+                monotonic_ms: 259_199_000,
+            },
+        )
+        .await
+        .unwrap();
+    let view = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!(view.period_id, first.period_id);
+    assert_eq!(view.effective_cycle, Cycle::Manual);
+}
+
+#[tokio::test]
+async fn initial_confirmation_time_is_kept_as_the_first_clock_high_water() {
+    use mederium_domain::budget::{ClockReading, ClockReview, ClockStatus};
+    let ledger = ResourceLedger::memory().await.unwrap();
+    ledger
+        .configure(C1, WORLD, 0, config(Policy::Uncapped, Cycle::Manual), 1000)
+        .await
+        .unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    assert_eq!(clock.high_water_ms(), Some(1000));
+    assert_eq!(
+        ledger
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 999,
+                    monotonic_ms: 0
+                }
+            )
+            .await
+            .unwrap(),
+        ClockStatus::Review(ClockReview::Backward)
+    );
+}
+
+#[tokio::test]
+async fn clock_persistence_reanchors_only_without_a_calendar_grant() {
+    use mederium_domain::budget::{ClockReading, ClockReview, ClockStatus};
+    let path = std::env::temp_dir().join(format!(
+        "mederium-clock-restart-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    let first = ledger
+        .configure(
+            C1,
+            WORLD,
+            0,
+            config(Policy::capped(100, Cycle::Daily).unwrap(), Cycle::Daily),
+            1000,
+        )
+        .await
+        .unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    ledger.close().await;
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    assert_eq!(
+        ledger
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 100_000,
+                    monotonic_ms: 0
+                }
+            )
+            .await
+            .unwrap(),
+        ClockStatus::Trusted
+    );
+    assert_eq!(
+        ledger.world(WORLD).await.unwrap().unwrap().period_id,
+        first.period_id
+    );
+    ledger.close().await;
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    assert_eq!(
+        ledger
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 86_400_000,
+                    monotonic_ms: 0
+                }
+            )
+            .await
+            .unwrap(),
+        ClockStatus::Review(ClockReview::Unobserved)
+    );
+    assert_eq!(
+        ledger.world(WORLD).await.unwrap().unwrap().period_id,
+        first.period_id
+    );
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+#[tokio::test]
+async fn clock_persistence_failure_rolls_back_the_new_period_and_actor_anchor() {
+    use mederium_domain::budget::ClockReading;
+    let path =
+        std::env::temp_dir().join(format!("mederium-clock-atomic-{}.db", uuid::Uuid::new_v4()));
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    let first = ledger
+        .configure(
+            C1,
+            WORLD,
+            0,
+            config(Policy::capped(100, Cycle::Daily).unwrap(), Cycle::Daily),
+            1000,
+        )
+        .await
+        .unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    let revision = clock.revision();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TRIGGER stop_clock_write BEFORE UPDATE ON resource_clock BEGIN SELECT RAISE(ABORT,'fixture-clock-write'); END").execute(&pool).await.unwrap();
+    assert_eq!(
+        ledger
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 86_400_000,
+                    monotonic_ms: 86_399_000
+                }
+            )
+            .await,
+        Err(Error::Storage)
+    );
+    assert_eq!(clock.revision(), revision);
+    assert_eq!(clock.high_water_ms(), Some(1000));
+    assert_eq!(
+        ledger.world(WORLD).await.unwrap().unwrap().period_id,
+        first.period_id
+    );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM world_token_periods")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+#[tokio::test]
+async fn native_calendar_period_uses_the_confirmed_iana_timezone_through_dst() {
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let mut configuration = config(Policy::capped(100, Cycle::Daily).unwrap(), Cycle::Daily);
+    configuration.timezone = "America/New_York".into();
+    let instant = "2026-03-08T12:00:00Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    ledger
+        .configure(C1, WORLD, 0, configuration, instant)
+        .await
+        .unwrap();
+    let view = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!(view.ends_ms.unwrap() - view.starts_ms, 23 * 60 * 60 * 1000);
+    assert_eq!(view.effective_timezone, "America/New_York");
+}
