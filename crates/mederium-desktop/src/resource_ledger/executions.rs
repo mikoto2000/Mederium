@@ -1,0 +1,421 @@
+//! Token-resource admission only. These native Rust objects are not renderer DTOs
+//! or HTTP/credential/route permits. C3 composes authoritative native facts and
+//! the existing network safety permits; no real transport is called here.
+use super::*;
+use mederium_domain::{
+    configuration::AgentId,
+    resources::{
+        usage::{BoundEvidence, ReservationBound},
+        world::{Admission, Block, TokenBudget},
+    },
+};
+use sqlx::{Sqlite, Transaction};
+use std::collections::BTreeSet;
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeRequestFacts {
+    pub connection_id: String,
+    pub connection_name: String,
+    pub profile_id: String,
+    pub model_id: String,
+    pub connection_revision: i64,
+    pub profile_revision: i64,
+    pub contract_revision: i64,
+    pub route_revision: i64,
+    pub credential_revision: Option<i64>,
+    pub agent_revision: Option<i64>,
+    pub memory_revision: Option<i64>,
+    pub prompt_version: String,
+    pub payload_sha256: String,
+    pub safety_sha256: String,
+}
+#[derive(Clone, PartialEq, Eq)]
+pub struct RequestIdentity {
+    facts: NativeRequestFacts,
+}
+impl RequestIdentity {
+    pub fn from_native_facts(facts: NativeRequestFacts) -> Result<Self, Error> {
+        uuid(&facts.connection_id)?;
+        uuid(&facts.profile_id)?;
+        let bounded_text = |s: &str, limit: usize| {
+            !s.trim().is_empty()
+                && s.trim() == s
+                && s.chars().count() <= limit
+                && !s.chars().any(char::is_control)
+        };
+        let hash = |s: &str| {
+            s.len() == 64
+                && s.bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        };
+        if !bounded_text(&facts.connection_name, 100)
+            || !bounded_text(&facts.model_id, 500)
+            || !bounded_text(&facts.prompt_version, 100)
+            || [
+                facts.connection_revision,
+                facts.profile_revision,
+                facts.contract_revision,
+            ]
+            .into_iter()
+            .any(|n| n <= 0)
+            || facts.route_revision < 0
+            || facts.credential_revision.is_some_and(|n| n <= 0)
+            || facts.agent_revision.is_some_and(|n| n <= 0)
+            || facts.memory_revision.is_some_and(|n| n < 0)
+            || !hash(&facts.payload_sha256)
+            || !hash(&facts.safety_sha256)
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self { facts })
+    }
+    fn encode(&self) -> Result<String, Error> {
+        serde_json::to_string(&self.facts).map_err(|_| Error::Storage)
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TokenPurpose {
+    Decision,
+    Utterance,
+    Summary,
+    Stamina,
+    ConnectionTest,
+}
+impl TokenPurpose {
+    fn value(self) -> &'static str {
+        match self {
+            Self::Decision => "Decision",
+            Self::Utterance => "Utterance",
+            Self::Summary => "Summary",
+            Self::Stamina => "Stamina",
+            Self::ConnectionTest => "ConnectionTest",
+        }
+    }
+}
+pub struct PreparedResourceRequest {
+    id: String,
+    agent: Option<String>,
+    turn: Option<String>,
+    purpose: TokenPurpose,
+    bound: ReservationBound,
+    identity: RequestIdentity,
+}
+impl PreparedResourceRequest {
+    /// Supplied only by native preparation. No Deserialize/IPC constructor is
+    /// provided. A resource reservation never establishes model/route authority.
+    pub fn from_native_snapshot(
+        id: &str,
+        agent: Option<&str>,
+        turn: Option<&str>,
+        purpose: TokenPurpose,
+        bound: ReservationBound,
+        identity: RequestIdentity,
+    ) -> Result<Self, Error> {
+        uuid(id)?;
+        if let Some(agent) = agent {
+            AgentId::parse(agent)?;
+        }
+        if let Some(turn) = turn {
+            uuid(turn)?;
+        }
+        if purpose == TokenPurpose::ConnectionTest {
+            return Err(Error::GateClosed);
+        }
+        if agent.is_none()
+            || (matches!(purpose, TokenPurpose::Decision | TokenPurpose::Utterance)
+                && turn.is_none())
+            || (purpose == TokenPurpose::Stamina && turn.is_some())
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self {
+            id: id.into(),
+            agent: agent.map(str::to_owned),
+            turn: turn.map(str::to_owned),
+            purpose,
+            bound,
+            identity,
+        })
+    }
+}
+/// Kept by the native actor; not reconstructable from a persisted execution.
+pub struct ReservedResourceRequest {
+    id: String,
+    world: String,
+    period: String,
+    revision: i64,
+    identity: RequestIdentity,
+}
+impl ReservedResourceRequest {
+    pub fn execution_id(&self) -> &str {
+        &self.id
+    }
+}
+/// One resource claim, not a network permit. No Clone/Serialize/Debug.
+pub struct ResourceDispatchClaim {
+    id: String,
+}
+impl ResourceDispatchClaim {
+    pub fn execution_id(&self) -> &str {
+        &self.id
+    }
+}
+pub struct ResourceExecutionView {
+    pub execution_id: String,
+    pub world_id: String,
+    pub period_id: Option<String>,
+    pub reservation_total: i64,
+    pub has_send_intent: bool,
+    pub has_dispatch_claim: bool,
+}
+fn evidence_name(evidence: BoundEvidence) -> &'static str {
+    match evidence {
+        BoundEvidence::VerifiedEnvelope => "VerifiedEnvelope",
+        BoundEvidence::ExactTokenizer => "ExactTokenizer",
+        BoundEvidence::VerifiedRemoteCount => "VerifiedRemoteCount",
+    }
+}
+async fn world_guard_in(tx: &mut Transaction<'_, Sqlite>, world: &str) -> Result<(), Error> {
+    let old_holds:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM world_token_periods p JOIN world_token_settings s ON s.world_id=p.world_id WHERE p.world_id=? AND p.id!=s.current_period AND p.held>0)").bind(world).fetch_one(&mut **tx).await.map_err(storage)?;
+    if old_holds {
+        return Err(Error::AccountingReviewRequired);
+    }
+    Ok(())
+}
+async fn check_reserved_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    reserved: &ReservedResourceRequest,
+) -> Result<(), Error> {
+    let row=sqlx::query("SELECT e.world_id,e.period_id,e.configuration_revision,e.identity,s.revision,s.current_period FROM resource_executions e JOIN world_token_settings s ON s.world_id=e.world_id WHERE e.id=?")
+        .bind(&reserved.id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
+    if row.get::<String, _>("world_id") != reserved.world
+        || row.get::<Option<String>, _>("period_id").as_deref() != Some(&reserved.period)
+        || row.get::<Option<i64>, _>("configuration_revision") != Some(reserved.revision)
+        || row.get::<i64, _>("revision") != reserved.revision
+        || row.get::<String, _>("current_period") != reserved.period
+        || row.get::<String, _>("identity") != reserved.identity.encode()?
+    {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    world_guard_in(tx, &reserved.world).await
+}
+impl ResourceLedger {
+    pub async fn reserve_cohort(
+        &self,
+        world: &str,
+        expected_revision: i64,
+        requests: Vec<PreparedResourceRequest>,
+        session: &ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<Vec<ReservedResourceRequest>, Error> {
+        crate::profile::measure(
+            crate::profile::Operation::BudgetReserve,
+            crate::profile::Ids::default(),
+            self.reserve_cohort_inner(world, expected_revision, requests, session, utc_ms),
+        )
+        .await
+    }
+    async fn reserve_cohort_inner(
+        &self,
+        world: &str,
+        expected_revision: i64,
+        requests: Vec<PreparedResourceRequest>,
+        session: &ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<Vec<ReservedResourceRequest>, Error> {
+        WorldId::parse(world)?;
+        if requests.is_empty() || expected_revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        let mut ids = BTreeSet::new();
+        if requests.iter().any(|r| !ids.insert(&r.id)) {
+            return Err(Error::AlreadySent);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
+        world_guard_in(&mut tx, world).await?;
+        let row=sqlx::query("SELECT s.revision,s.mode,s.capacity,s.cycle,s.current_period,p.capacity AS period_capacity,p.consumed,p.held,p.revision AS period_revision,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?")
+            .bind(world).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        if row.get::<i64, _>("revision") != expected_revision {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let period: String = row.get("current_period");
+        if utc_ms < row.get::<i64, _>("starts_ms")
+            || row
+                .get::<Option<i64>, _>("ends_ms")
+                .is_some_and(|end| utc_ms >= end)
+        {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let capacity: Option<i64> = row.get("capacity");
+        if capacity != row.get::<Option<i64>, _>("period_capacity") {
+            return Err(Error::InvariantViolation);
+        }
+        let policy = match row.get::<String, _>("mode").as_str() {
+            "Capped" => Policy::capped(
+                capacity.ok_or(Error::Storage)?,
+                cycle_value(&row.get::<String, _>("cycle"))?,
+            )?,
+            "Uncapped" => Policy::Uncapped,
+            _ => return Err(Error::Storage),
+        };
+        let consumed: i64 = row.get("consumed");
+        let held: i64 = row.get("held");
+        let aggregate: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(held),0) FROM resource_world_holds WHERE period_id=?",
+        )
+        .bind(&period)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if aggregate != held {
+            return Err(Error::InvariantViolation);
+        }
+        for request in &requests {
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=?)")
+                    .bind(&request.id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            if exists {
+                return Err(Error::AlreadySent);
+            }
+        }
+        let bounds: Vec<_> = requests.iter().map(|r| r.bound).collect();
+        let hold = match TokenBudget::new(policy, consumed, held)?.admit(&bounds, false)? {
+            Admission::Ready { hold } => hold,
+            Admission::Blocked(Block::Insufficient) => return Err(Error::BudgetInsufficient),
+            Admission::Blocked(_) => return Err(Error::GateClosed),
+        };
+        let cohort = uuid::Uuid::new_v4().to_string();
+        let mut reserved = vec![];
+        for request in requests {
+            sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,?,'World',?,?,?,?,?,?,?,?,?,?)")
+                .bind(&request.id).bind(&cohort).bind(world).bind(&period).bind(&request.agent).bind(&request.turn).bind(request.purpose.value()).bind(expected_revision).bind(request.identity.encode()?).bind(request.bound.input_upper()).bind(request.bound.max_total_output()).bind(request.bound.total()).bind(evidence_name(request.bound.evidence())).bind(utc_ms).execute(&mut *tx).await.map_err(storage)?;
+            sqlx::query("INSERT INTO resource_world_holds(execution_id,world_id,period_id,held,accounted,revision) VALUES(?,?,?,?,0,1)").bind(&request.id).bind(world).bind(&period).bind(request.bound.total()).execute(&mut *tx).await.map_err(storage)?;
+            reserved.push(ReservedResourceRequest {
+                id: request.id,
+                world: world.into(),
+                period: period.clone(),
+                revision: expected_revision,
+                identity: request.identity,
+            });
+        }
+        let period_revision = row
+            .get::<i64, _>("period_revision")
+            .checked_add(1)
+            .ok_or(Error::Overflow)?;
+        let changed = sqlx::query(
+            "UPDATE world_token_periods SET held=?,revision=? WHERE id=? AND revision=?",
+        )
+        .bind(held.checked_add(hold).ok_or(Error::Overflow)?)
+        .bind(period_revision)
+        .bind(&period)
+        .bind(row.get::<i64, _>("period_revision"))
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if changed.rows_affected() != 1 {
+            return Err(Error::Conflict);
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(reserved)
+    }
+    pub async fn record_send_intent(
+        &self,
+        reserved: &ReservedResourceRequest,
+        session: &ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<(), Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
+        check_reserved_in(&mut tx, reserved).await?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_send_intents WHERE execution_id=?)",
+        )
+        .bind(&reserved.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if exists {
+            return Err(Error::AlreadySent);
+        }
+        sqlx::query("INSERT INTO resource_send_intents(execution_id,recorded_ms) VALUES(?,?)")
+            .bind(&reserved.id)
+            .bind(utc_ms)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)
+    }
+    pub async fn claim_dispatch(
+        &self,
+        reserved: &ReservedResourceRequest,
+        current_identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        utc_ms: i64,
+    ) -> Result<ResourceDispatchClaim, Error> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let claimed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=?)",
+        )
+        .bind(&reserved.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if claimed {
+            return Err(Error::AlreadySent);
+        }
+        super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
+        check_reserved_in(&mut tx, reserved).await?;
+        if current_identity != &reserved.identity {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let intent: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_send_intents WHERE execution_id=?)",
+        )
+        .bind(&reserved.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if !intent {
+            return Err(Error::GateClosed);
+        }
+        sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES(?,?)")
+            .bind(&reserved.id)
+            .bind(utc_ms)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(ResourceDispatchClaim {
+            id: reserved.id.clone(),
+        })
+    }
+    pub async fn execution(&self, id: &str) -> Result<Option<ResourceExecutionView>, Error> {
+        uuid(id)?;
+        let row=sqlx::query("SELECT e.id,e.world_id,e.period_id,e.reservation_total,EXISTS(SELECT 1 FROM resource_send_intents i WHERE i.execution_id=e.id) AS has_intent,EXISTS(SELECT 1 FROM resource_dispatch_claims c WHERE c.execution_id=e.id) AS has_claim FROM resource_executions e WHERE e.id=?").bind(id).fetch_optional(&self.pool).await.map_err(storage)?;
+        Ok(row.map(|r| ResourceExecutionView {
+            execution_id: r.get("id"),
+            world_id: r.get("world_id"),
+            period_id: r.get("period_id"),
+            reservation_total: r.get("reservation_total"),
+            has_send_intent: r.get("has_intent"),
+            has_dispatch_claim: r.get("has_claim"),
+        }))
+    }
+}

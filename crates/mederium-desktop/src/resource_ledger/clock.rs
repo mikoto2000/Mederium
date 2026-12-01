@@ -33,6 +33,7 @@ pub struct ResourceClockSession {
     clock: BudgetClock,
     revision: i64,
     session_id: String,
+    last_observation: Option<ClockReading>,
 }
 impl ResourceClockSession {
     pub fn status(&self) -> ClockStatus {
@@ -173,6 +174,7 @@ impl ResourceLedger {
             clock: BudgetClock::restore(water, review_value(review.as_deref())?),
             revision,
             session_id: uuid::Uuid::new_v4().to_string(),
+            last_observation: None,
         })
     }
     pub async fn observe_clock(
@@ -242,6 +244,11 @@ impl ResourceLedger {
         sqlx::query("UPDATE resource_clock SET high_water_ms=?,review=?,revision=? WHERE singleton=1 AND revision=?")
             .bind(next.high_water_utc_ms()).bind(review_name(next.status())).bind(next_revision).bind(revision).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
+        session.last_observation = if next.status() == ClockStatus::Trusted {
+            Some(reading)
+        } else {
+            None
+        };
         session.clock = next;
         session.revision = next_revision;
         Ok(session.clock.status())
@@ -383,4 +390,33 @@ impl ResourceLedger {
         tx.commit().await.map_err(storage)?;
         Ok(receipt)
     }
+}
+
+pub(super) async fn check_clock_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    session: &ResourceClockSession,
+    utc_ms: i64,
+) -> Result<(), Error> {
+    if session.clock.status() != ClockStatus::Trusted || session.last_observation.is_none() {
+        return Err(Error::GateClosed);
+    }
+    if session
+        .last_observation
+        .is_none_or(|last| last.utc_ms != utc_ms)
+    {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    let (water, review, revision): (Option<i64>, Option<String>, i64) = sqlx::query_as(
+        "SELECT high_water_ms,review,revision FROM resource_clock WHERE singleton=1",
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if review.is_some() || water.is_none() {
+        return Err(Error::GateClosed);
+    }
+    if revision != session.revision || water != Some(utc_ms) {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    Ok(())
 }

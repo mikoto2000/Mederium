@@ -2149,7 +2149,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計のみ）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1進行中draft）
 
 ### 背景・問題
 
@@ -2232,7 +2232,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替、C1専用worktreeでusage根拠/上界、world一括予約・精算/休眠意図の純domainを実装し14件をRed→Green。隔離SQLiteの初期設定/期間保持・再open/旧DB拒否/所有者FK/自動暦更新・clock・手動更新・明示reviewを23件で確認。原子予約/精算/新gateway統合は未実施、製品起動は未切替。Aの計測とBの不変SOULは完了し利用可能。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替、C1専用worktreeでusage根拠/上界、world一括予約・精算/休眠意図の純domainを実装し14件をRed→Green。隔離SQLiteの初期設定/期間保持・再open/旧DB拒否/所有者FK/自動暦更新・clock・手動更新・明示reviewを23件で確認。原子world予約/immutable execution/送信claimを別9件で確認。usage/精算/Unknown・超過guard/新gateway統合は未実施、製品起動は未切替。Aの計測とBの不変SOULは完了し利用可能。
 
 ### 実装・検証の根拠
 

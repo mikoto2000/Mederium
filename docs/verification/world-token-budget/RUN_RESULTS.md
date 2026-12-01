@@ -1,6 +1,6 @@
 # Phase C1 世界トークン予算
 
-base main76c0344、専用codex/world-token-budget。A/B/C0は通常merge/main回帰/cleanup済み。R29/AC77〜82/ADR0020。C1は隔離実装であり、製品runtimeのG2切替はC3、旧経路撤去はC4。
+base main76c0344、専用codex/world-token-budget。[draft PR37](https://github.com/mikoto2000/Mederium/pull/37)で進行中。A/B/C0は通常merge/main回帰/cleanup済み。R29/AC77〜82/ADR0020。C1は隔離実装であり、製品runtimeのG2切替はC3、旧経路撤去はC4。
 
 ## 短いTDD
 
@@ -17,6 +17,9 @@ base main76c0344、専用codex/world-token-budget。A/B/C0は通常merge/main回
 
 - clock review API未定義Red→server-ownedの有限preview/approvalを実装。候補UTCの現在一期間だけを計画し、古い隣接windowのままでConflictになる途中失敗を修正。5分の単調時計期限、actor session UUID、clock epoch/全設定・期間・保留snapshot、同command receiptで再確認/再起動/重複を保護。旧C/H保持、承認receipt失敗でclock/period/quote claimを全rollbackしてnative23件Green、対象Clippy成功。
 
+- execution API未定義Red→一括予約/重複ID/送信intent/一回claimを実装。別SQLite poolの競合、途中hold保存失敗のcohort全rollback、設定/route facts変更拒否、clockの新規実観測必須、SQLからのrequest改変・hold履歴削除拒否も加え実行台帳9件Green。期間・時計23件も回帰、対象Clippy/境界/空白検査成功。
+- native Rustの準備metadata/金融以外のresource claimはHTTP/資格情報/routeの送信許可ではない。C3のnative compositionが実際のcatalog/資格/route factsを読んで再検証し、既存のnetwork permitと合わせる。rendererのDTO/Deserializeや直接IPCのconstructorは追加していない。cohort reserveをIMP-041のmetadata-only BudgetReserve spanへ接続。
+
 ## 現在位置
 
-SQLite初期設定/期間保持・自動暦更新/時計/手動更新・明示reviewの隔離23件は実装済み。原子予約・execution/usage facts/口座別精算、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと実品質を区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
+SQLite初期設定/期間保持・自動暦更新/時計/手動更新・明示reviewの隔離23件は実装済み。原子world予約/immutable execution/intent/claimは隔離9件で確認済み。usage/result/通信facts・口座別精算/Unknown・超過guard、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと実品質を区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。

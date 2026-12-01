@@ -282,6 +282,7 @@ impl ResourceLedger {
         };
         sqlx::query("INSERT INTO resource_commands(id,operation,request,receipt) VALUES(?,'ApproveClock',?,?)").bind(command).bind(request).bind(serde_json::to_string(&receipt).map_err(|_|Error::Storage)?).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
+        session.last_observation = Some(reading);
         session.clock = next;
         session.revision = next_revision;
         Ok(receipt)

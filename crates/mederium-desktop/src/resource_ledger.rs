@@ -14,15 +14,21 @@ use sqlx::{
 use std::{path::Path, time::Duration};
 
 mod clock;
+mod executions;
 pub use clock::{
     ClockApprovalReceipt, ClockGrantPreview, PeriodRenewalReceipt, ResourceClockReview,
     ResourceClockSession,
 };
-const SCHEMAS: [&str; 4] = [
+pub use executions::{
+    NativeRequestFacts, PreparedResourceRequest, RequestIdentity, ReservedResourceRequest,
+    ResourceDispatchClaim, ResourceExecutionView, TokenPurpose,
+};
+const SCHEMAS: [&str; 5] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
     include_str!("../schema/resources_0004.sql"),
+    include_str!("../schema/resources_0005.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
