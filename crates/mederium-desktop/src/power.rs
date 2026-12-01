@@ -15,8 +15,25 @@ use windows_sys::Win32::{
 };
 
 const SUBCLASS_ID: usize = 0x4d454445;
+/// Native-only receiver for the owned window subscription. No IPC accepts a
+/// receiver, window handle or synthetic power notification.
+pub trait NativePowerSink: Send + Sync {
+    fn on_power(&self, event: PowerEvent);
+}
+impl NativePowerSink for Driver {
+    fn on_power(&self, event: PowerEvent) {
+        self.notify_power(event);
+    }
+}
+impl<C: mederium_engine::Clock + Send + Sync, D: mederium_engine::RandomSource + Send>
+    NativePowerSink for crate::resource_driver::ResourceDriver<C, D>
+{
+    fn on_power(&self, event: PowerEvent) {
+        self.notify_power(matches!(event, PowerEvent::Suspend));
+    }
+}
 struct Context {
-    driver: Arc<Driver>,
+    driver: Arc<dyn NativePowerSink>,
     registration: HPOWERNOTIFY,
 }
 pub fn classify(message: u32, event: usize) -> Option<PowerEvent> {
@@ -34,7 +51,7 @@ pub fn classify(message: u32, event: usize) -> Option<PowerEvent> {
 /// # Safety
 /// `hwnd` must be a live window owned by the calling thread. Its native destroy
 /// callback must run so the subscription and boxed context can be released.
-pub unsafe fn install(hwnd: HWND, driver: Arc<Driver>) -> Result<(), Error> {
+pub unsafe fn install(hwnd: HWND, driver: Arc<dyn NativePowerSink>) -> Result<(), Error> {
     if hwnd.is_null() {
         return Err(Error::InvalidInput);
     }
@@ -89,7 +106,7 @@ unsafe extern "system" fn subclass(
     if let Some(event) = event {
         // SAFETY: the box stays alive until the destruction branch above.
         unsafe {
-            (*pointer).driver.notify_power(event);
+            (*pointer).driver.on_power(event);
         }
     }
     // SAFETY: forward the original message parameters on the owning window thread.
@@ -105,6 +122,46 @@ unsafe extern "system" fn subclass(
 mod tests {
     use super::*;
     use crate::driver::PowerEvent;
+    #[tokio::test]
+    async fn resource_power_sink_invalidates_intent_on_suspend_and_resume() {
+        struct Time;
+        impl mederium_engine::Clock for Time {
+            fn monotonic_millis(&self) -> u64 {
+                0
+            }
+            fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+                Ok(1)
+            }
+        }
+        struct Random;
+        impl mederium_engine::RandomSource for Random {
+            fn next_u64(&mut self) -> Result<u64, Error> {
+                panic!("power must not draw")
+            }
+        }
+        let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+        let store = Arc::new(store);
+        let driver = crate::resource_driver::ResourceDriver::new(store.clone(), Time, Random)
+            .await
+            .unwrap();
+        let signal = Arc::new(crate::dispatch_permit::PermitSignal::new());
+        signal.activate();
+        driver.start_fixture(signal.permit()).await.unwrap();
+        assert!(driver.status().await.run_intent);
+        let sink: Arc<dyn NativePowerSink> = driver.clone();
+        sink.on_power(PowerEvent::Suspend);
+        assert!(!driver.status().await.run_intent);
+        sink.on_power(PowerEvent::Resume);
+        assert!(!driver.status().await.run_intent);
+        let executions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(executions, 1, "only the prior fixture assessment");
+        drop(sink);
+        drop(driver);
+        Arc::try_unwrap(store).ok().unwrap().close().await;
+    }
     #[test]
     fn only_real_power_message_kinds_map_to_suspend_or_resume_signals() {
         assert!(matches!(

@@ -126,3 +126,11 @@ AC81/82/94の部分証拠。G2 DriverへNative backendを使うbackground入口�
 終了要求は一度だけ受け付け、既存のoperation epoch/flightを無効化する。idle待ちは短周期pollではなく、lease解放の通知を登録してからbusyを確認し、通知の取りこぼしを避ける。元flightの終了前にidleを返さない。
 
 API欠落のRedから、3件でPaused起動時backend0、Startで即時起床、Dormantの同一入力でbackend1回のまま、管理変更で一回再評価、短い固定時計試験の高速idle loop抑止、owner gate喪失/復帰でbackend0・intent無し、shutdownの一回受付/元flight待ちを確認した。全Native targets Clippyが成功。この局所試験を長時間CPU測定や実OS電源通知の証拠に読み替えない。新依存・実LLM/有料API/OSキー利用なし。製品App/Power/Inspector/registryへの原子的接続、性能計測spanのG2実行経路への引継ぎ、実画面・最新全標準CIは後続。
+
+## 断面15: 所有ウィンドウの電源通知受け口をG2へ対応
+
+AC81/82/94の部分証拠。既存のowned HWND/subclass/登録解除処理を維持し、通知受け口をNativePowerSinkへ集約してG2 Driverの同期epoch無効化へ渡せるようにした。Focus/visibilityは電源通知へ変換しない。IPCへHWND/receiver/擬似電源通知は追加しない。現在の旧製品/検証callerも同じ受け口を使い、後続でG2 callerへ切り替える。
+
+trait欠落のRedから、電源message分類とG2へのSuspend/Resume伝達の2件が成功。再開だけでintentを戻さず、fixtureの既存評価以外の実行を増やさない。Native全targets Clippyに加え、app-shell/custom-protocol/secret-boundary-proof/playable-proof/tauri/testの全targets Clippyが成功。最初の補助checkはtauri/test feature無しで既存registryテストを含めたため失敗し、標準CIと同じfeatureで検証し直した。
+
+この追加試験はNative受け口/分類の証拠で、G2 Driverを実際の所有ウィンドウへ設置した全経路証拠ではない。新依存・実LLM/有料API/OSキー利用なし。原子的な製品setup切替と実ウィンドウ検証、最新全標準CIは後続。
