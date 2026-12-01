@@ -13,6 +13,6 @@
 
 ## 検証
 
-文書のみなので形式的TDDは行わない。check_docs、backlog contract、参照/表/境界、git diff --checkと製品差分なしを確認する。最終SHA/PR/main/cleanupは確定後に記録。
+文書のみなので形式的TDDは行わない。check_docs、backlog contract、参照/表/境界、git diff --checkと製品差分なしを確認する。PR [#36](https://github.com/mikoto2000/Mederium/pull/36)。最終SHA/main/cleanupは確定後に同PRとroot作業記録へ追記する。
 
 既存製品の合格はB head3b89ddfの48local CIとmain c9c88fcの回帰、文書追補e50fd35でproduct tree不変を根拠とする。C0の新製品試験の実行や実モデル品質合格を意味しない。第三者レビュー未実施。Hosted CI停止時はREADMEの常設local CI方針に従い、旧PR個別例外を流用しない。

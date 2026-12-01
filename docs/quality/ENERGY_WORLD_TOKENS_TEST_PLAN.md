@@ -7,7 +7,7 @@ R29〜32 / AC77〜94。[正本契約](../design/ENERGY_WORLD_TOKENS.md)。C0は�
 | AC77 | 未確定block、有限日/月/Manualと明示Uncapped、cap途中増減/切替でC/H保持、モデル変更でresetなし | C1 |
 | AC78 | input+output/内数cache・reasoning、部分/無効/未知usage、Reported優先/Tokenizer/保守推定、隠れたoutputのUnknown、上界なし送信禁止 | C1/C3 |
 | AC79 | 世界+本人atomic reserve、同時cohort、重複execution拒否、send intent/claim、通信await中transactionなし、revision/資格/route変更取消 | C1/C3 |
-| AC80 | 未送信証明のみ解放、送信/本文/usage/口座別結果独立、response消失/精算失敗/再起動hold保持、超過全量計上、承認新ID/旧hold保全 | C1/C3 |
+| AC80 | 未送信証明のみ解放、送信/本文/usage/口座別結果独立、response消失/精算失敗/再起動hold保持、超過全量計上・修正上界と明示reviewなし解除禁止、承認新ID/旧hold保全 | C1/C3 |
 | AC81 | 日/月半開/DST/Manual一回更新、繰越なし/欠落period大量付与なし、途中timezone、逆行/60s乖離/再起動確認、old hold guard | C1 |
 | AC82 | cohort不足で全員無送信Dormant、intent保持時だけrefill/increase再開、明示pause/stop/step/restartは開始なし、theme/care受理・元記憶/行動保持 | C1/C3 |
 | AC83 | stamina5段階/空SOUL3/不正Pending、接続/予算なし保留、明示retry新ID、worldだけ消費、CAS一回確定、モデル/restartで不変 | C2/C3 |
