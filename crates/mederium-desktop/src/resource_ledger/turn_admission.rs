@@ -53,7 +53,7 @@ impl ResourceLedger {
     ) -> Result<(), Error> {
         session.check_owner(self)?;
         super::clock::check_clock_in(tx, session, utc).await?;
-        super::metadata_count::validate_generation_in(tx, request, session).await
+        super::metadata_count::validate_frozen_generation_in(tx, request).await
     }
     pub(crate) async fn normal_commit_guard_in(
         tx: &mut Transaction<'_, Sqlite>,

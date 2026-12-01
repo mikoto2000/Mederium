@@ -116,6 +116,22 @@ pub(super) async fn validate_generation_in(
 ) -> Result<(), Error> {
     let row=sqlx::query("SELECT m.*,h.status AS http_status,c.status AS completion,c.input_tokens FROM resource_metadata_counts m JOIN resource_metadata_claims d ON d.count_id=m.id JOIN resource_metadata_headers h ON h.count_id=m.id JOIN resource_metadata_completions c ON c.count_id=m.id WHERE m.generation_id=?").bind(request.execution_id()).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
     fresh_in(tx, &row, session).await?;
+    validate_generation_row(&row, request)
+}
+/// A completed fixed-payload count is immutable quantity evidence, never a
+/// timed HTTP/send permission. Native callers separately prove current source,
+/// clock, route/key revisions, whole-cohort admission and the one dispatch claim.
+pub(super) async fn validate_frozen_generation_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    request: &PreparedResourceRequest,
+) -> Result<(), Error> {
+    let row=sqlx::query("SELECT m.*,h.status AS http_status,c.status AS completion,c.input_tokens FROM resource_metadata_counts m JOIN resource_metadata_claims d ON d.count_id=m.id JOIN resource_metadata_headers h ON h.count_id=m.id JOIN resource_metadata_completions c ON c.count_id=m.id WHERE m.generation_id=?").bind(request.execution_id()).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+    validate_generation_row(&row, request)
+}
+fn validate_generation_row(
+    row: &sqlx::sqlite::SqliteRow,
+    request: &PreparedResourceRequest,
+) -> Result<(), Error> {
     let expected_prompt = match request.purpose() {
         TokenPurpose::Decision => "decision-v4",
         TokenPurpose::Utterance => "utterance-v3",
@@ -137,6 +153,37 @@ pub(super) async fn validate_generation_in(
     Ok(())
 }
 impl ResourceLedger {
+    pub(crate) async fn restore_completed_count(
+        &self,
+        draft: &crate::resource_binding::NativeResourceDraft,
+    ) -> Result<Option<CountedResourceInput>, Error> {
+        let row=sqlx::query("SELECT m.identity,m.generation_sha256,m.max_total_output,h.status AS http_status,c.status AS completion,c.input_tokens,d.count_id AS claimed FROM resource_metadata_counts m LEFT JOIN resource_metadata_claims d ON d.count_id=m.id LEFT JOIN resource_metadata_headers h ON h.count_id=m.id LEFT JOIN resource_metadata_completions c ON c.count_id=m.id WHERE m.generation_id=?").bind(draft.generation_id()).fetch_optional(&self.pool).await.map_err(storage)?;
+        let Some(row) = row else { return Ok(None) };
+        if row.get::<String, _>("identity") != draft.identity().encode()?
+            || row.get::<String, _>("generation_sha256") != draft.payload().payload_sha256()
+            || row.get::<i64, _>("max_total_output")
+                != i64::from(draft.payload().max_output_tokens())
+        {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        if row.get::<Option<String>, _>("claimed").is_none()
+            || !row
+                .get::<Option<i64>, _>("http_status")
+                .is_some_and(|s| (200..300).contains(&s))
+            || row.get::<Option<String>, _>("completion").as_deref() != Some("Complete")
+        {
+            return Err(Error::AlreadySent);
+        }
+        Ok(Some(CountedResourceInput {
+            generation: draft.generation_id().into(),
+            payload_hash: draft.payload().payload_sha256(),
+            output: i64::from(draft.payload().max_output_tokens()),
+            contract_revision: draft.token_contract().revision(),
+            input: row
+                .get::<Option<i64>, _>("input_tokens")
+                .ok_or(Error::Storage)?,
+        }))
+    }
     pub(crate) async fn validate_reserved_count(
         &self,
         reserved: &ReservedResourceRequest,
@@ -169,7 +216,7 @@ impl ResourceLedger {
             bound,
             identity: reserved.identity().clone(),
         };
-        validate_generation_in(&mut tx, &request, session).await?;
+        validate_frozen_generation_in(&mut tx, &request).await?;
         let r=sqlx::query("SELECT c.input_tokens FROM resource_metadata_counts m JOIN resource_metadata_completions c ON c.count_id=m.id WHERE m.generation_id=? AND c.status='Complete'").bind(reserved.execution_id()).fetch_one(&mut *tx).await.map_err(storage)?;
         let counted = CountedResourceInput {
             generation: reserved.execution_id().into(),

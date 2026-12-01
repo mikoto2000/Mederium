@@ -204,6 +204,16 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         self.current(draft, flight, &cancel)?;
         draft.validate_source(self.store).await?;
         let utc = self.refresh(clock).await?;
+        if let Some(counted) = self
+            .store
+            .resources()
+            .restore_completed_count(draft)
+            .await?
+        {
+            self.current(draft, flight, &cancel)?;
+            draft.validate_source(self.store).await?;
+            return Ok(counted);
+        }
         self.store
             .resources()
             .preflight_resource_count(
@@ -766,6 +776,132 @@ mod tests {
                 .unwrap(),
             0
         );
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn a_completed_count_waits_without_another_http_or_generation_permission() {
+        let (store, draft) = fixture().await;
+        let world = store.catalog().await.unwrap().world.unwrap();
+        store
+            .resources()
+            .configure(
+                "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbd",
+                &world.id,
+                0,
+                WorldConfiguration {
+                    policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: true,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        let mut clock = store.resources().clock_session().await.unwrap();
+        store
+            .resources()
+            .observe_clock(
+                &mut clock,
+                ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                },
+            )
+            .await
+            .unwrap();
+        let count = store
+            .resources()
+            .prepare_metadata_count(
+                "cccccccc-cccc-4ccc-8ccc-ccccccccccce",
+                draft.generation_id(),
+                draft.payload(),
+                draft.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_metadata_count(&count, draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_metadata_headers(&claim, 200)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .complete_metadata_count(
+                &claim,
+                &crate::input_token_count::parse_input_count(
+                    br#"{"object":"response.input_tokens","input_tokens":37}"#,
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        for elapsed in [50_000, 100_000, 150_000] {
+            store
+                .resources()
+                .observe_clock(
+                    &mut clock,
+                    ClockReading {
+                        utc_ms: 1000 + elapsed,
+                        monotonic_ms: elapsed as u64,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let now = || {
+            Ok(ClockReading {
+                utc_ms: 151_000,
+                monotonic_ms: 150_000,
+            })
+        };
+        let gateway = super::ResourceGateway::new(&store, &NoNetwork, &NoNetwork, &now, limits());
+        let (_cancel, receive) = tokio::sync::watch::channel(false);
+        let counted = gateway
+            .count(&draft, draft.signal(), &mut clock, receive)
+            .await
+            .unwrap();
+        assert_eq!(
+            counted
+                .reservation(draft.payload(), draft.token_contract())
+                .unwrap()
+                .total(),
+            549
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (0, 0));
+        // Completed counts do not revive an old admission generation.
+        sqlx::query("UPDATE inference_mode SET revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let (_cancel, receive) = tokio::sync::watch::channel(false);
+        assert!(gateway
+            .count(&draft, draft.signal(), &mut clock, receive)
+            .await
+            .is_err());
         store.close().await;
     }
     #[tokio::test]

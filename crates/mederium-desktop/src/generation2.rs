@@ -179,7 +179,7 @@ mod memory_tests {
     #[tokio::test]
     async fn resource_memory_snapshot_uses_the_current_token_contract_and_preserves_private_coverage(
     ) {
-        let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
+        let (store, signal, mut clock) = crate::resource_binding::tests::assessed_fixture().await;
         let mut catalog = store.catalog().await.unwrap();
         let agent = catalog.agents.remove(0);
         let mut world = catalog.world.unwrap();
@@ -428,9 +428,23 @@ mod memory_tests {
             .complete_metadata_count(&count_claim, &evidence)
             .await
             .unwrap();
+        for elapsed in [50_000, 100_000, 150_000] {
+            store
+                .resources()
+                .observe_clock(
+                    &mut clock,
+                    mederium_domain::budget::ClockReading {
+                        utc_ms: 1000 + elapsed,
+                        monotonic_ms: elapsed as u64,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let utc = 151_000;
         sqlx::query("CREATE TRIGGER fail_wave_last BEFORE INSERT ON resource_memory_wave_executions BEGIN SELECT RAISE(ABORT,'injected'); END").execute(&store.resources().pool).await.unwrap();
         assert!(store
-            .reserve_resource_memory_wave(vec![(draft, counted)], &clock, 1000)
+            .reserve_resource_memory_wave(vec![(draft, counted)], &clock, utc)
             .await
             .is_err());
         let balance = store
@@ -460,7 +474,7 @@ mod memory_tests {
             .await
             .unwrap();
         let wave = store
-            .reserve_resource_memory_wave(vec![(draft, counted)], &clock, 1000)
+            .reserve_resource_memory_wave(vec![(draft, counted)], &clock, utc)
             .await
             .unwrap();
         assert_eq!(wave.attempts.len(), 1);
@@ -493,12 +507,12 @@ mod memory_tests {
         let draft = &attempt.draft;
         store
             .resources()
-            .record_send_intent(&attempt.reservation, &clock, 1000)
+            .record_send_intent(&attempt.reservation, &clock, utc)
             .await
             .unwrap();
         let claim = store
             .resources()
-            .claim_dispatch(&attempt.reservation, draft.identity(), &clock, 1000)
+            .claim_dispatch(&attempt.reservation, draft.identity(), &clock, utc)
             .await
             .unwrap();
         store.resources().record_headers(&claim, 200).await.unwrap();

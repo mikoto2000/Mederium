@@ -131,3 +131,8 @@ G2記憶2件が成功。精算前の候補保存/採用拒否、精算後の範�
 記憶計数API未定義Red→本人job/世代・現在token契約・本文hash・完全wire hashへ結合した非生成の進捗計数/fit計数を追加した。生成用draftと別のNative owner型であり、dispatchと生成予約への転用は常に拒否する。job世代ごと1024件までの有限cacheを使い、完了済みmetadata factがあればcache書込前の中断からも再計数せず復元する。失敗/未確定を0へ変換しない。cached値も現在wireの有効な2xx/Complete receiptと照合する。
 
 G2記憶2件でmetric55の保存/復元/再利用、文脈4096を超える5500の入力を分割判断用に計測できても生成へ使えないこと、計測だけでは生成executionが増えないことを確認した。Native Memory sourceは現在head revisionも照合する。別の実Redとして一人称/主観の要約指示欠落を確認し、技術・管理情報を本文へ書かない固定system指示と併せて明示した。payload3/計数3/G2記憶2/固定localhost TLS2（7断面/24 HTTP）・Native全targets Clippy・境界/資料/空白が成功。進捗計数の新port自体は条件付き保存fixtureであり、有限planner/backendの実行接続は後続。新依存・外部APIなし。
+
+
+完了済み計数の待機試験で、150秒経過後のNative waveがStaleBudgetSnapshotになる実Redを確認した。計数HTTPの有限な送信期限と、固定モデル/同一完全payloadの完了済み数量証拠を分離し、後者はNativeの現在source/時計・新予約・一回claimの検証後に再利用する。C0の計数証跡再利用を詳細化したもので、未完/失敗を成功にせず、未claim計数HTTPの期限・明示復旧grantの期限・Unknown guardは緩めない。条件付きの公開receipt検証portも従来のsession/期限を維持する。
+
+G2記憶の150秒待機後予約とgateway3件が成功。完了済みcountを追加HTTP/DNSなしで復元し、計数claimは一回・生成execution/世界cost/holdは増えないこと、source改訂後に流用しないことを確認。計数3件の旧期限・不正/未確定拒否も成功、全targets Clippy・境界/資料/空白成功。これは数字を送信権限にする変更ではなく、Native generationは引き続き全現在条件と一回claimを要求する。新依存・外部APIなし。
