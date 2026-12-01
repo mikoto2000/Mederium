@@ -106,3 +106,87 @@ async fn observer_snapshot_keeps_private_events_and_retired_financial_fields_out
     std::fs::remove_dir(dir.join("generation-2")).unwrap();
     std::fs::remove_dir(dir).unwrap();
 }
+
+#[tokio::test]
+async fn public_editing_projection_separates_accepted_values_and_strips_retired_profile_fields() {
+    use mederium_desktop::{
+        catalog::{sample_draft, ConnectionDto, ProfileDto},
+        generation2::Generation2Store,
+        resource_management::ResourceChange,
+        resource_player::PlayerChange,
+    };
+    let store = Generation2Store::memory().await.unwrap();
+    store.register_samples(sample_draft()).await.unwrap();
+    let mut world = store.catalog().await.unwrap().world.unwrap();
+    let original = world.name.clone();
+    world.name = "accepted name".into();
+    store
+        .accept_resource_change(
+            &uuid::Uuid::new_v4().to_string(),
+            ResourceChange::World(world.clone()),
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+    let connection = uuid::Uuid::new_v4().to_string();
+    let profile = uuid::Uuid::new_v4().to_string();
+    store
+        .save_connection(ConnectionDto {
+            id: connection.clone(),
+            name: "connection".into(),
+            url: "https://api.openai.com/v1".into(),
+            auth_mode: "none".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    let mut native = ProfileDto {
+        id: profile.clone(),
+        connection_id: connection,
+        model_id: "fixture-2026-01-01".into(),
+        context_limit: 4096,
+        max_output: 512,
+        billing_class: "Paid".into(),
+        verification: "Manual".into(),
+        source: "original source".into(),
+        confirmed_at: "".into(),
+        revision: 0,
+    };
+    store.save_profile(native.clone()).await.unwrap();
+    native.revision = 1;
+    native.source = "accepted source".into();
+    store
+        .accept_resource_change(
+            &uuid::Uuid::new_v4().to_string(),
+            ResourceChange::Profile(native),
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+    let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    assert_eq!(view["catalog"]["world"]["name"], original);
+    assert_eq!(view["editingCatalog"]["world"]["name"], "accepted name");
+    assert_eq!(view["editingCatalog"]["world"]["revision"], 2);
+    assert_eq!(view["catalog"]["profiles"][0]["source"], "original source");
+    assert_eq!(
+        view["editingCatalog"]["profiles"][0]["source"],
+        "accepted source"
+    );
+    assert_eq!(view["pending"].as_array().unwrap().len(), 2);
+    assert!(!view.to_string().contains("billingClass"));
+    assert!(
+        serde_json::from_value::<PlayerChange>(json!({"kind":"MoneyPolicy","value":{}})).is_err()
+    );
+    let mut rejected = view["editingCatalog"]["profiles"][0].clone();
+    rejected["billingClass"] = json!("Paid");
+    assert!(
+        serde_json::from_value::<PlayerChange>(json!({"kind":"Profile","value":rejected})).is_err()
+    );
+    let accepted =
+        serde_json::from_value::<PlayerChange>(json!({"kind":"World","value":world})).unwrap();
+    let _: ResourceChange = accepted.into();
+    assert_eq!(store.lifecycle().await.unwrap(), "Paused");
+    store.close().await;
+}

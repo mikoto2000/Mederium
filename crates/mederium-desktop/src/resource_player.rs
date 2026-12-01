@@ -1,4 +1,6 @@
 //! Observer projections are an allowlist. Private resource state is never serialized.
+mod management;
+pub use management::{PlayerChange, PlayerTarget};
 mod settings;
 mod usage;
 use mederium_domain::resources::energy::Energy;
@@ -81,7 +83,7 @@ impl From<PlayerProfile> for ProfileDto {
         }
     }
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerCatalog {
     pub world: Option<WorldDto>,
@@ -102,6 +104,11 @@ pub struct PlayerResident {
 #[serde(rename_all = "camelCase")]
 pub struct PlayerStoreSnapshot {
     pub catalog: PlayerCatalog,
+    pub editing_catalog: PlayerCatalog,
+    pub editing_memberships: Vec<Membership>,
+    pub targets: Vec<PlayerTarget>,
+    pub pending: Vec<crate::management::PendingView>,
+    pub themes: Vec<crate::turns::ThemeNotice>,
     pub residents: Vec<PlayerResident>,
     pub memberships: Vec<Membership>,
     pub timeline: Vec<PublishedEvent>,
@@ -178,7 +185,7 @@ impl Generation2Store {
                 activity: row.get("text"),
             });
         }
-        let memberships =
+        let memberships: Vec<Membership> =
             sqlx::query("SELECT agent_id,present,revision FROM memberships ORDER BY agent_id")
                 .fetch_all(&mut *tx)
                 .await
@@ -196,15 +203,22 @@ impl Generation2Store {
             let p:serde_json::Value=decode(r.get("payload"))?;
             Ok(PublishedEvent{sequence:r.get("sequence"),turn_number:r.get("number"),kind:r.get("kind"),speaker_id:r.get("subject_agent_id"),text:p["text"].as_str().ok_or(Error::Storage)?.into(),speaker:p["speaker"].as_str().map(str::to_owned)})
         }).collect::<Result<Vec<_>,Error>>()?;
+        let catalog = PlayerCatalog {
+            world,
+            place,
+            agents,
+            connections,
+            profiles,
+        };
+        let management = management::project_in(&mut tx, &catalog, &memberships).await?;
         tx.commit().await.map_err(storage)?;
         Ok(PlayerStoreSnapshot {
-            catalog: PlayerCatalog {
-                world,
-                place,
-                agents,
-                connections,
-                profiles,
-            },
+            catalog,
+            editing_catalog: management.editing_catalog,
+            editing_memberships: management.editing_memberships,
+            targets: management.targets,
+            pending: management.pending,
+            themes: management.themes,
             residents,
             memberships,
             timeline,

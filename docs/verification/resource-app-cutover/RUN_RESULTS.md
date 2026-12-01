@@ -84,3 +84,9 @@ G2の隔離基盤は登録時にpresent=1を置いていたが、現在のAlpha�
 追加3件で、snapshot/保存/登録から余分な評価や開始を呼ばないこと、2^53を超える量の厳密転送、受理/適用revision、失敗時の1回呼出し、binary credential bufferの拒否後zero化とread API無しを確認。全UI83 passed / 0 failed、TypeScript/Prettierが成功。新依存なし。固定依存は専用worktreeへlockfile通り導入した。
 
 このadapterはまだmain.tsxやNativeの製品registryへ接続していない。公開管理/残るsnapshot fieldと画面・App/Power/Inspectorの原子的切替は後続で、旧gatewayとの混在や新しい利用者向け切替flagは追加していない。実LLM/有料API/キー利用なし。最新全標準CIとC3全体は未完了。
+
+## 断面9: 保存値と受理済み変更の公開管理投影
+
+AC79/90/94の部分証拠。公開snapshotへ保存済みcatalogと受理済みpreviewを分けて追加し、accepted/applied revision、参加変更、公開theme通知とpending結果を同じ読み取りtransactionで投影した。変更入力は現行ResourceChangeだけを列挙し、内部Profileの旧billingClassを出力・入力から除外する。未知のkindや余分なprofileフィールドは拒否する。
+
+未定義PlayerChangeのRedを確認し、公開管理投影3件が成功。Native全targets Clippyと差分検査が成功。保存済み値が未適用変更で書き換わらないこと、受理済みrevisionと値、旧課金フィールドの遮断を確認した。新依存・実LLM/有料API/キー利用なし。画面/製品入口の切替と全標準CIは引き続き未完了。
