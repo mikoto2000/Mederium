@@ -41,6 +41,7 @@ impl Generation2Store {
             recovery?;
             assessment?;
         }
+        self.resources.recover_connection_issues().await?;
         // Accepted care survives a crash. Apply only after all known costs
         // have settled; Unknown holds remain in place and are never released.
         // A failed account write leaves care queued for the next safe attempt.

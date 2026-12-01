@@ -14,7 +14,7 @@ impl FixedServer {
         let mut child = Command::new("python")
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/counted_tls_server.py"))
             .arg(directory)
-            .arg("2")
+            .arg("3")
             .arg("stamina-mixed")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -32,7 +32,7 @@ impl FixedServer {
         let mut rest = String::new();
         self.output.read_to_string(&mut rest).unwrap();
         assert!(self.child.wait().unwrap().success());
-        assert_eq!(rest.lines().filter(|line| *line == "REQUEST_OK").count(), 4);
+        assert_eq!(rest.lines().filter(|line| *line == "REQUEST_OK").count(), 6);
     }
 }
 impl Drop for FixedServer {

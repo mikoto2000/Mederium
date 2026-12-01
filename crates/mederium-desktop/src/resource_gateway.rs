@@ -7,8 +7,8 @@ use crate::{
     resource_binding::NativeResourceDraft,
     resource_ledger::{
         CommunicationFact, CountedResourceInput, MetadataCountClaim, ReservedResourceRequest,
-        ResidentAssessmentState, ResourceClockSession, ResourceDispatchClaim, ResourceLedger,
-        ResourceUsage,
+        ResidentAssessmentState, ResourceClockSession, ResourceConnectionIssue,
+        ResourceDispatchClaim, ResourceLedger, ResourceUsage,
     },
     response_contract::ResultFailure,
     route_policy::AuthMode,
@@ -220,9 +220,23 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 utc,
             )
             .await?;
-        let transport = self
+        let transport = match self
             .transport(draft, flight, ModelEndpoint::ResponseInputTokens)
-            .await?;
+            .await
+        {
+            Ok(transport) => transport,
+            Err(error) => {
+                if let ResourceGatewayFailure::Transport(kind) = error {
+                    if let Some(issue) = ResourceConnectionIssue::for_transport(kind) {
+                        self.store
+                            .resources()
+                            .quarantine_metadata(&reserved, issue)
+                            .await?;
+                    }
+                }
+                return Err(error);
+            }
+        };
         let utc = self.refresh(clock).await?;
         self.current(draft, flight, &cancel)?;
         draft.validate_source(self.store).await?;
@@ -250,6 +264,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         {
             Ok(response) => response,
             Err(error) => {
+                if let Some(issue) = ResourceConnectionIssue::for_transport(error.kind) {
+                    self.store
+                        .resources()
+                        .quarantine_metadata(&reserved, issue)
+                        .await?;
+                }
                 self.store
                     .resources()
                     .record_metadata_transport_failure(&claim, &error)
@@ -260,6 +280,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let evidence = match response.into_input_count() {
             Ok(evidence) => evidence,
             Err(failure) => {
+                let issue = if failure == ResultFailure::CredentialEcho {
+                    ResourceConnectionIssue::SecurityRejected
+                } else {
+                    ResourceConnectionIssue::ProviderRejected
+                };
+                self.store
+                    .resources()
+                    .quarantine_metadata(&reserved, issue)
+                    .await?;
                 self.store.resources().fail_metadata_count(&claim).await?;
                 return Err(ResourceGatewayFailure::Result(failure));
             }
@@ -319,6 +348,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let (transport, claim) = match before_claim {
             Ok(ready) => ready,
             Err(error) => {
+                if let ResourceGatewayFailure::Transport(kind) = error {
+                    if let Some(issue) = ResourceConnectionIssue::for_transport(kind) {
+                        self.store
+                            .resources()
+                            .quarantine_generation(reserved, issue)
+                            .await?;
+                    }
+                }
                 let cancel = self
                     .store
                     .resources()
@@ -353,6 +390,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         {
             Ok(response) => response,
             Err(error) => {
+                if let Some(issue) = ResourceConnectionIssue::for_transport(error.kind) {
+                    self.store
+                        .resources()
+                        .quarantine_generation(reserved, issue)
+                        .await?;
+                }
                 let facts = self
                     .store
                     .resources()
@@ -368,9 +411,25 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 return Err(ResourceGatewayFailure::Transport(error.kind));
             }
         };
+        let status = response.status;
         let parsed = response.into_resource_contract();
         let known =
             matches!(parsed.usage,ResourceUsage::Normalized(usage) if usage.total()?.is_some());
+        let issue = if parsed.result == Err(ResultFailure::CredentialEcho) {
+            Some(ResourceConnectionIssue::SecurityRejected)
+        } else if !(200..300).contains(&status) {
+            Some(ResourceConnectionIssue::ProviderRejected)
+        } else if !known {
+            Some(ResourceConnectionIssue::RecoveredUnknown)
+        } else {
+            None
+        };
+        if let Some(issue) = issue {
+            self.store
+                .resources()
+                .quarantine_generation(reserved, issue)
+                .await?;
+        }
         self.store
             .resources()
             .record_stamina_observation(
@@ -386,17 +445,24 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .resources()
                 .settle_world(reserved.execution_id())
                 .await
-                .map(|_| ())
+                .map(Some)
         } else {
-            Ok(())
+            Ok(None)
         };
         let fixed = self
             .store
             .resources()
             .finish_stamina(reserved.execution_id())
             .await;
-        settled?;
+        let settled = settled?;
         let view = fixed?;
+        if settled.is_some_and(|receipt| receipt.overrun) {
+            self.store
+                .resources()
+                .quarantine_generation(reserved, ResourceConnectionIssue::SecurityRejected)
+                .await?;
+            return Err(Error::AccountingReviewRequired.into());
+        }
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
         }
@@ -675,7 +741,9 @@ mod tests {
         }
         let certificates = Certificates::create_for_host("api.openai.com");
         let mut server = super::tls_fixture::FixedServer::start(&certificates.directory);
-        for unknown in [false, true] {
+        for case in 0..3 {
+            let unknown = case == 1;
+            let overrun = case == 2;
             let (store, signal) = crate::resource_binding::tests::fixture().await;
             let mut catalog = store.catalog().await.unwrap();
             let mut profile = catalog.profiles.remove(0);
@@ -785,7 +853,7 @@ mod tests {
             let result = gateway
                 .execute_stamina(draft, &reserved, &flight.permit(), &mut clock, receive)
                 .await;
-            if unknown {
+            if unknown || overrun {
                 assert_eq!(
                     result,
                     Err(super::ResourceGatewayFailure::Admission(
@@ -798,7 +866,13 @@ mod tests {
             let balance = store.resources().world(&world.id).await.unwrap().unwrap();
             assert_eq!(
                 (balance.consumed, balance.held),
-                if unknown { (0, 53) } else { (40, 0) }
+                if unknown {
+                    (0, 53)
+                } else if overrun {
+                    (1200, 0)
+                } else {
+                    (40, 0)
+                }
             );
             let resident = store
                 .resources()
@@ -832,7 +906,22 @@ mod tests {
             .fetch_all(&store.resources().pool)
             .await
             .unwrap();
-            assert_eq!(totals, vec![if unknown { None } else { Some(40) }]);
+            assert_eq!(
+                totals,
+                vec![if unknown {
+                    None
+                } else if overrun {
+                    Some(1200)
+                } else {
+                    Some(40)
+                }]
+            );
+            let hold = store
+                .resources()
+                .resource_connection_hold(&connection.id)
+                .await
+                .unwrap();
+            assert_eq!(hold.is_some_and(|hold| hold.active), unknown || overrun);
             store.close().await;
         }
         server.finish();

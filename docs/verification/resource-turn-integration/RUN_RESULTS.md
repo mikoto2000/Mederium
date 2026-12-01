@@ -87,3 +87,8 @@ Native transport失敗port未定義Red→通信のNotDispatched証拠と、送�
 計数にもNative transportのNotDispatched終端を追加し、数量NULLの送信不明失敗と区別する。既存の未リリースG2 schema定義を直接更新し、旧形式への互換変換は追加していない。gateway事前停止2/計数3件が成功。固定localhost:443 TLSの新統合試験では計数→R53予約→評価を2回実施し、既知usageは40を精算してhold0、output usage欠落はhold53を保持する。どちらも有効な評価は一回Assessed/初期元気100000となり、計数と生成は各一回。外部LLM・実APIキー・OS信頼ストア変更なし。ローカルTLS1件成功（既知/Unknownの2断面、計4 HTTP）。
 
 標準local CIへ新しいlocal-resource-tlsを追加し、現時点52項目。最新全52項目はまだ未実行。接続quarantine/明示probe・normal factory/gateway・Memory wave・排他Driver・製品/InspectorのG2切替は引き続き未完了であり、この局所wire確認だけではC3を完了にしない。
+
+
+接続隔離API未定義Red→接続の不変issue/release証拠を数量保留と分離した。設定変更では解除せず、明示承認された有限probeの有効結果・既知usage・最新独立精算・上限遵守を確認して、その時点のissue集合だけを解除する。古い成功probeの再生で後発issueは解除されない。通常draftのsourceに接続guard revisionを含め、再起動時にも未確定通信から隔離を復元する。
+
+接続1/起動復旧3/資源45/計数3件とNative全targets Clippy、製品境界・資料・空白検査が成功。固定localhost TLS試験を3断面へ拡張し、既知40・Unknown保留53・上限超過1200の全額精算を確認した。3回とも有効な持続力評価は一度だけ確定し、Unknown/上限超過では接続も隔離される（計6 HTTP、外部API・実キーなし）。通常ターンfactory/gateway、実probe送信、Memory wave、排他Driverと製品切替は未完了。関連R29〜32/AC77〜94の部分検証でありC3全体の完了ではない。新依存なし。

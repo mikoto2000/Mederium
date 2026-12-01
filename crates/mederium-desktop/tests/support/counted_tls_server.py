@@ -57,6 +57,10 @@ with socket.socket() as listener:
                     del reply["usage"]["output_tokens"]
                     del reply["usage"]["output_tokens_details"]
                     del reply["usage"]["total_tokens"]
+                if completed == 2:
+                    reply["usage"]["input_tokens"] = 900
+                    reply["usage"]["output_tokens"] = 300
+                    reply["usage"]["total_tokens"] = 1200
                 completed += 1
             encoded = json.dumps(reply, ensure_ascii=False).encode()
             stream.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(encoded)}\r\nConnection: close\r\n\r\n".encode() + encoded)

@@ -85,6 +85,8 @@ async fn stamina_source_in(
         return Err(Error::GateClosed);
     }
     let connection = model.connection();
+    let connection_guard_revision =
+        crate::resource_ledger::ResourceLedger::connection_ready_in(tx, &connection.id).await?;
     let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision).await?;
     let route_revision: i64 = sqlx::query_scalar(
         "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
@@ -106,7 +108,7 @@ async fn stamina_source_in(
         },
         _ => return Err(Error::GateClosed),
     };
-    let source: Value = json!({"agentId":agent.id,"worldId":agent.world_id,"agentRevision":agent.revision,"soulSha256":soul_hash,"profile":model.profile(),"contractRevision":model.contract().revision(),"modelName":model.model_name(),"connection":connection,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode});
+    let source: Value = json!({"agentId":agent.id,"worldId":agent.world_id,"agentRevision":agent.revision,"soulSha256":soul_hash,"profile":model.profile(),"contractRevision":model.contract().revision(),"modelName":model.model_name(),"connection":connection,"connectionGuardRevision":connection_guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode});
     let fingerprint = digest(&source)?;
     Ok(Source {
         agent,
