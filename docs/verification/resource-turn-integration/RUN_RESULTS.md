@@ -11,3 +11,8 @@ resource lottery未定義Red→純domain4件Green。重みは欲求×精算後av
 C2記録のAC84〜87説明対応のずれを正本試験計画に従って訂正した。C2の実装・試験・総受入範囲は変えていない。IMP-031は採用を維持し、対応状況だけを設計済みから実装中へ更新した。
 
 u128抽選sampler未定義Red→既存の小さなboundは同じu64 samplerへ委譲し、広いboundは独立した2wordを合わせてrejection samplingする。modulo bias、上位bit切捨て、OS失敗のfallback、故障した乱数源の無限loopを避け、乱数試験2件とengine全target Clippyが成功。実turnへの接続はまだ行っていない。
+
+
+resource_turn未定義Red→新しい純engine7件Green。参加drawなしで全適格者へ個別contextを作り、必須判断の一件失敗でも全体Failed/再抽選なし/通常行動・経験なしとする。型付きcontextは本人SOUL・定性的fatigue・本人stagingと他者の確定公開行動だけを持ち、kind/元気数値を持たない。post-settle厳密比の候補、全falseの正常沈黙、発話失敗・未公開中断、重複/不足応答とkind-only変更を確認。判断用contextのfatigueが応答記録後に変わる追加Redから、判断snapshotと発話用post-decisionを分離した。既存Memoryの経験allowlistへ公開行動本文だけを写し、kindを入れない。
+
+現時点は新engineが局所Greenで、旧driver/起動/native gatewayからは未接続。資源口座・正常commit/回復/careと同一poolへの結合、実際のnative payload・権限・G2切替/旧入口遮断は引き続き未完了。engine全target Clippy・製品境界・文書・台帳12件成功、新依存なし。

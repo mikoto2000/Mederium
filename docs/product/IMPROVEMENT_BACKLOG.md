@@ -1558,7 +1558,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 ### 現在の実装状況
 
-基点main e50fd35のTurnMachine::newは参加抽選を行う旧製品。C0で[後継契約](../design/ENERGY_WORLD_TOKENS.md)を設計済み、C3専用worktreeで精算後元気比の純domain重みを実装し4件が局所Green。実TurnMachine/Native/cohort/正常commitへの結合は未完了。全適格者独立判断・精算後元気比の厳密重み・最大一発話をIMP-043と統合する。
+基点main e50fd35のTurnMachine::newは参加抽選を行う旧製品。C0で[後継契約](../design/ENERGY_WORLD_TOKENS.md)を設計済み、C3専用worktreeで精算後元気比の純domain重みを実装し4件が局所Green。新engineも参加drawなし・全体Failed・定性的context/本人staging・厳密抽選の7件が局所Green。Native/cohort/正常commitへの結合は未完了。全適格者独立判断・精算後元気比の厳密重み・最大一発話をIMP-043と統合する。
 
 ### 実装・検証の根拠
 

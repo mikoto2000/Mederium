@@ -2,6 +2,7 @@
 pub mod gateway;
 pub mod management;
 pub mod random;
+pub mod resource_turn;
 pub mod turn;
 use mederium_domain::{
     configuration::{Agent, Place, World},

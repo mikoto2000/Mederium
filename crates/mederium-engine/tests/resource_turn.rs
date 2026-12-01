@@ -1,0 +1,273 @@
+use mederium_domain::{
+    resources::{
+        activity::{Activity, ActivityKind, ActivityUpdate},
+        energy::{Energy, Fatigue, StaminaLevel},
+    },
+    Error,
+};
+use mederium_engine::resource_turn::{Decision, Outcome, Resident, Scene, Turn};
+
+#[test]
+fn decision_contexts_keep_the_original_fatigue_after_other_responses_are_recorded() {
+    let a = resident("a", 3, 100000);
+    let b = resident("b", 3, 100000);
+    let mut turn = Turn::new(scene(vec![a.clone(), b])).unwrap();
+    turn.record_decision(
+        "a",
+        Ok(decision(true, 100, None, ActivityKind::Normal)),
+        Energy::restore(a.energy.level(), 1, 0).unwrap(),
+        true,
+    )
+    .unwrap();
+    assert!(turn
+        .decision_contexts()
+        .iter()
+        .all(|c| c.fatigue == Fatigue::Full));
+}
+fn resident(id: &str, level: u8, raw: i64) -> Resident {
+    Resident {
+        id: id.into(),
+        name: id.into(),
+        soul: format!("private-{id}"),
+        activity: Some(Activity::new(format!("old-{id}"), ActivityKind::Normal).unwrap()),
+        energy: Energy::restore(StaminaLevel::new(level).unwrap(), raw, 0).unwrap(),
+        can_decide: true,
+        can_speak: true,
+        experiences: vec![],
+    }
+}
+fn scene(residents: Vec<Resident>) -> Scene {
+    Scene {
+        world: "world".into(),
+        place: "place".into(),
+        residents,
+    }
+}
+fn decision(wants: bool, desire: u8, text: Option<&str>, kind: ActivityKind) -> Decision {
+    Decision::new(
+        wants,
+        desire,
+        "own-reason".into(),
+        text.map(|t| ActivityUpdate::Set(Activity::new(t.into(), kind).unwrap()))
+            .unwrap_or(ActivityUpdate::Keep),
+    )
+    .unwrap()
+}
+
+#[test]
+fn every_eligible_resident_gets_an_independent_context_without_a_participation_draw() {
+    let mut skipped = resident("c", 3, 0);
+    skipped.can_decide = false;
+    let turn = Turn::new(scene(vec![
+        resident("b", 5, 1),
+        skipped,
+        resident("a", 1, 30000),
+    ]))
+    .unwrap();
+    let contexts = turn.decision_contexts();
+    assert_eq!(
+        contexts
+            .iter()
+            .map(|c| c.agent_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["a", "b"]
+    );
+    assert_eq!(contexts[0].soul, "private-a");
+    assert_eq!(contexts[0].fatigue, Fatigue::Ordinary);
+    assert_eq!(contexts[1].soul, "private-b");
+    assert_eq!(contexts[1].fatigue, Fatigue::VeryTired);
+    assert_eq!(
+        contexts[0]
+            .participants
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["a", "b", "c"]
+    );
+    assert!(contexts.iter().all(|c| c.own_decision.is_none()));
+}
+
+#[test]
+fn one_required_decision_failure_fails_the_entire_turn_without_repick_or_normal_updates() {
+    let a = resident("a", 1, 60000);
+    let b = resident("b", 5, 140000);
+    let mut turn = Turn::new(scene(vec![a.clone(), b.clone()])).unwrap();
+    turn.record_decision(
+        "a",
+        Ok(decision(true, 100, Some("new-a"), ActivityKind::Rest)),
+        a.energy,
+        true,
+    )
+    .unwrap();
+    turn.record_decision("b", Err(Error::InvalidInput), b.energy, true)
+        .unwrap();
+    assert_eq!(turn.total_weight().unwrap(), 0);
+    assert!(turn.prospective_utterances().unwrap().is_empty());
+    turn.arbitrate(0).unwrap();
+    assert_eq!(turn.outcome(), Some(Outcome::Failed));
+    assert!(turn.activity_updates().is_empty());
+    assert!(turn.private_experiences().is_empty());
+    assert!(turn.take_utterance().unwrap().is_none());
+    assert!(turn.arbitrate(0).is_err());
+}
+
+#[test]
+fn own_staged_action_and_post_decision_fatigue_do_not_publish_other_staged_actions_or_kinds() {
+    let a = resident("a", 1, 60000);
+    let b = resident("b", 5, 140000);
+    let mut turn = Turn::new(scene(vec![b.clone(), a.clone()])).unwrap();
+    turn.record_decision(
+        "b",
+        Ok(decision(false, 0, Some("new-b"), ActivityKind::Maintenance)),
+        b.energy,
+        true,
+    )
+    .unwrap();
+    let after = Energy::restore(a.energy.level(), 100, 0).unwrap();
+    turn.record_decision(
+        "a",
+        Ok(decision(true, 100, Some("new-a"), ActivityKind::Rest)),
+        after,
+        true,
+    )
+    .unwrap();
+    let contexts = turn.prospective_utterances().unwrap();
+    assert_eq!(contexts.len(), 1);
+    let own = &contexts[0];
+    assert_eq!(own.current_activity.as_deref(), Some("new-a"));
+    assert_eq!(own.fatigue, Fatigue::VeryTired);
+    assert_eq!(own.soul, "private-a");
+    assert_eq!(
+        own.participants[1].current_activity.as_deref(),
+        Some("old-b")
+    );
+    assert!(turn.activity_updates().is_empty());
+    turn.arbitrate(0).unwrap();
+    let output = turn.take_utterance().unwrap().unwrap();
+    assert_eq!(output.current_activity.as_deref(), Some("new-a"));
+    assert!(turn.take_utterance().is_err());
+    turn.finish_utterance(Ok("a：こんにちは".into())).unwrap();
+    assert_eq!(turn.utterance(), Some(("a", "こんにちは")));
+    assert_eq!(
+        turn.activity_updates()
+            .iter()
+            .map(|(id, a)| (id.as_str(), a.kind()))
+            .collect::<Vec<_>>(),
+        vec![("a", ActivityKind::Rest), ("b", ActivityKind::Maintenance)]
+    );
+}
+
+#[test]
+fn exact_lottery_uses_refreshed_energy_and_the_same_stable_intervals_for_response_order() {
+    let a = resident("a", 1, 60000);
+    let b = resident("b", 5, 140000);
+    for reverse in [false, true] {
+        let mut turn = Turn::new(scene(vec![b.clone(), a.clone()])).unwrap();
+        for r in if reverse { [&b, &a] } else { [&a, &b] } {
+            turn.record_decision(
+                &r.id,
+                Ok(decision(true, 100, None, ActivityKind::Normal)),
+                r.energy,
+                true,
+            )
+            .unwrap();
+        }
+        turn.refresh_candidate("a", Energy::restore(a.energy.level(), 1, 0).unwrap(), true)
+            .unwrap();
+        turn.refresh_candidate("b", Energy::restore(b.energy.level(), 1, 0).unwrap(), true)
+            .unwrap();
+        let weights = turn.lottery_weights().unwrap();
+        assert_eq!(weights[0].1 * 3, weights[1].1 * 7);
+        turn.arbitrate(weights[0].1).unwrap();
+        assert_eq!(turn.take_utterance().unwrap().unwrap().agent_id, "b");
+    }
+}
+
+#[test]
+fn valid_all_false_is_normal_silence_but_invalid_utterance_or_interruption_publish_nothing() {
+    let a = resident("a", 3, 100000);
+    let mut silent = Turn::new(scene(vec![a.clone()])).unwrap();
+    silent
+        .record_decision(
+            "a",
+            Ok(decision(
+                false,
+                100,
+                Some("静かに庭を眺める"),
+                ActivityKind::Normal,
+            )),
+            a.energy,
+            true,
+        )
+        .unwrap();
+    silent.arbitrate(0).unwrap();
+    assert_eq!(silent.outcome(), Some(Outcome::Silent));
+    assert_eq!(silent.activity_updates().len(), 1);
+    assert_eq!(silent.private_experiences().len(), 1);
+    for interrupted in [false, true] {
+        let mut turn = Turn::new(scene(vec![a.clone()])).unwrap();
+        turn.record_decision(
+            "a",
+            Ok(decision(true, 100, Some("new-a"), ActivityKind::Rest)),
+            a.energy,
+            true,
+        )
+        .unwrap();
+        turn.arbitrate(0).unwrap();
+        turn.take_utterance().unwrap();
+        turn.finish_utterance(Ok(if interrupted {
+            "valid".into()
+        } else {
+            "a：  ".into()
+        }))
+        .unwrap();
+        if interrupted {
+            turn.interrupt_unpublished();
+        }
+        assert_eq!(
+            turn.outcome(),
+            Some(if interrupted {
+                Outcome::Interrupted
+            } else {
+                Outcome::Failed
+            })
+        );
+        assert!(turn.activity_updates().is_empty());
+        assert!(turn.private_experiences().is_empty());
+        assert!(turn.utterance().is_none());
+    }
+}
+
+#[test]
+fn duplicate_or_missing_responses_and_kind_only_changes_cannot_overwrite_the_frozen_turn() {
+    let a = resident("a", 3, 100000);
+    let b = resident("b", 3, 100000);
+    let mut turn = Turn::new(scene(vec![a.clone(), b.clone()])).unwrap();
+    turn.record_decision(
+        "a",
+        Ok(decision(true, 100, None, ActivityKind::Normal)),
+        a.energy,
+        true,
+    )
+    .unwrap();
+    assert!(turn.total_weight().is_err());
+    assert!(turn.arbitrate(0).is_err());
+    assert!(turn
+        .record_decision(
+            "a",
+            Ok(decision(false, 0, None, ActivityKind::Normal)),
+            a.energy,
+            true
+        )
+        .is_err());
+    turn.record_decision(
+        "b",
+        Ok(decision(true, 100, Some("old-b"), ActivityKind::Rest)),
+        b.energy,
+        true,
+    )
+    .unwrap();
+    turn.arbitrate(0).unwrap();
+    assert_eq!(turn.outcome(), Some(Outcome::Failed));
+    assert!(Turn::new(scene(vec![a.clone(), a])).is_err());
+}
