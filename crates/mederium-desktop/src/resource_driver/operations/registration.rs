@@ -85,18 +85,18 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             // or HTTP. Missing configuration leaves the durable resident Pending.
             self.admission.activate();
             let admission = self.admission.permit();
-            let ready=async {
+            let ready = async {
                 self.observe_stopped(&mut state).await?;
-                if !lease.is_current()||!admission.is_current(){return Err(Error::GateClosed);}
+                if !lease.is_current() || !admission.is_current() {
+                    return Err(Error::GateClosed);
+                }
                 state.clear_stopped_handles();
-                let draft=self.store.prepare_stamina_draft(&id,admission.clone()).await?;
-                let world=self.store.resources().world(draft.world_id()).await?.ok_or(Error::GateClosed)?;
-                let mut tx=self.store.resources().pool.begin().await.map_err(storage)?;
-                crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx,draft.world_id()).await?;
-                tx.commit().await.map_err(storage)?;
-                if matches!(world.configuration.policy,Policy::Capped{capacity,..} if i128::from(capacity)-i128::from(world.consumed)-i128::from(world.held)<=0) { return Err(Error::BudgetInsufficient); }
+                self.store
+                    .prepare_initial_stamina_draft(&id, admission.clone())
+                    .await?;
                 network()
-            }.await;
+            }
+            .await;
             drop(state);
             match ready {
                 Ok(session) => {

@@ -63,6 +63,8 @@ async fn token_configuration_uses_native_clock_and_exact_strings_without_startin
     assert_eq!(settings["worldTokens"]["limit"], "9007199254740993");
     assert_eq!(settings["worldTokens"]["consumed"], "0");
     assert_eq!(settings["worldTokens"]["held"], "0");
+    assert_eq!(settings["worldTokens"]["available"], "9007199254740993");
+    assert_eq!(settings["worldTokens"]["admissionBlocked"], false);
     let mut old = input.clone();
     old["money"] = serde_json::json!("1");
     assert!(serde_json::from_value::<PlayerWorldConfiguration>(old).is_err());

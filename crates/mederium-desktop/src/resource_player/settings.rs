@@ -48,6 +48,8 @@ pub struct PlayerWorldTokens {
     pub limit: Option<String>,
     pub consumed: String,
     pub held: String,
+    pub available: Option<String>,
+    pub admission_blocked: bool,
     pub retained_holds: String,
     pub revision: i64,
     pub period_id: String,
@@ -75,14 +77,42 @@ impl Generation2Store {
     pub async fn player_settings(&self) -> Result<PlayerSettingsSnapshot, Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         let row=sqlx::query("SELECT s.world_id,s.mode,s.capacity,s.revision,s.current_period,s.cycle,s.timezone,s.alert_enabled,s.alert_threshold,p.consumed,p.held,p.starts_ms,p.ends_ms,p.cycle AS effective_cycle,p.timezone AS effective_timezone,(SELECT COALESCE(sum(held),0) FROM world_token_periods old WHERE old.world_id=s.world_id) AS retained_holds FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period JOIN worlds w ON w.id=s.world_id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?;
+        let admission_blocked = if let Some(row) = &row {
+            match crate::resource_ledger::ResourceLedger::normal_commit_guard_in(
+                &mut tx,
+                &row.get::<String, _>("world_id"),
+            )
+            .await
+            {
+                Ok(()) => false,
+                Err(Error::AccountingReviewRequired) => true,
+                Err(error) => return Err(error),
+            }
+        } else {
+            false
+        };
         let world_tokens = row
             .map(|r| {
+                let capacity: Option<i64> = r.get("capacity");
+                let available = capacity
+                    .map(|n| {
+                        i64::try_from(
+                            i128::from(n)
+                                - i128::from(r.get::<i64, _>("consumed"))
+                                - i128::from(r.get::<i64, _>("held")),
+                        )
+                        .map(|n| n.to_string())
+                        .map_err(|_| Error::Overflow)
+                    })
+                    .transpose()?;
                 Ok(PlayerWorldTokens {
                     world_id: r.get("world_id"),
                     mode: r.get("mode"),
                     limit: r.get::<Option<i64>, _>("capacity").map(|n| n.to_string()),
                     consumed: r.get::<i64, _>("consumed").to_string(),
                     held: r.get::<i64, _>("held").to_string(),
+                    available,
+                    admission_blocked,
                     retained_holds: r.get::<i64, _>("retained_holds").to_string(),
                     revision: r.get("revision"),
                     period_id: r.get("current_period"),

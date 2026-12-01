@@ -257,7 +257,9 @@ where
     N: crate::network_observation::NetworkSource,
     F: Fn() -> Result<ClockReading, Error>,
 {
-    let draft = store.prepare_stamina_draft(agent, admission).await?;
+    let draft = store
+        .prepare_initial_stamina_draft(agent, admission)
+        .await?;
     let count = gateway
         .count(&draft, &flight, clock, cancel.clone())
         .await?;

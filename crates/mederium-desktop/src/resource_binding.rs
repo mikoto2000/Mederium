@@ -692,6 +692,42 @@ impl NativeResourceDraft {
     }
 }
 impl Generation2Store {
+    /// Initial evaluation only. A previous attempt requires the separately
+    /// approved retry path before any new count request can be sent.
+    pub(crate) async fn prepare_initial_stamina_draft(
+        &self,
+        agent: &str,
+        signal: SignalPermit,
+    ) -> Result<NativeResourceDraft, Error> {
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        let fresh: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_residents r WHERE r.agent_id=? AND r.state='Pending' AND r.active_execution IS NULL AND NOT EXISTS(SELECT 1 FROM stamina_attempts a WHERE a.agent_id=r.agent_id))").bind(agent).fetch_one(&mut *tx).await.map_err(storage)?;
+        if !fresh {
+            return Err(Error::GateClosed);
+        }
+        tx.commit().await.map_err(storage)?;
+        let draft = self.prepare_stamina_draft(agent, signal).await?;
+        let world = self
+            .resources()
+            .world(draft.world_id())
+            .await?
+            .ok_or(Error::GateClosed)?;
+        let mut tx = self.resources().pool.begin().await.map_err(storage)?;
+        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, draft.world_id())
+            .await?;
+        tx.commit().await.map_err(storage)?;
+        use mederium_domain::resources::world::Policy;
+        match world.configuration.policy {
+            Policy::Unconfirmed => return Err(Error::GateClosed),
+            Policy::Capped { capacity, .. }
+                if i128::from(capacity) - i128::from(world.consumed) - i128::from(world.held)
+                    < i128::from(draft.payload().max_output_tokens()) =>
+            {
+                return Err(Error::BudgetInsufficient)
+            }
+            _ => {}
+        }
+        Ok(draft)
+    }
     /// Invoked only by the exclusive native registration/evaluation operation.
     /// General save/startup never calls this factory or performs HTTP.
     pub async fn prepare_stamina_draft(
@@ -990,6 +1026,24 @@ pub(crate) mod tests {
         signal: &Arc<PermitSignal>,
         clock: &crate::resource_ledger::ResourceClockSession,
     ) {
+        finish_registered_fixture(
+            store,
+            agent,
+            signal,
+            clock,
+            r#"{"staminaLevel":3,"reason":"fixture"}"#,
+            true,
+        )
+        .await;
+    }
+    async fn finish_registered_fixture(
+        store: &Generation2Store,
+        agent: &str,
+        signal: &Arc<PermitSignal>,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        reply: &str,
+        known_usage: bool,
+    ) {
         use crate::resource_ledger::*;
         use mederium_domain::resources::usage::{
             BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound,
@@ -1059,7 +1113,13 @@ pub(crate) mod tests {
         store.resources().record_headers(&claim, 200).await.unwrap();
         let usage = ResourceUsage::Normalized(
             NormalizedUsage::resolve(
-                Report::Valid(ReportedUsage::new(Some(0), Some(0), None, None, Some(0)).unwrap()),
+                if known_usage {
+                    Report::Valid(
+                        ReportedUsage::new(Some(0), Some(0), None, None, Some(0)).unwrap(),
+                    )
+                } else {
+                    Report::Missing
+                },
                 None,
                 None,
             )
@@ -1071,7 +1131,7 @@ pub(crate) mod tests {
                 &claim,
                 CommunicationFact::Response,
                 usage,
-                Some(r#"{"staminaLevel":3,"reason":"fixture"}"#),
+                Some(reply),
                 &[],
             )
             .await
@@ -1081,11 +1141,13 @@ pub(crate) mod tests {
             .finish_stamina(stamina.generation_id())
             .await
             .unwrap();
-        store
-            .resources()
-            .settle_world(stamina.generation_id())
-            .await
-            .unwrap();
+        if known_usage {
+            store
+                .resources()
+                .settle_world(stamina.generation_id())
+                .await
+                .unwrap();
+        }
         // Explicit initial-presence precondition for normal-turn fixtures. Product
         // registration remains absent and requires a separate invitation.
         sqlx::query("UPDATE memberships SET present=1 WHERE agent_id=?")
@@ -1093,6 +1155,136 @@ pub(crate) mod tests {
             .execute(&store.resources().pool)
             .await
             .unwrap();
+    }
+    #[tokio::test]
+    async fn initial_stamina_requires_fresh_pending_and_funding_before_count_metadata() {
+        use mederium_domain::Error;
+        let (store, signal, clock) = assessed_fixture().await;
+        let assessed = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        assert_eq!(assessed["residents"][0]["canAssess"], false);
+        assert_eq!(
+            assessed["residents"][0]["assessmentExecutionId"],
+            serde_json::Value::Null
+        );
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.id = uuid::Uuid::new_v4().to_string();
+        agent.revision = 0;
+        store.save_agent(agent.clone()).await.unwrap();
+        assert!(store
+            .prepare_initial_stamina_draft(&agent.id, signal.permit())
+            .await
+            .is_ok());
+        finish_registered_fixture(&store, &agent.id, &signal, &clock, "invalid", true).await;
+        let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        let resident = view["residents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == agent.id)
+            .unwrap();
+        assert_eq!(resident["assessmentState"], "Pending");
+        assert_eq!(resident["canAssess"], false);
+        assert!(resident["assessmentExecutionId"].is_string());
+        assert!(matches!(
+            store
+                .prepare_initial_stamina_draft(&agent.id, signal.permit())
+                .await,
+            Err(Error::GateClosed)
+        ));
+        let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(claims, 2);
+        agent.id = uuid::Uuid::new_v4().to_string();
+        store.save_agent(agent.clone()).await.unwrap();
+        let mut config = store
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .configuration;
+        config.policy = mederium_domain::resources::world::Policy::capped(
+            1,
+            mederium_domain::resources::world::Cycle::Manual,
+        )
+        .unwrap();
+        store
+            .resources()
+            .configure(&uuid::Uuid::new_v4().to_string(), WORLD, 1, config, 1000)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store
+                .prepare_initial_stamina_draft(&agent.id, signal.permit())
+                .await,
+            Err(Error::BudgetInsufficient)
+        ));
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+        let mut connection = store.catalog().await.unwrap().connections.remove(0);
+        connection.name = "new display name".into();
+        store.save_connection(connection).await.unwrap();
+        let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        let executions = view["accountingExecutions"].as_array().unwrap();
+        assert_eq!(executions.len(), 2);
+        for execution in executions {
+            assert_eq!(execution["connectionName"], "bound connection");
+            assert_eq!(execution["modelName"], "Frozen model");
+            assert_eq!(execution["status"], "Known");
+            assert_eq!(execution["total"], "0");
+            assert!(execution.get("agentId").is_none());
+            assert!(execution.get("purpose").is_none());
+            assert!(execution.get("identity").is_none());
+        }
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn public_accounting_keeps_unknown_blank_and_retains_holds_after_a_valid_assessment() {
+        let (store, signal, clock) = assessed_fixture().await;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        agent.id = uuid::Uuid::new_v4().to_string();
+        agent.revision = 0;
+        store.save_agent(agent.clone()).await.unwrap();
+        finish_registered_fixture(
+            &store,
+            &agent.id,
+            &signal,
+            &clock,
+            r#"{"staminaLevel":3,"reason":"PRIVATE_REASON"}"#,
+            false,
+        )
+        .await;
+        let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+        let unknown = view["accountingExecutions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["status"] == "Unknown")
+            .unwrap();
+        assert_eq!(unknown["total"], serde_json::Value::Null);
+        assert_eq!(unknown["input"], serde_json::Value::Null);
+        assert_eq!(unknown["output"], serde_json::Value::Null);
+        assert_eq!(unknown["held"], "40");
+        let resident = view["residents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == agent.id)
+            .unwrap();
+        assert_eq!(resident["assessmentState"], "Assessed");
+        assert_eq!(resident["canAssess"], false);
+        assert_eq!(resident["assessmentExecutionId"], serde_json::Value::Null);
+        assert!(!view.to_string().contains("PRIVATE_REASON"));
+        let settings = serde_json::to_value(store.player_settings().await.unwrap()).unwrap();
+        assert_eq!(settings["worldTokens"]["held"], "40");
+        assert_eq!(settings["worldTokens"]["available"], "4960");
+        assert_eq!(settings["worldTokens"]["admissionBlocked"], true);
+        store.close().await;
     }
     #[tokio::test]
     async fn decision_drafts_require_a_native_preparation_and_formal_whole_turn_link() {

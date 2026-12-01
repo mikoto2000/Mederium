@@ -90,3 +90,11 @@ G2の隔離基盤は登録時にpresent=1を置いていたが、現在のAlpha�
 AC79/90/94の部分証拠。公開snapshotへ保存済みcatalogと受理済みpreviewを分けて追加し、accepted/applied revision、参加変更、公開theme通知とpending結果を同じ読み取りtransactionで投影した。変更入力は現行ResourceChangeだけを列挙し、内部Profileの旧billingClassを出力・入力から除外する。未知のkindや余分なprofileフィールドは拒否する。
 
 未定義PlayerChangeのRedを確認し、公開管理投影3件が成功。Native全targets Clippyと差分検査が成功。保存済み値が未適用変更で書き換わらないこと、受理済みrevisionと値、旧課金フィールドの遮断を確認した。新依存・実LLM/有料API/キー利用なし。画面/製品入口の切替と全標準CIは引き続き未完了。
+
+## 断面10: 評価・会計・復旧の公開状態と初回評価前ガード
+
+AC77/78/80/83/90/94の部分証拠。Pendingを初回評価可能/既存試行の復旧待ちにNativeで分け、成功済み評価には再試行IDを出さない。初回評価は登録時と明示評価の共通ガードで、既存attempt、通常会計guard、未確認予算・固定出力上限にも足りない残量をcount通信前に拒否する。承認付きStaminaRetryは別経路のまま維持した。
+
+世界残量は文字列、Uncappedはnullで公開し、過去期間H/Unknown等による通常会計guardを読み取りだけで投影する。公開snapshotには最大100件の実行会計と記憶の復旧通知、credential metadataを追加。秘密を読むvaultは呼ばず、既存credential metadata処理を同じread transactionで使える形へ共通化した。会計は実行時の接続名/モデル名、scope、usage各量とH/Rだけを列挙し、agent/purpose/内部identityを出さない。Unknownは空欄と状態を保持し、hold行の欠落をゼロ扱いしない。
+
+未定義API/欠落fieldのRedから、binding5件と公開snapshot/設定5件が成功。失敗後の無承認再評価禁止、出力上限にも足りない予算でmetadata claim0、名前変更後も実行時名称保持、正常な評価結果+Unknownで元気確定済み・H40/残量4960/guard維持、理由非公開を確認した。共通初回ガード変更時のNative lib251 passed/26 ignored、固定TLS11件、最終Native全targets Clippyが成功。追加管理投影後の全標準CIは未実施。新依存・実LLM/有料API/OSキー読み出しなし。画面・製品入口の原子的切替は引き続き未完了。

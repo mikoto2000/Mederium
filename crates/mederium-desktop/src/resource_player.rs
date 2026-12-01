@@ -1,5 +1,7 @@
 //! Observer projections are an allowlist. Private resource state is never serialized.
+mod administration;
 mod management;
+pub use administration::{PlayerAccountingExecution, PlayerCredentialState, PlayerMemoryNotice};
 pub use management::{PlayerChange, PlayerTarget};
 mod settings;
 mod usage;
@@ -99,10 +101,15 @@ pub struct PlayerResident {
     pub gauge: EnergyGauge,
     pub assessment_state: String,
     pub activity: Option<String>,
+    pub can_assess: bool,
+    pub assessment_execution_id: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerStoreSnapshot {
+    pub credential_states: Vec<PlayerCredentialState>,
+    pub memory_notices: Vec<PlayerMemoryNotice>,
+    pub accounting_executions: Vec<PlayerAccountingExecution>,
     pub catalog: PlayerCatalog,
     pub editing_catalog: PlayerCatalog,
     pub editing_memberships: Vec<Membership>,
@@ -160,7 +167,7 @@ impl Generation2Store {
                 .into_iter()
                 .map(|s| decode::<ProfileDto>(s).map(Into::into))
                 .collect::<Result<Vec<_>, _>>()?;
-        let rows=sqlx::query("SELECT r.agent_id,r.state,s.stamina_level,e.capacity,e.raw,e.held,c.text FROM resource_residents r LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id LEFT JOIN resident_energy e ON e.agent_id=r.agent_id LEFT JOIN current_activities c ON c.agent_id=r.agent_id ORDER BY r.agent_id").fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows=sqlx::query("SELECT r.agent_id,r.state,s.stamina_level,e.capacity,e.raw,e.held,c.text,(SELECT a.execution_id FROM stamina_attempts a JOIN resource_executions x ON x.id=a.execution_id WHERE a.agent_id=r.agent_id ORDER BY x.created_ms DESC,x.rowid DESC LIMIT 1) AS last_attempt FROM resource_residents r LEFT JOIN resident_assessments s ON s.agent_id=r.agent_id LEFT JOIN resident_energy e ON e.agent_id=r.agent_id LEFT JOIN current_activities c ON c.agent_id=r.agent_id ORDER BY r.agent_id").fetch_all(&mut *tx).await.map_err(storage)?;
         let mut residents = Vec::new();
         for row in rows {
             let state: String = row.get("state");
@@ -178,11 +185,20 @@ impl Generation2Store {
             } else {
                 None
             };
+            let last_attempt: Option<String> = row.get("last_attempt");
+            let can_assess = state == "Pending" && last_attempt.is_none();
+            let assessment_execution_id = if state == "Pending" {
+                last_attempt
+            } else {
+                None
+            };
             residents.push(PlayerResident {
                 id: row.get("agent_id"),
                 gauge: EnergyGauge::new(energy),
                 assessment_state: state,
                 activity: row.get("text"),
+                can_assess,
+                assessment_execution_id,
             });
         }
         let memberships: Vec<Membership> =
@@ -211,8 +227,12 @@ impl Generation2Store {
             profiles,
         };
         let management = management::project_in(&mut tx, &catalog, &memberships).await?;
+        let administration = administration::project_in(&mut tx, &catalog).await?;
         tx.commit().await.map_err(storage)?;
         Ok(PlayerStoreSnapshot {
+            credential_states: administration.credential_states,
+            memory_notices: administration.memory_notices,
+            accounting_executions: administration.accounting_executions,
             catalog,
             editing_catalog: management.editing_catalog,
             editing_memberships: management.editing_memberships,

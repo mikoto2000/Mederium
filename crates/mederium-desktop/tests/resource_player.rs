@@ -67,11 +67,18 @@ async fn observer_snapshot_keeps_private_events_and_retired_financial_fields_out
     }
     let value = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
     assert_eq!(value["residents"].as_array().unwrap().len(), 3);
+    for resident in value["residents"].as_array().unwrap() {
+        assert_eq!(resident["canAssess"], true);
+        assert_eq!(resident["assessmentExecutionId"], serde_json::Value::Null);
+    }
     assert_eq!(
         value["residents"][0]["gauge"],
         json!({"ratio":null,"label":"準備待ち"})
     );
     assert_eq!(value["timeline"].as_array().unwrap().len(), 1);
+    assert_eq!(value["accountingExecutions"], json!([]));
+    assert_eq!(value["memoryNotices"], json!([]));
+    assert_eq!(value["credentialStates"], json!([]));
     assert_eq!(value["timeline"][0]["text"], "public words");
     let text = value.to_string();
     for forbidden in [
@@ -175,6 +182,11 @@ async fn public_editing_projection_separates_accepted_values_and_strips_retired_
         "accepted source"
     );
     assert_eq!(view["pending"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        view["credentialStates"][0]["connectionId"],
+        view["catalog"]["connections"][0]["id"]
+    );
+    assert_eq!(view["credentialStates"][0]["metadata"]["state"], "Empty");
     assert!(!view.to_string().contains("billingClass"));
     assert!(
         serde_json::from_value::<PlayerChange>(json!({"kind":"MoneyPolicy","value":{}})).is_err()
