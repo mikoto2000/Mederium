@@ -40,7 +40,7 @@ macOS/Linuxのシェルは `MEDERIUM_PROFILE=1 <実行ファイル>`。環境変
 | outcome | spanEndのok / failed / interrupted、runEndのcomplete、その他null |
 | droppedRecords | その時点のrun累積キュー欠損件数。runEndは最終件数 |
 
-ok/failedは計装したRust Resultの成否。ターンの会話/沈黙等の業務結果や非公開の判断内容ではない。interruptedはpending Futureのdrop/panic unwinding。強制終了・停電は終端を保証できないためrunEnd不在、spanStartに対するspanEnd不在として扱う。runEndは全producer終了後にwriterが生成する。アプリ終了ではwriterを待って業務を止めず、OS強制終了で末尾が失われる可能性がある。
+ok/failedは計装したRust Resultの成否。課金や会計完了・未送信の証拠には使わない。ターンの会話/沈黙等の業務結果や非公開の判断内容ではない。interruptedはpending Futureのdrop/panic unwinding。強制終了・停電は終端を保証できないためrunEnd不在、spanStartに対するspanEnd不在として扱う。runEndは全producer終了後にwriterが生成する。アプリ終了ではwriterを待って業務を止めず、通常終了でも末尾がflush前に失われる可能性がある。runEnd不在だけで異常終了と断定しない。
 
 ## 計測点
 
@@ -77,6 +77,6 @@ APIキー・認証headers・URL・モデル名・prompt/response・WORLD/SOUL/ME
 python scripts/analyze_profile.py <profilesディレクトリ>
 ```
 
-runごとにspanEndのoperation別count/p50/p95/合計µs、最終欠損件数、未終端span数、runEndの有無を出力する。保持prefix欠落も表示する。親子関係と `[startOffsetUs,endOffsetUs]` の重なりを原本で追い、turnの実経過を根にして支配的な区間を調べる。durationの総和は入れ子・並行・同じHTTPを重複して含むため、turn時間やクリティカルパスとして解釈しない。欠損/rotationがあるrunでは完全な経路を断定しない。可視化UIや外部送信はない。
+runごとにspanEndのoperation別count/p50/p95/合計µs、最終欠損件数、未終端span数、runEndの有無を出力する。runEndがなければ欠損件数は保持行から分かる下限であり、保持prefix欠落も表示する。親子関係と `[startOffsetUs,endOffsetUs]` の重なりを原本で追い、turnの実経過を根にして支配的な区間を調べる。durationの総和は入れ子・並行・同じHTTPを重複して含むため、turn時間やクリティカルパスとして解釈しない。欠損/rotationがあるrunでは完全な経路を断定しない。可視化UIや外部送信はない。
 
 性能ベースライン、4構成検証、安全性自己レビューは[実行記録](../verification/performance-profile/RUN_RESULTS.md)。実LLMの待ち時間・品質・3OS実機評価は別。

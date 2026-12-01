@@ -1,0 +1,339 @@
+{
+  "validatedHead": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+  "passed": true,
+  "canonicalSteps": 47,
+  "executedAtValidatedHead": 38,
+  "retainedWithUnchangedUiInputs": 9,
+  "canonicalScriptSha256": "07af28b18b621ac7460da558b37cc948dab0e649ea752f6c031999753ff6d29f",
+  "steps": [
+    {
+      "name": "frontend-install",
+      "exitCode": 0,
+      "seconds": null,
+      "validatedAtSha": "479f51049fa2904d61e081cf78db8042c0c565ea",
+      "retainedReason": "UI inputs and canonical test commands unchanged"
+    },
+    {
+      "name": "frontend-tests",
+      "exitCode": 0,
+      "seconds": null,
+      "validatedAtSha": "479f51049fa2904d61e081cf78db8042c0c565ea",
+      "retainedReason": "UI inputs and canonical test commands unchanged"
+    },
+    {
+      "name": "frontend-format",
+      "exitCode": 0,
+      "seconds": null,
+      "validatedAtSha": "479f51049fa2904d61e081cf78db8042c0c565ea",
+      "retainedReason": "UI inputs and canonical test commands unchanged"
+    },
+    {
+      "name": "observation-scroll-layout",
+      "exitCode": 0,
+      "seconds": null,
+      "validatedAtSha": "479f51049fa2904d61e081cf78db8042c0c565ea",
+      "retainedReason": "UI inputs and canonical test commands unchanged"
+    },
+    {
+      "name": "budget-policy-ui",
+      "exitCode": 0,
+      "seconds": null,
+      "validatedAtSha": "479f51049fa2904d61e081cf78db8042c0c565ea",
+      "retainedReason": "UI inputs and canonical test commands unchanged"
+    },
+    {
+      "name": "model-confirmation-ui",
+      "exitCode": 0,
+      "seconds": null,
+      "validatedAtSha": "479f51049fa2904d61e081cf78db8042c0c565ea",
+      "retainedReason": "UI inputs and canonical test commands unchanged"
+    },
+    {
+      "name": "memory-notice-ui",
+      "exitCode": 0,
+      "seconds": null,
+      "validatedAtSha": "479f51049fa2904d61e081cf78db8042c0c565ea",
+      "retainedReason": "UI inputs and canonical test commands unchanged"
+    },
+    {
+      "name": "frontend-build",
+      "exitCode": 0,
+      "seconds": null,
+      "validatedAtSha": "479f51049fa2904d61e081cf78db8042c0c565ea",
+      "retainedReason": "UI inputs and canonical test commands unchanged"
+    },
+    {
+      "name": "developer-frontend-build",
+      "exitCode": 0,
+      "seconds": null,
+      "validatedAtSha": "479f51049fa2904d61e081cf78db8042c0c565ea",
+      "retainedReason": "UI inputs and canonical test commands unchanged"
+    },
+    {
+      "name": "rust-format",
+      "exitCode": 0,
+      "seconds": 0.6577061,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "product-tests",
+      "exitCode": 0,
+      "seconds": 117.4255312,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "memory-build-boundaries",
+      "exitCode": 0,
+      "seconds": 0.0893769,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "campaign-fixture-tests",
+      "exitCode": 0,
+      "seconds": 25.9245671,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "counted-proof-contracts",
+      "exitCode": 0,
+      "seconds": 23.0849026,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "counted-proof-build",
+      "exitCode": 0,
+      "seconds": 5.073956,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "tauri-registry",
+      "exitCode": 0,
+      "seconds": 49.7187602,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "tauri-production-build",
+      "exitCode": 0,
+      "seconds": 22.2613879,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "memory-inspector-read-only",
+      "exitCode": 0,
+      "seconds": 20.1055433,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "developer-registry",
+      "exitCode": 0,
+      "seconds": 24.5204856,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "developer-debug-build",
+      "exitCode": 0,
+      "seconds": 16.6207326,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "developer-release-build",
+      "exitCode": 0,
+      "seconds": 30.8345196,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "developer-release-registry",
+      "exitCode": 0,
+      "seconds": 82.5306027,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "normal-after-developer-registry",
+      "exitCode": 0,
+      "seconds": 28.6049178,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "normal-release-build",
+      "exitCode": 0,
+      "seconds": 50.7130606,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "normal-release-registry",
+      "exitCode": 0,
+      "seconds": 87.234853,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "normal-debug-profile",
+      "exitCode": 0,
+      "seconds": 0.6604541,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "normal-release-profile",
+      "exitCode": 0,
+      "seconds": 0.8383477,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "developer-debug-profile",
+      "exitCode": 0,
+      "seconds": 0.6757892,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "developer-release-profile",
+      "exitCode": 0,
+      "seconds": 0.6396068,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "profile-analysis",
+      "exitCode": 0,
+      "seconds": 0.140457,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "developer-clippy",
+      "exitCode": 0,
+      "seconds": 7.0758484,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "clippy",
+      "exitCode": 0,
+      "seconds": 18.6325301,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "product-boundaries",
+      "exitCode": 0,
+      "seconds": 0.0991981,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "tauri-startup-contracts",
+      "exitCode": 0,
+      "seconds": 1.5395277,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "local-counted-tls",
+      "exitCode": 0,
+      "seconds": 1.8318643,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "local-native-turns",
+      "exitCode": 0,
+      "seconds": 1.7900515,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "documents",
+      "exitCode": 0,
+      "seconds": 0.1871025,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "backlog-validator",
+      "exitCode": 0,
+      "seconds": 0.1608185,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "ambient-proposal-contracts",
+      "exitCode": 0,
+      "seconds": 0.1829312,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "head-whitespace",
+      "exitCode": 0,
+      "seconds": 0.0627286,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "supplemental-safety",
+      "exitCode": 0,
+      "seconds": 0.4255631,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "pure-safety-models",
+      "exitCode": 0,
+      "seconds": 0.6961037,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "isolated-ui-install",
+      "exitCode": 0,
+      "seconds": 35.4959953,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "isolated-ui-tests",
+      "exitCode": 0,
+      "seconds": 1.3097088,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "isolated-boundaries",
+      "exitCode": 0,
+      "seconds": 2.5351345,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "isolated-native",
+      "exitCode": 0,
+      "seconds": 4.6737586,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    },
+    {
+      "name": "isolated-tauri-build",
+      "exitCode": 0,
+      "seconds": 10.4989354,
+      "validatedAtSha": "8554c2b833d08e3a8e07cdbecfcb4f933aba5c55",
+      "retainedReason": null
+    }
+  ]
+}

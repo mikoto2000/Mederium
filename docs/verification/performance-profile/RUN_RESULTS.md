@@ -61,3 +61,18 @@ cargo +1.99.1 test --release -p mederium-desktop --lib --features app-shell,cust
 平均はDebug約+1.5%、Release約+2.6%。単発の有限計測で統計的な上限や改善を保証しない。計測起動・writer終了待ちは各turn時間の外。LLM通信/GUI/記憶圧縮/rotation時の性能はこのbaselineから評価しない。以前の途中Debug値とCI同時実行中の暫定Release値を最終値へ混ぜない。LLM呼出し回数はexecutions正本から集計し、親子で重なるspanのcount/合計をリクエスト回数/turn実経過と混同しない。
 
 製品境界検査の追加Red: check_product.pyはcfg(test)内も含めsrc配下のstd::process::Commandを禁止するため、環境subprocess補助の配置を検出した。禁止ルールを緩和せず、補助3件をtests/support/profile_environment.rsへ移し、lib.rsのcfg(test)限定moduleから読み込む。製品の実行経路・計測内容は不変。境界検査とprofile対象10件がGreen。以後は変更のないUI入力/試験の成功を479f510から根拠SHA付きで保持し、変更の影響を受けるRust全体・全native build/registry・4構成・Clippy・安全性・文書を最新HEADで実行する。
+
+## 最終受け入れ・main統合
+
+- 実装PR [#32](https://github.com/mikoto2000/Mederium/pull/32)、head `8554c2b833d08e3a8e07cdbecfcb4f933aba5c55`。R15 / AC70〜72 / ADR0018。
+- [CI manifest](CI_RESULTS.json): 全47項目を合格。Rust/native全ビルド・登録・4構成計測・Clippy・境界・Mock TLS/native・文書/台帳・隔離検証38項目は最新headで実行。UI9項目は`479f510`の成功を、ui/scripts/npm/TS/Vite/HTMLの入力差分なしを確認し元SHA付きで保持した。最終HEAD/clean一致を確認。
+- Hosted workflowsは停止中。READMEの継続ローカルCI運用に従う。個別PRの例外や未実施チェックを合格へ流用していない。自己レビューで重大な未解決指摘なし。独立第三者レビュー・承認は未実施、GitHubレビュー/スレッドなし。
+- 既存layout試験の最終stressケースが一度no-resultになり、同じ479f510の一回の再実行で全5ケース成功。geometry失敗や製品UI変更はない。原因を断定せず、既存headless揺らぎとして失敗ログを保持する。
+- PR #32はexpected headを固定して通常merge。main `0dc48c8f4310593ed0887ab985c501e427fbb841`をclean fast-forwardし、`git diff --exit-code 8554c2b HEAD`でtree完全一致。
+- main回帰: `cargo +1.99.1 test --workspace --locked`、`npm test`（76成功/0失敗）、`python scripts/check_product.py`、`python scripts/check_docs.py`成功。main clean。4 buildは同一treeの上記CIで成功しており、root worktreeの回帰も別に確認した。
+- IMP-041の一覧/詳細を採用/完了へ更新。Windows Alphaの計測採用範囲と、配布GUI操作/他OS/実LLM/長時間圧縮の未検証を区別する。IMP-006/007全体は完了にしない。
+- この最終記録はmain統合・回帰確認の後に文書のみの追補PRで保存する。追補PR統合/清掃の実結果は同PRとローカル作業記録へ追記する。Phase B/Cは未着手。
+
+実装コミット: `fa890a5` writer、`a3641fa` 計装/仕様、`a346173` DEV読込等、`14401e8` warning障害隔離、`479f510` test feature/最終baseline、`8554c2b` test補助の製品src外への移設。
+
+ローカル証跡は `.workflow-state/imp-041/ci-8554c2b/summary.json` と各step log、main-product-tests.log、main-ui-tests.log、baseline-final-debug.log、baseline-final-release.log、state.md。秘密やユーザーの実会話を含まない。専用worktree削除後もrepository rootに保持する。
