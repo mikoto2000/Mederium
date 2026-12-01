@@ -136,6 +136,18 @@ impl SqliteStore {
         secret: Option<&str>,
         backend: &B,
     ) -> Result<CredentialReceipt, Error> {
+        // The Alpha entry is removed in C4 after the application switches to G2.
+        // G2 never auto-detects, opens or falls back to its tables.
+        self.mutate_credential_checked(command,secret,backend,
+            "SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')").await
+    }
+    async fn mutate_credential_checked<B: CredentialBackend>(
+        &self,
+        command: &CredentialMutation,
+        secret: Option<&str>,
+        backend: &B,
+        active_sql: &'static str,
+    ) -> Result<CredentialReceipt, Error> {
         ConnectionId::parse(&command.command_id)?;
         ConnectionId::parse(&command.connection_id)?;
         if command.connection_revision <= 0 || command.credential_revision < 0 {
@@ -172,8 +184,10 @@ impl SqliteStore {
             };
         }
         Self::ensure_budget_stopped_in(&mut tx).await?;
-        let active:i64=sqlx::query_scalar("SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')")
-            .fetch_one(&mut *tx).await.map_err(storage)?;
+        let active: i64 = sqlx::query_scalar(active_sql)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
         if active != 0 {
             return Err(Error::Conflict);
         }
@@ -337,6 +351,39 @@ impl SqliteStore {
             state,
             cleanup_pending: row.get(4),
         })
+    }
+}
+
+impl crate::generation2::Generation2Store {
+    pub async fn store_credential(
+        &self,
+        command: &CredentialMutation,
+        secret: Zeroizing<String>,
+    ) -> Result<CredentialReceipt, Error> {
+        self.mutate_credential_with(command, Some(secret.as_str()), &CredentialVault)
+            .await
+    }
+    pub async fn remove_credential(
+        &self,
+        command: &CredentialMutation,
+    ) -> Result<CredentialReceipt, Error> {
+        self.mutate_credential_with(command, None, &CredentialVault)
+            .await
+    }
+    pub async fn credential_state(&self, connection: &str) -> Result<CredentialState, Error> {
+        self.native_catalog().credential_state(connection).await
+    }
+    async fn mutate_credential_with<B: CredentialBackend>(
+        &self,
+        command: &CredentialMutation,
+        secret: Option<&str>,
+        backend: &B,
+    ) -> Result<CredentialReceipt, Error> {
+        // Fixed native G2 fence. A completed Unknown remains held, but is not
+        // an in-flight HTTP operation; changing a key cannot settle that hold.
+        self.native_catalog().mutate_credential_checked(command,secret,backend,
+            "SELECT (SELECT count(*) FROM resource_executions e WHERE NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_communication_facts f WHERE f.execution_id=e.id)) + (SELECT count(*) FROM resource_metadata_claims c WHERE NOT EXISTS(SELECT 1 FROM resource_metadata_completions f WHERE f.count_id=c.count_id))"
+        ).await
     }
 }
 
@@ -847,5 +894,218 @@ mod tests {
             ..reference
         };
         assert!(s.dispatch_credential(&updated, &route).await.is_err());
+    }
+    #[tokio::test]
+    async fn generation2_credentials_store_lease_and_delete_without_legacy_execution_tables_or_plaintext(
+    ) {
+        let product = crate::generation2::Generation2Store::memory()
+            .await
+            .unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        product
+            .save_connection(ConnectionDto {
+                id: id.clone(),
+                name: "G2 fixture".into(),
+                url: "https://api.example/v1".into(),
+                auth_mode: "bearer".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        let command = CredentialMutation {
+            command_id: uuid::Uuid::new_v4().to_string(),
+            connection_id: id.clone(),
+            connection_revision: 1,
+            credential_revision: 0,
+        };
+        let backend = Fake::default();
+        let saved = product
+            .mutate_credential_with(&command, Some("DUMMY-G2-ONLY"), &backend)
+            .await
+            .unwrap();
+        assert_eq!(saved.revision, 1);
+        let route = RouteSnapshot::new(
+            "https://api.example/v1",
+            &["8.8.8.8:443".parse().unwrap()],
+            "offline",
+            None,
+        )
+        .unwrap();
+        let lease = product
+            .native_catalog()
+            .lease_with(
+                &DispatchCredentialRef {
+                    connection_id: id.clone(),
+                    connection_revision: 1,
+                    credential_revision: 1,
+                    consent_revision: 1,
+                },
+                &route,
+                &backend,
+            )
+            .await
+            .unwrap();
+        assert!(lease.authorization(&route, 1).unwrap().is_sensitive());
+        assert_eq!(backend.0.lock().unwrap().reads, 1);
+        let metadata: Vec<String> = sqlx::query_scalar(
+            "SELECT command_id||connection_id||kind||state FROM credential_operations",
+        )
+        .fetch_all(&product.resources().pool)
+        .await
+        .unwrap();
+        let state = serde_json::to_string(
+            &product
+                .native_catalog()
+                .credential_state(&id)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(!format!("{metadata:?}{state}").contains("DUMMY-G2-ONLY"));
+        product
+            .mutate_credential_with(&next(&command, 1), None, &backend)
+            .await
+            .unwrap();
+        assert!(backend.0.lock().unwrap().keys.is_empty());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM sqlite_master WHERE name IN ('executions','budget_accounts')"
+            )
+            .fetch_one(&product.resources().pool)
+            .await
+            .unwrap(),
+            0
+        );
+        product.close().await;
+    }
+    #[tokio::test]
+    async fn generation2_inflight_resource_blocks_key_changes_but_terminal_unknown_keeps_its_hold()
+    {
+        use crate::resource_ledger::*;
+        use mederium_domain::{
+            budget::ClockReading,
+            resources::usage::{BoundEvidence, ReservationBound},
+        };
+        let product = crate::generation2::Generation2Store::memory()
+            .await
+            .unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        product
+            .save_connection(ConnectionDto {
+                id: id.clone(),
+                name: "G2 fixture".into(),
+                url: "https://api.example/v1".into(),
+                auth_mode: "bearer".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        let command = CredentialMutation {
+            command_id: uuid::Uuid::new_v4().to_string(),
+            connection_id: id.clone(),
+            connection_revision: 1,
+            credential_revision: 0,
+        };
+        let backend = Fake::default();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: id,
+            connection_name: "fixture".into(),
+            profile_id: uuid::Uuid::new_v4().to_string(),
+            model_id: "fixed-2026-01-01".into(),
+            model_name: "Fixed".into(),
+            connection_revision: 1,
+            profile_revision: 1,
+            contract_revision: 1,
+            route_revision: 1,
+            credential_revision: None,
+            agent_revision: None,
+            memory_revision: None,
+            prompt_version: "connection-test-v2".into(),
+            payload_sha256: "a".repeat(64),
+            safety_sha256: "b".repeat(64),
+        })
+        .unwrap();
+        let ledger = product.resources();
+        let mut clock = ledger.clock_session().await.unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        ledger.observe_clock(&mut clock, now).await.unwrap();
+        let review = ledger
+            .review_token_probe(
+                &uuid::Uuid::new_v4().to_string(),
+                &uuid::Uuid::new_v4().to_string(),
+                ReservationBound::new(37, 16, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+                &identity,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let approved = ledger
+            .approve_token_probe(
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                &identity,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let reserved = approved.request.unwrap();
+        assert_eq!(
+            product
+                .mutate_credential_with(&command, Some("DUMMY-G2"), &backend)
+                .await
+                .err(),
+            Some(Error::Conflict)
+        );
+        assert_eq!(backend.0.lock().unwrap().writes, 0);
+        let claim = ledger
+            .claim_token_probe(&reserved, &identity, &clock, now)
+            .await
+            .unwrap();
+        ledger
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Interrupted,
+                    result: ResultFact::Missing,
+                    usage: ResourceUsage::Normalized(
+                        mederium_domain::resources::usage::NormalizedUsage::resolve(
+                            mederium_domain::resources::usage::Report::Missing,
+                            None,
+                            None,
+                        )
+                        .unwrap(),
+                    ),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            ledger
+                .settle_token_probe(reserved.execution_id())
+                .await
+                .err(),
+            Some(Error::AccountingReviewRequired)
+        );
+        product
+            .mutate_credential_with(&command, Some("DUMMY-G2"), &backend)
+            .await
+            .unwrap();
+        assert_eq!(backend.0.lock().unwrap().writes, 1);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT held FROM resource_probe_holds WHERE execution_id=?"
+            )
+            .bind(reserved.execution_id())
+            .fetch_one(&ledger.pool)
+            .await
+            .unwrap(),
+            53
+        );
+        product.close().await;
     }
 }

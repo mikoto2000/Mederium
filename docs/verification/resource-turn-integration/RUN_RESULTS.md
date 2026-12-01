@@ -201,3 +201,8 @@ Driver6件が成功。新しい停止中Fake操作で世界Pausedのままbusy/c
 有限workerの固定TLS試験を、本番と同じNative cycleの「両Memory head確定→全適格者の個別判断→正常沈黙」まで拡張した。metadata12回・生成4回（要約2/判断2）の16固定HTTPで、二人のheadは各一回、次turn number2はsilent、全員希望なしのため乱数要求0回。準備状態の評価は条件付きfixtureであり、初回持続力HTTPはこの断面へ含めない。未確定記憶を判断入力へ流用せず、正常沈黙の公開/本人経験と回復を通常の原子確定経路で保存する。
 
 標準local-resource-tls全4件は合計47固定HTTPで成功、最新Native全targets Clippy成功。旧standalone worker専用のfixture modeを残さず、現在検証するNative cycleへ置換した。外部API・実キー・OS信頼変更・新依存なし。C3の製品起動切替/明示復旧等は引き続き未完了。
+
+
+G2キー保存の実試験で旧executions表参照によるStorage Redを確認し、G2用の固定資源実行/metadata通信fenceを追加した。同じ秘密保管・失敗/再生/cleanup/CASエンジンを使い、G2は旧DB/tableの検出・fallback・コピーを行わない。現在のAlpha入口はC3起動切替後のC4撤去対象として区別する。Driverは停止中の同じlease内でキー変更/削除し、古いprobe review/許可を無効化する。無料のキー設定に時計の確認や世界予算を必須にしない。
+
+資格情報14件成功/OS検査1件ignored、Driver6件・Native全targets Clippy成功。新規G2+Fake vaultで保存→dispatch lease→sensitive header→削除、SQLite/返却JSONにdummy値なし、旧executions/budget_accounts表0を確認。別の条件付きC1 probe予約で処理中はOS書込0、Interrupted/Unknown終了後はキー修復可能だが独立保留53tokenは維持する。Unknown精算はAccountingReviewRequiredとして拒否し、0へ精算しない。実OSキー・実APIを使わず、Bearer HTTP全体の実OS確認と製品IPC切替は未検証/未完了。新依存なし。

@@ -16,6 +16,47 @@ fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     }
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub async fn store_credential(
+        &self,
+        command: &crate::credential_commands::CredentialMutation,
+        secret: zeroize::Zeroizing<String>,
+        credentials_enabled: bool,
+    ) -> Result<crate::credential_commands::CredentialReceipt, Error> {
+        let _lease = self.lease()?;
+        if !credentials_enabled
+            || self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+        {
+            return Err(Error::GateClosed);
+        }
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.cancel();
+        state.probe_review = None;
+        state.approved_probe = None;
+        self.store.store_credential(command, secret).await
+    }
+    pub async fn remove_credential(
+        &self,
+        command: &crate::credential_commands::CredentialMutation,
+        credentials_enabled: bool,
+    ) -> Result<crate::credential_commands::CredentialReceipt, Error> {
+        let _lease = self.lease()?;
+        if !credentials_enabled
+            || self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+        {
+            return Err(Error::GateClosed);
+        }
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        self.cancel();
+        state.probe_review = None;
+        state.approved_probe = None;
+        self.store.remove_credential(command).await
+    }
     async fn observe_stopped(&self, state: &mut DriverState<D>) -> Result<(), Error> {
         self.observe_epoch(state);
         require_stopped(state)?;
