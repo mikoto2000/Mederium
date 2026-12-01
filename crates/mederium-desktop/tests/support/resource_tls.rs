@@ -36,6 +36,9 @@ impl FixedServer {
             2,
         )
     }
+    pub(crate) fn memory_runner(directory: &Path) -> Self {
+        Self::start_mode(directory, "memory-runner", 6)
+    }
     fn start_mode(directory: &Path, mode: &str, rounds: usize) -> Self {
         let mut child = Command::new("python")
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/counted_tls_server.py"))

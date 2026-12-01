@@ -666,9 +666,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
 }
 #[cfg(all(test, windows))]
 #[path = "../tests/support/resource_tls.rs"]
-mod tls_fixture;
+pub(crate) mod tls_fixture;
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::{
         generation2::Generation2Store,
         network_observation::{
@@ -1039,11 +1039,11 @@ mod tests {
         store.close().await;
     }
     #[cfg(windows)]
-    static LOCAL_TLS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(crate) static LOCAL_TLS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     #[cfg(windows)]
-    mod loopback {
+    pub(crate) mod loopback {
         use super::*;
-        pub(super) struct Loopback;
+        pub(crate) struct Loopback;
         impl AddressResolver for Loopback {
             async fn resolve(
                 &self,

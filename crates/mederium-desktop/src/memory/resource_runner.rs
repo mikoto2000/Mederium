@@ -670,7 +670,9 @@ mod tests {
             Ok(text)
         }
     }
-    async fn fixture() -> (
+    async fn fixture(
+        source_repeats: usize,
+    ) -> (
         Arc<Generation2Store>,
         Arc<PermitSignal>,
         ResourceClockSession,
@@ -723,7 +725,7 @@ mod tests {
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
-            sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,'past',?,'Self','SpeakingIntentDeclared',?)").bind(&event).bind(&agent.id).bind(serde_json::json!({"wantsToSpeak":false,"reason":"私は庭を眺めていた。".repeat(20)}).to_string()).execute(&store.resources().pool).await.unwrap();
+            sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,'past',?,'Self','SpeakingIntentDeclared',?)").bind(&event).bind(&agent.id).bind(serde_json::json!({"wantsToSpeak":false,"reason":"私は庭を眺めていた。".repeat(source_repeats)}).to_string()).execute(&store.resources().pool).await.unwrap();
             sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
                 .bind(&agent.id)
                 .bind(&event)
@@ -752,7 +754,7 @@ mod tests {
     }
     #[tokio::test]
     async fn finite_workers_fund_every_job_before_the_first_summary_and_commit_own_heads() {
-        let (store, signal, clock, jobs, agents, world_id) = fixture().await;
+        let (store, signal, clock, jobs, agents, world_id) = fixture(20).await;
         let flight = std::sync::Arc::new(PermitSignal::new());
         flight.activate();
         let (_cancel, receive) = tokio::sync::watch::channel(false);
@@ -799,7 +801,7 @@ mod tests {
     }
     #[tokio::test]
     async fn all_personal_energy_delays_make_no_generation_or_world_charge() {
-        let (store, signal, clock, jobs, agents, world_id) = fixture().await;
+        let (store, signal, clock, jobs, agents, world_id) = fixture(20).await;
         sqlx::query("UPDATE resident_energy SET raw=0,revision=revision+1")
             .execute(&store.resources().pool)
             .await
@@ -895,6 +897,128 @@ mod tests {
         // old metadata HTTP nor a generation is resent after waiting.
         assert_eq!(network.metadata - metadata_before, 2);
         drop(network);
+        match Arc::try_unwrap(store) {
+            Ok(store) => store.close().await,
+            Err(_) => panic!("worker datastore ownership leaked"),
+        }
+    }
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_finite_memory_workers_commit_both_heads_with_exact_http_counts() {
+        use crate::{
+            resource_gateway::{
+                tests::{loopback::Loopback, LOCAL_TLS_LOCK},
+                tls_fixture::FixedServer,
+                ResourceGateway,
+            },
+            route_consents::RouteConsentService,
+            route_policy::{PlaintextConsent, RouteSnapshot},
+            transport::{tls_contract::Certificates, TransportLimits},
+        };
+        use std::time::Duration;
+        let _local_tls = LOCAL_TLS_LOCK.lock().await;
+        let certificates = Certificates::create_for_host("api.openai.com");
+        let (store, signal, mut clock, jobs, agents, world_id) = fixture(2).await;
+        signal.close();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let connection = store.catalog().await.unwrap().connections.remove(0);
+        let route = RouteSnapshot::new(
+            &connection.url,
+            &["127.0.0.1:443".parse().unwrap()],
+            "fixture",
+            Some(1),
+        )
+        .unwrap();
+        let consent = RouteConsentService::new();
+        let review = consent
+            .review(
+                store.native_catalog(),
+                &connection.id,
+                connection.revision,
+                &route,
+                0,
+            )
+            .await
+            .unwrap();
+        consent
+            .approve_generation2(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        signal.activate();
+        let mut server = FixedServer::memory_runner(&certificates.directory);
+        let now = || {
+            Ok(ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            })
+        };
+        let mut gateway = ResourceGateway::new(
+            &store,
+            &Loopback,
+            &Loopback,
+            &now,
+            TransportLimits {
+                connect: Duration::from_secs(2),
+                body_idle: Duration::from_secs(2),
+                total: Duration::from_secs(5),
+                max_body: 16384,
+            },
+        );
+        gateway.test_root = Some(certificates.root());
+        let flight = Arc::new(PermitSignal::new());
+        flight.activate();
+        let (_cancel, receive) = watch::channel(false);
+        let outcome = run_resource_memory_jobs(
+            &store,
+            &gateway,
+            &jobs,
+            signal.permit(),
+            &flight.permit(),
+            &mut clock,
+            receive,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(outcome, ResourceMemoryBatchOutcome::Committed));
+        for agent in agents {
+            let head = store.native_catalog().memory_head(&agent).await.unwrap();
+            assert_eq!((head.revision, head.compacted_through), (1, 1));
+            assert_eq!(head.summary, "私は庭で静かに過ごした。");
+        }
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            10
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_memory_wave_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            2
+        );
+        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
+        assert!(balance.consumed > 0);
+        assert_eq!(balance.held, 0);
+        server.finish();
+        drop(gateway);
         match Arc::try_unwrap(store) {
             Ok(store) => store.close().await,
             Err(_) => panic!("worker datastore ownership leaked"),

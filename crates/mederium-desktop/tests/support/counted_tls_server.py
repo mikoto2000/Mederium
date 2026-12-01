@@ -10,17 +10,19 @@ context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
-assert 1 <= rounds <= 3
 mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
-assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown")
+assert mode in ("utterance", "stamina-mixed", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "memory-runner")
+assert 1 <= rounds <= (6 if mode == "memory-runner" else 3)
 completed = 0
 common = None
+counted_inputs = set()
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 443))
     listener.listen(2)
     listener.settimeout(8)
     print("READY", flush=True)
-    for path in ("/v1/responses/input_tokens", "/v1/responses") * rounds:
+    paths = (None,) * (rounds * 2) if mode == "memory-runner" else ("/v1/responses/input_tokens", "/v1/responses") * rounds
+    for expected_path in paths:
         connection, _ = listener.accept()
         connection.settimeout(5)
         with context.wrap_socket(connection, server_side=True) as stream:
@@ -31,7 +33,11 @@ with socket.socket() as listener:
                     raise OSError("bounded fixture header")
                 received += block
             headers, body = received.split(b"\r\n\r\n", 1)
-            assert headers.split(b"\r\n", 1)[0] == f"POST {path} HTTP/1.1".encode()
+            request_line = headers.split(b"\r\n", 1)[0]
+            path = request_line.split(b" ")[1].decode()
+            assert path in ("/v1/responses/input_tokens", "/v1/responses")
+            assert expected_path is None or path == expected_path
+            assert request_line == f"POST {path} HTTP/1.1".encode()
             length = int(next(h.split(b":", 1)[1] for h in headers.split(b"\r\n")[1:] if h.lower().startswith(b"content-length:")))
             assert 0 < length < 65536
             while len(body) < length:
@@ -41,13 +47,16 @@ with socket.socket() as listener:
                 body += block
             value = json.loads(body)
             current = {name: value[name] for name in ("model", "input", "truncation")}
+            encoded_input = json.dumps(current, ensure_ascii=False, separators=(",", ":"))
+            input_quantity = len(json.dumps(value["input"], ensure_ascii=False, separators=(",", ":")).encode())
             if path.endswith("input_tokens"):
                 common = current
+                counted_inputs.add(encoded_input)
                 assert set(value) == {"model", "input", "truncation"}
-                reply = {"object": "response.input_tokens", "input_tokens": 37}
+                reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode == "memory-runner" else 37}
             else:
-                assert current == common
-                assert value["max_output_tokens"] == 16
+                assert encoded_input in counted_inputs if mode == "memory-runner" else current == common
+                assert value["max_output_tokens"] == (512 if mode == "memory-runner" else 16)
                 assert value["store"] is False and value["stream"] is False
                 assert value["service_tier"] == "default"
                 reply = {"status": "completed", "service_tier": "default", "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "架空の庭です。"}]}], "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}, "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
@@ -81,6 +90,12 @@ with socket.socket() as listener:
                     del reply["usage"]["output_tokens_details"]
                     del reply["usage"]["total_tokens"]
                 completed += 1
+            if mode == "memory-runner" and not path.endswith("input_tokens"):
+                own = json.loads(value["input"][1]["content"])["ownMemorySource"]
+                assert "memoryMeter" not in json.loads(own)
+                reply["output"][0]["content"][0]["text"] = "私は庭で静かに過ごした。"
+                reply["usage"]["input_tokens"] = input_quantity
+                reply["usage"]["total_tokens"] = input_quantity + 3
             encoded = json.dumps(reply, ensure_ascii=False).encode()
             stream.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(encoded)}\r\nConnection: close\r\n\r\n".encode() + encoded)
             print("REQUEST_OK", flush=True)
