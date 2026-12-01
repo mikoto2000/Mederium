@@ -154,7 +154,7 @@ impl ResourceLedger {
         Self::write_outcome_in(&mut tx, id, encoded).await?;
         tx.commit().await.map_err(storage)
     }
-    async fn write_outcome_in(
+    pub(super) async fn write_outcome_in(
         tx: &mut Transaction<'_, Sqlite>,
         id: &str,
         encoded: EncodedOutcome,

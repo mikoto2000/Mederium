@@ -203,7 +203,7 @@ pub(super) fn evidence_name(evidence: BoundEvidence) -> &'static str {
         BoundEvidence::VerifiedRemoteCount => "VerifiedRemoteCount",
     }
 }
-async fn world_guard_in(
+pub(super) async fn world_guard_in(
     tx: &mut Transaction<'_, Sqlite>,
     world: &str,
     admission: bool,
@@ -245,6 +245,22 @@ async fn check_reserved_in(
     .map_err(storage)?;
     if cancelled {
         return Err(Error::AlreadySent);
+    }
+    // A generic token reservation cannot authorize a fresh stamina evaluation.
+    // The once-only resident transition and its attempt must be committed in
+    // the same transaction as the world reservation before any send intent.
+    let stamina: bool =
+        sqlx::query_scalar("SELECT purpose='Stamina' FROM resource_executions WHERE id=?")
+            .bind(&reserved.id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    if stamina {
+        let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM stamina_attempts a JOIN resource_residents r ON r.agent_id=a.agent_id WHERE a.execution_id=? AND r.state='Evaluating' AND r.active_execution=a.execution_id AND r.revision=a.resident_revision AND NOT EXISTS(SELECT 1 FROM stamina_completions c WHERE c.execution_id=a.execution_id))")
+            .bind(&reserved.id).fetch_one(&mut **tx).await.map_err(storage)?;
+        if !active {
+            return Err(Error::GateClosed);
+        }
     }
     if super::retry::check_dispatch_in(tx, &reserved.id, session).await? {
         Ok(())

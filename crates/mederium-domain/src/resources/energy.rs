@@ -69,6 +69,7 @@ pub enum EnergyAdmission {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Energy {
     level: StaminaLevel,
+    capacity: i64,
     raw: i64,
     held: i64,
 }
@@ -92,21 +93,37 @@ impl Energy {
     pub fn full(level: StaminaLevel) -> Self {
         Self {
             level,
+            capacity: level.capacity(),
             raw: level.capacity(),
             held: 0,
         }
     }
     pub fn restore(level: StaminaLevel, raw: i64, held: i64) -> Result<Self, Error> {
-        if raw > level.capacity() || held < 0 || held > level.capacity() {
+        Self::restore_assessed(level, level.capacity(), raw, held)
+    }
+    /// Persistence supplies the capacity fixed by the successful assessment.
+    /// It is not recomputed from today's defaults or a replacement model.
+    pub fn restore_assessed(
+        level: StaminaLevel,
+        capacity: i64,
+        raw: i64,
+        held: i64,
+    ) -> Result<Self, Error> {
+        if capacity <= 0 || raw > capacity || held < 0 || held > capacity {
             return Err(Error::InvalidInput);
         }
-        Ok(Self { level, raw, held })
+        Ok(Self {
+            level,
+            capacity,
+            raw,
+            held,
+        })
     }
     pub fn level(self) -> StaminaLevel {
         self.level
     }
     pub fn capacity(self) -> i64 {
-        self.level.capacity()
+        self.capacity
     }
     pub fn raw(self) -> i64 {
         self.raw
@@ -148,8 +165,9 @@ impl Energy {
         match self.admission(reservation)? {
             EnergyAdmission::ExceedsCapacity => Err(Error::InvalidInput),
             EnergyAdmission::Insufficient => Err(Error::BudgetInsufficient),
-            EnergyAdmission::Ready => Self::restore(
+            EnergyAdmission::Ready => Self::restore_assessed(
                 self.level,
+                self.capacity,
                 self.raw,
                 self.held.checked_add(reservation).ok_or(Error::Overflow)?,
             ),
@@ -177,8 +195,9 @@ impl Energy {
         let raw = i128::from(self.raw) - i128::from(delta);
         let capped = raw.min(i128::from(self.capacity()));
         let discarded_credit = i64::try_from(raw - capped).map_err(|_| Error::Overflow)?;
-        let energy = Self::restore(
+        let energy = Self::restore_assessed(
             self.level,
+            self.capacity,
             i64::try_from(capped).map_err(|_| Error::Overflow)?,
             self.held - own_hold,
         )?;
@@ -196,12 +215,11 @@ impl Energy {
         let requested =
             i64::try_from(i128::from(self.capacity()) * i128::from(basis_points) / 10000)
                 .map_err(|_| Error::Overflow)?;
-        let raw = self
-            .raw
-            .checked_add(requested)
-            .ok_or(Error::Overflow)?
-            .min(self.capacity());
-        let energy = Self::restore(self.level, raw, self.held)?;
+        let raw = i64::try_from(
+            (i128::from(self.raw) + i128::from(requested)).min(i128::from(self.capacity)),
+        )
+        .map_err(|_| Error::Overflow)?;
+        let energy = Self::restore_assessed(self.level, self.capacity, raw, self.held)?;
         Ok(Recovery {
             energy,
             requested,

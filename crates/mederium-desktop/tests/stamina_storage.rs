@@ -1,0 +1,423 @@
+use mederium_desktop::resource_ledger::{ResidentAssessmentState, ResourceLedger};
+use mederium_domain::Error;
+const WORLD: &str = "11111111-1111-4111-8111-111111111111";
+const AGENT: &str = "33333333-3333-4333-8333-333333333333";
+const EXEC: &str = "77777777-7777-4777-8777-777777777771";
+use mederium_desktop::resource_ledger::{
+    CommunicationFact, NativeRequestFacts, PreparedResourceRequest, RequestIdentity,
+    ResourceClockSession, ResourceUsage, StaminaPreparation, TokenPurpose, WorldConfiguration,
+};
+use mederium_domain::{
+    budget::ClockReading,
+    resources::{
+        usage::{BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound},
+        world::{Cycle, Policy},
+    },
+};
+fn identity() -> RequestIdentity {
+    RequestIdentity::from_native_facts(NativeRequestFacts {
+        connection_id: "55555555-5555-4555-8555-555555555555".into(),
+        connection_name: "offline fixture".into(),
+        profile_id: "66666666-6666-4666-8666-666666666666".into(),
+        model_id: "fixture".into(),
+        connection_revision: 1,
+        profile_revision: 1,
+        contract_revision: 1,
+        route_revision: 1,
+        credential_revision: None,
+        agent_revision: Some(1),
+        memory_revision: None,
+        prompt_version: "stamina-v1".into(),
+        payload_sha256: "a".repeat(64),
+        safety_sha256: "b".repeat(64),
+    })
+    .unwrap()
+}
+fn preparation(id: &str, rev: i64) -> StaminaPreparation {
+    StaminaPreparation::from_native_snapshot(
+        WORLD,
+        1,
+        rev,
+        "長く歩ける",
+        PreparedResourceRequest::from_native_snapshot(
+            id,
+            Some(AGENT),
+            None,
+            TokenPurpose::Stamina,
+            ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            identity(),
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
+fn usage(total: Option<i64>) -> ResourceUsage {
+    ResourceUsage::Normalized(
+        NormalizedUsage::resolve(
+            total
+                .map(|n| {
+                    Report::Valid(
+                        ReportedUsage::new(Some(0), Some(n), None, None, Some(n)).unwrap(),
+                    )
+                })
+                .unwrap_or(Report::Missing),
+            None,
+            None,
+        )
+        .unwrap(),
+    )
+}
+async fn configured(ledger: &ResourceLedger) -> ResourceClockSession {
+    ledger
+        .configure(
+            "22222222-2222-4222-8222-222222222222",
+            WORLD,
+            0,
+            WorldConfiguration {
+                policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                cycle: Cycle::Manual,
+                timezone: "UTC".into(),
+                alert_enabled: true,
+                alert_threshold: 20,
+            },
+            1000,
+        )
+        .await
+        .unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    clock
+}
+
+#[tokio::test]
+async fn assessment_is_durable_once_and_stamina_uses_only_world_tokens() {
+    let ledger = ResourceLedger::memory().await.unwrap();
+    ledger
+        .register_resource_resident(WORLD, AGENT, "長く歩ける")
+        .await
+        .unwrap();
+    let clock = configured(&ledger).await;
+    let reserved = ledger
+        .begin_stamina(preparation(EXEC, 1), &clock, 1000)
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        ResidentAssessmentState::Evaluating
+    );
+    ledger
+        .record_send_intent(&reserved, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_dispatch(&reserved, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&claim, 200).await.unwrap();
+    ledger
+        .record_stamina_observation(
+            &claim,
+            CommunicationFact::Response,
+            usage(Some(7)),
+            Some(r#"{"staminaLevel":4,"reason":"長く活動を続ける設定"}"#),
+            &[],
+        )
+        .await
+        .unwrap();
+    let fixed = ledger.finish_stamina(EXEC).await.unwrap();
+    assert_eq!(fixed.state, ResidentAssessmentState::Assessed);
+    assert_eq!(fixed.energy.unwrap().capacity(), 120000);
+    assert_eq!(fixed.energy.unwrap().raw(), 120000);
+    assert_eq!(fixed.energy.unwrap().held(), 0);
+    assert_eq!(
+        ledger.finish_stamina(EXEC).await.unwrap().revision,
+        fixed.revision
+    );
+    assert!(ledger
+        .begin_stamina(
+            preparation("77777777-7777-4777-8777-777777777772", fixed.revision),
+            &clock,
+            1000
+        )
+        .await
+        .is_err());
+    assert_eq!(ledger.settle_world(EXEC).await.unwrap().target, 7);
+}
+
+#[tokio::test]
+async fn unknown_metering_keeps_world_hold_but_does_not_discard_a_valid_assessment() {
+    let ledger = ResourceLedger::memory().await.unwrap();
+    ledger
+        .register_resource_resident(WORLD, AGENT, "長く歩ける")
+        .await
+        .unwrap();
+    let clock = configured(&ledger).await;
+    let reserved = ledger
+        .begin_stamina(preparation(EXEC, 1), &clock, 1000)
+        .await
+        .unwrap();
+    ledger
+        .record_send_intent(&reserved, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_dispatch(&reserved, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&claim, 200).await.unwrap();
+    ledger
+        .record_stamina_observation(
+            &claim,
+            CommunicationFact::Response,
+            usage(None),
+            Some(r#"{"staminaLevel":3,"reason":"標準の持続力"}"#),
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger
+            .finish_stamina(EXEC)
+            .await
+            .unwrap()
+            .energy
+            .unwrap()
+            .raw(),
+        100000
+    );
+    assert!(matches!(
+        ledger.settle_world(EXEC).await,
+        Err(Error::AccountingReviewRequired)
+    ));
+}
+
+#[tokio::test]
+async fn bare_world_stamina_reservation_cannot_bypass_the_once_only_assessment_gate() {
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let clock = configured(&ledger).await;
+    let request = PreparedResourceRequest::from_native_snapshot(
+        EXEC,
+        Some(AGENT),
+        None,
+        TokenPurpose::Stamina,
+        ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+        identity(),
+    )
+    .unwrap();
+    let mut reserved = ledger
+        .reserve_cohort(WORLD, 1, vec![request], &clock, 1000)
+        .await
+        .unwrap();
+    let r = reserved.pop().unwrap();
+    assert!(matches!(
+        ledger.record_send_intent(&r, &clock, 1000).await,
+        Err(Error::GateClosed)
+    ));
+}
+
+#[tokio::test]
+async fn invalid_result_keeps_actual_cost_and_requires_a_new_explicit_attempt() {
+    let ledger = ResourceLedger::memory().await.unwrap();
+    ledger
+        .register_resource_resident(WORLD, AGENT, "長く歩ける")
+        .await
+        .unwrap();
+    let clock = configured(&ledger).await;
+    let reserved = ledger
+        .begin_stamina(preparation(EXEC, 1), &clock, 1000)
+        .await
+        .unwrap();
+    ledger
+        .record_send_intent(&reserved, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_dispatch(&reserved, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&claim, 200).await.unwrap();
+    ledger
+        .record_stamina_observation(
+            &claim,
+            CommunicationFact::Response,
+            usage(Some(9)),
+            Some(r#"{"staminaLevel":0,"reason":"bad"}"#),
+            &[],
+        )
+        .await
+        .unwrap();
+    let failed = ledger.finish_stamina(EXEC).await.unwrap();
+    assert_eq!(failed.state, ResidentAssessmentState::Pending);
+    assert!(failed.energy.is_none());
+    assert_eq!(ledger.settle_world(EXEC).await.unwrap().target, 9);
+    assert!(ledger
+        .begin_stamina(preparation(EXEC, failed.revision), &clock, 1000)
+        .await
+        .is_err());
+    let new_id = "77777777-7777-4777-8777-777777777772";
+    assert!(ledger
+        .begin_stamina(preparation(new_id, failed.revision), &clock, 1000)
+        .await
+        .is_ok());
+}
+
+#[tokio::test]
+async fn finalization_failure_and_restart_keep_the_candidate_and_never_refill_twice() {
+    let path = std::env::temp_dir().join(format!("mederium-stamina-{}.db", uuid::Uuid::new_v4()));
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    ledger
+        .register_resource_resident(WORLD, AGENT, "長く歩ける")
+        .await
+        .unwrap();
+    let clock = configured(&ledger).await;
+    let r = ledger
+        .begin_stamina(preparation(EXEC, 1), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_send_intent(&r, &clock, 1000).await.unwrap();
+    let claim = ledger
+        .claim_dispatch(&r, &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&claim, 200).await.unwrap();
+    ledger
+        .record_stamina_observation(
+            &claim,
+            CommunicationFact::Response,
+            usage(Some(7)),
+            Some(r#"{"staminaLevel":4,"reason":"長く歩ける"}"#),
+            &[],
+        )
+        .await
+        .unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TRIGGER fail_energy BEFORE INSERT ON resident_energy BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&pool).await.unwrap();
+    assert!(ledger.finish_stamina(EXEC).await.is_err());
+    assert_eq!(
+        ledger
+            .resource_resident(AGENT)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        ResidentAssessmentState::Evaluating
+    );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM resident_assessments")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    sqlx::raw_sql("DROP TRIGGER fail_energy;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    drop(ledger);
+    let reopened = ResourceLedger::open(&path).await.unwrap();
+    assert_eq!(
+        reopened
+            .finish_stamina(EXEC)
+            .await
+            .unwrap()
+            .energy
+            .unwrap()
+            .capacity(),
+        120000
+    );
+    sqlx::query("UPDATE resident_energy SET raw=100000 WHERE agent_id=?")
+        .bind(AGENT)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        reopened
+            .finish_stamina(EXEC)
+            .await
+            .unwrap()
+            .energy
+            .unwrap()
+            .raw(),
+        100000
+    );
+    assert_eq!(
+        reopened
+            .register_resource_resident(WORLD, AGENT, "長く歩ける")
+            .await
+            .unwrap()
+            .energy
+            .unwrap()
+            .raw(),
+        100000
+    );
+    assert!(
+        sqlx::query("UPDATE resident_assessments SET capacity=140000")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(sqlx::query("UPDATE resident_energy SET capacity=140000")
+        .execute(&pool)
+        .await
+        .is_err());
+    pool.close().await;
+    drop(reopened);
+    // The fixture path is unique and owned by this test; no user store is used.
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn pending_registration_needs_no_budget_and_never_changes_its_soul_or_owner() {
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let first = ledger
+        .register_resource_resident(WORLD, AGENT, "長く歩ける")
+        .await
+        .unwrap();
+    assert_eq!(first.state, ResidentAssessmentState::Pending);
+    assert_eq!(first.revision, 1);
+    assert!(first.energy.is_none());
+    let same = ledger
+        .register_resource_resident(WORLD, AGENT, "長く歩ける")
+        .await
+        .unwrap();
+    assert_eq!(same.revision, 1);
+    assert!(matches!(
+        ledger
+            .register_resource_resident(WORLD, AGENT, "別の本文")
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        ledger
+            .register_resource_resident("22222222-2222-4222-8222-222222222222", AGENT, "長く歩ける")
+            .await,
+        Err(Error::Conflict)
+    ));
+    assert!(ledger
+        .resource_resident(AGENT)
+        .await
+        .unwrap()
+        .unwrap()
+        .energy
+        .is_none());
+}

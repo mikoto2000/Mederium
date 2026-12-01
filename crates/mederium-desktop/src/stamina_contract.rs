@@ -39,7 +39,17 @@ pub fn parse_stamina(
     source_soul: &str,
     secrets: &[&str],
 ) -> Result<StaminaAssessment, ResultFailure> {
-    if text.len() > 16 * 1024 || source_soul.len() > 64 * 1024 {
+    if source_soul.len() > 64 * 1024 {
+        return Err(ResultFailure::PurposeContract);
+    }
+    parse_for_empty(text, source_soul.trim().is_empty(), secrets)
+}
+pub(crate) fn parse_for_empty(
+    text: &str,
+    empty_soul: bool,
+    secrets: &[&str],
+) -> Result<StaminaAssessment, ResultFailure> {
+    if text.len() > 16 * 1024 {
         return Err(ResultFailure::PurposeContract);
     }
     let reply: StaminaBody =
@@ -52,6 +62,6 @@ pub fn parse_stamina(
     }
     let level =
         StaminaLevel::new(reply.stamina_level).map_err(|_| ResultFailure::PurposeContract)?;
-    StaminaAssessment::new(level, reply.reason, source_soul.trim().is_empty())
+    StaminaAssessment::new(level, reply.reason, empty_soul)
         .map_err(|_| ResultFailure::PurposeContract)
 }

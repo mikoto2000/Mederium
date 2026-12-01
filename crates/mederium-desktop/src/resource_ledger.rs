@@ -17,8 +17,10 @@ mod clock;
 mod executions;
 mod outcomes;
 mod probe;
+mod residents;
 mod retry;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
+pub use residents::{ResidentAssessmentState, ResourceResidentView, StaminaPreparation};
 pub use retry::{ApprovedWorldRetry, WorldRetryReceipt, WorldRetryReview};
 mod overrun_review;
 pub use overrun_review::{OverrunApprovalReceipt, OverrunReview};
@@ -38,7 +40,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-const SCHEMAS: [&str; 11] = [
+const SCHEMAS: [&str; 12] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -50,6 +52,7 @@ const SCHEMAS: [&str; 11] = [
     include_str!("../schema/resources_0009.sql"),
     include_str!("../schema/resources_0010.sql"),
     include_str!("../schema/resources_0011.sql"),
+    include_str!("../schema/resources_0012.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

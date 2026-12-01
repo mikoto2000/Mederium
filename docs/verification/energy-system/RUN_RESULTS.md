@@ -16,4 +16,8 @@ decision-v4未定義Red→必須5key/両nullable必須/同本文kind-only変更�
 
 ## 現在位置
 
-純domainの元気5件、stamina-v1 parser/prompt5件が局所Green。activityKind/回復planも純domain6件Green。decision-v4/utterance-v3のNative契約4件もGreen。一回評価の永続化、care、同一poolのWorld+Energy予約/口座別精算/復旧snapshot、永続化・最終CI/PR/main/cleanupは未完了。IMP-043は採用/実装中を維持し、局所試験を製品全体や実モデル品質の完了と扱わない。
+純domainの元気6件、stamina-v1 parser/prompt5件が局所Green。activityKind/回復planも純domain6件Green。decision-v4/utterance-v3のNative契約4件もGreen。一回評価の永続化、care、同一poolのWorld+Energy予約/口座別精算/復旧snapshot、永続化・最終CI/PR/main/cleanupは未完了。IMP-043は採用/実装中を維持し、局所試験を製品全体や実モデル品質の完了と扱わない。
+
+保存済みcapacityの復元は現在の既定値から再計算せず、75000の保存値とi64最大値付近も検証した。Native持続力保存6件Green。予算設定前Pending登録、固定SOUL digest/owner、世界予約とEvaluatingの同時commit、検証済み候補と通信/結果/usageの保存、一回の初期満タン確定を検証。保存失敗は候補を残してrollback、再起動後は再送なしで確定し、再登録/再確定で補充しない。利用量Unknownは有効評価を破棄せず世界holdを保持する。汎用Stamina予約のsend intent迂回を実際の失敗から遮断した。
+
+局所回帰はdomain12、Native80（resource実行38/world27/stamina保存6/parser5/decision4）成功。Native lib+stamina保存Clippy成功。通常実行/HTTP/IPC/UIには未接続。世界+元気同時予約/独立精算、有限復旧の元気snapshot、careの保存は引き続き未完了。新依存なし。秘密/元応答/SOUL本文を新保存表へ渡さず、検証済みreasonだけを限定保存する。

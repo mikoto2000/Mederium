@@ -5,6 +5,35 @@ use mederium_domain::{
     },
     Error,
 };
+#[test]
+fn restoring_an_assessment_keeps_its_recorded_capacity_instead_of_recomputing_current_defaults() {
+    let level = StaminaLevel::new(3).unwrap();
+    let recorded = Energy::restore_assessed(level, 75000, 74000, 100).unwrap();
+    assert_eq!(
+        (recorded.level(), recorded.capacity(), recorded.available()),
+        (level, 75000, 73900)
+    );
+    let recovered = recorded.recover(2500).unwrap().energy;
+    assert_eq!(
+        (recovered.capacity(), recovered.raw(), recovered.held()),
+        (75000, 75000, 100)
+    );
+    assert_eq!(Energy::full(level).capacity(), 100000);
+    let reserved = recorded.reserve(10).unwrap();
+    let EnergySettlement::Known {
+        energy: settled, ..
+    } = reserved.settle(10, 10, 0, usage(Some(2))).unwrap()
+    else {
+        panic!("known fixed-capacity cost")
+    };
+    assert_eq!(
+        (settled.capacity(), settled.raw(), settled.held()),
+        (75000, 73998, 100)
+    );
+    assert!(Energy::restore_assessed(level, 0, 0, 0).is_err());
+    let large = Energy::restore_assessed(level, i64::MAX, i64::MAX, 0).unwrap();
+    assert_eq!(large.recover(2500).unwrap().applied, 0);
+}
 fn usage(total: Option<i64>) -> NormalizedUsage {
     NormalizedUsage::resolve(
         total
