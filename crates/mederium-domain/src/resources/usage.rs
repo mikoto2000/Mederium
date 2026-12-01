@@ -64,6 +64,12 @@ impl ReportedUsage {
             reported_total,
         })
     }
+    pub fn input(&self) -> Option<i64> {
+        self.input
+    }
+    pub fn output(&self) -> Option<i64> {
+        self.output
+    }
     pub fn cached_input(&self) -> Option<i64> {
         self.cached_input
     }

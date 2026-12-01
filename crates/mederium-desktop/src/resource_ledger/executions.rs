@@ -141,6 +141,7 @@ impl PreparedResourceRequest {
 }
 /// Kept by the native actor; not reconstructable from a persisted execution.
 pub struct ReservedResourceRequest {
+    ledger_id: uuid::Uuid,
     id: String,
     world: String,
     period: String,
@@ -155,10 +156,18 @@ impl ReservedResourceRequest {
 /// One resource claim, not a network permit. No Clone/Serialize/Debug.
 pub struct ResourceDispatchClaim {
     id: String,
+    ledger_id: uuid::Uuid,
 }
 impl ResourceDispatchClaim {
     pub fn execution_id(&self) -> &str {
         &self.id
+    }
+    pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
+        if self.ledger_id == ledger.instance_id {
+            Ok(())
+        } else {
+            Err(Error::GateClosed)
+        }
     }
 }
 pub struct ResourceExecutionView {
@@ -176,17 +185,26 @@ fn evidence_name(evidence: BoundEvidence) -> &'static str {
         BoundEvidence::VerifiedRemoteCount => "VerifiedRemoteCount",
     }
 }
-async fn world_guard_in(tx: &mut Transaction<'_, Sqlite>, world: &str) -> Result<(), Error> {
+async fn world_guard_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    world: &str,
+    admission: bool,
+) -> Result<(), Error> {
     let old_holds:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM world_token_periods p JOIN world_token_settings s ON s.world_id=p.world_id WHERE p.world_id=? AND p.id!=s.current_period AND p.held>0)").bind(world).fetch_one(&mut **tx).await.map_err(storage)?;
     if old_holds {
         return Err(Error::AccountingReviewRequired);
     }
+    super::outcomes::check_guard_in(tx, world, admission).await?;
     Ok(())
 }
 async fn check_reserved_in(
     tx: &mut Transaction<'_, Sqlite>,
     reserved: &ReservedResourceRequest,
+    ledger_id: uuid::Uuid,
 ) -> Result<(), Error> {
+    if reserved.ledger_id != ledger_id {
+        return Err(Error::GateClosed);
+    }
     let row=sqlx::query("SELECT e.world_id,e.period_id,e.configuration_revision,e.identity,s.revision,s.current_period FROM resource_executions e JOIN world_token_settings s ON s.world_id=e.world_id WHERE e.id=?")
         .bind(&reserved.id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
     if row.get::<String, _>("world_id") != reserved.world
@@ -198,7 +216,17 @@ async fn check_reserved_in(
     {
         return Err(Error::StaleBudgetSnapshot);
     }
-    world_guard_in(tx, &reserved.world).await
+    let cancelled: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM resource_unsent_receipts WHERE execution_id=?)",
+    )
+    .bind(&reserved.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if cancelled {
+        return Err(Error::AlreadySent);
+    }
+    world_guard_in(tx, &reserved.world, false).await
 }
 impl ResourceLedger {
     pub async fn reserve_cohort(
@@ -238,7 +266,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        world_guard_in(&mut tx, world).await?;
+        world_guard_in(&mut tx, world, true).await?;
         let row=sqlx::query("SELECT s.revision,s.mode,s.capacity,s.cycle,s.current_period,p.capacity AS period_capacity,p.consumed,p.held,p.revision AS period_revision,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?")
             .bind(world).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         if row.get::<i64, _>("revision") != expected_revision {
@@ -299,7 +327,15 @@ impl ResourceLedger {
             sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,?,'World',?,?,?,?,?,?,?,?,?,?)")
                 .bind(&request.id).bind(&cohort).bind(world).bind(&period).bind(&request.agent).bind(&request.turn).bind(request.purpose.value()).bind(expected_revision).bind(request.identity.encode()?).bind(request.bound.input_upper()).bind(request.bound.max_total_output()).bind(request.bound.total()).bind(evidence_name(request.bound.evidence())).bind(utc_ms).execute(&mut *tx).await.map_err(storage)?;
             sqlx::query("INSERT INTO resource_world_holds(execution_id,world_id,period_id,held,accounted,revision) VALUES(?,?,?,?,0,1)").bind(&request.id).bind(world).bind(&period).bind(request.bound.total()).execute(&mut *tx).await.map_err(storage)?;
+            sqlx::query(
+                "INSERT INTO resource_required_accounts(execution_id,account) VALUES(?,'World')",
+            )
+            .bind(&request.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
             reserved.push(ReservedResourceRequest {
+                ledger_id: self.instance_id,
                 id: request.id,
                 world: world.into(),
                 period: period.clone(),
@@ -339,7 +375,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        check_reserved_in(&mut tx, reserved).await?;
+        check_reserved_in(&mut tx, reserved, self.instance_id).await?;
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_send_intents WHERE execution_id=?)",
         )
@@ -381,7 +417,7 @@ impl ResourceLedger {
             return Err(Error::AlreadySent);
         }
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        check_reserved_in(&mut tx, reserved).await?;
+        check_reserved_in(&mut tx, reserved, self.instance_id).await?;
         if current_identity != &reserved.identity {
             return Err(Error::StaleBudgetSnapshot);
         }
@@ -404,6 +440,7 @@ impl ResourceLedger {
         tx.commit().await.map_err(storage)?;
         Ok(ResourceDispatchClaim {
             id: reserved.id.clone(),
+            ledger_id: self.instance_id,
         })
     }
     pub async fn execution(&self, id: &str) -> Result<Option<ResourceExecutionView>, Error> {

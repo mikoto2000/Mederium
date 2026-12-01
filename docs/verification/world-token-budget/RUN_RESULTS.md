@@ -18,8 +18,12 @@ base main76c0344、専用codex/world-token-budget。[draft PR37](https://github.
 - clock review API未定義Red→server-ownedの有限preview/approvalを実装。候補UTCの現在一期間だけを計画し、古い隣接windowのままでConflictになる途中失敗を修正。5分の単調時計期限、actor session UUID、clock epoch/全設定・期間・保留snapshot、同command receiptで再確認/再起動/重複を保護。旧C/H保持、承認receipt失敗でclock/period/quote claimを全rollbackしてnative23件Green、対象Clippy成功。
 
 - execution API未定義Red→一括予約/重複ID/送信intent/一回claimを実装。別SQLite poolの競合、途中hold保存失敗のcohort全rollback、設定/route facts変更拒否、clockの新規実観測必須、SQLからのrequest改変・hold履歴削除拒否も加え実行台帳9件Green。期間・時計23件も回帰、対象Clippy/境界/空白検査成功。
-- native Rustの準備metadata/金融以外のresource claimはHTTP/資格情報/routeの送信許可ではない。C3のnative compositionが実際のcatalog/資格/route factsを読んで再検証し、既存のnetwork permitと合わせる。rendererのDTO/Deserializeや直接IPCのconstructorは追加していない。cohort reserveをIMP-041のmetadata-only BudgetReserve spanへ接続。
+- native Rustの準備metadata/トークン会計claim単独はHTTP/資格情報/routeの送信許可ではない。C3のnative compositionが実際のcatalog/資格/route factsを読んで再検証し、既存のnetwork permitと合わせる。rendererのDTO/Deserializeや直接IPCのconstructorは追加していない。cohort reserveをIMP-041のmetadata-only BudgetReserve spanへ接続。
+
+- facts/精算API未定義Red→通信・結果・usageを独立したimmutable表に耐久保存し、その後にWorld口座のtarget/delta receiptを原子的に確定。本文不正でも全使用量を計上し、超過を切り捨てず次送信をguardする。Unknown/不正usageはholdを保持。精算待ちは新規cohortを止めるが、正常usageの保存順で既に予約済みの他の判断を不利にしない。原報告input/output getterのRed→domain8件もGreen。
+- 再起動復旧API未定義Red→native actorが旧処理を停止・joinした後だけ使う復旧portを追加。claimなしは未送信receiptで解放しID再利用を禁止、claim済み・最終事実なしはInterrupted/Unknownを追記、保存済みusageはHTTPなしで精算。HTTP header受信も本文待機前に独立保存できる。pool open時には復旧せず、他poolの実行中処理を勝手に中断しない。
+- 実行台帳17件/時計・期間23件Green、対象Clippy成功。精算receipt書込失敗で消費/hold/receipt全rollback、元usageの改変・削除拒否、復旧後のUnknown guardを検証。BudgetSettleは既存metadata-only計測へ接続。新依存なし。自己セキュリティレビューではprovider本文/エラー/URL/認証情報を保存する入力fieldやrenderer呼出しを追加していないことを確認。
 
 ## 現在位置
 
-SQLite初期設定/期間保持・自動暦更新/時計/手動更新・明示reviewの隔離23件は実装済み。原子world予約/immutable execution/intent/claimは隔離9件で確認済み。usage/result/通信facts・口座別精算/Unknown・超過guard、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと実品質を区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
+SQLite初期設定/期間保持・自動暦更新/時計/手動更新・明示reviewは隔離23件、原子world予約/immutable execution/intent/claim・通信/結果/usage・World精算/Unknown/超過guard・未送信/中断復旧は隔離17件で確認済み。数量証拠の追記/再精算、上界違反review解除、旧Unknownを保持する有限新ID復旧、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。Energy口座の登録/精算はC2で同一poolに追加する。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと第三者レビューを区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。

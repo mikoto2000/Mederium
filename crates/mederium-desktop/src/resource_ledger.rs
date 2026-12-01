@@ -15,6 +15,7 @@ use std::{path::Path, time::Duration};
 
 mod clock;
 mod executions;
+mod outcomes;
 pub use clock::{
     ClockApprovalReceipt, ClockGrantPreview, PeriodRenewalReceipt, ResourceClockReview,
     ResourceClockSession,
@@ -23,12 +24,17 @@ pub use executions::{
     NativeRequestFacts, PreparedResourceRequest, RequestIdentity, ReservedResourceRequest,
     ResourceDispatchClaim, ResourceExecutionView, TokenPurpose,
 };
-const SCHEMAS: [&str; 5] = [
+pub use outcomes::{
+    AbandonedResource, CommunicationFact, NativeOutcome, ResourceUsage, ResultFact,
+    WorldSettlementReceipt,
+};
+const SCHEMAS: [&str; 6] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
     include_str!("../schema/resources_0004.sql"),
     include_str!("../schema/resources_0005.sql"),
+    include_str!("../schema/resources_0006.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -115,6 +121,7 @@ pub struct WorldTokenView {
 }
 pub struct ResourceLedger {
     pub(crate) pool: SqlitePool,
+    instance_id: uuid::Uuid,
 }
 impl ResourceLedger {
     pub async fn memory() -> Result<Self, Error> {
@@ -139,7 +146,10 @@ impl ResourceLedger {
             )
             .await
             .map_err(storage)?;
-        let ledger = Self { pool };
+        let ledger = Self {
+            pool,
+            instance_id: uuid::Uuid::new_v4(),
+        };
         if let Err(error) = ledger.initialize().await {
             ledger.pool.close().await;
             return Err(error);

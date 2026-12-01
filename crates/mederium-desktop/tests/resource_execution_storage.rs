@@ -17,6 +17,238 @@ const X1: &str = "77777777-7777-4777-8777-777777777771";
 const X2: &str = "77777777-7777-4777-8777-777777777772";
 const X3: &str = "77777777-7777-4777-8777-777777777773";
 const X4: &str = "77777777-7777-4777-8777-777777777774";
+use mederium_desktop::resource_ledger::{
+    CommunicationFact, NativeOutcome, ResourceUsage, ResultFact,
+};
+use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
+fn outcome(total: Option<i64>, valid: bool) -> NativeOutcome {
+    NativeOutcome {
+        communication: CommunicationFact::Response,
+        result: if valid {
+            ResultFact::Valid
+        } else {
+            ResultFact::Invalid
+        },
+        usage: ResourceUsage::Normalized(
+            NormalizedUsage::resolve(
+                total
+                    .map(|n| {
+                        Report::Valid(
+                            ReportedUsage::new(Some(n), Some(0), None, None, Some(n)).unwrap(),
+                        )
+                    })
+                    .unwrap_or(Report::Missing),
+                None,
+                None,
+            )
+            .unwrap(),
+        ),
+    }
+}
+async fn claim(
+    ledger: &ResourceLedger,
+    clock: &ResourceClockSession,
+    id: &str,
+    amount: i64,
+) -> mederium_desktop::resource_ledger::ResourceDispatchClaim {
+    let mut r = ledger
+        .reserve_cohort(WORLD, 1, vec![request(id, amount)], clock, 1000)
+        .await
+        .unwrap();
+    let r = r.remove(0);
+    ledger.record_send_intent(&r, clock, 1000).await.unwrap();
+    let claim = ledger
+        .claim_dispatch(&r, &identity(), clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&claim, 200).await.unwrap();
+    claim
+}
+#[tokio::test]
+async fn facts_are_durable_before_idempotent_settlement_and_invalid_result_still_costs() {
+    let (ledger, clock) = fixture(100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(Some(120), false))
+        .await
+        .unwrap();
+    let before = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((before.consumed, before.held), (0, 40));
+    let receipt = ledger.settle_world(X1).await.unwrap();
+    assert_eq!(
+        (
+            receipt.target,
+            receipt.delta,
+            receipt.released,
+            receipt.overrun
+        ),
+        (120, 120, 40, true)
+    );
+    assert_eq!(ledger.settle_world(X1).await.unwrap(), receipt);
+    ledger
+        .record_outcome(&c, outcome(Some(120), false))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger.record_outcome(&c, outcome(Some(0), true)).await,
+        Err(Error::Conflict)
+    ));
+    let after = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((after.consumed, after.held), (120, 0));
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+}
+#[tokio::test]
+async fn an_opaque_claim_from_another_store_cannot_attach_facts_even_with_the_same_execution_id() {
+    let (first, clock1) = fixture(100).await;
+    let (second, clock2) = fixture(100).await;
+    let claim1 = claim(&first, &clock1, X1, 40).await;
+    let _claim2 = claim(&second, &clock2, X1, 40).await;
+    assert!(matches!(
+        second
+            .record_outcome(&claim1, outcome(Some(25), true))
+            .await,
+        Err(Error::GateClosed)
+    ));
+    assert!(matches!(
+        second.record_headers(&claim1, 200).await,
+        Err(Error::GateClosed)
+    ));
+    assert!(matches!(
+        second.settle_world(X1).await,
+        Err(Error::AccountingReviewRequired)
+    ));
+}
+#[tokio::test]
+async fn late_usage_is_settled_against_the_original_period_after_manual_renewal() {
+    let (ledger, mut clock) = fixture(100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    let original = ledger.world(WORLD).await.unwrap().unwrap().period_id;
+    ledger
+        .renew_manual(
+            X4,
+            WORLD,
+            1,
+            &mut clock,
+            ClockReading {
+                utc_ms: 2000,
+                monotonic_ms: 1000,
+            },
+        )
+        .await
+        .unwrap();
+    ledger
+        .record_outcome(&c, outcome(Some(25), true))
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    let w = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_ne!(w.period_id, original);
+    assert_eq!((w.consumed, w.held), (0, 0));
+    assert_eq!(
+        ledger.execution(X1).await.unwrap().unwrap().period_id,
+        Some(original)
+    );
+    // The old hold is fully settled; ordinary new work can now use the new period.
+    assert!(ledger
+        .reserve_cohort(WORLD, 1, vec![request(X2, 100)], &clock, 2000)
+        .await
+        .is_ok());
+}
+#[tokio::test]
+async fn unknown_is_not_zero_and_blocks_new_work_without_releasing_the_hold() {
+    let (ledger, clock) = fixture(100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(None, false))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger.settle_world(X1).await,
+        Err(Error::AccountingReviewRequired)
+    ));
+    let after = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((after.consumed, after.held), (0, 40));
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+}
+#[tokio::test]
+async fn known_pending_settlement_blocks_admission_but_not_an_already_reserved_peer() {
+    let (ledger, clock) = fixture(100).await;
+    let r = ledger
+        .reserve_cohort(
+            WORLD,
+            1,
+            vec![request(X1, 40), request(X2, 40)],
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    ledger
+        .record_send_intent(&r[0], &clock, 1000)
+        .await
+        .unwrap();
+    let c = ledger
+        .claim_dispatch(&r[0], &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&c, 200).await.unwrap();
+    ledger
+        .record_outcome(&c, outcome(Some(20), true))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X3, 1)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+    ledger
+        .record_send_intent(&r[1], &clock, 1000)
+        .await
+        .unwrap();
+    ledger
+        .claim_dispatch(&r[1], &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    let after = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((after.consumed, after.held), (20, 40));
+}
+#[tokio::test]
+async fn an_unclaimed_execution_can_be_cancelled_once_but_can_never_be_sent_or_reused() {
+    let (ledger, clock) = fixture(100).await;
+    let mut r = ledger
+        .reserve_cohort(WORLD, 1, vec![request(X1, 40)], &clock, 1000)
+        .await
+        .unwrap();
+    let r = r.remove(0);
+    ledger.record_send_intent(&r, &clock, 1000).await.unwrap();
+    ledger.cancel_unclaimed(X1).await.unwrap();
+    ledger.cancel_unclaimed(X1).await.unwrap();
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 0);
+    assert!(ledger
+        .claim_dispatch(&r, &identity(), &clock, 1000)
+        .await
+        .is_err());
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X1, 1)], &clock, 1000)
+            .await,
+        Err(Error::AlreadySent)
+    ));
+    let c = claim(&ledger, &clock, X2, 40).await;
+    assert!(ledger.cancel_unclaimed(c.execution_id()).await.is_err());
+}
 fn facts() -> NativeRequestFacts {
     NativeRequestFacts {
         connection_id: "55555555-5555-4555-8555-555555555555".into(),
@@ -51,6 +283,9 @@ fn request(id: &str, amount: i64) -> PreparedResourceRequest {
 }
 async fn fixture(cap: i64) -> (ResourceLedger, ResourceClockSession) {
     let ledger = ResourceLedger::memory().await.unwrap();
+    configured(ledger, cap).await
+}
+async fn configured(ledger: ResourceLedger, cap: i64) -> (ResourceLedger, ResourceClockSession) {
     ledger
         .configure(
             "22222222-2222-4222-8222-222222222222",
@@ -79,6 +314,135 @@ async fn fixture(cap: i64) -> (ResourceLedger, ResourceClockSession) {
         .await
         .unwrap();
     (ledger, clock)
+}
+#[tokio::test]
+async fn restart_recovers_facts_and_accounts_without_resending_or_losing_unknown_holds() {
+    use mederium_desktop::resource_ledger::AbandonedResource;
+    let path = std::env::temp_dir().join(format!(
+        "mederium-resource-recovery-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 200).await;
+    let r = ledger
+        .reserve_cohort(
+            WORLD,
+            1,
+            vec![request(X1, 40), request(X2, 40), request(X3, 40)],
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    for item in &r {
+        ledger.record_send_intent(item, &clock, 1000).await.unwrap();
+    }
+    let c1 = ledger
+        .claim_dispatch(&r[0], &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&c1, 200).await.unwrap();
+    let c2 = ledger
+        .claim_dispatch(&r[1], &identity(), &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&c2, 200).await.unwrap();
+    ledger
+        .record_outcome(&c2, outcome(Some(25), true))
+        .await
+        .unwrap();
+    ledger.close().await;
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    assert_eq!(
+        ledger.recover_abandoned_execution(X1).await.unwrap(),
+        AbandonedResource::Unknown
+    );
+    assert!(matches!(
+        ledger.recover_abandoned_execution(X2).await.unwrap(),
+        AbandonedResource::Settled(_)
+    ));
+    assert_eq!(
+        ledger.recover_abandoned_execution(X3).await.unwrap(),
+        AbandonedResource::CancelledUnsent
+    );
+    assert_eq!(
+        ledger.recover_abandoned_execution(X1).await.unwrap(),
+        AbandonedResource::Unknown
+    );
+    let w = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((w.consumed, w.held), (25, 40));
+    // No previous execution becomes a new dispatchable object on restart.
+    let mut clock = ledger.clock_session().await.unwrap();
+    ledger
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X4, 1)], &clock, 1000)
+            .await,
+        Err(Error::AccountingReviewRequired)
+    ));
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+#[tokio::test]
+async fn a_failed_settlement_preserves_the_original_facts_and_can_be_retried_without_http() {
+    let path = std::env::temp_dir().join(format!(
+        "mederium-resource-settle-failure-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(Some(25), false))
+        .await
+        .unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TRIGGER fail_resource_settle BEFORE INSERT ON resource_account_receipts BEGIN SELECT RAISE(ABORT,'fixture-settle'); END;").execute(&pool).await.unwrap();
+    assert!(matches!(ledger.settle_world(X1).await, Err(Error::Storage)));
+    let w = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((w.consumed, w.held), (0, 40));
+    assert!(
+        sqlx::query("UPDATE resource_usage_facts SET total=0 WHERE execution_id=?")
+            .bind(X1)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("DELETE FROM resource_usage_facts WHERE execution_id=?")
+            .bind(X1)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    sqlx::raw_sql("DROP TRIGGER fail_resource_settle;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let settled = ledger.settle_world(X1).await.unwrap();
+    assert_eq!(
+        (settled.target, settled.delta, settled.released),
+        (25, 25, 40)
+    );
+    assert_eq!(ledger.settle_world(X1).await.unwrap(), settled);
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
 }
 #[tokio::test]
 async fn reservation_is_all_or_nothing_and_an_execution_id_cannot_be_registered_twice() {
