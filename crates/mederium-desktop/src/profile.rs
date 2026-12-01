@@ -145,7 +145,7 @@ impl ProfileRun {
             start: Instant::now(),
             wall: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
+                .map_err(|_| io::Error::other("ProfileClockUnavailable"))?
                 .as_millis(),
             run: uuid::Uuid::new_v4().to_string(),
             next: AtomicU64::new(1),
@@ -564,6 +564,10 @@ mod tests {
                 child["startOffsetUs"].as_u64().unwrap() <= root["endOffsetUs"].as_u64().unwrap()
             );
         }
+        let a = ends.iter().find(|r| r["operation"] == "decision").unwrap();
+        let b = ends.iter().find(|r| r["operation"] == "utterance").unwrap();
+        assert!(a["startOffsetUs"].as_u64().unwrap() <= b["endOffsetUs"].as_u64().unwrap());
+        assert!(b["startOffsetUs"].as_u64().unwrap() <= a["endOffsetUs"].as_u64().unwrap());
         assert!(ends.iter().any(|r| r["outcome"] == "failed"));
         assert!(ends.iter().any(|r| r["outcome"] == "interrupted"));
         assert_eq!(rows.last().unwrap()["event"], "runEnd");

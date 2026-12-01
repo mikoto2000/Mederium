@@ -117,3 +117,6 @@ default変更/metadata取得/取込/サンプル選択を送信承認と誤認�
 ## R28: 確認時刻と変更項目別の再確認
 
 料金・能力の資料期限による失効は[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)で置換する。確認時刻をnativeで記録し、旧期限は互換読込だけ。変更factsに応じた能力/料金の確認と固定codeによる具体的修正案内を追加し、旧spec/receiptを保持する。予算時計/短い承認TTL/Unknown/会計ガードは変更しない。[検証](../verification/model-confirmation/RUN_RESULTS.md)。
+
+
+IMP-041 / ADR0018: [性能ログ](PERFORMANCE_PROFILE.md)の入力を固定enum・整数・UUIDに限定し、renderer payload・本文・秘密・生エラー・URLを受け取らない。有限queueのtry_send・4MiB固定リング・OS排他lockにより、容量/二重writer/書込失敗を業務処理から隔離する。実行時にDEV情報を解放しない。[自己レビューと検証](../verification/performance-profile/RUN_RESULTS.md)。

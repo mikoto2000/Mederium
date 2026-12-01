@@ -2028,9 +2028,9 @@ IMP-030の入力除外は旧「試験採用」から「保留」へ変更する�
 - 関連要求: R15（関連）
 - 関連受け入れ条件: AC70〜72
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-030](#imp-030)、[IMP-032](#imp-032)
-- 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
+- 関連ADR: [ADR0018](../adr/0018-local-performance-profile.md)、[ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: なし
-- 関連PR: Phase A作成予定（最終結果は検証記録へ追記）
+- 関連PR: [#32](https://github.com/mikoto2000/Mederium/pull/32)
 
 ### 背景・問題
 
@@ -2050,15 +2050,15 @@ IMP-030の入力除外は旧「試験採用」から「保留」へ変更する�
 
 ### 現在の実装状況
 
-登録時点では専用プロファイルログ機能の実装を確認できていない。製品コード変更・実装着手・検証は今回の台帳登録では行っていない。
+Phase Aの製品コードを実装し、PR #32で統合前検証中。通常/DEVの起動時環境変数、固定型の単調時計span、有限queue/固定4MiBリング/欠損・障害隔離、解析CLIを追加。Fakeの結果・会計・乱数消費の一致、writer/環境subprocessの対象試験が合格。全4構成の最終CI/merge/main回帰/清掃はこれからであり、完了としない。
 
 ### 実装・検証の根拠
 
-登録前main a1b7738のファイル構成、[DIAGNOSTIC_TRACE_FORMAT](../design/DIAGNOSTIC_TRACE_FORMAT.md)、IMP-007の現在値を確認。全ソース内の個別計時の網羅調査は未実施。専用writerの合格証跡なし。
+[計測契約と使用方法](../design/PERFORMANCE_PROFILE.md)、[TDD・Fake baseline・安全性自己レビュー](../verification/performance-profile/RUN_RESULTS.md)、[profile実装](../../crates/mederium-desktop/src/profile.rs)。a3641faの途中CIは最終合格ではない。最終SHA・PR・結果は同記録へ追記する。
 
 ### 残作業・未検証事項
 
-既存計時/診断の再利用調査、ログ契約、DEV/通常ビルド境界、通常版Releaseでの有効/無効・オーバーヘッド比較、bounded writer、計測点の実装。Mock/決定的時計等で経過時間・親子関係・並列区間・失敗/中断・欠損・rotation・秘密除外・追加推論0・シミュレーション結果/会計/乱数の不変性を検証し、長時間稼働で計測負荷を確認する。既存の実API許可を転用しない。
+最終コードの通常/DEV×Debug/Releaseテスト・ローカル全CI、レビュー修正、通常merge/main回帰/清掃を残す。実LLM・GUI配布exe操作・他OS実機・長時間障害は未検証。UI描画/TTFT等は未計測と明示し値を合成しない。IMP-006/007全体やPhase B/Cは別範囲。
 
 ### 更新履歴
 

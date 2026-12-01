@@ -27,3 +27,11 @@ Windows x64 / Rust1.99.1 / メモリSQLite / FixedClock・FixedRandom / DemoGate
 ## 制限・未検証
 
 実LLM/GUI起動・実際の配布exe操作/他OS実機・長時間のディスク枯渇/停電は未検証。File write不能時の障害自体を永続化することは保証できない。runEnd不在/sequence欠落を確認する。UI反映、connect単独、TTFT、full scheduler待機は未計測。DEV read-onlyアプリはturnを実行しない。IMP-006/007全体、Phase B/Cは未完了。
+
+## PRと途中CI
+
+PR [#32](https://github.com/mikoto2000/Mederium/pull/32)。a3641faの全CIはRust workspace/フロントテスト76件/format/observation layout/budget UIが合格した後、DEVの実読込計測等の自己レビュー修正を先に反映するためmodel-confirmation UI段階で中断した。これは最終合格ではなく、修正後HEADで全CIを再実行する。Windows PowerShell5の起動は引数配列の扱いで開始前に失敗、正規実行はPowerShell7のpwshを使用。
+
+## 自己レビュー修正
+
+DEV実読込のmemoryRead欠落を既存read-only試験でRedとして確認し、agents/detail/stepの固定処理名計測へ修正。本文やLimitReached等の私的状態を性能ログへ渡さないassertを追加。入力計数・精算のexecution UUIDを関連付け、並行spanの時間重なりとFake公開本文/話者/sequence/turn番号の同一性も明示検証する。壁時計の参照点が得られない場合は0を合成せず計測起動を無効化する。

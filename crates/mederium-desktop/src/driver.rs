@@ -3313,7 +3313,15 @@ mod tests {
                 snapshot
                     .timeline
                     .iter()
-                    .map(|e| e.kind.clone())
+                    .map(|e| {
+                        (
+                            e.kind.clone(),
+                            e.text.clone(),
+                            e.speaker.clone(),
+                            e.sequence,
+                            e.turn_number,
+                        )
+                    })
                     .collect::<Vec<_>>(),
                 draws.load(Ordering::SeqCst),
             ));

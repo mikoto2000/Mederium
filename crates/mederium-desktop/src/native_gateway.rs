@@ -185,7 +185,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<i64, Error>>
     ) -> Result<crate::inference_binding::CountedResponsesDraft, GatewayFailure> {
         crate::profile::measure(
             crate::profile::Operation::TokenCount,
-            crate::profile::Ids::default(),
+            crate::profile::Ids::execution(prepared.prepared().execution_id()),
             async {
                 self.store
                     .reserve_prepared_inference(prepared.prepared(), (self.now_ms)()?)

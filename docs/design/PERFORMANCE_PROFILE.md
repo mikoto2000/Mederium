@@ -50,8 +50,8 @@ ok/failedは計装したRust Resultの成否。ターンの会話/沈黙等の�
 | turnPoll | 有限Fake比較harnessの外側。製品の無処理pollは記録しない |
 | turnWait | 実行済みturnの後に既存background loopが待つ250ms。設定されたターン間隔全体ではない |
 | snapshot | catalog/会計/公開投影の取得。IPC転送/DOM描画は含めない |
-| sqliteRead | catalog取得。SQL各文の全件traceではない |
-| memoryRead / memorySelect | 個別記憶の再読込 / maintain_memory（対象判定・必要時処理を含む） |
+| sqliteRead | catalog・DEV agents取得。SQL各文の全件traceではない |
+| memoryRead / memorySelect | 個別記憶の再読込・DEV detail/stepのread-only取得 / maintain_memory（対象判定・必要時処理を含む） |
 | memoryCompression | 有限memory job runner全体（内部待機・推論・保存を含む） |
 | promptBuild | engine contextからnative Requestへの構築 |
 | decision / utterance | RunBackendの住人別実行（予約/推論/精算/検証を含む） |

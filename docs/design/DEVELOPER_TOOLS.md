@@ -46,3 +46,6 @@ O03はDEV-Turns、O04はDEV-Agents/Memoryへ歴史的対応を保持。別window
 ## 2026-12-01 公開行動の追加（R27 / IMP-032）
 
 [確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。
+
+
+[IMP-041性能ログ](PERFORMANCE_PROFILE.md)はADR0018の限定例外として通常版にも存在する。DEVのread-only agents/detail/stepはSQL取得時間のみ同じ性能ログへ記録し、取得した本文・内面・記憶・診断値を渡さない。DEV診断JSONL全体の実装/完成を意味しない。

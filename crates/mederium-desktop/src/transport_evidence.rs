@@ -114,7 +114,7 @@ impl SqliteStore {
     ) -> Result<(), Error> {
         crate::profile::measure(
             crate::profile::Operation::BudgetSettle,
-            crate::profile::Ids::default(),
+            crate::profile::Ids::execution(claim.execution_id()),
             async {
                 let mut tx = self
                     .pool
