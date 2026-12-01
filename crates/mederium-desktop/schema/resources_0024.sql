@@ -4,6 +4,7 @@ CREATE TABLE resource_memory_recovery_reviews (
  job_id TEXT NOT NULL REFERENCES memory_jobs(id),
  world_id TEXT NOT NULL,
  generation INTEGER NOT NULL CHECK(generation>0),
+ action TEXT NOT NULL CHECK(action IN ('Continue','Reevaluate')),
  source_hash TEXT NOT NULL CHECK(length(source_hash)=64),
  fingerprint TEXT NOT NULL CHECK(length(fingerprint)=64),
  budget_snapshot TEXT NOT NULL CHECK(json_valid(budget_snapshot)),

@@ -4,7 +4,7 @@ base main1f1ffeb（C3a実装PR41・記録PR42/main回帰/専用worktree cleanup�
 
 ## 現在の境界
 
-最初の断面はMemoryのtoken-only review/approvalだけ。Native Memory新予約・有限計数/実HTTP・Unknown限定workflow例外、再評価、単一Driver/製品IPC、登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用InspectorのG2切替は未完了。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
+最初の断面はMemoryのtoken-only review/approvalだけ。Native Memory新予約・有限計数/実HTTP・Unknown限定workflow例外、単一Driver/製品IPC、登録時一回評価、公開DTO/必要UI、App/Power/読み取り専用InspectorのG2切替は未完了。C4/C5も残す。承認を実行/製品全体の完了へ読み替えない。
 
 ## 短いTDD
 
@@ -19,3 +19,11 @@ Memory復旧API未定義のcompile Redを確認し、保存済みresource-summar
 新しいIPC/HTTP/OSキー利用はまだ追加していない。review DTOは有限量/IDs/接続・model名だけで、SOUL/Memory本文・理由・元気raw/capacityを返さない。grantはNative所有でClone/Debug/Deserialize不可。一般World guardは変更していない。新依存なし。Native計数/新R/一回dispatch・未知保留下の実Memory workflow・最終headの実HTTP検証は後続であり、現時点で復旧機能完成とはしない。
 
 最新のMemory承認4件・Stamina再試行2件（固定TLS1件は通常ignored）・Native全targets Clippy・製品境界/資料218件/空白検査が成功。これは承認断面のみの局所確認で、最新全52 CIや製品切替の完了ではない。
+
+## C3b断面2: 現在モデルでの再評価
+
+R29〜R32 / ADR0020の有限復旧を継続。モデル改訂後のContinue拒否とReevaluate未対応のRed（InvalidInput）を確認し、停止中の明示承認で、旧jobをSupersededにして現在のNativeモデル・確定head・元の正常経験から新job/gen1を同一transactionで作る経路を追加した。元sources/確定headは保全する。再評価の既定上限は8生成、計数1032回、累積R=context limit×8。承認時点の通信/新予約は0のまま。
+
+通常snapshot作成のguardは入口に残し、freeなsnapshot保存処理だけをtransaction内関数へ抽出した。一般World guardの例外や有料送信権は追加していない。承認grantのactivation対象は新jobへ結合し、同command再送はreceiptだけを返す。snapshot保存失敗の注入で旧jobの終了・新job・approvalが全てrollbackし、元sources/headを保持したまま同commandを承認し直せることを確認した（生成IDの再送ではない）。
+
+記憶回帰19 passed / 0 failed / 2 ignored、Native全targets Clippy、製品境界/資料218件/空白検査が成功。障害試験の初回はfixture既存2実行を0と比較するテスト誤りで失敗し、既存件数との差分で検証するよう修正後に再確認した。新依存・実API・OSキー利用なし。有限実HTTP/Unknown限定workflow/製品切替は引き続き未完了。

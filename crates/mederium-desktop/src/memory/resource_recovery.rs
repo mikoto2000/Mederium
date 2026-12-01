@@ -13,6 +13,7 @@ pub struct ResourceMemoryRecoveryReview {
     pub review_id: String,
     pub job_id: String,
     pub agent_id: String,
+    pub choice: MemoryRecoveryChoice,
     pub max_generations: u16,
     pub max_metadata_requests: u16,
     pub max_tokens: String,
@@ -57,10 +58,31 @@ async fn stopped(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
         Err(Error::GateClosed)
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecoveryAction {
+    Continue,
+    Reevaluate,
+}
+impl RecoveryAction {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Continue => "Continue",
+            Self::Reevaluate => "Reevaluate",
+        }
+    }
+    fn parse(value: &str) -> Result<Self, Error> {
+        match value {
+            "Continue" => Ok(Self::Continue),
+            "Reevaluate" => Ok(Self::Reevaluate),
+            _ => Err(Error::Storage),
+        }
+    }
+}
 async fn fingerprint_in(
     tx: &mut Transaction<'_, Sqlite>,
     job: &MemoryJob,
     source: &str,
+    action: RecoveryAction,
 ) -> Result<String, Error> {
     let state: (i64, String, i64, Option<String>, String) = sqlx::query_as(
         "SELECT generation,status,started_steps,failure,snapshot_hash FROM memory_jobs WHERE id=?",
@@ -70,7 +92,7 @@ async fn fingerprint_in(
     .await
     .map_err(storage)?;
     let head = snapshot::head_in(tx, &job.agent_id).await?;
-    if head.revision != job.expected_head_revision {
+    if action == RecoveryAction::Continue && head.revision != job.expected_head_revision {
         return Err(Error::Conflict);
     }
     let frontier: Option<(i64, String)> =
@@ -169,10 +191,11 @@ impl Generation2Store {
         if !signal.is_current() {
             return Err(Error::GateClosed);
         }
-        let max = match choice {
+        let (action, max) = match choice {
             MemoryRecoveryChoice::Continue { max_steps } if (1..=128).contains(&max_steps) => {
-                max_steps
+                (RecoveryAction::Continue, max_steps)
             }
+            MemoryRecoveryChoice::Reevaluate => (RecoveryAction::Reevaluate, 8),
             _ => return Err(Error::InvalidInput),
         };
         let mut tx = self
@@ -194,7 +217,9 @@ impl Generation2Store {
         if matches!(status.as_str(), "Committed" | "Superseded") {
             return Err(Error::Conflict);
         }
-        steps::context_current(&mut tx, &job).await?;
+        if action == RecoveryAction::Continue {
+            steps::context_current(&mut tx, &job).await?;
+        }
         let source =
             crate::resource_binding::recovery_model_source_in(&mut tx, &job.agent_id).await?;
         let world: String = sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
@@ -206,7 +231,7 @@ impl Generation2Store {
             .resources()
             .recovery_budget_snapshot_in(&mut tx, &world, clock, now)
             .await?;
-        let fingerprint = fingerprint_in(&mut tx, &job, &source.fingerprint).await?;
+        let fingerprint = fingerprint_in(&mut tx, &job, &source.fingerprint, action).await?;
         let created = i64::try_from(now.monotonic_ms).map_err(|_| Error::Overflow)?;
         let expires = created.checked_add(300000).ok_or(Error::Overflow)?;
         let tokens = i64::from(source.context_limit)
@@ -216,6 +241,7 @@ impl Generation2Store {
             review_id: uuid::Uuid::new_v4().to_string(),
             job_id: job_id.into(),
             agent_id: job.agent_id,
+            choice,
             max_generations: max,
             max_metadata_requests: 1024u16.checked_add(max).ok_or(Error::Overflow)?,
             max_tokens: tokens.to_string(),
@@ -226,12 +252,13 @@ impl Generation2Store {
             expires_at_ms: now.utc_ms.checked_add(300000).ok_or(Error::Overflow)?,
         };
         sqlx::query(
-            "INSERT INTO resource_memory_recovery_reviews VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO resource_memory_recovery_reviews VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )
         .bind(&view.review_id)
         .bind(job_id)
         .bind(world)
         .bind(job.generation)
+        .bind(action.name())
         .bind(source.fingerprint)
         .bind(fingerprint)
         .bind(budget.encoded)
@@ -297,8 +324,11 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
         check_time(&row, clock, now)?;
+        let action = RecoveryAction::parse(&row.get::<String, _>("action"))?;
         let job = snapshot::job_in(&mut tx, &prepared.view.job_id).await?;
-        steps::context_current(&mut tx, &job).await?;
+        if action == RecoveryAction::Continue {
+            steps::context_current(&mut tx, &job).await?;
+        }
         let source =
             crate::resource_binding::recovery_model_source_in(&mut tx, &job.agent_id).await?;
         let budget = self
@@ -306,25 +336,61 @@ impl Generation2Store {
             .recovery_budget_snapshot_in(&mut tx, &row.get::<String, _>("world_id"), clock, now)
             .await?;
         if budget.encoded != row.get::<String, _>("budget_snapshot")
-            || fingerprint_in(&mut tx, &job, &source.fingerprint).await?
+            || fingerprint_in(&mut tx, &job, &source.fingerprint, action).await?
                 != row.get::<String, _>("fingerprint")
         {
             return Err(Error::StaleBudgetSnapshot);
         }
-        let generation = advance_in(
+        let next = match action {
+            RecoveryAction::Continue => {
+                advance_in(
+                    &mut tx,
+                    &job,
+                    command,
+                    prepared.view.max_generations,
+                    &row.get::<String, _>("fingerprint"),
+                )
+                .await?;
+                snapshot::job_in(&mut tx, &job.id).await?
+            }
+            RecoveryAction::Reevaluate => {
+                let changed = sqlx::query("UPDATE memory_jobs SET status='Superseded' WHERE id=? AND status NOT IN ('Committed','Superseded')")
+                    .bind(&job.id).execute(&mut *tx).await.map_err(storage)?.rows_affected();
+                if changed != 1 {
+                    return Err(Error::Conflict);
+                }
+                let options = MemoryJobOptions {
+                    token_pressure: true,
+                    mode: "Native".into(),
+                    context_limit: source.context_limit,
+                    target_tokens: source.output_limit.min(512),
+                    output_limit: source.output_limit,
+                    measurement_method: "OpenAIExactInputTokens".into(),
+                    max_depth: 16,
+                    max_steps: prepared.view.max_generations,
+                };
+                snapshot::capture_job_in(
+                    &mut tx,
+                    &uuid::Uuid::new_v4().to_string(),
+                    &job.agent_id,
+                    &options,
+                    true,
+                )
+                .await?
+                .ok_or(Error::Conflict)?
+            }
+        };
+        let activation = fingerprint_in(
             &mut tx,
-            &job,
-            command,
-            prepared.view.max_generations,
-            &row.get::<String, _>("fingerprint"),
+            &next,
+            &source.fingerprint,
+            RecoveryAction::Continue,
         )
         .await?;
-        let next = snapshot::job_in(&mut tx, &job.id).await?;
-        let activation = fingerprint_in(&mut tx, &next, &source.fingerprint).await?;
         let receipt = ResourceMemoryRecoveryReceipt {
             review_id: prepared.view.review_id.clone(),
-            job_id: job.id,
-            generation,
+            job_id: next.id,
+            generation: next.generation,
         };
         sqlx::query("INSERT INTO resource_commands VALUES(?,'ApproveMemoryRecovery',?,?)")
             .bind(command)
@@ -337,7 +403,7 @@ impl Generation2Store {
             .bind(&receipt.review_id)
             .bind(command)
             .bind(&receipt.job_id)
-            .bind(generation)
+            .bind(receipt.generation)
             .bind(activation)
             .execute(&mut *tx)
             .await
@@ -366,9 +432,9 @@ impl ResourceMemoryRecoveryGrant {
         }
         let mut tx = store.resources().pool.begin().await.map_err(storage)?;
         stopped(&mut tx).await?;
-        let row=sqlx::query("SELECT q.*,a.activation_fingerprint,a.generation AS approved_generation FROM resource_memory_recovery_reviews q JOIN resource_memory_recovery_approvals a ON a.review_id=q.id WHERE q.id=?").bind(&self.review).fetch_one(&mut *tx).await.map_err(storage)?;
+        let row=sqlx::query("SELECT q.*,a.job_id AS active_job_id,a.activation_fingerprint,a.generation AS approved_generation FROM resource_memory_recovery_reviews q JOIN resource_memory_recovery_approvals a ON a.review_id=q.id WHERE q.id=?").bind(&self.review).fetch_one(&mut *tx).await.map_err(storage)?;
         check_time(&row, clock, now)?;
-        let job = snapshot::job_in(&mut tx, &row.get::<String, _>("job_id")).await?;
+        let job = snapshot::job_in(&mut tx, &row.get::<String, _>("active_job_id")).await?;
         let source =
             crate::resource_binding::recovery_model_source_in(&mut tx, &job.agent_id).await?;
         let budget = store
@@ -377,7 +443,7 @@ impl ResourceMemoryRecoveryGrant {
             .await?;
         if job.generation != row.get::<i64, _>("approved_generation")
             || budget.encoded != row.get::<String, _>("budget_snapshot")
-            || fingerprint_in(&mut tx, &job, &source.fingerprint).await?
+            || fingerprint_in(&mut tx, &job, &source.fingerprint, RecoveryAction::Continue).await?
                 != row.get::<String, _>("activation_fingerprint")
         {
             return Err(Error::StaleBudgetSnapshot);
@@ -825,6 +891,246 @@ mod tests {
                 .await
                 .unwrap(),
             0
+        );
+    }
+    #[tokio::test]
+    async fn reevaluation_captures_the_current_model_without_replacing_the_old_sources_or_head() {
+        let (store, signal, clock, jobs, agents, world) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+        profile.context_limit = 8192;
+        store.save_profile(profile.clone()).await.unwrap();
+        store
+            .save_token_model(
+                &uuid::Uuid::new_v4().to_string(),
+                crate::resource_model::TokenModelSetting {
+                    profile_id: profile.id.clone(),
+                    profile_revision: 2,
+                    connection_revision: 1,
+                    revision: 1,
+                    model_name: "new frozen model".into(),
+                    adapter: "OpenAIResponses".into(),
+                    input_method: "OpenAIExactInputTokens".into(),
+                    total_output_confirmed: true,
+                    evidence_source: "offline fixture".into(),
+                },
+            )
+            .await
+            .unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        assert!(matches!(
+            store
+                .prepare_resource_memory_recovery(
+                    &jobs[0],
+                    MemoryRecoveryChoice::Continue { max_steps: 4 },
+                    signal.permit(),
+                    &clock,
+                    now
+                )
+                .await,
+            Err(Error::Conflict)
+        ));
+        let old_sources: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id,content_hash FROM memory_sources WHERE job_id=? ORDER BY ordinal",
+        )
+        .bind(&jobs[0])
+        .fetch_all(&store.resources().pool)
+        .await
+        .unwrap();
+        let balance = store.resources().world(&world).await.unwrap().unwrap();
+        let executions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        let prepared = store
+            .prepare_resource_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Reevaluate,
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!(prepared.review().max_generations, 8);
+        assert_eq!(prepared.review().max_tokens, "65536");
+        let command = uuid::Uuid::new_v4().to_string();
+        let approved = store
+            .approve_resource_memory_recovery(&command, &prepared, &clock, now)
+            .await
+            .unwrap();
+        assert_ne!(approved.receipt.job_id, jobs[0]);
+        assert_eq!(approved.receipt.generation, 1);
+        approved
+            .grant
+            .as_ref()
+            .unwrap()
+            .validate_approval(&store, &clock, now)
+            .await
+            .unwrap();
+        let new = store
+            .native_catalog()
+            .memory_job(&approved.receipt.job_id)
+            .await
+            .unwrap();
+        assert_eq!(new.context.profile_revision, Some(2));
+        assert_eq!(new.options().context_limit, 8192);
+        assert_eq!(
+            sqlx::query_scalar::<_, String>("SELECT status FROM memory_jobs WHERE id=?")
+                .bind(&jobs[0])
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            "Superseded"
+        );
+        assert_eq!(
+            sqlx::query_as::<_, (String, String)>(
+                "SELECT id,content_hash FROM memory_sources WHERE job_id=? ORDER BY ordinal"
+            )
+            .bind(&jobs[0])
+            .fetch_all(&store.resources().pool)
+            .await
+            .unwrap(),
+            old_sources
+        );
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+        let after = store.resources().world(&world).await.unwrap().unwrap();
+        assert_eq!(
+            (after.consumed, after.held),
+            (balance.consumed, balance.held)
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            executions
+        );
+        assert!(store
+            .approve_resource_memory_recovery(&command, &prepared, &clock, now)
+            .await
+            .unwrap()
+            .grant
+            .is_none());
+    }
+    #[tokio::test]
+    async fn reevaluation_snapshot_failure_rolls_back_supersession_and_can_be_reapproved() {
+        let (store, signal, clock, jobs, agents, _) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        let prepared = store
+            .prepare_resource_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Reevaluate,
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let original: Vec<(String, String)> =
+            sqlx::query_as("SELECT id,content_hash FROM memory_sources ORDER BY id")
+                .fetch_all(&store.resources().pool)
+                .await
+                .unwrap();
+        let executions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_jobs")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TRIGGER fail_recovery_snapshot BEFORE INSERT ON memory_sources BEGIN SELECT RAISE(ABORT,'snapshot fault'); END").execute(&store.resources().pool).await.unwrap();
+        let command = uuid::Uuid::new_v4().to_string();
+        assert!(matches!(
+            store
+                .approve_resource_memory_recovery(&command, &prepared, &clock, now)
+                .await,
+            Err(Error::Storage)
+        ));
+        assert_eq!(
+            sqlx::query_scalar::<_, String>("SELECT status FROM memory_jobs WHERE id=?")
+                .bind(&jobs[0])
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            "Preparing"
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM memory_jobs")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            count
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_memory_recovery_approvals")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            sqlx::query_as::<_, (String, String)>(
+                "SELECT id,content_hash FROM memory_sources ORDER BY id"
+            )
+            .fetch_all(&store.resources().pool)
+            .await
+            .unwrap(),
+            original
+        );
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+        sqlx::query("DROP TRIGGER fail_recovery_snapshot")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let approved = store
+            .approve_resource_memory_recovery(&command, &prepared, &clock, now)
+            .await
+            .unwrap();
+        approved
+            .grant
+            .unwrap()
+            .validate_approval(&store, &clock, now)
+            .await
+            .unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            executions
         );
     }
 }

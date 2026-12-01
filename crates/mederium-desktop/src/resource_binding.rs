@@ -65,6 +65,7 @@ enum SourcePurpose {
 pub(crate) struct RecoveryModelSource {
     pub fingerprint: String,
     pub context_limit: u32,
+    pub output_limit: u32,
     pub connection_name: String,
     pub model_id: String,
     pub model_name: String,
@@ -77,6 +78,7 @@ pub(crate) async fn recovery_model_source_in(
     Ok(RecoveryModelSource {
         fingerprint: source.fingerprint,
         context_limit: source.model.profile().context_limit,
+        output_limit: source.model.profile().max_output,
         connection_name: source.model.connection().name.clone(),
         model_id: source.model.profile().model_id.clone(),
         model_name: source.model.model_name().into(),
