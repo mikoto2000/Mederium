@@ -6,6 +6,179 @@ use mederium_domain::{
 const WORLD: &str = "11111111-1111-4111-8111-111111111111";
 const C1: &str = "22222222-2222-4222-8222-222222222221";
 const C2: &str = "22222222-2222-4222-8222-222222222222";
+#[tokio::test]
+async fn an_empty_resource_marker_is_not_permission_to_install_into_a_foreign_database() {
+    let path =
+        std::env::temp_dir().join(format!("mederium-empty-marker-{}.db", uuid::Uuid::new_v4()));
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TABLE resource_schema(generation INTEGER NOT NULL,version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT; CREATE TABLE foreign_payload(value INTEGER NOT NULL) STRICT; INSERT INTO foreign_payload VALUES(41);").execute(&pool).await.unwrap();
+    let opened = ResourceLedger::open(&path).await;
+    let rejected = matches!(opened, Err(Error::Conflict));
+    if let Ok(ledger) = opened {
+        ledger.close().await;
+    }
+    let payload: i64 = sqlx::query_scalar("SELECT value FROM foreign_payload")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let tables: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name LIKE 'resource_%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+    std::fs::remove_file(path).unwrap();
+    assert!(rejected);
+    assert_eq!(payload, 41);
+    assert_eq!(tables, 1);
+}
+#[tokio::test]
+async fn changed_recorded_sql_source_is_rejected_without_rewriting_it() {
+    let path = std::env::temp_dir().join(format!(
+        "mederium-source-mismatch-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    ResourceLedger::open(&path).await.unwrap().close().await;
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE resource_schema SET source='changed-source' WHERE version=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let opened = ResourceLedger::open(&path).await;
+    let rejected = matches!(opened, Err(Error::Conflict));
+    if let Ok(ledger) = opened {
+        ledger.close().await;
+    }
+    let source: String = sqlx::query_scalar("SELECT source FROM resource_schema WHERE version=1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    std::fs::remove_file(path).unwrap();
+    assert!(rejected);
+    assert_eq!(source, "changed-source");
+}
+#[tokio::test]
+async fn an_unknown_future_schema_version_is_rejected_without_downgrading_its_history() {
+    let path = std::env::temp_dir().join(format!(
+        "mederium-future-resource-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    ResourceLedger::open(&path).await.unwrap().close().await;
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_schema")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO resource_schema(generation,version,source) VALUES(2,999,'future-source')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let opened = ResourceLedger::open(&path).await;
+    let rejected = matches!(opened, Err(Error::Conflict));
+    if let Ok(ledger) = opened {
+        ledger.close().await;
+    }
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_schema")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let future: String = sqlx::query_scalar("SELECT source FROM resource_schema WHERE version=999")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    std::fs::remove_file(path).unwrap();
+    assert!(rejected);
+    assert_eq!(after, before + 1);
+    assert_eq!(future, "future-source");
+}
+#[tokio::test]
+async fn an_upgrade_failure_rolls_back_new_tables_and_metadata_then_can_resume_once() {
+    let path = std::env::temp_dir().join(format!(
+        "mederium-resource-bootstrap-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TABLE resource_schema(generation INTEGER NOT NULL CHECK(generation=2),version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT;").execute(&pool).await.unwrap();
+    for (i, source) in [
+        include_str!("../schema/resources_0001.sql"),
+        include_str!("../schema/resources_0002.sql"),
+        include_str!("../schema/resources_0003.sql"),
+        include_str!("../schema/resources_0004.sql"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sqlx::raw_sql(source).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO resource_schema(generation,version,source) VALUES(2,?,?)")
+            .bind((i + 1) as i64)
+            .bind(source)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    sqlx::raw_sql("CREATE TRIGGER stop_resource_upgrade BEFORE INSERT ON resource_schema WHEN NEW.version=6 BEGIN SELECT RAISE(ABORT,'fixture-bootstrap'); END;").execute(&pool).await.unwrap();
+    let opened = ResourceLedger::open(&path).await;
+    let rejected = matches!(opened, Err(Error::Storage));
+    if let Ok(ledger) = opened {
+        ledger.close().await;
+    }
+    let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_schema")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let partial:i64=sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('resource_executions','resource_usage_facts')").fetch_one(&pool).await.unwrap();
+    sqlx::raw_sql("DROP TRIGGER stop_resource_upgrade;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    let recovered = ResourceLedger::open(&path).await.unwrap();
+    assert!(recovered.world(WORLD).await.unwrap().is_none());
+    recovered.close().await;
+    std::fs::remove_file(path).unwrap();
+    assert!(rejected);
+    assert_eq!(versions, 4);
+    assert_eq!(partial, 0);
+}
 fn config(policy: Policy, cycle: Cycle) -> WorldConfiguration {
     WorldConfiguration {
         policy,

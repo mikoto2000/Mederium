@@ -199,7 +199,9 @@ impl ResourceLedger {
         .fetch_all(&mut *tx)
         .await
         .map_err(storage)?;
-        if installed.len() > SCHEMAS.len() {
+        // A committed resource store always has a nonempty atomic history.
+        // A marker alone cannot authorize installation into an unrelated DB.
+        if (exists && installed.is_empty()) || installed.len() > SCHEMAS.len() {
             return Err(Error::Conflict);
         }
         for (index, source) in SCHEMAS.into_iter().enumerate() {

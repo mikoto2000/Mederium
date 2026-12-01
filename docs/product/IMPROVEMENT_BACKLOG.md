@@ -1314,7 +1314,7 @@ C1の未merge隔離実装では、料金と独立したtoken能力/総出力/Est
 
 C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座別精算・Unknownを新token契約へ移す。モデル変更で元気補充/持続力再評価/世界予算reset禁止。旧活動方式/金銭互換は廃止対象で追加完成させない。未採用default一括変更/共通LLMは今回対象外、採否を変更しない。
 
-[C1記録](../verification/world-token-budget/RUN_RESULTS.md)、[resources/model.rs](../../crates/mederium-domain/src/resources/model.rs)、[resource_ledger](../../crates/mederium-desktop/src/resource_ledger.rs)のdomain model4/usage8/world7、native期間23/実行台帳38は局所Green。最終local CI/main統合、C3の実行入口への接続は未完了。
+[C1記録](../verification/world-token-budget/RUN_RESULTS.md)、[resources/model.rs](../../crates/mederium-domain/src/resources/model.rs)、[resource_ledger](../../crates/mederium-desktop/src/resource_ledger.rs)のdomain model4/usage8/world7、native期間・初期化27/実行台帳38は局所Green。最終local CI/main統合、C3の実行入口への接続は未完了。
 
 ### 更新履歴
 
@@ -2238,7 +2238,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計23件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。未mergeの隔離試験であり、Energy口座・新gateway/G2起動・通常UIは未接続。最終local CI/main統合は未完了。Aの計測とBの不変SOULは完了し利用可能。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。未mergeの隔離試験であり、Energy口座・新gateway/G2起動・通常UIは未接続。最終local CI/main統合は未完了。Aの計測とBの不変SOULは完了し利用可能。
 
 ### 実装・検証の根拠
 
@@ -2257,6 +2257,8 @@ C1の最終local CI/自己レビュー/main統合・回帰・cleanup、C2 stamin
 2026-12-01 C1着手: 採用を維持し実装中へ。新resource domainは隔離・無依存、usage7/world7とClippyを確認。未マージの部分実装であり新製品完成や実品質を意味しない。[C1記録](../verification/world-token-budget/RUN_RESULTS.md)。
 
 2026-12-01 C1会計追補: 採否/対応状況は採用/実装中を維持。上記19件+23件+38件の局所実績を追加し、数量証拠・超過review・有限復旧/接続確認の実装範囲と残工程を分離。旧起動経路を有効な新製品として扱わず、実LLMは未実行。
+
+2026-12-01 C1自己レビュー追補: head71776beの標準local CI48件成功後、空のschema識別表がある外国DBの拒否不足を追加Redで検出・修正。SQL source不一致/未知の将来版の保持、upgrade途中失敗の全rollbackも加えて初期化・期間27件。最新headの標準CI再検証とmain統合は残工程として維持。
 
 <a id="imp-044"></a>
 
