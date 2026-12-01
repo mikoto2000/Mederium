@@ -50,3 +50,6 @@ G2ターン7件成功。正常発話で25token実消費（判断7×2＋発話11�
 中間回帰（4b4f9e7からビルドしたworkspaceバイナリ）: Rust 622 passed / 0 failed / 15 ignored。既定sandboxではlocalhost HTTP接続9件がConnect/Unknownとなったため、外部LLMなしのローカル接続を許可して同じworkspace試験を再実行し成功した。後続の表示名差分と最終51項目の証拠には流用しない。
 
 モデル表示名のフィールド欠落Red→NativeRequestFactsへ必須の不変modelNameを追加し、IDとは別に保存する。名称変更で既存identityが変わらず、新identityとの差が残ること、空白/制御文字/過長の表示名拒否を確認。発話予約でも判断時の表示名との一致を要求する。更新したfixtureで資源43/G2ターン7/起動復旧2/持続力12件が成功。履歴UIとCSVはC4でこの凍結値を読む。新依存/実LLM呼出しなし。
+
+
+resource payload未定義Red→decision-v4/utterance-v3を新engineの明示allowlistから凍結し、計数・生成のmodel/messagesを同じResponsesPayloadへ固定した。数値元気/容量/比率/kind/他者SOUL・内面/routing IDを入力へ足さず、本人の定性的疲労・有効な公開活動・本人の経験だけを使う。持続力入力はSOULだけ。安全上限portは完全な生成wire bytesを受け取り、reasoningを含む総出力上界が未証明なら拒否する。2件成功。これらは構造上のpayload/条件付き算術であり、計数値/生成/送信の承認ではない。Nativeでの実計数claim・catalog/route/keyのfresh bindingは後続。

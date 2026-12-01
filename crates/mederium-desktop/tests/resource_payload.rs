@@ -1,0 +1,129 @@
+use mederium_desktop::{resource_ledger::TokenPurpose, resource_payload::FrozenResourcePayload};
+use mederium_domain::resources::{
+    energy::Fatigue,
+    model::{InputEstimator, InputUpperBound, ModelTokenContract, OutputCoverage},
+    usage::BoundEvidence,
+};
+use mederium_engine::{
+    resource_turn::{Context, OwnDecision, Participant},
+    turn::Experience,
+};
+fn context() -> Context {
+    Context {
+        agent_id: "routing-only-id".into(),
+        name: "本人".into(),
+        soul: "本人SOUL".into(),
+        world: "世界".into(),
+        place: "場所".into(),
+        current_activity: Some("読書".into()),
+        participants: vec![Participant {
+            name: "他者".into(),
+            current_activity: Some("確定した活動".into()),
+        }],
+        fatigue: Fatigue::VeryTired,
+        experiences: vec![
+            Experience::Public("沈黙も保持".into()),
+            Experience::OwnReflection("本人の記憶".into()),
+        ],
+        own_decision: None,
+    }
+}
+#[test]
+fn frozen_payload_uses_only_allowed_text_and_keeps_count_and_generation_identical() {
+    let mut context = context();
+    let decision =
+        FrozenResourcePayload::for_context("fixture-model", 1024, TokenPurpose::Decision, &context)
+            .unwrap();
+    assert_eq!(decision.version(), "decision-v4");
+    let generation: serde_json::Value = serde_json::from_slice(decision.generation_body()).unwrap();
+    let count: serde_json::Value = serde_json::from_slice(decision.count_body()).unwrap();
+    assert_eq!(generation["input"], count["input"]);
+    assert_eq!(generation["model"], count["model"]);
+    let data: serde_json::Value =
+        serde_json::from_str(generation["input"][1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(data.as_object().unwrap().len(), 8);
+    for forbidden in [
+        "energy",
+        "capacity",
+        "kind",
+        "activityKind",
+        "agentId",
+        "worldTokens",
+        "remaining",
+        "ratio",
+    ] {
+        assert!(data.get(forbidden).is_none());
+    }
+    assert_eq!(data["participants"][0]["currentActivity"], "確定した活動");
+    assert!(!String::from_utf8_lossy(decision.generation_body()).contains("routing-only-id"));
+    assert!(generation["input"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("かなり疲れている"));
+    assert!(FrozenResourcePayload::for_context(
+        "fixture-model",
+        1024,
+        TokenPurpose::Utterance,
+        &context
+    )
+    .is_err());
+    context.own_decision = Some(OwnDecision {
+        wants: true,
+        desire: 50,
+        reason: "本人の理由".into(),
+    });
+    let utterance = FrozenResourcePayload::for_context(
+        "fixture-model",
+        1024,
+        TokenPurpose::Utterance,
+        &context,
+    )
+    .unwrap();
+    assert_eq!(utterance.version(), "utterance-v3");
+    assert!(FrozenResourcePayload::for_context(
+        "fixture-model",
+        1024,
+        TokenPurpose::Summary,
+        &context
+    )
+    .is_err());
+}
+#[test]
+fn stamina_contains_only_soul_and_safe_bound_receives_the_complete_frozen_wire_body() {
+    let payload = FrozenResourcePayload::for_stamina("fixture-model", 512, "本人SOUL").unwrap();
+    let value: serde_json::Value = serde_json::from_slice(payload.generation_body()).unwrap();
+    let data: serde_json::Value =
+        serde_json::from_str(value["input"][1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(data, serde_json::json!({"soul":"本人SOUL"}));
+    struct Exact<'a>(&'a [u8]);
+    impl InputEstimator for Exact<'_> {
+        fn upper_bound(
+            &self,
+            revision: i64,
+            bytes: &[u8],
+        ) -> Result<Option<InputUpperBound>, mederium_domain::Error> {
+            assert_eq!(revision, 3);
+            assert_eq!(bytes, self.0);
+            Ok(Some(InputUpperBound::new(
+                55,
+                BoundEvidence::ExactTokenizer,
+            )?))
+        }
+    }
+    let contract =
+        ModelTokenContract::new(3, 4096, 1024, true, OutputCoverage::TotalIncludingReasoning)
+            .unwrap();
+    assert_eq!(
+        payload
+            .reservation(&contract, &Exact(payload.generation_body()))
+            .unwrap()
+            .total(),
+        567
+    );
+    let unproven =
+        ModelTokenContract::new(3, 4096, 1024, true, OutputCoverage::VisibleOnly).unwrap();
+    assert!(payload
+        .reservation(&unproven, &Exact(payload.generation_body()))
+        .is_err());
+    assert!(FrozenResourcePayload::for_stamina("fixture-model", 512, &"x".repeat(65537)).is_err());
+}
