@@ -419,6 +419,36 @@ impl Generation2Store {
         })
     }
 }
+/// One native operation, with no serialization, cloning or automatic restart.
+pub struct ActiveResourceMemoryRecovery {
+    owner: uuid::Uuid,
+    signal: SignalPermit,
+    review: String,
+}
+async fn validate_activation_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    review: &str,
+    store: &Generation2Store,
+    clock: &ResourceClockSession,
+    now: ClockReading,
+) -> Result<(), Error> {
+    let row=sqlx::query("SELECT q.*,a.job_id AS active_job_id,a.activation_fingerprint,a.generation AS approved_generation FROM resource_memory_recovery_reviews q JOIN resource_memory_recovery_approvals a ON a.review_id=q.id WHERE q.id=?").bind(review).fetch_one(&mut **tx).await.map_err(storage)?;
+    check_time(&row, clock, now)?;
+    let job = snapshot::job_in(tx, &row.get::<String, _>("active_job_id")).await?;
+    let source = crate::resource_binding::recovery_model_source_in(tx, &job.agent_id).await?;
+    let budget = store
+        .resources()
+        .recovery_budget_snapshot_in(tx, &row.get::<String, _>("world_id"), clock, now)
+        .await?;
+    if job.generation != row.get::<i64, _>("approved_generation")
+        || budget.encoded != row.get::<String, _>("budget_snapshot")
+        || fingerprint_in(tx, &job, &source.fingerprint, RecoveryAction::Continue).await?
+            != row.get::<String, _>("activation_fingerprint")
+    {
+        return Err(Error::StaleBudgetSnapshot);
+    }
+    Ok(())
+}
 impl ResourceMemoryRecoveryGrant {
     /// Validates only activation before any work. It grants no direct request.
     pub async fn validate_approval(
@@ -432,29 +462,388 @@ impl ResourceMemoryRecoveryGrant {
         }
         let mut tx = store.resources().pool.begin().await.map_err(storage)?;
         stopped(&mut tx).await?;
-        let row=sqlx::query("SELECT q.*,a.job_id AS active_job_id,a.activation_fingerprint,a.generation AS approved_generation FROM resource_memory_recovery_reviews q JOIN resource_memory_recovery_approvals a ON a.review_id=q.id WHERE q.id=?").bind(&self.review).fetch_one(&mut *tx).await.map_err(storage)?;
+        validate_activation_in(&mut tx, &self.review, store, clock, now).await?;
+        tx.commit().await.map_err(storage)
+    }
+    pub async fn activate(
+        self,
+        store: &Generation2Store,
+        clock: &ResourceClockSession,
+        now: ClockReading,
+    ) -> Result<ActiveResourceMemoryRecovery, Error> {
+        if self.owner != store.resources().owner_instance() || !self.signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        stopped(&mut tx).await?;
+        let spent: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_memory_recovery_runs WHERE review_id=?)",
+        )
+        .bind(&self.review)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if spent {
+            return Err(Error::AlreadySent);
+        }
+        validate_activation_in(&mut tx, &self.review, store, clock, now).await?;
+        sqlx::query("INSERT INTO resource_memory_recovery_runs VALUES(?,'Active')")
+            .bind(&self.review)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(ActiveResourceMemoryRecovery {
+            owner: self.owner,
+            signal: self.signal,
+            review: self.review,
+        })
+    }
+}
+/// Only a native active operation can construct this job-specific binding.
+#[derive(PartialEq, Eq)]
+pub(crate) struct RecoveryDraftBinding {
+    review: String,
+    job: String,
+    generation: i64,
+}
+impl RecoveryDraftBinding {
+    pub(crate) fn job(&self) -> &str {
+        &self.job
+    }
+
+    async fn validate_live_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        store: &Generation2Store,
+        clock: &ResourceClockSession,
+        now: ClockReading,
+    ) -> Result<sqlx::sqlite::SqliteRow, Error> {
+        self.validate_source_in(tx).await?;
+        let row = sqlx::query("SELECT * FROM resource_memory_recovery_reviews WHERE id=?")
+            .bind(&self.review)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
         check_time(&row, clock, now)?;
-        let job = snapshot::job_in(&mut tx, &row.get::<String, _>("active_job_id")).await?;
-        let source =
-            crate::resource_binding::recovery_model_source_in(&mut tx, &job.agent_id).await?;
         let budget = store
             .resources()
-            .recovery_budget_snapshot_in(&mut tx, &row.get::<String, _>("world_id"), clock, now)
+            .recovery_budget_snapshot_in(tx, &row.get::<String, _>("world_id"), clock, now)
             .await?;
-        if job.generation != row.get::<i64, _>("approved_generation")
-            || budget.encoded != row.get::<String, _>("budget_snapshot")
-            || fingerprint_in(&mut tx, &job, &source.fingerprint, RecoveryAction::Continue).await?
-                != row.get::<String, _>("activation_fingerprint")
-        {
+        if budget.encoded != row.get::<String, _>("budget_snapshot") {
             return Err(Error::StaleBudgetSnapshot);
+        }
+        Ok(row)
+    }
+    pub(crate) async fn validate_count(
+        &self,
+        store: &Generation2Store,
+        draft: &crate::resource_binding::NativeResourceDraft,
+        clock: &ResourceClockSession,
+        now: ClockReading,
+    ) -> Result<(), Error> {
+        if draft.recovery_binding() != Some(self) {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        let row = self.validate_live_in(&mut tx, store, clock, now).await?;
+        draft.validate_source_in(store, &mut tx).await?;
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM resource_memory_recovery_metadata WHERE review_id=?",
+        )
+        .bind(&self.review)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_memory_recovery_metadata WHERE review_id=? AND generation_id=?)").bind(&self.review).bind(draft.generation_id()).fetch_one(&mut *tx).await.map_err(storage)?;
+        if count >= row.get::<i64, _>("max_metadata_requests") && !linked {
+            return Err(Error::GateClosed);
         }
         tx.commit().await.map_err(storage)
     }
+    pub(crate) async fn link_count(
+        &self,
+        store: &Generation2Store,
+        count: &crate::resource_ledger::ReservedMetadataCount,
+        draft: &crate::resource_binding::NativeResourceDraft,
+        clock: &ResourceClockSession,
+        now: ClockReading,
+    ) -> Result<(), Error> {
+        if draft.recovery_binding() != Some(self) {
+            return Err(Error::GateClosed);
+        }
+        count.check_owner(store.resources())?;
+        let mut tx = store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let row = self.validate_live_in(&mut tx, store, clock, now).await?;
+        draft.validate_source_in(store, &mut tx).await?;
+        let expected =
+            serde_json::to_string(draft.identity().facts()).map_err(|_| Error::Storage)?;
+        let actual:Option<(String,String)>=sqlx::query_as("SELECT generation_id,identity FROM resource_metadata_counts WHERE id=? AND NOT EXISTS(SELECT 1 FROM resource_metadata_claims WHERE count_id=?)").bind(count.count_id()).bind(count.count_id()).fetch_optional(&mut *tx).await.map_err(storage)?;
+        if actual != Some((draft.generation_id().into(), expected)) {
+            return Err(Error::GateClosed);
+        }
+        let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_memory_recovery_metadata WHERE count_id=? OR generation_id=?)").bind(count.count_id()).bind(draft.generation_id()).fetch_one(&mut *tx).await.map_err(storage)?;
+        if linked {
+            return Err(Error::AlreadySent);
+        }
+        let used: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM resource_memory_recovery_metadata WHERE review_id=?",
+        )
+        .bind(&self.review)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if used >= row.get::<i64, _>("max_metadata_requests") {
+            return Err(Error::GateClosed);
+        }
+        sqlx::query("INSERT INTO resource_memory_recovery_metadata VALUES(?,?,?)")
+            .bind(&self.review)
+            .bind(count.count_id())
+            .bind(draft.generation_id())
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn validate_source_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+    ) -> Result<(), Error> {
+        stopped(tx).await?;
+        let active: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_memory_recovery_runs r JOIN resource_memory_recovery_approvals a ON a.review_id=r.review_id WHERE r.review_id=? AND r.state='Active' AND a.job_id=? AND a.generation=?)").bind(&self.review).bind(&self.job).bind(self.generation).fetch_one(&mut **tx).await.map_err(storage)?;
+        if !active {
+            return Err(Error::GateClosed);
+        }
+        let job = snapshot::job_in(tx, &self.job).await?;
+        steps::context_current(tx, &job).await?;
+        if job.generation != self.generation
+            || snapshot::head_in(tx, &job.agent_id).await?.revision != job.expected_head_revision
+        {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let expected: String = sqlx::query_scalar(
+            "SELECT source_hash FROM resource_memory_recovery_reviews WHERE id=?",
+        )
+        .bind(&self.review)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if crate::resource_binding::recovery_model_source_in(tx, &job.agent_id)
+            .await?
+            .fingerprint
+            != expected
+        {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        Ok(())
+    }
 }
+impl ActiveResourceMemoryRecovery {
+    pub(super) async fn binding_in(
+        &self,
+        store: &Generation2Store,
+        tx: &mut Transaction<'_, Sqlite>,
+        job: &str,
+    ) -> Result<RecoveryDraftBinding, Error> {
+        if self.owner != store.resources().owner_instance() || !self.signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let row: Option<(String, i64)> = sqlx::query_as(
+            "SELECT job_id,generation FROM resource_memory_recovery_approvals WHERE review_id=?",
+        )
+        .bind(&self.review)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
+        let Some((approved, generation)) = row else {
+            return Err(Error::GateClosed);
+        };
+        if approved != job {
+            return Err(Error::GateClosed);
+        }
+        let binding = RecoveryDraftBinding {
+            review: self.review.clone(),
+            job: approved,
+            generation,
+        };
+        binding.validate_source_in(tx).await?;
+        Ok(binding)
+    }
+    pub async fn prepare_meter(
+        &self,
+        store: &Generation2Store,
+        job: &str,
+        text: &str,
+    ) -> Result<MemoryCountPreparation, Error> {
+        store
+            .prepare_recovery_memory_count(
+                job,
+                &native::meter_request(text),
+                text,
+                self.signal.clone(),
+                self,
+            )
+            .await
+    }
+    pub async fn prepare_fit(
+        &self,
+        store: &Generation2Store,
+        job: &str,
+        request: &mederium_engine::gateway::Request,
+    ) -> Result<MemoryCountPreparation, Error> {
+        store
+            .prepare_recovery_memory_count(job, request, &request.input, self.signal.clone(), self)
+            .await
+    }
+
+    pub async fn validate(
+        &self,
+        store: &Generation2Store,
+        clock: &ResourceClockSession,
+        now: ClockReading,
+    ) -> Result<(), Error> {
+        if self.owner != store.resources().owner_instance() || !self.signal.is_current() {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = store.resources().pool.begin().await.map_err(storage)?;
+        stopped(&mut tx).await?;
+        let active:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_memory_recovery_runs WHERE review_id=? AND state='Active')").bind(&self.review).fetch_one(&mut *tx).await.map_err(storage)?;
+        if !active {
+            return Err(Error::GateClosed);
+        }
+        let job: String = sqlx::query_scalar(
+            "SELECT job_id FROM resource_memory_recovery_approvals WHERE review_id=?",
+        )
+        .bind(&self.review)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        self.binding_in(store, &mut tx, &job)
+            .await?
+            .validate_live_in(&mut tx, store, clock, now)
+            .await?;
+        tx.commit().await.map_err(storage)
+    }
+    /// Close bookkeeping even after cancellation/expiry; never refunds a quota.
+    pub async fn finish(&self, store: &Generation2Store) -> Result<(), Error> {
+        if self.owner != store.resources().owner_instance() {
+            return Err(Error::GateClosed);
+        }
+        sqlx::query("UPDATE resource_memory_recovery_runs SET state='Finished' WHERE review_id=? AND state='Active'").bind(&self.review).execute(&store.resources().pool).await.map_err(storage)?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::memory::MemoryRecoveryChoice;
     use mederium_domain::{budget::ClockReading, Error};
+    pub(crate) async fn hold_unknown_summary_fixture(
+        store: &crate::generation2::Generation2Store,
+        agent: &str,
+        world: &str,
+        clock: &crate::resource_ledger::ResourceClockSession,
+    ) -> String {
+        use crate::resource_ledger::*;
+        use mederium_domain::resources::usage::{
+            BoundEvidence, NormalizedUsage, Report, ReservationBound,
+        };
+        let catalog = store.catalog().await.unwrap();
+        let profile = &catalog.profiles[0];
+        let connection = &catalog.connections[0];
+        let payload = crate::resource_payload::FrozenResourcePayload::for_summary(
+            &profile.model_id,
+            512,
+            "conditional owned Memory",
+        )
+        .unwrap();
+        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+            connection_id: connection.id.clone(),
+            connection_name: connection.name.clone(),
+            profile_id: profile.id.clone(),
+            model_id: profile.model_id.clone(),
+            model_name: "conditional fixed model".into(),
+            connection_revision: connection.revision,
+            profile_revision: profile.revision,
+            contract_revision: 1,
+            route_revision: 1,
+            credential_revision: None,
+            agent_revision: Some(catalog.agents[0].revision),
+            memory_revision: Some(0),
+            prompt_version: payload.version().into(),
+            payload_sha256: payload.payload_sha256(),
+            safety_sha256: "a".repeat(64),
+        })
+        .unwrap();
+        let request = PreparedResourceRequest::from_native_snapshot(
+            &uuid::Uuid::new_v4().to_string(),
+            Some(agent),
+            None,
+            TokenPurpose::Summary,
+            ReservationBound::new(37, 512, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            identity.clone(),
+        )
+        .unwrap();
+        let balance = store.resources().world(world).await.unwrap().unwrap();
+        let reserved = store
+            .resources()
+            .reserve_cohort(world, balance.revision, vec![request], clock, 1000)
+            .await
+            .unwrap()
+            .remove(0);
+        store
+            .resources()
+            .record_send_intent(&reserved, clock, 1000)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(&reserved, &identity, clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Interrupted,
+                    result: ResultFact::Missing,
+                    usage: ResourceUsage::Normalized(
+                        NormalizedUsage::resolve(Report::Missing, None, None).unwrap(),
+                    ),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .resources()
+                .settle_world(reserved.execution_id())
+                .await
+                .err(),
+            Some(Error::AccountingReviewRequired)
+        );
+        assert_eq!(
+            store
+                .resources()
+                .settle_energy(reserved.execution_id())
+                .await
+                .err(),
+            Some(Error::AccountingReviewRequired)
+        );
+        reserved.execution_id().to_owned()
+    }
     #[tokio::test]
     async fn finite_resource_memory_approval_preserves_sources_and_does_not_reserve_or_send() {
         let (store, signal, clock, jobs, _, world) =
@@ -729,94 +1118,9 @@ mod tests {
     #[tokio::test]
     async fn approval_keeps_old_unknown_world_and_energy_holds_and_does_not_open_normal_work() {
         use crate::resource_ledger::*;
-        use mederium_domain::resources::usage::{
-            BoundEvidence, NormalizedUsage, Report, ReservationBound,
-        };
         let (store, signal, clock, jobs, agents, world) =
             crate::memory::resource_runner::tests::fixture_mode(20, true).await;
-        let catalog = store.catalog().await.unwrap();
-        let profile = &catalog.profiles[0];
-        let connection = &catalog.connections[0];
-        let payload = crate::resource_payload::FrozenResourcePayload::for_summary(
-            &profile.model_id,
-            512,
-            "conditional owned Memory",
-        )
-        .unwrap();
-        let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
-            connection_id: connection.id.clone(),
-            connection_name: connection.name.clone(),
-            profile_id: profile.id.clone(),
-            model_id: profile.model_id.clone(),
-            model_name: "conditional fixed model".into(),
-            connection_revision: connection.revision,
-            profile_revision: profile.revision,
-            contract_revision: 1,
-            route_revision: 1,
-            credential_revision: None,
-            agent_revision: Some(catalog.agents[0].revision),
-            memory_revision: Some(0),
-            prompt_version: payload.version().into(),
-            payload_sha256: payload.payload_sha256(),
-            safety_sha256: "a".repeat(64),
-        })
-        .unwrap();
-        let request = PreparedResourceRequest::from_native_snapshot(
-            &uuid::Uuid::new_v4().to_string(),
-            Some(&agents[0]),
-            None,
-            TokenPurpose::Summary,
-            ReservationBound::new(37, 512, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
-            identity.clone(),
-        )
-        .unwrap();
-        let balance = store.resources().world(&world).await.unwrap().unwrap();
-        let reserved = store
-            .resources()
-            .reserve_cohort(&world, balance.revision, vec![request], &clock, 1000)
-            .await
-            .unwrap()
-            .remove(0);
-        store
-            .resources()
-            .record_send_intent(&reserved, &clock, 1000)
-            .await
-            .unwrap();
-        let claim = store
-            .resources()
-            .claim_dispatch(&reserved, &identity, &clock, 1000)
-            .await
-            .unwrap();
-        store
-            .resources()
-            .record_outcome(
-                &claim,
-                NativeOutcome {
-                    communication: CommunicationFact::Interrupted,
-                    result: ResultFact::Missing,
-                    usage: ResourceUsage::Normalized(
-                        NormalizedUsage::resolve(Report::Missing, None, None).unwrap(),
-                    ),
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(
-            store
-                .resources()
-                .settle_world(reserved.execution_id())
-                .await
-                .err(),
-            Some(Error::AccountingReviewRequired)
-        );
-        assert_eq!(
-            store
-                .resources()
-                .settle_energy(reserved.execution_id())
-                .await
-                .err(),
-            Some(Error::AccountingReviewRequired)
-        );
+        hold_unknown_summary_fixture(&store, &agents[0], &world, &clock).await;
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
             .execute(&store.resources().pool)
             .await
@@ -1131,6 +1435,243 @@ mod tests {
                 .await
                 .unwrap(),
             executions
+        );
+    }
+    #[tokio::test]
+    async fn a_finite_memory_approval_has_one_durable_activation_and_never_starts_normal_activity()
+    {
+        let (store, signal, clock, jobs, _, _) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        let prepared = store
+            .prepare_resource_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Continue { max_steps: 2 },
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let approved = store
+            .approve_resource_memory_recovery(
+                &uuid::Uuid::new_v4().to_string(),
+                &prepared,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let grant = approved.grant.unwrap();
+        let duplicate = super::ResourceMemoryRecoveryGrant {
+            owner: grant.owner,
+            signal: grant.signal.clone(),
+            review: grant.review.clone(),
+        };
+        let active = grant.activate(&store, &clock, now).await.unwrap();
+        active.validate(&store, &clock, now).await.unwrap();
+        assert!(matches!(
+            duplicate.activate(&store, &clock, now).await,
+            Err(Error::AlreadySent)
+        ));
+        assert_eq!(store.lifecycle().await.unwrap(), "Paused");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT run_intent FROM checkpoint")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        active.finish(&store).await.unwrap();
+        assert_eq!(
+            active.validate(&store, &clock, now).await,
+            Err(Error::GateClosed)
+        );
+    }
+    #[tokio::test]
+    async fn recovery_counts_are_bound_to_the_approved_job_and_close_with_the_operation() {
+        let (store, signal, clock, jobs, _, _) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        let prepared = store
+            .prepare_resource_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Continue { max_steps: 2 },
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let approved = store
+            .approve_resource_memory_recovery(
+                &uuid::Uuid::new_v4().to_string(),
+                &prepared,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let active = approved
+            .grant
+            .unwrap()
+            .activate(&store, &clock, now)
+            .await
+            .unwrap();
+        assert!(matches!(
+            active
+                .prepare_meter(&store, &jobs[1], "own bounded memory")
+                .await,
+            Err(Error::GateClosed)
+        ));
+        let super::MemoryCountPreparation::Ready(draft) = active
+            .prepare_meter(&store, &jobs[0], "own bounded memory")
+            .await
+            .unwrap()
+        else {
+            panic!("first count is pending")
+        };
+        draft.validate_source(&store).await.unwrap();
+        assert_eq!(
+            draft.validate_dispatch_source(&store).await,
+            Err(Error::GateClosed)
+        );
+        active.finish(&store).await.unwrap();
+        assert_eq!(draft.validate_source(&store).await, Err(Error::GateClosed));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    #[tokio::test]
+    async fn finite_recovery_count_links_are_once_only_and_reject_unrelated_receipts() {
+        let (store, signal, clock, jobs, _, _) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        let prepared = store
+            .prepare_resource_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Continue { max_steps: 1 },
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let active = store
+            .approve_resource_memory_recovery(
+                &uuid::Uuid::new_v4().to_string(),
+                &prepared,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap()
+            .grant
+            .unwrap()
+            .activate(&store, &clock, now)
+            .await
+            .unwrap();
+        let super::MemoryCountPreparation::Ready(draft) = active
+            .prepare_meter(&store, &jobs[0], "bounded own memory")
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        let count = store
+            .resources()
+            .prepare_metadata_count(
+                &uuid::Uuid::new_v4().to_string(),
+                draft.generation_id(),
+                draft.payload(),
+                draft.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let binding = draft.recovery_binding().unwrap();
+        binding
+            .link_count(&store, &count, &draft, &clock, now)
+            .await
+            .unwrap();
+        assert!(matches!(
+            binding
+                .link_count(&store, &count, &draft, &clock, now)
+                .await,
+            Err(Error::AlreadySent)
+        ));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_memory_recovery_metadata")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            1
+        );
+        let super::MemoryCountPreparation::Ready(next) = active
+            .prepare_meter(&store, &jobs[0], "other own memory")
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
+        let other = store
+            .resources()
+            .prepare_metadata_count(
+                &uuid::Uuid::new_v4().to_string(),
+                next.generation_id(),
+                next.payload(),
+                next.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            binding
+                .link_count(&store, &other, &draft, &clock, now)
+                .await,
+            Err(Error::GateClosed)
+        );
+        active.finish(&store).await.unwrap();
+        assert_eq!(
+            next.recovery_binding()
+                .unwrap()
+                .link_count(&store, &other, &next, &clock, now)
+                .await,
+            Err(Error::GateClosed)
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
         );
     }
 }

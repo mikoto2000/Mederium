@@ -14,14 +14,14 @@ pub struct ReservedMetadataCount {
     identity: RequestIdentity,
 }
 impl ReservedMetadataCount {
-    pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
+    pub(crate) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
         if self.owner == ledger.instance_id {
             Ok(())
         } else {
             Err(Error::GateClosed)
         }
     }
-    pub(super) fn count_id(&self) -> &str {
+    pub(crate) fn count_id(&self) -> &str {
         &self.id
     }
 }

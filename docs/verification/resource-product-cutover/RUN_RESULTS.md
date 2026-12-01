@@ -27,3 +27,13 @@ R29〜R32 / ADR0020の有限復旧を継続。モデル改訂後のContinue拒�
 通常snapshot作成のguardは入口に残し、freeなsnapshot保存処理だけをtransaction内関数へ抽出した。一般World guardの例外や有料送信権は追加していない。承認grantのactivation対象は新jobへ結合し、同command再送はreceiptだけを返す。snapshot保存失敗の注入で旧jobの終了・新job・approvalが全てrollbackし、元sources/headを保持したまま同commandを承認し直せることを確認した（生成IDの再送ではない）。
 
 記憶回帰19 passed / 0 failed / 2 ignored、Native全targets Clippy、製品境界/資料218件/空白検査が成功。障害試験の初回はfixture既存2実行を0と比較するテスト誤りで失敗し、既存件数との差分で検証するよう修正後に再確認した。新依存・実API・OSキー利用なし。有限実HTTP/Unknown限定workflow/製品切替は引き続き未完了。
+
+## C3b断面3: 一度だけの起動と有限Native計数
+
+R29〜R32 / ADR0020。未定義APIのRedから、承認のdurableな一回起動と終了記録を追加した。再起動/期限切れ/Signal失効では流用せず、終了しても起動枠を戻さない。通常活動のPaused/run intent0は維持する。Nativeでしか作れないjob/generation別bindingを計数draftへ付け、現在の設定・head・モデル/経路/資格metadata・承認session/5分期限・初期全期間World/本人H snapshotを照合する。通常Gatewayのcountはこのdraftを拒否し、専用countだけが承認別の有限metadata linkを消費する。
+
+metadata linkはappend-only、同count/generationは一度だけ、他のrequestのreceipt/他job/終了済みscopeは拒否する。上限1024+承認生成数の判定を保存時に行う。最大数の端点までの実通信はまだ試験していない。計数専用draftは生成dispatchを拒否する。固定本文の完了済み計数だけを同じpayload/modelで再利用でき、新しい計数送信や生成権にはしない。
+
+記憶回帰22 passed / 0 failed / 2 ignored、Native全targets Clippy、製品境界/資料218件/空白検査が成功。foreign receiptの初回は重複判定が先に働きAlreadySentとなったため、receiptの所有照合を先に行ってGateClosedで拒否するよう修正し再確認した。固定localhost TLSの専用試験1件/HTTP1回が成功し、旧UnknownのWorld H549/本人H549保持、通常guard閉鎖、同wire完了計数の再利用HTTP0を確認した。初回TLSビルドのArc所有権誤りはfixtureを解放してからcloseするよう修正した。
+
+新依存なし。外部LLM/有料API/実キー/OS信頼設定変更なし。旧Unknown作成と既知probe精算は明記したC1条件付きfixtureで、実通信証拠は新Native計数HTTP1回。生成・復旧workflow/head確定はまだ未実装。現時点のlive判定は初期budget snapshot一致であり、後続の新予約/自身の既知精算を許す専用検証が必要。通常World guardに例外は追加していない。

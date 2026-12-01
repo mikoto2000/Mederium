@@ -8,10 +8,10 @@ pub mod inspector;
 pub(crate) mod native;
 pub mod player;
 mod recovery;
-mod resource_recovery;
+pub(crate) mod resource_recovery;
 pub use resource_recovery::{
-    ApprovedResourceMemoryRecovery, PreparedResourceMemoryRecovery, ResourceMemoryRecoveryGrant,
-    ResourceMemoryRecoveryReceipt, ResourceMemoryRecoveryReview,
+    ActiveResourceMemoryRecovery, ApprovedResourceMemoryRecovery, PreparedResourceMemoryRecovery,
+    ResourceMemoryRecoveryGrant, ResourceMemoryRecoveryReceipt, ResourceMemoryRecoveryReview,
 };
 pub(crate) mod resource;
 pub(crate) mod resource_count;

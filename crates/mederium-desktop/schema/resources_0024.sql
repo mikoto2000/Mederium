@@ -31,3 +31,24 @@ CREATE TRIGGER resource_memory_recovery_approval_no_update BEFORE UPDATE ON reso
 BEGIN SELECT RAISE(ABORT,'MemoryApprovalImmutable'); END;
 CREATE TRIGGER resource_memory_recovery_approval_no_delete BEFORE DELETE ON resource_memory_recovery_approvals
 BEGIN SELECT RAISE(ABORT,'MemoryApprovalImmutable'); END;
+
+-- Native activation is spent once even if work stops before its first request.
+CREATE TABLE resource_memory_recovery_runs (
+ review_id TEXT PRIMARY KEY REFERENCES resource_memory_recovery_approvals(review_id),
+ state TEXT NOT NULL CHECK(state IN ('Active','Finished'))
+) STRICT;
+CREATE TRIGGER resource_memory_recovery_run_no_delete BEFORE DELETE ON resource_memory_recovery_runs
+BEGIN SELECT RAISE(ABORT,'MemoryRunRetained'); END;
+CREATE TRIGGER resource_memory_recovery_run_terminal BEFORE UPDATE ON resource_memory_recovery_runs
+WHEN OLD.review_id!=NEW.review_id OR OLD.state!='Active' OR NEW.state!='Finished'
+BEGIN SELECT RAISE(ABORT,'MemoryRunTerminal'); END;
+
+CREATE TABLE resource_memory_recovery_metadata (
+ review_id TEXT NOT NULL REFERENCES resource_memory_recovery_runs(review_id),
+ count_id TEXT PRIMARY KEY REFERENCES resource_metadata_counts(id),
+ generation_id TEXT NOT NULL UNIQUE
+) STRICT;
+CREATE TRIGGER resource_memory_recovery_metadata_no_update BEFORE UPDATE ON resource_memory_recovery_metadata
+BEGIN SELECT RAISE(ABORT,'MemoryCountImmutable'); END;
+CREATE TRIGGER resource_memory_recovery_metadata_no_delete BEFORE DELETE ON resource_memory_recovery_metadata
+BEGIN SELECT RAISE(ABORT,'MemoryCountImmutable'); END;

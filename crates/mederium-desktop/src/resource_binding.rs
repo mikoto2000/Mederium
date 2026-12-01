@@ -55,6 +55,7 @@ pub struct NativeResourceDraft {
     identity: RequestIdentity,
     signal: SignalPermit,
     kind: DraftOwner,
+    recovery: Option<crate::memory::resource_recovery::RecoveryDraftBinding>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SourcePurpose {
@@ -246,6 +247,11 @@ impl NativeResourceDraft {
     pub(crate) fn signal(&self) -> &SignalPermit {
         &self.signal
     }
+    pub(crate) fn recovery_binding(
+        &self,
+    ) -> Option<&crate::memory::resource_recovery::RecoveryDraftBinding> {
+        self.recovery.as_ref()
+    }
     pub fn token_contract(&self) -> &mederium_domain::resources::model::ModelTokenContract {
         self.source.model.contract()
     }
@@ -280,12 +286,17 @@ impl NativeResourceDraft {
         if self.owner != store.resources().owner_instance() || !self.signal.is_current() {
             return Err(Error::GateClosed);
         }
+        if let Some(recovery) = &self.recovery {
+            recovery.validate_source_in(tx).await?;
+        }
         let current = source_in(
             tx,
             &self.source.agent.id,
             &self.generation,
             if matches!(self.kind, DraftOwner::Stamina) {
                 SourcePurpose::Stamina
+            } else if self.recovery.is_some() {
+                SourcePurpose::Readiness
             } else {
                 SourcePurpose::Normal
             },
@@ -393,17 +404,29 @@ impl NativeResourceDraft {
             Err(Error::InvalidInput)
         }
     }
-    pub(crate) async fn for_memory_count_in(
+    pub(crate) async fn for_memory_count_with_recovery_in(
         store: &Generation2Store,
         tx: &mut Transaction<'_, Sqlite>,
         signal: SignalPermit,
         binding: crate::memory::resource_count::MemoryCountSource,
+        recovery: Option<crate::memory::resource_recovery::RecoveryDraftBinding>,
     ) -> Result<Self, Error> {
         if !signal.is_current() {
             return Err(Error::GateClosed);
         }
         let generation = binding.execution().to_owned();
-        let source = source_in(tx, binding.agent(), &generation, SourcePurpose::Normal).await?;
+        if let Some(scope) = &recovery {
+            if scope.job() != binding.job() {
+                return Err(Error::GateClosed);
+            }
+            scope.validate_source_in(tx).await?;
+        }
+        let purpose = if recovery.is_some() {
+            SourcePurpose::Readiness
+        } else {
+            SourcePurpose::Normal
+        };
+        let source = source_in(tx, binding.agent(), &generation, purpose).await?;
         let payload = FrozenResourcePayload::for_summary(
             &source.model.profile().model_id,
             binding.output(),
@@ -438,6 +461,7 @@ impl NativeResourceDraft {
             identity,
             signal,
             kind: DraftOwner::MemoryCount(binding),
+            recovery,
         })
     }
     pub(crate) async fn for_memory_in(
@@ -485,6 +509,7 @@ impl NativeResourceDraft {
             identity,
             signal,
             kind: DraftOwner::Memory(binding),
+            recovery: None,
         })
     }
     pub fn turn_request(
@@ -559,6 +584,7 @@ impl NativeResourceDraft {
             payload,
             identity,
             signal,
+            recovery: None,
             kind: DraftOwner::Turn {
                 id: turn.into(),
                 static_fingerprint: static_fingerprint.into(),
@@ -695,6 +721,7 @@ impl Generation2Store {
             identity,
             signal,
             kind: DraftOwner::Stamina,
+            recovery: None,
         })
     }
 }
