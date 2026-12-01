@@ -775,7 +775,7 @@ pub(crate) mod tests {
             max_body: 16384,
         }
     }
-    async fn fixture() -> (Generation2Store, NativeResourceDraft) {
+    pub(crate) async fn fixture() -> (Generation2Store, NativeResourceDraft) {
         let (store, signal) = crate::resource_binding::tests::fixture().await;
         sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
             .execute(&store.resources().pool)

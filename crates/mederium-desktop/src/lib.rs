@@ -65,6 +65,7 @@ pub mod resource_model;
 pub mod resource_payload;
 pub mod resource_probe;
 pub mod resource_response;
+pub mod resource_stamina_retry;
 pub mod resource_turn_runner;
 pub mod response_contract;
 pub mod responses_payload;

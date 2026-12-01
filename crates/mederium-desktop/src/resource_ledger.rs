@@ -30,7 +30,11 @@ pub use probe_scope::{
     ApprovedProbeCountScope, ProbeCountScope, ProbeCountScopeReceipt, ProbeCountScopeReview,
 };
 mod residents;
+mod stamina_scope;
 pub use energy::EnergySettlementReceipt;
+pub use stamina_scope::{
+    ApprovedStaminaRetryScope, StaminaRetryScope, StaminaRetryScopeReceipt, StaminaRetryScopeReview,
+};
 mod retry;
 mod turn_admission;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
@@ -54,7 +58,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 22] = [
+pub(crate) const SCHEMAS: [&str; 23] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -77,6 +81,7 @@ pub(crate) const SCHEMAS: [&str; 22] = [
     include_str!("../schema/resources_0020.sql"),
     include_str!("../schema/resources_0021.sql"),
     include_str!("../schema/resources_0022.sql"),
+    include_str!("../schema/resources_0023.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

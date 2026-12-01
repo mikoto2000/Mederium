@@ -33,7 +33,7 @@ pub struct ApprovedWorldRetry {
     pub request: Option<ReservedResourceRequest>,
 }
 #[derive(Serialize)]
-struct Snapshot {
+pub(super) struct Snapshot {
     configuration_revision: i64,
     current_period: String,
     capacity: Option<i64>,
@@ -46,7 +46,7 @@ struct Snapshot {
     energy_holds: Vec<(String, String, i64, i64, i64)>,
 }
 impl Snapshot {
-    fn encode(&self) -> Result<String, Error> {
+    pub(super) fn encode(&self) -> Result<String, Error> {
         serde_json::to_string(self).map_err(|_| Error::Storage)
     }
     fn budget(&self) -> Result<TokenBudget, Error> {
@@ -56,7 +56,7 @@ impl Snapshot {
         };
         TokenBudget::new(policy, self.consumed, self.held)
     }
-    fn retained(&self) -> Result<i64, Error> {
+    pub(super) fn retained(&self) -> Result<i64, Error> {
         self.periods
             .iter()
             .try_fold(0i64, |sum, p| sum.checked_add(p.2).ok_or(Error::Overflow))
@@ -75,7 +75,7 @@ impl Snapshot {
             .transpose()
     }
 }
-async fn snapshot_in(
+pub(super) async fn snapshot_in(
     tx: &mut Transaction<'_, Sqlite>,
     world: &str,
     allowed: Option<&str>,

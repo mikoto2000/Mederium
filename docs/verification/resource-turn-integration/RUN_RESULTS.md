@@ -215,3 +215,12 @@ G2キー保存の実試験で旧executions表参照によるStorage Redを確認
 固定TLSで、整理対象なし・判断input5000/context4096の場合はStamina既知40tokenだけを保持、判断生成/turn/回復/乱数は0、metadataは評価/判断の各一回だけでPausedとなることを確認。別の二人・長い本人経験ではthreshold100未満からpressureを検出し、metadata38/生成8（要約6/初回判断2）の46固定HTTPで両head1と正常沈黙turn2を確定した。pressure前の判断生成は0で、有料判断は各人一回だけ。全falseのためdraw0。計数はfixtureのUTF8 byte oracleで、実tokenizerの証明ではない。
 
 標準local-resource-tls全5件/96固定HTTP、Native worker2（TLS2件は通常ignored）、原子turn7/計数3・最新Native全targets Clippy・境界/資料/空白が成功。外部API・実キー・OS信頼変更・新依存なし。Unknown下のNative明示復旧、製品管理/IPC/G2起動/Inspector切替・最新全52 CI等は引き続き未完了。
+
+
+cb26b17時点の中間cargo test --workspace --lockedは全crate/doc testが成功（実LLM/OS/manualのignoredは解除せず）。これは当該treeのRust回帰であり、後続差分や最新全52 CIの証拠へ流用しない。
+
+持続力の新ID再試行source/scope API未定義Red→失敗済みStamina completionと現在Pending住人・不変SOUL・Nativeモデル/route/key/Signalへ結合した一回計数scopeを追加した。通常World guardは維持し、旧Unknownを既知/0へ変換しない。承認時は既存C1の世界/全期間hold/元気/口座snapshotを照合し、store/session/5分期限と有限max tokenを固定する。これは新予約・HTTPの許可そのものではなく、次段の同payload計数証拠とC1明示新予約/評価CASを必要とする。
+
+条件付き保存fixture1件が成功。旧Interrupted/Unknown評価はPending・世界C0/H549を保持し、preview/承認では実行1件/metadata0件のまま、新IDは旧IDと異なる。同command再生はreceiptだけでscope handleなし、別native sessionで拒否、cap変更後はsnapshot staleで拒否。G2保存3/資源45と最新Native全targets Clippy・境界/資料/空白も成功。新schema23は未リリースG2の直接更新で、旧DB互換/移行/fallbackなし。
+
+この断面はscope/sourceのみで、再試行HTTP・新予約/一回評価・Driver操作/製品IPCへの接続、Memoryの有限復旧は未完了。実API・実キー・新依存なし。
