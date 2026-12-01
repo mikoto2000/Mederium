@@ -173,3 +173,12 @@ Native source3件が成功。二人の評価済み住人のうちモデル未設
 Driver結合API未定義Red→本番のNative cycle処理を、注入gatewayでも同じMemory準備/有限batch→単一turnを通る内部関数へ抽出し、固定localhost TLSの正常/不正判断試験をResourceDriver.start/tick経由へ置換した。試験用network sessionはcfg(test)限定で、製品ではOSの変更通知scopeを必須とする。
 
 全local-resource-tls 3件/36固定HTTPと制御4件が成功。正常のDriverはRunningを維持、不正判断後はPaused。初回持続力のHTTP後に、新Driver所有の時計/乱数・Native source・計数/予約・生成・独立精算・原子確定を通し、既存の使用量/経験/回復のassertionを保持。有限Memory workerの両head確定も成功。Native gatewayの外側だけをFakeに置き換える制御試験とは区別する。実tokenizer/意味品質・本番起動/Inspector切替・明示復旧は未検証/未完了。外部API・実キー・OS信頼変更・新依存なし。
+
+
+有限probe計数scope/Native source API未定義Red→世界の通常生成とは別に、明示承認した固定public sampleのmetadata一回・新しい生成一回・最大token枠を準備する。scopeはstore/session/current identity/5分期限へ結合し、同commandの承認再生はreceiptだけを返し送信handleを復元しない。metadata intentとの一回linkを保存し、未承認review自体は通信/生成/世界holdを作らない。新しい22番schemaは未リリースG2専用で、旧DB互換や移行は追加しない。
+
+Native probeは現在の確認済み固定モデル・route/key metadata・接続保留revision・Native停止状態・SignalPermitを読み、ユーザー本文/住人/記憶を受け取らない。固定挨拶だけの完全payloadを作り、旧probe/世界holdは表示して保持する。自分自身の新しいConnectionTest予約はsource snapshotの既存hold比較から除外し、既存hold合計の変化は失効させる。ここでは計数枠とsourceのみを接続し、通常世界guardやUnknownを解除しない。実HTTP・実usage精算・captured接続issue解除は後続。
+
+scope1/Native source1（条件付きC1予約を含む）と既存probe契約1が成功。世界予算なし、承認再生で新handleなし、一回link、別store/再起動session/5分期限で拒否、固定wireにSOUL/Memory/技術情報なし、自己probe R53後もsource有効、未claim取消可能・世界会計なし・Signal閉鎖で拒否を確認した。HTTP・実LLM・実キーなし、新依存なし。
+
+G2保存3/計数3・最新Native全targets Clippy・境界/資料/空白も成功。Scope/Native sourceの試験は条件付き保存portであり、接続確認HTTPの完成とは扱わない。

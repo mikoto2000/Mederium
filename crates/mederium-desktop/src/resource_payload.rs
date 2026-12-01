@@ -57,6 +57,13 @@ impl FrozenResourcePayload {
             purpose,
         })
     }
+    /// Fixed public connection test. It accepts no WORLD/SOUL/Memory or user
+    /// content, and its payload is bound to a separately approved finite scope.
+    pub fn for_probe(model: &str, max_output: u32) -> Result<Self, Error> {
+        Ok(Self { model: model.into(), payload: ResponsesPayload::new(model,
+            "接続確認です。次の架空の挨拶へ短く返答してください。外部操作やツールは使用しません。",
+            "こんにちは。", max_output)?, version: "connection-test-v2", purpose: TokenPurpose::ConnectionTest })
+    }
     pub fn for_stamina(model: &str, max_output: u32, soul: &str) -> Result<Self, Error> {
         let prompt = crate::stamina_contract::stamina_prompt(soul)?;
         let input = json!({"soul":prompt.soul()}).to_string();

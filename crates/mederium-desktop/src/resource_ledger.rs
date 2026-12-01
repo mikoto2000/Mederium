@@ -25,6 +25,10 @@ mod transport_failure;
 pub use connection_holds::{ResourceConnectionHold, ResourceConnectionIssue};
 pub use metadata_count::{CountedResourceInput, MetadataCountClaim, ReservedMetadataCount};
 mod probe;
+mod probe_scope;
+pub use probe_scope::{
+    ApprovedProbeCountScope, ProbeCountScope, ProbeCountScopeReceipt, ProbeCountScopeReview,
+};
 mod residents;
 pub use energy::EnergySettlementReceipt;
 mod retry;
@@ -50,7 +54,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 21] = [
+pub(crate) const SCHEMAS: [&str; 22] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -72,6 +76,7 @@ pub(crate) const SCHEMAS: [&str; 21] = [
     include_str!("../schema/resources_0019.sql"),
     include_str!("../schema/resources_0020.sql"),
     include_str!("../schema/resources_0021.sql"),
+    include_str!("../schema/resources_0022.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

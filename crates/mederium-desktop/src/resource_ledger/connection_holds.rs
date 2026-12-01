@@ -129,6 +129,14 @@ impl ResourceLedger {
         }
         tx.commit().await.map_err(storage)
     }
+    /// Read-only source snapshot, not a quarantine release or send permit.
+    pub(crate) async fn connection_guard_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        connection: &str,
+    ) -> Result<(i64, bool), Error> {
+        let (revision, last, through, _) = state_in(tx, connection).await?;
+        Ok((revision, last > through))
+    }
     pub(crate) async fn connection_ready_in(
         tx: &mut Transaction<'_, Sqlite>,
         connection: &str,
