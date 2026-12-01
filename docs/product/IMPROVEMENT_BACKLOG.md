@@ -1328,6 +1328,8 @@ C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座
 
 2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
 
+2026-12-02 C3b-2統合: [PR45](https://github.com/mikoto2000/Mederium/pull/45)をhead ad01b56指定で通常merge c999e96。App/Power/readonly Inspector/30コマンド/通常ResourceAppをG2へ原子的に切替済み。全52 CI（流用0、Rust717/ignored28、UI101、resource TLS12件/143 HTTP・Native5件）と同tree mainのRust717/UI101・資料/台帳が成功。実Wry Debug/Releaseのダミー鍵削除、G2 OS Bearer→固定TLS、所有HWND合成通知も成功。旧DBの互換処理/移行、実LLM/有料APIはない。[検証・main回帰](../verification/resource-app-cutover/RUN_RESULTS.md)・[manifest](../verification/resource-app-cutover/CI_RESULTS.json)。C4の活気/alert/usage/CSV/旧内部撤去とC5は継続し、一覧/詳細とも採用・一部実装済みを維持する。実モデル品質/実tokenizer/実OSスリープの検証済みとは扱わない。
+
 ## IMP-027 通常版を「遊べる箱庭」に整える
 
 - 分類: UX/SPEC
@@ -1614,6 +1616,8 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 <a id="imp-032"></a>
 
 2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
+
+2026-12-02 C3b-2統合: [PR45](https://github.com/mikoto2000/Mederium/pull/45)をhead ad01b56指定で通常merge c999e96。App/Power/readonly Inspector/30コマンド/通常ResourceAppをG2へ原子的に切替済み。全52 CI（流用0、Rust717/ignored28、UI101、resource TLS12件/143 HTTP・Native5件）と同tree mainのRust717/UI101・資料/台帳が成功。実Wry Debug/Releaseのダミー鍵削除、G2 OS Bearer→固定TLS、所有HWND合成通知も成功。旧DBの互換処理/移行、実LLM/有料APIはない。[検証・main回帰](../verification/resource-app-cutover/RUN_RESULTS.md)・[manifest](../verification/resource-app-cutover/CI_RESULTS.json)。C4の活気/alert/usage/CSV/旧内部撤去とC5は継続し、一覧/詳細とも採用・実装中を維持する。実モデル品質/実tokenizer/実OSスリープの検証済みとは扱わない。
 
 ## IMP-032 住人の現在の行動の公開表示
 
@@ -2348,6 +2352,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 <a id="imp-044"></a>
 
 2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
+
+2026-12-02 C3b-2統合: [PR45](https://github.com/mikoto2000/Mederium/pull/45)をhead ad01b56指定で通常merge c999e96。App/Power/readonly Inspector/30コマンド/通常ResourceAppをG2へ原子的に切替済み。全52 CI（流用0、Rust717/ignored28、UI101、resource TLS12件/143 HTTP・Native5件）と同tree mainのRust717/UI101・資料/台帳が成功。実Wry Debug/Releaseのダミー鍵削除、G2 OS Bearer→固定TLS、所有HWND合成通知も成功。旧DBの互換処理/移行、実LLM/有料APIはない。[検証・main回帰](../verification/resource-app-cutover/RUN_RESULTS.md)・[manifest](../verification/resource-app-cutover/CI_RESULTS.json)。C4の活気/alert/usage/CSV/旧内部撤去とC5は継続し、一覧/詳細とも採用・実装中を維持する。実モデル品質/実tokenizer/実OSスリープの検証済みとは扱わない。
 
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
