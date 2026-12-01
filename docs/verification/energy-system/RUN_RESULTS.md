@@ -1,6 +1,6 @@
 # Phase C2 持続力・元気・回復
 
-base main06488ee、専用codex/energy-system。A/B/C0/C1は通常merge/main回帰/cleanup済み。R30/AC83〜87/ADR0020/IMP-043。C2は隔離domain/native実装であり、製品turn/G2の切替はC3、UIはC4。実LLM/有料APIなし。
+base main06488ee、専用codex/energy-system。[draft PR39](https://github.com/mikoto2000/Mederium/pull/39)で進行中。A/B/C0/C1は通常merge/main回帰/cleanup済み。R30/AC83〜87/ADR0020/IMP-043。C2は隔離domain/native実装であり、製品turn/G2の切替はC3、UIはC4。実LLM/有料APIなし。
 
 ## 短いTDD
 
@@ -10,7 +10,10 @@ base main06488ee、専用codex/energy-system。A/B/C0/C1は通常merge/main回�
 
 activity/recovery未定義Red→純domain6件Green。行動本文とkindのnullable pair/Keep/同本文kindだけ変更拒否、単一行・64文字/256bytesを検証。活気3種の排他的本人回復、他者MAINTENANCE一回、発話者の恩恵・提供、不在/失敗/中断の0回復、5容量の上限・hold維持を確認した。旧engineの検証・実行経路は変更せず、新domainはC3の凍結scene/正常commitへ結合する。
 
+stamina-v1未定義Red→厳密な2key parserとSOULだけを受けるpromptを追加。未知/欠落/重複key、整数以外、level範囲、reasonの非空/500文字/2048bytes、空SOULの3以外を拒否し5件Green。JSON unicode escapeで隠された資格情報のechoも、decoded reasonで拒否して永続化可能なassessmentへ渡さない。private assessment/promptはDebug/Serializeを持たない。身体的・精神的持続力を評価し、社交性/外向性と区別、容量/回復率/世界情報を入力へ渡さない。LLMの意味的評価品質は未検証。通常のstartup/設定保存/turn/gatewayへは未接続。
+
+decision-v4未定義Red→必須5key/両nullable必須/同本文kind-only変更拒否を4件Green。余計/重複key・小数・reason/欲求範囲を拒否。reason/公開行動のdecoded秘密echoを拒否し、validated updateは確定前の元行動を変更しない。decision/utterance templateはFatigue labelだけを受け、本人発話には有効staged行動本文だけを渡す。capacity/回復率/世界予算/他者元気は引数に持たない。旧decision-v3/固定connection probe/gatewayは未切替。
+
 ## 現在位置
 
-純domainの元気5件、stamina-v1 parser/prompt5件が局所Green。activityKind/回復planも純domain6件Green。一回評価の永続化、decision-v4 JSON/care、同一poolのWorld+Energy予約/口座別精算/復旧snapshot、永続化・最終CI/PR/main/cleanupは未完了。IMP-043は採用/実装中を維持し、局所試験を製品全体や実モデル品質の完了と扱わない。
-stamina-v1未定義Red→厳密な2key parserとSOULだけを受けるpromptを追加。未知/欠落/重複key、整数以外、level範囲、reasonの非空/500文字/2048bytes、空SOULの3以外を拒否し5件Green。JSON unicode escapeで隠された資格情報のechoも、decoded reasonで拒否して永続化可能なassessmentへ渡さない。private assessment/promptはDebug/Serializeを持たない。身体的・精神的持続力を評価し、社交性/外向性と区別、容量/回復率/世界情報を入力へ渡さない。LLMの意味的評価品質は未検証。通常のstartup/設定保存/turn/gatewayへは未接続。
+純domainの元気5件、stamina-v1 parser/prompt5件が局所Green。activityKind/回復planも純domain6件Green。decision-v4/utterance-v3のNative契約4件もGreen。一回評価の永続化、care、同一poolのWorld+Energy予約/口座別精算/復旧snapshot、永続化・最終CI/PR/main/cleanupは未完了。IMP-043は採用/実装中を維持し、局所試験を製品全体や実モデル品質の完了と扱わない。

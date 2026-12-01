@@ -1588,13 +1588,13 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 - 優先度: P1
 - 採否: 採用
 - 対応状況: 検証中
-- 対応フェーズ: 4.5
-- 関連要求: R27
-- 関連受け入れ条件: AC59〜63
+- 対応フェーズ: 4.5（既存実績）/C2・C3（IMP-043統合）
+- 関連要求: R27/R30
+- 関連受け入れ条件: AC59〜63/AC87
 - 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-009](#imp-009)、[IMP-011](#imp-011)、[IMP-029](#imp-029)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-043](#imp-043)
-- 関連ADR: 関連ADRの新設なし
+- 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（後継種別契約）
 - 関連Issue: なし
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（先行設計）、[#28](https://github.com/mikoto2000/Mederium/pull/28)（今回の製品実装）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（先行設計）、[#28](https://github.com/mikoto2000/Mederium/pull/28)（既存製品実装）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2隔離契約draft）
 
 ### 背景・問題
 
@@ -1610,7 +1610,7 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 
 ### 現在の実装状況
 
-専用ブランチでdecision-v3、同一snapshot、正常終端の原子保存、差分経験/記憶投影、アイコン下表示、DEV経験allowlistを実装済み。既存技術activityは非serialize。main統合/受け入れは[検証記録](../verification/current-activity/RUN_RESULTS.md)で別判定。
+専用ブランチでdecision-v3、同一snapshot、正常終端の原子保存、差分経験/記憶投影、アイコン下表示、DEV経験allowlistを実装済み。既存技術activityは非serialize。main統合/受け入れは[検証記録](../verification/current-activity/RUN_RESULTS.md)で別判定。C2では後継decision-v4/行動pair・Keep・回復planを隔離して追加し、構造契約4件/純domain行動回復6件が局所Green。製品は旧v3のままで、C3正常turnへの結合・実モデル意味品質は未検証。
 
 ### 実装・検証の根拠
 
@@ -1631,6 +1631,9 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 2026-12-01検証追補: コードc36debeの全ローカルCI成功。機能実装と機械的検証は完了し、生成品質・人間のながら観察評価は未完了。採否「採用」/対応状況「検証中」を維持。結果と受け入れ残件は[今回の検証記録](../verification/current-activity/RUN_RESULTS.md)。
 
 2026-12-01後続合意: IMP-043で既存の現在の行動と同じ判断要求にNORMAL/REST/MAINTENANCEの行動種別を追加し、元気回復に利用する。現在の行動の公開・他者入力・経験投影を維持。行動種別の内部値は通常画面に公開しない。既存機能の実装/検証実績は維持し、新契約は未実装。
+
+
+2026-12-01 C2追補: 採否「採用」/対応状況「検証中」を維持。後継nullable pair/同本文kind-only拒否、本人staging/定性的疲労の契約を隔離実装。[C2記録](../verification/energy-system/RUN_RESULTS.md)、[Native契約](../../crates/mederium-desktop/src/resource_decision_contract.rs)。実行入口/表示は未切替で、正式な実品質合格とはしない。
 
 <a id="imp-033"></a>
 
@@ -2155,7 +2158,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2進行中draft）
 
 ### 背景・問題
 
@@ -2238,7 +2241,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。Aの計測とBの不変SOULは完了し利用可能。 C2専用worktreeでは純domain元気5件・行動/回復6件とstamina-v1契約5件が局所Green。持続力の永続確定・World+Energy原子予約・回復/careのnative確定は未実装。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。Aの計測とBの不変SOULは完了し利用可能。 C2専用worktreeでは純domain元気5件・行動/回復6件とstamina-v1契約5件・decision-v4契約4件が局所Green。持続力の永続確定・World+Energy原子予約・回復/careのnative確定は未実装。
 
 ### 実装・検証の根拠
 
