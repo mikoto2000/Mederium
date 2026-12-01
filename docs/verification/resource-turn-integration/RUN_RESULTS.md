@@ -148,3 +148,8 @@ Native worker2件（Fake network/条件付き保存fixture）が成功。二人�
 有限worker→Native計数/生成HTTP→独立精算→進捗計数→範囲検証/head CASの全経路を固定localhost TLSで確認した。二人分を一括予約し、metadata HTTP10回・要約生成2回の計12回だけで両headが一回ずつ確定、世界hold0。計数専用入力が生成endpointへ送られないこと、生成と同じmessagesが先に計数されることをfixture側でも検証する。後処理100/3の保存fixtureを使わず、固定サーバーが返す一貫した入力byte数によるFake計数で進捗/fitを通した（実モデルtokenizerの証明ではない）。初期評価状態も条件付き保存fixtureであり、評価の実HTTPはこの試験へ含めない。
 
 新しいlocal_resource_tls_finite_memory_workers 1件成功。標準local-resource-tlsフィルターは計3件/36固定local HTTPとなり、まとめた3件と共有fixtureを使う従来counted TLS1件も成功。Native workerの通常回帰2件・Native全targets Clippy・境界/資料/空白成功。製品Driver/Inspectorの起動切替と明示復旧等は引き続き未完了。実API・実キー・OS信頼変更・新依存なし。
+
+
+資源scheduler API未定義Red→C1のWorldRunへ待機時刻/active/手動stepを統合し、新runtimeは一つの状態機械でRunning/Pausing/Paused/Stopping/Stopped/Dormant/Errorとrun intentを扱う。元のDormant意図/guard契約を保持し、別の資源lifecycleを並立させない。既存製品用schedulerは起動切替/C4撤去までの資産であり、新runtimeで併用しない。
+
+純domain scheduler4件と世界token7件成功。長い処理の後も重複/追いつき連続実行なし、同じ間隔保存で待機を再設定しない、休眠からの再開は以前の意図+予算/guard条件だけ、pause/stop/step/restartは意図を作らないこと、単調逆行/期限overflow後にactiveが詰まらず閉じることを確認した。domain Clippy成功。これは排他Driver/OSイベント/製品起動の切替完了ではない。新依存・HTTP/LLM呼出しなし。
