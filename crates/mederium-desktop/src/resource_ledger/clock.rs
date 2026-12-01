@@ -37,6 +37,9 @@ pub struct ResourceClockSession {
     last_observation: Option<ClockReading>,
 }
 impl ResourceClockSession {
+    pub(super) fn review_session(&self) -> &str {
+        &self.session_id
+    }
     pub(super) fn check_owner(&self, ledger: &ResourceLedger) -> Result<(), Error> {
         if self.ledger_id == ledger.store_id {
             Ok(())

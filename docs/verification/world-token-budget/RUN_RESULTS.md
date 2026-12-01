@@ -26,5 +26,6 @@ base main76c0344、専用codex/world-token-budget。[draft PR37](https://github.
 
 ## 現在位置
 
-SQLite初期設定/期間保持・自動暦更新/時計/手動更新・明示reviewは隔離23件、原子world予約/immutable execution/intent/claim・通信/結果/usage・World精算/Unknown/超過guard・未送信/中断復旧は隔離17件で確認済み。数量証拠の追記/再精算、上界違反review解除、旧Unknownを保持する有限新ID復旧、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。Energy口座の登録/精算はC2で同一poolに追加する。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと第三者レビューを区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
+SQLite初期設定/期間保持・自動暦更新/時計/手動更新・明示reviewは隔離23件、原子world予約/immutable execution/intent/claim・通信/結果/usage・World精算/Unknown/超過guard・未送信/中断復旧は隔離23件で確認済み。数量証拠の追記/再精算も追加済み。上界違反review解除、旧Unknownを保持する有限新ID復旧、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。Energy口座の登録/精算はC2で同一poolに追加する。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと第三者レビューを区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
 別DBの時計sessionで予約できる不足を実際の追加Redで検出。永続store UUIDと時計sessionを束縛し、同一DBの複数poolで共有する時計証拠は維持した。実行台帳18件/期間23件、対象Clippyが通過。送信claim/予約handleはさらに開いたLedgerインスタンスに束縛し、別handleへの持出しを拒否する。
+数量証拠review API未定義Red→5分/session付き確認を実装。Unknown/推定を上書きせずusage revisionを追記し、各口座は対象revisionの冪等target/deltaだけを追加する。推定70→報告45→修正報告80の差分-25/+35、元Unknown保持、古い同時quote拒否、根拠の格下げ拒否、承認receipt失敗の全rollback、追記fact/精算履歴の改変拒否を検証し実行台帳23件Green。review表示はinput/output/totalを十進文字列とし、数量の根拠/出典も区別する。超過guardは過去revisionの違反も保持し、後続数量変更では自動解除しない。

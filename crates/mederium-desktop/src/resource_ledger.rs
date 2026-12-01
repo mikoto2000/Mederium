@@ -16,6 +16,7 @@ use std::{path::Path, time::Duration};
 mod clock;
 mod executions;
 mod outcomes;
+mod usage_review;
 pub use clock::{
     ClockApprovalReceipt, ClockGrantPreview, PeriodRenewalReceipt, ResourceClockReview,
     ResourceClockSession,
@@ -28,7 +29,10 @@ pub use outcomes::{
     AbandonedResource, CommunicationFact, NativeOutcome, ResourceUsage, ResultFact,
     WorldSettlementReceipt,
 };
-const SCHEMAS: [&str; 7] = [
+pub use usage_review::{
+    QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
+};
+const SCHEMAS: [&str; 8] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -36,6 +40,7 @@ const SCHEMAS: [&str; 7] = [
     include_str!("../schema/resources_0005.sql"),
     include_str!("../schema/resources_0006.sql"),
     include_str!("../schema/resources_0007.sql"),
+    include_str!("../schema/resources_0008.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

@@ -45,6 +45,363 @@ fn outcome(total: Option<i64>, valid: bool) -> NativeOutcome {
         ),
     }
 }
+fn reported(total: i64) -> NormalizedUsage {
+    NormalizedUsage::resolve(
+        Report::Valid(ReportedUsage::new(Some(total), Some(0), None, None, Some(total)).unwrap()),
+        None,
+        None,
+    )
+    .unwrap()
+}
+#[tokio::test]
+async fn confirmed_quantity_evidence_is_appended_and_unknown_is_settled_without_overwriting_it() {
+    use mederium_desktop::resource_ledger::QuantityEvidenceSource;
+    let (ledger, clock) = fixture(100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(None, false))
+        .await
+        .unwrap();
+    let review = ledger
+        .prepare_usage_review(
+            X1,
+            reported(25),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(review.total, "25");
+    assert_eq!(ledger.usage_history(X1).await.unwrap().len(), 1);
+    let approved = ledger
+        .approve_usage_review(
+            X4,
+            &review.review_id,
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 100,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(approved.usage_revision, 2);
+    let history = ledger.usage_history(X1).await.unwrap();
+    assert_eq!(
+        history
+            .iter()
+            .map(|h| (h.revision, h.total))
+            .collect::<Vec<_>>(),
+        vec![(1, None), (2, Some(25))]
+    );
+    let s = ledger.settle_world(X1).await.unwrap();
+    assert_eq!((s.target, s.delta, s.released), (25, 25, 40));
+    assert_eq!(ledger.settle_world(X1).await.unwrap(), s);
+    assert_eq!(
+        ledger
+            .approve_usage_review(
+                X4,
+                &review.review_id,
+                &clock,
+                ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 300001
+                }
+            )
+            .await
+            .unwrap(),
+        approved
+    );
+    assert!(ledger
+        .reserve_cohort(WORLD, 1, vec![request(X2, 75)], &clock, 1000)
+        .await
+        .is_ok());
+}
+#[tokio::test]
+async fn later_reported_evidence_changes_only_the_account_delta_and_keeps_prior_receipts() {
+    use mederium_desktop::resource_ledger::QuantityEvidenceSource;
+    let (ledger, clock) = fixture(200).await;
+    let c = claim(&ledger, &clock, X1, 100).await;
+    let estimate = NormalizedUsage::resolve(
+        Report::Missing,
+        None,
+        Some(
+            mederium_domain::resources::usage::LocalCounts::new(Some(70), Some(0), true, true)
+                .unwrap(),
+        ),
+    )
+    .unwrap();
+    ledger
+        .record_outcome(
+            &c,
+            NativeOutcome {
+                communication: CommunicationFact::Response,
+                result: ResultFact::Valid,
+                usage: ResourceUsage::Normalized(estimate),
+            },
+        )
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    let q = ledger
+        .prepare_usage_review(
+            X1,
+            reported(45),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    ledger
+        .approve_usage_review(
+            X4,
+            &q.review_id,
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 1,
+            },
+        )
+        .await
+        .unwrap();
+    let s = ledger.settle_world(X1).await.unwrap();
+    assert_eq!((s.target, s.delta, s.released), (45, -25, 0));
+    let q = ledger
+        .prepare_usage_review(
+            X1,
+            reported(80),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 2,
+            },
+        )
+        .await
+        .unwrap();
+    ledger
+        .approve_usage_review(
+            X3,
+            &q.review_id,
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 3,
+            },
+        )
+        .await
+        .unwrap();
+    let s = ledger.settle_world(X1).await.unwrap();
+    assert_eq!((s.target, s.delta, s.released), (80, 35, 0));
+    let w = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((w.consumed, w.held), (80, 0));
+    assert_eq!(ledger.usage_history(X1).await.unwrap().len(), 3);
+}
+#[tokio::test]
+async fn usage_confirmation_is_finite_session_bound_and_rejects_unknown_as_new_evidence() {
+    use mederium_desktop::resource_ledger::QuantityEvidenceSource;
+    let (ledger, clock) = fixture(100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(None, false))
+        .await
+        .unwrap();
+    let reading = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let unknown = NormalizedUsage::resolve(Report::Missing, None, None).unwrap();
+    assert!(ledger
+        .prepare_usage_review(
+            X1,
+            unknown,
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            reading
+        )
+        .await
+        .is_err());
+    let q = ledger
+        .prepare_usage_review(
+            X1,
+            reported(25),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            reading,
+        )
+        .await
+        .unwrap();
+    let fresh_session = ledger.clock_session().await.unwrap();
+    assert!(ledger
+        .approve_usage_review(X4, &q.review_id, &fresh_session, reading)
+        .await
+        .is_err());
+    assert!(ledger
+        .approve_usage_review(
+            X4,
+            &q.review_id,
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 300000
+            }
+        )
+        .await
+        .is_err());
+    assert_eq!(ledger.usage_history(X1).await.unwrap().len(), 1);
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 40);
+}
+#[tokio::test]
+async fn concurrent_usage_quotes_cannot_overwrite_newer_evidence_or_downgrade_reported_counts() {
+    use mederium_desktop::resource_ledger::QuantityEvidenceSource;
+    let (ledger, clock) = fixture(100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(None, false))
+        .await
+        .unwrap();
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let first = ledger
+        .prepare_usage_review(
+            X1,
+            reported(25),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            t,
+        )
+        .await
+        .unwrap();
+    let stale = ledger
+        .prepare_usage_review(
+            X1,
+            reported(30),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            t,
+        )
+        .await
+        .unwrap();
+    ledger
+        .approve_usage_review(X4, &first.review_id, &clock, t)
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger
+            .approve_usage_review(X3, &stale.review_id, &clock, t)
+            .await,
+        Err(Error::StaleBudgetSnapshot)
+    ));
+    let estimate = NormalizedUsage::resolve(
+        Report::Missing,
+        None,
+        Some(
+            mederium_domain::resources::usage::LocalCounts::new(Some(10), Some(0), true, true)
+                .unwrap(),
+        ),
+    )
+    .unwrap();
+    assert!(ledger
+        .prepare_usage_review(
+            X1,
+            estimate,
+            QuantityEvidenceSource::VerifiedAdapterRecount,
+            &clock,
+            t
+        )
+        .await
+        .is_err());
+    assert_eq!(
+        ledger
+            .usage_history(X1)
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .total,
+        Some(25)
+    );
+}
+#[tokio::test]
+async fn usage_approval_receipt_failure_cannot_publish_a_partial_revision() {
+    use mederium_desktop::resource_ledger::QuantityEvidenceSource;
+    let path = std::env::temp_dir().join(format!(
+        "mederium-resource-usage-review-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 100).await;
+    let c = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&c, outcome(None, false))
+        .await
+        .unwrap();
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let q = ledger
+        .prepare_usage_review(
+            X1,
+            reported(25),
+            QuantityEvidenceSource::ProviderStatement,
+            &clock,
+            t,
+        )
+        .await
+        .unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TRIGGER fail_usage_approval BEFORE INSERT ON resource_commands WHEN NEW.operation='ApproveUsage' BEGIN SELECT RAISE(ABORT,'fixture-review'); END;").execute(&pool).await.unwrap();
+    assert!(ledger
+        .approve_usage_review(X4, &q.review_id, &clock, t)
+        .await
+        .is_err());
+    assert_eq!(ledger.usage_history(X1).await.unwrap().len(), 1);
+    assert!(ledger.settle_world(X1).await.is_err());
+    sqlx::raw_sql("DROP TRIGGER fail_usage_approval;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    ledger
+        .approve_usage_review(X4, &q.review_id, &clock, t)
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    assert!(
+        sqlx::query("DELETE FROM resource_usage_revisions WHERE execution_id=?")
+            .bind(X1)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("UPDATE resource_account_adjustments SET delta=0 WHERE execution_id=?")
+            .bind(X1)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
+}
 async fn claim(
     ledger: &ResourceLedger,
     clock: &ResourceClockSession,

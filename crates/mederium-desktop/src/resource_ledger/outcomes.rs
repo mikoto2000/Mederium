@@ -37,12 +37,12 @@ pub enum AbandonedResource {
     Unknown,
     Settled(WorldSettlementReceipt),
 }
-struct EncodedOutcome {
+pub(super) struct EncodedOutcome {
     communication: &'static str,
     result: &'static str,
     status: &'static str,
-    total: Option<i64>,
-    evidence: String,
+    pub(super) total: Option<i64>,
+    pub(super) evidence: String,
 }
 fn quantity(q: Quantity) -> serde_json::Value {
     match q {
@@ -53,7 +53,7 @@ fn quantity(q: Quantity) -> serde_json::Value {
     }
 }
 impl NativeOutcome {
-    fn encode(self) -> Result<EncodedOutcome, Error> {
+    pub(super) fn encode(self) -> Result<EncodedOutcome, Error> {
         if self.communication == CommunicationFact::Interrupted
             && self.result != ResultFact::Missing
         {
@@ -94,7 +94,7 @@ pub(super) async fn check_guard_in(
     world: &str,
     admission: bool,
 ) -> Result<(), Error> {
-    let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_usage_facts u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND (u.total IS NULL OR u.total>e.reservation_total OR (? AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_receipts r WHERE r.execution_id=a.execution_id AND r.account=a.account)))))").bind(world).bind(admission).fetch_one(&mut **tx).await.map_err(storage)?;
+    let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND (u.total IS NULL OR EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND v.total>e.reservation_total) OR (? AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))))").bind(world).bind(admission).fetch_one(&mut **tx).await.map_err(storage)?;
     if blocked {
         Err(Error::AccountingReviewRequired)
     } else {
@@ -223,7 +223,7 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let row=sqlx::query("SELECT EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=e.id) AS claimed,u.status,u.total FROM resource_executions e LEFT JOIN resource_usage_facts u ON u.execution_id=e.id WHERE e.id=? AND e.scope='World'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
+        let row=sqlx::query("SELECT EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=e.id) AS claimed,u.status,u.total FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=? AND e.scope='World'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
         let claimed: bool = row.get("claimed");
         let total: Option<i64> = row.get("total");
         if claimed && row.get::<Option<String>, _>("status").is_none() {
@@ -269,10 +269,10 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        if let Some(r)=sqlx::query("SELECT target,delta,released,overrun FROM resource_account_receipts WHERE execution_id=? AND account='World'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)? {
+        if let Some(r)=sqlx::query("SELECT r.target,r.delta,r.released,r.overrun FROM resource_account_versions r JOIN resource_effective_usage u ON u.execution_id=r.execution_id AND u.revision=r.usage_revision WHERE r.execution_id=? AND r.account='World'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)? {
             return Ok(WorldSettlementReceipt{target:r.get("target"),delta:r.get("delta"),released:r.get("released"),overrun:r.get("overrun")});
         }
-        let row=sqlx::query("SELECT e.reservation_total,h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.consumed,p.held,p.revision,u.total FROM resource_executions e JOIN resource_world_holds h ON h.execution_id=e.id JOIN world_token_periods p ON p.id=h.period_id JOIN resource_usage_facts u ON u.execution_id=e.id WHERE e.id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::AccountingReviewRequired)?;
+        let row=sqlx::query("SELECT e.reservation_total,h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.consumed,p.held,p.revision,u.total,u.revision AS usage_revision FROM resource_executions e JOIN resource_world_holds h ON h.execution_id=e.id JOIN world_token_periods p ON p.id=h.period_id JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::AccountingReviewRequired)?;
         let target: i64 = row
             .get::<Option<i64>, _>("total")
             .ok_or(Error::AccountingReviewRequired)?;
@@ -310,7 +310,12 @@ impl ResourceLedger {
         .execute(&mut *tx)
         .await
         .map_err(storage)?;
-        sqlx::query("INSERT INTO resource_account_receipts(execution_id,account,target,delta,released,overrun) VALUES(?,'World',?,?,?,?)").bind(id).bind(target).bind(plan.delta).bind(own).bind(overrun).execute(&mut *tx).await.map_err(storage)?;
+        let usage_revision: i64 = row.get("usage_revision");
+        if usage_revision == 1 {
+            sqlx::query("INSERT INTO resource_account_receipts(execution_id,account,target,delta,released,overrun) VALUES(?,'World',?,?,?,?)").bind(id).bind(target).bind(plan.delta).bind(own).bind(overrun).execute(&mut *tx).await.map_err(storage)?;
+        } else {
+            sqlx::query("INSERT INTO resource_account_adjustments(execution_id,account,usage_revision,target,delta,released,overrun) VALUES(?,'World',?,?,?,?,?)").bind(id).bind(usage_revision).bind(target).bind(plan.delta).bind(own).bind(overrun).execute(&mut *tx).await.map_err(storage)?;
+        }
         tx.commit().await.map_err(storage)?;
         Ok(WorldSettlementReceipt {
             target,
