@@ -314,7 +314,7 @@ function ConnectionCard({
         }}
       >
         <p>
-          送信先・IPアドレス・現在のネットワークをNativeで確認します。この操作では推論しません。
+          送信先・IPアドレス・現在のネットワークをアプリで確認します。この操作では推論しません。
         </p>
         <button
           disabled={busy}
@@ -443,7 +443,7 @@ function ConnectionCard({
               }
             >
               <p>
-                入力の計数には追加の通信が必要です。生成の総出力上限がreasoning等を含むことと、固定モデルIDを公式情報で確認してください。会話の前にはNativeの検証も行います。
+                入力の計数には追加の通信が必要です。生成の総出力上限がreasoning等を含むことと、固定モデルIDを公式情報で確認してください。会話の前にはアプリも安全条件を検証します。
               </p>
               <form
                 onSubmit={(event) => {
@@ -534,7 +534,7 @@ export function ResourceConnections(props: Props) {
       ))}
       {!snapshot.realInferenceEnabled && (
         <p className="notice">
-          このビルドでは外部送信を利用できません。ローカルの準備を続けられます。
+          外部送信の準備を確認できていません。ローカルの準備を続けられます。
         </p>
       )}
       {!snapshot.settings.nativeMode && (

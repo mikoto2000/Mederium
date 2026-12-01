@@ -7,6 +7,7 @@ import { CommandFeedbackContext } from "./ActionDialog.js";
 import { ResourceObserver } from "./ResourceObserver.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
+import { ResourceCommandGate } from "./resourceCommandGate.js";
 
 export function resourceErrorMessage(error: unknown): string {
   const messages: Record<string, string> = {
@@ -49,7 +50,9 @@ export function ResourceApp({
     notice: "",
   });
   const alive = useRef(false);
-  const locked = useRef(false);
+  const gate = useRef(new ResourceCommandGate());
+  const stopFlight = useRef(false);
+  const [interrupting, setInterrupting] = useState(false);
   const fetching = useRef<Promise<void> | null>(null);
   const refresh = useCallback((): Promise<void> => {
     if (fetching.current) return fetching.current;
@@ -67,7 +70,11 @@ export function ResourceApp({
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async () => {
-      if (!locked.current && document.visibilityState !== "hidden") {
+      if (
+        !gate.current.busy &&
+        !stopFlight.current &&
+        document.visibilityState !== "hidden"
+      ) {
         try {
           await refresh();
           if (!disposed) setPollError("");
@@ -96,20 +103,25 @@ export function ResourceApp({
   }, [refresh]);
   const command: ResourceCommand = useCallback(
     async (work, notice) => {
-      if (locked.current) return false;
-      locked.current = true;
+      if (gate.current.busy || stopFlight.current) return false;
       setBusy(true);
       try {
         // Finish an older read before work, then fetch the saved result once.
         // A failed command is never automatically repeated.
-        if (fetching.current) await fetching.current;
-        await work();
-        await refresh();
+        const outcome = await gate.current.run(
+          () => fetching.current ?? Promise.resolve(),
+          work,
+          refresh,
+        );
+        if (outcome === "busy") return false;
         if (alive.current)
           setFeedback((previous) => ({
             version: previous.version + 1,
             error: "",
-            notice,
+            notice:
+              outcome === "interrupted"
+                ? "停止を要求しました。確定済みの結果と保留は維持しています。"
+                : notice,
           }));
         return true;
       } catch (error) {
@@ -121,16 +133,43 @@ export function ResourceApp({
           }));
         return false;
       } finally {
-        locked.current = false;
         if (alive.current) setBusy(false);
       }
     },
     [refresh],
   );
+  const interrupt = useCallback(async () => {
+    if (stopFlight.current) return;
+    stopFlight.current = true;
+    gate.current.interrupt();
+    setInterrupting(true);
+    try {
+      await service.control("Stop");
+      await refresh();
+      if (alive.current)
+        setFeedback((previous) => ({
+          version: previous.version + 1,
+          error: "",
+          notice: "停止を要求しました。確定済みの結果と保留は維持しています。",
+        }));
+    } catch (error) {
+      if (alive.current)
+        setFeedback((previous) => ({
+          version: previous.version + 1,
+          error: resourceErrorMessage(error),
+          notice: "",
+        }));
+    } finally {
+      stopFlight.current = false;
+      if (alive.current) setInterrupting(false);
+    }
+  }, [service, refresh]);
   const management =
     page === "manage" || (snapshot !== null && snapshot.catalog.world === null);
   return (
-    <CommandFeedbackContext.Provider value={{ ...feedback, busy }}>
+    <CommandFeedbackContext.Provider
+      value={{ ...feedback, busy: busy || interrupting, interrupt }}
+    >
       <div className={management ? "layout" : "layout observing"}>
         <header>
           <h1>Mederium</h1>
@@ -152,7 +191,12 @@ export function ResourceApp({
             箱庭の管理
           </button>
         </nav>
-        <main aria-busy={busy || !snapshot}>
+        <main aria-busy={busy || interrupting || !snapshot}>
+          {(busy || interrupting || snapshot?.busy || snapshot?.runIntent) && (
+            <button disabled={interrupting} onClick={() => void interrupt()}>
+              会話・処理の停止を要求
+            </button>
+          )}
           {pollError && pollError !== feedback.error && (
             <p role="alert" className="error">
               {pollError}
@@ -174,13 +218,13 @@ export function ResourceApp({
             <ResourceManagement
               snapshot={snapshot}
               service={service}
-              busy={busy}
+              busy={busy || interrupting}
               command={command}
             />
           ) : (
             <ResourceObserver
               snapshot={snapshot}
-              busy={busy}
+              busy={busy || interrupting}
               onControl={(action) =>
                 command(
                   () => service.control(action),

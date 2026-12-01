@@ -7,7 +7,13 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-export const CommandFeedbackContext = createContext({
+export const CommandFeedbackContext = createContext<{
+  version: number;
+  error: string;
+  notice: string;
+  busy: boolean;
+  interrupt?: () => Promise<void>;
+}>({
   version: 0,
   error: "",
   notice: "",
@@ -36,6 +42,8 @@ export function ActionDialog({
   const feedbackAlert = useRef<HTMLParagraphElement>(null);
   const feedback = useContext(CommandFeedbackContext);
   const [openedAt, setOpenedAt] = useState(feedback.version);
+  const [interrupting, setInterrupting] = useState(false);
+  const interruptFlight = useRef(false);
   const locked = busy || feedback.busy;
   useEffect(() => {
     if (
@@ -95,6 +103,23 @@ export function ActionDialog({
             閉じる
           </button>
         </div>
+        {locked && feedback.interrupt && (
+          <button
+            type="button"
+            disabled={interrupting}
+            onClick={() => {
+              if (interruptFlight.current) return;
+              interruptFlight.current = true;
+              setInterrupting(true);
+              void feedback.interrupt!().finally(() => {
+                interruptFlight.current = false;
+                setInterrupting(false);
+              });
+            }}
+          >
+            処理の停止を要求
+          </button>
+        )}
         {feedback.version > openedAt && feedback.error && (
           <p className="error" role="alert" ref={feedbackAlert} tabIndex={-1}>
             {feedback.error}

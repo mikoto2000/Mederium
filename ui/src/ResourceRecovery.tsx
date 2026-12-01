@@ -202,7 +202,7 @@ function UsageConfirmation({
             disabled={busy}
           />
         </label>
-        <button disabled={busy}>Nativeで確認内容を作成</button>
+        <button disabled={busy}>実績の確認内容を作成</button>
       </form>
       {review && (
         <>
@@ -246,9 +246,7 @@ function ClockConfirmation({
       closeOnSuccess={false}
       onClosed={() => setReview(null)}
     >
-      <p>
-        Nativeが観測した時計と、更新される期間・残る保留を確認します。ブラウザの時計を保存値として使いません。
-      </p>
+      <p>アプリが確認した時刻と、更新される期間・残る保留を確認します。</p>
       <button
         disabled={busy}
         onClick={() =>
@@ -262,9 +260,7 @@ function ClockConfirmation({
       </button>
       {review && (
         <>
-          <p>
-            Nativeの確認候補: {new Date(review.candidateUtcMs).toISOString()}
-          </p>
+          <p>確認した時刻: {new Date(review.candidateUtcMs).toISOString()}</p>
           {review.grants.map((grant) => (
             <dl key={grant.worldId}>
               <dt>期間開始</dt>
@@ -445,7 +441,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
               execute={(id) => service.executeMemoryRecovery(id)}
             >
               <p>
-                元の記憶と保留を残して、Nativeが今回の処理と上限を確認します。
+                元の記憶と保留を残して、アプリが今回の処理と上限を確認します。
               </p>
             </FiniteDialog>
           ))}

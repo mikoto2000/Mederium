@@ -175,6 +175,14 @@ AC79/80/82/94の部分証拠。画面が以前に送った操作のRPCがStop後
 
 adapterはこのcontextを文字列のまま引き継ぎ、Stop時に破棄する。停止前に始めたsnapshot応答でも復活させず、新しいsnapshot無しにネットワーク操作を送らない。missing contextを旧形式へフォールバックしない。Nativeの元epoch/flightと確認済みusage/Hを保持し、承認付き復旧の既存capabilityは変更しない。
 
-API欠落とadapter未拒否のRedから、Native2件でStop前contextのStart/評価/GETをHTTP前に拒否、登録はPending、metadata0/追加生成0、別session拒否、2^53超epochの文字列保全、数値/非正規表現/未知field拒否を確認。adapter2件でStop後のfresh snapshot必須・古いreadによる復活無しを確認。Native全lib258 passed/0 failed/26 ignored、実App/検証bin全targets Clippy、同ガードを通す登録fixtureを含む固定resource TLS11件と再度Native全targets Clippyが成功。UIはこの断面まで99件成功。新依存・実LLM/有料API/OSキー利用なし。
+API欠落とadapter未拒否のRedから、Native2件でStop前contextのStart/評価/GETをHTTP前に拒否、登録はPending、metadata0/追加生成0、別session拒否、2^53超epochの文字列保全、数値/非正規の十進文字列/未知field拒否を確認。adapter2件でStop後のfresh snapshot必須・古いreadによる復活無しを確認。Native全lib258 passed/0 failed/26 ignored、実App/検証bin全targets Clippy、同ガードを通す登録fixtureを含む固定resource TLS11件と再度Native全targets Clippyが成功。UIはこの断面まで99件成功。新依存・実LLM/有料API/OSキー利用なし。
 
 新入口はまだ製品registryへ接続していない。実RPCの順序/原子的App/Power/Inspector切替と最新全標準CIの証拠は後続。これを既存Rust内部入口を使う旧製品の修正完了とは扱わない。
+
+## 断面21: 待機中・送信中の中断要求を画面へ接続
+
+AC79/80/82/90の部分証拠。画面の操作順序を単一のgateへ集約し、古いreadを待つ間に停止要求があれば、その後のwrite/RPCを送らない。送信済みの処理では結果readを保ち、失敗や中断を自動再送しない。gateはUIの要求順序だけを扱い、実際の開始/通信/費用/保留はNativeで判定する。
+
+ResourceAppに全体の停止要求ボタンと、busyな共通dialogの停止要求を追加。通常の操作queueを通さずStopだけを要求し、新しい開始・推論を割り込ませない。停止中は新しい操作を控え、Nativeの保存状態を読み直す。画面非表示はNative停止へ変換しない。旧Appのfeedbackには新callbackが無いため、既定dialog挙動を変更しない。製品文言も実装名ではなく時刻・送信先・安全条件を説明する形へ整えた。
+
+module欠落のRedから、古いread待機中の中断でwrite0、送信済み処理の重複0と結果read維持、失敗一回のままで次の明示意図を受け付けることを追加2件で確認。全UI101 passed/0 failed、Prettier/フロントbuild/製品構造check/差分検査が成功。Nativeとの実RPC順序・実dialogでの中断は未検証であり、断面20の元contextを使う製品registryへ原子的に接続してから確認する。新依存・実LLM/有料API/キー利用なし。
