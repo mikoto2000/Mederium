@@ -143,3 +143,6 @@ IMP-037は後続Phase 4.5/5の検証基盤としてPlaywright採用/未着手。
 ## IMP-042: 確認日時・期限・項目別再確認
 
 [今回依頼](MODEL_CONFIRMATION_TASK.md)でR28/AC64〜66を採用・着手。native時刻/変更facts/legacy移行/具体エラー/実フォームを既存serviceとactorへ追加する。新規監視・推論・依存は追加しない。専用worktree、TDD、ローカルCI、PR/自己レビュー/条件付き通常merge/main回帰/清掃。実API試験の許可は別。
+
+
+[性能・元気再設計依頼](PERFORMANCE_ENERGY_TASK.md)の順序を採用: A(IMP-041)→B(IMP-044)→C0(影響/詳細設計)→C1(世界token会計)→C2(元気)→C3(turn統合)→C4(UI/CSV)→C5(DEV診断/統合)。各段階は専用worktree/PR/通常merge/最新main回帰/清掃。A/Bの完了前にC0へ進まず、新旧混在を製品で有効化しない。C詳細はC0成果で決定。実LLMは未許可。

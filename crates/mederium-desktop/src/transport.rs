@@ -370,22 +370,29 @@ impl PinnedTransport {
         permit: &P,
         observer: &H,
     ) -> Result<TransportResponse, TransportError> {
-        let trace = DispatchTrace::default();
-        if body.len() > 1024 * 1024 {
-            return Err(trace.error(TransportFailure::BodyTooLarge));
-        }
-        let dispatch = async {
-            dispatch_permit::guard(permit, self.send_inner(body, &trace, observer))
-                .await
-                .map_err(|_| TransportFailure::DispatchInvalidated)?
-        };
-        let result = tokio::select! {
-            biased;
-            _ = cancel.wait_for(|cancelled|*cancelled) => Err(TransportFailure::Cancelled),
-            result = tokio::time::timeout(self.limits.total,dispatch) =>
-                result.unwrap_or(Err(TransportFailure::TotalTimeout)),
-        };
-        result.map_err(|kind| trace.error(kind))
+        crate::profile::measure(
+            crate::profile::Operation::LlmRequest,
+            crate::profile::Ids::default(),
+            async {
+                let trace = DispatchTrace::default();
+                if body.len() > 1024 * 1024 {
+                    return Err(trace.error(TransportFailure::BodyTooLarge));
+                }
+                let dispatch = async {
+                    dispatch_permit::guard(permit, self.send_inner(body, &trace, observer))
+                        .await
+                        .map_err(|_| TransportFailure::DispatchInvalidated)?
+                };
+                let result = tokio::select! {
+                    biased;
+                    _ = cancel.wait_for(|cancelled|*cancelled) => Err(TransportFailure::Cancelled),
+                    result = tokio::time::timeout(self.limits.total,dispatch) =>
+                        result.unwrap_or(Err(TransportFailure::TotalTimeout)),
+                };
+                result.map_err(|kind| trace.error(kind))
+            },
+        )
+        .await
     }
     async fn send_inner<H: HeaderObserver>(
         &self,
@@ -420,10 +427,12 @@ impl PinnedTransport {
         // Once the send future starts, an error cannot prove that no bytes or
         // billable work reached the peer (including TLS/connect failures).
         trace.may_have_sent.store(true, Ordering::Release);
-        let mut response = request
-            .send()
-            .await
-            .map_err(|_| TransportFailure::Connect)?;
+        let mut response = crate::profile::measure(
+            crate::profile::Operation::HttpHeaders,
+            crate::profile::Ids::default(),
+            async { request.send().await.map_err(|_| TransportFailure::Connect) },
+        )
+        .await?;
         trace
             .header_status
             .store(response.status().as_u16(), Ordering::Release);
@@ -453,17 +462,25 @@ impl PinnedTransport {
         }
         let status = response.status().as_u16();
         let mut bytes = Vec::new();
-        loop {
-            let next = tokio::time::timeout(self.limits.body_idle, response.chunk())
-                .await
-                .map_err(|_| TransportFailure::BodyIdleTimeout)?
-                .map_err(|_| TransportFailure::BodyRead)?;
-            let Some(next) = next else { break };
-            if next.len() > self.limits.max_body - bytes.len() {
-                return Err(TransportFailure::BodyTooLarge);
-            }
-            bytes.extend_from_slice(&next);
-        }
+        crate::profile::measure(
+            crate::profile::Operation::HttpBody,
+            crate::profile::Ids::default(),
+            async {
+                loop {
+                    let next = tokio::time::timeout(self.limits.body_idle, response.chunk())
+                        .await
+                        .map_err(|_| TransportFailure::BodyIdleTimeout)?
+                        .map_err(|_| TransportFailure::BodyRead)?;
+                    let Some(next) = next else { break };
+                    if next.len() > self.limits.max_body - bytes.len() {
+                        return Err(TransportFailure::BodyTooLarge);
+                    }
+                    bytes.extend_from_slice(&next);
+                }
+                Ok::<_, TransportFailure>(())
+            },
+        )
+        .await?;
         if self
             .credential
             .as_ref()

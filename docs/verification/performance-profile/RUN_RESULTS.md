@@ -1,0 +1,29 @@
+# Phase A / IMP-041 検証記録
+
+基点main 5327dd265780814b5f2e9615a87b377c11cc06b4。専用worktree/branch codex/imp-041-performance-profile。通常版に私的payloadを渡せない[性能ログ](../../design/PERFORMANCE_PROFILE.md)。関連 R15 / AC70〜72 / ADR0018。実LLMは使用していない。
+
+## TDD
+
+1. writer未定義によるRed→無効時非作成、親子/並行/失敗/中断/秘密非記録のGreen。
+2. Fake統合テストはmissing turnでRed→turn/decision/utterance/予約精算/commit計装でGreen。同じ入力の公開イベント種別・消費/保留・RNG呼出し数が一致。
+3. 非同期ラッパーを重ねた初案で標準stack overflowを検出。単一Futureをpin射影で保持する方式へ修正し、標準stackでGreen（stack設定変更を最終合格へ使わない）。
+4. ログ有限容量、キュー欠損の最終件数、rotation障害隔離、排他的writer、環境subprocessの有効/無効を検証。
+
+## Fake baseline（旧元気・会計・抽選のまま）
+
+Windows x64 / Rust1.99.1 / メモリSQLite / FixedClock・FixedRandom / DemoGateway::immediate / 1在席者、5組×10ターン。各turnのdriver.run_oneをInstantで測り、DB準備と開始controlは除外。実HTTP/GUI/実LLM/記憶圧縮負荷を再現しない。sleep挿入なし。`cargo test -p mederium-desktop --lib profile_mock_baseline --locked -- --ignored --nocapture`。
+
+| 条件 | turns | p50 µs | p95 µs | mean µs | calls | committed summaries |
+|---|---|---|---|---|---|---|
+| Debug OFF | 50 | 30100 | 40919 | 30107 | 100 | 0 |
+| Debug ON | 50 | 30273 | 42064 | 30804 | 100 | 0 |
+
+この一回では平均+2.3%。OS scheduling/キャッシュの影響を含み、改善・劣化の統計的保証ではない。C5で同じFake条件を再実行する。Release値/4構成/最終CIは検証後追記。
+
+## 安全性自己レビュー
+
+固定enum/UUID/整数のみで本文/URL/エラーをwriterへ渡さない。try_sendで業務transactionを待たせず、失敗を固定stderrと未終端/最終lossで識別。シミュレーションRNG・推論gateway・会計契約・通常/DEVのIPC公開は追加/緩和しない。専用ファイルロックで同時writerによる破損を防ぐ。4MiBの全run共通固定リング。既存データは削除しない。新直接依存は既存lockのpin-project-lite0.2.18 (MIT OR Apache-2.0)。独立第三者レビューは未実施。
+
+## 制限・未検証
+
+実LLM/GUI起動・実際の配布exe操作/他OS実機・長時間のディスク枯渇/停電は未検証。File write不能時の障害自体を永続化することは保証できない。runEnd不在/sequence欠落を確認する。UI反映、connect単独、TTFT、full scheduler待機は未計測。DEV read-onlyアプリはturnを実行しない。IMP-006/007全体、Phase B/Cは未完了。

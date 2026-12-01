@@ -266,15 +266,22 @@ impl SqliteStore {
         machine: &mut TurnMachine,
         current: impl FnOnce() -> bool + Send,
     ) -> Result<(), Error> {
-        let tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        if !current() {
-            machine.interrupt_unpublished();
-        }
-        self.commit_simulation_turn_in(tx, id, machine).await
+        crate::profile::measure(
+            crate::profile::Operation::TurnCommit,
+            crate::profile::Ids::turn(id),
+            async {
+                let tx = self
+                    .pool
+                    .begin_with("BEGIN IMMEDIATE")
+                    .await
+                    .map_err(storage)?;
+                if !current() {
+                    machine.interrupt_unpublished();
+                }
+                self.commit_simulation_turn_in(tx, id, machine).await
+            },
+        )
+        .await
     }
     async fn commit_simulation_turn_in(
         &self,

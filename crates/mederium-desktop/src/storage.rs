@@ -263,14 +263,21 @@ impl SqliteStore {
         turn: Option<&str>,
         frozen: Option<&[mederium_domain::budget::PlannedReservation]>,
     ) -> Result<(), Error> {
-        Self::validate_reservation_amounts(id, amounts)?;
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        Self::reserve_scoped_in(&mut tx, id, amounts, turn, frozen).await?;
-        tx.commit().await.map_err(storage)
+        crate::profile::measure(
+            crate::profile::Operation::BudgetReserve,
+            crate::profile::Ids::execution(id),
+            async {
+                Self::validate_reservation_amounts(id, amounts)?;
+                let mut tx = self
+                    .pool
+                    .begin_with("BEGIN IMMEDIATE")
+                    .await
+                    .map_err(storage)?;
+                Self::reserve_scoped_in(&mut tx, id, amounts, turn, frozen).await?;
+                tx.commit().await.map_err(storage)
+            },
+        )
+        .await
     }
     fn validate_reservation_amounts(id: &str, amounts: &[(&str, i64)]) -> Result<(), Error> {
         let ids: BTreeSet<_> = amounts.iter().map(|(a, _)| a).collect();
@@ -396,16 +403,23 @@ impl SqliteStore {
         revision: i64,
         target: i64,
     ) -> Result<(), Error> {
-        if revision <= 0 || target < 0 {
-            return Err(Error::InvalidInput);
-        }
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        Self::settle_in(&mut tx, id, account, revision, target).await?;
-        tx.commit().await.map_err(storage)
+        crate::profile::measure(
+            crate::profile::Operation::BudgetSettle,
+            crate::profile::Ids::execution(id),
+            async {
+                if revision <= 0 || target < 0 {
+                    return Err(Error::InvalidInput);
+                }
+                let mut tx = self
+                    .pool
+                    .begin_with("BEGIN IMMEDIATE")
+                    .await
+                    .map_err(storage)?;
+                Self::settle_in(&mut tx, id, account, revision, target).await?;
+                tx.commit().await.map_err(storage)
+            },
+        )
+        .await
     }
     pub(crate) async fn settle_in(
         tx: &mut Transaction<'_, Sqlite>,

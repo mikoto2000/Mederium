@@ -25,3 +25,6 @@
 - [0016 要約目標と生成枠](0016-summary-targets-and-generation-limits.md): R23/AC55、50%努力目標と原因案内。
 
 - [ADR0017: 変更事実に結び付けるモデル確認](0017-fact-scoped-model-confirmation.md) — Accepted、R28/IMP-042。
+
+
+- [0018 通常版も利用可能なローカル性能計測](0018-local-performance-profile.md): Accepted、IMP-041/R15/AC70〜72。

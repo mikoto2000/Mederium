@@ -164,3 +164,6 @@ IMP-037は後続フェーズでPlaywrightを採用する。実AppのApplicationS
 ## R28: 確認時刻と変更項目別の再確認
 
 料金・能力の資料期限による失効は[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)で置換する。確認時刻をnativeで記録し、旧期限は互換読込だけ。変更factsに応じた能力/料金の確認と固定codeによる具体的修正案内を追加し、旧spec/receiptを保持する。予算時計/短い承認TTL/Unknown/会計ガードは変更しない。[検証](../verification/model-confirmation/RUN_RESULTS.md)。
+
+
+IMP-041 / AC70〜72: profile単体、環境変数を分離したsubprocess、Fakeターンの結果・会計・乱数列同一性、容量/rotation/書込失敗を検証する。通常/DEV×Debug/Releaseの共通起動処理を試験し、有限Fake baselineを記録する。実LLMを通常テストへ追加しない。[検証記録](../verification/performance-profile/RUN_RESULTS.md)。

@@ -337,24 +337,31 @@ impl Driver {
         snapshot: &mut TurnSnapshot,
         blocked: &std::collections::BTreeSet<String>,
     ) -> Result<(), Error> {
-        let state = self.state.lock().await;
-        for agent in &mut snapshot.agents {
-            let budget = self.budget_for_agent(&state.store, &agent.id).await?;
-            agent.energy = budget.energy;
-            agent.can_decide = budget.ready && !blocked.contains(&agent.id);
-            agent.experiences.clear();
-            if agent.can_decide {
-                let memory = state.store.active_memory(&agent.id).await?;
-                agent.experiences = memory.experiences;
-                if !memory.summary.is_empty() {
-                    agent.experiences.insert(
-                        0,
-                        mederium_engine::turn::Experience::MemorySummary(memory.summary),
-                    );
+        crate::profile::measure(
+            crate::profile::Operation::MemoryRead,
+            crate::profile::Ids::default(),
+            async {
+                let state = self.state.lock().await;
+                for agent in &mut snapshot.agents {
+                    let budget = self.budget_for_agent(&state.store, &agent.id).await?;
+                    agent.energy = budget.energy;
+                    agent.can_decide = budget.ready && !blocked.contains(&agent.id);
+                    agent.experiences.clear();
+                    if agent.can_decide {
+                        let memory = state.store.active_memory(&agent.id).await?;
+                        agent.experiences = memory.experiences;
+                        if !memory.summary.is_empty() {
+                            agent.experiences.insert(
+                                0,
+                                mederium_engine::turn::Experience::MemorySummary(memory.summary),
+                            );
+                        }
+                    }
                 }
-            }
-        }
-        Ok(())
+                Ok(())
+            },
+        )
+        .await
     }
     pub(super) async fn maintain_memory<G: LlmGateway>(
         self: &Arc<Self>,
@@ -363,6 +370,7 @@ impl Driver {
         backend: &mut live::RunBackend<'_, G>,
         token_pressure: bool,
     ) -> Result<Option<MemoryFailure>, Error> {
+        crate::profile::measure(crate::profile::Operation::MemorySelect, crate::profile::Ids::agent(agent), async {
         let (store, fence) = {
             let mut state = self.state.lock().await;
             self.observe_power(&mut state).await?;
@@ -513,6 +521,7 @@ impl Driver {
             }
         }
         Ok(Some(MemoryFailure::LimitReached))
+    }).await
     }
 }
 

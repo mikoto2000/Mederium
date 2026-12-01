@@ -436,7 +436,19 @@ impl Driver {
             if result.is_err() {
                 break;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            if matches!(result, Ok(true)) {
+                let _ = crate::profile::measure(
+                    crate::profile::Operation::TurnWait,
+                    crate::profile::Ids::default(),
+                    async {
+                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        Ok::<_, ()>(())
+                    },
+                )
+                .await;
+            } else {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
         }
     }
     fn authorized(&self) -> bool {
@@ -784,6 +796,14 @@ impl Driver {
         self.snapshot_with_policy(None).await
     }
     async fn snapshot_with_policy(&self, player: Option<bool>) -> Result<DriverSnapshot, Error> {
+        crate::profile::measure(
+            crate::profile::Operation::Snapshot,
+            crate::profile::Ids::default(),
+            self.project_snapshot(player),
+        )
+        .await
+    }
+    async fn project_snapshot(&self, player: Option<bool>) -> Result<DriverSnapshot, Error> {
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
         self.boundary(&mut state).await?;
@@ -1093,6 +1113,7 @@ impl Driver {
             allowed_controls,
         })
     }
+
     pub async fn run_one<G: LlmGateway>(self: &Arc<Self>, gateway: &mut G) -> Result<bool, Error> {
         if self.state.lock().await.store.inference_mode().await?.mode
             != crate::inference_mode::InferenceMode::Mock
@@ -1113,6 +1134,7 @@ impl Driver {
             }
         }
     }
+
     async fn fail_closed(&self) {
         self.flight_signal.close();
         self.revoke_dispatch();
@@ -1134,7 +1156,7 @@ impl Driver {
         self: &Arc<Self>,
         backend: &mut live::RunBackend<'_, G>,
     ) -> Result<bool, Error> {
-        let (id, turn_epoch, mut snapshot) = {
+        let (id, turn_epoch, snapshot) = {
             let mut state = self.state.lock().await;
             if (state.store.inference_mode().await?.mode
                 == crate::inference_mode::InferenceMode::Native)
@@ -1192,14 +1214,28 @@ impl Driver {
             });
             (id, state.observed_power, snapshot)
         };
+        crate::profile::measure(
+            crate::profile::Operation::Turn,
+            crate::profile::Ids::turn(&id),
+            self.run_started_turn(backend, &id, turn_epoch, snapshot),
+        )
+        .await
+    }
+    async fn run_started_turn<G: LlmGateway>(
+        self: &Arc<Self>,
+        backend: &mut live::RunBackend<'_, G>,
+        id: &str,
+        turn_epoch: u64,
+        mut snapshot: TurnSnapshot,
+    ) -> Result<bool, Error> {
         let mut memory_blocked = std::collections::BTreeSet::new();
         let member_count = snapshot.agents.len();
         let mut memory_budget_waiting = std::collections::BTreeSet::new();
         for agent in &snapshot.agents {
-            if !self.can_continue(&id).await? {
+            if !self.can_continue(id).await? {
                 break;
             }
-            match self.maintain_memory(&id, &agent.id, backend, false).await {
+            match self.maintain_memory(id, &agent.id, backend, false).await {
                 Ok(None) => {}
                 Ok(Some(
                     crate::memory::MemoryFailure::BudgetWaiting
@@ -1217,10 +1253,10 @@ impl Driver {
         for pass in 0..128 {
             self.reload_memory_inputs(&mut snapshot, &memory_blocked)
                 .await?;
-            if !self.can_continue(&id).await? {
+            if !self.can_continue(id).await? {
                 break;
             }
-            let oversized = backend.prepare_decisions(self, &id, &mut snapshot).await?;
+            let oversized = backend.prepare_decisions(self, id, &mut snapshot).await?;
             if oversized.is_empty() {
                 break;
             }
@@ -1233,7 +1269,7 @@ impl Driver {
                     let state = self.state.lock().await;
                     state.store.memory_head(&agent).await?.revision
                 };
-                match self.maintain_memory(&id, &agent, backend, true).await {
+                match self.maintain_memory(id, &agent, backend, true).await {
                     Ok(None) => {
                         let after = {
                             let state = self.state.lock().await;
@@ -1257,7 +1293,7 @@ impl Driver {
                 }
             }
         }
-        let can_continue = self.can_continue(&id).await?;
+        let can_continue = self.can_continue(id).await?;
         let (mut machine, preflight_blocked, memory_all_blocked, memory_budget_only) = {
             let mut state = self.state.lock().await;
             let mut any_budget_ready = false;
@@ -1274,7 +1310,7 @@ impl Driver {
                 .ok_or(Error::Overflow)?;
             if can_continue {
                 backend
-                    .preflight(&state.store, &id, &mut snapshot, now)
+                    .preflight(&state.store, id, &mut snapshot, now)
                     .await?;
             }
             let mut draws = vec![];
@@ -1289,7 +1325,11 @@ impl Driver {
                 !memory_blocked.is_empty() && !snapshot.agents.iter().any(|a| a.can_decide);
             let preflight_blocked =
                 backend.is_native() && !snapshot.agents.iter().any(|agent| agent.can_decide);
-            let mut machine = TurnMachine::new(snapshot, &draws)?;
+            let mut machine = crate::profile::measure_sync(
+                crate::profile::Operation::ParticipationLottery,
+                crate::profile::Ids::turn(id),
+                || TurnMachine::new(snapshot, &draws),
+            )?;
             if preflight_blocked || memory_all_blocked || !can_continue {
                 machine.interrupt();
             }
@@ -1310,13 +1350,11 @@ impl Driver {
         let mut candidate_preparation_blocked = false;
         let mut evaluated = vec![];
         for context in machine.decision_contexts() {
-            if !self.stage(&id, &context.agent_id, "判断中").await? {
+            if !self.stage(id, &context.agent_id, "判断中").await? {
                 machine.interrupt();
                 break;
             }
-            let response = backend
-                .execute(self, &id, &context, Purpose::Decision)
-                .await;
+            let response = backend.execute(self, id, &context, Purpose::Decision).await;
             let decision = match response {
                 Ok(response) => parse_decision(&response),
                 Err(error) => {
@@ -1339,20 +1377,20 @@ impl Driver {
                     .ok_or(Error::Overflow)?;
                 let can_speak = budget.ready
                     && backend
-                        .can_speak(&state.store, &id, &context, &decision, budget.energy, now)
+                        .can_speak(&state.store, id, &context, &decision, budget.energy, now)
                         .await?;
                 (budget, can_speak)
             };
             evaluated.push((context.clone(), decision.clone()));
             machine.record_decision(&context.agent_id, decision, budget.energy, can_speak)?;
-            if fatal.is_some() || stale_budget || !self.can_continue(&id).await? {
+            if fatal.is_some() || stale_budget || !self.can_continue(id).await? {
                 machine.interrupt();
                 break;
             }
         }
         if machine.outcome().is_none() {
-            if let Err(error) = backend.prepare_candidates(self, &id, &mut machine).await {
-                candidate_preparation_blocked = self.can_continue(&id).await?;
+            if let Err(error) = backend.prepare_candidates(self, id, &mut machine).await {
+                candidate_preparation_blocked = self.can_continue(id).await?;
                 stale_budget |= error == Error::StaleBudgetSnapshot;
                 if matches!(
                     error,
@@ -1378,7 +1416,7 @@ impl Driver {
                 // auxiliary count budget must not invalidate these proofs.
                 let ready = {
                     match backend
-                        .can_speak(&state.store, &id, context, decision, budget.energy, now)
+                        .can_speak(&state.store, id, context, decision, budget.energy, now)
                         .await
                     {
                         Ok(ready) => ready,
@@ -1409,12 +1447,16 @@ impl Driver {
                     mederium_engine::random::uniform_below(&mut *state.random, weight)?
                 }
             };
-            machine.arbitrate(draw)?;
+            crate::profile::measure_sync(
+                crate::profile::Operation::SpeakerLottery,
+                crate::profile::Ids::turn(id),
+                || machine.arbitrate(draw),
+            )?;
             if machine.outcome().is_none() {
                 let context = machine.take_utterance()?.ok_or(Error::Conflict)?;
-                if self.stage(&id, &context.agent_id, "発話中").await? {
+                if self.stage(id, &context.agent_id, "発話中").await? {
                     let response = backend
-                        .execute(self, &id, &context, Purpose::Utterance)
+                        .execute(self, id, &context, Purpose::Utterance)
                         .await;
                     match response {
                         Ok(response) => {
@@ -1438,7 +1480,7 @@ impl Driver {
         }
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
-        if state.active.as_ref().map(|a| a.id.as_str()) != Some(&id) {
+        if state.active.as_ref().map(|a| a.id.as_str()) != Some(id) {
             return Err(Error::Conflict);
         }
         let network = if backend.is_native() {
@@ -1449,7 +1491,7 @@ impl Driver {
         let native = backend.is_native();
         state
             .store
-            .commit_simulation_turn_checked(&id, &mut machine, || {
+            .commit_simulation_turn_checked(id, &mut machine, || {
                 self.power.borrow().epoch == turn_epoch
                     && (!native || network.as_ref().is_some_and(|n| n.is_current()))
             })
@@ -1506,6 +1548,7 @@ impl Driver {
         self.boundary(&mut state).await?;
         fatal.map_or(Ok(true), Err)
     }
+
     async fn stage(&self, id: &str, agent: &str, stage: &'static str) -> Result<bool, Error> {
         let mut state = self.state.lock().await;
         self.observe_power(&mut state).await?;
@@ -1607,23 +1650,29 @@ fn project_edit(c: &mut Catalog, change: &Change) {
     }
 }
 fn request(context: &AgentContext, purpose: Purpose) -> Result<Request, Error> {
-    let experiences: Vec<_> = context
-        .experiences
-        .iter()
-        .map(|e| crate::turns::experience_payload(e).1)
-        .collect();
-    let decision = context
+    crate::profile::measure_sync(
+        crate::profile::Operation::PromptBuild,
+        crate::profile::Ids::agent(&context.agent_id),
+        || {
+            let experiences: Vec<_> = context
+                .experiences
+                .iter()
+                .map(|e| crate::turns::experience_payload(e).1)
+                .collect();
+            let decision = context
         .own_decision
         .as_ref()
         .map(|d| json!({"wantsToSpeak":d.wants,"speakingDesire":d.desire,"reason":d.reason,"currentActivity":d.current_activity}));
-    let system = crate::inference_binding::prompt(&purpose).1;
-    let input=json!({"system":system,"data":{"name":context.name,"soul":context.soul,"world":context.world,"place":context.place,"currentActivity":context.current_activity,"participants":context.participants.iter().map(|(name,activity)|json!({"name":name,"currentActivity":activity})).collect::<Vec<_>>(),"energy":context.energy,"experiences":experiences,"ownDecision":decision}}).to_string();
-    Ok(Request {
-        execution_id: uuid::Uuid::new_v4().to_string(),
-        purpose,
-        input,
-        max_output: 1024,
-    })
+            let system = crate::inference_binding::prompt(&purpose).1;
+            let input=json!({"system":system,"data":{"name":context.name,"soul":context.soul,"world":context.world,"place":context.place,"currentActivity":context.current_activity,"participants":context.participants.iter().map(|(name,activity)|json!({"name":name,"currentActivity":activity})).collect::<Vec<_>>(),"energy":context.energy,"experiences":experiences,"ownDecision":decision}}).to_string();
+            Ok(Request {
+                execution_id: uuid::Uuid::new_v4().to_string(),
+                purpose,
+                input,
+                max_output: 1024,
+            })
+        },
+    )
 }
 struct ActorStore {
     driver: Arc<Driver>,
@@ -3178,6 +3227,122 @@ mod tests {
         assert!(!driver.run_one(&mut fake).await.unwrap());
         assert!(fake.requests.is_empty());
     }
+    #[tokio::test]
+    #[ignore = "finite Fake-only baseline; explicitly run before and after redesign"]
+    async fn profile_mock_baseline() {
+        for enabled in [false, true] {
+            let mut micros = vec![];
+            let mut calls = 0;
+            let mut summaries = 0;
+            for round in 0..5 {
+                let (driver, _) = fixture().await;
+                let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+                let run = crate::profile::ProfileRun::start(&dir, enabled).unwrap();
+                let profile = run.profile();
+                let mut demo = DemoGateway::immediate(driver.clone());
+                for turn in 0..10 {
+                    driver
+                        .control(&format!("baseline-{round}-{turn}"), Control::Step)
+                        .await
+                        .unwrap();
+                    let start = std::time::Instant::now();
+                    profile
+                        .measure(
+                            crate::profile::Operation::TurnPoll,
+                            crate::profile::Ids::default(),
+                            driver.run_one(&mut demo),
+                        )
+                        .await
+                        .unwrap();
+                    micros.push(start.elapsed().as_micros());
+                }
+                let state = driver.state.lock().await;
+                calls += sqlx::query_scalar::<_, i64>("SELECT count(*) FROM executions")
+                    .fetch_one(&state.store.pool)
+                    .await
+                    .unwrap();
+                summaries += sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM memory_jobs WHERE status='Committed'",
+                )
+                .fetch_one(&state.store.pool)
+                .await
+                .unwrap();
+                drop(state);
+                drop(profile);
+                run.finish();
+                if enabled {
+                    std::fs::remove_dir_all(dir).unwrap();
+                }
+            }
+            micros.sort_unstable();
+            println!("PROFILE_BASELINE enabled={enabled} turns={} p50_us={} p95_us={} mean_us={} calls={calls} summaries={summaries}", micros.len(), micros[micros.len()/2], micros[micros.len()*95/100], micros.iter().sum::<u128>()/micros.len() as u128);
+        }
+    }
+
+    #[tokio::test]
+    async fn profile_fake_turn_preserves_accounting_result_and_random_sequence() {
+        use crate::profile::{Ids, Operation, ProfileRun};
+        struct CountRandom(Arc<AtomicU64>);
+        impl RandomSource for CountRandom {
+            fn next_u64(&mut self) -> Result<u64, Error> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(u64::MAX)
+            }
+        }
+        let mut results = vec![];
+        for enabled in [false, true] {
+            let (driver, _) = fixture().await;
+            let draws = Arc::new(AtomicU64::new(0));
+            driver.state.lock().await.random = Box::new(CountRandom(draws.clone()));
+            driver.control("step", Control::Step).await.unwrap();
+            let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let run = ProfileRun::start(&dir, enabled).unwrap();
+            let mut demo = DemoGateway::immediate(driver.clone());
+            run.profile()
+                .measure(
+                    Operation::TurnPoll,
+                    Ids::default(),
+                    driver.run_one(&mut demo),
+                )
+                .await
+                .unwrap();
+            let snapshot = driver.snapshot().await.unwrap();
+            results.push((
+                snapshot.agents[0].consumed_requests,
+                snapshot.agents[0].held_requests,
+                snapshot
+                    .timeline
+                    .iter()
+                    .map(|e| e.kind.clone())
+                    .collect::<Vec<_>>(),
+                draws.load(Ordering::SeqCst),
+            ));
+            run.finish();
+            if enabled {
+                let log = std::fs::read_to_string(dir.join("profile-0.jsonl")).unwrap();
+                for op in [
+                    "turn",
+                    "decision",
+                    "utterance",
+                    "budgetReserve",
+                    "budgetSettle",
+                    "turnCommit",
+                ] {
+                    assert!(
+                        log.contains(&format!("\"operation\":\"{op}\"")),
+                        "missing {op}"
+                    );
+                }
+                assert!(!log.contains("NEW-THEME-SENTINEL"));
+                std::fs::remove_dir_all(dir).unwrap();
+            } else {
+                assert!(!dir.exists());
+            }
+        }
+        assert_eq!(results[0], results[1]);
+        assert_eq!(results[0].0, 2);
+    }
+
     #[tokio::test]
     async fn native_demo_gateway_uses_only_reserved_mock_accounts_and_finite_known_costs() {
         let (driver, _) = fixture().await;

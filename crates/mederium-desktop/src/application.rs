@@ -629,6 +629,9 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let lock = DatastoreLock::acquire(&dir)
                 .map_err(|_| std::io::Error::other("DatastoreUnavailableOrAlreadyOpen"))?;
+            app.manage(crate::profile::ProfileRun::from_environment(
+                &dir.join("profiles"),
+            ));
             let driver = Arc::new(
                 tauri::async_runtime::block_on(async {
                     let store = SqliteStore::open(&dir.join("mederium.db")).await?;

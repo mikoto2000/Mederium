@@ -17,6 +17,7 @@ use std::{
 pub enum Operation {
     Turn,
     TurnPoll,
+    TurnWait,
     QueueWait,
     MemoryRead,
     MemorySelect,
@@ -74,6 +75,7 @@ impl Ids {
 #[serde(rename_all = "camelCase")]
 struct Record {
     schema_version: u8,
+    record_sequence: u64,
     run_id: String,
     event: &'static str,
     wall_reference_unix_ms: u128,
@@ -95,6 +97,7 @@ struct Inner {
     wall: u128,
     run: String,
     next: AtomicU64,
+    records: Arc<AtomicU64>,
     dropped: Arc<AtomicU64>,
     failed: Arc<AtomicBool>,
 }
@@ -130,12 +133,13 @@ impl ProfileRun {
             });
         }
         std::fs::create_dir_all(path)?;
-        // A separate directory per process avoids interleaved writers. The application
-        // datastore lock protects this fixed-size ring across ordinary restarts.
+        let lock = crate::process_lock::DatastoreLock::acquire(path)
+            .map_err(|_| io::Error::other("ProfileDirectoryBusy"))?;
         let file = std::fs::File::create(path.join("profile-0.jsonl"))?;
         let (sender, receiver) = mpsc::sync_channel(queue);
         let dropped = Arc::new(AtomicU64::new(0));
         let failed = Arc::new(AtomicBool::new(false));
+        let records = Arc::new(AtomicU64::new(1));
         let inner = Arc::new(Inner {
             sender,
             start: Instant::now(),
@@ -145,13 +149,17 @@ impl ProfileRun {
                 .as_millis(),
             run: uuid::Uuid::new_v4().to_string(),
             next: AtomicU64::new(1),
+            records: records.clone(),
             dropped: dropped.clone(),
             failed: failed.clone(),
         });
         let root = path.to_owned();
+        let final_run = inner.run.clone();
+        let final_wall = inner.wall;
         let worker = std::thread::Builder::new()
             .name("mederium-profile".into())
             .spawn(move || {
+                let _lock = lock;
                 let mut writer = Ring {
                     root,
                     file,
@@ -164,8 +172,30 @@ impl ProfileRun {
                     if writer.write(&row).is_err() {
                         failed.store(true, Ordering::Relaxed);
                         eprintln!("MederiumProfileWriteFailed");
-                        break;
+                        return;
                     }
+                }
+                let summary = Record {
+                    schema_version: 1,
+                    record_sequence: records.fetch_add(1, Ordering::Relaxed),
+                    run_id: final_run,
+                    event: "runEnd",
+                    wall_reference_unix_ms: final_wall,
+                    dropped_records: dropped.load(Ordering::Relaxed),
+                    span_id: None,
+                    parent_span_id: None,
+                    turn_id: None,
+                    agent_id: None,
+                    execution_id: None,
+                    operation: None,
+                    start_offset_us: None,
+                    end_offset_us: None,
+                    duration_us: None,
+                    outcome: Some("complete"),
+                };
+                if writer.write(&summary).is_err() {
+                    failed.store(true, Ordering::Relaxed);
+                    eprintln!("MederiumProfileWriteFailed");
                 }
             })?;
         let profile = Profile(Some(inner));
@@ -189,16 +219,6 @@ impl ProfileRun {
     }
     /// For a drained harness after all producer clones have been dropped.
     pub fn finish(mut self) {
-        self.profile.emit(
-            "runEnd",
-            None,
-            None,
-            Ids::default(),
-            None,
-            None,
-            None,
-            Some("complete"),
-        );
         self.profile = Profile::default();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
@@ -223,21 +243,9 @@ impl ProfileRun {
 }
 impl Drop for ProfileRun {
     fn drop(&mut self) {
-        if self.worker.is_some() {
-            self.profile.emit(
-                "runEnd",
-                None,
-                None,
-                Ids::default(),
-                None,
-                None,
-                None,
-                Some("complete"),
-            );
-        }
         self.profile = Profile::default();
         // Do not wait for outstanding producer futures or a stalled filesystem.
-        // A normal drained writer closes itself; runEnd is the clean boundary.
+        // A drained writer emits its final loss count, then closes itself.
         self.worker.take();
     }
 }
@@ -285,6 +293,7 @@ impl Profile {
         };
         let row = Record {
             schema_version: 1,
+            record_sequence: inner.records.fetch_add(1, Ordering::Relaxed),
             run_id: inner.run.clone(),
             event,
             wall_reference_unix_ms: inner.wall,
@@ -304,56 +313,92 @@ impl Profile {
             inner.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
-    pub async fn measure<T, E>(
+    pub fn measure<T, E, F: Future<Output = Result<T, E>>>(
         &self,
         operation: Operation,
         ids: Ids,
-        future: impl Future<Output = Result<T, E>>,
-    ) -> Result<T, E> {
-        let Some(inner) = &self.0 else {
-            return future.await;
-        };
-        if inner.failed.load(Ordering::Relaxed) {
-            return future.await;
-        }
-        let (parent, ids) = CONTEXT
-            .try_with(|c| (Some(c.parent), ids.inherit(c.ids)))
-            .unwrap_or((None, ids));
-        let span = inner.next.fetch_add(1, Ordering::Relaxed);
-        let start = inner.start.elapsed().as_micros().min(u64::MAX as u128) as u64;
-        let mut guard = Span {
+        future: F,
+    ) -> Measured<F> {
+        Measured {
+            future,
             profile: self.clone(),
-            span,
-            parent,
-            ids,
             operation,
-            start,
-            outcome: "interrupted",
-        };
-        self.emit(
-            "spanStart",
-            Some(span),
-            parent,
             ids,
-            Some(operation),
-            Some(start),
-            None,
-            None,
-        );
-        let result = CONTEXT
-            .scope(
-                Context {
-                    profile: self.clone(),
-                    parent: span,
-                    ids,
-                },
-                future,
-            )
-            .await;
-        guard.outcome = if result.is_ok() { "ok" } else { "failed" };
+            span: None,
+            context: None,
+            started: false,
+        }
+    }
+}
+pin_project_lite::pin_project! {
+    pub struct Measured<F> {
+        #[pin]
+        future: F,
+        profile: Profile,
+        operation: Operation,
+        ids: Ids,
+        span: Option<Span>,
+        context: Option<Context>,
+        started: bool,
+    }
+}
+impl<T, E, F: Future<Output = Result<T, E>>> Future for Measured<F> {
+    type Output = Result<T, E>;
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let this = self.project();
+        if !*this.started {
+            *this.started = true;
+            if let Some(inner) = &this.profile.0 {
+                if !inner.failed.load(Ordering::Relaxed) {
+                    let (parent, ids) = CONTEXT
+                        .try_with(|c| (Some(c.parent), this.ids.inherit(c.ids)))
+                        .unwrap_or((None, *this.ids));
+                    let span = inner.next.fetch_add(1, Ordering::Relaxed);
+                    let start = inner.start.elapsed().as_micros().min(u64::MAX as u128) as u64;
+                    this.profile.emit(
+                        "spanStart",
+                        Some(span),
+                        parent,
+                        ids,
+                        Some(*this.operation),
+                        Some(start),
+                        None,
+                        None,
+                    );
+                    *this.span = Some(Span {
+                        profile: this.profile.clone(),
+                        span,
+                        parent,
+                        ids,
+                        operation: *this.operation,
+                        start,
+                        outcome: "interrupted",
+                    });
+                    *this.context = Some(Context {
+                        profile: this.profile.clone(),
+                        parent: span,
+                        ids,
+                    });
+                }
+            }
+        }
+        let result = if let Some(context) = this.context {
+            CONTEXT.sync_scope(context.clone(), || this.future.poll(cx))
+        } else {
+            this.future.poll(cx)
+        };
+        if let std::task::Poll::Ready(result) = &result {
+            if let Some(mut span) = this.span.take() {
+                span.outcome = if result.is_ok() { "ok" } else { "failed" };
+            }
+        }
         result
     }
 }
+
 struct Span {
     profile: Profile,
     span: u64,
@@ -380,10 +425,27 @@ impl Drop for Span {
         }
     }
 }
-pub async fn measure<T, E>(
+pub fn measure<T, E>(
     operation: Operation,
     ids: Ids,
     future: impl Future<Output = Result<T, E>>,
+) -> impl Future<Output = Result<T, E>> {
+    let profile = CONTEXT
+        .try_with(|c| c.profile.clone())
+        .ok()
+        .or_else(|| {
+            ACTIVE
+                .get()
+                .and_then(|active| active.lock().ok()?.upgrade())
+                .map(|v| Profile(Some(v)))
+        })
+        .unwrap_or_default();
+    profile.measure(operation, ids, future)
+}
+pub fn measure_sync<T, E>(
+    operation: Operation,
+    ids: Ids,
+    work: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
     let profile = CONTEXT
         .try_with(|c| c.profile.clone())
@@ -395,8 +457,48 @@ pub async fn measure<T, E>(
                 .map(|v| Profile(Some(v)))
         })
         .unwrap_or_default();
-    profile.measure(operation, ids, future).await
+    let Some(inner) = &profile.0 else {
+        return work();
+    };
+    if inner.failed.load(Ordering::Relaxed) {
+        return work();
+    }
+    let (parent, ids) = CONTEXT
+        .try_with(|c| (Some(c.parent), ids.inherit(c.ids)))
+        .unwrap_or((None, ids));
+    let span = inner.next.fetch_add(1, Ordering::Relaxed);
+    let start = inner.start.elapsed().as_micros().min(u64::MAX as u128) as u64;
+    let mut guard = Span {
+        profile: profile.clone(),
+        span,
+        parent,
+        ids,
+        operation,
+        start,
+        outcome: "interrupted",
+    };
+    profile.emit(
+        "spanStart",
+        Some(span),
+        parent,
+        ids,
+        Some(operation),
+        Some(start),
+        None,
+        None,
+    );
+    let result = CONTEXT.sync_scope(
+        Context {
+            profile: profile.clone(),
+            parent: span,
+            ids,
+        },
+        work,
+    );
+    guard.outcome = if result.is_ok() { "ok" } else { "failed" };
+    result
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,6 +567,166 @@ mod tests {
         assert!(ends.iter().any(|r| r["outcome"] == "failed"));
         assert!(ends.iter().any(|r| r["outcome"] == "interrupted"));
         assert_eq!(rows.last().unwrap()["event"], "runEnd");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[tokio::test]
+    async fn rotation_and_loss_are_bounded_and_explicit() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let run = ProfileRun::configured(&dir, true, 1, 2048, 3).unwrap();
+        let profile = run.profile();
+        for _ in 0..2000 {
+            profile
+                .measure(Operation::Snapshot, Ids::default(), async {
+                    Ok::<_, ()>(())
+                })
+                .await
+                .unwrap();
+        }
+        let loss = profile.0.as_ref().unwrap().dropped.load(Ordering::Relaxed);
+        drop(profile);
+        run.finish();
+        let mut ended = false;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|v| v == "jsonl") {
+                assert!(std::fs::metadata(&path).unwrap().len() <= 2048);
+                for line in std::fs::read_to_string(&path).unwrap().lines() {
+                    let row: serde_json::Value = serde_json::from_str(line).unwrap();
+                    if row["event"] == "runEnd" {
+                        assert!(row["droppedRecords"].as_u64().unwrap() >= loss);
+                        ended = true;
+                    }
+                }
+            }
+        }
+        assert!(ended);
+        assert!(std::fs::read_dir(&dir).unwrap().count() <= 4);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[tokio::test]
+    async fn writer_failure_does_not_change_application_results() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(dir.join("profile-1.jsonl")).unwrap();
+        let run = ProfileRun::configured(&dir, true, 1024, 1024, 2).unwrap();
+        let profile = run.profile();
+        for _ in 0..100 {
+            assert_eq!(
+                profile
+                    .measure(Operation::Snapshot, Ids::default(), async {
+                        Ok::<_, ()>(7)
+                    })
+                    .await,
+                Ok(7)
+            );
+        }
+        let failed = profile.0.as_ref().unwrap().failed.clone();
+        drop(profile);
+        run.finish();
+        assert!(failed.load(Ordering::Relaxed));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn a_second_writer_cannot_truncate_an_active_run() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let run = ProfileRun::start(&dir, true).unwrap();
+        assert!(ProfileRun::start(&dir, true).is_err());
+        run.finish();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn environment_opt_in_is_the_same_for_every_build() {
+        for enabled in [false, true] {
+            let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", "profile::tests::environment_probe", "--ignored"])
+                .env("MEDERIUM_PROFILE_PROOF_DIR", &dir)
+                .env_remove("MEDERIUM_PROFILE");
+            if enabled {
+                child.env("MEDERIUM_PROFILE", "1");
+            }
+            assert!(child.status().unwrap().success());
+            assert_eq!(dir.exists(), enabled);
+            if enabled {
+                let text = std::fs::read_to_string(dir.join("profile-0.jsonl")).unwrap();
+                assert!(text.contains("spanEnd"));
+                assert!(text.contains("runEnd"));
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        }
+    }
+    #[test]
+    #[ignore = "isolated subprocess for environment opt-in test"]
+    fn environment_probe() {
+        let dir = std::path::PathBuf::from(std::env::var_os("MEDERIUM_PROFILE_PROOF_DIR").unwrap());
+        let run = ProfileRun::from_environment(&dir);
+        measure_sync(Operation::Snapshot, Ids::default(), || Ok::<_, ()>(())).unwrap();
+        run.finish();
+    }
+    #[tokio::test]
+    async fn a_full_queue_never_waits_for_a_receiver() {
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let profile = Profile(Some(Arc::new(Inner {
+            sender,
+            start: Instant::now(),
+            wall: 0,
+            run: uuid::Uuid::new_v4().to_string(),
+            next: AtomicU64::new(1),
+            records: Arc::new(AtomicU64::new(1)),
+            dropped: Arc::new(AtomicU64::new(0)),
+            failed: Arc::new(AtomicBool::new(false)),
+        })));
+        assert_eq!(
+            profile
+                .measure(Operation::Turn, Ids::default(), async { Ok::<_, ()>(8) })
+                .await,
+            Ok(8)
+        );
+        assert_eq!(
+            profile.0.as_ref().unwrap().dropped.load(Ordering::Relaxed),
+            1
+        );
+    }
+    #[test]
+    fn rotation_reuses_exactly_the_configured_slots() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = std::fs::File::create(dir.join("profile-0.jsonl")).unwrap();
+        let mut ring = Ring {
+            root: dir.clone(),
+            file,
+            bytes: 0,
+            slot: 0,
+            limit: 1024,
+            files: 3,
+        };
+        for sequence in 1..=100 {
+            ring.write(&Record {
+                schema_version: 1,
+                record_sequence: sequence,
+                run_id: "fixed-run".into(),
+                event: "runStart",
+                wall_reference_unix_ms: 0,
+                dropped_records: 0,
+                span_id: None,
+                parent_span_id: None,
+                turn_id: None,
+                agent_id: None,
+                execution_id: None,
+                operation: None,
+                start_offset_us: None,
+                end_offset_us: None,
+                duration_us: None,
+                outcome: None,
+            })
+            .unwrap();
+        }
+        drop(ring);
+        let files: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+        assert_eq!(files.len(), 3);
+        for file in files {
+            assert!(file.unwrap().metadata().unwrap().len() <= 1024);
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
