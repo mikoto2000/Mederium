@@ -162,6 +162,12 @@ pub struct ResourceDispatchClaim {
     ledger_id: uuid::Uuid,
 }
 impl ResourceDispatchClaim {
+    pub(super) fn from_recorded_claim(id: &str, ledger: &ResourceLedger) -> Self {
+        Self {
+            id: id.into(),
+            ledger_id: ledger.instance_id,
+        }
+    }
     pub fn execution_id(&self) -> &str {
         &self.id
     }

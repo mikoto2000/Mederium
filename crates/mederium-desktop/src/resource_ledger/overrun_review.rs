@@ -31,7 +31,8 @@ pub(super) async fn check_contract_floor_in(
 ) -> Result<(), Error> {
     let f = identity.facts();
     let floor:i64=sqlx::query_scalar("SELECT COALESCE(max(json_extract(q.identity,'$.contractRevision')),0) FROM resource_overrun_acks a JOIN resource_overrun_reviews q ON q.id=a.review_id WHERE json_extract(q.identity,'$.connectionId')=? AND json_extract(q.identity,'$.profileId')=? AND json_extract(q.identity,'$.modelId')=?").bind(&f.connection_id).bind(&f.profile_id).bind(&f.model_id).fetch_one(&mut **tx).await.map_err(storage)?;
-    if f.contract_revision < floor {
+    let bad_probe:Option<i64>=sqlx::query_scalar("SELECT max(json_extract(e.identity,'$.contractRevision')) FROM resource_executions e JOIN resource_usage_versions v ON v.execution_id=e.id WHERE e.scope='ConnectionTest' AND json_extract(e.identity,'$.connectionId')=? AND json_extract(e.identity,'$.profileId')=? AND json_extract(e.identity,'$.modelId')=? AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)").bind(&f.connection_id).bind(&f.profile_id).bind(&f.model_id).fetch_one(&mut **tx).await.map_err(storage)?;
+    if f.contract_revision < floor || bad_probe.is_some_and(|bad| f.contract_revision <= bad) {
         Err(Error::GateClosed)
     } else {
         Ok(())

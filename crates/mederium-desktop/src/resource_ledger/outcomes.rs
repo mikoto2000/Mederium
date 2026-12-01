@@ -25,7 +25,7 @@ pub struct NativeOutcome {
     pub usage: ResourceUsage,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorldSettlementReceipt {
+pub struct ResourceSettlementReceipt {
     pub target: i64,
     pub delta: i64,
     pub released: i64,
@@ -35,7 +35,7 @@ pub struct WorldSettlementReceipt {
 pub enum AbandonedResource {
     CancelledUnsent,
     Unknown,
-    Settled(WorldSettlementReceipt),
+    Settled(ResourceSettlementReceipt),
 }
 pub(super) struct EncodedOutcome {
     communication: &'static str,
@@ -223,7 +223,8 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let row=sqlx::query("SELECT EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=e.id) AS claimed,u.status,u.total FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=? AND e.scope='World'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
+        let row=sqlx::query("SELECT e.scope,EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=e.id) AS claimed,u.status,u.total FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
+        let probe = row.get::<String, _>("scope") == "ConnectionTest";
         let claimed: bool = row.get("claimed");
         let total: Option<i64> = row.get("total");
         if claimed && row.get::<Option<String>, _>("status").is_none() {
@@ -249,12 +250,16 @@ impl ResourceLedger {
             self.cancel_unclaimed(id).await?;
             Ok(AbandonedResource::CancelledUnsent)
         } else if total.is_some() {
-            Ok(AbandonedResource::Settled(self.settle_world(id).await?))
+            Ok(AbandonedResource::Settled(if probe {
+                self.settle_token_probe(id).await?
+            } else {
+                self.settle_world(id).await?
+            }))
         } else {
             Ok(AbandonedResource::Unknown)
         }
     }
-    pub async fn settle_world(&self, id: &str) -> Result<WorldSettlementReceipt, Error> {
+    pub async fn settle_world(&self, id: &str) -> Result<ResourceSettlementReceipt, Error> {
         crate::profile::measure(
             crate::profile::Operation::BudgetSettle,
             crate::profile::Ids::execution(id),
@@ -262,7 +267,7 @@ impl ResourceLedger {
         )
         .await
     }
-    async fn settle_world_inner(&self, id: &str) -> Result<WorldSettlementReceipt, Error> {
+    async fn settle_world_inner(&self, id: &str) -> Result<ResourceSettlementReceipt, Error> {
         uuid(id)?;
         let mut tx = self
             .pool
@@ -270,7 +275,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         if let Some(r)=sqlx::query("SELECT r.target,r.delta,r.released,r.overrun FROM resource_account_versions r JOIN resource_effective_usage u ON u.execution_id=r.execution_id AND u.revision=r.usage_revision WHERE r.execution_id=? AND r.account='World'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)? {
-            return Ok(WorldSettlementReceipt{target:r.get("target"),delta:r.get("delta"),released:r.get("released"),overrun:r.get("overrun")});
+            return Ok(ResourceSettlementReceipt{target:r.get("target"),delta:r.get("delta"),released:r.get("released"),overrun:r.get("overrun")});
         }
         let row=sqlx::query("SELECT e.reservation_total,e.input_upper,e.output_upper,h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.consumed,p.held,p.revision,u.total,u.revision AS usage_revision,json_extract(u.evidence,'$.input.tokens') AS actual_input,json_extract(u.evidence,'$.output.tokens') AS actual_output FROM resource_executions e JOIN resource_world_holds h ON h.execution_id=e.id JOIN world_token_periods p ON p.id=h.period_id JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::AccountingReviewRequired)?;
         let target: i64 = row
@@ -323,7 +328,7 @@ impl ResourceLedger {
             sqlx::query("INSERT INTO resource_account_adjustments(execution_id,account,usage_revision,target,delta,released,overrun) VALUES(?,'World',?,?,?,?,?)").bind(id).bind(usage_revision).bind(target).bind(plan.delta).bind(own).bind(overrun).execute(&mut *tx).await.map_err(storage)?;
         }
         tx.commit().await.map_err(storage)?;
-        Ok(WorldSettlementReceipt {
+        Ok(ResourceSettlementReceipt {
             target,
             delta: plan.delta,
             released: own,
@@ -358,6 +363,12 @@ impl ResourceLedger {
         .map_err(storage)?
         {
             return Err(Error::AccountingReviewRequired);
+        }
+        if let Some(probe)=sqlx::query("SELECT h.held,h.accounted,h.revision FROM resource_probe_holds h JOIN resource_executions e ON e.id=h.execution_id WHERE h.execution_id=? AND e.scope='ConnectionTest'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)? {
+            if probe.get::<i64,_>("accounted")!=0 {return Err(Error::InvariantViolation);}
+            sqlx::query("UPDATE resource_probe_holds SET held=0,revision=? WHERE execution_id=?").bind(probe.get::<i64,_>("revision").checked_add(1).ok_or(Error::Overflow)?).bind(id).execute(&mut *tx).await.map_err(storage)?;
+            sqlx::query("INSERT INTO resource_unsent_receipts(execution_id,released) VALUES(?,?)").bind(id).bind(probe.get::<i64,_>("held")).execute(&mut *tx).await.map_err(storage)?;
+            return tx.commit().await.map_err(storage);
         }
         let row=sqlx::query("SELECT h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.held,p.revision FROM resource_world_holds h JOIN world_token_periods p ON p.id=h.period_id WHERE h.execution_id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
         if row.get::<i64, _>("accounted") != 0 {

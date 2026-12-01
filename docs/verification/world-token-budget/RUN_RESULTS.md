@@ -24,10 +24,16 @@ base main76c0344、専用codex/world-token-budget。[draft PR37](https://github.
 - 再起動復旧API未定義Red→native actorが旧処理を停止・joinした後だけ使う復旧portを追加。claimなしは未送信receiptで解放しID再利用を禁止、claim済み・最終事実なしはInterrupted/Unknownを追記、保存済みusageはHTTPなしで精算。HTTP header受信も本文待機前に独立保存できる。pool open時には復旧せず、他poolの実行中処理を勝手に中断しない。
 - 実行台帳17件/時計・期間23件Green、対象Clippy成功。精算receipt書込失敗で消費/hold/receipt全rollback、元usageの改変・削除拒否、復旧後のUnknown guardを検証。BudgetSettleは既存metadata-only計測へ接続。新依存なし。自己セキュリティレビューではprovider本文/エラー/URL/認証情報を保存する入力fieldやrenderer呼出しを追加していないことを確認。
 
+別DBの時計sessionで予約できる不足を実際の追加Redで検出。永続store UUIDと時計sessionを束縛し、同一DBの複数poolで共有する時計証拠は維持した。実行台帳18件/期間23件、対象Clippyが通過。送信claim/予約handleはさらに開いたLedgerインスタンスに束縛し、別handleへの持出しを拒否する。
+
+数量証拠review API未定義Red→5分/session付き確認を実装。Unknown/推定を上書きせずusage revisionを追記し、各口座は対象revisionの冪等target/deltaだけを追加する。推定70→報告45→修正報告80の差分-25/+35、元Unknown保持、古い同時quote拒否、根拠の格下げ拒否、承認receipt失敗の全rollback、追記fact/精算履歴の改変拒否を検証し実行台帳23件Green。review表示はinput/output/totalを十進文字列とし、数量の根拠/出典も区別する。超過guardは過去revisionの違反も保持し、後続数量変更では自動解除しない。
+
+超過review API未定義Red→全実績の必要口座精算・他Unknownなし・修正contract revision/安全上界・5分/session付き承認を実装。受信済みinput/outputの成分上界も確認し、合計が予約内でも成分上界違反ならguardする追加Red→Green。承認は当該違反revisionだけを記録し、原使用量/負残量を保持。古いcontract revisionは予約/送信時に拒否し、後続違反を包括承認しない。実行台帳27件/期間23件、対象Clippy/境界成功。承認receipt失敗ではguard解除をrollbackし、他Unknownを消さないことを検証。
+
+モデルtoken契約の未定義Red→純domainのModelTokenContract/差替えInputEstimatorを追加。確認済み能力・reasoningを含む総出力上限・context/output別制約を要求し、全wire payloadをEstimatorへ渡す。根拠不明を0へ置換せず、料金型や無料判定を使わない。4件Green、domain全試験/Clippy・製品境界成功。条件付き算術portであり、凍結payloadの計数receipt/実際のnativeモデル・経路・資格情報の権限を単独で保証しない。既存のinput countと安全permitのG2接続はC3。
+
+接続確認token port未定義Red→world未確定でも専用有限承認だけで一件を予約し、ConnectionTest口座でusage/Unknownを保持する。別承認の追加試行も旧holdを表示し、同ID再送・command replayでのhandle再発行を禁止。未送信取消/中断復旧の実失敗Redと、probe上界違反後の旧契約送信を許す実失敗Redを修正。通常の判断prompt/住人記憶をprobeへ流用できる実失敗Redも追加し、connection-test-v2/非住人snapshotを要求した。承認・精算の保存失敗rollback、別Ledger handle拒否、scope独立、Unknown保持、必要な新contract revisionを検証し実行台帳33件/期間23件・対象Clippyが通過。resource port単独では固定架空本文やHTTPを承認せず、C3で既存FICTIONAL_SAMPLE/計数receipt/network permitを再検証する。
+
 ## 現在位置
 
-SQLite初期設定/期間保持・自動暦更新/時計/手動更新・明示reviewは隔離23件、原子world予約/immutable execution/intent/claim・通信/結果/usage・World精算/Unknown/超過guard・未送信/中断復旧は隔離27件で確認済み。数量証拠の追記/再精算・上界違反review解除も追加済み。旧Unknownを保持する有限新ID復旧、新tokenモデル/接続確認契約、最終CI/PR/main/cleanupは未完了。Energy口座の登録/精算はC2で同一poolに追加する。新資源はまだ実行入口へ接続していない。実LLM/有料APIなし。自己レビューと第三者レビューを区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。
-別DBの時計sessionで予約できる不足を実際の追加Redで検出。永続store UUIDと時計sessionを束縛し、同一DBの複数poolで共有する時計証拠は維持した。実行台帳18件/期間23件、対象Clippyが通過。送信claim/予約handleはさらに開いたLedgerインスタンスに束縛し、別handleへの持出しを拒否する。
-数量証拠review API未定義Red→5分/session付き確認を実装。Unknown/推定を上書きせずusage revisionを追記し、各口座は対象revisionの冪等target/deltaだけを追加する。推定70→報告45→修正報告80の差分-25/+35、元Unknown保持、古い同時quote拒否、根拠の格下げ拒否、承認receipt失敗の全rollback、追記fact/精算履歴の改変拒否を検証し実行台帳23件Green。review表示はinput/output/totalを十進文字列とし、数量の根拠/出典も区別する。超過guardは過去revisionの違反も保持し、後続数量変更では自動解除しない。
-超過review API未定義Red→全実績の必要口座精算・他Unknownなし・修正contract revision/安全上界・5分/session付き承認を実装。受信済みinput/outputの成分上界も確認し、合計が予約内でも成分上界違反ならguardする追加Red→Green。承認は当該違反revisionだけを記録し、原使用量/負残量を保持。古いcontract revisionは予約/送信時に拒否し、後続違反を包括承認しない。実行台帳27件/期間23件、対象Clippy/境界成功。承認receipt失敗ではguard解除をrollbackし、他Unknownを消さないことを検証。
-モデルtoken契約の未定義Red→純domainのModelTokenContract/差替えInputEstimatorを追加。確認済み能力・reasoningを含む総出力上限・context/output別制約を要求し、全wire payloadをEstimatorへ渡す。根拠不明を0へ置換せず、料金型や無料判定を使わない。4件Green、domain全試験/Clippy・製品境界成功。条件付き算術portであり、凍結payloadの計数receipt/実際のnativeモデル・経路・資格情報の権限を単独で保証しない。既存のinput countと安全permitのG2接続はC3。
+SQLite設定/期間/時計23件、実行台帳・通信/結果/usage・各資源口座の精算/Unknown/上界違反review・有限接続確認33件、domain usage8/world7/model4を確認済み。旧Unknownを保持する有限新IDのworld復旧承認、最終local CI/自己レビュー/PR merge/main回帰/cleanupは未完了。Energy口座の登録/精算はC2、既存input count・固定probe本文とnetwork permitのG2接続/実行入口切替はC3、旧DTO/料金経路の撤去はC4。新資源はまだ製品実行入口へ接続していない。実LLM/有料APIなし。自己レビューと第三者レビューを区別する。局所Red/Greenはroot .workflow-state/world-token-budgetへ保持。

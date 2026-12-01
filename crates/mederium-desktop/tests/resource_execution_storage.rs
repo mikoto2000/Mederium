@@ -59,6 +59,346 @@ fn corrected_identity() -> RequestIdentity {
     f.profile_revision = 2;
     RequestIdentity::from_native_facts(f).unwrap()
 }
+fn probe_identity() -> RequestIdentity {
+    let mut f = facts();
+    f.prompt_version = "connection-test-v2".into();
+    f.agent_revision = None;
+    f.memory_revision = None;
+    RequestIdentity::from_native_facts(f).unwrap()
+}
+fn probe_corrected_identity() -> RequestIdentity {
+    let mut f = facts();
+    f.prompt_version = "connection-test-v2".into();
+    f.agent_revision = None;
+    f.memory_revision = None;
+    f.contract_revision = 2;
+    f.profile_revision = 2;
+    RequestIdentity::from_native_facts(f).unwrap()
+}
+#[tokio::test]
+async fn probe_approval_and_settlement_failures_cannot_leak_partial_reservations_or_lose_facts() {
+    let path = std::env::temp_dir().join(format!(
+        "mederium-token-probe-failure-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 100).await;
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let bound = ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap();
+    let q = ledger
+        .review_token_probe(WORLD, X1, bound, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TRIGGER fail_probe_approval BEFORE INSERT ON resource_commands WHEN NEW.operation='ApproveTokenProbe' BEGIN SELECT RAISE(ABORT,'fixture-probe'); END;").execute(&pool).await.unwrap();
+    assert!(ledger
+        .approve_token_probe(X4, &q.review_id, &probe_identity(), &clock, t)
+        .await
+        .is_err());
+    assert!(ledger.execution(X1).await.unwrap().is_none());
+    sqlx::raw_sql("DROP TRIGGER fail_probe_approval;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r = ledger
+        .approve_token_probe(X4, &q.review_id, &probe_identity(), &clock, t)
+        .await
+        .unwrap()
+        .request
+        .unwrap();
+    let other = ResourceLedger::open(&path).await.unwrap();
+    assert!(matches!(
+        other
+            .claim_token_probe(&r, &probe_identity(), &clock, t)
+            .await,
+        Err(Error::GateClosed)
+    ));
+    other.close().await;
+    let c = ledger
+        .claim_token_probe(&r, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    ledger.record_headers(&c, 200).await.unwrap();
+    ledger
+        .record_outcome(&c, outcome(Some(25), true))
+        .await
+        .unwrap();
+    sqlx::raw_sql("CREATE TRIGGER fail_probe_settle BEFORE INSERT ON resource_account_receipts WHEN NEW.account='ConnectionTest' BEGIN SELECT RAISE(ABORT,'fixture-probe'); END;").execute(&pool).await.unwrap();
+    assert!(ledger.settle_token_probe(X1).await.is_err());
+    let q = ledger
+        .review_token_probe(WORLD, X2, bound, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    assert_eq!(q.retained_holds, "40");
+    sqlx::raw_sql("DROP TRIGGER fail_probe_settle;")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(ledger.settle_token_probe(X1).await.unwrap().target, 25);
+    assert!(
+        sqlx::query("DELETE FROM resource_probe_holds WHERE execution_id=?")
+            .bind(X1)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
+}
+#[tokio::test]
+async fn a_product_prompt_or_memory_snapshot_cannot_be_admitted_as_an_independent_connection_probe()
+{
+    let (ledger, clock) = fixture(100).await;
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let bound = ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap();
+    assert!(matches!(
+        ledger
+            .review_token_probe(WORLD, X1, bound, &identity(), &clock, t)
+            .await,
+        Err(Error::GateClosed)
+    ));
+}
+#[tokio::test]
+async fn a_finite_connection_probe_is_separate_from_world_confirmation_and_uses_one_new_id() {
+    let ledger = ResourceLedger::memory().await.unwrap();
+    let mut clock = ledger.clock_session().await.unwrap();
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    ledger.observe_clock(&mut clock, t).await.unwrap();
+    let bound = ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap();
+    let q = ledger
+        .review_token_probe(WORLD, X1, bound, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    assert_eq!(
+        (q.reservation.as_str(), q.retained_holds.as_str()),
+        ("40", "0")
+    );
+    assert!(ledger.execution(X1).await.unwrap().is_none());
+    let mut approved = ledger
+        .approve_token_probe(X4, &q.review_id, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    assert!(approved.request.is_some());
+    let replay = ledger
+        .approve_token_probe(X4, &q.review_id, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    assert!(replay.request.is_none());
+    let r = approved.request.take().unwrap();
+    let c = ledger
+        .claim_token_probe(&r, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger
+            .claim_token_probe(&r, &probe_identity(), &clock, t)
+            .await,
+        Err(Error::AlreadySent)
+    ));
+    ledger.record_headers(&c, 200).await.unwrap();
+    ledger
+        .record_outcome(&c, outcome(Some(25), true))
+        .await
+        .unwrap();
+    let s = ledger.settle_token_probe(X1).await.unwrap();
+    assert_eq!((s.target, s.delta, s.released), (25, 25, 40));
+    assert_eq!(ledger.settle_token_probe(X1).await.unwrap(), s);
+    assert!(ledger.world(WORLD).await.unwrap().is_none());
+    assert!(ledger
+        .execution(X1)
+        .await
+        .unwrap()
+        .unwrap()
+        .period_id
+        .is_none());
+}
+#[tokio::test]
+async fn abandoned_probes_release_only_proven_unsent_holds_and_settle_saved_usage_without_http() {
+    use mederium_desktop::resource_ledger::AbandonedResource;
+    let (ledger, clock) = fixture(100).await;
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let bound = ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap();
+    let q = ledger
+        .review_token_probe(WORLD, X1, bound, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    let r = ledger
+        .approve_token_probe(X4, &q.review_id, &probe_identity(), &clock, t)
+        .await
+        .unwrap()
+        .request
+        .unwrap();
+    assert_eq!(
+        ledger.recover_abandoned_execution(X1).await.unwrap(),
+        AbandonedResource::CancelledUnsent
+    );
+    assert!(ledger
+        .claim_token_probe(&r, &probe_identity(), &clock, t)
+        .await
+        .is_err());
+    let q = ledger
+        .review_token_probe(WORLD, X2, bound, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    assert_eq!(q.retained_holds, "0");
+    let r = ledger
+        .approve_token_probe(X3, &q.review_id, &probe_identity(), &clock, t)
+        .await
+        .unwrap()
+        .request
+        .unwrap();
+    let c = ledger
+        .claim_token_probe(&r, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    ledger.record_headers(&c, 200).await.unwrap();
+    ledger
+        .record_outcome(&c, outcome(Some(25), false))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger.recover_abandoned_execution(X2).await.unwrap(),
+        AbandonedResource::Settled(_)
+    ));
+    assert_eq!(ledger.settle_token_probe(X2).await.unwrap().target, 25);
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().consumed, 0);
+}
+#[tokio::test]
+async fn a_probe_bound_violation_requires_a_new_contract_revision_even_for_another_world() {
+    let (ledger, clock) = fixture(100).await;
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let bound = ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap();
+    let q = ledger
+        .review_token_probe(WORLD, X1, bound, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    let r = ledger
+        .approve_token_probe(X4, &q.review_id, &probe_identity(), &clock, t)
+        .await
+        .unwrap()
+        .request
+        .unwrap();
+    let c = ledger
+        .claim_token_probe(&r, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    ledger.record_headers(&c, 200).await.unwrap();
+    ledger
+        .record_outcome(&c, outcome(Some(120), true))
+        .await
+        .unwrap();
+    let s = ledger.settle_token_probe(X1).await.unwrap();
+    assert_eq!(s.target, 120);
+    assert!(s.overrun);
+    assert!(matches!(
+        ledger
+            .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
+            .await,
+        Err(Error::GateClosed)
+    ));
+    assert!(ledger
+        .review_token_probe(WORLD, X2, bound, &probe_identity(), &clock, t)
+        .await
+        .is_err());
+    assert!(ledger
+        .review_token_probe(
+            WORLD,
+            X2,
+            corrected_bound(),
+            &probe_corrected_identity(),
+            &clock,
+            t
+        )
+        .await
+        .is_ok());
+}
+#[tokio::test]
+async fn unknown_probe_usage_keeps_its_hold_and_the_next_probe_needs_another_finite_approval() {
+    let (ledger, clock) = fixture(100).await;
+    let t = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let bound = ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap();
+    let q = ledger
+        .review_token_probe(WORLD, X1, bound, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    let r = ledger
+        .approve_token_probe(X4, &q.review_id, &probe_identity(), &clock, t)
+        .await
+        .unwrap()
+        .request
+        .unwrap();
+    let c = ledger
+        .claim_token_probe(&r, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    ledger.record_headers(&c, 500).await.unwrap();
+    ledger
+        .record_outcome(&c, outcome(None, false))
+        .await
+        .unwrap();
+    assert!(ledger.settle_token_probe(X1).await.is_err());
+    let q = ledger
+        .review_token_probe(WORLD, X2, bound, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    assert_eq!(q.retained_holds, "40");
+    let restarted = ledger.clock_session().await.unwrap();
+    assert!(ledger
+        .approve_token_probe(X3, &q.review_id, &probe_identity(), &restarted, t)
+        .await
+        .is_err());
+    assert!(ledger
+        .approve_token_probe(
+            X3,
+            &q.review_id,
+            &probe_identity(),
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 300000
+            }
+        )
+        .await
+        .is_err());
+    let r = ledger
+        .approve_token_probe(X3, &q.review_id, &probe_identity(), &clock, t)
+        .await
+        .unwrap()
+        .request
+        .unwrap();
+    ledger
+        .claim_token_probe(&r, &probe_identity(), &clock, t)
+        .await
+        .unwrap();
+    let w = ledger.world(WORLD).await.unwrap().unwrap();
+    assert_eq!((w.consumed, w.held), (0, 0));
+}
 fn corrected_bound() -> ReservationBound {
     ReservationBound::new(0, 120, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap()
 }
