@@ -94,7 +94,7 @@
 | IMP-040 | 手元画像による住人アイコン | UX | 2026-12-01ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R26/R16 | AC58 |
 | IMP-041 | 処理時間プロファイルログ | FEATURE/PERFORMANCE | 2026-12-01ユーザー依頼 | P1 | 採用 | 完了 | 4.5A（優先着手） | R15（関連） | AC70〜72 |
 | IMP-042 | モデル確認の自動時刻・期限撤去・項目別再確認と修正案内 | SPEC/UX | 2026-12-01ユーザー実装修正依頼 | P1 | 採用 | 検証中 | P4後改善 | R28/R08/R16/R17/R22 | AC64〜66 |
-| IMP-043 | 元気の自律回復と世界単位トークン予算への再設計 | SPEC/FEATURE/UX | 2026-12-01ユーザー合意 | P1 | 採用 | 設計済み | C0〜C5 | R29〜32 | AC77〜94 |
+| IMP-043 | 元気の自律回復と世界単位トークン予算への再設計 | SPEC/FEATURE/UX | 2026-12-01ユーザー合意 | P1 | 採用 | 実装中 | C0〜C5 | R29〜32 | AC77〜94 |
 | IMP-044 | WORLD.md・SOUL.mdの登録確定後の不変化 | SPEC | 2026-12-01ユーザー合意 | P1 | 採用 | 完了 | Phase B | R01 | AC73〜76 |
 | IMP-045 | 発話本文への話者名の混入防止 | QUALITY/UX | 2026-12-01ユーザー不具合報告 | P1 | 採用 | 検証中 | P4後改善 | R03/R10/R11 | AC67 |
 | IMP-046 | 接続確認成功後の活動方式の誤判定修正 | QUALITY/UX | 2026-12-01ユーザー不具合報告 | P1 | 採用 | 検証中 | P4後改善 | R08/R17/R22 | AC68 |
@@ -2142,7 +2142,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 登録日: 2026-12-01
 - 優先度: P1
 - 採否: 採用
-- 対応状況: 設計済み
+- 対応状況: 実装中
 - 対応フェーズ: C0〜C5
 - 関連要求: R29〜32（R05/R06/R08/R15/R16/R17/R18/R22/R25/R27等の後継影響）
 - 関連受け入れ条件: AC77〜94
@@ -2232,7 +2232,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替、C1以降の新実装・検証は未実施。Aの計測とBの不変SOULは完了し利用可能。
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替、C1専用worktreeでusage根拠/上界、world一括予約・精算/休眠意図の純domainを実装し14件をRed→Green。SQLite/期間/新gatewayの統合は未実施、製品起動は未切替。Aの計測とBの不変SOULは完了し利用可能。
 
 ### 実装・検証の根拠
 
@@ -2247,6 +2247,8 @@ C1 world token、C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと
 2026-12-01: ユーザーの設計合意を台帳へ登録。採用/未着手。IMP-031の採用と統合、IMP-028の後継、IMP-006/007/032との関連を明記。要求/AC/ADR改訂や実装は未実施。
 
 2026-12-01 C0: 採否は採用を維持、対応を設計済みへ。登録/採用/実装許可は依頼正本、今回の実績は詳細設計のみ。cohort予約/Unknown/回復atomic/kind Keep/新世代/DEV分離を確定し、重大未決なしでC1へ進む。
+
+2026-12-01 C1着手: 採用を維持し実装中へ。新resource domainは隔離・無依存、usage7/world7とClippyを確認。未マージの部分実装であり新製品完成や実品質を意味しない。[C1記録](../verification/world-token-budget/RUN_RESULTS.md)。
 
 <a id="imp-044"></a>
 
