@@ -1554,15 +1554,17 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 ### 採否・判断根拠
 
-2026-12-01の元気再設計に関するユーザーの優先6項目承認で正式採用。旧比較案のうち採用範囲は上記に限定。製品実装は未着手。IMP-030の試験希望をこの抽選変更へ転用しない。
+2026-12-01の元気再設計に関するユーザーの優先6項目承認で正式採用。旧比較案のうち採用範囲は上記に限定。採用時点では製品実装未着手。現在はC3a内部実装済み・C3b製品切替待ち。IMP-030の試験希望をこの抽選変更へ転用しない。
 
 ### 現在の実装状況
 
-現在mainの製品入口は旧の参加抽選経路。C3a専用worktree/PR41では純domain/engineとNative全適格者判断、精算後厳密重み・最大一発話、全員cohort、正常原子commit/care/管理境界まで内部結合し、関連Fake/固定localhost試験が局所Green。最新全52 CI/自己レビュー/merge/main回帰は未完了。C3bで製品入口を切り替え、C5で長時間/比較を検証するため、採用/実装中を維持する。
+main81e6606にC3a内部基盤を統合済み。純domain/engineとNative全適格者判断、精算後厳密重み・最大一発話、全員cohort、原子commit/care/管理境界を結合した。head a5c4b46の全52 CIと同一treeのmain回帰（Rust667/UI80）が成功。製品入口は引き続き既存Alphaの参加抽選経路で、C3b切替・C5長時間/性能比較は未完了。採用/実装中を維持する。
 
 ### 実装・検証の根拠
 
 [`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `TurnMachine::new`、[`crates/mederium-domain/src/turn.rs`](../../crates/mederium-domain/src/turn.rs) `participation`、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。登録commit `23fe1b8` は文書のみ。
+
+C3aの正本は[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](../verification/resource-turn-integration/RUN_RESULTS.md)・[52項目CI manifest](../verification/resource-turn-integration/CI_RESULTS.json)。新経路は[`resource_turn_runner.rs`](../../crates/mederium-desktop/src/resource_turn_runner.rs)・[`generation2/turns.rs`](../../crates/mederium-desktop/src/generation2/turns.rs)。上記旧turnは製品入口としてC3bまで残る。
 
 ### 残作業・未検証事項
 
@@ -1581,6 +1583,8 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 2026-12-01 C3着手: 採用を維持し対応状況を実装中へ。C2の通常merge/全CI/main回帰/cleanup後に専用worktreeを作成。正の小元気を消さないchecked u128/容量LCM重み、保存済みcapacity、応答順不変・overflow拒否の純domain4件をRed→Green。[C3記録](../verification/resource-turn-integration/RUN_RESULTS.md)。確率参加の実廃止・全員判断/最大一発話/失敗全体化・Native切替は未完了。
 
 2026-12-02 C3細分化: 依頼3節に従いC3a内部基盤とC3b製品入口切替を別PRへ分ける。Native結合と固定TLS6件/102 HTTP、Driver7件が局所Green。C3全体/製品の参加抽選廃止は未完了。採否と対応状況は採用/実装中のまま。[計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)・[記録](../verification/resource-turn-integration/RUN_RESULTS.md)。
+
+2026-12-02 C3a統合: PR41通常merge81e6606。a5c4b46の全52 CI（流用0）と同tree main Rust667/UI80・境界/資料/台帳が成功。内部の確率参加廃止・全員判断/厳密発話抽選/原子確定を確認。製品入口切替はC3bの残作業で、採用/実装中を維持する。記録追補/cleanupは後続記録。
 
 <a id="imp-032"></a>
 
@@ -2246,17 +2250,19 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-2026-12-02現在: C3a内部基盤は専用PR41で43断面まで結合し、Native cohort/finite Memory/原子turn/単一Driver/管理・care境界/別probe/新ID Stamina再試行を局所検証済み。最新全52 CI/自己レビュー/merge/main回帰は未完了。製品入口は旧方式のまま。依頼が認める細分化でC3bへNative Memory復旧・登録時評価/公開DTO/必要UIとApp/InspectorのG2切替を残し、C4/C5も未完了。採用/実装中を維持する。
+main81e6606にC3aの47断面を統合済み。Native cohort/finite Memory/入力圧力/原子turn/単一Driver/管理・care境界/別probe/新ID Stamina再試行・専用G2 vaultを結合した。head a5c4b46で全標準52 CI（Rust667/ignored21、UI80、固定resource TLS6件/108 HTTP）を新規実行し、同treeのmainでもRust667/UI80と境界/資料/台帳回帰が成功。自己レビューで発見した起動順序・隔離保存失敗・キーadapter境界はRed→Greenで修正した。
 
-C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。Aの計測とBの不変SOULは完了し利用可能。 C2専用worktreeでは純domain元気6件・行動/回復6件とstamina-v1契約5件・decision-v4契約4件が局所Green。持続力の一回永続確定、World+Energy原子予約/独立精算、有限新ID復旧、受理時対象固定のcare/活気保存を隔離実装し、保存12件/会計42件が局所Green。最新headad202b2の標準local CI48項目とPR39通常merge5063764/main598件・UI80件回帰は完了。記録追補/cleanupを進め、正常turn回復/安全境界と製品結合はC3。
+A/B/C0/C1/C2は各検証記録の範囲で統合済み。製品の予算/元気入口は既存Alphaのまま。C3bのNative Memory明示有限復旧・登録確認/公開DTO/必要UIとApp/Power/InspectorのG2切替、C4通常UI/利用量/CSV/旧撤去、C5診断/長時間/性能/有限Alpha計画は未完了。採用/実装中を維持し、実モデル品質や全OS/実OS＋G2 Bearer全体をFake合格へ読み替えない。
 
 ### 実装・検証の根拠
 
 C0は文書のみ。[設計レビュー/検証](../verification/energy-budget-design/RUN_RESULTS.md)、R29〜32/AC77〜94/ADR0020。Phase1〜4のPR5/6/7/12と最新mainのancestor・既存コードを再確認。Fake/実モデル品質/製品完成を区別する。
 
+C3aは[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](../verification/resource-turn-integration/RUN_RESULTS.md)・[CI manifest](../verification/resource-turn-integration/CI_RESULTS.json)。C1/C2は[世界台帳](../verification/world-token-budget/RUN_RESULTS.md)・[元気](../verification/energy-system/RUN_RESULTS.md)の境界を参照する。
+
 ### 残作業・未検証事項
 
-C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
+C3b製品turn/G2安全切替とNative Memory明示有限復旧、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500正常turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
 
 ### 更新履歴
 
@@ -2281,6 +2287,14 @@ C2 stamina/energy、C3 turn/G2安全切替、C4 UI/usage/CSVと旧撤去、C5 DE
 2026-12-01 C3着手: C2記録PR40通常mergef04e72eとmain文書回帰、専用worktree/所有2branchの削除まで完了。採用/実装中を維持。C3専用worktreeで厳密重み4/乱数2/新engine7/G2保存3/起動復旧2件が局所Green。[C3記録](../verification/resource-turn-integration/RUN_RESULTS.md)。製品入口/Native安全結合・正常commit/回復・C4〜C5は未完了。
 
 2026-12-02 C3細分化: C3a内部基盤とC3b製品入口切替を分割。受入要件や実APIの別許可は変更せず、互換機能を追加しない。局所証拠は[C3a記録](../verification/resource-turn-integration/RUN_RESULTS.md)、残作業は[計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)。C3aをC3全体/IMP-043完了と扱わない。
+
+2026-12-02 C3a統合: PR41通常merge81e6606。head a5c4b46の標準52項目すべてと同一tree main Rust667/UI80/境界/docs/台帳が成功。新依存・実APIなし。採用/実装中を維持し、C3b/C4/C5を残す。
+
+C3a統合前の現在値記録（履歴として保全、上記現在値を優先）:
+
+2026-12-02現在: C3a内部基盤は専用PR41で43断面まで結合し、Native cohort/finite Memory/原子turn/単一Driver/管理・care境界/別probe/新ID Stamina再試行を局所検証済み。最新全52 CI/自己レビュー/merge/main回帰は未完了。製品入口は旧方式のまま。依頼が認める細分化でC3bへNative Memory復旧・登録時評価/公開DTO/必要UIとApp/InspectorのG2切替を残し、C4/C5も未完了。採用/実装中を維持する。
+
+C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../development/ENERGY_WORLD_TOKENS_IMPACT.md)、[C1〜C5計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)、[受入試験表](../quality/ENERGY_WORLD_TOKENS_TEST_PLAN.md)を設計済み。製品の元気/予算は基点main e50fd35の旧方式で未切替。C1専用worktreeで純domain usage8/world7/model4、隔離SQLiteの設定/期間/時計・初期化27件、実行台帳38件を確認。原子cohort、immutable intent/claim、独立した通信/結果/usage、事実保存後の口座別精算/数量追記、Unknown保持、超過全量/修正契約review、有限一回の新ID復旧と独立接続確認を実装。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。隔離実装であり、Energy口座・新gateway/G2起動・通常UIは未接続。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。Aの計測とBの不変SOULは完了し利用可能。 C2専用worktreeでは純domain元気6件・行動/回復6件とstamina-v1契約5件・decision-v4契約4件が局所Green。持続力の一回永続確定、World+Energy原子予約/独立精算、有限新ID復旧、受理時対象固定のcare/活気保存を隔離実装し、保存12件/会計42件が局所Green。最新headad202b2の標準local CI48項目とPR39通常merge5063764/main598件・UI80件回帰は完了。記録追補/cleanupを進め、正常turn回復/安全境界と製品結合はC3。
 
 <a id="imp-044"></a>
 

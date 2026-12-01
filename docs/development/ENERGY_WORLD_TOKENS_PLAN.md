@@ -39,3 +39,7 @@ C5の長時間Fakeは最低500正常ターン（失敗/休眠管理stepは別cou
 ## C3の細分化（2026-12-02）
 
 依頼3節が認める細分化を適用する。内部統合の差分が大きいため、[PR41](https://github.com/mikoto2000/Mederium/pull/41)をC3a内部基盤として検証し、製品入口の原子的な切替をC3bの別worktree/PRへ分ける。要件・採用仕様・C3全体の完了条件は減らさない。互換layerや利用者向け切替flagは追加しない。C3aのmainでは新G2実行は製品IPCへ露出せず、C1/C2と同じ隔離境界を維持する。C3bで新予算と旧gateway/UIを混在させず、必要最小の新公開DTO/UIを同時に切り替え、C4で表示の完成と不要旧実装の撤去を行う。実APIは別許可のまま。
+
+## C3a統合実績
+
+[PR41](https://github.com/mikoto2000/Mederium/pull/41)を通常merge81e6606。head a5c4b46の標準52項目がすべて成功（Rust667/ignored21、UI80、固定resource TLS6件/108 HTTP）。同一treeのmainでもRust667/UI80/境界/資料/台帳回帰が成功。[検証記録](../verification/resource-turn-integration/RUN_RESULTS.md)・[CI manifest](../verification/resource-turn-integration/CI_RESULTS.json)。製品入口は既存Alphaのままで、C3bのNative Memory復旧・登録確認/公開DTO/必要UI・App/Power/Inspector切替、C4/C5は未完了。実APIは未使用。記録追補/cleanup後にC3bの別worktreeを開始する。

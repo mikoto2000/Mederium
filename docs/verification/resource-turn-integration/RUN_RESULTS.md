@@ -4,9 +4,9 @@ base mainf04e72e、専用codex/resource-turn-integration。[Draft PR41](https://
 
 ## 現在の境界（2026-12-02）
 
-[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)をC3a内部基盤とC3b製品入口切替へ細分化した。C3a候補は47断面のRed→Greenを含み、純domain/engine・G2 catalog/Memory/resource同一pool・Native固定payload/count/gateway・全員判断/cohort/原子commit・単一Driver・care/管理境界・別probe・新ID Stamina再試行を結合している。正常/失敗/Unknown/超過/取消と入力圧力をFake/固定localhostで検証した。
+[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)をC3a内部基盤とC3b製品入口切替へ細分化した。C3aは47断面のRed→Greenを含み、純domain/engine・G2 catalog/Memory/resource同一pool・Native固定payload/count/gateway・全員判断/cohort/原子commit・単一Driver・care/管理境界・別probe・新ID Stamina再試行を結合した。最新head a5c4b46で標準52項目すべてを実行して成功し、PR41を通常merge81e6606。検証済みtreeと一致するmainでもRust667/UI80・境界/資料/台帳が成功した。[CI manifest](CI_RESULTS.json)に52ログのSHA-256を保持する。
 
-製品App/Power/Inspectorは旧入口のまま。Native Memory明示有限復旧・登録時評価/IPC/G2起動/必要最小公開UIはC3b、旧実装撤去と通常UI完成はC4、診断/500正常turn/性能/Alpha有限計画はC5へ残す。C3aの局所Greenや後述の中間workspace成功を、最新全52 CI/自己レビュー/merge/main回帰の証拠へ流用しない。C3全体・IMP-031/043の完了とは扱わない。
+製品App/Power/Inspectorは旧入口のまま。Native Memory明示有限復旧・登録時評価/IPC/G2起動/必要最小公開UIはC3b、旧実装撤去と通常UI完成はC4、診断/500正常turn/性能/Alpha有限計画はC5へ残す。以下の中間失敗/中断/局所Greenは履歴であり、最終合格は上記headの新規52実行とmain回帰に限定する。C3全体・IMP-031/043の完了とは扱わない。
 
 ## 短いTDDの履歴
 
@@ -272,3 +272,20 @@ C3a/C3b分割の自己レビューで、既存product入口まで新OSキーname
 固定adapterのnamespace API未定義Red→G2専用CredentialVaultを追加し、G2保存/削除/dispatchとtoken gatewayのBearer transportをその型に結合した。既存Alpha入口は既存adapterの固定namespaceを維持し、G2はGeneration2およびDebug worktree/build別の固定namespaceだけを参照する。共通の検証/OS store実装を使うが、利用者向けのnamespace選択・旧キーへのfallback・コピー/移行はなく、旧adapterはC3b切替後のC4撤去対象である。
 
 namespace1/資格情報14件成功（OS dummy1件はignoredのまま）、Native全targets Clippy・境界/資料/空白が成功。固定定数は実際のread/set/deleteが使うadapter内の値を検証し、旧入口とG2の一致を拒否する。実OS/実キーの追加試験は行っていない。最新headで全52を先頭から再実行する。
+
+
+## C3a最終検証・main回帰
+
+head a5c4b467ecf07d155d43fae00d17bb3a5705c55bで標準local CI52/52をすべて再実行して成功（流用0）。Rust667成功/失敗0/ignored21、UI80成功/失敗0、固定resource TLS6件/108 HTTP、通常版・既存DEVのDebug/Release・registry/namespace/profile/Clippy、読み取り専用Inspector、ブラウザ回帰、固定Native安全試験、文書・台帳を確認した。ef0c9c0の失敗と0cc3a66のレビュー中断は最終合格へ含めない。
+
+[PR41](https://github.com/mikoto2000/Mederium/pull/41)をhead条件付き通常merge81e6606de10662515101bfe04d7d79d7bfae3a4f。mainのtree dbaa15101fa576e5fcf31f6ea3941aa3d6f05513は検証済みheadと一致し、mainでもRust667/ignored21・UI80、境界/docs/台帳12/ambient4件が成功。マージ前のreviews/threads/commentsは空。Hosted Documentation/Product Foundationはdisabled_manually/checkなしのため、READMEの承認に従うlocal CI＋自己レビュー代替を使用した。強制merge・第三者レビュー済みとの扱いはしていない。
+
+| AC | C3aで確認した内部範囲 | 後続へ残す範囲 |
+|---|---|---|
+| AC78〜82 | 同一poolのNative full-wire計数/全員cohort/口座別精算/Unknown保留/別scope probe/clock・Dormant意図 | C3b製品の設定/復旧・公開DTOへの接続 |
+| AC83 | 実catalog/Pending・不変SOULの一回評価と新ID再試行を固定TLSで検証、専用G2 vault | C3b登録確認と実操作、実モデル意味品質は別許可 |
+| AC84〜87 | 元気精算・定性的本人fatigue・staging、正常原子回復、care/管理の排他境界、strict decision-v4/utterance | C3b公開DTO/導線、C4通常DOM/表示、実モデル自然さ |
+| AC88〜89 | 参加drawなしの全適格者判断/精算後厳密重み/最大一発話・正常沈黙、部分失敗/取消/rollback/二重防止、有限Memory wave・入力圧力 | C3b製品入口切替とNative Memory明示有限復旧、C5長時間/比較 |
+| AC94 | G2隔離pool/path・旧DB非破壊、固定キーadapter/Debug worktree分離、Paused再起動・未来schema拒否 | C3b実App/InspectorのG2起動、C5診断構成/500正常turn/性能/有限Alpha計画 |
+
+新依存・実LLM/有料API・実キー・OS信頼変更なし。固定TLSのUTF8 byte oracleは実tokenizerやモデル品質の証明ではなく、G2実OS＋Bearer全体の追加確認も未実施。C3aの内部統合を、C3b/C4/C5またはIMP-031/043全体の完了へ読み替えない。記録追補PRと専用worktree/所有branchのcleanupは別途記録する。
