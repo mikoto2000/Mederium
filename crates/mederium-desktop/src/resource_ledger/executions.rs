@@ -203,7 +203,7 @@ pub(super) fn evidence_name(evidence: BoundEvidence) -> &'static str {
         BoundEvidence::VerifiedRemoteCount => "VerifiedRemoteCount",
     }
 }
-async fn world_guard_in(
+pub(super) async fn world_guard_in(
     tx: &mut Transaction<'_, Sqlite>,
     world: &str,
     admission: bool,
@@ -215,11 +215,12 @@ async fn world_guard_in(
     super::outcomes::check_guard_in(tx, world, admission).await?;
     Ok(())
 }
-async fn check_reserved_in(
+pub(super) async fn check_reserved_in(
     tx: &mut Transaction<'_, Sqlite>,
     reserved: &ReservedResourceRequest,
     ledger_id: uuid::Uuid,
     session: &ResourceClockSession,
+    require_stamina_attempt: bool,
 ) -> Result<(), Error> {
     if reserved.ledger_id != ledger_id {
         return Err(Error::GateClosed);
@@ -245,6 +246,22 @@ async fn check_reserved_in(
     .map_err(storage)?;
     if cancelled {
         return Err(Error::AlreadySent);
+    }
+    // A generic token reservation cannot authorize a fresh stamina evaluation.
+    // The once-only resident transition and its attempt must be committed in
+    // the same transaction as the world reservation before any send intent.
+    let stamina: bool =
+        sqlx::query_scalar("SELECT purpose='Stamina' FROM resource_executions WHERE id=?")
+            .bind(&reserved.id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(storage)?;
+    if stamina && require_stamina_attempt {
+        let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM stamina_attempts a JOIN resource_residents r ON r.agent_id=a.agent_id WHERE a.execution_id=? AND r.state='Evaluating' AND r.active_execution=a.execution_id AND r.revision=a.resident_revision AND NOT EXISTS(SELECT 1 FROM stamina_completions c WHERE c.execution_id=a.execution_id))")
+            .bind(&reserved.id).fetch_one(&mut **tx).await.map_err(storage)?;
+        if !active {
+            return Err(Error::GateClosed);
+        }
     }
     if super::retry::check_dispatch_in(tx, &reserved.id, session).await? {
         Ok(())
@@ -378,6 +395,7 @@ impl ResourceLedger {
             .execute(&mut **tx)
             .await
             .map_err(storage)?;
+            super::energy::reserve_in(tx, world, &request).await?;
             reserved.push(ReservedResourceRequest {
                 ledger_id: self.instance_id,
                 id: request.id,
@@ -419,7 +437,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        check_reserved_in(&mut tx, reserved, self.instance_id, session).await?;
+        check_reserved_in(&mut tx, reserved, self.instance_id, session, true).await?;
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_send_intents WHERE execution_id=?)",
         )
@@ -462,7 +480,7 @@ impl ResourceLedger {
             return Err(Error::AlreadySent);
         }
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        check_reserved_in(&mut tx, reserved, self.instance_id, session).await?;
+        check_reserved_in(&mut tx, reserved, self.instance_id, session, true).await?;
         if current_identity != &reserved.identity {
             return Err(Error::StaleBudgetSnapshot);
         }

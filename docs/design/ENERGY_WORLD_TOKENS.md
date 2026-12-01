@@ -56,6 +56,8 @@ stamina-v1は重複/未知key禁止の2key JSON `{staminaLevel:1..5の整数,rea
 
 正常確定時の容量はlevel順60000/80000/100000/120000/140000、初期raw元気=容量、hold=0。一度の成功だけをCASで固定。モデル変更/再起動/full復元で再評価/補充しない。失敗は費用・Unknownを保持しPendingへ。明示的再試行は新execution ID/新予約、Unknownがある場合は前節の復旧承認も必要。評価理由・level・capacityはDEV限定、通常版には評価保留と操作だけを出す。
 
+回復後に過去usageの数量訂正でcreditが返る場合も、raw元気の最大値は固定capacityとする。利用量のtarget/deltaは全量を履歴へ保存し、容量を超えて適用しなかったcreditを別項目へ記録する。過去の回復receiptやusageを上書きせず、世界の利用量を元気の上限制限で切り捨てない。
+
 ## 7. 行動契約と本人疲労
 
 decision-v4は既存4keyに必須 `activityKind` を加える。currentActivityとactivityKindは共にnullなら旧本文/旧種別をKeep、共に非nullならSet。種別はNORMAL/REST/MAINTENANCEのみ。片方だけnull、未知/欠落/余計key、同じ本文なのに種別だけ変更は不正。同じ本文/同じ種別はKeep相当。未設定をKeepした場合は本文なし・回復上のNORMAL。本文の64文字/256bytes・外面/単一行制約を維持する。自由な行動生成を使い、候補リスト/強制休息/タイマーを追加しない。
@@ -115,3 +117,5 @@ IMP-041は通常版Releaseを含むmetadata-only計測を維持。participationL
 ## 12. 未決と境界
 
 上記は依頼の採用方針を変えない実装細則として確定する。重大な製品仕様の未決はない。実装時に上界証明不能/既存安全規則との矛盾が新たに判明したらOPEN_ISSUESへ記録し、guardを解放して進めない。意味的な持続力/行動分類、疲労反復、体験品質、暫定容量調整は別途有限許可の実モデルAlpha評価事項。沈黙入力除外/GM/一括判断/強制発話・休息/default共通LLM/Web/同期/旧移行は今回の実装対象外。
+
+持続力評価では通信・契約結果とusageを独立に扱う。有効な完全応答の評価はusageがUnknownでも一度だけ確定し、世界の未解決hold/guardを保持する。元気を初期付与したことは通常活動の許可を意味しない。検証済み候補を事実と同時に保存してから確定するため、確定時の保存失敗・再起動は再送を必要としない。
