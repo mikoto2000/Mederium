@@ -11,12 +11,74 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("renderer network intents carry the native epoch and Stop requires a fresh snapshot", async () => {
+  const calls = [];
+  const context = { sessionId: "native-session", epoch: "9007199254740993" };
+  const adapter = new TauriResourceAdapter(
+    async (command, args) => {
+      calls.push({ command, args });
+      return command === "snapshot"
+        ? { operationContext: context, targets: [], memberships: [] }
+        : undefined;
+    },
+    () => "request",
+  );
+  await assert.rejects(
+    () => adapter.assessStamina("resident"),
+    (error) => error === "GateClosed",
+  );
+  assert.equal(calls.length, 0);
+  await adapter.snapshot();
+  await adapter.assessStamina("resident");
+  assert.deepEqual(calls[1].args.operationContext, context);
+  await adapter.control("Stop");
+  await assert.rejects(
+    () => adapter.assessStamina("resident"),
+    (error) => error === "GateClosed",
+  );
+  assert.equal(calls.length, 3);
+  await adapter.snapshot();
+  await adapter.listConnectionModels("connection", 1);
+  assert.deepEqual(calls.at(-1).args.operationContext, context);
+});
+test("a pre-Stop snapshot response cannot restore an old renderer context", async () => {
+  let release;
+  const calls = [];
+  const adapter = new TauriResourceAdapter(
+    async (command, args) => {
+      calls.push({ command, args });
+      if (command === "snapshot")
+        return new Promise((resolve) => {
+          release = resolve;
+        });
+    },
+    () => "request",
+  );
+  const read = adapter.snapshot();
+  await adapter.control("Stop");
+  release({
+    operationContext: { sessionId: "old", epoch: "0" },
+    targets: [],
+    memberships: [],
+  });
+  await read;
+  await assert.rejects(
+    () => adapter.assessStamina("resident"),
+    (error) => error === "GateClosed",
+  );
+  assert.equal(calls.length, 2);
+});
 test("G2 service reads and saves without implicit assessment, inference, or legacy budget calls", async () => {
   const calls = [];
   const adapter = new TauriResourceAdapter(
     async (command, args) => {
       calls.push({ command, args });
-      return { catalog: { world }, targets: [], memberships: [] };
+      return {
+        catalog: { world },
+        targets: [],
+        memberships: [],
+        operationContext: { sessionId: "native", epoch: "0" },
+      };
     },
     () => "new-command",
   );

@@ -63,6 +63,30 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         native_enabled: bool,
     ) -> Result<Vec<DiscoveredModel>, Error> {
         let lease = self.lease()?;
+        self.list_connection_models_leased(request, connection, revision, native_enabled, lease)
+            .await
+    }
+    pub async fn list_connection_models_scoped(
+        &self,
+        request: &str,
+        connection: &str,
+        revision: i64,
+        native_enabled: bool,
+        context: &OperationContext,
+    ) -> Result<Vec<DiscoveredModel>, Error> {
+        let lease = self.lease()?;
+        self.check_context(context, &lease)?;
+        self.list_connection_models_leased(request, connection, revision, native_enabled, lease)
+            .await
+    }
+    async fn list_connection_models_leased(
+        &self,
+        request: &str,
+        connection: &str,
+        revision: i64,
+        native_enabled: bool,
+        lease: Lease<'_>,
+    ) -> Result<Vec<DiscoveredModel>, Error> {
         if !native_enabled {
             return Err(Error::GateClosed);
         }

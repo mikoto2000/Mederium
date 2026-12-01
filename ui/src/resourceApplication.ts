@@ -226,6 +226,7 @@ export type DiscoveredModel = {
   maxOutput: number | null;
 };
 export type Snapshot = {
+  operationContext: { sessionId: string; epoch: string };
   appVersion: string;
   browserStorageDisabled: boolean;
   realInferenceEnabled: boolean;

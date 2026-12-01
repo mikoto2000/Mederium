@@ -361,6 +361,15 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         inference_enabled: bool,
     ) -> Result<ResourceResidentView, ResourceGatewayFailure> {
         let lease = self.lease()?;
+        self.assess_stamina_leased(agent, inference_enabled, lease)
+            .await
+    }
+    pub(super) async fn assess_stamina_leased(
+        &self,
+        agent: &str,
+        inference_enabled: bool,
+        lease: Lease<'_>,
+    ) -> Result<ResourceResidentView, ResourceGatewayFailure> {
         if !inference_enabled {
             return Err(Error::GateClosed.into());
         }

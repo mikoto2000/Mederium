@@ -27,7 +27,32 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             assess_when_ready,
             inference_enabled,
             backend,
-            ResourceNetworkSession::native,
+            |_| ResourceNetworkSession::native(),
+        )
+        .await
+    }
+    pub async fn register_resident_scoped(
+        &self,
+        command: &str,
+        agent: crate::catalog::AgentDto,
+        assess_when_ready: bool,
+        inference_enabled: bool,
+        context: &OperationContext,
+    ) -> Result<RegistrationReceipt, Error> {
+        let backend = native::StaminaWork {
+            agent: agent.id.clone(),
+            time: &self.time,
+        };
+        self.register_resident_using(
+            command,
+            agent,
+            assess_when_ready,
+            inference_enabled,
+            backend,
+            |lease| {
+                self.check_context(context, lease)?;
+                ResourceNetworkSession::native()
+            },
         )
         .await
     }
@@ -43,13 +68,17 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         backend: B,
         session: ResourceNetworkSession,
     ) -> Result<RegistrationReceipt, Error> {
+        let context = self.operation_context();
         self.register_resident_using(
             command,
             agent,
             assess_when_ready,
             inference_enabled,
             backend,
-            || Ok(session),
+            |lease| {
+                self.check_context(&context, lease)?;
+                Ok(session)
+            },
         )
         .await
     }
@@ -64,7 +93,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     ) -> Result<RegistrationReceipt, Error>
     where
         B: ResourceStoppedBackend<Output = ResourceResidentView>,
-        F: FnOnce() -> Result<ResourceNetworkSession, Error>,
+        F: FnOnce(&Lease<'_>) -> Result<ResourceNetworkSession, Error>,
     {
         let lease = self.lease()?;
         let mut state = self.state.lock().await;
@@ -94,7 +123,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 self.store
                     .prepare_initial_stamina_draft(&id, admission.clone())
                     .await?;
-                network()
+                network(&lease)
             }
             .await;
             drop(state);

@@ -21,10 +21,12 @@ use std::{
 };
 use tokio::sync::{watch, Mutex, Notify};
 mod native;
+mod operation_context;
 mod operations;
 mod scheduler;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
+pub use operation_context::OperationContext;
 pub use operations::RegistrationReceipt;
 
 #[derive(Clone, Copy)]
@@ -137,6 +139,7 @@ impl<D> DriverState<D> {
     }
 }
 pub struct ResourceDriver<C, D> {
+    operation_session: uuid::Uuid,
     store: Arc<Generation2Store>,
     time: C,
     route_consents: crate::route_consents::RouteConsentService,
@@ -210,6 +213,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .unwrap_or(180_000);
         let clock = store.resources().clock_session().await?;
         let driver = Arc::new(Self {
+            operation_session: uuid::Uuid::new_v4(),
             store,
             time,
             route_consents: crate::route_consents::RouteConsentService::new(),
@@ -416,6 +420,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         inference_enabled: bool,
     ) -> Result<(), Error> {
         let lease = self.lease()?;
+        self.start_leased(session, inference_enabled, lease).await
+    }
+    async fn start_leased(
+        &self,
+        session: ResourceNetworkSession,
+        inference_enabled: bool,
+        lease: Lease<'_>,
+    ) -> Result<(), Error> {
         if !inference_enabled
             || !session.permit.is_current()
             || self.suspended.load(Ordering::Acquire)
@@ -629,6 +641,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     mod budget_port_contracts;
     mod clock_contracts;
+    mod context_contracts;
     mod memory_recovery_contracts;
     mod model_list_contracts;
     mod registration_contracts;

@@ -168,3 +168,13 @@ Unknown実績は空欄と状態で表示し、プロバイダー明細の入力/
 module欠落のRedから、2^53超の上限文字列/元H/料金・有限回数と描画時実行0、Unknown空欄/保留/保存名称/描画時service呼出し0を追加2件で確認。全UI97 passed/0 failed、Prettier/フロントbuild/差分検査が成功。Knownで精算receiptだけ欠けた状態の専用修復操作は未実装で、実績を捏造して埋めない。
 
 SSR・型/buildの部分証拠。実submit/停止要求と未開始RPCの競合/Native全経路は未検証。Native側の操作開始世代をUIの明示意図へ結び付けた入口と中断UI、App/Power/Inspector/registryの原子的切替、最新全標準CIは後続。新依存・実LLM/有料API/キー利用なし。
+
+## 断面20: 停止前の遅延操作をNativeの元世代へ結び付ける
+
+AC79/80/82/94の部分証拠。画面が以前に送った操作のRPCがStop後に初めて処理される場合、処理開始時の新epochだけを捕まえると古い意図を再開できてしまう。Native snapshotから得るプロセス固有session/epochのOperationContextを追加し、IPC用Start/初回評価/モデル一覧の入口では元contextを取得したleaseへ結び付けて確認する。contextは予算/接続/鍵/通信の許可を代替しない。登録は不変定義とPendingを保全し、古いcontextでは確認済みでも評価を始めない。
+
+adapterはこのcontextを文字列のまま引き継ぎ、Stop時に破棄する。停止前に始めたsnapshot応答でも復活させず、新しいsnapshot無しにネットワーク操作を送らない。missing contextを旧形式へフォールバックしない。Nativeの元epoch/flightと確認済みusage/Hを保持し、承認付き復旧の既存capabilityは変更しない。
+
+API欠落とadapter未拒否のRedから、Native2件でStop前contextのStart/評価/GETをHTTP前に拒否、登録はPending、metadata0/追加生成0、別session拒否、2^53超epochの文字列保全、数値/非正規表現/未知field拒否を確認。adapter2件でStop後のfresh snapshot必須・古いreadによる復活無しを確認。Native全lib258 passed/0 failed/26 ignored、実App/検証bin全targets Clippy、同ガードを通す登録fixtureを含む固定resource TLS11件と再度Native全targets Clippyが成功。UIはこの断面まで99件成功。新依存・実LLM/有料API/OSキー利用なし。
+
+新入口はまだ製品registryへ接続していない。実RPCの順序/原子的App/Power/Inspector切替と最新全標準CIの証拠は後続。これを既存Rust内部入口を使う旧製品の修正完了とは扱わない。

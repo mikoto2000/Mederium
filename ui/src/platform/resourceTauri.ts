@@ -31,17 +31,31 @@ type Call = <T>(
 export class TauriResourceAdapter implements ResourceApplicationService {
   private targets = new Map<string, TargetVersion>();
   private members = new Map<string, number>();
+  private operationContext: Snapshot["operationContext"] | null = null;
+  private contextVersion = 0;
   constructor(
     private call: Call = invoke,
     private commandId: () => string = () => crypto.randomUUID(),
   ) {}
   async snapshot() {
+    const issued = this.contextVersion;
     const value = await this.call<Snapshot>("snapshot");
+    if (issued === this.contextVersion)
+      this.operationContext = value.operationContext ?? null;
     this.targets = new Map(value.targets.map((t) => [t.target, t]));
     this.members = new Map(
       value.memberships.map((m) => [m.agentId, m.revision]),
     );
     return value;
+  }
+  private context() {
+    if (
+      !this.operationContext ||
+      typeof this.operationContext.sessionId !== "string" ||
+      typeof this.operationContext.epoch !== "string"
+    )
+      throw "GateClosed";
+    return { ...this.operationContext };
   }
   private versions(target: string, revision: number) {
     const version = this.targets.get(target);
@@ -98,7 +112,8 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       value.revision,
     );
   }
-  registerResident(value: Agent, assessWhenReady: boolean) {
+  async registerResident(value: Agent, assessWhenReady: boolean) {
+    const operationContext = this.context();
     return this.call<{
       agentId: string;
       replayed: boolean;
@@ -108,6 +123,7 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       commandId: this.commandId(),
       value,
       assessWhenReady,
+      operationContext,
     });
   }
   setMember(agentId: string, present: boolean) {
@@ -131,7 +147,16 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       expectedApplied: 0,
     });
   }
-  control(action: "Start" | "Pause" | "Stop") {
+  async control(action: "Start" | "Pause" | "Stop") {
+    if (action === "Start")
+      return this.call<void>("simulation_control", {
+        action,
+        operationContext: this.context(),
+      });
+    if (action === "Stop") {
+      this.contextVersion++;
+      this.operationContext = null;
+    }
     return this.call<void>("simulation_control", { action });
   }
   care(worldId: string) {
@@ -209,15 +234,20 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       consent,
     });
   }
-  listConnectionModels(connectionId: string, connectionRevision: number) {
+  async listConnectionModels(connectionId: string, connectionRevision: number) {
+    const operationContext = this.context();
     return this.call<DiscoveredModel[]>("list_connection_models", {
       requestId: this.commandId(),
       connectionId,
       connectionRevision,
+      operationContext,
     });
   }
-  assessStamina(agentId: string) {
-    return this.call<void>("assess_stamina", { agentId });
+  async assessStamina(agentId: string) {
+    return this.call<void>("assess_stamina", {
+      agentId,
+      operationContext: this.context(),
+    });
   }
   reviewStaminaRetry(
     agentId: string,
