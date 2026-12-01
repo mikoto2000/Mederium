@@ -390,3 +390,8 @@ R11/R16、AC69、IMP-047。観察画面の表示直前に、隣接する正常�
 - UI投影だけを変更する。公開履歴の正本、SilenceRecordedの保存件数、個別記憶、LLM入力、経験ターン数、DEV trace、予算やターンの規則は変更しない。LLM・通信・追加依存を使用しない。
 
 [検証](../verification/silence-display/RUN_RESULTS.md)。
+
+
+## M01/M04の登録後本文固定（IMP-044）
+
+[詳細](../design/IMMUTABLE_DEFINITIONS.md)。WORLD/SOULは登録前textareaで確認・編集、登録後は閲覧のみ。名前/アイコン/モデル等の設定保存は元本文を保持する。サンプル開始も世界・場・3人を確認・修正してから一括確定。PLACE編集は維持。旧D08/単独.md取込記述は未実装の契約であり、WORLD/SOULは新規draftへ読み込み、既存本文の上書きを許容しない。

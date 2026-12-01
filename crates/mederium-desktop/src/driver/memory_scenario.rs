@@ -360,6 +360,9 @@ async fn memory_alpha_hundred_product_turns_preserve_absence_recall_recovery_and
                     .summary,
                 before
             );
+            campaign
+                .owners
+                .insert("新しい表示名".into(), agents[0].id.clone());
             campaign.configuration_changed = true;
         }
         if turn == 55 {
