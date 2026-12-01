@@ -1,8 +1,14 @@
-# Phase C3 個別判断・原子ターン・G2実行切替
+# Phase C3a 個別判断・原子ターン・G2内部基盤
 
 base mainf04e72e、専用codex/resource-turn-integration。[Draft PR41](https://github.com/mikoto2000/Mederium/pull/41)。A/B/C0/C1/C2の通常merge/main回帰/cleanup後に開始。R29〜31/AC78〜89・94/ADR0020/IMP-043・031・032。実LLM/有料APIなし。
 
-## 短いTDDと現在位置
+## 現在の境界（2026-12-02）
+
+[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)をC3a内部基盤とC3b製品入口切替へ細分化した。C3a候補は43断面のRed→Greenを含み、純domain/engine・G2 catalog/Memory/resource同一pool・Native固定payload/count/gateway・全員判断/cohort/原子commit・単一Driver・care/管理境界・別probe・新ID Stamina再試行を結合している。正常/失敗/Unknown/超過/取消と入力圧力をFake/固定localhostで検証した。
+
+製品App/Power/Inspectorは旧入口のまま。Native Memory明示有限復旧・登録時評価/IPC/G2起動/必要最小公開UIはC3b、旧実装撤去と通常UI完成はC4、診断/500正常turn/性能/Alpha有限計画はC5へ残す。C3aの局所Greenや後述の中間workspace成功を、最新全52 CI/自己レビュー/merge/main回帰の証拠へ流用しない。C3全体・IMP-031/043の完了とは扱わない。
+
+## 短いTDDの履歴
 
 resource lottery未定義Red→純domain4件Green。重みは欲求×精算後available/固定capacityをchecked u128の容量LCMで厳密に整数化する。1tokenだけの正の候補、本人hold、異なる保存済み容量、応答順に依存しないID順、全false/0/予約不可の除外、重複・範囲外・overflow拒否を確認。乱数や参加抽選はこのportに持たない。domain all-targets Clippy成功、新依存なし。
 
@@ -244,3 +250,8 @@ G2管理2件が成功。全員Pending/元気未生成/生成実行0、旧executi
 Driver管理API未定義Red→受理された定義/参加/テーマは同じ永続queueへ保存し、排他leaseを取得できる安全境界でG2専用adapterが適用する。通信中に設定を先行反映せず、正常/中断した処理がjoinした後に適用する。careの受理対象snapshotは先に固定され、新登録者を後から追加しない。無料管理は時計review/推論gateを必須にせず、間隔変更は次のscheduler判定で同じdomain set_intervalへ渡す。
 
 Driver7件が成功。pause/stopそれぞれのblocked Fake処理中にテーマがAcceptedのままpublication0、join後にApplied/publication1となり、開始を重複できないことを確認した。独立した新scheduler・通信中DB transaction/driver mutex・自動再送は追加していない。サンプル登録も同じleaseと停止状態に限定した。製品起動/IPC切替とMemory明示復旧は引き続き未完了。実API・実キー・新依存なし。
+
+
+自己レビュー: 再起動前にAcceptedの管理変更がDriver生成直後にも未適用となるRedを確認。Driver生成の最初にG2境界適用を完了し、その後にinterval/clock/schedulerを作る順へ修正した。再起動後はApplied、Paused/意図false、metadata0を確認。これは保存済み無料変更だけを適用し、startup評価や通常推論を起動しない。
+
+実装/安全レビューの対象はR29〜31/AC78〜89・94、IMP-031/043。旧DB/キーを開く経路、新IPC/新normal UIへの露出、任意コード/実API/新依存をこのC3aに追加していない。独立レビューではなく自己レビュー。C3bの製品G1〜G6切替/公開DTO、C4/C5の残作業は現在位置に列挙したまま。

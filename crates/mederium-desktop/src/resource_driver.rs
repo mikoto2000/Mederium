@@ -143,6 +143,7 @@ fn storage(_: sqlx::Error) -> Error {
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     pub async fn new(store: Arc<Generation2Store>, time: C, random: D) -> Result<Arc<Self>, Error> {
+        store.apply_resource_management_boundary().await?;
         let interval = store
             .catalog()
             .await?
@@ -1067,5 +1068,44 @@ mod tests {
             549
         );
         assert!(!recovered.status().await.busy);
+    }
+    #[tokio::test]
+    async fn recovered_driver_applies_durable_management_before_any_new_operation() {
+        let driver = fixture().await;
+        driver
+            .store
+            .accept_resource_change(
+                "accepted-before-crash",
+                crate::resource_management::ResourceChange::Theme {
+                    text: "再起動を待つ手紙".into(),
+                },
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+        let store = driver.store.clone();
+        drop(driver);
+        let recovered = ResourceDriver::new(store, Time(AtomicU64::new(0)), Random)
+            .await
+            .unwrap();
+        assert_eq!(
+            recovered
+                .store
+                .native_catalog()
+                .management_status("accepted-before-crash")
+                .await
+                .unwrap(),
+            "Applied"
+        );
+        assert_eq!(recovered.status().await.lifecycle, "Paused");
+        assert!(!recovered.status().await.run_intent);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&recovered.store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
     }
 }
