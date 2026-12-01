@@ -10,4 +10,5 @@ base main06488ee、専用codex/energy-system。A/B/C0/C1は通常merge/main回�
 
 ## 現在位置
 
-純domainの元気5件が局所Green。stamina-v1 parser/一回評価、activityKind、回復plan/care、同一poolのWorld+Energy予約/口座別精算/復旧snapshot、永続化・最終CI/PR/main/cleanupは未完了。IMP-043は採用/実装中を維持し、局所試験を製品全体や実モデル品質の完了と扱わない。
+純domainの元気5件、stamina-v1 parser/prompt5件が局所Green。一回評価の永続化、activityKind、回復plan/care、同一poolのWorld+Energy予約/口座別精算/復旧snapshot、永続化・最終CI/PR/main/cleanupは未完了。IMP-043は採用/実装中を維持し、局所試験を製品全体や実モデル品質の完了と扱わない。
+stamina-v1未定義Red→厳密な2key parserとSOULだけを受けるpromptを追加。未知/欠落/重複key、整数以外、level範囲、reasonの非空/500文字/2048bytes、空SOULの3以外を拒否し5件Green。JSON unicode escapeで隠された資格情報のechoも、decoded reasonで拒否して永続化可能なassessmentへ渡さない。private assessment/promptはDebug/Serializeを持たない。身体的・精神的持続力を評価し、社交性/外向性と区別、容量/回復率/世界情報を入力へ渡さない。LLMの意味的評価品質は未検証。通常のstartup/設定保存/turn/gatewayへは未接続。

@@ -4,6 +4,30 @@ use crate::Error;
 pub const CAPACITIES: [i64; 5] = [60000, 80000, 100000, 120000, 140000];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StaminaLevel(u8);
+/// Validated private assessment. No Debug/serialization or observer projection.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StaminaAssessment {
+    level: StaminaLevel,
+    reason: String,
+}
+impl StaminaAssessment {
+    pub fn new(level: StaminaLevel, reason: String, empty_soul: bool) -> Result<Self, Error> {
+        if reason.trim().is_empty()
+            || reason.chars().count() > 500
+            || reason.len() > 2048
+            || (empty_soul && level.value() != 3)
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self { level, reason })
+    }
+    pub fn level(&self) -> StaminaLevel {
+        self.level
+    }
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+}
 impl StaminaLevel {
     pub fn new(value: u8) -> Result<Self, Error> {
         if (1..=5).contains(&value) {
