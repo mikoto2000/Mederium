@@ -16,3 +16,18 @@ EnergyGaugeとplayer_snapshotの未定義API Redをそれぞれ確認し、Nativ
 登録再送/確認変更拒否/別command重複拒否/通常rename後Pending維持の試験1件、Pending書込み障害のatomic rollbackと設定不足で計数/生成0の試験1件、公開DTO2件が成功。固定localhost TLS追加1件は既知/Unknown/超過の3ケース・HTTP6回で、各登録のmetadata claim1/生成claim1/評価attempt1、空SOULの実応答level3/full固定capacity、再送0、Paused/intent0を確認した。WorldはそれぞれC40/H0、C0/H53、C1200/H0を保持する。既存6ケースのNative Stamina試験を置換せず追加した。
 
 Native全targets Clippyと空白検査が成功。テストfixture初回のArc所有権と定数SQLの型誤りは修正して再確認。新依存・実LLM/有料API・OSキー/信頼設定変更なし。実OS watcherを含む全体経路ではなく、同じNative gatewayと固定TLSの証拠。App/Power/Inspector/IPC/UIの切替・最新全CIは引き続き未完了。
+
+
+## 断面3: 停止中設定・時計/usage確認と新しい違反証拠
+
+R29〜R32 / AC78/80/81/83/90の部分証拠。世界トークン設定をNative時計・同じ停止中leaseから保存し、量は正規形の10進文字列で受け取る。モデルtoken設定とNative modeの明示選択、時計確認、provider statementのusage確認/承認も同じleaseへ接続した。rendererから時計・乱数・正規化usage provenance・予約上限を受け取らない。読み取り用設定DTOに旧料金/Requests/住人別予算を含めない。設定や確認で活動intentを作らない。
+
+未定義APIのRedから、9007199254740993 tokenの厳密保存/表示、同command再送、旧金銭field/数値入力拒否、Native gate閉鎖、健全な時計に不要な承認を出さないこと、時計の飛びに対する明示確認を検証した。時計試験の最初のfixtureは健全な時計に確認を求めてGateClosedとなったため、実際のclock reviewを作るfixtureへ直した。
+
+自己レビューで「Unknown隔離を承認probeで解除後、手動usage補完で超過した同じ実行ID」がNative connection guardを通るRedを確認した。新規schemaの隔離証拠へevidence_revisionを追加し、違反usage revisionごとに新しいSecurityRejectedを記録する。過去のUnknown/違反の解除は新しい違反の承認にしない。新しい記録のINSERT失敗時もdurableなterminal factsから送信を閉じる。同じrevisionの再処理は記録を増やさない。未リリースのG2 schemaを直接更新し、旧DB変換/移行/コピー/削除は追加していない。
+
+2回のusage補完と隔離保存障害あり/なしで、各新revisionの隔離、冪等な再処理、旧usage履歴保全を確認。Driverからのusage承認も、隔離書込みに失敗して受信facts/既知精算が残り、同command再送は不足分だけを補完して生成を増やさないことを確認した。口座別精算・隔離・care boundaryは独立して試みる。
+
+接続probe/Stamina再試行の確認/承認にも、秒ごとに進む時計でStaleBudgetSnapshotとなるRedがあった。C3b-1 Memoryと同じくactorで直前に観測した一つのreadingを使い、各操作1回観測/確認・承認通信0/旧H549維持を確認した。Native送信境界での新しい観測は維持する。
+
+最新Native desktop lib240 passed / 0 failed / 26 ignored、対象integration6 passed、全targets Clippy、全resource固定TLS11件/HTTP131、製品境界/資料219件/台帳12/空白検査が成功。新依存・実LLM/有料API/OSキー/信頼設定変更なし。固定TLSで実tokenizer精度・モデル品質・実OS watcher全経路は主張しない。製品IPC/UI/App/Power/Inspector切替と全標準CIは未完了。

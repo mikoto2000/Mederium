@@ -551,6 +551,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+    mod clock_contracts;
     mod memory_recovery_contracts;
     mod registration_contracts;
     struct Time(AtomicU64);

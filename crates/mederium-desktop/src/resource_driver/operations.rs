@@ -7,6 +7,7 @@ use crate::{
 };
 mod memory_recovery;
 mod registration;
+mod settings;
 pub use registration::RegistrationReceipt;
 fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     if state.run.active()
@@ -124,7 +125,12 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 max_tokens,
                 self.admission.permit(),
                 state.clock.as_ref().ok_or(Error::Conflict)?,
-                self.reading()?,
+                state
+                    .clock
+                    .as_ref()
+                    .ok_or(Error::Conflict)?
+                    .observed_reading()
+                    .ok_or(Error::GateClosed)?,
             )
             .await?;
         let view = prepared.review().clone();
@@ -172,7 +178,12 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 &self.store,
                 command,
                 state.clock.as_ref().ok_or(Error::Conflict)?,
-                self.reading()?,
+                state
+                    .clock
+                    .as_ref()
+                    .ok_or(Error::Conflict)?
+                    .observed_reading()
+                    .ok_or(Error::GateClosed)?,
             )
             .await?;
         state.approved_probe = probe;
@@ -235,7 +246,12 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 max_tokens,
                 self.admission.permit(),
                 state.clock.as_ref().ok_or(Error::Conflict)?,
-                self.reading()?,
+                state
+                    .clock
+                    .as_ref()
+                    .ok_or(Error::Conflict)?
+                    .observed_reading()
+                    .ok_or(Error::GateClosed)?,
             )
             .await?;
         let view = prepared.review().clone();
@@ -286,7 +302,12 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 &self.store,
                 command,
                 state.clock.as_ref().ok_or(Error::Conflict)?,
-                self.reading()?,
+                state
+                    .clock
+                    .as_ref()
+                    .ok_or(Error::Conflict)?
+                    .observed_reading()
+                    .ok_or(Error::GateClosed)?,
             )
             .await?;
         state.approved_stamina_retry = retry;

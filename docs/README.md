@@ -113,3 +113,5 @@
 2026-12-02 C3a: [個別判断・原子turnとG2内部基盤](verification/resource-turn-integration/RUN_RESULTS.md)・[52項目CI manifest](verification/resource-turn-integration/CI_RESULTS.json)。PR41を通常mergeし、main回帰まで確認。製品入口のG2切替はC3b、通常UI/旧撤去はC4、診断/長時間/比較はC5の残作業。
 
 2026-12-02 C3b-1: [Native有限Memory復旧と単一Driverの検証記録](verification/resource-product-cutover/RUN_RESULTS.md)・[52項目CI manifest](verification/resource-product-cutover/CI_RESULTS.json)。PR43を通常merge2a74927。最新headの全52項目と同tree main回帰（Rust688/UI80）が成功。製品入口切替はC3b-2へ継続しC4/C5も未完了。
+
+2026-12-02 C3b-2進行中: [登録確認・公開DTO・G2製品切替の局所記録](verification/resource-app-cutover/RUN_RESULTS.md)。PR45 draft。登録時一回評価と停止中設定/確認、usage補完後の新隔離を検証中。製品入口の原子的切替はまだ未完了。

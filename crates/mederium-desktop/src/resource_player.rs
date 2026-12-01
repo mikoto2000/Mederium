@@ -1,6 +1,10 @@
 //! Observer projections are an allowlist. Private resource state is never serialized.
+mod settings;
+mod usage;
 use mederium_domain::resources::energy::Energy;
 use serde::Serialize;
+pub use settings::{PlayerSettingsSnapshot, PlayerWorldConfiguration};
+pub use usage::PlayerUsageEvidence;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

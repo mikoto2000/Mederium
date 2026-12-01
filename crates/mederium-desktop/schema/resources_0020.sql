@@ -5,7 +5,8 @@ CREATE TABLE resource_connection_issues (
  source_kind TEXT NOT NULL CHECK(source_kind IN ('Generation','Metadata')),
  connection_id TEXT NOT NULL REFERENCES connections(id),
  reason TEXT NOT NULL CHECK(reason IN ('Transport','ProviderRejected','RecoveredUnknown','CredentialUnavailable','SecurityRejected')),
- UNIQUE(source_id,reason)
+ evidence_revision INTEGER NOT NULL DEFAULT 0 CHECK(evidence_revision>=0),
+ UNIQUE(source_id,reason,evidence_revision)
 ) STRICT;
 CREATE TABLE resource_connection_releases (
  probe_id TEXT PRIMARY KEY REFERENCES resource_probe_approvals(execution_id),

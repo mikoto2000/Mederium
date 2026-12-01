@@ -275,3 +275,88 @@ async fn pending_registration_is_atomic_and_missing_configuration_never_counts_o
     drop(driver);
     Arc::try_unwrap(store).ok().unwrap().close().await;
 }
+
+#[tokio::test]
+async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fails() {
+    use super::*;
+    let (store, old, _, _) = crate::resource_stamina_retry::tests::failed_fixture().await;
+    let store = Arc::new(store);
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
+        .await
+        .unwrap();
+    let review = driver
+        .review_usage_confirmation(
+            old.generation_id(),
+            crate::resource_player::PlayerUsageEvidence {
+                input: "900".into(),
+                output: "600".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let command = uuid::Uuid::new_v4().to_string();
+    sqlx::raw_sql("CREATE TRIGGER fail_issue BEFORE INSERT ON resource_connection_issues BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&store.resources().pool).await.unwrap();
+    assert_eq!(
+        driver
+            .approve_usage_confirmation(&command, &review.review_id)
+            .await
+            .err(),
+        Some(Error::Storage)
+    );
+    let history = store
+        .resources()
+        .usage_history(old.generation_id())
+        .await
+        .unwrap();
+    assert_eq!(history.last().unwrap().total, Some(1500));
+    let mut tx = store.resources().pool.begin().await.unwrap();
+    assert_eq!(
+        crate::resource_ledger::ResourceLedger::connection_ready_in(
+            &mut tx,
+            &old.identity().facts().connection_id
+        )
+        .await
+        .err(),
+        Some(Error::GateClosed)
+    );
+    tx.commit().await.unwrap();
+    sqlx::raw_sql("DROP TRIGGER fail_issue")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let receipt = driver
+        .approve_usage_confirmation(&command, &review.review_id)
+        .await
+        .unwrap();
+    assert_eq!(receipt.execution_id, old.generation_id());
+    assert_eq!(
+        store
+            .resources()
+            .usage_history(old.generation_id())
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(
+        store
+            .resources()
+            .resource_connection_hold(&old.identity().facts().connection_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .active
+    );
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(after, before);
+    assert!(!driver.status().await.run_intent);
+    drop(driver);
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+}
