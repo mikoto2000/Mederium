@@ -70,3 +70,8 @@ resource payload未定義Red→decision-v4/utterance-v3を新engineの明示allo
 計数再起動の追加Red（claimedだが終端なし）→G2排他openで未完のclaimed計数だけFailed/入力数NULLに確定し、元intent/claim/headersと未claim intentを保持する。生成execution/0usage/世界creditを作らず再送しない。別モデルのwire payloadでもidentityのモデル名義で計数準備できる追加Red→wire modelIdとの一致を要求した。Native source1/起動復旧3/G2保存3/計数2/payload2件、Native全targets Clippy成功。実通信gateway/normal turnのfactory接続・Memory wave・Driver切替は未完了。
 
 2026-12-01の追加指示: 未リリースのため旧DB互換・移行は不要。互換機能を追加せず、新仕様への置換と必要な安全性の試験へ集中する。旧DB自体の削除は行わない。
+
+
+トークン応答parser未定義Red→料金・service tierを予算判定に使わず、Responsesの入力/出力/内数と元の部分報告を保持する。未知成分で計数範囲が未証明なら該当componentをUnknownへ制限し、元の報告値は残す。不正な数値/合計矛盾/重複はInvalidでありfallbackや0へ変換しない。既知の金額metadataだけを理由に有効なtokenをUnknownにしない。純domainのcoverage制限は既知値を増やせず、Unknownへ下げるだけとした。
+
+Transportの新しいtoken応答API未定義Red→HTTPエラー/既知秘密のechoで本文を棄却する場合も、先に抽出したtoken数量を保持する。秘密echo検出後は元のbytesと本文を消去し、数量だけを返す。応答2/Transport1件・Native全targets Clippy成功。旧料金parserはC4撤去まで既存の旧試験資産からだけ利用され、新実行経路の会計には使わない。実通信なし、新依存なし。

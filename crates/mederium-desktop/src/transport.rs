@@ -128,6 +128,7 @@ pub struct TransportResponse {
     endpoint: ModelEndpoint,
 }
 struct RedactedUsage {
+    resource_usage: crate::resource_ledger::ResourceUsage,
     reported_fee_nano_usd: Option<i64>,
     usage: UsageEvidence,
     unsupported_billing: bool,
@@ -158,6 +159,27 @@ impl TransportResponse {
             };
         }
         let mut parsed = self.endpoint.parse_generation(&self.body);
+        if !(200..300).contains(&self.status) {
+            parsed.result = Err(ResultFailure::HttpStatus);
+        }
+        parsed
+    }
+    /// Token quantities and output validity are independent. Fee metadata is
+    /// excluded; redacted numeric evidence was captured before wiping text.
+    pub fn into_resource_contract(self) -> crate::resource_response::ResourceResponse {
+        if let Some(evidence) = self.redacted_usage {
+            return crate::resource_response::ResourceResponse {
+                result: Err(ResultFailure::CredentialEcho),
+                usage: evidence.resource_usage,
+            };
+        }
+        if self.endpoint != ModelEndpoint::Responses {
+            return crate::resource_response::ResourceResponse {
+                result: Err(ResultFailure::Unsupported),
+                usage: crate::resource_ledger::ResourceUsage::Invalid,
+            };
+        }
+        let mut parsed = crate::resource_response::parse_responses_resource(&self.body);
         if !(200..300).contains(&self.status) {
             parsed.result = Err(ResultFailure::HttpStatus);
         }
@@ -491,6 +513,11 @@ impl PinnedTransport {
                 text.zeroize();
             }
             let redacted_usage = Some(RedactedUsage {
+                resource_usage: if self.model_endpoint == ModelEndpoint::Responses {
+                    crate::resource_response::parse_resource_usage(&bytes)
+                } else {
+                    crate::resource_ledger::ResourceUsage::Invalid
+                },
                 reported_fee_nano_usd: parsed.reported_fee_nano_usd,
                 usage: parsed.usage,
                 unsupported_billing: parsed.unsupported_billing,
@@ -819,6 +846,42 @@ mod tests {
         );
     }
 
+    #[test]
+    fn resource_contract_preserves_token_facts_after_http_or_secret_rejection() {
+        let body=br#"{"status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15,"cost":999}}"#;
+        let resource_usage = crate::resource_response::parse_resource_usage(body);
+        for redacted in [false, true] {
+            let response = TransportResponse {
+                status: 401,
+                body: if redacted { vec![] } else { body.to_vec() },
+                endpoint: ModelEndpoint::Responses,
+                redacted_usage: if redacted {
+                    Some(RedactedUsage {
+                        reported_fee_nano_usd: None,
+                        usage: UsageEvidence::Missing,
+                        unsupported_billing: false,
+                        billing_rejection: Default::default(),
+                        resource_usage,
+                    })
+                } else {
+                    None
+                },
+            };
+            let parsed = response.into_resource_contract();
+            assert_eq!(
+                parsed.result,
+                Err(if redacted {
+                    ResultFailure::CredentialEcho
+                } else {
+                    ResultFailure::HttpStatus
+                })
+            );
+            let crate::resource_ledger::ResourceUsage::Normalized(usage) = parsed.usage else {
+                panic!("known numeric report survives")
+            };
+            assert_eq!(usage.total().unwrap(), Some(15));
+        }
+    }
     #[test]
     fn http_failure_preserves_usage_without_publishing_the_body() {
         let response = TransportResponse {
