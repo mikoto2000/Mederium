@@ -26,3 +26,5 @@ C4b-5の撤去前の対応表。下記は削除許可範囲の棚卸しであり
 旧desktop財務componentに続き、旧engine TurnMachine・domain金額/固定元気/参加抽選/旧scheduler、旧SQL39、G2 schema内の旧料金2表/Memory金額列、旧billing_class/料金専用Error、Mockという無効mode名を整理した。台帳は192退役ケース。共有clock/calendar/TokenUsage/settlement/Experience/Decisionは元本文と同一、現在WorldRun/World-E/Unknown/通信保護は保持する。現在token契約revisionによるscene失効・古いreceiptの非巻戻しも新たに確認した。
 
 前段の「旧domain/engine/SQL/schema未完了」は当時の記録であり、最新では上記実装と個別回帰まで完了。全標準CI・最終review・通常merge/main回帰/cleanupは未実施。C4超過確認UIとC5全体は残作業である。
+
+最新の検証結果: 製品465ce16で標準48項目が全成功。現在のRust429/Native196・UI41/TLS12とDebug/Release/各namespace・起動・秘密/通信境界を確認し、192ケースを元44 Git blobへ照合した。前段の全CI未実施は当時の記録であり、最新の未完了は通常merge/main回帰/cleanupとC4超過承認UI/C5。[manifest](CI_RESULTS.json)。

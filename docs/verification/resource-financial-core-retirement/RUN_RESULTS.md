@@ -127,3 +127,13 @@ fresh G2で現行安全table群の存続・旧金額表/列不在・sample登録
 Native ProfileDtoへbillingClassを追加しても受理しない試験を先にRed確認し、旧billing_class field/検証とfixtureの初期化だけを撤去した。料金区分3値の登録fixtureは、現在のverification3値のmetadataだけではtoken能力を証明しない検査へ更新し、source未指定・Native token契約なし・不正出力上限の拒否を保持する。未使用の料金専用Error4値も参照がないことを確認して撤去した。
 
 送信無効のsentinelはMockからDisabledへ名称を統一した。既存のdefault/明示mode/CAS/停止境界/再起動/古いreceipt非再有効化を維持し、通常Nativeと異なるFake実行の入口は設けない。Memory plannerの旧Mock contextを拒否する故障試験は保持し、DB側の無効modeだけをDisabledへ更新した。構造Red→Green33件、登録1/configuration4/player3の全8件、mode永続1件が成功。実LLM/有料APIは0。
+
+## 最終の標準CI・自己レビュー
+
+製品コード `465ce16574b58625bb37ff3909738510f58af8f9`、tree `5b794c989daf55b97f3a65608a0d26b95f5ef1a4` で[標準48項目すべて成功](CI_RESULTS.json)。最初の全標準実行で48件が通り、途中のコード/HEAD変更はない。Rust全workspace429 passed/21 ignored、通常Native196 passed/21 ignored、UI41件、browser10条件、固定localhost TLS12件が成功した。通常/InspectorのDebug/Release・資格情報namespace・profile・Clippy、G2の実WebView/ダミーOSキー/所有HWND、純粋/隔離境界の各必須検査を含む。ignoredは明示実行の必要な試験であり、未実行分を成功に数えない。固定TLSやOS証明は別stepの実行結果を記録する。
+
+旧192試験ケースは記録された元SHAの44 Git blobと名前単位で照合した。現在のTokenUsage/期間/差分精算/Experience/Decisionの本文と、資格情報・経路・Memory・イベント等10 tableのDDLが整理前と同一であることも確認した。追加依存はない。schemaはG2の固定分類28と旧料金残部の削除に変更があり、schema未変更とは記載しない。
+
+自己レビューでは、共有pool/停止guardと現在G2の通信・Unknown・口座別精算・Memory/原子公開が存続すること、診断保存がprimary fact/精算より優先されないこと、通常版へ私的理由/料金/identity/boundsのauthorityを追加していないことを確認した。GitHub reviews/threads/comments/runsは0件。独立した他者レビューを受けたとは扱わない。HostedのDocumentation/Product Foundationはdisabled_manuallyで、READMEにある承認済みのローカル検証代替方針を使用する。
+
+48 raw logとbrowser DOM/stderr20個は共通作業領域へhash付きで保存済み。最終文書追補だけを別検査し、コード・Cargo/schema/UI/scriptsのtreeがこのCI対象と同一であることを確認してから通常mergeする。現時点ではmerge/main回帰/cleanupは未完了。C4の超過承認UIとC5全体を残しており、依頼全体の完了ではない。実LLM/有料APIは0。

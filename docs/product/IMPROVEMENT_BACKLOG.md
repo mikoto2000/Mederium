@@ -1306,7 +1306,7 @@ LLMの条件変更が活動方式と既存会計を壊すのを防ぎたい。
 
 通常App/Power/読み取り専用InspectorはPR45でG2へ切替済み。現在のtoken契約・固定model・入力計数・総出力の確認、凍結identityと送信前revision照合、口座別精算・Unknown保持を製品経路へ接続した。モデル変更で元気補充・持続力再評価・世界予算resetを行わない。PR49/51/53とPR55では、その保護を維持して旧方式の入口と依存を整理している。採用/一部実装済みを維持する。
 
-PR56 draftでは旧会計core/固定元気turn/domain/SQL/schema・料金metadataを整理し、G2の保護を先に移植した。192退役ケースの個別対応を記録。全標準CI/merge/main回帰/cleanupは未完了で、正式完了にはしない。
+PR56 draftでは旧会計core/固定元気turn/domain/SQL/schema・料金metadataを整理し、G2の保護を先に移植した。192退役ケースの個別対応を記録。標準48項目は465ce16で成功し、merge/main回帰/cleanupは未完了で、正式完了にはしない。
 
 ### 実装・検証の根拠
 
@@ -1314,9 +1314,11 @@ PR56 draftでは旧会計core/固定元気turn/domain/SQL/schema・料金metadat
 
 ### 残作業・未検証事項
 
-PR56の旧財務core/schema整理の全標準CI・統合・main回帰と、Native超過review/承認の製品導線、C5の長時間・性能・診断検証を継続する。実モデル能力・品質・実LLMは未検証で、実API利用許可は別途未取得。未採用default一括変更/共通LLMは今回対象外。旧料金/回数方式は完成させない。
+PR56の旧財務core/schema整理の統合・main回帰（標準48項目は465ce16で成功）と、Native超過review/承認の製品導線、C5の長時間・性能・診断検証を継続する。実モデル能力・品質・実LLMは未検証で、実API利用許可は別途未取得。未採用default一括変更/共通LLMは今回対象外。旧料金/回数方式は完成させない。
 
 ### 更新履歴
+
+PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成功（Rust429/Native196/ignored21、UI41、TLS12、通常/DEV Debug/Release）。192退役ケースを元44 Git blobと照合。最終文書追補・通常merge/main回帰/cleanupとC4残部/C5は継続し、採否/対応状況は維持。[証跡](../verification/resource-financial-core-retirement/CI_RESULTS.json)。
 
 2026-12-03 PR56 draft: 旧core/domain/schemaの撤去と後継安全性の個別検証を反映。全標準CI/merge/main回帰・C4残部/C5は未完了で、採否/対応状況は維持する。
 
@@ -1572,7 +1574,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 PR45で通常製品をG2へ切替済み。元気の確率的参加抽選を通常経路から廃止し、適格者全員の個別判断とcohort予約、判断精算後の発話欲求×元気による厳密重み付き抽選、最大一発話、原子commit/回復/管理境界を接続した。PR49で旧Actor/Gatewayを撤去し、PR51/53とPR55でも現在の会計・記憶・通信の保護を維持する。採用/実装中を維持し、C5未完了のため正式完了とはしない。
 
-PR56 draftでは旧会計core/固定元気turn/domain/SQL/schema・料金metadataを整理し、G2の保護を先に移植した。192退役ケースの個別対応を記録。全標準CI/merge/main回帰/cleanupは未完了で、正式完了にはしない。
+PR56 draftでは旧会計core/固定元気turn/domain/SQL/schema・料金metadataを整理し、G2の保護を先に移植した。192退役ケースの個別対応を記録。標準48項目は465ce16で成功し、merge/main回帰/cleanupは未完了で、正式完了にはしない。
 
 ### 実装・検証の根拠
 
@@ -1580,9 +1582,11 @@ PR56 draftでは旧会計core/固定元気turn/domain/SQL/schema・料金metadat
 
 ### 残作業・未検証事項
 
-IMP-043と一体でPR56の旧固定予算/turn/domain整理の全標準CI・統合・main回帰と、C5の500正常Fakeターン・診断不変性・性能比較を行う。旧方式の比較値「3人元気85固定なら判断数期待値2.55→3（約17.65%増）」は当時の条件付き計算で、総費用/発話率や長時間の増加を保証しない。実LLM評価は別許可後。
+IMP-043と一体でPR56の旧固定予算/turn/domain整理の統合・main回帰（標準48項目は465ce16で成功）と、C5の500正常Fakeターン・診断不変性・性能比較を行う。旧方式の比較値「3人元気85固定なら判断数期待値2.55→3（約17.65%増）」は当時の条件付き計算で、総費用/発話率や長時間の増加を保証しない。実LLM評価は別許可後。
 
 ### 更新履歴
+
+PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成功（Rust429/Native196/ignored21、UI41、TLS12、通常/DEV Debug/Release）。192退役ケースを元44 Git blobと照合。最終文書追補・通常merge/main回帰/cleanupとC4残部/C5は継続し、採否/対応状況は維持。[証跡](../verification/resource-financial-core-retirement/CI_RESULTS.json)。
 
 2026-12-03 PR56 draft: 旧core/domain/schemaの撤去と後継安全性の個別検証を反映。全標準CI/merge/main回帰・C4残部/C5は未完了で、採否/対応状況は維持する。
 
@@ -2300,7 +2304,7 @@ A/B/C0/C1/C2/C3a/C3bは各記録の範囲で統合済み。PR45で通常App/Powe
 
 PR55のC4b-4ではG2のMemory保全9件を追加し、旧金額復旧/Mock planner/旧SQL fallbackを撤去。経路承認・資格情報の既存安全試験をG2へ移し、Nativeコンパイルで未使用を確認して旧入口だけを撤去した。製品コード6c2bf61の標準48項目と文書追補73a663aの最終検査が成功し、PR55を通常merge b506bd3。mainのRust611/UI41・文書/台帳/依存境界回帰と専用worktree/branchの通常cleanupも成功した。採用/実装中を維持し、C4b-5の残部整理へ続ける。
 
-PR56ではG2の固定10失敗分類・強制終了/取消/モデルCAS・話者ラベルの保護を先に保持し、旧会計component/固定元気turn/domain・旧SQL39・G2内の旧料金残部を整理した。192退役ケースの元SHA/後継対応を記録。現在のpool/停止guard/通信/Unknown/Memoryは保持し、全標準CI以降は未完了でdraftのまま。採用/実装中を維持する。
+PR56ではG2の固定10失敗分類・強制終了/取消/モデルCAS・話者ラベルの保護を先に保持し、旧会計component/固定元気turn/domain・旧SQL39・G2内の旧料金残部を整理した。192退役ケースの元SHA/後継対応を記録。現在のpool/停止guard/通信/Unknown/Memoryは保持し、標準48項目は465ce16で成功し、merge/main回帰/cleanupは未完了でdraftのまま。採用/実装中を維持する。
 
 ### 実装・検証の根拠
 
@@ -2308,9 +2312,11 @@ PR56ではG2の固定10失敗分類・強制終了/取消/モデルCAS・話者�
 
 ### 残作業・未検証事項
 
-PR56の旧財務core/domain/schema整理は実装・個別回帰まで進み、全標準CI・通常merge/main回帰・cleanupが未完了。Native超過review/承認の製品導線、C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。PR55のマージ後回帰とcleanupは完了。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
+PR56の旧財務core/domain/schema整理は実装・個別回帰まで進み、標準48項目は465ce16で成功し、通常merge/main回帰・cleanupが未完了。Native超過review/承認の製品導線、C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。PR55のマージ後回帰とcleanupは完了。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
 
 ### 更新履歴
+
+PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成功（Rust429/Native196/ignored21、UI41、TLS12、通常/DEV Debug/Release）。192退役ケースを元44 Git blobと照合。最終文書追補・通常merge/main回帰/cleanupとC4残部/C5は継続し、採否/対応状況は維持。[証跡](../verification/resource-financial-core-retirement/CI_RESULTS.json)。
 
 2026-12-03 PR56 draft: 旧core/domain/SQL/schema残部を後継安全性の移植後に整理。現在の台帳・Unknown・通信保護を維持し192ケースを個別記録。標準CI/merge/main回帰/cleanup・超過承認UI・C5は未完了。
 
