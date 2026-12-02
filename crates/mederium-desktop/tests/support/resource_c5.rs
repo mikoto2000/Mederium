@@ -70,6 +70,7 @@ struct ScriptWire {
     long: AtomicBool,
     summaries: AtomicU64,
     fatigue_inputs: AtomicU64,
+    failure: AtomicU64,
 }
 impl RawWire for ScriptWire {
     fn respond(
@@ -78,7 +79,10 @@ impl RawWire for ScriptWire {
         body: &[u8],
     ) -> Result<(u16, Vec<u8>), TransportFailure> {
         let body: serde_json::Value = serde_json::from_slice(body).unwrap();
-        assert_eq!(body["model"], "fixture-2026-01-01");
+        assert!(matches!(
+            body["model"].as_str(),
+            Some("fixture-2026-01-01" | "fixture-2026-02-01")
+        ));
         let input = self.input.load(Ordering::Relaxed).max(37);
         let own: serde_json::Value =
             serde_json::from_str(body["input"][1]["content"].as_str().unwrap()).unwrap();
@@ -125,7 +129,20 @@ impl RawWire for ScriptWire {
                 } else {
                     r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#.to_owned()
                 };
-                Ok((200, response(&text, i64::try_from(input).unwrap(), 3)))
+                let is_decision = own.get("name").is_some() && own["ownDecision"].is_null();
+                let failure = if is_decision {
+                    self.failure.swap(0, Ordering::AcqRel)
+                } else {
+                    0
+                };
+                let text = if failure == 1 { "{".to_owned() } else { text };
+                let mut raw = response(&text, i64::try_from(input).unwrap(), 3);
+                if failure == 2 {
+                    let mut value: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+                    value.as_object_mut().unwrap().remove("usage");
+                    raw = serde_json::to_vec(&value).unwrap();
+                }
+                Ok((200, raw))
             }
             _ => panic!("only finite current Responses/count wire requests are scripted"),
         }
@@ -687,5 +704,489 @@ async fn current_native_five_hundred_normal_turns_preserve_resources_across_reop
             }
         }
     }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[tokio::test]
+async fn failed_native_turn_end_energy_is_observed_without_free_recovery() {
+    for mode in [1, 2] {
+        let (store, network) = configured().await;
+        let time = GameTime::new();
+        let words = Arc::new(SyncMutex::new(Vec::new()));
+        let driver = ResourceDriver::new(
+            Arc::new(store),
+            time.clone(),
+            GameRandom {
+                state: 1,
+                words: words.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        let directory = std::env::temp_dir().join(format!("mederium-c5-failed-{}", command()));
+        let diagnostic =
+            DiagnosticRun::start(&directory, driver.diagnostic_run_id(), true).unwrap();
+        driver
+            .store
+            .resources()
+            .attach_diagnostics(diagnostic.link());
+        let agent = driver.store.catalog().await.unwrap().agents[0].id.clone();
+        let wire = Arc::new(ScriptWire::default());
+        driver
+            .run_stopped(
+                Assessment {
+                    agent: agent.clone(),
+                    time: time.clone(),
+                    wire: wire.clone(),
+                },
+                ResourceNetworkSession::fixture(network.clone()),
+                network.clone(),
+                true,
+            )
+            .await
+            .unwrap();
+        driver
+            .accept_change(
+                &command(),
+                ResourceChange::Member {
+                    agent_id: agent.clone(),
+                    present: true,
+                    revision: 1,
+                },
+                1,
+                1,
+            )
+            .await
+            .unwrap();
+        driver.start_fixture(network.clone()).await.unwrap();
+        wire.failure.store(mode, Ordering::Release);
+        let cycle = Cycle {
+            store: driver.store.clone(),
+            time,
+            wire: wire.clone(),
+        };
+        let ResourceTurnOutcome::Completed { receipt, failure } =
+            driver.tick(&cycle).await.unwrap().unwrap()
+        else {
+            panic!("real terminal failure required")
+        };
+        assert_eq!(receipt.outcome, "failed");
+        assert!(failure.is_some());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM turn_recovery_receipts")
+                .fetch_one(&driver.store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        let energy = driver
+            .store
+            .resources()
+            .resource_resident(&agent)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap();
+        assert_eq!(
+            (energy.raw(), energy.held()),
+            if mode == 1 { (99960, 0) } else { (100000, 549) }
+        );
+        assert_eq!(wire.generations.load(Ordering::Relaxed), 2);
+        assert!(words.lock().unwrap().is_empty());
+        if mode == 2 {
+            assert!(driver.start_fixture(network).await.is_err());
+            assert_eq!(wire.generations.load(Ordering::Relaxed), 2);
+        }
+        diagnostic.finish();
+        let text = std::fs::read_to_string(directory.join("diagnostic-0.jsonl")).unwrap();
+        let rows: Vec<serde_json::Value> = text
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let end = rows
+            .iter()
+            .find(|r| r["kind"] == "residentEnd")
+            .expect("failed turn still needs actual post-cost ending energy");
+        assert_eq!(end["raw"], energy.raw());
+        assert_eq!(end["held"], energy.held());
+        assert!(!rows.iter().any(|r| r["kind"] == "recovery"));
+        if mode == 2 {
+            assert!(rows.iter().any(|r| r["kind"] == "execution"
+                && r["usage"] == "Unknown"
+                && r["total"].is_null()
+                && r["worldHeld"] == 549
+                && r["energyHeld"] == 549));
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+async fn invariant_campaign(mode: u8) -> serde_json::Value {
+    let (store, network) = prepare_campaign(Generation2Store::memory().await.unwrap()).await;
+    let time = GameTime::new();
+    let words = Arc::new(SyncMutex::new(Vec::new()));
+    let driver = ResourceDriver::new(
+        Arc::new(store),
+        time.clone(),
+        GameRandom {
+            state: 1,
+            words: words.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let directory = std::env::temp_dir().join(format!("mederium-c5-invariant-{}", command()));
+    let diagnostic = if mode == 2 {
+        DiagnosticRun::with_write_failure_for_test(&directory, driver.diagnostic_run_id()).unwrap()
+    } else {
+        DiagnosticRun::start(&directory, driver.diagnostic_run_id(), mode == 1).unwrap()
+    };
+    driver
+        .store
+        .resources()
+        .attach_diagnostics(diagnostic.link());
+    let wire = Arc::new(ScriptWire::default());
+    wire.input.store(20000, Ordering::Relaxed);
+    wire.long.store(true, Ordering::Relaxed);
+    let catalog = driver.store.catalog().await.unwrap();
+    let world = catalog.world.unwrap().id;
+    for agent in catalog.agents {
+        driver
+            .run_stopped(
+                Assessment {
+                    agent: agent.id.clone(),
+                    time: time.clone(),
+                    wire: wire.clone(),
+                },
+                ResourceNetworkSession::fixture(network.clone()),
+                network.clone(),
+                true,
+            )
+            .await
+            .unwrap();
+        if agent.name.ends_with(['1', '3', '5']) {
+            driver
+                .accept_change(
+                    &command(),
+                    ResourceChange::Member {
+                        agent_id: agent.id,
+                        present: true,
+                        revision: 1,
+                    },
+                    1,
+                    1,
+                )
+                .await
+                .unwrap();
+        }
+    }
+    driver.start_fixture(network).await.unwrap();
+    let cycle = Cycle {
+        store: driver.store.clone(),
+        time: time.clone(),
+        wire: wire.clone(),
+    };
+    for index in 0..36 {
+        time.elapsed.fetch_add(180000, Ordering::AcqRel);
+        wire.step.store(index, Ordering::Relaxed);
+        let ResourceTurnOutcome::Completed { receipt, failure } =
+            driver.tick(&cycle).await.unwrap().unwrap()
+        else {
+            panic!("normal current Native cycle required")
+        };
+        assert!(failure.is_none());
+        assert!(matches!(receipt.outcome.as_str(), "spoken" | "silent"));
+        if index == 17 {
+            driver.care(&command(), &world).await.unwrap();
+        }
+    }
+    driver.control(ResourceControl::Stop, true).await.unwrap();
+    let pool = &driver.store.resources().pool;
+    let outcomes: Vec<(i64, String)> =
+        sqlx::query_as("SELECT number,outcome FROM simulation_turns ORDER BY number")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    let energy:Vec<(String,i64,i64,i64,i64)>=sqlx::query_as("SELECT e.agent_id,a.stamina_level,e.capacity,e.raw,e.held FROM resident_energy e JOIN resident_assessments a USING(agent_id) ORDER BY agent_id").fetch_all(pool).await.unwrap();
+    let usage:Vec<(String,i64,i64)>=sqlx::query_as("SELECT e.purpose,count(*),sum(u.total) FROM resource_executions e JOIN resource_effective_usage u ON u.execution_id=e.id GROUP BY e.purpose ORDER BY e.purpose").fetch_all(pool).await.unwrap();
+    let memory: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT agent_id,revision,compacted_through FROM memory_heads ORDER BY agent_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let experiences: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT agent_id,count(*) FROM experienced_turns GROUP BY agent_id ORDER BY agent_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let activities:Vec<(String,String,String)>=sqlx::query_as("SELECT a.agent_id,a.text,k.kind FROM current_activities a JOIN current_activity_kinds k USING(agent_id) ORDER BY agent_id").fetch_all(pool).await.unwrap();
+    let summaries:Vec<String>=sqlx::query_scalar("SELECT s.text FROM memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id ORDER BY h.agent_id").fetch_all(pool).await.unwrap();
+    let balance = driver
+        .store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap();
+    let history:Vec<(i64,String,Option<String>,String)>=sqlx::query_as("SELECT t.number,e.kind,e.subject_agent_id,e.payload FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' ORDER BY t.number,e.sequence").fetch_all(pool).await.unwrap();
+    let result = serde_json::json!({"history":history,"outcomes":outcomes,"energy":energy,"usage":usage,"memory":memory,"experiences":experiences,"activities":activities,"summaries":summaries,"worldConsumed":balance.consumed,"worldHeld":balance.held,"generations":wire.generations.load(Ordering::Relaxed),"metadata":wire.metadata.load(Ordering::Relaxed),"randomWords":*words.lock().unwrap(),"clockReads":time.reads.load(Ordering::Relaxed)});
+    diagnostic.finish();
+    if mode == 0 {
+        assert!(!directory.exists());
+    } else {
+        let text = std::fs::read_to_string(directory.join("diagnostic-0.jsonl")).unwrap();
+        if mode == 2 {
+            assert!(text.is_empty());
+        } else {
+            let rows: Vec<serde_json::Value> = text
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+            assert_eq!(rows.last().unwrap()["complete"], true);
+            assert!(rows.iter().all(|r| r["droppedRecords"] == 0));
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+    result
+}
+#[tokio::test]
+async fn current_native_trace_on_off_and_actual_writer_failure_preserve_results_accounts_rng_and_clock(
+) {
+    let disabled = invariant_campaign(0).await;
+    let enabled = invariant_campaign(1).await;
+    let failed = invariant_campaign(2).await;
+    assert_eq!(disabled, enabled);
+    assert_eq!(disabled, failed);
+    println!("C5_INVARIANCE trace off/on/real write failure: 36 normal turns each, identical outcomes/energy/usage/Memory/activity/clock/RNG; real API 0");
+}
+
+#[tokio::test]
+async fn current_native_model_revision_budget_dormant_renewal_and_explicit_stop_keep_distinct_state(
+) {
+    let (store, network) = configured().await;
+    let time = GameTime::new();
+    let words = Arc::new(SyncMutex::new(Vec::new()));
+    let driver = ResourceDriver::new(
+        Arc::new(store),
+        time.clone(),
+        GameRandom { state: 1, words },
+    )
+    .await
+    .unwrap();
+    let directory = std::env::temp_dir().join(format!("mederium-c5-model-budget-{}", command()));
+    let diagnostic = DiagnosticRun::start(&directory, driver.diagnostic_run_id(), true).unwrap();
+    driver
+        .store
+        .resources()
+        .attach_diagnostics(diagnostic.link());
+    let catalog = driver.store.catalog().await.unwrap();
+    let world = catalog.world.unwrap().id;
+    let agent = catalog.agents[0].id.clone();
+    let wire = Arc::new(ScriptWire::default());
+    wire.long.store(true, Ordering::Relaxed);
+    driver
+        .run_stopped(
+            Assessment {
+                agent: agent.clone(),
+                time: time.clone(),
+                wire: wire.clone(),
+            },
+            ResourceNetworkSession::fixture(network.clone()),
+            network.clone(),
+            true,
+        )
+        .await
+        .unwrap();
+    driver
+        .accept_change(
+            &command(),
+            ResourceChange::Member {
+                agent_id: agent.clone(),
+                present: true,
+                revision: 1,
+            },
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+    driver.start_fixture(network.clone()).await.unwrap();
+    let cycle = Cycle {
+        store: driver.store.clone(),
+        time: time.clone(),
+        wire: wire.clone(),
+    };
+    for _ in 0..8 {
+        time.elapsed.fetch_add(180000, Ordering::AcqRel);
+        let ResourceTurnOutcome::Completed { receipt, failure } =
+            driver.tick(&cycle).await.unwrap().unwrap()
+        else {
+            panic!("normal spoken required")
+        };
+        assert!(failure.is_none());
+        assert_eq!(receipt.outcome, "spoken");
+    }
+    driver.control(ResourceControl::Stop, true).await.unwrap();
+    let before = driver
+        .store
+        .resources()
+        .resource_resident(&agent)
+        .await
+        .unwrap()
+        .unwrap();
+    let energy = before.energy.unwrap();
+    assert!(energy.raw() < energy.capacity());
+    let balance = driver
+        .store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut profile = driver.store.catalog().await.unwrap().profiles.remove(0);
+    profile.model_id = "fixture-2026-02-01".into();
+    driver
+        .accept_change(&command(), ResourceChange::Profile(profile), 1, 1)
+        .await
+        .unwrap();
+    assert!(
+        driver.start_fixture(network.clone()).await.is_err(),
+        "changed source cannot use the stale capability"
+    );
+    let mut setting = token_setting(&driver.store).await;
+    setting.profile_revision = 2;
+    driver.save_token_model(&command(), setting).await.unwrap();
+    let after = driver
+        .store
+        .resources()
+        .resource_resident(&agent)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.revision, before.revision);
+    assert_eq!(after.energy, Some(energy));
+    let after_balance = driver
+        .store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            after_balance.period_id,
+            after_balance.consumed,
+            after_balance.held
+        ),
+        (balance.period_id, balance.consumed, balance.held)
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM resource_executions WHERE purpose='Stamina'"
+        )
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap(),
+        1
+    );
+    let current = driver
+        .store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap();
+    driver
+        .configure_world(
+            &command(),
+            &world,
+            current.revision,
+            crate::resource_player::PlayerWorldConfiguration {
+                mode: "Capped".into(),
+                limit: Some((current.consumed + 1).to_string()),
+                cycle: "Manual".into(),
+                timezone: "UTC".into(),
+                alert_enabled: false,
+                alert_threshold: 20,
+            },
+        )
+        .await
+        .unwrap();
+    driver.start_fixture(network.clone()).await.unwrap();
+    time.elapsed.fetch_add(180000, Ordering::AcqRel);
+    let calls = wire.generations.load(Ordering::Relaxed);
+    assert!(matches!(
+        driver.tick(&cycle).await.unwrap(),
+        Some(ResourceTurnOutcome::Dormant)
+    ));
+    assert_eq!(wire.generations.load(Ordering::Relaxed), calls);
+    assert!(driver.status().await.run_intent);
+    assert_eq!(driver.status().await.lifecycle, "Dormant");
+    let metadata = wire.metadata.load(Ordering::Relaxed);
+    time.elapsed.fetch_add(180000, Ordering::AcqRel);
+    assert!(driver.tick(&cycle).await.unwrap().is_none());
+    assert_eq!(wire.metadata.load(Ordering::Relaxed), metadata);
+    let old = driver
+        .store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap();
+    driver
+        .renew_world_period(&command(), &world, old.revision)
+        .await
+        .unwrap();
+    time.elapsed.fetch_add(180000, Ordering::AcqRel);
+    let ResourceTurnOutcome::Completed { receipt, failure } =
+        driver.tick(&cycle).await.unwrap().unwrap()
+    else {
+        panic!("renewal reconsiders existing intent")
+    };
+    assert_eq!(receipt.outcome, "spoken");
+    assert!(failure.is_none());
+    let renewed = driver
+        .store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(renewed.period_id, old.period_id);
+    assert_eq!(renewed.consumed, 80);
+    driver.control(ResourceControl::Stop, true).await.unwrap();
+    let current = driver
+        .store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap();
+    driver
+        .renew_world_period(&command(), &world, current.revision)
+        .await
+        .unwrap();
+    time.elapsed.fetch_add(180000, Ordering::AcqRel);
+    let calls = wire.generations.load(Ordering::Relaxed);
+    assert!(driver.tick(&cycle).await.unwrap().is_none());
+    assert!(!driver.status().await.run_intent);
+    assert_eq!(wire.generations.load(Ordering::Relaxed), calls);
+    diagnostic.finish();
+    let text = std::fs::read_to_string(directory.join("diagnostic-0.jsonl")).unwrap();
+    let rows: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(rows
+        .iter()
+        .any(|r| r["kind"] == "runReason" && r["reason"] == "worldAdmissionInsufficient"));
+    assert!(
+        rows.iter()
+            .any(|r| r["kind"] == "runReason" && r["reason"] == "readinessReconsidered"),
+        "actual budget/scene reconsideration needs a specific cause"
+    );
     std::fs::remove_dir_all(directory).unwrap();
 }

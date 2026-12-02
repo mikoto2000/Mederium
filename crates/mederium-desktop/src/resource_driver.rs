@@ -551,9 +551,15 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     let changed = state.run.state() != RunState::Dormant
                         || state.was_guarded
                         || state.dormant_budget.as_ref() != Some(&budget);
+                    #[cfg(feature = "diagnostic-dev")]
+                    let was_dormant = state.run.state() == RunState::Dormant;
                     state
                         .run
                         .reconsider(now.monotonic_ms, members, ready && changed, false)?;
+                    #[cfg(feature = "diagnostic-dev")]
+                    if was_dormant && state.run.state() == RunState::Running {
+                        self.store.resources().trace(||Some(crate::diagnostic::Event::RunReason{reason:crate::diagnostic::observations::RunReason::ReadinessReconsidered}));
+                    }
                     state.was_guarded = false;
                 }
                 Err(error) => {
@@ -645,7 +651,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     RunReason::FailedOrInterrupted
                 }
                 Err(_) => RunReason::FailedOrInterrupted,
-                _ => RunReason::ReadinessChanged,
+                _ => RunReason::NormalCycleCompleted,
             };
             Some(Event::RunReason { reason })
         });

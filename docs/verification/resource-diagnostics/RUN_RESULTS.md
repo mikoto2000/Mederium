@@ -78,3 +78,14 @@ turnEndは実際のterminal commit後に出し、回復はimmutable receiptのbe
 欠損0・開始/連続sequence/正常runEndを含む2runから、正常500/回復receipt1500/care receipt50を照合した。本人・他者maintenance、REST/NORMAL、cap clamp、care同じcommandのreplay、2不在住人の適格も確認。最初の全員不足後に実判断が再開したことをturn番号で照合し、現在値から補完していない。診断分析は11件成功（途中切れ/rotation prefix/欠番/重複/Unknown/最新版/仮当選と公開確定/UTF8不正/秘密原文非出力）。
 
 高いFake入力を使う故障・回復シナリオであり、実LLMの自然さ・価格・実速度の結論に使わない。実行中のraw診断と全ログは共有workflow領域に保持する。初回Fixtureの存在しないmethod参照はコンパイルで検出して既存revision契約へ修正した。sandbox TempのPython書込制限は製品失敗と分け、同じ11件を通常権限環境で確認した。最終CI、不変性、失敗ターン終端Eの追加検証、性能、merge/main/cleanupは引き続き未完了。
+
+
+## 診断障害の不変性・失敗終端・モデル/期間の統合
+
+実Nativeの既知費用付き不正判断とUnknownを実行し、正常な経験行を持たない失敗ターンのresidentEnd欠落をRedで確認した。終了元気の読取り元を正常経験行から当該ActiveTurnの凍結参加者へ直し、保存済み費用/heldと現在の行動種別を観測する。既知失敗はraw99960/hold0、Unknownはraw100000/hold549で、いずれも回復receipt0・追加RNG0。Unknownの再開始も送信前に拒否する。観測列のdecode不正もtry_getで欠損へ落とし業務panicへしない。
+
+診断OFF/ON/実workerのrecord上限書込失敗について各36正常turn、5評価/3在席/2不在、Memory/疲労/careを含め、公開履歴・各turn outcome・E/usage/World・Memory head/本文・現在行動・実RNG全word・GameClock読取り回数が完全一致した。書込失敗は静的警告と不完全ログだけになり、シミュレーションを失敗させない。故障注入境界はcfg(test)で製品の選択肢にならない。
+
+別の実NativeシナリオではEを消費した状態で固定モデルrevisionを変更し、古い能力契約を拒否して再確認後もE/容量/評価/World periodと利用実績を維持すること、Stamina生成が1件のままであることを確認。World残1で追加生成なしのDormant、無変更の再pollでmetadataも増えないこと、Manual期間更新後に既存intentで正常発話、明示停止後の更新では再開しないことを確認した。管理試験の期待revision誤指定は製品のConflictで検出して修正し、その後、再開理由の欠落を意図したRedで確認。実際のDormant→Running再検討分岐へ固定readinessReconsideredを追加し、通常完了はnormalCycleCompletedと区別した。
+
+上記current Native4件と全Native/proof/diagnostic Clippyが成功。診断関連8件/isolated helper1件ignoredも成功し、起動時既定ON・0で無効・既存file保全・stderr pipeの読み手を閉じても起動成功を実subprocessで確認した。失敗/Unknown/休眠/管理stepを500正常turnへ加算していない。実API/LLM0。最終CI/性能/merge/main/cleanupは継続中。

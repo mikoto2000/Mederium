@@ -167,3 +167,58 @@ fn stamina_reason_is_fresh_and_bounded_and_unsafe_or_historical_text_is_omitted(
         assert!(stamina_observation(agent, execution, &view, Some(text)).is_none());
     }
 }
+
+#[test]
+fn diagnostic_environment_default_disable_and_closed_warning_pipe_are_safe() {
+    use std::io::Write;
+    for mode in ["default", "disabled", "closed-warning"] {
+        let directory = directory();
+        if mode == "closed-warning" {
+            std::fs::write(&directory, b"owned existing file").unwrap();
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "resource_diagnostic_tests::diagnostic_environment_probe",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("MEDERIUM_DIAGNOSTIC_PROOF_DIR", &directory)
+            .env_remove("MEDERIUM_DIAGNOSTIC_TRACE");
+        if mode == "disabled" {
+            child.env("MEDERIUM_DIAGNOSTIC_TRACE", "0");
+        }
+        if mode == "closed-warning" {
+            child
+                .env("MEDERIUM_DIAGNOSTIC_PROOF_BARRIER", "1")
+                .stdin(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+            let mut running = child.spawn().unwrap();
+            drop(running.stderr.take());
+            running.stdin.take().unwrap().write_all(b"1").unwrap();
+            assert!(running.wait().unwrap().success());
+            assert_eq!(std::fs::read(&directory).unwrap(), b"owned existing file");
+            std::fs::remove_file(directory).unwrap();
+        } else {
+            assert!(child.status().unwrap().success());
+            assert_eq!(directory.exists(), mode == "default");
+            if directory.exists() {
+                let text = std::fs::read_to_string(directory.join("diagnostic-0.jsonl")).unwrap();
+                assert!(text.contains("runEnd"));
+                std::fs::remove_dir_all(directory).unwrap();
+            }
+        }
+    }
+}
+#[test]
+#[ignore = "isolated diagnostic environment helper; never real API"]
+fn diagnostic_environment_probe() {
+    if std::env::var_os("MEDERIUM_DIAGNOSTIC_PROOF_BARRIER").is_some() {
+        let mut byte = [0];
+        std::io::Read::read_exact(&mut std::io::stdin(), &mut byte).unwrap();
+    }
+    let directory =
+        std::path::PathBuf::from(std::env::var_os("MEDERIUM_DIAGNOSTIC_PROOF_DIR").unwrap());
+    DiagnosticRun::from_environment(&directory, uuid::Uuid::new_v4()).finish();
+}

@@ -306,6 +306,18 @@ impl DiagnosticRun {
     pub(crate) fn start(path: &Path, run: uuid::Uuid, enabled: bool) -> io::Result<Self> {
         Self::configured(path, run, enabled, Limits::default())
     }
+    #[cfg(test)]
+    pub(crate) fn with_write_failure_for_test(path: &Path, run: uuid::Uuid) -> io::Result<Self> {
+        Self::configured(
+            path,
+            run,
+            true,
+            Limits {
+                record_bytes: 1,
+                ..Limits::default()
+            },
+        )
+    }
     fn configured(path: &Path, run: uuid::Uuid, enabled: bool, limits: Limits) -> io::Result<Self> {
         if !enabled {
             return Ok(Self {

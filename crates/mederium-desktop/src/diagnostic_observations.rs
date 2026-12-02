@@ -131,7 +131,8 @@ impl TurnOutcome {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum RunReason {
-    ReadinessChanged,
+    NormalCycleCompleted,
+    ReadinessReconsidered,
     AccountingOrSourceGuard,
     NetworkInvalidated,
     WorldAdmissionInsufficient,
@@ -174,20 +175,12 @@ pub(crate) struct ExecutionSnapshot {
     world_overrun: Option<bool>,
     energy_overrun: Option<bool>,
 }
-fn optional_id(s: Option<String>) -> Option<Option<Uuid>> {
-    s.map(|s| Uuid::parse_str(&s).ok().filter(|v| !v.is_nil()))
-        .transpose_option()
-}
-trait TransposeOption<T> {
-    fn transpose_option(self) -> Option<Option<T>>;
-}
-impl<T> TransposeOption<T> for Option<Option<T>> {
-    fn transpose_option(self) -> Option<Option<T>> {
-        match self {
-            None => Some(None),
-            Some(Some(v)) => Some(Some(v)),
-            Some(None) => None,
-        }
+fn optional_id(value: Option<String>) -> Option<Option<Uuid>> {
+    match value {
+        None => Some(None),
+        Some(value) => Some(Some(
+            Uuid::parse_str(&value).ok().filter(|id| !id.is_nil())?,
+        )),
     }
 }
 impl ResourceLedger {
@@ -197,21 +190,27 @@ impl ResourceLedger {
         }
         let event = async {
             let r=sqlx::query("SELECT e.id,e.world_id,e.agent_id,e.turn_id,e.period_id,e.purpose,e.scope,e.bound_evidence,e.input_upper,e.output_upper,e.reservation_total,c.status AS communication,r.status AS result,u.status AS usage,u.revision AS usage_revision,u.total,json_extract(u.evidence,'$.input.tokens') AS input,json_extract(u.evidence,'$.output.tokens') AS output,json_extract(u.evidence,'$.input.source') AS input_source,json_extract(u.evidence,'$.output.source') AS output_source,v.source AS origin,w.held AS world_held,w.accounted AS world_accounted,h.held AS energy_held,h.accounted AS energy_accounted,aw.usage_revision AS world_settled_revision,ae.usage_revision AS energy_settled_revision,aw.overrun AS world_overrun,ae.overrun AS energy_overrun FROM resource_executions e LEFT JOIN resource_communication_facts c ON c.execution_id=e.id LEFT JOIN resource_result_facts r ON r.execution_id=e.id LEFT JOIN resource_effective_usage u ON u.execution_id=e.id LEFT JOIN resource_usage_revisions x ON x.execution_id=e.id AND x.revision=u.revision LEFT JOIN resource_usage_reviews v ON v.id=x.review_id LEFT JOIN resource_world_holds w ON w.execution_id=e.id LEFT JOIN resource_energy_holds h ON h.execution_id=e.id LEFT JOIN resource_account_versions aw ON aw.execution_id=e.id AND aw.account='World' AND aw.usage_revision=u.revision LEFT JOIN resource_account_versions ae ON ae.execution_id=e.id AND ae.account='Energy' AND ae.usage_revision=u.revision WHERE e.id=?").bind(id).fetch_one(&self.pool).await.ok()?;
-            macro_rules! tag {($column:literal,$ty:ident)=>{match r.get::<Option<String>,_>($column) {Some(s)=>Some($ty::parse(&s)?),None=>None}};}
-            let revision:Option<i64>=r.get("usage_revision");
+            macro_rules! tag {($column:literal,$ty:ident)=>{match r.try_get::<Option<String>,_>($column).ok()? {Some(s)=>Some($ty::parse(&s)?),None=>None}};}
+            let revision:Option<i64>=r.try_get("usage_revision").ok()?;
             Some(Event::Execution {snapshot:Box::new(ExecutionSnapshot {
-                execution_id:Uuid::parse_str(r.get("id")).ok()?,world_id:Uuid::parse_str(r.get("world_id")).ok()?,
-                agent_id:optional_id(r.get("agent_id"))?,turn_id:optional_id(r.get("turn_id"))?,period_id:optional_id(r.get("period_id"))?,
-                stage,purpose:Purpose::parse(r.get("purpose"))?,scope:Scope::parse(r.get("scope"))?,bound_evidence:Evidence::parse(r.get("bound_evidence"))?,
-                input_upper:r.get("input_upper"),output_upper:r.get("output_upper"),reservation:r.get("reservation_total"),
-                communication:tag!("communication",Communication),result:tag!("result",ResultStatus),usage:tag!("usage",UsageStatus),usage_revision:revision,total:r.get("total"),input:r.get("input"),output:r.get("output"),input_source:tag!("input_source",QuantitySource),output_source:tag!("output_source",QuantitySource),
+                execution_id:Uuid::parse_str(r.try_get("id").ok()?).ok()?,world_id:Uuid::parse_str(r.try_get("world_id").ok()?).ok()?,
+                agent_id:optional_id(r.try_get("agent_id").ok()?)?,turn_id:optional_id(r.try_get("turn_id").ok()?)?,period_id:optional_id(r.try_get("period_id").ok()?)?,
+                stage,purpose:Purpose::parse(r.try_get("purpose").ok()?)?,scope:Scope::parse(r.try_get("scope").ok()?)?,bound_evidence:Evidence::parse(r.try_get("bound_evidence").ok()?)?,
+                input_upper:r.try_get("input_upper").ok()?,output_upper:r.try_get("output_upper").ok()?,reservation:r.try_get("reservation_total").ok()?,
+                communication:tag!("communication",Communication),result:tag!("result",ResultStatus),usage:tag!("usage",UsageStatus),usage_revision:revision,total:r.try_get("total").ok()?,input:r.try_get("input").ok()?,output:r.try_get("output").ok()?,input_source:tag!("input_source",QuantitySource),output_source:tag!("output_source",QuantitySource),
                 origin:if revision==Some(1) {Some(Origin::Native)} else {tag!("origin",Origin)},
-                world_held:r.get("world_held"),world_accounted:r.get("world_accounted"),energy_held:r.get("energy_held"),energy_accounted:r.get("energy_accounted"),world_settled_revision:r.get("world_settled_revision"),energy_settled_revision:r.get("energy_settled_revision"),world_overrun:r.get("world_overrun"),energy_overrun:r.get("energy_overrun"),
+                world_held:r.try_get("world_held").ok()?,world_accounted:r.try_get("world_accounted").ok()?,energy_held:r.try_get("energy_held").ok()?,energy_accounted:r.try_get("energy_accounted").ok()?,world_settled_revision:r.try_get("world_settled_revision").ok()?,energy_settled_revision:r.try_get("energy_settled_revision").ok()?,world_overrun:r.try_get("world_overrun").ok()?,energy_overrun:r.try_get("energy_overrun").ok()?,
             })})
         }.await;
         self.trace(|| event);
     }
-    pub(crate) async fn trace_turn_end(&self, id: &str, number: i64, outcome: &str) {
+    pub(crate) async fn trace_turn_end(
+        &self,
+        id: &str,
+        number: i64,
+        outcome: &str,
+        residents: &[&str],
+    ) {
         if !self.diagnostics_enabled() {
             return;
         }
@@ -230,31 +229,37 @@ impl ResourceLedger {
                     self.trace(|| {
                         Some(Event::Recovery {
                             turn_id: turn_id?,
-                            agent_id: Uuid::parse_str(r.get("agent_id")).ok()?,
-                            raw_before: r.get("before_raw"),
-                            raw_after: r.get("after_raw"),
-                            held: r.get("held"),
-                            own_requested: r.get("own_requested"),
-                            own_applied: r.get("own_applied"),
-                            other_requested: r.get("other_requested"),
-                            other_applied: r.get("other_applied"),
+                            agent_id: Uuid::parse_str(r.try_get("agent_id").ok()?).ok()?,
+                            raw_before: r.try_get("before_raw").ok()?,
+                            raw_after: r.try_get("after_raw").ok()?,
+                            held: r.try_get("held").ok()?,
+                            own_requested: r.try_get("own_requested").ok()?,
+                            own_applied: r.try_get("own_applied").ok()?,
+                            other_requested: r.try_get("other_requested").ok()?,
+                            other_applied: r.try_get("other_applied").ok()?,
                         })
                     });
                 }
             }
             Err(_) => self.trace(|| None),
         }
-        let rows=sqlx::query("SELECT r.agent_id,e.raw,e.held,COALESCE(k.kind,'NORMAL') AS kind FROM experienced_turns r JOIN resident_energy e USING(agent_id) LEFT JOIN current_activity_kinds k USING(agent_id) WHERE r.turn_id=? ORDER BY r.agent_id").bind(id).fetch_all(&self.pool).await;
+        let Ok(ids) = serde_json::to_string(residents) else {
+            self.trace(|| None);
+            return;
+        };
+        let rows=sqlx::query("SELECT e.agent_id,e.raw,e.held,COALESCE(k.kind,'NORMAL') AS kind FROM resident_energy e LEFT JOIN current_activity_kinds k USING(agent_id) WHERE e.agent_id IN (SELECT value FROM json_each(?)) ORDER BY e.agent_id").bind(ids).fetch_all(&self.pool).await;
         match rows {
             Ok(rows) => {
                 for r in rows {
                     self.trace(|| {
                         Some(Event::ResidentEnd {
                             turn_id: turn_id?,
-                            agent_id: Uuid::parse_str(r.get("agent_id")).ok()?,
-                            raw: r.get("raw"),
-                            held: r.get("held"),
-                            activity_kind: ActivityKind::parse(r.get("kind")).ok()?.into(),
+                            agent_id: Uuid::parse_str(r.try_get("agent_id").ok()?).ok()?,
+                            raw: r.try_get("raw").ok()?,
+                            held: r.try_get("held").ok()?,
+                            activity_kind: ActivityKind::parse(r.try_get("kind").ok()?)
+                                .ok()?
+                                .into(),
                         })
                     });
                 }
@@ -273,13 +278,13 @@ impl ResourceLedger {
                     self.trace(|| {
                         Some(Event::UserCare {
                             command_id: Uuid::parse_str(command).ok()?,
-                            agent_id: Uuid::parse_str(r.get("agent_id")).ok()?,
-                            eligible: r.get("eligible"),
-                            raw_before: r.get("before_raw"),
-                            raw_after: r.get("after_raw"),
-                            held: r.get("held"),
-                            requested: r.get("requested"),
-                            applied: r.get("applied"),
+                            agent_id: Uuid::parse_str(r.try_get("agent_id").ok()?).ok()?,
+                            eligible: r.try_get("eligible").ok()?,
+                            raw_before: r.try_get("before_raw").ok()?,
+                            raw_after: r.try_get("after_raw").ok()?,
+                            held: r.try_get("held").ok()?,
+                            requested: r.try_get("requested").ok()?,
+                            applied: r.try_get("applied").ok()?,
                         })
                     });
                 }

@@ -743,9 +743,12 @@ impl Generation2Store {
             }
             tx.commit().await.map_err(storage)?;
             #[cfg(feature = "diagnostic-dev")]
-            self.resources
-                .trace_turn_end(&turn.id, turn.number, outcome)
-                .await;
+            if self.resources.diagnostics_enabled() {
+                let residents: Vec<_> = turn.residents.iter().map(|r| r.id.as_str()).collect();
+                self.resources
+                    .trace_turn_end(&turn.id, turn.number, outcome, &residents)
+                    .await;
+            }
             return Ok(TurnReceipt {
                 turn_id: turn.id.clone(),
                 number: turn.number,
