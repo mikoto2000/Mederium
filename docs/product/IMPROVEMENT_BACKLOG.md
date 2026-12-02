@@ -982,7 +982,7 @@ WORLD/PLACEを判断・発話・記憶圧縮に背景データとして投影し
 
 ### 実装・検証の根拠
 
-[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `AgentContext`、[`crates/mederium-desktop/src/driver.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) `request`、[`crates/mederium-desktop/src/inference_binding.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。背景投影/本人境界の既存試験。
+[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `AgentContext`、[`crates/mederium-desktop/src/driver.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) `request`、[`crates/mederium-desktop/src/inference_binding.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-engine/tests/turn_machine.rs`](https://github.com/mikoto2000/Mederium/blob/ff9d850a47ef42af47a78be14205d22ce7ae6d16/crates/mederium-engine/tests/turn_machine.rs)。背景投影/本人境界の既存試験。
 
 ### 残作業・未検証事項
 

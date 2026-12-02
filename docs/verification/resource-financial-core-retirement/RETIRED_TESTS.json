@@ -1509,5 +1509,137 @@
       "immutable_definitions.rs"
     ],
     "reason": "retire old fixed energy/Mock/four-money commands; retain G2 FIFO/CAS, immutable definitions, atomic publication, SQLite-wait cancellation and final-write rollback"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "prospective_utterances_are_available_only_after_all_decisions_and_before_the_draw",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "shared_limits_are_rechecked_before_lottery_without_repeating_decisions_or_rerolling",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "contexts_are_frozen_and_contain_only_the_owners_experience",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "response_order_does_not_change_weighted_selection_and_only_one_generation_is_allowed",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "silence_and_failed_generation_are_distinct_and_no_reroll_occurs",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "failed_decisions_do_not_become_silence_or_invented_personal_reasons",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "no_participation_is_silent_and_budget_zero_does_not_receive_a_request",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "invalid_decisions_are_rejected_and_interrupt_prevents_later_generation",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "activities_are_staged_independently_and_only_complete_turns_publish",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "activities_continue_without_events_and_losers_keep_their_own_proposal",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "speech_body_excludes_only_the_winners_leading_name_label",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-engine/tests/turn_machine.rs",
+    "case": "speaker_label_uses_the_selected_agent_and_cannot_bypass_response_limits",
+    "sourceHead": "ff9d850a47ef42af47a78be14205d22ce7ae6d16",
+    "evidence": [
+      "crates/mederium-engine/tests/resource_turn.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "generation2_turn.rs"
+    ],
+    "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
   }
 ]

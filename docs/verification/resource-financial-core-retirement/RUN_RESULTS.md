@@ -105,3 +105,5 @@ pool/停止guard分離後、旧budget各module、旧connection_holds/money_polic
 ## 旧engine撤去前の話者ラベル保全
 
 現在G2のTurnへ旧話者ラベル2試験を移し、選択された住人の先頭名だけの除去、他者名・引用・文中の保全、全角区切り、空本文拒否、除去前の全応答長制限と一回生成を確認した。既存7件と合わせ9件成功。最初の移植は失敗後のtake_utteranceがNoneを返す現在契約をErr限定で観測して失敗したため、再許可が出ないことと二回目finish拒否へ直した。途中のWindows既定encodingによる編集停止は書込み前であり、その実行を成功には数えない。製品ロジックは変更していない。
+
+旧固定元気のTurnMachineを撤去し、共有Experience/Decision/活動検証の本文は保持した。Native製品に残る利用者はこれらのデータだけで、現在のturnはresource_turnを使う。旧専用12件を名前/元SHA/後継の保護付きで台帳へ加え132ケースとし、過去試験リンク1件を削除前SHAへ固定した。engine全体（random 2件、現在turn 9件）と構造31件が成功。現在のWorldRun scheduler/必要な経験型を削除しない。
