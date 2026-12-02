@@ -30,6 +30,27 @@ struct Source {
     retained_probe: i64,
     retained_world: i64,
 }
+/// Inert native configuration for stopped bookkeeping. This is neither a probe
+/// approval nor an HTTP source and carries no route or dispatch permit.
+pub(crate) struct ManagementModelSnapshot {
+    pub model: LoadedTokenModel,
+    pub route_revision: i64,
+    pub credential_revision: Option<i64>,
+    pub fingerprint: String,
+}
+pub(crate) async fn management_model_snapshot_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    profile: &str,
+    historical_execution: &str,
+) -> Result<ManagementModelSnapshot, Error> {
+    let source = source_in(tx, profile, historical_execution).await?;
+    Ok(ManagementModelSnapshot {
+        model: source.model,
+        route_revision: source.route_revision,
+        credential_revision: source.credential_revision,
+        fingerprint: source.fingerprint,
+    })
+}
 async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
     profile: &str,
