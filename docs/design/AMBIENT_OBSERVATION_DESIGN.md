@@ -28,7 +28,7 @@
 | 正常/異常 | 選択者なしは正常沈黙になり得る。選択者がいるが正常な判断が全くない場合はFailed。発話生成失敗もFailed。予算/記憶/中断の状態を沈黙率へ混ぜない | [TurnMachine::arbitrate/finish_utterance](../../crates/mederium-engine/src/turn.rs)、driver |
 | 公開・経験 | Theme/入退出は実ターン開始時にPlace event化し在席IDへ投影、その後本人入力を再読込。発話/正常沈黙/本人判断・抽選の保存は終端transaction | [turns](../../crates/mederium-desktop/src/turns.rs)、[reload_memory_inputs](../../crates/mederium-desktop/src/driver.rs) |
 | 沈黙入力 | SilenceRecorded→本人のPublic経験、記憶sourceのallowlist双方に含まれる。圧縮しても元記録/coverageは保全 | [agent_experiences](../../crates/mederium-desktop/src/turns.rs)、[memory::project](../../crates/mederium-desktop/src/memory/snapshot.rs) |
-| 観察UI | 名前/画像/元気/公開ログ。AgentViewの既存activityは処理段階でserialize対象外。**この技術fieldを現在の行動として公開してはならない** | driver、[SimulationPanel](../../ui/src/SimulationPanel.tsx) |
+| 観察UI | 名前/画像/元気/公開ログ。AgentViewの既存activityは処理段階でserialize対象外。**この技術fieldを現在の行動として公開してはならない** | driver、[SimulationPanel](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx) |
 | 行動/情景 | 現在の行動の保存/公開、Scene専用のイベント/commandは未実装 | 同上、[migration0004](../../crates/mederium-desktop/migrations/0004_turns.sql)、[management](../../crates/mederium-desktop/src/management.rs) |
 | ZIP | 製品import/exportはP5未実装。文書のformatVersion2を実装済みと扱わない | [EXPORT_FORMAT](EXPORT_FORMAT.md) |
 
