@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Gauge, Snapshot } from "./resourceApplication.js";
 import { observationTimeline } from "./observationTimeline.js";
 import { AgentAvatar } from "./AgentAvatar.js";
@@ -54,7 +54,7 @@ export function ResourceObserver({
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
   const lastSequence = snapshot.timeline.at(-1)?.sequence;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pinned.current && history.current)
       history.current.scrollTop = history.current.scrollHeight;
   }, [lastSequence, snapshot.themes]);

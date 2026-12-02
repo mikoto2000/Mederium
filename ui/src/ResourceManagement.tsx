@@ -13,6 +13,7 @@ import { ResourceRecovery } from "./ResourceRecovery.js";
 import { ResourceUsage } from "./ResourceUsage.js";
 import {
   ResourceResidentEditor,
+  ResourceSampleEditor,
   ResourceRecipient,
   ResourceTokenSettings,
   ResourceVigorSettings,
@@ -121,32 +122,16 @@ export function ResourceManagement({
             サンプルを確認
           </button>
           {samples && (
-            <div>
-              <h4>{samples.world.name}</h4>
-              <p className="definition-preview">{samples.world.markdown}</p>
-              <h4>{samples.place.name}</h4>
-              <p>{samples.place.markdown}</p>
-              {samples.agents.map((agent, index) => (
-                <article key={index}>
-                  <h4>{agent.name}</h4>
-                  <p className="definition-preview">{agent.markdown}</p>
-                </article>
-              ))}
-              <p>
-                WORLDとSOULは登録確定後に変更できません。持続力評価と場への招待は登録後に行えます。
-              </p>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void command(
-                    () => service.loadSamples(samples),
-                    "サンプルを登録しました。",
-                  )
-                }
-              >
-                この内容で登録確定
-              </button>
-            </div>
+            <ResourceSampleEditor
+              value={samples}
+              busy={busy}
+              save={(value) =>
+                command(
+                  () => service.loadSamples(value),
+                  "サンプルを登録しました。",
+                )
+              }
+            />
           )}
         </section>
       )}

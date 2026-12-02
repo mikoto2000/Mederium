@@ -137,6 +137,16 @@
         extraPrivateFixture: "PRIVATE_FIXTURE_MEMORY",
         extraActivityKind: "PRIVATE_FIXTURE_KIND",
       };
+      if (scene === "setup") {
+        catalog.world = null;
+        catalog.place = null;
+        catalog.agents = [];
+        snapshot.residents = [];
+        snapshot.timeline = [];
+        snapshot.memberships = [];
+        snapshot.editingMemberships = [];
+        snapshot.settings.worldTokens = null;
+      }
       if (scene === "usage")
         snapshot.accountingExecutions = [
           {
@@ -179,6 +189,51 @@
       const nativeCall = async (command, args) => {
         if (command === "snapshot") return structuredClone(snapshot);
         calls.push({ command, args });
+        if (command === "sample_definitions")
+          return {
+            world: { name: "世界案", markdown: "WORLD案" },
+            place: { name: "場の案", markdown: "PLACE案" },
+            agents: [
+              { name: "一人目", markdown: "SOUL一" },
+              { name: "二人目", markdown: "SOUL二" },
+              { name: "三人目", markdown: "SOUL三" },
+            ],
+          };
+        if (command === "load_samples") {
+          catalog.world = { ...world, ...args.value.world };
+          catalog.place = {
+            id: "22222222-2222-4222-8222-222222222222",
+            worldId,
+            revision: 1,
+            ...args.value.place,
+          };
+          catalog.agents = args.value.agents.map((a, i) => ({
+            ...agent,
+            ...a,
+            id: `33333333-3333-4333-8333-${String(i + 1).padStart(12, "0")}`,
+            iconDataUrl: null,
+          }));
+          snapshot.residents = catalog.agents.map((a) => ({
+            id: a.id,
+            gauge: { ratio: null, label: "準備待ち" },
+            assessmentState: "Pending",
+            activity: null,
+            canAssess: false,
+            assessmentExecutionId: null,
+          }));
+          snapshot.memberships = catalog.agents.map((a) => ({
+            agentId: a.id,
+            present: false,
+            revision: 1,
+          }));
+          snapshot.editingMemberships = snapshot.memberships;
+          return;
+        }
+        if (command === "apply_change" && args.value.kind === "Agent") {
+          Object.assign(agent, args.value.value);
+          agent.revision++;
+          return;
+        }
         if (command === "repair_known_usage") {
           snapshot.accountingExecutions[0].status = "Known";
           snapshot.accountingExecutions[0].held = "0";
@@ -295,258 +350,496 @@
         };
       };
       let observed;
+      let stage = "mount";
       try {
         createRoot(document.getElementById("root")).render(
           React.createElement(ResourceApp, { service }),
         );
-        await wait(() => document.querySelector(".simulation"));
-        check(calls.length === 0, "mounting does not send a native mutation");
-        const gauge = document.querySelector(".resource-gauge");
-        check(
-          gauge.textContent.includes("普段どおり"),
-          "qualitative energy is accessible",
-        );
-        check(
-          !/aria-value|data-|title=|%/.test(gauge.outerHTML),
-          "energy numbers do not enter DOM metadata",
-        );
-        check(
-          !document
-            .getElementById("root")
-            .outerHTML.includes("PRIVATE_FIXTURE_"),
-          "private extra fields stay out of the UI",
-        );
-        check(
-          document
-            .querySelector(".timeline")
-            .textContent.includes("ターン 1〜2"),
-          "normal silence is grouped",
-        );
-        observed = geometry();
-        if (scene === "observe") {
-          const care = button("お手入れ");
-          care.click();
-          care.click();
-          await wait(() => commandCount("care") === 1 && !care.disabled);
-          check(
-            !document.querySelector("dialog[open]"),
-            "care never needs a confirmation dialog",
-          );
-          geometry();
-          document.querySelector(".envelope-button").click();
-          await wait(() => document.querySelector(".theme-dialog[open]"));
-          const theme = document.querySelector(".theme-dialog textarea");
-          theme.value = "雨あがりの庭";
-          theme.form.requestSubmit();
-          theme.form.requestSubmit();
-          await wait(() =>
-            calls.some(
-              (c) =>
-                c.command === "apply_change" && c.args.value.kind === "Theme",
-            ),
-          );
-          await wait(() => !document.querySelector(".theme-dialog[open]"));
-          check(
-            calls.filter((c) => c.command === "apply_change").length === 1,
-            "theme submit is single-flight",
-          );
-          button("停止").click();
-          await wait(
-            () =>
-              commandCount("simulation_control") === 1 &&
-              snapshot.lifecycle === "Stopped",
-          );
-          check(
-            calls
-              .filter((c) => c.command === "simulation_control")
-              .every((c) => c.args.action === "Stop"),
-            "the UI never starts or resumes during fixture rendering",
-          );
-        } else if (scene === "dormant") {
-          check(
-            document
-              .querySelector(".simulation-status")
-              .textContent.includes("休眠"),
-            "dormant is explicit",
-          );
-          check(
-            document.getElementById("root").textContent.includes("20%"),
-            "world alert threshold is visible",
-          );
-          button("確認しました").click();
-          await wait(
-            () =>
-              !document.querySelector('[aria-label="世界の予算の残量通知"]'),
-          );
-          check(
-            commandCount("dismiss_budget_alert") === 1,
-            "alert is acknowledged once",
-          );
-          check(
-            commandCount("simulation_control") === 0,
-            "alert does not pause or stop work",
-          );
-          button("世界の予算設定").click();
+        if (scene === "setup") {
           await wait(() => document.querySelector(".management-hub"));
-        } else if (scene === "usage") {
+          check(
+            calls.length === 0,
+            "empty world does not start setup or inference automatically",
+          );
+          button("サンプルを確認").click();
+          await wait(() => document.querySelector(".sample-review"));
+          check(
+            commandCount("sample_definitions") === 1 &&
+              commandCount("load_samples") === 0,
+            "sample preview is separate from registration",
+          );
+          const form = document.querySelector(".sample-review");
+          form.elements.worldName.value = "編集した世界";
+          form.elements.worldMarkdown.value =
+            '編集したWORLD<script id="sample-xss">throw 1</' + "script>";
+          form.elements.placeMarkdown.value = "編集したPLACE";
+          form.elements.agent0Markdown.value = "編集したSOUL一";
+          form.elements.agent1Name.value = "編集した二人目";
+          form.elements.agent2Markdown.value = "編集したSOUL三";
+          form.requestSubmit();
+          form.requestSubmit();
+          await wait(
+            () =>
+              commandCount("load_samples") === 1 &&
+              !document.querySelector(".sample-review"),
+          );
+          const saved = calls.find((c) => c.command === "load_samples").args
+            .value;
+          check(
+            saved.world.name === "編集した世界" &&
+              saved.world.markdown.includes("編集したWORLD") &&
+              saved.place.markdown === "編集したPLACE" &&
+              saved.agents[0].markdown === "編集したSOUL一" &&
+              saved.agents[1].name === "編集した二人目" &&
+              saved.agents[2].markdown === "編集したSOUL三",
+            "edited draft definitions are submitted in one batch",
+          );
           button("箱庭の管理").click();
           await wait(() => document.querySelector(".management-hub"));
-          const details = [...document.querySelectorAll("details")].find(
-            (d) =>
-              d.querySelector("summary").textContent ===
-              "利用量を確認・CSV保存",
-          );
-          details.open = true;
+          button("世界の設定").click();
+          await wait(() => document.querySelector("dialog[open] textarea"));
           check(
-            commandCount("query_usage") === 0,
-            "opening usage never starts a request",
-          );
-          const form = details.querySelector("form");
-          form.elements.from.value = "2026-12-01T00:00";
-          form.elements.to.value = "2026-12-02T00:00";
-          form.elements.connection.value =
-            "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-          form.elements.model.value = "fixed-model";
-          form.requestSubmit();
-          form.requestSubmit();
-          await wait(() => document.querySelector(".usage-group"));
-          check(
-            commandCount("query_usage") === 1,
-            "usage search is single-flight",
-          );
-          const searched = calls.find((c) => c.command === "query_usage").args;
-          check(
-            searched.fromMs === "1796083200000" &&
-              searched.toMs === "1796169600000" &&
-              searched.worldId === worldId &&
-              searched.modelId === "fixed-model",
-            "UTC range and filters reach native unchanged",
+            document.querySelector("dialog[open] textarea").readOnly,
+            "registered sample WORLD becomes read-only",
           );
           check(
-            details.textContent.includes("9007199254740993"),
-            "large token subtotals are not rounded",
+            !document.getElementById("sample-xss"),
+            "sample definition text cannot execute markup",
           );
           check(
-            details
-              .querySelector(".usage-requests")
-              .textContent.includes("未確定") &&
-              !details
-                .querySelector(".usage-requests")
-                .textContent.includes("入力 0"),
-            "unknown usage is not zero",
+            document.documentElement.scrollWidth <= innerWidth + 2,
+            "sample confirmation fits narrow viewport",
           );
-          const exported = button("検索範囲のCSVを保存");
-          exported.click();
-          exported.click();
-          await wait(() => details.textContent.includes("取り消しました"));
+          observed = { viewport: [innerWidth, innerHeight] };
+        } else {
+          await wait(() => document.querySelector(".simulation"));
+          check(calls.length === 0, "mounting does not send a native mutation");
+          const gauge = document.querySelector(".resource-gauge");
           check(
-            commandCount("export_usage") === 1,
-            "CSV save is single-flight and cancellation is explicit",
+            gauge.textContent.includes("普段どおり"),
+            "qualitative energy is accessible",
           );
           check(
-            JSON.stringify(
-              calls.find((c) => c.command === "export_usage").args,
-            ) === JSON.stringify(searched),
-            "CSV uses the exact searched range without a renderer path",
-          );
-          button("次のページ").click();
-          await wait(
-            () =>
-              commandCount("query_usage") === 2 &&
-              document.querySelector(".usage-group"),
-          );
-          check(
-            calls.filter((c) => c.command === "query_usage")[1].args.page === 1,
-            "pagination keeps native filtering",
+            !/aria-value|data-|title=|%/.test(gauge.outerHTML),
+            "energy numbers do not enter DOM metadata",
           );
           check(
             !document
               .getElementById("root")
-              .outerHTML.includes("PRIVATE_FIXTURE_USAGE"),
-            "extra native fields are not rendered",
+              .outerHTML.includes("PRIVATE_FIXTURE_"),
+            "private extra fields stay out of the UI",
           );
           check(
-            document.documentElement.scrollWidth <= innerWidth + 2,
-            "usage fits narrow viewport",
+            document
+              .querySelector(".timeline")
+              .textContent.includes("ターン 1〜2"),
+            "normal silence is grouped",
           );
-          const recovery = [...document.querySelectorAll("details")].find(
-            (d) => d.querySelector("summary").textContent === "利用実績と復旧",
-          );
-          recovery.open = true;
-          const repair = button("保存済み実績で精算");
-          repair.click();
-          repair.click();
-          await wait(
-            () =>
-              commandCount("repair_known_usage") === 1 &&
-              !button("保存済み実績で精算"),
-          );
-          check(
-            JSON.stringify(
-              calls.find((c) => c.command === "repair_known_usage").args,
-            ) ===
-              JSON.stringify({
-                executionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
-                usageRevision: 1,
-              }),
-            "known repair sends no new quantities and is single-flight",
-          );
-          check(
-            commandCount("simulation_control") === 0,
-            "usage does not start or stop conversation",
-          );
-        } else {
-          button("箱庭の管理").click();
-          await wait(() => document.querySelector(".management-hub"));
-          button("世界の設定").click();
-          await wait(() => document.querySelector("dialog[open]"));
-          let modal = document.querySelector("dialog[open]"),
+          observed = geometry();
+          if (scene === "observe") {
+            const log = document.querySelector(".timeline");
+            stage = "initial-tail";
+            await wait(
+              () =>
+                Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) <
+                3,
+            );
+            log.scrollTop = 0;
+            log.dispatchEvent(new Event("scroll", { bubbles: true }));
+            snapshot.timeline.push({
+              sequence: 203,
+              turnNumber: 203,
+              kind: "UtterancePublished",
+              text: "閲覧位置を保つ新しい会話",
+              speaker: "アリス",
+              speakerId: agentId,
+            });
+            stage = "history-append";
+            document.dispatchEvent(new Event("visibilitychange"));
+            await wait(() =>
+              log.textContent.includes("閲覧位置を保つ新しい会話"),
+            );
+            check(
+              log.scrollTop < 3,
+              "history browsing keeps its scroll position",
+            );
+            log.scrollTop = log.scrollHeight;
+            log.dispatchEvent(new Event("scroll", { bubbles: true }));
+            snapshot.timeline.push({
+              sequence: 204,
+              turnNumber: 204,
+              kind: "UtterancePublished",
+              text: "末尾へ追従する新しい会話",
+              speaker: "アリス",
+              speakerId: agentId,
+            });
+            stage = "tail-append";
+            document.dispatchEvent(new Event("visibilitychange"));
+            await wait(() =>
+              log.textContent.includes("末尾へ追従する新しい会話"),
+            );
+            await wait(
+              () =>
+                Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) <
+                3,
+            );
+            check(
+              Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) < 3,
+              "tail viewing follows newly appended public events",
+            );
+            const care = button("お手入れ");
+            care.click();
+            care.click();
+            await wait(() => commandCount("care") === 1 && !care.disabled);
+            check(
+              !document.querySelector("dialog[open]"),
+              "care never needs a confirmation dialog",
+            );
+            geometry();
+            document.querySelector(".envelope-button").click();
+            await wait(() => document.querySelector(".theme-dialog[open]"));
+            const theme = document.querySelector(".theme-dialog textarea");
+            theme.value = "雨あがりの庭";
+            theme.form.requestSubmit();
+            theme.form.requestSubmit();
+            await wait(() =>
+              calls.some(
+                (c) =>
+                  c.command === "apply_change" && c.args.value.kind === "Theme",
+              ),
+            );
+            await wait(() => !document.querySelector(".theme-dialog[open]"));
+            check(
+              calls.filter((c) => c.command === "apply_change").length === 1,
+              "theme submit is single-flight",
+            );
+            button("停止").click();
+            await wait(
+              () =>
+                commandCount("simulation_control") === 1 &&
+                snapshot.lifecycle === "Stopped",
+            );
+            check(
+              calls
+                .filter((c) => c.command === "simulation_control")
+                .every((c) => c.args.action === "Stop"),
+              "the UI never starts or resumes during fixture rendering",
+            );
+          } else if (scene === "dormant") {
+            check(
+              document
+                .querySelector(".simulation-status")
+                .textContent.includes("休眠"),
+              "dormant is explicit",
+            );
+            check(
+              document.getElementById("root").textContent.includes("20%"),
+              "world alert threshold is visible",
+            );
+            button("確認しました").click();
+            await wait(
+              () =>
+                !document.querySelector('[aria-label="世界の予算の残量通知"]'),
+            );
+            check(
+              commandCount("dismiss_budget_alert") === 1,
+              "alert is acknowledged once",
+            );
+            check(
+              commandCount("simulation_control") === 0,
+              "alert does not pause or stop work",
+            );
+            button("世界の予算設定").click();
+            await wait(() => document.querySelector(".management-hub"));
+          } else if (scene === "usage") {
+            button("箱庭の管理").click();
+            await wait(() => document.querySelector(".management-hub"));
+            const details = [...document.querySelectorAll("details")].find(
+              (d) =>
+                d.querySelector("summary").textContent ===
+                "利用量を確認・CSV保存",
+            );
+            details.open = true;
+            check(
+              commandCount("query_usage") === 0,
+              "opening usage never starts a request",
+            );
+            const form = details.querySelector("form");
+            form.elements.from.value = "2026-12-01T00:00";
+            form.elements.to.value = "2026-12-02T00:00";
+            form.elements.connection.value =
+              "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+            form.elements.model.value = "fixed-model";
+            form.requestSubmit();
+            form.requestSubmit();
+            await wait(() => document.querySelector(".usage-group"));
+            check(
+              commandCount("query_usage") === 1,
+              "usage search is single-flight",
+            );
+            const searched = calls.find(
+              (c) => c.command === "query_usage",
+            ).args;
+            check(
+              searched.fromMs === "1796083200000" &&
+                searched.toMs === "1796169600000" &&
+                searched.worldId === worldId &&
+                searched.modelId === "fixed-model",
+              "UTC range and filters reach native unchanged",
+            );
+            check(
+              details.textContent.includes("9007199254740993"),
+              "large token subtotals are not rounded",
+            );
+            check(
+              details
+                .querySelector(".usage-requests")
+                .textContent.includes("未確定") &&
+                !details
+                  .querySelector(".usage-requests")
+                  .textContent.includes("入力 0"),
+              "unknown usage is not zero",
+            );
+            const exported = button("検索範囲のCSVを保存");
+            exported.click();
+            exported.click();
+            await wait(() => details.textContent.includes("取り消しました"));
+            check(
+              commandCount("export_usage") === 1,
+              "CSV save is single-flight and cancellation is explicit",
+            );
+            check(
+              JSON.stringify(
+                calls.find((c) => c.command === "export_usage").args,
+              ) === JSON.stringify(searched),
+              "CSV uses the exact searched range without a renderer path",
+            );
+            button("次のページ").click();
+            await wait(
+              () =>
+                commandCount("query_usage") === 2 &&
+                document.querySelector(".usage-group"),
+            );
+            check(
+              calls.filter((c) => c.command === "query_usage")[1].args.page ===
+                1,
+              "pagination keeps native filtering",
+            );
+            check(
+              !document
+                .getElementById("root")
+                .outerHTML.includes("PRIVATE_FIXTURE_USAGE"),
+              "extra native fields are not rendered",
+            );
+            check(
+              document.documentElement.scrollWidth <= innerWidth + 2,
+              "usage fits narrow viewport",
+            );
+            const recovery = [...document.querySelectorAll("details")].find(
+              (d) =>
+                d.querySelector("summary").textContent === "利用実績と復旧",
+            );
+            recovery.open = true;
+            const repair = button("保存済み実績で精算");
+            repair.click();
+            repair.click();
+            await wait(
+              () =>
+                commandCount("repair_known_usage") === 1 &&
+                !button("保存済み実績で精算"),
+            );
+            check(
+              JSON.stringify(
+                calls.find((c) => c.command === "repair_known_usage").args,
+              ) ===
+                JSON.stringify({
+                  executionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                  usageRevision: 1,
+                }),
+              "known repair sends no new quantities and is single-flight",
+            );
+            check(
+              commandCount("simulation_control") === 0,
+              "usage does not start or stop conversation",
+            );
+          } else {
+            button("箱庭の管理").click();
+            await wait(() => document.querySelector(".management-hub"));
+            button("世界の設定").click();
+            await wait(() => document.querySelector("dialog[open]"));
+            let modal = document.querySelector("dialog[open]"),
+              form = modal.querySelector("form");
+            check(
+              form.elements.markdown.readOnly,
+              "registered WORLD is read-only",
+            );
+            form.elements.markdown.value = "BROKEN_FIXTURE_WORLD";
+            form.elements.name.value = "送信する世界名";
+            form.elements.interval.value = "90";
+            form.requestSubmit();
+            form.requestSubmit();
+            await wait(() => calls.some((c) => c.command === "apply_change"));
+            await wait(() => !document.querySelector("dialog[open]"));
+            const saved = calls.find((c) => c.command === "apply_change").args
+              .value.value;
+            check(
+              saved.markdown === world.markdown &&
+                saved.name === "送信する世界名" &&
+                saved.intervalSeconds === 90,
+              "name and interval change without rewriting WORLD",
+            );
+            check(
+              commandCount("apply_change") === 1,
+              "world submit is single-flight",
+            );
+            button("世界の活気").click();
+            await wait(() => document.querySelector("dialog[open]"));
+            modal = document.querySelector("dialog[open]");
             form = modal.querySelector("form");
-          check(
-            form.elements.markdown.readOnly,
-            "registered WORLD is read-only",
-          );
-          form.elements.markdown.value = "BROKEN_FIXTURE_WORLD";
-          form.elements.name.value = "送信する世界名";
-          form.elements.interval.value = "90";
-          form.requestSubmit();
-          form.requestSubmit();
-          await wait(() => calls.some((c) => c.command === "apply_change"));
-          await wait(() => !document.querySelector("dialog[open]"));
-          const saved = calls.find((c) => c.command === "apply_change").args
-            .value.value;
-          check(
-            saved.markdown === world.markdown &&
-              saved.name === "送信する世界名" &&
-              saved.intervalSeconds === 90,
-            "name and interval change without rewriting WORLD",
-          );
-          check(
-            commandCount("apply_change") === 1,
-            "world submit is single-flight",
-          );
-          button("世界の活気").click();
-          await wait(() => document.querySelector("dialog[open]"));
-          modal = document.querySelector("dialog[open]");
-          form = modal.querySelector("form");
-          form.elements.vigor.value = "Lively";
-          form.requestSubmit();
-          form.requestSubmit();
-          await wait(() => commandCount("save_world_vigor") === 1);
-          await wait(() => !document.querySelector("dialog[open]"));
-          check(
-            calls.find((c) => c.command === "save_world_vigor").args.value ===
-              "Lively",
-            "vigor is sent as the selected native choice",
-          );
-          const care = button("お手入れ");
-          care.click();
-          care.click();
-          await wait(() => commandCount("care") === 1 && !care.disabled);
-          check(
-            !document.querySelector("dialog[open]"),
-            "management care is also one click",
-          );
+            form.elements.vigor.value = "Lively";
+            form.requestSubmit();
+            form.requestSubmit();
+            await wait(() => commandCount("save_world_vigor") === 1);
+            await wait(() => !document.querySelector("dialog[open]"));
+            check(
+              calls.find((c) => c.command === "save_world_vigor").args.value ===
+                "Lively",
+              "vigor is sent as the selected native choice",
+            );
+            const care = button("お手入れ");
+            care.click();
+            care.click();
+            await wait(() => commandCount("care") === 1 && !care.disabled);
+            check(
+              !document.querySelector("dialog[open]"),
+              "management care is also one click",
+            );
+            button("世界の上限設定").click();
+            await wait(() =>
+              document.querySelector("dialog[open] form input[name=limit]"),
+            );
+            modal = document.querySelector("dialog[open]");
+            form = modal.querySelector("form");
+            form.elements.limit.value = "9007199254740993";
+            form.elements.alertEnabled.checked = false;
+            form.elements.alertThreshold.value = "33";
+            form.requestSubmit();
+            form.requestSubmit();
+            await wait(
+              () =>
+                commandCount("save_world_tokens") === 1 &&
+                !document.querySelector("dialog[open]"),
+            );
+            const capped = calls.find((c) => c.command === "save_world_tokens")
+              .args.value;
+            check(
+              capped.limit === "9007199254740993" &&
+                capped.alertEnabled === false &&
+                capped.alertThreshold === 33,
+              "exact world capacity and notification choices reach native once",
+            );
+            button("世界の上限設定").click();
+            await wait(() => document.querySelector("dialog[open] form"));
+            modal = document.querySelector("dialog[open]");
+            form = modal.querySelector("form");
+            form.elements.mode.value = "Uncapped";
+            form.elements.mode.dispatchEvent(
+              new Event("change", { bubbles: true }),
+            );
+            await wait(() => form.elements.uncappedConsent);
+            check(
+              !form.checkValidity(),
+              "uncapped settings require explicit consent",
+            );
+            form.elements.uncappedConsent.click();
+            form.requestSubmit();
+            await wait(
+              () =>
+                commandCount("save_world_tokens") === 2 &&
+                !document.querySelector("dialog[open]"),
+            );
+            const uncapped = calls.filter(
+              (c) => c.command === "save_world_tokens",
+            )[1].args.value;
+            check(
+              uncapped.mode === "Uncapped" && uncapped.limit === null,
+              "uncapped settings never send an invented capacity",
+            );
+            button("設定を見る").click();
+            await wait(() =>
+              document.querySelector("dialog[open] .avatar-picker input"),
+            );
+            modal = document.querySelector("dialog[open]");
+            form = modal.querySelector("form");
+            check(
+              form.elements.markdown.readOnly,
+              "registered SOUL remains read-only during icon edits",
+            );
+            form.elements.markdown.value = "BROKEN_FIXTURE_SOUL";
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 2;
+            canvas.getContext("2d").fillRect(0, 0, 2, 2);
+            const blob = await new Promise((resolve) =>
+              canvas.toBlob(resolve, "image/png"),
+            );
+            const files = new DataTransfer();
+            files.items.add(
+              new File([blob], "portrait.png", { type: "image/png" }),
+            );
+            const picker = modal.querySelector("input[type=file]");
+            picker.files = files.files;
+            picker.dispatchEvent(new Event("change", { bubbles: true }));
+            form.requestSubmit();
+            check(
+              !calls.some(
+                (c) =>
+                  c.command === "apply_change" && c.args.value.kind === "Agent",
+              ),
+              "image decode blocks an early form submit",
+            );
+            await wait(
+              () =>
+                modal.querySelector(".avatar-picker img") &&
+                !modal.querySelector("input[type=file]").disabled,
+            );
+            form.requestSubmit();
+            form.requestSubmit();
+            await wait(() => !document.querySelector("dialog[open]"));
+            const portraits = calls.filter(
+              (c) =>
+                c.command === "apply_change" && c.args.value.kind === "Agent",
+            );
+            check(
+              portraits.length === 1 &&
+                portraits[0].args.value.value.iconDataUrl.startsWith(
+                  "data:image/png;base64,",
+                ) &&
+                portraits[0].args.value.value.markdown === "登録したSOUL",
+              "icon save crosses native once without changing SOUL",
+            );
+            button("設定を見る").click();
+            await wait(() =>
+              document.querySelector("dialog[open] .avatar-picker img"),
+            );
+            modal = document.querySelector("dialog[open]");
+            form = modal.querySelector("form");
+            [...modal.querySelectorAll("button")]
+              .find((b) => b.textContent === "アイコンを削除")
+              .click();
+            await wait(() => !modal.querySelector(".avatar-picker img"));
+            form.requestSubmit();
+            await wait(() => !document.querySelector("dialog[open]"));
+            check(
+              calls
+                .filter(
+                  (c) =>
+                    c.command === "apply_change" &&
+                    c.args.value.kind === "Agent",
+                )
+                .at(-1).args.value.value.iconDataUrl === null,
+              "removing a portrait sends an explicit null",
+            );
+          }
         }
         check(
           !calls.some((c) =>
@@ -560,7 +853,7 @@
           "no unrelated external or key operation is triggered",
         );
       } catch {
-        errors.push("fixture interaction failed");
+        errors.push(`fixture interaction failed at ${stage}`);
       }
       document.getElementById("resource-ui-result").textContent =
         JSON.stringify({

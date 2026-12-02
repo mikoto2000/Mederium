@@ -9,6 +9,28 @@ import {
 } from "../../.test-build/ResourceEditors.js";
 const render = (component, props) =>
   renderToStaticMarkup(React.createElement(component, props));
+test("sample registration lets users edit all draft definitions before one batch confirmation", async () => {
+  const { ResourceSampleEditor } =
+    await import("../../.test-build/ResourceEditors.js");
+  const html = render(ResourceSampleEditor, {
+    value: {
+      world: { name: "世界案", markdown: "WORLD案" },
+      place: { name: "場の案", markdown: "PLACE案" },
+      agents: [
+        { name: "アリス", markdown: "SOUL一" },
+        { name: "ボブ", markdown: "SOUL二" },
+        { name: "キャロル", markdown: "SOUL三" },
+      ],
+    },
+    busy: false,
+    save: async () => true,
+  });
+  assert.match(html, /WORLD案/);
+  assert.match(html, /SOUL一/);
+  assert.equal((html.match(/<textarea/g) ?? []).length, 5);
+  assert.doesNotMatch(html, /readOnly|disabled=/);
+  assert.match(html, /この内容で登録確定/);
+});
 test("registered resource definitions remain read-only while names and models remain editable", () => {
   const world = render(ResourceWorldEditor, {
     value: {
@@ -50,6 +72,23 @@ test("new resident registration explains a single optional assessment and can re
   assert.match(html, /1回だけ/);
   assert.match(html, /外部送信/);
   assert.match(html, /準備待ち/);
+});
+test("world budget settings expose notification enable and threshold without implying a money cap", () => {
+  const html = render(ResourceTokenSettings, {
+    value: {
+      mode: "Capped",
+      limit: "1000",
+      cycle: "Manual",
+      timezone: "UTC",
+      alertEnabled: false,
+      alertThreshold: 33,
+    },
+    busy: false,
+    save: async () => true,
+  });
+  assert.match(html, /name="alertEnabled"/);
+  assert.match(html, /name="alertThreshold"[^>]*value="33"/);
+  assert.match(html, /API利用料金そのものの上限ではありません/);
 });
 test("world token settings preserve exact decimal strings without legacy wallets", () => {
   const html = render(ResourceTokenSettings, {

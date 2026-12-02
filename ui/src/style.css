@@ -998,6 +998,23 @@ footer {
 .usage-group {
   border-bottom: 1px solid var(--line, #d4d7c5);
 }
+.avatar-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.sample-review fieldset {
+  min-width: 0;
+  margin: 0.7rem 0;
+  border: 1px solid var(--line, #d4d7c5);
+}
+.sample-review input,
+.sample-review textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
 .usage-requests {
   padding-left: 1.5rem;
   max-height: 28rem;

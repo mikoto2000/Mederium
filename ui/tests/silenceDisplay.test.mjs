@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SimulationPanel } from "../../.test-build/SimulationPanel.js";
+import { ResourceObserver } from "../../.test-build/ResourceObserver.js";
 
 const event = (
   sequence,
@@ -12,7 +12,7 @@ const event = (
 ) => ({ sequence, turnNumber, kind, text, speaker: null });
 const render = (timeline, extra = {}) =>
   renderToStaticMarkup(
-    React.createElement(SimulationPanel, {
+    React.createElement(ResourceObserver, {
       snapshot: {
         lifecycle: "Stopped",
         runIntent: false,
@@ -21,6 +21,11 @@ const render = (timeline, extra = {}) =>
         allowedControls: ["start"],
         agents: [],
         timeline,
+        settings: { worldTokens: null },
+        catalog: { agents: [] },
+        residents: [],
+        memberships: [],
+        themes: [],
         ...extra,
       },
       busy: false,
@@ -72,19 +77,19 @@ test("gaps, failure events and waiting notices never become normal silence", () 
       event(4, 4, "ConnectionError", "通信エラー"),
       event(5, 5),
     ],
-    { lifecycle: "BudgetWaiting", pauseReason: "NativeInferenceFailed" },
+    { lifecycle: "Dormant" },
   );
   assert.equal((html.match(/場は静かだった。/g) ?? []).length, 3);
   assert.match(html, /通信エラー/);
-  assert.match(html, /接続または応答の確認で停止/);
-  assert.match(html, /活動予算と全体上限/);
+  assert.match(html, /休眠/);
+  assert.match(html, /世界の予算と利用実績/);
   assert.doesNotMatch(html, /ターン 1〜/);
 });
 
 test("silence-looking prose is not aggregated and pending themes stay separate and escaped", () => {
   const html = render(
     [event(1, 1), event(2, 2, "UtterancePublished"), event(3, 3)],
-    { themeNotices: [{ id: "theme", text: "<b>花</b>" }] },
+    { themes: [{ id: "theme", text: "<b>花</b>" }] },
   );
   assert.equal((html.match(/場は静かだった。/g) ?? []).length, 3);
   assert.match(html, /テーマを届けました/);
