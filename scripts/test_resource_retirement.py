@@ -151,6 +151,12 @@ class ResourceRetirementTests(unittest.TestCase):
                      'crates/mederium-desktop/tests/gateway.rs']:
             self.assertFalse((ROOT / path).exists())
 
+    def test_product_has_no_retired_money_budget_overview(self):
+        self.assertNotIn('pub mod budget_overview;', self.source('lib.rs'))
+        for path in ['crates/mederium-desktop/src/budget_overview.rs',
+                     'crates/mederium-desktop/tests/budget_overview.rs']:
+            self.assertFalse((ROOT / path).exists())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -125,10 +125,6 @@ async fn dedicated_test_budget_uses_five_real_scopes_and_capacity_edits_do_not_g
         .unwrap();
     store.apply_management_boundary_at(Some(0)).await.unwrap();
     assert_eq!(store.balance(&value.account_id).await.unwrap(), (12, 0, 1));
-    assert_eq!(
-        store.budget_overview().await.unwrap().connection_tests[0].capacity,
-        "20"
-    );
 }
 #[tokio::test]
 async fn unit_switch_preserves_old_unknown_and_does_not_modify_agent_budget() {

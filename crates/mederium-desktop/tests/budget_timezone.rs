@@ -182,10 +182,6 @@ async fn manual_timezone_changes_do_not_create_a_period_or_grant() {
     assert_eq!(p.sequence, 1);
     assert_eq!(p.balance.granted(), 10);
     assert!(p.window.is_none());
-    assert_eq!(
-        s.budget_overview().await.unwrap().accounts[0].timezone,
-        "Asia/Tokyo"
-    );
 }
 
 #[tokio::test]

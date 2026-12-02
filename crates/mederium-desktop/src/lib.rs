@@ -14,7 +14,6 @@ pub mod budget_calendar_storage;
 mod budget_debt;
 pub mod budget_definitions;
 pub mod budget_management;
-pub mod budget_overview;
 pub mod budget_periods;
 pub mod budget_timezone;
 pub mod catalog;

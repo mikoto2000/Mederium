@@ -15,3 +15,9 @@ base main b506bd31e3dcf407800bc35a06c587be5fcc694c。R29〜32/AC77〜94・IMP-04
 engineの旧executeだけを一時deprecatedにして通常Native製品を-D deprecatedでコンパイルし、未使用を確認した。元sourceを復元した後、desktop storageの旧ExecutionStore実装、engine gateway module、専用旧gateway2試験を対応表に従って撤去した。Request/Purposeは既存の共有inference moduleに保持し、現在のResourceGateway/ResourceDriver/HTTP/ledgerには変更しない。
 
 退役境界を先にRed（22件中1 failure）確認してGreen22件とした。G2復旧5件（新しい強制終了2件を含む）と実行台帳45件が成功。旧固定Requests/account_targets/FakeLlmの振る舞いは残さず、原子的cohort/一回claim/Unknown/独立口座精算/再起動の現在の保護を維持した。旧storage全体の置換・schema変更はまだ行わない。
+
+## 旧金銭Overviewを単独撤去
+
+旧budget_overviewだけを一時deprecatedにしたNative製品の-D deprecated検査が成功し、元sourceを復元した後にmoduleと専用2試験を撤去した。旧試験3ファイルに残っていた当該投影のassertだけを除き、期間・capacity/grant・旧Unknown等の他の検証はこの断面で保持する。通常G2の利用量/alert/CSVと整数文字列・情報境界は現在の別投影を使い、変更しない。
+
+境界はRed→Green23件。残る旧timezone5/connection-test2/global-management3と現行player3件が成功した。旧金額・四重口座・固定元気の表示は退役対象とし、現在のWorld/E/Unknown/元期間のusageを[対応表](FINANCIAL_MAPPING.md)の現在の証拠で確認する。schemaと現在のHTTP/ledgerは変更しない。
