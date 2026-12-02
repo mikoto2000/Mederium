@@ -63,3 +63,9 @@ WORLD/SOULの確定後/受付済み未反映状態での書換拒否、metadata�
 金銭同意の依存切離し後、旧model_contract/model_contract_storageの2宣言だけを一時的に無効化して通常Native libraryをコンパイルし、型/関数の利用者が残っていないことを確認した。元lib.rsを完全復元してから、当該2 module・confirmation helperと旧専用14試験を対応表に沿って撤去した。cfgによる旧経路の非表示を製品へ残さない。
 
 境界Red→Green26件。現在のG2 token契約5件を先に確認し、削除後の現在実行台帳45/profile metadata1も成功。旧料金表・無料承認・旧schema移行の振る舞いは廃止対象で、現在の固定model/Native count/総出力確認・revision失効・receipt原子性/非再有効化/同時CAS/停止/未完turnの閉鎖を維持する。退役ケースは29件になり、旧source/試験へのリンクを削除前の完全SHAへ固定した。現在のHTTP/lease/parser/数量証拠・精算coreは変更しない。
+
+## 旧Requests/Tokens方式表示の撤去
+
+Overviewと旧料金契約の撤去後、connection_methodsは旧方式のSQL getterだけが残り、全crates/verificationで利用者が存在しなかった。前段のNative未使用検査と現在のtoken契約/Native count/probeの保全を確認し、当該30行moduleと宣言だけを撤去した。現在の通信/能力/数量証拠/隔離を変更しない。
+
+境界Red→Green27件、料金契約撤去後のNative/proof全targets Clippyが成功。専用試験の追加退役はなく、ケース台帳は29件のまま。旧方式を案内していたIMP-024/046の現在欄/残作業はG2へ合わせ、元の記述を更新履歴へ保持した。採否/対応状況の変更や、実LLM・C4/C5の完了扱いは行わない。

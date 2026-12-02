@@ -178,6 +178,10 @@ class ResourceRetirementTests(unittest.TestCase):
                 self.assertFalse((ROOT / 'crates/mederium-desktop' / directory / f'{name}.rs').exists())
         self.assertFalse((ROOT / 'crates/mederium-desktop/src/model_contract_storage/confirmation.rs').exists())
 
+    def test_product_has_no_retired_request_method_view(self):
+        self.assertNotIn('pub mod connection_methods;', self.source('lib.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/connection_methods.rs').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

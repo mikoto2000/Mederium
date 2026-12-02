@@ -18,7 +18,6 @@ pub mod budget_periods;
 pub mod budget_timezone;
 pub mod catalog;
 pub mod connection_holds;
-pub mod connection_methods;
 pub mod credential_commands;
 #[cfg(any(feature = "app-shell", test))]
 mod credential_input;

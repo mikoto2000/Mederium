@@ -1210,17 +1210,19 @@ Requests/Tokensの可否と理由を独立判定し、送信の全安全gateと�
 
 ### 現在の実装状況
 
-nativeで形式成功・usage・安全上界の観測を保存、profile/connection/contract revision一致時だけ利用。通常の接続結果・活動設定の理由/選択可否に反映。未証明token推定では解放しない。
+旧R22のRequests/Tokensの適合表示はPR20で実装した。後継IMP-043/R29〜31により通常製品はG2のtoken専用契約・総出力確認・Native計数へ切替済みで、旧方式の表示getterはC4b-5で退役する。未証明の入力上界を解放しない保護は、現在のresource_model/resource_binding/有限probeへ維持する。旧採用範囲の採用/完了の履歴と、後継C4/C5の未完了を区別する。
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `record_method_evidence_in / connection_methods`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`ui/src/BudgetPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/BudgetPanel.tsx)、[`ui/tests/budget-separation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)に行列・12画面検証。
+[`crates/mederium-desktop/src/connection_methods.rs`](https://github.com/mikoto2000/Mederium/blob/82bb6de005dfa7678f36203990c0498eb08790a5/crates/mederium-desktop/src/connection_methods.rs) `record_method_evidence_in / connection_methods`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`ui/src/BudgetPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/BudgetPanel.tsx)、[`ui/tests/budget-separation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)に行列・12画面検証。
 
 ### 残作業・未検証事項
 
-現在のRequests/Tokens判定範囲の残作業なし。未検証adapterの上界保証やdefault自動切替には拡張しない。
+旧Requestsへのfallbackや未検証adapterの上界保証・default自動切替は追加しない。後継IMP-043のC4残部/C5は未完了で、実API利用許可や実モデル品質の検証とは区別する。
 
 ### 更新履歴
+
+2026-12-03 C4b-5後継整理: 旧現在欄は「nativeで形式成功・usage・安全上界の観測を保存、profile/connection/contract revision一致時だけ利用。通常の接続結果・活動設定の理由/選択可否に反映。未証明token推定では解放しない。」、旧残作業欄は「現在のRequests/Tokens判定範囲の残作業なし。未検証adapterの上界保証やdefault自動切替には拡張しない。」と記録していた。元の採否/対応状況は変更せず、後継G2のtoken専用契約と現在の範囲に現在欄を合わせ、旧sourceリンクを削除前SHAへ固定した。
 
 2026-11-29: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
@@ -2535,17 +2537,19 @@ utterance-v3とTurnMachineの保存前正規化を実装。engine/storageの再�
 
 ### 現在の実装状況
 
-connection_methodsの検査器を接続確認用に修正。通常SQLite回帰とlocalhostのnative成功/一回送信/metadata replay試験に方式保存のassertを追加しRed→Greenを確認。コード2fed5f6の全ローカルCI42項目成功。人間の実環境確認待ちのため検証中を維持。
+旧PR30でConnectionTest専用3key検査へ修正し、当時の通常SQLite/localhost・全42ローカル検証で確認した。その後のG2切替ではtoken専用契約/Native count/有限probeへプロトコルを置換済みで、旧方式表示getterはC4b-5で退役する。現在の固定localhost回帰と送信前の能力/計数/経路/秘密/会計gateを維持し、人間の実環境確認待ちの採用/検証中を維持する。
 
 ### 実装・検証の根拠
 
-[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[方式証拠と通常回帰](../../crates/mederium-desktop/src/connection_methods.rs)、[native接続回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)。
+[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[方式証拠と通常回帰](https://github.com/mikoto2000/Mederium/blob/82bb6de005dfa7678f36203990c0498eb08790a5/crates/mederium-desktop/src/connection_methods.rs)、[native接続回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)。
 
 ### 残作業・未検証事項
 
-最終統合/清掃はPR #30で追跡。利用者環境では再起動後に新しい明示接続確認が必要。token方式を確認できない自己管理接続は住人の活動予算をリクエスト回数に設定する。実LLM/人間の実機操作/全OSは未検証。
+現在のG2では固定model/token能力の明示確認と有限probeを使い、確認できない接続をRequestsへ切り替えない。実LLM/人間の実機操作/全OSは未検証。旧PR30の過去検証と、後継IMP-043のC4/C5残作業を区別する。
 
 ### 更新履歴
+
+2026-12-03 C4b-5後継整理: 旧現在欄は「connection_methodsの検査器を接続確認用に修正。通常SQLite回帰とlocalhostのnative成功/一回送信/metadata replay試験に方式保存のassertを追加しRed→Greenを確認。コード2fed5f6の全ローカルCI42項目成功。人間の実環境確認待ちのため検証中を維持。」、旧残作業欄は「最終統合/清掃はPR #30で追跡。利用者環境では再起動後に新しい明示接続確認が必要。token方式を確認できない自己管理接続は住人の活動予算をリクエスト回数に設定する。実LLM/人間の実機操作/全OSは未検証。」と記録していた。元の採否/対応状況は変更せず、後継G2のtoken専用契約と現在の範囲に現在欄を合わせ、旧sourceリンクを削除前SHAへ固定した。
 
 2026-12-01: 接続成功後の解除不能のユーザー報告を追加調査し、新しい方式判定バグを登録・採用・修正着手。採否「採用」/対応状況「検証中」。IMP-045の発話修正も保持し、一つのPRで各IMPの根拠を分離。
 
