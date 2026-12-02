@@ -54,7 +54,12 @@ impl ResourceLedger {
             let available = i128::from(capacity)
                 - i128::from(row.get::<i64, _>("consumed"))
                 - i128::from(row.get::<i64, _>("held"));
-            if available * 100 > i128::from(capacity) * i128::from(threshold) {
+            let budget = mederium_domain::resources::world::TokenBudget::new(
+                Policy::capped(capacity, Cycle::Manual)?,
+                row.get("consumed"),
+                row.get("held"),
+            )?;
+            if !budget.alert_due(true, threshold.try_into().map_err(|_| Error::Storage)?)? {
                 continue;
             }
             count += sqlx::query("INSERT INTO budget_alert_receipts(world_id,period_id,alert_revision,threshold,capacity,available) VALUES(?,?,?,?,?,?)").bind(row.get::<String,_>("world_id")).bind(row.get::<String,_>("current_period")).bind(row.get::<i64,_>("alert_revision")).bind(threshold).bind(capacity).bind(available.to_string()).execute(&mut *tx).await.map_err(storage)?.rows_affected();

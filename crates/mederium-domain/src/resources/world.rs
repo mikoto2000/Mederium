@@ -77,6 +77,23 @@ impl TokenBudget {
     pub fn held(&self) -> i64 {
         self.held
     }
+    /// A notification decision only; never grants, reserves or changes intent.
+    pub fn alert_due(&self, enabled: bool, threshold: u8) -> Result<bool, Error> {
+        if threshold > 100 {
+            return Err(Error::InvalidInput);
+        }
+        if !enabled {
+            return Ok(false);
+        }
+        Ok(match self.policy {
+            Policy::Capped { capacity, .. } => {
+                let available =
+                    i128::from(capacity) - i128::from(self.consumed) - i128::from(self.held);
+                available * 100 <= i128::from(capacity) * i128::from(threshold)
+            }
+            Policy::Unconfirmed | Policy::Uncapped => false,
+        })
+    }
     pub fn available(&self) -> Result<Option<i64>, Error> {
         match self.policy {
             Policy::Unconfirmed => Err(Error::GateClosed),

@@ -158,3 +158,31 @@ fn dormant_resume_preserves_explicit_intent_and_guards() {
     assert_eq!(WorldRun::recovered().state(), RunState::Paused);
     assert!(!WorldRun::recovered().run_intent());
 }
+
+#[test]
+fn alert_threshold_rule_is_pure_exact_and_independent_of_calendar_or_run_intent() {
+    let budget =
+        |c, h| TokenBudget::new(Policy::capped(1000, Cycle::Manual).unwrap(), c, h).unwrap();
+    assert_eq!(budget(799, 0).alert_due(true, 20), Ok(false));
+    assert_eq!(budget(799, 1).alert_due(true, 20), Ok(true));
+    assert_eq!(budget(1000, 0).alert_due(false, 20), Ok(false));
+    assert_eq!(budget(0, 0).alert_due(true, 101), Err(Error::InvalidInput));
+    assert_eq!(
+        TokenBudget::new(Policy::Uncapped, i64::MAX, i64::MAX)
+            .unwrap()
+            .alert_due(true, 100),
+        Ok(false)
+    );
+    assert_eq!(
+        TokenBudget::new(Policy::Unconfirmed, 0, 0)
+            .unwrap()
+            .alert_due(true, 100),
+        Ok(false)
+    );
+    assert_eq!(
+        TokenBudget::new(Policy::capped(1, Cycle::Daily).unwrap(), i64::MAX, i64::MAX)
+            .unwrap()
+            .alert_due(true, 0),
+        Ok(true)
+    );
+}

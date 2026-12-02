@@ -37,3 +37,7 @@ R03/R08/R17/R31/R32・AC90、IMP-042/046/047の回帰範囲。正常Silentとし
 公開projection3件、全UI108件、frontend build、全Native/検証binary targets Clippy、製品構造/差分検査が成功。このブラウザー試験をnpm run test:resources-uiと標準ローカルCI/hosted workflow定義へ追加し、ローカル標準は現時点で53項目。hosted workflowは停止中のまま。ブラウザーfixtureは無通信service試験であり、実Wry/OS資格情報やNativeの正常ターン数の代替証拠ではない。追加依存・実LLM/有料APIなし。任意期間usage/CSV/旧内部撤去とC5は継続する。
 
 画面確認の保存証拠: [狭幅500pxの観察fixture](observer-500.png)、[標準幅1182pxの観察fixture](observer-1182.png)。実Native/LLMの実行画面ではなく、固定の架空データと注入portで操作した通常UIである。
+
+## 断面4: 通知の閾値判定を純粋domainへ集約
+
+R29・AC91の境界整理。保存/重複防止はNative adapterに残し、有効/無効・有限cap・C/H控除後の閾値判定を純粋なTokenBudgetへ集約した。Tauri/SQLite/時計に依存せず、通知は予約・付与・実行意図を変えない。未実装methodのRed後、domain世界予算8件、Native通知6件とdomain全targets Clippyが成功。整数境界/Unknown保留/上限なし/未確認/範囲外閾値とi64を超える負の残量を確認した。表示・保存結果を変えず、新依存や実APIは追加していない。

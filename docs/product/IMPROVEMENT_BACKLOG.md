@@ -2361,6 +2361,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4断面3: PR47 draftで正常沈黙の公開欠落と余分な話者情報のRedを修正し、既存の連続正常沈黙集約をG2観察へ戻した。観察/管理のお手入れを一操作にし、世界の休眠・残量・予算設定導線とモデル準備の具体的修正案内を追加。公開projection3・UI108・Native/検証targets Clippyと実ResourceAppの標準/狭幅6操作ケースが成功。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。利用量/CSV/旧撤去・最新全CIとC5は継続し、採用・実装中を維持する。実LLM/有料APIなし。
 
+2026-12-02 C4断面4: 通知の閾値判定を純粋なTokenBudgetへ集約し、Tauri/SQLite/時計から分離。domain世界予算8件・Native通知6件・domain Clippyが成功。保存/重複防止と通常表示は変更しない。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。利用量/CSV/旧撤去・全統合CIとC5は継続、採用・実装中を維持する。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC
