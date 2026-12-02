@@ -40,3 +40,15 @@ test("resource errors never echo arbitrary native or transport text", () => {
     assert.match(resourceErrorMessage(error), /自動再送はしていません/);
   }
 });
+
+test("model preparation errors name the setting to correct without echoing external text", () => {
+  const cases = [
+    ["ModelVerificationRequired", /入力計数.*総出力/],
+    ["ModelFixedSnapshotRequired", /モデルID.*日付/],
+    ["ModelCapabilitiesChanged", /能力.*上限/],
+    ["ModelSourceRequired", /根拠/],
+    ["ModelApiFormatInvalid", /API形式/],
+  ];
+  for (const [code, guidance] of cases)
+    assert.match(resourceErrorMessage(code), guidance);
+});

@@ -22,6 +22,9 @@ import type {
   MemoryReview,
   ClockReview,
   UsageReview,
+  Vigor,
+  UsageQuery,
+  UsageReport,
 } from "../resourceApplication.js";
 type Call = <T>(
   command: string,
@@ -29,6 +32,18 @@ type Call = <T>(
 ) => Promise<T>;
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
+  repairKnownUsage(executionId: string, usageRevision: number) {
+    return this.call<void>("repair_known_usage", {
+      executionId,
+      usageRevision,
+    });
+  }
+  queryUsage(query: UsageQuery) {
+    return this.call<UsageReport>("query_usage", { ...query });
+  }
+  exportUsage(query: UsageQuery) {
+    return this.call<boolean>("export_usage", { ...query });
+  }
   private targets = new Map<string, TargetVersion>();
   private members = new Map<string, number>();
   private operationContext: Snapshot["operationContext"] | null = null;
@@ -164,6 +179,21 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       "care",
       { commandId: this.commandId(), worldId },
     );
+  }
+  dismissBudgetAlert(worldId: string, periodId: string, alertRevision: number) {
+    return this.call<void>("dismiss_budget_alert", {
+      worldId,
+      periodId,
+      alertRevision,
+    });
+  }
+  configureWorldVigor(worldId: string, revision: number, value: Vigor) {
+    return this.call("save_world_vigor", {
+      commandId: this.commandId(),
+      worldId,
+      revision,
+      value,
+    });
   }
   configureWorld(worldId: string, revision: number, value: WorldConfiguration) {
     return this.call("save_world_tokens", {

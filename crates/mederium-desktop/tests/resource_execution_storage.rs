@@ -216,7 +216,12 @@ async fn failed_energy_settlement_keeps_facts_and_recovery_finishes_only_missing
         .execute(&pool)
         .await
         .unwrap();
-    ledger.recover_abandoned_execution(X1).await.unwrap();
+    assert!(matches!(
+        ledger.repair_known_execution(X1, 2).await,
+        Err(Error::Conflict)
+    ));
+    ledger.repair_known_execution(X1, 1).await.unwrap();
+    ledger.repair_known_execution(X1, 1).await.unwrap();
     let e = ledger
         .resource_resident(AGENT)
         .await
@@ -226,6 +231,27 @@ async fn failed_energy_settlement_keeps_facts_and_recovery_finishes_only_missing
         .unwrap();
     assert_eq!((e.raw(), e.held()), (99993, 0));
     assert_eq!(ledger.settle_energy(X1).await.unwrap().delta, 7);
+    assert_eq!(ledger.usage_history(X1).await.unwrap().len(), 1);
+    let unknown = claim(&ledger, &clock, X2, 40).await;
+    ledger
+        .record_outcome(&unknown, outcome(None, false))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ledger.repair_known_execution(X2, 1).await,
+        Err(Error::AccountingReviewRequired)
+    ));
+    assert_eq!(
+        ledger
+            .usage_history(X2)
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .total,
+        None
+    );
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 40);
     pool.close().await;
     ledger.close().await;
     std::fs::remove_file(path).unwrap();

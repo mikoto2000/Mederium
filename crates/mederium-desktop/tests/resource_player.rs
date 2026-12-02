@@ -61,10 +61,18 @@ async fn observer_snapshot_keeps_private_events_and_retired_financial_fields_out
             "UtterancePublished",
             json!({"text":"public words", "speaker":"Alice", "reason":"PRIVATE_EXTRA_FIELD"}),
         ),
+        (
+            "silence",
+            "Place",
+            "SilenceRecorded",
+            json!({"text":"PRIVATE_SILENCE_PAYLOAD","reason":"PRIVATE_REASON","speaker":"PRIVATE_SILENCE_SPEAKER"}),
+        ),
     ] {
         sqlx::query("INSERT INTO simulation_events(id,turn_id,visibility,kind,payload) VALUES(?,'turn',?,?,?)")
             .bind(id).bind(visibility).bind(kind).bind(payload.to_string()).execute(&pool).await.unwrap();
     }
+    sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES('failed-turn',2,'{}','[]','failed')").execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO simulation_events(id,turn_id,visibility,kind,payload) VALUES('invalid-silence','failed-turn','Place','SilenceRecorded',?)").bind(json!({"text":"PRIVATE_FAILED_TURN"}).to_string()).execute(&pool).await.unwrap();
     let value = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
     assert_eq!(value["residents"].as_array().unwrap().len(), 3);
     for resident in value["residents"].as_array().unwrap() {
@@ -75,11 +83,14 @@ async fn observer_snapshot_keeps_private_events_and_retired_financial_fields_out
         value["residents"][0]["gauge"],
         json!({"ratio":null,"label":"準備待ち"})
     );
-    assert_eq!(value["timeline"].as_array().unwrap().len(), 1);
+    assert_eq!(value["timeline"].as_array().unwrap().len(), 2);
     assert_eq!(value["accountingExecutions"], json!([]));
     assert_eq!(value["memoryNotices"], json!([]));
     assert_eq!(value["credentialStates"], json!([]));
     assert_eq!(value["timeline"][0]["text"], "public words");
+    assert_eq!(value["timeline"][1]["text"], "場は静かだった。");
+    assert!(value["timeline"][1]["speaker"].is_null());
+    assert!(value["timeline"][1]["speakerId"].is_null());
     let text = value.to_string();
     for forbidden in [
         "PRIVATE_",

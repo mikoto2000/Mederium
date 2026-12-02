@@ -90,6 +90,24 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         );
     }
     assert!(invoke("snapshot", serde_json::json!({}), "https://remote.invalid").is_err());
+    let query = serde_json::json!({"worldId":"11111111-1111-4111-8111-111111111111","fromMs":"0","toMs":"2000","connectionId":null,"modelId":null,"page":0,"pageSize":50});
+    let usage = invoke("query_usage", query.clone(), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(usage["rowCount"], "0");
+    assert_eq!(usage["groups"], serde_json::json!([]));
+    assert_eq!(invoke("repair_known_usage",serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777","usageRevision":1,"input":"0","output":"0"}),local).unwrap_err(),serde_json::json!("InvalidInput"));
+    assert_eq!(invoke("repair_known_usage",serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777","usageRevision":1}),local).unwrap_err(),serde_json::json!("InvalidInput"));
+    for command in ["query_usage", "export_usage"] {
+        assert!(invoke(command, query.clone(), "https://remote.invalid").is_err());
+        let mut injected = query.clone();
+        injected["path"] = serde_json::json!("C:/PRIVATE_FIXTURE.csv");
+        assert_eq!(
+            invoke(command, injected, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
     let claims = tauri::async_runtime::block_on(async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
             .fetch_one(&driver.store().resources().pool)
@@ -209,6 +227,41 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
         tauri::ipc::InvokeBody::Json(serde_json::json!({"value":catalog::sample_draft()})),
     )
     .unwrap();
+    invoke("save_world_vigor", tauri::ipc::InvokeBody::Json(serde_json::json!({
+        "commandId":uuid::Uuid::new_v4().to_string(), "worldId":"11111111-1111-4111-8111-111111111111", "revision":0, "value":"Lively"
+    }))).unwrap();
+    invoke("save_world_tokens",tauri::ipc::InvokeBody::Json(serde_json::json!({
+        "commandId":uuid::Uuid::new_v4().to_string(),"worldId":"11111111-1111-4111-8111-111111111111","revision":0,
+        "value":{"mode":"Capped","limit":"1000","cycle":"Manual","timezone":"UTC","alertEnabled":true,"alertThreshold":20}
+    }))).unwrap();
+    let alert = tauri::async_runtime::block_on(async {
+        sqlx::query("UPDATE world_token_periods SET consumed=800")
+            .execute(&driver.store().resources().pool)
+            .await
+            .unwrap();
+        driver
+            .store()
+            .resources()
+            .refresh_budget_alerts()
+            .await
+            .unwrap();
+        driver
+            .store()
+            .resources()
+            .budget_alerts()
+            .await
+            .unwrap()
+            .remove(0)
+    });
+    let notified = invoke(
+        "snapshot",
+        tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    assert_eq!(notified["settings"]["budgetAlerts"][0]["available"], "200");
+    invoke("dismiss_budget_alert",tauri::ipc::InvokeBody::Json(serde_json::json!({"worldId":alert.world_id,"periodId":alert.period_id,"alertRevision":alert.alert_revision}))).unwrap();
     let value = invoke(
         "snapshot",
         tauri::ipc::InvokeBody::Json(serde_json::json!({})),
@@ -216,6 +269,14 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
     .unwrap()
     .deserialize::<serde_json::Value>()
     .unwrap();
+    assert_eq!(
+        value["settings"]["worldVigor"],
+        serde_json::json!({"worldId":"11111111-1111-4111-8111-111111111111","value":"Lively","revision":1})
+    );
+    assert!(value["settings"]["budgetAlerts"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     assert_eq!(value["residents"].as_array().unwrap().len(), 3);
     assert!(value["residents"]
         .as_array()

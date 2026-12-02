@@ -953,3 +953,53 @@ footer {
   transform-origin: left;
   background: var(--accent, #68885b);
 }
+
+.observer-world-budget {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.8rem;
+}
+.observer-world-budget small {
+  overflow-wrap: anywhere;
+}
+.observer-world-budget button {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.8rem;
+}
+.resource-usage,
+.usage-group,
+.usage-requests li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resource-usage form {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.resource-usage label {
+  min-width: 0;
+}
+.resource-usage input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.resource-usage nav {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.usage-group {
+  border-bottom: 1px solid var(--line, #d4d7c5);
+}
+.usage-requests {
+  padding-left: 1.5rem;
+  max-height: 28rem;
+  overflow-y: auto;
+}

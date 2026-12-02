@@ -1,5 +1,4 @@
-//! Isolated generation-2 resource persistence. Not selected by the application
-//! until the C3 cutover. No legacy schema, credentials, HTTP or runtime fallback.
+//! Generation-2 product resource persistence. No legacy schema or runtime fallback.
 use mederium_domain::{
     budget::RefillKind,
     configuration::WorldId,
@@ -13,15 +12,18 @@ use sqlx::{
 };
 use std::{path::Path, time::Duration};
 
+pub(crate) mod alerts;
 mod care;
+pub use alerts::BudgetAlertNotice;
 mod clock;
 mod energy;
-pub use care::{CareAcceptance, CareReceipt};
+pub use care::{CareAcceptance, CareReceipt, WorldVigorView};
 mod connection_holds;
 mod executions;
 mod metadata_count;
 mod outcomes;
 mod transport_failure;
+pub mod usage_report;
 pub use connection_holds::{ResourceConnectionHold, ResourceConnectionIssue};
 pub use metadata_count::{CountedResourceInput, MetadataCountClaim, ReservedMetadataCount};
 mod probe;
@@ -59,7 +61,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 25] = [
+pub(crate) const SCHEMAS: [&str; 27] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -85,6 +87,8 @@ pub(crate) const SCHEMAS: [&str; 25] = [
     include_str!("../schema/resources_0023.sql"),
     include_str!("../schema/resources_0024.sql"),
     include_str!("../schema/resources_0025.sql"),
+    include_str!("../schema/resources_0026.sql"),
+    include_str!("../schema/resources_0027.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -328,8 +332,8 @@ impl ResourceLedger {
                 return Err(Error::Conflict);
             }
             let next = revision.checked_add(1).ok_or(Error::Overflow)?;
-            sqlx::query("UPDATE world_token_settings SET revision=?,mode=?,capacity=?,cycle=?,timezone=?,alert_enabled=?,alert_threshold=? WHERE world_id=? AND revision=?")
-                .bind(next).bind(mode).bind(capacity).bind(cycle_name(configuration.cycle)).bind(&configuration.timezone).bind(configuration.alert_enabled).bind(configuration.alert_threshold as i64).bind(world).bind(revision).execute(&mut *tx).await.map_err(storage)?;
+            sqlx::query("UPDATE world_token_settings SET alert_revision=alert_revision+CASE WHEN mode IS ? AND capacity IS ? AND alert_enabled=? AND alert_threshold=? THEN 0 ELSE 1 END,revision=?,mode=?,capacity=?,cycle=?,timezone=?,alert_enabled=?,alert_threshold=? WHERE world_id=? AND revision=?")
+                .bind(mode).bind(capacity).bind(configuration.alert_enabled).bind(configuration.alert_threshold as i64).bind(next).bind(mode).bind(capacity).bind(cycle_name(configuration.cycle)).bind(&configuration.timezone).bind(configuration.alert_enabled).bind(configuration.alert_threshold as i64).bind(world).bind(revision).execute(&mut *tx).await.map_err(storage)?;
             sqlx::query("UPDATE world_token_periods SET capacity=?,revision=revision+1 WHERE id=?")
                 .bind(capacity)
                 .bind(&period_id)

@@ -123,6 +123,17 @@ args!(WorldArgs {
     revision: i64,
     value: PlayerWorldConfiguration
 });
+args!(VigorArgs {
+    command_id: String,
+    world_id: String,
+    revision: i64,
+    value: String
+});
+args!(AlertArgs {
+    world_id: String,
+    period_id: String,
+    alert_revision: i64
+});
 args!(PeriodArgs {
     command_id: String,
     world_id: String,
@@ -170,6 +181,10 @@ args!(ApprovalArgs {
     review_id: String
 });
 args!(ExecuteArgs { review_id: String });
+args!(KnownSettlementArgs {
+    execution_id: String,
+    usage_revision: i64
+});
 args!(MemoryArgs {
     job_id: String,
     choice: crate::memory::player::PlayerMemoryAction
@@ -293,6 +308,83 @@ async fn care(
 ) -> Result<serde_json::Value, String> {
     let a: CareArgs = arguments(&request)?;
     output(state.driver.care(&a.command_id, &a.world_id).await)
+}
+#[tauri::command]
+async fn repair_known_usage(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: KnownSettlementArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .repair_known_usage(&a.execution_id, a.usage_revision)
+            .await,
+    )
+}
+#[tauri::command]
+async fn query_usage(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let query: crate::resource_ledger::usage_report::UsageQuery = arguments(&request)?;
+    output(state.driver.query_usage(&query).await)
+}
+#[tauri::command]
+async fn export_usage<R: tauri::Runtime>(
+    state: State<'_, ApplicationService>,
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    let query: crate::resource_ledger::usage_report::UsageQuery = arguments(&request)?;
+    let _guard = crate::usage_export::ExportGuard::acquire().map_err(safe)?;
+    let bytes = state.driver.export_usage(&query).await.map_err(safe)?;
+    #[cfg(windows)]
+    let owner = window.hwnd().map_err(|_| safe(Error::Storage))?.0 as isize;
+    #[cfg(not(windows))]
+    let owner = 0_isize;
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            let _ = sender.send(crate::usage_export::choose_csv(owner));
+        })
+        .map_err(|_| safe(Error::Storage))?;
+    let selected = receiver
+        .await
+        .map_err(|_| safe(Error::Storage))?
+        .map_err(safe)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::usage_export::write_selected(selected, &bytes)
+    })
+    .await
+    .map_err(|_| safe(Error::Storage))?
+    .map_err(safe)
+}
+#[tauri::command]
+async fn dismiss_budget_alert(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: AlertArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .dismiss_budget_alert(&a.world_id, &a.period_id, a.alert_revision)
+            .await,
+    )
+}
+#[tauri::command]
+async fn save_world_vigor(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: VigorArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .configure_world_vigor(&a.command_id, &a.world_id, a.revision, &a.value)
+            .await,
+    )
 }
 #[tauri::command]
 async fn save_world_tokens(
@@ -771,6 +863,11 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         simulation_control,
         care,
         save_world_tokens,
+        save_world_vigor,
+        dismiss_budget_alert,
+        query_usage,
+        export_usage,
+        repair_known_usage,
         renew_world_period,
         save_token_model,
         enable_native,

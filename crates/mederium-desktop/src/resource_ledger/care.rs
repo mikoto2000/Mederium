@@ -15,7 +15,80 @@ pub struct CareReceipt {
     pub command_id: String,
     pub applied_residents: u32,
 }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorldVigorView {
+    pub world_id: String,
+    pub value: String,
+    pub revision: i64,
+}
 impl ResourceLedger {
+    /// One actor-owned idle boundary, atomically binding a free setting to its receipt.
+    pub async fn configure_vigor(
+        &self,
+        command: &str,
+        world: &str,
+        expected_revision: i64,
+        vigor: Vigor,
+    ) -> Result<WorldVigorView, Error> {
+        uuid(command)?;
+        WorldId::parse(world)?;
+        if expected_revision < 0 {
+            return Err(Error::InvalidInput);
+        }
+        let value = match vigor {
+            Vigor::Calm => "Calm",
+            Vigor::Moderate => "Moderate",
+            Vigor::Lively => "Lively",
+        };
+        let request =
+            serde_json::json!({"worldId":world,"revision":expected_revision,"value":value})
+                .to_string();
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let prior: Option<(String, String, String)> =
+            sqlx::query_as("SELECT operation,request,receipt FROM resource_commands WHERE id=?")
+                .bind(command)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if let Some((operation, original, receipt)) = prior {
+            if operation != "Vigor" || original != request {
+                return Err(Error::Conflict);
+            }
+            return serde_json::from_str(&receipt).map_err(|_| Error::Storage);
+        }
+        let current: Option<(String,i64)> = sqlx::query_as("SELECT COALESCE(v.value,'Moderate'),COALESCE(v.revision,0) FROM worlds w LEFT JOIN world_vigor v ON v.world_id=w.id WHERE w.id=?").bind(world).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let (old, revision) = current.ok_or(Error::InvalidInput)?;
+        if revision != expected_revision {
+            return Err(Error::Conflict);
+        }
+        let revision = if old == value {
+            revision
+        } else {
+            let next = revision.checked_add(1).ok_or(Error::Overflow)?;
+            sqlx::query("INSERT INTO world_vigor VALUES(?,?,?) ON CONFLICT(world_id) DO UPDATE SET value=excluded.value,revision=excluded.revision").bind(world).bind(value).bind(next).execute(&mut *tx).await.map_err(storage)?;
+            next
+        };
+        let receipt = WorldVigorView {
+            world_id: world.into(),
+            value: value.into(),
+            revision,
+        };
+        let encoded = serde_json::to_string(&receipt).map_err(|_| Error::Storage)?;
+        sqlx::query("INSERT INTO resource_commands VALUES(?,'Vigor',?,?)")
+            .bind(command)
+            .bind(request)
+            .bind(encoded)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
+    }
     pub async fn world_vigor(&self, world: &str) -> Result<Vigor, Error> {
         WorldId::parse(world)?;
         let value: Option<String> =

@@ -43,6 +43,7 @@ impl TryFrom<PlayerWorldConfiguration> for WorldConfiguration {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerWorldTokens {
+    pub alert_revision: i64,
     pub world_id: String,
     pub mode: String,
     pub limit: Option<String>,
@@ -65,6 +66,8 @@ pub struct PlayerWorldTokens {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerSettingsSnapshot {
+    pub budget_alerts: Vec<crate::resource_ledger::BudgetAlertNotice>,
+    pub world_vigor: Option<crate::resource_ledger::WorldVigorView>,
     pub world_tokens: Option<PlayerWorldTokens>,
     pub token_models: Vec<TokenModelSetting>,
     pub native_mode: bool,
@@ -76,7 +79,7 @@ impl Generation2Store {
     /// Read-only metadata. No OS secret is read, and no native clock is advanced.
     pub async fn player_settings(&self) -> Result<PlayerSettingsSnapshot, Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let row=sqlx::query("SELECT s.world_id,s.mode,s.capacity,s.revision,s.current_period,s.cycle,s.timezone,s.alert_enabled,s.alert_threshold,p.consumed,p.held,p.starts_ms,p.ends_ms,p.cycle AS effective_cycle,p.timezone AS effective_timezone,(SELECT COALESCE(sum(held),0) FROM world_token_periods old WHERE old.world_id=s.world_id) AS retained_holds FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period JOIN worlds w ON w.id=s.world_id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?;
+        let row=sqlx::query("SELECT s.world_id,s.mode,s.capacity,s.revision,s.current_period,s.cycle,s.timezone,s.alert_enabled,s.alert_threshold,s.alert_revision,p.consumed,p.held,p.starts_ms,p.ends_ms,p.cycle AS effective_cycle,p.timezone AS effective_timezone FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period JOIN worlds w ON w.id=s.world_id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?;
         let admission_blocked = if let Some(row) = &row {
             match crate::resource_ledger::ResourceLedger::normal_commit_guard_in(
                 &mut tx,
@@ -91,21 +94,33 @@ impl Generation2Store {
         } else {
             false
         };
+        let retained_holds = if let Some(row) = &row {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT held FROM world_token_periods WHERE world_id=? AND held>0",
+            )
+            .bind(row.get::<String, _>("world_id"))
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(storage)?
+            .into_iter()
+            .try_fold(0_i128, |sum, n| {
+                sum.checked_add(i128::from(n)).ok_or(Error::Overflow)
+            })?
+            .to_string()
+        } else {
+            "0".into()
+        };
         let world_tokens = row
             .map(|r| {
                 let capacity: Option<i64> = r.get("capacity");
-                let available = capacity
-                    .map(|n| {
-                        i64::try_from(
-                            i128::from(n)
-                                - i128::from(r.get::<i64, _>("consumed"))
-                                - i128::from(r.get::<i64, _>("held")),
-                        )
-                        .map(|n| n.to_string())
-                        .map_err(|_| Error::Overflow)
-                    })
-                    .transpose()?;
+                let available = capacity.map(|n| {
+                    (i128::from(n)
+                        - i128::from(r.get::<i64, _>("consumed"))
+                        - i128::from(r.get::<i64, _>("held")))
+                    .to_string()
+                });
                 Ok(PlayerWorldTokens {
+                    alert_revision: r.get("alert_revision"),
                     world_id: r.get("world_id"),
                     mode: r.get("mode"),
                     limit: r.get::<Option<i64>, _>("capacity").map(|n| n.to_string()),
@@ -113,7 +128,7 @@ impl Generation2Store {
                     held: r.get::<i64, _>("held").to_string(),
                     available,
                     admission_blocked,
-                    retained_holds: r.get::<i64, _>("retained_holds").to_string(),
+                    retained_holds,
                     revision: r.get("revision"),
                     period_id: r.get("current_period"),
                     starts_ms: r.get("starts_ms"),
@@ -141,8 +156,12 @@ impl Generation2Store {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
+        let world_vigor = sqlx::query_as::<_,(String,String,i64)>("SELECT w.id,COALESCE(v.value,'Moderate'),COALESCE(v.revision,0) FROM worlds w LEFT JOIN world_vigor v ON v.world_id=w.id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?.map(|(world_id,value,revision)| crate::resource_ledger::WorldVigorView {world_id,value,revision});
+        let budget_alerts = crate::resource_ledger::alerts::read_in(&mut tx).await?;
         tx.commit().await.map_err(storage)?;
         Ok(PlayerSettingsSnapshot {
+            budget_alerts,
+            world_vigor,
             world_tokens,
             token_models,
             native_mode: mode == "Native",

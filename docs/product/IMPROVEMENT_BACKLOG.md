@@ -2355,6 +2355,20 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C3b-2統合: [PR45](https://github.com/mikoto2000/Mederium/pull/45)をhead ad01b56指定で通常merge c999e96。App/Power/readonly Inspector/30コマンド/通常ResourceAppをG2へ原子的に切替済み。全52 CI（流用0、Rust717/ignored28、UI101、resource TLS12件/143 HTTP・Native5件）と同tree mainのRust717/UI101・資料/台帳が成功。実Wry Debug/Releaseのダミー鍵削除、G2 OS Bearer→固定TLS、所有HWND合成通知も成功。旧DBの互換処理/移行、実LLM/有料APIはない。[検証・main回帰](../verification/resource-app-cutover/RUN_RESULTS.md)・[manifest](../verification/resource-app-cutover/CI_RESULTS.json)。C4の活気/alert/usage/CSV/旧内部撤去とC5は継続し、一覧/詳細とも採用・実装中を維持する。実モデル品質/実tokenizer/実OSスリープの検証済みとは扱わない。
 
+2026-12-02 C4断面1: C3b-2のPR45/46・main回帰・cleanup後、専用worktreeで活気3段階を通常設定へ接続した。単一lease/原子的receipt/同値保存でrevision維持/無料付与や自動開始なしを確認。資源設定3件・実registry3件・UI103件・Native全targets Clippyとbuildが成功。[局所記録](../verification/resource-operations-ui/RUN_RESULTS.md)。C4の通知/任意期間usage/CSV/旧撤去・最新全CIとC5は未完了、採用・実装中を維持する。実LLM/有料APIなし。
+
+2026-12-02 C4断面2: [PR47](https://github.com/mikoto2000/Mederium/pull/47) draftで世界予算の永続残量通知を通常画面へ接続。実際のcap/閾値/有効設定変更だけで再armし、同値/周期編集・再起動・確認済みで重複しない。通知障害で実行意図/会計を失わず、巨大な期間別保留の表示集計もRed→Green修正した。Native全lib272/ignored28、実registry3・Inspector2・UI106・全Native/検証targets Clippy成功。[局所記録](../verification/resource-operations-ui/RUN_RESULTS.md)。通常観察UI/任意期間usage/CSV/旧撤去・最新全CIとC5は継続し、採用・実装中を維持する。実LLM/有料APIなし。
+
+2026-12-02 C4断面3: PR47 draftで正常沈黙の公開欠落と余分な話者情報のRedを修正し、既存の連続正常沈黙集約をG2観察へ戻した。観察/管理のお手入れを一操作にし、世界の休眠・残量・予算設定導線とモデル準備の具体的修正案内を追加。公開projection3・UI108・Native/検証targets Clippyと実ResourceAppの標準/狭幅6操作ケースが成功。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。利用量/CSV/旧撤去・最新全CIとC5は継続し、採用・実装中を維持する。実LLM/有料APIなし。
+
+2026-12-02 C4断面4: 通知の閾値判定を純粋なTokenBudgetへ集約し、Tauri/SQLite/時計から分離。domain世界予算8件・Native通知6件・domain Clippyが成功。保存/重複防止と通常表示は変更しない。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。利用量/CSV/旧撤去・全統合CIとC5は継続、採用・実装中を維持する。
+
+2026-12-02 C4断面5: 生成前の入力計数にも世界・期間・利用区分をtransaction内で固定。帰属保存障害時のrollbackを含む2件、固定localhost TLS12件、Native Clippy成功。旧DB互換は追加しない。利用量検索/CSVは継続し、採用・実装中を維持する。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。
+
+2026-12-02 C4断面6: 世界/UTC半開期間/接続・モデルの利用量検索と通常CSVを接続。未確定/通信種別/接続確認/判明分小計を分離し、要求時ID・名称を保持。Native利用量4件・保存port2件、UI110件・build、ブラウザー8件・Native Clippy成功。保存先はOS選択、renderer path拒否、CSV数式対策と情報allowlistを確認。全統合CI/旧撤去/C5は継続し、採用・実装中を維持する。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。
+
+2026-12-02 C4断面7/分割: Known usageだけを使う精算復旧を通常入口へ接続。世界/元気の独立receiptとUnknownを保全し、quantity入力やHTTP再送なし。会計45件・Native排他/停止/電源1件・UI112件成功。C4a（PR47）を通常UI/運用、C4bを旧内部撤去へ細分化し、各worktreeで統合/回帰/cleanupを行う。C4全体/C5の残作業を維持し、採用・実装中のまま。[計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)・[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

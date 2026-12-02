@@ -10,10 +10,12 @@ import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { ResourceRecovery } from "./ResourceRecovery.js";
+import { ResourceUsage } from "./ResourceUsage.js";
 import {
   ResourceResidentEditor,
   ResourceRecipient,
   ResourceTokenSettings,
+  ResourceVigorSettings,
   ResourceWorldEditor,
 } from "./ResourceEditors.js";
 export type ResourceCommand = (
@@ -89,6 +91,7 @@ export function ResourceManagement({
   const catalog = snapshot.editingCatalog;
   const world = catalog.world;
   const tokens = snapshot.settings.worldTokens;
+  const vigor = snapshot.settings.worldVigor;
   const memberships = new Map(
     snapshot.editingMemberships.map((m) => [m.agentId, m.present]),
   );
@@ -176,6 +179,26 @@ export function ResourceManagement({
                 command(
                   () => service.savePlace(value),
                   "場の設定を受け付けました。",
+                )
+              }
+            />
+          </ActionDialog>
+        )}
+        {world && vigor?.worldId === world.id && (
+          <ActionDialog title="世界の活気" busy={busy}>
+            <ResourceVigorSettings
+              key={`${world.id}:${vigor.revision}`}
+              value={vigor.value}
+              busy={busy}
+              save={(value) =>
+                command(
+                  () =>
+                    service.configureWorldVigor(
+                      world.id,
+                      vigor.revision,
+                      value,
+                    ),
+                  "世界の活気を保存しました。",
                 )
               }
             />
@@ -290,26 +313,21 @@ export function ResourceManagement({
                 }
               />
             </ActionDialog>
-            <ActionDialog
-              title="住人たちをお世話する"
-              buttonLabel="お世話"
-              busy={busy}
+            <p>
+              お手入れは、参加中かどうかにかかわらず準備済みの住人へ届きます。未確定の利用の保留は残ります。外部送信は行いません。
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void command(
+                  () => service.care(world.id),
+                  "お手入れを受け付けました。",
+                )
+              }
             >
-              <p>
-                準備済みの住人全員に、参加中かどうかにかかわらず届きます。未確定の利用の保留は残ります。外部送信は行いません。
-              </p>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void command(
-                    () => service.care(world.id),
-                    "お世話を受け付けました。",
-                  )
-                }
-              >
-                お世話を届ける
-              </button>
-            </ActionDialog>
+              お手入れ
+            </button>
           </section>
           <section className="settings-card">
             <h3>世界のトークン</h3>
@@ -382,6 +400,17 @@ export function ResourceManagement({
           command={command}
         />
       </details>
+      {world && (
+        <details>
+          <summary>利用量を確認・CSV保存</summary>
+          <ResourceUsage
+            key={world.id}
+            worldId={world.id}
+            service={service}
+            busy={busy}
+          />
+        </details>
+      )}
       <details>
         <summary>利用実績と復旧</summary>
         <ResourceRecovery

@@ -88,3 +88,26 @@ test("resident model confirmation identifies the current recipient before extern
   assert.match(html, /確認した接続/);
   assert.match(html, /https:\/\/api.openai.com\/v1/);
 });
+
+test("world vigor exposes three qualitative choices without energy capacity or rates", async () => {
+  const { ResourceVigorSettings } =
+    await import("../../.test-build/ResourceEditors.js");
+  let calls = 0;
+  const html = render(ResourceVigorSettings, {
+    value: "Moderate",
+    busy: false,
+    save: () => {
+      calls++;
+    },
+  });
+  assert.match(html, /世界の活気/);
+  for (const label of ["のんびり", "ほどほど", "にぎやか"])
+    assert.ok(html.includes(label));
+  assert.equal((html.match(/<option /g) ?? []).length, 3);
+  assert.match(html, /value="Moderate" selected/);
+  assert.doesNotMatch(
+    html,
+    /capacity|recoveryRate|REST|MAINTENANCE|%|最大容量|回復率/,
+  );
+  assert.equal(calls, 0);
+});

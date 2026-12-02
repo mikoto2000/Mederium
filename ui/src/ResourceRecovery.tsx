@@ -342,9 +342,30 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                     />
                   )}
                   {execution.status === "PendingSettlement" && (
-                    <span>
-                      保存済みの実績の精算を確認してください。未確定値を追加しません。
-                    </span>
+                    <div>
+                      <p>
+                        保存済みの実績を使い、未完了の精算を行います。外部送信はありません。会話を止めて操作してください。
+                      </p>
+                      <button
+                        disabled={
+                          busy ||
+                          snapshot.runIntent ||
+                          !["Stopped", "Paused"].includes(snapshot.lifecycle)
+                        }
+                        onClick={() =>
+                          void command(
+                            () =>
+                              service.repairKnownUsage(
+                                execution.executionId,
+                                execution.usageRevision,
+                              ),
+                            "保存済みの実績を精算しました。",
+                          )
+                        }
+                      >
+                        保存済み実績で精算
+                      </button>
+                    </div>
                   )}
                 </td>
               </tr>

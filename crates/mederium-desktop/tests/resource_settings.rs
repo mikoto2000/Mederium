@@ -118,3 +118,84 @@ async fn native_mode_and_clock_confirmations_are_explicit_stopped_operations() {
     drop(driver);
     Arc::try_unwrap(store).ok().unwrap().close().await;
 }
+
+#[tokio::test]
+async fn world_vigor_is_exactly_three_choices_idempotent_and_never_starts_or_grants() {
+    let store = Arc::new(Generation2Store::memory().await.unwrap());
+    store.register_samples(sample_draft()).await.unwrap();
+    let world = store.catalog().await.unwrap().world.unwrap().id;
+    let driver = ResourceDriver::new(store.clone(), Time, Random)
+        .await
+        .unwrap();
+    let before = serde_json::to_value(store.player_settings().await.unwrap()).unwrap();
+    assert_eq!(
+        before["worldVigor"],
+        serde_json::json!({"worldId":world,"value":"Moderate","revision":0})
+    );
+    let id = uuid::Uuid::new_v4().to_string();
+    let calm = driver
+        .configure_world_vigor(&id, &world, 0, "Calm")
+        .await
+        .unwrap();
+    assert_eq!(calm.revision, 1);
+    assert_eq!(
+        driver
+            .configure_world_vigor(&id, &world, 0, "Calm")
+            .await
+            .unwrap(),
+        calm
+    );
+    assert_eq!(
+        driver.configure_world_vigor(&id, &world, 0, "Lively").await,
+        Err(Error::Conflict)
+    );
+    let same = driver
+        .configure_world_vigor(&uuid::Uuid::new_v4().to_string(), &world, 1, "Calm")
+        .await
+        .unwrap();
+    assert_eq!(
+        same.revision, 1,
+        "same-value save does not create another configuration revision"
+    );
+    assert_eq!(
+        driver
+            .configure_world_vigor(&uuid::Uuid::new_v4().to_string(), &world, 0, "Lively")
+            .await,
+        Err(Error::Conflict)
+    );
+    assert_eq!(
+        driver
+            .configure_world_vigor(&uuid::Uuid::new_v4().to_string(), &world, 1, "REST")
+            .await,
+        Err(Error::InvalidInput)
+    );
+    for value in ["Moderate", "Lively"] {
+        let revision = store
+            .player_settings()
+            .await
+            .unwrap()
+            .world_vigor
+            .unwrap()
+            .revision;
+        driver
+            .configure_world_vigor(&uuid::Uuid::new_v4().to_string(), &world, revision, value)
+            .await
+            .unwrap();
+    }
+    let settings = serde_json::to_value(store.player_settings().await.unwrap()).unwrap();
+    assert_eq!(settings["worldVigor"]["value"], "Lively");
+    assert_eq!(settings["worldVigor"]["revision"], 3);
+    assert!(
+        settings["worldTokens"].is_null(),
+        "vigor never grants tokens"
+    );
+    let snapshot = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    assert!(snapshot["residents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["assessmentState"] == "Pending" && r["gauge"]["ratio"].is_null()));
+    assert!(!driver.status().await.run_intent);
+    drop(driver);
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+}

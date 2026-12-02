@@ -79,6 +79,8 @@ pub mod storage;
 pub mod transport;
 pub mod transport_evidence;
 pub mod turns;
+#[cfg(any(feature = "app-shell", test))]
+mod usage_export;
 #[cfg(any(feature = "app-shell", feature = "memory-dev", test))]
 mod webview_security;
 #[cfg(all(windows, feature = "app-shell", feature = "secret-boundary-proof"))]

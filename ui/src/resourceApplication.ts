@@ -1,4 +1,59 @@
 /** Generation-2 public protocol. Native owns every rule and quantity. */
+export type UsageQuery = {
+  worldId: string;
+  fromMs: string;
+  toMs: string;
+  connectionId: string | null;
+  modelId: string | null;
+  page: number;
+  pageSize: number;
+};
+export type UsageRow = {
+  requestId: string;
+  worldId: string;
+  periodId: string | null;
+  acceptedMs: string;
+  category: string;
+  scope: string;
+  connectionId: string;
+  connectionName: string;
+  modelId: string | null;
+  modelName: string | null;
+  transmission: string;
+  usageStatus: string;
+  input: string | null;
+  output: string | null;
+  total: string | null;
+  inputSource: string | null;
+  outputSource: string | null;
+  cachedInput: string | null;
+  reasoningOutput: string | null;
+  held: string | null;
+  settlement: string;
+};
+export type UsageGroup = {
+  category: string;
+  scope: string;
+  connectionId: string;
+  connectionName: string;
+  modelId: string | null;
+  modelName: string | null;
+  requests: string;
+  metadataRequests: string;
+  transmissionUnknown: string;
+  usageUnknown: string;
+  measured: string;
+  estimated: string;
+  partial: string;
+  input: string;
+  output: string;
+  total: string;
+};
+export type UsageReport = {
+  rows: UsageRow[];
+  groups: UsageGroup[];
+  rowCount: string;
+};
 export type World = {
   id: string;
   name: string;
@@ -95,6 +150,7 @@ export type WorldConfiguration = {
   alertThreshold: number;
 };
 export type WorldTokens = WorldConfiguration & {
+  alertRevision: number;
   worldId: string;
   consumed: string;
   held: string;
@@ -119,7 +175,18 @@ export type TokenModelSetting = {
   totalOutputConfirmed: boolean;
   evidenceSource: string;
 };
+export type Vigor = "Calm" | "Moderate" | "Lively";
+export type BudgetAlertNotice = {
+  worldId: string;
+  periodId: string;
+  alertRevision: number;
+  threshold: number;
+  capacity: string;
+  available: string;
+};
 export type Settings = {
+  budgetAlerts: BudgetAlertNotice[];
+  worldVigor: { worldId: string; value: Vigor; revision: number } | null;
   worldTokens: WorldTokens | null;
   tokenModels: TokenModelSetting[];
   nativeMode: boolean;
@@ -272,6 +339,9 @@ export type Snapshot = {
   accountingExecutions: AccountingExecution[];
 };
 export interface ResourceApplicationService {
+  queryUsage(query: UsageQuery): Promise<UsageReport>;
+  exportUsage(query: UsageQuery): Promise<boolean>;
+  repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
   snapshot(): Promise<Snapshot>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
@@ -299,6 +369,16 @@ export interface ResourceApplicationService {
     worldId: string,
     revision: number,
     value: WorldConfiguration,
+  ): Promise<unknown>;
+  dismissBudgetAlert(
+    worldId: string,
+    periodId: string,
+    alertRevision: number,
+  ): Promise<void>;
+  configureWorldVigor(
+    worldId: string,
+    revision: number,
+    value: Vigor,
   ): Promise<unknown>;
   renewWorldPeriod(worldId: string, revision: number): Promise<unknown>;
   saveTokenModel(value: TokenModelSetting): Promise<{ revision: number }>;

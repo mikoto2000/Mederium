@@ -214,6 +214,30 @@ impl ResourceLedger {
         .map_err(storage)?;
         Ok(())
     }
+    /// Free, explicit repair of an already durable quantity. The exclusive
+    /// native actor must have stopped/joined all work before calling this.
+    /// Never accept a replacement quantity or turn an Unknown into zero.
+    pub async fn repair_known_execution(
+        &self,
+        id: &str,
+        expected_revision: i64,
+    ) -> Result<(), Error> {
+        uuid(id)?;
+        if expected_revision <= 0 {
+            return Err(Error::InvalidInput);
+        }
+        let (revision,total,claimed,unsent)=sqlx::query_as::<_,(i64,Option<i64>,bool,bool)>("SELECT u.revision,u.total,EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=u.execution_id),EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=u.execution_id) FROM resource_effective_usage u WHERE u.execution_id=?").bind(id).fetch_optional(&self.pool).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
+        if revision != expected_revision {
+            return Err(Error::Conflict);
+        }
+        if total.is_none() || !claimed || unsent {
+            return Err(Error::AccountingReviewRequired);
+        }
+        match self.recover_abandoned_execution(id).await? {
+            AbandonedResource::Settled(_) => Ok(()),
+            _ => Err(Error::InvariantViolation),
+        }
+    }
     /// Called by the exclusive native turn actor after it has stopped/joined all
     /// old work. Never exposed as an IPC command or invoked on every pool open.
     pub async fn recover_abandoned_execution(&self, id: &str) -> Result<AbandonedResource, Error> {

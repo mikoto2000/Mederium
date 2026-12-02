@@ -698,6 +698,66 @@ mod tests {
             .unwrap()
     }
     #[tokio::test]
+    async fn known_usage_repair_requires_stopped_exclusive_current_native_work() {
+        let driver = fixture().await;
+        let id = "77777777-7777-4777-8777-777777777777";
+        let lease = driver.lease().unwrap();
+        assert!(matches!(
+            driver.repair_known_usage(id, 1).await,
+            Err(Error::Conflict)
+        ));
+        drop(lease);
+        let network = Arc::new(PermitSignal::new());
+        network.activate();
+        driver
+            .start_with_session(ResourceNetworkSession::fixture(network.permit()), true)
+            .await
+            .unwrap();
+        assert!(matches!(
+            driver.repair_known_usage(id, 1).await,
+            Err(Error::GateClosed)
+        ));
+        driver.control(ResourceControl::Stop, false).await.unwrap();
+        driver.notify_power(true);
+        assert!(matches!(
+            driver.repair_known_usage(id, 1).await,
+            Err(Error::GateClosed)
+        ));
+        driver.notify_power(false);
+        assert!(matches!(
+            driver.repair_known_usage(id, 1).await,
+            Err(Error::InvalidInput)
+        ));
+        let known: String = sqlx::query_scalar(
+            "SELECT execution_id FROM resource_effective_usage WHERE total IS NOT NULL LIMIT 1",
+        )
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap();
+        let before: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(&driver.store.resources().pool)
+            .await
+            .unwrap();
+        driver.repair_known_usage(&known, 1).await.unwrap();
+        driver.repair_known_usage(&known, 1).await.unwrap();
+        let after: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(&driver.store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(before, after);
+        assert_eq!(
+            driver
+                .store
+                .resources()
+                .usage_history(&known)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(!driver.status().await.run_intent);
+    }
+    #[tokio::test]
     async fn pause_closes_admission_but_stop_cancels_flight_and_neither_releases_the_busy_lease() {
         for pause in [true, false] {
             let driver = fixture().await;

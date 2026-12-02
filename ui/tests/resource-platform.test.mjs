@@ -11,6 +11,19 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("known usage repair sends only immutable execution and usage revision once", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) =>
+    calls.push({ command, args }),
+  );
+  await adapter.repairKnownUsage("execution", 3);
+  assert.deepEqual(calls, [
+    {
+      command: "repair_known_usage",
+      args: { executionId: "execution", usageRevision: 3 },
+    },
+  ]);
+});
 test("renderer network intents carry the native epoch and Stop requires a fresh snapshot", async () => {
   const calls = [];
   const context = { sessionId: "native-session", epoch: "9007199254740993" };
@@ -186,4 +199,40 @@ test("credential transport is binary and zeroed on rejection without a read API"
   assert.ok(buffer instanceof Uint8Array);
   assert.ok(buffer.every((byte) => byte === 0));
   assert.equal(adapter.readCredential, undefined);
+});
+
+test("world vigor configuration is a single native command without a renderer calculation", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(
+    async (command, args) => {
+      calls.push({ command, args });
+    },
+    () => "vigor-command",
+  );
+  await adapter.configureWorldVigor("world", 7, "Lively");
+  assert.deepEqual(calls, [
+    {
+      command: "save_world_vigor",
+      args: {
+        commandId: "vigor-command",
+        worldId: "world",
+        revision: 7,
+        value: "Lively",
+      },
+    },
+  ]);
+});
+
+test("acknowledging a budget alert sends only its native receipt key without stopping or rearming", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+  });
+  await adapter.dismissBudgetAlert("world", "period", 9);
+  assert.deepEqual(calls, [
+    {
+      command: "dismiss_budget_alert",
+      args: { worldId: "world", periodId: "period", alertRevision: 9 },
+    },
+  ]);
 });

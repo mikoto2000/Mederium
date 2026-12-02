@@ -16,6 +16,9 @@ impl NativeHttpSource for RecoveryCount<'_> {
     }
 }
 impl NativeFixedCountSource for RecoveryCount<'_> {
+    fn world_id(&self) -> &str {
+        self.0.world_id()
+    }
     fn payload(&self) -> &crate::resource_payload::FrozenResourcePayload {
         self.0.payload()
     }
