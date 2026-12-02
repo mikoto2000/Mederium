@@ -19,3 +19,9 @@ base main **bceb606ccc5e283fb149009ee1c5dec792663324**。PR51/52の通常merge�
 現行G2メモリ内DBでprivate coverage guardを直接検証する2件を追加した。全原文を順番どおり一度だけ使う正常例と、中間要約経由の正常例を確認し、欠落・逆順・重複・部分範囲・UTF-8不正境界・不明source・hash不一致、および未来のgeneration・不正ordinal/depth・循環参照を拒否した。直接guardの試験であり、架空の精算やhead更新権限を作らない。外側の計数・精算・確定権限は既存G2 worker/復旧と断面1で検証する。
 
 `cargo test -p mederium-desktop --lib resource_coverage_tests --locked`: **2 passed / 0 failed**。Native/検証全targets Clippy成功。raw logsは共通作業領域のcoverage-port.log/coverage-clippy.log。旧仕様の金額会計は移植せず、原文保全の契約を移した。
+
+## 断面3: 廃止した通常UI投影を撤去
+
+現在の通常入口はresource_playerの障害status投影とResourceMemoryRecoveryReview/Receiptを使い、Memoryの旧PlayerMemoryReview/Hold/Receipt（住人活動口座・最悪金額・旧口座の保留）には製品呼出し元がない。これらの型と変換、旧inference_evidenceを参照するtest専用notice再構成、およびそれだけを検証した4件を撤去した。現在の通常境界はC4a/C4b-1のG2投影/IPC/UIで検証する。旧金額表示を新しい製品へ再導入しない。
+
+Continue/Reevaluateの選択型はG2でも使うため、旧金額復旧からrecovery_choice.rsへ同じ定義を移した。通常UIが内部maxSteps/maxDepthを上書きできない既存テストは保持。境界検査を先にRed（1 failure/11件）確認し、変更後11件成功。Memory unit全体は28 passed / 0 failed / 3 ignored。Native/検証全targets Clippy成功。旧財務Memory native/recovery自体はまだ撤去していない。

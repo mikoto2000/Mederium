@@ -71,6 +71,14 @@ class ResourceRetirementTests(unittest.TestCase):
                 self.assertNotRegex(self.source(name), r'\b(?:native::meter_request|runner::summary_request)')
                 self.assertNotIn('mederium_engine::gateway::', self.source(name))
 
+    def test_player_memory_has_no_retired_money_projection(self):
+        source = self.source('memory/player.rs')
+        for obsolete in ['PlayerMemoryHold', 'PlayerMemoryReview', 'PlayerMemoryReceipt',
+                         'worst_money_nano_usd', 'player_memory_notices', 'inference_evidence']:
+            self.assertNotIn(obsolete, source)
+        self.assertIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery_choice.rs'))
+        self.assertNotIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery.rs'))
+
 
 if __name__ == '__main__':
     unittest.main()

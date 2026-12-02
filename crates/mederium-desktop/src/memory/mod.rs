@@ -9,6 +9,8 @@ pub(crate) mod native;
 pub(crate) mod payload;
 pub mod player;
 mod recovery;
+mod recovery_choice;
+pub use recovery_choice::MemoryRecoveryChoice;
 pub(crate) mod resource_recovery;
 pub use resource_recovery::{
     ActiveResourceMemoryRecovery, ApprovedResourceMemoryRecovery, PreparedResourceMemoryRecovery,
@@ -20,9 +22,7 @@ pub mod resource_runner;
 pub use resource::{ResourceMemoryWave, ResourceMemoryWaveAttempt, ResourceMemoryWaveFailure};
 pub use resource_count::MemoryCountPreparation;
 mod runner;
-pub use recovery::{
-    MemoryRecoveryChoice, MemoryRecoveryQuote, MemoryRecoveryReceipt, MemoryRecoveryReview,
-};
+pub use recovery::{MemoryRecoveryQuote, MemoryRecoveryReceipt, MemoryRecoveryReview};
 pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkError};
 mod snapshot;
 mod steps;
