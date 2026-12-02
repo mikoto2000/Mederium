@@ -11,7 +11,7 @@ base main `cfbe627ed0e58dc8f672f5bed82c05f5be180030`。R29〜32/AC77〜94・IMP-
 - trace/profile有無・欠損故障で意味結果/会計/LLM/RNG不変を確認する。Phase Aと可能な限り同条件のDebug/Release比較を、他CIやbuildと並行せず実測し、比較条件の差と実LLM未検証を明記する。
 - 実APIを送信しない有限Alpha評価計画を作る。固定モデル/能力/料金/計数料金/期限/人数/回数/出力/tokenと見積金額/Unknown停止/自動再送なしを明示し、実行は別途明示許可を要する。product token capを料金保証にしない。
 
-## 現在の状態
+## C5開始時の状態（履歴）
 
 この文書追補時点ではC5製品コード・500正常turn・性能計測・全CI/PR統合は未着手。新規依存0、実API/LLM0。IMP-043/031は採用/実装中、IMP-026は採用/一部実装済みを維持する。IMP-006/007の既存残作業全体を今回の限定診断だけで完了扱いしない。
 
@@ -67,3 +67,14 @@ usageは用途・scope・UUID・予約上限・根拠・通信/結果/usage・�
 turnEndは実際のterminal commit後に出し、回復はimmutable receiptのbefore/after/own/other requested/appliedを読み取る。ユーザーcareも確定receipt/適格・除外対象から取得し、不在も除外しない。休眠はstateから予算不足と推測せず、Driverの実際の原因分岐を固定codeで区別する。
 
 正常沈黙1件の実テストで開始100000/held0、判断実usage40、回復前99960/後100000/適用40、抽選total0/draw=nullを確認した。追加生成/RNGは従前の2/0のまま。全Native/proof/diagnostic target Clippyは成功。500正常turn・fault不変性・性能・全CIは後続で、未実施を完了扱いしない。
+
+
+## 実Native 500正常ターン（初回局所検証）
+
+[集計](LONG_RUN.json)。現行Driver/cycle、同じcount/generation/parse/予約/独立精算/Memory/正常commitを通し、生I/Oだけを決定的Fakeにした。正常turnやusage/回復/MemoryをSQLでseedしていない。永続SQLite、5住人を5段階の実評価経路で確定（3在席/2不在）、input20000/output3/context32768、活気3段階、20turnのMemory閾値。250正常turn後に実storeをclose/reopenし、新しいDriverが停止状態であることと持続力再評価なしを確認して明示開始した。プロセス強制終了の試験と呼ばない（現行の5段階kill保全はC4b-5に別証拠）。
+
+984.91秒で正常500（spoken52/silent448）、全員E不足の正常無推論256、判断443/省略1057、summary323、初期持続力5、生成823、metadata3274、実RNG word52、定性的疲労入力289。全scopeの生成usageは823×20003=16462469、World held0。metadataを生成tokenに算入せず、無料APIと仮定もしない。実HTTP/有料APIは0。
+
+欠損0・開始/連続sequence/正常runEndを含む2runから、正常500/回復receipt1500/care receipt50を照合した。本人・他者maintenance、REST/NORMAL、cap clamp、care同じcommandのreplay、2不在住人の適格も確認。最初の全員不足後に実判断が再開したことをturn番号で照合し、現在値から補完していない。診断分析は11件成功（途中切れ/rotation prefix/欠番/重複/Unknown/最新版/仮当選と公開確定/UTF8不正/秘密原文非出力）。
+
+高いFake入力を使う故障・回復シナリオであり、実LLMの自然さ・価格・実速度の結論に使わない。実行中のraw診断と全ログは共有workflow領域に保持する。初回Fixtureの存在しないmethod参照はコンパイルで検出して既存revision契約へ修正した。sandbox TempのPython書込制限は製品失敗と分け、同じ11件を通常権限環境で確認した。最終CI、不変性、失敗ターン終端Eの追加検証、性能、merge/main/cleanupは引き続き未完了。

@@ -65,6 +65,11 @@ impl RandomSource for GameRandom {
 struct ScriptWire {
     metadata: AtomicU64,
     generations: AtomicU64,
+    input: AtomicU64,
+    step: AtomicU64,
+    long: AtomicBool,
+    summaries: AtomicU64,
+    fatigue_inputs: AtomicU64,
 }
 impl RawWire for ScriptWire {
     fn respond(
@@ -74,6 +79,7 @@ impl RawWire for ScriptWire {
     ) -> Result<(u16, Vec<u8>), TransportFailure> {
         let body: serde_json::Value = serde_json::from_slice(body).unwrap();
         assert_eq!(body["model"], "fixture-2026-01-01");
+        let input = self.input.load(Ordering::Relaxed).max(37);
         let own: serde_json::Value =
             serde_json::from_str(body["input"][1]["content"].as_str().unwrap()).unwrap();
         match endpoint {
@@ -81,21 +87,45 @@ impl RawWire for ScriptWire {
                 self.metadata.fetch_add(1, Ordering::Relaxed);
                 Ok((
                     200,
-                    br#"{"object":"response.input_tokens","input_tokens":37}"#.to_vec(),
+                    serde_json::to_vec(
+                        &serde_json::json!({"object":"response.input_tokens","input_tokens":input}),
+                    )
+                    .unwrap(),
                 ))
             }
             ModelEndpoint::Responses => {
                 self.generations.fetch_add(1, Ordering::Relaxed);
                 let text = if own.as_object().unwrap().len() == 1 && own.get("soul").is_some() {
-                    r#"{"staminaLevel":3,"reason":"設定に基づく標準"}"#.to_owned()
+                    let soul = own["soul"].as_str().unwrap();
+                    let level = (1..=5).find(|n| soul == format!("level {n}")).unwrap_or(3);
+                    serde_json::json!({"staminaLevel":level,"reason":"設定に基づく標準"})
+                        .to_string()
                 } else if own.get("ownMemorySource").is_some() {
+                    self.summaries.fetch_add(1, Ordering::Relaxed);
                     "私は庭で静かに過ごした。".to_owned()
                 } else if own["ownDecision"].is_object() {
                     "庭の様子が気持ちいいね。".to_owned()
+                } else if self.long.load(Ordering::Relaxed) {
+                    let step = self.step.load(Ordering::Relaxed);
+                    let system = body["input"][0]["content"].as_str().unwrap();
+                    if system.contains("少し疲れている") || system.contains("かなり疲れている")
+                    {
+                        self.fatigue_inputs.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let kind = if step < 30 {
+                        "NORMAL"
+                    } else {
+                        match step % 18 {
+                            0..=5 => "REST",
+                            6..=11 => "MAINTENANCE",
+                            _ => "NORMAL",
+                        }
+                    };
+                    serde_json::json!({"wantsToSpeak":step.is_multiple_of(3),"speakingDesire":if step.is_multiple_of(3) {70}else{0},"reason":"庭の時間を楽しむ","currentActivity":format!("庭で過ごす{step}"),"activityKind":kind}).to_string()
                 } else {
                     r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#.to_owned()
                 };
-                Ok((200, response(&text, 37, 3)))
+                Ok((200, response(&text, i64::try_from(input).unwrap(), 3)))
             }
             _ => panic!("only finite current Responses/count wire requests are scripted"),
         }
@@ -162,7 +192,14 @@ impl ResourceCycleBackend for Cycle {
     }
 }
 async fn configured() -> (Generation2Store, SignalPermit) {
-    let (store, original) = crate::resource_gateway::tests::fixture().await;
+    configured_on(Generation2Store::memory().await.unwrap()).await
+}
+async fn configured_on(store: Generation2Store) -> (Generation2Store, SignalPermit) {
+    let (store, signal) = crate::resource_binding::tests::fixture_on(store).await;
+    sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
     let catalog = store.catalog().await.unwrap();
     let world = catalog.world.unwrap();
     store
@@ -225,7 +262,7 @@ async fn configured() -> (Generation2Store, SignalPermit) {
         )
         .await
         .unwrap();
-    (store, original.signal().clone())
+    (store, signal.permit())
 }
 #[tokio::test]
 async fn current_native_cycle_records_fresh_stamina_without_extra_generation_or_rng() {
@@ -337,5 +374,318 @@ async fn current_native_cycle_records_fresh_stamina_without_extra_generation_or_
     assert!(rows
         .iter()
         .any(|r| r["kind"] == "execution" && r["purpose"] == "Decision" && r["total"] == 40));
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+fn command() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+async fn token_setting(store: &Generation2Store) -> crate::resource_model::TokenModelSetting {
+    let text: String = sqlx::query_scalar(
+        "SELECT data FROM resource_token_model_versions ORDER BY revision DESC LIMIT 1",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+async fn prepare_campaign(store: Generation2Store) -> (Generation2Store, SignalPermit) {
+    let (store, network) = configured_on(store).await;
+    let mut catalog = store.catalog().await.unwrap();
+    let mut profile = catalog.profiles.remove(0);
+    profile.context_limit = 32768;
+    store.save_profile(profile).await.unwrap();
+    let mut setting = token_setting(&store).await;
+    setting.profile_revision = 2;
+    store.save_token_model(&command(), setting).await.unwrap();
+    let mut world = catalog.world.unwrap();
+    world.memory_turns = 20;
+    store.save_world(world.clone()).await.unwrap();
+    let original = catalog.agents.remove(0);
+    // Fresh residents are registered through the product API; no normal turn,
+    // usage, energy, experience, summary or terminal result is inserted by SQL.
+    for level in 1..=5 {
+        let mut agent = original.clone();
+        if level != 3 {
+            agent.id = format!("33333333-3333-4333-8333-33333333333{level}");
+            agent.revision = 0;
+        } else {
+            agent.revision = 1;
+        }
+        // SOUL is immutable after registration: the original keeps its level3 SOUL.
+        if level != 3 {
+            agent.markdown = format!("level {level}");
+        }
+        agent.name = format!("resident {level}");
+        store.save_agent(agent).await.unwrap();
+    }
+    (store, network)
+}
+#[tokio::test]
+async fn current_native_five_hundred_normal_turns_preserve_resources_across_reopen() {
+    let directory = std::env::temp_dir().join(format!("mederium-c5-long-{}", command()));
+    let (store, network) =
+        prepare_campaign(Generation2Store::open(&directory).await.unwrap()).await;
+    let time = GameTime::new();
+    let words = Arc::new(SyncMutex::new(Vec::new()));
+    let mut driver = ResourceDriver::new(
+        Arc::new(store),
+        time.clone(),
+        GameRandom {
+            state: 1,
+            words: words.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let wire = Arc::new(ScriptWire::default());
+    wire.input.store(20000, Ordering::Relaxed);
+    wire.long.store(true, Ordering::Relaxed);
+    let trace_dir = directory.join("trace-before-reopen");
+    let mut diagnostic =
+        Some(DiagnosticRun::start(&trace_dir, driver.diagnostic_run_id(), true).unwrap());
+    driver
+        .store
+        .resources()
+        .attach_diagnostics(diagnostic.as_ref().unwrap().link());
+    let catalog = driver.store.catalog().await.unwrap();
+    let world = catalog.world.unwrap().id;
+    for agent in &catalog.agents {
+        let result = driver
+            .run_stopped(
+                Assessment {
+                    agent: agent.id.clone(),
+                    time: time.clone(),
+                    wire: wire.clone(),
+                },
+                ResourceNetworkSession::fixture(network.clone()),
+                network.clone(),
+                true,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            result.energy.unwrap().capacity(),
+            result.energy.unwrap().level().capacity()
+        );
+        if agent.name.ends_with(['1', '3', '5']) {
+            driver
+                .accept_change(
+                    &command(),
+                    ResourceChange::Member {
+                        agent_id: agent.id.clone(),
+                        present: true,
+                        revision: 1,
+                    },
+                    1,
+                    1,
+                )
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(wire.generations.load(Ordering::Relaxed), 5);
+    driver
+        .configure_world_vigor(&command(), &world, 0, "Calm")
+        .await
+        .unwrap();
+    driver.start_fixture(network.clone()).await.unwrap();
+    let mut cycle = Cycle {
+        store: driver.store.clone(),
+        time: time.clone(),
+        wire: wire.clone(),
+    };
+    let mut spoken = 0;
+    let mut silent = 0;
+    for index in 0..500 {
+        wire.step.store(index, Ordering::Relaxed);
+        time.elapsed.fetch_add(180000, Ordering::AcqRel);
+        let result = driver
+            .tick(&cycle)
+            .await
+            .unwrap()
+            .expect("scheduled real cycle");
+        let ResourceTurnOutcome::Completed { receipt, failure } = result else {
+            panic!("normal turn {index}: {result:?}")
+        };
+        assert!(failure.is_none(), "turn {index}: {failure:?}");
+        match receipt.outcome.as_str() {
+            "spoken" => spoken += 1,
+            "silent" => silent += 1,
+            other => panic!("turn {index}: {other}"),
+        }
+        if index == 165 || index == 330 {
+            let revision = if index == 165 { 1 } else { 2 };
+            driver
+                .configure_world_vigor(
+                    &command(),
+                    &world,
+                    revision,
+                    if index == 165 { "Moderate" } else { "Lively" },
+                )
+                .await
+                .unwrap();
+        }
+        if index % 50 == 49 {
+            let before = driver
+                .store
+                .resources()
+                .world(&world)
+                .await
+                .unwrap()
+                .unwrap();
+            let care = command();
+            driver.care(&care, &world).await.unwrap();
+            driver.care(&care, &world).await.unwrap();
+            let after = driver
+                .store
+                .resources()
+                .world(&world)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!((before.consumed, before.held), (after.consumed, after.held));
+            let count: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM care_energy_receipts WHERE command_id=?")
+                    .bind(&care)
+                    .fetch_one(&driver.store.resources().pool)
+                    .await
+                    .unwrap();
+            assert_eq!(count, 5, "care includes both absent assessed residents");
+        }
+        if index == 249 {
+            driver.control(ResourceControl::Stop, true).await.unwrap();
+            let random = driver.state.lock().await.random.take().unwrap();
+            let store = driver.store.clone();
+            drop(cycle);
+            drop(driver);
+            Arc::try_unwrap(store).ok().unwrap().close().await;
+            diagnostic.take().unwrap().finish();
+            let generations = wire.generations.load(Ordering::Relaxed);
+            driver = ResourceDriver::new(
+                Arc::new(Generation2Store::open(&directory).await.unwrap()),
+                time.clone(),
+                random,
+            )
+            .await
+            .unwrap();
+            let run = DiagnosticRun::start(
+                &directory.join("trace-after-reopen"),
+                driver.diagnostic_run_id(),
+                true,
+            )
+            .unwrap();
+            driver.store.resources().attach_diagnostics(run.link());
+            diagnostic = Some(run);
+            cycle = Cycle {
+                store: driver.store.clone(),
+                time: time.clone(),
+                wire: wire.clone(),
+            };
+            assert!(!driver.status().await.run_intent);
+            assert!(driver.tick(&cycle).await.unwrap().is_none());
+            assert_eq!(wire.generations.load(Ordering::Relaxed), generations);
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM resident_assessments WHERE stamina_level IS NOT NULL"
+                )
+                .fetch_one(&driver.store.resources().pool)
+                .await
+                .unwrap(),
+                5
+            );
+            driver.start_fixture(network.clone()).await.unwrap();
+        }
+    }
+    assert_eq!(spoken + silent, 500);
+    assert!(spoken > 0 && silent > 0);
+    let pool = &driver.store.resources().pool;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM simulation_turns WHERE outcome IN ('spoken','silent')"
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap(),
+        500
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM turn_recovery_receipts")
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        1500
+    );
+    let free: i64 = sqlx::query_scalar("SELECT count(*) FROM turn_no_inference_witness")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert!(
+        free > 0,
+        "actual all-resident energy shortage must recover without generation"
+    );
+    assert!(wire.summaries.load(Ordering::Relaxed) > 0);
+    assert!(wire.fatigue_inputs.load(Ordering::Relaxed) > 0);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM resident_energy WHERE raw>capacity OR held!=0"
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM memory_heads WHERE revision>0")
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM resource_executions WHERE purpose='Stamina'"
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap(),
+        5
+    );
+    let world_balance = driver
+        .store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(world_balance.held, 0);
+    driver.control(ResourceControl::Stop, true).await.unwrap();
+    let report = serde_json::json!({"normalTurns":500,"spoken":spoken,"silent":silent,"freeTurns":free,"generations":wire.generations.load(Ordering::Relaxed),"metadata":wire.metadata.load(Ordering::Relaxed),"summaries":wire.summaries.load(Ordering::Relaxed),"fatigueInputs":wire.fatigue_inputs.load(Ordering::Relaxed),"randomWords":words.lock().unwrap().len(),"worldConsumed":world_balance.consumed,"worldHeld":world_balance.held,"residentCount":5,"presentCount":3,"reopens":1,"realHttp":0,"paidApi":0});
+    println!("C5_LONG {report}");
+    drop(cycle);
+    let store = driver.store.clone();
+    drop(driver);
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+    diagnostic.take().unwrap().finish();
+    if let Ok(root) = std::env::var("MEDERIUM_C5_ARTIFACT_DIR") {
+        let root = std::path::PathBuf::from(root);
+        assert!(root.is_absolute());
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("long-current-native.json"),
+            serde_json::to_vec_pretty(&report).unwrap(),
+        )
+        .unwrap();
+        for name in ["trace-before-reopen", "trace-after-reopen"] {
+            let target = root.join(name);
+            std::fs::create_dir_all(&target).unwrap();
+            for entry in std::fs::read_dir(directory.join(name)).unwrap() {
+                let entry = entry.unwrap();
+                if entry.path().extension().is_some_and(|v| v == "jsonl") {
+                    std::fs::copy(entry.path(), target.join(entry.file_name())).unwrap();
+                }
+            }
+        }
+    }
     std::fs::remove_dir_all(directory).unwrap();
 }
