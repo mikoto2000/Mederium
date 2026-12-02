@@ -2409,6 +2409,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b-4着手: 依頼者の残作業継続指示により、現行G2へMemory保全6試験を移植。保存sourceの読込上限超過時に明示再評価のreviewも開けない不足をRedで確認し、古い本文を採用しないReevaluateだけmetadata照合へ修正した。Continueの上限/本文hash・停止/時計/予算/承認・旧原文/Unknown保持は維持。6件と既存有限復旧12件・Native Clippy成功。採用/実装中を維持し、旧層撤去と全統合/C5は未完了。[対応と検証](../verification/resource-core-retirement/RUN_RESULTS.md)。
 
+2026-12-03 C4b-4 PR55の進捗: 共有Memoryの旧金額復旧/Mock入口/旧会計fallbackを撤去し、現行G2の巨大source再評価と欠損frontier保全を検証した。経路承認6試験と資格情報14試験をG2へ移し、旧入口の未使用をNativeコンパイルで確認してから単独撤去。共有HTTP/lease/取消/Unknown保全を維持し、library203 passed/21 ignored・Native/proof Clippy成功。残る旧財務/schema・超過承認・C5と全統合は未完了。IMP-043は採用/実装中、IMP-026/031の状態は変更しない。[局所記録](../verification/resource-core-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC
@@ -2599,4 +2601,3 @@ React表示直前の純粋投影observationTimelineを追加。正常沈黙の�
 
 2026-12-01検証追補（IMP-047）: コードd8db2a5の全ローカルCI42項目成功。表示76件、実画面5ケースで集約/同じ行の更新/公開イベント順序/再取得/再生成/閲覧位置を検証。時間枠不足の先行失敗を記録し、10秒の有限枠にした最新HEADで成功。採用/検証中を維持し、人間の実環境確認と区別する。
 
-2026-12-03 C4b-4 PR55の進捗: 共有Memoryの旧金額復旧/Mock入口/旧会計fallbackを撤去し、現行G2の巨大source再評価と欠損frontier保全を検証した。経路承認6試験と資格情報14試験をG2へ移し、旧入口の未使用をNativeコンパイルで確認してから単独撤去。共有HTTP/lease/取消/Unknown保全を維持し、library203 passed/21 ignored・Native/proof Clippy成功。残る旧財務/schema・超過承認・C5と全統合は未完了。IMP-043は採用/実装中、IMP-026/031の状態は変更しない。[局所記録](../verification/resource-core-retirement/RUN_RESULTS.md)。
