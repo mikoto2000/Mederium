@@ -44,3 +44,10 @@ Mock/未検証byte計数をoptionsで受理しない新規試験をRed（1fail�
 head確定もpromptによる古い切替をなくし、既存の通常guardまたはopaque有限workflow permitと、全Accepted executionの口座精算確認を常に適用する。coverage DAG・head revision CAS・原子的確定SQLは維持した。試験用/publicのaccept/commit wrapperは現在のG2試験で使うため保持した。
 
 依存境界のRed→Green19件、退役context拒否1件、現行Memory31 passed/3 ignored、generation2 6 passed/1 ignored、Native/proof全targets Clippyが成功。Model通信/本文builder・ドメイン時計/乱数・Unknown保留・同一IDの再送条件は変えず、通常/有限復旧のG2判定を削らない。実APIなし。
+
+
+## 旧schema向けfrontier再構成を撤去
+
+現行G2はAccepted stagingとfrontierを同じtransactionで保存する。旧schemaの直接step作成用だったalign_legacy/reconstructionを撤去し、Acceptedがあるのにfrontierがない場合は原文・candidate・head・精算を変更せずConflictで止める。正常なhead失敗/reopenではfrontierが残り、従来どおり追加生成なしで確定できることを既存試験で維持する。
+
+新試験はfixtureのArc型不足を直した後、自動再構成されることをRed確認した。Greenは現行Memory32 passed/3 ignored、現行固定localhost TLS12、Native/proof全targets Clippyが成功。故障注入はownedメモリ内G2だけで行い、既存DBファイルの変更・migration・自動削除・実APIは行わない。計数/要約・正常turn・有限復旧の現在の通信保護を確認した。

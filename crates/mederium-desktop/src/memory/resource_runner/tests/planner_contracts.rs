@@ -456,3 +456,86 @@ async fn retired_mock_or_prompt_context_cannot_reenter_the_planner() {
         );
     }
 }
+
+#[tokio::test]
+async fn accepted_work_with_missing_frontier_is_preserved_but_never_silently_reconstructed() {
+    let (store, signal, clock, _, agents, world) =
+        fixture_mode_on(Generation2Store::memory().await.unwrap(), 2, false).await;
+    let job = store
+        .begin_resource_memory_job("missing-frontier", &agents[0], true)
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::query("CREATE TRIGGER preserve_frontier_head BEFORE UPDATE ON memory_heads BEGIN SELECT RAISE(ABORT,'owned missing frontier fixture'); END").execute(&store.resources().pool).await.unwrap();
+    let flight = Arc::new(PermitSignal::new());
+    flight.activate();
+    let (_keep, receive) = watch::channel(false);
+    let mut network = FakeNetwork {
+        store: &store,
+        clock,
+        generated: 0,
+        metadata: 0,
+        reserved_before_first: 0,
+    };
+    assert!(matches!(
+        run_with_network(
+            &store,
+            &mut network,
+            std::slice::from_ref(&job.id),
+            signal.permit(),
+            &flight.permit(),
+            receive
+        )
+        .await,
+        Err(Error::Storage)
+    ));
+    assert_eq!(network.generated, 1);
+    let before = store.resources().world(&world).await.unwrap().unwrap();
+    let removed = sqlx::query("DELETE FROM memory_frontiers WHERE job_id=?")
+        .bind(&job.id)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(removed, 1);
+    assert!(matches!(
+        store.native_catalog().memory_frontier(&job.id).await,
+        Err(Error::Conflict)
+    ));
+    assert_eq!(
+        store
+            .native_catalog()
+            .memory_head(&agents[0])
+            .await
+            .unwrap()
+            .revision,
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM memory_steps WHERE job_id=? AND status='Accepted'"
+        )
+        .bind(&job.id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM memory_candidates")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM memory_frontiers WHERE job_id=?")
+            .bind(&job.id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    let after = store.resources().world(&world).await.unwrap().unwrap();
+    assert_eq!((after.consumed, after.held), (before.consumed, before.held));
+}
