@@ -137,3 +137,11 @@ Native ProfileDtoへbillingClassを追加しても受理しない試験を先に
 自己レビューでは、共有pool/停止guardと現在G2の通信・Unknown・口座別精算・Memory/原子公開が存続すること、診断保存がprimary fact/精算より優先されないこと、通常版へ私的理由/料金/identity/boundsのauthorityを追加していないことを確認した。GitHub reviews/threads/comments/runsは0件。独立した他者レビューを受けたとは扱わない。HostedのDocumentation/Product Foundationはdisabled_manuallyで、READMEにある承認済みのローカル検証代替方針を使用する。
 
 48 raw logとbrowser DOM/stderr20個は共通作業領域へhash付きで保存済み。最終文書追補だけを別検査し、コード・Cargo/schema/UI/scriptsのtreeがこのCI対象と同一であることを確認してから通常mergeする。現時点ではmerge/main回帰/cleanupは未完了。C4の超過承認UIとC5全体を残しており、依頼全体の完了ではない。実LLM/有料APIは0。
+
+## 通常merge・main回帰・後片付け（後続PRで記録）
+
+PR56を最終head `9ea096a95222956a3109c5e620ac960c22f76ac4` 指定で通常mergeし、mainは `58770a05f03cf30c3ffc81387378ce5cefe9681c`。merge treeは最終PRと一致し、製品/Cargo/schema/UI/scripts/隔離検証は標準48対象465ce16と同一。mainをclean状態でfast-forwardし、Rust429 passed/21 ignored、UI41、製品境界/文書231/退役境界33/台帳12/ambient4がすべて成功した。マージ後Hosted runは0件で、disabled_manuallyの状態は維持した。
+
+48 CI raw log・browser20・main raw log3件の全hashを再照合し、共通作業領域へ保全した。所有worktreeの絶対パス/branch/最終head/clean/マージ済み祖先を検証して通常のgit worktree removeとgit branch -dで削除し、Git登録と実ディレクトリの不在を確認。別作業codex/model-catalogはf4346b65のまま保持した。強制削除・保護迂回はない。[manifest](CI_RESULTS.json)へmain3ログとcleanupを追記するこの文書記録は、次のC4超過承認UI用worktreeで行っている。
+
+C4b-5の実装/検証/通常merge/main回帰/cleanupは完了。C4超過承認UI・C5全体と依頼全体は未完了のまま継続する。実LLM/有料APIは0。
