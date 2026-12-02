@@ -1,6 +1,6 @@
 # 性能・不変定義・元気・世界token再設計の統合報告
 
-**統合前：C5コード・500正常Native Fake・障害不変性・Debug/Release有限性能・Alpha計画は局所検証済み。最終65項目CI・通常merge/main回帰/cleanupが残る。依頼全体完了の報告ではない。**
+**最終65項目CIは固定HEAD a8bbd28で全成功。C5の通常merge/main回帰/cleanupが残る。依頼全体完了の報告ではない。**
 
 正本は[依頼](../development/PERFORMANCE_ENERGY_TASK.md)、[詳細設計](../design/ENERGY_WORLD_TOKENS.md)、[改善台帳](../product/IMPROVEMENT_BACKLOG.md)。実LLM/有料APIは0。旧DB移行・後方互換は依頼者の方針により実装せず、既存ファイルを削除/上書きしない新しいG2保存先で開始する。
 
@@ -25,7 +25,7 @@
 | C4b4 | [#55](https://github.com/mikoto2000/Mederium/pull/55) | `6c2bf61` | `b506bd3` | [結果](resource-core-retirement/RUN_RESULTS.md) / [CI](resource-core-retirement/CI_RESULTS.json) |
 | C4b5 | [#56](https://github.com/mikoto2000/Mederium/pull/56) | `465ce16` | `58770a0` | [結果](resource-financial-core-retirement/RUN_RESULTS.md) / [CI](resource-financial-core-retirement/CI_RESULTS.json) |
 | C4b6 | [#57](https://github.com/mikoto2000/Mederium/pull/57) | `bb7230b` | `cfbe627` | [結果](resource-overrun-review/RUN_RESULTS.md) / [CI](resource-overrun-review/CI_RESULTS.json) |
-| C5 | [#58](https://github.com/mikoto2000/Mederium/pull/58)（作業中） | 最終CI前 | 未merge | [途中結果](resource-diagnostics/RUN_RESULTS.md) |
+| C5 | [#58](https://github.com/mikoto2000/Mederium/pull/58)（統合確認中） | `a8bbd28`（65/65成功） | 未merge | [結果](resource-diagnostics/RUN_RESULTS.md) / [CI](resource-diagnostics/CI_RESULTS.json) |
 
 ## 製品で変わったこと
 

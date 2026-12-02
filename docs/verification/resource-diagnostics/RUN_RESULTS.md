@@ -121,3 +121,17 @@ World/Energy/ConnectionTestの版付き精算receiptからdelta/released、元�
 最終OFF平均Debug186972µs/Release113257µs。profileのみ/診断のみ/両方の平均差は正本表へ記載し、初回値との変動や旧DemoGatewayとの経路差を理由なく元気ルールの効果へ帰属しない。回復・World/E精算・原子commit・実予約を個別に分析し、親子合計をtick実経過と混同しない。
 
 CIは現行48項目を維持して65へ拡張。実500成果物の2run完全性/回復1500/care50/usage/5評価/3活気/全員不足後再開を別gateで照合し、filtered0件の成功では代替できない。実binaryの通常除外/診断選択（UTF-8/UTF-16）、Debug/Releaseのregistry/namespace/profile/writer/不変性、固定TLS/全target Clippyを追加する。現時点はPowerShell構文・既存500成果物gate・台帳12/文書237が成功した準備段階で、65実行済みとは扱わない。
+
+## 最終固定HEADの統合CI（上記準備段階から更新）
+
+`a8bbd281584e622553c7a4a5cdd5b1e1bcd52bca` のclean固定HEADで `scripts/local_ci.ps1` の65項目が全て成功した。途中/終了時にHEADとclean状態を確認し、過去のCIを流用していない。[全65生ログ・24ブラウザ成果物・500シナリオのhash manifest](CI_RESULTS.json)。生ログは共有workflow領域へ保存済み。
+
+- workspace Rust444 passed/21 ignored、通常Native211/21、frontend44、通常/狭幅12画面ケース。
+- 診断Debug229 passed/23 ignored（suite本体958.86秒）。[今回の500正常turn](LONG_RUN.json)は発話52/沈黙448、無推論256、判断443/省略1057、記憶整理323、生成823/metadata3274、World消費16462469/hold0。2run完全・欠損0、回復1500/care50、5段階/3活気/実reopenを別gateで照合した。[初回局所結果](LONG_RUN_INITIAL.json)は履歴として保存し、最終CIの結果へ混ぜない。最終JSONのelapsedはコンパイルと並列試験を含むCIステップ全体であり、500turn単独性能ではない。
+- 診断Releaseのregistry3、namespace1、profile10/ignored2、writer15/ignored1、不変性1が成功。isolated helperの別subprocess結果と主suiteを重複して総数へ加えない。
+- 通常/診断の固定TLSは各12成功。診断と通常のDebug/Release実行ファイルの選択/除外、通常/Inspectorのbuild/registry/namespace/profile、全target Clippy、起動契約3も成功。
+- 文書238、旧経路退役33、台帳12、ambient4、隔離安全性/境界/Native/Tauri/UIの全回帰も成功。
+
+性能の正本コード118369bからCI対象a8bbd28まで製品Rustは同じで、最終の文書追補はコード/設定/スクリプト/テストを変更しない。CI対象SHAと最終PR文書SHA、通常merge/main回帰/cleanupは追補記録で区別する。GitHub ActionsはDocumentation/Product Foundationともdisabled_manually、対象headのrun0。READMEの継続的なローカルCI/レビュー代替方針に従う。レビューは自己レビューで、独立第三者レビューは未実施。
+
+主なコミットは142089c（前段の統合記録/計画）、5f56bc8（分離build）、38fd760（有限writer）、11bb6a6（test-only I/O境界）、da086d2/9a1d825（実Native観測）、7877d22（500/分析/Alpha計画）、45408f9/037062a（終了E・不変性・秘密echo）、8c5a8be/118369b（実Native性能境界）、a8bbd28（最終性能/CI65/台帳）である。全差分は[PR58のコミット履歴](https://github.com/mikoto2000/Mederium/pull/58/commits)を参照。
