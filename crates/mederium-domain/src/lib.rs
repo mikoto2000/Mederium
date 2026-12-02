@@ -32,10 +32,6 @@ pub enum Error {
     ModelTariffRejected,
 }
 
-pub fn energy(capacity: i64, grant: i64, consumed: i64, held: i64, debt: i64) -> Result<u8, Error> {
-    Ok(budget::Balance::new(capacity, grant, consumed, held, debt, 0, 0)?.energy())
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct Settlement {
     pub consumed: i64,
@@ -64,19 +60,4 @@ pub fn settlement(
         held: held - reservation_hold,
         delta,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn energy_uses_fixed_capacity_and_preserves_negative_balance() {
-        assert_eq!(energy(100, 200, 100, 20, 0), Ok(80));
-        assert_eq!(energy(100, 300, 100, 0, 0), Ok(100));
-        assert_eq!(energy(0, 100, 0, 0, 0), Ok(0));
-        assert_eq!(energy(100, 100, 120, 0, 0), Ok(0));
-        assert_eq!(energy(100, i64::MAX, 0, 0, 0), Ok(100));
-        assert!(energy(-1, 0, 0, 0, 0).is_err());
-    }
 }

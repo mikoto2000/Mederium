@@ -208,6 +208,28 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertEqual(list((ROOT / 'crates/mederium-desktop/migrations').glob('*.sql')), [])
         self.assertTrue((ROOT / 'crates/mederium-desktop/schema/resources_0028.sql').is_file())
 
+    def test_old_fixed_energy_turn_machine_is_retired_but_experiences_remain(self):
+        source = (ROOT / 'crates/mederium-engine/src/turn.rs').read_text(encoding='utf-8-sig')
+        for obsolete in ['TurnMachine', 'TurnSnapshot', 'AgentInput', 'AgentContext', 'participation(']:
+            self.assertNotIn(obsolete, source)
+        self.assertIn('pub enum Experience', source)
+        self.assertIn('pub struct Decision', source)
+        self.assertFalse((ROOT / 'crates/mederium-engine/tests/turn_machine.rs').exists())
+
+    def test_domain_keeps_shared_clock_usage_and_settlement_without_old_money_rules(self):
+        root = ROOT / 'crates/mederium-domain/src'
+        for name in ['debt', 'origin', 'plan', 'pricing', 'settings']:
+            self.assertFalse((root / 'budget' / f'{name}.rs').exists())
+        budget = (root / 'budget.rs').read_text(encoding='utf-8-sig')
+        self.assertNotIn('pub struct Balance', budget)
+        self.assertIn('ClockReading', budget)
+        self.assertIn('TokenUsage', budget)
+        turn = (root / 'turn.rs').read_text(encoding='utf-8-sig')
+        for obsolete in ['pub struct Scheduler', 'pub enum Lifecycle', 'pub fn participation', 'pub struct Candidate']:
+            self.assertNotIn(obsolete, turn)
+        self.assertIn('pub fn validated_utterance', turn)
+        self.assertIn('pub fn settlement(', (root / 'lib.rs').read_text(encoding='utf-8-sig'))
+
 
 if __name__ == '__main__':
     unittest.main()

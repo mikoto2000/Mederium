@@ -1641,5 +1641,905 @@
       "generation2_turn.rs"
     ],
     "reason": "retire old fixed-energy participation/TurnMachine; preserve independent required decisions, private contexts, exact current lottery, staged action publication, response order, no repick/retry, failure/interruption and selected-speaker label/length limits"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_balance.rs",
+    "case": "grants_restore_energy_without_changing_capacity_or_past_consumption",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_balance.rs",
+    "case": "all_obligations_and_refunds_contribute_once_to_available_balance",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_balance.rs",
+    "case": "capacity_changes_do_not_grant_funds_and_zero_capacity_stays_inactive",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_balance.rs",
+    "case": "a_new_period_discards_unused_grants_and_old_adjustments_but_keeps_holds",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_balance.rs",
+    "case": "invalid_inputs_and_overflow_never_create_credit_or_modify_prior_state",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_plan.rs",
+    "case": "counted_request_eligibility_is_only_a_lower_cost_filter_and_cannot_reserve",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_plan.rs",
+    "case": "free_metadata_request_uses_finite_request_activity_and_all_global_guards",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_plan.rs",
+    "case": "every_unit_reserves_all_four_global_money_scopes_and_freezes_revisions",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_plan.rs",
+    "case": "verified_free_requests_accept_zero_money_caps_without_requiring_a_token_upper_bound",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_plan.rs",
+    "case": "free_inference_still_obeys_activity_energy_negative_balances_debt_and_guards",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_plan.rs",
+    "case": "malformed_scope_sets_units_ids_or_revision_metadata_never_create_a_partial_plan",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_plan.rs",
+    "case": "context_money_and_token_bound_failures_are_checked_before_any_reservation",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_plan.rs",
+    "case": "a_fixed_per_request_fee_can_be_bounded_without_a_token_upper_bound",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_plan.rs",
+    "case": "diagnostics_identify_the_actual_activity_or_global_constraint_using_admission_rules",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_pricing.rs",
+    "case": "guaranteed_money_bounds_cover_cache_partitions_and_per_bucket_rounding",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_pricing.rs",
+    "case": "cache_and_reasoning_are_subsets_not_additional_consumption",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_pricing.rs",
+    "case": "token_estimate_never_anticipates_cache_discounts_and_actual_details_are_not_double_counted",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_pricing.rs",
+    "case": "incomplete_cache_evidence_or_unknown_prices_keep_money_unknown_instead_of_zero",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_pricing.rs",
+    "case": "fixed_request_prices_work_without_token_bounds_but_require_transport_evidence_to_settle",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_pricing.rs",
+    "case": "each_billing_bucket_rounds_up_without_float_or_unrepresentable_credit",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "activity_budget_supports_each_unit_and_refill_without_turning_zero_into_unlimited",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "changing_capacity_without_current_approval_keeps_grants_consumption_and_holds",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "an_approved_current_limit_change_applies_only_the_base_delta_and_preserves_extra_grants",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "limit_delta_overflow_or_negative_grants_do_not_revoke_or_create_unrepresentable_funds",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "scope_owners_distinguish_agent_activity_connection_tests_app_and_world",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "all_global_scopes_are_money_with_the_corresponding_calendar_refill",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "normal_global_limits_update_linked_scopes_together_without_adding_their_caps",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "independent_world_limits_are_preserved_until_an_explicit_relink",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "negative_or_inconsistent_linked_limits_cannot_create_credit",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_settings.rs",
+    "case": "legacy_money_activity_is_readable_but_cannot_receive_a_new_account_grant",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_separation.rs",
+    "case": "uncapped_requests_reserve_one_without_inventing_a_zero_fee",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_separation.rs",
+    "case": "uncapped_tokens_still_require_a_safe_bound_and_money_activity_is_legacy_only",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_separation.rs",
+    "case": "uncapped_never_bypasses_accounting_guard_or_debt",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/carried_debt.rs",
+    "case": "old_overage_is_absorbed_once_and_only_the_remainder_carries",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/carried_debt.rs",
+    "case": "downward_corrections_remove_unabsorbed_debt_before_refunding_latest_allocations",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/carried_debt.rs",
+    "case": "debt_rejects_stale_conflicting_invalid_and_same_origin_updates",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/carried_debt.rs",
+    "case": "origin_funded_overage_is_not_reissued_or_refunded_as_cross_period_debt",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/carried_debt.rs",
+    "case": "impossible_origin_coverage_cannot_erase_debt",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/origin_funding.rs",
+    "case": "funded_origin_consumption_is_covered_without_another_balance_debit",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/origin_funding.rs",
+    "case": "only_the_origin_deficit_carries_and_origin_grants_fund_it_without_erasing_consumption",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/origin_funding.rs",
+    "case": "origin_funding_is_oldest_first_and_never_borrows_held_or_carried_funds",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/origin_funding.rs",
+    "case": "origin_corrections_clip_coverage_and_free_funds_for_other_existing_overages",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/origin_funding.rs",
+    "case": "impossible_coverage_or_unrecorded_consumption_cannot_be_marked_funded",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "unchanged_interval_does_not_overwrite_a_budget_resume_deadline",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "long_turns_never_overlap_or_create_catchup_turns",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "silence_does_not_change_running_and_pause_never_resumes_on_edit",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "controls_during_inference_block_new_work_and_stop_wins",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "budget_waiting_rechecks_intent_guard_and_members_without_fabricating_turns",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "sleep_and_recovery_require_a_fresh_explicit_start",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "invalid_clocks_and_interval_overflow_fail_closed",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "interval_edits_use_last_start_and_completion_without_restarting_a_paused_world",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "explicit_resume_does_not_restore_the_previous_runs_wait_deadline",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "lottery_uses_post_decision_energy_without_rounding_away_small_weights",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/turn_control.rs",
+    "case": "ineligible_candidates_cannot_speak_and_zero_weight_is_silence",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/src/lib.rs",
+    "case": "energy_uses_fixed_capacity_and_preserves_negative_balance",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_period_policy.rs",
+    "case": "an_explicitly_confirmed_gap_opens_only_one_period_and_preserves_unresolved_holds",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_period_policy.rs",
+    "case": "a_period_grants_fixed_capacity_and_keeps_only_unresolved_holds",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_period_policy.rs",
+    "case": "rollover_carries_an_explicit_unfunded_origin_plan_without_hiding_the_deficit",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_period_policy.rs",
+    "case": "duplicate_backward_overlapping_or_skipped_boundaries_do_not_grant",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
+  },
+  {
+    "retiredFile": "crates/mederium-domain/tests/budget_period_policy.rs",
+    "case": "a_negative_balance_cannot_be_reset_before_unpaid_debt_is_integrated",
+    "sourceHead": "a88f7ad836319b7f5f767c7ba8311b0f2320bfd3",
+    "evidence": [
+      "crates/mederium-domain/tests/world_tokens.rs",
+      "crates/mederium-domain/tests/resident_energy.rs",
+      "crates/mederium-domain/tests/resource_lottery.rs",
+      "crates/mederium-domain/tests/world_scheduler.rs",
+      "crates/mederium-domain/tests/token_usage.rs",
+      "world_token_storage.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "retire old monetary pricing/five-scope reservation/fixed-energy participation/debt and legacy scheduler; retain current World/E arithmetic/Unknown/overrun, exact lottery, single scheduler and clock/usage/settlement primitives"
   }
 ]
