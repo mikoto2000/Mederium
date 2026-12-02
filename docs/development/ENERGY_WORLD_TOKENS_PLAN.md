@@ -93,3 +93,6 @@ C4b-3 PR53は、G2保全の3試験と旧UI金額投影の撤去に加え、依�
 
 
 C4b-3 PR53はhead632ca63/treeeeafd463の標準48項目を成功し、通常merge2c2dbfb。同tree mainのRust628/UI41・文書226/退役境界13/台帳/ambientを確認した。G2保全3件・旧Native会計経路と旧UI金額投影を撤去し、旧専用59試験を現行の契約へ対応した。sourceの証跡を保全して通常cleanupし、[全48ログ/main3ログのhash manifest](../verification/resource-memory-retirement/CI_RESULTS.json)を追補する。旧財務/共有Memory/旧schema残部、Native超過承認、C5は未完了として維持する。
+
+
+C4b-4は[現行G2のMemory保全6件と旧26試験の対応](../verification/resource-core-retirement/MEMORY_MAPPING.md)から開始する。巨大な古い作業の明示再評価では本文を採用せずmetadataで確認し、通常Continueの読込上限を維持する。generic plannerを維持して旧Mock/金額分岐・旧復旧を撤去し、その後残る旧financial/adapter/schemaを責務ごとに整理する。C4/C5全体・実API別許可と各統合のCI/通常merge/main回帰/cleanup条件を変更しない。

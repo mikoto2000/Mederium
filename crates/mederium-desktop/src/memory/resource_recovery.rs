@@ -91,23 +91,49 @@ async fn fingerprint_in(
     .fetch_one(&mut **tx)
     .await
     .map_err(storage)?;
-    let head = snapshot::head_in(tx, &job.agent_id).await?;
-    if action == RecoveryAction::Continue && head.revision != job.expected_head_revision {
-        return Err(Error::Conflict);
-    }
-    let frontier: Option<(i64, String)> =
-        sqlx::query_as("SELECT revision,nodes_json FROM memory_frontiers WHERE job_id=?")
-            .bind(&job.id)
-            .fetch_optional(&mut **tx)
+    // Re-evaluation never adopts the old DAG. Inspect only bounded metadata,
+    // so an oversized abandoned job cannot prevent an explicit fresh snapshot.
+    let head: (i64, i64) =
+        sqlx::query_as("SELECT revision,compacted_through FROM memory_heads WHERE agent_id=?")
+            .bind(&job.agent_id)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
+    if action == RecoveryAction::Continue && head.0 != job.expected_head_revision {
+        return Err(Error::Conflict);
+    }
+    let frontier = if action == RecoveryAction::Reevaluate {
+        let metadata: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT revision,length(CAST(nodes_json AS BLOB)) FROM memory_frontiers WHERE job_id=?",
+        )
+        .bind(&job.id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
+        serde_json::to_value(metadata).map_err(|_| Error::Storage)?
+    } else {
+        let current: Option<(i64, String)> =
+            sqlx::query_as("SELECT revision,nodes_json FROM memory_frontiers WHERE job_id=?")
+                .bind(&job.id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(storage)?;
+        serde_json::to_value(current).map_err(|_| Error::Storage)?
+    };
     let steps:Vec<(String,i64,String,Option<String>)>=sqlx::query_as("SELECT id,generation,status,selected_execution_id FROM memory_steps WHERE job_id=? ORDER BY ordinal").bind(&job.id).fetch_all(&mut **tx).await.map_err(storage)?;
-    let sources: Vec<_> = job
-        .sources
-        .iter()
-        .map(|s| (&s.id, &s.content_hash, hash(&s.text)))
-        .collect();
-    Ok(hash(&serde_json::json!({"job":state,"source":source,"head":[head.revision,head.compacted_through],"frontier":frontier,"steps":steps,"sources":sources}).to_string()))
+    let sources = if action == RecoveryAction::Reevaluate {
+        let metadata: (i64,i64,Option<i64>) = sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(text AS BLOB))),0),max(ordinal) FROM memory_sources WHERE job_id=?")
+            .bind(&job.id).fetch_one(&mut **tx).await.map_err(storage)?;
+        serde_json::to_value(metadata).map_err(|_| Error::Storage)?
+    } else {
+        let verified: Vec<_> = job
+            .sources
+            .iter()
+            .map(|s| (&s.id, &s.content_hash, hash(&s.text)))
+            .collect();
+        serde_json::to_value(verified).map_err(|_| Error::Storage)?
+    };
+    Ok(hash(&serde_json::json!({"job":state,"source":source,"head":[head.0,head.1],"frontier":frontier,"steps":steps,"sources":sources}).to_string()))
 }
 async fn check_time(
     tx: &mut Transaction<'_, Sqlite>,
@@ -208,7 +234,8 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
         stopped(&mut tx).await?;
-        let job = snapshot::job_in(&mut tx, job_id).await?;
+        let job =
+            snapshot::load_job_in(&mut tx, job_id, action == RecoveryAction::Continue).await?;
         if job.context.prompt_revision != RESOURCE_SUMMARY_REVISION {
             return Err(Error::GateClosed);
         }
@@ -331,7 +358,12 @@ impl Generation2Store {
             .map_err(storage)?;
         check_time(&mut tx, &row, clock, now).await?;
         let action = RecoveryAction::parse(&row.get::<String, _>("action"))?;
-        let job = snapshot::job_in(&mut tx, &prepared.view.job_id).await?;
+        let job = snapshot::load_job_in(
+            &mut tx,
+            &prepared.view.job_id,
+            action == RecoveryAction::Continue,
+        )
+        .await?;
         if action == RecoveryAction::Continue {
             steps::context_current(&mut tx, &job).await?;
         }
