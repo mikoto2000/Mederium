@@ -51,3 +51,9 @@ head確定もpromptによる古い切替をなくし、既存の通常guardま�
 現行G2はAccepted stagingとfrontierを同じtransactionで保存する。旧schemaの直接step作成用だったalign_legacy/reconstructionを撤去し、Acceptedがあるのにfrontierがない場合は原文・candidate・head・精算を変更せずConflictで止める。正常なhead失敗/reopenではfrontierが残り、従来どおり追加生成なしで確定できることを既存試験で維持する。
 
 新試験はfixtureのArc型不足を直した後、自動再構成されることをRed確認した。Greenは現行Memory32 passed/3 ignored、現行固定localhost TLS12、Native/proof全targets Clippyが成功。故障注入はownedメモリ内G2だけで行い、既存DBファイルの変更・migration・自動削除・実APIは行わない。計数/要約・正常turn・有限復旧の現在の通信保護を確認した。
+
+## 経路承認の旧入口を単独撤去
+
+承認APIと全callerを同時に変更する案は自動承認レビューで拒否され、未実行だった。現行のapprove_generation2/review APIと製品callerは維持し、旧入口だけを単独で撤去する方法へ切り替えた。まず既存6試験をG2 fixtureへ移し、全件成功を確認した。外部4試験は同じ契約をtests/support/route_consents_contracts.rsへ保持してunit moduleへ組み込んだ。共有の有限probe fixtureはcfg(test)だけで使用し、HTTP/実APIを呼ばない。
+
+旧approve(&SqliteStore)だけを一時deprecatedにしたNative製品の-D deprecatedコンパイルが成功し、sourceを元どおり復元した後、旧入口・ApprovalTargetのbool・旧executions SQLだけを除いた。現行G2のunfinished SQLと承認のTTL/停止/CAS/route照合/receipt原子性は維持した。通信中は拒否、CommunicationInterrupted後は承認可能でもUnknown hold=53が残ることを同じ試験で確認した。境界試験Red→Green20件、G2承認6件成功。全体CIはまだ未実施。

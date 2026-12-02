@@ -141,12 +141,6 @@ async fn replay_in(
     })
     .transpose()
 }
-// Explicit native composition during the C3 cutover; no runtime DB probing,
-// renderer generation switch, legacy fallback or data migration is performed.
-struct ApprovalTarget<'a> {
-    store: &'a SqliteStore,
-    generation2: bool,
-}
 impl RouteConsentService {
     pub fn new() -> Self {
         Self::default()
@@ -228,28 +222,6 @@ impl RouteConsentService {
     }
     /// Caller reobserves the full route immediately before confirming. A saved
     /// command receipt is metadata only and never reactivates an old approval.
-    pub async fn approve(
-        &self,
-        store: &SqliteStore,
-        command: &str,
-        review: &str,
-        consent: PlaintextConsent,
-        observed: &RouteSnapshot,
-        now_ms: u64,
-    ) -> Result<RouteConsentReceipt, Error> {
-        self.approve_target(
-            ApprovalTarget {
-                store,
-                generation2: false,
-            },
-            command,
-            review,
-            consent,
-            observed,
-            now_ms,
-        )
-        .await
-    }
     pub async fn approve_generation2(
         &self,
         store: &crate::generation2::Generation2Store,
@@ -260,10 +232,7 @@ impl RouteConsentService {
         now_ms: u64,
     ) -> Result<RouteConsentReceipt, Error> {
         self.approve_target(
-            ApprovalTarget {
-                store: store.native_catalog(),
-                generation2: true,
-            },
+            store.native_catalog(),
             command,
             review,
             consent,
@@ -274,14 +243,13 @@ impl RouteConsentService {
     }
     async fn approve_target(
         &self,
-        target: ApprovalTarget<'_>,
+        store: &SqliteStore,
         command: &str,
         review: &str,
         consent: PlaintextConsent,
         observed: &RouteSnapshot,
         now_ms: u64,
     ) -> Result<RouteConsentReceipt, Error> {
-        let store = target.store;
         ConnectionId::parse(command)?;
         ConnectionId::parse(review)?;
         let mut tx = store
@@ -303,11 +271,7 @@ impl RouteConsentService {
             return Err(Error::GateClosed);
         }
         crate::storage::ensure_stopped_in(&mut tx).await?;
-        let unfinished: i64 = if target.generation2 {
-            sqlx::query_scalar("SELECT (SELECT count(*) FROM resource_executions e WHERE NOT EXISTS(SELECT 1 FROM resource_communication_facts c WHERE c.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts u WHERE u.execution_id=e.id)) + (SELECT count(*) FROM resource_metadata_claims c WHERE NOT EXISTS(SELECT 1 FROM resource_metadata_completions f WHERE f.count_id=c.count_id))").fetch_one(&mut *tx).await.map_err(storage)?
-        } else {
-            sqlx::query_scalar("SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')").fetch_one(&mut *tx).await.map_err(storage)?
-        };
+        let unfinished: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM resource_executions e WHERE NOT EXISTS(SELECT 1 FROM resource_communication_facts c WHERE c.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts u WHERE u.execution_id=e.id)) + (SELECT count(*) FROM resource_metadata_claims c WHERE NOT EXISTS(SELECT 1 FROM resource_metadata_completions f WHERE f.count_id=c.count_id))").fetch_one(&mut *tx).await.map_err(storage)?;
         if unfinished != 0 {
             return Err(Error::Conflict);
         }
@@ -438,8 +402,15 @@ impl SqliteStore {
 mod tests {
     use super::*;
     use crate::catalog::ConnectionDto;
-    async fn fixture() -> (SqliteStore, String, RouteSnapshot, RouteConsentService) {
-        let store = SqliteStore::memory().await.unwrap();
+    async fn fixture() -> (
+        crate::generation2::Generation2Store,
+        String,
+        RouteSnapshot,
+        RouteConsentService,
+    ) {
+        let store = crate::generation2::Generation2Store::memory()
+            .await
+            .unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         store
             .save_connection(ConnectionDto {
@@ -463,12 +434,15 @@ mod tests {
     #[tokio::test]
     async fn failed_receipt_rolls_back_approval_and_keeps_review_for_explicit_new_command() {
         let (store, id, route, service) = fixture().await;
-        let review = service.review(&store, &id, 1, &route, 0).await.unwrap();
-        sqlx::raw_sql("CREATE TRIGGER fail_route_receipt BEFORE INSERT ON route_approval_receipts BEGIN SELECT RAISE(ABORT,'fixture'); END").execute(&store.pool).await.unwrap();
+        let review = service
+            .review(store.native_catalog(), &id, 1, &route, 0)
+            .await
+            .unwrap();
+        sqlx::raw_sql("CREATE TRIGGER fail_route_receipt BEFORE INSERT ON route_approval_receipts BEGIN SELECT RAISE(ABORT,'fixture'); END").execute(&store.resources().pool).await.unwrap();
         let command = uuid::Uuid::new_v4().to_string();
         assert!(matches!(
             service
-                .approve(
+                .approve_generation2(
                     &store,
                     &command,
                     &review.review_id,
@@ -480,16 +454,16 @@ mod tests {
             Err(Error::Storage)
         ));
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM connection_route_approvals")
-            .fetch_one(&store.pool)
+            .fetch_one(&store.resources().pool)
             .await
             .unwrap();
         assert_eq!(count, 0);
         sqlx::raw_sql("DROP TRIGGER fail_route_receipt")
-            .execute(&store.pool)
+            .execute(&store.resources().pool)
             .await
             .unwrap();
         let receipt = service
-            .approve(
+            .approve_generation2(
                 &store,
                 &uuid::Uuid::new_v4().to_string(),
                 &review.review_id,
@@ -504,14 +478,17 @@ mod tests {
     #[tokio::test]
     async fn active_world_or_unfinished_send_intent_cannot_change_consent() {
         let (store, id, route, service) = fixture().await;
-        let review = service.review(&store, &id, 1, &route, 0).await.unwrap();
+        let review = service
+            .review(store.native_catalog(), &id, 1, &route, 0)
+            .await
+            .unwrap();
         sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
-            .execute(&store.pool)
+            .execute(&store.resources().pool)
             .await
             .unwrap();
         assert!(matches!(
             service
-                .approve(
+                .approve_generation2(
                     &store,
                     &uuid::Uuid::new_v4().to_string(),
                     &review.review_id,
@@ -523,15 +500,13 @@ mod tests {
             Err(Error::Conflict)
         ));
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
-            .execute(&store.pool)
+            .execute(&store.resources().pool)
             .await
             .unwrap();
-        store.create_account("mock", 5).await.unwrap();
-        store.reserve("in-flight", &[("mock", 1)]).await.unwrap();
-        store.record_send_intent("in-flight").await.unwrap();
+        let pending = crate::test_support::pending_probe(&store, &id).await;
         assert!(matches!(
             service
-                .approve(
+                .approve_generation2(
                     &store,
                     &uuid::Uuid::new_v4().to_string(),
                     &review.review_id,
@@ -543,9 +518,32 @@ mod tests {
             Err(Error::Conflict)
         ));
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM connection_route_approvals")
-            .fetch_one(&store.pool)
+            .fetch_one(&store.resources().pool)
             .await
             .unwrap();
         assert_eq!(count, 0);
+        pending.interrupt(&store).await;
+        service
+            .approve_generation2(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                PlaintextConsent::BodyOnly,
+                &route,
+                3,
+            )
+            .await
+            .unwrap();
+        let held: i64 =
+            sqlx::query_scalar("SELECT held FROM resource_probe_holds WHERE execution_id=?")
+                .bind(pending.execution_id())
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        assert_eq!(held, 53);
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/support/route_consents_contracts.rs"]
+mod product_contracts;

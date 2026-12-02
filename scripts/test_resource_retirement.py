@@ -129,6 +129,11 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertIn('resource::accounted_with_workflow_in', self.source('memory/commit.rs'))
         self.assertIn('coverage(&mut tx, &job, &root)', self.source('memory/commit.rs'))
 
+    def test_route_consent_has_no_alpha_generation_selector(self):
+        source = self.source('route_consents.rs')
+        self.assertNotIn('generation2: bool', source)
+        self.assertNotRegex(source, r'\bFROM executions\b')
+
 
 if __name__ == '__main__':
     unittest.main()
