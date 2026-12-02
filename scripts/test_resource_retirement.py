@@ -106,6 +106,12 @@ class ResourceRetirementTests(unittest.TestCase):
                 self.assertNotIn('model_contract', self.source(name))
                 self.assertNotIn('contract_semantics', self.source(name))
 
+    def test_memory_has_no_retired_mock_entry_or_legacy_planner_fixture(self):
+        self.assertNotIn('pub fn mock(', self.source('memory/mod.rs'))
+        self.assertNotIn('pub async fn begin_memory_job(', self.source('memory/snapshot.rs'))
+        self.assertNotIn('pub async fn plan_memory_step(', self.source('memory/steps.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/tests/memory_storage.rs').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

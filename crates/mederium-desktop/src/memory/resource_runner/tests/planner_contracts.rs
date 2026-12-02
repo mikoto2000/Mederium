@@ -133,13 +133,6 @@ async fn threshold_defers_snapshot_but_pressure_can_capture_without_model_or_bud
             job.context.contract_revision.unwrap()
         )
     );
-    assert!(matches!(
-        store
-            .native_catalog()
-            .begin_memory_job("retired-financial-native", &agents[0], job.options())
-            .await,
-        Err(Error::GateClosed)
-    ));
 
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")

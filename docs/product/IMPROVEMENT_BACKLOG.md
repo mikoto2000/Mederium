@@ -278,7 +278,7 @@ Windows Alphaの通常観察・管理・IPCから気分/意図/判断/抽選/記
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/memory/player.rs`](../../crates/mederium-desktop/src/memory/player.rs)、[`ui/src/MemoryPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/MemoryPanel.tsx)、[`ui/tests/memory.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/memory.test.mjs)、[`crates/mederium-desktop/tests/memory_storage.rs`](../../crates/mederium-desktop/tests/memory_storage.rs)。[P4検証](../verification/phase-4/RUN_RESULTS.md)と通常/DEV IPC、GUI、PR13の非投影回帰。
+[`crates/mederium-desktop/src/memory/player.rs`](../../crates/mederium-desktop/src/memory/player.rs)、[`ui/src/MemoryPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/MemoryPanel.tsx)、[`ui/tests/memory.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/memory.test.mjs)、[`crates/mederium-desktop/tests/memory_storage.rs`](https://github.com/mikoto2000/Mederium/blob/5cfebca0185bddf407442d8e62cc10fff849cdf6/crates/mederium-desktop/tests/memory_storage.rs)。[P4検証](../verification/phase-4/RUN_RESULTS.md)と通常/DEV IPC、GUI、PR13の非投影回帰。
 
 ### 残作業・未検証事項
 
@@ -568,7 +568,7 @@ Decisionはwants/desire/reasonのみ。自然言語STATEの永続化/更新CAS�
 
 ### 実装・検証の根拠
 
-[`crates/mederium-domain/src/memory.rs`](../../crates/mederium-domain/src/memory.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-desktop/tests/memory_storage.rs`](../../crates/mederium-desktop/tests/memory_storage.rs)、[`crates/mederium-desktop/src/driver/memory_scenario.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/memory_scenario.rs)。[P4検証](../verification/phase-4/RUN_RESULTS.md)のFake100ターン/25保存試験。[品質評価手順](../verification/phase-4/LIMITATIONS.md)。
+[`crates/mederium-domain/src/memory.rs`](../../crates/mederium-domain/src/memory.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-desktop/tests/memory_storage.rs`](https://github.com/mikoto2000/Mederium/blob/5cfebca0185bddf407442d8e62cc10fff849cdf6/crates/mederium-desktop/tests/memory_storage.rs)、[`crates/mederium-desktop/src/driver/memory_scenario.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/memory_scenario.rs)。[P4検証](../verification/phase-4/RUN_RESULTS.md)のFake100ターン/25保存試験。[品質評価手順](../verification/phase-4/LIMITATIONS.md)。
 
 ### 残作業・未検証事項
 

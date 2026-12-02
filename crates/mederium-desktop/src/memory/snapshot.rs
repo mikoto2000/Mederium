@@ -114,20 +114,6 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)?;
         Ok(result)
     }
-    pub async fn begin_memory_job(
-        &self,
-        id: &str,
-        agent: &str,
-        options: &MemoryJobOptions,
-    ) -> Result<Option<MemoryJob>, Error> {
-        // The removed financial Native adapter has no product caller. Keep
-        // the remaining legacy planner fixture isolated until its retirement.
-        if options.mode != "Mock" {
-            return Err(Error::GateClosed);
-        }
-        self.begin_memory_job_with_contract(id, agent, options, false)
-            .await
-    }
     pub(crate) async fn begin_resource_memory_job(
         &self,
         id: &str,

@@ -151,24 +151,6 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)?;
         Ok(step)
     }
-    pub async fn plan_memory_step(
-        &self,
-        id: &str,
-        job_id: &str,
-        generation: i64,
-        ranges: &[MemoryRange],
-        depth: u8,
-    ) -> Result<MemoryStep, Error> {
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        let step =
-            Self::plan_memory_step_in(&mut tx, id, job_id, generation, ranges, depth).await?;
-        tx.commit().await.map_err(storage)?;
-        Ok(step)
-    }
     pub(super) async fn plan_memory_step_in(
         tx: &mut Transaction<'_, Sqlite>,
         id: &str,

@@ -49,18 +49,6 @@ pub struct MemoryJobOptions {
     pub max_steps: u16,
 }
 impl MemoryJobOptions {
-    pub fn mock(token_pressure: bool) -> Self {
-        Self {
-            token_pressure,
-            mode: "Mock".into(),
-            context_limit: 8192,
-            target_tokens: 512,
-            output_limit: 512,
-            measurement_method: "MockScalars-v1".into(),
-            max_depth: 16,
-            max_steps: 128,
-        }
-    }
     pub(super) fn validate(&self) -> Result<(), Error> {
         mederium_domain::memory::JobLimits::new(self.max_depth, self.max_steps)?;
         if !matches!(self.mode.as_str(), "Mock" | "Native")
@@ -174,13 +162,6 @@ pub struct MemoryMeasured {
     tokens: u64,
 }
 impl MemoryMeasured {
-    pub fn mock(text: &str) -> Self {
-        Self {
-            key: "MockScalars-v1".into(),
-            content_hash: hash(text),
-            tokens: text.chars().count() as u64,
-        }
-    }
     pub fn tokens(&self) -> u64 {
         self.tokens
     }
