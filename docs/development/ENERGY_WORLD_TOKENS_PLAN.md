@@ -106,3 +106,6 @@ C4b-6 [PR57](https://github.com/mikoto2000/Mederium/pull/57)は既存ledgerの�
 
 
 C4b-6 PR57の製品headbb7230bは標準48項目全て成功（流用0、Rust440/UI44/Native207/固定TLS12/画面12、通常/Inspector Debug・Release、Clippy）。[全生ログと画面証跡のmanifest](../verification/resource-overrun-review/CI_RESULTS.json)。通常merge/main回帰/cleanupの最終確認中で、C5の診断/長時間/性能/有限Alpha計画へ継続する。実API/LLMは0。
+
+
+C4b-6 PR57を通常merge cfbe627。全48CI製品bb7230b・最終文書a513138の同一コードとmain Rust440/UI44/文書232/退役境界33/台帳12/ambient4を確認し、証跡保全と通常cleanupを完了。C4統合を完了し、専用C5 worktreeで[診断/長時間/性能/有限Alpha計画](../verification/resource-diagnostics/RUN_RESULTS.md)へ進む。実APIの追加許可は得ていない。

@@ -1,6 +1,6 @@
 # C4b-6: Native超過確認・承認の製品導線
 
-最新状態: 製品/test/構造検査head `bb7230b6369f12ebdf40318c65a87046362e82d2` の標準48項目が全て成功。通常merge/main回帰/cleanupは最終確認中。C5全体は後続で継続する。以下の途中時点の未接続/未検証記述はTDDの履歴。[CI manifest](CI_RESULTS.json)。
+最新状態: 製品/test/構造検査head `bb7230b6369f12ebdf40318c65a87046362e82d2` の標準48項目が全て成功。最終文書head a513138を通常merge cfbe627。main回帰と専用worktree/branchの通常cleanupも完了。C5全体は後続で継続する。以下の途中時点の未接続/未検証記述はTDDの履歴。[CI manifest](CI_RESULTS.json)。
 
 base main `58770a05f03cf30c3ffc81387378ce5cefe9681c`。前PR56の通常merge/main回帰/cleanupの結果を最初に記録した。R29〜32/AC77〜94・IMP-043/026/031に従い、既存のoverrun ledger契約をNative Driver・application service・platform adapter・通常復旧UIへ接続する。実LLM/有料APIは未許可・未実行。
 
@@ -62,3 +62,12 @@ PRは[PR57](https://github.com/mikoto2000/Mederium/pull/57)。通常service/plat
 48生ログと24のDOM/stderr証跡を専用worktreeの外 `F:/project/mederium/.workflow-state/resource-overrun-review` に保全し、bytes/SHA256を[manifest](CI_RESULTS.json)へ保存した。SQL抽出時の元9文の保持と、現行Native保護10ファイルの基点main一致も別proofでhash保存した。過去のCI01中断とCI02のClippy失敗は保存するが合格へ数えない。最新製品コードに対するこの後の追補は文書のみとし、crates/UI/scripts/verification/build設定の同一性を確認する。
 
 HostedのDocumentation/Product Foundationはdisabled_manually。READMEに記録された継続的なローカルCI/自己レビュー代替運用に従う。現時点の外部review/未解決thread/comment/workflow runは0で、独立レビューを実施したとは報告しない。通常merge直前に最新headを照合する。実API/LLM0、新規依存0、schema変更0。C4統合の完了後も、C5のDEV診断/500正常turn/性能/有限Alpha計画を進める。
+
+
+## main回帰と通常cleanup
+
+最終PR head `a51313867b846de872321de37bcda4f0b66c61eb` を通常merge `cfbe627ed0e58dc8f672f5bed82c05f5be180030`。GitHubのmerged状態とhead条件を確認した。clean mainをfast-forwardし、最終PRとの完全tree一致、全48 CI head bb7230bとの製品/検証コード一致を確認した。
+
+mainでRust workspace440/ignored21、UI44、構造/文書232/退役境界33/台帳12/ambient4が全て成功した。全48CIログ・24ブラウザー証跡とmain3ログのbytes/hashを再検証してworktree外へ保全し、cleanな専用worktree `resource-overrun-review` とlocal branch `codex/resource-overrun-review` だけを通常削除した。Git登録と実ディレクトリの両方で削除を確認、並行model-catalog/f4346b6は保持した。
+
+C4の通常UI/usage/CSV/旧経路整理/Native超過確認の統合は完了。依頼全体の残作業はC5のDEV限定診断・500正常turn・診断不変性・性能比較・有限Alpha計画。実モデル品質と実API利用は引き続き未検証・別許可であり、今回の実API/LLMは0。

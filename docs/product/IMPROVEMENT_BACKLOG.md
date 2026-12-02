@@ -1304,9 +1304,11 @@ LLMの条件変更が活動方式と既存会計を壊すのを防ぎたい。
 
 ### 現在の実装状況
 
+PR57でNative超過確認と明示承認も通常UIへ接続し、製品bb7230bの全48CI成功、最終文書a513138を通常merge cfbe627。main Rust440/UI44/文書232/退役境界33/台帳12/ambient4と通常cleanupまで完了した。C5のDEV診断/500正常turn/性能/有限Alpha計画を継続し、採否/対応状況は維持する。
+
 通常App/Power/読み取り専用InspectorはPR45でG2へ切替済み。現在のtoken契約・固定model・入力計数・総出力の確認、凍結identityと送信前revision照合、口座別精算・Unknown保持を製品経路へ接続した。モデル変更で元気補充・持続力再評価・世界予算resetを行わない。PR49/51/53とPR55では、その保護を維持して旧方式の入口と依存を整理している。採用/一部実装済みを維持する。
 
-PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分類/強制終了/取消/モデルCAS/話者ラベル等の保護をG2へ先に保持した。192退役ケースを元44 Git blobへ照合。製品465ce16の標準48項目と最終文書9ea096aが成功し、通常merge58770a0、main Rust429/UI41/契約回帰・専用worktree/branchのcleanupまで完了。C4超過承認UIとC5は継続中で、採否/対応状況は維持する。
+PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分類/強制終了/取消/モデルCAS/話者ラベル等の保護をG2へ先に保持した。192退役ケースを元44 Git blobへ照合。製品465ce16の標準48項目と最終文書9ea096aが成功し、通常merge58770a0、main Rust429/UI41/契約回帰・専用worktree/branchのcleanupまで完了。C4超過承認UIも後続PR57で統合・main回帰・cleanupを完了。C5は継続中で、採否/対応状況は維持する。
 
 ### 実装・検証の根拠
 
@@ -1317,6 +1319,8 @@ PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分�
 C4のNative超過review/承認の製品導線と、C5の長時間・性能・診断検証を継続する。PR56の旧財務core/schema整理は標準48項目・通常merge58770a0・main回帰/cleanupまで完了。実モデル能力・品質・実LLMは未検証で、実API利用許可は別途未取得。未採用default一括変更/共通LLMは今回対象外。旧料金/回数方式は完成させない。
 
 ### 更新履歴
+
+PR57統合: 製品bb7230bの全48項目成功、文書のみ最終a513138を通常merge cfbe627。同tree mainのRust440/ignored21/UI44/文書232/退役境界33/台帳12/ambient4・通常cleanup成功。全48+browser24+main3ログをhash保全した。C4統合完了、C5へ継続し採否/対応状況は維持。[証跡](../verification/resource-overrun-review/CI_RESULTS.json)。
 
 PR57標準CI: 製品headbb7230bの全48項目成功（Rust440/ignored21/UI44/Native207、固定TLS12、通常/Inspector Debug・Release、画面12）。Unknown/独立精算/通信隔離を保ってNative超過確認と明示承認を通常画面へ接続。通常merge/main回帰/cleanupを最終確認しC5へ継続する。採否/対応状況は維持。[証跡](../verification/resource-overrun-review/CI_RESULTS.json)。
 
@@ -1578,9 +1582,11 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 ### 現在の実装状況
 
+PR57でNative超過確認と明示承認も通常UIへ接続し、製品bb7230bの全48CI成功、最終文書a513138を通常merge cfbe627。main Rust440/UI44/文書232/退役境界33/台帳12/ambient4と通常cleanupまで完了した。C5のDEV診断/500正常turn/性能/有限Alpha計画を継続し、採否/対応状況は維持する。
+
 PR45で通常製品をG2へ切替済み。元気の確率的参加抽選を通常経路から廃止し、適格者全員の個別判断とcohort予約、判断精算後の発話欲求×元気による厳密重み付き抽選、最大一発話、原子commit/回復/管理境界を接続した。PR49で旧Actor/Gatewayを撤去し、PR51/53とPR55でも現在の会計・記憶・通信の保護を維持する。採用/実装中を維持し、C5未完了のため正式完了とはしない。
 
-PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分類/強制終了/取消/モデルCAS/話者ラベル等の保護をG2へ先に保持した。192退役ケースを元44 Git blobへ照合。製品465ce16の標準48項目と最終文書9ea096aが成功し、通常merge58770a0、main Rust429/UI41/契約回帰・専用worktree/branchのcleanupまで完了。C4超過承認UIとC5は継続中で、採否/対応状況は維持する。
+PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分類/強制終了/取消/モデルCAS/話者ラベル等の保護をG2へ先に保持した。192退役ケースを元44 Git blobへ照合。製品465ce16の標準48項目と最終文書9ea096aが成功し、通常merge58770a0、main Rust429/UI41/契約回帰・専用worktree/branchのcleanupまで完了。C4超過承認UIも後続PR57で統合・main回帰・cleanupを完了。C5は継続中で、採否/対応状況は維持する。
 
 ### 実装・検証の根拠
 
@@ -1588,9 +1594,11 @@ PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分�
 
 ### 残作業・未検証事項
 
-IMP-043と一体でC4超過承認UIとC5の500正常Fakeターン・診断不変性・性能比較を行う。PR56の旧固定元気/参加抽選/turn/domain整理は標準48項目・通常merge/main回帰/cleanupまで完了。旧方式の比較値「3人元気85固定なら判断数期待値2.55→3（約17.65%増）」は当時の条件付き計算で、総費用/発話率や長時間の増加を保証しない。実LLM評価は別許可後。
+IMP-043と一体でC5の500正常Fakeターン・診断不変性・性能比較を行う。PR56の旧固定元気/参加抽選/turn/domain整理は標準48項目・通常merge/main回帰/cleanupまで完了。旧方式の比較値「3人元気85固定なら判断数期待値2.55→3（約17.65%増）」は当時の条件付き計算で、総費用/発話率や長時間の増加を保証しない。実LLM評価は別許可後。
 
 ### 更新履歴
+
+PR57統合: 製品bb7230bの全48項目成功、文書のみ最終a513138を通常merge cfbe627。同tree mainのRust440/ignored21/UI44/文書232/退役境界33/台帳12/ambient4・通常cleanup成功。全48+browser24+main3ログをhash保全した。C4統合完了、C5へ継続し採否/対応状況は維持。[証跡](../verification/resource-overrun-review/CI_RESULTS.json)。
 
 PR57標準CI: 製品headbb7230bの全48項目成功（Rust440/ignored21/UI44/Native207、固定TLS12、通常/Inspector Debug・Release、画面12）。Unknown/独立精算/通信隔離を保ってNative超過確認と明示承認を通常画面へ接続。通常merge/main回帰/cleanupを最終確認しC5へ継続する。採否/対応状況は維持。[証跡](../verification/resource-overrun-review/CI_RESULTS.json)。
 
@@ -2312,11 +2320,13 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
+PR57でNative超過確認と明示承認も通常UIへ接続し、製品bb7230bの全48CI成功、最終文書a513138を通常merge cfbe627。main Rust440/UI44/文書232/退役境界33/台帳12/ambient4と通常cleanupまで完了した。C5のDEV診断/500正常turn/性能/有限Alpha計画を継続し、採否/対応状況は維持する。
+
 A/B/C0/C1/C2/C3a/C3bは各記録の範囲で統合済み。PR45で通常App/Power/読み取り専用InspectorをG2へ切替え、Native Memoryの明示有限復旧、登録/公開DTO/停止中管理を接続した。PR47のC4aで通常の活気・残量通知・利用量/CSV・Known精算復旧を追加。PR49/51/53で旧UI/Actor/Gateway、共有の旧金融依存、承認済み旧Native会計経路を整理した。
 
 PR55のC4b-4ではG2のMemory保全9件を追加し、旧金額復旧/Mock planner/旧SQL fallbackを撤去。経路承認・資格情報の既存安全試験をG2へ移し、Nativeコンパイルで未使用を確認して旧入口だけを撤去した。製品コード6c2bf61の標準48項目と文書追補73a663aの最終検査が成功し、PR55を通常merge b506bd3。mainのRust611/UI41・文書/台帳/依存境界回帰と専用worktree/branchの通常cleanupも成功した。採用/実装中を維持し、C4b-5の残部整理へ続ける。
 
-PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分類/強制終了/取消/モデルCAS/話者ラベル等の保護をG2へ先に保持した。192退役ケースを元44 Git blobへ照合。製品465ce16の標準48項目と最終文書9ea096aが成功し、通常merge58770a0、main Rust429/UI41/契約回帰・専用worktree/branchのcleanupまで完了。C4超過承認UIとC5は継続中で、採否/対応状況は維持する。
+PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分類/強制終了/取消/モデルCAS/話者ラベル等の保護をG2へ先に保持した。192退役ケースを元44 Git blobへ照合。製品465ce16の標準48項目と最終文書9ea096aが成功し、通常merge58770a0、main Rust429/UI41/契約回帰・専用worktree/branchのcleanupまで完了。C4超過承認UIも後続PR57で統合・main回帰・cleanupを完了。C5は継続中で、採否/対応状況は維持する。
 
 ### 実装・検証の根拠
 
@@ -2324,9 +2334,11 @@ PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分�
 
 ### 残作業・未検証事項
 
-Native超過review/承認の製品導線、C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。旧財務core/domain/schema残部の整理はPR56の標準48項目・通常merge58770a0・main回帰/cleanupまで完了。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
+C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。旧財務core/domain/schema残部の整理はPR56の標準48項目・通常merge58770a0・main回帰/cleanupまで完了。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
 
 ### 更新履歴
+
+PR57統合: 製品bb7230bの全48項目成功、文書のみ最終a513138を通常merge cfbe627。同tree mainのRust440/ignored21/UI44/文書232/退役境界33/台帳12/ambient4・通常cleanup成功。全48+browser24+main3ログをhash保全した。C4統合完了、C5へ継続し採否/対応状況は維持。[証跡](../verification/resource-overrun-review/CI_RESULTS.json)。
 
 PR57標準CI: 製品headbb7230bの全48項目成功（Rust440/ignored21/UI44/Native207、固定TLS12、通常/Inspector Debug・Release、画面12）。Unknown/独立精算/通信隔離を保ってNative超過確認と明示承認を通常画面へ接続。通常merge/main回帰/cleanupを最終確認しC5へ継続する。採否/対応状況は維持。[証跡](../verification/resource-overrun-review/CI_RESULTS.json)。
 
