@@ -47,6 +47,10 @@ class ResourceRetirementTests(unittest.TestCase):
         for path in ['driver.rs', 'driver']:
             self.assertFalse((ROOT / 'crates/mederium-desktop/src' / path).exists())
 
+    def test_product_has_no_legacy_gateway_entry(self):
+        for module in ['native_gateway', 'counted_tls_tests']:
+            self.assertNotRegex(self.source('lib.rs'), rf'\bmod {module};')
+
 
 if __name__ == '__main__':
     unittest.main()

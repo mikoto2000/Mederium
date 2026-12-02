@@ -58,3 +58,13 @@ Power分離後、旧driver moduleの呼出し元が残らないことをcrates/v
 通常DTOのavailableが負数になるRedを確認し、利用可能量を0以上へ投影した。原本のC/Hや符号付き残量は保持し、確定済み超過max(C-cap,0)と保留による不足をNativeのi128で区別する。消費率C/capはbasis pointsの文字列で渡し、UIはBigIntで小数2桁を表示するだけとした。上限なしの率/残量/超過はnullで、0%に見せない。これは世界トークンだけの表示であり、元気の数値/率は追加しない。
 
 巨大な2期間の保留・i64を超える負数・通常残量・保留だけの不足・確定超過・上限なしを検証し、Native通知/投影7件、UI41件、実画面2幅×5ケース、frontend build、Native/検証全targets Clippyが成功。UIの率欠落もRedを確認した。会計/通知receipt/停止条件を変更せず、実LLM・新依存なし。
+
+## 断面7: 旧NativeGatewayを撤去
+
+[対応表](GATEWAY_MAPPING.md)で旧試験から現行の送信・結果・usage・保留・新ID復旧への対応を確認した。通常の呼出し元がない旧NativeGateway/旧count TLS fixture/旧専用integration試験を撤去し、旧input_count内のGateway専用2件も整理した。共有transport/認証/headers/routeは保持する。実行権限無効化/中止でDNS・要求・claimを作らない試験を現行Gatewayへ追加した。旧Gatewayだけが呼んだgetter/endpointを削除し、旧方式試験が必要とする補助はtest限定とした。
+
+境界のRed→Green（6件）、新しいNoNetwork試験1件（2状態）、Native/検証全targets Clippy、現行固定localhost TLS **12/0** が成功。旧Gatewayの7件・旧input_count内2件・旧count TLS1件は撤去した対象であり、現行試験へ加算しない。CIから旧TLSだけのstepを外し、現行標準は48項目。新試験の最初のcompileでscope import/SQLxの動的SQL禁止を検出し、静的SQLへ修正した。実LLMや外部通信なし。
+
+## C4bの分割と残作業
+
+PR49をC4b-1（旧UI/Actor/GatewayとG2機能保全）として統合検証する。共有storage/Memory/旧financial graphの撤去はC4b-2以降で、各責務と代替試験を確認して進める。Native超過承認導線・C5も未完了であり、このPRだけでC4/IMP-043を完了にしない。

@@ -186,8 +186,6 @@ impl SqliteStore {
 }
 
 #[cfg(test)]
-pub(crate) use tests::prepare_job as prepare_test_job;
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::inference_binding::{exact_fixture, InferenceOwner};

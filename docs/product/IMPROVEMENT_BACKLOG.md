@@ -2381,6 +2381,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b断面4/5: Powerの旧Actor依存を分離し、対応表とG2の電源/停止/排他/会計/記憶の証拠を確認して旧Actor13 sourceを撤去。境界5件、Power unit2/所有HWND1、Native230/ignored22・全Native targets Clippy成功。共有storage全体の置換は行わず、旧Callerだけの補助関数を整理し、過去証拠は固定リンクへ保全した。旧会計/Memoryの残り・全統合・C5を残し、採用・実装中を維持する。[記録](../verification/resource-retirement/RUN_RESULTS.md)。
 
+2026-12-02 C4b断面6/7: 世界tokenの利用可能量/確定超過/保留不足を区別し、Native計算の消費率を表示。投影/通知7件・UI41件・実画面10ケース成功。旧NativeGatewayを対応表の確認後に撤去し、現行NoNetworkと固定TLS12件・Native Clippy成功。PR49をC4b-1として統合し、共有storage/Memory/旧financial graph・超過承認・C5は次の断面へ残す。採用・実装中を維持する。[記録](../verification/resource-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

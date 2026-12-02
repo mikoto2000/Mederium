@@ -111,19 +111,6 @@ pub(super) async fn check_count_binding_in(
     }
     Ok(())
 }
-impl PreparedInference {
-    pub(crate) fn endpoint(&self) -> crate::transport::ModelEndpoint {
-        if self.snapshot.count_for.is_some() {
-            crate::transport::ModelEndpoint::ResponseInputTokens
-        } else if self.snapshot.spec.adapter == "OpenAIResponses" {
-            crate::transport::ModelEndpoint::Responses
-        } else if self.snapshot.spec.adapter == "OpenRouterChatCompletions" {
-            crate::transport::ModelEndpoint::OpenRouterChatCompletions
-        } else {
-            crate::transport::ModelEndpoint::ChatCompletions
-        }
-    }
-}
 impl SqliteStore {
     /// Pure native replan before the lottery; retains the original payload and
     /// verified count. Never performs HTTP or silently replaces an execution.
@@ -842,116 +829,6 @@ pub(crate) mod tests {
                 .await,
             Err(Error::StaleBudgetSnapshot)
         );
-    }
-    struct NoIo;
-    impl crate::network_observation::AddressResolver for NoIo {
-        async fn resolve(
-            &self,
-            _: &str,
-            _: u16,
-        ) -> Result<Vec<std::net::SocketAddr>, crate::network_observation::ObservationFailure>
-        {
-            panic!("no DNS expected");
-        }
-    }
-    impl crate::network_observation::NetworkSource for NoIo {
-        async fn epoch(&self) -> Result<String, crate::network_observation::ObservationFailure> {
-            panic!("no observation expected");
-        }
-        async fn observe(
-            &self,
-            _: &[std::net::SocketAddr],
-            _: Option<u32>,
-        ) -> Result<
-            crate::network_observation::ObservedNetwork,
-            crate::network_observation::ObservationFailure,
-        > {
-            panic!("no observation expected");
-        }
-    }
-    struct Closed;
-    impl crate::dispatch_permit::DispatchPermit for Closed {
-        fn is_current(&self) -> bool {
-            false
-        }
-        fn register_waker(&self, _: &std::task::Waker) {}
-    }
-    #[tokio::test]
-    async fn counted_gateway_closed_admission_never_observes_dns_or_creates_generation() {
-        use crate::{
-            native_gateway::{GatewayFailure, NativeGateway},
-            transport::TransportLimits,
-        };
-        let (store, owner, _, activity) = exact_fixture().await;
-        let clock = || Ok(100);
-        let gateway = NativeGateway::new(
-            &store,
-            &NoIo,
-            &NoIo,
-            &clock,
-            TransportLimits {
-                connect: std::time::Duration::from_secs(1),
-                body_idle: std::time::Duration::from_secs(1),
-                total: std::time::Duration::from_secs(3),
-                max_body: 2048,
-            },
-        );
-        let (_keepalive, cancel) = tokio::sync::watch::channel(false);
-        let request = test_request();
-        assert!(matches!(
-            gateway
-                .prepare_with_count(&request, &owner, &Closed, &Closed, cancel)
-                .await,
-            Err(GatewayFailure::Invalidated)
-        ));
-        assert_eq!(store.balance(&activity).await.unwrap(), (10, 0, 0));
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM native_input_count_receipts")
-            .fetch_one(&store.pool)
-            .await
-            .unwrap();
-        assert_eq!(count, 0);
-        let generation: i64 = sqlx::query_scalar("SELECT count(*) FROM executions WHERE id=?")
-            .bind(&request.execution_id)
-            .fetch_one(&store.pool)
-            .await
-            .unwrap();
-        assert_eq!(generation, 0);
-    }
-    #[tokio::test]
-    async fn auxiliary_count_budget_failure_is_distinct_from_an_unaffordable_generation() {
-        use crate::{
-            native_gateway::{GatewayFailure, NativeGateway},
-            transport::TransportLimits,
-        };
-        let (store, owner, route, activity) = exact_fixture().await;
-        for _ in 0..9 {
-            let (count, claim) = claimed(&store, &owner, &route).await;
-            let _unused = store
-                .complete_input_count(count, claim, 200, evidence(37), 100)
-                .await
-                .unwrap();
-        }
-        let clock = || Ok(100);
-        let gateway = NativeGateway::new(
-            &store,
-            &NoIo,
-            &NoIo,
-            &clock,
-            TransportLimits {
-                connect: std::time::Duration::from_secs(1),
-                body_idle: std::time::Duration::from_secs(1),
-                total: std::time::Duration::from_secs(3),
-                max_body: 2048,
-            },
-        );
-        let (_keepalive, cancel) = tokio::sync::watch::channel(false);
-        assert!(matches!(
-            gateway
-                .prepare_with_count(&test_request(), &owner, &Closed, &Closed, cancel)
-                .await,
-            Err(GatewayFailure::InputCountUnavailable)
-        ));
-        assert_eq!(store.balance(&activity).await.unwrap(), (10, 9, 0));
     }
     #[tokio::test]
     async fn cancelled_count_cannot_silently_create_another_attempt_for_the_same_generation() {

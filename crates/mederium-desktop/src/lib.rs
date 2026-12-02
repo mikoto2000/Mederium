@@ -20,8 +20,6 @@ pub mod budget_timezone;
 pub mod catalog;
 pub mod connection_holds;
 pub mod connection_methods;
-#[cfg(all(test, windows))]
-mod counted_tls_tests;
 pub mod credential_commands;
 #[cfg(any(feature = "app-shell", test))]
 mod credential_input;
@@ -42,7 +40,6 @@ pub mod model_catalog;
 pub mod model_contract;
 pub mod model_contract_storage;
 pub mod money_policy;
-pub mod native_gateway;
 pub mod network_observation;
 #[cfg(windows)]
 pub mod network_watch;

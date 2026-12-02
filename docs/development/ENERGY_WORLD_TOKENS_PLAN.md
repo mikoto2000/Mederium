@@ -72,6 +72,8 @@ PR45を通常merge c999e96（検証head ad01b56・同tree e6e95ee）。通常App
 
 依頼3節に従い、C4a（PR47）は活気/残量通知/観察・お手入れ/利用量検索・CSV/保存済みusageの精算復旧で区切り、標準CI・自己レビュー・通常merge・main回帰・cleanupを行う。C4bは別worktreeで旧料金・住人固定予算・Requests・legacy schema/DTO/UI/試験を撤去する。旧catalog/Memory/transportの共有部分と安全試験を新経路の証拠へ対応させる必要があり、表示追加と別の差分として検証する。
 
+C4bもさらに分割する。C4b-1（PR49）は旧UI/Actor/Gatewayの撤去、画像/サンプル/scroll/通知設定のG2機能保全と世界token表示の修正。共有storage全体の一括置換を行わず、C4b-2以降で旧financial graph/Memory/schemaを責務ごとに整理する。Native超過review/承認とC5は残作業として維持する。分割ごとに全CI・通常merge・main回帰・cleanupを行う。
+
 要件/AC・C4全体の完了条件・C5は変更しない。C4a統合だけでC4/IMP-043完了とは扱わず、旧内部撤去を残作業として追跡する。旧DB互換/移行・有料APIの包括許可・追加利用者向け切替flagは追加しない。
 
 C4aは[PR47](https://github.com/mikoto2000/Mederium/pull/47)を通常merge860db2e。head8cc2dc6の53標準CI成功（Rust735/UI112、Native/Inspector Debug・Release/固定localhost/文書・台帳）。同treeのmain回帰もRust735/UI112・構造/文書/台帳12/ambient4成功。[検証とmanifest](../verification/resource-operations-ui/RUN_RESULTS.md)。Known精算だけで超過guardを解除せず、C4bで旧方式撤去・残るNative復旧導線の安全確認を継続する。C5と実API別許可は維持する。
