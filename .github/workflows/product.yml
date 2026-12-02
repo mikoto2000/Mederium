@@ -23,6 +23,8 @@ jobs:
         run: npm ci --ignore-scripts --registry https://registry.npmjs.org
       - name: Service and UI tests
         run: npm test
+      - name: Generation-2 retired dependency boundaries
+        run: python -m unittest discover -s scripts -p test_resource_retirement.py -v
       - name: UI format
         run: npm run format:check
       - name: Generation-2 UI interactions and narrow layout (fake native service)

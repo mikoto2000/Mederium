@@ -159,7 +159,7 @@ async fn source_in(
     let model = crate::resource_model::load_in(tx, profile).await?;
     // Existing counted-provider verification supports this precise protocol
     // and canonical origin. Unknown compatible endpoints remain closed.
-    if !crate::native_gateway::COUNTED_PROVIDER_READY
+    if !crate::resource_gateway::COUNTED_PROVIDER_READY
         || model.connection().url != "https://api.openai.com/v1"
     {
         return Err(Error::GateClosed);

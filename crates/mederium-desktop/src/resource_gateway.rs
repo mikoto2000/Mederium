@@ -1,4 +1,7 @@
 //! Single-attempt token-resource HTTP composition. No fee/Requests accounts.
+// ALPHA_TASK 8.8 readiness evidence remains unchanged by retiring the old
+// financial gateway: phase-3 COUNTED_PROVIDER_RESULT.json, fixed Responses wire.
+pub(crate) const COUNTED_PROVIDER_READY: bool = true;
 use crate::{
     credential_commands::DispatchCredentialRef,
     dispatch_permit::{self, DispatchPermit, StartedFlight},

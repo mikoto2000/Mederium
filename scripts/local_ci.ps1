@@ -86,6 +86,7 @@ try {
     Invoke-CiStep 'local-resource-tls' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','local_resource_tls','--locked','--','--ignored')
     Invoke-CiStep 'local-native-turns' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','windows_native_','--locked','--','--ignored')
     Invoke-CiStep 'documents' 'python' @('scripts/check_docs.py')
+    Invoke-CiStep 'resource-retirement-contracts' 'python' @('-m','unittest','discover','-s','scripts','-p','test_resource_retirement.py','-v')
     Invoke-CiStep 'backlog-validator' 'python' @('-m','unittest','discover','-s','scripts','-p','test_backlog_contract.py','-v')
     Invoke-CiStep 'ambient-proposal-contracts' 'python' @('-m','unittest','discover','-s','scripts','-p','test_ambient_design_contract.py','-v')
     Invoke-CiStep 'head-whitespace' 'git' @('show','--format=','--check','HEAD')

@@ -2371,6 +2371,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4a統合: PR47を通常merge860db2e。最新head8cc2dc6の標準53項目が成功し、Rust735/UI112・Native281/Inspector Debug/Release・固定localhost・資料/台帳・境界を検証。同tree mainもRust735/UI112・構造/文書/台帳12/ambient4成功。独立レビューなし、hosted停止によるローカルCI/自己レビュー代替を明記し、53ログhashを[manifest](../verification/resource-operations-ui/CI_RESULTS.json)へ保存。旧内部撤去/残る復旧導線・C5と実品質確認を残し、採用・実装中を維持する。
 
+2026-12-02 C4b着手: C4aのsource/記録worktreeを通常cleanupし、専用codex/resource-retirementへ移行。G2のprofile lookup/ready定数を旧料金/旧HTTP層から切離し、境界2件のRed→Green・能力2件・binding5件・Native Clippy成功。安全試験の対応を[記録](../verification/resource-retirement/RUN_RESULTS.md)し、旧層撤去とC5を継続する。採用・実装中を維持し、互換/移行や実API利用は追加しない。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

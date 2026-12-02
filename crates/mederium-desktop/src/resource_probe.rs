@@ -41,7 +41,7 @@ async fn source_in(
             .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
-    if mode.0 != "Native" || !crate::native_gateway::COUNTED_PROVIDER_READY {
+    if mode.0 != "Native" || !crate::resource_gateway::COUNTED_PROVIDER_READY {
         return Err(Error::GateClosed);
     }
     let model = crate::resource_model::load_in(tx, profile).await?;
