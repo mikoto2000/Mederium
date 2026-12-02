@@ -47,3 +47,12 @@ RawWireがないRedを先に確認し、PinnedTransport/ResourceGatewayへcfg(te
 入力count37と持続力応答3を生JSONで返し、Native count/予約549/実測usage40/World精算40/Assessed容量100000、generation claim1/metadata claim1を確認した。実HTTPは0。SQLで成功結果を作らず、ResourceResult/Completedを返すstubでもない。ただしこれは持続力評価1件で、C5の正常500turnへ数えない。
 
 差替え後の実固定localhost TLS12件全てと、全Native/proof/diagnostic targets Clippyが成功。実際のpeer/redirect/timeout/取消/credential echo/Unknown/Memory/承認新IDの保護を保持する。未知の実API/有料LLM呼出しは行わず、以後この試験境界で現在のDriver/cycle/Memory/turnを通して長時間ケースと診断不変性を検証する。
+
+
+## 現在のNative cycleと新しい持続力観測
+
+test-only backendは実際のResourceDriverの排他/停止作業、run_cycle_with_gateway、Memory準備、個別判断、精算、正常commitを呼ぶ。生wireだけを差し替えて、実際の正常沈黙1件と初期持続力評価1件、生成2/metadata2、追加RNG0を確認した後、stamina診断欠落のRedを確認した。正常結果を返すstubやSQLでの正常turn生成は使っていない。
+
+共通のcredential echo除外と持続力構造検証を通った新しい応答だけから、永続化されたlevel/capacityに一致する理由を型付きで記録するよう接続した。同じexecute_staminaを使う明示新ID再試行にも適用される。URL/認証/不透明tokenらしい理由や制御文字は全体を省略して固定状態を記録し、理由の省略で持続力確定・費用・通信可否を変えない。過去理由をDBから読み直して新しい理由として出さず、履歴はreason=null/historicalとする。正規表現だけで秘密を保証せず、既存Native echo検査を前提とする。
+
+持続力関連9件/明示TLS2件ignoredと全Native/proof/diagnostic Clippyが成功した。新規依存0、実API/LLM0。この1正常turnは実行経路の局所確認で、500正常turnの長時間検証が終わったとは扱わない。元気/抽選/usage/回復/Memory/care/休眠理由の観測、長時間・不変性・性能・最終CIは引き続き実装する。

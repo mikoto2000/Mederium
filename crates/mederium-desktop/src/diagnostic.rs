@@ -38,15 +38,126 @@ impl From<mederium_domain::resources::world::RunState> for Lifecycle {
     }
 }
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum AssessmentState {
+    Pending,
+    Evaluating,
+    Assessed,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum ReasonState {
+    Fresh,
+    SuppressedUnsafe,
+    Historical,
+    NotAssessed,
+}
+/// Constructed only from a current, validated Stamina assessment. The actual
+/// credential echo check remains upstream in the shared transport, not a regex.
+#[derive(Serialize)]
+pub(crate) struct StaminaReason(String);
+fn reason_is_safe(value: &str) -> bool {
+    if value
+        .chars()
+        .any(|c| c.is_control() || matches!(c, ':' | '/' | '\\' | '@'))
+    {
+        return false;
+    }
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("bearer") || lower.contains("authorization") {
+        return false;
+    }
+    for token in value.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
+    {
+        if token.len() >= 24 {
+            return false;
+        }
+        if let Some((host, suffix)) = token.rsplit_once('.') {
+            if host.chars().any(|c| c.is_ascii_alphabetic())
+                && suffix.len() >= 2
+                && suffix.chars().all(|c| c.is_ascii_alphabetic())
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+pub(crate) fn stamina_observation(
+    agent: &str,
+    execution: &str,
+    view: &crate::resource_ledger::ResourceResidentView,
+    current_text: Option<&str>,
+) -> Option<Event> {
+    use crate::resource_ledger::ResidentAssessmentState;
+    let agent_id = uuid::Uuid::parse_str(agent).ok()?;
+    let execution_id = uuid::Uuid::parse_str(execution).ok()?;
+    if agent_id.is_nil() || execution_id.is_nil() {
+        return None;
+    }
+    let state = match view.state {
+        ResidentAssessmentState::Pending => AssessmentState::Pending,
+        ResidentAssessmentState::Evaluating => AssessmentState::Evaluating,
+        ResidentAssessmentState::Assessed => AssessmentState::Assessed,
+    };
+    let level = view.energy.map(|e| e.level().value());
+    let capacity = view.energy.map(|e| e.capacity());
+    let (reason, reason_state) = if view.state != ResidentAssessmentState::Assessed {
+        (None, ReasonState::NotAssessed)
+    } else if let Some(text) = current_text {
+        // The durable result already applied the source-specific empty-SOUL
+        // rule. Revalidate this fresh projection and match the actual level.
+        let assessment = crate::stamina_contract::parse_for_empty(text, false, &[]).ok()?;
+        if level != Some(assessment.level().value()) {
+            return None;
+        }
+        if reason_is_safe(assessment.reason()) {
+            (
+                Some(StaminaReason(assessment.reason().to_owned())),
+                ReasonState::Fresh,
+            )
+        } else {
+            (None, ReasonState::SuppressedUnsafe)
+        }
+    } else {
+        (None, ReasonState::Historical)
+    };
+    Some(Event::Stamina {
+        agent_id,
+        execution_id,
+        state,
+        level,
+        capacity,
+        reason,
+        reason_state,
+    })
+}
+#[derive(Serialize)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum Event {
-    RunStart { wall_reference_unix_ms: u128 },
-    RunEnd { complete: bool },
-    Lifecycle { state: Lifecycle, run_intent: bool },
+    Stamina {
+        agent_id: uuid::Uuid,
+        execution_id: uuid::Uuid,
+        state: AssessmentState,
+        level: Option<u8>,
+        capacity: Option<i64>,
+        reason: Option<StaminaReason>,
+        reason_state: ReasonState,
+    },
+    RunStart {
+        wall_reference_unix_ms: u128,
+    },
+    RunEnd {
+        complete: bool,
+    },
+    Lifecycle {
+        state: Lifecycle,
+        run_intent: bool,
+    },
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

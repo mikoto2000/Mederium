@@ -125,3 +125,45 @@ async fn only_the_attached_store_builds_observations_and_weak_links_do_not_delay
     unrelated.close().await;
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn stamina_reason_is_fresh_and_bounded_and_unsafe_or_historical_text_is_omitted() {
+    use crate::{
+        diagnostic::stamina_observation,
+        resource_ledger::{ResidentAssessmentState, ResourceResidentView},
+    };
+    use mederium_domain::resources::energy::{Energy, StaminaLevel};
+    let agent = "33333333-3333-4333-8333-333333333333";
+    let execution = "77777777-7777-4777-8777-777777777777";
+    let view = ResourceResidentView {
+        state: ResidentAssessmentState::Assessed,
+        revision: 2,
+        energy: Some(Energy::full(StaminaLevel::new(3).unwrap())),
+    };
+    for reason in [
+        "https://example.invalid/private",
+        "参照先example.invalidです",
+        "Bearer opaque-token",
+        "opaque_012345678901234567890123456789",
+    ] {
+        let text = serde_json::json!({"staminaLevel":3,"reason":reason}).to_string();
+        let row = serde_json::to_value(
+            stamina_observation(agent, execution, &view, Some(&text)).unwrap(),
+        )
+        .unwrap();
+        assert!(row["reason"].is_null());
+        assert_eq!(row["reasonState"], "suppressedUnsafe");
+        assert!(!row.to_string().contains(reason));
+    }
+    let historical =
+        serde_json::to_value(stamina_observation(agent, execution, &view, None).unwrap()).unwrap();
+    assert!(historical["reason"].is_null());
+    assert_eq!(historical["reasonState"], "historical");
+    for text in [
+        r#"{"staminaLevel":5,"reason":"level mismatch"}"#,
+        r#"{"staminaLevel":3,"reason":"ok","private":"extra"}"#,
+        "not JSON",
+    ] {
+        assert!(stamina_observation(agent, execution, &view, Some(text)).is_none());
+    }
+}

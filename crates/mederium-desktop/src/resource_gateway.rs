@@ -835,6 +835,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .resources()
             .finish_stamina(reserved.execution_id())
             .await;
+        #[cfg(feature = "diagnostic-dev")]
+        self.store.resources().trace(|| {
+            crate::diagnostic::stamina_observation(
+                draft.agent_id(),
+                reserved.execution_id(),
+                fixed.as_ref().ok()?,
+                parsed.result.as_deref().ok(),
+            )
+        });
         let category = parsed.result.as_ref().err().copied().or_else(|| {
             fixed
                 .as_ref()

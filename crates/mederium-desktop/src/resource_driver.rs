@@ -650,6 +650,9 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
     mod budget_port_contracts;
+    #[cfg(feature = "diagnostic-dev")]
+    #[path = "../../../tests/support/resource_c5.rs"]
+    mod c5_contracts;
     mod clock_contracts;
     mod context_contracts;
     mod memory_recovery_contracts;
