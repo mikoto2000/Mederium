@@ -2,6 +2,8 @@
 
 レビュー種別は実装者による自己レビュー。独立第三者レビューではない。コードの性能正本は118369b、以後のCI/文書/分析gateの差分も対象とする。実API/有料LLMを使わず、現時点で未解決の重大な実装指摘はない。最終65項目の実行・PR最新head確認・main回帰を終える前に統合済みとは扱わない。
 
+以下の表は統合CI前に行った自己レビューの記録。実行後の現在値は末尾の65CI/main回帰/cleanup結果を優先する。
+
 | 境界 | 確認した実装・証拠 | 判定 |
 |---|---|---|
 | 通常版の情報公開 | libのfeature境界、通常と同じIPC/CSP/permissions/frontend、診断に新規commandなし。normalはwriter/型/解放変数をコンパイルしない | 構造/registry局所合格、実binary Debug/Releaseは最終CIで確認 |
@@ -26,4 +28,4 @@
 
 固定HEAD a8bbd28の最終65項目は全て成功した。[CI manifest](CI_RESULTS.json)。通常/診断のDebug・Release実binary、診断Release不変性と通常/診断TLS各12を実行済み。表内の「最終CIで確認」はレビュー途中の計画であり、実行済みの現在値は本段落と実行記録を優先する。「既存file保全」は診断ディレクトリとして指定した場所に既存ファイルがある故障試験のことで、有限ringの旧slotを無期限保持する意味ではない。
 
-GitHub最新状態と通常merge、同treeのmain回帰/専用worktree cleanupが残る。実LLM品質/実モデル提供状況・metadata料金/全OS/配布GUIは未検証。有限Alpha計画は実行許可ではない。今回の限定DEV出力でIMP-006/007全体を完了にせず、IMP-043の製品機械検証とAlpha生成品質を分ける。
+PR58の最新head e532563・review/thread/comment0・workflow停止/run0を確認し、通常merge60af83e、同コードmain回帰と専用worktree/branch通常cleanupを完了した。65CIと93保存成果物・main7ログのhashは[manifest](CI_RESULTS.json)を参照。重大な未解決実装指摘なし。実LLM品質/実モデル提供状況・metadata料金/全OS/配布GUIは未検証。有限Alpha計画は実行許可ではない。今回の限定DEV出力でIMP-006/007全体を完了にせず、IMP-043の製品機械検証とAlpha生成品質を分ける。

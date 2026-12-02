@@ -58,7 +58,7 @@
 | IMP-004 | 開始後MEMORYの非公開化 | SPEC | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R14 | AC39 |
 | IMP-005 | 開発者向け専用ビルド | FEATURE | ユーザー決定 | P0 | 採用 | 完了 | 4.5A | R15 | AC39 |
 | IMP-006 | 開発者デバッグ画面 | FEATURE | ユーザー決定 | P1 | 採用 | 一部実装済み | 4.5A/C5（今回範囲） | R15/R32 | AC39/AC44/AC93 |
-| IMP-007 | ターン単位ファイル出力 | FEATURE | ユーザー決定 | P1 | 採用 | 実装中 | 4.5A/C5（今回範囲） | R15/R32 | AC39/AC44/AC93 |
+| IMP-007 | ターン単位ファイル出力 | FEATURE | ユーザー決定 | P1 | 採用 | 一部実装済み | 4.5A/C5（今回範囲） | R15/R32 | AC39/AC44/AC93 |
 | IMP-008 | 初期MEMORY | FEATURE | 追加候補 | P2 | 未決定 | 設計中 | 4.5C | R20 | AC43 |
 | IMP-009 | 自然言語の気分・関心事・意図 | FEATURE | 追加候補 | P2 | 未決定 | 設計中 | 4.5C | R20 | AC43 |
 | IMP-010 | 日常会話の記憶圧縮 | QUALITY | 改善候補 | P1 | 未決定 | 一部実装済み | 4.5C | R20 | AC43 |
@@ -77,12 +77,12 @@
 | IMP-023 | 実推論接続能力確認 | FEATURE | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
 | IMP-024 | 活動予算方式判定と理由 | UX | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
 | IMP-025 | モデル網羅Capability保守回避 | SPEC | 設計方向 | P1 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
-| IMP-026 | LLM変更時の予算互換性 | FEATURE | AI提案・安全条件 | P0 | 採用 | 検証中 | C1/C3/C4/C5（安全範囲） | R17/R29〜31 | AC79〜84 |
+| IMP-026 | LLM変更時の予算互換性 | FEATURE | AI提案・安全条件 | P0 | 採用 | 完了 | C1/C3/C4/C5（安全範囲） | R17/R29〜31 | AC79〜84 |
 | IMP-027 | 通常版を「遊べる箱庭」に整える | UX/SPEC | ユーザー体験評価 | P1（案） | 採用 | 完了 | P4後改善 | R06/R08/R14/R15/R16/R21/NFR02 | AC45〜47/AC26 |
 | IMP-028 | 活動予算と任意の金銭保護の分離 | SPEC/UX | 2026-11-30ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R05/R08/R10/R15/R17/R18/R22 | AC48–54 |
 | IMP-029 | 情景描写・環境イベントの投入 | FEATURE | 2026-11-30ユーザーAlpha体験評価 | P1（案） | 未決定 | 設計中 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-030 | 沈黙の頻発・話題の固定化と会話内容の反復 | QUALITY | 2026-11-30〜12-01ユーザーAlpha体験評価 | P1（案） | 保留 | 調査中 | 未定 | 未採番（候補） | 未採番（候補） |
-| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30ユーザー提案 | P1 | 採用 | 検証中 | C0/C3/C4/C5（IMP-043と統合） | R31 | AC88〜89 |
+| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30ユーザー提案 | P1 | 採用 | 完了 | C0/C3/C4/C5（IMP-043と統合） | R31 | AC88〜89 |
 | IMP-032 | 住人の現在の行動の公開表示 | FEATURE/UX | 2026-11-30ユーザー提案 | P1 | 採用 | 検証中 | 4.5 | R27 | AC59〜63 |
 | IMP-033 | コンパクト観察モード | FEATURE/UX | AI提案・2026-11-30ユーザー登録依頼 | P2（案） | 未決定 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-034 | 応答失敗の診断分類を保存 | QUALITY | 2026-11-30ユーザー実装依頼 | P1 | 採用 | 検証中 | P4後改善/C4b-5 | R05/R06/R08/R09/R15 | AC09/AC17/AC22/AC44（限定） |
@@ -350,7 +350,7 @@ Windows最小専用ビルドの残作業なし。全DEV機能/traceはIMP-006/00
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-007](#imp-007)、[IMP-010](#imp-010)、[IMP-030](#imp-030)、[IMP-043](#imp-043)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
-- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5実装/検証、未統合）
+- 関連PR: [#12](https://github.com/mikoto2000/Mederium/pull/12)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5統合・全CI/main回帰/cleanup済み）
 
 ### 背景・問題
 
@@ -366,19 +366,19 @@ DEVにターン/住人/LLM/予算/記憶/イベント等の観測画面を設け
 
 ### 現在の実装状況
 
-mainの独立read-only Memory Inspectorは現在G2の人格・元気・Memory head/source/step/経験等を調査する限定機能。旧Alpha DB/旧attempt/金額へのfallbackはC4で撤去済み。PR58の未マージ実装では別identifier/DB/lock/cache/OSキーのdiagnostic-devを追加し、同じApplication/Driverで資源/判断/抽選/精算/回復/ユーザーcareを型付き有限JSONLへ出す。新しい専用分析画面は作らず、既存Inspectorを保持する。今回範囲のコードと局所検証を、main統合済みの全DEV完成と扱わない。
+独立read-only Memory Inspectorを維持し、PR58通常merge60af83eで別identifier/DB/lock/cache/OSキーのdiagnostic-devを統合した。同じApplication/Driverで資源/判断/抽選/独立精算/回復/careを型付き有限JSONLへ出す。通常版へ内部値を公開せず、新しい専用分析画面は追加しない。今回の限定出力とその機械検証は完了した。全DEV画面/全観測対象の完成ではないため、採用/一部実装済みを維持する。
 
 ### 実装・検証の根拠
 
-[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
-
-既存read-only入口は[`MemoryInspector.tsx`](../../ui/src/MemoryInspector.tsx)と[`memory/inspector.rs`](../../crates/mederium-desktop/src/memory/inspector.rs)。旧金額診断の現在値は履歴へ分ける。
+[C5の全65CI/main回帰/cleanup](../verification/resource-diagnostics/CI_RESULTS.json)と[実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)。CI a8bbd28、文書のみ最終e532563、通常merge60af83e。main Rust444/ignored21・UI44・文書238・退役33・台帳12・ambient4成功、93成果物hashを保全し専用worktree/branchを通常削除。独立第三者レビュー未実施、自己レビュー。
 
 ### 残作業・未検証事項
 
-今回の限定C5の最終CI/main統合/回帰/cleanup。既存の全DEV観測対象・対象OS/AC44の残部は別途の採用範囲に従う。C5ファイル出力だけで全デバッグ画面や全DEV機能を完了にしない。実LLM品質/全OS/配布GUIは未検証。
+今回のC5限定実装に残作業なし。既存の全DEV観測対象/全画面/対象OSとAC44残部は別途の採用範囲に従う。実LLM品質・全OS・配布GUIは未検証。
 
 ### 更新履歴
+
+2026-12-02 C5統合完了: 採否は採用を維持、対応状況は一部実装済み。PR58通常merge60af83e・全65CI/main回帰/cleanupを確認して現在値を更新。統合前の現在欄/根拠/残作業は[履歴](IMPROVEMENT_BACKLOG_HISTORY_C5.md#premerge-imp-006)へ保全し、全DEV完成/実LLM品質と区別した。
 
 2026-12-02 C5: 採用範囲を維持し、対応状況を一部実装済みとして限定実装/局所検証・最終CI前・未統合を区別した。変更前の現在欄/根拠/残作業/採用理由は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_C5.md#imp-006)へ保全。全DEV/実LLM品質を完了にしない。
 
@@ -399,14 +399,14 @@ mainの独立read-only Memory Inspectorは現在G2の人格・元気・Memory he
 - 登録日: 2026-11-29
 - 優先度: P1
 - 採否: 採用
-- 対応状況: 実装中
+- 対応状況: 一部実装済み
 - 対応フェーズ: 4.5A/C5（今回範囲）
 - 関連要求: R15/R32
 - 関連受け入れ条件: AC39/AC44/AC93
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-006](#imp-006)、[IMP-030](#imp-030)、[IMP-041](#imp-041)、[IMP-043](#imp-043)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
-- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5実装/検証、未統合）
+- 関連PR: [#8](https://github.com/mikoto2000/Mederium/pull/8)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5統合・全CI/main回帰/cleanup済み）
 
 ### 背景・問題
 
@@ -422,19 +422,19 @@ DEV限定ターン単位ファイル出力。JSONL、commit/draft・欠番・末
 
 ### 現在の実装状況
 
-PR58の未マージ実装に、diagnostic-dev限定の逐次JSONL writerとローカル分析を追加。queue256/record16KiB/file8MiB×4、try_send/単一worker sequence/欠損/rotation/開始終了、障害時の静的警告を持つ。現在のNative sourceで検証した持続力理由・元気/疲労/行動種別・判断省略/意思/欲求/実抽選・用途/住人別usage/Unknown/口座別receipt・確定回復/care・実際の休眠/再開理由を記録する。通常版の型/writer/変数解放はない。全文MEMORY復元/全trace候補/全DEV画面の完成へ拡大しない。
+PR58通常merge60af83eでdiagnostic-dev限定の逐次JSONL writerとローカル分析を統合済み。queue256/record16KiB/file8MiB×4、try_send/単一worker sequence/欠損/rotation/開始終了/静的警告を持つ。検証済みの新しい持続力理由、元気/疲労/行動種別、判断省略/意思/欲求/実抽選、用途/住人別usage/Unknown/独立口座receipt、回復/care、休眠/再開理由を記録する。全65CI・main回帰・cleanupを完了。全文MEMORY復元や全trace候補/全DEV機能へ範囲を広げず、採用/一部実装済みとする。
 
 ### 実装・検証の根拠
 
-[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
-
-writer/別ビルドの実体は[`local_jsonl.rs`](../../crates/mederium-desktop/src/local_jsonl.rs)、[`diagnostic_dev_main.rs`](../../crates/mederium-desktop/src/diagnostic_dev_main.rs)、[`固定config`](../../crates/mederium-desktop/tauri.diagnostic-dev.conf.json)。全文MEMORY候補を実装した根拠にはしない。
+[C5の全65CI/main回帰/cleanup](../verification/resource-diagnostics/CI_RESULTS.json)と[実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)。CI a8bbd28、文書のみ最終e532563、通常merge60af83e。main Rust444/ignored21・UI44・文書238・退役33・台帳12・ambient4成功、93成果物hashを保全し専用worktree/branchを通常削除。独立第三者レビュー未実施、自己レビュー。
 
 ### 残作業・未検証事項
 
-限定C5は最終CI/main統合/回帰/cleanupを確認する。元の全DEV保存/復元候補・追加観測・全OS/AC44の残部は今回範囲と別に管理し、本文復元の候補を自動採用しない。実LLM品質は未検証で、専用分析画面は追加しない。
+今回のC5有限ファイル出力/分析に残作業なし。全文MEMORY復元・全trace候補・全DEV画面/全OSは今回の完成範囲に含めず、元の残範囲と区別する。実LLM品質は有限Alphaの別検証。
 
 ### 更新履歴
+
+2026-12-02 C5統合完了: 採否は採用を維持、対応状況は一部実装済み。PR58通常merge60af83e・全65CI/main回帰/cleanupを確認して現在値を更新。統合前の現在欄/根拠/残作業は[履歴](IMPROVEMENT_BACKLOG_HISTORY_C5.md#premerge-imp-007)へ保全し、全DEV完成/実LLM品質と区別した。
 
 2026-12-02 C5: 採用範囲を維持し、対応状況を実装中として限定実装/局所検証・最終CI前・未統合を区別した。変更前の現在欄/根拠/残作業/採用理由は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_C5.md#imp-007)へ保全。全DEV/実LLM品質を完了にしない。
 
@@ -1289,14 +1289,14 @@ OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能�
 - 登録日: 2026-11-29
 - 優先度: P0
 - 採否: 採用
-- 対応状況: 検証中
+- 対応状況: 完了
 - 対応フェーズ: C1/C3/C4/C5（安全範囲をIMP-043へ統合）
 - 関連要求: R17/R29〜31
 - 関連受け入れ条件: AC79〜84（旧範囲AC40/49/50は履歴）
 - 関連する改善項目: [IMP-020](#imp-020)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
-- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)、[#57](https://github.com/mikoto2000/Mederium/pull/57)、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5実装/検証、未統合）
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)、[#57](https://github.com/mikoto2000/Mederium/pull/57)、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5統合・全CI/main回帰/cleanup済み）
 
 ### 背景・問題
 
@@ -1312,19 +1312,19 @@ LLMの条件変更が活動方式と既存会計を壊すのを防ぎたい。
 
 ### 現在の実装状況
 
-C1〜C4はPR57通常merge cfbe627までmain統合・回帰・専用worktree cleanup済み。旧金銭/Requests方式互換の独立完成は不要として撤去し、採用範囲をIMP-043の9安全条件（能力/計数/input-output-context/固定source revision/予約精算/Unknown/E補充禁止/持続力再評価禁止/World reset禁止）へ統合した。PR58では実NativeでE消費後の固定モデルrevision更新と古い能力契約の拒否/再確認を検証し、E/評価/World periodと実績が不変、Stamina生成が1件のままを確認した。最終CI・main統合前なので採用/検証中とする。未採用default一括変更/共通LLMは追加しない。
+採用した9安全条件をIMP-043のWorld/E契約へ統合し、C1〜C5の全CI・通常merge/main回帰・cleanupまで完了。旧金銭/Requests方式互換の独立完成は終了・撤去した。実NativeでE消費後の固定モデルrevision変更、古い能力契約拒否/再確認、E/容量/評価/World periodと実績の保持、Stamina生成が1件のままを確認。能力/計数/input-output-context/固定source revision/予約精算/Unknown/E補充禁止/持続力再評価禁止/World reset禁止の採用範囲を完了とし、未採用default一括変更/共通LLMは追加しない。
 
 ### 実装・検証の根拠
 
-[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
-
-採用した安全条件の製品実体は[`resource_model.rs`](../../crates/mederium-desktop/src/resource_model.rs)、[`resource_binding.rs`](../../crates/mederium-desktop/src/resource_binding.rs)、[`独立精算`](../../crates/mederium-desktop/src/resource_ledger/outcomes.rs)、[`元気口座`](../../crates/mederium-desktop/src/resource_ledger/energy.rs)。C4までのmain証拠は[全Phase統合記録](../verification/PERFORMANCE_ENERGY_REPORT.md)。
+[C5の全65CI/main回帰/cleanup](../verification/resource-diagnostics/CI_RESULTS.json)と[実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)。CI a8bbd28、文書のみ最終e532563、通常merge60af83e。main Rust444/ignored21・UI44・文書238・退役33・台帳12・ambient4成功、93成果物hashを保全し専用worktree/branchを通常削除。独立第三者レビュー未実施、自己レビュー。
 
 ### 残作業・未検証事項
 
-採用した9安全条件のC5最終CI/main回帰/cleanupを確認する。実モデルの能力・料金/計数料金・品質・実LLM利用は未検証で、有限Alpha実行は別許可/予算が必要。旧金銭/回数方式の互換や未採用default一括変更は今回の残作業に戻さない。
+採用した9安全条件の実装/機械検証に残作業なし。実モデルの能力・料金/metadata料金・生成品質・全OSは未検証で、有限Alpha実行には別の明示許可/予算と料金等の確認が必要。旧金銭/回数互換や未採用default一括変更は残作業に戻さない。
 
 ### 更新履歴
+
+2026-12-02 C5統合完了: 採否は採用を維持、対応状況は完了。PR58通常merge60af83e・全65CI/main回帰/cleanupを確認して現在値を更新。統合前の現在欄/根拠/残作業は[履歴](IMPROVEMENT_BACKLOG_HISTORY_C5.md#premerge-imp-026)へ保全し、全DEV完成/実LLM品質と区別した。
 
 2026-12-02 C5: 採用範囲を維持し、対応状況を検証中として限定実装/局所検証・最終CI前・未統合を区別した。変更前の現在欄/根拠/残作業/採用理由は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_C5.md#imp-026)へ保全。全DEV/実LLM品質を完了にしない。
 
@@ -1565,14 +1565,14 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 登録日: 2026-11-30
 - 優先度: P1
 - 採否: 採用
-- 対応状況: 検証中
+- 対応状況: 完了
 - 対応フェーズ: C0/C3/C4/C5（IMP-043と統合）
 - 関連要求: R31
 - 関連受け入れ条件: AC88〜89
 - 関連する改善項目: [IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-032](#imp-032)、[IMP-043](#imp-043)
 - 関連ADR: ADR0020
 - 関連Issue: なし
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)、[#57](https://github.com/mikoto2000/Mederium/pull/57)、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5実装/検証、未統合）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)、[#57](https://github.com/mikoto2000/Mederium/pull/57)、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5統合・全CI/main回帰/cleanup済み）
 
 ### 背景・問題
 
@@ -1590,19 +1590,19 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 ### 現在の実装状況
 
-PR45で通常製品をG2へ切替し、適格者全員の個別判断/cohort予約、判断精算後の発話欲求×元気の厳密抽選、最大一発話、正常沈黙/原子commit/回復を接続。旧参加抽選はPR49〜56で撤去し、PR57までmain統合・回帰・cleanup済み。PR58の現在Native 500正常turnでは判断443/元気不足省略1057、発話52/沈黙448、全員不足の無推論256とその後の実判断再開を確認。trace OFF/ON/書込失敗の各36正常turnで公開履歴/会計/Memory/Clock/RNGが一致した。最終CI・main統合を残し、採用/検証中とする。
+元気による確率的な判断参加抽選を撤去し、決定的E/R admissionと適格者全員の個別判断/cohort予約へ統合した。判断精算後の発話欲求×元気の厳密抽選と最大一発話を維持。現在Nativeの500正常turnは判断443/元気不足省略1057・発話52/沈黙448・無推論256と後の判断再開を確認。各36正常turnのtrace OFF/ON/実worker故障で公開履歴/会計/Memory/Clock/RNGが一致し、Releaseでも不変性を確認した。PR58まで全CI/main回帰/cleanup済みで、AC88〜89の採用した機械的変更を完了とする。
 
 ### 実装・検証の根拠
 
-[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
-
-純engineは[`resource_turn.rs`](../../crates/mederium-engine/src/resource_turn.rs)、通常Nativeは[`resource_turn_runner.rs`](../../crates/mederium-desktop/src/resource_turn_runner.rs)、原子確定は[`generation2/turns.rs`](../../crates/mederium-desktop/src/generation2/turns.rs)。元気の参加乱数を使わず既存の発言権drawだけを消費する。
+[C5の全65CI/main回帰/cleanup](../verification/resource-diagnostics/CI_RESULTS.json)と[実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)。CI a8bbd28、文書のみ最終e532563、通常merge60af83e。main Rust444/ignored21・UI44・文書238・退役33・台帳12・ambient4成功、93成果物hashを保全し専用worktree/branchを通常削除。独立第三者レビュー未実施、自己レビュー。
 
 ### 残作業・未検証事項
 
-AC88〜89のC5最終CI/main回帰/cleanupを確認する。実LLMの会話頻度・人格に沿う休息/お手入れ・話題反復/チル体験は有限Alpha計画に残し、Fakeで生成品質を完了にしない。旧方式の条件付き期待値を現在の総費用/発話率の保証として使わない。
+採用した判断参加方式の変更とAC88〜89の機械検証に残作業なし。実LLMの会話頻度・人格に沿う休息/お手入れ・話題反復/チル体験は有限Alpha計画へ残す。Fakeで生成品質や総費用/発話率の改善を保証しない。
 
 ### 更新履歴
+
+2026-12-02 C5統合完了: 採否は採用を維持、対応状況は完了。PR58通常merge60af83e・全65CI/main回帰/cleanupを確認して現在値を更新。統合前の現在欄/根拠/残作業は[履歴](IMPROVEMENT_BACKLOG_HISTORY_C5.md#premerge-imp-031)へ保全し、全DEV完成/実LLM品質と区別した。
 
 2026-12-02 C5: 採用範囲を維持し、対応状況を検証中として限定実装/局所検証・最終CI前・未統合を区別した。変更前の現在欄/根拠/残作業/採用理由は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_C5.md#imp-031)へ保全。全DEV/実LLM品質を完了にしない。
 
@@ -2245,7 +2245,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)、[#57](https://github.com/mikoto2000/Mederium/pull/57)、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5実装/検証、未統合）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)、[#57](https://github.com/mikoto2000/Mederium/pull/57)、[#58](https://github.com/mikoto2000/Mederium/pull/58)（C5統合・全CI/main回帰/cleanup済み）
 
 ### 背景・問題
 
@@ -2328,19 +2328,19 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-Phase A/BとC0〜C4はPR57通常merge cfbe627までmain回帰・専用worktree cleanup済み。通常App/Power/InspectorはG2、WORLD/SOUL登録確定後不変、独立World token cap/E/5段階持続力/3活気/個別判断と発言権抽選/原子回復/ユーザーcare/利用量・alert・CSV/安全なUnknown・新ID復旧と超過承認を接続し、旧固定予算/金額core/schema/旧Native経路を撤去した。PR58未マージのC5では型付き有限DEVファイル、実Native500正常turn、ログ障害/ONOFF不変性、Debug/Releaseの有限性能測定、実行しないAlpha計画を追加。製品実装の機械検証と生活リズム・生成品質を区別し、採用/検証中とする。実LLM/有料API0。
+Phase A/BとC0〜C5の許可された製品実装・機械検証はPR58通常merge60af83e/main回帰/専用worktree cleanupまで完了。通常App/Power/InspectorはG2、WORLD/SOUL確定後不変、独立World token予算/E/5段階持続力/3活気/個別判断と発言権抽選/原子回復/care/利用量・alert・CSV/Unknown・新ID復旧・Native超過承認を接続し、旧固定予算/金額core/schema/旧Native経路を撤去した。C5の限定DEVファイル/500正常Native Fake/ログ障害不変性/Debug・Release性能/Alpha計画も統合済み。生成品質・自然な生活リズムは未検証のため、項目全体は採用/検証中を維持する。実LLM/有料API0。
 
 ### 実装・検証の根拠
 
-[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
-
-[全Phase/要求の統合記録](../verification/PERFORMANCE_ENERGY_REPORT.md)と[詳細設計](../design/ENERGY_WORLD_TOKENS.md)を参照。通常UI/CSVはC4、Domain/会計/engineはC1〜C3、有限DEVと統合機械検証はC5、実LLM品質は別の有限Alphaとして証拠を分離する。
+[C5の全65CI/main回帰/cleanup](../verification/resource-diagnostics/CI_RESULTS.json)と[実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)。CI a8bbd28、文書のみ最終e532563、通常merge60af83e。main Rust444/ignored21・UI44・文書238・退役33・台帳12・ambient4成功、93成果物hashを保全し専用worktree/branchを通常削除。独立第三者レビュー未実施、自己レビュー。
 
 ### 残作業・未検証事項
 
-C5最終65項目CI/自己レビュー/通常merge/main回帰/cleanupと証跡保存を実施する。実LLMによるAlpha品質・自然な生活リズム・暫定容量/回復率の妥当性・全OS/配布GUIは未検証。[有限Alpha計画](../verification/resource-diagnostics/ALPHA_PLAN.md)は別の明示許可/有限予算とmetadata料金等の確認が必要で、この依頼で実行しない。製品実装/機械検証の完成とAlpha品質を別判定し、残作業を無許可の実APIへ読み替えない。
+この依頼で許可されたA/B/C0〜C5の製品実装・機械検証・全PR統合/main回帰/専用worktree cleanupに残作業なし。実LLMのAlpha品質、自然な生活リズム、暫定容量/回復率の妥当性、全OS/配布GUIは未検証。[有限Alpha計画](../verification/resource-diagnostics/ALPHA_PLAN.md)の実行は別の明示許可/有限予算と提供状況/metadata料金等の確認が必要。製品完了とAlpha品質を別判定し、無許可の実APIを実行しない。
 
 ### 更新履歴
+
+2026-12-02 C5統合完了: 採否は採用を維持、対応状況は検証中。PR58通常merge60af83e・全65CI/main回帰/cleanupを確認して現在値を更新。統合前の現在欄/根拠/残作業は[履歴](IMPROVEMENT_BACKLOG_HISTORY_C5.md#premerge-imp-043)へ保全し、全DEV完成/実LLM品質と区別した。
 
 2026-12-02 C5: 採用範囲を維持し、対応状況を検証中として限定実装/局所検証・最終CI前・未統合を区別した。変更前の現在欄/根拠/残作業/採用理由は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_C5.md#imp-043)へ保全。全DEV/実LLM品質を完了にしない。
 

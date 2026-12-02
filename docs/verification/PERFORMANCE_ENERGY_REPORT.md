@@ -1,6 +1,6 @@
 # 性能・不変定義・元気・世界token再設計の統合報告
 
-**最終65項目CIは固定HEAD a8bbd28で全成功。C5の通常merge/main回帰/cleanupが残る。依頼全体完了の報告ではない。**
+**A/B/C0〜C5の許可された製品実装・機械検証・全PR通常マージ・main回帰・専用worktree cleanupを完了。実LLMによるAlpha品質と全OS/配布GUIは別途未検証。**
 
 正本は[依頼](../development/PERFORMANCE_ENERGY_TASK.md)、[詳細設計](../design/ENERGY_WORLD_TOKENS.md)、[改善台帳](../product/IMPROVEMENT_BACKLOG.md)。実LLM/有料APIは0。旧DB移行・後方互換は依頼者の方針により実装せず、既存ファイルを削除/上書きしない新しいG2保存先で開始する。
 
@@ -25,7 +25,7 @@
 | C4b4 | [#55](https://github.com/mikoto2000/Mederium/pull/55) | `6c2bf61` | `b506bd3` | [結果](resource-core-retirement/RUN_RESULTS.md) / [CI](resource-core-retirement/CI_RESULTS.json) |
 | C4b5 | [#56](https://github.com/mikoto2000/Mederium/pull/56) | `465ce16` | `58770a0` | [結果](resource-financial-core-retirement/RUN_RESULTS.md) / [CI](resource-financial-core-retirement/CI_RESULTS.json) |
 | C4b6 | [#57](https://github.com/mikoto2000/Mederium/pull/57) | `bb7230b` | `cfbe627` | [結果](resource-overrun-review/RUN_RESULTS.md) / [CI](resource-overrun-review/CI_RESULTS.json) |
-| C5 | [#58](https://github.com/mikoto2000/Mederium/pull/58)（統合確認中） | `a8bbd28`（65/65成功） | 未merge | [結果](resource-diagnostics/RUN_RESULTS.md) / [CI](resource-diagnostics/CI_RESULTS.json) |
+| C5 | [#58](https://github.com/mikoto2000/Mederium/pull/58) | `a8bbd28`（65/65成功、文書のみ最終`e532563`） | `60af83e` | [結果](resource-diagnostics/RUN_RESULTS.md) / [CI](resource-diagnostics/CI_RESULTS.json) |
 
 ## 製品で変わったこと
 
@@ -55,4 +55,24 @@ IMP-026は旧金銭/単位互換の独立完成を終了し、必要な9安全�
 
 [有限Alpha計画](resource-diagnostics/ALPHA_PLAN.md)は別承認・予算を要し、今回実行しない。実LLM品質、自然な生活リズム、人格に沿う休息/maintenance、反復/話題、ながら観察の快適さ、他OS・配布実機GUIは未検証。容量/回復率を機械テストだけで最適としない。次の追加判断は個別の有限Alpha実行許可/料金確認であり、この作業中の再承認待ちではない。
 
-C5性能は[最終の有限比較](resource-diagnostics/PERFORMANCE.md)と[全raw値/条件/内訳](resource-diagnostics/PERFORMANCE.json)へ記録済み。旧DemoGatewayとNativeの経路差・初回との変動を明記し、速度改善/消費削減を断定しない。全CI/レビュー・merge/main/cleanup結果は検証後に追補する。
+C5性能は[最終の有限比較](resource-diagnostics/PERFORMANCE.md)と[全raw値/条件/内訳](resource-diagnostics/PERFORMANCE.json)へ記録済み。旧DemoGatewayとNativeの経路差・初回との変動を明記し、速度改善/消費削減を断定しない。全65CI成功後、PR58通常merge60af83e・main Rust444/UI44/文書238/退役33/台帳12/ambient4・専用worktree/branch通常cleanupまで完了した。[CI/main/hash/cleanup正本](resource-diagnostics/CI_RESULTS.json)。
+
+## 完了条件と検証の範囲
+
+| 依頼の完了条件 | 実装・検証の証拠 |
+|---|---|
+| Release性能計測、登録確定後のWORLD/SOUL不変 | A（IMP-041/AC70〜72）とB（IMP-044/AC73〜76）の通常merge/main回帰。C5で通常Debug/Releaseのprofileと不変定義/管理回帰を再確認 |
+| 世界token予算と住人Eの分離、5持続力、3活気、正常回復と25%care | C1/C2/C3のDomain/SQLite/NativeとC4通常UI。C5は5住人/3在席/2不在・3活気・500正常・1500回復/50care・World独立精算を照合 |
+| 既存判断の休息/maintenance、判断参加抽選廃止、発言権抽選維持、全員不足から回復 | AC88〜89の現行Native経路、52発話/448沈黙/256無推論、実抽選52乱数word、全員不足後の判断再開。Fakeの応答を実parser/commitへ通し、実LLMの自然さは未評価 |
+| World不足休眠、条件更新時再検討、明示停止/再起動で自動開始しない | Driver・モデルrevision/能力再確認・期間更新/明示停止・実DB close/reopen、過去C4b5の実process kill保全。E回復でWorld予算は増えない |
+| 通常利用量/残量alert/CSV、不要旧方式整理、情報境界 | C4通常UI/12画面ケースと退役33、保持した通信/Unknown/Memory安全性対応表。通常/Inspector/診断のDebug/Release build/registry/OSキー・実binary除外/選択 |
+| 有限DEVログのファイル分析、仕様/ADR/試験/台帳整合 | R32/AC93〜94、分析11、実500成果物gate、trace OFF/ON/worker故障の不変性、全65CI/文書/台帳。新DEV分析画面は追加しない |
+| 全フェーズ統合・main回帰・worktree cleanup | 上表の全PR/mergeと各manifest。C5はCI a8bbd28、文書e532563、merge60af83e。同tree main Rust444/ignored21/UI44/文書238/退役33/台帳12/ambient4成功、所有worktree/branch通常削除。他作業model-catalogを保持 |
+
+変更要求はIMP-041/044、IMP-043のR29〜32/AC77〜94、統合対象IMP-026/031、限定DEVのIMP-006/007。各フェーズの設計判断・コミット一覧・レビュー修正・追加依存/ライセンス・回帰は上表の個別正本へ記録した。C5は新規依存/schema変更0。自己セキュリティレビューであり独立第三者レビューは未実施。Hosted CIはDocumentation/Product Foundationのdisabled_manuallyを再確認し、READMEにある継続的な全ローカルCI/レビュー代替方針で通常マージした。過去PR固有の例外承認は流用していない。
+
+IMP-026は採用した9安全条件を現行World/E契約へ統合して完了、旧金銭/Requests互換と未採用共通LLM/default変更は実装しない。IMP-031は決定的判断admissionへの変更と発言権抽選維持の機械条件を完了。IMP-006/007は今回限定出力が完成しても一部実装済み、IMP-043は許可された製品作業完了と未実施Alpha品質を分け検証中を維持する。改訂前の現在欄/判断/残作業を台帳履歴へ保全した。
+
+実API/実LLM呼出しは0。診断/性能計測が追加生成や計数を行うこともない。製品の明示持続力評価は初回に追加生成を使い、記憶整理や有限probe/新ID復旧は既存の目的・独立口座と明示許可を維持する。500 FakeではStamina5を含む生成823/metadata3274、記憶整理323。実際のLLM消費削減や会話品質の改善は断定しない。
+
+追加判断が必要なのは、別の有限Alphaを実行するか、そのモデル提供状況・計数料金等を確認して個別予算/送信を承認するかである。提案予算は計画であり許可ではない。この依頼の許可された実装作業に未完了はなく、実LLM評価を無許可で埋めない。

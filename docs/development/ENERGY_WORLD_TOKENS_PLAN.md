@@ -118,3 +118,7 @@ C4b-6 PR57を通常merge cfbe627。全48CI製品bb7230b・最終文書a513138の
 [性能正本](../verification/resource-diagnostics/PERFORMANCE.md)はコード118369bで5fresh×10正常turnの4ログ条件をDebug/Releaseで実測。旧DemoGatewayと現在Nativeの検証・metadata経路差を明示し、実測なしの改善/消費削減を断定しない。計測点不足をRuntime Redで補正して全400ケースを取り直した。実LLM品質は[別の有限計画](../verification/resource-diagnostics/ALPHA_PLAN.md)のまま未実行。
 
 現行標準48に診断Debug/Releaseのbuild/registry/namespace/profile/writer/実binary除外/障害不変性/固定TLSと実500成果物gate等を追加し、最終65項目をclean固定HEADで実行する。全CI・自己レビュー・通常merge・main回帰・証跡保全・専用worktree cleanupの実結果を確認して統合を閉じる。全DEVや実LLM品質の完了とは分ける。実API許可の再取得待ちでこの実装作業を止める計画ではない。
+
+## 全体の統合完了
+
+PR58を通常merge60af83e。固定head a8bbd28の全65CI成功後、文書のみe532563を統合し、同コードmainのRust444/ignored21・UI44・文書238・退役33・台帳12・ambient4が成功。93生ログ/画面/campaign成果物のhashを保全し、専用worktree/branchを通常削除した。A/B/C0〜C5の許可された実装・機械検証・全PR統合/main回帰/cleanupは完了。[全体報告](../verification/PERFORMANCE_ENERGY_REPORT.md)と[C5 manifest](../verification/resource-diagnostics/CI_RESULTS.json)。IMP-026は採用した9安全条件、031は判断参加方式変更の機械条件を完了。006/007は全DEVへ拡大せず一部実装済み、043は製品完成と未実施Alpha品質を分け検証中を維持する。実API/LLM0、有限Alpha計画は別許可/予算を要する。

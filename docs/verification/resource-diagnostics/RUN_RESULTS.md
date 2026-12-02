@@ -135,3 +135,11 @@ CIは現行48項目を維持して65へ拡張。実500成果物の2run完全性/
 性能の正本コード118369bからCI対象a8bbd28まで製品Rustは同じで、最終の文書追補はコード/設定/スクリプト/テストを変更しない。CI対象SHAと最終PR文書SHA、通常merge/main回帰/cleanupは追補記録で区別する。GitHub ActionsはDocumentation/Product Foundationともdisabled_manually、対象headのrun0。READMEの継続的なローカルCI/レビュー代替方針に従う。レビューは自己レビューで、独立第三者レビューは未実施。
 
 主なコミットは142089c（前段の統合記録/計画）、5f56bc8（分離build）、38fd760（有限writer）、11bb6a6（test-only I/O境界）、da086d2/9a1d825（実Native観測）、7877d22（500/分析/Alpha計画）、45408f9/037062a（終了E・不変性・秘密echo）、8c5a8be/118369b（実Native性能境界）、a8bbd28（最終性能/CI65/台帳）である。全差分は[PR58のコミット履歴](https://github.com/mikoto2000/Mederium/pull/58/commits)を参照。
+
+## 通常merge・main回帰・専用worktree cleanupの完了
+
+PR58最終head e53256306628e7dc2d65085ec5847b4599dfa48dを、head SHA条件付き通常mergeで60af83e32bed73f155a8516225a901e279fe4577へ統合。レビュー0・未解決thread0・comment0、Hosted run0、2workflowのdisabled_manuallyを再確認した。保護迂回/強制mergeなし。自己レビューであり独立第三者レビュー未実施。
+
+mainはcleanからfast-forwardし、PR最終treeと完全一致、CI対象a8bbd28とのコード/設定/スクリプト/試験の同一性を確認した。main Rust444 passed/21 ignored、UI44、文書238、製品境界、退役33、台帳12、ambient4が全成功。65CI/24ブラウザ/4campaignの計93成果物hashとmain7ログを共有workflow領域で保全した。[最終manifest](CI_RESULTS.json)。
+
+所有するresource-diagnostics worktreeの絶対path/branch/e532563/clean/mergedを照合し、外側から通常git worktree removeとgit branch -dで削除。登録・directoryの不在を確認し、他作業model-catalog f4346b65d3069297e91bf0e3464e4e3820c587f1を保持した。全依頼の製品実装/機械検証は完了し、[全体報告](../PERFORMANCE_ENERGY_REPORT.md)へ集約する。実LLM/有料API・自然な生活リズム/人格品質・全OS/配布GUIは未検証で、有限Alphaは計画のみ。
