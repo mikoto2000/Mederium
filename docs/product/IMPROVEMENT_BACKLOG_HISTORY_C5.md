@@ -105,3 +105,132 @@ PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分�
 
 ### 残作業・未検証事項
 C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。旧財務core/domain/schema残部の整理はPR56の標準48項目・通常merge58770a0・main回帰/cleanupまで完了。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
+
+
+<a id="premerge-imp-006"></a>
+
+## IMP-006 C5統合前の現在欄
+
+source `a8bbd281584e622553c7a4a5cdd5b1e1bcd52bca`（最終CI前の記述を履歴として保存）。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §4.1/21がデバッグ画面を確定。全タブの配置・差分表示等は提案。最小記憶検査の採用は[ADR0013](../adr/0013-observer-and-developer-builds.md)。
+
+### 現在の実装状況
+
+mainの独立read-only Memory Inspectorは現在G2の人格・元気・Memory head/source/step/経験等を調査する限定機能。旧Alpha DB/旧attempt/金額へのfallbackはC4で撤去済み。PR58の未マージ実装では別identifier/DB/lock/cache/OSキーのdiagnostic-devを追加し、同じApplication/Driverで資源/判断/抽選/精算/回復/ユーザーcareを型付き有限JSONLへ出す。新しい専用分析画面は作らず、既存Inspectorを保持する。今回範囲のコードと局所検証を、main統合済みの全DEV完成と扱わない。
+
+### 実装・検証の根拠
+
+[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
+
+既存read-only入口は[`MemoryInspector.tsx`](../../ui/src/MemoryInspector.tsx)と[`memory/inspector.rs`](../../crates/mederium-desktop/src/memory/inspector.rs)。旧金額診断の現在値は履歴へ分ける。
+
+### 残作業・未検証事項
+
+今回の限定C5の最終CI/main統合/回帰/cleanup。既存の全DEV観測対象・対象OS/AC44の残部は別途の採用範囲に従う。C5ファイル出力だけで全デバッグ画面や全DEV機能を完了にしない。実LLM品質/全OS/配布GUIは未検証。
+
+
+
+<a id="premerge-imp-007"></a>
+
+## IMP-007 C5統合前の現在欄
+
+source `a8bbd281584e622553c7a4a5cdd5b1e1bcd52bca`（最終CI前の記述を履歴として保存）。
+
+### 採否・判断根拠
+
+[設計改訂依頼](../development/POST_ALPHA_DESIGN_TASK.md) §22.1がファイル出力自体の確定要求。JSONLは§22.2の第一候補であり、形式まで採用した意味ではない。
+
+### 現在の実装状況
+
+PR58の未マージ実装に、diagnostic-dev限定の逐次JSONL writerとローカル分析を追加。queue256/record16KiB/file8MiB×4、try_send/単一worker sequence/欠損/rotation/開始終了、障害時の静的警告を持つ。現在のNative sourceで検証した持続力理由・元気/疲労/行動種別・判断省略/意思/欲求/実抽選・用途/住人別usage/Unknown/口座別receipt・確定回復/care・実際の休眠/再開理由を記録する。通常版の型/writer/変数解放はない。全文MEMORY復元/全trace候補/全DEV画面の完成へ拡大しない。
+
+### 実装・検証の根拠
+
+[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
+
+writer/別ビルドの実体は[`local_jsonl.rs`](../../crates/mederium-desktop/src/local_jsonl.rs)、[`diagnostic_dev_main.rs`](../../crates/mederium-desktop/src/diagnostic_dev_main.rs)、[`固定config`](../../crates/mederium-desktop/tauri.diagnostic-dev.conf.json)。全文MEMORY候補を実装した根拠にはしない。
+
+### 残作業・未検証事項
+
+限定C5は最終CI/main統合/回帰/cleanupを確認する。元の全DEV保存/復元候補・追加観測・全OS/AC44の残部は今回範囲と別に管理し、本文復元の候補を自動採用しない。実LLM品質は未検証で、専用分析画面は追加しない。
+
+
+
+<a id="premerge-imp-026"></a>
+
+## IMP-026 C5統合前の現在欄
+
+source `a8bbd281584e622553c7a4a5cdd5b1e1bcd52bca`（最終CI前の記述を履歴として保存）。
+
+### 採否・判断根拠
+
+旧台帳の安全制約採用を維持。[活動・金銭分離依頼](../development/BUDGET_SEPARATION_TASK.md)のモデル変更で通知/自動変換なし、[ADR0015](../adr/0015-activity-and-money-separation.md)のrevision再確認も確定。default変更の保存方式はQ44の提案。
+
+### 現在の実装状況
+
+C1〜C4はPR57通常merge cfbe627までmain統合・回帰・専用worktree cleanup済み。旧金銭/Requests方式互換の独立完成は不要として撤去し、採用範囲をIMP-043の9安全条件（能力/計数/input-output-context/固定source revision/予約精算/Unknown/E補充禁止/持続力再評価禁止/World reset禁止）へ統合した。PR58では実NativeでE消費後の固定モデルrevision更新と古い能力契約の拒否/再確認を検証し、E/評価/World periodと実績が不変、Stamina生成が1件のままを確認した。最終CI・main統合前なので採用/検証中とする。未採用default一括変更/共通LLMは追加しない。
+
+### 実装・検証の根拠
+
+[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
+
+採用した安全条件の製品実体は[`resource_model.rs`](../../crates/mederium-desktop/src/resource_model.rs)、[`resource_binding.rs`](../../crates/mederium-desktop/src/resource_binding.rs)、[`独立精算`](../../crates/mederium-desktop/src/resource_ledger/outcomes.rs)、[`元気口座`](../../crates/mederium-desktop/src/resource_ledger/energy.rs)。C4までのmain証拠は[全Phase統合記録](../verification/PERFORMANCE_ENERGY_REPORT.md)。
+
+### 残作業・未検証事項
+
+採用した9安全条件のC5最終CI/main回帰/cleanupを確認する。実モデルの能力・料金/計数料金・品質・実LLM利用は未検証で、有限Alpha実行は別許可/予算が必要。旧金銭/回数方式の互換や未採用default一括変更は今回の残作業に戻さない。
+
+
+
+<a id="premerge-imp-031"></a>
+
+## IMP-031 C5統合前の現在欄
+
+source `a8bbd281584e622553c7a4a5cdd5b1e1bcd52bca`（最終CI前の記述を履歴として保存）。
+
+### 採否・判断根拠
+
+2026-12-01の元気再設計に関するユーザーの優先6項目承認で正式採用。旧比較案のうち採用範囲は上記に限定。採用時点では製品実装未着手。製品切替はPR45、旧内部撤去はPR49〜56、超過確認を含むC4はPR57まで統合済み。IMP-030の試験希望をこの抽選変更へ転用しない。
+
+### 現在の実装状況
+
+PR45で通常製品をG2へ切替し、適格者全員の個別判断/cohort予約、判断精算後の発話欲求×元気の厳密抽選、最大一発話、正常沈黙/原子commit/回復を接続。旧参加抽選はPR49〜56で撤去し、PR57までmain統合・回帰・cleanup済み。PR58の現在Native 500正常turnでは判断443/元気不足省略1057、発話52/沈黙448、全員不足の無推論256とその後の実判断再開を確認。trace OFF/ON/書込失敗の各36正常turnで公開履歴/会計/Memory/Clock/RNGが一致した。最終CI・main統合を残し、採用/検証中とする。
+
+### 実装・検証の根拠
+
+[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
+
+純engineは[`resource_turn.rs`](../../crates/mederium-engine/src/resource_turn.rs)、通常Nativeは[`resource_turn_runner.rs`](../../crates/mederium-desktop/src/resource_turn_runner.rs)、原子確定は[`generation2/turns.rs`](../../crates/mederium-desktop/src/generation2/turns.rs)。元気の参加乱数を使わず既存の発言権drawだけを消費する。
+
+### 残作業・未検証事項
+
+AC88〜89のC5最終CI/main回帰/cleanupを確認する。実LLMの会話頻度・人格に沿う休息/お手入れ・話題反復/チル体験は有限Alpha計画に残し、Fakeで生成品質を完了にしない。旧方式の条件付き期待値を現在の総費用/発話率の保証として使わない。
+
+
+
+<a id="premerge-imp-043"></a>
+
+## IMP-043 C5統合前の現在欄
+
+source `a8bbd281584e622553c7a4a5cdd5b1e1bcd52bca`（最終CI前の記述を履歴として保存）。
+
+### 採否・判断根拠
+
+2026-12-01の一連のユーザー承認（優先6項目、世界予算、25%のお手入れ、世界の活気、SOUL評価、休息/お手入れ、定性的疲労、毎ターン判断、元気不足時回復、世界/場のお手入れ範囲、移行不要、通常画面/利用量/診断ファイル優先）により採用。内部容量・回復率・疲労境界は暫定値。優先度P1/Phase4.5は登録上の提案。具体的な実装契約・要求/AC/ADRは後続設計で決定し、登録のみを実LLM試験や無関係な機能の実装許可にしない。
+
+### 現在の実装状況
+
+Phase A/BとC0〜C4はPR57通常merge cfbe627までmain回帰・専用worktree cleanup済み。通常App/Power/InspectorはG2、WORLD/SOUL登録確定後不変、独立World token cap/E/5段階持続力/3活気/個別判断と発言権抽選/原子回復/ユーザーcare/利用量・alert・CSV/安全なUnknown・新ID復旧と超過承認を接続し、旧固定予算/金額core/schema/旧Native経路を撤去した。PR58未マージのC5では型付き有限DEVファイル、実Native500正常turn、ログ障害/ONOFF不変性、Debug/Releaseの有限性能測定、実行しないAlpha計画を追加。製品実装の機械検証と生活リズム・生成品質を区別し、採用/検証中とする。実LLM/有料API0。
+
+### 実装・検証の根拠
+
+[C5実装/実行記録](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turnの実績](../verification/resource-diagnostics/LONG_RUN.json)、[有限性能比較](../verification/resource-diagnostics/PERFORMANCE.md)、[診断形式](../design/DIAGNOSTIC_TRACE_FORMAT.md)。[`diagnostic.rs`](../../crates/mederium-desktop/src/diagnostic.rs)、[`diagnostic_observations.rs`](../../crates/mederium-desktop/src/diagnostic_observations.rs)、[`実Native統合fixture`](../../crates/mederium-desktop/tests/support/resource_c5.rs)。500正常commitはSQL seed/Completed stubを使わず、2runで欠損0、回復1500/care50を照合。実Nativeの失敗/Unknown/モデル変更/予算休眠と明示再開、36turn×3条件の不変性、短い所有OS資格情報のecho除外/片付け、閉じたstderrも確認。最終CI/mainの結果は同記録へ追補する。
+
+[全Phase/要求の統合記録](../verification/PERFORMANCE_ENERGY_REPORT.md)と[詳細設計](../design/ENERGY_WORLD_TOKENS.md)を参照。通常UI/CSVはC4、Domain/会計/engineはC1〜C3、有限DEVと統合機械検証はC5、実LLM品質は別の有限Alphaとして証拠を分離する。
+
+### 残作業・未検証事項
+
+C5最終65項目CI/自己レビュー/通常merge/main回帰/cleanupと証跡保存を実施する。実LLMによるAlpha品質・自然な生活リズム・暫定容量/回復率の妥当性・全OS/配布GUIは未検証。[有限Alpha計画](../verification/resource-diagnostics/ALPHA_PLAN.md)は別の明示許可/有限予算とmetadata料金等の確認が必要で、この依頼で実行しない。製品実装/機械検証の完成とAlpha品質を別判定し、残作業を無許可の実APIへ読み替えない。

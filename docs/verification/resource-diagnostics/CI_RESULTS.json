@@ -693,5 +693,88 @@
   "realApiRequests": 0,
   "newDependencies": false,
   "schemaChanged": false,
-  "remaining": "Normal merge, main regression and own worktree cleanup pending; real LLM Alpha quality separately unverified"
+  "remaining": "Authorized implementation and mechanical verification A/B/C0-C5 complete. Real LLM Alpha quality, other OS and distributed GUI separately unverified.",
+  "finalPrHead": "e53256306628e7dc2d65085ec5847b4599dfa48d",
+  "merge": "60af83e32bed73f155a8516225a901e279fe4577",
+  "mainRegression": {
+    "merge": "60af83e32bed73f155a8516225a901e279fe4577",
+    "finalPrHead": "e53256306628e7dc2d65085ec5847b4599dfa48d",
+    "fullCiHead": "a8bbd281584e622553c7a4a5cdd5b1e1bcd52bca",
+    "mergeTreeEqualsFinalPr": true,
+    "productTreeEqualsFullCi": true,
+    "passed": true,
+    "rustPassed": 444,
+    "rustIgnored": 21,
+    "uiPassed": 44,
+    "docs": 238,
+    "retirement": 33,
+    "backlog": 12,
+    "ambient": 4,
+    "logs": [
+      {
+        "file": "main-ambient-regression.log",
+        "bytes": 845,
+        "sha256": "d317c44e9606f3f750a605fc99d51c8ac732b2e01ff21cacb7a6470d9f7f917f"
+      },
+      {
+        "file": "main-backlog-regression.log",
+        "bytes": 1250,
+        "sha256": "7f962c8855bbd444f8a4c4b0e53d8e4cc864ddedee7b06d5fbdd7fcda61965be"
+      },
+      {
+        "file": "main-boundaries-regression.log",
+        "bytes": 86,
+        "sha256": "18cb9fa0545b24f4b5951ab9b2be532545947e15d223e821be6c29912ba652b1"
+      },
+      {
+        "file": "main-docs-regression.log",
+        "bytes": 294,
+        "sha256": "0f3bc1620679124d1577ab7d3e15c8732c76808223a9dbde03f459c9fef9fe41"
+      },
+      {
+        "file": "main-retirement-regression.log",
+        "bytes": 5825,
+        "sha256": "8bcdd6b19be0801fe3dbadcfea7790fc2bf0730ed3751efa0473540852f58ba2"
+      },
+      {
+        "file": "main-rust-regression.log",
+        "bytes": 58016,
+        "sha256": "4aec5029adb39ed5a6bc78b3ec5c4d7af6b0e3d8adfc98eef0b5cf9f526cdf8f"
+      },
+      {
+        "file": "main-ui-regression.log",
+        "bytes": 4546,
+        "sha256": "b9bffe36e9da2195214a4cd023a96b6965f833fd934e5507ffb410810391aeef"
+      }
+    ],
+    "retainedArtifactHashesVerified": 93
+  },
+  "cleanup": {
+    "worktreeRemoved": true,
+    "localBranchRemoved": true,
+    "method": "normal git worktree remove and git branch -d; no force",
+    "otherWorktreePreserved": "codex/model-catalog f4346b65d3069297e91bf0e3464e4e3820c587f1"
+  },
+  "additionalProofs": [
+    {
+      "file": "transport-shared-response-extraction.json",
+      "bytes": 325,
+      "sha256": "b1ee873c6fc69c1b3f3a7aad01fd110e465d33329d5293e0026a4aeb1517abc1"
+    },
+    {
+      "file": "recovery-body-preservation.json",
+      "bytes": 288,
+      "sha256": "9231e37019a0e4ed6ba3614a005b221dd6bfc228f53938b6c153a707607a8db7"
+    },
+    {
+      "file": "turn-admission-profile-preservation.json",
+      "bytes": 313,
+      "sha256": "f327162ac99f4e5c65c1609118deec6531db51b5a7cd57f66acdafeed6f2fe74"
+    },
+    {
+      "file": "profile-metadata-preservation.json",
+      "bytes": 503,
+      "sha256": "75c8bdcf65e9b3d4d26a38e5a7b30646a05a6c28510dc918830da3413309673a"
+    }
+  ]
 }

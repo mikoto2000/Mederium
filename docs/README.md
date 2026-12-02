@@ -1,6 +1,6 @@
 # 設計資料索引
 
-現在のC5は[限定DEV診断/500正常Native Fake/障害不変性](verification/resource-diagnostics/RUN_RESULTS.md)、[Debug/Release実測と条件差](verification/resource-diagnostics/PERFORMANCE.md)、[別承認の有限Alpha計画](verification/resource-diagnostics/ALPHA_PLAN.md)を実装・局所検証済みで、最終65項目CI/通常merge/main回帰/cleanupを確認する段階です。[全Phaseの統合記録](verification/PERFORMANCE_ENERGY_REPORT.md)、[現在のDEV入口/出力](design/DEVELOPER_TOOLS.md)。旧時点の進捗は履歴として保持し、実LLM品質や全DEV機能を完了にしません。
+A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main回帰/専用worktree cleanupが完了しました。[全Phaseの統合報告](verification/PERFORMANCE_ENERGY_REPORT.md)、[C5全65CIと500正常Native Fake](verification/resource-diagnostics/RUN_RESULTS.md)、[性能実測と条件差](verification/resource-diagnostics/PERFORMANCE.md)、[現在のDEV入口/出力](design/DEVELOPER_TOOLS.md)。実LLM品質・全OSは未検証で、[有限Alpha計画](verification/resource-diagnostics/ALPHA_PLAN.md)は別承認と有限予算を要します。
 
 2026-11-30の[改善管理体系改訂・全33件棚卸し](quality/IMPROVEMENT_BACKLOG_AUDIT_2026-11-30.md)。採否と対応状況の現在値は[改善バックログ](product/IMPROVEMENT_BACKLOG.md)、過去本文は[履歴専用](product/IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)。以下の設計時点main=P2/P3作業中等は履歴であり、後続PRと最新mainの証拠を優先する。
 

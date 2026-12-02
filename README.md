@@ -4,9 +4,9 @@
 
 マルチエージェント・テキスト箱庭シミュレーター。愛でる（Mederu）と Terrarium を組み合わせた名称。
 
-Windows x64向けの開発中Alphaです。Tauri v2 / Rust / React / TypeScript / SQLiteを使い、通常入口を新しい世界トークン予算・固定容量の元気・持続力評価へ切り替えています。[今回の依頼](docs/development/PERFORMANCE_ENERGY_TASK.md)、[設計](docs/design/ENERGY_WORLD_TOKENS.md)、[切替の検証](docs/verification/resource-app-cutover/RUN_RESULTS.md)を参照してください。C4の通常UI・利用量／CSV・旧内部経路整理・Native超過確認を統合済みで、C5の診断／長時間／性能検証を進めています。旧Alphaの[Phase 3](docs/verification/phase-3/RUN_RESULTS.md)・[Phase 4](docs/verification/phase-4/RUN_RESULTS.md)の証拠は過去記録として保持し、新しい製品入口の証拠とは区別します。実LLMによる品質評価・全OSは未検証です。
+Windows x64向けの開発中Alphaです。Tauri v2 / Rust / React / TypeScript / SQLiteを使い、通常入口を新しい世界トークン予算・固定容量の元気・持続力評価へ切り替えています。[今回の依頼](docs/development/PERFORMANCE_ENERGY_TASK.md)、[設計](docs/design/ENERGY_WORLD_TOKENS.md)、[切替の検証](docs/verification/resource-app-cutover/RUN_RESULTS.md)を参照してください。A/B/C0〜C5の許可された製品実装・機械検証・通常マージ・main回帰・専用worktreeのcleanupを完了しました。[全体報告](docs/verification/PERFORMANCE_ENERGY_REPORT.md)を参照してください。旧Alphaの[Phase 3](docs/verification/phase-3/RUN_RESULTS.md)・[Phase 4](docs/verification/phase-4/RUN_RESULTS.md)の証拠は過去記録として保持し、新しい製品入口の証拠とは区別します。実LLMによる品質評価・全OSは未検証です。
 
-C4aの通常UI・利用量/CSVに続き、[C4b-1](docs/verification/resource-retirement/RUN_RESULTS.md)で旧UI/Driver/Gatewayを撤去し、[C4b-2](docs/verification/resource-financial-retirement/RUN_RESULTS.md)でG2の共有境界を旧会計から分離しました。[C4b-3](docs/verification/resource-memory-retirement/RUN_RESULTS.md)ではG2記憶保全と承認済み旧Native会計経路の撤去をPR53で統合しました。PR55で共有Memory/経路/資格情報の旧依存を整理し、PR56で旧会計core/domain/SQL/schemaを整理し、標準48項目・通常merge・main回帰・専用worktreeのcleanupまで完了しました。[PR57の超過承認導線](docs/verification/resource-overrun-review/RUN_RESULTS.md)も標準48項目・通常merge・main Rust440/UI44回帰・cleanupまで完了しました。残る[ C5診断・長時間検証](docs/verification/resource-diagnostics/RUN_RESULTS.md)を進めています。
+C4aの通常UI・利用量/CSVに続き、[C4b-1](docs/verification/resource-retirement/RUN_RESULTS.md)で旧UI/Driver/Gatewayを撤去し、[C4b-2](docs/verification/resource-financial-retirement/RUN_RESULTS.md)でG2の共有境界を旧会計から分離しました。[C4b-3](docs/verification/resource-memory-retirement/RUN_RESULTS.md)ではG2記憶保全と承認済み旧Native会計経路の撤去をPR53で統合しました。PR55で共有Memory/経路/資格情報の旧依存を整理し、PR56で旧会計core/domain/SQL/schemaを整理し、標準48項目・通常merge・main回帰・専用worktreeのcleanupまで完了しました。[PR57の超過承認導線](docs/verification/resource-overrun-review/RUN_RESULTS.md)も標準48項目・通常merge・main Rust440/UI44回帰・cleanupまで完了しました。[C5診断・500正常ターン・性能検証](docs/verification/resource-diagnostics/RUN_RESULTS.md)もPR58の全65項目成功・通常merge60af83e・main Rust444/UI44回帰・cleanupまで完了しました。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)
@@ -50,7 +50,7 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 
 ## 次期設計・モック
 
-[2026-11-29設計改訂](docs/development/POST_ALPHA_DESIGN_TASK.md)、[改善バックログ](docs/product/IMPROVEMENT_BACKLOG.md)、[実装調査](docs/development/POST_ALPHA_IMPACT.md)。調査当時のmainはPhase 2でした。後続依頼のPhase 3再開で、[最新UI原本](docs/ui/references/LATEST_REFERENCE.md)の観察画面・小円形封筒・中央モーダルと通常の内面非投影を限定実装しました。Phase 4では通常の記憶運用・復旧と、独立した読み取り専用DEV記憶検査ビルドを追加しました。defaults/全47画面/JSONL traceとPhase 4.5/5の提案は計画として区別します。[現行モック](docs/ui/wireframes/index.html)と[別のDEVデモ](docs/ui/wireframes/developer.html)、[版別索引](docs/ui/wireframes/README.md)を参照。
+[2026-11-29設計改訂](docs/development/POST_ALPHA_DESIGN_TASK.md)、[改善バックログ](docs/product/IMPROVEMENT_BACKLOG.md)、[実装調査](docs/development/POST_ALPHA_IMPACT.md)。調査当時のmainはPhase 2でした。後続依頼のPhase 3再開で、[最新UI原本](docs/ui/references/LATEST_REFERENCE.md)の観察画面・小円形封筒・中央モーダルと通常の内面非投影を限定実装しました。Phase 4では通常の記憶運用・復旧と、独立した読み取り専用DEV記憶検査ビルドを追加しました。defaults/全47画面とPhase 4.5/5の未採用提案は計画として区別し、C5で完成した限定JSONL出力は現在の実装記録を参照します。[現行モック](docs/ui/wireframes/index.html)と[別のDEVデモ](docs/ui/wireframes/developer.html)、[版別索引](docs/ui/wireframes/README.md)を参照。
 
 仕様改訂・追加設計・UI計画の[詳細報告](docs/quality/POST_ALPHA_DELIVERY.md)と[設計PR #8](https://github.com/mikoto2000/Mederium/pull/8)。製品への限定反映は[Phase 3 PR #7](https://github.com/mikoto2000/Mederium/pull/7)へ記録します。2026-11-29の後続依頼でGitHub Actionsを停止したままローカル検証・レビューをCIの代替として通常マージする方針を承認済みです。
 
