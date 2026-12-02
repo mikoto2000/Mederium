@@ -2,7 +2,26 @@ use crate::storage::SqliteStore;
 use mederium_domain::{configuration::*, Error};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sqlx::{Sqlite, Transaction};
+use sqlx::{Row, Sqlite, Transaction};
+
+/// Shared catalog identity check, independent of any pricing contract.
+pub(crate) async fn profile_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+) -> Result<ProfileDto, Error> {
+    let row = sqlx::query("SELECT data,revision FROM model_profiles WHERE id=?")
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| Error::Storage)?
+        .ok_or(Error::ModelContractChanged)?;
+    let profile: ProfileDto =
+        serde_json::from_str(&row.get::<String, _>(0)).map_err(|_| Error::Storage)?;
+    if profile.revision != row.get::<i64, _>(1) || profile.id != id {
+        return Err(Error::Storage);
+    }
+    Ok(profile)
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

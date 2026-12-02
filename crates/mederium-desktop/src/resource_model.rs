@@ -75,7 +75,7 @@ async fn sources_in(
     tx: &mut Transaction<'_, Sqlite>,
     value: &TokenModelSetting,
 ) -> Result<(ProfileDto, ConnectionDto), Error> {
-    let profile = crate::model_contract_storage::profile_in(tx, &value.profile_id).await?;
+    let profile = crate::catalog::profile_in(tx, &value.profile_id).await?;
     let connection: String = sqlx::query_scalar("SELECT data FROM connections WHERE id=?")
         .bind(&profile.connection_id)
         .fetch_optional(&mut **tx)

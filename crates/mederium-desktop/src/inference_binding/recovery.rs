@@ -51,6 +51,7 @@ impl ApprovedRecovery {
     pub fn execution_id(&self) -> &str {
         self.prepared.execution_id()
     }
+    #[cfg(test)]
     pub(crate) fn into_prepared(self) -> PreparedInference {
         self.prepared
     }

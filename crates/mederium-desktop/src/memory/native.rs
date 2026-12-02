@@ -13,40 +13,6 @@ pub(crate) fn meter_request(text: &str) -> Request {
     }
 }
 
-pub(crate) async fn modeled_measure(
-    store: &SqliteStore,
-    job: &MemoryJob,
-    request: &Request,
-    text: &str,
-    now: i64,
-) -> Result<MemoryMeasured, MemoryWorkError> {
-    let mut tx = store.pool.begin().await.map_err(storage)?;
-    steps::context_current(&mut tx, job).await?;
-    tx.commit().await.map_err(storage)?;
-    let loaded = store
-        .load_validated_model_contract(
-            job.context.profile_id.as_deref().ok_or(Error::GateClosed)?,
-            now,
-        )
-        .await?;
-    if loaded.contract.requires_input_count() {
-        return Err(Error::GateClosed.into());
-    }
-    let body = crate::inference_binding::payload(request, &loaded.contract).map_err(|e| {
-        if e == Error::InvalidInput {
-            MemoryWorkError::InputTooLarge
-        } else {
-            e.into()
-        }
-    })?;
-    let tokens = loaded.contract.modeled_input_tokens(body.len())?;
-    Ok(MemoryMeasured {
-        key: job.measurement_key(),
-        content_hash: hash(text),
-        tokens: u64::try_from(tokens).map_err(|_| Error::Storage)?,
-    })
-}
-
 pub(crate) async fn validate_summary_in(
     tx: &mut Transaction<'_, Sqlite>,
     execution: &str,
@@ -143,6 +109,7 @@ pub(crate) async fn check_generation_price_in(
     Ok(())
 }
 
+#[cfg(test)]
 impl SqliteStore {
     pub(crate) async fn begin_memory_measurement(
         &self,
@@ -216,37 +183,8 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)?;
         Ok(None)
     }
-    pub(crate) async fn complete_memory_measurement(
-        &self,
-        job_id: &str,
-        request: &Request,
-        text: &str,
-        draft: crate::inference_binding::CountedResponsesDraft,
-    ) -> Result<MemoryMeasured, Error> {
-        let tokens = draft.memory_count(request)?;
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        let job = snapshot::job_in(&mut tx, job_id).await?;
-        steps::context_current(&mut tx, &job).await?;
-        let changed=sqlx::query("UPDATE memory_measurements SET state='Complete',tokens=? WHERE execution_id=? AND job_id=? AND job_generation=? AND content_hash=? AND request_hash=? AND state='Pending'")
-            .bind(tokens).bind(&request.execution_id).bind(job_id).bind(job.generation).bind(hash(text)).bind(hash(&request.input)).execute(&mut *tx).await.map_err(storage)?.rows_affected();
-        if changed != 1 {
-            return Err(Error::Conflict);
-        }
-        tx.commit().await.map_err(storage)?;
-        Ok(MemoryMeasured {
-            key: job.measurement_key(),
-            content_hash: hash(text),
-            tokens: u64::try_from(tokens).map_err(|_| Error::Storage)?,
-        })
-    }
 }
 
-#[cfg(test)]
-pub(crate) use tests::prepare_job as prepare_test_job;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -260,6 +260,7 @@ impl SqliteStore {
     }
     /// Acquire the write boundary before validating a power-sensitive proposal.
     /// A completed transaction is never rewritten; its receipt remains authoritative.
+    #[cfg(test)]
     pub(crate) async fn commit_simulation_turn_checked(
         &self,
         id: &str,

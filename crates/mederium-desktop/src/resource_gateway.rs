@@ -1,4 +1,7 @@
 //! Single-attempt token-resource HTTP composition. No fee/Requests accounts.
+// ALPHA_TASK 8.8 readiness evidence remains unchanged by retiring the old
+// financial gateway: phase-3 COUNTED_PROVIDER_RESULT.json, fixed Responses wire.
+pub(crate) const COUNTED_PROVIDER_READY: bool = true;
 use crate::{
     credential_commands::DispatchCredentialRef,
     dispatch_permit::{self, DispatchPermit, StartedFlight},
@@ -930,6 +933,44 @@ pub(crate) mod tests {
             .await
             .unwrap();
         (store, draft)
+    }
+    #[tokio::test]
+    async fn closed_flight_or_cancelled_count_never_observes_network_or_creates_a_claim() {
+        for cancelled in [false, true] {
+            let (store, draft) = fixture().await;
+            let mut clock = store.resources().clock_session().await.unwrap();
+            let now = || {
+                Ok(ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                })
+            };
+            let gateway =
+                super::ResourceGateway::new(&store, &NoNetwork, &NoNetwork, &now, limits());
+            let signal = std::sync::Arc::new(crate::dispatch_permit::PermitSignal::new());
+            signal.activate();
+            let flight = signal.permit();
+            if !cancelled {
+                signal.invalidate();
+            }
+            let (_keep, receive) = tokio::sync::watch::channel(cancelled);
+            assert!(matches!(
+                gateway.count(&draft, &flight, &mut clock, receive).await,
+                Err(super::ResourceGatewayFailure::Invalidated)
+            ));
+            for query in [
+                "SELECT count(*) FROM resource_metadata_counts",
+                "SELECT count(*) FROM resource_metadata_claims",
+                "SELECT count(*) FROM resource_executions",
+            ] {
+                let n: i64 = sqlx::query_scalar(query)
+                    .fetch_one(&store.resources().pool)
+                    .await
+                    .unwrap();
+                assert_eq!(n, 0);
+            }
+            store.close().await;
+        }
     }
     #[tokio::test]
     async fn unconfirmed_world_cannot_send_even_metadata_count() {

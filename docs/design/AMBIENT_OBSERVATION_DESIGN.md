@@ -19,16 +19,16 @@
 | 項目 | 実際の動作 | 根拠 |
 |---|---|---|
 | 元気 | `floor(100 × available / capacity)`を0〜100へ制限。capacity=0は0。時間回復なし | [Balance::energy](../../crates/mederium-domain/src/budget.rs) |
-| 判断準備 | 記憶整備/再読込、用途別のサイズ/料金/予約可否を確認してから参加者を抽選。exact方式では非参加となる住人も計数準備の対象になり得る | [run_one_inner](../../crates/mederium-desktop/src/driver.rs)、[prepare_decisions](../../crates/mederium-desktop/src/driver/live.rs) |
+| 判断準備 | 記憶整備/再読込、用途別のサイズ/料金/予約可否を確認してから参加者を抽選。exact方式では非参加となる住人も計数準備の対象になり得る | [run_one_inner](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs)、[prepare_decisions](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/live.rs) |
 | 参加抽選 | 安定ID順に `can_decide && draw(0..99) < energy`。予算等の条件は抽選の外にも存在 | [TurnMachine::new](../../crates/mederium-engine/src/turn.rs)、[participation](../../crates/mederium-domain/src/turn.rs) |
-| 判断入力 | 本人SOUL/経験、WORLD/PLACE、在席者名、**energyも入力**。独立した固定snapshotを利用。実装の呼出しはforループで逐次であり、並列呼出し実装と呼ばない | [request/run_one_inner](../../crates/mederium-desktop/src/driver.rs) |
+| 判断入力 | 本人SOUL/経験、WORLD/PLACE、在席者名、**energyも入力**。独立した固定snapshotを利用。実装の呼出しはforループで逐次であり、並列呼出し実装と呼ばない | [request/run_one_inner](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) |
 | 判断応答 | bool/0〜100整数/短い架空理由の3keyのみ。追加fieldは拒否。promptはdecision-v2 | [DecisionBody](../../crates/mederium-desktop/src/purpose_contract.rs)、[prompt](../../crates/mederium-desktop/src/inference_binding.rs) |
-| 候補 | 正常な判断、wants=true、desire>0、精算後の元気>0、発話の安全な予約可否が必要 | [candidate_weight](../../crates/mederium-domain/src/turn.rs)、[refresh_candidate_budget](../../crates/mederium-engine/src/turn.rs)、[prepare_candidates](../../crates/mederium-desktop/src/driver/live.rs) |
+| 候補 | 正常な判断、wants=true、desire>0、精算後の元気>0、発話の安全な予約可否が必要 | [candidate_weight](../../crates/mederium-domain/src/turn.rs)、[refresh_candidate_budget](../../crates/mederium-engine/src/turn.rs)、[prepare_candidates](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/live.rs) |
 | 発言権 | 整数 `desire × energy` の重み付きで最大1人。全員の候補準備/精算後に抽選。重み総和0は抽選値0、再抽選しない | 同上 |
 | 正常/異常 | 選択者なしは正常沈黙になり得る。選択者がいるが正常な判断が全くない場合はFailed。発話生成失敗もFailed。予算/記憶/中断の状態を沈黙率へ混ぜない | [TurnMachine::arbitrate/finish_utterance](../../crates/mederium-engine/src/turn.rs)、driver |
-| 公開・経験 | Theme/入退出は実ターン開始時にPlace event化し在席IDへ投影、その後本人入力を再読込。発話/正常沈黙/本人判断・抽選の保存は終端transaction | [turns](../../crates/mederium-desktop/src/turns.rs)、[reload_memory_inputs](../../crates/mederium-desktop/src/driver.rs) |
+| 公開・経験 | Theme/入退出は実ターン開始時にPlace event化し在席IDへ投影、その後本人入力を再読込。発話/正常沈黙/本人判断・抽選の保存は終端transaction | [turns](../../crates/mederium-desktop/src/turns.rs)、[reload_memory_inputs](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) |
 | 沈黙入力 | SilenceRecorded→本人のPublic経験、記憶sourceのallowlist双方に含まれる。圧縮しても元記録/coverageは保全 | [agent_experiences](../../crates/mederium-desktop/src/turns.rs)、[memory::project](../../crates/mederium-desktop/src/memory/snapshot.rs) |
-| 観察UI | 名前/画像/元気/公開ログ。AgentViewの既存activityは処理段階でserialize対象外。**この技術fieldを現在の行動として公開してはならない** | driver、[SimulationPanel](../../ui/src/SimulationPanel.tsx) |
+| 観察UI | 名前/画像/元気/公開ログ。AgentViewの既存activityは処理段階でserialize対象外。**この技術fieldを現在の行動として公開してはならない** | driver、[SimulationPanel](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx) |
 | 行動/情景 | 現在の行動の保存/公開、Scene専用のイベント/commandは未実装 | 同上、[migration0004](../../crates/mederium-desktop/migrations/0004_turns.sql)、[management](../../crates/mederium-desktop/src/management.rs) |
 | ZIP | 製品import/exportはP5未実装。文書のformatVersion2を実装済みと扱わない | [EXPORT_FORMAT](EXPORT_FORMAT.md) |
 

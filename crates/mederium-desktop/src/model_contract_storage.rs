@@ -2,7 +2,6 @@
 mod confirmation;
 use crate::{
     budget_amounts::{format_budget_amount, parse_budget_amount},
-    catalog::ProfileDto,
     model_contract::{CachePricingDto, ModelContractDto, PricingDto, ValidatedModelContract},
     storage::SqliteStore,
 };
@@ -81,23 +80,9 @@ fn canonical(value: &ModelContractSettingDto) -> Result<ModelContractSettingDto,
     price_result.map_err(|_| Error::ModelPricingInvalid)?;
     Ok(value)
 }
-pub(crate) async fn profile_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    id: &str,
-) -> Result<ProfileDto, Error> {
-    let row = sqlx::query("SELECT data,revision FROM model_profiles WHERE id=?")
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(storage)?
-        .ok_or(Error::ModelContractChanged)?;
-    let profile: ProfileDto =
-        serde_json::from_str(&row.get::<String, _>(0)).map_err(|_| Error::Storage)?;
-    if profile.revision != row.get::<i64, _>(1) || profile.id != id {
-        return Err(Error::Storage);
-    }
-    Ok(profile)
-}
+pub(crate) use crate::catalog::profile_in;
+#[cfg(test)]
+use crate::catalog::ProfileDto;
 async fn connection_revision_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<i64, Error> {
     sqlx::query_scalar("SELECT revision FROM connections WHERE id=?")
         .bind(id)

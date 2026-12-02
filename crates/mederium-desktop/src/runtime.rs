@@ -2,6 +2,13 @@ use mederium_domain::Error;
 use mederium_engine::{Clock, RandomSource};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+/// Native power signals shared by the OS adapter and the generation-2 actor.
+#[derive(Clone, Copy)]
+pub enum PowerEvent {
+    Suspend,
+    Resume,
+}
+
 pub struct SystemClock {
     started: Instant,
 }

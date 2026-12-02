@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentAvatar, importAvatar } from "../../.test-build/AgentAvatar.js";
-import { AgentEditor } from "../../.test-build/App.js";
-import { SimulationPanel } from "../../.test-build/SimulationPanel.js";
-import { ManagementHub } from "../../.test-build/ManagementHub.js";
+import { ResourceResidentEditor } from "../../.test-build/ResourceEditors.js";
+import { ResourceObserver } from "../../.test-build/ResourceObserver.js";
+import { ResourceManagement } from "../../.test-build/ResourceManagement.js";
 const h = React.createElement;
 const icon = "data:image/png;base64,iVBORw0KGgo=";
 const agent = {
@@ -46,10 +46,11 @@ test("avatars stay local, have initials without an image and can be registered o
     assert.doesNotMatch(html, /<img|https:|<svg/);
   }
   const editor = renderToStaticMarkup(
-    h(AgentEditor, {
+    h(ResourceResidentEditor, {
       value: agent,
       worldId: "w",
       profiles: [],
+      connections: [],
       busy: false,
       save: () => {},
     }),
@@ -66,6 +67,13 @@ test("a resident portrait appears in management, the lounge and left of their me
     waitingMillis: null,
     allowedControls: ["start"],
     agents: [{ ...agent, energy: 100 }],
+    settings: { worldTokens: null },
+    catalog: { agents: [agent] },
+    memberships: [{ agentId: "a", present: true }],
+    residents: [
+      { id: "a", activity: null, gauge: { ratio: 1, label: "普段どおり" } },
+    ],
+    themes: [],
     timeline: [
       {
         sequence: 1,
@@ -78,7 +86,7 @@ test("a resident portrait appears in management, the lounge and left of their me
     ],
   };
   const html = renderToStaticMarkup(
-    h(SimulationPanel, {
+    h(ResourceObserver, {
       snapshot: simulation,
       residents: [agent],
       busy: false,
@@ -89,7 +97,7 @@ test("a resident portrait appears in management, the lounge and left of their me
   assert.equal((html.match(/<img /g) ?? []).length, 2);
   assert.match(html, /class="utterance"><span class="resident-avatar"/);
   const card = renderToStaticMarkup(
-    h(ManagementHub, {
+    h(ResourceManagement, {
       snapshot: {
         memberships: [],
         catalog: {
@@ -99,10 +107,26 @@ test("a resident portrait appears in management, the lounge and left of their me
           connections: [],
           profiles: [],
         },
+        editingCatalog: {
+          world: { id: "w", name: "世界", revision: 1 },
+          place: null,
+          agents: [agent],
+          connections: [],
+          profiles: [],
+        },
+        editingMemberships: [],
+        residents: [],
+        pending: [],
+        credentialStates: [],
+        memoryNotices: [],
+        accountingExecutions: [],
+        settings: { worldTokens: null, nativeMode: false },
       },
       busy: false,
       onNavigate: () => {},
       onMember: () => {},
+      service: {},
+      command: async () => true,
     }),
   );
   assert.match(card, /<img /);

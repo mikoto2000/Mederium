@@ -125,6 +125,7 @@ impl From<MemoryRecoveryReview> for PlayerMemoryReview {
 
 // Closed projection: provider text, internal snapshots, IDs and token counters
 // never become a normal-player explanation. Historical missing facts stay unknown.
+#[cfg(test)]
 fn response_reason(failure: Option<&str>, status: Option<i64>) -> &'static str {
     match status {
         Some(401 | 403) => return "Authentication",
@@ -144,6 +145,7 @@ fn response_reason(failure: Option<&str>, status: Option<i64>) -> &'static str {
         _ => "ResponseUnknown",
     }
 }
+#[cfg(test)]
 impl crate::storage::SqliteStore {
     pub(crate) async fn player_memory_notices(
         &self,

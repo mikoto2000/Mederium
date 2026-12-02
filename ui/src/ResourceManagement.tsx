@@ -13,6 +13,7 @@ import { ResourceRecovery } from "./ResourceRecovery.js";
 import { ResourceUsage } from "./ResourceUsage.js";
 import {
   ResourceResidentEditor,
+  ResourceSampleEditor,
   ResourceRecipient,
   ResourceTokenSettings,
   ResourceVigorSettings,
@@ -22,6 +23,12 @@ export type ResourceCommand = (
   work: () => Promise<unknown>,
   notice: string,
 ) => Promise<boolean>;
+
+function tokenPercent(basisPoints: string | null): string {
+  if (basisPoints == null) return "上限なし";
+  const n = BigInt(basisPoints);
+  return `${n / 100n}.${(n % 100n).toString().padStart(2, "0")}%`;
+}
 function ResourcePlaceEditor({
   value,
   worldId,
@@ -121,32 +128,16 @@ export function ResourceManagement({
             サンプルを確認
           </button>
           {samples && (
-            <div>
-              <h4>{samples.world.name}</h4>
-              <p className="definition-preview">{samples.world.markdown}</p>
-              <h4>{samples.place.name}</h4>
-              <p>{samples.place.markdown}</p>
-              {samples.agents.map((agent, index) => (
-                <article key={index}>
-                  <h4>{agent.name}</h4>
-                  <p className="definition-preview">{agent.markdown}</p>
-                </article>
-              ))}
-              <p>
-                WORLDとSOULは登録確定後に変更できません。持続力評価と場への招待は登録後に行えます。
-              </p>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void command(
-                    () => service.loadSamples(samples),
-                    "サンプルを登録しました。",
-                  )
-                }
-              >
-                この内容で登録確定
-              </button>
-            </div>
+            <ResourceSampleEditor
+              value={samples}
+              busy={busy}
+              save={(value) =>
+                command(
+                  () => service.loadSamples(value),
+                  "サンプルを登録しました。",
+                )
+              }
+            />
           )}
         </section>
       )}
@@ -334,10 +325,25 @@ export function ResourceManagement({
             {tokens ? (
               <>
                 <dl>
-                  <dt>残量</dt>
+                  <dt>利用可能量</dt>
                   <dd>{tokens.available ?? "上限なし"}</dd>
+                  <dt>確定した利用の消費率（小数第2位まで切捨て）</dt>
+                  <dd>{tokenPercent(tokens.consumptionBasisPoints)}</dd>
                   <dt>確定した利用</dt>
                   <dd>{tokens.consumed}</dd>
+                  {tokens.overspent != null && tokens.overspent !== "0" && (
+                    <>
+                      <dt>確定した超過</dt>
+                      <dd>{tokens.overspent}</dd>
+                    </>
+                  )}
+                  {tokens.reservationShortfall != null &&
+                    tokens.reservationShortfall !== "0" && (
+                      <>
+                        <dt>保留による不足</dt>
+                        <dd>{tokens.reservationShortfall}</dd>
+                      </>
+                    )}
                   <dt>現在期間の保留</dt>
                   <dd>{tokens.held}</dd>
                   <dt>全期間の保留</dt>

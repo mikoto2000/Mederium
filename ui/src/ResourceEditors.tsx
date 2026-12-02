@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { AvatarPicker } from "./AgentAvatar.js";
 import type {
   Agent,
   Profile,
@@ -6,7 +7,76 @@ import type {
   World,
   WorldConfiguration,
   Vigor,
+  SampleDraft,
 } from "./resourceApplication.js";
+
+export function ResourceSampleEditor({
+  value,
+  busy,
+  save,
+}: {
+  value: SampleDraft;
+  busy: boolean;
+  save: (value: SampleDraft) => Promise<boolean>;
+}) {
+  const submitting = useRef(false);
+  const definitions = [
+    ["world", "世界（WORLD）", value.world],
+    ["place", "場（PLACE）", value.place],
+    ...value.agents.map(
+      (a, i) => [`agent${i}`, `住人${i + 1}（SOUL）`, a] as const,
+    ),
+  ] as const;
+  return (
+    <form
+      className="sample-review"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (submitting.current || busy) return;
+        submitting.current = true;
+        const data = new FormData(event.currentTarget);
+        const read = (prefix: string) => ({
+          name: String(data.get(`${prefix}Name`) ?? ""),
+          markdown: String(data.get(`${prefix}Markdown`) ?? ""),
+        });
+        void save({
+          world: read("world"),
+          place: read("place"),
+          agents: [read("agent0"), read("agent1"), read("agent2")],
+        }).finally(() => {
+          submitting.current = false;
+        });
+      }}
+    >
+      <p>
+        登録する前に名前と本文を確認・編集できます。WORLDとSOULは登録確定後に変更できません。持続力評価と場への招待は登録後に行えます。
+      </p>
+      {definitions.map(([prefix, label, definition]) => (
+        <fieldset key={prefix} disabled={busy}>
+          <legend>{label}</legend>
+          <label>
+            名前
+            <input
+              name={`${prefix}Name`}
+              required
+              maxLength={100}
+              defaultValue={definition.name}
+            />
+          </label>
+          <label>
+            本文
+            <textarea
+              name={`${prefix}Markdown`}
+              maxLength={65536}
+              defaultValue={definition.markdown}
+            />
+          </label>
+        </fieldset>
+      ))}
+      <button disabled={busy}>この内容で登録確定</button>
+    </form>
+  );
+}
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
 export function ResourceRecipient({
   profileId,
@@ -120,6 +190,9 @@ export function ResourceResidentEditor({
   save: (value: Agent, assessWhenReady: boolean) => Promise<boolean>;
 }) {
   const [id, setId] = useState(() => value?.id ?? crypto.randomUUID());
+  const [icon, setIcon] = useState(value?.iconDataUrl ?? null);
+  const [iconLoading, setIconLoading] = useState(false);
+  const iconBusy = useRef(false);
   const submitting = useRef(false);
   const registered = !!value && value.revision > 0;
   const [selectedProfile, setSelectedProfile] = useState(
@@ -129,7 +202,7 @@ export function ResourceResidentEditor({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (submitting.current) return;
+        if (submitting.current || busy || iconBusy.current) return;
         submitting.current = true;
         const element = event.currentTarget;
         const form = new FormData(element);
@@ -140,7 +213,7 @@ export function ResourceResidentEditor({
           markdown: registered ? value.markdown : text(form, "markdown"),
           revision: value?.revision ?? 0,
           modelProfileId: text(form, "profile") || null,
-          iconDataUrl: value?.iconDataUrl ?? null,
+          iconDataUrl: icon,
         };
         void save(agent, !registered && form.get("assessWhenReady") === "on")
           .then((ok) => {
@@ -148,6 +221,7 @@ export function ResourceResidentEditor({
               element.reset();
               setId(crypto.randomUUID());
               setSelectedProfile("");
+              setIcon(null);
             }
           })
           .finally(() => {
@@ -155,6 +229,17 @@ export function ResourceResidentEditor({
           });
       }}
     >
+      <fieldset disabled={busy} className="avatar-fieldset">
+        <AvatarPicker
+          name={value?.name ?? "新しい住人"}
+          value={icon}
+          onChange={setIcon}
+          onBusy={(loading) => {
+            iconBusy.current = loading;
+            setIconLoading(loading);
+          }}
+        />
+      </fieldset>
       <label>
         住人の名前
         <input
@@ -177,7 +262,7 @@ export function ResourceResidentEditor({
       </label>
       <p>
         {registered
-          ? "登録確定したSOULは変更できません。名前とモデルは変更できます。"
+          ? "登録確定したSOULは変更できません。名前・アイコン・モデルは変更できます。"
           : "SOULは空欄でも登録できます。登録確定後は変更できません。"}
       </p>
       <label>
@@ -213,7 +298,7 @@ export function ResourceResidentEditor({
           <p>登録後、場への招待は別の操作で行えます。</p>
         </>
       )}
-      <button disabled={busy}>
+      <button disabled={busy || iconLoading}>
         {registered ? "住人の設定を保存" : "住人を登録確定"}
       </button>
     </form>
@@ -244,8 +329,8 @@ export function ResourceTokenSettings({
           limit: mode === "Capped" ? text(form, "limit") : null,
           cycle,
           timezone: text(form, "timezone"),
-          alertEnabled: value?.alertEnabled ?? true,
-          alertThreshold: value?.alertThreshold ?? 20,
+          alertEnabled: form.get("alertEnabled") === "on",
+          alertThreshold: Number(text(form, "alertThreshold")),
         }).finally(() => {
           submitting.current = false;
         });
@@ -315,6 +400,28 @@ export function ResourceTokenSettings({
       <p>
         設定を変更しても、確定済みの利用や未確定の保留は消えません。保存だけで会話を開始しません。
       </p>
+      <label>
+        <input
+          type="checkbox"
+          name="alertEnabled"
+          defaultChecked={value?.alertEnabled ?? true}
+          disabled={busy}
+        />
+        残量通知を有効にする（有限の上限で通知）
+      </label>
+      <label>
+        通知する残量の割合（%）
+        <input
+          type="number"
+          name="alertThreshold"
+          min={0}
+          max={100}
+          step={1}
+          required
+          defaultValue={value?.alertThreshold ?? 20}
+          disabled={busy}
+        />
+      </label>
       <button disabled={busy}>世界の上限を保存</button>
     </form>
   );

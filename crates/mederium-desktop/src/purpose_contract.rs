@@ -1,8 +1,10 @@
 //! Versioned, closed decision contracts; connection probes retain their old contract.
+#[cfg(test)]
 use mederium_domain::Error;
 use mederium_engine::turn::Decision;
 use serde::Deserialize;
 
+#[cfg(test)]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DecisionBody {
@@ -12,9 +14,11 @@ struct DecisionBody {
     #[serde(deserialize_with = "required_nullable")]
     current_activity: Option<String>,
 }
+#[cfg(test)]
 fn required_nullable<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Option::<String>::deserialize(d)
 }
+#[cfg(test)]
 pub(crate) fn parse_decision(text: &str) -> Result<Decision, Error> {
     let d: DecisionBody = serde_json::from_str(text).map_err(|_| Error::InvalidInput)?;
     let d = Decision {

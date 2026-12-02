@@ -50,6 +50,10 @@ pub struct PlayerWorldTokens {
     pub consumed: String,
     pub held: String,
     pub available: Option<String>,
+    pub signed_remaining: Option<String>,
+    pub consumption_basis_points: Option<String>,
+    pub overspent: Option<String>,
+    pub reservation_shortfall: Option<String>,
     pub admission_blocked: bool,
     pub retained_holds: String,
     pub revision: i64,
@@ -113,12 +117,32 @@ impl Generation2Store {
         let world_tokens = row
             .map(|r| {
                 let capacity: Option<i64> = r.get("capacity");
-                let available = capacity.map(|n| {
-                    (i128::from(n)
-                        - i128::from(r.get::<i64, _>("consumed"))
-                        - i128::from(r.get::<i64, _>("held")))
-                    .to_string()
-                });
+                let consumed = i128::from(r.get::<i64, _>("consumed"));
+                let held = i128::from(r.get::<i64, _>("held"));
+                let (
+                    available,
+                    signed_remaining,
+                    consumption_basis_points,
+                    overspent,
+                    reservation_shortfall,
+                ) = match capacity {
+                    Some(n) if n > 0 => {
+                        let cap = i128::from(n);
+                        let remaining = cap - consumed - held;
+                        let over = (consumed - cap).max(0);
+                        // All operands originate in nonnegative SQLite i64 columns;
+                        // i128 keeps the sum and percentage exact before formatting.
+                        (
+                            Some(remaining.max(0).to_string()),
+                            Some(remaining.to_string()),
+                            Some((consumed * 10_000 / cap).to_string()),
+                            Some(over.to_string()),
+                            Some(((-remaining).max(0) - over).to_string()),
+                        )
+                    }
+                    Some(_) => return Err(Error::Storage),
+                    None => (None, None, None, None, None),
+                };
                 Ok(PlayerWorldTokens {
                     alert_revision: r.get("alert_revision"),
                     world_id: r.get("world_id"),
@@ -127,6 +151,10 @@ impl Generation2Store {
                     consumed: r.get::<i64, _>("consumed").to_string(),
                     held: r.get::<i64, _>("held").to_string(),
                     available,
+                    signed_remaining,
+                    consumption_basis_points,
+                    overspent,
+                    reservation_shortfall,
                     admission_blocked,
                     retained_holds,
                     revision: r.get("revision"),

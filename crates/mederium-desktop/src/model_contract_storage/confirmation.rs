@@ -1,6 +1,7 @@
 //! Fact-scoped confirmations. No elapsed-time policy or provider calls.
 use super::*;
 use crate::catalog::ConnectionDto;
+use crate::catalog::ProfileDto;
 use serde_json::{json, Value};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

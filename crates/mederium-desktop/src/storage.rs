@@ -111,17 +111,6 @@ impl SqliteStore {
         )
         .await
     }
-    #[cfg(all(test, windows))]
-    pub(crate) async fn hardware_fixture(path: &Path) -> Result<Self, Error> {
-        Self::connect(
-            SqliteConnectOptions::new()
-                .filename(path)
-                .create_if_missing(true),
-            1,
-            Duration::from_secs(660),
-        )
-        .await
-    }
     pub async fn open(path: &Path) -> Result<Self, Error> {
         Self::connect(
             SqliteConnectOptions::new()
@@ -248,14 +237,6 @@ impl SqliteStore {
             .map(|r| (r.account_id.as_str(), r.amount))
             .collect();
         self.reserve_scoped(id, &amounts, None, Some(plan)).await
-    }
-    pub(crate) async fn reserve_for_turn(
-        &self,
-        id: &str,
-        amounts: &[(&str, i64)],
-        turn: &str,
-    ) -> Result<(), Error> {
-        self.reserve_scoped(id, amounts, Some(turn), None).await
     }
     async fn reserve_scoped(
         &self,
