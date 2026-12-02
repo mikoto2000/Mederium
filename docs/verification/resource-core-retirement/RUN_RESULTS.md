@@ -1,0 +1,77 @@
+# C4b-4 共有Memory・旧財務層の整理
+
+base main6b5efa3726420236f2a276ed2291aea000ddb17f。依頼全体の残るC4/C5を継続する。旧DB互換/移行や実LLM/有料APIは追加しない。R29〜32/AC77〜94、IMP-043/026/031の後継仕様に合わせ、現行G2の保護を確認して責務ごとに旧層を撤去する。
+
+## Memory保全の移植と再評価不足の修正
+
+[対応表](MEMORY_MAPPING.md)に旧26試験の保護と現行の後継を記録した。100→20の原文選択/他住人非公開/非削除、閾値とpressure、住人/場の変更でのモデル操作前停止、frontier revision CAS/Prepared後の書換拒否、完了済み無経験turnの非通信head更新、巨大sourceの読込拒否/明示再評価をG2で検証する6件を追加した。過去のSQL turnは保存fixtureであり500正常ターンの証拠ではない。
+
+最初のportはtest import不足のコンパイル失敗を修正した。その後5件成功。巨大source試験は現行G2の再評価reviewがGateClosedになる実際の不足をRed（5pass/1fail）確認した。再評価だけは古いsource本文を読み込まずmetadataで照合し、通常Continueの上限/本文hash検査は維持した。Greenは6件成功、既存resource_recovery12件成功。新依存/schema/実APIなし。Native/proof全targets Clippyと通常frontend buildも成功。全体統合は後続で実施する。
+
+
+## 旧金額復旧を単独で撤去
+
+複数core関数を同時に書き換える案は自動承認レビューが拒否し、未実行だった。代わりに旧復旧APIの利用者を個別確認した。旧SqliteStoreのreview/approve/receiptとquote.viewを一時的にdeprecatedとして、通常Native libraryを`cargo rustc --lib --features app-shell,custom-protocol -- -D deprecated`でコンパイルした。旧module内部だけを除き、現行Native/Application/Driverから旧APIを呼べば失敗する検査が成功した。probe後は元ファイルをhash確認して復元した。Applicationの同名コマンドはResourceDriverの別メソッドであり、G2のprepare_resource_memory_recovery/approve_resource_memory_recoveryを使う。
+
+この確認後、旧memory/recovery.rsとreexportだけを撤去し、旧memory_storageの専用6試験だけを対応表に従って退役した。snapshot/candidates/steps/commitの保護はこの断面では変更せず、残る旧planner20試験も維持した。依存境界はRed→Green14件、現行Memory29 passed/3 ignored、残る旧planner20 passed。削除済み旧moduleを読む古い境界assertは、共有choiceのreexport独立性を検査する形に更新した。共通通信・G2有限復旧の承認/保留/原文保全は維持し、実APIなし。
+
+
+## Nativeの旧料金契約を共有Memoryから切離し
+
+旧復旧の単独撤去後、旧Native Memoryへの入口を拒否し、snapshot/stepsの旧model_contract_versions・料金意味hash参照だけを撤去した。G2の現在profile/token contract revision照合と本文builderは維持し、残る旧Mock planner20試験はまだ保全している。G2では常にNoneだったcontract_semanticsを内部contextから取り除いた。永続meter keyは既存の`memory-meter-v1:method:profile:profileRevision:contractRevision`と一致することを追加確認し、計数・要約の本文builderは変更していない。
+
+依存境界Red→Green15件、現行Memory29/3 ignored、旧planner20、meter key/旧Native入口拒否を含むplanner6、読み取り専用Inspector2、Native/proof全targets Clippyが成功。型fixtureの未使用fieldだけ更新し、通常/DEVの投影境界・支払fact・Unknown・時計/乱数/HTTP回数は変更しない。実API/依存/schema変更なし。
+
+
+## Mock専用入口と旧planner fixtureを撤去
+
+Mock options/scalar測定のconstructor、旧begin_memory_jobと直接plan_memory_stepの利用者を、一時deprecatedとNative productの`-D deprecated`で確認した。最初のprobeは改行の二重変換で失敗し、元sourceを復元した。LFで書き出した再検査は成功し、全3ファイルを元のhashへ復元した後に撤去した。現行のaccept_memory_result/commit_memory_head wrapperはG2試験でも使うため保持した。
+
+残る旧memory_storageの20試験とMock専用入口を退役し、Inspectorの保存fixtureだけをNative/current promptへ合わせた。通常runtimeのFake選択を追加していない。直前に追加した旧Native入口拒否assertは入口自体がなくなったため除き、meter keyの不変assertは保持した。依存境界Red→Green16件。現行Memory29/3 ignored、Inspector2が成功。旧memory_storageへの履歴リンク2箇所は、26試験が残る5cfebcaへ固定した。
+
+
+## SnapshotをNative token契約へ一本化
+
+Mock/未検証byte計数をoptionsで受理しない新規試験をRed（1fail）確認し、Native/OpenAIExactInputTokensだけを許可してGreen（planner7件）とした。旧入口の利用者がなくなったため、snapshotのresource boolと旧停止確認への分岐を撤去し、現行G2のnormal_commit_guard・Assessed確認・現在model/token契約の照合をそのまま常時適用した。明示Reevaluateのcaptureも同じNative snapshotを使い、通常起動/送信の許可を追加しない。
+
+依存境界Red→Green17件、現行Memory30 passed/3 ignored、generation2 6 passed/1 ignored。原文選択・meter key・有限復旧/Unknown保持・head保全の回帰が成功した。旧Mock専用のsnapshot作成経路を製品へ残さず、通常/DEVへのFake選択flagも追加しない。残る旧実行/commit分岐は次の断面で整理する。
+
+
+## 実行・確定の旧会計fallbackを撤去
+
+旧Mock/prompt contextを故障注入した試験で、旧分岐が計数backendまで進むことをRed確認した。現行Native/current promptだけをcontext_currentで受理してGreenとし、旧prompt定数・scalar key・旧executions/reservations/native_input_count参照を撤去した。候補検証のG2 claim/header/result/job/step/headのSQL、未予約attemptを選ぶG2 SQL、予約有無を調べるG2 SQLは削除前と文字列一致を確認した。
+
+head確定もpromptによる古い切替をなくし、既存の通常guardまたはopaque有限workflow permitと、全Accepted executionの口座精算確認を常に適用する。coverage DAG・head revision CAS・原子的確定SQLは維持した。試験用/publicのaccept/commit wrapperは現在のG2試験で使うため保持した。
+
+依存境界のRed→Green19件、退役context拒否1件、現行Memory31 passed/3 ignored、generation2 6 passed/1 ignored、Native/proof全targets Clippyが成功。Model通信/本文builder・ドメイン時計/乱数・Unknown保留・同一IDの再送条件は変えず、通常/有限復旧のG2判定を削らない。実APIなし。
+
+
+## 旧schema向けfrontier再構成を撤去
+
+現行G2はAccepted stagingとfrontierを同じtransactionで保存する。旧schemaの直接step作成用だったalign_legacy/reconstructionを撤去し、Acceptedがあるのにfrontierがない場合は原文・candidate・head・精算を変更せずConflictで止める。正常なhead失敗/reopenではfrontierが残り、従来どおり追加生成なしで確定できることを既存試験で維持する。
+
+新試験はfixtureのArc型不足を直した後、自動再構成されることをRed確認した。Greenは現行Memory32 passed/3 ignored、現行固定localhost TLS12、Native/proof全targets Clippyが成功。故障注入はownedメモリ内G2だけで行い、既存DBファイルの変更・migration・自動削除・実APIは行わない。計数/要約・正常turn・有限復旧の現在の通信保護を確認した。
+
+## 経路承認の旧入口を単独撤去
+
+承認APIと全callerを同時に変更する案は自動承認レビューで拒否され、未実行だった。現行のapprove_generation2/review APIと製品callerは維持し、旧入口だけを単独で撤去する方法へ切り替えた。まず既存6試験をG2 fixtureへ移し、全件成功を確認した。外部4試験は同じ契約をtests/support/route_consents_contracts.rsへ保持してunit moduleへ組み込んだ。共有の有限probe fixtureはcfg(test)だけで使用し、HTTP/実APIを呼ばない。
+
+旧approve(&SqliteStore)だけを一時deprecatedにしたNative製品の-D deprecatedコンパイルが成功し、sourceを元どおり復元した後、旧入口・ApprovalTargetのbool・旧executions SQLだけを除いた。現行G2のunfinished SQLと承認のTTL/停止/CAS/route照合/receipt原子性は維持した。通信中は拒否、CommunicationInterrupted後は承認可能でもUnknown hold=53が残ることを同じ試験で確認した。境界試験Red→Green20件、G2承認6件成功。全体CIはまだ未実施。
+
+## 資格情報・認証通信の旧入口を単独撤去
+
+資格情報の既存fixtureを現在のGeneration2Storeと既存mutate_credential_withへ移した。OS書込み前の停止/CAS、再実行不可、OS成功後DB失敗、旧鍵保全、新ID/新generation、削除receipt、cleanup失敗、lease読取前のURL/metadata照合を同じ試験で維持する。旧executionsへの故障注入はcfg(test)の現行G2 probeへ置き換え、通信中の変更拒否を確認した。14 passed/1 explicit OS ignored。
+
+旧SqliteStoreのdispatch/store/removeと旧transport authenticatedの2入口だけを一時deprecatedにしてNative製品を-D deprecatedでコンパイルし、旧transportの内部呼出しだけを例外にした検査が成功した。2 sourceを元どおり復元してから当該入口・旧vault backend・旧executions参照を除いた。現行G2 caller、lease_withとmutate_credential_checkedの安全処理、現行G2 unfinished SQL、HTTP本体は保持した。
+
+旧Alpha OS namespaceのvault entryも参照確認後に撤去し、invalid-input/OS-error sanitization/所有dummy試験は現行G2 vaultに移した。既存利用者のOS keyを削除・移行しない。namespace固定/Debug worktree分離/Releaseの通常とInspectorの分離assertを維持した。境界Red→Green21件。全library203 passed/21 ignoredで、共有transportの取消・echo防止・header-before-body等も成功。全体CI/追加Native検証は続ける。
+
+## 標準CI・自己レビュー（2026-12-03）
+
+製品コードhead6c2bf61c22dacfdad189755f92bfcf0293b8c53aで標準48/48が成功した。Rust611 passed/21 ignored、通常Native209 passed/21 ignored、UI41/実ブラウザー10ケース、固定localhost TLS12、所有HWND通知、通常/Inspector Debug・Release、資格情報namespace/プロファイル/Clippy/文書/台帳/隔離検証を含む。[全48ログ・ブラウザー20成果物のSHA-256 manifest](CI_RESULTS.json)。生ログとブラウザー成果物は共通workspaceの.workflow-state/resource-core-retirementへ保全した。実API0・新依存/schema変更なし。
+
+初回53514c3は40項目成功後に台帳末尾の余分な空行でhead-whitespaceが失敗した。1行を修正した6c2bf61で全48項目を再実行し、成功を確認した。失敗を成功へ読み替えず、初回ログも保持する。
+
+自己レビューで台帳の現在欄にC3b切替前の古い記述を見つけた。IMP-026/031/043の旧現在欄全文を履歴専用文書へ保存してから、検証済みmainとPR55の実績・残作業へ合わせた。採否/対応状況は変更しない。この追補とmanifestは文書だけの差分で、全48の対象SHAと最終PR HEADの関係を明示し、製品ソース同一性と最終文書検査を別途確認する。
+
+共有安全性ではcredential_lease/route_policy/input_token_count/response_contract/resource_gateway/resource_bindingの6 sourceがmainとhash一致。変更したtransportは旧認証constructor2件と未使用importだけを撤去し、HTTP本体は維持した。lease/mutation本体、G2 unfinished SQL、Memoryのcoverage/head CAS/原子性、有限承認/Unknown/原文保全を確認。重大な未解決指摘なし。独立第三者レビュー未実施。Hosted workflowsは両方disabled_manuallyで、READMEの継続承認済みローカルCI/自己レビュー代替に従う。通常マージ後のmain回帰・cleanupは次に実施し、依頼全体のC4残部/C5を続ける。

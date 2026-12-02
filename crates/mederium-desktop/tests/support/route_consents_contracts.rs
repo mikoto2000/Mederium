@@ -1,8 +1,9 @@
+use crate as mederium_desktop;
 use mederium_desktop::{
     catalog::ConnectionDto,
+    generation2::Generation2Store,
     route_consents::RouteConsentService,
     route_policy::{AuthMode, PlaintextConsent, RouteSnapshot},
-    storage::SqliteStore,
 };
 use mederium_domain::Error;
 
@@ -15,8 +16,8 @@ fn route(last: u8) -> RouteSnapshot {
     )
     .unwrap()
 }
-async fn fixture() -> (SqliteStore, ConnectionDto, RouteConsentService) {
-    let store = SqliteStore::memory().await.unwrap();
+async fn fixture() -> (Generation2Store, ConnectionDto, RouteConsentService) {
+    let store = Generation2Store::memory().await.unwrap();
     let mut connection = ConnectionDto {
         id: uuid::Uuid::new_v4().to_string(),
         name: "fixture".into(),
@@ -32,7 +33,7 @@ async fn fixture() -> (SqliteStore, ConnectionDto, RouteConsentService) {
 async fn plaintext_requires_explicit_consent_and_exact_native_route_binding() {
     let (store, connection, service) = fixture().await;
     let review = service
-        .review(&store, &connection.id, 1, &route(2), 100)
+        .review(store.native_catalog(), &connection.id, 1, &route(2), 100)
         .await
         .unwrap();
     assert_eq!(review.addresses, vec!["192.168.8.2:8888"]);
@@ -41,7 +42,7 @@ async fn plaintext_requires_explicit_consent_and_exact_native_route_binding() {
     let command = uuid::Uuid::new_v4().to_string();
     assert!(matches!(
         service
-            .approve(
+            .approve_generation2(
                 &store,
                 &command,
                 &review.review_id,
@@ -53,7 +54,7 @@ async fn plaintext_requires_explicit_consent_and_exact_native_route_binding() {
         Err(Error::GateClosed)
     ));
     let receipt = service
-        .approve(
+        .approve_generation2(
             &store,
             &command,
             &review.review_id,
@@ -66,12 +67,14 @@ async fn plaintext_requires_explicit_consent_and_exact_native_route_binding() {
     assert_eq!(receipt.revision, 1);
     assert!(!receipt.replayed);
     let approved = store
+        .native_catalog()
         .connection_route_approval(&connection.id, 1, 1, &route(2))
         .await
         .unwrap();
     approved.revalidate(&route(2), AuthMode::None, 1).unwrap();
     assert!(matches!(
         store
+            .native_catalog()
             .connection_route_approval(&connection.id, 1, 1, &route(3))
             .await,
         Err(Error::GateClosed)
@@ -81,12 +84,12 @@ async fn plaintext_requires_explicit_consent_and_exact_native_route_binding() {
 async fn expired_or_changed_reviews_cannot_approve_and_receipt_replay_never_reactivates() {
     let (store, connection, service) = fixture().await;
     let expired = service
-        .review(&store, &connection.id, 1, &route(2), 0)
+        .review(store.native_catalog(), &connection.id, 1, &route(2), 0)
         .await
         .unwrap();
     assert!(matches!(
         service
-            .approve(
+            .approve_generation2(
                 &store,
                 &uuid::Uuid::new_v4().to_string(),
                 &expired.review_id,
@@ -98,12 +101,12 @@ async fn expired_or_changed_reviews_cannot_approve_and_receipt_replay_never_reac
         Err(Error::GateClosed)
     ));
     let first = service
-        .review(&store, &connection.id, 1, &route(2), 120002)
+        .review(store.native_catalog(), &connection.id, 1, &route(2), 120002)
         .await
         .unwrap();
     assert!(matches!(
         service
-            .approve(
+            .approve_generation2(
                 &store,
                 &uuid::Uuid::new_v4().to_string(),
                 &first.review_id,
@@ -116,7 +119,7 @@ async fn expired_or_changed_reviews_cannot_approve_and_receipt_replay_never_reac
     ));
     let command = uuid::Uuid::new_v4().to_string();
     service
-        .approve(
+        .approve_generation2(
             &store,
             &command,
             &first.review_id,
@@ -127,11 +130,11 @@ async fn expired_or_changed_reviews_cannot_approve_and_receipt_replay_never_reac
         .await
         .unwrap();
     let next = service
-        .review(&store, &connection.id, 1, &route(3), 120005)
+        .review(store.native_catalog(), &connection.id, 1, &route(3), 120005)
         .await
         .unwrap();
     let latest = service
-        .approve(
+        .approve_generation2(
             &store,
             &uuid::Uuid::new_v4().to_string(),
             &next.review_id,
@@ -144,7 +147,7 @@ async fn expired_or_changed_reviews_cannot_approve_and_receipt_replay_never_reac
     assert_eq!(latest.revision, 2);
     let restarted = RouteConsentService::new();
     let replay = restarted
-        .approve(
+        .approve_generation2(
             &store,
             &command,
             &first.review_id,
@@ -158,7 +161,7 @@ async fn expired_or_changed_reviews_cannot_approve_and_receipt_replay_never_reac
     assert_eq!(replay.revision, 1);
     assert!(matches!(
         restarted
-            .approve(
+            .approve_generation2(
                 &store,
                 &command,
                 &first.review_id,
@@ -171,11 +174,13 @@ async fn expired_or_changed_reviews_cannot_approve_and_receipt_replay_never_reac
     ));
     assert!(matches!(
         store
+            .native_catalog()
             .connection_route_approval(&connection.id, 1, 1, &route(2))
             .await,
         Err(Error::GateClosed)
     ));
     store
+        .native_catalog()
         .connection_route_approval(&connection.id, 1, 2, &route(3))
         .await
         .unwrap();
@@ -185,15 +190,15 @@ async fn connection_revision_and_approval_revision_are_atomic_guards() {
     let (store, mut connection, first) = fixture().await;
     let second = RouteConsentService::new();
     let a = first
-        .review(&store, &connection.id, 1, &route(2), 0)
+        .review(store.native_catalog(), &connection.id, 1, &route(2), 0)
         .await
         .unwrap();
     let b = second
-        .review(&store, &connection.id, 1, &route(2), 0)
+        .review(store.native_catalog(), &connection.id, 1, &route(2), 0)
         .await
         .unwrap();
     first
-        .approve(
+        .approve_generation2(
             &store,
             &uuid::Uuid::new_v4().to_string(),
             &a.review_id,
@@ -205,7 +210,7 @@ async fn connection_revision_and_approval_revision_are_atomic_guards() {
         .unwrap();
     assert!(matches!(
         second
-            .approve(
+            .approve_generation2(
                 &store,
                 &uuid::Uuid::new_v4().to_string(),
                 &b.review_id,
@@ -217,14 +222,14 @@ async fn connection_revision_and_approval_revision_are_atomic_guards() {
         Err(Error::Conflict)
     ));
     let pending = first
-        .review(&store, &connection.id, 1, &route(2), 2)
+        .review(store.native_catalog(), &connection.id, 1, &route(2), 2)
         .await
         .unwrap();
     connection.name = "edited".into();
     store.save_connection(connection.clone()).await.unwrap();
     assert!(matches!(
         first
-            .approve(
+            .approve_generation2(
                 &store,
                 &uuid::Uuid::new_v4().to_string(),
                 &pending.review_id,
@@ -237,6 +242,7 @@ async fn connection_revision_and_approval_revision_are_atomic_guards() {
     ));
     assert!(matches!(
         store
+            .native_catalog()
             .connection_route_approval(&connection.id, 2, 1, &route(2))
             .await,
         Err(Error::GateClosed)
@@ -249,13 +255,13 @@ async fn bearer_http_requires_separate_key_consent_and_pending_reviews_are_ephem
     connection.auth_mode = "bearer".into();
     store.save_connection(connection.clone()).await.unwrap();
     let review = service
-        .review(&store, &connection.id, 2, &route(2), 100)
+        .review(store.native_catalog(), &connection.id, 2, &route(2), 100)
         .await
         .unwrap();
     let command = uuid::Uuid::new_v4().to_string();
     assert!(matches!(
         service
-            .approve(
+            .approve_generation2(
                 &store,
                 &command,
                 &review.review_id,
@@ -268,7 +274,7 @@ async fn bearer_http_requires_separate_key_consent_and_pending_reviews_are_ephem
     ));
     assert!(matches!(
         service
-            .approve(
+            .approve_generation2(
                 &store,
                 &command,
                 &review.review_id,
@@ -281,7 +287,7 @@ async fn bearer_http_requires_separate_key_consent_and_pending_reviews_are_ephem
     ));
     assert!(matches!(
         RouteConsentService::new()
-            .approve(
+            .approve_generation2(
                 &store,
                 &command,
                 &review.review_id,
@@ -293,7 +299,7 @@ async fn bearer_http_requires_separate_key_consent_and_pending_reviews_are_ephem
         Err(Error::GateClosed)
     ));
     service
-        .approve(
+        .approve_generation2(
             &store,
             &command,
             &review.review_id,
@@ -312,6 +318,7 @@ async fn bearer_http_requires_separate_key_consent_and_pending_reviews_are_ephem
     .unwrap();
     assert!(matches!(
         store
+            .native_catalog()
             .connection_route_approval(&connection.id, 2, 1, &network)
             .await,
         Err(Error::GateClosed)
@@ -325,11 +332,13 @@ async fn bearer_http_requires_separate_key_consent_and_pending_reviews_are_ephem
     .unwrap();
     assert!(matches!(
         store
+            .native_catalog()
             .connection_route_approval(&connection.id, 2, 1, &interface)
             .await,
         Err(Error::GateClosed)
     ));
     store
+        .native_catalog()
         .connection_route_approval(&connection.id, 2, 1, &route(2))
         .await
         .unwrap()

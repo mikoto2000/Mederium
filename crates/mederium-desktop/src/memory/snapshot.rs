@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    catalog::{AgentDto, PlaceDto, ProfileDto, WorldDto},
+    catalog::{AgentDto, PlaceDto, WorldDto},
     storage::SqliteStore,
 };
 use mederium_domain::memory::compression_turn_count;
@@ -114,33 +114,14 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)?;
         Ok(result)
     }
-    pub async fn begin_memory_job(
-        &self,
-        id: &str,
-        agent: &str,
-        options: &MemoryJobOptions,
-    ) -> Result<Option<MemoryJob>, Error> {
-        self.begin_memory_job_with_contract(id, agent, options, false)
-            .await
-    }
     pub(crate) async fn begin_resource_memory_job(
         &self,
         id: &str,
         agent: &str,
         options: &MemoryJobOptions,
     ) -> Result<Option<MemoryJob>, Error> {
-        self.begin_memory_job_with_contract(id, agent, options, true)
-            .await
-    }
-    async fn begin_memory_job_with_contract(
-        &self,
-        id: &str,
-        agent: &str,
-        options: &MemoryJobOptions,
-        resource: bool,
-    ) -> Result<Option<MemoryJob>, Error> {
         options.validate()?;
-        if resource && options.mode != "Native" {
+        if options.mode != "Native" {
             return Err(Error::GateClosed);
         }
         if id.is_empty() || id.len() > 128 {
@@ -151,9 +132,6 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        if !resource {
-            Self::check_guard(&mut tx).await?;
-        }
         let agent_json: String = sqlx::query_scalar("SELECT data FROM agents WHERE id=?")
             .bind(agent)
             .fetch_optional(&mut *tx)
@@ -161,18 +139,13 @@ impl SqliteStore {
             .map_err(storage)?
             .ok_or(Error::InvalidInput)?;
         let owner: AgentDto = serde_json::from_str(&agent_json).map_err(|_| Error::Storage)?;
-        if resource {
-            crate::resource_ledger::ResourceLedger::normal_commit_guard_in(
-                &mut tx,
-                &owner.world_id,
-            )
+        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &owner.world_id)
             .await?;
-            let assessed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_residents WHERE agent_id=? AND world_id=? AND state='Assessed')").bind(agent).bind(&owner.world_id).fetch_one(&mut *tx).await.map_err(storage)?;
-            if !assessed {
-                return Err(Error::GateClosed);
-            }
+        let assessed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_residents WHERE agent_id=? AND world_id=? AND state='Assessed')").bind(agent).bind(&owner.world_id).fetch_one(&mut *tx).await.map_err(storage)?;
+        if !assessed {
+            return Err(Error::GateClosed);
         }
-        let result = capture_job_in(&mut tx, id, agent, options, resource).await?;
+        let result = capture_job_in(&mut tx, id, agent, options).await?;
         tx.commit().await.map_err(storage)?;
         Ok(result)
     }
@@ -202,10 +175,9 @@ pub(super) async fn capture_job_in(
     id: &str,
     agent: &str,
     options: &MemoryJobOptions,
-    resource: bool,
 ) -> Result<Option<MemoryJob>, Error> {
     options.validate()?;
-    if id.is_empty() || id.len() > 128 || (resource && options.mode != "Native") {
+    if id.is_empty() || id.len() > 128 || options.mode != "Native" {
         return Err(Error::InvalidInput);
     }
     let prior: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_jobs WHERE id=? OR (agent_id=? AND status NOT IN ('Committed','Superseded'))")
@@ -259,68 +231,22 @@ pub(super) async fn capture_job_in(
                 .map_err(|_| Error::Storage)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let (profile_id, profile_revision, contract_revision, contract_semantics) = if resource {
-        let profile = owner
-            .model_profile_id
-            .as_deref()
-            .ok_or(Error::ModelContractMissing)?;
-        let model = crate::resource_model::load_in(tx, profile).await?;
-        if options.context_limit > model.profile().context_limit
-            || options.output_limit > model.profile().max_output
-            || options.measurement_method != "OpenAIExactInputTokens"
-        {
-            return Err(Error::GateClosed);
-        }
-        (
-            Some(profile.into()),
-            Some(model.profile().revision),
-            Some(model.contract().revision()),
-            None,
-        )
-    } else if options.mode == "Native" {
-        let profile_id = owner.model_profile_id.clone().ok_or(Error::GateClosed)?;
-        let (data, revision): (String, i64) =
-            sqlx::query_as("SELECT data,revision FROM model_profiles WHERE id=?")
-                .bind(&profile_id)
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(storage)?;
-        let profile: ProfileDto = serde_json::from_str(&data).map_err(|_| Error::Storage)?;
-        if options.context_limit > profile.context_limit
-            || options.output_limit > profile.max_output
-        {
-            return Err(Error::GateClosed);
-        }
-        let (revision_contract, bound_profile, spec, bound_connection): (i64,i64,String,i64) = sqlx::query_as(
-                "SELECT revision,profile_revision,spec_json,connection_revision FROM model_contract_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1",
-            )
-            .bind(&profile_id)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(storage)?.ok_or(Error::GateClosed)?;
-        let spec: crate::model_contract::ModelContractDto =
-            serde_json::from_str(&spec).map_err(|_| Error::Storage)?;
-        let connection_revision: i64 =
-            sqlx::query_scalar("SELECT revision FROM connections WHERE id=?")
-                .bind(&profile.connection_id)
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(storage)?;
-        if bound_profile != revision
-            || options.measurement_method != spec.estimation.policy
-            || connection_revision != bound_connection
-        {
-            return Err(Error::GateClosed);
-        }
-        (
-            Some(profile_id),
-            Some(revision),
-            Some(revision_contract),
-            Some(super::contract_semantics(&spec, bound_connection)?),
-        )
-    } else {
-        (None, None, None, None)
-    };
+    let profile = owner
+        .model_profile_id
+        .as_deref()
+        .ok_or(Error::ModelContractMissing)?;
+    let model = crate::resource_model::load_in(tx, profile).await?;
+    if options.context_limit > model.profile().context_limit
+        || options.output_limit > model.profile().max_output
+        || options.measurement_method != "OpenAIExactInputTokens"
+    {
+        return Err(Error::GateClosed);
+    }
+    let (profile_id, profile_revision, contract_revision) = (
+        Some(profile.into()),
+        Some(model.profile().revision),
+        Some(model.contract().revision()),
+    );
     let context = MemoryContext {
         options: options.clone(),
         name: owner.name,
@@ -333,13 +259,7 @@ pub(super) async fn capture_job_in(
         profile_id,
         profile_revision,
         contract_revision,
-        contract_semantics,
-        prompt_revision: if resource {
-            RESOURCE_SUMMARY_REVISION
-        } else {
-            SUMMARY_REVISION
-        }
-        .into(),
+        prompt_revision: RESOURCE_SUMMARY_REVISION.into(),
     };
     let mut sources: Vec<(String, Option<String>, i64, String)> = vec![];
     if !head.summary.is_empty() {

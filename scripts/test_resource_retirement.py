@@ -77,7 +77,7 @@ class ResourceRetirementTests(unittest.TestCase):
                          'worst_money_nano_usd', 'player_memory_notices', 'inference_evidence']:
             self.assertNotIn(obsolete, source)
         self.assertIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery_choice.rs'))
-        self.assertNotIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery.rs'))
+        self.assertNotRegex(self.source('memory/mod.rs'), r'pub use recovery::.*MemoryRecoveryChoice')
 
     def test_g2_accounting_projection_does_not_call_legacy_reconciliation(self):
         projection = self.source('resource_player/administration.rs')
@@ -94,6 +94,54 @@ class ResourceRetirementTests(unittest.TestCase):
             self.assertFalse((ROOT / 'crates/mederium-desktop/src' / f'{module}.rs').exists())
         self.assertNotIn('mod native;', self.source('memory/mod.rs'))
         self.assertFalse((ROOT / 'crates/mederium-desktop/src/memory/native.rs').exists())
+
+    def test_product_has_no_legacy_financial_memory_recovery(self):
+        self.assertNotRegex(self.source('memory/mod.rs'), r'\bmod recovery;')
+        self.assertNotIn('pub use recovery::', self.source('memory/mod.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/memory/recovery.rs').exists())
+
+    def test_shared_memory_no_longer_loads_legacy_native_pricing_contracts(self):
+        for name in ['memory/mod.rs', 'memory/snapshot.rs', 'memory/steps.rs']:
+            with self.subTest(source=name):
+                self.assertNotIn('model_contract', self.source(name))
+                self.assertNotIn('contract_semantics', self.source(name))
+
+    def test_memory_has_no_retired_mock_entry_or_legacy_planner_fixture(self):
+        self.assertNotIn('pub fn mock(', self.source('memory/mod.rs'))
+        self.assertNotIn('pub async fn begin_memory_job(', self.source('memory/snapshot.rs'))
+        self.assertNotIn('pub async fn plan_memory_step(', self.source('memory/steps.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/tests/memory_storage.rs').exists())
+
+    def test_memory_snapshot_has_no_legacy_contract_switch(self):
+        self.assertNotIn('resource: bool', self.source('memory/snapshot.rs'))
+        self.assertNotIn('begin_memory_job_with_contract', self.source('memory/snapshot.rs'))
+
+    def test_memory_execution_checks_have_no_legacy_financial_fallback(self):
+        for name in ['memory/steps.rs', 'memory/candidates.rs']:
+            with self.subTest(source=name):
+                self.assertNotRegex(self.source(name), r'\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:executions|reservations|native_input_count_intents|native_execution_bindings)\b')
+                self.assertNotIn('Self::check_guard(', self.source(name))
+                self.assertNotIn('MockScalars-v1', self.source(name))
+        self.assertNotIn('const SUMMARY_REVISION:', self.source('memory/mod.rs'))
+
+    def test_memory_head_commit_has_no_obsolete_prompt_guard_switch(self):
+        self.assertNotIn('if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION', self.source('memory/commit.rs'))
+        self.assertIn('resource::accounted_with_workflow_in', self.source('memory/commit.rs'))
+        self.assertIn('coverage(&mut tx, &job, &root)', self.source('memory/commit.rs'))
+
+    def test_route_consent_has_no_alpha_generation_selector(self):
+        source = self.source('route_consents.rs')
+        self.assertNotIn('generation2: bool', source)
+        self.assertNotRegex(source, r'\bFROM executions\b')
+
+    def test_credentials_and_transport_have_no_alpha_authenticated_entry(self):
+        source = self.source('credential_commands.rs')
+        self.assertNotRegex(source, r'\bCredentialVault\b')
+        self.assertNotIn('async fn mutate_credential<', source)
+        self.assertNotRegex(source, r'\bFROM executions\b')
+        transport = self.source('transport.rs')
+        self.assertNotIn('pub async fn authenticated(', transport)
+        self.assertNotIn('pub async fn authenticated_at_endpoint(', transport)
 
 
 if __name__ == '__main__':

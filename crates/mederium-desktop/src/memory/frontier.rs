@@ -14,30 +14,6 @@ fn position(nodes: &[MemoryNode], ranges: &[MemoryRange]) -> Option<usize> {
             .all(|(node, range)| node.range == *range)
     })
 }
-fn align_legacy(nodes: &mut Vec<MemoryNode>, range: &MemoryRange) {
-    let Some(index) = nodes.iter().position(|n| {
-        n.range.source_id == range.source_id
-            && n.range.start <= range.start
-            && n.range.end >= range.end
-    }) else {
-        return;
-    };
-    let node = nodes[index].clone();
-    let mut replacement = vec![];
-    for (start, end) in [
-        (node.range.start, range.start),
-        (range.start, range.end),
-        (range.end, node.range.end),
-    ] {
-        if start < end {
-            let mut part = node.clone();
-            part.range.start = start;
-            part.range.end = end;
-            replacement.push(part);
-        }
-    }
-    nodes.splice(index..=index, replacement);
-}
 pub(super) async fn read_in(
     tx: &mut Transaction<'_, Sqlite>,
     job: &MemoryJob,
@@ -58,7 +34,20 @@ pub(super) async fn read_in(
         }
         return Ok(MemoryFrontier { revision, nodes });
     }
-    let mut nodes: Vec<_> = job
+    // G2 persists its frontier in the same transaction as accepted staging.
+    // Missing state after acceptance is corruption or an unsupported old
+    // format, never permission to reconstruct and adopt an earlier DAG.
+    let accepted: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM memory_steps WHERE job_id=? AND status='Accepted')",
+    )
+    .bind(&job.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if accepted {
+        return Err(Error::Conflict);
+    }
+    let nodes: Vec<_> = job
         .sources
         .iter()
         .filter(|s| s.kind != "Staging" && !s.text.is_empty())
@@ -72,40 +61,6 @@ pub(super) async fn read_in(
             ready: false,
         })
         .collect();
-    // Compatible staging from an earlier schema remains reusable. Invalid
-    // orphan branches are retained in the audit DAG, not silently made active.
-    let completed: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM memory_steps WHERE job_id=? AND status='Accepted' ORDER BY ordinal",
-    )
-    .bind(&job.id)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(storage)?;
-    for id in completed {
-        let step = steps::step_in(tx, &id).await?;
-        for range in &step.ranges {
-            align_legacy(&mut nodes, range);
-        }
-        if let Some(index) = position(&nodes, &step.ranges) {
-            let output = job
-                .sources
-                .iter()
-                .find(|s| Some(&s.id) == step.output_source.as_ref())
-                .ok_or(Error::Storage)?;
-            nodes.splice(
-                index..index + step.ranges.len(),
-                [MemoryNode {
-                    range: MemoryRange {
-                        source_id: output.id.clone(),
-                        start: 0,
-                        end: output.text.len(),
-                    },
-                    depth: step.depth,
-                    ready: true,
-                }],
-            );
-        }
-    }
     if nodes.len() > 65536 {
         return Err(Error::GateClosed);
     }

@@ -1,9 +1,7 @@
 //! Credential operation metadata only. Secrets never enter a durable command.
 use crate::{
-    credential_lease::CredentialLease,
-    credentials::{CredentialVault, Generation2CredentialVault},
-    route_policy::RouteSnapshot,
-    storage::SqliteStore,
+    credential_lease::CredentialLease, credentials::Generation2CredentialVault,
+    route_policy::RouteSnapshot, storage::SqliteStore,
 };
 use mederium_domain::{configuration::ConnectionId, Error};
 use serde::{Deserialize, Serialize};
@@ -55,17 +53,6 @@ trait CredentialBackend {
     fn store(&self, connection: &str, generation: i64, secret: &str) -> Result<(), Error>;
     fn delete(&self, connection: &str, generation: i64) -> Result<(), Error>;
 }
-impl CredentialBackend for CredentialVault {
-    fn read(&self, connection: &str, generation: i64) -> Result<Zeroizing<String>, Error> {
-        self.read_for_dispatch(connection, generation)
-    }
-    fn store(&self, connection: &str, generation: i64, secret: &str) -> Result<(), Error> {
-        self.set(connection, generation, Zeroizing::new(secret.into()))
-    }
-    fn delete(&self, connection: &str, generation: i64) -> Result<(), Error> {
-        CredentialVault::delete(self, connection, generation)
-    }
-}
 impl CredentialBackend for Generation2CredentialVault {
     fn read(&self, connection: &str, generation: i64) -> Result<Zeroizing<String>, Error> {
         self.read_for_dispatch(connection, generation)
@@ -78,13 +65,6 @@ impl CredentialBackend for Generation2CredentialVault {
     }
 }
 impl SqliteStore {
-    pub(crate) async fn dispatch_credential(
-        &self,
-        reference: &DispatchCredentialRef,
-        route: &RouteSnapshot,
-    ) -> Result<CredentialLease, Error> {
-        self.lease_with(reference, route, &CredentialVault).await
-    }
     async fn lease_with<B: CredentialBackend>(
         &self,
         reference: &DispatchCredentialRef,
@@ -127,32 +107,6 @@ impl SqliteStore {
             return Err(Error::Conflict);
         }
         CredentialLease::new(secret, route.clone(), reference.consent_revision)
-    }
-    pub async fn store_credential(
-        &self,
-        command: &CredentialMutation,
-        secret: Zeroizing<String>,
-    ) -> Result<CredentialReceipt, Error> {
-        self.mutate_credential(command, Some(secret.as_str()), &CredentialVault)
-            .await
-    }
-    pub async fn remove_credential(
-        &self,
-        command: &CredentialMutation,
-    ) -> Result<CredentialReceipt, Error> {
-        self.mutate_credential(command, None, &CredentialVault)
-            .await
-    }
-    async fn mutate_credential<B: CredentialBackend>(
-        &self,
-        command: &CredentialMutation,
-        secret: Option<&str>,
-        backend: &B,
-    ) -> Result<CredentialReceipt, Error> {
-        // The Alpha entry is removed in C4 after the application switches to G2.
-        // G2 never auto-detects, opens or falls back to its tables.
-        self.mutate_credential_checked(command,secret,backend,
-            "SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')").await
     }
     async fn mutate_credential_checked<B: CredentialBackend>(
         &self,
@@ -464,8 +418,14 @@ mod tests {
             Ok(())
         }
     }
-    async fn fixture() -> (SqliteStore, CredentialMutation, Fake) {
-        let s = SqliteStore::memory().await.unwrap();
+    async fn fixture() -> (
+        crate::generation2::Generation2Store,
+        CredentialMutation,
+        Fake,
+    ) {
+        let s = crate::generation2::Generation2Store::memory()
+            .await
+            .unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         s.save_connection(ConnectionDto {
             id: id.clone(),
@@ -497,11 +457,11 @@ mod tests {
     #[tokio::test]
     async fn applied_receipt_never_compares_or_rewrites_a_different_secret() {
         let (s, c, b) = fixture().await;
-        s.mutate_credential(&c, Some("DUMMY-ONE"), &b)
+        s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
             .await
             .unwrap();
         let replay = s
-            .mutate_credential(&c, Some("DUMMY-TWO"), &b)
+            .mutate_credential_with(&c, Some("DUMMY-TWO"), &b)
             .await
             .unwrap();
         assert!(replay.replayed);
@@ -513,12 +473,12 @@ mod tests {
         let rows: Vec<String> = sqlx::query_scalar(
             "SELECT command_id||connection_id||kind||state FROM credential_operations",
         )
-        .fetch_all(&s.pool)
+        .fetch_all(&s.resources().pool)
         .await
         .unwrap();
         let states: Vec<String> =
             sqlx::query_scalar("SELECT connection_id||state FROM credential_states")
-                .fetch_all(&s.pool)
+                .fetch_all(&s.resources().pool)
                 .await
                 .unwrap();
         assert!(!format!("{rows:?}{states:?}").contains("DUMMY"));
@@ -528,7 +488,9 @@ mod tests {
         let (s, c, b) = fixture().await;
         b.0.lock().unwrap().fail = true;
         assert_eq!(
-            s.mutate_credential(&c, Some("DUMMY-ONE"), &b).await.err(),
+            s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
+                .await
+                .err(),
             Some(Error::CredentialUnavailable)
         );
         let state = s.credential_state(&c.connection_id).await.unwrap();
@@ -536,11 +498,11 @@ mod tests {
         assert_eq!(state.revision, 1);
         b.0.lock().unwrap().fail = false;
         assert!(s
-            .mutate_credential(&c, Some("DUMMY-TWO"), &b)
+            .mutate_credential_with(&c, Some("DUMMY-TWO"), &b)
             .await
             .is_err());
         assert_eq!(b.0.lock().unwrap().writes, 1);
-        s.mutate_credential(&next(&c, 1), Some("DUMMY-TWO"), &b)
+        s.mutate_credential_with(&next(&c, 1), Some("DUMMY-TWO"), &b)
             .await
             .unwrap();
         let data = b.0.lock().unwrap();
@@ -550,16 +512,16 @@ mod tests {
     #[tokio::test]
     async fn old_delete_receipt_does_not_delete_a_later_key() {
         let (s, c, b) = fixture().await;
-        s.mutate_credential(&c, Some("DUMMY-ONE"), &b)
+        s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
             .await
             .unwrap();
         let delete = next(&c, 1);
-        s.mutate_credential(&delete, None, &b).await.unwrap();
-        s.mutate_credential(&next(&c, 2), Some("DUMMY-TWO"), &b)
+        s.mutate_credential_with(&delete, None, &b).await.unwrap();
+        s.mutate_credential_with(&next(&c, 2), Some("DUMMY-TWO"), &b)
             .await
             .unwrap();
         assert!(
-            s.mutate_credential(&delete, None, &b)
+            s.mutate_credential_with(&delete, None, &b)
                 .await
                 .unwrap()
                 .replayed
@@ -573,14 +535,14 @@ mod tests {
     #[tokio::test]
     async fn os_success_before_db_failure_stays_indeterminate_and_cannot_replay_write() {
         let (s, c, b) = fixture().await;
-        s.mutate_credential(&c, Some("DUMMY-ONE"), &b)
+        s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
             .await
             .unwrap();
         let replacement = next(&c, 1);
         // Schema first, then fail only the transition that would enable use.
-        sqlx::raw_sql("CREATE TRIGGER fail_enable BEFORE UPDATE ON credential_states WHEN NEW.state='Stored' BEGIN SELECT RAISE(ABORT,'injected'); END;").execute(&s.pool).await.unwrap();
+        sqlx::raw_sql("CREATE TRIGGER fail_enable BEFORE UPDATE ON credential_states WHEN NEW.state='Stored' BEGIN SELECT RAISE(ABORT,'injected'); END;").execute(&s.resources().pool).await.unwrap();
         assert_eq!(
-            s.mutate_credential(&replacement, Some("DUMMY-TWO"), &b)
+            s.mutate_credential_with(&replacement, Some("DUMMY-TWO"), &b)
                 .await
                 .err(),
             Some(Error::Storage)
@@ -596,15 +558,15 @@ mod tests {
             .keys
             .contains_key(&(c.connection_id.clone(), 1)));
         sqlx::raw_sql("DROP TRIGGER fail_enable")
-            .execute(&s.pool)
+            .execute(&s.resources().pool)
             .await
             .unwrap();
         assert!(s
-            .mutate_credential(&replacement, Some("DUMMY-THREE"), &b)
+            .mutate_credential_with(&replacement, Some("DUMMY-THREE"), &b)
             .await
             .is_err());
         assert_eq!(b.0.lock().unwrap().writes, 2);
-        s.mutate_credential(&next(&c, 2), Some("DUMMY-THREE"), &b)
+        s.mutate_credential_with(&next(&c, 2), Some("DUMMY-THREE"), &b)
             .await
             .unwrap();
         assert_eq!(b.0.lock().unwrap().keys.len(), 1);
@@ -612,20 +574,24 @@ mod tests {
     #[tokio::test]
     async fn running_world_and_stale_metadata_never_reach_the_os_backend() {
         let (s, c, b) = fixture().await;
-        s.save_lifecycle(mederium_domain::turn::Lifecycle::Running, true)
+        sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+            .execute(&s.resources().pool)
             .await
             .unwrap();
         assert_eq!(
-            s.mutate_credential(&c, Some("DUMMY-ONE"), &b).await.err(),
+            s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
+                .await
+                .err(),
             Some(Error::Conflict)
         );
-        s.save_lifecycle(mederium_domain::turn::Lifecycle::Paused, false)
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&s.resources().pool)
             .await
             .unwrap();
         let mut stale = c.clone();
         stale.connection_revision = 2;
         assert_eq!(
-            s.mutate_credential(&stale, Some("DUMMY-ONE"), &b)
+            s.mutate_credential_with(&stale, Some("DUMMY-ONE"), &b)
                 .await
                 .err(),
             Some(Error::Conflict)
@@ -636,7 +602,7 @@ mod tests {
     #[tokio::test]
     async fn changing_connection_config_invalidates_the_stored_binding_without_replaying_it() {
         let (s, c, b) = fixture().await;
-        s.mutate_credential(&c, Some("DUMMY-ONE"), &b)
+        s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
             .await
             .unwrap();
         s.save_connection(ConnectionDto {
@@ -652,7 +618,7 @@ mod tests {
         assert_eq!(view.state, "RequiresRebind");
         assert_eq!(view.connection_revision, 2);
         assert!(
-            s.mutate_credential(&c, Some("DUMMY-TWO"), &b)
+            s.mutate_credential_with(&c, Some("DUMMY-TWO"), &b)
                 .await
                 .unwrap()
                 .replayed
@@ -664,7 +630,7 @@ mod tests {
         let mut changed = c.clone();
         changed.connection_revision = 2;
         assert_eq!(
-            s.mutate_credential(&changed, Some("DUMMY-TWO"), &b)
+            s.mutate_credential_with(&changed, Some("DUMMY-TWO"), &b)
                 .await
                 .err(),
             Some(Error::Conflict)
@@ -683,7 +649,7 @@ mod tests {
             c.connection_id.as_str(),
         ] {
             assert_eq!(
-                s.mutate_credential(&c, Some(invalid), &b).await.err(),
+                s.mutate_credential_with(&c, Some(invalid), &b).await.err(),
                 Some(Error::InvalidInput)
             );
         }
@@ -693,7 +659,7 @@ mod tests {
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM credential_operations")
-                .fetch_one(&s.pool)
+                .fetch_one(&s.resources().pool)
                 .await
                 .unwrap(),
             0
@@ -734,12 +700,12 @@ mod tests {
         let first_command = c.clone();
         let first = tokio::spawn(async move {
             store
-                .mutate_credential(&first_command, Some("DUMMY-ONE"), os.as_ref())
+                .mutate_credential_with(&first_command, Some("DUMMY-ONE"), os.as_ref())
                 .await
         });
         backend.entered.notified().await;
         let second = s
-            .mutate_credential(&next(&c, 1), Some("DUMMY-TWO"), backend.as_ref())
+            .mutate_credential_with(&next(&c, 1), Some("DUMMY-TWO"), backend.as_ref())
             .await;
         assert!(first.await.unwrap().is_ok());
         assert!(second.is_ok());
@@ -751,12 +717,12 @@ mod tests {
     #[tokio::test]
     async fn replacement_store_failure_preserves_the_prior_os_entry_but_keeps_use_disabled() {
         let (s, c, b) = fixture().await;
-        s.mutate_credential(&c, Some("DUMMY-ONE"), &b)
+        s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
             .await
             .unwrap();
         b.0.lock().unwrap().fail = true;
         assert_eq!(
-            s.mutate_credential(&next(&c, 1), Some("DUMMY-TWO"), &b)
+            s.mutate_credential_with(&next(&c, 1), Some("DUMMY-TWO"), &b)
                 .await
                 .err(),
             Some(Error::CredentialUnavailable)
@@ -772,7 +738,7 @@ mod tests {
             "Indeterminate"
         );
         b.0.lock().unwrap().fail = false;
-        s.mutate_credential(&next(&c, 2), Some("DUMMY-THREE"), &b)
+        s.mutate_credential_with(&next(&c, 2), Some("DUMMY-THREE"), &b)
             .await
             .unwrap();
         let data = b.0.lock().unwrap();
@@ -783,13 +749,13 @@ mod tests {
     #[tokio::test]
     async fn old_entry_cleanup_failure_is_explicit_without_rewriting_the_new_key() {
         let (s, c, b) = fixture().await;
-        s.mutate_credential(&c, Some("DUMMY-ONE"), &b)
+        s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
             .await
             .unwrap();
         b.0.lock().unwrap().fail_delete = true;
         let replacement = next(&c, 1);
         let result = s
-            .mutate_credential(&replacement, Some("DUMMY-TWO"), &b)
+            .mutate_credential_with(&replacement, Some("DUMMY-TWO"), &b)
             .await
             .unwrap();
         assert!(result.cleanup_pending);
@@ -798,14 +764,16 @@ mod tests {
         assert!(view.cleanup_pending);
         assert_eq!(b.0.lock().unwrap().keys.len(), 2);
         assert!(
-            s.mutate_credential(&replacement, Some("DUMMY-THREE"), &b)
+            s.mutate_credential_with(&replacement, Some("DUMMY-THREE"), &b)
                 .await
                 .unwrap()
                 .replayed
         );
         assert_eq!(b.0.lock().unwrap().writes, 2);
         b.0.lock().unwrap().fail_delete = false;
-        s.mutate_credential(&next(&c, 2), None, &b).await.unwrap();
+        s.mutate_credential_with(&next(&c, 2), None, &b)
+            .await
+            .unwrap();
         let view = s.credential_state(&c.connection_id).await.unwrap();
         assert_eq!(view.state, "Empty");
         assert!(!view.cleanup_pending);
@@ -815,7 +783,7 @@ mod tests {
     #[tokio::test]
     async fn private_lease_checks_metadata_and_url_before_reading_the_os() {
         let (s, c, b) = fixture().await;
-        s.mutate_credential(&c, Some("DUMMY-ONE"), &b)
+        s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
             .await
             .unwrap();
         let r = RouteSnapshot::new(
@@ -832,6 +800,7 @@ mod tests {
             consent_revision: 3,
         };
         let lease = s
+            .native_catalog()
             .lease_with(&reference, &r, &b)
             .await
             .unwrap_or_else(|_| panic!("fixture lease rejected"));
@@ -844,27 +813,33 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(s.lease_with(&reference, &wrong, &b).await.is_err());
+        assert!(s
+            .native_catalog()
+            .lease_with(&reference, &wrong, &b)
+            .await
+            .is_err());
         let mut stale = reference.clone();
         stale.credential_revision = 2;
-        assert!(s.lease_with(&stale, &r, &b).await.is_err());
+        assert!(s.native_catalog().lease_with(&stale, &r, &b).await.is_err());
         assert_eq!(b.0.lock().unwrap().reads, 1);
     }
 
     #[tokio::test]
     async fn non_simulation_inflight_execution_blocks_key_mutation() {
         let (s, c, b) = fixture().await;
-        sqlx::query("INSERT INTO executions(id,transport_status) VALUES('connection-test','SendIntentRecorded')").execute(&s.pool).await.unwrap();
+        let pending = crate::test_support::pending_probe(&s, &c.connection_id).await;
         assert_eq!(
-            s.mutate_credential(&c, Some("DUMMY-ONE"), &b).await.err(),
+            s.mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
+                .await
+                .err(),
             Some(Error::Conflict)
         );
         assert_eq!(b.0.lock().unwrap().writes, 0);
-        sqlx::query("UPDATE executions SET transport_status='Interrupted'")
-            .execute(&s.pool)
+        pending.interrupt(&s).await;
+        assert!(s
+            .mutate_credential_with(&c, Some("DUMMY-ONE"), &b)
             .await
-            .unwrap();
-        assert!(s.mutate_credential(&c, Some("DUMMY-ONE"), &b).await.is_ok());
+            .is_ok());
     }
 
     #[tokio::test]
@@ -876,7 +851,7 @@ mod tests {
         impl Drop for Cleanup {
             fn drop(&mut self) {
                 for generation in [1, 2] {
-                    let _ = CredentialVault.delete(&self.0, generation);
+                    let _ = Generation2CredentialVault.delete(&self.0, generation);
                 }
             }
         }

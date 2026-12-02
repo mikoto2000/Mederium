@@ -714,6 +714,7 @@ pub(crate) mod tests {
         }
     }
     mod core_contracts;
+    mod planner_contracts;
     mod recovery_contracts;
     pub(crate) type Fixture = (
         Arc<Generation2Store>,

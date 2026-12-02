@@ -7,7 +7,6 @@ mod frontier;
 pub mod inspector;
 pub(crate) mod payload;
 pub mod player;
-mod recovery;
 mod recovery_choice;
 pub use recovery_choice::MemoryRecoveryChoice;
 pub(crate) mod resource_recovery;
@@ -21,27 +20,13 @@ pub mod resource_runner;
 pub use resource::{ResourceMemoryWave, ResourceMemoryWaveAttempt, ResourceMemoryWaveFailure};
 pub use resource_count::MemoryCountPreparation;
 mod runner;
-pub use recovery::{MemoryRecoveryQuote, MemoryRecoveryReceipt, MemoryRecoveryReview};
 pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkError};
 mod snapshot;
 mod steps;
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-const SUMMARY_REVISION: &str = "summary-v2";
 pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v1";
-
-fn contract_semantics(
-    spec: &crate::model_contract::ModelContractDto,
-    connection_revision: i64,
-) -> Result<String, Error> {
-    let mut value = serde_json::to_value(spec).map_err(|_| Error::Storage)?;
-    value
-        .as_object_mut()
-        .ok_or(Error::Storage)?
-        .remove("pricing");
-    Ok(hash(&serde_json::json!({"contract":value,"connectionRevision":connection_revision,"promptRevision":SUMMARY_REVISION}).to_string()))
-}
 
 pub(super) fn storage(_: sqlx::Error) -> Error {
     Error::Storage
@@ -63,30 +48,14 @@ pub struct MemoryJobOptions {
     pub max_steps: u16,
 }
 impl MemoryJobOptions {
-    pub fn mock(token_pressure: bool) -> Self {
-        Self {
-            token_pressure,
-            mode: "Mock".into(),
-            context_limit: 8192,
-            target_tokens: 512,
-            output_limit: 512,
-            measurement_method: "MockScalars-v1".into(),
-            max_depth: 16,
-            max_steps: 128,
-        }
-    }
     pub(super) fn validate(&self) -> Result<(), Error> {
         mederium_domain::memory::JobLimits::new(self.max_depth, self.max_steps)?;
-        if !matches!(self.mode.as_str(), "Mock" | "Native")
+        if self.mode != "Native"
             || self.context_limit == 0
             || self.target_tokens == 0
             || self.target_tokens > self.output_limit
             || self.output_limit >= self.context_limit
-            || !matches!(
-                self.measurement_method.as_str(),
-                "MockScalars-v1" | "OpenAIExactInputTokens" | "UnverifiedUtf8Bytes"
-            )
-            || (self.mode == "Mock") != (self.measurement_method == "MockScalars-v1")
+            || self.measurement_method != "OpenAIExactInputTokens"
         {
             return Err(Error::InvalidInput);
         }
@@ -106,8 +75,6 @@ pub(super) struct MemoryContext {
     pub profile_id: Option<String>,
     pub profile_revision: Option<i64>,
     pub contract_revision: Option<i64>,
-    #[serde(default)]
-    pub contract_semantics: Option<String>,
     pub prompt_revision: String,
 }
 pub struct MemorySource {
@@ -190,13 +157,6 @@ pub struct MemoryMeasured {
     tokens: u64,
 }
 impl MemoryMeasured {
-    pub fn mock(text: &str) -> Self {
-        Self {
-            key: "MockScalars-v1".into(),
-            content_hash: hash(text),
-            tokens: text.chars().count() as u64,
-        }
-    }
     pub fn tokens(&self) -> u64 {
         self.tokens
     }

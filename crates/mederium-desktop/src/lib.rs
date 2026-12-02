@@ -72,6 +72,8 @@ pub mod runtime;
 pub mod scene_storage;
 pub mod stamina_contract;
 pub mod storage;
+#[cfg(test)]
+mod test_support;
 pub mod transport;
 pub mod turns;
 #[cfg(any(feature = "app-shell", test))]

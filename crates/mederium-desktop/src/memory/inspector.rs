@@ -346,7 +346,16 @@ mod tests {
         store.register_samples(sample_draft()).await.unwrap();
         let agent = store.catalog().await.unwrap().agents.remove(0);
         let context = MemoryContext {
-            options: MemoryJobOptions::mock(false),
+            options: MemoryJobOptions {
+                token_pressure: false,
+                mode: "Native".into(),
+                context_limit: 8192,
+                target_tokens: 512,
+                output_limit: 512,
+                measurement_method: "OpenAIExactInputTokens".into(),
+                max_depth: 16,
+                max_steps: 128,
+            },
             name: agent.name.clone(),
             soul: agent.markdown.clone(),
             world: "fixture".into(),
@@ -357,8 +366,7 @@ mod tests {
             profile_id: None,
             profile_revision: None,
             contract_revision: None,
-            contract_semantics: None,
-            prompt_revision: SUMMARY_REVISION.into(),
+            prompt_revision: RESOURCE_SUMMARY_REVISION.into(),
         };
         sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,generation,started_steps,status,failure) VALUES('fixture-job',?,0,0,0,?,'fixture',2,3,'LimitReached','MemoryLimitReached')")
             .bind(&agent.id).bind(serde_json::to_string(&context).unwrap()).execute(&store.resources().pool).await.unwrap();
