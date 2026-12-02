@@ -114,7 +114,7 @@ pub struct PlayerStoreSnapshot {
     pub editing_catalog: PlayerCatalog,
     pub editing_memberships: Vec<Membership>,
     pub targets: Vec<PlayerTarget>,
-    pub pending: Vec<crate::management::PendingView>,
+    pub pending: Vec<crate::resource_management::PendingView>,
     pub themes: Vec<crate::turns::ThemeNotice>,
     pub residents: Vec<PlayerResident>,
     pub memberships: Vec<Membership>,

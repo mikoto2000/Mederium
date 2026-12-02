@@ -1,0 +1,19 @@
+# C4b-2 旧会計と共有処理の分離
+
+base main **512041d42eefe719fd602f6cb27c60d8ae4e001e**。C4b-1のPR49/50・main回帰・source/record worktree cleanup後、codex/resource-financial-retirementで継続する。R26/R29〜32、AC58/77〜94の関連範囲、IMP-044/043/026/031。採用と実装中を維持し、C4全体/C5の完了とは扱わない。旧DB互換・移行・自動削除・実APIを追加しない。
+
+## 断面1: G2の設定変更受付
+
+G2のResourceChangeは安全な7種だけだが、受付時に旧management::Changeへ変換し、金融コマンドも扱う受付へ渡していた。旧層を撤去する前に、現行G2のプールで7種だけを受付する処理へ切り離した。旧金融の受付・試験はこの断面では保持する。
+
+| 保持する契約 | 現行の検証 |
+|---|---|
+| 対象ごとの受付順/preview、受付・反映の両revision、再起動 | G2用に移したFIFO/target/CAS/restart試験。保存だけで開始しない |
+| 二重受付 | 正規化前の元要求と両revisionをfingerprint化。反映前後の完全一致だけを再利用し、同じ正規化結果になる別要求もConflict |
+| 失敗と独立性 | savepoint、依存した変更のDependencyFailed、無関係な対象の反映、実値へのpreview rebaseを検証 |
+| WORLD/SOUL不変 | 登録済みだけでなく受付済み未反映の本文も固定。直接DTOとqueued変更の両方、名前変更を検証 |
+| 通常の語彙/情報境界 | 旧6種の金銭/Mock commandをDeserializeしない。PendingViewは安全な共有DTOへ移し、旧層が再exportする |
+
+既存試験の重要契約を先にG2へ移した5件が成功することを確認してから、旧層への依存を境界試験のRedで確認した。新受付と適用側は同じtyped revision更新を使う。Greenは境界7件、G2/旧管理/不変定義のintegration計20件、Refactoring後のG2受付5件と既存G2管理2件、Native/検証全targets Clippy。通常frontend buildも成功した。新依存・schema変更・追加LLM要求・実通信なし。
+
+旧storageの構築/予約/精算、旧金融module、共用Memory/transportの残りは未撤去。Native超過review/承認とC5の独立診断build/JSONL/500正常Fakeターン/性能比較/有限Alpha計画も未完了。後続の整理は責務と代替試験を対応させ、少しずつ検証する。

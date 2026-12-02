@@ -63,17 +63,6 @@ impl Generation2Store {
         }
         tx.commit().await.map_err(storage)
     }
-    pub async fn accept_resource_change(
-        &self,
-        command: &str,
-        change: ResourceChange,
-        accepted: i64,
-        applied: i64,
-    ) -> Result<(), Error> {
-        self.native_catalog()
-            .accept_management(command, change.into(), accepted, applied)
-            .await
-    }
     pub async fn apply_resource_management_boundary(&self) -> Result<(), Error> {
         let mut tx = self
             .resources
@@ -115,7 +104,7 @@ impl Generation2Store {
                 match apply(&mut tx, &change, &id, next).await {
                     Ok(()) => {
                         sqlx::query("UPDATE management_targets SET applied_revision=?,applied_payload=? WHERE target=?")
-                            .bind(next).bind(with_revision(&change,next)?).bind(&target).execute(&mut *tx).await.map_err(storage)?;
+                            .bind(next).bind(serde_json::to_string(&change.with_revision(next)).map_err(|_| Error::Storage)?).bind(&target).execute(&mut *tx).await.map_err(storage)?;
                         sqlx::raw_sql("RELEASE apply_command")
                             .execute(&mut *tx)
                             .await
@@ -170,13 +159,6 @@ pub(super) async fn register_agent(
         .await
         .map_err(storage)?;
     Ok(())
-}
-fn with_revision(change: &ResourceChange, next: i64) -> Result<String, Error> {
-    let mut value = serde_json::to_value(change).map_err(|_| Error::Storage)?;
-    if !matches!(change, ResourceChange::Theme { .. }) {
-        value["value"]["revision"] = next.into();
-    }
-    serde_json::to_string(&value).map_err(|_| Error::Storage)
 }
 async fn apply(
     tx: &mut Transaction<'_, Sqlite>,

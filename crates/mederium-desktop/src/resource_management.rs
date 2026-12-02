@@ -1,6 +1,7 @@
 //! Generation-2 management input: no financial or mock-grant variants.
-use crate::{catalog::*, management::Change};
+use crate::catalog::*;
 use serde::{Deserialize, Serialize};
+mod acceptance;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -23,24 +24,11 @@ pub enum ResourceChange {
         text: String,
     },
 }
-impl From<ResourceChange> for Change {
-    fn from(value: ResourceChange) -> Self {
-        match value {
-            ResourceChange::World(v) => Self::World(v),
-            ResourceChange::Place(v) => Self::Place(v),
-            ResourceChange::Agent(v) => Self::Agent(v),
-            ResourceChange::Connection(v) => Self::Connection(v),
-            ResourceChange::Profile(v) => Self::Profile(v),
-            ResourceChange::Member {
-                agent_id,
-                present,
-                revision,
-            } => Self::Member {
-                agent_id,
-                present,
-                revision,
-            },
-            ResourceChange::Theme { text } => Self::Theme { text },
-        }
-    }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingView {
+    pub id: String,
+    pub target: String,
+    pub status: String,
+    pub safe_code: Option<String>,
 }

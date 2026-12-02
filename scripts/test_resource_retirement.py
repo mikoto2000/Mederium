@@ -51,6 +51,11 @@ class ResourceRetirementTests(unittest.TestCase):
         for module in ['native_gateway', 'counted_tls_tests']:
             self.assertNotRegex(self.source('lib.rs'), rf'\bmod {module};')
 
+    def test_resource_management_does_not_delegate_to_financial_commands(self):
+        self.assertNotIn('management::Change', self.source('resource_management.rs'))
+        self.assertNotIn('.accept_management(', self.source('generation2/management.rs'))
+        self.assertNotIn('crate::management::PendingView', self.source('resource_player.rs'))
+
 
 if __name__ == '__main__':
     unittest.main()
