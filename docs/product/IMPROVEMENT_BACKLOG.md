@@ -1286,7 +1286,7 @@ OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能�
 - 関連する改善項目: [IMP-020](#imp-020)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
-- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)
 
 ### 背景・問題
 
@@ -1302,21 +1302,19 @@ LLMの条件変更が活動方式と既存会計を壊すのを防ぎたい。
 
 ### 現在の実装状況
 
-個別モデル変更で承認/観測revision失効、準備と送信前に互換性を検証し非互換送信を停止。方式・残量・旧Unknownは保持。default変更の一括影響preview/保存blockはない。
-
-C1のmain統合済み隔離実装では、料金と独立したtoken能力/総出力/Estimator port、native凍結identity再確認、Unknown保持/数量追記/全量超過精算・修正contract有限review/旧contract拒否を追加。モデル変更の製品導線や実モデル能力の検証はC3以後であり、新仕様へ切替済みとはしない。[C1 draft PR37](https://github.com/mikoto2000/Mederium/pull/37)。
+通常App/Power/読み取り専用InspectorはPR45でG2へ切替済み。現在のtoken契約・固定model・入力計数・総出力の確認、凍結identityと送信前revision照合、口座別精算・Unknown保持を製品経路へ接続した。モデル変更で元気補充・持続力再評価・世界予算resetを行わない。PR49/51/53とPR55では、その保護を維持して旧方式の入口と依存を整理している。採用/一部実装済みを維持する。
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/driver/contracts.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/contracts.rs)、[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `check_activity_method_in`、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/tests/inference_binding.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/tests/inference_binding.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のrevision競合/失効試験。
+[G2製品切替とCI/main記録](../verification/resource-app-cutover/RUN_RESULTS.md)、[現在のtoken能力契約](../../crates/mederium-desktop/src/resource_model.rs)、[Native入力・revision境界](../../crates/mederium-desktop/src/resource_binding.rs)、[実行・Unknown・超過・数量追記の回帰](../../crates/mederium-desktop/tests/resource_execution_storage.rs)。PR55の[共有Memory/経路/資格情報の保全](../verification/resource-core-retirement/RUN_RESULTS.md)は、製品コード6c2bf61の標準48項目で検証済み。過去の料金/活動方式に関する根拠は履歴と区別する。
 
 ### 残作業・未検証事項
 
-C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座別精算・Unknownを新token契約へ移す。モデル変更で元気補充/持続力再評価/世界予算reset禁止。旧活動方式/金銭互換は廃止対象で追加完成させない。未採用default一括変更/共通LLMは今回対象外、採否を変更しない。
-
-[C1記録](../verification/world-token-budget/RUN_RESULTS.md)、[resources/model.rs](../../crates/mederium-domain/src/resources/model.rs)、[resource_ledger](../../crates/mederium-desktop/src/resource_ledger.rs)のdomain model4/usage8/world7、native期間・初期化27/実行台帳38は局所Green。head141499eの標準local CI48件と通常merge0b76876/main回帰は完了。C1の記録/後片付けの実施結果は[PR38](https://github.com/mikoto2000/Mederium/pull/38)を参照。C3の実行入口への接続は未完了。
+旧財務層・adapter/schemaの残部とNative超過review/承認の製品導線、C5の長時間・性能・診断検証を継続する。実モデル能力・品質・実LLMは未検証で、実API利用許可は別途未取得。未採用default一括変更/共通LLMは今回対象外。旧料金/回数方式は完成させない。
 
 ### 更新履歴
+
+2026-12-03 現在欄の再照合: マージ済みG2製品切替とC4の実績・残作業へ現在欄/根拠を更新。採否/対応状況は変更しない。修正前の現在欄全文は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_2026-12-03.md#imp-026)へ保全した。
 
 2026-11-29: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「採用」/対応状況「一部実装済み」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
@@ -1546,7 +1544,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 関連する改善項目: [IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-032](#imp-032)、[IMP-043](#imp-043)
 - 関連ADR: ADR0020
 - 関連Issue: なし
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)
 
 ### 背景・問題
 
@@ -1564,21 +1562,19 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 ### 現在の実装状況
 
-main81e6606にC3a内部基盤を統合済み。純domain/engineとNative全適格者判断、精算後厳密重み・最大一発話、全員cohort、原子commit/care/管理境界を結合した。head a5c4b46の全52 CIと同一treeのmain回帰（Rust667/UI80）が成功。製品入口は引き続き既存Alphaの参加抽選経路で、C3b切替・C5長時間/性能比較は未完了。採用/実装中を維持する。
-
-C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。 C3b-2の登録/公開DTO/停止中設定・usage確認は[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで局所検証中。新usage超過の隔離と事前確認中の電源/Pause後の再開を修正し、経路確認も接続した。Native lib245/ignored26・固定TLS11件/131 HTTPは成功し、製品入口切替と全CIは未完了。
+PR45で通常製品をG2へ切替済み。元気の確率的参加抽選を通常経路から廃止し、適格者全員の個別判断とcohort予約、判断精算後の発話欲求×元気による厳密重み付き抽選、最大一発話、原子commit/回復/管理境界を接続した。PR49で旧Actor/Gatewayを撤去し、PR51/53とPR55でも現在の会計・記憶・通信の保護を維持する。採用/実装中を維持し、C5未完了のため正式完了とはしない。
 
 ### 実装・検証の根拠
 
-[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `TurnMachine::new`、[`crates/mederium-domain/src/turn.rs`](../../crates/mederium-domain/src/turn.rs) `participation`、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。登録commit `23fe1b8` は文書のみ。
-
-C3aの正本は[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](../verification/resource-turn-integration/RUN_RESULTS.md)・[52項目CI manifest](../verification/resource-turn-integration/CI_RESULTS.json)。新経路は[`resource_turn_runner.rs`](../../crates/mederium-desktop/src/resource_turn_runner.rs)・[`generation2/turns.rs`](../../crates/mederium-desktop/src/generation2/turns.rs)。上記旧turnは製品入口としてC3bまで残る。
+[G2製品切替とCI/main記録](../verification/resource-app-cutover/RUN_RESULTS.md)、[旧Actor/Gateway撤去](../verification/resource-retirement/RUN_RESULTS.md)、[現在の純engine](../../crates/mederium-engine/src/resource_turn.rs)、[通常Native turn](../../crates/mederium-desktop/src/resource_turn_runner.rs)、[原子的保存](../../crates/mederium-desktop/src/generation2/turns.rs)。PR55は[現行保全](../verification/resource-core-retirement/RUN_RESULTS.md)と製品コード6c2bf61の標準48項目を検証済み。旧TurnMachine/participationを現在の製品入口と扱わない。
 
 ### 残作業・未検証事項
 
-IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装・検証を行う。旧方式の比較記録: 3人元気85固定の条件なら判断数期待値は2.55→3（約17.65%増）だが、総費用/発話率や長時間の増加を保証しない。予約・判断/発話の計数・トークン・元気消費・実時間を比較し、実LLMは別許可後。
+IMP-043と一体で残る旧固定予算/旧turn/domainの整理とC5の500正常Fakeターン・診断不変性・性能比較を行う。旧方式の比較値「3人元気85固定なら判断数期待値2.55→3（約17.65%増）」は当時の条件付き計算で、総費用/発話率や長時間の増加を保証しない。実LLM評価は別許可後。
 
 ### 更新履歴
+
+2026-12-03 現在欄の再照合: マージ済みG2製品切替とC4の実績・残作業へ現在欄/根拠を更新。採否/対応状況は変更しない。修正前の現在欄全文は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_2026-12-03.md#imp-031)へ保全した。
 
 2026-12-02 C3b-2登録/招待: G2隔離基盤の自動参加を、現行Alphaと同じ別招待へ整合。Q52の将来の既定設定は未決のまま。サンプル/登録/renameと明示招待を検証し、全Rust708/ignored26・固定TLS11件/131 HTTP・Clippyが成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
 
@@ -2203,7 +2199,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)
 
 ### 背景・問題
 
@@ -2286,23 +2282,21 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 ### 現在の実装状況
 
-main81e6606にC3aの47断面を統合済み。Native cohort/finite Memory/入力圧力/原子turn/単一Driver/管理・care境界/別probe/新ID Stamina再試行・専用G2 vaultを結合した。head a5c4b46で全標準52 CI（Rust667/ignored21、UI80、固定resource TLS6件/108 HTTP）を新規実行し、同treeのmainでもRust667/UI80と境界/資料/台帳回帰が成功。自己レビューで発見した起動順序・隔離保存失敗・キーadapter境界はRed→Greenで修正した。
+A/B/C0/C1/C2/C3a/C3bは各記録の範囲で統合済み。PR45で通常App/Power/読み取り専用InspectorをG2へ切替え、Native Memoryの明示有限復旧、登録/公開DTO/停止中管理を接続した。PR47のC4aで通常の活気・残量通知・利用量/CSV・Known精算復旧を追加。PR49/51/53で旧UI/Actor/Gateway、共有の旧金融依存、承認済み旧Native会計経路を整理した。
 
-A/B/C0/C1/C2は各検証記録の範囲で統合済み。製品の予算/元気入口は既存Alphaのまま。C3bのNative Memory明示有限復旧・登録確認/公開DTO/必要UIとApp/Power/InspectorのG2切替、C4通常UI/利用量/CSV/旧撤去、C5診断/長時間/性能/有限Alpha計画は未完了。採用/実装中を維持し、実モデル品質や全OS/実OS＋G2 Bearer全体をFake合格へ読み替えない。
-
-C3b-1は[PR43](https://github.com/mikoto2000/Mederium/pull/43)を通常merge2a74927。Memoryの有限承認/再評価・Native計数・旧保留を残す新ID予約/両口座精算・段階採用/head確定と単一Driver停止中leaseを統合した。head56ac30bの全52 CIが成功（Rust688/ignored25、UI80、固定resource TLS10件/125 HTTP）。[記録](../verification/resource-product-cutover/RUN_RESULTS.md)・[CI manifest](../verification/resource-product-cutover/CI_RESULTS.json)。製品入口切替はC3b-2、C4/C5も未完了で、採用/実装中を維持する。 C3b-2の登録/公開DTO/停止中設定・usage確認は[PR45](https://github.com/mikoto2000/Mederium/pull/45) draftで局所検証中。新usage超過の隔離と事前確認中の電源/Pause後の再開を修正し、経路確認も接続した。Native lib245/ignored26・固定TLS11件/131 HTTPは成功し、製品入口切替と全CIは未完了。
+PR55のC4b-4ではG2のMemory保全9件を追加し、旧金額復旧/Mock planner/旧SQL fallbackを撤去。経路承認・資格情報の既存安全試験をG2へ移し、Nativeコンパイルで未使用を確認して旧入口だけを撤去した。製品コード6c2bf61の標準48項目が成功し、PRの文書最終検査・マージ/main回帰/cleanupへ進む。採用/実装中を維持する。
 
 ### 実装・検証の根拠
 
-C0は文書のみ。[設計レビュー/検証](../verification/energy-budget-design/RUN_RESULTS.md)、R29〜32/AC77〜94/ADR0020。Phase1〜4のPR5/6/7/12と最新mainのancestor・既存コードを再確認。Fake/実モデル品質/製品完成を区別する。
-
-C3aは[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](../verification/resource-turn-integration/RUN_RESULTS.md)・[CI manifest](../verification/resource-turn-integration/CI_RESULTS.json)。C1/C2は[世界台帳](../verification/world-token-budget/RUN_RESULTS.md)・[元気](../verification/energy-system/RUN_RESULTS.md)の境界を参照する。
+[C3製品切替](../verification/resource-app-cutover/RUN_RESULTS.md)、[C4a UI/usage/CSV](../verification/resource-operations-ui/RUN_RESULTS.md)、[C4b-1](../verification/resource-retirement/RUN_RESULTS.md)、[C4b-2](../verification/resource-financial-retirement/RUN_RESULTS.md)、[C4b-3](../verification/resource-memory-retirement/RUN_RESULTS.md)、[C4b-4の対応表・検証](../verification/resource-core-retirement/RUN_RESULTS.md)。過去の実装途中の数値や未接続記述は更新履歴の当時の状態であり、現在値と区別する。
 
 ### 残作業・未検証事項
 
-C3b製品turn/G2安全切替とNative Memory明示有限復旧、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500正常turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
+旧財務層/adapter/domain/schemaの残部、Native超過review/承認の製品導線、C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。PR55もマージ後回帰とcleanupが必要。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
 
 ### 更新履歴
+
+2026-12-03 現在欄の再照合: マージ済みG2製品切替とC4の実績・残作業へ現在欄/根拠を更新。採否/対応状況は変更しない。修正前の現在欄全文は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_2026-12-03.md#imp-043)へ保全した。
 
 2026-12-02 C3b-2登録/招待: G2隔離基盤の自動参加を、現行Alphaと同じ別招待へ整合。Q52の将来の既定設定は未決のまま。サンプル/登録/renameと明示招待を検証し、全Rust708/ignored26・固定TLS11件/131 HTTP・Clippyが成功。製品入口/全CI・C4/C5は未完了で採用/実装中を維持。
 

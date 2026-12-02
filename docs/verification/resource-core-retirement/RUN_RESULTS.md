@@ -65,3 +65,13 @@ head確定もpromptによる古い切替をなくし、既存の通常guardま�
 旧SqliteStoreのdispatch/store/removeと旧transport authenticatedの2入口だけを一時deprecatedにしてNative製品を-D deprecatedでコンパイルし、旧transportの内部呼出しだけを例外にした検査が成功した。2 sourceを元どおり復元してから当該入口・旧vault backend・旧executions参照を除いた。現行G2 caller、lease_withとmutate_credential_checkedの安全処理、現行G2 unfinished SQL、HTTP本体は保持した。
 
 旧Alpha OS namespaceのvault entryも参照確認後に撤去し、invalid-input/OS-error sanitization/所有dummy試験は現行G2 vaultに移した。既存利用者のOS keyを削除・移行しない。namespace固定/Debug worktree分離/Releaseの通常とInspectorの分離assertを維持した。境界Red→Green21件。全library203 passed/21 ignoredで、共有transportの取消・echo防止・header-before-body等も成功。全体CI/追加Native検証は続ける。
+
+## 標準CI・自己レビュー（2026-12-03）
+
+製品コードhead6c2bf61c22dacfdad189755f92bfcf0293b8c53aで標準48/48が成功した。Rust611 passed/21 ignored、通常Native209 passed/21 ignored、UI41/実ブラウザー10ケース、固定localhost TLS12、所有HWND通知、通常/Inspector Debug・Release、資格情報namespace/プロファイル/Clippy/文書/台帳/隔離検証を含む。[全48ログ・ブラウザー20成果物のSHA-256 manifest](CI_RESULTS.json)。生ログとブラウザー成果物は共通workspaceの.workflow-state/resource-core-retirementへ保全した。実API0・新依存/schema変更なし。
+
+初回53514c3は40項目成功後に台帳末尾の余分な空行でhead-whitespaceが失敗した。1行を修正した6c2bf61で全48項目を再実行し、成功を確認した。失敗を成功へ読み替えず、初回ログも保持する。
+
+自己レビューで台帳の現在欄にC3b切替前の古い記述を見つけた。IMP-026/031/043の旧現在欄全文を履歴専用文書へ保存してから、検証済みmainとPR55の実績・残作業へ合わせた。採否/対応状況は変更しない。この追補とmanifestは文書だけの差分で、全48の対象SHAと最終PR HEADの関係を明示し、製品ソース同一性と最終文書検査を別途確認する。
+
+共有安全性ではcredential_lease/route_policy/input_token_count/response_contract/resource_gateway/resource_bindingの6 sourceがmainとhash一致。変更したtransportは旧認証constructor2件と未使用importだけを撤去し、HTTP本体は維持した。lease/mutation本体、G2 unfinished SQL、Memoryのcoverage/head CAS/原子性、有限承認/Unknown/原文保全を確認。重大な未解決指摘なし。独立第三者レビュー未実施。Hosted workflowsは両方disabled_manuallyで、READMEの継続承認済みローカルCI/自己レビュー代替に従う。通常マージ後のmain回帰・cleanupは次に実施し、依頼全体のC4残部/C5を続ける。
