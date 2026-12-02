@@ -29,18 +29,6 @@ use sha2::{Digest, Sha256};
 const SUMMARY_REVISION: &str = "summary-v2";
 pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v1";
 
-fn contract_semantics(
-    spec: &crate::model_contract::ModelContractDto,
-    connection_revision: i64,
-) -> Result<String, Error> {
-    let mut value = serde_json::to_value(spec).map_err(|_| Error::Storage)?;
-    value
-        .as_object_mut()
-        .ok_or(Error::Storage)?
-        .remove("pricing");
-    Ok(hash(&serde_json::json!({"contract":value,"connectionRevision":connection_revision,"promptRevision":SUMMARY_REVISION}).to_string()))
-}
-
 pub(super) fn storage(_: sqlx::Error) -> Error {
     Error::Storage
 }
@@ -104,8 +92,6 @@ pub(super) struct MemoryContext {
     pub profile_id: Option<String>,
     pub profile_revision: Option<i64>,
     pub contract_revision: Option<i64>,
-    #[serde(default)]
-    pub contract_semantics: Option<String>,
     pub prompt_revision: String,
 }
 pub struct MemorySource {

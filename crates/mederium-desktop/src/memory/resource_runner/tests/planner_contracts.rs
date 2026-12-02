@@ -125,6 +125,23 @@ async fn threshold_defers_snapshot_but_pressure_can_capture_without_model_or_bud
         .unwrap();
     assert_eq!(job.source_turn_count, 1);
     assert_eq!(
+        job.measurement_key(),
+        format!(
+            "memory-meter-v1:OpenAIExactInputTokens:{}:{}:{}",
+            job.context.profile_id.as_deref().unwrap(),
+            job.context.profile_revision.unwrap(),
+            job.context.contract_revision.unwrap()
+        )
+    );
+    assert!(matches!(
+        store
+            .native_catalog()
+            .begin_memory_job("retired-financial-native", &agents[0], job.options())
+            .await,
+        Err(Error::GateClosed)
+    ));
+
+    assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
             .fetch_one(&store.resources().pool)
             .await

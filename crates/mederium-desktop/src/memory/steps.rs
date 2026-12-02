@@ -42,23 +42,7 @@ pub(super) async fn context_current(
             }
             return Ok(());
         }
-        let current: (i64,Option<i64>)=sqlx::query_as("SELECT p.revision,(SELECT max(revision) FROM model_contract_versions v WHERE v.profile_id=p.id) FROM model_profiles p WHERE p.id=?")
-            .bind(&job.context.profile_id).fetch_one(&mut **tx).await.map_err(storage)?;
-        if Some(current.0) != job.context.profile_revision {
-            return Err(Error::Conflict);
-        }
-        if let Some(expected) = &job.context.contract_semantics {
-            let (spec,bound_connection,actual_connection):(String,i64,i64)=sqlx::query_as("SELECT v.spec_json,v.connection_revision,c.revision FROM model_contract_versions v JOIN model_profiles p ON p.id=v.profile_id JOIN connections c ON c.id=json_extract(p.data,'$.connectionId') WHERE v.profile_id=? ORDER BY v.revision DESC LIMIT 1")
-                .bind(&job.context.profile_id).fetch_one(&mut **tx).await.map_err(storage)?;
-            let spec = serde_json::from_str(&spec).map_err(|_| Error::Storage)?;
-            if bound_connection != actual_connection
-                || super::contract_semantics(&spec, bound_connection)? != *expected
-            {
-                return Err(Error::Conflict);
-            }
-        } else if current.1 != job.context.contract_revision {
-            return Err(Error::Conflict);
-        }
+        return Err(Error::GateClosed);
     }
     Ok(())
 }
@@ -151,11 +135,7 @@ fn key(job: &MemoryJob) -> String {
         job.context.options.measurement_method,
         job.context.profile_id.as_deref().unwrap_or_default(),
         job.context.profile_revision.unwrap_or(0),
-        job.context.contract_semantics.clone().unwrap_or_else(|| job
-            .context
-            .contract_revision
-            .unwrap_or(0)
-            .to_string())
+        job.context.contract_revision.unwrap_or(0)
     )
 }
 impl MemoryJob {

@@ -43,7 +43,6 @@ fn job() -> MemoryJob {
             profile_id: Some("66666666-6666-4666-8666-666666666666".into()),
             profile_revision: Some(1),
             contract_revision: Some(1),
-            contract_semantics: None,
             prompt_revision: RESOURCE_SUMMARY_REVISION.into(),
         },
     }

@@ -100,6 +100,12 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertNotIn('pub use recovery::', self.source('memory/mod.rs'))
         self.assertFalse((ROOT / 'crates/mederium-desktop/src/memory/recovery.rs').exists())
 
+    def test_shared_memory_no_longer_loads_legacy_native_pricing_contracts(self):
+        for name in ['memory/mod.rs', 'memory/snapshot.rs', 'memory/steps.rs']:
+            with self.subTest(source=name):
+                self.assertNotIn('model_contract', self.source(name))
+                self.assertNotIn('contract_semantics', self.source(name))
+
 
 if __name__ == '__main__':
     unittest.main()

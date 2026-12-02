@@ -357,7 +357,6 @@ mod tests {
             profile_id: None,
             profile_revision: None,
             contract_revision: None,
-            contract_semantics: None,
             prompt_revision: SUMMARY_REVISION.into(),
         };
         sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,generation,started_steps,status,failure) VALUES('fixture-job',?,0,0,0,?,'fixture',2,3,'LimitReached','MemoryLimitReached')")

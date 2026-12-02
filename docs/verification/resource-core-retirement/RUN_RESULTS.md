@@ -14,3 +14,10 @@ base main6b5efa3726420236f2a276ed2291aea000ddb17f。依頼全体の残るC4/C5�
 複数core関数を同時に書き換える案は自動承認レビューが拒否し、未実行だった。代わりに旧復旧APIの利用者を個別確認した。旧SqliteStoreのreview/approve/receiptとquote.viewを一時的にdeprecatedとして、通常Native libraryを`cargo rustc --lib --features app-shell,custom-protocol -- -D deprecated`でコンパイルした。旧module内部だけを除き、現行Native/Application/Driverから旧APIを呼べば失敗する検査が成功した。probe後は元ファイルをhash確認して復元した。Applicationの同名コマンドはResourceDriverの別メソッドであり、G2のprepare_resource_memory_recovery/approve_resource_memory_recoveryを使う。
 
 この確認後、旧memory/recovery.rsとreexportだけを撤去し、旧memory_storageの専用6試験だけを対応表に従って退役した。snapshot/candidates/steps/commitの保護はこの断面では変更せず、残る旧planner20試験も維持した。依存境界はRed→Green14件、現行Memory29 passed/3 ignored、残る旧planner20 passed。削除済み旧moduleを読む古い境界assertは、共有choiceのreexport独立性を検査する形に更新した。共通通信・G2有限復旧の承認/保留/原文保全は維持し、実APIなし。
+
+
+## Nativeの旧料金契約を共有Memoryから切離し
+
+旧復旧の単独撤去後、旧Native Memoryへの入口を拒否し、snapshot/stepsの旧model_contract_versions・料金意味hash参照だけを撤去した。G2の現在profile/token contract revision照合と本文builderは維持し、残る旧Mock planner20試験はまだ保全している。G2では常にNoneだったcontract_semanticsを内部contextから取り除いた。永続meter keyは既存の`memory-meter-v1:method:profile:profileRevision:contractRevision`と一致することを追加確認し、計数・要約の本文builderは変更していない。
+
+依存境界Red→Green15件、現行Memory29/3 ignored、旧planner20、meter key/旧Native入口拒否を含むplanner6、読み取り専用Inspector2、Native/proof全targets Clippyが成功。型fixtureの未使用fieldだけ更新し、通常/DEVの投影境界・支払fact・Unknown・時計/乱数/HTTP回数は変更しない。実API/依存/schema変更なし。
