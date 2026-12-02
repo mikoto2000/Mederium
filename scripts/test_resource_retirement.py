@@ -204,6 +204,10 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertTrue((ROOT / 'crates/mederium-desktop/src/resource_ledger/connection_holds.rs').is_file())
         self.assertTrue((ROOT / 'crates/mederium-desktop/src/budget_calendar.rs').is_file())
 
+    def test_old_alpha_sql_sources_are_retired(self):
+        self.assertEqual(list((ROOT / 'crates/mederium-desktop/migrations').glob('*.sql')), [])
+        self.assertTrue((ROOT / 'crates/mederium-desktop/schema/resources_0028.sql').is_file())
+
 
 if __name__ == '__main__':
     unittest.main()

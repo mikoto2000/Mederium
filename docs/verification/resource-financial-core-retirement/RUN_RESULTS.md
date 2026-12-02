@@ -97,3 +97,7 @@ pool/停止guard分離後、旧budget各module、旧connection_holds/money_polic
 初回workspaceコンパイルで、G2 Driverの3試験だけが旧management_status getterを読んでいたことが判明した。製品の呼出しではなく試験の観測であり、現在のplayer_snapshot.pendingへ同じstatus assertを移した。試験やassertを削除せず再検証する。構造検査自身に残っていた削除済み旧sourceの読取りも、旧module不在と共有停止guard存続の検査へ更新した。バックログ契約12件は成功。標準48項目全体・PR56の統合・C4/C5全体はまだ未完了。
 
 今回のworkspace再実行は497 passed/21 ignoredで成功した（unfiltered 51 summaries、子プロセスの同じ試験3件のfiltered summaryは重複集計しない）。前段のpool分離時に記した589はfiltered子プロセス3件を含む実行件数で、同じ集計基準では586件。今回はG2の取消1件追加・旧90件退役で497件となり、個別ケース台帳と整合する。構造29/バックログ12/製品境界/文書231件も成功した。実APIは0、標準48項目全体は未実施。
+
+## 参照のなくなった旧Alpha SQL sourceの撤去
+
+旧storage撤去後にcrates/scriptsの参照がないことを確認し、追跡済みの旧migrations/*.sql 39ファイルだけを削除した。現行G2 schema28・pool・停止guardやユーザーのDB/OSキーには触れない。元sourceの完全SHA・bytes/hashを所有作業記録へ保存し、履歴文書の4リンクを当該SHAへ固定した。構造Red（旧SQL存在）→Green30件と文書231件が成功。旧DB互換・移行は依頼者の方針により実装しない。現在のG2 schema内の不要な旧DDL整理は別の残作業。
