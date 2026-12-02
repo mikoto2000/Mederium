@@ -1,10 +1,10 @@
 use mederium_desktop::{
     catalog::{ConnectionDto, ProfileDto},
-    storage::SqliteStore,
+    generation2::Generation2Store,
 };
 #[tokio::test]
-async fn optional_profile_reference_never_proves_pricing_or_inference_readiness() {
-    let store = SqliteStore::memory().await.unwrap();
+async fn optional_profile_reference_never_proves_capabilities_or_inference_readiness() {
+    let store = Generation2Store::memory().await.unwrap();
     store
         .save_connection(ConnectionDto {
             id: String::new(),
@@ -35,10 +35,7 @@ async fn optional_profile_reference_never_proves_pricing_or_inference_readiness(
     }
     for profile in store.catalog().await.unwrap().profiles {
         assert!(profile.source.is_empty());
-        assert!(store
-            .load_validated_model_contract(&profile.id, 0)
-            .await
-            .is_err());
+        assert!(store.load_token_model(&profile.id).await.is_err());
         let mut invalid = profile.clone();
         invalid.max_output = invalid.context_limit;
         assert!(store.save_profile(invalid).await.is_err());

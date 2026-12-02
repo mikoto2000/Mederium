@@ -1,61 +1,77 @@
-use mederium_desktop::{inference_mode::InferenceMode, storage::SqliteStore};
-use mederium_domain::{turn::Lifecycle, Error};
+use crate as mederium_desktop;
+use mederium_desktop::{generation2::Generation2Store, inference_mode::InferenceMode};
+use mederium_domain::Error;
 
 #[tokio::test]
 async fn explicit_mode_is_persistent_revisioned_and_never_starts_execution() {
-    let store = SqliteStore::memory().await.unwrap();
-    let initial = store.inference_mode().await.unwrap();
+    let store = Generation2Store::memory().await.unwrap();
+    let initial = store.native_catalog().inference_mode().await.unwrap();
     assert_eq!(initial.mode, InferenceMode::Mock);
     assert_eq!(initial.revision, 0);
     store
+        .native_catalog()
         .set_inference_mode("mode-native", 0, InferenceMode::Native)
         .await
         .unwrap();
     assert_eq!(
-        store.inference_mode().await.unwrap().mode,
+        store.native_catalog().inference_mode().await.unwrap().mode,
         InferenceMode::Native
     );
-    assert_eq!(store.lifecycle().await.unwrap(), ("Stopped".into(), false));
+    assert_eq!(store.lifecycle().await.unwrap(), "Paused");
     store
+        .native_catalog()
         .set_inference_mode("mode-native", 0, InferenceMode::Native)
         .await
         .unwrap();
-    assert_eq!(store.inference_mode().await.unwrap().revision, 1);
     assert_eq!(
         store
+            .native_catalog()
+            .inference_mode()
+            .await
+            .unwrap()
+            .revision,
+        1
+    );
+    assert_eq!(
+        store
+            .native_catalog()
             .set_inference_mode("stale", 0, InferenceMode::Mock)
             .await,
         Err(Error::Conflict)
     );
-    store
-        .save_lifecycle(Lifecycle::Running, true)
+    sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+        .execute(&store.resources().pool)
         .await
         .unwrap();
     assert_eq!(
         store
+            .native_catalog()
             .set_inference_mode("running", 1, InferenceMode::Mock)
             .await,
         Err(Error::Conflict)
     );
-    store
-        .save_lifecycle(Lifecycle::Paused, false)
+    sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+        .execute(&store.resources().pool)
         .await
         .unwrap();
     store
+        .native_catalog()
         .set_inference_mode("mode-mock", 1, InferenceMode::Mock)
         .await
         .unwrap();
     // Replaying an old receipt must not restore the old selection.
     store
+        .native_catalog()
         .set_inference_mode("mode-native", 0, InferenceMode::Native)
         .await
         .unwrap();
     assert_eq!(
-        store.inference_mode().await.unwrap().mode,
+        store.native_catalog().inference_mode().await.unwrap().mode,
         InferenceMode::Mock
     );
     assert_eq!(
         store
+            .native_catalog()
             .set_inference_mode("mode-native", 1, InferenceMode::Mock)
             .await,
         Err(Error::Conflict)

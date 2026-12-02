@@ -37,3 +37,11 @@ inference_evidence/fee_factsの未使用検査は成功したが、旧専用試�
 G2の固定10分類を先に保全し、Nativeの旧record_inference_evidence/fee_summaryが未使用であるコンパイル検査とprivate fee writerの参照範囲を確認して、旧2 moduleと専用9試験を撤去した。旧source・保存試験への履歴リンクは削除前の完全SHAへ固定した。[退役13ケースの個別記録](RETIRED_TESTS.json)に、Gateway2/Overview2/旧usage9の元sourceと現在の保護を記録する。
 
 境界Red→Green24件。現在の失敗分類3件、G2実行台帳45/応答2/世界・時計・schema27件が成功。最初のcargo filterがintegrationを0件に絞った実行は統合成功に数えず、filterなしで45/2/27を確認し直した。旧料金/四重金銭口座・旧billing互換を再現せず、現在のKnown/Unknown・元fact/差分精算・全量超過・情報境界は維持する。残るbudget/料金契約/旧adapter/schemaは次の断面で続ける。
+
+## 共有の定義・登録・モード試験をG2へ移植
+
+既存の不変定義6件、catalog4件、profile metadata1件、明示mode1件を現在のGeneration2Store/ResourceChangeと既存APIへ移した。modeの試験はNative内部metadata APIを使うcfg(test) moduleへ移し、公開APIやruntime backend選択を追加しない。合計12件すべて成功した。
+
+WORLD/SOULの確定後/受付済み未反映状態での書換拒否、metadata変更・PLACE編集、SQL UPDATE/REPLACE拒否、sampleのatomic登録、接続URL/未知fieldの秘密混入拒否、profile metadataだけでは能力/推論を証明しないこと、再起動時のPausedとmode receiptの非再有効化を維持する。名前変更の保全fixtureは現在G2の保存済みturn/event/本人経験/head/行動を直接seedし、全保存行の不変と通常snapshotからの私的理由排除を確認する。旧TurnMachineや旧固定元気を呼ばず、C5の正常turnとして数えない。
+
+旧SqliteStoreの財務factoryに依存する共有試験を減らした段階であり、残る旧budget/料金契約/adapter/schemaはまだcompiled sourceにある。現在のmode enumのMockは送信無効の既存sentinelで、通常runtimeにFake providerを追加したものではない。後続の旧core整理でDisabledへ名称整理する。

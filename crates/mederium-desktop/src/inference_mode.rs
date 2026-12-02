@@ -108,3 +108,7 @@ impl SqliteStore {
         tx.commit().await.map_err(storage)
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/support/inference_mode_contracts.rs"]
+mod product_contracts;
