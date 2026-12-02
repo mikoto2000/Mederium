@@ -101,3 +101,7 @@ pool/停止guard分離後、旧budget各module、旧connection_holds/money_polic
 ## 参照のなくなった旧Alpha SQL sourceの撤去
 
 旧storage撤去後にcrates/scriptsの参照がないことを確認し、追跡済みの旧migrations/*.sql 39ファイルだけを削除した。現行G2 schema28・pool・停止guardやユーザーのDB/OSキーには触れない。元sourceの完全SHA・bytes/hashを所有作業記録へ保存し、履歴文書の4リンクを当該SHAへ固定した。構造Red（旧SQL存在）→Green30件と文書231件が成功。旧DB互換・移行は依頼者の方針により実装しない。現在のG2 schema内の不要な旧DDL整理は別の残作業。
+
+## 旧engine撤去前の話者ラベル保全
+
+現在G2のTurnへ旧話者ラベル2試験を移し、選択された住人の先頭名だけの除去、他者名・引用・文中の保全、全角区切り、空本文拒否、除去前の全応答長制限と一回生成を確認した。既存7件と合わせ9件成功。最初の移植は失敗後のtake_utteranceがNoneを返す現在契約をErr限定で観測して失敗したため、再許可が出ないことと二回目finish拒否へ直した。途中のWindows既定encodingによる編集停止は書込み前であり、その実行を成功には数えない。製品ロジックは変更していない。

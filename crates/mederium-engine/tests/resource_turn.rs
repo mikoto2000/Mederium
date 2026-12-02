@@ -271,3 +271,89 @@ fn duplicate_or_missing_responses_and_kind_only_changes_cannot_overwrite_the_fro
     assert_eq!(turn.outcome(), Some(Outcome::Failed));
     assert!(Turn::new(scene(vec![a.clone(), a])).is_err());
 }
+
+// Ported before retiring the old fixed-energy TurnMachine.
+fn spoken_body(raw: String, second: bool) -> (Option<String>, Outcome) {
+    let mut a = resident("a", 3, 100000);
+    a.name = "Alice".into();
+    let mut b = resident("b", 3, 100000);
+    b.name = "Bob".into();
+    let mut turn = Turn::new(scene(vec![a.clone(), b.clone()])).unwrap();
+    for r in [&a, &b] {
+        turn.record_decision(
+            &r.id,
+            Ok(decision(true, 100, None, ActivityKind::Normal)),
+            r.energy,
+            true,
+        )
+        .unwrap();
+    }
+    let draw = if second {
+        turn.lottery_weights().unwrap()[0].1
+    } else {
+        0
+    };
+    turn.arbitrate(draw).unwrap();
+    assert_eq!(
+        turn.take_utterance().unwrap().unwrap().name,
+        if second { "Bob" } else { "Alice" }
+    );
+    turn.finish_utterance(Ok(raw)).unwrap();
+    assert!(!matches!(turn.take_utterance(), Ok(Some(_))));
+    assert_eq!(
+        turn.finish_utterance(Ok("second generation".into())),
+        Err(Error::Conflict)
+    );
+    (
+        turn.utterance().map(|(_, body)| body.to_owned()),
+        turn.outcome().unwrap(),
+    )
+}
+
+#[test]
+fn speech_body_excludes_only_the_selected_speakers_leading_name_label() {
+    for (raw, expected) in [
+        ("Alice: hello", Some("hello")),
+        ("  Alice ：\n hello  ", Some("hello")),
+        ("Alice:\t", None),
+        ("Alice：", None),
+        ("Bob: hello", Some("Bob: hello")),
+        ("Aliceさん: hello", Some("Aliceさん: hello")),
+        ("Alice、こんにちは", Some("Alice、こんにちは")),
+        ("私はAlice: と書いた", Some("私はAlice: と書いた")),
+        ("「Alice: hello」", Some("「Alice: hello」")),
+        ("hello\nAlice: goodbye", Some("hello\nAlice: goodbye")),
+        (" hello ", Some("hello")),
+    ] {
+        let (body, outcome) = spoken_body(raw.into(), false);
+        assert_eq!(body.as_deref(), expected, "{raw:?}");
+        assert_eq!(
+            outcome,
+            if expected.is_some() {
+                Outcome::Spoken
+            } else {
+                Outcome::Failed
+            }
+        );
+    }
+}
+
+#[test]
+fn selected_speaker_label_cannot_bypass_complete_response_limits() {
+    for (second, raw, expected) in [
+        (true, "Bob: hello".to_owned(), Some("hello")),
+        (true, "Alice: hello".to_owned(), Some("Alice: hello")),
+        (false, format!("Alice:{}", "x".repeat(3995)), None),
+    ] {
+        let (body, outcome) = spoken_body(raw, second);
+        assert_eq!(body.as_deref(), expected);
+        assert_eq!(
+            outcome,
+            if expected.is_some() {
+                Outcome::Spoken
+            } else {
+                Outcome::Failed
+            }
+        );
+    }
+}
