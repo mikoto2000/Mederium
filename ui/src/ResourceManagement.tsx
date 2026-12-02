@@ -23,6 +23,12 @@ export type ResourceCommand = (
   work: () => Promise<unknown>,
   notice: string,
 ) => Promise<boolean>;
+
+function tokenPercent(basisPoints: string | null): string {
+  if (basisPoints == null) return "上限なし";
+  const n = BigInt(basisPoints);
+  return `${n / 100n}.${(n % 100n).toString().padStart(2, "0")}%`;
+}
 function ResourcePlaceEditor({
   value,
   worldId,
@@ -319,10 +325,25 @@ export function ResourceManagement({
             {tokens ? (
               <>
                 <dl>
-                  <dt>残量</dt>
+                  <dt>利用可能量</dt>
                   <dd>{tokens.available ?? "上限なし"}</dd>
+                  <dt>確定した利用の消費率（小数第2位まで切捨て）</dt>
+                  <dd>{tokenPercent(tokens.consumptionBasisPoints)}</dd>
                   <dt>確定した利用</dt>
                   <dd>{tokens.consumed}</dd>
+                  {tokens.overspent != null && tokens.overspent !== "0" && (
+                    <>
+                      <dt>確定した超過</dt>
+                      <dd>{tokens.overspent}</dd>
+                    </>
+                  )}
+                  {tokens.reservationShortfall != null &&
+                    tokens.reservationShortfall !== "0" && (
+                      <>
+                        <dt>保留による不足</dt>
+                        <dd>{tokens.reservationShortfall}</dd>
+                      </>
+                    )}
                   <dt>現在期間の保留</dt>
                   <dd>{tokens.held}</dd>
                   <dt>全期間の保留</dt>

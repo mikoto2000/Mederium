@@ -87,6 +87,10 @@ test("resource management presents native balances and current pending state wit
     consumed: "993",
     held: "0",
     retainedHolds: "0",
+    signedRemaining: "9007199254740000",
+    consumptionBasisPoints: "0",
+    overspent: "0",
+    reservationShortfall: "0",
     mode: "Capped",
     cycle: "Manual",
     timezone: "UTC",
@@ -101,6 +105,7 @@ test("resource management presents native balances and current pending state wit
     }),
   );
   assert.match(html, /9007199254740000/);
+  assert.match(html, /0\.00%/);
   assert.match(html, /準備待ち/);
   assert.match(html, /場に招く/);
   assert.match(html, /お手入れ/);
@@ -110,4 +115,27 @@ test("resource management presents native balances and current pending state wit
     html,
     /capacity|activityKind|staminaLevel|aria-valuenow|ナノドル/,
   );
+
+  Object.assign(snapshot.settings.worldTokens, {
+    available: "0",
+    consumed: "1250",
+    held: "200",
+    signedRemaining: "-450",
+    consumptionBasisPoints: "12500",
+    overspent: "250",
+    reservationShortfall: "200",
+  });
+  const overrun = renderToStaticMarkup(
+    React.createElement(ResourceManagement, {
+      snapshot,
+      service: {},
+      busy: false,
+      command: () => {},
+    }),
+  );
+  assert.match(overrun, /125\.00%/);
+  assert.match(overrun, /確定した超過/);
+  assert.match(overrun, /保留による不足/);
+  assert.match(overrun, /<dd>250<\/dd>/);
+  assert.match(overrun, /<dd>200<\/dd>/);
 });

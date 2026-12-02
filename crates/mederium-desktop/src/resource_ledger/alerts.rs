@@ -295,6 +295,49 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn public_budget_separates_holds_from_overspend_and_has_no_uncapped_percentage() {
+        let store = crate::generation2::Generation2Store::memory()
+            .await
+            .unwrap();
+        store
+            .register_samples(crate::catalog::sample_draft())
+            .await
+            .unwrap();
+        let ledger = store.resources();
+        let revision = save(ledger, 0, capped(1000, true, 20)).await;
+        for (consumed, held, available, signed, over, shortfall, rate) in [
+            (250, 100, "650", "650", "0", "0", "2500"),
+            (500, 700, "0", "-200", "0", "200", "5000"),
+            (1250, 200, "0", "-450", "250", "200", "12500"),
+        ] {
+            sqlx::query("UPDATE world_token_periods SET consumed=?,held=? WHERE world_id=?")
+                .bind(consumed)
+                .bind(held)
+                .bind(WORLD)
+                .execute(&ledger.pool)
+                .await
+                .unwrap();
+            let tokens = store.player_settings().await.unwrap().world_tokens.unwrap();
+            assert_eq!(tokens.available.as_deref(), Some(available));
+            assert_eq!(tokens.signed_remaining.as_deref(), Some(signed));
+            assert_eq!(tokens.overspent.as_deref(), Some(over));
+            assert_eq!(tokens.reservation_shortfall.as_deref(), Some(shortfall));
+            assert_eq!(tokens.consumption_basis_points.as_deref(), Some(rate));
+        }
+        let mut config = capped(1000, true, 20);
+        config.policy = Policy::Uncapped;
+        save(ledger, revision, config).await;
+        let tokens = store.player_settings().await.unwrap().world_tokens.unwrap();
+        assert_eq!(tokens.consumed, "1250");
+        assert_eq!(tokens.held, "200");
+        assert!(tokens.available.is_none());
+        assert!(tokens.signed_remaining.is_none());
+        assert!(tokens.overspent.is_none());
+        assert!(tokens.reservation_shortfall.is_none());
+        assert!(tokens.consumption_basis_points.is_none());
+        store.close().await;
+    }
+    #[tokio::test]
     async fn current_and_retained_large_holds_remain_exact_in_public_settings_and_alerts() {
         let store = crate::generation2::Generation2Store::memory()
             .await
@@ -318,7 +361,17 @@ mod tests {
         let settings = store.player_settings().await.unwrap();
         assert_eq!(settings.budget_alerts[0].available, expected);
         let tokens = settings.world_tokens.unwrap();
-        assert_eq!(tokens.available, Some(expected));
+        assert_eq!(tokens.available, Some("0".into()));
+        assert_eq!(tokens.signed_remaining, Some(expected));
+        assert_eq!(
+            tokens.overspent,
+            Some((i128::from(i64::MAX) - 1).to_string())
+        );
+        assert_eq!(tokens.reservation_shortfall, Some(i64::MAX.to_string()));
+        assert_eq!(
+            tokens.consumption_basis_points,
+            Some((i128::from(i64::MAX) * 10_000).to_string())
+        );
         assert_eq!(
             tokens.retained_holds,
             (i128::from(i64::MAX) * 2).to_string()

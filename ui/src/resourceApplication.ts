@@ -162,6 +162,10 @@ export type WorldTokens = WorldConfiguration & {
   effectiveCycle: string;
   effectiveTimezone: string;
   available: string | null;
+  signedRemaining: string | null;
+  consumptionBasisPoints: string | null;
+  overspent: string | null;
+  reservationShortfall: string | null;
   admissionBlocked: boolean;
 };
 export type TokenModelSetting = {

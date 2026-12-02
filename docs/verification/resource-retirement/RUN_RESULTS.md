@@ -52,3 +52,9 @@ Rustの旧実装/旧schemaはまだ撤去しておらず、全体CI・統合とC
 Power分離後、旧driver moduleの呼出し元が残らないことをcrates/verificationで再確認し、対応表に従って13 source fileを撤去した。共有storage/Memory/transportは保持した。この撤去で未使用になった旧turn予約・HWND fixture・旧計数完了/推定関数・permit分解・ready別名だけを削除した。残る旧方式試験から参照する補助関数はtest限定へ移し、未使用警告の抑制は加えていない。G2の正本・Unknown保持・現行のMemory計数は変更しない。
 
 コンパイル境界のRed→Green（5件）、旧Actor除外後のheadless **224/0/22 ignored**、補助整理後のNative構成 **230/0/22 ignored**、Native/検証全targets Clippy、文書222件のcheckが成功した。旧Driverに含まれた試験・A性能基準は撤去前履歴へ固定し、C5のG2再測定を成功扱いしない。2文書の旧Actor参照6 pathはGit objectで存在を確認してb8905bbのリンクへ変更した。新依存・実通信なし。旧会計/Memoryの残りとC5は継続中。
+
+## 断面6: 利用可能量・超過・保留不足と消費率
+
+通常DTOのavailableが負数になるRedを確認し、利用可能量を0以上へ投影した。原本のC/Hや符号付き残量は保持し、確定済み超過max(C-cap,0)と保留による不足をNativeのi128で区別する。消費率C/capはbasis pointsの文字列で渡し、UIはBigIntで小数2桁を表示するだけとした。上限なしの率/残量/超過はnullで、0%に見せない。これは世界トークンだけの表示であり、元気の数値/率は追加しない。
+
+巨大な2期間の保留・i64を超える負数・通常残量・保留だけの不足・確定超過・上限なしを検証し、Native通知/投影7件、UI41件、実画面2幅×5ケース、frontend build、Native/検証全targets Clippyが成功。UIの率欠落もRedを確認した。会計/通知receipt/停止条件を変更せず、実LLM・新依存なし。
