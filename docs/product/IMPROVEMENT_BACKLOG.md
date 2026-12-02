@@ -1288,7 +1288,7 @@ OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能�
 - 関連する改善項目: [IMP-020](#imp-020)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
-- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)、[#57](https://github.com/mikoto2000/Mederium/pull/57)
 
 ### 背景・問題
 
@@ -1317,6 +1317,8 @@ PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分�
 C4のNative超過review/承認の製品導線と、C5の長時間・性能・診断検証を継続する。PR56の旧財務core/schema整理は標準48項目・通常merge58770a0・main回帰/cleanupまで完了。実モデル能力・品質・実LLMは未検証で、実API利用許可は別途未取得。未採用default一括変更/共通LLMは今回対象外。旧料金/回数方式は完成させない。
 
 ### 更新履歴
+
+PR57標準CI: 製品headbb7230bの全48項目成功（Rust440/ignored21/UI44/Native207、固定TLS12、通常/Inspector Debug・Release、画面12）。Unknown/独立精算/通信隔離を保ってNative超過確認と明示承認を通常画面へ接続。通常merge/main回帰/cleanupを最終確認しC5へ継続する。採否/対応状況は維持。[証跡](../verification/resource-overrun-review/CI_RESULTS.json)。
 
 PR56統合: 最終9ea096aを通常merge58770a0、main Rust429/ignored21/UI41/文書231/退役境界33/台帳12/ambient4成功。全48+browser20+main3ログhash保全と通常cleanup完了。採否/対応状況は維持し、C4超過承認UI/C5へ継続。[証跡](../verification/resource-financial-core-retirement/CI_RESULTS.json)。
 
@@ -1558,7 +1560,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 関連する改善項目: [IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-032](#imp-032)、[IMP-043](#imp-043)
 - 関連ADR: ADR0020
 - 関連Issue: なし
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)、[#57](https://github.com/mikoto2000/Mederium/pull/57)
 
 ### 背景・問題
 
@@ -1589,6 +1591,8 @@ PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分�
 IMP-043と一体でC4超過承認UIとC5の500正常Fakeターン・診断不変性・性能比較を行う。PR56の旧固定元気/参加抽選/turn/domain整理は標準48項目・通常merge/main回帰/cleanupまで完了。旧方式の比較値「3人元気85固定なら判断数期待値2.55→3（約17.65%増）」は当時の条件付き計算で、総費用/発話率や長時間の増加を保証しない。実LLM評価は別許可後。
 
 ### 更新履歴
+
+PR57標準CI: 製品headbb7230bの全48項目成功（Rust440/ignored21/UI44/Native207、固定TLS12、通常/Inspector Debug・Release、画面12）。Unknown/独立精算/通信隔離を保ってNative超過確認と明示承認を通常画面へ接続。通常merge/main回帰/cleanupを最終確認しC5へ継続する。採否/対応状況は維持。[証跡](../verification/resource-overrun-review/CI_RESULTS.json)。
 
 PR56統合: 最終9ea096aを通常merge58770a0、main Rust429/ignored21/UI41/文書231/退役境界33/台帳12/ambient4成功。全48+browser20+main3ログhash保全と通常cleanup完了。採否/対応状況は維持し、C4超過承認UI/C5へ継続。[証跡](../verification/resource-financial-core-retirement/CI_RESULTS.json)。
 
@@ -2225,7 +2229,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）、[#45](https://github.com/mikoto2000/Mederium/pull/45)、[#47](https://github.com/mikoto2000/Mederium/pull/47)、[#49](https://github.com/mikoto2000/Mederium/pull/49)、[#51](https://github.com/mikoto2000/Mederium/pull/51)、[#55](https://github.com/mikoto2000/Mederium/pull/55)、[#57](https://github.com/mikoto2000/Mederium/pull/57)
 
 ### 背景・問題
 
@@ -2323,6 +2327,8 @@ PR56で旧会計core/domain/SQL/schema・料金metadataを整理し、固定分�
 Native超過review/承認の製品導線、C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。旧財務core/domain/schema残部の整理はPR56の標準48項目・通常merge58770a0・main回帰/cleanupまで完了。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
 
 ### 更新履歴
+
+PR57標準CI: 製品headbb7230bの全48項目成功（Rust440/ignored21/UI44/Native207、固定TLS12、通常/Inspector Debug・Release、画面12）。Unknown/独立精算/通信隔離を保ってNative超過確認と明示承認を通常画面へ接続。通常merge/main回帰/cleanupを最終確認しC5へ継続する。採否/対応状況は維持。[証跡](../verification/resource-overrun-review/CI_RESULTS.json)。
 
 PR56統合: 最終9ea096aを通常merge58770a0、main Rust429/ignored21/UI41/文書231/退役境界33/台帳12/ambient4成功。全48+browser20+main3ログhash保全と通常cleanup完了。採否/対応状況は維持し、C4超過承認UI/C5へ継続。[証跡](../verification/resource-financial-core-retirement/CI_RESULTS.json)。
 

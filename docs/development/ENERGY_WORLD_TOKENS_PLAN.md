@@ -103,3 +103,6 @@ C4b-4 PR55は全48 CIの製品コード6c2bf61と文書追補73a663aを確認し
 
 
 C4b-6 [PR57](https://github.com/mikoto2000/Mederium/pull/57)は既存ledgerの超過確認/承認を、現在のNative source・Driver・通常IPC/UIへ接続する。Unknown/独立精算/通信隔離を維持し、追加通信なしの確認と承認を分ける。Native7/Driver4/台帳45/UI44・標準/狭幅12画面ケースまで成功。[検証記録](../verification/resource-overrun-review/RUN_RESULTS.md)。全CI/通常merge/main回帰/cleanupとC5は継続し、IMP-043/031の採用/実装中、IMP-026の採用/一部実装済みを維持する。
+
+
+C4b-6 PR57の製品headbb7230bは標準48項目全て成功（流用0、Rust440/UI44/Native207/固定TLS12/画面12、通常/Inspector Debug・Release、Clippy）。[全生ログと画面証跡のmanifest](../verification/resource-overrun-review/CI_RESULTS.json)。通常merge/main回帰/cleanupの最終確認中で、C5の診断/長時間/性能/有限Alpha計画へ継続する。実API/LLMは0。

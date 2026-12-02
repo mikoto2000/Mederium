@@ -1,5 +1,7 @@
 # C4b-6: Native超過確認・承認の製品導線
 
+最新状態: 製品/test/構造検査head `bb7230b6369f12ebdf40318c65a87046362e82d2` の標準48項目が全て成功。通常merge/main回帰/cleanupは最終確認中。C5全体は後続で継続する。以下の途中時点の未接続/未検証記述はTDDの履歴。[CI manifest](CI_RESULTS.json)。
+
 base main `58770a05f03cf30c3ffc81387378ce5cefe9681c`。前PR56の通常merge/main回帰/cleanupの結果を最初に記録した。R29〜32/AC77〜94・IMP-043/026/031に従い、既存のoverrun ledger契約をNative Driver・application service・platform adapter・通常復旧UIへ接続する。実LLM/有料APIは未許可・未実行。
 
 確認/承認は過去の既知・全口座精算済み超過のbookkeepingだけで、新しい入力計数・予約・HTTP・推論を開始しない。実際の現在の同一固定modelと改訂token契約・安全な静的上限をNative側で確認し、停止/operation lease/Power/時計/session/revisionを照合する。Unknownや片側未精算、現在の通信隔離を迂回しない。隔離解除の明示probeは別手続きとして保持する。Pendingの持続力評価に由来する超過も、住人をAssessedに偽装せず扱う。
@@ -51,3 +53,12 @@ PRは[PR57](https://github.com/mikoto2000/Mederium/pull/57)。通常service/plat
 
 
 全CI二回目headc8b52a8は通常/InspectorのDebug/Release build・registry・資格情報分離・profile回帰まで通過し、Native/proof Clippyで新しいprojection試験の不要なborrow一箇所を検出して失敗した。テストのserde_json::to_valueへの二重参照を除去する。製品動作・会計SQL・通信保護の変更はない。失敗ログを保持し、先に全Native/proof targets Clippyを通してから、最新コミットで全CIを再実行する。
+
+
+## 全統合検証
+
+最新固定head `bb7230b6369f12ebdf40318c65a87046362e82d2` で標準48項目が全て成功した（full-ci-03）。流用0、Rust workspace440/ignored21、実Native registry207/ignored21、UI44、標準/狭幅Chrome12、固定localhost TLS12。通常版・独立Memory InspectorのDebug/Release build/registry/資格情報分離、normal Releaseを含むprofile回帰、Native/proofとInspectorのClippy、構造/文書232/退役境界33/台帳12/ambient4、隔離境界を含む。子プロセスのfiltered1件をworkspace件数へ重複加算しない。
+
+48生ログと24のDOM/stderr証跡を専用worktreeの外 `F:/project/mederium/.workflow-state/resource-overrun-review` に保全し、bytes/SHA256を[manifest](CI_RESULTS.json)へ保存した。SQL抽出時の元9文の保持と、現行Native保護10ファイルの基点main一致も別proofでhash保存した。過去のCI01中断とCI02のClippy失敗は保存するが合格へ数えない。最新製品コードに対するこの後の追補は文書のみとし、crates/UI/scripts/verification/build設定の同一性を確認する。
+
+HostedのDocumentation/Product Foundationはdisabled_manually。READMEに記録された継続的なローカルCI/自己レビュー代替運用に従う。現時点の外部review/未解決thread/comment/workflow runは0で、独立レビューを実施したとは報告しない。通常merge直前に最新headを照合する。実API/LLM0、新規依存0、schema変更0。C4統合の完了後も、C5のDEV診断/500正常turn/性能/有限Alpha計画を進める。
