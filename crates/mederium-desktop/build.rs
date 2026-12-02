@@ -88,6 +88,7 @@ fn main() {
                 "care",
                 "save_world_tokens",
                 "save_world_vigor",
+                "dismiss_budget_alert",
                 "renew_world_period",
                 "save_token_model",
                 "enable_native",

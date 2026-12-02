@@ -2,6 +2,18 @@
 use super::*;
 use std::time::Duration;
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    /// Acknowledgement changes only the free notification receipt, even while busy.
+    pub async fn dismiss_budget_alert(
+        &self,
+        world: &str,
+        period: &str,
+        revision: i64,
+    ) -> Result<(), Error> {
+        self.store
+            .resources()
+            .dismiss_budget_alert(world, period, revision)
+            .await
+    }
     pub fn request_shutdown(&self) -> bool {
         if self.closing.swap(true, Ordering::AcqRel) {
             return false;
@@ -58,6 +70,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             if self.closing.load(Ordering::Acquire) {
                 break;
             }
+            // Notification bookkeeping must never fail or pause a paid cycle.
+            // It reads no clock and retries only a missing free receipt.
+            let _ = self.store.resources().refresh_budget_alerts().await;
             let delay = {
                 let state = self.state.lock().await;
                 if state.run.may_dispatch() && !state.run.active() {

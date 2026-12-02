@@ -212,6 +212,38 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
     invoke("save_world_vigor", tauri::ipc::InvokeBody::Json(serde_json::json!({
         "commandId":uuid::Uuid::new_v4().to_string(), "worldId":"11111111-1111-4111-8111-111111111111", "revision":0, "value":"Lively"
     }))).unwrap();
+    invoke("save_world_tokens",tauri::ipc::InvokeBody::Json(serde_json::json!({
+        "commandId":uuid::Uuid::new_v4().to_string(),"worldId":"11111111-1111-4111-8111-111111111111","revision":0,
+        "value":{"mode":"Capped","limit":"1000","cycle":"Manual","timezone":"UTC","alertEnabled":true,"alertThreshold":20}
+    }))).unwrap();
+    let alert = tauri::async_runtime::block_on(async {
+        sqlx::query("UPDATE world_token_periods SET consumed=800")
+            .execute(&driver.store().resources().pool)
+            .await
+            .unwrap();
+        driver
+            .store()
+            .resources()
+            .refresh_budget_alerts()
+            .await
+            .unwrap();
+        driver
+            .store()
+            .resources()
+            .budget_alerts()
+            .await
+            .unwrap()
+            .remove(0)
+    });
+    let notified = invoke(
+        "snapshot",
+        tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    assert_eq!(notified["settings"]["budgetAlerts"][0]["available"], "200");
+    invoke("dismiss_budget_alert",tauri::ipc::InvokeBody::Json(serde_json::json!({"worldId":alert.world_id,"periodId":alert.period_id,"alertRevision":alert.alert_revision}))).unwrap();
     let value = invoke(
         "snapshot",
         tauri::ipc::InvokeBody::Json(serde_json::json!({})),
@@ -223,6 +255,10 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
         value["settings"]["worldVigor"],
         serde_json::json!({"worldId":"11111111-1111-4111-8111-111111111111","value":"Lively","revision":1})
     );
+    assert!(value["settings"]["budgetAlerts"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     assert_eq!(value["residents"].as_array().unwrap().len(), 3);
     assert!(value["residents"]
         .as_array()

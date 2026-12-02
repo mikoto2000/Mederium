@@ -166,6 +166,13 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       { commandId: this.commandId(), worldId },
     );
   }
+  dismissBudgetAlert(worldId: string, periodId: string, alertRevision: number) {
+    return this.call<void>("dismiss_budget_alert", {
+      worldId,
+      periodId,
+      alertRevision,
+    });
+  }
   configureWorldVigor(worldId: string, revision: number, value: Vigor) {
     return this.call("save_world_vigor", {
       commandId: this.commandId(),

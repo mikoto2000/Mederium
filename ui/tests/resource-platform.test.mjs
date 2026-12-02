@@ -209,3 +209,17 @@ test("world vigor configuration is a single native command without a renderer ca
     },
   ]);
 });
+
+test("acknowledging a budget alert sends only its native receipt key without stopping or rearming", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+  });
+  await adapter.dismissBudgetAlert("world", "period", 9);
+  assert.deepEqual(calls, [
+    {
+      command: "dismiss_budget_alert",
+      args: { worldId: "world", periodId: "period", alertRevision: 9 },
+    },
+  ]);
+});

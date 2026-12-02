@@ -95,6 +95,7 @@ export type WorldConfiguration = {
   alertThreshold: number;
 };
 export type WorldTokens = WorldConfiguration & {
+  alertRevision: number;
   worldId: string;
   consumed: string;
   held: string;
@@ -120,7 +121,16 @@ export type TokenModelSetting = {
   evidenceSource: string;
 };
 export type Vigor = "Calm" | "Moderate" | "Lively";
+export type BudgetAlertNotice = {
+  worldId: string;
+  periodId: string;
+  alertRevision: number;
+  threshold: number;
+  capacity: string;
+  available: string;
+};
 export type Settings = {
+  budgetAlerts: BudgetAlertNotice[];
   worldVigor: { worldId: string; value: Vigor; revision: number } | null;
   worldTokens: WorldTokens | null;
   tokenModels: TokenModelSetting[];
@@ -302,6 +312,11 @@ export interface ResourceApplicationService {
     revision: number,
     value: WorldConfiguration,
   ): Promise<unknown>;
+  dismissBudgetAlert(
+    worldId: string,
+    periodId: string,
+    alertRevision: number,
+  ): Promise<void>;
   configureWorldVigor(
     worldId: string,
     revision: number,

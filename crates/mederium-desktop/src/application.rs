@@ -129,6 +129,11 @@ args!(VigorArgs {
     revision: i64,
     value: String
 });
+args!(AlertArgs {
+    world_id: String,
+    period_id: String,
+    alert_revision: i64
+});
 args!(PeriodArgs {
     command_id: String,
     world_id: String,
@@ -299,6 +304,19 @@ async fn care(
 ) -> Result<serde_json::Value, String> {
     let a: CareArgs = arguments(&request)?;
     output(state.driver.care(&a.command_id, &a.world_id).await)
+}
+#[tauri::command]
+async fn dismiss_budget_alert(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: AlertArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .dismiss_budget_alert(&a.world_id, &a.period_id, a.alert_revision)
+            .await,
+    )
 }
 #[tauri::command]
 async fn save_world_vigor(
@@ -791,6 +809,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         care,
         save_world_tokens,
         save_world_vigor,
+        dismiss_budget_alert,
         renew_world_period,
         save_token_model,
         enable_native,

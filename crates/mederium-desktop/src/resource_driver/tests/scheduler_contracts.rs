@@ -192,3 +192,117 @@ async fn background_gate_loss_removes_intent_and_regaining_it_cannot_restart() {
     drop(backend);
     Arc::try_unwrap(store).ok().unwrap().close().await;
 }
+
+#[tokio::test]
+async fn background_emits_budget_alerts_and_notification_failure_never_removes_run_intent() {
+    for reject in [false, true] {
+        let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+        let world = store.catalog().await.unwrap().world.unwrap().id;
+        let revision = store
+            .resources()
+            .world(&world)
+            .await
+            .unwrap()
+            .unwrap()
+            .revision;
+        store
+            .resources()
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                &world,
+                revision,
+                crate::resource_ledger::WorldConfiguration {
+                    policy: mederium_domain::resources::world::Policy::capped(
+                        1000,
+                        mederium_domain::resources::world::Cycle::Manual,
+                    )
+                    .unwrap(),
+                    cycle: mederium_domain::resources::world::Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: true,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE world_token_periods SET consumed=800 WHERE id=(SELECT current_period FROM world_token_settings WHERE world_id=?)").bind(&world).execute(&store.resources().pool).await.unwrap();
+        if reject {
+            sqlx::raw_sql("CREATE TRIGGER reject_alert BEFORE INSERT ON budget_alert_receipts BEGIN SELECT RAISE(ABORT,'InjectedNotificationFailure'); END;").execute(&store.resources().pool).await.unwrap();
+        }
+        let reads = Arc::new(AtomicUsize::new(0));
+        let driver = ResourceDriver::new(Arc::new(store), CountingClock(reads.clone()), Random)
+            .await
+            .unwrap();
+        let signal = Arc::new(PermitSignal::new());
+        signal.activate();
+        driver.start_fixture(signal.permit()).await.unwrap();
+        let backend = Arc::new(DormantBackend {
+            calls: AtomicUsize::new(0),
+            entered: tokio::sync::Notify::new(),
+        });
+        let task = {
+            let driver = driver.clone();
+            let backend = backend.clone();
+            tokio::spawn(async move {
+                driver.run_background_using(backend.as_ref(), || true).await;
+            })
+        };
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            backend.entered.notified(),
+        )
+        .await
+        .unwrap();
+        driver.wait_idle().await;
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        assert!(
+            driver.status().await.run_intent,
+            "a notification is never a run gate"
+        );
+        assert!(driver.status().await.last_error.is_none());
+        if reject {
+            assert!(driver
+                .store
+                .resources()
+                .budget_alerts()
+                .await
+                .unwrap()
+                .is_empty());
+            sqlx::raw_sql("DROP TRIGGER reject_alert")
+                .execute(&driver.store.resources().pool)
+                .await
+                .unwrap();
+            driver.wake.notify_one();
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if driver
+                    .store
+                    .resources()
+                    .budget_alerts()
+                    .await
+                    .unwrap()
+                    .len()
+                    == 1
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(driver.status().await.run_intent);
+        assert!(
+            reads.load(Ordering::Acquire) < 12,
+            "notification bookkeeping never reads the domain clock"
+        );
+        driver.request_shutdown();
+        task.await.unwrap();
+        let store = driver.store.clone();
+        drop(driver);
+        drop(backend);
+        Arc::try_unwrap(store).ok().unwrap().close().await;
+    }
+}

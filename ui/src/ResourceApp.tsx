@@ -4,6 +4,7 @@ import type {
   Snapshot,
 } from "./resourceApplication.js";
 import { CommandFeedbackContext } from "./ActionDialog.js";
+import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
 import { ResourceObserver } from "./ResourceObserver.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
@@ -211,6 +212,24 @@ export function ResourceApp({
             <p role="status" className="notice">
               {feedback.notice}
             </p>
+          )}
+          {snapshot && (
+            <ResourceBudgetAlerts
+              alerts={snapshot.settings.budgetAlerts}
+              busy={busy || interrupting}
+              onSettings={() => setPage("manage")}
+              onDismiss={(alert) => {
+                void command(
+                  () =>
+                    service.dismissBudgetAlert(
+                      alert.worldId,
+                      alert.periodId,
+                      alert.alertRevision,
+                    ),
+                  "残量の通知を確認済みにしました。",
+                );
+              }}
+            />
           )}
           {!snapshot ? (
             <p>箱庭を読み込んでいます…</p>
