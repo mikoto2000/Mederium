@@ -69,3 +69,7 @@ WORLD/SOULの確定後/受付済み未反映状態での書換拒否、metadata�
 Overviewと旧料金契約の撤去後、connection_methodsは旧方式のSQL getterだけが残り、全crates/verificationで利用者が存在しなかった。前段のNative未使用検査と現在のtoken契約/Native count/probeの保全を確認し、当該30行moduleと宣言だけを撤去した。現在の通信/能力/数量証拠/隔離を変更しない。
 
 境界Red→Green27件、料金契約撤去後のNative/proof全targets Clippyが成功。専用試験の追加退役はなく、ケース台帳は29件のまま。旧方式を案内していたIMP-024/046の現在欄/残作業はG2へ合わせ、元の記述を更新履歴へ保持した。採否/対応状況の変更や、実LLM・C4/C5の完了扱いは行わない。
+
+## 顔アイコンの保存試験も現在G2へ移植
+
+残っていた共有avatarの保存2件をG2へ移し、拒否/有限ラスタ正規化の2件を含む全4件が成功した。CAS/消去/名前とSOULの分離/再起動後の画像保全を維持する。readonly Inspectorの既存2件は既にG2を使っていたため変更しない。これで現在の共有storage fixtureが旧財務factoryを使わないことを確認し、次はpool所有と旧会計実装の配置を分離する。
