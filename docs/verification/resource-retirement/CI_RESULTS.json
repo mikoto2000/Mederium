@@ -1,0 +1,472 @@
+{
+  "phase": "C4b-1",
+  "sourcePr": "https://github.com/mikoto2000/Mederium/pull/49",
+  "sourceHead": "dbb28207b61ce3f51c6e61b3d14f3a6b8ee15f2d",
+  "testedTree": "29f8f016de9c88319d4572a2374efbbdc7c9e18e",
+  "merge": "ed91f2edce2163a9ce9ac1f99401fe0c6ec7683a",
+  "passed": true,
+  "stepCount": 48,
+  "steps": [
+    {
+      "name": "rust-format",
+      "exitCode": 0,
+      "seconds": 0.9106283,
+      "log": "rust-format.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "product-tests",
+      "exitCode": 0,
+      "seconds": 159.3929742,
+      "log": "product-tests.log",
+      "bytes": 87924,
+      "sha256": "e5d1a7cd7a907f4d4f16341b1b9e6be03f42dd565b9c408cb243aa61190f1a12"
+    },
+    {
+      "name": "frontend-install",
+      "exitCode": 0,
+      "seconds": 1.7899163,
+      "log": "frontend-install.log",
+      "bytes": 148,
+      "sha256": "b81b9970196f70950634705c7ba0c90e760c867644189a2a036d73ec3709cd70"
+    },
+    {
+      "name": "frontend-tests",
+      "exitCode": 0,
+      "seconds": 1.0369331,
+      "log": "frontend-tests.log",
+      "bytes": 4211,
+      "sha256": "2938deb2ed90d30511b0524d32093fec08819fcff1c31ec276e92c35b9e51279"
+    },
+    {
+      "name": "frontend-format",
+      "exitCode": 0,
+      "seconds": 1.0848314,
+      "log": "frontend-format.log",
+      "bytes": 207,
+      "sha256": "23493118b73e56fad3e29ffd8e04fe27b1710173b30d9283234bb78ea3f1d25d"
+    },
+    {
+      "name": "g2-resource-ui",
+      "exitCode": 0,
+      "seconds": 9.157104,
+      "log": "g2-resource-ui.log",
+      "bytes": 2006,
+      "sha256": "c5cf2e08de78acad8a139e8b9020ca29ff32bfbc78edba328c15dc2df6053b7d"
+    },
+    {
+      "name": "frontend-build",
+      "exitCode": 0,
+      "seconds": 0.8787527,
+      "log": "frontend-build.log",
+      "bytes": 416,
+      "sha256": "84ae0039c8d97894c6fa0446ec6aa697b820322a250250d674c0eba39b7d9d90"
+    },
+    {
+      "name": "developer-frontend-build",
+      "exitCode": 0,
+      "seconds": 0.8455296,
+      "log": "developer-frontend-build.log",
+      "bytes": 510,
+      "sha256": "efe30e3dfe20141cd75cb986b12f6ce93a4921314a0522bfe9f449afa15a41f0"
+    },
+    {
+      "name": "memory-build-boundaries",
+      "exitCode": 0,
+      "seconds": 0.0686243,
+      "log": "memory-build-boundaries.log",
+      "bytes": 63,
+      "sha256": "397e700cf89c6f5703943903a1957a9dd08f135ab33b085c6b63f637972d1939"
+    },
+    {
+      "name": "g2-offline-recording-fixture",
+      "exitCode": 0,
+      "seconds": 26.8173458,
+      "log": "g2-offline-recording-fixture.log",
+      "bytes": 664,
+      "sha256": "237d6438e88f4601ea5f01b09e022ff6155dfa06e206701afa9b78d4af0535d9"
+    },
+    {
+      "name": "finite-alpha-plan-contracts",
+      "exitCode": 0,
+      "seconds": 25.0410855,
+      "log": "finite-alpha-plan-contracts.log",
+      "bytes": 735,
+      "sha256": "2151a364b90e7394346bc9c9a836bdfb43708135b8921ca3caa575805c1d9678"
+    },
+    {
+      "name": "counted-proof-build",
+      "exitCode": 0,
+      "seconds": 1.0569278,
+      "log": "counted-proof-build.log",
+      "bytes": 188,
+      "sha256": "521e3f5a6b7e3127e1248ed0b4a8dce59aea79c53efa1b2b67d0f960350cbc2f"
+    },
+    {
+      "name": "tauri-registry",
+      "exitCode": 0,
+      "seconds": 77.299421,
+      "log": "tauri-registry.log",
+      "bytes": 30710,
+      "sha256": "2d5a78aadea027fc62d4ec7e90e3cdde135b6899e410636ce76f077f35d2b516"
+    },
+    {
+      "name": "tauri-production-build",
+      "exitCode": 0,
+      "seconds": 24.8453696,
+      "log": "tauri-production-build.log",
+      "bytes": 189,
+      "sha256": "03b6b9991bf4adea9927cd1cd62b2ae3b6c6bca67764daeb376a8b6ef17f5a4a"
+    },
+    {
+      "name": "memory-inspector-read-only",
+      "exitCode": 0,
+      "seconds": 26.998862,
+      "log": "memory-inspector-read-only.log",
+      "bytes": 658,
+      "sha256": "f52c2886308f590c10a1524c94e82c1e79270a6e8a3733003bbdcba3ed67ed6d"
+    },
+    {
+      "name": "developer-registry",
+      "exitCode": 0,
+      "seconds": 32.3582185,
+      "log": "developer-registry.log",
+      "bytes": 564,
+      "sha256": "ef2395b09b015bb860bdc5c25fd74cb71b37e2f572f883c1ba1dc68e386ba8ad"
+    },
+    {
+      "name": "developer-debug-credentials",
+      "exitCode": 0,
+      "seconds": 30.309985,
+      "log": "developer-debug-credentials.log",
+      "bytes": 545,
+      "sha256": "b3de5f5ac9308c1d2297295e93dc3ed58d817259a59c73521095157c230fe1da"
+    },
+    {
+      "name": "developer-debug-build",
+      "exitCode": 0,
+      "seconds": 17.4707664,
+      "log": "developer-debug-build.log",
+      "bytes": 189,
+      "sha256": "fbcf3273d00408420082b90f71162ca6d4726d08cf2b76706924919095692035"
+    },
+    {
+      "name": "developer-release-build",
+      "exitCode": 0,
+      "seconds": 33.410727,
+      "log": "developer-release-build.log",
+      "bytes": 405,
+      "sha256": "b5d701d15ae9333b47d8995359d47e0dc52efb3e78cf1448110fd8423156627c"
+    },
+    {
+      "name": "developer-release-registry",
+      "exitCode": 0,
+      "seconds": 83.5106267,
+      "log": "developer-release-registry.log",
+      "bytes": 555,
+      "sha256": "c439eb714ced4ca8a39952d7f3c075c77c0d3184c84ea59ee7a1c500cf3a9d1c"
+    },
+    {
+      "name": "developer-release-credentials",
+      "exitCode": 0,
+      "seconds": 0.4633339,
+      "log": "developer-release-credentials.log",
+      "bytes": 420,
+      "sha256": "c9f1ec594bbb206094d487db13a5528d1b429c6b18edc87264accd2d66588965"
+    },
+    {
+      "name": "normal-after-developer-registry",
+      "exitCode": 0,
+      "seconds": 37.7060096,
+      "log": "normal-after-developer-registry.log",
+      "bytes": 774,
+      "sha256": "c8002d961d73a92b9c0bf946196e5ed430227629f20d41e9c323671e8a39f3e3"
+    },
+    {
+      "name": "normal-release-build",
+      "exitCode": 0,
+      "seconds": 57.8126558,
+      "log": "normal-release-build.log",
+      "bytes": 179,
+      "sha256": "051075c791c66efb04cab514c2081250e319736c14c61af5bda91e87ee21b46b"
+    },
+    {
+      "name": "normal-release-registry",
+      "exitCode": 0,
+      "seconds": 96.030278,
+      "log": "normal-release-registry.log",
+      "bytes": 659,
+      "sha256": "351cbaef96c5b868b3f2adea85796e00331832e99633da8497bc48611f555c3f"
+    },
+    {
+      "name": "normal-release-credentials",
+      "exitCode": 0,
+      "seconds": 0.4562285,
+      "log": "normal-release-credentials.log",
+      "bytes": 420,
+      "sha256": "e618c42a7ac83b8b3a4a8139976caa19426cf87863383e9f8c20b91d9aa00195"
+    },
+    {
+      "name": "normal-debug-profile",
+      "exitCode": 0,
+      "seconds": 0.4725316,
+      "log": "normal-debug-profile.log",
+      "bytes": 1688,
+      "sha256": "248585c0739348ebe0bc8999c9b1c078622e03ec35626bdc3a6ddf454109aa0f"
+    },
+    {
+      "name": "normal-release-profile",
+      "exitCode": 0,
+      "seconds": 0.5282766,
+      "log": "normal-release-profile.log",
+      "bytes": 1679,
+      "sha256": "0b8381d8275811b34f23b4026aba22d3dadb96aae3a2c9aeca2ebb0e7888fe46"
+    },
+    {
+      "name": "developer-debug-profile",
+      "exitCode": 0,
+      "seconds": 0.6254304,
+      "log": "developer-debug-profile.log",
+      "bytes": 1688,
+      "sha256": "664f32216e74bfbea1efa888aa8de84209a105606254ec72408ece70680b0c8e"
+    },
+    {
+      "name": "developer-release-profile",
+      "exitCode": 0,
+      "seconds": 0.648079,
+      "log": "developer-release-profile.log",
+      "bytes": 1679,
+      "sha256": "bbef4211f14500567f441afb09d2a03a0b8f9699b86eb2e8d34abb17f2a0503b"
+    },
+    {
+      "name": "profile-analysis",
+      "exitCode": 0,
+      "seconds": 0.1803849,
+      "log": "profile-analysis.log",
+      "bytes": 267,
+      "sha256": "dea7e782058f72416490bec5700e2495adb4ead0e9d0d6a75a14789f91d46cb3"
+    },
+    {
+      "name": "developer-clippy",
+      "exitCode": 0,
+      "seconds": 11.2161506,
+      "log": "developer-clippy.log",
+      "bytes": 415,
+      "sha256": "41589228664998254844df0b21586a26bc773965a3697c982923370122426af1"
+    },
+    {
+      "name": "clippy",
+      "exitCode": 0,
+      "seconds": 21.9822457,
+      "log": "clippy.log",
+      "bytes": 415,
+      "sha256": "eb780e0247f8473bd9a39feee950ebfcb391c3d080d1f327addcdc1047c470f8"
+    },
+    {
+      "name": "product-boundaries",
+      "exitCode": 0,
+      "seconds": 0.1014212,
+      "log": "product-boundaries.log",
+      "bytes": 86,
+      "sha256": "18cb9fa0545b24f4b5951ab9b2be532545947e15d223e821be6c29912ba652b1"
+    },
+    {
+      "name": "tauri-startup-contracts",
+      "exitCode": 0,
+      "seconds": 9.4712126,
+      "log": "tauri-startup-contracts.log",
+      "bytes": 307,
+      "sha256": "442acd2493c38207cff2e882d55d26037ad6de0c80fa60c7e529fc6c2c5ef14f"
+    },
+    {
+      "name": "local-resource-tls",
+      "exitCode": 0,
+      "seconds": 14.617769,
+      "log": "local-resource-tls.log",
+      "bytes": 1894,
+      "sha256": "f864110146467d6f691f5758ea347538b3c35c8fe88d23cea885ec2a27b11008"
+    },
+    {
+      "name": "local-native-turns",
+      "exitCode": 0,
+      "seconds": 0.4259182,
+      "log": "local-native-turns.log",
+      "bytes": 440,
+      "sha256": "f363bc0c31fa4a602cf8b06ee4d4510219bec95164c0fa0d11a7989897ff07fa"
+    },
+    {
+      "name": "documents",
+      "exitCode": 0,
+      "seconds": 0.1800308,
+      "log": "documents.log",
+      "bytes": 294,
+      "sha256": "11d77dcbe616b8d7632f3c2bfb1bb70b0814f8af07a9509b85489f6646223a1b"
+    },
+    {
+      "name": "resource-retirement-contracts",
+      "exitCode": 0,
+      "seconds": 0.1229281,
+      "log": "resource-retirement-contracts.log",
+      "bytes": 1093,
+      "sha256": "aad45e846f46aade2aca51482e2f98843e8c247f43c3170b96f1832fc480f012"
+    },
+    {
+      "name": "backlog-validator",
+      "exitCode": 0,
+      "seconds": 0.0972464,
+      "log": "backlog-validator.log",
+      "bytes": 1250,
+      "sha256": "7f962c8855bbd444f8a4c4b0e53d8e4cc864ddedee7b06d5fbdd7fcda61965be"
+    },
+    {
+      "name": "ambient-proposal-contracts",
+      "exitCode": 0,
+      "seconds": 0.137665,
+      "log": "ambient-proposal-contracts.log",
+      "bytes": 845,
+      "sha256": "d317c44e9606f3f750a605fc99d51c8ac732b2e01ff21cacb7a6470d9f7f917f"
+    },
+    {
+      "name": "head-whitespace",
+      "exitCode": 0,
+      "seconds": 0.0507995,
+      "log": "head-whitespace.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "supplemental-safety",
+      "exitCode": 0,
+      "seconds": 0.2064736,
+      "log": "supplemental-safety.log",
+      "bytes": 508,
+      "sha256": "9dadeb52ec8ecc7f9d2166bbeae486defc16c4bf65daea7d30bcc0bbb47de742"
+    },
+    {
+      "name": "pure-safety-models",
+      "exitCode": 0,
+      "seconds": 0.2685899,
+      "log": "pure-safety-models.log",
+      "bytes": 2208,
+      "sha256": "87333a0b901b7789f662f2a6490adafdb1157455404b62e80e79d64bfc61d3e8"
+    },
+    {
+      "name": "isolated-ui-install",
+      "exitCode": 0,
+      "seconds": 1.5538787,
+      "log": "isolated-ui-install.log",
+      "bytes": 148,
+      "sha256": "8cccee040dab52bc168bee7b6d1370ccbef9822bf707f912b240d46576275199"
+    },
+    {
+      "name": "isolated-ui-tests",
+      "exitCode": 0,
+      "seconds": 0.8469983,
+      "log": "isolated-ui-tests.log",
+      "bytes": 362,
+      "sha256": "0d804ce813c39dfa22b2d6fa4cbd402024124d0bba41380c0790ded63a408c9c"
+    },
+    {
+      "name": "isolated-boundaries",
+      "exitCode": 0,
+      "seconds": 0.9894982,
+      "log": "isolated-boundaries.log",
+      "bytes": 1686,
+      "sha256": "ace8947736f933b7cbcc231d91b7cfac867e31573368fb8ab150332552d0ca02"
+    },
+    {
+      "name": "isolated-native",
+      "exitCode": 0,
+      "seconds": 3.3627509,
+      "log": "isolated-native.log",
+      "bytes": 1052,
+      "sha256": "9a5b9ad573984d4c8a35b8a04f60af9afc003de7250c7b4cefa847fd736fc062"
+    },
+    {
+      "name": "isolated-tauri-build",
+      "exitCode": 0,
+      "seconds": 6.7283852,
+      "log": "isolated-tauri-build.log",
+      "bytes": 213,
+      "sha256": "114e4c6c8c9ab22c10d0d7ed17c4addf2c259e4d56f1f0a877c1af2d8deab7c0"
+    }
+  ],
+  "commits": [
+    {
+      "sha": "0e8e547ace23bd00e4a10ccd2f4be0a64d173bbd",
+      "title": "refactor: decouple resource capabilities from retired composition"
+    },
+    {
+      "sha": "d15c77d70cc5f1805637e3a3c40b35a2aa2ee46e",
+      "title": "fix: preserve editing and observation in generation-2 UI"
+    },
+    {
+      "sha": "4dc77c5bee105039340d2d5404fb9dd08115fe90",
+      "title": "refactor: retire the detached legacy UI and its obsolete scenarios"
+    },
+    {
+      "sha": "b755545a01297530eb2aa57a67a3904c82d2197d",
+      "title": "docs: preserve ambient proposal links to retired UI history"
+    },
+    {
+      "sha": "fa453a0a62a98f6b39f08edb973388d8b5394a47",
+      "title": "refactor: isolate resource power adapter from legacy actor"
+    },
+    {
+      "sha": "94000f9f66f1604721aeb36ee1225d5317c195d1",
+      "title": "refactor: retire legacy world actor after resource replacement checks"
+    },
+    {
+      "sha": "0d0fbbc59f076ef8a318118f7d3a2c351d1ea67d",
+      "title": "fix: distinguish available tokens from overrun and pending holds"
+    },
+    {
+      "sha": "3f21008383af604732c2b4384928ff144325a45c",
+      "title": "refactor: retire legacy HTTP gateway with mapped resource safety proofs"
+    },
+    {
+      "sha": "dbb28207b61ce3f51c6e61b3d14f3a6b8ee15f2d",
+      "title": "refactor: remove retired gateway registrations and preserve mapped checks"
+    }
+  ],
+  "review": {
+    "kind": "self review",
+    "independentReview": false,
+    "reviews": 0,
+    "threads": 0,
+    "comments": 0,
+    "hostedWorkflows": "disabled_manually",
+    "headWorkflowRuns": 0
+  },
+  "realLlmRequests": 0,
+  "mainRegression": {
+    "head": "ed91f2edce2163a9ce9ac1f99401fe0c6ec7683a",
+    "tree": "29f8f016de9c88319d4572a2374efbbdc7c9e18e",
+    "passed": true,
+    "rustPassed": 678,
+    "rustIgnored": 21,
+    "uiPassed": 41,
+    "retirementBoundaries": 6,
+    "backlogContracts": 12,
+    "ambientContracts": 4,
+    "documents": 223,
+    "logs": [
+      {
+        "log": "main-rust.log",
+        "bytes": 86187,
+        "sha256": "8e3e2ce9b69ce5507b7a3ebe66e8bc8ef349fccfc8447a4bd38793c635744441"
+      },
+      {
+        "log": "main-ui.log",
+        "bytes": 4216,
+        "sha256": "f8ff5085f32007f5a61573127da097af185d85a491c57b9f24ea4c4b74b7dbac"
+      },
+      {
+        "log": "main-contracts-observed.json",
+        "bytes": 801,
+        "sha256": "dcef08a142dc6fb44970024e50bba188402f9dfe71713a77911dc09715edc91d"
+      }
+    ]
+  }
+}

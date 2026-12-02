@@ -2383,6 +2383,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b断面6/7: 世界tokenの利用可能量/確定超過/保留不足を区別し、Native計算の消費率を表示。投影/通知7件・UI41件・実画面10ケース成功。旧NativeGatewayを対応表の確認後に撤去し、現行NoNetworkと固定TLS12件・Native Clippy成功。PR49をC4b-1として統合し、共有storage/Memory/旧financial graph・超過承認・C5は次の断面へ残す。採用・実装中を維持する。[記録](../verification/resource-retirement/RUN_RESULTS.md)。
 
+2026-12-02 C4b-1統合: PR49を通常merge ed91f2e。最終head dbb2820の標準48項目が成功（Rust678/UI41、Native230、固定TLS12、通常/Inspector Debug/Release）。同tree mainのRust678/UI41・構造/文書/撤去境界6/台帳12/ambient4成功、source worktree/branchを通常cleanupし、全CIログhashと自己レビュー/独立レビュー未実施を[記録](../verification/resource-retirement/RUN_RESULTS.md)。旧会計/shared Memory/schema・Native超過承認・C5を残し、採用・実装中を維持する。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC
