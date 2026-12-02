@@ -1,4 +1,4 @@
-# C4 通常UI・利用量・通知・旧経路整理
+# C4a 通常UI・利用量・通知
 
 専用codex/resource-operations-ui、base main1baae96（C3b-2のPR45/46・main回帰・worktree cleanup完了後）。R29〜R32、IMP-043。C4/C5全体は継続中。実LLM/有料APIなし。
 
@@ -71,3 +71,15 @@ R29/R32・AC90/92の安全な運用入口。停止/一時停止かつrun intent�
 既存の精算障害試験へ未実装methodのRedを追加し、精算済み世界口座の保持/残る元気口座の完了、二重操作、usage履歴1件の保持、Unknownと保留40の保持を確認した。全会計integration45件、Native排他/停止/電源/正経路と新送信claimなしの1件、UI112件が成功。追加の使用量入力を置かず、ボタンは保存済みrevisionだけをserviceへ渡す。新依存・時計/RNGの追加読出し・実LLM/有料APIなし。
 
 標準全CI・自己レビュー・統合をC4aとして行い、旧共有catalog/Memory/transportからの内部旧方式撤去はC4bの別worktreeで継続する。[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)。C4/C5・IMP-043の全体完了ではない。
+
+## 統合結果（PR47）
+
+検証head `8cc2dc6976635f7e64b22ebf0685391af34f6ada`、tree `1382b1c198337c827e95c1c9cb10bfe5237a98da`。全標準ローカルCI **53/53成功**（full-ci-03・失敗0）。Rust workspace **735 passed / 0 failed / 28 ignored**、UI **112 passed**、実Tauri Debug **281 passed / 28 ignored**。通常版/Memory InspectorのDebug・Release build/registry/資格情報/readonly境界、各Clippy、固定localhost TLSとNative turn、画面回帰、文書/台帳、隔離probe境界も成功した。ignoredの有限localhost試験は標準CIの専用stepで別途実行している。実プロバイダー呼出しは0。
+
+初回は文書末尾の余分な空行を見つけて中断し、8cc2dc6で正規化した。次の試行は生成PDB形式のLNK1207で失敗した。リンカーが指定した作業target内のPDB一個だけを確認・再生成し、同headの全53項目を最初から再実行して成功した。途中の部分成功・0件filterを最終全項目成功の代わりに数えていない。
+
+GitHubのDocumentation/Product Foundationはdisabled_manually、最新headのhosted runsなし。READMEのローカル代替方針に従い、自己レビューで通常DTO/CSVと元気内部値・Memory・認証情報の分離、整数/Unknown/通信分類、通知receipt、Known精算の停止・排他、OS保存先/数式/remote originの境界を確認した。未解決指摘なし。独立レビューは実施しておらず、GitHub reviews/threads/commentsもなし。
+
+[PR47](https://github.com/mikoto2000/Mederium/pull/47)を通常merge **`860db2ef82cca945f84268992458e973479ef39c`**。mainをfast-forwardし、検証済みtreeと同一であることを確認した。mainのRust **735/0/28 ignored**、UI **112/0**、製品構造・文書・台帳12件・ambient提案4件の回帰が成功した。検証head・8コミット・53ログのSHA-256/サイズ・main回帰3ログのSHA-256は[manifest](CI_RESULTS.json)へ保存した。
+
+実OS保存dialogの人間の操作、全OS、実スリープ、実モデル品質/有料Alphaは未検証。Known精算は超過guardの解除を含まない。C4bで旧方式撤去と残る復旧導線の安全性を確認し、C5のDEV診断/500正常Fakeターン/性能再測定/有限Alpha計画へ続ける。実装断面の統合をIMP-043/C4全体の完了へ読み替えない。

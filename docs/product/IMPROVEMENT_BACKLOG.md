@@ -2369,6 +2369,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4断面7/分割: Known usageだけを使う精算復旧を通常入口へ接続。世界/元気の独立receiptとUnknownを保全し、quantity入力やHTTP再送なし。会計45件・Native排他/停止/電源1件・UI112件成功。C4a（PR47）を通常UI/運用、C4bを旧内部撤去へ細分化し、各worktreeで統合/回帰/cleanupを行う。C4全体/C5の残作業を維持し、採用・実装中のまま。[計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)・[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。
 
+2026-12-02 C4a統合: PR47を通常merge860db2e。最新head8cc2dc6の標準53項目が成功し、Rust735/UI112・Native281/Inspector Debug/Release・固定localhost・資料/台帳・境界を検証。同tree mainもRust735/UI112・構造/文書/台帳12/ambient4成功。独立レビューなし、hosted停止によるローカルCI/自己レビュー代替を明記し、53ログhashを[manifest](../verification/resource-operations-ui/CI_RESULTS.json)へ保存。旧内部撤去/残る復旧導線・C5と実品質確認を残し、採用・実装中を維持する。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC
