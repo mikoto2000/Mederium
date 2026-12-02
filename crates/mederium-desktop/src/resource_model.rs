@@ -210,3 +210,7 @@ impl Generation2Store {
         Ok(loaded)
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/support/token_model_contracts.rs"]
+mod product_contracts;
