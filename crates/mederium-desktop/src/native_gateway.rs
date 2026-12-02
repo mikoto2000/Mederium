@@ -15,11 +15,6 @@ use mederium_engine::gateway::Request;
 use std::time::Duration;
 use tokio::sync::watch;
 
-// ALPHA_TASK 8.8: a scoped real-provider trial must precede public admission.
-// A renderer flag or a capability checkbox cannot open this gate.
-// Windows x64 proof: docs/verification/phase-3/COUNTED_PROVIDER_RESULT.json.
-pub(crate) use crate::resource_gateway::COUNTED_PROVIDER_READY;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GatewayFailure {
     InputCountUnavailable,

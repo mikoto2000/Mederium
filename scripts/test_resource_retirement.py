@@ -42,6 +42,11 @@ class ResourceRetirementTests(unittest.TestCase):
         # replacement evidence, instead of removing the whole graph at once.
         self.assertNotIn('crate::driver',self.source('power.rs'))
 
+    def test_product_does_not_compile_the_retired_world_actor(self):
+        self.assertNotIn('pub mod driver;', self.source('lib.rs'))
+        for path in ['driver.rs', 'driver']:
+            self.assertFalse((ROOT / 'crates/mederium-desktop/src' / path).exists())
+
 
 if __name__ == '__main__':
     unittest.main()

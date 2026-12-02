@@ -232,7 +232,7 @@ Windows Alphaの通常観察・管理・IPCから気分/意図/判断/抽選/記
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/driver.rs`](../../crates/mederium-desktop/src/driver.rs) `AgentView / snapshot_with_policy`、[`crates/mederium-desktop/src/application.rs`](../../crates/mederium-desktop/src/application.rs) `Snapshot / snapshot`、[`ui/tests/player-ui.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/player-ui.test.mjs)、[`ui/tests/memory.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/memory.test.mjs)。[P3検証](../verification/phase-3/RUN_RESULTS.md)、[P4検証](../verification/phase-4/RUN_RESULTS.md)、PR13のWindows GUI/IPC・マージ後回帰。
+[`crates/mederium-desktop/src/driver.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) `AgentView / snapshot_with_policy`、[`crates/mederium-desktop/src/application.rs`](../../crates/mederium-desktop/src/application.rs) `Snapshot / snapshot`、[`ui/tests/player-ui.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/player-ui.test.mjs)、[`ui/tests/memory.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/memory.test.mjs)。[P3検証](../verification/phase-3/RUN_RESULTS.md)、[P4検証](../verification/phase-4/RUN_RESULTS.md)、PR13のWindows GUI/IPC・マージ後回帰。
 
 ### 残作業・未検証事項
 
@@ -568,7 +568,7 @@ Decisionはwants/desire/reasonのみ。自然言語STATEの永続化/更新CAS�
 
 ### 実装・検証の根拠
 
-[`crates/mederium-domain/src/memory.rs`](../../crates/mederium-domain/src/memory.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-desktop/tests/memory_storage.rs`](../../crates/mederium-desktop/tests/memory_storage.rs)、[`crates/mederium-desktop/src/driver/memory_scenario.rs`](../../crates/mederium-desktop/src/driver/memory_scenario.rs)。[P4検証](../verification/phase-4/RUN_RESULTS.md)のFake100ターン/25保存試験。[品質評価手順](../verification/phase-4/LIMITATIONS.md)。
+[`crates/mederium-domain/src/memory.rs`](../../crates/mederium-domain/src/memory.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-desktop/tests/memory_storage.rs`](../../crates/mederium-desktop/tests/memory_storage.rs)、[`crates/mederium-desktop/src/driver/memory_scenario.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/memory_scenario.rs)。[P4検証](../verification/phase-4/RUN_RESULTS.md)のFake100ターン/25保存試験。[品質評価手順](../verification/phase-4/LIMITATIONS.md)。
 
 ### 残作業・未検証事項
 
@@ -982,7 +982,7 @@ WORLD/PLACEを判断・発話・記憶圧縮に背景データとして投影し
 
 ### 実装・検証の根拠
 
-[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `AgentContext`、[`crates/mederium-desktop/src/driver.rs`](../../crates/mederium-desktop/src/driver.rs) `request`、[`crates/mederium-desktop/src/inference_binding.rs`](../../crates/mederium-desktop/src/inference_binding.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。背景投影/本人境界の既存試験。
+[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `AgentContext`、[`crates/mederium-desktop/src/driver.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) `request`、[`crates/mederium-desktop/src/inference_binding.rs`](../../crates/mederium-desktop/src/inference_binding.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。背景投影/本人境界の既存試験。
 
 ### 残作業・未検証事項
 
@@ -1168,7 +1168,7 @@ default有効値要約と個別選択、非互換/draft不足を明示。登録�
 
 ### 実装・検証の根拠
 
-[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/driver/connection_tests.rs`](../../crates/mederium-desktop/src/driver/connection_tests.rs)、[`crates/mederium-desktop/src/inference_binding/recovery.rs`](../../crates/mederium-desktop/src/inference_binding/recovery.rs)、[`crates/mederium-desktop/tests/connection_test_budget.rs`](../../crates/mederium-desktop/tests/connection_test_budget.rs)、[`ui/tests/connection-test.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/connection-test.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)とPR20のmain回帰。P3の限定実接続は別証拠。
+[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/driver/connection_tests.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)、[`crates/mederium-desktop/src/inference_binding/recovery.rs`](../../crates/mederium-desktop/src/inference_binding/recovery.rs)、[`crates/mederium-desktop/tests/connection_test_budget.rs`](../../crates/mederium-desktop/tests/connection_test_budget.rs)、[`ui/tests/connection-test.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/connection-test.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)とPR20のmain回帰。P3の限定実接続は別証拠。
 
 ### 残作業・未検証事項
 
@@ -1308,7 +1308,7 @@ C1のmain統合済み隔離実装では、料金と独立したtoken能力/総�
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/driver/contracts.rs`](../../crates/mederium-desktop/src/driver/contracts.rs)、[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `check_activity_method_in`、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/tests/inference_binding.rs`](../../crates/mederium-desktop/tests/inference_binding.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のrevision競合/失効試験。
+[`crates/mederium-desktop/src/driver/contracts.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/contracts.rs)、[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `check_activity_method_in`、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/tests/inference_binding.rs`](../../crates/mederium-desktop/tests/inference_binding.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のrevision競合/失効試験。
 
 ### 残作業・未検証事項
 
@@ -1364,7 +1364,7 @@ C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座
 
 ### 実装・検証の根拠
 
-[`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/PlaySetupPanel.tsx)、[`ui/src/SetupFocus.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SetupFocus.tsx)、[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)、[`crates/mederium-desktop/src/driver/play_setup.rs`](../../crates/mederium-desktop/src/driver/play_setup.rs)。[RUN_RESULTS](../verification/playable-ui/RUN_RESULTS.md)、[RUN_RESULTS](../verification/start-guidance/RUN_RESULTS.md)、[RUN_RESULTS](../verification/setup-destinations/RUN_RESULTS.md)、[RUN_RESULTS](../verification/budget-editor-save/RUN_RESULTS.md)、[RUN_RESULTS](../verification/model-output-defaults/RUN_RESULTS.md)、[RUN_RESULTS](../verification/connection-failure-guidance/RUN_RESULTS.md)、[RUN_RESULTS](../verification/chat-scroll/RUN_RESULTS.md)。PR13〜19とPR20後回帰。
+[`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx)、[`ui/src/PlaySetupPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/PlaySetupPanel.tsx)、[`ui/src/SetupFocus.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SetupFocus.tsx)、[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)、[`crates/mederium-desktop/src/driver/play_setup.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/play_setup.rs)。[RUN_RESULTS](../verification/playable-ui/RUN_RESULTS.md)、[RUN_RESULTS](../verification/start-guidance/RUN_RESULTS.md)、[RUN_RESULTS](../verification/setup-destinations/RUN_RESULTS.md)、[RUN_RESULTS](../verification/budget-editor-save/RUN_RESULTS.md)、[RUN_RESULTS](../verification/model-output-defaults/RUN_RESULTS.md)、[RUN_RESULTS](../verification/connection-failure-guidance/RUN_RESULTS.md)、[RUN_RESULTS](../verification/chat-scroll/RUN_RESULTS.md)。PR13〜19とPR20後回帰。
 
 ### 残作業・未検証事項
 
@@ -1653,7 +1653,7 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/driver.rs`](../../crates/mederium-desktop/src/driver.rs) `AgentView`、[`crates/mederium-desktop/src/purpose_contract.rs`](../../crates/mederium-desktop/src/purpose_contract.rs) `DecisionBody`、[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)。登録commit `23fe1b8` は文書のみ。
+[`crates/mederium-desktop/src/driver.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) `AgentView`、[`crates/mederium-desktop/src/purpose_contract.rs`](../../crates/mederium-desktop/src/purpose_contract.rs) `DecisionBody`、[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)。登録commit `23fe1b8` は文書のみ。
 
 ### 残作業・未検証事項
 
@@ -2379,6 +2379,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b断面3: G2/Inspectorから到達しない旧UI19 moduleと旧方式専用73試験を撤去。icon/沈黙の必要回帰はG2へ移し、現行41件・実画面10ケース・到達性3件・2 frontend build/分離が成功。過去の114/53項目の実績と現在の対象を区別し、現行標準は49項目。旧Rust/schema撤去・全統合・C5を残し採用・実装中を維持する。[記録](../verification/resource-retirement/RUN_RESULTS.md)。
 
+2026-12-02 C4b断面4/5: Powerの旧Actor依存を分離し、対応表とG2の電源/停止/排他/会計/記憶の証拠を確認して旧Actor13 sourceを撤去。境界5件、Power unit2/所有HWND1、Native230/ignored22・全Native targets Clippy成功。共有storage全体の置換は行わず、旧Callerだけの補助関数を整理し、過去証拠は固定リンクへ保全した。旧会計/Memoryの残り・全統合・C5を残し、採用・実装中を維持する。[記録](../verification/resource-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC
@@ -2509,7 +2511,7 @@ connection_methodsの検査器を接続確認用に修正。通常SQLite回帰�
 
 ### 実装・検証の根拠
 
-[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[方式証拠と通常回帰](../../crates/mederium-desktop/src/connection_methods.rs)、[native接続回帰](../../crates/mederium-desktop/src/driver/connection_tests.rs)。
+[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[方式証拠と通常回帰](../../crates/mederium-desktop/src/connection_methods.rs)、[native接続回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)。
 
 ### 残作業・未検証事項
 

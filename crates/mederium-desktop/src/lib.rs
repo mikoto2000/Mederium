@@ -30,7 +30,6 @@ pub mod credentials;
 #[cfg(feature = "app-shell")]
 mod development_storage;
 pub mod dispatch_permit;
-pub mod driver;
 pub mod fee_facts;
 pub mod generation2;
 pub mod inference_binding;

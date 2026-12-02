@@ -18,6 +18,7 @@ pub struct CountedResponsesDraft {
     route: RouteSnapshot,
     evidence: InputCountEvidence,
 }
+#[cfg(test)]
 impl CountedResponsesDraft {
     /// Read-only count evidence for a native memory intent. This grants no
     /// right to reserve a generated response or to change its immutable body.

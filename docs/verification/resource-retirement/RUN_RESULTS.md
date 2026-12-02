@@ -46,3 +46,9 @@ Rustの旧実装/旧schemaはまだ撤去しておらず、全体CI・統合とC
 旧Actorの責務とG2の代替を[対応表](DRIVER_MAPPING.md)に記録した。PowerEventをruntimeへ移し、製品Power adapterから旧Driver参照を外した。旧ActorのHWND fixtureだけはtest/windows限定の変換を置き、旧試験を壊さない。境界4件、Power unit2件、所有HWNDへの合成通知1件、全targets Clippyが成功した。実スリープ・実LLMは行っていない。
 
 複数moduleとstorage全体の一括置換は自動承認レビューで拒否され、実行していない。共有処理の対応表、小さな変更、段階的な検証を先に行う方法へ切り替えた。旧Actor本体と他の旧層はこの断面では保持している。
+
+## 断面5: 旧Actorを撤去
+
+Power分離後、旧driver moduleの呼出し元が残らないことをcrates/verificationで再確認し、対応表に従って13 source fileを撤去した。共有storage/Memory/transportは保持した。この撤去で未使用になった旧turn予約・HWND fixture・旧計数完了/推定関数・permit分解・ready別名だけを削除した。残る旧方式試験から参照する補助関数はtest限定へ移し、未使用警告の抑制は加えていない。G2の正本・Unknown保持・現行のMemory計数は変更しない。
+
+コンパイル境界のRed→Green（5件）、旧Actor除外後のheadless **224/0/22 ignored**、補助整理後のNative構成 **230/0/22 ignored**、Native/検証全targets Clippy、文書222件のcheckが成功した。旧Driverに含まれた試験・A性能基準は撤去前履歴へ固定し、C5のG2再測定を成功扱いしない。2文書の旧Actor参照6 pathはGit objectで存在を確認してb8905bbのリンクへ変更した。新依存・実通信なし。旧会計/Memoryの残りとC5は継続中。
