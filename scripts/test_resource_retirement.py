@@ -171,6 +171,13 @@ class ResourceRetirementTests(unittest.TestCase):
             self.assertNotIn(obsolete, source)
         self.assertFalse((ROOT / 'crates/mederium-desktop/tests/money_policy.rs').exists())
 
+    def test_product_has_no_retired_pricing_contract_modules(self):
+        for name in ['model_contract', 'model_contract_storage']:
+            self.assertNotIn(f'pub mod {name};', self.source('lib.rs'))
+            for directory in ['src', 'tests']:
+                self.assertFalse((ROOT / 'crates/mederium-desktop' / directory / f'{name}.rs').exists())
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/model_contract_storage/confirmation.rs').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

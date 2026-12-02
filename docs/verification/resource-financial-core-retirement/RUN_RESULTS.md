@@ -57,3 +57,9 @@ WORLD/SOULの確定後/受付済み未反映状態での書換拒否、metadata�
 現在のtoken model2試験をcfg(test) moduleへ保持し、旧料金契約storageの保護に対応する3件を追加した。receipt保存を故障注入した時のversion/command全rollbackと明示保存後の一回receipt、同じ元revisionの同時commandの一勝者、Running/intent/未完turnでの変更拒否を確認する。既存試験にも、古いreceipt再実行が新しいmodel metadataを戻さないassertを加えた。
 
 全5件が成功。公開APIや保存ロジックは変更せず、現在の不十分な総出力証拠の拒否・profile revision変更での失効も維持した。モデル・HTTPは呼び出さず、このmetadata fixtureをC5の正常turnへ数えない。旧金銭同意の公開入口から料金契約storageへの依存はなくなり、旧料金契約はNative利用者を確認してから別断面で撤去する。
+
+## 旧料金契約・保存の撤去
+
+金銭同意の依存切離し後、旧model_contract/model_contract_storageの2宣言だけを一時的に無効化して通常Native libraryをコンパイルし、型/関数の利用者が残っていないことを確認した。元lib.rsを完全復元してから、当該2 module・confirmation helperと旧専用14試験を対応表に沿って撤去した。cfgによる旧経路の非表示を製品へ残さない。
+
+境界Red→Green26件。現在のG2 token契約5件を先に確認し、削除後の現在実行台帳45/profile metadata1も成功。旧料金表・無料承認・旧schema移行の振る舞いは廃止対象で、現在の固定model/Native count/総出力確認・revision失効・receipt原子性/非再有効化/同時CAS/停止/未完turnの閉鎖を維持する。退役ケースは29件になり、旧source/試験へのリンクを削除前の完全SHAへ固定した。現在のHTTP/lease/parser/数量証拠・精算coreは変更しない。

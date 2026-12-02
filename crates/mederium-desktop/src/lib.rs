@@ -33,8 +33,6 @@ pub mod input_token_count;
 pub mod management;
 pub mod memory;
 pub mod model_catalog;
-pub mod model_contract;
-pub mod model_contract_storage;
 pub mod money_policy;
 pub mod network_observation;
 #[cfg(windows)]

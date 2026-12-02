@@ -1260,7 +1260,7 @@ OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能�
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/model_contract.rs`](../../crates/mederium-desktop/src/model_contract.rs) `ValidatedModelContract`、[`crates/mederium-desktop/src/model_catalog.rs`](../../crates/mederium-desktop/src/model_catalog.rs)、[`crates/mederium-desktop/tests/model_contract.rs`](../../crates/mederium-desktop/tests/model_contract.rs)、[`crates/mederium-desktop/tests/model_registration.rs`](../../crates/mederium-desktop/tests/model_registration.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のadapter再利用/未知値手入力の境界。
+[`crates/mederium-desktop/src/model_contract.rs`](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract.rs) `ValidatedModelContract`、[`crates/mederium-desktop/src/model_catalog.rs`](../../crates/mederium-desktop/src/model_catalog.rs)、[`crates/mederium-desktop/tests/model_contract.rs`](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/tests/model_contract.rs)、[`crates/mederium-desktop/tests/model_registration.rs`](../../crates/mederium-desktop/tests/model_registration.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のadapter再利用/未知値手入力の境界。
 
 ### 残作業・未検証事項
 
@@ -2173,7 +2173,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 
 ### 実装・検証の根拠
 
-[検証とTDD](../verification/model-confirmation/RUN_RESULTS.md)、[保存規則](../../crates/mederium-desktop/src/model_contract_storage.rs)、[facts比較](../../crates/mederium-desktop/src/model_contract_storage/confirmation.rs)、[UI](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ModelContractPanel.tsx)、[実フォームのブラウザー回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/scripts/test_model_confirmation.mjs)。
+[検証とTDD](../verification/model-confirmation/RUN_RESULTS.md)、[保存規則](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract_storage.rs)、[facts比較](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract_storage/confirmation.rs)、[UI](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ModelContractPanel.tsx)、[実フォームのブラウザー回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/scripts/test_model_confirmation.mjs)。
 
 ### 残作業・未検証事項
 

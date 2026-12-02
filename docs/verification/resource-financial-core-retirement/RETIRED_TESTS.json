@@ -163,5 +163,159 @@
       "g2_abrupt_recovery.rs"
     ],
     "reason": "legacy monetary consent/migration retired; current G2 token/Unknown guards and no same-ID resend retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/src/model_contract_storage.rs",
+    "case": "receipt_failure_rolls_back_the_contract_version",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract.rs",
+    "case": "verified_zero_price_is_distinct_from_missing_price_and_unverified_token_bound",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract.rs",
+    "case": "dates_are_metadata_and_unverified_or_mismatched_billing_stays_blocked",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract.rs",
+    "case": "tariff_is_frozen_and_arbitrary_provider_contracts_are_not_silently_accepted",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract.rs",
+    "case": "legacy_expiry_is_ignored_and_ui_cannot_assert_a_guaranteed_bound",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract.rs",
+    "case": "token_pricing_needs_all_components_and_never_uses_unverified_estimates_for_paid_reservation",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract.rs",
+    "case": "exact_responses_policy_requires_native_count_and_never_uses_utf8_estimation",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract_storage.rs",
+    "case": "model_contract_versions_and_receipts_preserve_old_fee_without_reactivating_it",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract_storage.rs",
+    "case": "changed_profile_or_connection_invalidates_live_contract_and_stale_writes",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract_storage.rs",
+    "case": "concurrent_contract_edits_have_one_winner_and_inflight_work_blocks_changes",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract_storage.rs",
+    "case": "evidence_is_stamped_by_native_clock_and_does_not_expire_by_age",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract_storage.rs",
+    "case": "metadata_only_edits_preserve_confirmation_and_changed_limits_request_only_capabilities",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract_storage.rs",
+    "case": "scoped_reconfirmation_preserves_unaffected_evidence_and_detects_endpoint_changes",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/model_contract_storage.rs",
+    "case": "legacy_expired_contract_migrates_without_rewriting_receipts_or_guessing_stale_facts",
+    "sourceHead": "d04f853d8f8a5bd828882a9472800439ab7ffde9",
+    "evidence": [
+      "tests/support/token_model_contracts.rs",
+      "resource_binding.rs",
+      "resource_execution_storage.rs"
+    ],
+    "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
   }
 ]
