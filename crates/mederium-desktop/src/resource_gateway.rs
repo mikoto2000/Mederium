@@ -478,6 +478,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         if draft.generation_id() != reserved.execution_id() {
             return Err(Error::InvalidInput.into());
         }
+        #[cfg(feature = "diagnostic-dev")]
+        self.store
+            .resources()
+            .trace_execution(
+                reserved.execution_id(),
+                crate::diagnostic::observations::ExecutionStage::Reserved,
+            )
+            .await;
         let before_claim = async {
             self.current(draft, flight, &cancel)?;
             draft.validate_dispatch_source(self.store).await?;

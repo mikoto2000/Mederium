@@ -56,3 +56,14 @@ test-only backendは実際のResourceDriverの排他/停止作業、run_cycle_wi
 共通のcredential echo除外と持続力構造検証を通った新しい応答だけから、永続化されたlevel/capacityに一致する理由を型付きで記録するよう接続した。同じexecute_staminaを使う明示新ID再試行にも適用される。URL/認証/不透明tokenらしい理由や制御文字は全体を省略して固定状態を記録し、理由の省略で持続力確定・費用・通信可否を変えない。過去理由をDBから読み直して新しい理由として出さず、履歴はreason=null/historicalとする。正規表現だけで秘密を保証せず、既存Native echo検査を前提とする。
 
 持続力関連9件/明示TLS2件ignoredと全Native/proof/diagnostic Clippyが成功した。新規依存0、実API/LLM0。この1正常turnは実行経路の局所確認で、500正常turnの長時間検証が終わったとは扱わない。元気/抽選/usage/回復/Memory/care/休眠理由の観測、長時間・不変性・性能・最終CIは引き続き実装する。
+
+
+## Nativeターンの元気・抽選・精算・回復観測
+
+実Native cycleでresidentStart欠落のRedを確認後、予約確定後の元気/容量/定性的疲労/判断選択、検証済み判断の意思/欲求/行動種別、既存の抽選重み/実draw/仮当選者を接続した。total=0ではdraw=nullでRNGを呼ばない。reason・行動本文・SOUL・MEMORYはこの経路で出力しない。抽選者を公開発話として数えるにはturnEndのspoken確定を必要とする。
+
+usageは用途・scope・UUID・予約上限・根拠・通信/結果/usage・版・数字とその根拠・World/Energyのhold/accounted/精算版/超過だけを、各コミットの後に任意の読み取りで観測する。Unknown/nullを0へ置換しない。確認後訂正はProviderStatement/VerifiedAdapterRecountという元の出所を保持する。読み取り失敗は診断欠損へ落とし業務結果へ戻さない。通常ビルドでは観測queryをコンパイルしない。
+
+turnEndは実際のterminal commit後に出し、回復はimmutable receiptのbefore/after/own/other requested/appliedを読み取る。ユーザーcareも確定receipt/適格・除外対象から取得し、不在も除外しない。休眠はstateから予算不足と推測せず、Driverの実際の原因分岐を固定codeで区別する。
+
+正常沈黙1件の実テストで開始100000/held0、判断実usage40、回復前99960/後100000/適用40、抽選total0/draw=nullを確認した。追加生成/RNGは従前の2/0のまま。全Native/proof/diagnostic target Clippyは成功。500正常turn・fault不変性・性能・全CIは後続で、未実施を完了扱いしない。

@@ -312,5 +312,30 @@ async fn current_native_cycle_records_fresh_stamina_without_extra_generation_or_
     assert_eq!(assessment["level"], 3);
     assert_eq!(assessment["capacity"], 100000);
     assert_eq!(assessment["reason"], "設定に基づく標準");
+    let start = rows
+        .iter()
+        .find(|r| r["kind"] == "residentStart")
+        .expect("committed admission observes actual starting energy");
+    assert_eq!(start["raw"], 100000);
+    assert_eq!(start["held"], 0);
+    assert_eq!(start["decisionSelected"], true);
+    let end = rows
+        .iter()
+        .find(|r| r["kind"] == "turnEnd")
+        .expect("actual terminal commit must be observed");
+    assert_eq!(end["outcome"], "silent");
+    assert!(rows
+        .iter()
+        .any(|r| r["kind"] == "decision" && r["wants"] == false));
+    let lottery = rows.iter().find(|r| r["kind"] == "lottery").unwrap();
+    assert_eq!(lottery["total"], "0");
+    assert!(lottery["draw"].is_null());
+    let recovery = rows.iter().find(|r| r["kind"] == "recovery").unwrap();
+    assert_eq!(recovery["rawBefore"], 99960);
+    assert_eq!(recovery["rawAfter"], 100000);
+    assert_eq!(recovery["ownApplied"], 40);
+    assert!(rows
+        .iter()
+        .any(|r| r["kind"] == "execution" && r["purpose"] == "Decision" && r["total"] == 40));
     std::fs::remove_dir_all(directory).unwrap();
 }

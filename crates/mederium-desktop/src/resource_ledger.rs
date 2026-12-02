@@ -190,6 +190,10 @@ impl ResourceLedger {
         let _ = self.diagnostic.set(link);
     }
     #[cfg(feature = "diagnostic-dev")]
+    pub(crate) fn diagnostics_enabled(&self) -> bool {
+        self.diagnostic.get().is_some_and(|link| link.enabled())
+    }
+    #[cfg(feature = "diagnostic-dev")]
     pub(crate) fn trace(&self, observation: impl FnOnce() -> Option<crate::diagnostic::Event>) {
         if let Some(link) = self.diagnostic.get() {
             link.record(observation);

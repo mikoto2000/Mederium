@@ -116,6 +116,18 @@ pub(super) async fn cancel_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Res
 }
 impl ResourceLedger {
     pub async fn settle_energy(&self, id: &str) -> Result<EnergySettlementReceipt, Error> {
+        let result = self.settle_energy_inner(id).await;
+        #[cfg(feature = "diagnostic-dev")]
+        if result.is_ok() {
+            self.trace_execution(
+                id,
+                crate::diagnostic::observations::ExecutionStage::EnergySettled,
+            )
+            .await;
+        }
+        result
+    }
+    async fn settle_energy_inner(&self, id: &str) -> Result<EnergySettlementReceipt, Error> {
         uuid(id)?;
         let mut tx = self
             .pool

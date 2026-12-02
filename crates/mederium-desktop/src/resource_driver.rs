@@ -414,6 +414,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     state.session = None;
                 }
                 let result = self.persist(&state).await;
+                #[cfg(feature = "diagnostic-dev")]
+                if result.is_ok() && matches!(command, ResourceControl::Stop) {
+                    self.store.resources().trace(|| {
+                        Some(crate::diagnostic::Event::RunReason {
+                            reason: crate::diagnostic::observations::RunReason::ExplicitStop,
+                        })
+                    });
+                }
                 self.wake.notify_one();
                 result
             }
@@ -467,6 +475,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.admission.activate();
         self.flight.activate();
         let result = self.persist(&state).await;
+        #[cfg(feature = "diagnostic-dev")]
+        if result.is_ok() {
+            self.store.resources().trace(|| {
+                Some(crate::diagnostic::Event::RunReason {
+                    reason: crate::diagnostic::observations::RunReason::ExplicitStart,
+                })
+            });
+        }
         self.wake.notify_one();
         result
     }
@@ -544,6 +560,13 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     state.run.reconsider(now.monotonic_ms, 1, false, true)?;
                     state.last_error = Some(error);
                     state.was_guarded = true;
+                    #[cfg(feature = "diagnostic-dev")]
+                    self.store.resources().trace(|| {
+                        Some(crate::diagnostic::Event::RunReason {
+                            reason:
+                                crate::diagnostic::observations::RunReason::AccountingOrSourceGuard,
+                        })
+                    });
                     self.persist(&state).await?;
                     return Ok(None);
                 }
@@ -559,6 +582,12 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             network: session.permit.clone(),
         };
         if !flight.is_current() {
+            #[cfg(feature = "diagnostic-dev")]
+            self.store.resources().trace(|| {
+                Some(crate::diagnostic::Event::RunReason {
+                    reason: crate::diagnostic::observations::RunReason::NetworkInvalidated,
+                })
+            });
             state.run.sleep();
             state.run.finish(now.monotonic_ms)?;
             self.persist(&state).await?;
@@ -600,6 +629,26 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         {
             state.run.sleep();
         }
+        #[cfg(feature = "diagnostic-dev")]
+        self.store.resources().trace(|| {
+            use crate::diagnostic::{observations::RunReason, Event};
+            let reason = match &result {
+                Ok(ResourceTurnOutcome::Dormant) => RunReason::WorldAdmissionInsufficient,
+                Ok(
+                    ResourceTurnOutcome::NeedsMemory { .. }
+                    | ResourceTurnOutcome::EnergyRequestExceedsCapacity { .. },
+                ) => RunReason::MemoryOrCapacityBlocked,
+                Ok(ResourceTurnOutcome::Completed { receipt, failure })
+                    if failure.is_some()
+                        || matches!(receipt.outcome.as_str(), "failed" | "interrupted") =>
+                {
+                    RunReason::FailedOrInterrupted
+                }
+                Err(_) => RunReason::FailedOrInterrupted,
+                _ => RunReason::ReadinessChanged,
+            };
+            Some(Event::RunReason { reason })
+        });
         match &result {
             Ok(ResourceTurnOutcome::Dormant) => {
                 state.run.dormant();

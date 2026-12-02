@@ -224,7 +224,14 @@ impl ResourceLedger {
                     .map_err(storage)?;
             }
         }
-        tx.commit().await.map_err(storage)
+        tx.commit().await.map_err(storage)?;
+        #[cfg(feature = "diagnostic-dev")]
+        self.trace_execution(
+            id,
+            crate::diagnostic::observations::ExecutionStage::Received,
+        )
+        .await;
+        Ok(())
     }
     /// Safe to repeat after a crash. A valid response fixes energy exactly once
     /// even if metering is Unknown; the independent world hold still blocks use.

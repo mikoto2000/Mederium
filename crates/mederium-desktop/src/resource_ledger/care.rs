@@ -243,6 +243,8 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         tx.commit().await.map_err(storage)?;
+        #[cfg(feature = "diagnostic-dev")]
+        self.trace_care(command).await;
         Ok(CareReceipt {
             command_id: command.into(),
             applied_residents: expected.try_into().map_err(|_| Error::Overflow)?,

@@ -152,7 +152,14 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         Self::write_outcome_in(&mut tx, id, encoded).await?;
-        tx.commit().await.map_err(storage)
+        tx.commit().await.map_err(storage)?;
+        #[cfg(feature = "diagnostic-dev")]
+        self.trace_execution(
+            id,
+            crate::diagnostic::observations::ExecutionStage::Received,
+        )
+        .await;
+        Ok(())
     }
     pub(super) async fn write_outcome_in(
         tx: &mut Transaction<'_, Sqlite>,
@@ -280,6 +287,12 @@ impl ResourceLedger {
             .await?;
         }
         tx.commit().await.map_err(storage)?;
+        #[cfg(feature = "diagnostic-dev")]
+        self.trace_execution(
+            id,
+            crate::diagnostic::observations::ExecutionStage::Recovered,
+        )
+        .await;
         if !claimed {
             self.cancel_unclaimed(id).await?;
             Ok(AbandonedResource::CancelledUnsent)
@@ -307,12 +320,21 @@ impl ResourceLedger {
         }
     }
     pub async fn settle_world(&self, id: &str) -> Result<ResourceSettlementReceipt, Error> {
-        crate::profile::measure(
+        let result = crate::profile::measure(
             crate::profile::Operation::BudgetSettle,
             crate::profile::Ids::execution(id),
             self.settle_world_inner(id),
         )
-        .await
+        .await;
+        #[cfg(feature = "diagnostic-dev")]
+        if result.is_ok() {
+            self.trace_execution(
+                id,
+                crate::diagnostic::observations::ExecutionStage::WorldSettled,
+            )
+            .await;
+        }
+        result
     }
     async fn settle_world_inner(&self, id: &str) -> Result<ResourceSettlementReceipt, Error> {
         uuid(id)?;

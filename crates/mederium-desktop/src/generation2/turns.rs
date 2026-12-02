@@ -524,6 +524,30 @@ impl Generation2Store {
                 capacity: r.energy.capacity(),
             })
             .collect();
+        #[cfg(feature = "diagnostic-dev")]
+        let diagnostic_starts: Vec<_> = if self.resources.diagnostics_enabled() {
+            state
+                .scene
+                .residents
+                .iter()
+                .map(|r| {
+                    use crate::diagnostic::Event;
+                    Some(Event::ResidentStart {
+                        turn_id: uuid::Uuid::parse_str(&preparation.id).ok()?,
+                        agent_id: uuid::Uuid::parse_str(&r.id).ok()?,
+                        level: r.energy.level().value(),
+                        capacity: r.energy.capacity(),
+                        raw: r.energy.raw(),
+                        held: r.energy.held(),
+                        activity_kind: Activity::recovery_kind(r.activity.as_ref()).into(),
+                        fatigue: r.energy.fatigue().into(),
+                        decision_selected: selected.contains(&r.id),
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let machine = Turn::new(state.scene)?;
         let active = ActiveTurn {
             owner: self.resources.owner_instance(),
@@ -540,6 +564,20 @@ impl Generation2Store {
             free,
         };
         tx.commit().await.map_err(storage)?;
+        #[cfg(feature = "diagnostic-dev")]
+        {
+            self.resources.trace(|| {
+                Some(crate::diagnostic::Event::TurnStart {
+                    turn_id: uuid::Uuid::parse_str(&active.id).ok()?,
+                    world_id: uuid::Uuid::parse_str(&active.world).ok()?,
+                    number: active.number,
+                    vigor: active.vigor.into(),
+                })
+            });
+            for observation in diagnostic_starts {
+                self.resources.trace(|| observation);
+            }
+        }
         Ok(TurnStart::Active(Box::new(active)))
     }
     /// One winner only; this reservation does not authorize a network send.
@@ -704,6 +742,10 @@ impl Generation2Store {
                 continue;
             }
             tx.commit().await.map_err(storage)?;
+            #[cfg(feature = "diagnostic-dev")]
+            self.resources
+                .trace_turn_end(&turn.id, turn.number, outcome)
+                .await;
             return Ok(TurnReceipt {
                 turn_id: turn.id.clone(),
                 number: turn.number,

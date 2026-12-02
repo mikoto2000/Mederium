@@ -139,6 +139,82 @@ pub(crate) fn stamina_observation(
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum Event {
+    TurnStart {
+        turn_id: uuid::Uuid,
+        world_id: uuid::Uuid,
+        number: i64,
+        vigor: observations::VigorTag,
+    },
+    ResidentStart {
+        turn_id: uuid::Uuid,
+        agent_id: uuid::Uuid,
+        level: u8,
+        capacity: i64,
+        raw: i64,
+        held: i64,
+        activity_kind: observations::ActivityTag,
+        fatigue: observations::FatigueTag,
+        decision_selected: bool,
+    },
+    Decision {
+        turn_id: uuid::Uuid,
+        agent_id: uuid::Uuid,
+        execution_id: uuid::Uuid,
+        wants: bool,
+        desire: u8,
+        activity_kind: Option<observations::ActivityTag>,
+    },
+    LotteryCandidate {
+        turn_id: uuid::Uuid,
+        agent_id: uuid::Uuid,
+        weight: String,
+    },
+    Lottery {
+        turn_id: uuid::Uuid,
+        total: String,
+        draw: Option<String>,
+        winner: Option<uuid::Uuid>,
+    },
+    Recovery {
+        turn_id: uuid::Uuid,
+        agent_id: uuid::Uuid,
+        raw_before: i64,
+        raw_after: i64,
+        held: i64,
+        own_requested: i64,
+        own_applied: i64,
+        other_requested: i64,
+        other_applied: i64,
+    },
+    ResidentEnd {
+        turn_id: uuid::Uuid,
+        agent_id: uuid::Uuid,
+        raw: i64,
+        held: i64,
+        activity_kind: observations::ActivityTag,
+    },
+    TurnEnd {
+        turn_id: uuid::Uuid,
+        number: i64,
+        outcome: observations::TurnOutcome,
+    },
+    Execution {
+        #[serde(flatten)]
+        snapshot: Box<observations::ExecutionSnapshot>,
+    },
+    UserCare {
+        command_id: uuid::Uuid,
+        agent_id: uuid::Uuid,
+        eligible: bool,
+        raw_before: Option<i64>,
+        raw_after: Option<i64>,
+        held: Option<i64>,
+        requested: Option<i64>,
+        applied: Option<i64>,
+    },
+    RunReason {
+        reason: observations::RunReason,
+    },
     Stamina {
         agent_id: uuid::Uuid,
         execution_id: uuid::Uuid,
@@ -183,7 +259,15 @@ pub(crate) struct Diagnostic(Option<Arc<Inner>>);
 /// There is no process-global sink or contended producer lock.
 #[derive(Clone, Default)]
 pub(crate) struct DiagnosticLink(Weak<Inner>);
+#[path = "diagnostic_observations.rs"]
+pub(crate) mod observations;
 impl DiagnosticLink {
+    pub(crate) fn enabled(&self) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|i| !i.failed.load(Ordering::Relaxed))
+    }
+
     pub(crate) fn record(&self, event: impl FnOnce() -> Option<Event>) {
         if let Some(inner) = self.0.upgrade() {
             if let Some(event) = event() {
