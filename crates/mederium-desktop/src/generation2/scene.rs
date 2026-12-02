@@ -72,7 +72,7 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
             .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
-    if !matches!(mode.0.as_str(), "Mock" | "Native") {
+    if !matches!(mode.0.as_str(), "Disabled" | "Native") {
         return Err(Error::Storage);
     }
     let vigor: Option<(String, i64)> =

@@ -5,13 +5,13 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum InferenceMode {
-    Mock,
+    Disabled,
     Native,
 }
 impl InferenceMode {
     fn name(self) -> &'static str {
         match self {
-            Self::Mock => "Mock",
+            Self::Disabled => "Disabled",
             Self::Native => "Native",
         }
     }
@@ -34,7 +34,7 @@ impl SqliteStore {
                 .map_err(storage)?;
         Ok(InferenceModeSetting {
             mode: match mode.as_str() {
-                "Mock" => InferenceMode::Mock,
+                "Disabled" => InferenceMode::Disabled,
                 "Native" => InferenceMode::Native,
                 _ => return Err(Error::Storage),
             },

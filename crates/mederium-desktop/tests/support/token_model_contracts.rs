@@ -39,7 +39,6 @@ async fn fixture() -> Generation2Store {
             model_id: "fixture-2026-01-01".into(),
             context_limit: 4096,
             max_output: 512,
-            billing_class: "Unknown".into(),
             verification: "Manual".into(),
             source: "offline fixture".into(),
             confirmed_at: "".into(),

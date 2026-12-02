@@ -230,6 +230,14 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertIn('pub fn validated_utterance', turn)
         self.assertIn('pub fn settlement(', (root / 'lib.rs').read_text(encoding='utf-8-sig'))
 
+    def test_product_disabled_mode_does_not_name_a_fake_backend(self):
+        source = self.source('inference_mode.rs')
+        self.assertIn('Self::Disabled => "Disabled"', source)
+        self.assertNotIn('Mock', source)
+        schema = (ROOT / 'crates/mederium-desktop/schema/resources_0015.sql').read_text(encoding='utf-8-sig')
+        self.assertIn("INSERT INTO inference_mode VALUES(1,'Disabled',0)", schema)
+        self.assertNotIn("'Mock'", schema)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -81,7 +81,6 @@ impl From<PlayerProfile> for ProfileDto {
             source: p.source,
             confirmed_at: p.confirmed_at,
             revision: p.revision,
-            billing_class: "Unknown".into(),
         }
     }
 }

@@ -20,16 +20,12 @@ pub enum Error {
     CredentialUnavailable,
     GateClosed,
     ModelVerificationRequired,
-    ModelBillingMismatch,
     ModelCapabilitiesChanged,
-    ModelPricingChanged,
     ModelContractMissing,
     ModelSourceRequired,
     ModelApiFormatInvalid,
     ModelFixedSnapshotRequired,
-    ModelPricingInvalid,
     ModelContractChanged,
-    ModelTariffRejected,
 }
 
 #[derive(Debug, PartialEq, Eq)]

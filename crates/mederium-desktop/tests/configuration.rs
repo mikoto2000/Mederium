@@ -23,7 +23,6 @@ async fn connection_profile_and_agent_binding_are_saved_without_inference() {
         model_id: "mock-fixture".into(),
         context_limit: 4096,
         max_output: 256,
-        billing_class: "Unknown".into(),
         verification: "Manual".into(),
         source: "test fixture, not an enabled endpoint".into(),
         confirmed_at: "2026-11-28".into(),

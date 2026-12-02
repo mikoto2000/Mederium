@@ -20,3 +20,9 @@ C4b-5の撤去前の対応表。下記は削除許可範囲の棚卸しであり
 上記「その他の旧familyはまだcompiled source」という時点の後、pool/停止guardの配置分離、通常Nativeの13 module未使用コンパイル、SQLite書込み待ち取消のG2移植を経て、desktopの旧会計componentを撤去した。退役記録は内部試験を含む120ケースになった。現在のG2 turn最終書込みrollback・途中取消・FIFO/rebase/CAS・不変定義・本人経験・World/E独立精算・Unknown/元期間・強制終了5段階を後継の証拠とする。G2 Driverの3試験が観測に使っていた旧status getterは、現在のplayer snapshotに替え、assertを保持した。
 
 共有pool/storage/lifecycle、現在のresource_ledger/connection_holds、IANA calendarと現行通信保護は保持する。旧domain/engineの金銭・参加抽選/TurnMachine、参照がなくなった旧SQLファイル、G2 schemaに残る旧料金DDL/fieldの整理はこの時点で未完了。C4超過確認UIとC5の長時間・診断・性能検証も別の残作業であり、この撤去を依頼全体の完了とはしない。
+
+## 最新の実装断面（PR56 draft）
+
+旧desktop財務componentに続き、旧engine TurnMachine・domain金額/固定元気/参加抽選/旧scheduler、旧SQL39、G2 schema内の旧料金2表/Memory金額列、旧billing_class/料金専用Error、Mockという無効mode名を整理した。台帳は192退役ケース。共有clock/calendar/TokenUsage/settlement/Experience/Decisionは元本文と同一、現在WorldRun/World-E/Unknown/通信保護は保持する。現在token契約revisionによるscene失効・古いreceiptの非巻戻しも新たに確認した。
+
+前段の「旧domain/engine/SQL/schema未完了」は当時の記録であり、最新では上記実装と個別回帰まで完了。全標準CI・最終review・通常merge/main回帰/cleanupは未実施。C4超過確認UIとC5全体は残作業である。

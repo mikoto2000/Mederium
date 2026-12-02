@@ -113,7 +113,6 @@ async fn current_token_contract_revisions_still_invalidate_the_frozen_scene() {
             model_id: "fixture-2026-01-01".into(),
             context_limit: 4096,
             max_output: 512,
-            billing_class: "Unknown".into(),
             verification: "Manual".into(),
             source: "offline fixture".into(),
             confirmed_at: "".into(),
