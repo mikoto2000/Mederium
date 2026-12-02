@@ -21,3 +21,13 @@ engineの旧executeだけを一時deprecatedにして通常Native製品を-D dep
 旧budget_overviewだけを一時deprecatedにしたNative製品の-D deprecated検査が成功し、元sourceを復元した後にmoduleと専用2試験を撤去した。旧試験3ファイルに残っていた当該投影のassertだけを除き、期間・capacity/grant・旧Unknown等の他の検証はこの断面で保持する。通常G2の利用量/alert/CSVと整数文字列・情報境界は現在の別投影を使い、変更しない。
 
 境界はRed→Green23件。残る旧timezone5/connection-test2/global-management3と現行player3件が成功した。旧金額・四重口座・固定元気の表示は退役対象とし、現在のWorld/E/Unknown/元期間のusageを[対応表](FINANCIAL_MAPPING.md)の現在の証拠で確認する。schemaと現在のHTTP/ledgerは変更しない。
+
+## 旧分類保存の後継不足を先に修正（IMP-034）
+
+inference_evidence/fee_factsの未使用検査は成功したが、旧専用試験にある10種の固定失敗分類が現行G2ではInvalid/Missingへ集約されている不足を発見した。旧9試験の撤去を止め、現在の固定localhost normal-invalid実行に永続分類assertを加えてRed（resource_result_failuresが存在しない）確認した。
+
+現行G2に固定コードだけのtableと所有claim/失敗factを確認するNative内部writerを追加した。既存のprimary outcome/usageを先に保存し、分類保存が失敗してもWorld/E/有限probeの精算と隔離を先に試みる。固定コード以外・本文・provider field・任意error/URL/秘密を受け取らず、通常UI/IPCへ情報を追加しない。旧Alphaのschema/移行/料金を復活させず、現在G2のschema28だけを追加する。診断writerが別HTTPや推論を開始することはない。
+
+再起動/全10分類/同値再実行/異なる分類拒否/UPDATE・DELETE拒否、異なるclaim/成功結果への分類拒否、分類DB保存障害後もKnown7を保持・一回精算できる3試験が成功。最初のunit fixtureは受信header記録不足で閉鎖されたためfixtureを修正した。精算receipt replayは元deltaを返す既存契約に合わせ、元receipt一致/実口座7・保留0/receipt1件で二重精算なしを確認する形に直した。成功結果へのraw INSERTが通るRedを確認し、失敗fact必須のDB triggerを加えてGreenにした。
+
+実Native localhostの分類assertがGreen、全固定TLS12件、Native/proof全targets Clippy成功。HTTP本体・lease/parser・現在の数量証拠/Unknown/精算coreは変更しない。IMP-034の既存機能をG2で保持した後に、旧料金fact/usage保存だけを撤去する。実LLM/有料APIは0、状態は採用/検証中を維持する。

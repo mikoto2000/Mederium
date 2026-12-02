@@ -1738,7 +1738,7 @@ IMP-043と一体で残る旧固定予算/旧turn/domainの整理とC5の500正�
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: なし
-- 関連PR: [#22](https://github.com/mikoto2000/Mederium/pull/22)（統合・回帰の結果は同PRへ記録）
+- 関連PR: [#22](https://github.com/mikoto2000/Mederium/pull/22)（旧Alpha）、[#56](https://github.com/mikoto2000/Mederium/pull/56)（現行G2への保全移植）
 
 ### 背景・問題
 
@@ -1754,17 +1754,19 @@ HTTP 200・usage取得済みでも記憶整理がInvalidで止まり、保存さ
 
 ### 現在の実装状況
 
-専用ブランチに10分類の永続化と旧記録の冪等互換を実装。9件の対象試験が合格し、全回帰・自己レビューは成功し、PR #22のローカル検証をCI代替とする承認を取得。統合・マージ後回帰の実績は同PRで追跡する。PR22の採用範囲ではUI/IPCへの詳細追加はしない。後続の原因案内は別採用のIMP-036で追跡する。
+当初のPR22で旧Alphaの10分類保存を実装した。G2切替後に分類がInvalidへ集約されていた不足をC4b-5で確認し、旧試験の撤去前に固定10分類を現行G2へ移した。本文/内部推論/任意provider fieldは保存せず、Nativeが所有claimと既存の失敗factを確認して一回だけ分類する。同一IDの応答・usageや分類は上書きしない。旧記録から分類を推測せず、旧DB互換/移行は追加しない。現在の公開UI/IPCへの詳細追加は行わず、採用/検証中を維持する。
 
 ### 実装・検証の根拠
 
-実装commit `e8f5f62`。[エラー仕様](../design/ERROR_HANDLING.md)、[TDD・検証記録](../verification/result-failure-diagnostics/RUN_RESULTS.md)、[`record_inference_evidence_in`](../../crates/mederium-desktop/src/inference_evidence.rs)、[保存試験](../../crates/mederium-desktop/tests/inference_evidence.rs)。
+[現行G2の分類保存](../../crates/mederium-desktop/src/resource_ledger/result_failure.rs)、[永続化/障害/秘密境界の試験](../../crates/mederium-desktop/src/resource_ledger/result_failure/tests.rs)、[C4b-5検証](../verification/resource-financial-core-retirement/RUN_RESULTS.md)。固定localhostの実Native実行で欠落をRed確認して修正し、再起動/不変/異なるclaim/保存障害の3件・固定TLS12・Native Clippyが成功。旧実装commit `e8f5f62`と[当時の記録](../verification/result-failure-diagnostics/RUN_RESULTS.md)は履歴として保持する。
 
 ### 残作業・未検証事項
 
 新しい実LLM応答での診断記録は運用観察待ち。旧Invalidから理由は復元不可。実LLM品質・大きな出力上限の能力検証は未実施で別範囲。今回の限定分類保存はFakeと一時DBで検証し、IMP-006/007やAC44全体を完了扱いにしない。
 
 ### 更新履歴
+
+2026-12-03 C4b-5: 旧現在欄は「専用ブランチに10分類の永続化と旧記録の冪等互換を実装」と記録し、旧9試験とPR22を根拠にしていた。G2側の欠落を見つけたため、旧保存層の退役前に現在のfactと別の固定分類を追加。全10コードの再起動後保持/不変/冪等、分類失敗後のKnown精算、Native実行のPurposeContractを確認した。採用/検証中は変更せず、実LLM未検証とする。
 
 2026-11-30: ユーザーの限定実装依頼を根拠に登録・採用・着手。Redの欠落確認後に実装し、対象試験成功。対応状況「検証中」、main未統合。後続: Rust431/UI62/Tauri173・自己レビュー成功、PR #22作成。追加承認: PR22のローカル検証/自己レビューをCI代替として通常マージ・マージ後検証・清掃を許可。新規実LLM記録の観察は未実施のため検証中を維持する。
 

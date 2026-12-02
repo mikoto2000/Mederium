@@ -15,12 +15,16 @@ impl PendingProbe {
     pub(crate) fn execution_id(&self) -> &str {
         self.request.execution_id()
     }
-    pub(crate) async fn interrupt(&self, product: &Generation2Store) {
-        let ledger = product.resources();
-        let claim = ledger
+    pub(crate) async fn claim(&self, product: &Generation2Store) -> ResourceDispatchClaim {
+        product
+            .resources()
             .claim_token_probe(&self.request, &self.identity, &self.clock, self.now)
             .await
-            .unwrap();
+            .unwrap()
+    }
+    pub(crate) async fn interrupt(&self, product: &Generation2Store) {
+        let ledger = product.resources();
+        let claim = self.claim(product).await;
         ledger
             .record_outcome(
                 &claim,

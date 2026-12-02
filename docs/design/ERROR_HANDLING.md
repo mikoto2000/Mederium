@@ -58,6 +58,14 @@ IMP-034、R05/R06/R08/R09/R15。`inference_evidence.evidence_json` に任意の 
 新規DB列やmigrationは不要。旧記録には分類を補完しない。同一execution/revisionの再記録では旧記録にない診断項目だけを比較から除外し、元の記録を保持する。既存分類や使用量等の不一致はConflict。認証echoを含む本文・内部推論・provider ID・任意エラー・header・秘密は保存しない。通常UI/IPCへの詳細追加、自動再送、自動再開、全DEV画面/JSONL出力は今回の範囲外。[検証記録](../verification/result-failure-diagnostics/RUN_RESULTS.md)を参照。
 
 
+
+## 2026-12-03 G2の固定分類（IMP-034 / C4b-5）
+
+上記2026-11-30の保存先・revision互換は旧Alphaの履歴。現在はG2の`resource_result_failures`へ同じ固定10分類だけを保存する。Native所有claimと既存Invalid/Missing factが必要で、同一分類の再実行だけを許し、異なる分類・成功factへの分類・UPDATE/DELETEを拒否する。旧DB移行や旧Invalidからの原因推測は行わない。
+
+通信/primary result/usageの保存と口座精算は現在のG2契約を維持する。primary factを先に保存し、分類保存に失敗しても両口座・有限probeの精算/隔離を試み、Knownを消したりUnknownをゼロにしたりしない。本文/内部推論/任意provider field・URL・エラー・秘密を受け取らず、通常UI/IPCへ詳細を追加しない。新規HTTP/推論/再送許可を作らない。[Native内部writer](../../crates/mederium-desktop/src/resource_ledger/result_failure.rs)・[保存/障害回帰](../../crates/mederium-desktop/src/resource_ledger/result_failure/tests.rs)・[検証](../verification/resource-financial-core-retirement/RUN_RESULTS.md)。
+
+
 ## R23: 記憶整理の原因案内
 
 MemoryProviderFailedを一律の接続失敗だけにせず、固定resultFailureから出力途中終了・本文なし・拒否・形式不適合等を通常向け固定文言へ投影する。認証/利用制限/提供元エラーは保存HTTP分類から案内する。旧記録や未知分類は原因不明として明示し、任意provider文字列を返さない。世代・jobをまたぐ別実行の理由は混ぜない。
