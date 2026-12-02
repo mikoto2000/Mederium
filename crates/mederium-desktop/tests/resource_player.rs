@@ -165,7 +165,6 @@ async fn public_editing_projection_separates_accepted_values_and_strips_retired_
         model_id: "fixture-2026-01-01".into(),
         context_limit: 4096,
         max_output: 512,
-        billing_class: "Paid".into(),
         verification: "Manual".into(),
         source: "original source".into(),
         confirmed_at: "".into(),

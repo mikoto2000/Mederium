@@ -1,0 +1,139 @@
+# C4b-5 旧財務層・固定予算の整理
+
+base main b506bd31e3dcf407800bc35a06c587be5fcc694c。R29〜32/AC77〜94・IMP-043/031/026の後継契約に従い、旧DB互換/移行を追加せず、現在のG2安全性を先に確認する。実LLM/有料APIは未許可・未実行。依頼全体のC4残部・超過承認・C5を継続する。
+
+## G2の強制終了後の保全
+
+旧crash/debt試験の撤去前に、現在のG2で本当の子プロセス終了を行う試験を追加した。所有UUID付きの新規temp directoryだけを使い、reserved/intent/claimed/partial/overrunの5段階で、DB・pool・lockのdestructorやcloseを通さずexit(71)する。HTTP/OS key/ユーザーDBには接続しない。
+
+親プロセスはGeneration2Store::openによる通常の起動時復旧を2回行い、claim前の未送信予約だけの解放、claim済みUnknownの世界/E保留40、Worldのみ確定済み7/41の独立Energy精算、超過guard維持、Paused/intent=false、未完turnのinterrupted化/非公開、同ID再利用不可、新claimなしを確認する。5子プロセスを含む2 testsが成功。過去保存・直接ledger fixtureであり、C5の500正常turnへは数えない。
+
+製品の復旧ロジックは変更しない。後継の対応は[旧契約との対応](FINANCIAL_MAPPING.md)へ記録し、参照がなくなった旧入口から小さく撤去する。全統合CI/merge/main回帰/cleanupは未実施。
+
+## 未使用の旧固定口座Gatewayを単独撤去
+
+engineの旧executeだけを一時deprecatedにして通常Native製品を-D deprecatedでコンパイルし、未使用を確認した。元sourceを復元した後、desktop storageの旧ExecutionStore実装、engine gateway module、専用旧gateway2試験を対応表に従って撤去した。Request/Purposeは既存の共有inference moduleに保持し、現在のResourceGateway/ResourceDriver/HTTP/ledgerには変更しない。
+
+退役境界を先にRed（22件中1 failure）確認してGreen22件とした。G2復旧5件（新しい強制終了2件を含む）と実行台帳45件が成功。旧固定Requests/account_targets/FakeLlmの振る舞いは残さず、原子的cohort/一回claim/Unknown/独立口座精算/再起動の現在の保護を維持した。旧storage全体の置換・schema変更はまだ行わない。
+
+## 旧金銭Overviewを単独撤去
+
+旧budget_overviewだけを一時deprecatedにしたNative製品の-D deprecated検査が成功し、元sourceを復元した後にmoduleと専用2試験を撤去した。旧試験3ファイルに残っていた当該投影のassertだけを除き、期間・capacity/grant・旧Unknown等の他の検証はこの断面で保持する。通常G2の利用量/alert/CSVと整数文字列・情報境界は現在の別投影を使い、変更しない。
+
+境界はRed→Green23件。残る旧timezone5/connection-test2/global-management3と現行player3件が成功した。旧金額・四重口座・固定元気の表示は退役対象とし、現在のWorld/E/Unknown/元期間のusageを[対応表](FINANCIAL_MAPPING.md)の現在の証拠で確認する。schemaと現在のHTTP/ledgerは変更しない。
+
+## 旧分類保存の後継不足を先に修正（IMP-034）
+
+inference_evidence/fee_factsの未使用検査は成功したが、旧専用試験にある10種の固定失敗分類が現行G2ではInvalid/Missingへ集約されている不足を発見した。旧9試験の撤去を止め、現在の固定localhost normal-invalid実行に永続分類assertを加えてRed（resource_result_failuresが存在しない）確認した。
+
+現行G2に固定コードだけのtableと所有claim/失敗factを確認するNative内部writerを追加した。既存のprimary outcome/usageを先に保存し、分類保存が失敗してもWorld/E/有限probeの精算と隔離を先に試みる。固定コード以外・本文・provider field・任意error/URL/秘密を受け取らず、通常UI/IPCへ情報を追加しない。旧Alphaのschema/移行/料金を復活させず、現在G2のschema28だけを追加する。診断writerが別HTTPや推論を開始することはない。
+
+再起動/全10分類/同値再実行/異なる分類拒否/UPDATE・DELETE拒否、異なるclaim/成功結果への分類拒否、分類DB保存障害後もKnown7を保持・一回精算できる3試験が成功。最初のunit fixtureは受信header記録不足で閉鎖されたためfixtureを修正した。精算receipt replayは元deltaを返す既存契約に合わせ、元receipt一致/実口座7・保留0/receipt1件で二重精算なしを確認する形に直した。成功結果へのraw INSERTが通るRedを確認し、失敗fact必須のDB triggerを加えてGreenにした。
+
+実Native localhostの分類assertがGreen、全固定TLS12件、Native/proof全targets Clippy成功。HTTP本体・lease/parser・現在の数量証拠/Unknown/精算coreは変更しない。IMP-034の既存機能をG2で保持した後に、旧料金fact/usage保存だけを撤去する。実LLM/有料APIは0、状態は採用/検証中を維持する。
+
+## 旧料金fact/usage保存の単独撤去
+
+G2の固定10分類を先に保全し、Nativeの旧record_inference_evidence/fee_summaryが未使用であるコンパイル検査とprivate fee writerの参照範囲を確認して、旧2 moduleと専用9試験を撤去した。旧source・保存試験への履歴リンクは削除前の完全SHAへ固定した。[退役13ケースの個別記録](RETIRED_TESTS.json)に、Gateway2/Overview2/旧usage9の元sourceと現在の保護を記録する。
+
+境界Red→Green24件。現在の失敗分類3件、G2実行台帳45/応答2/世界・時計・schema27件が成功。最初のcargo filterがintegrationを0件に絞った実行は統合成功に数えず、filterなしで45/2/27を確認し直した。旧料金/四重金銭口座・旧billing互換を再現せず、現在のKnown/Unknown・元fact/差分精算・全量超過・情報境界は維持する。残るbudget/料金契約/旧adapter/schemaは次の断面で続ける。
+
+## 共有の定義・登録・モード試験をG2へ移植
+
+既存の不変定義6件、catalog4件、profile metadata1件、明示mode1件を現在のGeneration2Store/ResourceChangeと既存APIへ移した。modeの試験はNative内部metadata APIを使うcfg(test) moduleへ移し、公開APIやruntime backend選択を追加しない。合計12件すべて成功した。
+
+WORLD/SOULの確定後/受付済み未反映状態での書換拒否、metadata変更・PLACE編集、SQL UPDATE/REPLACE拒否、sampleのatomic登録、接続URL/未知fieldの秘密混入拒否、profile metadataだけでは能力/推論を証明しないこと、再起動時のPausedとmode receiptの非再有効化を維持する。名前変更の保全fixtureは現在G2の保存済みturn/event/本人経験/head/行動を直接seedし、全保存行の不変と通常snapshotからの私的理由排除を確認する。旧TurnMachineや旧固定元気を呼ばず、C5の正常turnとして数えない。
+
+旧SqliteStoreの財務factoryに依存する共有試験を減らした段階であり、残る旧budget/料金契約/adapter/schemaはまだcompiled sourceにある。現在のmode enumのMockは送信無効の既存sentinelで、通常runtimeにFake providerを追加したものではない。後続の旧core整理でDisabledへ名称整理する。
+
+## 旧金銭同意の公開入口を単独撤去
+
+旧money_policy/save_money_policyのNative利用者を一時deprecated/-D deprecatedで確認し、未使用だった公開DTO/入口・privateの未使用contract同意確認を撤去した。残る旧budget_definitions/managementが使うmoney_policy_inとcatch_up_uncapped_inは移動前後の本文一致/hashを確認して保持した。現在のG2 World/E/Unknown/Native送信は変更しない。
+
+境界Red→Green25件、残る旧global-management3/definitions5と現在の世界・時計・schema27件が成功。旧DBへの金額保護移行1件と旧public同意1件を退役し、個別記録は15件になった。履歴リンクは削除前の完全SHAへ固定した。最初の編集scriptは旧unit module名のassertで書込み前に停止したため、元sourceのままの実行を削除後の成功に数えず、正しい範囲を確認してから再検証した。旧金銭同意を「Unknownを消す別経路」として残さず、現在の数量/超過の明示確認を維持する。
+
+## 料金契約撤去前のG2 token契約保全
+
+現在のtoken model2試験をcfg(test) moduleへ保持し、旧料金契約storageの保護に対応する3件を追加した。receipt保存を故障注入した時のversion/command全rollbackと明示保存後の一回receipt、同じ元revisionの同時commandの一勝者、Running/intent/未完turnでの変更拒否を確認する。既存試験にも、古いreceipt再実行が新しいmodel metadataを戻さないassertを加えた。
+
+全5件が成功。公開APIや保存ロジックは変更せず、現在の不十分な総出力証拠の拒否・profile revision変更での失効も維持した。モデル・HTTPは呼び出さず、このmetadata fixtureをC5の正常turnへ数えない。旧金銭同意の公開入口から料金契約storageへの依存はなくなり、旧料金契約はNative利用者を確認してから別断面で撤去する。
+
+## 旧料金契約・保存の撤去
+
+金銭同意の依存切離し後、旧model_contract/model_contract_storageの2宣言だけを一時的に無効化して通常Native libraryをコンパイルし、型/関数の利用者が残っていないことを確認した。元lib.rsを完全復元してから、当該2 module・confirmation helperと旧専用14試験を対応表に沿って撤去した。cfgによる旧経路の非表示を製品へ残さない。
+
+境界Red→Green26件。現在のG2 token契約5件を先に確認し、削除後の現在実行台帳45/profile metadata1も成功。旧料金表・無料承認・旧schema移行の振る舞いは廃止対象で、現在の固定model/Native count/総出力確認・revision失効・receipt原子性/非再有効化/同時CAS/停止/未完turnの閉鎖を維持する。退役ケースは29件になり、旧source/試験へのリンクを削除前の完全SHAへ固定した。現在のHTTP/lease/parser/数量証拠・精算coreは変更しない。
+
+## 旧Requests/Tokens方式表示の撤去
+
+Overviewと旧料金契約の撤去後、connection_methodsは旧方式のSQL getterだけが残り、全crates/verificationで利用者が存在しなかった。前段のNative未使用検査と現在のtoken契約/Native count/probeの保全を確認し、当該30行moduleと宣言だけを撤去した。現在の通信/能力/数量証拠/隔離を変更しない。
+
+境界Red→Green27件、料金契約撤去後のNative/proof全targets Clippyが成功。専用試験の追加退役はなく、ケース台帳は29件のまま。旧方式を案内していたIMP-024/046の現在欄/残作業はG2へ合わせ、元の記述を更新履歴へ保持した。採否/対応状況の変更や、実LLM・C4/C5の完了扱いは行わない。
+
+## 顔アイコンの保存試験も現在G2へ移植
+
+残っていた共有avatarの保存2件をG2へ移し、拒否/有限ラスタ正規化の2件を含む全4件が成功した。CAS/消去/名前とSOULの分離/再起動後の画像保全を維持する。readonly Inspectorの既存2件は既にG2を使っていたため変更しない。これで現在の共有storage fixtureが旧財務factoryを使わないことを確認し、次はpool所有と旧会計実装の配置を分離する。
+
+## 共有pool所有と旧財務実装の分離
+
+旧storage全体の置換で保護を落とさないよう、現在のpool型をstorage/pool.rsへ置き、storage.rsの同じSqliteStore名で再exportした。停止guardは既存storage/lifecycle.rsのまま。全呼出し元/API名を維持し、旧constructor/会計実装/39 SQL source/旧unit試験をstorage/legacy_financial.rsへ配置分離した。この断面では旧処理を削除していない。
+
+旧本文は配置差分を戻すと同一であること、include_strの相対位置調整後も39 SQLが同じ実ファイル/hashであることを確認した。型移動に伴って未使用になったSqlitePool importだけを除いた。境界Red→Green28件、Rust全workspace589 passed/21 ignored、Native/proof全targets Clippyが成功。現在G2のpool/停止確認/metadata/Memory/口座・Unknown・通信の保護を保ったまま、後続で旧componentだけを撤去できる境界になった。標準48項目全体・PR56の統合はまだ未実施。
+
+ケース台帳の追補: 旧inference_evidence.rs内の互換receipt比較unit1件の記載漏れを追加した。旧usage保存は外部9件に加えて内部1件、累計の退役は30件。元source/名前を保持し、旧診断項目欠落の互換は廃止対象、現在の固定分類の不変/同値replayはG2の3件で確認済み。前段の13/15/29という台帳数はこの内部1件を含めていなかった数値として履歴を保持する。Rust全workspace589件の実測結果は変わらない。
+
+## 旧turn撤去前のSQLite書込み待ち取消保全
+
+旧turn内部試験が持っていた、SQLiteの書込み待機中に停止した場合の非公開保証を現在のG2へ移した。別connectionでBEGIN IMMEDIATEを保持して現在のcommitを実際に待たせ、停止signalを落としてからlockを解放する。interrupted、公開/経験/回復の未反映、theme未消費と、既に確定したWorld/E利用量の保持・receipt再実行を確認した。対象の新しい1試験が成功した。
+
+この試験は現在のledger/commit fixtureであり、通信やC5の500正常turnの証拠には数えない。既存のG2最終書込み故障による全公開rollback試験と併せ、旧turn固有の安全性を移してから旧実装を撤去する。
+
+## Native未使用の旧財務componentの撤去
+
+pool/停止guard分離後、旧budget各module、旧connection_holds/money_policy/management/turns、storage/legacy_financialの13宣言だけを一時無効化した。通常Native libraryが-D warningsでコンパイル成功し、終了後は全変更を元hashへ復元した。この確認では現在のpool、停止guard、G2の通信隔離・route/credential/lease/parser、共有IANA calendarを外していない。
+
+その後、確認対象13 sourceと専用16試験/helperを撤去し、退役境界はRed（13 failures）からGreen29件になった。固定元気/Requests/四重金銭口座/金額債務/旧移行は終了した方式として扱い、現在のWorld/E・独立精算・Unknown/元期間・時計・停止/CAS・有限probe・原子公開・不変定義・強制終了の証拠へ対応づけた。[名前単位の退役記録](RETIRED_TESTS.json)は元sourceの完全SHAを持つ120ケース。削除対象の元bytes/hashもworktree外の所有作業記録へ保持し、過去の文書リンク11箇所は削除直前の完全SHAへ固定した。
+
+初回workspaceコンパイルで、G2 Driverの3試験だけが旧management_status getterを読んでいたことが判明した。製品の呼出しではなく試験の観測であり、現在のplayer_snapshot.pendingへ同じstatus assertを移した。試験やassertを削除せず再検証する。構造検査自身に残っていた削除済み旧sourceの読取りも、旧module不在と共有停止guard存続の検査へ更新した。バックログ契約12件は成功。標準48項目全体・PR56の統合・C4/C5全体はまだ未完了。
+
+今回のworkspace再実行は497 passed/21 ignoredで成功した（unfiltered 51 summaries、子プロセスの同じ試験3件のfiltered summaryは重複集計しない）。前段のpool分離時に記した589はfiltered子プロセス3件を含む実行件数で、同じ集計基準では586件。今回はG2の取消1件追加・旧90件退役で497件となり、個別ケース台帳と整合する。構造29/バックログ12/製品境界/文書231件も成功した。実APIは0、標準48項目全体は未実施。
+
+## 参照のなくなった旧Alpha SQL sourceの撤去
+
+旧storage撤去後にcrates/scriptsの参照がないことを確認し、追跡済みの旧migrations/*.sql 39ファイルだけを削除した。現行G2 schema28・pool・停止guardやユーザーのDB/OSキーには触れない。元sourceの完全SHA・bytes/hashを所有作業記録へ保存し、履歴文書の4リンクを当該SHAへ固定した。構造Red（旧SQL存在）→Green30件と文書231件が成功。旧DB互換・移行は依頼者の方針により実装しない。現在のG2 schema内の不要な旧DDL整理は別の残作業。
+
+## 旧engine撤去前の話者ラベル保全
+
+現在G2のTurnへ旧話者ラベル2試験を移し、選択された住人の先頭名だけの除去、他者名・引用・文中の保全、全角区切り、空本文拒否、除去前の全応答長制限と一回生成を確認した。既存7件と合わせ9件成功。最初の移植は失敗後のtake_utteranceがNoneを返す現在契約をErr限定で観測して失敗したため、再許可が出ないことと二回目finish拒否へ直した。途中のWindows既定encodingによる編集停止は書込み前であり、その実行を成功には数えない。製品ロジックは変更していない。
+
+旧固定元気のTurnMachineを撤去し、共有Experience/Decision/活動検証の本文は保持した。Native製品に残る利用者はこれらのデータだけで、現在のturnはresource_turnを使う。旧専用12件を名前/元SHA/後継の保護付きで台帳へ加え132ケースとし、過去試験リンク1件を削除前SHAへ固定した。engine全体（random 2件、現在turn 9件）と構造31件が成功。現在のWorldRun scheduler/必要な経験型を削除しない。
+
+## 旧domain金額・固定元気・参加抽選・schedulerの整理
+
+旧Balance/debt/origin/五重scope plan/pricing/settings/energy関数と、旧turnのScheduler/Lifecycle/参加抽選/整数重み抽選を撤去した。現在はresourcesのWorld/E/usage/正確な抽選とWorldRunを使う。旧専用試験60ケースを退役記録へ加え192ケースとし、period policyの共有timezone transition試験と全clock試験は保持した。旧period refillの5件だけを退役し、timezone transition/PeriodWindow/RefillKind、TokenUsage、共有settlementとExperience/Decisionの本文が元sourceと同一であることを検証した。Native response parserの数量検証を料金計算と一緒に削除していない。
+
+構造Red→Green32件、domain/engine全試験、Native/proof全targets Clippy、製品境界/文書231/台帳12が成功。過去sourceと各hashを所有作業記録へ保持し、削除された過去試験リンク1件を完全SHAへ固定した。Rust全体回帰は続けて確認する。G2 schemaに旧料金DDLとscene fingerprintの空の旧料金revision読取が残っていることも確認したため、後続は現在のtoken契約・route/credential revisionによる失効を保持してから当該参照を整理する。
+
+旧domain整理後のRust全workspaceは427 passed/21 ignoredで成功した（filtered子プロセスsummaryの重複は除外）。domain/engine単体は64 passed、engine randomは2件。標準48項目全体・PR56の最終統合は引き続き未実施。
+
+## G2 schema内の旧料金残部の限定撤去
+
+fresh G2試験を先に追加し、旧model_contract_versionsが残るRedを確認した。resources_0015の旧料金2表・後段の旧facts再構築SQL・Memory世代receiptの未使用max_money_per_step列だけを撤去した。scene fingerprintから旧料金revisionの読取だけを外し、現在のtokenContracts/profiles/connections/routes/credentials/mode/予算revisionは保持する。Memoryの現在writerとInspector fixtureは金額のNULL/0枠を外してcolumn名を明示した。元schema全bytesは所有作業記録へ保存した。
+
+fresh G2で現行安全table群の存続・旧金額表/列不在・sample登録/Pausedを確認する1件がGreen。追加したcurrent token契約revision変更のscene失効/旧receipt非巻戻し/追加claimなしも成功し、計2件が通った。最初のscene fixtureは評価・参加住人がいないためGateClosedとなった。製品gateを変更せず、所有offline ledgerで評価済み住人を用意し明示参加を適用したfixtureへ直した。実HTTPは0、このfixtureをC5正常turnへ数えない。旧DBの移行・自動削除・既存データの読込み/互換fallbackは追加しない。既存のschema source一致検査により旧sourceのDBは閉鎖され、新規作成を前提とする。
+
+## 旧料金metadataとMock名称の整理
+
+Native ProfileDtoへbillingClassを追加しても受理しない試験を先にRed確認し、旧billing_class field/検証とfixtureの初期化だけを撤去した。料金区分3値の登録fixtureは、現在のverification3値のmetadataだけではtoken能力を証明しない検査へ更新し、source未指定・Native token契約なし・不正出力上限の拒否を保持する。未使用の料金専用Error4値も参照がないことを確認して撤去した。
+
+送信無効のsentinelはMockからDisabledへ名称を統一した。既存のdefault/明示mode/CAS/停止境界/再起動/古いreceipt非再有効化を維持し、通常Nativeと異なるFake実行の入口は設けない。Memory plannerの旧Mock contextを拒否する故障試験は保持し、DB側の無効modeだけをDisabledへ更新した。構造Red→Green33件、登録1/configuration4/player3の全8件、mode永続1件が成功。実LLM/有料APIは0。
+
+## 最終の標準CI・自己レビュー
+
+製品コード `465ce16574b58625bb37ff3909738510f58af8f9`、tree `5b794c989daf55b97f3a65608a0d26b95f5ef1a4` で[標準48項目すべて成功](CI_RESULTS.json)。最初の全標準実行で48件が通り、途中のコード/HEAD変更はない。Rust全workspace429 passed/21 ignored、通常Native196 passed/21 ignored、UI41件、browser10条件、固定localhost TLS12件が成功した。通常/InspectorのDebug/Release・資格情報namespace・profile・Clippy、G2の実WebView/ダミーOSキー/所有HWND、純粋/隔離境界の各必須検査を含む。ignoredは明示実行の必要な試験であり、未実行分を成功に数えない。固定TLSやOS証明は別stepの実行結果を記録する。
+
+旧192試験ケースは記録された元SHAの44 Git blobと名前単位で照合した。現在のTokenUsage/期間/差分精算/Experience/Decisionの本文と、資格情報・経路・Memory・イベント等10 tableのDDLが整理前と同一であることも確認した。追加依存はない。schemaはG2の固定分類28と旧料金残部の削除に変更があり、schema未変更とは記載しない。
+
+自己レビューでは、共有pool/停止guardと現在G2の通信・Unknown・口座別精算・Memory/原子公開が存続すること、診断保存がprimary fact/精算より優先されないこと、通常版へ私的理由/料金/identity/boundsのauthorityを追加していないことを確認した。GitHub reviews/threads/comments/runsは0件。独立した他者レビューを受けたとは扱わない。HostedのDocumentation/Product Foundationはdisabled_manuallyで、READMEにある承認済みのローカル検証代替方針を使用する。
+
+48 raw logとbrowser DOM/stderr20個は共通作業領域へhash付きで保存済み。最終文書追補だけを別検査し、コード・Cargo/schema/UI/scriptsのtreeがこのCI対象と同一であることを確認してから通常mergeする。現時点ではmerge/main回帰/cleanupは未完了。C4の超過承認UIとC5全体を残しており、依頼全体の完了ではない。実LLM/有料APIは0。

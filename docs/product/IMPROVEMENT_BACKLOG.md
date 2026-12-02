@@ -77,15 +77,15 @@
 | IMP-023 | 実推論接続能力確認 | FEATURE | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
 | IMP-024 | 活動予算方式判定と理由 | UX | 合意方向 | P0 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
 | IMP-025 | モデル網羅Capability保守回避 | SPEC | 設計方向 | P1 | 採用 | 完了 | 4.5B | R17/R22 | AC41/AC50/AC53 |
-| IMP-026 | LLM変更時の予算互換性 | FEATURE | AI提案・安全条件 | P0 | 採用 | 一部実装済み | C1/C3（安全範囲） | R17/R29〜31 | AC79〜84 |
+| IMP-026 | LLM変更時の予算互換性 | FEATURE | AI提案・安全条件 | P0 | 採用 | 一部実装済み | C1/C3/C4（安全範囲） | R17/R29〜31 | AC79〜84 |
 | IMP-027 | 通常版を「遊べる箱庭」に整える | UX/SPEC | ユーザー体験評価 | P1（案） | 採用 | 完了 | P4後改善 | R06/R08/R14/R15/R16/R21/NFR02 | AC45〜47/AC26 |
 | IMP-028 | 活動予算と任意の金銭保護の分離 | SPEC/UX | 2026-11-30ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R05/R08/R10/R15/R17/R18/R22 | AC48–54 |
 | IMP-029 | 情景描写・環境イベントの投入 | FEATURE | 2026-11-30ユーザーAlpha体験評価 | P1（案） | 未決定 | 設計中 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-030 | 沈黙の頻発・話題の固定化と会話内容の反復 | QUALITY | 2026-11-30〜12-01ユーザーAlpha体験評価 | P1（案） | 保留 | 調査中 | 未定 | 未採番（候補） | 未採番（候補） |
-| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30ユーザー提案 | P1 | 採用 | 実装中 | C0/C3（IMP-043と統合） | R31 | AC88〜89 |
+| IMP-031 | 元気による発話意思判断の参加抽選見直し | SPEC/QUALITY | 2026-11-30ユーザー提案 | P1 | 採用 | 実装中 | C0/C3/C4（IMP-043と統合） | R31 | AC88〜89 |
 | IMP-032 | 住人の現在の行動の公開表示 | FEATURE/UX | 2026-11-30ユーザー提案 | P1 | 採用 | 検証中 | 4.5 | R27 | AC59〜63 |
 | IMP-033 | コンパクト観察モード | FEATURE/UX | AI提案・2026-11-30ユーザー登録依頼 | P2（案） | 未決定 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
-| IMP-034 | 応答失敗の診断分類を保存 | QUALITY | 2026-11-30ユーザー実装依頼 | P1 | 採用 | 検証中 | P4後改善 | R05/R06/R08/R09/R15 | AC09/AC17/AC22/AC44（限定） |
+| IMP-034 | 応答失敗の診断分類を保存 | QUALITY | 2026-11-30ユーザー実装依頼 | P1 | 採用 | 検証中 | P4後改善/C4b-5 | R05/R06/R08/R09/R15 | AC09/AC17/AC22/AC44（限定） |
 | IMP-035 | モデル容量の初期値を512k/256kへ変更 | UX | 2026-11-30ユーザー実装依頼 | P1 | 採用 | 検証中 | P4後改善 | R08/R16/NFR02 | AC46（初期値） |
 | IMP-036 | 記憶整理の努力目標と原因案内・モデル情報の説明 | SPEC/UX | 2026-11-30ユーザー依頼 | P1 | 採用 | 完了 | P4後改善 | R23/R06/R08/R15/NFR02 | AC55 |
 | IMP-037 | Playwrightによる画面・E2Eテスト | QUALITY | 2026-11-30ユーザー依頼 | P1 | 採用 | 未着手 | 4.5/5検証基盤 | R08/R15/NFR02 | AC46/AC55（対象導線） |
@@ -422,7 +422,7 @@ trace形式の文書・DEVモックのみ。製品のターン単位writer/expor
 
 ### 実装・検証の根拠
 
-[DIAGNOSTIC_TRACE_FORMAT](../design/DIAGNOSTIC_TRACE_FORMAT.md)、[DEVELOPER_TOOLS](../design/DEVELOPER_TOOLS.md)、[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs)。製品src全体にJSONL writerなし。R22の診断項目追補だけでは出力完成としない。
+[DIAGNOSTIC_TRACE_FORMAT](../design/DIAGNOSTIC_TRACE_FORMAT.md)、[DEVELOPER_TOOLS](../design/DEVELOPER_TOOLS.md)、[`crates/mederium-desktop/src/turns.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs)。製品src全体にJSONL writerなし。R22の診断項目追補だけでは出力完成としない。
 
 ### 残作業・未検証事項
 
@@ -660,7 +660,7 @@ PLACE Markdownは編集できるが、動的環境state・更新処理なし。
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs) `simulation_timeline`と[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)のローカル表示を確認。
+[`crates/mederium-desktop/src/turns.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs) `simulation_timeline`と[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)のローカル表示を確認。
 
 ### 残作業・未検証事項
 
@@ -752,7 +752,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 ### 実装・検証の根拠
 
-[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)、[`ui/src/style.css`](../../ui/src/style.css)、[`ui/tests/simulation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/simulation.test.mjs)、[`crates/mederium-desktop/tests/turn_storage.rs`](../../crates/mederium-desktop/tests/turn_storage.rs)。[P3検証](../verification/phase-3/RUN_RESULTS.md)と[実画面](../verification/phase-3/LATEST_UI_CHECK.md)、PR13後続回帰。
+[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)、[`ui/src/style.css`](../../ui/src/style.css)、[`ui/tests/simulation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/simulation.test.mjs)、[`crates/mederium-desktop/tests/turn_storage.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/tests/turn_storage.rs)。[P3検証](../verification/phase-3/RUN_RESULTS.md)と[実画面](../verification/phase-3/LATEST_UI_CHECK.md)、PR13後続回帰。
 
 ### 残作業・未検証事項
 
@@ -982,7 +982,7 @@ WORLD/PLACEを判断・発話・記憶圧縮に背景データとして投影し
 
 ### 実装・検証の根拠
 
-[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `AgentContext`、[`crates/mederium-desktop/src/driver.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) `request`、[`crates/mederium-desktop/src/inference_binding.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。背景投影/本人境界の既存試験。
+[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `AgentContext`、[`crates/mederium-desktop/src/driver.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) `request`、[`crates/mederium-desktop/src/inference_binding.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-engine/tests/turn_machine.rs`](https://github.com/mikoto2000/Mederium/blob/ff9d850a47ef42af47a78be14205d22ce7ae6d16/crates/mederium-engine/tests/turn_machine.rs)。背景投影/本人境界の既存試験。
 
 ### 残作業・未検証事項
 
@@ -1028,7 +1028,7 @@ app一式の動的継承/個別一式。旧agent個別保持、ターンrevision
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `AgentDto`、[`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx) `AgentEditor`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)。R22追補は方式互換/確認計画だけ。
+[`crates/mederium-desktop/src/catalog.rs`](../../crates/mederium-desktop/src/catalog.rs) `AgentDto`、[`ui/src/App.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/App.tsx) `AgentEditor`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](https://github.com/mikoto2000/Mederium/blob/e802a335a778d7279db96fba53ef196107ddab91/crates/mederium-desktop/migrations/0036_budget_separation.sql)。R22追補は方式互換/確認計画だけ。
 
 ### 残作業・未検証事項
 
@@ -1074,7 +1074,7 @@ app一式の動的継承/個別一式。旧agent個別保持、ターンrevision
 
 ### 実装・検証の根拠
 
-[`ui/src/BudgetPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/BudgetPanel.tsx) `ActivityEditor`、[`ui/src/activityBudgetInput.ts`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/activityBudgetInput.ts)、[`crates/mederium-desktop/src/budget_activity.rs`](../../crates/mederium-desktop/src/budget_activity.rs)。固定初期値をdefault template実装と数えない。
+[`ui/src/BudgetPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/BudgetPanel.tsx) `ActivityEditor`、[`ui/src/activityBudgetInput.ts`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/activityBudgetInput.ts)、[`crates/mederium-desktop/src/budget_activity.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/budget_activity.rs)。固定初期値をdefault template実装と数えない。
 
 ### 残作業・未検証事項
 
@@ -1168,7 +1168,7 @@ default有効値要約と個別選択、非互換/draft不足を明示。登録�
 
 ### 実装・検証の根拠
 
-[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/driver/connection_tests.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)、[`crates/mederium-desktop/src/inference_binding/recovery.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding/recovery.rs)、[`crates/mederium-desktop/tests/connection_test_budget.rs`](../../crates/mederium-desktop/tests/connection_test_budget.rs)、[`ui/tests/connection-test.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/connection-test.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)とPR20のmain回帰。P3の限定実接続は別証拠。
+[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/driver/connection_tests.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)、[`crates/mederium-desktop/src/inference_binding/recovery.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding/recovery.rs)、[`crates/mederium-desktop/tests/connection_test_budget.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/tests/connection_test_budget.rs)、[`ui/tests/connection-test.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/connection-test.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)とPR20のmain回帰。P3の限定実接続は別証拠。
 
 ### 残作業・未検証事項
 
@@ -1210,17 +1210,19 @@ Requests/Tokensの可否と理由を独立判定し、送信の全安全gateと�
 
 ### 現在の実装状況
 
-nativeで形式成功・usage・安全上界の観測を保存、profile/connection/contract revision一致時だけ利用。通常の接続結果・活動設定の理由/選択可否に反映。未証明token推定では解放しない。
+旧R22のRequests/Tokensの適合表示はPR20で実装した。後継IMP-043/R29〜31により通常製品はG2のtoken専用契約・総出力確認・Native計数へ切替済みで、旧方式の表示getterはC4b-5で退役する。未証明の入力上界を解放しない保護は、現在のresource_model/resource_binding/有限probeへ維持する。旧採用範囲の採用/完了の履歴と、後継C4/C5の未完了を区別する。
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `record_method_evidence_in / connection_methods`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`ui/src/BudgetPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/BudgetPanel.tsx)、[`ui/tests/budget-separation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)に行列・12画面検証。
+[`crates/mederium-desktop/src/connection_methods.rs`](https://github.com/mikoto2000/Mederium/blob/82bb6de005dfa7678f36203990c0498eb08790a5/crates/mederium-desktop/src/connection_methods.rs) `record_method_evidence_in / connection_methods`、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](https://github.com/mikoto2000/Mederium/blob/e802a335a778d7279db96fba53ef196107ddab91/crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`ui/src/BudgetPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/BudgetPanel.tsx)、[`ui/tests/budget-separation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)に行列・12画面検証。
 
 ### 残作業・未検証事項
 
-現在のRequests/Tokens判定範囲の残作業なし。未検証adapterの上界保証やdefault自動切替には拡張しない。
+旧Requestsへのfallbackや未検証adapterの上界保証・default自動切替は追加しない。後継IMP-043のC4残部/C5は未完了で、実API利用許可や実モデル品質の検証とは区別する。
 
 ### 更新履歴
+
+2026-12-03 C4b-5後継整理: 旧現在欄は「nativeで形式成功・usage・安全上界の観測を保存、profile/connection/contract revision一致時だけ利用。通常の接続結果・活動設定の理由/選択可否に反映。未証明token推定では解放しない。」、旧残作業欄は「現在のRequests/Tokens判定範囲の残作業なし。未検証adapterの上界保証やdefault自動切替には拡張しない。」と記録していた。元の採否/対応状況は変更せず、後継G2のtoken専用契約と現在の範囲に現在欄を合わせ、旧sourceリンクを削除前SHAへ固定した。
 
 2026-11-29: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
@@ -1260,7 +1262,7 @@ OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能�
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/model_contract.rs`](../../crates/mederium-desktop/src/model_contract.rs) `ValidatedModelContract`、[`crates/mederium-desktop/src/model_catalog.rs`](../../crates/mederium-desktop/src/model_catalog.rs)、[`crates/mederium-desktop/tests/model_contract.rs`](../../crates/mederium-desktop/tests/model_contract.rs)、[`crates/mederium-desktop/tests/model_registration.rs`](../../crates/mederium-desktop/tests/model_registration.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のadapter再利用/未知値手入力の境界。
+[`crates/mederium-desktop/src/model_contract.rs`](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract.rs) `ValidatedModelContract`、[`crates/mederium-desktop/src/model_catalog.rs`](../../crates/mederium-desktop/src/model_catalog.rs)、[`crates/mederium-desktop/tests/model_contract.rs`](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/tests/model_contract.rs)、[`crates/mederium-desktop/tests/model_registration.rs`](../../crates/mederium-desktop/tests/model_registration.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のadapter再利用/未知値手入力の境界。
 
 ### 残作業・未検証事項
 
@@ -1304,15 +1306,21 @@ LLMの条件変更が活動方式と既存会計を壊すのを防ぎたい。
 
 通常App/Power/読み取り専用InspectorはPR45でG2へ切替済み。現在のtoken契約・固定model・入力計数・総出力の確認、凍結identityと送信前revision照合、口座別精算・Unknown保持を製品経路へ接続した。モデル変更で元気補充・持続力再評価・世界予算resetを行わない。PR49/51/53とPR55では、その保護を維持して旧方式の入口と依存を整理している。採用/一部実装済みを維持する。
 
+PR56 draftでは旧会計core/固定元気turn/domain/SQL/schema・料金metadataを整理し、G2の保護を先に移植した。192退役ケースの個別対応を記録。標準48項目は465ce16で成功し、merge/main回帰/cleanupは未完了で、正式完了にはしない。
+
 ### 実装・検証の根拠
 
 [G2製品切替とCI/main記録](../verification/resource-app-cutover/RUN_RESULTS.md)、[現在のtoken能力契約](../../crates/mederium-desktop/src/resource_model.rs)、[Native入力・revision境界](../../crates/mederium-desktop/src/resource_binding.rs)、[実行・Unknown・超過・数量追記の回帰](../../crates/mederium-desktop/tests/resource_execution_storage.rs)。PR55の[共有Memory/経路/資格情報の保全](../verification/resource-core-retirement/RUN_RESULTS.md)は、製品コード6c2bf61の標準48項目で検証済み。過去の料金/活動方式に関する根拠は履歴と区別する。
 
 ### 残作業・未検証事項
 
-旧財務層・adapter/schemaの残部とNative超過review/承認の製品導線、C5の長時間・性能・診断検証を継続する。実モデル能力・品質・実LLMは未検証で、実API利用許可は別途未取得。未採用default一括変更/共通LLMは今回対象外。旧料金/回数方式は完成させない。
+PR56の旧財務core/schema整理の統合・main回帰（標準48項目は465ce16で成功）と、Native超過review/承認の製品導線、C5の長時間・性能・診断検証を継続する。実モデル能力・品質・実LLMは未検証で、実API利用許可は別途未取得。未採用default一括変更/共通LLMは今回対象外。旧料金/回数方式は完成させない。
 
 ### 更新履歴
+
+PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成功（Rust429/Native196/ignored21、UI41、TLS12、通常/DEV Debug/Release）。192退役ケースを元44 Git blobと照合。最終文書追補・通常merge/main回帰/cleanupとC4残部/C5は継続し、採否/対応状況は維持。[証跡](../verification/resource-financial-core-retirement/CI_RESULTS.json)。
+
+2026-12-03 PR56 draft: 旧core/domain/schemaの撤去と後継安全性の個別検証を反映。全標準CI/merge/main回帰・C4残部/C5は未完了で、採否/対応状況は維持する。
 
 2026-12-03 現在欄の再照合: マージ済みG2製品切替とC4の実績・残作業へ現在欄/根拠を更新。採否/対応状況は変更しない。修正前の現在欄全文は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_2026-12-03.md#imp-026)へ保全した。
 
@@ -1406,17 +1414,19 @@ Requests/Tokens活動と任意金額保護を分離。未設定/明示上限な�
 
 ### 現在の実装状況
 
-通常設定/接続試験/活動方式/料金明細、上限なしのrevision確認、料金source、schema35→36非破壊移行、再有効化catchup・遅延訂正、独立DEVのread-only診断を統合。
+旧Alphaで採用したR22/AC48〜54の活動予算・金銭保護分離は当時の完了実績として保持する。現行G2ではIMP-043/R29〜32により金銭保護・料金表・Requests・住人固定予算を後継の世界token/本人Eへ置換済み。PR56で未使用の旧会計core/domain/SQL・料金metadataを整理中。現在の利用量/CSV・Known/Unknown・原始fact・独立口座精算はG2の機能であり、旧方式の再提供/移行ではない。採否「採用」/当初範囲の対応状況「完了」は維持する。
 
 ### 実装・検証の根拠
 
-[`crates/mederium-domain/src/budget/plan.rs`](../../crates/mederium-domain/src/budget/plan.rs)、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/src/fee_facts.rs`](../../crates/mederium-desktop/src/fee_facts.rs)、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`crates/mederium-desktop/tests/uncapped_inference.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/tests/uncapped_inference.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)、[`ui/tests/budget-separation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)、PR20で38 local CI・UI62・12画面・Windows読取GUI・main回帰を確認。
+[`crates/mederium-domain/src/budget/plan.rs`](https://github.com/mikoto2000/Mederium/blob/a88f7ad836319b7f5f767c7ba8311b0f2320bfd3/crates/mederium-domain/src/budget/plan.rs)、[`crates/mederium-desktop/src/money_policy.rs`](https://github.com/mikoto2000/Mederium/blob/03f5e778a8c74d143a91fd7c62db1639a6395523/crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/src/fee_facts.rs`](https://github.com/mikoto2000/Mederium/blob/5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399/crates/mederium-desktop/src/fee_facts.rs)、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](https://github.com/mikoto2000/Mederium/blob/e802a335a778d7279db96fba53ef196107ddab91/crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`crates/mederium-desktop/tests/uncapped_inference.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/tests/uncapped_inference.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](https://github.com/mikoto2000/Mederium/blob/03f5e778a8c74d143a91fd7c62db1639a6395523/crates/mederium-desktop/tests/money_policy.rs)、[`ui/tests/budget-separation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)、PR20で38 local CI・UI62・12画面・Windows読取GUI・main回帰を確認。
 
 ### 残作業・未検証事項
 
-採用範囲の残作業なし。R22後の実provider試験/会話・記憶品質/macOS/Linuxは未検証。AC52のZIP影響・AC53のtutorialは計画更新までの範囲。
+当初採用範囲の残作業なし。G2の残作業と検証はIMP-043で独立追跡し、旧完了をG2の完了証拠へ流用しない。実モデル・品質・全OSは未検証。旧現在欄は[履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-12-03.md#imp-028)へ保持する。
 
 ### 更新履歴
+
+2026-12-03 PR56: 現在欄をG2後継と旧方式の完了履歴に分離。採否/完了statusは当初範囲として維持し、旧現在欄全文を履歴専用へ保存した。G2全体はIMP-043で継続中。
 
 2026-11-30: 登録。2026-11-30: main `b66f593`（当初c368e5c、並行更新も反映）を棚卸し、採否「採用」/対応状況「完了」へ正規化。過去の判断・詳細提案・全追補は[棚卸し前履歴](IMPROVEMENT_BACKLOG_HISTORY_2026-11-30.md)に保全。
 
@@ -1460,7 +1470,7 @@ Requests/Tokens活動と任意金額保護を分離。未設定/明示上限な�
 
 ### 実装・検証の根拠
 
-[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx) `kinds / theme`、[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs)、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)。登録commit `0769a1e` は文書のみ。
+[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx) `kinds / theme`、[`crates/mederium-desktop/src/turns.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs)、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)。登録commit `0769a1e` は文書のみ。
 
 ### 残作業・未検証事項
 
@@ -1512,7 +1522,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs) `agent_experiences`、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)、[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs)。登録commit `23fe1b8` は文書のみ。
+[`crates/mederium-desktop/src/turns.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs) `agent_experiences`、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)、[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs)。登録commit `23fe1b8` は文書のみ。
 
 ### 残作業・未検証事項
 
@@ -1564,15 +1574,21 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 PR45で通常製品をG2へ切替済み。元気の確率的参加抽選を通常経路から廃止し、適格者全員の個別判断とcohort予約、判断精算後の発話欲求×元気による厳密重み付き抽選、最大一発話、原子commit/回復/管理境界を接続した。PR49で旧Actor/Gatewayを撤去し、PR51/53とPR55でも現在の会計・記憶・通信の保護を維持する。採用/実装中を維持し、C5未完了のため正式完了とはしない。
 
+PR56 draftでは旧会計core/固定元気turn/domain/SQL/schema・料金metadataを整理し、G2の保護を先に移植した。192退役ケースの個別対応を記録。標準48項目は465ce16で成功し、merge/main回帰/cleanupは未完了で、正式完了にはしない。
+
 ### 実装・検証の根拠
 
 [G2製品切替とCI/main記録](../verification/resource-app-cutover/RUN_RESULTS.md)、[旧Actor/Gateway撤去](../verification/resource-retirement/RUN_RESULTS.md)、[現在の純engine](../../crates/mederium-engine/src/resource_turn.rs)、[通常Native turn](../../crates/mederium-desktop/src/resource_turn_runner.rs)、[原子的保存](../../crates/mederium-desktop/src/generation2/turns.rs)。PR55は[現行保全](../verification/resource-core-retirement/RUN_RESULTS.md)と製品コード6c2bf61の標準48項目を検証済み。旧TurnMachine/participationを現在の製品入口と扱わない。
 
 ### 残作業・未検証事項
 
-IMP-043と一体で残る旧固定予算/旧turn/domainの整理とC5の500正常Fakeターン・診断不変性・性能比較を行う。旧方式の比較値「3人元気85固定なら判断数期待値2.55→3（約17.65%増）」は当時の条件付き計算で、総費用/発話率や長時間の増加を保証しない。実LLM評価は別許可後。
+IMP-043と一体でPR56の旧固定予算/turn/domain整理の統合・main回帰（標準48項目は465ce16で成功）と、C5の500正常Fakeターン・診断不変性・性能比較を行う。旧方式の比較値「3人元気85固定なら判断数期待値2.55→3（約17.65%増）」は当時の条件付き計算で、総費用/発話率や長時間の増加を保証しない。実LLM評価は別許可後。
 
 ### 更新履歴
+
+PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成功（Rust429/Native196/ignored21、UI41、TLS12、通常/DEV Debug/Release）。192退役ケースを元44 Git blobと照合。最終文書追補・通常merge/main回帰/cleanupとC4残部/C5は継続し、採否/対応状況は維持。[証跡](../verification/resource-financial-core-retirement/CI_RESULTS.json)。
+
+2026-12-03 PR56 draft: 旧core/domain/schemaの撤去と後継安全性の個別検証を反映。全標準CI/merge/main回帰・C4残部/C5は未完了で、採否/対応状況は維持する。
 
 2026-12-03 現在欄の再照合: マージ済みG2製品切替とC4の実績・残作業へ現在欄/根拠を更新。採否/対応状況は変更しない。修正前の現在欄全文は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_2026-12-03.md#imp-031)へ保全した。
 
@@ -1732,13 +1748,13 @@ IMP-043と一体で残る旧固定予算/旧turn/domainの整理とC5の500正�
 - 優先度: P1
 - 採否: 採用
 - 対応状況: 検証中
-- 対応フェーズ: P4後改善
+- 対応フェーズ: P4後改善/C4b-5
 - 関連要求: R05/R06/R08/R09/R15
 - 関連受け入れ条件: AC09/AC17/AC22/AC44（秘密・精算分離・技術情報境界の限定回帰）
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)
 - 関連ADR: [ADR0013](../adr/0013-observer-and-developer-builds.md)
 - 関連Issue: なし
-- 関連PR: [#22](https://github.com/mikoto2000/Mederium/pull/22)（統合・回帰の結果は同PRへ記録）
+- 関連PR: [#22](https://github.com/mikoto2000/Mederium/pull/22)（旧Alpha）、[#56](https://github.com/mikoto2000/Mederium/pull/56)（現行G2への保全移植）
 
 ### 背景・問題
 
@@ -1754,17 +1770,19 @@ HTTP 200・usage取得済みでも記憶整理がInvalidで止まり、保存さ
 
 ### 現在の実装状況
 
-専用ブランチに10分類の永続化と旧記録の冪等互換を実装。9件の対象試験が合格し、全回帰・自己レビューは成功し、PR #22のローカル検証をCI代替とする承認を取得。統合・マージ後回帰の実績は同PRで追跡する。PR22の採用範囲ではUI/IPCへの詳細追加はしない。後続の原因案内は別採用のIMP-036で追跡する。
+当初のPR22で旧Alphaの10分類保存を実装した。G2切替後に分類がInvalidへ集約されていた不足をC4b-5で確認し、旧試験の撤去前に固定10分類を現行G2へ移した。本文/内部推論/任意provider fieldは保存せず、Nativeが所有claimと既存の失敗factを確認して一回だけ分類する。同一IDの応答・usageや分類は上書きしない。旧記録から分類を推測せず、旧DB互換/移行は追加しない。現在の公開UI/IPCへの詳細追加は行わず、採用/検証中を維持する。
 
 ### 実装・検証の根拠
 
-実装commit `e8f5f62`。[エラー仕様](../design/ERROR_HANDLING.md)、[TDD・検証記録](../verification/result-failure-diagnostics/RUN_RESULTS.md)、[`record_inference_evidence_in`](../../crates/mederium-desktop/src/inference_evidence.rs)、[保存試験](../../crates/mederium-desktop/tests/inference_evidence.rs)。
+[現行G2の分類保存](../../crates/mederium-desktop/src/resource_ledger/result_failure.rs)、[永続化/障害/秘密境界の試験](../../crates/mederium-desktop/src/resource_ledger/result_failure/tests.rs)、[C4b-5検証](../verification/resource-financial-core-retirement/RUN_RESULTS.md)。固定localhostの実Native実行で欠落をRed確認して修正し、再起動/不変/異なるclaim/保存障害の3件・固定TLS12・Native Clippyが成功。旧実装commit `e8f5f62`と[当時の記録](../verification/result-failure-diagnostics/RUN_RESULTS.md)は履歴として保持する。
 
 ### 残作業・未検証事項
 
 新しい実LLM応答での診断記録は運用観察待ち。旧Invalidから理由は復元不可。実LLM品質・大きな出力上限の能力検証は未実施で別範囲。今回の限定分類保存はFakeと一時DBで検証し、IMP-006/007やAC44全体を完了扱いにしない。
 
 ### 更新履歴
+
+2026-12-03 C4b-5: 旧現在欄は「専用ブランチに10分類の永続化と旧記録の冪等互換を実装」と記録し、旧9試験とPR22を根拠にしていた。G2側の欠落を見つけたため、旧保存層の退役前に現在のfactと別の固定分類を追加。全10コードの再起動後保持/不変/冪等、分類失敗後のKnown精算、Native実行のPurposeContractを確認した。採用/検証中は変更せず、実LLM未検証とする。
 
 2026-11-30: ユーザーの限定実装依頼を根拠に登録・採用・着手。Redの欠落確認後に実装し、対象試験成功。対応状況「検証中」、main未統合。後続: Rust431/UI62/Tauri173・自己レビュー成功、PR #22作成。追加承認: PR22のローカル検証/自己レビューをCI代替として通常マージ・マージ後検証・清掃を許可。新規実LLM記録の観察は未実施のため検証中を維持する。
 
@@ -2171,7 +2189,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 
 ### 実装・検証の根拠
 
-[検証とTDD](../verification/model-confirmation/RUN_RESULTS.md)、[保存規則](../../crates/mederium-desktop/src/model_contract_storage.rs)、[facts比較](../../crates/mederium-desktop/src/model_contract_storage/confirmation.rs)、[UI](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ModelContractPanel.tsx)、[実フォームのブラウザー回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/scripts/test_model_confirmation.mjs)。
+[検証とTDD](../verification/model-confirmation/RUN_RESULTS.md)、[保存規則](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract_storage.rs)、[facts比較](https://github.com/mikoto2000/Mederium/blob/d04f853d8f8a5bd828882a9472800439ab7ffde9/crates/mederium-desktop/src/model_contract_storage/confirmation.rs)、[UI](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ModelContractPanel.tsx)、[実フォームのブラウザー回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/scripts/test_model_confirmation.mjs)。
 
 ### 残作業・未検証事項
 
@@ -2284,7 +2302,9 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 A/B/C0/C1/C2/C3a/C3bは各記録の範囲で統合済み。PR45で通常App/Power/読み取り専用InspectorをG2へ切替え、Native Memoryの明示有限復旧、登録/公開DTO/停止中管理を接続した。PR47のC4aで通常の活気・残量通知・利用量/CSV・Known精算復旧を追加。PR49/51/53で旧UI/Actor/Gateway、共有の旧金融依存、承認済み旧Native会計経路を整理した。
 
-PR55のC4b-4ではG2のMemory保全9件を追加し、旧金額復旧/Mock planner/旧SQL fallbackを撤去。経路承認・資格情報の既存安全試験をG2へ移し、Nativeコンパイルで未使用を確認して旧入口だけを撤去した。製品コード6c2bf61の標準48項目が成功し、PRの文書最終検査・マージ/main回帰/cleanupへ進む。採用/実装中を維持する。
+PR55のC4b-4ではG2のMemory保全9件を追加し、旧金額復旧/Mock planner/旧SQL fallbackを撤去。経路承認・資格情報の既存安全試験をG2へ移し、Nativeコンパイルで未使用を確認して旧入口だけを撤去した。製品コード6c2bf61の標準48項目と文書追補73a663aの最終検査が成功し、PR55を通常merge b506bd3。mainのRust611/UI41・文書/台帳/依存境界回帰と専用worktree/branchの通常cleanupも成功した。採用/実装中を維持し、C4b-5の残部整理へ続ける。
+
+PR56ではG2の固定10失敗分類・強制終了/取消/モデルCAS・話者ラベルの保護を先に保持し、旧会計component/固定元気turn/domain・旧SQL39・G2内の旧料金残部を整理した。192退役ケースの元SHA/後継対応を記録。現在のpool/停止guard/通信/Unknown/Memoryは保持し、標準48項目は465ce16で成功し、merge/main回帰/cleanupは未完了でdraftのまま。採用/実装中を維持する。
 
 ### 実装・検証の根拠
 
@@ -2292,9 +2312,15 @@ PR55のC4b-4ではG2のMemory保全9件を追加し、旧金額復旧/Mock plann
 
 ### 残作業・未検証事項
 
-旧財務層/adapter/domain/schemaの残部、Native超過review/承認の製品導線、C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。PR55もマージ後回帰とcleanupが必要。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
+PR56の旧財務core/domain/schema整理は実装・個別回帰まで進み、標準48項目は465ce16で成功し、通常merge/main回帰・cleanupが未完了。Native超過review/承認の製品導線、C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。PR55のマージ後回帰とcleanupは完了。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
 
 ### 更新履歴
+
+PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成功（Rust429/Native196/ignored21、UI41、TLS12、通常/DEV Debug/Release）。192退役ケースを元44 Git blobと照合。最終文書追補・通常merge/main回帰/cleanupとC4残部/C5は継続し、採否/対応状況は維持。[証跡](../verification/resource-financial-core-retirement/CI_RESULTS.json)。
+
+2026-12-03 PR56 draft: 旧core/domain/SQL/schema残部を後継安全性の移植後に整理。現在の台帳・Unknown・通信保護を維持し192ケースを個別記録。標準CI/merge/main回帰/cleanup・超過承認UI・C5は未完了。
+
+2026-12-03 C4b-4統合: PR55を通常merge b506bd3。全48 CIの製品コード6c2bf61と最終文書追補73a663aの製品同一性を確認し、同tree mainのRust611/UI41・文書229/退役境界21/台帳12/ambient4が成功。生ログ48+main3・ブラウザー20のhashを保全して専用worktree/local branchを通常削除した。旧財務/domain/schema残部・超過承認・C5は未完了。状態は043/031が採用/実装中、026が採用/一部実装済みを維持。[証跡](../verification/resource-core-retirement/CI_RESULTS.json)。
 
 2026-12-03 現在欄の再照合: マージ済みG2製品切替とC4の実績・残作業へ現在欄/根拠を更新。採否/対応状況は変更しない。修正前の現在欄全文は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_2026-12-03.md#imp-043)へ保全した。
 
@@ -2489,7 +2515,7 @@ utterance-v3とTurnMachineの保存前正規化を実装。engine/storageの再�
 
 ### 実装・検証の根拠
 
-[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[engine](../../crates/mederium-engine/src/turn.rs)、[保存回帰](../../crates/mederium-desktop/tests/turn_storage.rs)。
+[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[engine](../../crates/mederium-engine/src/turn.rs)、[保存回帰](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/tests/turn_storage.rs)。
 
 ### 残作業・未検証事項
 
@@ -2531,17 +2557,19 @@ utterance-v3とTurnMachineの保存前正規化を実装。engine/storageの再�
 
 ### 現在の実装状況
 
-connection_methodsの検査器を接続確認用に修正。通常SQLite回帰とlocalhostのnative成功/一回送信/metadata replay試験に方式保存のassertを追加しRed→Greenを確認。コード2fed5f6の全ローカルCI42項目成功。人間の実環境確認待ちのため検証中を維持。
+旧PR30でConnectionTest専用3key検査へ修正し、当時の通常SQLite/localhost・全42ローカル検証で確認した。その後のG2切替ではtoken専用契約/Native count/有限probeへプロトコルを置換済みで、旧方式表示getterはC4b-5で退役する。現在の固定localhost回帰と送信前の能力/計数/経路/秘密/会計gateを維持し、人間の実環境確認待ちの採用/検証中を維持する。
 
 ### 実装・検証の根拠
 
-[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[方式証拠と通常回帰](../../crates/mederium-desktop/src/connection_methods.rs)、[native接続回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)。
+[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[方式証拠と通常回帰](https://github.com/mikoto2000/Mederium/blob/82bb6de005dfa7678f36203990c0498eb08790a5/crates/mederium-desktop/src/connection_methods.rs)、[native接続回帰](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)。
 
 ### 残作業・未検証事項
 
-最終統合/清掃はPR #30で追跡。利用者環境では再起動後に新しい明示接続確認が必要。token方式を確認できない自己管理接続は住人の活動予算をリクエスト回数に設定する。実LLM/人間の実機操作/全OSは未検証。
+現在のG2では固定model/token能力の明示確認と有限probeを使い、確認できない接続をRequestsへ切り替えない。実LLM/人間の実機操作/全OSは未検証。旧PR30の過去検証と、後継IMP-043のC4/C5残作業を区別する。
 
 ### 更新履歴
+
+2026-12-03 C4b-5後継整理: 旧現在欄は「connection_methodsの検査器を接続確認用に修正。通常SQLite回帰とlocalhostのnative成功/一回送信/metadata replay試験に方式保存のassertを追加しRed→Greenを確認。コード2fed5f6の全ローカルCI42項目成功。人間の実環境確認待ちのため検証中を維持。」、旧残作業欄は「最終統合/清掃はPR #30で追跡。利用者環境では再起動後に新しい明示接続確認が必要。token方式を確認できない自己管理接続は住人の活動予算をリクエスト回数に設定する。実LLM/人間の実機操作/全OSは未検証。」と記録していた。元の採否/対応状況は変更せず、後継G2のtoken専用契約と現在の範囲に現在欄を合わせ、旧sourceリンクを削除前SHAへ固定した。
 
 2026-12-01: 接続成功後の解除不能のユーザー報告を追加調査し、新しい方式判定バグを登録・採用・修正着手。採否「採用」/対応状況「検証中」。IMP-045の発話修正も保持し、一つのPRで各IMPの根拠を分離。
 

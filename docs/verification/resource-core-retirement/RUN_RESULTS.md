@@ -75,3 +75,9 @@ head確定もpromptによる古い切替をなくし、既存の通常guardま�
 自己レビューで台帳の現在欄にC3b切替前の古い記述を見つけた。IMP-026/031/043の旧現在欄全文を履歴専用文書へ保存してから、検証済みmainとPR55の実績・残作業へ合わせた。採否/対応状況は変更しない。この追補とmanifestは文書だけの差分で、全48の対象SHAと最終PR HEADの関係を明示し、製品ソース同一性と最終文書検査を別途確認する。
 
 共有安全性ではcredential_lease/route_policy/input_token_count/response_contract/resource_gateway/resource_bindingの6 sourceがmainとhash一致。変更したtransportは旧認証constructor2件と未使用importだけを撤去し、HTTP本体は維持した。lease/mutation本体、G2 unfinished SQL、Memoryのcoverage/head CAS/原子性、有限承認/Unknown/原文保全を確認。重大な未解決指摘なし。独立第三者レビュー未実施。Hosted workflowsは両方disabled_manuallyで、READMEの継続承認済みローカルCI/自己レビュー代替に従う。通常マージ後のmain回帰・cleanupは次に実施し、依頼全体のC4残部/C5を続ける。
+
+## 通常merge・main回帰・cleanup
+
+PR55を最終HEAD73a663a2f10057b0f5eef9fbd66bd8d086d8e512の条件付きで通常mergeし、main b506bd31e3dcf407800bc35a06c587be5fcc694cを確認した。merge treeは最終PR treeと一致し、製品コード/Cargo/schema/UI/scripts/verificationは全48対象6c2bf61と一致する。文書だけの追補は文書229/台帳12/ambient4/退役境界21/製品境界/HEAD空白検査を別途確認した。
+
+mainのRust611 passed/21 ignored、UI41、文書229/退役境界21/台帳12/ambient4/製品境界が成功。全48CI・ブラウザー20・main3の生ログを共通workflow directoryへ保全し、SHA-256を再照合した。自己作成worktreeとlocal branchだけを通常削除して、Git登録/ディレクトリ両方の不存在を確認した。別作業model-catalogはf4346b65を保持する。最終main結果・cleanupをmanifestへ追補する。残るC4/C5へ継続し、実API0を維持する。

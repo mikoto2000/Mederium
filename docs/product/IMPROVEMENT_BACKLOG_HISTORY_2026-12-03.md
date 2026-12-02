@@ -1,4 +1,4 @@
-# IMP-026・031・043の旧現在欄（履歴専用）
+# 改善台帳の旧現在欄（履歴専用）
 
 2026-12-03、PR55の台帳再照合で保存。転記元 `6c2bf61c22dacfdad189755f92bfcf0293b8c53a`。以下は修正前の記述であり現在の進捗ではない。現在値は[改善台帳](IMPROVEMENT_BACKLOG.md)を参照。
 
@@ -67,3 +67,18 @@ C3aは[PR41](https://github.com/mikoto2000/Mederium/pull/41)・[検証記録](..
 ### 残作業・未検証事項
 
 C3b製品turn/G2安全切替とNative Memory明示有限復旧、C4 UI/usage/CSVと旧撤去、C5 DEV JSONL/500正常turn/性能比較/有限Alpha計画。新しい製品機能・実モデル生成品質は未検証。実LLMの実行許可は別途未取得。
+
+
+<a id="imp-028"></a>
+
+## IMP-028
+
+PR56のG2旧core撤去に伴う現在欄の再照合で保存。元の採用範囲の完了履歴を保持し、現在の後継とは区別する。
+
+### 変更前の現在の実装状況
+
+通常設定/接続試験/活動方式/料金明細、上限なしのrevision確認、料金source、schema35→36非破壊移行、再有効化catchup・遅延訂正、独立DEVのread-only診断を統合。
+
+### 変更前の残作業・未検証事項
+
+採用範囲の残作業なし。R22後の実provider試験/会話・記憶品質/macOS/Linuxは未検証。AC52のZIP影響・AC53のtutorialは計画更新までの範囲。

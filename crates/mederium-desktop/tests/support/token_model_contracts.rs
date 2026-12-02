@@ -1,0 +1,242 @@
+//! Offline capability persistence only; this file never calls a model.
+use crate as mederium_desktop;
+use mederium_desktop::{
+    catalog::{ConnectionDto, ProfileDto},
+    generation2::Generation2Store,
+    resource_model::TokenModelSetting,
+};
+const CONNECTION: &str = "55555555-5555-4555-8555-555555555555";
+const PROFILE: &str = "66666666-6666-4666-8666-666666666666";
+fn setting() -> TokenModelSetting {
+    TokenModelSetting {
+        profile_id: PROFILE.into(),
+        profile_revision: 1,
+        connection_revision: 1,
+        revision: 0,
+        model_name: "凍結モデル名".into(),
+        adapter: "OpenAIResponses".into(),
+        input_method: "OpenAIExactInputTokens".into(),
+        total_output_confirmed: true,
+        evidence_source: "offline fixture capability evidence".into(),
+    }
+}
+async fn fixture() -> Generation2Store {
+    let store = Generation2Store::memory().await.unwrap();
+    store
+        .save_connection(ConnectionDto {
+            id: CONNECTION.into(),
+            name: "接続".into(),
+            url: "https://api.openai.com/v1".into(),
+            auth_mode: "none".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    store
+        .save_profile(ProfileDto {
+            id: PROFILE.into(),
+            connection_id: CONNECTION.into(),
+            model_id: "fixture-2026-01-01".into(),
+            context_limit: 4096,
+            max_output: 512,
+            verification: "Manual".into(),
+            source: "offline fixture".into(),
+            confirmed_at: "".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    store
+}
+#[tokio::test]
+async fn token_capability_is_independent_of_price_and_requires_fresh_native_revisions() {
+    let store = fixture().await;
+    let receipt = store
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", setting())
+        .await
+        .unwrap();
+    assert_eq!(receipt.revision, 1);
+    let loaded = store.load_token_model(PROFILE).await.unwrap();
+    assert_eq!(loaded.model_name(), "凍結モデル名");
+    assert_eq!(loaded.contract().revision(), 1);
+    assert_eq!(
+        store
+            .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", setting())
+            .await
+            .unwrap(),
+        receipt
+    );
+    let mut changed = setting();
+    changed.model_name = "変更後".into();
+    assert!(store
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", changed.clone())
+        .await
+        .is_err());
+    assert!(store
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab", changed.clone())
+        .await
+        .is_err());
+    changed.revision = 1;
+    store
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab", changed)
+        .await
+        .unwrap();
+    assert_eq!(loaded.model_name(), "凍結モデル名");
+    assert_eq!(
+        store.load_token_model(PROFILE).await.unwrap().model_name(),
+        "変更後"
+    );
+    assert_eq!(
+        store
+            .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", setting())
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(
+        store.load_token_model(PROFILE).await.unwrap().model_name(),
+        "変更後"
+    );
+    let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+    profile.max_output = 1024;
+    store.save_profile(profile).await.unwrap();
+    assert!(store.load_token_model(PROFILE).await.is_err());
+    store.close().await;
+}
+#[tokio::test]
+async fn unproven_output_can_be_saved_but_cannot_open_generation_and_bad_metadata_is_closed() {
+    let store = fixture().await;
+    let mut unproven = setting();
+    unproven.total_output_confirmed = false;
+    store
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", unproven)
+        .await
+        .unwrap();
+    assert!(store.load_token_model(PROFILE).await.is_err());
+    for bad in ["", " invalid\n", "unbounded-adapter"] {
+        let mut next = setting();
+        next.revision = 1;
+        next.adapter = bad.into();
+        assert!(store
+            .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab", next)
+            .await
+            .is_err());
+    }
+    store.close().await;
+}
+
+#[tokio::test]
+async fn receipt_failure_cannot_publish_a_token_contract_version_or_repeat_it_later() {
+    let store = fixture().await;
+    let command = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabc";
+    sqlx::raw_sql("CREATE TRIGGER fail_token_receipt BEFORE INSERT ON resource_commands WHEN NEW.operation='SaveTokenModel' BEGIN SELECT RAISE(ABORT,'injected'); END;")
+        .execute(&store.resources().pool).await.unwrap();
+    assert!(matches!(
+        store.save_token_model(command, setting()).await,
+        Err(mederium_domain::Error::Storage)
+    ));
+    let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_token_model_versions")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_commands WHERE id=?")
+        .bind(command)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!((versions, receipts), (0, 0));
+    assert!(store.load_token_model(PROFILE).await.is_err());
+    sqlx::raw_sql("DROP TRIGGER fail_token_receipt")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let receipt = store.save_token_model(command, setting()).await.unwrap();
+    assert_eq!(receipt.revision, 1);
+    assert_eq!(
+        store.save_token_model(command, setting()).await.unwrap(),
+        receipt
+    );
+    let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_token_model_versions")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(versions, 1);
+    store.close().await;
+}
+
+#[tokio::test]
+async fn concurrent_token_contract_commands_have_one_winner_and_one_frozen_version() {
+    let store = fixture().await;
+    let mut second = setting();
+    second.model_name = "second".into();
+    let (left, right) = tokio::join!(
+        store.save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaba", setting()),
+        store.save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabb", second),
+    );
+    assert_eq!(usize::from(left.is_ok()) + usize::from(right.is_ok()), 1);
+    assert!(
+        matches!(left, Err(mederium_domain::Error::Conflict))
+            || matches!(right, Err(mederium_domain::Error::Conflict))
+    );
+    assert_eq!(
+        store
+            .load_token_model(PROFILE)
+            .await
+            .unwrap()
+            .contract()
+            .revision(),
+        1
+    );
+    let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_token_model_versions")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(versions, 1);
+    store.close().await;
+}
+
+#[tokio::test]
+async fn running_intent_or_an_unfinished_turn_cannot_change_the_token_contract() {
+    let store = fixture().await;
+    let command = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaba";
+    sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.save_token_model(command, setting()).await,
+        Err(mederium_domain::Error::GateClosed)
+    ));
+    sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let turn = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO simulation_turns(id,number,snapshot,participant_ids) VALUES(?,1,'{}','[]')",
+    )
+    .bind(&turn)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    assert!(matches!(
+        store.save_token_model(command, setting()).await,
+        Err(mederium_domain::Error::GateClosed)
+    ));
+    sqlx::query(
+        "UPDATE simulation_turns SET outcome='interrupted',terminal_result='{}' WHERE id=?",
+    )
+    .bind(&turn)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        store
+            .save_token_model(command, setting())
+            .await
+            .unwrap()
+            .revision,
+        1
+    );
+    store.close().await;
+}

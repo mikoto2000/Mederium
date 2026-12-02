@@ -430,7 +430,7 @@ async fn retired_mock_or_prompt_context_cannot_reenter_the_planner() {
         if legacy_mock {
             context["options"]["mode"] = serde_json::json!("Mock");
             context["options"]["measurementMethod"] = serde_json::json!("MockScalars-v1");
-            sqlx::query("UPDATE inference_mode SET mode='Mock'")
+            sqlx::query("UPDATE inference_mode SET mode='Disabled'")
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();

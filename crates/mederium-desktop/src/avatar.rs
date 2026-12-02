@@ -109,15 +109,20 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn avatar_roundtrips_with_agent_cas_and_legacy_records_without_entering_persona() {
-        let store = crate::storage::SqliteStore::memory().await.unwrap();
-        store.load_samples().await.unwrap();
+    async fn avatar_roundtrips_with_agent_cas_without_entering_persona() {
+        let store = crate::generation2::Generation2Store::memory()
+            .await
+            .unwrap();
+        store
+            .register_samples(crate::catalog::sample_draft())
+            .await
+            .unwrap();
         let mut agent = store.catalog().await.unwrap().agents.remove(0);
         assert!(agent.icon_data_url.is_none());
         let original_soul = agent.markdown.clone();
         agent.icon_data_url = Some(image(128));
-        store.save_agent_dto(agent.clone()).await.unwrap();
-        assert!(store.save_agent_dto(agent.clone()).await.is_err());
+        store.save_agent(agent.clone()).await.unwrap();
+        assert!(store.save_agent(agent.clone()).await.is_err());
         let mut saved = store
             .catalog()
             .await
@@ -129,9 +134,9 @@ mod tests {
         assert!(saved.icon_data_url.is_some());
         assert_eq!(saved.markdown, original_soul);
         saved.icon_data_url = Some("https://example.invalid/avatar".into());
-        assert!(store.save_agent_dto(saved.clone()).await.is_err());
+        assert!(store.save_agent(saved.clone()).await.is_err());
         saved.icon_data_url = None;
-        store.save_agent_dto(saved).await.unwrap();
+        store.save_agent(saved).await.unwrap();
         assert!(store
             .catalog()
             .await
@@ -145,14 +150,18 @@ mod tests {
     }
     #[tokio::test]
     async fn saved_portrait_survives_a_database_reopen() {
-        let path =
-            std::env::temp_dir().join(format!("mederium-avatar-{}.db", uuid::Uuid::new_v4()));
-        let store = crate::storage::SqliteStore::open(&path).await.unwrap();
-        store.load_samples().await.unwrap();
+        let path = std::env::temp_dir().join(format!("mederium-avatar-{}", uuid::Uuid::new_v4()));
+        let store = crate::generation2::Generation2Store::open(&path)
+            .await
+            .unwrap();
+        store
+            .register_samples(crate::catalog::sample_draft())
+            .await
+            .unwrap();
         let mut agent = store.catalog().await.unwrap().agents.remove(0);
         let id = agent.id.clone();
         agent.icon_data_url = Some(image(128));
-        store.save_agent_dto(agent).await.unwrap();
+        store.save_agent(agent).await.unwrap();
         let saved = store
             .catalog()
             .await
@@ -163,7 +172,9 @@ mod tests {
             .unwrap()
             .icon_data_url;
         store.close().await;
-        let reopened = crate::storage::SqliteStore::open(&path).await.unwrap();
+        let reopened = crate::generation2::Generation2Store::open(&path)
+            .await
+            .unwrap();
         assert_eq!(
             reopened
                 .catalog()
@@ -177,6 +188,11 @@ mod tests {
             saved
         );
         reopened.close().await;
-        std::fs::remove_file(path).unwrap();
+        assert_eq!(path.parent(), Some(std::env::temp_dir().as_path()));
+        for name in ["mederium.db", "mederium.lock"] {
+            std::fs::remove_file(path.join("generation-2").join(name)).unwrap();
+        }
+        std::fs::remove_dir(path.join("generation-2")).unwrap();
+        std::fs::remove_dir(path).unwrap();
     }
 }

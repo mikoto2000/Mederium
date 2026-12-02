@@ -793,10 +793,14 @@ mod tests {
             assert_eq!(
                 driver
                     .store
-                    .native_catalog()
-                    .management_status("queued-theme")
+                    .player_snapshot()
                     .await
-                    .unwrap(),
+                    .unwrap()
+                    .pending
+                    .into_iter()
+                    .find(|entry| entry.id == "queued-theme")
+                    .unwrap()
+                    .status,
                 "Accepted"
             );
             assert_eq!(
@@ -829,10 +833,14 @@ mod tests {
             assert_eq!(
                 driver
                     .store
-                    .native_catalog()
-                    .management_status("queued-theme")
+                    .player_snapshot()
                     .await
-                    .unwrap(),
+                    .unwrap()
+                    .pending
+                    .into_iter()
+                    .find(|entry| entry.id == "queued-theme")
+                    .unwrap()
+                    .status,
                 "Applied"
             );
             assert_eq!(
@@ -1432,10 +1440,14 @@ mod tests {
         assert_eq!(
             recovered
                 .store
-                .native_catalog()
-                .management_status("accepted-before-crash")
+                .player_snapshot()
                 .await
-                .unwrap(),
+                .unwrap()
+                .pending
+                .into_iter()
+                .find(|entry| entry.id == "accepted-before-crash")
+                .unwrap()
+                .status,
             "Applied"
         );
         assert_eq!(recovered.status().await.lifecycle, "Paused");

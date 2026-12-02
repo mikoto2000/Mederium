@@ -7,19 +7,8 @@ mod memory_dev_application;
 pub use memory_dev_application::run as run_memory_inspector;
 #[cfg(feature = "app-shell")]
 mod application;
-mod budget_activity;
-pub mod budget_amounts;
 pub mod budget_calendar;
-pub mod budget_calendar_storage;
-mod budget_debt;
-pub mod budget_definitions;
-pub mod budget_management;
-pub mod budget_overview;
-pub mod budget_periods;
-pub mod budget_timezone;
 pub mod catalog;
-pub mod connection_holds;
-pub mod connection_methods;
 pub mod credential_commands;
 #[cfg(any(feature = "app-shell", test))]
 mod credential_input;
@@ -28,17 +17,11 @@ pub mod credentials;
 #[cfg(feature = "app-shell")]
 mod development_storage;
 pub mod dispatch_permit;
-pub mod fee_facts;
 pub mod generation2;
-pub mod inference_evidence;
 pub mod inference_mode;
 pub mod input_token_count;
-pub mod management;
 pub mod memory;
 pub mod model_catalog;
-pub mod model_contract;
-pub mod model_contract_storage;
-pub mod money_policy;
 pub mod network_observation;
 #[cfg(windows)]
 pub mod network_watch;
@@ -75,7 +58,6 @@ pub mod storage;
 #[cfg(test)]
 mod test_support;
 pub mod transport;
-pub mod turns;
 #[cfg(any(feature = "app-shell", test))]
 mod usage_export;
 #[cfg(any(feature = "app-shell", feature = "memory-dev", test))]

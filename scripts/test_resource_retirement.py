@@ -57,7 +57,8 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertNotIn('crate::management::PendingView', self.source('resource_player.rs'))
 
     def test_shared_stopped_guard_is_not_owned_by_financial_definitions(self):
-        self.assertNotIn('fn ensure_budget_stopped_in', self.source('budget_definitions.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/budget_definitions.rs').exists())
+        self.assertIn('async fn ensure_stopped_in', self.source('storage/lifecycle.rs'))
 
     def test_resource_scene_does_not_depend_on_the_legacy_turn_machine_adapter(self):
         for name in ['generation2/management.rs', 'generation2/turns.rs',
@@ -142,6 +143,100 @@ class ResourceRetirementTests(unittest.TestCase):
         transport = self.source('transport.rs')
         self.assertNotIn('pub async fn authenticated(', transport)
         self.assertNotIn('pub async fn authenticated_at_endpoint(', transport)
+
+    def test_product_has_no_retired_fixed_account_gateway(self):
+        self.assertNotIn('mederium_engine::gateway::', self.source('storage.rs'))
+        self.assertNotIn('pub mod gateway;',
+            (ROOT / 'crates/mederium-engine/src/lib.rs').read_text(encoding='utf-8-sig'))
+        for path in ['crates/mederium-engine/src/gateway.rs',
+                     'crates/mederium-desktop/tests/gateway.rs']:
+            self.assertFalse((ROOT / path).exists())
+
+    def test_product_has_no_retired_money_budget_overview(self):
+        self.assertNotIn('pub mod budget_overview;', self.source('lib.rs'))
+        for path in ['crates/mederium-desktop/src/budget_overview.rs',
+                     'crates/mederium-desktop/tests/budget_overview.rs']:
+            self.assertFalse((ROOT / path).exists())
+
+    def test_product_has_no_retired_fee_and_usage_writer(self):
+        for name in ['inference_evidence', 'fee_facts']:
+            self.assertNotIn(f'pub mod {name};', self.source('lib.rs'))
+            self.assertFalse((ROOT / 'crates/mederium-desktop/src' / f'{name}.rs').exists())
+        self.assertFalse((ROOT / 'crates/mederium-desktop/tests/inference_evidence.rs').exists())
+
+    def test_retired_money_consent_is_not_a_product_api(self):
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/money_policy.rs').exists())
+        self.assertNotIn('pub mod money_policy;', self.source('lib.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/tests/money_policy.rs').exists())
+
+    def test_product_has_no_retired_pricing_contract_modules(self):
+        for name in ['model_contract', 'model_contract_storage']:
+            self.assertNotIn(f'pub mod {name};', self.source('lib.rs'))
+            for directory in ['src', 'tests']:
+                self.assertFalse((ROOT / 'crates/mederium-desktop' / directory / f'{name}.rs').exists())
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/model_contract_storage/confirmation.rs').exists())
+
+    def test_product_has_no_retired_request_method_view(self):
+        self.assertNotIn('pub mod connection_methods;', self.source('lib.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/connection_methods.rs').exists())
+
+    def test_shared_pool_ownership_is_independent_of_legacy_accounting(self):
+        source = self.source('storage.rs')
+        self.assertIn('pub use pool::SqliteStore;', source)
+        self.assertNotIn('SqliteConnectOptions', source)
+        self.assertNotIn('async fn reserve_budget_plan', source)
+        pool = self.source('storage/pool.rs')
+        for dependency in ['settlement', 'budget_', 'MIGRATIONS', 'reserve_budget_plan']:
+            self.assertNotIn(dependency, pool)
+
+    def test_product_has_no_retired_financial_component(self):
+        modules = ['budget_activity', 'budget_amounts', 'budget_calendar_storage',
+                   'budget_debt', 'budget_definitions', 'budget_management',
+                   'budget_periods', 'budget_timezone', 'connection_holds',
+                   'money_policy', 'management', 'turns']
+        for name in modules:
+            with self.subTest(module=name):
+                self.assertNotRegex(self.source('lib.rs'), rf'\bmod {name};')
+                self.assertFalse((ROOT / 'crates/mederium-desktop/src' / f'{name}.rs').exists())
+        self.assertNotIn('legacy_financial', self.source('storage.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/storage/legacy_financial.rs').exists())
+        self.assertTrue((ROOT / 'crates/mederium-desktop/src/storage/lifecycle.rs').is_file())
+        self.assertTrue((ROOT / 'crates/mederium-desktop/src/resource_ledger/connection_holds.rs').is_file())
+        self.assertTrue((ROOT / 'crates/mederium-desktop/src/budget_calendar.rs').is_file())
+
+    def test_old_alpha_sql_sources_are_retired(self):
+        self.assertEqual(list((ROOT / 'crates/mederium-desktop/migrations').glob('*.sql')), [])
+        self.assertTrue((ROOT / 'crates/mederium-desktop/schema/resources_0028.sql').is_file())
+
+    def test_old_fixed_energy_turn_machine_is_retired_but_experiences_remain(self):
+        source = (ROOT / 'crates/mederium-engine/src/turn.rs').read_text(encoding='utf-8-sig')
+        for obsolete in ['TurnMachine', 'TurnSnapshot', 'AgentInput', 'AgentContext', 'participation(']:
+            self.assertNotIn(obsolete, source)
+        self.assertIn('pub enum Experience', source)
+        self.assertIn('pub struct Decision', source)
+        self.assertFalse((ROOT / 'crates/mederium-engine/tests/turn_machine.rs').exists())
+
+    def test_domain_keeps_shared_clock_usage_and_settlement_without_old_money_rules(self):
+        root = ROOT / 'crates/mederium-domain/src'
+        for name in ['debt', 'origin', 'plan', 'pricing', 'settings']:
+            self.assertFalse((root / 'budget' / f'{name}.rs').exists())
+        budget = (root / 'budget.rs').read_text(encoding='utf-8-sig')
+        self.assertNotIn('pub struct Balance', budget)
+        self.assertIn('ClockReading', budget)
+        self.assertIn('TokenUsage', budget)
+        turn = (root / 'turn.rs').read_text(encoding='utf-8-sig')
+        for obsolete in ['pub struct Scheduler', 'pub enum Lifecycle', 'pub fn participation', 'pub struct Candidate']:
+            self.assertNotIn(obsolete, turn)
+        self.assertIn('pub fn validated_utterance', turn)
+        self.assertIn('pub fn settlement(', (root / 'lib.rs').read_text(encoding='utf-8-sig'))
+
+    def test_product_disabled_mode_does_not_name_a_fake_backend(self):
+        source = self.source('inference_mode.rs')
+        self.assertIn('Self::Disabled => "Disabled"', source)
+        self.assertNotIn('Mock', source)
+        schema = (ROOT / 'crates/mederium-desktop/schema/resources_0015.sql').read_text(encoding='utf-8-sig')
+        self.assertIn("INSERT INTO inference_mode VALUES(1,'Disabled',0)", schema)
+        self.assertNotIn("'Mock'", schema)
 
 
 if __name__ == '__main__':

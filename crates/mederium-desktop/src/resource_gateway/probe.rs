@@ -304,6 +304,15 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                 },
             )
             .await;
+        let diagnosed = match (&recorded, &valid) {
+            (Ok(()), Err(failure)) => {
+                self.store
+                    .resources()
+                    .record_result_failure(&claim, *failure)
+                    .await
+            }
+            _ => Ok(()),
+        };
         let settlement = self
             .store
             .resources()
@@ -334,6 +343,7 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         if !known || settlement.overrun {
             return Err(Error::AccountingReviewRequired.into());
         }
+        diagnosed?;
         valid.map_err(ResourceGatewayFailure::Result)?;
         self.current(&draft, flight, &cancel)?;
         draft.validate_source(self.store).await?;

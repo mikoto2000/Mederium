@@ -14,7 +14,7 @@
 - モデル登録は新規/接続先変更/能力不明時にコンテキスト512,000・最大出力256,000。取得能力がある場合は文脈を優先し出力を範囲内に制限する。既存設定は保持し、推奨ボタンは最大出力だけを明示変更する。
 - schema・依存・lockfile・IPC・安全gate・自動再送・再開処理は変更なし。通常UIへ内面/記憶/診断詳細を投影しない。
 
-実装: [inference_evidence.rs](../../../crates/mederium-desktop/src/inference_evidence.rs)。試験: [inference_evidence.rs](../../../crates/mederium-desktop/tests/inference_evidence.rs)。正本: [エラー・復旧](../../design/ERROR_HANDLING.md)。
+実装: [inference_evidence.rs](https://github.com/mikoto2000/Mederium/blob/5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399/crates/mederium-desktop/src/inference_evidence.rs)。試験: [inference_evidence.rs](https://github.com/mikoto2000/Mederium/blob/5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399/crates/mederium-desktop/tests/inference_evidence.rs)。正本: [エラー・復旧](../../design/ERROR_HANDLING.md)。
 
 ## TDDと検証
 

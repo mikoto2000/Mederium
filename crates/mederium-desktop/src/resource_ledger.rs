@@ -22,6 +22,7 @@ mod connection_holds;
 mod executions;
 mod metadata_count;
 mod outcomes;
+mod result_failure;
 mod transport_failure;
 pub mod usage_report;
 pub use connection_holds::{ResourceConnectionHold, ResourceConnectionIssue};
@@ -61,7 +62,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 27] = [
+pub(crate) const SCHEMAS: [&str; 28] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -89,6 +90,7 @@ pub(crate) const SCHEMAS: [&str; 27] = [
     include_str!("../schema/resources_0025.sql"),
     include_str!("../schema/resources_0026.sql"),
     include_str!("../schema/resources_0027.sql"),
+    include_str!("../schema/resources_0028.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

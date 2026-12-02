@@ -6,7 +6,7 @@
 
 Windows x64向けの開発中Alphaです。Tauri v2 / Rust / React / TypeScript / SQLiteを使い、通常入口を新しい世界トークン予算・固定容量の元気・持続力評価へ切り替えています。[今回の依頼](docs/development/PERFORMANCE_ENERGY_TASK.md)、[設計](docs/design/ENERGY_WORLD_TOKENS.md)、[切替の検証](docs/verification/resource-app-cutover/RUN_RESULTS.md)を参照してください。C4の通常UI・利用量／CSV・旧内部経路整理、C5の診断／長時間／性能検証は継続中です。旧Alphaの[Phase 3](docs/verification/phase-3/RUN_RESULTS.md)・[Phase 4](docs/verification/phase-4/RUN_RESULTS.md)の証拠は過去記録として保持し、新しい製品入口の証拠とは区別します。実LLMによる品質評価・全OSは未検証です。
 
-C4aの通常UI・利用量/CSVに続き、[C4b-1](docs/verification/resource-retirement/RUN_RESULTS.md)で旧UI/Driver/Gatewayを撤去し、[C4b-2](docs/verification/resource-financial-retirement/RUN_RESULTS.md)でG2の共有境界を旧会計から分離しました。[C4b-3](docs/verification/resource-memory-retirement/RUN_RESULTS.md)ではG2記憶保全と承認済み旧Native会計経路の撤去をPR53で統合しました。旧会計/共有Memory/旧schemaの残部、超過承認導線、C5は引き続き作業中です。
+C4aの通常UI・利用量/CSVに続き、[C4b-1](docs/verification/resource-retirement/RUN_RESULTS.md)で旧UI/Driver/Gatewayを撤去し、[C4b-2](docs/verification/resource-financial-retirement/RUN_RESULTS.md)でG2の共有境界を旧会計から分離しました。[C4b-3](docs/verification/resource-memory-retirement/RUN_RESULTS.md)ではG2記憶保全と承認済み旧Native会計経路の撤去をPR53で統合しました。PR55で共有Memory/経路/資格情報の旧依存を整理し、PR56では旧会計core/domain/SQL/schemaの整理と検証を進めています。超過承認導線とC5は引き続き作業中です。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)
@@ -63,7 +63,7 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 通常画面の回帰は `npm run test:resources-ui` で実行できます。インストール済みChrome/Chromiumと架空のNative serviceを使い、観察のスクロール/新着追従、登録確認、アイコン、設定、通知、利用量/CSVを検証します。標準の場所にない場合は `MEDERIUM_LAYOUT_BROWSER` に実行可能ファイルを指定してください。ブラウザーの自動インストールや実LLM呼出しは行いません。Nativeの正常ターン数の証拠とは区別します。
 
 
-活動予算と金額上限は[独立した設定](docs/adr/0015-activity-and-money-separation.md)です。料金不明でも、上限なしを接続・モデル条件ごとに明示確認すれば回数方式で利用できます。不明料金は0にせず、確認済み利用額と不明件数を分けて記録します。上限を使う場合は安全な最大費用と従来の予約・精算が必要です。旧金額活動方式は履歴を残し、新方式と容量の設定を案内します。今回の変更は実API試験を実施していません。
+旧Alphaの[活動予算と金額上限の分離](docs/adr/0015-activity-and-money-separation.md)は過去の設計です。現在は[世界トークン予算と本人元気](docs/design/ENERGY_WORLD_TOKENS.md)を使い、料金表・回数口座・金銭保護・旧DB移行を提供しません。Unknownの保留と原始usageを保持し、世界と本人の精算を独立して行います。今回の変更は実API試験を実施していません。
 
 
 ## 記憶整理の目標と案内
@@ -75,7 +75,7 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 
 「箱庭の管理」→住人の「住人を設定」からPNG/JPEGを選んで保存すると、ラウンジ上部・発話の左・住人カードへ表示します。未設定はイニシャル。画像は中央の正方形を128pxへ変換してローカル保存し、元画像のパスやメタデータを保存せずLLMにも送りません。
 
-届けたテーマはチャットへ即時表示し、住人には次の会話から届きます。反応は強制しません。判断指示decision-v2は相づちや短い雑談も促しますが、実モデルの発話率の改善幅は未検証です。[今回の検証](docs/verification/observer-polish/RUN_RESULTS.md)。
+届けたテーマはチャットへ即時表示し、住人には次の会話から届きます。反応は強制しません。現在の判断指示はdecision-v4です。相づちや短い雑談を含む実モデルの発話率・体験品質は未検証です。[今回の検証](docs/verification/observer-polish/RUN_RESULTS.md)。
 
 
 ## 住人の現在の行動

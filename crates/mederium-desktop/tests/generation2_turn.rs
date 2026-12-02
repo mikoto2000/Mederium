@@ -925,3 +925,84 @@ async fn one_invalid_required_decision_fails_everyone_without_recovery_or_theme_
     }
     close(product, pool, dir).await;
 }
+
+#[tokio::test]
+async fn cancellation_while_waiting_for_the_sqlite_writer_never_publishes_the_proposal() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let prepared = product.prepare_turn(TURN).await.unwrap();
+    let TurnStart::Active(mut turn) = product
+        .begin_turn(prepared, decision_requests(), &clock, 1000)
+        .await
+        .unwrap()
+    else {
+        panic!("cohort should fit")
+    };
+    decide(&product, &clock, &mut turn).await;
+    let blocker = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let live = AtomicBool::new(true);
+    let mut commit =
+        Box::pin(product.commit_turn_checked(&mut turn, || live.load(Ordering::Acquire)));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), &mut commit)
+            .await
+            .is_err()
+    );
+    live.store(false, Ordering::Release);
+    blocker.rollback().await.unwrap();
+    let receipt = commit.await.unwrap();
+    assert_eq!(receipt.outcome, "interrupted");
+    for query in [
+        "SELECT count(*) FROM simulation_events",
+        "SELECT count(*) FROM experienced_turns",
+        "SELECT count(*) FROM current_activities",
+        "SELECT count(*) FROM turn_recovery_receipts",
+    ] {
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM publication_pending")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        product
+            .resources()
+            .world(WORLD)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        14
+    );
+    for agent in AGENTS {
+        assert_eq!(
+            product
+                .resources()
+                .resource_resident(agent)
+                .await
+                .unwrap()
+                .unwrap()
+                .energy
+                .unwrap()
+                .raw(),
+            39993
+        );
+    }
+    assert_eq!(
+        product
+            .commit_turn_checked(&mut turn, || false)
+            .await
+            .unwrap(),
+        receipt
+    );
+    close(product, pool, dir).await;
+}

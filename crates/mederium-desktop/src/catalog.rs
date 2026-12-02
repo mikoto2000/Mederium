@@ -72,7 +72,6 @@ pub struct ProfileDto {
     pub model_id: String,
     pub context_limit: u32,
     pub max_output: u32,
-    pub billing_class: String,
     pub verification: String,
     pub source: String,
     pub confirmed_at: String,
@@ -334,10 +333,6 @@ pub(crate) fn normalize_profile(mut value: ProfileDto) -> Result<ProfileDto, Err
         || value.max_output >= value.context_limit
         || value.source.len() > 1000
         || value.confirmed_at.len() > 40
-        || !matches!(
-            value.billing_class.as_str(),
-            "Paid" | "VerifiedNoCharge" | "Unknown"
-        )
         || !matches!(
             value.verification.as_str(),
             "Manual" | "Unknown" | "DocVerified"

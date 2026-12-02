@@ -370,7 +370,7 @@ mod tests {
         };
         sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,generation,started_steps,status,failure) VALUES('fixture-job',?,0,0,0,?,'fixture',2,3,'LimitReached','MemoryLimitReached')")
             .bind(&agent.id).bind(serde_json::to_string(&context).unwrap()).execute(&store.resources().pool).await.unwrap();
-        sqlx::query("INSERT INTO memory_generation_receipts VALUES('fixture-command','fixture-job',1,2,3,0,8,0,NULL,'[]','fixture')").execute(&store.resources().pool).await.unwrap();
+        sqlx::query("INSERT INTO memory_generation_receipts(command_id,job_id,old_generation,new_generation,old_started_steps,old_measurements,max_steps,postprocess_step_id,old_frontier_json,fingerprint) VALUES('fixture-command','fixture-job',1,2,3,0,8,NULL,'[]','fixture')").execute(&store.resources().pool).await.unwrap();
         sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1 WHERE singleton=1")
             .execute(&store.resources().pool)
             .await

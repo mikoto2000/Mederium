@@ -718,6 +718,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 },
             )
             .await?;
+        let diagnosed = match &validated {
+            Err(failure) => {
+                self.store
+                    .resources()
+                    .record_result_failure(&claim, *failure)
+                    .await
+            }
+            Ok(_) => Ok(()),
+        };
         let candidate = if let Ok(ResourceResult::Summary(text)) = &validated {
             draft.record_summary_candidate(self.store, text).await
         } else {
@@ -759,6 +768,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
         }
+        diagnosed?;
         validated.map_err(ResourceGatewayFailure::Result)
     }
     pub async fn execute_stamina<F: DispatchPermit>(
@@ -812,6 +822,22 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .resources()
             .finish_stamina(reserved.execution_id())
             .await;
+        let category = parsed.result.as_ref().err().copied().or_else(|| {
+            fixed
+                .as_ref()
+                .ok()
+                .filter(|view| view.state != ResidentAssessmentState::Assessed)
+                .map(|_| ResultFailure::PurposeContract)
+        });
+        let diagnosed = match category {
+            Some(failure) => {
+                self.store
+                    .resources()
+                    .record_result_failure(&claim, failure)
+                    .await
+            }
+            None => Ok(()),
+        };
         let quarantine = if let Some(issue) = issue {
             self.store
                 .resources()
@@ -833,6 +859,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
         }
+        diagnosed?;
         parsed.result.map_err(ResourceGatewayFailure::Result)?;
         if view.state != ResidentAssessmentState::Assessed {
             return Err(ResourceGatewayFailure::Result(
@@ -2036,6 +2063,11 @@ pub(crate) mod tests {
                 panic!("expected completed turn")
             };
             assert_eq!(failure.is_some(), invalid, "{failure:?}");
+            if invalid {
+                let category: String = sqlx::query_scalar("SELECT f.failure FROM resource_result_failures f JOIN resource_executions e ON e.id=f.execution_id WHERE e.purpose='Decision'")
+                    .fetch_one(&store.resources().pool).await.unwrap();
+                assert_eq!(category, "PurposeContract");
+            }
             assert_eq!(
                 calls.load(std::sync::atomic::Ordering::Acquire),
                 usize::from(!invalid)
