@@ -77,7 +77,7 @@ class ResourceRetirementTests(unittest.TestCase):
                          'worst_money_nano_usd', 'player_memory_notices', 'inference_evidence']:
             self.assertNotIn(obsolete, source)
         self.assertIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery_choice.rs'))
-        self.assertNotIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery.rs'))
+        self.assertNotRegex(self.source('memory/mod.rs'), r'pub use recovery::.*MemoryRecoveryChoice')
 
     def test_g2_accounting_projection_does_not_call_legacy_reconciliation(self):
         projection = self.source('resource_player/administration.rs')
@@ -94,6 +94,11 @@ class ResourceRetirementTests(unittest.TestCase):
             self.assertFalse((ROOT / 'crates/mederium-desktop/src' / f'{module}.rs').exists())
         self.assertNotIn('mod native;', self.source('memory/mod.rs'))
         self.assertFalse((ROOT / 'crates/mederium-desktop/src/memory/native.rs').exists())
+
+    def test_product_has_no_legacy_financial_memory_recovery(self):
+        self.assertNotRegex(self.source('memory/mod.rs'), r'\bmod recovery;')
+        self.assertNotIn('pub use recovery::', self.source('memory/mod.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/memory/recovery.rs').exists())
 
 
 if __name__ == '__main__':

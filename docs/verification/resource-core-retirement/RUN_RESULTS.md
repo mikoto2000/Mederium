@@ -7,3 +7,10 @@ base main6b5efa3726420236f2a276ed2291aea000ddb17f。依頼全体の残るC4/C5�
 [対応表](MEMORY_MAPPING.md)に旧26試験の保護と現行の後継を記録した。100→20の原文選択/他住人非公開/非削除、閾値とpressure、住人/場の変更でのモデル操作前停止、frontier revision CAS/Prepared後の書換拒否、完了済み無経験turnの非通信head更新、巨大sourceの読込拒否/明示再評価をG2で検証する6件を追加した。過去のSQL turnは保存fixtureであり500正常ターンの証拠ではない。
 
 最初のportはtest import不足のコンパイル失敗を修正した。その後5件成功。巨大source試験は現行G2の再評価reviewがGateClosedになる実際の不足をRed（5pass/1fail）確認した。再評価だけは古いsource本文を読み込まずmetadataで照合し、通常Continueの上限/本文hash検査は維持した。Greenは6件成功、既存resource_recovery12件成功。新依存/schema/実APIなし。Native/proof全targets Clippyと通常frontend buildも成功。全体統合は後続で実施する。
+
+
+## 旧金額復旧を単独で撤去
+
+複数core関数を同時に書き換える案は自動承認レビューが拒否し、未実行だった。代わりに旧復旧APIの利用者を個別確認した。旧SqliteStoreのreview/approve/receiptとquote.viewを一時的にdeprecatedとして、通常Native libraryを`cargo rustc --lib --features app-shell,custom-protocol -- -D deprecated`でコンパイルした。旧module内部だけを除き、現行Native/Application/Driverから旧APIを呼べば失敗する検査が成功した。probe後は元ファイルをhash確認して復元した。Applicationの同名コマンドはResourceDriverの別メソッドであり、G2のprepare_resource_memory_recovery/approve_resource_memory_recoveryを使う。
+
+この確認後、旧memory/recovery.rsとreexportだけを撤去し、旧memory_storageの専用6試験だけを対応表に従って退役した。snapshot/candidates/steps/commitの保護はこの断面では変更せず、残る旧planner20試験も維持した。依存境界はRed→Green14件、現行Memory29 passed/3 ignored、残る旧planner20 passed。削除済み旧moduleを読む古い境界assertは、共有choiceのreexport独立性を検査する形に更新した。共通通信・G2有限復旧の承認/保留/原文保全は維持し、実APIなし。
