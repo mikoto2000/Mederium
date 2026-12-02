@@ -13,3 +13,9 @@ base main **bceb606ccc5e283fb149009ee1c5dec792663324**。PR51/52の通常merge�
 専用の永続G2 DBで、head更新だけを失敗させるtriggerを注入した。Fake要約生成1回・精算後に確定が失敗し、世界/元気のKnown消費と保留0、受信candidate/Accepted staging、元の原文と旧head revision0が残ることを確認した。DBを閉じて開き直しても自動開始せず、同じ原文/candidate/旧headが残る。fixtureで明示再開すると、**追加生成0・追加計数0**でhead revision1を一度確定し、元の消費を変えず、古い原文をactive memoryへ二重注入しなかった。
 
 この新規保全試験1件とNative/検証全targets Clippyが成功した。通常frontend buildも成功。既存の安全な振る舞いを旧層撤去前にG2へ移した確認であり、製品の不具合修正や500正常ターン完了とは扱わない。新依存・schema変更・実APIなし。旧内部の撤去と残るcoverage等の保全確認、全体CIは継続中。
+
+## 断面2: 原文coverageと要約参照DAG
+
+現行G2メモリ内DBでprivate coverage guardを直接検証する2件を追加した。全原文を順番どおり一度だけ使う正常例と、中間要約経由の正常例を確認し、欠落・逆順・重複・部分範囲・UTF-8不正境界・不明source・hash不一致、および未来のgeneration・不正ordinal/depth・循環参照を拒否した。直接guardの試験であり、架空の精算やhead更新権限を作らない。外側の計数・精算・確定権限は既存G2 worker/復旧と断面1で検証する。
+
+`cargo test -p mederium-desktop --lib resource_coverage_tests --locked`: **2 passed / 0 failed**。Native/検証全targets Clippy成功。raw logsは共通作業領域のcoverage-port.log/coverage-clippy.log。旧仕様の金額会計は移植せず、原文保全の契約を移した。
