@@ -93,3 +93,10 @@ WORLD.md・SOUL.mdは登録前に確認・修正でき、登録確定後は閲�
 
 
 2026-12-01: [元気・世界トークン予算の後継設計](docs/design/ENERGY_WORLD_TOKENS.md)をC0で確定。現在の製品は切替前で、C1〜C5を独立検証して反映します。新仕様は別データ世代から開始し、既存ファイルを削除・移行しません。
+
+
+### 開発者向け資源診断（C5）
+
+現在のNativeシミュレーションを観測する`mederium-diagnostic-dev`は通常/Memory Inspectorと別の保存先・OSキーを使います。型付き有限JSONL、500正常Fakeターン、不変性、[最終有限性能比較](docs/verification/resource-diagnostics/PERFORMANCE.md)、[実行しないAlpha計画](docs/verification/resource-diagnostics/ALPHA_PLAN.md)を用意し、最終65項目CIとmain統合を検証中です。[起動/無効化/保存先/分析](docs/design/DEVELOPER_TOOLS.md)、[診断形式](docs/design/DIAGNOSTIC_TRACE_FORMAT.md)、[依頼全体の統合記録](docs/verification/PERFORMANCE_ENERGY_REPORT.md)。
+
+診断版は起動時既定ON、`MEDERIUM_DIAGNOSTIC_TRACE=0`でその起動だけ無効。通常版へ診断型・writer・変数による解放を含めません。通常の性能計測は引き続き`MEDERIUM_PROFILE=1`（既定OFF）で、内部値を含まない別ファイルです。実LLM/有料APIは今回0で、将来のAlpha実行には別の明示許可と有限予算が必要です。

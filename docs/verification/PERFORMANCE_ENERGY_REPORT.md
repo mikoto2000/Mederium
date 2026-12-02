@@ -1,6 +1,6 @@
 # 性能・不変定義・元気・世界token再設計の統合報告
 
-**作成中：C5の500正常turn/不変性/性能/全CI・通常merge/main回帰/cleanupが残る。依頼全体完了の報告ではない。**
+**統合前：C5コード・500正常Native Fake・障害不変性・Debug/Release有限性能・Alpha計画は局所検証済み。最終65項目CI・通常merge/main回帰/cleanupが残る。依頼全体完了の報告ではない。**
 
 正本は[依頼](../development/PERFORMANCE_ENERGY_TASK.md)、[詳細設計](../design/ENERGY_WORLD_TOKENS.md)、[改善台帳](../product/IMPROVEMENT_BACKLOG.md)。実LLM/有料APIは0。旧DB移行・後方互換は依頼者の方針により実装せず、既存ファイルを削除/上書きしない新しいG2保存先で開始する。
 
@@ -55,4 +55,4 @@ IMP-026は旧金銭/単位互換の独立完成を終了し、必要な9安全�
 
 [有限Alpha計画](resource-diagnostics/ALPHA_PLAN.md)は別承認・予算を要し、今回実行しない。実LLM品質、自然な生活リズム、人格に沿う休息/maintenance、反復/話題、ながら観察の快適さ、他OS・配布実機GUIは未検証。容量/回復率を機械テストだけで最適としない。次の追加判断は個別の有限Alpha実行許可/料金確認であり、この作業中の再承認待ちではない。
 
-C5最終性能・全CI/レビュー・merge/main/cleanup結果は検証後に追補する。
+C5性能は[最終の有限比較](resource-diagnostics/PERFORMANCE.md)と[全raw値/条件/内訳](resource-diagnostics/PERFORMANCE.json)へ記録済み。旧DemoGatewayとNativeの経路差・初回との変動を明記し、速度改善/消費削減を断定しない。全CI/レビュー・merge/main/cleanup結果は検証後に追補する。

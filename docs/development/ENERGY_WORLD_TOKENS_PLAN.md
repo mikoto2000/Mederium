@@ -109,3 +109,12 @@ C4b-6 PR57の製品headbb7230bは標準48項目全て成功（流用0、Rust440/
 
 
 C4b-6 PR57を通常merge cfbe627。全48CI製品bb7230b・最終文書a513138の同一コードとmain Rust440/UI44/文書232/退役境界33/台帳12/ambient4を確認し、証跡保全と通常cleanupを完了。C4統合を完了し、専用C5 worktreeで[診断/長時間/性能/有限Alpha計画](../verification/resource-diagnostics/RUN_RESULTS.md)へ進む。実APIの追加許可は得ていない。
+
+
+## C5実装/局所検証と最終受け入れ
+
+[PR58](https://github.com/mikoto2000/Mederium/pull/58)で現在のApplication/Driverを使うdiagnostic-dev、有限typed JSONL、後処理分析を追加する。実Native/生Fake I/O/実SQLiteの500正常turnと途中close/reopen、5評価/3活気/3在席2不在/care/休息/他者効果/全員不足/Memoryを照合した。別の現在Native経路でモデル変更/World休眠と期間更新/明示停止・失敗/Unknown・秘密echoを検証し、各36正常turnのOFF/ON/実writer故障でも公開履歴/口座/Memory/Clock/RNGが一致した。管理/失敗/休眠stepを正常500へ加算しない。
+
+[性能正本](../verification/resource-diagnostics/PERFORMANCE.md)はコード118369bで5fresh×10正常turnの4ログ条件をDebug/Releaseで実測。旧DemoGatewayと現在Nativeの検証・metadata経路差を明示し、実測なしの改善/消費削減を断定しない。計測点不足をRuntime Redで補正して全400ケースを取り直した。実LLM品質は[別の有限計画](../verification/resource-diagnostics/ALPHA_PLAN.md)のまま未実行。
+
+現行標準48に診断Debug/Releaseのbuild/registry/namespace/profile/writer/実binary除外/障害不変性/固定TLSと実500成果物gate等を追加し、最終65項目をclean固定HEADで実行する。全CI・自己レビュー・通常merge・main回帰・証跡保全・専用worktree cleanupの実結果を確認して統合を閉じる。全DEVや実LLM品質の完了とは分ける。実API許可の再取得待ちでこの実装作業を止める計画ではない。

@@ -127,3 +127,10 @@ domain plannerは保護時5口座/承認済み上限なし時1活動口座を扱
 ## 現在の公開行動（R27 / IMP-032）
 
 現在の行動は壁から観察できる本人の短文であり、非公開STATE（気分/関心/意図）・既存の技術処理activityとは別。今回の[確定仕様](../design/CURRENT_ACTIVITY.md)を追加仕様とし、[機械的検証と人間の比較評価手順](../verification/current-activity/RUN_RESULTS.md)で実装・生成品質・体験評価を区別する。通常観察はアイコン付近に確定済み行動を静かに表示し、未設定は空欄、履歴で会話欄を埋めない。独立LLM/参加政策/情景/コンパクト/私的内面を追加しない。
+
+
+## C5の限定診断adapter
+
+`diagnostic-dev`だけで現在のApplication/ResourceDriverへtyped JSONLを接続する。各ResourceLedgerは起動時に弱参照を一度だけ受け取り、storeを越えたprocess-global sinkを置かない。業務commit後の任意読取りと既存の純値から閉じたenum/UUID/数値を組み立て、bounded try_send→単一worker→固定ringへ書く。理由は現在のNative echo/構造検証後の持続力だけに限定し、失敗は静的警告/欠損へ落として業務Resultへ返さない。
+
+通常profileは別のsealed metadata Recordのままで、共有するのは有限ファイル/rotation処理だけ。Domain/engineへTauri/SQLx/時計/乱数/新loggerのルールを持ち込まない。Fakeはcfg(test)のraw wireだけをSource/route/credential authorization後に差し替え、同じcount/parse/予約/精算/Memory/正常commitを通す。[現行形式と保存先](DIAGNOSTIC_TRACE_FORMAT.md)、[実証](../verification/resource-diagnostics/RUN_RESULTS.md)。新しい通常UI/分析画面や製品Fake選択を増やさない。

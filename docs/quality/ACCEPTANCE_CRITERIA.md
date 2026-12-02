@@ -260,3 +260,10 @@ PNG/JPEG（5MB以内、縦横4096px以内）を中央正方形で128px PNGへ変
 | AC94 | G2の永続性/旧データ非破壊/再起動、500正常turn Fake/A比較、別許可の有限Alpha計画 |
 
 旧ACの金額/回数/住人予算/確率参加を前提とする部分はADR0020の対象範囲で後継条件へ置換する。既存phaseの実績は履歴に残し、廃止機能の追加実装や新試験の成功扱いにしない。
+
+
+## C5 R15/R29〜32・AC93〜94の実証と最終CI
+
+[実装/局所結果](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turn/回復1500/care50](../verification/resource-diagnostics/LONG_RUN.json)、[コード118369bの有限性能正本](../verification/resource-diagnostics/PERFORMANCE.md)、[実行しない有限Alpha計画](../verification/resource-diagnostics/ALPHA_PLAN.md)。実Native pipelineを生I/OだけFakeにして、追加LLM/GameClock/RNGなし・ON/OFF/実worker書込失敗の不変性、Unknown/失敗終端、モデルrevision/期間/明示停止、短い所有OS資格情報echo除外を検証する。通常/診断/InspectorのDebug・Releaseと型/IPC/実binary分離を、従来回帰を含む65項目の最終CIへ組み込む。
+
+合格の現在値は最終CI対象SHAとmain回帰/cleanupを[記録](../verification/resource-diagnostics/RUN_RESULTS.md)で確認し、局所試験を未実施の最終CIや全ACの合格へ読み替えない。全員不足後の活動再開はturn番号で照合し、Unknown/欠損/過去理由を現在状態や0から推測補完しない。実LLM品質・自然な生活リズム・全OS/配布GUIは未検証。

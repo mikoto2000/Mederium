@@ -6,7 +6,7 @@ MARKERS=(b"MEDERIUM_DIAGNOSTIC_TRACE", b"MederiumDiagnosticWriteFailed", b"diagn
 
 def check(path, expected):
     data=Path(path).read_bytes()
-    present=[marker in data for marker in MARKERS]
+    present=[marker in data or marker.decode("ascii").encode("utf-16-le") in data for marker in MARKERS]
     if expected=="normal" and any(present):
         raise SystemExit("FAIL normal executable contains DEV diagnostic markers")
     if expected=="diagnostic" and not all(present):

@@ -1,0 +1,1607 @@
+{
+  "schemaVersion": 1,
+  "sourceHead": "118369be99fb58fe1ead658a339a8b61d4749e37",
+  "host": "Windows-11-10.0.26300-SP0",
+  "rust": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "allCasesNormalTurns": 400,
+  "allNormalGenerations": 800,
+  "allSetupStaminaGenerations": 40,
+  "allNormalMetadata": 800,
+  "allSetupMetadata": 40,
+  "paidApi": 0,
+  "realHttp": 0,
+  "parallelCiOrBuild": false,
+  "baseline": {
+    "source": "docs/verification/performance-profile/RUN_RESULTS.md",
+    "conditions": "Phase A DemoGateway immediate, one resident, in-memory SQLite, 5x10, no summaries; legacy admission/Native safety pipeline differs",
+    "cases": [
+      {
+        "build": "debug",
+        "profile": false,
+        "p50Us": 30021,
+        "p95Us": 32851,
+        "meanUs": 29483
+      },
+      {
+        "build": "debug",
+        "profile": true,
+        "p50Us": 29981,
+        "p95Us": 31984,
+        "meanUs": 29929
+      },
+      {
+        "build": "release",
+        "profile": false,
+        "p50Us": 30409,
+        "p95Us": 31740,
+        "meanUs": 29752
+      },
+      {
+        "build": "release",
+        "profile": true,
+        "p50Us": 30911,
+        "p95Us": 31763,
+        "meanUs": 30522
+      }
+    ]
+  },
+  "current": [
+    {
+      "cases": [
+        {
+          "build": "debug",
+          "diagnostic": false,
+          "generations": 100,
+          "meanUs": 186972,
+          "metadata": 100,
+          "p50Us": 186493,
+          "p95Us": 216615,
+          "profile": false,
+          "rounds": [
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 0,
+              "summaries": 0,
+              "turnTimesUs": [
+                200732,
+                217038,
+                202780,
+                216615,
+                189418,
+                201271,
+                184296,
+                202986,
+                201835,
+                236720
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 1,
+              "summaries": 0,
+              "turnTimesUs": [
+                183790,
+                200358,
+                186716,
+                175295,
+                213872,
+                172550,
+                187935,
+                172941,
+                203453,
+                200327
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 2,
+              "summaries": 0,
+              "turnTimesUs": [
+                168951,
+                171870,
+                172336,
+                203473,
+                206212,
+                184868,
+                174633,
+                186655,
+                187647,
+                173177
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 3,
+              "summaries": 0,
+              "turnTimesUs": [
+                141178,
+                157449,
+                186493,
+                173416,
+                196863,
+                172489,
+                172491,
+                203200,
+                202100,
+                184946
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 4,
+              "summaries": 0,
+              "turnTimesUs": [
+                156676,
+                172213,
+                170103,
+                172356,
+                169489,
+                202113,
+                184234,
+                174178,
+                204216,
+                171657
+              ]
+            }
+          ],
+          "summaries": 0,
+          "turns": 50
+        },
+        {
+          "build": "debug",
+          "diagnostic": true,
+          "generations": 100,
+          "meanUs": 203973,
+          "metadata": 100,
+          "p50Us": 202523,
+          "p95Us": 243083,
+          "profile": false,
+          "rounds": [
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 0,
+              "summaries": 0,
+              "turnTimesUs": [
+                155646,
+                170944,
+                172198,
+                203731,
+                191442,
+                199565,
+                203455,
+                201093,
+                199543,
+                218452
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 1,
+              "summaries": 0,
+              "turnTimesUs": [
+                170136,
+                187042,
+                157851,
+                186911,
+                237343,
+                216284,
+                215487,
+                217423,
+                203214,
+                238848
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 2,
+              "summaries": 0,
+              "turnTimesUs": [
+                195469,
+                200422,
+                202062,
+                191685,
+                243083,
+                227365,
+                189634,
+                218318,
+                173860,
+                207774
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 3,
+              "summaries": 0,
+              "turnTimesUs": [
+                222267,
+                202523,
+                187972,
+                203573,
+                202688,
+                202052,
+                200016,
+                204490,
+                270891,
+                262130
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 4,
+              "summaries": 0,
+              "turnTimesUs": [
+                222018,
+                204674,
+                202288,
+                204926,
+                199502,
+                200564,
+                221270,
+                183595,
+                203218,
+                201719
+              ]
+            }
+          ],
+          "summaries": 0,
+          "turns": 50
+        },
+        {
+          "build": "debug",
+          "diagnostic": false,
+          "generations": 100,
+          "meanUs": 199912,
+          "metadata": 100,
+          "p50Us": 199737,
+          "p95Us": 244915,
+          "profile": true,
+          "rounds": [
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 0,
+              "summaries": 0,
+              "turnTimesUs": [
+                170297,
+                170899,
+                184565,
+                172337,
+                185796,
+                171870,
+                173463,
+                254547,
+                244915,
+                203513
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 1,
+              "summaries": 0,
+              "turnTimesUs": [
+                171029,
+                223189,
+                200577,
+                190453,
+                172911,
+                177368,
+                199737,
+                200693,
+                203635,
+                201942
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 2,
+              "summaries": 0,
+              "turnTimesUs": [
+                170273,
+                172673,
+                187534,
+                170973,
+                170961,
+                227317,
+                241676,
+                201675,
+                187193,
+                188715
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 3,
+              "summaries": 0,
+              "turnTimesUs": [
+                201275,
+                202836,
+                188241,
+                202772,
+                186933,
+                169890,
+                189764,
+                188509,
+                284439,
+                242875
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 4,
+              "summaries": 0,
+              "turnTimesUs": [
+                207370,
+                241499,
+                187196,
+                168052,
+                204274,
+                221078,
+                234280,
+                228292,
+                223459,
+                229880
+              ]
+            }
+          ],
+          "summaries": 0,
+          "turns": 50
+        },
+        {
+          "build": "debug",
+          "diagnostic": true,
+          "generations": 100,
+          "meanUs": 241155,
+          "metadata": 100,
+          "p50Us": 228249,
+          "p95Us": 330962,
+          "profile": true,
+          "rounds": [
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 0,
+              "summaries": 0,
+              "turnTimesUs": [
+                219080,
+                201160,
+                209096,
+                283327,
+                327824,
+                228249,
+                255010,
+                272673,
+                189798,
+                222189
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 1,
+              "summaries": 0,
+              "turnTimesUs": [
+                264240,
+                219357,
+                233395,
+                318617,
+                244622,
+                220902,
+                272684,
+                202138,
+                201664,
+                279271
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 2,
+              "summaries": 0,
+              "turnTimesUs": [
+                248036,
+                232882,
+                200382,
+                194344,
+                292639,
+                214095,
+                292626,
+                193617,
+                204976,
+                220285
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 3,
+              "summaries": 0,
+              "turnTimesUs": [
+                172300,
+                204676,
+                199955,
+                188487,
+                221990,
+                197516,
+                236235,
+                240137,
+                220486,
+                389678
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 4,
+              "summaries": 0,
+              "turnTimesUs": [
+                194596,
+                226307,
+                313463,
+                195507,
+                229720,
+                330962,
+                349680,
+                242159,
+                301459,
+                243265
+              ]
+            }
+          ],
+          "summaries": 0,
+          "turns": 50
+        }
+      ],
+      "meaningEqualAcrossAllConditions": true,
+      "realApi": 0,
+      "schemaVersion": 1,
+      "scope": "Current Native Driver/cycle, one assessed present resident, in-memory SQLite, fixed injected GameClock/SplitMix64, raw Fake input37/output3, maxOutput512/context4096, no HTTP/GUI/summary, setup/clock advancement/log drain excluded"
+    },
+    {
+      "cases": [
+        {
+          "build": "release",
+          "diagnostic": false,
+          "generations": 100,
+          "meanUs": 113257,
+          "metadata": 100,
+          "p50Us": 109994,
+          "p95Us": 125368,
+          "profile": false,
+          "rounds": [
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 0,
+              "summaries": 0,
+              "turnTimesUs": [
+                92332,
+                106710,
+                108100,
+                125368,
+                122026,
+                108157,
+                122467,
+                124398,
+                124413,
+                123907
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 1,
+              "summaries": 0,
+              "turnTimesUs": [
+                111109,
+                92594,
+                124096,
+                106526,
+                108718,
+                107082,
+                124976,
+                124792,
+                109754,
+                123954
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 2,
+              "summaries": 0,
+              "turnTimesUs": [
+                91916,
+                108209,
+                94444,
+                90873,
+                109994,
+                122884,
+                108097,
+                122962,
+                108516,
+                122454
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 3,
+              "summaries": 0,
+              "turnTimesUs": [
+                109037,
+                110360,
+                109367,
+                108496,
+                109502,
+                109030,
+                108986,
+                124995,
+                123152,
+                108455
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 4,
+              "summaries": 0,
+              "turnTimesUs": [
+                107025,
+                111580,
+                110556,
+                123884,
+                107061,
+                128747,
+                122369,
+                125375,
+                123332,
+                109746
+              ]
+            }
+          ],
+          "summaries": 0,
+          "turns": 50
+        },
+        {
+          "build": "release",
+          "diagnostic": true,
+          "generations": 100,
+          "meanUs": 125598,
+          "metadata": 100,
+          "p50Us": 125959,
+          "p95Us": 142220,
+          "profile": false,
+          "rounds": [
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 0,
+              "summaries": 0,
+              "turnTimesUs": [
+                108929,
+                107866,
+                108512,
+                126909,
+                124329,
+                125959,
+                123043,
+                124896,
+                123199,
+                111017
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 1,
+              "summaries": 0,
+              "turnTimesUs": [
+                95269,
+                108195,
+                123033,
+                121341,
+                126960,
+                123969,
+                125077,
+                126621,
+                142220,
+                126078
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 2,
+              "summaries": 0,
+              "turnTimesUs": [
+                124595,
+                108649,
+                110143,
+                125671,
+                124423,
+                127026,
+                137475,
+                139903,
+                136476,
+                127836
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 3,
+              "summaries": 0,
+              "turnTimesUs": [
+                139108,
+                153915,
+                139628,
+                158416,
+                139644,
+                121705,
+                105676,
+                125907,
+                135979,
+                127158
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 4,
+              "summaries": 0,
+              "turnTimesUs": [
+                112721,
+                120543,
+                127125,
+                127251,
+                127101,
+                136591,
+                126702,
+                124678,
+                126449,
+                138022
+              ]
+            }
+          ],
+          "summaries": 0,
+          "turns": 50
+        },
+        {
+          "build": "release",
+          "diagnostic": false,
+          "generations": 100,
+          "meanUs": 126931,
+          "metadata": 100,
+          "p50Us": 124554,
+          "p95Us": 181987,
+          "profile": true,
+          "rounds": [
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 0,
+              "summaries": 0,
+              "turnTimesUs": [
+                107967,
+                125047,
+                127011,
+                124554,
+                121445,
+                108850,
+                125052,
+                108853,
+                109634,
+                107197
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 1,
+              "summaries": 0,
+              "turnTimesUs": [
+                106301,
+                110061,
+                107311,
+                125292,
+                125920,
+                125688,
+                122395,
+                124077,
+                125150,
+                126556
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 2,
+              "summaries": 0,
+              "turnTimesUs": [
+                136286,
+                106276,
+                123090,
+                124092,
+                125937,
+                153828,
+                139086,
+                191609,
+                200917,
+                181987
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 3,
+              "summaries": 0,
+              "turnTimesUs": [
+                124625,
+                124093,
+                143857,
+                151393,
+                141068,
+                106874,
+                124377,
+                137560,
+                140514,
+                124656
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 4,
+              "summaries": 0,
+              "turnTimesUs": [
+                120822,
+                124059,
+                123985,
+                110115,
+                124377,
+                109598,
+                107871,
+                125544,
+                107871,
+                125862
+              ]
+            }
+          ],
+          "summaries": 0,
+          "turns": 50
+        },
+        {
+          "build": "release",
+          "diagnostic": true,
+          "generations": 100,
+          "meanUs": 136084,
+          "metadata": 100,
+          "p50Us": 127061,
+          "p95Us": 189538,
+          "profile": true,
+          "rounds": [
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 0,
+              "summaries": 0,
+              "turnTimesUs": [
+                125774,
+                125459,
+                140657,
+                137790,
+                124124,
+                127424,
+                123214,
+                125463,
+                125712,
+                126204
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 1,
+              "summaries": 0,
+              "turnTimesUs": [
+                107375,
+                122112,
+                124451,
+                111594,
+                126591,
+                124954,
+                138812,
+                124248,
+                121990,
+                144175
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 2,
+              "summaries": 0,
+              "turnTimesUs": [
+                124879,
+                124647,
+                125549,
+                125172,
+                108029,
+                110284,
+                124239,
+                138069,
+                141937,
+                123656
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 3,
+              "summaries": 0,
+              "turnTimesUs": [
+                136261,
+                124693,
+                127061,
+                140641,
+                138088,
+                139315,
+                171265,
+                172780,
+                203284,
+                196790
+              ]
+            },
+            {
+              "generations": 20,
+              "metadata": 20,
+              "randomWords": 10,
+              "round": 4,
+              "summaries": 0,
+              "turnTimesUs": [
+                141356,
+                155350,
+                137111,
+                126628,
+                141785,
+                189538,
+                182321,
+                137482,
+                128104,
+                139782
+              ]
+            }
+          ],
+          "summaries": 0,
+          "turns": 50
+        }
+      ],
+      "meaningEqualAcrossAllConditions": true,
+      "realApi": 0,
+      "schemaVersion": 1,
+      "scope": "Current Native Driver/cycle, one assessed present resident, in-memory SQLite, fixed injected GameClock/SplitMix64, raw Fake input37/output3, maxOutput512/context4096, no HTTP/GUI/summary, setup/clock advancement/log drain excluded"
+    }
+  ],
+  "profileAnalysis": {
+    "debug-diagnostic-false": {
+      "validCompleteRuns": 5,
+      "operations": {
+        "budgetReserve": {
+          "count": 100,
+          "p50Us": 1749,
+          "p95Us": 2711,
+          "nestedSumUs": 187953
+        },
+        "budgetSettle": {
+          "count": 100,
+          "p50Us": 1007,
+          "p95Us": 1687,
+          "nestedSumUs": 110900
+        },
+        "decision": {
+          "count": 50,
+          "p50Us": 40112,
+          "p95Us": 52357,
+          "nestedSumUs": 2075935
+        },
+        "energyRecovery": {
+          "count": 50,
+          "p50Us": 251,
+          "p95Us": 477,
+          "nestedSumUs": 14582
+        },
+        "energySettle": {
+          "count": 100,
+          "p50Us": 1114,
+          "p95Us": 1832,
+          "nestedSumUs": 123535
+        },
+        "llmRequest": {
+          "count": 300,
+          "p50Us": 828,
+          "p95Us": 39569,
+          "nestedSumUs": 3968896
+        },
+        "speakerLottery": {
+          "count": 50,
+          "p50Us": 11,
+          "p95Us": 24,
+          "nestedSumUs": 645
+        },
+        "sqliteRead": {
+          "count": 200,
+          "p50Us": 366,
+          "p95Us": 807,
+          "nestedSumUs": 88515
+        },
+        "tokenCount": {
+          "count": 100,
+          "p50Us": 37644,
+          "p95Us": 48779,
+          "nestedSumUs": 3466189
+        },
+        "turn": {
+          "count": 50,
+          "p50Us": 189457,
+          "p95Us": 233403,
+          "nestedSumUs": 9617399
+        },
+        "turnCommit": {
+          "count": 50,
+          "p50Us": 4872,
+          "p95Us": 8068,
+          "nestedSumUs": 266746
+        },
+        "turnPoll": {
+          "count": 100,
+          "p50Us": 189236,
+          "p95Us": 242861,
+          "nestedSumUs": 19361735
+        },
+        "utterance": {
+          "count": 50,
+          "p50Us": 39858,
+          "p95Us": 56695,
+          "nestedSumUs": 2087983
+        }
+      }
+    },
+    "debug-diagnostic-true": {
+      "validCompleteRuns": 5,
+      "operations": {
+        "budgetReserve": {
+          "count": 100,
+          "p50Us": 2089,
+          "p95Us": 3465,
+          "nestedSumUs": 228076
+        },
+        "budgetSettle": {
+          "count": 100,
+          "p50Us": 1218,
+          "p95Us": 1884,
+          "nestedSumUs": 128190
+        },
+        "decision": {
+          "count": 50,
+          "p50Us": 43364,
+          "p95Us": 70975,
+          "nestedSumUs": 2505726
+        },
+        "energyRecovery": {
+          "count": 50,
+          "p50Us": 328,
+          "p95Us": 568,
+          "nestedSumUs": 17966
+        },
+        "energySettle": {
+          "count": 100,
+          "p50Us": 1355,
+          "p95Us": 2275,
+          "nestedSumUs": 147360
+        },
+        "llmRequest": {
+          "count": 300,
+          "p50Us": 960,
+          "p95Us": 58593,
+          "nestedSumUs": 4587939
+        },
+        "speakerLottery": {
+          "count": 50,
+          "p50Us": 7,
+          "p95Us": 26,
+          "nestedSumUs": 537
+        },
+        "sqliteRead": {
+          "count": 200,
+          "p50Us": 538,
+          "p95Us": 994,
+          "nestedSumUs": 113881
+        },
+        "tokenCount": {
+          "count": 100,
+          "p50Us": 39245,
+          "p95Us": 61554,
+          "nestedSumUs": 4126836
+        },
+        "turn": {
+          "count": 50,
+          "p50Us": 218199,
+          "p95Us": 317622,
+          "nestedSumUs": 11587342
+        },
+        "turnCommit": {
+          "count": 50,
+          "p50Us": 6888,
+          "p95Us": 10261,
+          "nestedSumUs": 355024
+        },
+        "turnPoll": {
+          "count": 100,
+          "p50Us": 220890,
+          "p95Us": 328348,
+          "nestedSumUs": 23346385
+        },
+        "utterance": {
+          "count": 50,
+          "p50Us": 43531,
+          "p95Us": 75155,
+          "nestedSumUs": 2539517
+        }
+      }
+    },
+    "release-diagnostic-false": {
+      "validCompleteRuns": 5,
+      "operations": {
+        "budgetReserve": {
+          "count": 100,
+          "p50Us": 978,
+          "p95Us": 1763,
+          "nestedSumUs": 107378
+        },
+        "budgetSettle": {
+          "count": 100,
+          "p50Us": 632,
+          "p95Us": 1042,
+          "nestedSumUs": 69577
+        },
+        "decision": {
+          "count": 50,
+          "p50Us": 27795,
+          "p95Us": 38982,
+          "nestedSumUs": 1434847
+        },
+        "energyRecovery": {
+          "count": 50,
+          "p50Us": 129,
+          "p95Us": 310,
+          "nestedSumUs": 7832
+        },
+        "energySettle": {
+          "count": 100,
+          "p50Us": 678,
+          "p95Us": 1160,
+          "nestedSumUs": 74355
+        },
+        "llmRequest": {
+          "count": 300,
+          "p50Us": 440,
+          "p95Us": 26878,
+          "nestedSumUs": 2729698
+        },
+        "speakerLottery": {
+          "count": 50,
+          "p50Us": 4,
+          "p95Us": 9,
+          "nestedSumUs": 207
+        },
+        "sqliteRead": {
+          "count": 200,
+          "p50Us": 191,
+          "p95Us": 455,
+          "nestedSumUs": 43203
+        },
+        "tokenCount": {
+          "count": 100,
+          "p50Us": 21128,
+          "p95Us": 33409,
+          "nestedSumUs": 2259441
+        },
+        "turn": {
+          "count": 50,
+          "p50Us": 121010,
+          "p95Us": 174331,
+          "nestedSumUs": 6148396
+        },
+        "turnCommit": {
+          "count": 50,
+          "p50Us": 2616,
+          "p95Us": 4921,
+          "nestedSumUs": 144638
+        },
+        "turnPoll": {
+          "count": 100,
+          "p50Us": 120357,
+          "p95Us": 181979,
+          "nestedSumUs": 12363306
+        },
+        "utterance": {
+          "count": 50,
+          "p50Us": 27707,
+          "p95Us": 37611,
+          "nestedSumUs": 1419464
+        }
+      }
+    },
+    "release-diagnostic-true": {
+      "validCompleteRuns": 5,
+      "operations": {
+        "budgetReserve": {
+          "count": 100,
+          "p50Us": 1074,
+          "p95Us": 1781,
+          "nestedSumUs": 117925
+        },
+        "budgetSettle": {
+          "count": 100,
+          "p50Us": 664,
+          "p95Us": 1072,
+          "nestedSumUs": 72015
+        },
+        "decision": {
+          "count": 50,
+          "p50Us": 28629,
+          "p95Us": 41541,
+          "nestedSumUs": 1505232
+        },
+        "energyRecovery": {
+          "count": 50,
+          "p50Us": 146,
+          "p95Us": 253,
+          "nestedSumUs": 7829
+        },
+        "energySettle": {
+          "count": 100,
+          "p50Us": 738,
+          "p95Us": 1303,
+          "nestedSumUs": 79970
+        },
+        "llmRequest": {
+          "count": 300,
+          "p50Us": 457,
+          "p95Us": 33183,
+          "nestedSumUs": 2754948
+        },
+        "speakerLottery": {
+          "count": 50,
+          "p50Us": 4,
+          "p95Us": 8,
+          "nestedSumUs": 226
+        },
+        "sqliteRead": {
+          "count": 200,
+          "p50Us": 214,
+          "p95Us": 397,
+          "nestedSumUs": 45962
+        },
+        "tokenCount": {
+          "count": 100,
+          "p50Us": 25737,
+          "p95Us": 36087,
+          "nestedSumUs": 2441900
+        },
+        "turn": {
+          "count": 50,
+          "p50Us": 123250,
+          "p95Us": 184861,
+          "nestedSumUs": 6595016
+        },
+        "turnCommit": {
+          "count": 50,
+          "p50Us": 3231,
+          "p95Us": 4608,
+          "nestedSumUs": 164863
+        },
+        "turnPoll": {
+          "count": 100,
+          "p50Us": 126202,
+          "p95Us": 184178,
+          "nestedSumUs": 13254745
+        },
+        "utterance": {
+          "count": 50,
+          "p50Us": 28516,
+          "p95Us": 42103,
+          "nestedSumUs": 1511312
+        }
+      }
+    }
+  },
+  "rawFiles": [
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\benchmark-debug.json",
+      "sha256": "4170205ec7d8aab638de69077049bcae4ff852ef86bc9814340bcf1579f7d0f0"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\benchmark-release.json",
+      "sha256": "50b7cbf4e374ba3fccfb69333679348521638666d5e5c08c298d0a1eaf8017e6"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-0\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "2a115571856efe71a85af0eb404cb9c855191d395dbadc8a7fcab913b1a3f56c"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-0\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-1\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "e7e91734f918d1fe1fcc6b5995241de11ea298d3594580aaa90740abd4aaf4a2"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-1\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-2\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "a42e10ad66c7027dbdfda608c4ad5e333296404ab329d86d0814fd51283eb9a4"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-2\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-3\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "585dfab702b0a472f8486213a37bda62306037305510e832e6c7b7d9a4361d4c"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-3\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-4\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "3083e6226c93687e7d47cfae74260d8cc6a28968156e735a7d9fd94f5d6108a4"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-false-trace-true-round-4\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-0\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-0\\profile\\profile-0.jsonl",
+      "sha256": "21565dc424537c11436dc8271d16f87f7943387bc5f9b48de3959b401f1d63c4"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-1\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-1\\profile\\profile-0.jsonl",
+      "sha256": "352bd8291b528f288995fa8d69ee916127f8fb345f3020278f40a42b60e58a11"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-2\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-2\\profile\\profile-0.jsonl",
+      "sha256": "7e813090f96bf81e8edb892c46f6887fa800da9d392cd5110b4865035e09398f"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-3\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-3\\profile\\profile-0.jsonl",
+      "sha256": "ebee03b65efb4351cc22c1e306e9d036e2696bab878d10a39e0779c1a89e3a15"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-4\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-false-round-4\\profile\\profile-0.jsonl",
+      "sha256": "b0a1fe3d842c0dda0fbb1e238cde66c1c7e9f0b86b4ada0321efeaf5d6d62d1c"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-0\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "b1e7d87dc57b4de18dadab4257a70d8400481c07f9f9031b455ce60563823f00"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-0\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-0\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-0\\profile\\profile-0.jsonl",
+      "sha256": "8805ecdf7bb6f900cb833d6bade77bfa33541256b7442756debf24a31b58b7c2"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-1\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "3de829d9c3615483b1db62362189c3bde1c22347dea8df84e99b0ab8504ce97d"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-1\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-1\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-1\\profile\\profile-0.jsonl",
+      "sha256": "12e55eda6794272db308545a106e184bd877662b9fa5dbf57dcd1f775750b7aa"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-2\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "b3d7fa0494639451a7eb9cb5cb9f00af74c975aec8b0cd5ae1cd3285efe9fd55"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-2\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-2\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-2\\profile\\profile-0.jsonl",
+      "sha256": "a18a6a4e8f1c3f5f3e75afa472a185feaa6b62e61d51eb8c07eefaeb1e4932de"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-3\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "990e32700294c06c74ce544a224b9163e76b50fc69959b191d0a654c29ed02d5"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-3\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-3\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-3\\profile\\profile-0.jsonl",
+      "sha256": "e2e3017192543246705cedd4a4271f98d873dd3e952de62295785368122b8dc8"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-4\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "90fac17c2b393ff515812796e0bf8771d592fe6a73e5e981c78b4ae57cd18c5a"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-4\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-4\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\debug-profile-true-trace-true-round-4\\profile\\profile-0.jsonl",
+      "sha256": "d32ee3e7915eaefaffe2a8d478a8b558fff9cfe2eb153b351dc46332dbef4b7e"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-0\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "141b8061d6596dd7c35dcdc11bf5cb8c89515049ea89d17cd37ba24e3dc5da66"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-0\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-1\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "370fc141c97645adcdd223f608fcb9a1feeff3055cc52d33bb2efc47deb77fa4"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-1\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-2\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "82b32ab7e75f19ed1b15e5cee78570e2c4a44af5d7d8d4498a07ab3735f49010"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-2\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-3\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "34f6c7a0d3b198987b7441d06d46c76a8c776f2538b49c4e37d8aeb689ec345a"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-3\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-4\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "8191b98d468c8dee70ab8c649f979b065c3a27f1496c1659c7c4608c48b1b493"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-false-trace-true-round-4\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-0\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-0\\profile\\profile-0.jsonl",
+      "sha256": "b5c3df1c2a12be2e5ffaa98b93d0df02714d629caedc37cad66575fad9a50dcb"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-1\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-1\\profile\\profile-0.jsonl",
+      "sha256": "16cb9aa9b40cf9a75ac02b0d4f4154c824094376954a87fa787c599ba1f9e989"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-2\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-2\\profile\\profile-0.jsonl",
+      "sha256": "5dba04994a8229c4a225a19c78981fc63156cff7ab1730200be16f9aa97e4409"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-3\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-3\\profile\\profile-0.jsonl",
+      "sha256": "303d92d0b8bca04f4d0016e484d733827e75eda916b3f4041ca9b8bd3ca44fbd"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-4\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-false-round-4\\profile\\profile-0.jsonl",
+      "sha256": "0edb2545b08c94a8a649c064467067c1dc03e7ae5d62fe057cd14b90e568d4e5"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-0\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "75fe460eb273c2ad76977214baeff7f04f8e3c688e63d46bf2ae928b76f05108"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-0\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-0\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-0\\profile\\profile-0.jsonl",
+      "sha256": "302f25d091ca4aeb1d90678428dc93350ff909496a631777d1ac241854d1d7fd"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-1\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "8edcb766dfa22fb9d61b41c86905b75942d28afa35792bc5206bcb1c03042c98"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-1\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-1\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-1\\profile\\profile-0.jsonl",
+      "sha256": "b18a77ab29ff1d0a4f16f7d1f619ed3e6abb61b96d1419315b3cf2032307b560"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-2\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "4d402d4cd8a8f42b44966684c8089fc5c9da391a0b1c16322513986a57cffddc"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-2\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-2\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-2\\profile\\profile-0.jsonl",
+      "sha256": "5a2e31b80da0c3653dc6e41e7e006c372d1d26d433ef212249096b1650de2ddd"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-3\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "26283c099947550ea4ad3a288c08be518692884e0fd2b8bd8dc876f2446529f0"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-3\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-3\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-3\\profile\\profile-0.jsonl",
+      "sha256": "e4d3d462d4c1ac244262692d913ea5e2f6dbbd030e6ee6cc02733cfb2f2d997e"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-4\\diagnostic\\diagnostic-0.jsonl",
+      "sha256": "d7d3d115b27d576498c3dea0ea945c6de3e2ad8a5e1f6a043f142957c387d4dd"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-4\\diagnostic\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-4\\profile\\mederium.lock",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "F:\\project\\mederium\\.workflow-state\\resource-diagnostics\\performance-02\\release-profile-true-trace-true-round-4\\profile\\profile-0.jsonl",
+      "sha256": "0303b122df45e947a4d2cf654c4fc4ade172fe89c38e3e3401984c91b27c0cd4"
+    }
+  ],
+  "supersededMeasurement": {
+    "sourceHead": "8c5a8be86ce34ca80469540660bbf08a65a4df4e",
+    "path": "F:/project/mederium/.workflow-state/resource-diagnostics/performance-01",
+    "reason": "Native BudgetReserve instrumentation missing; corrected at118369b and all400 finite cases remeasured; do not combine datasets"
+  }
+}

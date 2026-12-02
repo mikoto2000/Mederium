@@ -105,3 +105,19 @@ test-onlyの所有キーはDriverの保存/削除を通し、削除後に読め�
 World/Energy/ConnectionTestの版付き精算receiptからdelta/released、元気のdiscarded credit、probeの独立hold/accounted/精算版/超過を任意の読取りへ追加。通常profileは処理名・ID・時間だけを維持し、これらの内部量はDEV診断だけ。既知費用40の実ターンで両口座delta40/released549/破棄credit0を確認した。Unknown/nullを0で補わず、snapshotを別課金として重複加算しない。
 
 現行Native6件（500ケースを除く）とignored有限benchmark1件の定義を確認し、公開履歴/会計/Memory/clock/RNGを含む36turn×3条件の不変性を再度確認した。正常元気精算2回/回復/turnCommitのmetadata spanとID相関、秘密値がprofileへ入らないことも成功。全target Clippy・profile分析1/診断分析11・製品境界成功。性能値は未測定で、次に5fresh round×10turnのDebug/Release、profile×trace各ON/OFFを他build/CIなしで実測する。
+
+
+## 性能内訳で見つかったNative予約spanの補正
+
+8c5a8beの初回Debug/Release測定は400正常turn/条件間の意味不変を確認したが、内訳集計でbudgetReserveが存在しないことを検出した。既存のpublic reserve_cohort計測を通常Nativeも通ると推定せず、実ターンの2予約を期待するテストで0対2のRuntime Redを確認。Native/Memoryが実際に使うreserve_turn_inを既存operationで包み、元のowner/clock/guard/World/E予約本文の一致を確認してGreenにした。呼出側transactionのbegin/commitや全準備まで含む計測とは説明しない。
+
+118369bで実Nativeの回復/精算/commit/予約2件のmetadata検証と全target Clippy成功。比較用スクリプトの抽出位置誤りを直して本文一致の証拠も保存した。初回性能値はworkflow領域performance-01へ履歴として保持し、最終報告の正本はこの補正後の固定コードで再測定する。改善や0負荷を未実測で断定しない。
+
+
+## 最終有限性能と65項目CIの準備
+
+118369bで補正後の[400正常turn実測](PERFORMANCE.md)と[raw値/hash/内訳](PERFORMANCE.json)を記録。Debug/Release各5fresh round×10正常turn×4ログ条件、通常生成800/metadata800と別枠の初期評価40/metadata40、圧縮0/実HTTP・API0。意味結果/会計/Clock/RNGは各条件で一致し、profile20runはprefix/欠損/未対応spanなし。実Native予約100件/50turnも測れている。
+
+最終OFF平均Debug186972µs/Release113257µs。profileのみ/診断のみ/両方の平均差は正本表へ記載し、初回値との変動や旧DemoGatewayとの経路差を理由なく元気ルールの効果へ帰属しない。回復・World/E精算・原子commit・実予約を個別に分析し、親子合計をtick実経過と混同しない。
+
+CIは現行48項目を維持して65へ拡張。実500成果物の2run完全性/回復1500/care50/usage/5評価/3活気/全員不足後再開を別gateで照合し、filtered0件の成功では代替できない。実binaryの通常除外/診断選択（UTF-8/UTF-16）、Debug/Releaseのregistry/namespace/profile/writer/不変性、固定TLS/全target Clippyを追加する。現時点はPowerShell構文・既存500成果物gate・台帳12/文書237が成功した準備段階で、65実行済みとは扱わない。
