@@ -499,7 +499,7 @@ async fn normal_projection_exposes_only_the_required_overrun_action_and_keeps_sp
     assert!(!row.overrun_review_required);
     assert_eq!(row.total.as_deref(), Some("41"));
     assert_eq!(row.held, "0");
-    let encoded = serde_json::to_value(&row).unwrap();
+    let encoded = serde_json::to_value(row).unwrap();
     for private in [
         "identity",
         "payloadSha256",

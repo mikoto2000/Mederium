@@ -48,3 +48,6 @@ PRは[PR57](https://github.com/mikoto2000/Mederium/pull/57)。通常service/plat
 
 
 全CI一回目はhead0915e6eでRust workspace/UI/実Native registry/通常Debug build/Inspector確認まで通過後、許可コマンド完全一致の構造検査に追加2操作が未反映と判明した。独立実行のcheck_product.pyでAssertionErrorを確認し、所有CIプロセスだけを中断した。第一回を合格とは扱わない。検査の完全一致条件を緩めずreview-overrun/approve-overrunを追加し、製品構造検査を再実行する。最新固定HEADで標準全項目を再実行する。
+
+
+全CI二回目headc8b52a8は通常/InspectorのDebug/Release build・registry・資格情報分離・profile回帰まで通過し、Native/proof Clippyで新しいprojection試験の不要なborrow一箇所を検出して失敗した。テストのserde_json::to_valueへの二重参照を除去する。製品動作・会計SQL・通信保護の変更はない。失敗ログを保持し、先に全Native/proof targets Clippyを通してから、最新コミットで全CIを再実行する。
