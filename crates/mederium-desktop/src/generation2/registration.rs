@@ -34,7 +34,7 @@ impl Generation2Store {
                 Err(Error::Conflict)
             };
         }
-        SqliteStore::ensure_budget_stopped_in(&mut tx).await?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
         catalog::write_record(&mut tx, Table::Agent, &agent).await?;
         management::register_agent(&mut tx, &agent).await?;
         sqlx::query("INSERT INTO resource_commands(id,operation,request,receipt) VALUES(?,'RegisterResident',?,?)")

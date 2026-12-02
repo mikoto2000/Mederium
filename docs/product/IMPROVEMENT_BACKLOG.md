@@ -2385,6 +2385,14 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b-1統合: PR49を通常merge ed91f2e。最終head dbb2820の標準48項目が成功（Rust678/UI41、Native230、固定TLS12、通常/Inspector Debug/Release）。同tree mainのRust678/UI41・構造/文書/撤去境界6/台帳12/ambient4成功、source worktree/branchを通常cleanupし、全CIログhashと自己レビュー/独立レビュー未実施を[記録](../verification/resource-retirement/RUN_RESULTS.md)。旧会計/shared Memory/schema・Native超過承認・C5を残し、採用・実装中を維持する。
 
+2026-12-02 C4b-2断面1: 記録PR50/main回帰・両worktree通常cleanup後、専用worktreeでG2の設定変更受付を旧金融commandから分離。先にG2へ移した重要回帰5件、依存境界Red→Green7件、管理/不変定義integration20件、既存G2管理2件・Native Clippy成功。元要求fingerprint/両revision/未反映SOUL固定/独立反映を維持する。旧会計/Memory等と全統合・C5を残し、採用・実装中を維持する。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
+
+2026-12-02 C4b-2断面2: 金融定義に置かれた共有の停止確認を、同じSQL/判定のままstorage境界へ分離。G2の28組合せと読取り専用を確認し、境界8件・全headless lib225/ignored21・Native registry3・Native Clippy成功。既存lease/電源/Unknown等を緩めず、旧storage全体やschemaを変更しない。残る旧会計/Memory・全統合・C5を維持し、採用・実装中のまま。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
+
+2026-12-02 C4b-2断面3: 本人経験の許可リスト/公開DTO/theme・receiptを旧turn adapterから分離。G2の5箇所の依存Redを解消し、境界9件・G2 turn7/管理5・payload3/player3・Native Clippy成功。通常の旧確率参加/固定元気/Mock口座を戻さず、旧金融/Memoryの残りと全統合・C5を継続する。採用・実装中を維持する。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
+
+2026-12-02 C4b-2断面4: Memoryの入力2 builderと要求型を、旧Native会計/Gatewayから独立した共有境界へ移動。依存Red→Green10件・現行Memory/有限復旧7件・payload3・Engine21・Native Clippy成功。本文と型定義の移動前一致を確認し、追加通信なし。PR51は共有境界までで統合し、旧金融/Memory/schema撤去・Native超過承認・C5を次へ残す。採用・実装中を維持する。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

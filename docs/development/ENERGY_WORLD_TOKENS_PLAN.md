@@ -76,6 +76,10 @@ C4bもさらに分割する。C4b-1（PR49）は旧UI/Actor/Gatewayの撤去、�
 
 C4b-1はPR49を通常merge ed91f2e。head dbb2820の標準48項目が成功（Rust678/UI41、Native230、現行固定TLS12、通常/Inspector Debug/Release）。同treeのmain回帰もRust678/UI41・構造/文書/境界/台帳が成功し、source worktree/branchを通常cleanupした。[結果・hash manifest](../verification/resource-retirement/RUN_RESULTS.md)。記録追補後、次のworktreeでResourceChangeの受付/CAS/不変定義と共有型を旧management/金融から切離し、段階的に旧会計とMemoryを整理する。C4全体/C5の完了条件は維持する。
 
+C4b-2の[局所記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。最初の断面でG2の7種の設定変更受付とPendingViewを旧金融の語彙から分離し、重要回帰をG2へ移して検証した。旧会計/共有Memory/schemaの残りとNative超過承認・C5は継続中。
+
+C4b-2（PR51）は受付/CAS・共有停止確認・公開DTO/receipt・Memory入力/要求型の分離までで統合する。C4b-3以降に、G2のMemory保全試験を確認して旧金融/adapter/schemaを撤去する。Native超過review/承認・C5の残作業と、各分割の全CI/通常merge/main回帰/cleanupの条件を維持する。
+
 要件/AC・C4全体の完了条件・C5は変更しない。C4a統合だけでC4/IMP-043完了とは扱わず、旧内部撤去を残作業として追跡する。旧DB互換/移行・有料APIの包括許可・追加利用者向け切替flagは追加しない。
 
 C4aは[PR47](https://github.com/mikoto2000/Mederium/pull/47)を通常merge860db2e。head8cc2dc6の53標準CI成功（Rust735/UI112、Native/Inspector Debug・Release/固定localhost/文書・台帳）。同treeのmain回帰もRust735/UI112・構造/文書/台帳12/ambient4成功。[検証とmanifest](../verification/resource-operations-ui/RUN_RESULTS.md)。Known精算だけで超過guardを解除せず、C4bで旧方式撤去・残るNative復旧導線の安全確認を継続する。C5と実API別許可は維持する。

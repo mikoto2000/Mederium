@@ -1,6 +1,9 @@
 //! Only the current resource change vocabulary crosses the player boundary.
 use super::*;
-use crate::{management::PendingView, resource_management::ResourceChange, turns::ThemeNotice};
+use crate::{
+    resource_management::{PendingView, ResourceChange},
+    scene_storage::ThemeNotice,
+};
 use sqlx::{Sqlite, Transaction};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(

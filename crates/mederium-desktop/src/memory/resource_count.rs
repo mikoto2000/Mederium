@@ -7,7 +7,7 @@ use crate::{
     resource_binding::NativeResourceDraft,
     resource_ledger::CountedResourceInput,
 };
-use mederium_engine::gateway::Request;
+use mederium_engine::inference::Request;
 use sqlx::{Sqlite, Transaction};
 pub enum MemoryCountPreparation {
     Cached(MemoryMeasured),
@@ -85,7 +85,7 @@ impl Generation2Store {
         text: &str,
         signal: SignalPermit,
     ) -> Result<MemoryCountPreparation, Error> {
-        let request = native::meter_request(text);
+        let request = payload::meter_request(text);
         self.prepare_resource_memory_count(job, &request, text, signal, None)
             .await
     }
@@ -122,7 +122,7 @@ impl Generation2Store {
         if !signal.is_current()
             || request.input.len() > 1024 * 1024
             || request.max_output == 0
-            || request.purpose != mederium_engine::gateway::Purpose::Summary
+            || request.purpose != mederium_engine::inference::Purpose::Summary
         {
             return Err(Error::InvalidInput);
         }

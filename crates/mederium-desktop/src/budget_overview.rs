@@ -67,7 +67,7 @@ impl SqliteStore {
     /// an invoice or exposed as four separate provider charges.
     pub async fn budget_overview(&self) -> Result<BudgetOverview, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
-        let can_configure = match Self::ensure_budget_stopped_in(&mut tx).await {
+        let can_configure = match crate::storage::ensure_stopped_in(&mut tx).await {
             Ok(()) => true,
             Err(Error::Conflict) => false,
             Err(error) => return Err(error),

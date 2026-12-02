@@ -151,7 +151,7 @@ impl SqliteStore {
                 Err(Error::Conflict)
             };
         }
-        Self::ensure_budget_stopped_in(&mut tx).await?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
         let old = Self::money_policy_in(&mut tx, &value.world_id).await?;
         if old.revision != value.revision {
             return Err(Error::Conflict);

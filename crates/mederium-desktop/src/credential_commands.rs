@@ -196,7 +196,7 @@ impl SqliteStore {
                 Err(Error::CredentialUnavailable)
             };
         }
-        Self::ensure_budget_stopped_in(&mut tx).await?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
         let active: i64 = sqlx::query_scalar(active_sql)
             .fetch_one(&mut *tx)
             .await

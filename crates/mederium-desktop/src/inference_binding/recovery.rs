@@ -151,7 +151,7 @@ impl SqliteStore {
         ModelProfileId::parse(profile_id)?;
         let mut tx = self.pool.begin().await.map_err(storage)?;
         clock_guard_in(&mut tx, now_ms).await?;
-        Self::ensure_budget_stopped_in(&mut tx).await?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
         let loaded = Self::load_validated_model_contract_in(&mut tx, profile_id, now_ms).await?;
         let connection = connection_in(&mut tx, &loaded.contract.profile().connection_id).await?;
         let hold = sqlx::query("SELECT revision,execution_id FROM native_connection_holds WHERE connection_id=? AND active=1")
@@ -187,7 +187,7 @@ impl SqliteStore {
         ModelProfileId::parse(profile_id)?;
         let mut tx = self.pool.begin().await.map_err(storage)?;
         clock_guard_in(&mut tx, now_ms).await?;
-        Self::ensure_budget_stopped_in(&mut tx).await?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
         let loaded = Self::load_validated_model_contract_in(&mut tx, profile_id, now_ms).await?;
         let connection = connection_in(&mut tx, &loaded.contract.profile().connection_id).await?;
         let hold: Option<i64> = sqlx::query_scalar(

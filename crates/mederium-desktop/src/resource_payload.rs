@@ -43,7 +43,7 @@ impl FrozenResourcePayload {
         let experiences: Vec<_> = context
             .experiences
             .iter()
-            .map(|e| crate::turns::experience_payload(e).1)
+            .map(|e| crate::scene_storage::experience_payload(e).1)
             .collect();
         let decision = context
             .own_decision

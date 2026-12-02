@@ -51,6 +51,26 @@ class ResourceRetirementTests(unittest.TestCase):
         for module in ['native_gateway', 'counted_tls_tests']:
             self.assertNotRegex(self.source('lib.rs'), rf'\bmod {module};')
 
+    def test_resource_management_does_not_delegate_to_financial_commands(self):
+        self.assertNotIn('management::Change', self.source('resource_management.rs'))
+        self.assertNotIn('.accept_management(', self.source('generation2/management.rs'))
+        self.assertNotIn('crate::management::PendingView', self.source('resource_player.rs'))
+
+    def test_shared_stopped_guard_is_not_owned_by_financial_definitions(self):
+        self.assertNotIn('fn ensure_budget_stopped_in', self.source('budget_definitions.rs'))
+
+    def test_resource_scene_does_not_depend_on_the_legacy_turn_machine_adapter(self):
+        for name in ['generation2/management.rs', 'generation2/turns.rs',
+                     'resource_payload.rs', 'resource_player.rs', 'resource_player/management.rs']:
+            with self.subTest(source=name):
+                self.assertNotRegex(self.source(name), r'\bturns::(?:\{|ThemeNotice|apply_theme|receipt_exists|save_receipt|experience_payload)')
+
+    def test_current_memory_payloads_do_not_depend_on_legacy_financial_composition(self):
+        for name in ['memory/resource.rs', 'memory/resource_count.rs', 'memory/resource_recovery.rs']:
+            with self.subTest(source=name):
+                self.assertNotRegex(self.source(name), r'\b(?:native::meter_request|runner::summary_request)')
+                self.assertNotIn('mederium_engine::gateway::', self.source(name))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -63,17 +63,6 @@ impl Generation2Store {
         }
         tx.commit().await.map_err(storage)
     }
-    pub async fn accept_resource_change(
-        &self,
-        command: &str,
-        change: ResourceChange,
-        accepted: i64,
-        applied: i64,
-    ) -> Result<(), Error> {
-        self.native_catalog()
-            .accept_management(command, change.into(), accepted, applied)
-            .await
-    }
     pub async fn apply_resource_management_boundary(&self) -> Result<(), Error> {
         let mut tx = self
             .resources
@@ -115,7 +104,7 @@ impl Generation2Store {
                 match apply(&mut tx, &change, &id, next).await {
                     Ok(()) => {
                         sqlx::query("UPDATE management_targets SET applied_revision=?,applied_payload=? WHERE target=?")
-                            .bind(next).bind(with_revision(&change,next)?).bind(&target).execute(&mut *tx).await.map_err(storage)?;
+                            .bind(next).bind(serde_json::to_string(&change.with_revision(next)).map_err(|_| Error::Storage)?).bind(&target).execute(&mut *tx).await.map_err(storage)?;
                         sqlx::raw_sql("RELEASE apply_command")
                             .execute(&mut *tx)
                             .await
@@ -171,13 +160,6 @@ pub(super) async fn register_agent(
         .map_err(storage)?;
     Ok(())
 }
-fn with_revision(change: &ResourceChange, next: i64) -> Result<String, Error> {
-    let mut value = serde_json::to_value(change).map_err(|_| Error::Storage)?;
-    if !matches!(change, ResourceChange::Theme { .. }) {
-        value["value"]["revision"] = next.into();
-    }
-    serde_json::to_string(&value).map_err(|_| Error::Storage)
-}
 async fn apply(
     tx: &mut Transaction<'_, Sqlite>,
     change: &ResourceChange,
@@ -185,7 +167,7 @@ async fn apply(
     next: i64,
 ) -> Result<(), Error> {
     match change {
-        ResourceChange::Theme { text } => crate::turns::apply_theme(tx, id, text).await,
+        ResourceChange::Theme { text } => crate::scene_storage::apply_theme(tx, id, text).await,
         ResourceChange::Member {
             agent_id,
             present,
@@ -217,7 +199,7 @@ async fn apply_member(
         &json!({"agent":agent,"present":present,"revision":revision,"next":next}),
     )
     .map_err(|_| Error::Storage)?;
-    if crate::turns::receipt_exists(tx, command, &fingerprint).await? {
+    if crate::scene_storage::receipt_exists(tx, command, &fingerprint).await? {
         return Ok(());
     }
 
@@ -242,7 +224,7 @@ async fn apply_member(
     }
     sqlx::query("INSERT INTO memberships VALUES(?,?,?) ON CONFLICT(agent_id) DO UPDATE SET present=excluded.present,revision=excluded.revision")
             .bind(agent).bind(present).bind(next).execute(&mut **tx).await.map_err(storage)?;
-    crate::turns::save_receipt(tx, command, &fingerprint).await?;
+    crate::scene_storage::save_receipt(tx, command, &fingerprint).await?;
     if row.map(|r| r.0).unwrap_or(false) != present {
         sqlx::query("INSERT INTO publication_pending(command_id,kind,text,subject_agent_id) VALUES(?,?,?,?)")
                 .bind(command).bind(if present {"AgentJoined"} else {"AgentLeft"}).bind(name).bind(agent).execute(&mut **tx).await.map_err(storage)?;

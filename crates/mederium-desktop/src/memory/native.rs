@@ -1,17 +1,12 @@
 //! Native-only count intents. These never authorize a generated response.
+#[cfg(test)]
+use super::payload::meter_request;
 use super::*;
 use crate::storage::SqliteStore;
-use mederium_engine::gateway::{Purpose, Request};
+#[cfg(test)]
+use mederium_engine::inference::Purpose;
+use mederium_engine::inference::Request;
 use sqlx::{Sqlite, Transaction};
-
-pub(crate) fn meter_request(text: &str) -> Request {
-    Request {
-        execution_id: uuid::Uuid::new_v4().to_string(),
-        purpose: Purpose::Summary,
-        input: serde_json::json!({"memoryMeter":"memory-meter-v1","text":text}).to_string(),
-        max_output: 1,
-    }
-}
 
 pub(crate) async fn validate_summary_in(
     tx: &mut Transaction<'_, Sqlite>,

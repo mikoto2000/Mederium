@@ -350,14 +350,7 @@ pub struct TargetView {
     pub applied_revision: i64,
     pub preview: Option<Change>,
 }
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PendingView {
-    pub id: String,
-    pub target: String,
-    pub status: String,
-    pub safe_code: Option<String>,
-}
+pub use crate::resource_management::PendingView;
 
 impl SqliteStore {
     pub async fn accept_management(

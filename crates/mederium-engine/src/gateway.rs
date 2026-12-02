@@ -1,20 +1,7 @@
 use mederium_domain::Error;
 use std::collections::VecDeque;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Purpose {
-    Decision,
-    Utterance,
-    Summary,
-    ConnectionTest,
-}
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Request {
-    pub execution_id: String,
-    pub purpose: Purpose,
-    pub input: String,
-    pub max_output: u32,
-}
+pub use crate::inference::{Purpose, Request};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Response {
     pub text: String,

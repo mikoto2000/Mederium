@@ -34,7 +34,7 @@ impl EnergyGauge {
 use crate::{
     catalog::{AgentDto, ConnectionDto, PlaceDto, ProfileDto, WorldDto},
     generation2::Generation2Store,
-    turns::{Membership, PublishedEvent},
+    scene_storage::{Membership, PublishedEvent},
 };
 use mederium_domain::{resources::energy::StaminaLevel, Error};
 use serde::Deserialize;
@@ -114,8 +114,8 @@ pub struct PlayerStoreSnapshot {
     pub editing_catalog: PlayerCatalog,
     pub editing_memberships: Vec<Membership>,
     pub targets: Vec<PlayerTarget>,
-    pub pending: Vec<crate::management::PendingView>,
-    pub themes: Vec<crate::turns::ThemeNotice>,
+    pub pending: Vec<crate::resource_management::PendingView>,
+    pub themes: Vec<crate::scene_storage::ThemeNotice>,
     pub residents: Vec<PlayerResident>,
     pub memberships: Vec<Membership>,
     pub timeline: Vec<PublishedEvent>,

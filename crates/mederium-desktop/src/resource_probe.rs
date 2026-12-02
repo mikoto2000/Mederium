@@ -35,7 +35,7 @@ async fn source_in(
     profile: &str,
     generation: &str,
 ) -> Result<Source, Error> {
-    SqliteStore::ensure_budget_stopped_in(tx).await?;
+    crate::storage::ensure_stopped_in(tx).await?;
     let mode: (String, i64) =
         sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
             .fetch_one(&mut **tx)

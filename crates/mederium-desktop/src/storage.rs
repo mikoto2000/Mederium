@@ -1,4 +1,6 @@
 use mederium_domain::{settlement, Error};
+mod lifecycle;
+pub(crate) use lifecycle::ensure_stopped_in;
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
     Row, Sqlite, SqlitePool, Transaction,

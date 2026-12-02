@@ -133,7 +133,7 @@ async fn source_in(
             return Err(Error::GateClosed);
         }
     } else if purpose == SourcePurpose::Stamina {
-        SqliteStore::ensure_budget_stopped_in(tx).await?;
+        crate::storage::ensure_stopped_in(tx).await?;
     }
     let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.soul_sha256,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
     let agent: AgentDto =
