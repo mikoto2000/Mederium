@@ -11,3 +11,11 @@ base main `58770a05f03cf30c3ffc81387378ce5cefe9681c`。前PR56の通常merge/mai
 現在のNative fixtureとWorld台帳で、Known41/予約40のPending持続力評価を用意した。訂正sourceが存在しないコンパイルRedを先に確認し、現在の同一固定model・新token契約revision・停止中のroute/key/mode/guard snapshotだけを読むNative専用sourceを追加した。既存probeの読み取り専用snapshotを狭いmetadata型へ投影するだけで、通常sourceの通信guard・評価状態・送信permitを変更しない。安全な静的context/output envelopeを過去のbookkeepingだけへ使い、remote countを作らない。
 
 新契約なし/別modelを拒否し、契約改訂後のledger review/承認、住人Pendingの保全、通信隔離の保持、追加dispatch/metadata claimなしを確認する2件が成功。RequestIdentity自体はIPC復号不可のまま、保存済みNative factsだけを厳格に再検証して読む内部decoderを設けた。この段階ではDriver/UIへ未接続であり、Native Clippy/全CI成功とは扱わない。次に停止/lease/Power/時計/source改訂を原子的なreview/承認へ接続する。実HTTP/実LLMは0、C5正常turnへは数えない。
+
+## Native source照合と台帳承認の原子性
+
+Native APIがないRedを確認し、現在sourceの読取・改訂fingerprint照合・ledger quote/ack/receiptを同じBEGIN IMMEDIATEへ収めた。既存のpublic ledger APIと全既存SQLを保持して内部transaction helperへ抽出し、Unknown/全口座精算済み/同一固定modelと改訂契約/最大実使用/session/期限/receipt同値再実行の検査を共有する。Native経路では更に、所有clockの最新観測と停止状態、操作の最終fenceを確認する。
+
+設定改訂後の古い確認の拒否、receipt故障時のackとcommandの全rollback、同値再実行一回、最終fence失効と新clock sessionでの承認拒否を追加し、Native4件が成功した。操作失効でquote/ackだけが残らない。UIの接続確認の案内には既存のread-only guard状態を使い、承認自体で隔離を解除しない。Driver/UI接続前のreceipt getterはまだ未使用で、この段階を全Native Clippy成功とはしない。
+
+抽出後の既存G2実行台帳はフィルタなし45件すべて成功（atomic-ledger-regression.log）。元の9 SQL文がすべて残ることも照合した。既存public ledgerのKnown/Unknown/独立精算/超過/復旧の契約は変更していない。

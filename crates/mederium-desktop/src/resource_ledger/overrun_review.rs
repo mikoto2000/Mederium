@@ -87,19 +87,36 @@ impl ResourceLedger {
     ) -> Result<OverrunReview, Error> {
         uuid(id)?;
         session.check_owner(self)?;
-        let created = i64::try_from(reading.monotonic_ms).map_err(|_| Error::Overflow)?;
-        let expires = created.checked_add(300000).ok_or(Error::Overflow)?;
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let v = violation_in(&mut tx, id).await?;
-        check_correction(&v, corrected, bound)?;
-        check_contract_floor_in(&mut tx, corrected).await?;
-        let review = uuid::Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO resource_overrun_reviews(id,execution_id,session_id,created_mono,expires_mono,usage_revision,violation_revision,identity,input_upper,output_upper,reservation_total,bound_evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(&review).bind(id).bind(session.review_session()).bind(created).bind(expires).bind(v.usage_revision).bind(v.violation_revision).bind(corrected.encode()?).bind(bound.input_upper()).bind(bound.max_total_output()).bind(bound.total()).bind(super::executions::evidence_name(bound.evidence())).execute(&mut *tx).await.map_err(storage)?;
+        let review = self
+            .prepare_overrun_review_in(&mut tx, id, corrected, bound, session, reading)
+            .await?;
         tx.commit().await.map_err(storage)?;
+        Ok(review)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn prepare_overrun_review_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        corrected: &RequestIdentity,
+        bound: ReservationBound,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<OverrunReview, Error> {
+        uuid(id)?;
+        session.check_owner(self)?;
+        let created = i64::try_from(reading.monotonic_ms).map_err(|_| Error::Overflow)?;
+        let expires = created.checked_add(300000).ok_or(Error::Overflow)?;
+        let v = violation_in(tx, id).await?;
+        check_correction(&v, corrected, bound)?;
+        check_contract_floor_in(tx, corrected).await?;
+        let review = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO resource_overrun_reviews(id,execution_id,session_id,created_mono,expires_mono,usage_revision,violation_revision,identity,input_upper,output_upper,reservation_total,bound_evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(&review).bind(id).bind(session.review_session()).bind(created).bind(expires).bind(v.usage_revision).bind(v.violation_revision).bind(corrected.encode()?).bind(bound.input_upper()).bind(bound.max_total_output()).bind(bound.total()).bind(super::executions::evidence_name(bound.evidence())).execute(&mut **tx).await.map_err(storage)?;
         Ok(OverrunReview {
             review_id: review,
             execution_id: id.into(),
@@ -118,29 +135,40 @@ impl ResourceLedger {
         uuid(command)?;
         uuid(review)?;
         session.check_owner(self)?;
-        let semantic = serde_json::json!({"reviewId":review}).to_string();
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        if let Some((operation, request, receipt)) = sqlx::query_as::<_, (String, String, String)>(
-            "SELECT operation,request,receipt FROM resource_commands WHERE id=?",
-        )
-        .bind(command)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(storage)?
+        let receipt = self
+            .approve_overrun_review_in(&mut tx, command, review, current, session, reading)
+            .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn approve_overrun_review_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        command: &str,
+        review: &str,
+        current: &RequestIdentity,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<OverrunApprovalReceipt, Error> {
+        uuid(command)?;
+        uuid(review)?;
+        session.check_owner(self)?;
+        let semantic = serde_json::json!({"reviewId":review}).to_string();
+        if let Some(receipt) = self
+            .overrun_approval_receipt_in(tx, command, review)
+            .await?
         {
-            return if operation == "ApproveOverrun" && request == semantic {
-                serde_json::from_str(&receipt).map_err(|_| Error::Storage)
-            } else {
-                Err(Error::Conflict)
-            };
+            return Ok(receipt);
         }
         let q = sqlx::query("SELECT * FROM resource_overrun_reviews WHERE id=?")
             .bind(review)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(storage)?
             .ok_or(Error::InvalidInput)?;
@@ -153,20 +181,71 @@ impl ResourceLedger {
             return Err(Error::GateClosed);
         }
         let id: String = q.get("execution_id");
-        let v = violation_in(&mut tx, &id).await?;
+        let v = violation_in(tx, &id).await?;
         if v.usage_revision != q.get::<i64, _>("usage_revision")
             || v.violation_revision != q.get::<i64, _>("violation_revision")
         {
             return Err(Error::StaleBudgetSnapshot);
         }
-        check_contract_floor_in(&mut tx, current).await?;
-        sqlx::query("INSERT INTO resource_overrun_acks(review_id,execution_id,violation_revision,command_id) VALUES(?,?,?,?)").bind(review).bind(&id).bind(v.violation_revision).bind(command).execute(&mut *tx).await.map_err(storage)?;
+        check_contract_floor_in(tx, current).await?;
+        sqlx::query("INSERT INTO resource_overrun_acks(review_id,execution_id,violation_revision,command_id) VALUES(?,?,?,?)").bind(review).bind(&id).bind(v.violation_revision).bind(command).execute(&mut **tx).await.map_err(storage)?;
         let receipt = OverrunApprovalReceipt {
             execution_id: id,
             violation_revision: v.violation_revision,
         };
-        sqlx::query("INSERT INTO resource_commands(id,operation,request,receipt) VALUES(?,'ApproveOverrun',?,?)").bind(command).bind(semantic).bind(serde_json::to_string(&receipt).map_err(|_|Error::Storage)?).execute(&mut *tx).await.map_err(storage)?;
-        tx.commit().await.map_err(storage)?;
+        sqlx::query("INSERT INTO resource_commands(id,operation,request,receipt) VALUES(?,'ApproveOverrun',?,?)").bind(command).bind(semantic).bind(serde_json::to_string(&receipt).map_err(|_|Error::Storage)?).execute(&mut **tx).await.map_err(storage)?;
         Ok(receipt)
+    }
+    pub(crate) async fn check_overrun_clock_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<(), Error> {
+        session.check_owner(self)?;
+        super::clock::check_clock_in(tx, session, reading.utc_ms).await?;
+        if session.observed_reading() != Some(reading) {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        Ok(())
+    }
+    pub(crate) async fn overrun_approval_receipt(
+        &self,
+        command: &str,
+        review: &str,
+    ) -> Result<Option<OverrunApprovalReceipt>, Error> {
+        let mut tx = self.pool.begin().await.map_err(storage)?;
+        let result = self
+            .overrun_approval_receipt_in(&mut tx, command, review)
+            .await?;
+        tx.rollback().await.map_err(storage)?;
+        Ok(result)
+    }
+    pub(crate) async fn overrun_approval_receipt_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        command: &str,
+        review: &str,
+    ) -> Result<Option<OverrunApprovalReceipt>, Error> {
+        uuid(command)?;
+        uuid(review)?;
+        let semantic = serde_json::json!({"reviewId":review}).to_string();
+        if let Some((operation, request, receipt)) = sqlx::query_as::<_, (String, String, String)>(
+            "SELECT operation,request,receipt FROM resource_commands WHERE id=?",
+        )
+        .bind(command)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?
+        {
+            return if operation == "ApproveOverrun" && request == semantic {
+                serde_json::from_str(&receipt)
+                    .map(Some)
+                    .map_err(|_| Error::Storage)
+            } else {
+                Err(Error::Conflict)
+            };
+        }
+        Ok(None)
     }
 }

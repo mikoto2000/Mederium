@@ -226,3 +226,141 @@ async fn another_fixed_model_cannot_acknowledge_the_old_execution() {
     );
     store.close().await;
 }
+
+#[tokio::test]
+async fn native_approval_revalidates_sources_and_receipt_failure_rolls_back_the_ack() {
+    let (store, clock) = fixture().await;
+    revise(&store, 1).await;
+    let reading = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let old = store
+        .prepare_resource_overrun_review(EXECUTION, &clock, reading, || true)
+        .await
+        .unwrap();
+    let profile = store.catalog().await.unwrap().profiles.remove(0);
+    store
+        .save_token_model(
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaae",
+            TokenModelSetting {
+                profile_id: profile.id,
+                profile_revision: 1,
+                connection_revision: 1,
+                revision: 2,
+                model_name: "Third confirmed contract".into(),
+                adapter: "OpenAIResponses".into(),
+                input_method: "OpenAIExactInputTokens".into(),
+                total_output_confirmed: true,
+                evidence_source: "offline next revision".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let command = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    assert_eq!(
+        store
+            .approve_resource_overrun_review(command, &old, &clock, reading, || true)
+            .await,
+        Err(Error::GateClosed)
+    );
+    let prepared = store
+        .prepare_resource_overrun_review(EXECUTION, &clock, reading, || true)
+        .await
+        .unwrap();
+    sqlx::query("CREATE TRIGGER fail_overrun_receipt BEFORE INSERT ON resource_commands WHEN NEW.operation='ApproveOverrun' BEGIN SELECT RAISE(ABORT,'owned fixture'); END").execute(&store.resources().pool).await.unwrap();
+    assert_eq!(
+        store
+            .approve_resource_overrun_review(command, &prepared, &clock, reading, || true)
+            .await,
+        Err(Error::Storage)
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_overrun_acks")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_commands WHERE id=?")
+            .bind(command)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query("DROP TRIGGER fail_overrun_receipt")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let receipt = store
+        .approve_resource_overrun_review(command, &prepared, &clock, reading, || true)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .approve_resource_overrun_review(command, &prepared, &clock, reading, || true)
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_overrun_acks")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(prepared.review().actual, "41");
+    store.close().await;
+}
+
+#[tokio::test]
+async fn final_operation_fence_and_a_restarted_clock_cannot_acknowledge_a_review() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (store, clock) = fixture().await;
+    revise(&store, 1).await;
+    let reading = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let prepared = store
+        .prepare_resource_overrun_review(EXECUTION, &clock, reading, || true)
+        .await
+        .unwrap();
+    let command = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    let calls = AtomicUsize::new(0);
+    assert_eq!(
+        store
+            .approve_resource_overrun_review(command, &prepared, &clock, reading, || calls
+                .fetch_add(1, Ordering::SeqCst)
+                == 0)
+            .await,
+        Err(Error::GateClosed)
+    );
+    assert!(calls.load(Ordering::SeqCst) >= 2);
+    let restarted = store.resources().clock_session().await.unwrap();
+    assert_eq!(
+        store
+            .approve_resource_overrun_review(command, &prepared, &restarted, reading, || true)
+            .await,
+        Err(Error::GateClosed)
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_overrun_acks")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_commands WHERE id=?")
+            .bind(command)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    store.close().await;
+}

@@ -26,6 +26,7 @@ struct Source {
     route_revision: i64,
     credential_revision: Option<i64>,
     guard_revision: i64,
+    guard_active: bool,
     fingerprint: String,
     retained_probe: i64,
     retained_world: i64,
@@ -37,6 +38,7 @@ pub(crate) struct ManagementModelSnapshot {
     pub route_revision: i64,
     pub credential_revision: Option<i64>,
     pub fingerprint: String,
+    pub guard_active: bool,
 }
 pub(crate) async fn management_model_snapshot_in(
     tx: &mut Transaction<'_, Sqlite>,
@@ -49,6 +51,7 @@ pub(crate) async fn management_model_snapshot_in(
         route_revision: source.route_revision,
         credential_revision: source.credential_revision,
         fingerprint: source.fingerprint,
+        guard_active: source.guard_active,
     })
 }
 async fn source_in(
@@ -70,7 +73,8 @@ async fn source_in(
     if connection.url != "https://api.openai.com/v1" {
         return Err(Error::GateClosed);
     }
-    let (guard_revision, _) = ResourceLedger::connection_guard_in(tx, &connection.id).await?;
+    let (guard_revision, guard_active) =
+        ResourceLedger::connection_guard_in(tx, &connection.id).await?;
     let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision).await?;
     let route_revision: i64 = sqlx::query_scalar(
         "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
@@ -110,6 +114,7 @@ async fn source_in(
         route_revision,
         credential_revision,
         guard_revision,
+        guard_active,
         fingerprint,
         retained_probe,
         retained_world,

@@ -1,7 +1,12 @@
 //! Native-only correction evidence for past accounting. No payload, remote
 //! count, reservation constructor, HTTP source or dispatch authority is exposed.
 use crate::resource_ledger::{NativeRequestFacts, RequestIdentity};
+use crate::{
+    generation2::Generation2Store,
+    resource_ledger::{OverrunApprovalReceipt, ResourceClockSession},
+};
 use mederium_domain::{
+    budget::ClockReading,
     resources::usage::{BoundEvidence, ReservationBound},
     Error,
 };
@@ -14,6 +19,137 @@ pub(crate) struct OverrunCorrection {
     pub fingerprint: String,
     pub connection_name: String,
     pub model_name: String,
+    pub connection_guarded: bool,
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceOverrunReview {
+    pub review_id: String,
+    pub execution_id: String,
+    pub connection_name: String,
+    pub model_id: String,
+    pub model_name: String,
+    pub actual: String,
+    pub corrected_reservation: String,
+    pub connection_test_required: bool,
+}
+pub(crate) struct PreparedOverrunReview {
+    owner: uuid::Uuid,
+    review: ResourceOverrunReview,
+    fingerprint: String,
+}
+impl PreparedOverrunReview {
+    pub(crate) fn review(&self) -> &ResourceOverrunReview {
+        &self.review
+    }
+}
+fn storage(_: sqlx::Error) -> Error {
+    Error::Storage
+}
+impl Generation2Store {
+    pub(crate) async fn prepare_resource_overrun_review(
+        &self,
+        execution: &str,
+        clock: &ResourceClockSession,
+        reading: ClockReading,
+        still_current: impl Fn() -> bool + Send + Sync,
+    ) -> Result<PreparedOverrunReview, Error> {
+        if !still_current() {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        self.resources()
+            .check_overrun_clock_in(&mut tx, clock, reading)
+            .await?;
+        let source = source_in(&mut tx, execution).await?;
+        let quote = self
+            .resources()
+            .prepare_overrun_review_in(
+                &mut tx,
+                execution,
+                &source.identity,
+                source.bound,
+                clock,
+                reading,
+            )
+            .await?;
+        if !still_current() {
+            tx.rollback().await.map_err(storage)?;
+            return Err(Error::GateClosed);
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(PreparedOverrunReview {
+            owner: self.resources().owner_instance(),
+            fingerprint: source.fingerprint,
+            review: ResourceOverrunReview {
+                review_id: quote.review_id,
+                execution_id: quote.execution_id,
+                actual: quote.actual,
+                corrected_reservation: quote.corrected_reservation,
+                connection_name: source.connection_name,
+                model_id: source.identity.facts().model_id.clone(),
+                model_name: source.model_name,
+                connection_test_required: source.connection_guarded,
+            },
+        })
+    }
+    pub(crate) async fn approve_resource_overrun_review(
+        &self,
+        command: &str,
+        prepared: &PreparedOverrunReview,
+        clock: &ResourceClockSession,
+        reading: ClockReading,
+        still_current: impl Fn() -> bool + Send + Sync,
+    ) -> Result<OverrunApprovalReceipt, Error> {
+        if prepared.owner != self.resources().owner_instance() || !still_current() {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
+        if let Some(receipt) = self
+            .resources()
+            .overrun_approval_receipt_in(&mut tx, command, &prepared.review.review_id)
+            .await?
+        {
+            tx.rollback().await.map_err(storage)?;
+            return Ok(receipt);
+        }
+        self.resources()
+            .check_overrun_clock_in(&mut tx, clock, reading)
+            .await?;
+        let current = source_in(&mut tx, &prepared.review.execution_id).await?;
+        if current.fingerprint != prepared.fingerprint {
+            return Err(Error::GateClosed);
+        }
+        let receipt = self
+            .resources()
+            .approve_overrun_review_in(
+                &mut tx,
+                command,
+                &prepared.review.review_id,
+                &current.identity,
+                clock,
+                reading,
+            )
+            .await?;
+        if !still_current() {
+            tx.rollback().await.map_err(storage)?;
+            return Err(Error::GateClosed);
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(receipt)
+    }
 }
 pub(crate) async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
@@ -94,5 +230,6 @@ pub(crate) async fn source_in(
         fingerprint,
         connection_name: connection.name.clone(),
         model_name: model.model_name().into(),
+        connection_guarded: current.guard_active,
     })
 }
