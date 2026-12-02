@@ -2377,6 +2377,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b断面2: 旧UI撤去前にG2へ画像編集/サンプル編集の欠落とscroll競合を検出して修正。通常の通知有効/閾値設定も接続し、全UI114件・実画面10ケースが成功。旧証拠は撤去前commitのリンクで保全する。C4b全統合とC5は継続、採用・実装中を維持する。[記録](../verification/resource-retirement/RUN_RESULTS.md)。
 
+2026-12-02 C4b断面3: G2/Inspectorから到達しない旧UI19 moduleと旧方式専用73試験を撤去。icon/沈黙の必要回帰はG2へ移し、現行41件・実画面10ケース・到達性3件・2 frontend build/分離が成功。過去の114/53項目の実績と現在の対象を区別し、現行標準は49項目。旧Rust/schema撤去・全統合・C5を残し採用・実装中を維持する。[記録](../verification/resource-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

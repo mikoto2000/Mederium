@@ -32,3 +32,11 @@ R26/R16・AC58、IMP-040/044/047とR29の回帰。旧画面に対するicon試�
 撤去前の全UI **114/0**、実ResourceApp/adapterの **2幅×5画面=10ケース** が成功。通常/Inspector frontend buildと分離check・Prettier成功。画像decode中の早期submit/二重保存/削除、SOULのDOM改変、サンプル編集と一括登録/登録後固定、scroll、通知設定/上限なし、CSV/精算復旧と外部送信なしを確認した。これは架空portのUI試験であり、Native正常ターン500件や人間の実機操作の代替ではない。新依存・追加LLM/実APIなし。
 
 旧UI/旧専用fixtureの撤去は次の断面で行う。参照元の旧実装の証拠リンクは、存在をgit objectで確認した撤去前commit b8905bbへ固定し、実装履歴を消さない。
+
+## 断面3: 旧UIの並行コンパイルを撤去
+
+通常/Inspectorの2 entrypointから到達するmoduleを検証し、切離された旧UIもtscがコンパイルしているRedを確認した。G2の機能保全後に旧UI19 module、旧方式専用の16試験ファイル（73件）、旧専用ブラウザーscript/fixture各5を撤去した。共用AvatarPicker・ActionDialog・沈黙投影・Inspectorは保持した。icon3件/沈黙4件はG2へ移して存続し、現行UIは **41/0**。旧方式の114件と現在の41件は対象が異なるため、同じ試験件数として扱わない。
+
+G2実画面10ケース、到達性を含む境界3件、通常/Inspector build・分離check・文書・Prettierが成功。現在の回帰入口をtest:resources-uiへ集約し、旧専用5stepを標準から除いたため現時点で49項目となる。過去C4aの53項目/試験実績は履歴として保全する。旧ソース参照21ファイルは削除前commitで存在を確認し、3文書の証拠リンクを固定した。新依存・実APIなし。
+
+Rustの旧実装/旧schemaはまだ撤去しておらず、全体CI・統合とC5は継続中。

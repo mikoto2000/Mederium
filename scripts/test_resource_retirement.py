@@ -1,5 +1,6 @@
 """Generation-2 must not depend on retired pricing or legacy HTTP composition."""
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,25 @@ class ResourceRetirementTests(unittest.TestCase):
         for name in ['resource_binding.rs', 'resource_probe.rs']:
             with self.subTest(source=name):
                 self.assertNotIn('crate::native_gateway::', self.source(name))
+
+    def test_compiled_ui_has_no_detached_legacy_modules(self):
+        root=(ROOT/'ui/src').resolve()
+        visited=set()
+        pending=[root/'main.tsx',root/'memory-dev-main.tsx']
+        while pending:
+            path=pending.pop().resolve()
+            if path in visited or not path.exists():
+                continue
+            visited.add(path)
+            if path.suffix not in ('.ts','.tsx'):
+                continue
+            source=path.read_text(encoding='utf-8-sig')
+            for spec in re.findall(r'''(?:from\s*|import\s*|import\s*\(\s*)["'](\.[^"']+)["']''',source):
+                imported=path.parent/spec
+                candidates=[imported] if imported.suffix!='.js' else [imported.with_suffix('.ts'),imported.with_suffix('.tsx')]
+                pending.extend(p for p in candidates if p.exists())
+        detached=[str(p.relative_to(root)) for p in root.rglob('*') if p.is_file() and p.suffix in ('.ts','.tsx') and not p.name.endswith('.d.ts') and p.resolve() not in visited]
+        self.assertEqual(sorted(detached),[],'tsc must not compile a parallel legacy application')
 
 
 if __name__ == '__main__':
