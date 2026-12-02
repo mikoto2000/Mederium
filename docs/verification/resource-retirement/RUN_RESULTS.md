@@ -40,3 +40,9 @@ R26/R16・AC58、IMP-040/044/047とR29の回帰。旧画面に対するicon試�
 G2実画面10ケース、到達性を含む境界3件、通常/Inspector build・分離check・文書・Prettierが成功。現在の回帰入口をtest:resources-uiへ集約し、旧専用5stepを標準から除いたため現時点で49項目となる。過去C4aの53項目/試験実績は履歴として保全する。旧ソース参照21ファイルは削除前commitで存在を確認し、3文書の証拠リンクを固定した。新依存・実APIなし。
 
 Rustの旧実装/旧schemaはまだ撤去しておらず、全体CI・統合とC5は継続中。
+
+## 断面4: Powerの旧Actor依存を分離
+
+旧Actorの責務とG2の代替を[対応表](DRIVER_MAPPING.md)に記録した。PowerEventをruntimeへ移し、製品Power adapterから旧Driver参照を外した。旧ActorのHWND fixtureだけはtest/windows限定の変換を置き、旧試験を壊さない。境界4件、Power unit2件、所有HWNDへの合成通知1件、全targets Clippyが成功した。実スリープ・実LLMは行っていない。
+
+複数moduleとstorage全体の一括置換は自動承認レビューで拒否され、実行していない。共有処理の対応表、小さな変更、段階的な検証を先に行う方法へ切り替えた。旧Actor本体と他の旧層はこの断面では保持している。

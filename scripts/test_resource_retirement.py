@@ -37,6 +37,11 @@ class ResourceRetirementTests(unittest.TestCase):
         detached=[str(p.relative_to(root)) for p in root.rglob('*') if p.is_file() and p.suffix in ('.ts','.tsx') and not p.name.endswith('.d.ts') and p.resolve() not in visited]
         self.assertEqual(sorted(detached),[],'tsc must not compile a parallel legacy application')
 
+    def test_power_adapter_does_not_depend_on_the_legacy_driver(self):
+        # Each obsolete native component is retired independently, with its
+        # replacement evidence, instead of removing the whole graph at once.
+        self.assertNotIn('crate::driver',self.source('power.rs'))
+
 
 if __name__ == '__main__':
     unittest.main()

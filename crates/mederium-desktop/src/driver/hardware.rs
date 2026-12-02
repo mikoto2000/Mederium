@@ -1,5 +1,16 @@
 //! Opt-in hardware checks. No synthetic power message or suspend API is used.
 use super::*;
+// Historical actor fixture only. Production power composition owns no legacy
+// actor dependency; this adapter leaves the old test intact until its mapped
+// actor is retired in the next independently verified step.
+impl crate::power::NativePowerSink for Driver {
+    fn on_power(&self, event: crate::runtime::PowerEvent) {
+        self.notify_power(match event {
+            crate::runtime::PowerEvent::Suspend => PowerEvent::Suspend,
+            crate::runtime::PowerEvent::Resume => PowerEvent::Resume,
+        });
+    }
+}
 use crate::{process_lock::DatastoreLock, runtime::SystemClock};
 use mederium_engine::gateway::FakeLlm;
 use mederium_engine::turn::Decision;

@@ -1,6 +1,6 @@
 //! Owned-window power notifications. Focus/visibility changes are not sleep.
 #![deny(unsafe_op_in_unsafe_fn)]
-use crate::driver::{Driver, PowerEvent};
+use crate::runtime::PowerEvent;
 use mederium_domain::Error;
 use std::sync::Arc;
 use windows_sys::Win32::{
@@ -19,11 +19,6 @@ const SUBCLASS_ID: usize = 0x4d454445;
 /// receiver, window handle or synthetic power notification.
 pub trait NativePowerSink: Send + Sync {
     fn on_power(&self, event: PowerEvent);
-}
-impl NativePowerSink for Driver {
-    fn on_power(&self, event: PowerEvent) {
-        self.notify_power(event);
-    }
 }
 impl<C: mederium_engine::Clock + Send + Sync, D: mederium_engine::RandomSource + Send>
     NativePowerSink for crate::resource_driver::ResourceDriver<C, D>
@@ -121,7 +116,7 @@ unsafe extern "system" fn subclass(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::driver::PowerEvent;
+    use crate::runtime::PowerEvent;
     #[tokio::test]
     async fn resource_power_sink_invalidates_intent_on_suspend_and_resume() {
         struct Time;
