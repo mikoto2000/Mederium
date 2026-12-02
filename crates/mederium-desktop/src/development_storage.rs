@@ -1,5 +1,9 @@
 //! Build-local data isolation; never selects or migrates an existing datastore.
 use std::io;
+#[cfg(all(debug_assertions, feature = "diagnostic-dev"))]
+const DEVELOPMENT_APP: &str = "dev.mederium.simulation";
+#[cfg(all(debug_assertions, not(feature = "diagnostic-dev")))]
+const DEVELOPMENT_APP: &str = "dev.mederium.development";
 
 pub(crate) fn root(worktree_id: &str) -> io::Result<Option<String>> {
     #[cfg(debug_assertions)]
@@ -8,7 +12,7 @@ pub(crate) fn root(worktree_id: &str) -> io::Result<Option<String>> {
             return Err(io::Error::other("DevelopmentIdentityUnavailable"));
         }
         Ok(Some(format!(
-            "$DATA/dev.mederium.development/worktrees/{worktree_id}"
+            "$DATA/{DEVELOPMENT_APP}/worktrees/{worktree_id}"
         )))
     }
     #[cfg(not(debug_assertions))]
@@ -31,7 +35,7 @@ mod tests {
         let id = "a".repeat(64);
         assert_eq!(
             root(&id).unwrap(),
-            Some(format!("$DATA/dev.mederium.development/worktrees/{id}"))
+            Some(format!("$DATA/{DEVELOPMENT_APP}/worktrees/{id}"))
         );
     }
 

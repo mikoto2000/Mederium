@@ -187,6 +187,12 @@ impl ResourceLedger {
         };
         sqlx::query("INSERT INTO resource_commands(id,operation,request,receipt) VALUES(?,'ApproveTokenProbe',?,?)").bind(command).bind(semantic).bind(serde_json::to_string(&receipt).map_err(|_|Error::Storage)?).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
+        #[cfg(feature = "diagnostic-dev")]
+        self.trace_execution(
+            &id,
+            crate::diagnostic::observations::ExecutionStage::Reserved,
+        )
+        .await;
         Ok(ApprovedTokenProbe {
             receipt,
             request: Some(ReservedTokenProbe {
@@ -260,12 +266,21 @@ impl ResourceLedger {
         ))
     }
     pub async fn settle_token_probe(&self, id: &str) -> Result<ResourceSettlementReceipt, Error> {
-        crate::profile::measure(
+        let result = crate::profile::measure(
             crate::profile::Operation::BudgetSettle,
             crate::profile::Ids::execution(id),
             self.settle_token_probe_inner(id),
         )
-        .await
+        .await;
+        #[cfg(feature = "diagnostic-dev")]
+        if result.is_ok() {
+            self.trace_execution(
+                id,
+                crate::diagnostic::observations::ExecutionStage::ProbeSettled,
+            )
+            .await;
+        }
+        result
     }
     async fn settle_token_probe_inner(&self, id: &str) -> Result<ResourceSettlementReceipt, Error> {
         uuid(id)?;

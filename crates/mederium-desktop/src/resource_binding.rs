@@ -799,7 +799,9 @@ pub(crate) mod tests {
     pub(crate) async fn fixture() -> (Generation2Store, Arc<PermitSignal>) {
         fixture_on(Generation2Store::memory().await.unwrap()).await
     }
-    async fn fixture_on(store: Generation2Store) -> (Generation2Store, Arc<PermitSignal>) {
+    pub(crate) async fn fixture_on(
+        store: Generation2Store,
+    ) -> (Generation2Store, Arc<PermitSignal>) {
         store
             .save_world(WorldDto {
                 id: WORLD.into(),

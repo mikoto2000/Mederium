@@ -4,9 +4,9 @@
 
 マルチエージェント・テキスト箱庭シミュレーター。愛でる（Mederu）と Terrarium を組み合わせた名称。
 
-Windows x64向けの開発中Alphaです。Tauri v2 / Rust / React / TypeScript / SQLiteを使い、通常入口を新しい世界トークン予算・固定容量の元気・持続力評価へ切り替えています。[今回の依頼](docs/development/PERFORMANCE_ENERGY_TASK.md)、[設計](docs/design/ENERGY_WORLD_TOKENS.md)、[切替の検証](docs/verification/resource-app-cutover/RUN_RESULTS.md)を参照してください。C4の通常UI・利用量／CSV・旧内部経路整理、C5の診断／長時間／性能検証は継続中です。旧Alphaの[Phase 3](docs/verification/phase-3/RUN_RESULTS.md)・[Phase 4](docs/verification/phase-4/RUN_RESULTS.md)の証拠は過去記録として保持し、新しい製品入口の証拠とは区別します。実LLMによる品質評価・全OSは未検証です。
+Windows x64向けの開発中Alphaです。Tauri v2 / Rust / React / TypeScript / SQLiteを使い、通常入口を新しい世界トークン予算・固定容量の元気・持続力評価へ切り替えています。[今回の依頼](docs/development/PERFORMANCE_ENERGY_TASK.md)、[設計](docs/design/ENERGY_WORLD_TOKENS.md)、[切替の検証](docs/verification/resource-app-cutover/RUN_RESULTS.md)を参照してください。C4の通常UI・利用量／CSV・旧内部経路整理・Native超過確認を統合済みで、C5の診断／長時間／性能検証を進めています。旧Alphaの[Phase 3](docs/verification/phase-3/RUN_RESULTS.md)・[Phase 4](docs/verification/phase-4/RUN_RESULTS.md)の証拠は過去記録として保持し、新しい製品入口の証拠とは区別します。実LLMによる品質評価・全OSは未検証です。
 
-C4aの通常UI・利用量/CSVに続き、[C4b-1](docs/verification/resource-retirement/RUN_RESULTS.md)で旧UI/Driver/Gatewayを撤去し、[C4b-2](docs/verification/resource-financial-retirement/RUN_RESULTS.md)でG2の共有境界を旧会計から分離しました。[C4b-3](docs/verification/resource-memory-retirement/RUN_RESULTS.md)ではG2記憶保全と承認済み旧Native会計経路の撤去をPR53で統合しました。PR55で共有Memory/経路/資格情報の旧依存を整理し、PR56で旧会計core/domain/SQL/schemaを整理し、標準48項目・通常merge・main回帰・専用worktreeのcleanupまで完了しました。超過承認導線とC5は引き続き作業中です。
+C4aの通常UI・利用量/CSVに続き、[C4b-1](docs/verification/resource-retirement/RUN_RESULTS.md)で旧UI/Driver/Gatewayを撤去し、[C4b-2](docs/verification/resource-financial-retirement/RUN_RESULTS.md)でG2の共有境界を旧会計から分離しました。[C4b-3](docs/verification/resource-memory-retirement/RUN_RESULTS.md)ではG2記憶保全と承認済み旧Native会計経路の撤去をPR53で統合しました。PR55で共有Memory/経路/資格情報の旧依存を整理し、PR56で旧会計core/domain/SQL/schemaを整理し、標準48項目・通常merge・main回帰・専用worktreeのcleanupまで完了しました。[PR57の超過承認導線](docs/verification/resource-overrun-review/RUN_RESULTS.md)も標準48項目・通常merge・main Rust440/UI44回帰・cleanupまで完了しました。残る[ C5診断・長時間検証](docs/verification/resource-diagnostics/RUN_RESULTS.md)を進めています。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)
@@ -93,3 +93,10 @@ WORLD.md・SOUL.mdは登録前に確認・修正でき、登録確定後は閲�
 
 
 2026-12-01: [元気・世界トークン予算の後継設計](docs/design/ENERGY_WORLD_TOKENS.md)をC0で確定。現在の製品は切替前で、C1〜C5を独立検証して反映します。新仕様は別データ世代から開始し、既存ファイルを削除・移行しません。
+
+
+### 開発者向け資源診断（C5）
+
+現在のNativeシミュレーションを観測する`mederium-diagnostic-dev`は通常/Memory Inspectorと別の保存先・OSキーを使います。型付き有限JSONL、500正常Fakeターン、不変性、[最終有限性能比較](docs/verification/resource-diagnostics/PERFORMANCE.md)、[実行しないAlpha計画](docs/verification/resource-diagnostics/ALPHA_PLAN.md)を用意し、最終65項目CIとmain統合を検証中です。[起動/無効化/保存先/分析](docs/design/DEVELOPER_TOOLS.md)、[診断形式](docs/design/DIAGNOSTIC_TRACE_FORMAT.md)、[依頼全体の統合記録](docs/verification/PERFORMANCE_ENERGY_REPORT.md)。
+
+診断版は起動時既定ON、`MEDERIUM_DIAGNOSTIC_TRACE=0`でその起動だけ無効。通常版へ診断型・writer・変数による解放を含めません。通常の性能計測は引き続き`MEDERIUM_PROFILE=1`（既定OFF）で、内部値を含まない別ファイルです。実LLM/有料APIは今回0で、将来のAlpha実行には別の明示許可と有限予算が必要です。

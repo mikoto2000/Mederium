@@ -78,11 +78,19 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         utc: i64,
     ) -> Result<Vec<ReservedResourceRequest>, Error> {
-        session.check_owner(self)?;
-        super::clock::check_clock_in(tx, session, utc).await?;
-        super::executions::world_guard_in(tx, world, true).await?;
-        self.reserve_world_in(tx, world, revision, requests, utc)
-            .await
+        let ids = requests
+            .first()
+            .and_then(|r| r.turn_id())
+            .map(crate::profile::Ids::turn)
+            .unwrap_or_default();
+        crate::profile::measure(crate::profile::Operation::BudgetReserve, ids, async {
+            session.check_owner(self)?;
+            super::clock::check_clock_in(tx, session, utc).await?;
+            super::executions::world_guard_in(tx, world, true).await?;
+            self.reserve_world_in(tx, world, revision, requests, utc)
+                .await
+        })
+        .await
     }
     /// The caller has established that every configured next decision is below
     /// its resident capacity but above current available energy. No execution,

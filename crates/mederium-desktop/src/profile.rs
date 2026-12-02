@@ -1,9 +1,10 @@
 //! Local, opt-in timing only. No payload/error/string fields are accepted.
+use crate::local_jsonl::{LogKind, Ring};
 use serde::Serialize;
 use std::{
     future::Future,
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::Path,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, SyncSender},
@@ -33,8 +34,10 @@ pub enum Operation {
     Utterance,
     BudgetReserve,
     BudgetSettle,
+    EnergySettle,
     SqliteRead,
     SqliteWrite,
+    EnergyRecovery,
     TurnCommit,
     Snapshot,
 }
@@ -91,6 +94,8 @@ struct Record {
     duration_us: Option<u64>,
     outcome: Option<&'static str>,
 }
+impl crate::local_jsonl::sealed::Sealed for Record {}
+impl crate::local_jsonl::Record for Record {}
 struct Inner {
     sender: SyncSender<Record>,
     start: Instant,
@@ -167,6 +172,8 @@ impl ProfileRun {
                     slot: 0,
                     limit: bytes,
                     files,
+                    kind: LogKind::Profile,
+                    record_limit: bytes as usize,
                 };
                 for row in receiver {
                     if writer.write(&row).is_err() {
@@ -247,32 +254,6 @@ impl Drop for ProfileRun {
         // Do not wait for outstanding producer futures or a stalled filesystem.
         // A drained writer emits its final loss count, then closes itself.
         self.worker.take();
-    }
-}
-struct Ring {
-    root: PathBuf,
-    file: std::fs::File,
-    bytes: u64,
-    slot: usize,
-    limit: u64,
-    files: usize,
-}
-impl Ring {
-    fn write(&mut self, row: &Record) -> io::Result<()> {
-        let mut line = serde_json::to_vec(row)?;
-        line.push(b'\n');
-        if self.bytes + line.len() as u64 > self.limit {
-            if line.len() as u64 > self.limit {
-                return Err(io::Error::other("ProfileRecordLimit"));
-            }
-            self.slot = (self.slot + 1) % self.files;
-            self.file =
-                std::fs::File::create(self.root.join(format!("profile-{}.jsonl", self.slot)))?;
-            self.bytes = 0;
-        }
-        self.file.write_all(&line)?;
-        self.bytes += line.len() as u64;
-        self.file.flush()
     }
 }
 impl Profile {
@@ -674,6 +655,8 @@ mod tests {
             slot: 0,
             limit: 1024,
             files: 3,
+            kind: LogKind::Profile,
+            record_limit: 1024,
         };
         for sequence in 1..=100 {
             ring.write(&Record {

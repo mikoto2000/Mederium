@@ -38,6 +38,15 @@ fn main() {
             // merge in the compiler process, not only this build-script process.
             println!("cargo:rustc-env=TAURI_CONFIG={config}");
         }
+        #[cfg(feature = "diagnostic-dev")]
+        {
+            println!("cargo:rerun-if-changed=tauri.diagnostic-dev.conf.json");
+            let config = include_str!("tauri.diagnostic-dev.conf.json")
+                .lines()
+                .collect::<String>();
+            std::env::set_var("TAURI_CONFIG", &config);
+            println!("cargo:rustc-env=TAURI_CONFIG={config}");
+        }
         let attributes = tauri_build::Attributes::new();
         let attributes = if target_os == "windows" {
             let icon =
@@ -120,6 +129,8 @@ fn main() {
         };
         let attributes = if cfg!(feature = "memory-dev") {
             attributes.config_path("tauri.memory-dev.conf.json")
+        } else if cfg!(feature = "diagnostic-dev") {
+            attributes.config_path("tauri.diagnostic-dev.conf.json")
         } else {
             attributes
         };

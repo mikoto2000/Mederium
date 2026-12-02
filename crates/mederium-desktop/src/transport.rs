@@ -200,6 +200,14 @@ impl TransportResponse {
 /// One use only. The actor must reobserve the approved network and guard before
 /// construction and cancel on power/network changes. This is not an execution
 /// retry API and is never exposed through a generic HTTP command.
+#[cfg(test)]
+pub(crate) trait RawWire: Send + Sync {
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure>;
+}
 pub struct PinnedTransport {
     client: reqwest::Client,
     endpoint: url::Url,
@@ -208,8 +216,15 @@ pub struct PinnedTransport {
     credential: Option<CredentialLease>,
     consent_revision: i64,
     model_endpoint: ModelEndpoint,
+    #[cfg(test)]
+    test_wire: Option<std::sync::Arc<dyn RawWire>>,
 }
 impl PinnedTransport {
+    #[cfg(test)]
+    pub(crate) fn with_test_wire(mut self, wire: std::sync::Arc<dyn RawWire>) -> Self {
+        self.test_wire = Some(wire);
+        self
+    }
     #[cfg(test)]
     pub(crate) fn with_test_root(
         mut self,
@@ -322,6 +337,8 @@ impl PinnedTransport {
             credential: None,
             consent_revision,
             model_endpoint,
+            #[cfg(test)]
+            test_wire: None,
         })
     }
     fn client_builder(
@@ -431,6 +448,27 @@ impl PinnedTransport {
         // Once the send future starts, an error cannot prove that no bytes or
         // billable work reached the peer (including TLS/connect failures).
         trace.may_have_sent.store(true, Ordering::Release);
+        #[cfg(test)]
+        if let Some(wire) = &self.test_wire {
+            // Replace only raw I/O, after the same route and credential
+            // authorization. Native claims, header persistence and parsing stay.
+            let (status, bytes) = wire.respond(self.model_endpoint, body)?;
+            let status_code = reqwest::StatusCode::from_u16(status)
+                .map_err(|_| TransportFailure::InvalidConfiguration)?;
+            trace.header_status.store(status, Ordering::Release);
+            observer
+                .received(status)
+                .await
+                .map_err(|_| TransportFailure::ProgressPersistence)?;
+            if status_code.is_redirection() {
+                return Err(TransportFailure::Redirect);
+            }
+            if bytes.len() > self.limits.max_body {
+                return Err(TransportFailure::BodyTooLarge);
+            }
+            return self.finish_response(status, bytes);
+        }
+
         let mut response = crate::profile::measure(
             crate::profile::Operation::HttpHeaders,
             crate::profile::Ids::default(),
@@ -485,6 +523,13 @@ impl PinnedTransport {
             },
         )
         .await?;
+        self.finish_response(status, bytes)
+    }
+    fn finish_response(
+        &self,
+        status: u16,
+        mut bytes: Vec<u8>,
+    ) -> Result<TransportResponse, TransportFailure> {
         if self
             .credential
             .as_ref()

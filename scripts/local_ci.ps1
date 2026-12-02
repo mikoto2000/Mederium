@@ -14,6 +14,7 @@ $TargetDirectory = [IO.Path]::GetFullPath($TargetDirectory)
 $ReportDirectory = [IO.Path]::GetFullPath($ReportDirectory)
 $previousTarget = $env:CARGO_TARGET_DIR
 $previousIncremental = $env:CARGO_INCREMENTAL
+$previousCampaign = $env:MEDERIUM_C5_ARTIFACT_DIR
 $results = [Collections.Generic.List[object]]::new()
 
 function Invoke-CiStep {
@@ -28,6 +29,8 @@ function Invoke-CiStep {
         seconds = ([DateTimeOffset]::UtcNow - $started).TotalSeconds
         log = $logPath
     })
+    [pscustomobject]@{ head = $headSha; passed = $false; steps = $results.ToArray() } |
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $ReportDirectory 'summary.json') -Encoding utf8
     if ($code -ne 0) { throw "$Name failed (exit $code). Log: $logPath" }
     Write-Host "PASS $Name"
 }
@@ -43,6 +46,7 @@ try {
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $ReportDirectory 'summary.json') -Encoding utf8
     $env:CARGO_TARGET_DIR = $TargetDirectory
     $env:CARGO_INCREMENTAL = '0'
+    $env:MEDERIUM_C5_ARTIFACT_DIR = Join-Path $ReportDirectory 'diagnostic-campaign'
     Invoke-CiStep 'rust-format' 'cargo' @('+1.99.1','fmt','--all','--','--check')
     Invoke-CiStep 'product-tests' 'cargo' @('+1.99.1','test','--workspace','--locked')
     Invoke-CiStep 'frontend-install' 'npm' @('ci','--ignore-scripts','--registry','https://registry.npmjs.org')
@@ -64,8 +68,25 @@ try {
     Invoke-CiStep 'developer-release-build' 'cargo' @('+1.99.1','build','--release','-p','mederium-desktop','--bin','mederium-memory-dev','--features','memory-dev,custom-protocol','--locked')
     Invoke-CiStep 'developer-release-registry' 'cargo' @('+1.99.1','test','--release','-p','mederium-desktop','--lib','--features','memory-dev,custom-protocol,tauri/test','memory_dev_application::tests','--locked')
     Invoke-CiStep 'developer-release-credentials' 'cargo' @('+1.99.1','test','--release','-p','mederium-desktop','--lib','--features','memory-dev,custom-protocol,tauri/test','credential_namespace_is_fixed','--locked')
+    Invoke-CiStep 'diagnostic-build-contracts' 'python' @('scripts/test_resource_diagnostic_build.py')
+    Invoke-CiStep 'diagnostic-analysis' 'python' @('-m','unittest','discover','-s','scripts','-p','test_analyze_diagnostic.py','-v')
+    Invoke-CiStep 'diagnostic-debug-tests' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','--features','diagnostic-dev,custom-protocol,tauri/test','--locked')
+    Invoke-CiStep 'diagnostic-current-native-campaign' 'python' @('scripts/check_resource_diagnostic_campaign.py',$env:MEDERIUM_C5_ARTIFACT_DIR)
+    Invoke-CiStep 'diagnostic-debug-build' 'cargo' @('+1.99.1','build','-p','mederium-desktop','--bin','mederium-diagnostic-dev','--features','diagnostic-dev,custom-protocol','--locked')
+    Invoke-CiStep 'diagnostic-debug-binary' 'python' @('scripts/check_resource_diagnostic_binary.py',(Join-Path $TargetDirectory 'debug/mederium-diagnostic-dev.exe'),'--expected','diagnostic')
+    Invoke-CiStep 'diagnostic-release-build' 'cargo' @('+1.99.1','build','--release','-p','mederium-desktop','--bin','mederium-diagnostic-dev','--features','diagnostic-dev,custom-protocol','--locked')
+    Invoke-CiStep 'diagnostic-release-binary' 'python' @('scripts/check_resource_diagnostic_binary.py',(Join-Path $TargetDirectory 'release/mederium-diagnostic-dev.exe'),'--expected','diagnostic')
+    Invoke-CiStep 'diagnostic-release-registry' 'cargo' @('+1.99.1','test','--release','-p','mederium-desktop','--lib','--features','diagnostic-dev,custom-protocol,tauri/test','application::','--locked')
+    Invoke-CiStep 'diagnostic-release-credentials' 'cargo' @('+1.99.1','test','--release','-p','mederium-desktop','--lib','--features','diagnostic-dev,custom-protocol,tauri/test','credential_namespace_is_fixed','--locked')
+    Invoke-CiStep 'diagnostic-release-profile' 'cargo' @('+1.99.1','test','--release','-p','mederium-desktop','--lib','--features','diagnostic-dev,custom-protocol,tauri/test','profile','--locked')
+    Invoke-CiStep 'diagnostic-release-writer' 'cargo' @('+1.99.1','test','--release','-p','mederium-desktop','--lib','--features','diagnostic-dev,custom-protocol,tauri/test','diagnostic','--locked')
+    Invoke-CiStep 'diagnostic-release-invariance' 'cargo' @('+1.99.1','test','--release','-p','mederium-desktop','--lib','--features','diagnostic-dev,custom-protocol,tauri/test','current_native_trace_on_off','--locked','--','--nocapture')
+    Invoke-CiStep 'diagnostic-local-resource-tls' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','--features','diagnostic-dev,custom-protocol,tauri/test','local_resource_tls','--locked','--','--ignored')
+    Invoke-CiStep 'diagnostic-clippy' 'cargo' @('+1.99.1','clippy','-p','mederium-desktop','--all-targets','--features','diagnostic-dev,custom-protocol,secret-boundary-proof,playable-proof,tauri/test','--locked','--','-D','warnings')
     Invoke-CiStep 'normal-after-developer-registry' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','--features','app-shell,custom-protocol,tauri/test','application::tests','--locked')
     Invoke-CiStep 'normal-release-build' 'cargo' @('+1.99.1','build','--release','-p','mederium-desktop','--bin','mederium','--features','app-shell,custom-protocol','--locked')
+    Invoke-CiStep 'normal-debug-diagnostic-exclusion' 'python' @('scripts/check_resource_diagnostic_binary.py',(Join-Path $TargetDirectory 'debug/mederium.exe'),'--expected','normal')
+    Invoke-CiStep 'normal-release-diagnostic-exclusion' 'python' @('scripts/check_resource_diagnostic_binary.py',(Join-Path $TargetDirectory 'release/mederium.exe'),'--expected','normal')
     Invoke-CiStep 'normal-release-registry' 'cargo' @('+1.99.1','test','--release','-p','mederium-desktop','--lib','--features','app-shell,custom-protocol,tauri/test','application::tests','--locked')
     Invoke-CiStep 'normal-release-credentials' 'cargo' @('+1.99.1','test','--release','-p','mederium-desktop','--lib','--features','app-shell,custom-protocol,tauri/test','credential_namespace_is_fixed','--locked')
     Invoke-CiStep 'normal-debug-profile' 'cargo' @('+1.99.1','test','-p','mederium-desktop','--lib','--features','app-shell,custom-protocol,tauri/test','profile','--locked')
@@ -102,5 +123,6 @@ try {
 finally {
     $env:CARGO_TARGET_DIR = $previousTarget
     $env:CARGO_INCREMENTAL = $previousIncremental
+    $env:MEDERIUM_C5_ARTIFACT_DIR = $previousCampaign
     Pop-Location
 }

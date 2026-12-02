@@ -9,6 +9,10 @@ pub struct OperationContext {
     epoch: String,
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    #[cfg(feature = "diagnostic-dev")]
+    pub(crate) fn diagnostic_run_id(&self) -> uuid::Uuid {
+        self.operation_session
+    }
     pub fn operation_context(&self) -> OperationContext {
         OperationContext {
             session_id: self.operation_session.to_string(),

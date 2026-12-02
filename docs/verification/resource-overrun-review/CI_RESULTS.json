@@ -535,7 +535,7 @@
   "realApiRequests": 0,
   "newDependencies": false,
   "schemaChanged": false,
-  "remaining": "Normal merge/main regression/cleanup pending. All C5 remains; no whole-task completion claim.",
+  "remaining": "C5 DEV diagnostics, >=500 actual current-G2 normal turns, trace invariance, performance and finite Alpha plan remain. PR57 normal merge/main regression/cleanup completed.",
   "additionalProofs": [
     {
       "file": "retained-native-safety-proof.json",
@@ -547,5 +547,53 @@
       "bytes": 339,
       "sha256": "74ac858bdabf297aeb3d100f21d61bcbd3676b84f7cd813738660c22e71213a9"
     }
-  ]
+  ],
+  "mainRegression": {
+    "merge": "cfbe627ed0e58dc8f672f5bed82c05f5be180030",
+    "finalPrHead": "a51313867b846de872321de37bcda4f0b66c61eb",
+    "fullCiHead": "bb7230b6369f12ebdf40318c65a87046362e82d2",
+    "mergeTreeEqualsFinalPr": true,
+    "productTreeEqualsFullCi": true,
+    "passed": true,
+    "rustPassed": 440,
+    "rustIgnored": 21,
+    "uiPassed": 44,
+    "docs": 232,
+    "retirement": 33,
+    "backlog": 12,
+    "ambient": 4,
+    "logs": [
+      {
+        "file": "main-rust-regression.log",
+        "bytes": 57901,
+        "sha256": "fd28d63d33a8167e1940c2794efb1731849d3f4a587e43f5bb57fec142075367"
+      },
+      {
+        "file": "main-ui-regression.log",
+        "bytes": 4543,
+        "sha256": "8e37943bf46a31a8d974e5c1e1761ddd7fbd1a0fa98e1a3d084864f1a543cfd5"
+      },
+      {
+        "file": "main-contract-regression.log",
+        "bytes": 8300,
+        "sha256": "c79b76342283dd03b8752f9a0429eb307b66210752d530aacbbab4ce655bcce0"
+      }
+    ],
+    "all48CiLogsAnd24BrowserHashesVerified": true,
+    "cleanup": "completed",
+    "cleanupDetail": {
+      "worktreeRemoved": true,
+      "localBranchRemoved": true,
+      "method": "normal git worktree remove and git branch -d; no force",
+      "otherWorktreePreserved": "codex/model-catalog f4346b65d3069297e91bf0e3464e4e3820c587f1"
+    }
+  },
+  "merge": "cfbe627ed0e58dc8f672f5bed82c05f5be180030",
+  "finalPrHead": "a51313867b846de872321de37bcda4f0b66c61eb",
+  "cleanup": {
+    "worktreeRemoved": true,
+    "localBranchRemoved": true,
+    "method": "normal git worktree remove and git branch -d; no force",
+    "otherWorktreePreserved": "codex/model-catalog f4346b65d3069297e91bf0e3464e4e3820c587f1"
+  }
 }

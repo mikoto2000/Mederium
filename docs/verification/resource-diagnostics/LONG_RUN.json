@@ -1,0 +1,321 @@
+{
+  "schemaVersion": 1,
+  "scenario": "Current Driver / Native cycle / raw Fake I/O / persistent G2 SQLite",
+  "result": {
+    "fatigueInputs": 289,
+    "freeTurns": 256,
+    "generations": 823,
+    "metadata": 3274,
+    "normalTurns": 500,
+    "paidApi": 0,
+    "presentCount": 3,
+    "randomWords": 52,
+    "realHttp": 0,
+    "reopens": 1,
+    "residentCount": 5,
+    "silent": 448,
+    "spoken": 52,
+    "summaries": 323,
+    "worldConsumed": 16462469,
+    "worldHeld": 0
+  },
+  "diagnostics": {
+    "invalidLines": 0,
+    "runs": [
+      {
+        "runId": "2f22ba54-6af5-4a48-8c95-0a8e7e284481",
+        "complete": true,
+        "retainedRecords": 4712,
+        "firstSequence": 1,
+        "lastSequence": 4712,
+        "droppedRecords": 0,
+        "runEnded": true,
+        "eventCounts": {
+          "decision": 67,
+          "execution": 843,
+          "lifecycle": 512,
+          "lottery": 250,
+          "lotteryCandidate": 6,
+          "recovery": 750,
+          "residentEnd": 750,
+          "residentStart": 750,
+          "runEnd": 1,
+          "runReason": 252,
+          "runStart": 1,
+          "stamina": 5,
+          "turnEnd": 250,
+          "turnStart": 250,
+          "userCare": 25
+        },
+        "turnOutcomes": {
+          "silent": 247,
+          "spoken": 3
+        },
+        "normalTurns": 250,
+        "usage": {
+          "Decision": {
+            "executions": 67,
+            "knownTokens": 1340201,
+            "unknownExecutions": 0
+          },
+          "Stamina": {
+            "executions": 5,
+            "knownTokens": 100015,
+            "unknownExecutions": 0
+          },
+          "Summary": {
+            "executions": 137,
+            "knownTokens": 2740411,
+            "unknownExecutions": 0
+          },
+          "Utterance": {
+            "executions": 3,
+            "knownTokens": 60009,
+            "unknownExecutions": 0
+          }
+        },
+        "usageByAgent": {
+          "33333333-3333-4333-8333-333333333331": {
+            "Stamina": {
+              "executions": 1,
+              "knownTokens": 20003,
+              "unknownExecutions": 0
+            },
+            "Decision": {
+              "executions": 4,
+              "knownTokens": 80012,
+              "unknownExecutions": 0
+            },
+            "Summary": {
+              "executions": 33,
+              "knownTokens": 660099,
+              "unknownExecutions": 0
+            }
+          },
+          "33333333-3333-4333-8333-333333333332": {
+            "Stamina": {
+              "executions": 1,
+              "knownTokens": 20003,
+              "unknownExecutions": 0
+            }
+          },
+          "33333333-3333-4333-8333-333333333333": {
+            "Stamina": {
+              "executions": 1,
+              "knownTokens": 20003,
+              "unknownExecutions": 0
+            },
+            "Decision": {
+              "executions": 20,
+              "knownTokens": 400060,
+              "unknownExecutions": 0
+            },
+            "Summary": {
+              "executions": 49,
+              "knownTokens": 980147,
+              "unknownExecutions": 0
+            }
+          },
+          "33333333-3333-4333-8333-333333333334": {
+            "Stamina": {
+              "executions": 1,
+              "knownTokens": 20003,
+              "unknownExecutions": 0
+            }
+          },
+          "33333333-3333-4333-8333-333333333335": {
+            "Stamina": {
+              "executions": 1,
+              "knownTokens": 20003,
+              "unknownExecutions": 0
+            },
+            "Decision": {
+              "executions": 43,
+              "knownTokens": 860129,
+              "unknownExecutions": 0
+            },
+            "Utterance": {
+              "executions": 3,
+              "knownTokens": 60009,
+              "unknownExecutions": 0
+            },
+            "Summary": {
+              "executions": 55,
+              "knownTokens": 1100165,
+              "unknownExecutions": 0
+            }
+          }
+        },
+        "decisionAdmissions": {
+          "selected": 67,
+          "energySkipped": 683
+        },
+        "fatigueInputs": {
+          "Full": 4,
+          "Ordinary": 4,
+          "SomewhatTired": 85,
+          "VeryTired": 657
+        },
+        "activityKindsAtEnd": {
+          "Normal": 653,
+          "Maintenance": 82,
+          "Rest": 15
+        },
+        "committedSpeechesByAgent": {
+          "33333333-3333-4333-8333-333333333335": 3
+        },
+        "unknownObserved": 0,
+        "recoveryReceipts": 750,
+        "ownRecoveryApplied": 3072000,
+        "otherRecoveryApplied": 510000,
+        "userCareReceipts": 25,
+        "userCareApplied": 375000
+      },
+      {
+        "runId": "b3169b46-6792-4634-8cf0-1eb0dbbcb5f7",
+        "complete": true,
+        "retainedRecords": 6680,
+        "firstSequence": 1,
+        "lastSequence": 6680,
+        "droppedRecords": 0,
+        "runEnded": true,
+        "eventCounts": {
+          "decision": 376,
+          "execution": 2444,
+          "lifecycle": 503,
+          "lottery": 250,
+          "lotteryCandidate": 78,
+          "recovery": 750,
+          "residentEnd": 750,
+          "residentStart": 750,
+          "runEnd": 1,
+          "runReason": 252,
+          "runStart": 1,
+          "turnEnd": 250,
+          "turnStart": 250,
+          "userCare": 25
+        },
+        "turnOutcomes": {
+          "silent": 201,
+          "spoken": 49
+        },
+        "normalTurns": 250,
+        "usage": {
+          "Decision": {
+            "executions": 376,
+            "knownTokens": 7521128,
+            "unknownExecutions": 0
+          },
+          "Summary": {
+            "executions": 186,
+            "knownTokens": 3720558,
+            "unknownExecutions": 0
+          },
+          "Utterance": {
+            "executions": 49,
+            "knownTokens": 980147,
+            "unknownExecutions": 0
+          }
+        },
+        "usageByAgent": {
+          "33333333-3333-4333-8333-333333333331": {
+            "Summary": {
+              "executions": 62,
+              "knownTokens": 1240186,
+              "unknownExecutions": 0
+            },
+            "Decision": {
+              "executions": 50,
+              "knownTokens": 1000150,
+              "unknownExecutions": 0
+            }
+          },
+          "33333333-3333-4333-8333-333333333333": {
+            "Decision": {
+              "executions": 138,
+              "knownTokens": 2760414,
+              "unknownExecutions": 0
+            },
+            "Summary": {
+              "executions": 62,
+              "knownTokens": 1240186,
+              "unknownExecutions": 0
+            },
+            "Utterance": {
+              "executions": 13,
+              "knownTokens": 260039,
+              "unknownExecutions": 0
+            }
+          },
+          "33333333-3333-4333-8333-333333333335": {
+            "Decision": {
+              "executions": 188,
+              "knownTokens": 3760564,
+              "unknownExecutions": 0
+            },
+            "Summary": {
+              "executions": 62,
+              "knownTokens": 1240186,
+              "unknownExecutions": 0
+            },
+            "Utterance": {
+              "executions": 36,
+              "knownTokens": 720108,
+              "unknownExecutions": 0
+            }
+          }
+        },
+        "decisionAdmissions": {
+          "energySkipped": 374,
+          "selected": 376
+        },
+        "fatigueInputs": {
+          "SomewhatTired": 217,
+          "VeryTired": 387,
+          "Ordinary": 116,
+          "Full": 30
+        },
+        "activityKindsAtEnd": {
+          "Normal": 417,
+          "Rest": 130,
+          "Maintenance": 203
+        },
+        "committedSpeechesByAgent": {
+          "33333333-3333-4333-8333-333333333333": 13,
+          "33333333-3333-4333-8333-333333333335": 36
+        },
+        "unknownObserved": 0,
+        "recoveryReceipts": 750,
+        "ownRecoveryApplied": 9772543,
+        "otherRecoveryApplied": 2169516,
+        "userCareReceipts": 25,
+        "userCareApplied": 375000
+      }
+    ]
+  },
+  "fidelity": {
+    "allLowTurns": 256,
+    "firstAllLowTurn": 6,
+    "laterDecisionTurn": 9,
+    "files": [
+      {
+        "file": "diagnostic-campaign/trace-after-reopen/diagnostic-0.jsonl",
+        "bytes": 3869595,
+        "sha256": "95970b3502c6b83e414b10b02da4688c4f033d314d576a72a33762577c832767"
+      },
+      {
+        "file": "diagnostic-campaign/trace-before-reopen/diagnostic-0.jsonl",
+        "bytes": 1965410,
+        "sha256": "9b2d5727aeefbd54d3e27447fde34e1605b2f85baf1d0a5f98da401a0b68e348"
+      }
+    ]
+  },
+  "elapsedSeconds": 993.4627131,
+  "normalTurnSeedSql": false,
+  "stubCompleted": false,
+  "realProcessKill": false,
+  "restartBoundary": "Actual store close/reopen and new Driver after turn250; requires manual start",
+  "source": "a8bbd281584e622553c7a4a5cdd5b1e1bcd52bca",
+  "elapsedScope": "Entire diagnostic Debug library suite including parallel tests; not isolated 500-turn duration",
+  "initialLocalRun": "LONG_RUN_INITIAL.json"
+}

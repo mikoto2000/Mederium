@@ -16,10 +16,13 @@ mod credential_lease;
 pub mod credentials;
 #[cfg(feature = "app-shell")]
 mod development_storage;
+#[cfg(feature = "diagnostic-dev")]
+mod diagnostic;
 pub mod dispatch_permit;
 pub mod generation2;
 pub mod inference_mode;
 pub mod input_token_count;
+mod local_jsonl;
 pub mod memory;
 pub mod model_catalog;
 pub mod network_observation;
@@ -36,7 +39,13 @@ mod profile_environment;
 mod purpose_contract;
 pub mod resource_binding;
 pub mod resource_decision_contract;
+#[cfg(all(test, feature = "diagnostic-dev"))]
+#[path = "../tests/support/resource_diagnostic.rs"]
+mod resource_diagnostic_tests;
 pub mod resource_driver;
+#[cfg(test)]
+#[path = "../tests/support/resource_fake_wire.rs"]
+pub(crate) mod resource_fake_wire_tests;
 pub mod resource_gateway;
 pub mod resource_ledger;
 pub mod resource_management;

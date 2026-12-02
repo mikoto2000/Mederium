@@ -1,3 +1,27 @@
+# C5の現在のDEV実行・診断範囲（PR58）
+
+現行G2の資源/判断/抽選/会計/回復を観測する`diagnostic-dev`を実装し、[形式](DIAGNOSTIC_TRACE_FORMAT.md)と[検証](../verification/resource-diagnostics/RUN_RESULTS.md)へ整理する。最終CI/main統合前の進捗は検証記録を正本とする。この節に続く旧モック/全DEV提案は履歴であり、今回すべてを採用・完成とした意味ではない。
+
+専用の分析画面や通常版のdebug unlockを設けず、同じApplication/ResourceDriver/通常観察画面を別ビルドで使う。Memory Inspectorは独立したread-only版として残す。通常のUI/CSV/profileはDEV内部値を受け取らない。
+
+```powershell
+npm run build
+cargo +1.99.1 run -p mederium-desktop --bin mederium-diagnostic-dev --features diagnostic-dev,custom-protocol --locked
+cargo +1.99.1 run --release -p mederium-desktop --bin mederium-diagnostic-dev --features diagnostic-dev,custom-protocol --locked
+```
+
+これは起動方法の説明であり実API利用の許可ではない。初期のNative gate/能力確認/経路/OSキー/予算/明示評価と開始を迂回しない。Fakeはcfg(test)だけのraw wire差替えで、製品にFake/実APIの実行時選択を追加しない。
+
+固定identifier`dev.mederium.simulation`で通常/InspectorからDB・lock・cache・log・OSキーを分ける。Debugはさらにworktree別、Releaseは固定simulation root。[保存先とnamespace](DIAGNOSTIC_TRACE_FORMAT.md)。旧DB・既存キー・他版のdataを自動コピー/移行/削除しない。
+
+診断はこのDEV実行で既定ON、`MEDERIUM_DIAGNOSTIC_TRACE=0`で当該起動だけOFF。有限queue/rotation/欠損counter/開始終了を持ち、ログ障害は業務エラーへ返さない。性能は別の`MEDERIUM_PROFILE=1`（既定OFF）で、[metadata-only profile](PERFORMANCE_PROFILE.md)を使う。通常版に診断変数/型/writerをコンパイルしない。
+
+`python scripts/analyze_diagnostic.py <diagnostic JSONL files>`で完全性・判断省略・疲労/行動種別・用途/住人別usage・正常/失敗turn・own/other/user careを分析できる。runEndだけを全保持の証拠にせず、Unknown/欠損を0や現在状態から補完しない。理由の新規/履歴を区別し、生のSOUL/MEMORY/判断理由/LLM全応答は出力しない。5段階/500正常turn/trace ON/OFFとwriter障害/原文秘密除外・別承認の有限Alpha計画は検証記録を参照。
+
+---
+
+# 旧DEV設計・部分実装の履歴（現行C5範囲と区別）
+
 # 開発者観測基盤
 
 > 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。既存read-only Memory Inspectorを保持。実行診断は別compile-time diagnostic-dev/identifier/storeで既存UI/Driverを再利用し、新分析画面を追加しない。通常版から内部writerへ到達させない。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。

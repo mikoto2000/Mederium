@@ -80,3 +80,11 @@ python scripts/analyze_profile.py <profilesディレクトリ>
 runごとにspanEndのoperation別count/p50/p95/合計µs、最終欠損件数、未終端span数、runEndの有無を出力する。runEndがなければ欠損件数は保持行から分かる下限であり、保持prefix欠落も表示する。親子関係と `[startOffsetUs,endOffsetUs]` の重なりを原本で追い、turnの実経過を根にして支配的な区間を調べる。durationの総和は入れ子・並行・同じHTTPを重複して含むため、turn時間やクリティカルパスとして解釈しない。欠損/rotationがあるrunでは完全な経路を断定しない。可視化UIや外部送信はない。
 
 性能ベースライン、4構成検証、安全性自己レビューは[実行記録](../verification/performance-profile/RUN_RESULTS.md)。実LLMの待ち時間・品質・3OS実機評価は別。
+
+
+## C5の現行G2診断ビルド
+
+`diagnostic-dev`も通常と同じNative cycle/profileを使用し、独立したsimulation app-dataの`profiles`へ出す。Memory Inspectorの`profiles-dev`とは別である。診断の内部数値・理由は[別のDEV形式](DIAGNOSTIC_TRACE_FORMAT.md)だけへ出し、このmetadata profileへ追加しない。現行Nativeでの`turn`はMemory準備から実turnまで、`turnPoll`はturn runner境界、`budgetReserve`/`budgetSettle`はG2の予約/World精算。旧participationLottery等は履歴を分析する固定名として残るが、現行の元気参加抽選を復活させない。LLM/HTTP親子spanの重複を生成回数として数えない。
+
+
+C5では`energySettle`（独立した元気口座の精算transaction）、`energyRecovery`（元の回復計画とSQLite反映block）、`turnCommit`（現行G2の最終fence/原子公開/commitと任意の確定後観測）を実Nativeへ接続する。回復block本文・SQL・計算順は一致を確認する。`energyRecovery`は最終commit前のRust Resultで、span成功だけを正常turn確定の証拠にしない。turn ID/execution IDは既存の値を相関し、E/容量/種別/理由/usage量を通常profileへ追加しない。`budgetReserve`は現行G2のWorld/E予約とそのadmission確認を含む区間で、入力count/全事前準備と同一ではない。親子spanを単純加算しない。

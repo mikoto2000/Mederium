@@ -183,6 +183,21 @@ where
             let decision = gateway
                 .execute_decision(&draft, reserved, flight, clock, cancel.clone())
                 .await?;
+            #[cfg(feature = "diagnostic-dev")]
+            store.resources().trace(|| {
+                use mederium_domain::resources::activity::ActivityUpdate;
+                Some(crate::diagnostic::Event::Decision {
+                    turn_id: uuid::Uuid::parse_str(turn.turn_id()).ok()?,
+                    agent_id: uuid::Uuid::parse_str(&agent).ok()?,
+                    execution_id: uuid::Uuid::parse_str(reserved.execution_id()).ok()?,
+                    wants: decision.wants(),
+                    desire: decision.desire(),
+                    activity_kind: match decision.update() {
+                        ActivityUpdate::Keep => None,
+                        ActivityUpdate::Set(a) => Some(a.kind().into()),
+                    },
+                })
+            });
             let settled = energy(store, &agent).await?;
             turn.machine_mut()
                 .record_decision(&agent, Ok(decision), settled, true)?;
@@ -210,6 +225,23 @@ where
                 candidates.push((draft, request));
             }
         }
+        #[cfg(feature = "diagnostic-dev")]
+        if store.resources().diagnostics_enabled() {
+            match turn.machine().lottery_weights() {
+                Ok(weights) => {
+                    for (agent, weight) in weights {
+                        store.resources().trace(|| {
+                            Some(crate::diagnostic::Event::LotteryCandidate {
+                                turn_id: uuid::Uuid::parse_str(turn.turn_id()).ok()?,
+                                agent_id: uuid::Uuid::parse_str(&agent).ok()?,
+                                weight: weight.to_string(),
+                            })
+                        });
+                    }
+                }
+                Err(_) => store.resources().trace(|| None),
+            }
+        }
         let total = turn.machine().total_weight()?;
         let draw = if total == 0 {
             0
@@ -221,6 +253,18 @@ where
             crate::profile::Ids::default(),
             || turn.machine_mut().arbitrate(draw),
         )?;
+        #[cfg(feature = "diagnostic-dev")]
+        store.resources().trace(|| {
+            Some(crate::diagnostic::Event::Lottery {
+                turn_id: uuid::Uuid::parse_str(turn.turn_id()).ok()?,
+                total: total.to_string(),
+                draw: (total > 0).then(|| draw.to_string()),
+                winner: match turn.machine().pending_speaker() {
+                    Some(id) => Some(uuid::Uuid::parse_str(id).ok()?),
+                    None => None,
+                },
+            })
+        });
         if let Some(speaker) = turn.machine().pending_speaker() {
             let index = candidates
                 .iter()

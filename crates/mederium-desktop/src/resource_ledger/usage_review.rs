@@ -212,6 +212,12 @@ impl ResourceLedger {
         };
         sqlx::query("INSERT INTO resource_commands(id,operation,request,receipt) VALUES(?,'ApproveUsage',?,?)").bind(command).bind(semantic).bind(serde_json::to_string(&receipt).map_err(|_|Error::Storage)?).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
+        #[cfg(feature = "diagnostic-dev")]
+        self.trace_execution(
+            &receipt.execution_id,
+            crate::diagnostic::observations::ExecutionStage::Corrected,
+        )
+        .await;
         Ok(receipt)
     }
 }

@@ -179,8 +179,26 @@ pub struct ResourceLedger {
     pub(crate) pool: SqlitePool,
     instance_id: uuid::Uuid,
     store_id: uuid::Uuid,
+    #[cfg(feature = "diagnostic-dev")]
+    diagnostic: std::sync::OnceLock<crate::diagnostic::DiagnosticLink>,
 }
 impl ResourceLedger {
+    #[cfg(feature = "diagnostic-dev")]
+    pub(crate) fn attach_diagnostics(&self, link: crate::diagnostic::DiagnosticLink) {
+        // Startup-only observation link. It cannot replace a running owner or
+        // hold the writer open; logging has no resource/dispatch authority.
+        let _ = self.diagnostic.set(link);
+    }
+    #[cfg(feature = "diagnostic-dev")]
+    pub(crate) fn diagnostics_enabled(&self) -> bool {
+        self.diagnostic.get().is_some_and(|link| link.enabled())
+    }
+    #[cfg(feature = "diagnostic-dev")]
+    pub(crate) fn trace(&self, observation: impl FnOnce() -> Option<crate::diagnostic::Event>) {
+        if let Some(link) = self.diagnostic.get() {
+            link.record(observation);
+        }
+    }
     pub(crate) fn owner_instance(&self) -> uuid::Uuid {
         self.instance_id
     }
@@ -210,6 +228,8 @@ impl ResourceLedger {
             pool,
             instance_id: uuid::Uuid::new_v4(),
             store_id: uuid::Uuid::nil(),
+            #[cfg(feature = "diagnostic-dev")]
+            diagnostic: std::sync::OnceLock::new(),
         };
         ledger.store_id = match ledger.initialize().await {
             Ok(id) => id,

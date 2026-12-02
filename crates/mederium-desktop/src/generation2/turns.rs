@@ -524,6 +524,30 @@ impl Generation2Store {
                 capacity: r.energy.capacity(),
             })
             .collect();
+        #[cfg(feature = "diagnostic-dev")]
+        let diagnostic_starts: Vec<_> = if self.resources.diagnostics_enabled() {
+            state
+                .scene
+                .residents
+                .iter()
+                .map(|r| {
+                    use crate::diagnostic::Event;
+                    Some(Event::ResidentStart {
+                        turn_id: uuid::Uuid::parse_str(&preparation.id).ok()?,
+                        agent_id: uuid::Uuid::parse_str(&r.id).ok()?,
+                        level: r.energy.level().value(),
+                        capacity: r.energy.capacity(),
+                        raw: r.energy.raw(),
+                        held: r.energy.held(),
+                        activity_kind: Activity::recovery_kind(r.activity.as_ref()).into(),
+                        fatigue: r.energy.fatigue().into(),
+                        decision_selected: selected.contains(&r.id),
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let machine = Turn::new(state.scene)?;
         let active = ActiveTurn {
             owner: self.resources.owner_instance(),
@@ -540,6 +564,20 @@ impl Generation2Store {
             free,
         };
         tx.commit().await.map_err(storage)?;
+        #[cfg(feature = "diagnostic-dev")]
+        {
+            self.resources.trace(|| {
+                Some(crate::diagnostic::Event::TurnStart {
+                    turn_id: uuid::Uuid::parse_str(&active.id).ok()?,
+                    world_id: uuid::Uuid::parse_str(&active.world).ok()?,
+                    number: active.number,
+                    vigor: active.vigor.into(),
+                })
+            });
+            for observation in diagnostic_starts {
+                self.resources.trace(|| observation);
+            }
+        }
         Ok(TurnStart::Active(Box::new(active)))
     }
     /// One winner only; this reservation does not authorize a network send.
@@ -654,6 +692,19 @@ impl Generation2Store {
         turn: &mut ActiveTurn,
         current: impl Fn() -> bool + Send,
     ) -> Result<TurnReceipt, Error> {
+        let ids = crate::profile::Ids::turn(&turn.id);
+        crate::profile::measure(
+            crate::profile::Operation::TurnCommit,
+            ids,
+            self.commit_turn_inner(turn, current),
+        )
+        .await
+    }
+    async fn commit_turn_inner(
+        &self,
+        turn: &mut ActiveTurn,
+        current: impl Fn() -> bool + Send,
+    ) -> Result<TurnReceipt, Error> {
         if turn.owner != self.resources.owner_instance() {
             return Err(Error::GateClosed);
         }
@@ -704,6 +755,13 @@ impl Generation2Store {
                 continue;
             }
             tx.commit().await.map_err(storage)?;
+            #[cfg(feature = "diagnostic-dev")]
+            if self.resources.diagnostics_enabled() {
+                let residents: Vec<_> = turn.residents.iter().map(|r| r.id.as_str()).collect();
+                self.resources
+                    .trace_turn_end(&turn.id, turn.number, outcome, &residents)
+                    .await;
+            }
             return Ok(TurnReceipt {
                 turn_id: turn.id.clone(),
                 number: turn.number,
@@ -843,6 +901,18 @@ impl Generation2Store {
             )
             .await?;
         }
+        crate::profile::measure(
+            crate::profile::Operation::EnergyRecovery,
+            crate::profile::Ids::turn(&turn.id),
+            Self::recover_turn_in(tx, turn, &updates),
+        )
+        .await
+    }
+    async fn recover_turn_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        turn: &ActiveTurn,
+        updates: &BTreeMap<String, Activity>,
+    ) -> Result<(), Error> {
         let mut states = Vec::new();
         let mut before = BTreeMap::new();
         for resident in &turn.residents {

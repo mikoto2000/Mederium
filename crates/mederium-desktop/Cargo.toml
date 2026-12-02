@@ -9,6 +9,7 @@ build = "build.rs"
 
 [features]
 app-shell = ["dep:tauri", "dep:tauri-build", "dep:webview2-com"]
+diagnostic-dev = ["app-shell"]
 # Compatibility for existing native verification commands.
 desktop-shell = ["app-shell"]
 custom-protocol = ["tauri/custom-protocol"]
@@ -21,6 +22,11 @@ memory-dev = ["memory-inspector", "dep:tauri", "dep:tauri-build", "dep:webview2-
 name = "mederium"
 path = "src/main.rs"
 required-features = ["app-shell"]
+
+[[bin]]
+name = "mederium-diagnostic-dev"
+path = "src/diagnostic_dev_main.rs"
+required-features = ["diagnostic-dev"]
 
 [[bin]]
 name = "mederium-counted-proof"

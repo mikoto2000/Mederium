@@ -5,7 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 
 
-OPERATIONS = set("turn turnPoll turnWait queueWait memoryRead memorySelect memoryCompression promptBuild tokenCount llmRequest httpHeaders httpBody decision participationLottery speakerLottery utterance budgetReserve budgetSettle sqliteRead sqliteWrite turnCommit snapshot".split())
+OPERATIONS = set("turn turnPoll turnWait queueWait memoryRead memorySelect memoryCompression promptBuild tokenCount llmRequest httpHeaders httpBody decision participationLottery speakerLottery utterance budgetReserve budgetSettle energySettle energyRecovery sqliteRead sqliteWrite turnCommit snapshot".split())
 
 
 def analyze(paths):
