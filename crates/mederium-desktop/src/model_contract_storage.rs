@@ -140,7 +140,7 @@ impl SqliteStore {
                 replayed: true,
             });
         }
-        Self::ensure_budget_stopped_in(&mut tx).await?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
         let unfinished:i64=sqlx::query_scalar("SELECT count(*) FROM executions WHERE transport_status IN ('NotSent','SendIntentRecorded')").fetch_one(&mut *tx).await.map_err(storage)?;
         if unfinished != 0 {
             return Err(Error::Conflict);

@@ -2387,6 +2387,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b-2断面1: 記録PR50/main回帰・両worktree通常cleanup後、専用worktreeでG2の設定変更受付を旧金融commandから分離。先にG2へ移した重要回帰5件、依存境界Red→Green7件、管理/不変定義integration20件、既存G2管理2件・Native Clippy成功。元要求fingerprint/両revision/未反映SOUL固定/独立反映を維持する。旧会計/Memory等と全統合・C5を残し、採用・実装中を維持する。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
 
+2026-12-02 C4b-2断面2: 金融定義に置かれた共有の停止確認を、同じSQL/判定のままstorage境界へ分離。G2の28組合せと読取り専用を確認し、境界8件・全headless lib225/ignored21・Native registry3・Native Clippy成功。既存lease/電源/Unknown等を緩めず、旧storage全体やschemaを変更しない。残る旧会計/Memory・全統合・C5を維持し、採用・実装中のまま。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

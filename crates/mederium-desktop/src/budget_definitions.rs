@@ -128,31 +128,13 @@ impl SqliteStore {
         Ok(snapshot)
     }
 
-    pub(crate) async fn ensure_budget_stopped_in(
-        tx: &mut Transaction<'_, Sqlite>,
-    ) -> Result<(), Error> {
-        let (lifecycle, intent): (String, bool) =
-            sqlx::query_as("SELECT lifecycle,run_intent FROM checkpoint WHERE singleton=1")
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(storage)?;
-        let unfinished: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM simulation_turns WHERE outcome IS NULL")
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(storage)?;
-        if !matches!(lifecycle.as_str(), "Stopped" | "Paused") || intent || unfinished > 0 {
-            return Err(Error::Conflict);
-        }
-        Ok(())
-    }
     pub(crate) async fn create_budget_account_in(
         tx: &mut Transaction<'_, Sqlite>,
         definition: &BudgetDefinition,
         utc_ms: i64,
     ) -> Result<AccountSnapshot, Error> {
         definition.validate()?;
-        Self::ensure_budget_stopped_in(tx).await?;
+        crate::storage::ensure_stopped_in(tx).await?;
         let owner_exists: i64 = match definition.owner_kind {
             BudgetOwnerKind::Agent => {
                 sqlx::query_scalar("SELECT count(*) FROM agents WHERE id=? AND world_id=?")

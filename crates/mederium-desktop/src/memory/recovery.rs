@@ -140,7 +140,7 @@ impl SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        Self::ensure_budget_stopped_in(&mut tx).await?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
         let job = snapshot::load_job_in(
             &mut tx,
             id,
@@ -332,7 +332,7 @@ impl SqliteStore {
         {
             return Err(Error::GateClosed);
         }
-        Self::ensure_budget_stopped_in(&mut tx).await?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
         let job = snapshot::load_job_in(
             &mut tx,
             &quote.view.job_id,

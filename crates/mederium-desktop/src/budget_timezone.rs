@@ -215,7 +215,7 @@ impl SqliteStore {
         value: &BudgetTimezoneDto,
         next: i64,
     ) -> Result<(), Error> {
-        Self::ensure_budget_stopped_in(tx).await?;
+        crate::storage::ensure_stopped_in(tx).await?;
         let old = Self::budget_timezone_in(tx).await?;
         if old.as_ref().map(|v| v.revision).unwrap_or(0) != value.revision
             || old.as_ref().is_some_and(|v| v.id != value.id)

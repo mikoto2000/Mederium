@@ -17,3 +17,9 @@ G2のResourceChangeは安全な7種だけだが、受付時に旧management::Cha
 既存試験の重要契約を先にG2へ移した5件が成功することを確認してから、旧層への依存を境界試験のRedで確認した。新受付と適用側は同じtyped revision更新を使う。Greenは境界7件、G2/旧管理/不変定義のintegration計20件、Refactoring後のG2受付5件と既存G2管理2件、Native/検証全targets Clippy。通常frontend buildも成功した。新依存・schema変更・追加LLM要求・実通信なし。
 
 旧storageの構築/予約/精算、旧金融module、共用Memory/transportの残りは未撤去。Native超過review/承認とC5の独立診断build/JSONL/500正常Fakeターン/性能比較/有限Alpha計画も未完了。後続の整理は責務と代替試験を対応させ、少しずつ検証する。
+
+## 断面2: 共有の停止境界
+
+旧budget_definitionsにあった停止確認は予算を参照せず、checkpointの停止/一時停止、実行意図なし、未完了ターンなしを確認していた。先にG2 schemaで7状態×意図2通り×未完了2通りの28組合せとtotal_changes不変を確認し、金融定義への依存を境界試験のRedで確認した。同じSQL/判定をstorage/lifecycleへ移し、登録・持続力・probe・資格情報・routeと旧層の参照を更新した。旧名の互換aliasは追加しない。
+
+境界8件、移動後の28組合せ1試験、全headless lib **225/0/21 ignored**、実Native registry3件、Native/検証全targets Clippyが成功した。この読取り確認は送信許可ではなく、既存のlease/電源/時計/Unknown/route/有限承認は各呼出し元で保持する。旧storage全体の上書き・schema変更・追加LLM/実通信は行っていない。

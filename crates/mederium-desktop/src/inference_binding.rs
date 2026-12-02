@@ -151,7 +151,7 @@ async fn resolve_owner_in(
             }
             WorldId::parse(world_id)?;
             ModelProfileId::parse(profile_id)?;
-            SqliteStore::ensure_budget_stopped_in(tx).await?;
+            crate::storage::ensure_stopped_in(tx).await?;
             Ok(ResolvedOwner {
                 world_id: world_id.clone(),
                 profile_id: profile_id.clone(),
@@ -189,7 +189,7 @@ async fn resolve_owner_in(
                     return Err(Error::GateClosed);
                 }
             } else {
-                SqliteStore::ensure_budget_stopped_in(tx).await?;
+                crate::storage::ensure_stopped_in(tx).await?;
             }
             Ok(ResolvedOwner {
                 world_id,

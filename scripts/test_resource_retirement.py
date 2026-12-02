@@ -56,6 +56,9 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertNotIn('.accept_management(', self.source('generation2/management.rs'))
         self.assertNotIn('crate::management::PendingView', self.source('resource_player.rs'))
 
+    def test_shared_stopped_guard_is_not_owned_by_financial_definitions(self):
+        self.assertNotIn('fn ensure_budget_stopped_in', self.source('budget_definitions.rs'))
+
 
 if __name__ == '__main__':
     unittest.main()
