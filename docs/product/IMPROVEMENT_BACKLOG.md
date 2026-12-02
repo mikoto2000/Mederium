@@ -2395,6 +2395,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b-2統合: PR51を通常merge82f7d72。最終head59a092eの標準48項目が成功（Rust684/UI41、Native231、固定TLS12、通常/Inspector Debug/Release）。同tree mainのRust684/UI41・構造/文書224/依存境界10/台帳12/ambient4も成功し、source worktree/branchを通常cleanupした。全ログhash/自己レビューと独立レビュー未実施を[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。旧金融/adapter/schema・Native超過承認・C5を残し、採用・実装中を維持する。
 
+2026-12-02 C4b-3断面1: 記録PR52/main回帰・両worktree通常cleanup後、専用worktreeで現行G2の記憶保全を確認。head更新失敗後もKnown精算/原文/受信candidate/旧headを保全し、実DBのreopenと明示fixture再開で追加生成0/計数0の確定を検証した。新規保全1件・Native Clippy成功。旧内部撤去・残る保全対応・全統合・Native超過承認・C5は継続し、採用・実装中を維持する。[記録](../verification/resource-memory-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

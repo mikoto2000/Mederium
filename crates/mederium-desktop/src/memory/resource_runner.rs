@@ -713,6 +713,7 @@ pub(crate) mod tests {
             Ok(text)
         }
     }
+    mod core_contracts;
     mod recovery_contracts;
     pub(crate) type Fixture = (
         Arc<Generation2Store>,
@@ -726,7 +727,20 @@ pub(crate) mod tests {
         fixture_mode(source_repeats, true).await
     }
     pub(crate) async fn fixture_mode(source_repeats: usize, create_jobs: bool) -> Fixture {
-        let (store, signal, clock) = crate::resource_binding::tests::assessed_fixture().await;
+        fixture_mode_on(
+            Generation2Store::memory().await.unwrap(),
+            source_repeats,
+            create_jobs,
+        )
+        .await
+    }
+    async fn fixture_mode_on(
+        store: Generation2Store,
+        source_repeats: usize,
+        create_jobs: bool,
+    ) -> Fixture {
+        let (store, signal, clock) =
+            crate::resource_binding::tests::assessed_fixture_on(store).await;
         let store = Arc::new(store);
         let mut catalog = store.catalog().await.unwrap();
         let first = catalog.agents.remove(0);

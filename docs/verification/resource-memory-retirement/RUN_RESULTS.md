@@ -1,0 +1,15 @@
+# C4b-3 Memory保全と旧内部処理の撤去
+
+base main **bceb606ccc5e283fb149009ee1c5dec792663324**。PR51/52の通常merge・main回帰・両worktree cleanup後、codex/resource-memory-retirementで継続する。R26/R29〜32・AC58/77〜94、IMP-043/026/031の関連範囲。旧DB互換/移行・利用者DBの削除・実LLM/有料APIは追加しない。C4全体/C5は未完了、採用・実装中を維持する。
+
+## 撤去前の保全対応
+
+旧Mockのmemory_storage試験は、金銭/住人固定口座の仕様と、今も必要な原文/確定/coverage/再起動の保全が混在している。現行のresource worker/有限復旧・固定TLS・G2保存/公開境界と対応させ、不足する保全を先に現行G2で確認する。旧金銭だけのassertを新仕様の完成証拠として数えない。SQLで準備する過去の経験は保存fixtureであり、C5の500正常ターンには数えない。
+
+## 断面1: 記憶確定失敗後の再起動と生成重複防止
+
+既存のG2 fixtureの準備内容を変えず、test限定で保存先を差し替えられるhelperへ抽出した。通常buildへFake選択や任意pathの入口を追加しない。既存のFakeNetworkは、現行の計数/予約/claim/受信candidate/世界・元気の独立精算を通るものを再利用する。
+
+専用の永続G2 DBで、head更新だけを失敗させるtriggerを注入した。Fake要約生成1回・精算後に確定が失敗し、世界/元気のKnown消費と保留0、受信candidate/Accepted staging、元の原文と旧head revision0が残ることを確認した。DBを閉じて開き直しても自動開始せず、同じ原文/candidate/旧headが残る。fixtureで明示再開すると、**追加生成0・追加計数0**でhead revision1を一度確定し、元の消費を変えず、古い原文をactive memoryへ二重注入しなかった。
+
+この新規保全試験1件とNative/検証全targets Clippyが成功した。通常frontend buildも成功。既存の安全な振る舞いを旧層撤去前にG2へ移した確認であり、製品の不具合修正や500正常ターン完了とは扱わない。新依存・schema変更・実APIなし。旧内部の撤去と残るcoverage等の保全確認、全体CIは継続中。
