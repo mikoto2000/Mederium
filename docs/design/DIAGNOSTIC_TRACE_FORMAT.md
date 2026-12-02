@@ -22,11 +22,11 @@ queue256件、record16KiB、file8MiB×4=32MiB。producerはtry_sendで待機せ�
 | turnStart / residentStart | 予約commit後。turn/world/number/vigor、開始時level/capacity/raw/held、行動種別、本人に渡す定性的疲労、実際のdecisionSelected。元気不足で省略された住人も含む |
 | decision | 検証済み意思/欲求/提案行動種別。架空理由・行動本文は出さない。提案は公開確定と区別する |
 | lotteryCandidate / lottery | 既存の重み、total/draw（u128を十進文字列）、仮当選者。total0はdraw=null、乱数消費なし。確定発話とはturnEndのspokenを結合する |
-| execution | immutable予約のscope/purpose/bound、通信/結果/usageの独立状態、版、input/output/totalと報告/計数/保守推定の根拠、口座別hold/accounted/精算版/超過。snapshotのstageはreserved/received/worldSettled/energySettled/recovered/corrected。Unknown/未受領はnullで区別 |
+| execution | immutable予約のscope/purpose/bound、通信/結果/usageの独立状態、版、input/output/totalと報告/計数/保守推定の根拠、口座別hold/accounted/精算版/超過。snapshotのstageはreserved/received/worldSettled/energySettled/probeSettled/recovered/corrected。Unknown/未受領はnullで区別 |
 | recovery / residentEnd / turnEnd | terminal commit後のimmutable回復receipt（before/after/held/own/other requested/applied）と元気/行動種別、実際のspoken/silent/failed/interrupted。失敗/中断は正常回復しない |
 | userCare | command/agent ID、受理時適格・除外、確定before/after/held/requested/applied。不在住人も適格なら対象。command+agentで重複を除く |
 
-executionの`origin`はNativeまたは確認後訂正のProviderStatement/VerifiedAdapterRecount。後者をNative報告値として扱わない。`worldSettledRevision`と`energySettledRevision`は独立し、片口座の成功だけで両方完了としない。実績を集計する際はexecutionIdごとの最新usageRevisionを選び、stageの反復を追加料金として足さない。異なるrunを横断する場合もexecutionIdを保って重複排除する。Unknownを0へ変換しない。接続先名・モデル名・秘密参照・identity JSON・raw errorはこの形式に含めない。
+executionの`origin`はNativeまたは確認後訂正のProviderStatement/VerifiedAdapterRecount。後者をNative報告値として扱わない。`worldSettledRevision`と`energySettledRevision`は独立し、片口座の成功だけで両方完了としない。World/Energy/ConnectionTestのdelta/releasedと、元気口座のdiscardedEnergyCreditも実際の版付きreceiptから記録する。ConnectionTestのheld/accounted/精算版/超過はWorld/Energyと独立し、未適用はnull。実績を集計する際はexecutionIdごとの最新usageRevisionを選び、stageの反復を追加料金として足さない。異なるrunを横断する場合もexecutionIdを保って重複排除する。Unknownを0へ変換しない。接続先名・モデル名・秘密参照・identity JSON・raw errorはこの形式に含めない。
 
 ## 秘密境界
 

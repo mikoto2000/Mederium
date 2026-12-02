@@ -396,6 +396,17 @@ async fn current_native_cycle_records_fresh_stamina_without_extra_generation_or_
     assert!(rows
         .iter()
         .any(|r| r["kind"] == "execution" && r["purpose"] == "Decision" && r["total"] == 40));
+    let settled = rows
+        .iter()
+        .find(|r| {
+            r["kind"] == "execution" && r["purpose"] == "Decision" && r["stage"] == "energySettled"
+        })
+        .unwrap();
+    assert_eq!(settled["worldDelta"], 40);
+    assert_eq!(settled["worldReleased"], 549);
+    assert_eq!(settled["energyDelta"], 40);
+    assert_eq!(settled["energyReleased"], 549);
+    assert_eq!(settled["discardedEnergyCredit"], 0);
     std::fs::remove_dir_all(directory).unwrap();
 }
 
@@ -1363,3 +1374,6 @@ async fn current_native_credential_echo_never_becomes_a_diagnostic_stamina_reaso
     drop(owned);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[path = "resource_c5_performance.rs"]
+mod performance;

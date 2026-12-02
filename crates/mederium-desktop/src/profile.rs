@@ -34,8 +34,10 @@ pub enum Operation {
     Utterance,
     BudgetReserve,
     BudgetSettle,
+    EnergySettle,
     SqliteRead,
     SqliteWrite,
+    EnergyRecovery,
     TurnCommit,
     Snapshot,
 }

@@ -692,6 +692,19 @@ impl Generation2Store {
         turn: &mut ActiveTurn,
         current: impl Fn() -> bool + Send,
     ) -> Result<TurnReceipt, Error> {
+        let ids = crate::profile::Ids::turn(&turn.id);
+        crate::profile::measure(
+            crate::profile::Operation::TurnCommit,
+            ids,
+            self.commit_turn_inner(turn, current),
+        )
+        .await
+    }
+    async fn commit_turn_inner(
+        &self,
+        turn: &mut ActiveTurn,
+        current: impl Fn() -> bool + Send,
+    ) -> Result<TurnReceipt, Error> {
         if turn.owner != self.resources.owner_instance() {
             return Err(Error::GateClosed);
         }
@@ -888,6 +901,18 @@ impl Generation2Store {
             )
             .await?;
         }
+        crate::profile::measure(
+            crate::profile::Operation::EnergyRecovery,
+            crate::profile::Ids::turn(&turn.id),
+            Self::recover_turn_in(tx, turn, &updates),
+        )
+        .await
+    }
+    async fn recover_turn_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        turn: &ActiveTurn,
+        updates: &BTreeMap<String, Activity>,
+    ) -> Result<(), Error> {
         let mut states = Vec::new();
         let mut before = BTreeMap::new();
         for resident in &turn.residents {

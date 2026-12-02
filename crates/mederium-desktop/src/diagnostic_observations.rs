@@ -59,6 +59,7 @@ pub(crate) enum ExecutionStage {
     Received,
     WorldSettled,
     EnergySettled,
+    ProbeSettled,
     Recovered,
     Corrected,
 }
@@ -174,6 +175,17 @@ pub(crate) struct ExecutionSnapshot {
     energy_settled_revision: Option<i64>,
     world_overrun: Option<bool>,
     energy_overrun: Option<bool>,
+    world_delta: Option<i64>,
+    world_released: Option<i64>,
+    energy_delta: Option<i64>,
+    energy_released: Option<i64>,
+    discarded_energy_credit: Option<i64>,
+    probe_held: Option<i64>,
+    probe_accounted: Option<i64>,
+    probe_settled_revision: Option<i64>,
+    probe_delta: Option<i64>,
+    probe_released: Option<i64>,
+    probe_overrun: Option<bool>,
 }
 fn optional_id(value: Option<String>) -> Option<Option<Uuid>> {
     match value {
@@ -189,7 +201,7 @@ impl ResourceLedger {
             return;
         }
         let event = async {
-            let r=sqlx::query("SELECT e.id,e.world_id,e.agent_id,e.turn_id,e.period_id,e.purpose,e.scope,e.bound_evidence,e.input_upper,e.output_upper,e.reservation_total,c.status AS communication,r.status AS result,u.status AS usage,u.revision AS usage_revision,u.total,json_extract(u.evidence,'$.input.tokens') AS input,json_extract(u.evidence,'$.output.tokens') AS output,json_extract(u.evidence,'$.input.source') AS input_source,json_extract(u.evidence,'$.output.source') AS output_source,v.source AS origin,w.held AS world_held,w.accounted AS world_accounted,h.held AS energy_held,h.accounted AS energy_accounted,aw.usage_revision AS world_settled_revision,ae.usage_revision AS energy_settled_revision,aw.overrun AS world_overrun,ae.overrun AS energy_overrun FROM resource_executions e LEFT JOIN resource_communication_facts c ON c.execution_id=e.id LEFT JOIN resource_result_facts r ON r.execution_id=e.id LEFT JOIN resource_effective_usage u ON u.execution_id=e.id LEFT JOIN resource_usage_revisions x ON x.execution_id=e.id AND x.revision=u.revision LEFT JOIN resource_usage_reviews v ON v.id=x.review_id LEFT JOIN resource_world_holds w ON w.execution_id=e.id LEFT JOIN resource_energy_holds h ON h.execution_id=e.id LEFT JOIN resource_account_versions aw ON aw.execution_id=e.id AND aw.account='World' AND aw.usage_revision=u.revision LEFT JOIN resource_account_versions ae ON ae.execution_id=e.id AND ae.account='Energy' AND ae.usage_revision=u.revision WHERE e.id=?").bind(id).fetch_one(&self.pool).await.ok()?;
+            let r=sqlx::query("SELECT e.id,e.world_id,e.agent_id,e.turn_id,e.period_id,e.purpose,e.scope,e.bound_evidence,e.input_upper,e.output_upper,e.reservation_total,c.status AS communication,r.status AS result,u.status AS usage,u.revision AS usage_revision,u.total,json_extract(u.evidence,'$.input.tokens') AS input,json_extract(u.evidence,'$.output.tokens') AS output,json_extract(u.evidence,'$.input.source') AS input_source,json_extract(u.evidence,'$.output.source') AS output_source,v.source AS origin,w.held AS world_held,w.accounted AS world_accounted,h.held AS energy_held,h.accounted AS energy_accounted,aw.usage_revision AS world_settled_revision,ae.usage_revision AS energy_settled_revision,aw.overrun AS world_overrun,ae.overrun AS energy_overrun,aw.delta AS world_delta,aw.released AS world_released,ae.delta AS energy_delta,ae.released AS energy_released,ec.discarded_credit AS discarded_energy_credit,p.held AS probe_held,p.accounted AS probe_accounted,ap.usage_revision AS probe_settled_revision,ap.delta AS probe_delta,ap.released AS probe_released,ap.overrun AS probe_overrun FROM resource_executions e LEFT JOIN resource_communication_facts c ON c.execution_id=e.id LEFT JOIN resource_result_facts r ON r.execution_id=e.id LEFT JOIN resource_effective_usage u ON u.execution_id=e.id LEFT JOIN resource_usage_revisions x ON x.execution_id=e.id AND x.revision=u.revision LEFT JOIN resource_usage_reviews v ON v.id=x.review_id LEFT JOIN resource_world_holds w ON w.execution_id=e.id LEFT JOIN resource_energy_holds h ON h.execution_id=e.id LEFT JOIN resource_account_versions aw ON aw.execution_id=e.id AND aw.account='World' AND aw.usage_revision=u.revision LEFT JOIN resource_account_versions ae ON ae.execution_id=e.id AND ae.account='Energy' AND ae.usage_revision=u.revision LEFT JOIN resource_energy_credits ec ON ec.execution_id=e.id AND ec.usage_revision=u.revision LEFT JOIN resource_probe_holds p ON p.execution_id=e.id LEFT JOIN resource_account_versions ap ON ap.execution_id=e.id AND ap.account='ConnectionTest' AND ap.usage_revision=u.revision WHERE e.id=?").bind(id).fetch_one(&self.pool).await.ok()?;
             macro_rules! tag {($column:literal,$ty:ident)=>{match r.try_get::<Option<String>,_>($column).ok()? {Some(s)=>Some($ty::parse(&s)?),None=>None}};}
             let revision:Option<i64>=r.try_get("usage_revision").ok()?;
             Some(Event::Execution {snapshot:Box::new(ExecutionSnapshot {
@@ -200,6 +212,7 @@ impl ResourceLedger {
                 communication:tag!("communication",Communication),result:tag!("result",ResultStatus),usage:tag!("usage",UsageStatus),usage_revision:revision,total:r.try_get("total").ok()?,input:r.try_get("input").ok()?,output:r.try_get("output").ok()?,input_source:tag!("input_source",QuantitySource),output_source:tag!("output_source",QuantitySource),
                 origin:if revision==Some(1) {Some(Origin::Native)} else {tag!("origin",Origin)},
                 world_held:r.try_get("world_held").ok()?,world_accounted:r.try_get("world_accounted").ok()?,energy_held:r.try_get("energy_held").ok()?,energy_accounted:r.try_get("energy_accounted").ok()?,world_settled_revision:r.try_get("world_settled_revision").ok()?,energy_settled_revision:r.try_get("energy_settled_revision").ok()?,world_overrun:r.try_get("world_overrun").ok()?,energy_overrun:r.try_get("energy_overrun").ok()?,
+                world_delta:r.try_get("world_delta").ok()?,world_released:r.try_get("world_released").ok()?,energy_delta:r.try_get("energy_delta").ok()?,energy_released:r.try_get("energy_released").ok()?,discarded_energy_credit:r.try_get("discarded_energy_credit").ok()?,probe_held:r.try_get("probe_held").ok()?,probe_accounted:r.try_get("probe_accounted").ok()?,probe_settled_revision:r.try_get("probe_settled_revision").ok()?,probe_delta:r.try_get("probe_delta").ok()?,probe_released:r.try_get("probe_released").ok()?,probe_overrun:r.try_get("probe_overrun").ok()?,
             })})
         }.await;
         self.trace(|| event);
