@@ -116,7 +116,7 @@ pub(super) async fn binding_in(
     }
     let step = steps::step_in(tx, &row.get::<String, _>("id")).await?;
     frontier::validate_step_in(tx, &job, &step).await?;
-    let request = runner::summary_request(
+    let request = payload::summary_request(
         &job,
         &step.ranges,
         execution,

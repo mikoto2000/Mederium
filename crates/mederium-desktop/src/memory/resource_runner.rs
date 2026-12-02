@@ -13,7 +13,7 @@ use crate::{
     resource_ledger::{CountedResourceInput, ResourceClockSession},
 };
 use mederium_domain::{budget::ClockReading, Error};
-use mederium_engine::gateway::Request;
+use mederium_engine::inference::Request;
 use std::{
     collections::{BTreeMap, BTreeSet},
     future::Future,

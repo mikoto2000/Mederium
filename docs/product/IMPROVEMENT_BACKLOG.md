@@ -2391,6 +2391,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b-2断面3: 本人経験の許可リスト/公開DTO/theme・receiptを旧turn adapterから分離。G2の5箇所の依存Redを解消し、境界9件・G2 turn7/管理5・payload3/player3・Native Clippy成功。通常の旧確率参加/固定元気/Mock口座を戻さず、旧金融/Memoryの残りと全統合・C5を継続する。採用・実装中を維持する。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
 
+2026-12-02 C4b-2断面4: Memoryの入力2 builderと要求型を、旧Native会計/Gatewayから独立した共有境界へ移動。依存Red→Green10件・現行Memory/有限復旧7件・payload3・Engine21・Native Clippy成功。本文と型定義の移動前一致を確認し、追加通信なし。PR51は共有境界までで統合し、旧金融/Memory/schema撤去・Native超過承認・C5を次へ残す。採用・実装中を維持する。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

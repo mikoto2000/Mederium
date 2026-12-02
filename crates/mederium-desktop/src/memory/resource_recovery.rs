@@ -820,7 +820,7 @@ impl ActiveResourceMemoryRecovery {
         store
             .prepare_recovery_memory_count(
                 job,
-                &native::meter_request(text),
+                &payload::meter_request(text),
                 text,
                 self.signal.clone(),
                 self,
@@ -831,7 +831,7 @@ impl ActiveResourceMemoryRecovery {
         &self,
         store: &Generation2Store,
         job: &str,
-        request: &mederium_engine::gateway::Request,
+        request: &mederium_engine::inference::Request,
     ) -> Result<MemoryCountPreparation, Error> {
         store
             .prepare_recovery_memory_count(job, request, &request.input, self.signal.clone(), self)

@@ -293,7 +293,7 @@ mod memory_tests {
         assert!(
             matches!(cached,crate::memory::resource_count::MemoryCountPreparation::Cached(value) if value.tokens()==55)
         );
-        let fit_request=mederium_engine::gateway::Request{execution_id:uuid::Uuid::new_v4().to_string(),purpose:mederium_engine::gateway::Purpose::Summary,input:serde_json::json!({"ownMemory":job.sources.iter().map(|s|s.text.as_str()).collect::<Vec<_>>()}).to_string(),max_output:512};
+        let fit_request=mederium_engine::inference::Request{execution_id:uuid::Uuid::new_v4().to_string(),purpose:mederium_engine::inference::Purpose::Summary,input:serde_json::json!({"ownMemory":job.sources.iter().map(|s|s.text.as_str()).collect::<Vec<_>>()}).to_string(),max_output:512};
         let fit = match store
             .prepare_resource_memory_fit(&job.id, &fit_request, signal.permit())
             .await

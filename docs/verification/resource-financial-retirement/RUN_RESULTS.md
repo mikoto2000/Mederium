@@ -29,3 +29,11 @@ G2のResourceChangeは安全な7種だけだが、受付時に旧management::Cha
 G2が旧turn adapterから参照していた本人経験の許可リスト、公開event/所属/themeの3 DTO、テーマ受付と2 receipt helperをscene_storageへ移した。G2のturn/管理/payload/playerは新しい共有moduleを直接参照する。旧turn adapterは残る旧試験のために再exportするが、通常側はその確率的参加・固定元気・Mock口座の処理を参照しない。helperのSQL/JSON・transaction境界は変えず、他の本文を通常画面へ返す機能も追加しない。
 
 5箇所の依存違反のRedを確認し、移動後は境界9件が成功。G2 turn7件・現在の管理5件、実payload3件・player情報境界3件、Native/検証全targets Clippyが成功した。最初のpayload試験はlib filterが誤って0件だったため証拠に数えず、integrationの正しい入口で3件を確認し直した。新依存・schema変更・実APIなし。旧adapter本体・旧金融/Memoryの整理は引き続き未完了である。
+
+## 断面4: 記憶入力と要求型の共有境界
+
+計数用/要約用の2つの入力builderをmemory/payloadへ移し、入力だけを持つPurpose/Requestをengine/inferenceへ移した。G2のMemoryは旧Native会計/Gatewayから入力を組み立てない。旧経路に必要な再exportはその経路を撤去するまで保持する。新しいadapter・backend選択・通信許可・会計処理は追加しない。
+
+3箇所の依存Red→Greenで境界10件が成功。現行Memory worker/有限復旧 **7/0/3 ignored**、payload3件、Engine21件、Native/検証全targets Clippyが成功した。Gitの移動前commitと比較し、2 builder本文と要求型定義がそのまま一致することも確認した。生成内容・出力上限・UUID生成箇所・計数/生成回数を変更せず、実LLMや追加依存なし。
+
+このPRは共有境界の切離しまでで区切り、全CI・自己レビュー・通常merge・main回帰・cleanupを行う。次の断面ではMemoryの保全試験をG2へ対応させ、旧金融/adapter/schemaを撤去する。Native超過review/承認とC5も残し、C4/IMP-043の完了にはしない。

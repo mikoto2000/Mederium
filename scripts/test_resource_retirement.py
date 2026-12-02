@@ -65,6 +65,12 @@ class ResourceRetirementTests(unittest.TestCase):
             with self.subTest(source=name):
                 self.assertNotRegex(self.source(name), r'\bturns::(?:\{|ThemeNotice|apply_theme|receipt_exists|save_receipt|experience_payload)')
 
+    def test_current_memory_payloads_do_not_depend_on_legacy_financial_composition(self):
+        for name in ['memory/resource.rs', 'memory/resource_count.rs', 'memory/resource_recovery.rs']:
+            with self.subTest(source=name):
+                self.assertNotRegex(self.source(name), r'\b(?:native::meter_request|runner::summary_request)')
+                self.assertNotIn('mederium_engine::gateway::', self.source(name))
+
 
 if __name__ == '__main__':
     unittest.main()
