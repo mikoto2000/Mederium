@@ -2393,6 +2393,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b-2断面4: Memoryの入力2 builderと要求型を、旧Native会計/Gatewayから独立した共有境界へ移動。依存Red→Green10件・現行Memory/有限復旧7件・payload3・Engine21・Native Clippy成功。本文と型定義の移動前一致を確認し、追加通信なし。PR51は共有境界までで統合し、旧金融/Memory/schema撤去・Native超過承認・C5を次へ残す。採用・実装中を維持する。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
 
+2026-12-02 C4b-2統合: PR51を通常merge82f7d72。最終head59a092eの標準48項目が成功（Rust684/UI41、Native231、固定TLS12、通常/Inspector Debug/Release）。同tree mainのRust684/UI41・構造/文書224/依存境界10/台帳12/ambient4も成功し、source worktree/branchを通常cleanupした。全ログhash/自己レビューと独立レビュー未実施を[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。旧金融/adapter/schema・Native超過承認・C5を残し、採用・実装中を維持する。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC
