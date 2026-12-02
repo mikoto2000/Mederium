@@ -35,3 +35,12 @@ Mock options/scalar測定のconstructor、旧begin_memory_jobと直接plan_memor
 Mock/未検証byte計数をoptionsで受理しない新規試験をRed（1fail）確認し、Native/OpenAIExactInputTokensだけを許可してGreen（planner7件）とした。旧入口の利用者がなくなったため、snapshotのresource boolと旧停止確認への分岐を撤去し、現行G2のnormal_commit_guard・Assessed確認・現在model/token契約の照合をそのまま常時適用した。明示Reevaluateのcaptureも同じNative snapshotを使い、通常起動/送信の許可を追加しない。
 
 依存境界Red→Green17件、現行Memory30 passed/3 ignored、generation2 6 passed/1 ignored。原文選択・meter key・有限復旧/Unknown保持・head保全の回帰が成功した。旧Mock専用のsnapshot作成経路を製品へ残さず、通常/DEVへのFake選択flagも追加しない。残る旧実行/commit分岐は次の断面で整理する。
+
+
+## 実行・確定の旧会計fallbackを撤去
+
+旧Mock/prompt contextを故障注入した試験で、旧分岐が計数backendまで進むことをRed確認した。現行Native/current promptだけをcontext_currentで受理してGreenとし、旧prompt定数・scalar key・旧executions/reservations/native_input_count参照を撤去した。候補検証のG2 claim/header/result/job/step/headのSQL、未予約attemptを選ぶG2 SQL、予約有無を調べるG2 SQLは削除前と文字列一致を確認した。
+
+head確定もpromptによる古い切替をなくし、既存の通常guardまたはopaque有限workflow permitと、全Accepted executionの口座精算確認を常に適用する。coverage DAG・head revision CAS・原子的確定SQLは維持した。試験用/publicのaccept/commit wrapperは現在のG2試験で使うため保持した。
+
+依存境界のRed→Green19件、退役context拒否1件、現行Memory31 passed/3 ignored、generation2 6 passed/1 ignored、Native/proof全targets Clippyが成功。Model通信/本文builder・ドメイン時計/乱数・Unknown保留・同一IDの再送条件は変えず、通常/有限復旧のG2判定を削らない。実APIなし。

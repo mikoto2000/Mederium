@@ -26,7 +26,6 @@ mod steps;
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-const SUMMARY_REVISION: &str = "summary-v2";
 pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v1";
 
 pub(super) fn storage(_: sqlx::Error) -> Error {

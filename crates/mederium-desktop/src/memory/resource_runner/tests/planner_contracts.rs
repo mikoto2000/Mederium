@@ -414,3 +414,45 @@ fn memory_options_accept_only_the_current_native_count_contract() {
         assert_eq!(retired.validate(), Err(Error::InvalidInput));
     }
 }
+
+#[tokio::test]
+async fn retired_mock_or_prompt_context_cannot_reenter_the_planner() {
+    for legacy_mock in [true, false] {
+        let (store, _, _, _, agents, _) =
+            fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
+        let job = store
+            .begin_resource_memory_job("foreign-context", &agents[0], true)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut context = serde_json::to_value(&job.context).unwrap();
+        context["prompt_revision"] = serde_json::json!("summary-v2");
+        if legacy_mock {
+            context["options"]["mode"] = serde_json::json!("Mock");
+            context["options"]["measurementMethod"] = serde_json::json!("MockScalars-v1");
+            sqlx::query("UPDATE inference_mode SET mode='Mock'")
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+        }
+        sqlx::query("UPDATE memory_jobs SET context_json=? WHERE id=?")
+            .bind(context.to_string())
+            .bind(&job.id)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            run_memory_job(store.native_catalog(), &mut NoModelWork, &job.id).await,
+            Err(Error::Conflict)
+        ));
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+    }
+}

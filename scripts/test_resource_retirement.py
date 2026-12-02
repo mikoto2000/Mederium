@@ -116,6 +116,19 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertNotIn('resource: bool', self.source('memory/snapshot.rs'))
         self.assertNotIn('begin_memory_job_with_contract', self.source('memory/snapshot.rs'))
 
+    def test_memory_execution_checks_have_no_legacy_financial_fallback(self):
+        for name in ['memory/steps.rs', 'memory/candidates.rs']:
+            with self.subTest(source=name):
+                self.assertNotRegex(self.source(name), r'\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:executions|reservations|native_input_count_intents|native_execution_bindings)\b')
+                self.assertNotIn('Self::check_guard(', self.source(name))
+                self.assertNotIn('MockScalars-v1', self.source(name))
+        self.assertNotIn('const SUMMARY_REVISION:', self.source('memory/mod.rs'))
+
+    def test_memory_head_commit_has_no_obsolete_prompt_guard_switch(self):
+        self.assertNotIn('if job.context.prompt_revision == RESOURCE_SUMMARY_REVISION', self.source('memory/commit.rs'))
+        self.assertIn('resource::accounted_with_workflow_in', self.source('memory/commit.rs'))
+        self.assertIn('coverage(&mut tx, &job, &root)', self.source('memory/commit.rs'))
+
 
 if __name__ == '__main__':
     unittest.main()
