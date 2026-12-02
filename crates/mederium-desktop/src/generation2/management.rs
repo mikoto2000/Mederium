@@ -167,7 +167,7 @@ async fn apply(
     next: i64,
 ) -> Result<(), Error> {
     match change {
-        ResourceChange::Theme { text } => crate::turns::apply_theme(tx, id, text).await,
+        ResourceChange::Theme { text } => crate::scene_storage::apply_theme(tx, id, text).await,
         ResourceChange::Member {
             agent_id,
             present,
@@ -199,7 +199,7 @@ async fn apply_member(
         &json!({"agent":agent,"present":present,"revision":revision,"next":next}),
     )
     .map_err(|_| Error::Storage)?;
-    if crate::turns::receipt_exists(tx, command, &fingerprint).await? {
+    if crate::scene_storage::receipt_exists(tx, command, &fingerprint).await? {
         return Ok(());
     }
 
@@ -224,7 +224,7 @@ async fn apply_member(
     }
     sqlx::query("INSERT INTO memberships VALUES(?,?,?) ON CONFLICT(agent_id) DO UPDATE SET present=excluded.present,revision=excluded.revision")
             .bind(agent).bind(present).bind(next).execute(&mut **tx).await.map_err(storage)?;
-    crate::turns::save_receipt(tx, command, &fingerprint).await?;
+    crate::scene_storage::save_receipt(tx, command, &fingerprint).await?;
     if row.map(|r| r.0).unwrap_or(false) != present {
         sqlx::query("INSERT INTO publication_pending(command_id,kind,text,subject_agent_id) VALUES(?,?,?,?)")
                 .bind(command).bind(if present {"AgentJoined"} else {"AgentLeft"}).bind(name).bind(agent).execute(&mut **tx).await.map_err(storage)?;

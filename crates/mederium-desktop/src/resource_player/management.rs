@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     resource_management::{PendingView, ResourceChange},
-    turns::ThemeNotice,
+    scene_storage::ThemeNotice,
 };
 use sqlx::{Sqlite, Transaction};
 #[derive(Clone, Serialize, Deserialize)]

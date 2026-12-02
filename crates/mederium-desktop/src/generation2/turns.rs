@@ -138,7 +138,7 @@ fn proposal(turn: &ActiveTurn) -> Result<(String, &'static str), Error> {
         .private_experiences()
         .into_iter()
         .map(|e| {
-            let (kind, payload) = crate::turns::experience_payload(&e.experience);
+            let (kind, payload) = crate::scene_storage::experience_payload(&e.experience);
             json!({"id":e.agent_id,"kind":kind,"payload":payload})
         })
         .collect();
@@ -803,7 +803,7 @@ impl Generation2Store {
             if !ids.contains(&private.agent_id) {
                 return Err(Error::InvariantViolation);
             }
-            let (kind, payload) = crate::turns::experience_payload(&private.experience);
+            let (kind, payload) = crate::scene_storage::experience_payload(&private.experience);
             append(
                 tx,
                 &turn.id,

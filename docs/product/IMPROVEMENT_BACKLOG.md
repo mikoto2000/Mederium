@@ -2389,6 +2389,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b-2断面2: 金融定義に置かれた共有の停止確認を、同じSQL/判定のままstorage境界へ分離。G2の28組合せと読取り専用を確認し、境界8件・全headless lib225/ignored21・Native registry3・Native Clippy成功。既存lease/電源/Unknown等を緩めず、旧storage全体やschemaを変更しない。残る旧会計/Memory・全統合・C5を維持し、採用・実装中のまま。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
 
+2026-12-02 C4b-2断面3: 本人経験の許可リスト/公開DTO/theme・receiptを旧turn adapterから分離。G2の5箇所の依存Redを解消し、境界9件・G2 turn7/管理5・payload3/player3・Native Clippy成功。通常の旧確率参加/固定元気/Mock口座を戻さず、旧金融/Memoryの残りと全統合・C5を継続する。採用・実装中を維持する。[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

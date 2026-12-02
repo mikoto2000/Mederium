@@ -23,3 +23,9 @@ G2のResourceChangeは安全な7種だけだが、受付時に旧management::Cha
 旧budget_definitionsにあった停止確認は予算を参照せず、checkpointの停止/一時停止、実行意図なし、未完了ターンなしを確認していた。先にG2 schemaで7状態×意図2通り×未完了2通りの28組合せとtotal_changes不変を確認し、金融定義への依存を境界試験のRedで確認した。同じSQL/判定をstorage/lifecycleへ移し、登録・持続力・probe・資格情報・routeと旧層の参照を更新した。旧名の互換aliasは追加しない。
 
 境界8件、移動後の28組合せ1試験、全headless lib **225/0/21 ignored**、実Native registry3件、Native/検証全targets Clippyが成功した。この読取り確認は送信許可ではなく、既存のlease/電源/時計/Unknown/route/有限承認は各呼出し元で保持する。旧storage全体の上書き・schema変更・追加LLM/実通信は行っていない。
+
+## 断面3: 許可リストと公開receiptを旧turn adapterから分離
+
+G2が旧turn adapterから参照していた本人経験の許可リスト、公開event/所属/themeの3 DTO、テーマ受付と2 receipt helperをscene_storageへ移した。G2のturn/管理/payload/playerは新しい共有moduleを直接参照する。旧turn adapterは残る旧試験のために再exportするが、通常側はその確率的参加・固定元気・Mock口座の処理を参照しない。helperのSQL/JSON・transaction境界は変えず、他の本文を通常画面へ返す機能も追加しない。
+
+5箇所の依存違反のRedを確認し、移動後は境界9件が成功。G2 turn7件・現在の管理5件、実payload3件・player情報境界3件、Native/検証全targets Clippyが成功した。最初のpayload試験はlib filterが誤って0件だったため証拠に数えず、integrationの正しい入口で3件を確認し直した。新依存・schema変更・実APIなし。旧adapter本体・旧金融/Memoryの整理は引き続き未完了である。

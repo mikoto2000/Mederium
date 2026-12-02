@@ -59,6 +59,12 @@ class ResourceRetirementTests(unittest.TestCase):
     def test_shared_stopped_guard_is_not_owned_by_financial_definitions(self):
         self.assertNotIn('fn ensure_budget_stopped_in', self.source('budget_definitions.rs'))
 
+    def test_resource_scene_does_not_depend_on_the_legacy_turn_machine_adapter(self):
+        for name in ['generation2/management.rs', 'generation2/turns.rs',
+                     'resource_payload.rs', 'resource_player.rs', 'resource_player/management.rs']:
+            with self.subTest(source=name):
+                self.assertNotRegex(self.source(name), r'\bturns::(?:\{|ThemeNotice|apply_theme|receipt_exists|save_receipt|experience_payload)')
+
 
 if __name__ == '__main__':
     unittest.main()

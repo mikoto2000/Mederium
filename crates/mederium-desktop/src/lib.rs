@@ -70,6 +70,7 @@ pub mod responses_payload;
 pub mod route_consents;
 pub mod route_policy;
 pub mod runtime;
+pub mod scene_storage;
 pub mod stamina_contract;
 pub mod storage;
 pub mod transport;
