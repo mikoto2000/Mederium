@@ -141,5 +141,27 @@
       "resource_ledger/result_failure/tests.rs"
     ],
     "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/src/money_policy.rs",
+    "case": "upgrade_preserves_legacy_money_activity_unknown_hold_and_protected_caps",
+    "sourceHead": "03f5e778a8c74d143a91fd7c62db1639a6395523",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "world_token_storage.rs",
+      "g2_abrupt_recovery.rs"
+    ],
+    "reason": "legacy monetary consent/migration retired; current G2 token/Unknown guards and no same-ID resend retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/money_policy.rs",
+    "case": "fresh_setup_is_not_uncapped_consent_and_repeated_choice_is_idempotent",
+    "sourceHead": "03f5e778a8c74d143a91fd7c62db1639a6395523",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "world_token_storage.rs",
+      "g2_abrupt_recovery.rs"
+    ],
+    "reason": "legacy monetary consent/migration retired; current G2 token/Unknown guards and no same-ID resend retained"
   }
 ]

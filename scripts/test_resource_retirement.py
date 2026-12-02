@@ -163,6 +163,14 @@ class ResourceRetirementTests(unittest.TestCase):
             self.assertFalse((ROOT / 'crates/mederium-desktop/src' / f'{name}.rs').exists())
         self.assertFalse((ROOT / 'crates/mederium-desktop/tests/inference_evidence.rs').exists())
 
+    def test_retired_money_consent_is_not_a_product_api(self):
+        source = self.source('money_policy.rs')
+        for obsolete in ['pub struct MoneyPolicyChoice', 'pub struct MoneyPolicyView',
+                         'pub async fn money_policy(', 'pub async fn save_money_policy(',
+                         'model_contract_storage::']:
+            self.assertNotIn(obsolete, source)
+        self.assertFalse((ROOT / 'crates/mederium-desktop/tests/money_policy.rs').exists())
+
 
 if __name__ == '__main__':
     unittest.main()
