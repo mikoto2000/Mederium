@@ -71,4 +71,3 @@ R29/R32・AC90/92の安全な運用入口。停止/一時停止かつrun intent�
 既存の精算障害試験へ未実装methodのRedを追加し、精算済み世界口座の保持/残る元気口座の完了、二重操作、usage履歴1件の保持、Unknownと保留40の保持を確認した。全会計integration45件、Native排他/停止/電源/正経路と新送信claimなしの1件、UI112件が成功。追加の使用量入力を置かず、ボタンは保存済みrevisionだけをserviceへ渡す。新依存・時計/RNGの追加読出し・実LLM/有料APIなし。
 
 標準全CI・自己レビュー・統合をC4aとして行い、旧共有catalog/Memory/transportからの内部旧方式撤去はC4bの別worktreeで継続する。[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)。C4/C5・IMP-043の全体完了ではない。
-
