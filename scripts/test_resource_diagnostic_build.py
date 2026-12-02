@@ -1,0 +1,28 @@
+"""Build selection checks supplement actual Native registry/namespace tests."""
+from pathlib import Path
+import json
+import tomllib
+import unittest
+ROOT = Path(__file__).resolve().parents[1]
+DESKTOP = ROOT / "crates/mederium-desktop"
+class DiagnosticBuildTests(unittest.TestCase):
+    def test_diagnostic_binary_selects_the_current_application_at_compile_time(self):
+        cargo = tomllib.loads((DESKTOP / "Cargo.toml").read_text(encoding="utf-8"))
+        self.assertIn("app-shell", cargo["features"]["diagnostic-dev"])
+        binary = next(b for b in cargo["bin"] if b["name"] == "mederium-diagnostic-dev")
+        self.assertEqual(binary["required-features"], ["diagnostic-dev"])
+        source = (DESKTOP / binary["path"]).read_text(encoding="utf-8")
+        self.assertIn("mederium_desktop::run();", source)
+        self.assertNotIn("run_memory_inspector", source)
+    def test_diagnostic_config_keeps_the_current_frontend_and_explicit_local_permissions(self):
+        config = json.loads((DESKTOP / "tauri.diagnostic-dev.conf.json").read_text(encoding="utf-8"))
+        normal = json.loads((DESKTOP / "tauri.conf.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["identifier"], "dev.mederium.simulation")
+        self.assertEqual(config["build"]["features"], ["diagnostic-dev"])
+        self.assertEqual(config["build"]["frontendDist"], "../../dist")
+        self.assertEqual(config["app"]["windows"][0]["label"], "main")
+        self.assertIn("DEV", config["app"]["windows"][0]["title"])
+        self.assertEqual(config["app"]["security"], normal["app"]["security"])
+        self.assertFalse(config["app"]["windows"][0]["devtools"])
+        self.assertNotIn("diagnostic-dev", normal["build"]["features"])
+if __name__ == "__main__": unittest.main()

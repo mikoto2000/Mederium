@@ -350,14 +350,47 @@ fn development_context_isolates_db_lock_webview_cache_and_logs_before_setup() {
         .build(application_context(tauri::generate_context!()).unwrap())
         .unwrap();
     let root = app.path().app_data_dir().unwrap();
-    assert_eq!(app.config().identifier, "dev.mederium.desktop");
-    assert_ne!(
-        root,
-        app.path().data_dir().unwrap().join("dev.mederium.desktop")
-    );
+    let (identifier, development_root) = if cfg!(feature = "diagnostic-dev") {
+        ("dev.mederium.simulation", "dev.mederium.simulation")
+    } else {
+        ("dev.mederium.desktop", "dev.mederium.development")
+    };
+    assert_eq!(app.config().identifier, identifier);
+    assert_ne!(root, app.path().data_dir().unwrap().join(identifier));
     assert_eq!(app.path().app_config_dir().unwrap(), root);
     assert_eq!(app.path().app_local_data_dir().unwrap(), root);
     assert_eq!(app.path().app_cache_dir().unwrap(), root.join("caches"));
     assert_eq!(app.path().app_log_dir().unwrap(), root.join("logs"));
-    assert!(root.to_string_lossy().contains("dev.mederium.development"));
+    assert!(root.to_string_lossy().contains(development_root));
+}
+
+#[cfg(feature = "diagnostic-dev")]
+#[test]
+fn diagnostic_context_uses_the_current_app_with_a_fixed_separate_storage_root() {
+    use tauri::Manager;
+    let context: tauri::Context<tauri::test::MockRuntime> = tauri::generate_context!();
+    assert_eq!(context.config().identifier, "dev.mederium.simulation");
+    assert!(context.config().app.windows[0].title.contains("DEV"));
+    let app = with_commands(tauri::test::mock_builder())
+        .build(application_context(context).unwrap())
+        .unwrap();
+    for path in [
+        app.path().app_data_dir(),
+        app.path().app_local_data_dir(),
+        app.path().app_config_dir(),
+        app.path().app_cache_dir(),
+        app.path().app_log_dir(),
+    ] {
+        let path = path.unwrap();
+        let path = path.to_string_lossy();
+        assert!(path.contains("dev.mederium.simulation"));
+        assert!(!path.contains("dev.mederium.desktop"));
+        assert!(!path.contains("dev.mederium.memory-inspector"));
+        assert!(!path.contains("dev.mederium.development"));
+        if cfg!(debug_assertions) {
+            assert!(path.contains(env!("MEDERIUM_WORKTREE_ID")));
+        } else {
+            assert!(!path.contains("worktrees"));
+        }
+    }
 }

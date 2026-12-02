@@ -1,0 +1,81 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mederium Simulation (DEV)",
+  "version": "0.1.0",
+  "identifier": "dev.mederium.simulation",
+  "build": {
+    "features": [
+      "diagnostic-dev"
+    ],
+    "frontendDist": "../../dist",
+    "devUrl": "http://127.0.0.1:1426",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mederium Simulation — DEV / 診断ファイル出力",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 860,
+        "minHeight": 620,
+        "devtools": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+      "capabilities": [
+        {
+          "identifier": "main",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "allow-snapshot",
+            "allow-sample-definitions",
+            "allow-load-samples",
+            "allow-apply-change",
+            "allow-register-resident",
+            "allow-simulation-control",
+            "allow-care",
+            "allow-save-world-tokens",
+            "allow-save-world-vigor",
+            "allow-dismiss-budget-alert",
+            "allow-query-usage",
+            "allow-export-usage",
+            "allow-repair-known-usage",
+            "allow-review-overrun",
+            "allow-approve-overrun",
+            "allow-renew-world-period",
+            "allow-save-token-model",
+            "allow-enable-native",
+            "allow-review-connection-route",
+            "allow-approve-connection-route",
+            "allow-list-connection-models",
+            "allow-assess-stamina",
+            "allow-review-stamina-retry",
+            "allow-approve-stamina-retry",
+            "allow-execute-stamina-retry",
+            "allow-review-connection-probe",
+            "allow-approve-connection-probe",
+            "allow-execute-connection-probe",
+            "allow-review-memory-recovery",
+            "allow-approve-memory-recovery",
+            "allow-execute-memory-recovery",
+            "allow-review-clock",
+            "allow-approve-clock",
+            "allow-review-usage",
+            "allow-approve-usage",
+            "allow-set-credential",
+            "allow-delete-credential"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

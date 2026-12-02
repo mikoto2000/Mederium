@@ -14,3 +14,14 @@ base main `cfbe627ed0e58dc8f672f5bed82c05f5be180030`。R29〜32/AC77〜94・IMP-
 ## 現在の状態
 
 この文書追補時点ではC5製品コード・500正常turn・性能計測・全CI/PR統合は未着手。新規依存0、実API/LLM0。IMP-043/031は採用/実装中、IMP-026は採用/一部実装済みを維持する。IMP-006/007の既存残作業全体を今回の限定診断だけで完了扱いしない。
+
+
+## 診断ビルドの保存先分離
+
+[PR58](https://github.com/mikoto2000/Mederium/pull/58)。feature/configがないRed2件を確認し、diagnostic-dev（app-shellを使用）とmederium-diagnostic-dev入口を追加した。入口は既存Application::runを呼び、通常と同じfrontend/commands/CSPを使う。固定identifier dev.mederium.simulation、DEVと分かるタイトルで、実行時の任意ビルド選択はない。既存Memory Inspectorとの同時buildは既存app-shell/Inspector compile_errorで拒否する。
+
+Debugはdev.mederium.simulation/worktrees/<build ID>、Releaseは固定identifierのapp領域を使う。OSキーはMederium.Simulation.Generation2（DebugはWorktree ID付き）で、通常/Inspector/旧世代の値を読まない。既存ファイルやキーの移行/コピー/削除は行わない。
+
+構造2件と実Tauri contextのDB/config/local/cache/log分離1件、実registry4件、OSキーストアnamespace定数1件が成功した。既存の通常identifier固定テストは診断feature時だけ別の固定値を検証し、通常版の期待値は維持する。通常に戻したregistry3件・起動契約3件も成功し、全診断targetのNative Clippyは警告0。npm公式registryでのci/buildも成功した。通常registry/保存先を診断版へ流用する不足を実検証で見逃していない。
+
+これは分離基盤までの実装で、writer/診断観測/500正常turn/Release全検証/性能/全CIと統合は継続中。現時点で診断ログ完成や依頼全体完了とは扱わない。新規依存0、実API/LLM0。
