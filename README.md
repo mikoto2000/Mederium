@@ -6,7 +6,7 @@
 
 Windows x64向けの開発中Alphaです。Tauri v2 / Rust / React / TypeScript / SQLiteを使い、通常入口を新しい世界トークン予算・固定容量の元気・持続力評価へ切り替えています。[今回の依頼](docs/development/PERFORMANCE_ENERGY_TASK.md)、[設計](docs/design/ENERGY_WORLD_TOKENS.md)、[切替の検証](docs/verification/resource-app-cutover/RUN_RESULTS.md)を参照してください。C4の通常UI・利用量／CSV・旧内部経路整理、C5の診断／長時間／性能検証は継続中です。旧Alphaの[Phase 3](docs/verification/phase-3/RUN_RESULTS.md)・[Phase 4](docs/verification/phase-4/RUN_RESULTS.md)の証拠は過去記録として保持し、新しい製品入口の証拠とは区別します。実LLMによる品質評価・全OSは未検証です。
 
-C4aの通常UI・利用量/CSVに続き、[C4b-1](docs/verification/resource-retirement/RUN_RESULTS.md)で旧UI/Driver/Gatewayを撤去し、[C4b-2](docs/verification/resource-financial-retirement/RUN_RESULTS.md)でG2の共有境界を旧会計から分離しました。旧会計/Memory内部の撤去、超過承認導線、C5は引き続き作業中です。
+C4aの通常UI・利用量/CSVに続き、[C4b-1](docs/verification/resource-retirement/RUN_RESULTS.md)で旧UI/Driver/Gatewayを撤去し、[C4b-2](docs/verification/resource-financial-retirement/RUN_RESULTS.md)でG2の共有境界を旧会計から分離しました。[C4b-3](docs/verification/resource-memory-retirement/RUN_RESULTS.md)ではG2記憶保全と承認済み旧Native会計経路の撤去をPR53で統合しました。旧会計/共有Memory/旧schemaの残部、超過承認導線、C5は引き続き作業中です。
 
 - [資料索引](docs/README.md)
 - [企画書](docs/product/PROPOSAL.md)

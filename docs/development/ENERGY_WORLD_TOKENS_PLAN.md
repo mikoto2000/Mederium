@@ -90,3 +90,6 @@ C4aは[PR47](https://github.com/mikoto2000/Mederium/pull/47)を通常merge860db2
 
 
 C4b-3 PR53は、G2保全の3試験と旧UI金額投影の撤去に加え、依頼者の追加承認範囲の旧Native binding/receipt/会計修復/Memory nativeを撤去する。共通通信保護を保持し、全CI・通常merge・main回帰・cleanupを検証する。旧金融/共有Memoryの残部とNative超過承認/C5を完了扱いしない。
+
+
+C4b-3 PR53はhead632ca63/treeeeafd463の標準48項目を成功し、通常merge2c2dbfb。同tree mainのRust628/UI41・文書226/退役境界13/台帳/ambientを確認した。G2保全3件・旧Native会計経路と旧UI金額投影を撤去し、旧専用59試験を現行の契約へ対応した。sourceの証跡を保全して通常cleanupし、[全48ログ/main3ログのhash manifest](../verification/resource-memory-retirement/CI_RESULTS.json)を追補する。旧財務/共有Memory/旧schema残部、Native超過承認、C5は未完了として維持する。
