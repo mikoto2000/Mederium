@@ -547,5 +547,56 @@
   "newDependencies": false,
   "schemaChanged": true,
   "schemaDescription": "G2 fixed diagnostic table28 and narrow removal of obsolete pricing DDL/unused Memory amount; old Alpha SQL removed, no compatibility/migration/user-file deletion",
-  "remaining": "Normal merge, main regression and cleanup pending. Native overrun review/approval UI and all C5 remain. No whole-task completion claim."
+  "remaining": "C4 Native overrun review/approval product UI and all C5 remain. PR56 normal merge/main regression/cleanup completed.",
+  "mainRegression": {
+    "merge": "58770a05f03cf30c3ffc81387378ce5cefe9681c",
+    "finalPrHead": "9ea096a95222956a3109c5e620ac960c22f76ac4",
+    "fullCiHead": "465ce16574b58625bb37ff3909738510f58af8f9",
+    "mergeTreeEqualsFinalPr": true,
+    "productTreeEqualsFullCi": true,
+    "passed": true,
+    "rustPassed": 429,
+    "rustIgnored": 21,
+    "uiPassed": 41,
+    "docs": 231,
+    "retirement": 33,
+    "backlog": 12,
+    "ambient": 4,
+    "logs": [
+      {
+        "file": "main-rust-regression.log",
+        "bytes": 56754,
+        "sha256": "d6850efcee782b26e7bda1ae8dcc8418ed87265d3985c374eda626bc823f0e74",
+        "passed": true
+      },
+      {
+        "file": "main-ui-regression.log",
+        "bytes": 4216,
+        "sha256": "9ef99c14cd96c36a4d7c0824428a14f0d63d633090e9958e147018f07779be34",
+        "passed": true
+      },
+      {
+        "file": "main-contract-regression.log",
+        "bytes": 740,
+        "sha256": "7e6edd6c1f2eec691a0d71c015577dfe45e3d28ec943f6bbccab6415d82b42cc",
+        "passed": true
+      }
+    ],
+    "all48CiLogsAnd20BrowserHashesVerified": true,
+    "cleanup": "completed",
+    "cleanupDetail": {
+      "worktreeRemoved": true,
+      "localBranchRemoved": true,
+      "method": "normal git worktree remove and git branch -d; no force",
+      "otherWorktreePreserved": "codex/model-catalog f4346b65d3069297e91bf0e3464e4e3820c587f1"
+    }
+  },
+  "merge": "58770a05f03cf30c3ffc81387378ce5cefe9681c",
+  "finalPrHead": "9ea096a95222956a3109c5e620ac960c22f76ac4",
+  "cleanup": {
+    "worktreeRemoved": true,
+    "localBranchRemoved": true,
+    "method": "normal git worktree remove and git branch -d; no force",
+    "otherWorktreePreserved": "codex/model-catalog f4346b65d3069297e91bf0e3464e4e3820c587f1"
+  }
 }

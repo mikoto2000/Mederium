@@ -12,8 +12,8 @@ use mederium_domain::{
 use sqlx::{Sqlite, Transaction};
 use std::collections::BTreeSet;
 
-#[derive(Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRequestFacts {
     pub connection_id: String,
     pub connection_name: String,
@@ -36,6 +36,15 @@ pub struct RequestIdentity {
     facts: NativeRequestFacts,
 }
 impl RequestIdentity {
+    /// Decode only durable native facts, reapplying all constructor checks.
+    /// RequestIdentity itself remains non-deserializable by IPC.
+    pub(crate) fn from_recorded(value: &str) -> Result<Self, Error> {
+        if value.len() > 16 * 1024 {
+            return Err(Error::Storage);
+        }
+        let facts = serde_json::from_str(value).map_err(|_| Error::Storage)?;
+        Self::from_native_facts(facts).map_err(|_| Error::Storage)
+    }
     pub fn from_native_facts(facts: NativeRequestFacts) -> Result<Self, Error> {
         uuid(&facts.connection_id)?;
         uuid(&facts.profile_id)?;

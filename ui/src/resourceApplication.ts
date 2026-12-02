@@ -290,6 +290,17 @@ export type AccountingExecution = {
   held: string;
   reservation: string;
   usageRevision: number;
+  overrunReviewRequired: boolean;
+};
+export type OverrunReview = {
+  reviewId: string;
+  executionId: string;
+  connectionName: string;
+  modelId: string;
+  modelName: string;
+  actual: string;
+  correctedReservation: string;
+  connectionTestRequired: boolean;
 };
 export type DiscoveredModel = {
   id: string;
@@ -346,6 +357,8 @@ export interface ResourceApplicationService {
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
+  reviewOverrun(executionId: string): Promise<OverrunReview>;
+  approveOverrun(reviewId: string): Promise<unknown>;
   snapshot(): Promise<Snapshot>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
