@@ -68,3 +68,27 @@ Power分離後、旧driver moduleの呼出し元が残らないことをcrates/v
 ## C4bの分割と残作業
 
 PR49をC4b-1（旧UI/Actor/GatewayとG2機能保全）として統合検証する。共有storage/Memory/旧financial graphの撤去はC4b-2以降で、各責務と代替試験を確認して進める。Native超過承認導線・C5も未完了であり、このPRだけでC4/IMP-043を完了にしない。
+
+## C4b-1の統合・main回帰
+
+[PR49](https://github.com/mikoto2000/Mederium/pull/49)を通常merge **ed91f2edce2163a9ce9ac1f99401fe0c6ec7683a**。最終head **dbb28207b61ce3f51c6e61b3d14f3a6b8ee15f2d**、tested tree **29f8f016de9c88319d4572a2374efbbdc7c9e18e**。標準ローカルCIは一回の通し実行で **48/48成功**。全ログのbyte数/SHA-256・9 source commit・main回帰は[manifest](CI_RESULTS.json)へ記録した。
+
+| 対象 | 結果 |
+|---|---|
+| workspace Rust | 678 passed / 0 failed / 21 ignored（80 result summaries、doc-testの0件を成功件数に加算しない） |
+| UI / 実画面 | 41 passed、実ResourceApp/adapterの通常・狭幅×5画面=10ケース |
+| Native全lib | 230 passed / 0 failed / 21 ignored |
+| build/分離 | 通常とInspectorのDebug/Release、通常版への切戻し、登録/CSP/資格情報/読取り専用境界が成功 |
+| profile | 通常/Inspector・Debug/Releaseの各9 passed / 1 ignored、分析試験成功。C5のG2性能再測定ではない |
+| 通信/電源 | 現行固定localhost TLS12件、所有HWND通知、全targets Clippyが成功 |
+| 文書/台帳/隔離 | 文書223件、台帳・ambient・supplemental・isolatedの標準stepが成功 |
+
+GitHubのDocumentation/Product Foundationがdisabled_manuallyであること、当該headのworkflow runsが空であることを確認した。READMEの承認済み代替運用に従い、ローカルCIと自己レビューで通常マージした。レビュー/threads/commentsは空で、独立レビューは実施していない。自己レビューでは予約/送信前後/Unknown/新ID復旧/元Memory/画像検証/通常情報境界を確認し、未解決の重大指摘はない。新依存・ライセンス変更・実API呼出しなし。
+
+source commitの途中で削除済みpathをgit addへ渡したため、3f21008は削除だけを含んだ。直後のdbb2820で登録解除等の残りを揃えた。48項目はこの最終headに対して実行したものであり、中間commitをビルド確認済みとは扱わない。
+
+merge後のmainはtested treeと一致し、Rust **678/0/21 ignored**、UI **41/0**、構造・文書223・撤去境界6・台帳12・ambient4が成功した。main-contracts-observed.jsonはツールで確認した結果の要約であり、生のshell transcriptではない。Rust/UIのraw logとはmanifestで区別する。
+
+source worktreeはclean/expected head/merge祖先/絶対pathを確認して通常削除し、ローカルcodex/resource-retirementも通常削除した。ブラウザーの最終DOM/stderr20ファイルと全raw logを共通作業領域に保全した。並行model-catalogのhead f4346b65は保持した。この記録worktreeは追補PRのmain回帰後に通常cleanupする。
+
+残りはC4b-2以降の旧financial graph/shared Memory/schema整理、Native超過review/承認、C5の独立診断build/JSONL/500正常Fakeターン/性能比較/有限Alpha計画。実LLM品質・実スリープ・全OS・実CSV保存dialogの人間による操作は未検証。採用・実装中を維持する。
