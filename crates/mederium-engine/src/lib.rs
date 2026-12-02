@@ -1,5 +1,4 @@
 //! Application use cases and runtime independent ports.
-pub mod gateway;
 pub mod inference;
 pub mod management;
 pub mod random;

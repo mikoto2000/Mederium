@@ -16,52 +16,6 @@ fn storage(_: sqlx::Error) -> Error {
     Error::Storage
 }
 
-impl mederium_engine::gateway::ExecutionStore for SqliteStore {
-    async fn reserve(&self, id: &str, amounts: &[(String, i64)]) -> Result<(), Error> {
-        let amounts: Vec<_> = amounts.iter().map(|(id, v)| (id.as_str(), *v)).collect();
-        SqliteStore::reserve(self, id, &amounts).await
-    }
-    async fn record_send_intent(&self, id: &str) -> Result<(), Error> {
-        SqliteStore::record_send_intent(self, id).await
-    }
-    async fn authorize_dispatch(&self, id: &str) -> Result<(), Error> {
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        Self::check_guard(&mut tx).await?;
-        let status: String =
-            sqlx::query_scalar("SELECT transport_status FROM executions WHERE id=?")
-                .bind(id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(storage)?;
-        if status != "SendIntentRecorded" {
-            return Err(Error::AlreadySent);
-        }
-        tx.commit().await.map_err(storage)
-    }
-    async fn record_response(
-        &self,
-        id: &str,
-        response: &mederium_engine::gateway::Response,
-    ) -> Result<(), Error> {
-        // Each account is independently durable. Missing targets retain their holds.
-        for (account, target) in &response.account_targets {
-            self.settle(id, account, 1, *target).await?;
-        }
-        sqlx::query(
-            "UPDATE executions SET transport_status='Responded',usage_status='Partial' WHERE id=?",
-        )
-        .bind(id)
-        .execute(&self.pool)
-        .await
-        .map_err(storage)?;
-        Ok(())
-    }
-}
-
 pub(crate) const MIGRATIONS: [&str; 39] = [
     include_str!("../migrations/0001_foundation.sql"),
     include_str!("../migrations/0002_configuration.sql"),

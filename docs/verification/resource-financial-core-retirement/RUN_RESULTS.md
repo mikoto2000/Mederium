@@ -9,3 +9,9 @@ base main b506bd31e3dcf407800bc35a06c587be5fcc694c。R29〜32/AC77〜94・IMP-04
 親プロセスはGeneration2Store::openによる通常の起動時復旧を2回行い、claim前の未送信予約だけの解放、claim済みUnknownの世界/E保留40、Worldのみ確定済み7/41の独立Energy精算、超過guard維持、Paused/intent=false、未完turnのinterrupted化/非公開、同ID再利用不可、新claimなしを確認する。5子プロセスを含む2 testsが成功。過去保存・直接ledger fixtureであり、C5の500正常turnへは数えない。
 
 製品の復旧ロジックは変更しない。後継の対応は[旧契約との対応](FINANCIAL_MAPPING.md)へ記録し、参照がなくなった旧入口から小さく撤去する。全統合CI/merge/main回帰/cleanupは未実施。
+
+## 未使用の旧固定口座Gatewayを単独撤去
+
+engineの旧executeだけを一時deprecatedにして通常Native製品を-D deprecatedでコンパイルし、未使用を確認した。元sourceを復元した後、desktop storageの旧ExecutionStore実装、engine gateway module、専用旧gateway2試験を対応表に従って撤去した。Request/Purposeは既存の共有inference moduleに保持し、現在のResourceGateway/ResourceDriver/HTTP/ledgerには変更しない。
+
+退役境界を先にRed（22件中1 failure）確認してGreen22件とした。G2復旧5件（新しい強制終了2件を含む）と実行台帳45件が成功。旧固定Requests/account_targets/FakeLlmの振る舞いは残さず、原子的cohort/一回claim/Unknown/独立口座精算/再起動の現在の保護を維持した。旧storage全体の置換・schema変更はまだ行わない。

@@ -143,6 +143,14 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertNotIn('pub async fn authenticated(', transport)
         self.assertNotIn('pub async fn authenticated_at_endpoint(', transport)
 
+    def test_product_has_no_retired_fixed_account_gateway(self):
+        self.assertNotIn('mederium_engine::gateway::', self.source('storage.rs'))
+        self.assertNotIn('pub mod gateway;',
+            (ROOT / 'crates/mederium-engine/src/lib.rs').read_text(encoding='utf-8-sig'))
+        for path in ['crates/mederium-engine/src/gateway.rs',
+                     'crates/mederium-desktop/tests/gateway.rs']:
+            self.assertFalse((ROOT / path).exists())
+
 
 if __name__ == '__main__':
     unittest.main()
