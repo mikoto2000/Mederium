@@ -19,3 +19,9 @@ Native APIがないRedを確認し、現在sourceの読取・改訂fingerprint�
 設定改訂後の古い確認の拒否、receipt故障時のackとcommandの全rollback、同値再実行一回、最終fence失効と新clock sessionでの承認拒否を追加し、Native4件が成功した。操作失効でquote/ackだけが残らない。UIの接続確認の案内には既存のread-only guard状態を使い、承認自体で隔離を解除しない。Driver/UI接続前のreceipt getterはまだ未使用で、この段階を全Native Clippy成功とはしない。
 
 抽出後の既存G2実行台帳はフィルタなし45件すべて成功（atomic-ledger-regression.log）。元の9 SQL文がすべて残ることも照合した。既存public ledgerのKnown/Unknown/独立精算/超過/復旧の契約は変更していない。
+
+## Driverの所有・停止・Power・時計境界
+
+Driver API/handleがないRedを確認し、既存の排他leaseと停止観測、操作epoch/Power/closing・最新clockを使って確認/承認を接続した。停止handleの共通破棄に超過確認も加え、通信admissionを有効化せず閉じたままbookkeepingする。承認済みreceiptは履歴の読取りだけで、再起動後もhandle/送信/run intentを再構築しない。
+
+Driver4件が成功。ほかの操作との排他、外部送信設定OFF、Power変更、DB待機中のPower変更、期限切れ、閉鎖/実行中、同値replay/再起動を確認した。確認・承認は既存のclock観測各一回だけで、追加RNGを呼ばず、確定利用量41/保留0も変更しない。Native側にもUnknown peerの保留40/既知41を保全してquoteを拒否する1件を追加し、Native5件成功。すべて所有offline fixtureで実HTTP0、C5の正常turnには数えない。通常IPC/画面への接続と全標準CIは未完了。

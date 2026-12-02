@@ -15,9 +15,12 @@ use mederium_domain::{
     },
     Error,
 };
-const EXECUTION: &str = "77777777-7777-4777-8777-777777777777";
+pub(crate) const EXECUTION: &str = "77777777-7777-4777-8777-777777777777";
 
-async fn fixture() -> (Generation2Store, ResourceClockSession) {
+pub(crate) async fn fixture() -> (Generation2Store, ResourceClockSession) {
+    fixture_with_peer(false).await
+}
+async fn fixture_with_peer(with_peer: bool) -> (Generation2Store, ResourceClockSession) {
     let (store, draft) = crate::resource_gateway::tests::fixture().await;
     let agent = store.catalog().await.unwrap().agents.remove(0);
     store
@@ -49,6 +52,19 @@ async fn fixture() -> (Generation2Store, ResourceClockSession) {
         )
         .await
         .unwrap();
+    let peer = if with_peer {
+        let mut value = agent.clone();
+        value.id = "33333333-3333-4333-8333-333333333334".into();
+        value.revision = 0;
+        store.save_agent(value.clone()).await.unwrap();
+        let native = store
+            .prepare_stamina_draft(&value.id, draft.signal().clone())
+            .await
+            .unwrap();
+        Some((value, native))
+    } else {
+        None
+    };
     let request = PreparedResourceRequest::from_native_snapshot(
         EXECUTION,
         Some(&agent.id),
@@ -74,6 +90,36 @@ async fn fixture() -> (Generation2Store, ResourceClockSession) {
         )
         .await
         .unwrap();
+    let peer = if let Some((agent, native)) = peer {
+        let request = PreparedResourceRequest::from_native_snapshot(
+            "77777777-7777-4777-8777-777777777778",
+            Some(&agent.id),
+            None,
+            TokenPurpose::Stamina,
+            ReservationBound::new(0, 40, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+            native.identity().clone(),
+        )
+        .unwrap();
+        let reservation = store
+            .resources()
+            .begin_stamina(
+                StaminaPreparation::from_native_snapshot(
+                    &agent.world_id,
+                    1,
+                    1,
+                    &agent.markdown,
+                    request,
+                )
+                .unwrap(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        Some((native, reservation))
+    } else {
+        None
+    };
     store
         .resources()
         .record_send_intent(&reserved, &clock, 1000)
@@ -84,6 +130,19 @@ async fn fixture() -> (Generation2Store, ResourceClockSession) {
         .claim_dispatch(&reserved, draft.identity(), &clock, 1000)
         .await
         .unwrap();
+    if let Some((native, reservation)) = peer {
+        store
+            .resources()
+            .record_send_intent(&reservation, &clock, 1000)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .claim_dispatch(&reservation, native.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        // Claim exists, but no response/usage is known. Preserve its full hold.
+    }
     store.resources().record_headers(&claim, 200).await.unwrap();
     let usage = ResourceUsage::Normalized(
         NormalizedUsage::resolve(
@@ -103,7 +162,7 @@ async fn fixture() -> (Generation2Store, ResourceClockSession) {
     store.resources().recover_connection_issues().await.unwrap();
     (store, clock)
 }
-async fn revise(store: &Generation2Store, profile_revision: i64) {
+pub(crate) async fn revise(store: &Generation2Store, profile_revision: i64) {
     let profile = store.catalog().await.unwrap().profiles.remove(0);
     store
         .save_token_model(
@@ -357,6 +416,42 @@ async fn final_operation_fence_and_a_restarted_clock_cannot_acknowledge_a_review
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_commands WHERE id=?")
             .bind(command)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    store.close().await;
+}
+
+#[tokio::test]
+async fn native_review_keeps_an_unknown_peer_hold_and_refuses_to_create_a_quote() {
+    let (store, clock) = fixture_with_peer(true).await;
+    revise(&store, 1).await;
+    let result = store
+        .prepare_resource_overrun_review(
+            EXECUTION,
+            &clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+            || true,
+        )
+        .await;
+    assert!(matches!(result, Err(Error::AccountingReviewRequired)));
+    let world = store.catalog().await.unwrap().world.unwrap().id;
+    let balance = store.resources().world(&world).await.unwrap().unwrap();
+    assert_eq!((balance.consumed, balance.held), (41, 40));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_overrun_reviews")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_overrun_acks")
             .fetch_one(&store.resources().pool)
             .await
             .unwrap(),

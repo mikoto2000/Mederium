@@ -126,6 +126,7 @@ struct DriverState<D> {
     approved_stamina_retry: Option<crate::resource_stamina_retry::ApprovedStaminaRetry>,
     memory_recovery_review: Option<crate::memory::PreparedResourceMemoryRecovery>,
     approved_memory_recovery: Option<crate::memory::ApprovedResourceMemoryRecovery>,
+    overrun_review: Option<crate::resource_overrun::PreparedOverrunReview>,
 }
 impl<D> DriverState<D> {
     fn clear_stopped_handles(&mut self) {
@@ -136,6 +137,7 @@ impl<D> DriverState<D> {
         self.approved_stamina_retry = None;
         self.memory_recovery_review = None;
         self.approved_memory_recovery = None;
+        self.overrun_review = None;
     }
 }
 pub struct ResourceDriver<C, D> {
@@ -233,6 +235,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 approved_stamina_retry: None,
                 memory_recovery_review: None,
                 approved_memory_recovery: None,
+                overrun_review: None,
             }),
             busy: AtomicBool::new(false),
             admission: Arc::new(PermitSignal::new()),
@@ -644,6 +647,7 @@ mod tests {
     mod context_contracts;
     mod memory_recovery_contracts;
     mod model_list_contracts;
+    mod overrun_contracts;
     mod registration_contracts;
     mod route_contracts;
     mod scheduler_contracts;
