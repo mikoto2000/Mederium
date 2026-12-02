@@ -67,3 +67,9 @@ C3b-2登録の整合: Q52の作成後参加は未決のまま、現行Alphaの�
 PR45を通常merge c999e96（検証head ad01b56・同tree e6e95ee）。通常App/Power/readonly Inspector/権限/ResourceAppはG2へ切替済み。全52標準CI・実Wry Debug/Releaseの所有ダミー鍵削除・固定TLSのG2 Bearerと会計・所有HWND合成通知、main Rust717/UI101と資料回帰が成功した。[記録](../verification/resource-app-cutover/RUN_RESULTS.md)・[manifest](../verification/resource-app-cutover/CI_RESULTS.json)。各C3断面の当時の未接続記録は履歴として保持する。
 
 次はC4の専用worktreeで活気/alert/usage/CSV/旧内部経路整理を行い、C5の独立診断・500正常Fakeターン・性能比較・有限Alpha計画へ続ける。実API/有料利用や実モデル品質・実スリープの検証完了ではない。旧DBの互換/移行は実装しない。
+
+## C4の細分化（2026-12-02）
+
+依頼3節に従い、C4a（PR47）は活気/残量通知/観察・お手入れ/利用量検索・CSV/保存済みusageの精算復旧で区切り、標準CI・自己レビュー・通常merge・main回帰・cleanupを行う。C4bは別worktreeで旧料金・住人固定予算・Requests・legacy schema/DTO/UI/試験を撤去する。旧catalog/Memory/transportの共有部分と安全試験を新経路の証拠へ対応させる必要があり、表示追加と別の差分として検証する。
+
+要件/AC・C4全体の完了条件・C5は変更しない。C4a統合だけでC4/IMP-043完了とは扱わず、旧内部撤去を残作業として追跡する。旧DB互換/移行・有料APIの包括許可・追加利用者向け切替flagは追加しない。

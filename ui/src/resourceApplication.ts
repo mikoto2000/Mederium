@@ -341,6 +341,7 @@ export type Snapshot = {
 export interface ResourceApplicationService {
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
+  repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
   snapshot(): Promise<Snapshot>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;

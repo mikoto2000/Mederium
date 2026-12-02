@@ -137,6 +137,23 @@
         extraPrivateFixture: "PRIVATE_FIXTURE_MEMORY",
         extraActivityKind: "PRIVATE_FIXTURE_KIND",
       };
+      if (scene === "usage")
+        snapshot.accountingExecutions = [
+          {
+            executionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            connectionName: "保存済み接続",
+            modelId: "fixed-model",
+            modelName: "保存済みモデル",
+            scope: "World",
+            status: "PendingSettlement",
+            input: "10",
+            output: "5",
+            total: "15",
+            held: "100",
+            reservation: "100",
+            usageRevision: 1,
+          },
+        ];
       if (scene === "dormant") {
         Object.assign(tokens, {
           limit: "1000",
@@ -162,6 +179,11 @@
       const nativeCall = async (command, args) => {
         if (command === "snapshot") return structuredClone(snapshot);
         calls.push({ command, args });
+        if (command === "repair_known_usage") {
+          snapshot.accountingExecutions[0].status = "Known";
+          snapshot.accountingExecutions[0].held = "0";
+          return;
+        }
         if (command === "query_usage")
           return {
             rowCount: "51",
@@ -446,6 +468,28 @@
           check(
             document.documentElement.scrollWidth <= innerWidth + 2,
             "usage fits narrow viewport",
+          );
+          const recovery = [...document.querySelectorAll("details")].find(
+            (d) => d.querySelector("summary").textContent === "利用実績と復旧",
+          );
+          recovery.open = true;
+          const repair = button("保存済み実績で精算");
+          repair.click();
+          repair.click();
+          await wait(
+            () =>
+              commandCount("repair_known_usage") === 1 &&
+              !button("保存済み実績で精算"),
+          );
+          check(
+            JSON.stringify(
+              calls.find((c) => c.command === "repair_known_usage").args,
+            ) ===
+              JSON.stringify({
+                executionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                usageRevision: 1,
+              }),
+            "known repair sends no new quantities and is single-flight",
           );
           check(
             commandCount("simulation_control") === 0,

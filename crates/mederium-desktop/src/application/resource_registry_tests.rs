@@ -97,6 +97,8 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         .unwrap();
     assert_eq!(usage["rowCount"], "0");
     assert_eq!(usage["groups"], serde_json::json!([]));
+    assert_eq!(invoke("repair_known_usage",serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777","usageRevision":1,"input":"0","output":"0"}),local).unwrap_err(),serde_json::json!("InvalidInput"));
+    assert_eq!(invoke("repair_known_usage",serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777","usageRevision":1}),local).unwrap_err(),serde_json::json!("InvalidInput"));
     for command in ["query_usage", "export_usage"] {
         assert!(invoke(command, query.clone(), "https://remote.invalid").is_err());
         let mut injected = query.clone();

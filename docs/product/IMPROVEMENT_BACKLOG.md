@@ -2367,6 +2367,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4断面6: 世界/UTC半開期間/接続・モデルの利用量検索と通常CSVを接続。未確定/通信種別/接続確認/判明分小計を分離し、要求時ID・名称を保持。Native利用量4件・保存port2件、UI110件・build、ブラウザー8件・Native Clippy成功。保存先はOS選択、renderer path拒否、CSV数式対策と情報allowlistを確認。全統合CI/旧撤去/C5は継続し、採用・実装中を維持する。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。
 
+2026-12-02 C4断面7/分割: Known usageだけを使う精算復旧を通常入口へ接続。世界/元気の独立receiptとUnknownを保全し、quantity入力やHTTP再送なし。会計45件・Native排他/停止/電源1件・UI112件成功。C4a（PR47）を通常UI/運用、C4bを旧内部撤去へ細分化し、各worktreeで統合/回帰/cleanupを行う。C4全体/C5の残作業を維持し、採用・実装中のまま。[計画](../development/ENERGY_WORLD_TOKENS_PLAN.md)・[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

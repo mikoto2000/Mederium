@@ -1,6 +1,29 @@
 //! Native configuration uses the same exclusive operation lease as generation work.
 use super::*;
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub async fn repair_known_usage(&self, execution: &str, revision: i64) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        if self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+            || !lease.is_current()
+        {
+            return Err(Error::GateClosed);
+        }
+        state.clear_stopped_handles();
+        self.admission.close();
+        drop(state);
+        self.store
+            .resources()
+            .repair_known_execution(execution, revision)
+            .await?;
+        // Existing overrun quarantine is also free bookkeeping. A peer receipt
+        // failure must not undo durable usage or an already settled account.
+        self.store.resources().recover_connection_issues().await?;
+        Ok(())
+    }
     pub async fn configure_world_vigor(
         &self,
         command: &str,

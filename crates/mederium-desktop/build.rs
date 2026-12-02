@@ -91,6 +91,7 @@ fn main() {
                 "dismiss_budget_alert",
                 "query_usage",
                 "export_usage",
+                "repair_known_usage",
                 "renew_world_period",
                 "save_token_model",
                 "enable_native",

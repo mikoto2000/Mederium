@@ -32,6 +32,12 @@ type Call = <T>(
 ) => Promise<T>;
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
+  repairKnownUsage(executionId: string, usageRevision: number) {
+    return this.call<void>("repair_known_usage", {
+      executionId,
+      usageRevision,
+    });
+  }
   queryUsage(query: UsageQuery) {
     return this.call<UsageReport>("query_usage", { ...query });
   }

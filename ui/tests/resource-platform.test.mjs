@@ -11,6 +11,19 @@ const world = {
   memoryTurns: 100,
   compressionPercent: 20,
 };
+test("known usage repair sends only immutable execution and usage revision once", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(async (command, args) =>
+    calls.push({ command, args }),
+  );
+  await adapter.repairKnownUsage("execution", 3);
+  assert.deepEqual(calls, [
+    {
+      command: "repair_known_usage",
+      args: { executionId: "execution", usageRevision: 3 },
+    },
+  ]);
+});
 test("renderer network intents carry the native epoch and Stop requires a fresh snapshot", async () => {
   const calls = [];
   const context = { sessionId: "native-session", epoch: "9007199254740993" };

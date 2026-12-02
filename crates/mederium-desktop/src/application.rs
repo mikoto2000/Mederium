@@ -181,6 +181,10 @@ args!(ApprovalArgs {
     review_id: String
 });
 args!(ExecuteArgs { review_id: String });
+args!(KnownSettlementArgs {
+    execution_id: String,
+    usage_revision: i64
+});
 args!(MemoryArgs {
     job_id: String,
     choice: crate::memory::player::PlayerMemoryAction
@@ -304,6 +308,19 @@ async fn care(
 ) -> Result<serde_json::Value, String> {
     let a: CareArgs = arguments(&request)?;
     output(state.driver.care(&a.command_id, &a.world_id).await)
+}
+#[tauri::command]
+async fn repair_known_usage(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: KnownSettlementArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .repair_known_usage(&a.execution_id, a.usage_revision)
+            .await,
+    )
 }
 #[tauri::command]
 async fn query_usage(
@@ -850,6 +867,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         dismiss_budget_alert,
         query_usage,
         export_usage,
+        repair_known_usage,
         renew_world_period,
         save_token_model,
         enable_native,

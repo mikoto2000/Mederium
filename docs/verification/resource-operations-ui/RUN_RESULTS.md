@@ -63,3 +63,12 @@ CSVは同じNative allowlist/期間/filterで全ページを生成する。UTF-8
 実LLM・有料API・追加生成要求なし。既知usageの精算復旧/旧内部撤去、全標準CI、C5と最終統合は継続中。
 
 registry再実行結果: application::testsの3件が成功し、実query_usageの空検索、query/exportのremote origin拒否と余剰path fieldのInvalidInputを確認した。初回0件は成功証拠へ数えない。
+
+## 断面7: 保存済みusageだけを使う精算復旧
+
+R29/R32・AC90/92の安全な運用入口。停止/一時停止かつrun intentなし・処理lease取得済み・現在の電源/close epochを満たすNative操作として、保存済み実績の精算を追加した。execution IDと期待usage revisionだけを受け、数量は受け付けない。現在revisionのKnown事実・送信claim・未送信でないことを確認し、既存の口座別冪等精算を再利用する。UnknownはAccountingReviewRequired、古いrevisionはConflictで維持し、usage事実の追加/上書きや同execution IDのHTTP再送を行わない。成功後の既存超過隔離の無料処理も維持する。通常コマンドは35種。
+
+既存の精算障害試験へ未実装methodのRedを追加し、精算済み世界口座の保持/残る元気口座の完了、二重操作、usage履歴1件の保持、Unknownと保留40の保持を確認した。全会計integration45件、Native排他/停止/電源/正経路と新送信claimなしの1件、UI112件が成功。追加の使用量入力を置かず、ボタンは保存済みrevisionだけをserviceへ渡す。新依存・時計/RNGの追加読出し・実LLM/有料APIなし。
+
+標準全CI・自己レビュー・統合をC4aとして行い、旧共有catalog/Memory/transportからの内部旧方式撤去はC4bの別worktreeで継続する。[計画](../../development/ENERGY_WORLD_TOKENS_PLAN.md)。C4/C5・IMP-043の全体完了ではない。
+

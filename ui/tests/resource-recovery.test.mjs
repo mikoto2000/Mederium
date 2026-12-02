@@ -6,6 +6,45 @@ import {
   ResourceRecovery,
   ResourceRecoveryLimit,
 } from "../../.test-build/ResourceRecovery.js";
+test("known pending settlement offers free receipt repair without a quantity input", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceRecovery, {
+      snapshot: {
+        catalog: { agents: [], profiles: [], connections: [] },
+        residents: [],
+        memoryNotices: [],
+        settings: { clockReview: null },
+        realInferenceEnabled: false,
+        runIntent: false,
+        lifecycle: "Paused",
+        accountingExecutions: [
+          {
+            executionId: "known",
+            connectionName: "接続先",
+            modelId: "model",
+            modelName: "モデル",
+            scope: "World",
+            status: "PendingSettlement",
+            input: "10",
+            output: "5",
+            total: "15",
+            held: "100",
+            reservation: "100",
+            usageRevision: 1,
+          },
+        ],
+      },
+      service: {},
+      busy: false,
+      command: () => {
+        throw Error("render must not execute");
+      },
+    }),
+  );
+  assert.match(html, /保存済み実績で精算/);
+  assert.match(html, /外部送信はありません/);
+  assert.doesNotMatch(html, /<input|プロバイダーの明細|value="0"/);
+});
 test("finite recovery confirmation displays native limits and keeps the original hold", () => {
   const calls = [];
   const html = renderToStaticMarkup(
