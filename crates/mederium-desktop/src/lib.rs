@@ -43,6 +43,9 @@ pub mod resource_decision_contract;
 #[path = "../tests/support/resource_diagnostic.rs"]
 mod resource_diagnostic_tests;
 pub mod resource_driver;
+#[cfg(test)]
+#[path = "../tests/support/resource_fake_wire.rs"]
+pub(crate) mod resource_fake_wire_tests;
 pub mod resource_gateway;
 pub mod resource_ledger;
 pub mod resource_management;

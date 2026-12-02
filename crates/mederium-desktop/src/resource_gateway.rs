@@ -155,6 +155,8 @@ pub struct ResourceGateway<'a, R, N, C> {
     limits: TransportLimits,
     #[cfg(test)]
     pub(crate) test_root: Option<reqwest::Certificate>,
+    #[cfg(test)]
+    pub(crate) test_wire: Option<std::sync::Arc<dyn crate::transport::RawWire>>,
 }
 impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error>>
     ResourceGateway<'a, R, N, C>
@@ -174,6 +176,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             limits,
             #[cfg(test)]
             test_root: None,
+            #[cfg(test)]
+            test_wire: None,
         }
     }
     pub(crate) async fn refresh(
@@ -252,11 +256,20 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         };
         let transport = result.map_err(ResourceGatewayFailure::Transport)?;
         #[cfg(test)]
-        if let Some(root) = &self.test_root {
-            return transport
-                .with_test_root(root.clone())
-                .map_err(ResourceGatewayFailure::Transport);
-        }
+        let transport = {
+            let transport = if let Some(root) = &self.test_root {
+                transport
+                    .with_test_root(root.clone())
+                    .map_err(ResourceGatewayFailure::Transport)?
+            } else {
+                transport
+            };
+            if let Some(wire) = &self.test_wire {
+                transport.with_test_wire(wire.clone())
+            } else {
+                transport
+            }
+        };
         Ok(transport)
     }
     /// Observe the injected clock during long HTTP waits without holding any DB

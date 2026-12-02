@@ -38,3 +38,12 @@ Debugはdev.mederium.simulation/worktrees/<build ID>、Releaseは固定identifie
 診断関連12件（実context1件を含む）と全診断target Clippyが成功。queue1を決定的に満杯にしてproducerが2秒以内に待機せず終了し、3欠損が正確に終了記録へ出ること、固定2slot/各512bytesのrotationでJSON行を壊さずprefix欠損を検出できること、record上限の失敗で偽のrunEndを出さないこと、起動時の既存ファイル保全、二重writer拒否、store間分離/終了後の非組立を確認した。record上限試験の静的MederiumDiagnosticWriteFailedは意図した故障出力。実API/LLM0、新規依存0、schema変更0。
 
 runEnd.completeはworkerのdrain/既知欠損の状態で、全期間の保持保証ではない。固定ringの古いprefixは置換されるため、分析時には開始記録・sequence・欠損counter・末尾JSON/終了を合わせて完全性を判定する。長時間Nativeの診断不変性・500正常turn・性能・Release全検証・標準全CI/統合は未完了。
+
+
+## 実行経路を通すFakeの生I/O差替え
+
+RawWireがないRedを先に確認し、PinnedTransport/ResourceGatewayへcfg(test)だけのraw wire callbackを追加した。経路の再観測・承認照合と資格情報authorizationを通過してからI/Oだけを差し替え、同じheader observer・status/redirect/body上限・応答parser・credential echo除外・usage/台帳/持続力確定を使う。製品にFake選択enum/環境変数/実行入口を追加しない。共通の最終応答/秘密echo/usage保持本文は移動前と完全一致を確認した。
+
+入力count37と持続力応答3を生JSONで返し、Native count/予約549/実測usage40/World精算40/Assessed容量100000、generation claim1/metadata claim1を確認した。実HTTPは0。SQLで成功結果を作らず、ResourceResult/Completedを返すstubでもない。ただしこれは持続力評価1件で、C5の正常500turnへ数えない。
+
+差替え後の実固定localhost TLS12件全てと、全Native/proof/diagnostic targets Clippyが成功。実際のpeer/redirect/timeout/取消/credential echo/Unknown/Memory/承認新IDの保護を保持する。未知の実API/有料LLM呼出しは行わず、以後この試験境界で現在のDriver/cycle/Memory/turnを通して長時間ケースと診断不変性を検証する。
