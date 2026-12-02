@@ -80,6 +80,8 @@ C4b-2の[局所記録](../verification/resource-financial-retirement/RUN_RESULTS
 
 C4b-2（PR51）は受付/CAS・共有停止確認・公開DTO/receipt・Memory入力/要求型の分離までで統合する。C4b-3以降に、G2のMemory保全試験を確認して旧金融/adapter/schemaを撤去する。Native超過review/承認・C5の残作業と、各分割の全CI/通常merge/main回帰/cleanupの条件を維持する。
 
+C4b-2はPR51を通常merge82f7d72。head59a092eの標準48項目（Rust684/UI41、Native231、通常/Inspector Debug/Release・固定TLS12）が成功。同tree mainのRust684/UI41・構造/文書224/依存境界10/台帳/ambientが成功し、source worktree/branchを通常cleanupした。[検証・hash manifest](../verification/resource-financial-retirement/RUN_RESULTS.md)。記録追補・cleanup後、C4b-3でMemoryの保全試験から続ける。
+
 要件/AC・C4全体の完了条件・C5は変更しない。C4a統合だけでC4/IMP-043完了とは扱わず、旧内部撤去を残作業として追跡する。旧DB互換/移行・有料APIの包括許可・追加利用者向け切替flagは追加しない。
 
 C4aは[PR47](https://github.com/mikoto2000/Mederium/pull/47)を通常merge860db2e。head8cc2dc6の53標準CI成功（Rust735/UI112、Native/Inspector Debug・Release/固定localhost/文書・台帳）。同treeのmain回帰もRust735/UI112・構造/文書/台帳12/ambient4成功。[検証とmanifest](../verification/resource-operations-ui/RUN_RESULTS.md)。Known精算だけで超過guardを解除せず、C4bで旧方式撤去・残るNative復旧導線の安全確認を継続する。C5と実API別許可は維持する。
