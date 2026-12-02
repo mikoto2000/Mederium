@@ -96,3 +96,5 @@ C4b-3 PR53はhead632ca63/treeeeafd463の標準48項目を成功し、通常merge
 
 
 C4b-4は[現行G2のMemory保全6件と旧26試験の対応](../verification/resource-core-retirement/MEMORY_MAPPING.md)から開始する。巨大な古い作業の明示再評価では本文を採用せずmetadataで確認し、通常Continueの読込上限を維持する。generic plannerを維持して旧Mock/金額分岐・旧復旧を撤去し、その後残る旧financial/adapter/schemaを責務ごとに整理する。C4/C5全体・実API別許可と各統合のCI/通常merge/main回帰/cleanup条件を変更しない。
+
+C4b-4 PR55の統合範囲を共有Memoryと経路承認/資格情報の旧入口撤去で区切る。MemoryはNative/current token契約へ一本化し、旧金額復旧/Mock planner/旧SQL fallback/旧schema向けfrontier再構成を撤去した。巨大source再評価と欠損frontierの保全をG2で追加確認した。経路承認と資格情報は先に既存安全試験を現行G2へ移し、Nativeコンパイルで旧入口の未使用を確認してから単独撤去した。残る旧financial graph/adapter/schemaは後続C4bで続け、Native超過review/承認・C5を含む依頼全体の完了条件は維持する。
