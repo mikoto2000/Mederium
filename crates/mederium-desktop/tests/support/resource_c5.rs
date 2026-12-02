@@ -71,6 +71,7 @@ struct ScriptWire {
     summaries: AtomicU64,
     fatigue_inputs: AtomicU64,
     failure: AtomicU64,
+    stamina_echo: SyncMutex<Option<zeroize::Zeroizing<String>>>,
 }
 impl RawWire for ScriptWire {
     fn respond(
@@ -102,8 +103,12 @@ impl RawWire for ScriptWire {
                 let text = if own.as_object().unwrap().len() == 1 && own.get("soul").is_some() {
                     let soul = own["soul"].as_str().unwrap();
                     let level = (1..=5).find(|n| soul == format!("level {n}")).unwrap_or(3);
-                    serde_json::json!({"staminaLevel":level,"reason":"設定に基づく標準"})
-                        .to_string()
+                    let secret = self.stamina_echo.lock().unwrap();
+                    let reason = secret
+                        .as_ref()
+                        .map(|s| s.as_str())
+                        .unwrap_or("設定に基づく標準");
+                    serde_json::json!({"staminaLevel":level,"reason":reason}).to_string()
                 } else if own.get("ownMemorySource").is_some() {
                     self.summaries.fetch_add(1, Ordering::Relaxed);
                     "私は庭で静かに過ごした。".to_owned()
@@ -1188,5 +1193,173 @@ async fn current_native_model_revision_budget_dormant_renewal_and_explicit_stop_
             .any(|r| r["kind"] == "runReason" && r["reason"] == "readinessReconsidered"),
         "actual budget/scene reconsideration needs a specific cause"
     );
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn current_native_credential_echo_never_becomes_a_diagnostic_stamina_reason() {
+    struct OwnedKey(String);
+    impl Drop for OwnedKey {
+        fn drop(&mut self) {
+            let _ = crate::credentials::Generation2CredentialVault.delete(&self.0, 1);
+        }
+    }
+    let (store, network) = configured().await;
+    let mut catalog = store.catalog().await.unwrap();
+    let mut connection = catalog.connections.remove(0);
+    connection.id = command();
+    connection.revision = 0;
+    connection.auth_mode = "bearer".into();
+    store.save_connection(connection.clone()).await.unwrap();
+    let mut profile = catalog.profiles.remove(0);
+    profile.id = command();
+    profile.connection_id = connection.id.clone();
+    profile.revision = 0;
+    store.save_profile(profile.clone()).await.unwrap();
+    let mut setting = token_setting(&store).await;
+    setting.profile_id = profile.id.clone();
+    setting.profile_revision = 1;
+    setting.revision = 0;
+    store.save_token_model(&command(), setting).await.unwrap();
+    let mut agent = catalog.agents[0].clone();
+    agent.model_profile_id = Some(profile.id);
+    store.save_agent(agent).await.unwrap();
+    let time = GameTime::new();
+    let driver = ResourceDriver::new(
+        Arc::new(store),
+        time.clone(),
+        GameRandom {
+            state: 1,
+            words: Arc::new(SyncMutex::new(Vec::new())),
+        },
+    )
+    .await
+    .unwrap();
+    let owned = OwnedKey(connection.id.clone());
+    let secret = zeroize::Zeroizing::new(format!(
+        "x{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..7]
+    ));
+    driver
+        .store_credential(
+            &crate::credential_commands::CredentialMutation {
+                command_id: command(),
+                connection_id: owned.0.clone(),
+                connection_revision: 1,
+                credential_revision: 0,
+            },
+            secret.clone(),
+            true,
+        )
+        .await
+        .unwrap();
+    let route = RouteSnapshot::new(
+        "https://api.openai.com/v1",
+        &["8.8.8.8:443".parse().unwrap()],
+        "offline-network",
+        Some(7),
+    )
+    .unwrap();
+    let consent = RouteConsentService::new();
+    let review = consent
+        .review(driver.store.native_catalog(), &owned.0, 1, &route, 0)
+        .await
+        .unwrap();
+    consent
+        .approve_generation2(
+            &driver.store,
+            &command(),
+            &review.review_id,
+            PlaintextConsent::Denied,
+            &route,
+            1,
+        )
+        .await
+        .unwrap();
+    let agent = catalog.agents[0].id.clone();
+    // The short owned dummy passes the general reason policy. Safety here must
+    // come from the actual authorized credential echo check, not that policy.
+    let candidate = serde_json::json!({"staminaLevel":3,"reason":secret.as_str()}).to_string();
+    let sample = ResourceResidentView {
+        state: crate::resource_ledger::ResidentAssessmentState::Assessed,
+        revision: 1,
+        energy: Some(mederium_domain::resources::energy::Energy::full(
+            mederium_domain::resources::energy::StaminaLevel::new(3).unwrap(),
+        )),
+    };
+    let projection =
+        crate::diagnostic::stamina_observation(&agent, &command(), &sample, Some(&candidate))
+            .unwrap();
+    assert!(serde_json::to_value(projection).unwrap()["reason"].is_string());
+    let directory = std::env::temp_dir().join(format!("mederium-c5-secret-{}", command()));
+    let diagnostic = DiagnosticRun::start(&directory, driver.diagnostic_run_id(), true).unwrap();
+    driver
+        .store
+        .resources()
+        .attach_diagnostics(diagnostic.link());
+    let wire = Arc::new(ScriptWire::default());
+    *wire.stamina_echo.lock().unwrap() = Some(secret.clone());
+    let result = driver
+        .run_stopped(
+            Assessment {
+                agent: agent.clone(),
+                time,
+                wire: wire.clone(),
+            },
+            ResourceNetworkSession::fixture(network.clone()),
+            network,
+            true,
+        )
+        .await;
+    assert!(result.is_err());
+    let resident = driver
+        .store
+        .resources()
+        .resource_resident(&agent)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        resident.state,
+        crate::resource_ledger::ResidentAssessmentState::Pending
+    );
+    assert!(resident.energy.is_none());
+    let world = driver.store.catalog().await.unwrap().world.unwrap().id;
+    let balance = driver
+        .store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((balance.consumed, balance.held), (40, 0));
+    assert_eq!(wire.generations.load(Ordering::Relaxed), 1);
+    diagnostic.finish();
+    let text = std::fs::read_to_string(directory.join("diagnostic-0.jsonl")).unwrap();
+    assert!(!text.contains(secret.as_str()));
+    let rows: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let event = rows.iter().find(|r| r["kind"] == "stamina").unwrap();
+    assert!(event["reason"].is_null());
+    assert_eq!(event["reasonState"], "notAssessed");
+    driver
+        .remove_credential(
+            &crate::credential_commands::CredentialMutation {
+                command_id: command(),
+                connection_id: owned.0.clone(),
+                connection_revision: 1,
+                credential_revision: 1,
+            },
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(crate::credentials::Generation2CredentialVault
+        .read_for_dispatch(&owned.0, 1)
+        .is_err());
+    drop(owned);
     std::fs::remove_dir_all(directory).unwrap();
 }
