@@ -30,7 +30,6 @@ mod development_storage;
 pub mod dispatch_permit;
 pub mod fee_facts;
 pub mod generation2;
-pub mod inference_binding;
 pub mod inference_evidence;
 pub mod inference_mode;
 pub mod input_token_count;
@@ -50,8 +49,8 @@ pub mod profile;
 #[cfg(test)]
 #[path = "../tests/support/profile_environment.rs"]
 mod profile_environment;
+#[cfg(test)]
 mod purpose_contract;
-pub mod reconciliation;
 pub mod resource_binding;
 pub mod resource_decision_contract;
 pub mod resource_driver;
@@ -74,7 +73,6 @@ pub mod scene_storage;
 pub mod stamina_contract;
 pub mod storage;
 pub mod transport;
-pub mod transport_evidence;
 pub mod turns;
 #[cfg(any(feature = "app-shell", test))]
 mod usage_export;

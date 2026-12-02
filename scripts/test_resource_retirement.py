@@ -88,6 +88,13 @@ class ResourceRetirementTests(unittest.TestCase):
                 self.assertNotIn('reconciliation::', self.source(name))
                 self.assertNotRegex(self.source(name), r'\.(?:accounting_executions|accounting_execution|reconcile_execution)\s*\(')
 
+    def test_product_has_no_retired_financial_native_binding(self):
+        for module in ['inference_binding', 'transport_evidence', 'reconciliation']:
+            self.assertNotRegex(self.source('lib.rs'), rf'\bmod {module};')
+            self.assertFalse((ROOT / 'crates/mederium-desktop/src' / f'{module}.rs').exists())
+        self.assertNotIn('mod native;', self.source('memory/mod.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/memory/native.rs').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

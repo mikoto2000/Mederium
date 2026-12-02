@@ -5,7 +5,6 @@ mod commit;
 mod frontier;
 #[cfg(feature = "memory-inspector")]
 pub mod inspector;
-pub(crate) mod native;
 pub(crate) mod payload;
 pub mod player;
 mod recovery;

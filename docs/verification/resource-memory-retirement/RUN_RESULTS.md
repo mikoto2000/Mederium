@@ -27,6 +27,15 @@ base main **bceb606ccc5e283fb149009ee1c5dec792663324**。PR51/52の通常merge�
 Continue/Reevaluateの選択型はG2でも使うため、旧金額復旧からrecovery_choice.rsへ同じ定義を移した。通常UIが内部maxSteps/maxDepthを上書きできない既存テストは保持。境界検査を先にRed（1 failure/11件）確認し、変更後11件成功。Memory unit全体は28 passed / 0 failed / 3 ignored。Native/検証全targets Clippy成功。旧財務Memory native/recovery自体はまだ撤去していない。
 
 
-## 撤去の未実行範囲
+## 追加承認前の中断記録
 
 [Native binding対応案](NATIVE_BINDING_MAPPING.md)に旧送信・受信証拠・金額修復・旧Memory nativeの参照先/保全契約/テスト名を記録した。自動承認レビューが削除を2回拒否し、いずれも未実行。現行G2会計一覧は旧reconciliationの関数を呼ばず、別型とresource_* tableから作ることを追加の境界試験で検証する。旧財務層の撤去全体/C4/C5は未完了。削除前のG2 unit回帰84件成功と、削除後の未検証を区別する。旧モジュールの撤去を成功扱いしない。
+
+
+## 断面4: 承認済みの旧Native binding/receipt/修復の撤去
+
+2026-12-02の依頼者の明示承認を受け、[対応表](NATIVE_BINDING_MAPPING.md)の旧金融Native binding/計数/復旧、旧transport_evidence、旧reconciliation、旧Memory nativeと専用試験を撤去した。共通transport/parser/route/credentialsとG2 Gateway/bindingは10ファイルの変更前後hash一致を確認した。旧機能だけから呼ばれたprivate helperを整理し、旧判断契約モジュールは残った歴史的試験だけでコンパイルする。新依存・schema変更・実APIなし。旧財務層の残部/共有Memory plannerの旧分岐・Native超過承認・C5は別の残作業であり、本PRの完了とは区別する。
+
+境界試験Redは13件中1 failure、その後Greenは13件成功。cargo check全targets成功後、未使用となった旧helperを整理し、Native/proof全targets Clippy成功。全体CI前のG2回帰84件成功は撤去前baselineであり、撤去後全体CIは別途記録する。
+
+旧ソースへの相対リンク5箇所は、削除前commit a0f0a89のGitHub履歴へ固定した。過去の設計分析と台帳の根拠を、現在の製品コードが存在する証拠へ混同しない。

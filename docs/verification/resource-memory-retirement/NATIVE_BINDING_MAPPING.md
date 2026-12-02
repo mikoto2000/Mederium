@@ -1,4 +1,4 @@
-# 旧金額会計に結び付いたNative bindingの撤去対応案
+# 旧金額会計に結び付いたNative bindingの撤去対応
 
 R29〜32/IMP-043・026・031。旧Actor/Gatewayの撤去後、旧bindingの利用者は旧transport receipt/旧金額修復とそれらのテストだけである。旧Memory nativeのproduction入口は旧bindingからの照合だけで、G2はmemory/resource_count・resource・resource_recoveryを使う。単純な型移動ではなく、廃止した送信権限を撤去する。
 
@@ -16,15 +16,23 @@ R29〜32/IMP-043・026・031。旧Actor/Gatewayの撤去後、旧bindingの利�
 
 共通transport/route/DNS/TLS/credential lease/decoded credential echo・本文境界/parserはこの撤去では変更しない。旧SQL schemaと他の旧金額ドメインもこの断面ではまだ保持し、後続で別々に撤去する。旧テストの削除をテスト成功件数として数えない。履歴はcommit c9bada2以前で参照できる。
 
-## 自動承認レビューと現在の状態
+## 自動承認レビューによる中断時点の記録
 
-**以下の撤去は未実行。** 自動承認レビューが、旧binding/受信証拠/金額修復/旧Memory nativeと専用テストの削除を、共通の通信保護を削除するリスクとして拒否した。続く旧reconciliation単独削除も、現行resource_playerの会計データに依存がある懸念で拒否された。どちらもprocess開始前に拒否され、Gitでソースが残っていることを確認した。別ツールへの迂回や強制実行はしない。
+**以下は追加承認を受ける前の未実行時点の記録。** 自動承認レビューが、旧binding/受信証拠/金額修復/旧Memory nativeと専用テストの削除を、共通の通信保護を削除するリスクとして拒否した。続く旧reconciliation単独削除も、現行resource_playerの会計データに依存がある懸念で拒否された。どちらもprocess開始前に拒否され、Gitでソースが残っていることを確認した。別ツールへの迂回や強制実行はしない。
 
 追加調査ではresource_playerの`accounting_executions`は関数呼出しではなく、`AdministrationProjection.accounting_executions: Vec<PlayerAccountingExecution>`というfieldである。`resource_player/administration.rs`の`project_in`が`resource_executions`等のG2 tableを直接読む。旧`reconciliation.rs`の戻り値は別の`AccountingExecutionView`であり、現行のDriver/Application/Playerに旧accounting/reconcileメソッド呼出しはない。この区別を境界テストに追加した。単純な名前一致だけの初回検索にはこの同名fieldが含まれていたため、削除根拠として採用しない。
 
-一方、旧Memory native内のテストや旧model_registration/inference_binding試験には旧accountingメソッド呼出しが残る。コンパイルを壊さないためにも、旧bindingの専用試験との依存をまとめて解消する必要がある。共通transport/parser/route/credentialsの変更を含まない、上記の明示した撤去範囲について追加承認が必要。PR53の現在の実装は、保全テストの追加・共有choice型の抽出・未使用の旧UI投影撤去までである。
+一方、旧Memory native内のテストや旧model_registration/inference_binding試験には旧accountingメソッド呼出しが残る。コンパイルを壊さないためにも、旧bindingの専用試験との依存をまとめて解消する必要がある。共通transport/parser/route/credentialsの変更を含まない、上記の明示した撤去範囲について、当時は追加承認が必要だった。PR53の現在の実装は、保全テストの追加・共有choice型の抽出・未使用の旧UI投影撤去までである。
 
 撤去前baselineの`cargo test -p mederium-desktop --lib resource_ --locked`は84 passed / 0 failed / 13 ignored。これは外部APIを呼ばない現在のG2回帰であり、未実行の削除後の成功証拠にはしない。
+
+## 追加承認後の実施範囲
+
+2026-12-02、依頼者が「PR #53に記載した範囲の削除を承認」「現行G2に必要な通信保護は残して、検証・マージまで」と明示承認した。これを受け、旧inference_binding.rsとそのinput_count/recovery、transport_evidence.rs、reconciliation.rs、memory/native.rs、および専用integration試験2ファイルとinference_fixtureを撤去した。connection_holds/connection_methodsの旧binding専用試験2件と、切れた旧APIのprivate helperも整理した。model_registrationの旧accounting一覧メソッドによる空欄assertを削除し、同ファイルの登録/モデル契約検証は保持した。
+
+旧connection_holdsのRecoveredUnknownは旧storage復旧でまだ必要なので保持する。旧金額overviewから呼ぶ読み取り専用connection_methodsも保持する。purpose_contractは残った旧判断契約試験でだけ使うためtest build限定とした。旧SQL schema/旧財務ドメイン/shared Memory plannerの撤去全体を完了したとは扱わない。
+
+変更前後のSHA-256が一致した共通sourceは、transport.rs、credential_commands.rs、credential_lease.rs、credentials.rs、route_consents.rs、route_policy.rs、input_token_count.rs、response_contract.rs、resource_gateway.rs、resource_binding.rsの10ファイル。現行の通信保護・G2 receipt/claim/Unknown/口座別精算を削除しない。撤去の境界試験は先にRed（13件中1 failure）を確認し、変更後13件成功。全体CI/マージ結果はRUN_RESULTS.mdに記録する。
 
 ## 対象テストの記録
 

@@ -87,3 +87,6 @@ C4b-3の[記録](../verification/resource-memory-retirement/RUN_RESULTS.md)。�
 要件/AC・C4全体の完了条件・C5は変更しない。C4a統合だけでC4/IMP-043完了とは扱わず、旧内部撤去を残作業として追跡する。旧DB互換/移行・有料APIの包括許可・追加利用者向け切替flagは追加しない。
 
 C4aは[PR47](https://github.com/mikoto2000/Mederium/pull/47)を通常merge860db2e。head8cc2dc6の53標準CI成功（Rust735/UI112、Native/Inspector Debug・Release/固定localhost/文書・台帳）。同treeのmain回帰もRust735/UI112・構造/文書/台帳12/ambient4成功。[検証とmanifest](../verification/resource-operations-ui/RUN_RESULTS.md)。Known精算だけで超過guardを解除せず、C4bで旧方式撤去・残るNative復旧導線の安全確認を継続する。C5と実API別許可は維持する。
+
+
+C4b-3 PR53は、G2保全の3試験と旧UI金額投影の撤去に加え、依頼者の追加承認範囲の旧Native binding/receipt/会計修復/Memory nativeを撤去する。共通通信保護を保持し、全CI・通常merge・main回帰・cleanupを検証する。旧金融/共有Memoryの残部とNative超過承認/C5を完了扱いしない。
