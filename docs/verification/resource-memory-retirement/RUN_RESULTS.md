@@ -25,3 +25,8 @@ base main **bceb606ccc5e283fb149009ee1c5dec792663324**。PR51/52の通常merge�
 現在の通常入口はresource_playerの障害status投影とResourceMemoryRecoveryReview/Receiptを使い、Memoryの旧PlayerMemoryReview/Hold/Receipt（住人活動口座・最悪金額・旧口座の保留）には製品呼出し元がない。これらの型と変換、旧inference_evidenceを参照するtest専用notice再構成、およびそれだけを検証した4件を撤去した。現在の通常境界はC4a/C4b-1のG2投影/IPC/UIで検証する。旧金額表示を新しい製品へ再導入しない。
 
 Continue/Reevaluateの選択型はG2でも使うため、旧金額復旧からrecovery_choice.rsへ同じ定義を移した。通常UIが内部maxSteps/maxDepthを上書きできない既存テストは保持。境界検査を先にRed（1 failure/11件）確認し、変更後11件成功。Memory unit全体は28 passed / 0 failed / 3 ignored。Native/検証全targets Clippy成功。旧財務Memory native/recovery自体はまだ撤去していない。
+
+
+## 撤去の未実行範囲
+
+[Native binding対応案](NATIVE_BINDING_MAPPING.md)に旧送信・受信証拠・金額修復・旧Memory nativeの参照先/保全契約/テスト名を記録した。自動承認レビューが削除を2回拒否し、いずれも未実行。現行G2会計一覧は旧reconciliationの関数を呼ばず、別型とresource_* tableから作ることを追加の境界試験で検証する。旧財務層の撤去全体/C4/C5は未完了。削除前のG2 unit回帰84件成功と、削除後の未検証を区別する。旧モジュールの撤去を成功扱いしない。

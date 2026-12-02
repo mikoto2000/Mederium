@@ -79,6 +79,15 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery_choice.rs'))
         self.assertNotIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery.rs'))
 
+    def test_g2_accounting_projection_does_not_call_legacy_reconciliation(self):
+        projection = self.source('resource_player/administration.rs')
+        self.assertIn('Vec<PlayerAccountingExecution>', projection)
+        self.assertIn('FROM resource_executions e', projection)
+        for name in ['resource_player.rs', 'resource_player/administration.rs', 'application.rs']:
+            with self.subTest(source=name):
+                self.assertNotIn('reconciliation::', self.source(name))
+                self.assertNotRegex(self.source(name), r'\.(?:accounting_executions|accounting_execution|reconcile_execution)\s*\(')
+
 
 if __name__ == '__main__':
     unittest.main()

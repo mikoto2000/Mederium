@@ -1,0 +1,117 @@
+# 旧金額会計に結び付いたNative bindingの撤去対応案
+
+R29〜32/IMP-043・026・031。旧Actor/Gatewayの撤去後、旧bindingの利用者は旧transport receipt/旧金額修復とそれらのテストだけである。旧Memory nativeのproduction入口は旧bindingからの照合だけで、G2はmemory/resource_count・resource・resource_recoveryを使う。単純な型移動ではなく、廃止した送信権限を撤去する。
+
+| 契約 | 現行の所有者・検証先 |
+|---|---|
+| 未承認/未確認の計数や生成を拒む | resource_binding/source再検証、resource_gatewayのunconfirmed_world/closed_flight試験、resource_ledger metadata_count |
+| countと生成のwire/owner/purpose/period/revisionを固定 | resource_payload・resource_binding、metadata_count/finite Memory count、固定local_resource_tls群 |
+| 送信claim一回限り・再起動後に同じIDを再送しない | resource_ledger executions/outcomes/metadata_count、generation2 recovery、resource_gateway固定TLS |
+| 受信headerと最終receiptを分離し、失敗後Unknownを保持 | 共通transport（変更しない）、resource_gateway header observer、resource_ledger transport_failure/outcomes、固定TLS |
+| 口座別にKnownを精算し、Unknownを推定0にしない | resource_ledger世界/E精算・usage修復・usage_report、currentG2 Memory finite recovery |
+| 接続holdは承認済み新IDのprobeでのみ解除 | resource_probe/stamina_retryと固定TLS、resource_ledger connection_holds/probe_scope。予算超過はprobe成功でも解除しない |
+| 修復は結果復旧・再送・公開を許可しない | C4aのresource_driver accounting_repairとresource_ledger repair、原文/結果の保全はG2 Memory/head再起動試験 |
+| Memory job・選択step・世代・本文を照合、回数/深さを有限にする | memory/resource・resource_count・resource_recovery・resource_runner、coverage guardとhead書込失敗後の再起動試験 |
+| 値段だけの更新/金額上限/Requests口座/Uncapped金額同意 | 廃止仕様。世界token契約・現行Uncapped明示同意の検証へ置換し、旧金額assertを製品合格に数えない |
+
+共通transport/route/DNS/TLS/credential lease/decoded credential echo・本文境界/parserはこの撤去では変更しない。旧SQL schemaと他の旧金額ドメインもこの断面ではまだ保持し、後続で別々に撤去する。旧テストの削除をテスト成功件数として数えない。履歴はcommit c9bada2以前で参照できる。
+
+## 自動承認レビューと現在の状態
+
+**以下の撤去は未実行。** 自動承認レビューが、旧binding/受信証拠/金額修復/旧Memory nativeと専用テストの削除を、共通の通信保護を削除するリスクとして拒否した。続く旧reconciliation単独削除も、現行resource_playerの会計データに依存がある懸念で拒否された。どちらもprocess開始前に拒否され、Gitでソースが残っていることを確認した。別ツールへの迂回や強制実行はしない。
+
+追加調査ではresource_playerの`accounting_executions`は関数呼出しではなく、`AdministrationProjection.accounting_executions: Vec<PlayerAccountingExecution>`というfieldである。`resource_player/administration.rs`の`project_in`が`resource_executions`等のG2 tableを直接読む。旧`reconciliation.rs`の戻り値は別の`AccountingExecutionView`であり、現行のDriver/Application/Playerに旧accounting/reconcileメソッド呼出しはない。この区別を境界テストに追加した。単純な名前一致だけの初回検索にはこの同名fieldが含まれていたため、削除根拠として採用しない。
+
+一方、旧Memory native内のテストや旧model_registration/inference_binding試験には旧accountingメソッド呼出しが残る。コンパイルを壊さないためにも、旧bindingの専用試験との依存をまとめて解消する必要がある。共通transport/parser/route/credentialsの変更を含まない、上記の明示した撤去範囲について追加承認が必要。PR53の現在の実装は、保全テストの追加・共有choice型の抽出・未使用の旧UI投影撤去までである。
+
+撤去前baselineの`cargo test -p mederium-desktop --lib resource_ --locked`は84 passed / 0 failed / 13 ignored。これは外部APIを呼ばない現在のG2回帰であり、未実行の削除後の成功証拠にはしない。
+
+## 対象テストの記録
+
+以下は削除前の名前の記録。上表は契約の後継であり、新旧のケース数や金額計算が一対一で同じという意味ではない。
+
+### src/inference_binding.rs
+
+- `decision_prompt_invites_small_conversation_without_forcing_a_response`
+- `utterance_prompt_separates_speaker_labels_in_history_from_output`
+- `binding_archive_is_atomic_with_five_holds_and_is_immutable`
+
+### src/inference_binding/input_count.rs
+
+- `counted_sample_requires_new_approval_and_preserves_the_old_unknown`
+- `count_claim_and_numeric_receipt_bind_the_same_payload_to_one_generation`
+- `failed_count_receipt_rolls_back_all_new_facts_and_keeps_prior_headers`
+- `expired_changed_or_context_overflow_counts_never_reserve_generation`
+- `final_candidate_refresh_keeps_the_counted_body_and_uses_latest_scope_revisions`
+- `counted_payload_cannot_move_into_a_new_budget_period_during_refresh`
+- `cancelled_count_cannot_silently_create_another_attempt_for_the_same_generation`
+- `usage_exceeding_the_counted_bound_keeps_known_fees_and_quarantines_the_contract`
+- `observed_method_matrix_requires_valid_output_usage_and_a_proven_bound`
+
+### src/inference_binding/recovery.rs
+
+- `ordinary_approval_failure_rolls_back_receipt_binding_and_every_reservation`
+- `successful_recovery_clears_only_connection_hold_and_preserves_the_old_unknown`
+- `expired_or_reconfigured_quote_creates_neither_approval_nor_reservation`
+- `failed_last_scope_rolls_back_approval_binding_and_all_new_holds`
+- `response_from_an_older_configuration_settles_but_does_not_clear_the_hold`
+- `failed_recovery_result_write_keeps_hold_and_durable_header_then_db_only_retry_is_atomic`
+
+### src/transport_evidence.rs
+
+- `header_fact_and_request_settlement_roll_back_together`
+- `loopback_http_persists_request_progress_before_a_pending_body_is_cancelled`
+- `final_receipt_failure_rolls_back_new_facts_but_keeps_prior_header_progress`
+
+### src/memory/native.rs
+
+- `advisory_goal_is_bound_to_the_native_request_and_prepared_goals_do_not_change`
+- `metadata_count_can_measure_after_last_agent_slot_but_cannot_generate`
+- `summary_body_and_count_intent_cannot_escape_their_selected_job`
+- `price_only_refresh_preserves_memory_work_but_measurement_change_fences_it`
+- `finite_recovery_approval_never_raises_its_quoted_fee_after_a_price_increase`
+
+### src/reconciliation.rs
+
+- `provider_token_report_is_exact_metadata_independent_from_request_accounts`
+- `lookup_reads_a_specific_native_execution_and_rejects_non_uuid_input`
+- `confirmed_no_request_releases_only_this_execution_without_restoring_a_result`
+- `cancellation_before_commit_rolls_back_the_manual_fee_and_tariff_hold`
+- `unknown_partial_facts_and_atomic_correction_preserve_result_and_other_holds`
+- `explicit_partial_reconciliation_keeps_unknowns_and_cannot_retry_or_publish`
+
+### src/connection_holds.rs
+
+- `failed_hold_write_rolls_back_final_response_fee_and_quantities`
+
+### src/connection_methods.rs
+
+- `connection_method_evidence_uses_the_probe_contract_not_the_turn_decision`
+
+### tests/inference_binding.rs
+
+- `registering_exact_count_policy_alone_cannot_reserve_or_claim_an_execution`
+- `unsupported_paid_billing_keeps_money_unknown_and_blocks_the_connection`
+- `recovering_unfinished_native_dispatch_holds_the_connection_only_once`
+- `credential_preflight_failure_is_known_zero_but_keeps_a_durable_connection_hold`
+- `transport_hold_survives_recovery_and_blocks_prepared_and_new_executions`
+- `profile_or_tariff_change_makes_the_whole_reservation_stale`
+- `archived_fee_survives_unknown_recovery_and_new_tariff_without_age_expiry`
+- `new_consent_invalidates_a_prepared_execution_and_owner_purpose_cannot_be_swapped`
+- `agent_profile_and_frozen_turn_membership_choose_the_activity_owner`
+- `dispatch_claim_is_durable_once_only_and_recovery_never_resends_it`
+- `profile_and_network_are_rechecked_after_send_intent_without_releasing_unknowns`
+- `verified_header_fact_settles_only_the_known_request_and_survives_recovery`
+- `proven_cancellation_before_a_claim_releases_all_origins_and_records_zero_fee`
+- `unknown_transport_cannot_be_downgraded_to_unsent_and_headers_preserve_known_quantities`
+- `final_response_and_claimed_unsent_proof_are_idempotent_and_mutually_exclusive`
+
+### tests/uncapped_inference.rs
+
+- `uncapped_unknown_tariff_and_missing_usage_settle_only_one_request`
+- `uncapped_consent_is_invalidated_by_new_contract_and_prepared_send_is_fenced`
+- `enabling_caps_counts_prior_known_spending_and_late_corrections_once`
+- `uncapped_unknown_fees_cannot_be_ignored_when_enabling_caps`
+- `age_keeps_tariffs_valid_but_explicit_unknown_change_still_needs_money_consent`
+- `consent_rejects_conditions_that_changed_after_the_confirmation_was_shown`
+
