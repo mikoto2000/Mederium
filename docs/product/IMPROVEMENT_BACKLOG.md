@@ -2363,6 +2363,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4断面4: 通知の閾値判定を純粋なTokenBudgetへ集約し、Tauri/SQLite/時計から分離。domain世界予算8件・Native通知6件・domain Clippyが成功。保存/重複防止と通常表示は変更しない。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。利用量/CSV/旧撤去・全統合CIとC5は継続、採用・実装中を維持する。
 
+2026-12-02 C4断面5: 生成前の入力計数にも世界・期間・利用区分をtransaction内で固定。帰属保存障害時のrollbackを含む2件、固定localhost TLS12件、Native Clippy成功。旧DB互換は追加しない。利用量検索/CSVは継続し、採用・実装中を維持する。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

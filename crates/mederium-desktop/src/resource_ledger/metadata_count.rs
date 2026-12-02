@@ -254,6 +254,43 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         utc: i64,
     ) -> Result<ReservedMetadataCount, Error> {
+        self.prepare_metadata_count_in(None, count, generation, payload, identity, session, utc)
+            .await
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn prepare_bound_metadata_count(
+        &self,
+        world: &str,
+        count: &str,
+        generation: &str,
+        payload: &FrozenResourcePayload,
+        identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<ReservedMetadataCount, Error> {
+        WorldId::parse(world)?;
+        self.prepare_metadata_count_in(
+            Some(world),
+            count,
+            generation,
+            payload,
+            identity,
+            session,
+            utc,
+        )
+        .await
+    }
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_metadata_count_in(
+        &self,
+        world: Option<&str>,
+        count: &str,
+        generation: &str,
+        payload: &FrozenResourcePayload,
+        identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<ReservedMetadataCount, Error> {
         uuid(count)?;
         uuid(generation)?;
         session.check_owner(self)?;
@@ -310,6 +347,31 @@ impl ResourceLedger {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
+        if let Some(world) = world {
+            let scope = if payload.purpose() == super::TokenPurpose::ConnectionTest {
+                "ConnectionTest"
+            } else {
+                "World"
+            };
+            let period: Option<String> = sqlx::query_scalar(
+                "SELECT current_period FROM world_token_settings WHERE world_id=?",
+            )
+            .bind(world)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?;
+            if scope == "World" && period.is_none() {
+                return Err(Error::GateClosed);
+            }
+            sqlx::query("INSERT INTO resource_metadata_context VALUES(?,?,?,?)")
+                .bind(count)
+                .bind(world)
+                .bind(period)
+                .bind(scope)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
         tx.commit().await.map_err(storage)?;
         Ok(ReservedMetadataCount {
             owner: self.instance_id,
@@ -533,5 +595,141 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         tx.commit().await.map_err(storage)
+    }
+}
+
+#[cfg(test)]
+mod usage_context_tests {
+    use super::*;
+    async fn fixture() -> (
+        crate::generation2::Generation2Store,
+        crate::resource_binding::NativeResourceDraft,
+        ResourceClockSession,
+    ) {
+        let (store, draft) = crate::resource_gateway::tests::fixture().await;
+        store
+            .resources()
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                draft.world_id(),
+                0,
+                WorldConfiguration {
+                    policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: true,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        let mut clock = store.resources().clock_session().await.unwrap();
+        store
+            .resources()
+            .observe_clock(
+                &mut clock,
+                mederium_domain::budget::ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                },
+            )
+            .await
+            .unwrap();
+        (store, draft, clock)
+    }
+    #[tokio::test]
+    async fn metadata_world_and_period_are_frozen_before_a_generation_exists() {
+        let (store, draft, clock) = fixture().await;
+        let count = uuid::Uuid::new_v4().to_string();
+        let reserved = store
+            .resources()
+            .prepare_bound_metadata_count(
+                draft.world_id(),
+                &count,
+                draft.generation_id(),
+                draft.payload(),
+                draft.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let (world, period, scope): (String, Option<String>, String) = sqlx::query_as(
+            "SELECT world_id,period_id,scope FROM resource_metadata_context WHERE count_id=?",
+        )
+        .bind(&count)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert_eq!(world, draft.world_id());
+        assert_eq!(
+            period,
+            Some(
+                store
+                    .resources()
+                    .world(&world)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .period_id
+            )
+        );
+        assert_eq!(scope, "World");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            0
+        );
+        store
+            .resources()
+            .claim_metadata_count(&reserved, draft.identity(), &clock, 1000)
+            .await
+            .unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap(),
+            1
+        );
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn failed_metadata_context_rolls_back_the_count_and_cannot_leave_an_unattributed_http_claim(
+    ) {
+        let (store, draft, clock) = fixture().await;
+        sqlx::raw_sql("CREATE TRIGGER reject_metadata_context BEFORE INSERT ON resource_metadata_context BEGIN SELECT RAISE(ABORT,'InjectedMetadataContextFailure'); END;").execute(&store.resources().pool).await.unwrap();
+        assert!(matches!(
+            store
+                .resources()
+                .prepare_bound_metadata_count(
+                    draft.world_id(),
+                    &uuid::Uuid::new_v4().to_string(),
+                    draft.generation_id(),
+                    draft.payload(),
+                    draft.identity(),
+                    &clock,
+                    1000
+                )
+                .await,
+            Err(Error::Storage)
+        ));
+        for sql in [
+            "SELECT count(*) FROM resource_metadata_counts",
+            "SELECT count(*) FROM resource_metadata_context",
+            "SELECT count(*) FROM resource_metadata_claims",
+        ] {
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(sql)
+                    .fetch_one(&store.resources().pool)
+                    .await
+                    .unwrap(),
+                0
+            );
+        }
+        store.close().await;
     }
 }

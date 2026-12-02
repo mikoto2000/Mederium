@@ -41,3 +41,9 @@ R03/R08/R17/R31/R32・AC90、IMP-042/046/047の回帰範囲。正常Silentとし
 ## 断面4: 通知の閾値判定を純粋domainへ集約
 
 R29・AC91の境界整理。保存/重複防止はNative adapterに残し、有効/無効・有限cap・C/H控除後の閾値判定を純粋なTokenBudgetへ集約した。Tauri/SQLite/時計に依存せず、通知は予約・付与・実行意図を変えない。未実装methodのRed後、domain世界予算8件、Native通知6件とdomain全targets Clippyが成功。整数境界/Unknown保留/上限なし/未確認/範囲外閾値とi64を超える負の残量を確認した。表示・保存結果を変えず、新依存や実APIは追加していない。
+
+## 断面5: 生成前の入力計数に利用量の帰属を固定
+
+R29・AC92の部分証拠。入力計数だけが実行され生成予約へ進まない場合にも、世界・予算期間・World/ConnectionTestの区分を計数準備と同じtransactionで固定する。通常生成・接続probe・持続力再評価・Memory復旧のNative経路を同じ入口へ接続した。帰属の保存に失敗すると計数自体をrollbackし、HTTP claimを残さない。公開画面へidentity全体や秘密を追加しない。G2 schema27であり、旧DBの移行・互換処理ではない。
+
+未実装methodのRed後、帰属固定と書込み障害rollbackの2件が成功。固定localhost TLSの12件も成功し、通常生成/復旧/probeの既存通信境界を確認した。Native全targets Clippy成功。実LLM・有料API・新依存なし。利用量検索/CSV本体と全標準CIは後続であり、この断面をAC92完了とは扱わない。

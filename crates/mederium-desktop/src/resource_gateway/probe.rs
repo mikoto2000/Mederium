@@ -22,7 +22,8 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         let reserved = self
             .store
             .resources()
-            .prepare_metadata_count(
+            .prepare_bound_metadata_count(
+                draft.world_id(),
                 &uuid::Uuid::new_v4().to_string(),
                 draft.generation_id(),
                 draft.payload(),

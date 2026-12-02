@@ -98,6 +98,7 @@ impl NativeHttpSource for crate::resource_probe::ApprovedResourceProbe {
 mod memory_recovery;
 mod stamina_retry;
 pub(super) trait NativeFixedCountSource: NativeHttpSource {
+    fn world_id(&self) -> &str;
     fn payload(&self) -> &crate::resource_payload::FrozenResourcePayload;
     fn generation_id(&self) -> &str;
     fn validate_count_scope(
@@ -323,7 +324,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let reserved = self
             .store
             .resources()
-            .prepare_metadata_count(
+            .prepare_bound_metadata_count(
+                draft.world_id(),
                 &count,
                 draft.generation_id(),
                 draft.payload(),

@@ -16,6 +16,9 @@ impl NativeHttpSource for ApprovedStaminaRetry {
     }
 }
 impl NativeFixedCountSource for ApprovedStaminaRetry {
+    fn world_id(&self) -> &str {
+        self.draft().world_id()
+    }
     fn payload(&self) -> &crate::resource_payload::FrozenResourcePayload {
         self.draft().payload()
     }
@@ -50,6 +53,9 @@ impl NativeFixedCountSource for ApprovedStaminaRetry {
     }
 }
 impl NativeFixedCountSource for ApprovedResourceProbe {
+    fn world_id(&self) -> &str {
+        ApprovedResourceProbe::world_id(self)
+    }
     fn payload(&self) -> &crate::resource_payload::FrozenResourcePayload {
         self.payload()
     }
