@@ -22,6 +22,7 @@ import type {
   MemoryReview,
   ClockReview,
   UsageReview,
+  Vigor,
 } from "../resourceApplication.js";
 type Call = <T>(
   command: string,
@@ -164,6 +165,14 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       "care",
       { commandId: this.commandId(), worldId },
     );
+  }
+  configureWorldVigor(worldId: string, revision: number, value: Vigor) {
+    return this.call("save_world_vigor", {
+      commandId: this.commandId(),
+      worldId,
+      revision,
+      value,
+    });
   }
   configureWorld(worldId: string, revision: number, value: WorldConfiguration) {
     return this.call("save_world_tokens", {

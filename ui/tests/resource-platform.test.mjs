@@ -187,3 +187,25 @@ test("credential transport is binary and zeroed on rejection without a read API"
   assert.ok(buffer.every((byte) => byte === 0));
   assert.equal(adapter.readCredential, undefined);
 });
+
+test("world vigor configuration is a single native command without a renderer calculation", async () => {
+  const calls = [];
+  const adapter = new TauriResourceAdapter(
+    async (command, args) => {
+      calls.push({ command, args });
+    },
+    () => "vigor-command",
+  );
+  await adapter.configureWorldVigor("world", 7, "Lively");
+  assert.deepEqual(calls, [
+    {
+      command: "save_world_vigor",
+      args: {
+        commandId: "vigor-command",
+        worldId: "world",
+        revision: 7,
+        value: "Lively",
+      },
+    },
+  ]);
+});

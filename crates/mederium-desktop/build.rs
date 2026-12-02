@@ -87,6 +87,7 @@ fn main() {
                 "simulation_control",
                 "care",
                 "save_world_tokens",
+                "save_world_vigor",
                 "renew_world_period",
                 "save_token_model",
                 "enable_native",

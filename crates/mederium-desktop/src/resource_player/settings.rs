@@ -65,6 +65,7 @@ pub struct PlayerWorldTokens {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerSettingsSnapshot {
+    pub world_vigor: Option<crate::resource_ledger::WorldVigorView>,
     pub world_tokens: Option<PlayerWorldTokens>,
     pub token_models: Vec<TokenModelSetting>,
     pub native_mode: bool,
@@ -141,8 +142,10 @@ impl Generation2Store {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
+        let world_vigor = sqlx::query_as::<_,(String,String,i64)>("SELECT w.id,COALESCE(v.value,'Moderate'),COALESCE(v.revision,0) FROM worlds w LEFT JOIN world_vigor v ON v.world_id=w.id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?.map(|(world_id,value,revision)| crate::resource_ledger::WorldVigorView {world_id,value,revision});
         tx.commit().await.map_err(storage)?;
         Ok(PlayerSettingsSnapshot {
+            world_vigor,
             world_tokens,
             token_models,
             native_mode: mode == "Native",

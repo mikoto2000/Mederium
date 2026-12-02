@@ -14,6 +14,7 @@ import {
   ResourceResidentEditor,
   ResourceRecipient,
   ResourceTokenSettings,
+  ResourceVigorSettings,
   ResourceWorldEditor,
 } from "./ResourceEditors.js";
 export type ResourceCommand = (
@@ -89,6 +90,7 @@ export function ResourceManagement({
   const catalog = snapshot.editingCatalog;
   const world = catalog.world;
   const tokens = snapshot.settings.worldTokens;
+  const vigor = snapshot.settings.worldVigor;
   const memberships = new Map(
     snapshot.editingMemberships.map((m) => [m.agentId, m.present]),
   );
@@ -176,6 +178,26 @@ export function ResourceManagement({
                 command(
                   () => service.savePlace(value),
                   "場の設定を受け付けました。",
+                )
+              }
+            />
+          </ActionDialog>
+        )}
+        {world && vigor?.worldId === world.id && (
+          <ActionDialog title="世界の活気" busy={busy}>
+            <ResourceVigorSettings
+              key={`${world.id}:${vigor.revision}`}
+              value={vigor.value}
+              busy={busy}
+              save={(value) =>
+                command(
+                  () =>
+                    service.configureWorldVigor(
+                      world.id,
+                      vigor.revision,
+                      value,
+                    ),
+                  "世界の活気を保存しました。",
                 )
               }
             />

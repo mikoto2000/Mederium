@@ -119,7 +119,9 @@ export type TokenModelSetting = {
   totalOutputConfirmed: boolean;
   evidenceSource: string;
 };
+export type Vigor = "Calm" | "Moderate" | "Lively";
 export type Settings = {
+  worldVigor: { worldId: string; value: Vigor; revision: number } | null;
   worldTokens: WorldTokens | null;
   tokenModels: TokenModelSetting[];
   nativeMode: boolean;
@@ -299,6 +301,11 @@ export interface ResourceApplicationService {
     worldId: string,
     revision: number,
     value: WorldConfiguration,
+  ): Promise<unknown>;
+  configureWorldVigor(
+    worldId: string,
+    revision: number,
+    value: Vigor,
   ): Promise<unknown>;
   renewWorldPeriod(worldId: string, revision: number): Promise<unknown>;
   saveTokenModel(value: TokenModelSetting): Promise<{ revision: number }>;

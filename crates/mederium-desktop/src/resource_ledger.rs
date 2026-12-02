@@ -1,5 +1,4 @@
-//! Isolated generation-2 resource persistence. Not selected by the application
-//! until the C3 cutover. No legacy schema, credentials, HTTP or runtime fallback.
+//! Generation-2 product resource persistence. No legacy schema or runtime fallback.
 use mederium_domain::{
     budget::RefillKind,
     configuration::WorldId,
@@ -16,7 +15,7 @@ use std::{path::Path, time::Duration};
 mod care;
 mod clock;
 mod energy;
-pub use care::{CareAcceptance, CareReceipt};
+pub use care::{CareAcceptance, CareReceipt, WorldVigorView};
 mod connection_holds;
 mod executions;
 mod metadata_count;

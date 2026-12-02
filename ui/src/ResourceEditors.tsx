@@ -5,6 +5,7 @@ import type {
   Connection,
   World,
   WorldConfiguration,
+  Vigor,
 } from "./resourceApplication.js";
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
 export function ResourceRecipient({
@@ -315,6 +316,44 @@ export function ResourceTokenSettings({
         設定を変更しても、確定済みの利用や未確定の保留は消えません。保存だけで会話を開始しません。
       </p>
       <button disabled={busy}>世界の上限を保存</button>
+    </form>
+  );
+}
+
+export function ResourceVigorSettings({
+  value,
+  busy,
+  save,
+}: {
+  value: Vigor;
+  busy: boolean;
+  save: (value: Vigor) => Promise<boolean>;
+}) {
+  const submitting = useRef(false);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (submitting.current) return;
+        submitting.current = true;
+        const next = String(
+          new FormData(event.currentTarget).get("vigor"),
+        ) as Vigor;
+        void save(next).finally(() => {
+          submitting.current = false;
+        });
+      }}
+    >
+      <label>
+        世界の活気
+        <select name="vigor" defaultValue={value} disabled={busy}>
+          <option value="Calm">のんびり</option>
+          <option value="Moderate">ほどほど</option>
+          <option value="Lively">にぎやか</option>
+        </select>
+      </label>
+      <p>これからの日常の過ごし方に反映します。</p>
+      <button disabled={busy}>活気を保存</button>
     </form>
   );
 }

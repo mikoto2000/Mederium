@@ -123,6 +123,12 @@ args!(WorldArgs {
     revision: i64,
     value: PlayerWorldConfiguration
 });
+args!(VigorArgs {
+    command_id: String,
+    world_id: String,
+    revision: i64,
+    value: String
+});
 args!(PeriodArgs {
     command_id: String,
     world_id: String,
@@ -293,6 +299,19 @@ async fn care(
 ) -> Result<serde_json::Value, String> {
     let a: CareArgs = arguments(&request)?;
     output(state.driver.care(&a.command_id, &a.world_id).await)
+}
+#[tauri::command]
+async fn save_world_vigor(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: VigorArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .configure_world_vigor(&a.command_id, &a.world_id, a.revision, &a.value)
+            .await,
+    )
 }
 #[tauri::command]
 async fn save_world_tokens(
@@ -771,6 +790,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         simulation_control,
         care,
         save_world_tokens,
+        save_world_vigor,
         renew_world_period,
         save_token_model,
         enable_native,

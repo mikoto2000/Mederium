@@ -41,6 +41,7 @@
             "allow-simulation-control",
             "allow-care",
             "allow-save-world-tokens",
+          "allow-save-world-vigor",
             "allow-renew-world-period",
             "allow-save-token-model",
             "allow-enable-native",

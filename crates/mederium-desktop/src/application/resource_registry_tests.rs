@@ -209,6 +209,9 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
         tauri::ipc::InvokeBody::Json(serde_json::json!({"value":catalog::sample_draft()})),
     )
     .unwrap();
+    invoke("save_world_vigor", tauri::ipc::InvokeBody::Json(serde_json::json!({
+        "commandId":uuid::Uuid::new_v4().to_string(), "worldId":"11111111-1111-4111-8111-111111111111", "revision":0, "value":"Lively"
+    }))).unwrap();
     let value = invoke(
         "snapshot",
         tauri::ipc::InvokeBody::Json(serde_json::json!({})),
@@ -216,6 +219,10 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
     .unwrap()
     .deserialize::<serde_json::Value>()
     .unwrap();
+    assert_eq!(
+        value["settings"]["worldVigor"],
+        serde_json::json!({"worldId":"11111111-1111-4111-8111-111111111111","value":"Lively","revision":1})
+    );
     assert_eq!(value["residents"].as_array().unwrap().len(), 3);
     assert!(value["residents"]
         .as_array()
