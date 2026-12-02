@@ -108,3 +108,5 @@ png=0.18.1とbase64=0.22.1をdesktop adapterの直接依存に追加。両版と
 
 
 2026-12-01 IMP-041: 既存lockのpin-project-lite=0.2.18をdesktopの直接依存として使用。ローカルregistryのCargo.toml（MSRV1.37 / Apache-2.0 OR MIT）とLICENSE-MITを確認。単一Futureの安全なpin射影に必要で、手書きunsafe・disabled時の追加heap allocationを避ける。新package/version/OS依存は追加しない。
+
+2026-12-02 C4: 既存windows-sys=0.61.2のWin32_UI_Controls_Dialogs featureを追加。通常版CSVのOS保存先選択だけに使用し、rendererの任意path受付や新dialog pluginを避ける。固定版registryのAPI宣言・manifestとMIT OR Apache-2.0を確認した。新package/versionなし。集計stream/CSVは標準機能と既存SQLxを用い、futures/CSV packageは追加しない。

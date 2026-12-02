@@ -1,4 +1,59 @@
 /** Generation-2 public protocol. Native owns every rule and quantity. */
+export type UsageQuery = {
+  worldId: string;
+  fromMs: string;
+  toMs: string;
+  connectionId: string | null;
+  modelId: string | null;
+  page: number;
+  pageSize: number;
+};
+export type UsageRow = {
+  requestId: string;
+  worldId: string;
+  periodId: string | null;
+  acceptedMs: string;
+  category: string;
+  scope: string;
+  connectionId: string;
+  connectionName: string;
+  modelId: string | null;
+  modelName: string | null;
+  transmission: string;
+  usageStatus: string;
+  input: string | null;
+  output: string | null;
+  total: string | null;
+  inputSource: string | null;
+  outputSource: string | null;
+  cachedInput: string | null;
+  reasoningOutput: string | null;
+  held: string | null;
+  settlement: string;
+};
+export type UsageGroup = {
+  category: string;
+  scope: string;
+  connectionId: string;
+  connectionName: string;
+  modelId: string | null;
+  modelName: string | null;
+  requests: string;
+  metadataRequests: string;
+  transmissionUnknown: string;
+  usageUnknown: string;
+  measured: string;
+  estimated: string;
+  partial: string;
+  input: string;
+  output: string;
+  total: string;
+};
+export type UsageReport = {
+  rows: UsageRow[];
+  groups: UsageGroup[];
+  rowCount: string;
+};
 export type World = {
   id: string;
   name: string;
@@ -284,6 +339,8 @@ export type Snapshot = {
   accountingExecutions: AccountingExecution[];
 };
 export interface ResourceApplicationService {
+  queryUsage(query: UsageQuery): Promise<UsageReport>;
+  exportUsage(query: UsageQuery): Promise<boolean>;
   snapshot(): Promise<Snapshot>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;

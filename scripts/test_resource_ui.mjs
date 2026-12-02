@@ -55,6 +55,8 @@ try {
     [500, 650, "dormant"],
     [1182, 832, "manage"],
     [500, 650, "manage"],
+    [1182, 832, "usage"],
+    [500, 650, "usage"],
   ]) {
     const suffix = `${width}-${scene}`;
     const profile = await mkdtemp(path.join(output, "resource-ui-browser-"));

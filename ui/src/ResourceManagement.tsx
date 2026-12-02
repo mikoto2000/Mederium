@@ -10,6 +10,7 @@ import { AgentAvatar } from "./AgentAvatar.js";
 import { ResourceGauge } from "./ResourceObserver.js";
 import { ResourceConnections } from "./ResourceConnections.js";
 import { ResourceRecovery } from "./ResourceRecovery.js";
+import { ResourceUsage } from "./ResourceUsage.js";
 import {
   ResourceResidentEditor,
   ResourceRecipient,
@@ -399,6 +400,17 @@ export function ResourceManagement({
           command={command}
         />
       </details>
+      {world && (
+        <details>
+          <summary>利用量を確認・CSV保存</summary>
+          <ResourceUsage
+            key={world.id}
+            worldId={world.id}
+            service={service}
+            busy={busy}
+          />
+        </details>
+      )}
       <details>
         <summary>利用実績と復旧</summary>
         <ResourceRecovery

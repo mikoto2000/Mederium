@@ -306,6 +306,44 @@ async fn care(
     output(state.driver.care(&a.command_id, &a.world_id).await)
 }
 #[tauri::command]
+async fn query_usage(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let query: crate::resource_ledger::usage_report::UsageQuery = arguments(&request)?;
+    output(state.driver.query_usage(&query).await)
+}
+#[tauri::command]
+async fn export_usage<R: tauri::Runtime>(
+    state: State<'_, ApplicationService>,
+    window: tauri::WebviewWindow<R>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    let query: crate::resource_ledger::usage_report::UsageQuery = arguments(&request)?;
+    let _guard = crate::usage_export::ExportGuard::acquire().map_err(safe)?;
+    let bytes = state.driver.export_usage(&query).await.map_err(safe)?;
+    #[cfg(windows)]
+    let owner = window.hwnd().map_err(|_| safe(Error::Storage))?.0 as isize;
+    #[cfg(not(windows))]
+    let owner = 0_isize;
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            let _ = sender.send(crate::usage_export::choose_csv(owner));
+        })
+        .map_err(|_| safe(Error::Storage))?;
+    let selected = receiver
+        .await
+        .map_err(|_| safe(Error::Storage))?
+        .map_err(safe)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::usage_export::write_selected(selected, &bytes)
+    })
+    .await
+    .map_err(|_| safe(Error::Storage))?
+    .map_err(safe)
+}
+#[tauri::command]
 async fn dismiss_budget_alert(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
@@ -810,6 +848,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         save_world_tokens,
         save_world_vigor,
         dismiss_budget_alert,
+        query_usage,
+        export_usage,
         renew_world_period,
         save_token_model,
         enable_native,

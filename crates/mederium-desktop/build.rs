@@ -89,6 +89,8 @@ fn main() {
                 "save_world_tokens",
                 "save_world_vigor",
                 "dismiss_budget_alert",
+                "query_usage",
+                "export_usage",
                 "renew_world_period",
                 "save_token_model",
                 "enable_native",

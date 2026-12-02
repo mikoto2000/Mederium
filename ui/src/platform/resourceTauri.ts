@@ -23,6 +23,8 @@ import type {
   ClockReview,
   UsageReview,
   Vigor,
+  UsageQuery,
+  UsageReport,
 } from "../resourceApplication.js";
 type Call = <T>(
   command: string,
@@ -30,6 +32,12 @@ type Call = <T>(
 ) => Promise<T>;
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
+  queryUsage(query: UsageQuery) {
+    return this.call<UsageReport>("query_usage", { ...query });
+  }
+  exportUsage(query: UsageQuery) {
+    return this.call<boolean>("export_usage", { ...query });
+  }
   private targets = new Map<string, TargetVersion>();
   private members = new Map<string, number>();
   private operationContext: Snapshot["operationContext"] | null = null;

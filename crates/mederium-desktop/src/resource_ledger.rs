@@ -23,6 +23,7 @@ mod executions;
 mod metadata_count;
 mod outcomes;
 mod transport_failure;
+pub mod usage_report;
 pub use connection_holds::{ResourceConnectionHold, ResourceConnectionIssue};
 pub use metadata_count::{CountedResourceInput, MetadataCountClaim, ReservedMetadataCount};
 mod probe;

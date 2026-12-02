@@ -2,6 +2,18 @@
 use super::*;
 use std::time::Duration;
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub async fn query_usage(
+        &self,
+        query: &crate::resource_ledger::usage_report::UsageQuery,
+    ) -> Result<crate::resource_ledger::usage_report::UsageReport, Error> {
+        self.store.resources().usage_report(query).await
+    }
+    pub async fn export_usage(
+        &self,
+        query: &crate::resource_ledger::usage_report::UsageQuery,
+    ) -> Result<Vec<u8>, Error> {
+        self.store.resources().usage_csv(query).await
+    }
     /// Acknowledgement changes only the free notification receipt, even while busy.
     pub async fn dismiss_budget_alert(
         &self,

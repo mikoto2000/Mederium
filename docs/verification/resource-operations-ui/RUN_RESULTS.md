@@ -47,3 +47,19 @@ R29・AC91の境界整理。保存/重複防止はNative adapterに残し、有�
 R29・AC92の部分証拠。入力計数だけが実行され生成予約へ進まない場合にも、世界・予算期間・World/ConnectionTestの区分を計数準備と同じtransactionで固定する。通常生成・接続probe・持続力再評価・Memory復旧のNative経路を同じ入口へ接続した。帰属の保存に失敗すると計数自体をrollbackし、HTTP claimを残さない。公開画面へidentity全体や秘密を追加しない。G2 schema27であり、旧DBの移行・互換処理ではない。
 
 未実装methodのRed後、帰属固定と書込み障害rollbackの2件が成功。固定localhost TLSの12件も成功し、通常生成/復旧/probeの既存通信境界を確認した。Native全targets Clippy成功。実LLM・有料API・新依存なし。利用量検索/CSV本体と全標準CIは後続であり、この断面をAC92完了とは扱わない。
+
+## 断面6: 任意期間の利用量と通常CSV
+
+R29・AC92の実装。管理導線に、選択世界のUTC半開期間・接続先ID・モデルIDで検索する画面を追加した。要求受理時刻で絞り、要求時のID/名称を表示する。現在の予算期間の上限・残量は従来の別枠を使い、検索期間へ按分しない。Nativeの同じread transactionからページ最大100件と全期間の接続/モデル別小計を返す。全件をfetch_allせずstreamし、合計はchecked u128で計算する。名称snapshotの異なる履歴を現在の名前で上書きしない。
+
+dispatch claimがあり未送信証明のない生成だけを回数に含め、送信の未確定件数と使用量の未確定件数を分離する。HTTP応答があってusageがない場合は送信済み/使用量未確定。予約だけ・未送信証明は生成0回。入力計数とモデル一覧は別の通信種別、接続確認は別scope。入力計数の37tokens等を生成inputへ足さない。実測/推定/一部確定/未確定と各quantityの出所、報告があるcache/reasoning内数を提示し、欠けた値を0の事実へ変えない。小計は判明分であると明示する。
+
+CSVは同じNative allowlist/期間/filterで全ページを生成する。UTF-8 BOM・CRLF・全field引用・引用符escape、空白/制御文字後の数式prefixへのapostropheを検証。Unknownは空値+status。identity全体、鍵、URL、prompt、Memory、reason、内部kind、住人/用途別内訳、金額は返さない。CSV32MiB/集約4096群を超える場合はエラーとし、切捨てず期間を分ける案内を出す。
+
+通常IPCはquery_usage/export_usageの34種となった。任意pathを受け付けず、NativeのOS保存dialogをmain windowへ関連付ける。検索完了後に保存先を選び、取消は書込みなし。二重exportをNative leaseでも拒否する。ファイルI/O失敗はStorageを返し、DB/会計へ影響しない（ディスク障害時の保存先の部分ファイルは自動削除しない）。既存windows-sysのdialog featureだけを追加し、固定版のAPIとMIT OR Apache-2.0を確認した。
+
+未定義query/CSV APIとUI2件のRed後、Native利用量4件・保存port2件、UI110件・frontend build、Native/検証binary全targets Clippyが成功。Nativeの検索試験ではtotal_changes不変、半開境界/全件小計とページ分離、2×i64::MAX、固定名称、metadata/接続確認、private余剰field非混入、CSV数式/日本語/引用符を確認した。Clippyで試験内のconstへの可変参照を指摘され、ローカル変数に修正。registryの初回filterは0件だったため、正しいapplication::testsで再実行する。通常画面のブラウザー試験は2幅×4画面の8件成功し、実service/adapterの検索/CSV取消・二重submit・ページ移動・UTC/filter・大整数/未確定表示・狭幅・秘密非混入・開始/停止なしを確認した。これはUI fixtureであり、実OS保存dialogの人間による操作完了を意味しない。
+
+実LLM・有料API・追加生成要求なし。既知usageの精算復旧/旧内部撤去、全標準CI、C5と最終統合は継続中。
+
+registry再実行結果: application::testsの3件が成功し、実query_usageの空検索、query/exportのremote origin拒否と余剰path fieldのInvalidInputを確認した。初回0件は成功証拠へ数えない。

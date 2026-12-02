@@ -90,6 +90,22 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
         );
     }
     assert!(invoke("snapshot", serde_json::json!({}), "https://remote.invalid").is_err());
+    let query = serde_json::json!({"worldId":"11111111-1111-4111-8111-111111111111","fromMs":"0","toMs":"2000","connectionId":null,"modelId":null,"page":0,"pageSize":50});
+    let usage = invoke("query_usage", query.clone(), local)
+        .unwrap()
+        .deserialize::<serde_json::Value>()
+        .unwrap();
+    assert_eq!(usage["rowCount"], "0");
+    assert_eq!(usage["groups"], serde_json::json!([]));
+    for command in ["query_usage", "export_usage"] {
+        assert!(invoke(command, query.clone(), "https://remote.invalid").is_err());
+        let mut injected = query.clone();
+        injected["path"] = serde_json::json!("C:/PRIVATE_FIXTURE.csv");
+        assert_eq!(
+            invoke(command, injected, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
     let claims = tauri::async_runtime::block_on(async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
             .fetch_one(&driver.store().resources().pool)

@@ -162,6 +162,58 @@
       const nativeCall = async (command, args) => {
         if (command === "snapshot") return structuredClone(snapshot);
         calls.push({ command, args });
+        if (command === "query_usage")
+          return {
+            rowCount: "51",
+            groups: [
+              {
+                category: "Generation",
+                scope: "World",
+                connectionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                connectionName: "要求時の接続先",
+                modelId: "fixed-model",
+                modelName: "要求時のモデル",
+                requests: "3",
+                metadataRequests: "0",
+                transmissionUnknown: "1",
+                usageUnknown: "2",
+                measured: "1",
+                estimated: "0",
+                partial: "0",
+                input: "9007199254740993",
+                output: "5",
+                total: "9007199254740998",
+                private: "PRIVATE_FIXTURE_USAGE",
+              },
+            ],
+            rows: [
+              {
+                requestId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+                worldId,
+                periodId: tokens.periodId,
+                acceptedMs: "1000",
+                category: "Generation",
+                scope: "World",
+                connectionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                connectionName: "要求時の接続先",
+                modelId: "fixed-model",
+                modelName: "要求時のモデル",
+                transmission: "Sent",
+                usageStatus: "Unknown",
+                input: null,
+                output: null,
+                total: null,
+                inputSource: null,
+                outputSource: null,
+                cachedInput: null,
+                reasoningOutput: null,
+                held: "100",
+                settlement: "Unresolved",
+                private: "PRIVATE_FIXTURE_USAGE",
+              },
+            ],
+          };
+        if (command === "export_usage") return false;
         if (command === "care")
           return { commandId: args.commandId, eligible: 1, excluded: 0 };
         if (command === "dismiss_budget_alert") {
@@ -314,6 +366,91 @@
           );
           button("世界の予算設定").click();
           await wait(() => document.querySelector(".management-hub"));
+        } else if (scene === "usage") {
+          button("箱庭の管理").click();
+          await wait(() => document.querySelector(".management-hub"));
+          const details = [...document.querySelectorAll("details")].find(
+            (d) =>
+              d.querySelector("summary").textContent ===
+              "利用量を確認・CSV保存",
+          );
+          details.open = true;
+          check(
+            commandCount("query_usage") === 0,
+            "opening usage never starts a request",
+          );
+          const form = details.querySelector("form");
+          form.elements.from.value = "2026-12-01T00:00";
+          form.elements.to.value = "2026-12-02T00:00";
+          form.elements.connection.value =
+            "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+          form.elements.model.value = "fixed-model";
+          form.requestSubmit();
+          form.requestSubmit();
+          await wait(() => document.querySelector(".usage-group"));
+          check(
+            commandCount("query_usage") === 1,
+            "usage search is single-flight",
+          );
+          const searched = calls.find((c) => c.command === "query_usage").args;
+          check(
+            searched.fromMs === "1796083200000" &&
+              searched.toMs === "1796169600000" &&
+              searched.worldId === worldId &&
+              searched.modelId === "fixed-model",
+            "UTC range and filters reach native unchanged",
+          );
+          check(
+            details.textContent.includes("9007199254740993"),
+            "large token subtotals are not rounded",
+          );
+          check(
+            details
+              .querySelector(".usage-requests")
+              .textContent.includes("未確定") &&
+              !details
+                .querySelector(".usage-requests")
+                .textContent.includes("入力 0"),
+            "unknown usage is not zero",
+          );
+          const exported = button("検索範囲のCSVを保存");
+          exported.click();
+          exported.click();
+          await wait(() => details.textContent.includes("取り消しました"));
+          check(
+            commandCount("export_usage") === 1,
+            "CSV save is single-flight and cancellation is explicit",
+          );
+          check(
+            JSON.stringify(
+              calls.find((c) => c.command === "export_usage").args,
+            ) === JSON.stringify(searched),
+            "CSV uses the exact searched range without a renderer path",
+          );
+          button("次のページ").click();
+          await wait(
+            () =>
+              commandCount("query_usage") === 2 &&
+              document.querySelector(".usage-group"),
+          );
+          check(
+            calls.filter((c) => c.command === "query_usage")[1].args.page === 1,
+            "pagination keeps native filtering",
+          );
+          check(
+            !document
+              .getElementById("root")
+              .outerHTML.includes("PRIVATE_FIXTURE_USAGE"),
+            "extra native fields are not rendered",
+          );
+          check(
+            document.documentElement.scrollWidth <= innerWidth + 2,
+            "usage fits narrow viewport",
+          );
+          check(
+            commandCount("simulation_control") === 0,
+            "usage does not start or stop conversation",
+          );
         } else {
           button("箱庭の管理").click();
           await wait(() => document.querySelector(".management-hub"));
