@@ -25,3 +25,7 @@ Native APIがないRedを確認し、現在sourceの読取・改訂fingerprint�
 Driver API/handleがないRedを確認し、既存の排他leaseと停止観測、操作epoch/Power/closing・最新clockを使って確認/承認を接続した。停止handleの共通破棄に超過確認も加え、通信admissionを有効化せず閉じたままbookkeepingする。承認済みreceiptは履歴の読取りだけで、再起動後もhandle/送信/run intentを再構築しない。
 
 Driver4件が成功。ほかの操作との排他、外部送信設定OFF、Power変更、DB待機中のPower変更、期限切れ、閉鎖/実行中、同値replay/再起動を確認した。確認・承認は既存のclock観測各一回だけで、追加RNGを呼ばず、確定利用量41/保留0も変更しない。Native側にもUnknown peerの保留40/既知41を保全してquoteを拒否する1件を追加し、Native5件成功。すべて所有offline fixtureで実HTTP0、C5の正常turnには数えない。通常IPC/画面への接続と全標準CIは未完了。
+
+## 通常投影の超過対応flag
+
+Native側で未承認のWorld超過を判定するflagだけを既存の会計行へ追加した。既知最大usage/入力/出力の履歴と承認済みviolation revisionを使い、ConnectionTestの超過をWorld承認へ混入させない。未承認超過を上限100件の一覧で優先し、古い停止原因が直近の履歴に押し出されることを避ける。通常projectionのfield欠落Red→Green1件と既存player情報境界3件が成功。承認前後のflag変化と、利用量41/保留0の保持、identity/hash/credential revision/持続力理由を会計行へ含めないことを確認した。

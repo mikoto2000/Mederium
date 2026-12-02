@@ -459,3 +459,56 @@ async fn native_review_keeps_an_unknown_peer_hold_and_refuses_to_create_a_quote(
     );
     store.close().await;
 }
+
+#[tokio::test]
+async fn normal_projection_exposes_only_the_required_overrun_action_and_keeps_spent_tokens() {
+    let (store, clock) = fixture().await;
+    revise(&store, 1).await;
+    let before = store.player_snapshot().await.unwrap();
+    let row = before
+        .accounting_executions
+        .iter()
+        .find(|row| row.execution_id == EXECUTION)
+        .unwrap();
+    assert!(row.overrun_review_required);
+    assert_eq!(row.total.as_deref(), Some("41"));
+    let reading = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    let prepared = store
+        .prepare_resource_overrun_review(EXECUTION, &clock, reading, || true)
+        .await
+        .unwrap();
+    store
+        .approve_resource_overrun_review(
+            "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            &prepared,
+            &clock,
+            reading,
+            || true,
+        )
+        .await
+        .unwrap();
+    let after = store.player_snapshot().await.unwrap();
+    let row = after
+        .accounting_executions
+        .iter()
+        .find(|row| row.execution_id == EXECUTION)
+        .unwrap();
+    assert!(!row.overrun_review_required);
+    assert_eq!(row.total.as_deref(), Some("41"));
+    assert_eq!(row.held, "0");
+    let encoded = serde_json::to_value(&row).unwrap();
+    for private in [
+        "identity",
+        "payloadSha256",
+        "safetySha256",
+        "credentialRevision",
+        "staminaLevel",
+        "reason",
+    ] {
+        assert!(encoded.get(private).is_none(), "{private}");
+    }
+    store.close().await;
+}
