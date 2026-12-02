@@ -45,3 +45,6 @@ PRは[PR57](https://github.com/mikoto2000/Mederium/pull/57)。通常service/plat
 新しい依存は0。保存済みNative factsの厳格decoderは内部専用であり、IPC authorityを増やさない。Source/quote/ack/receiptを一transactionに収め、DB待機を含むPower/停止epoch/clockの失効時にrollbackする。古い承認receiptの読取は送信permit・handle・実行意図を復元しない。確認上限を通常のgeneration admissionへ転用せず、HTTP/OSキー読取/LLM/RNGの追加は0。通信隔離とUnknown/Memory保全は維持する。独立した第三者レビューは実施していない。
 
 全標準CI/通常merge/main回帰/cleanupはこの記録時点では未完了。C5のDEV診断・500正常turn・性能・有限Alpha計画へ続ける。実LLM品質・実利用者操作・全OSは未検証で、実APIの追加許可は取得していない。
+
+
+全CI一回目はhead0915e6eでRust workspace/UI/実Native registry/通常Debug build/Inspector確認まで通過後、許可コマンド完全一致の構造検査に追加2操作が未反映と判明した。独立実行のcheck_product.pyでAssertionErrorを確認し、所有CIプロセスだけを中断した。第一回を合格とは扱わない。検査の完全一致条件を緩めずreview-overrun/approve-overrunを追加し、製品構造検査を再実行する。最新固定HEADで標準全項目を再実行する。
