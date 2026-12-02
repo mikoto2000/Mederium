@@ -388,3 +388,29 @@ async fn oversized_persisted_sources_fail_before_loading_and_explicit_reevaluati
         0
     );
 }
+
+#[test]
+fn memory_options_accept_only_the_current_native_count_contract() {
+    let valid = crate::memory::MemoryJobOptions {
+        token_pressure: false,
+        mode: "Native".into(),
+        context_limit: 4096,
+        target_tokens: 512,
+        output_limit: 512,
+        measurement_method: "OpenAIExactInputTokens".into(),
+        max_depth: 16,
+        max_steps: 128,
+    };
+    assert!(valid.validate().is_ok());
+    for (mode, method) in [
+        ("Mock", "MockScalars-v1"),
+        ("Native", "UnverifiedUtf8Bytes"),
+        ("Native", "MockScalars-v1"),
+        ("Mock", "OpenAIExactInputTokens"),
+    ] {
+        let mut retired = valid.clone();
+        retired.mode = mode.into();
+        retired.measurement_method = method.into();
+        assert_eq!(retired.validate(), Err(Error::InvalidInput));
+    }
+}

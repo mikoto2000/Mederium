@@ -51,16 +51,12 @@ pub struct MemoryJobOptions {
 impl MemoryJobOptions {
     pub(super) fn validate(&self) -> Result<(), Error> {
         mederium_domain::memory::JobLimits::new(self.max_depth, self.max_steps)?;
-        if !matches!(self.mode.as_str(), "Mock" | "Native")
+        if self.mode != "Native"
             || self.context_limit == 0
             || self.target_tokens == 0
             || self.target_tokens > self.output_limit
             || self.output_limit >= self.context_limit
-            || !matches!(
-                self.measurement_method.as_str(),
-                "MockScalars-v1" | "OpenAIExactInputTokens" | "UnverifiedUtf8Bytes"
-            )
-            || (self.mode == "Mock") != (self.measurement_method == "MockScalars-v1")
+            || self.measurement_method != "OpenAIExactInputTokens"
         {
             return Err(Error::InvalidInput);
         }
