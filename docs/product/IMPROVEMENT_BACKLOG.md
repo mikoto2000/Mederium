@@ -2284,7 +2284,7 @@ IMP-006/007と連携し、まずDEV限定JSONLファイル出力で分析可能�
 
 A/B/C0/C1/C2/C3a/C3bは各記録の範囲で統合済み。PR45で通常App/Power/読み取り専用InspectorをG2へ切替え、Native Memoryの明示有限復旧、登録/公開DTO/停止中管理を接続した。PR47のC4aで通常の活気・残量通知・利用量/CSV・Known精算復旧を追加。PR49/51/53で旧UI/Actor/Gateway、共有の旧金融依存、承認済み旧Native会計経路を整理した。
 
-PR55のC4b-4ではG2のMemory保全9件を追加し、旧金額復旧/Mock planner/旧SQL fallbackを撤去。経路承認・資格情報の既存安全試験をG2へ移し、Nativeコンパイルで未使用を確認して旧入口だけを撤去した。製品コード6c2bf61の標準48項目が成功し、PRの文書最終検査・マージ/main回帰/cleanupへ進む。採用/実装中を維持する。
+PR55のC4b-4ではG2のMemory保全9件を追加し、旧金額復旧/Mock planner/旧SQL fallbackを撤去。経路承認・資格情報の既存安全試験をG2へ移し、Nativeコンパイルで未使用を確認して旧入口だけを撤去した。製品コード6c2bf61の標準48項目と文書追補73a663aの最終検査が成功し、PR55を通常merge b506bd3。mainのRust611/UI41・文書/台帳/依存境界回帰と専用worktree/branchの通常cleanupも成功した。採用/実装中を維持し、C4b-5の残部整理へ続ける。
 
 ### 実装・検証の根拠
 
@@ -2292,9 +2292,11 @@ PR55のC4b-4ではG2のMemory保全9件を追加し、旧金額復旧/Mock plann
 
 ### 残作業・未検証事項
 
-旧財務層/adapter/domain/schemaの残部、Native超過review/承認の製品導線、C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。PR55もマージ後回帰とcleanupが必要。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
+旧財務層/adapter/domain/schemaの残部、Native超過review/承認の製品導線、C5のDEV限定JSONL・500正常Fakeターン・性能比較・有限Alpha評価計画を継続する。PR55のマージ後回帰とcleanupは完了。新旧DB互換/移行は実装しない。実モデル品質・実LLM/有料APIは未検証で、利用許可は別途未取得。
 
 ### 更新履歴
+
+2026-12-03 C4b-4統合: PR55を通常merge b506bd3。全48 CIの製品コード6c2bf61と最終文書追補73a663aの製品同一性を確認し、同tree mainのRust611/UI41・文書229/退役境界21/台帳12/ambient4が成功。生ログ48+main3・ブラウザー20のhashを保全して専用worktree/local branchを通常削除した。旧財務/domain/schema残部・超過承認・C5は未完了。状態は043/031が採用/実装中、026が採用/一部実装済みを維持。[証跡](../verification/resource-core-retirement/CI_RESULTS.json)。
 
 2026-12-03 現在欄の再照合: マージ済みG2製品切替とC4の実績・残作業へ現在欄/根拠を更新。採否/対応状況は変更しない。修正前の現在欄全文は[履歴専用保存](IMPROVEMENT_BACKLOG_HISTORY_2026-12-03.md#imp-043)へ保全した。
 

@@ -535,8 +535,52 @@
   "hostedWorkflows": "both disabled_manually; README standing local substitute policy",
   "postCiChanges": "documentation only; final document checks and product tree identity verified separately",
   "firstAttempt": "53514c3 passed40 steps; failed head-whitespace solely on backlog extra EOF blank line; corrected6c2bf61, full48 rerun passed",
-  "mainRegression": "pending normal merge; recorded after merge in durable workflow state and subsequent verification record",
+  "mainRegression": {
+    "merge": "b506bd31e3dcf407800bc35a06c587be5fcc694c",
+    "finalPrHead": "73a663a2f10057b0f5eef9fbd66bd8d086d8e512",
+    "fullCiHead": "6c2bf61c22dacfdad189755f92bfcf0293b8c53a",
+    "mergeTreeEqualsFinalPr": true,
+    "productTreeEqualsFullCi": true,
+    "passed": true,
+    "rustPassed": 611,
+    "rustIgnored": 21,
+    "uiPassed": 41,
+    "docs": 229,
+    "retirement": 21,
+    "backlog": 12,
+    "ambient": 4,
+    "logs": [
+      {
+        "file": "main-rust-regression.log",
+        "bytes": 79588,
+        "sha256": "7c259f9f7dee896fb4b0bffaf50136857db94c4ad7f3d085e7e4f479ad0d39ed",
+        "passed": true
+      },
+      {
+        "file": "main-ui-regression.log",
+        "bytes": 4204,
+        "sha256": "67dc17486757b2b35986ab36b34032e1350bb37f7628d2b6abe7102948ff0235",
+        "passed": true
+      },
+      {
+        "file": "main-contract-regression.log",
+        "bytes": 728,
+        "sha256": "0811b33cd7a20082d9e0af3613a3648a4ee9a4f648dc9bc6ff85efcf52cc2583",
+        "passed": true
+      }
+    ],
+    "all48CiLogsAnd20BrowserHashesVerified": true,
+    "cleanup": "completed"
+  },
   "realApiRequests": 0,
   "newDependencies": false,
-  "schemaChanged": false
+  "schemaChanged": false,
+  "merge": "b506bd31e3dcf407800bc35a06c587be5fcc694c",
+  "finalPrHead": "73a663a2f10057b0f5eef9fbd66bd8d086d8e512",
+  "cleanup": {
+    "worktreeRemoved": true,
+    "localBranchRemoved": true,
+    "method": "normal git worktree remove and git branch -d; no force",
+    "otherWorktreePreserved": "codex/model-catalog f4346b65d3069297e91bf0e3464e4e3820c587f1"
+  }
 }
