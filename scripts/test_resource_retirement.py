@@ -71,6 +71,30 @@ class ResourceRetirementTests(unittest.TestCase):
                 self.assertNotRegex(self.source(name), r'\b(?:native::meter_request|runner::summary_request)')
                 self.assertNotIn('mederium_engine::gateway::', self.source(name))
 
+    def test_player_memory_has_no_retired_money_projection(self):
+        source = self.source('memory/player.rs')
+        for obsolete in ['PlayerMemoryHold', 'PlayerMemoryReview', 'PlayerMemoryReceipt',
+                         'worst_money_nano_usd', 'player_memory_notices', 'inference_evidence']:
+            self.assertNotIn(obsolete, source)
+        self.assertIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery_choice.rs'))
+        self.assertNotIn('pub enum MemoryRecoveryChoice', self.source('memory/recovery.rs'))
+
+    def test_g2_accounting_projection_does_not_call_legacy_reconciliation(self):
+        projection = self.source('resource_player/administration.rs')
+        self.assertIn('Vec<PlayerAccountingExecution>', projection)
+        self.assertIn('FROM resource_executions e', projection)
+        for name in ['resource_player.rs', 'resource_player/administration.rs', 'application.rs']:
+            with self.subTest(source=name):
+                self.assertNotIn('reconciliation::', self.source(name))
+                self.assertNotRegex(self.source(name), r'\.(?:accounting_executions|accounting_execution|reconcile_execution)\s*\(')
+
+    def test_product_has_no_retired_financial_native_binding(self):
+        for module in ['inference_binding', 'transport_evidence', 'reconciliation']:
+            self.assertNotRegex(self.source('lib.rs'), rf'\bmod {module};')
+            self.assertFalse((ROOT / 'crates/mederium-desktop/src' / f'{module}.rs').exists())
+        self.assertNotIn('mod native;', self.source('memory/mod.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/memory/native.rs').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

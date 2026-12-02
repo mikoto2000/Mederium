@@ -982,7 +982,7 @@ WORLD/PLACEを判断・発話・記憶圧縮に背景データとして投影し
 
 ### 実装・検証の根拠
 
-[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `AgentContext`、[`crates/mederium-desktop/src/driver.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) `request`、[`crates/mederium-desktop/src/inference_binding.rs`](../../crates/mederium-desktop/src/inference_binding.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。背景投影/本人境界の既存試験。
+[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs) `AgentContext`、[`crates/mederium-desktop/src/driver.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) `request`、[`crates/mederium-desktop/src/inference_binding.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding.rs)、[`crates/mederium-desktop/src/memory/runner.rs`](../../crates/mederium-desktop/src/memory/runner.rs)、[`crates/mederium-engine/tests/turn_machine.rs`](../../crates/mederium-engine/tests/turn_machine.rs)。背景投影/本人境界の既存試験。
 
 ### 残作業・未検証事項
 
@@ -1168,7 +1168,7 @@ default有効値要約と個別選択、非互換/draft不足を明示。登録�
 
 ### 実装・検証の根拠
 
-[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/driver/connection_tests.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)、[`crates/mederium-desktop/src/inference_binding/recovery.rs`](../../crates/mederium-desktop/src/inference_binding/recovery.rs)、[`crates/mederium-desktop/tests/connection_test_budget.rs`](../../crates/mederium-desktop/tests/connection_test_budget.rs)、[`ui/tests/connection-test.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/connection-test.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)とPR20のmain回帰。P3の限定実接続は別証拠。
+[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/driver/connection_tests.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)、[`crates/mederium-desktop/src/inference_binding/recovery.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding/recovery.rs)、[`crates/mederium-desktop/tests/connection_test_budget.rs`](../../crates/mederium-desktop/tests/connection_test_budget.rs)、[`ui/tests/connection-test.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/connection-test.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)とPR20のmain回帰。P3の限定実接続は別証拠。
 
 ### 残作業・未検証事項
 
@@ -1308,7 +1308,7 @@ C1のmain統合済み隔離実装では、料金と独立したtoken能力/総�
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/driver/contracts.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/contracts.rs)、[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `check_activity_method_in`、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/tests/inference_binding.rs`](../../crates/mederium-desktop/tests/inference_binding.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のrevision競合/失効試験。
+[`crates/mederium-desktop/src/driver/contracts.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/contracts.rs)、[`crates/mederium-desktop/src/connection_methods.rs`](../../crates/mederium-desktop/src/connection_methods.rs) `check_activity_method_in`、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/tests/inference_binding.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/tests/inference_binding.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)のrevision競合/失効試験。
 
 ### 残作業・未検証事項
 
@@ -1410,7 +1410,7 @@ Requests/Tokens活動と任意金額保護を分離。未設定/明示上限な�
 
 ### 実装・検証の根拠
 
-[`crates/mederium-domain/src/budget/plan.rs`](../../crates/mederium-domain/src/budget/plan.rs)、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/src/fee_facts.rs`](../../crates/mederium-desktop/src/fee_facts.rs)、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`crates/mederium-desktop/tests/uncapped_inference.rs`](../../crates/mederium-desktop/tests/uncapped_inference.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)、[`ui/tests/budget-separation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)、PR20で38 local CI・UI62・12画面・Windows読取GUI・main回帰を確認。
+[`crates/mederium-domain/src/budget/plan.rs`](../../crates/mederium-domain/src/budget/plan.rs)、[`crates/mederium-desktop/src/money_policy.rs`](../../crates/mederium-desktop/src/money_policy.rs)、[`crates/mederium-desktop/src/fee_facts.rs`](../../crates/mederium-desktop/src/fee_facts.rs)、[`crates/mederium-desktop/migrations/0036_budget_separation.sql`](../../crates/mederium-desktop/migrations/0036_budget_separation.sql)、[`crates/mederium-desktop/tests/uncapped_inference.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/tests/uncapped_inference.rs)、[`crates/mederium-desktop/tests/money_policy.rs`](../../crates/mederium-desktop/tests/money_policy.rs)、[`ui/tests/budget-separation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/budget-separation.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)、PR20で38 local CI・UI62・12画面・Windows読取GUI・main回帰を確認。
 
 ### 残作業・未検証事項
 
@@ -2395,6 +2395,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b-2統合: PR51を通常merge82f7d72。最終head59a092eの標準48項目が成功（Rust684/UI41、Native231、固定TLS12、通常/Inspector Debug/Release）。同tree mainのRust684/UI41・構造/文書224/依存境界10/台帳12/ambient4も成功し、source worktree/branchを通常cleanupした。全ログhash/自己レビューと独立レビュー未実施を[記録](../verification/resource-financial-retirement/RUN_RESULTS.md)。旧金融/adapter/schema・Native超過承認・C5を残し、採用・実装中を維持する。
 
+2026-12-02 C4b-3断面1: 記録PR52/main回帰・両worktree通常cleanup後、専用worktreeで現行G2の記憶保全を確認。head更新失敗後もKnown精算/原文/受信candidate/旧headを保全し、実DBのreopenと明示fixture再開で追加生成0/計数0の確定を検証した。新規保全1件・Native Clippy成功。旧内部撤去・残る保全対応・全統合・Native超過承認・C5は継続し、採用・実装中を維持する。[記録](../verification/resource-memory-retirement/RUN_RESULTS.md)。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC
@@ -2584,3 +2586,6 @@ React表示直前の純粋投影observationTimelineを追加。正常沈黙の�
 2026-12-01: 依頼を採用・実装着手。表示集約のRed→Greenと実画面回帰を追加し、採否「採用」/対応状況「検証中」を独立記録。沈黙の内部イベント除外やLLM入力変更はしない。
 
 2026-12-01検証追補（IMP-047）: コードd8db2a5の全ローカルCI42項目成功。表示76件、実画面5ケースで集約/同じ行の更新/公開イベント順序/再取得/再生成/閲覧位置を検証。時間枠不足の先行失敗を記録し、10秒の有限枠にした最新HEADで成功。採用/検証中を維持し、人間の実環境確認と区別する。
+
+
+2026-12-02 C4b-3追加承認: PR53の旧金融Native binding/receipt/会計修復/Memory nativeと専用試験の撤去を依頼者が明示承認。共通通信保護10ファイルのhash一致と、原文coverage/要約参照2件・head失敗/reopen1件を確認した。旧UIの未使用金額投影も撤去。IMP-043/026/031の採用・実装中を維持し、旧金融残部/Native超過承認/C5と、PR53の全CI/通常merge/main回帰/cleanupは現在進行中。[対応表](../verification/resource-memory-retirement/NATIVE_BINDING_MAPPING.md)。

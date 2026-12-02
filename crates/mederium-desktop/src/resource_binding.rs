@@ -797,7 +797,9 @@ pub(crate) mod tests {
     const CONNECTION: &str = "55555555-5555-4555-8555-555555555555";
     const PROFILE: &str = "66666666-6666-4666-8666-666666666666";
     pub(crate) async fn fixture() -> (Generation2Store, Arc<PermitSignal>) {
-        let store = Generation2Store::memory().await.unwrap();
+        fixture_on(Generation2Store::memory().await.unwrap()).await
+    }
+    async fn fixture_on(store: Generation2Store) -> (Generation2Store, Arc<PermitSignal>) {
         store
             .save_world(WorldDto {
                 id: WORLD.into(),
@@ -945,12 +947,21 @@ pub(crate) mod tests {
         Arc<PermitSignal>,
         crate::resource_ledger::ResourceClockSession,
     ) {
+        assessed_fixture_on(Generation2Store::memory().await.unwrap()).await
+    }
+    pub(crate) async fn assessed_fixture_on(
+        store: Generation2Store,
+    ) -> (
+        Generation2Store,
+        Arc<PermitSignal>,
+        crate::resource_ledger::ResourceClockSession,
+    ) {
         use crate::{catalog::PlaceDto, resource_ledger::*};
         use mederium_domain::{
             budget::ClockReading,
             resources::world::{Cycle, Policy},
         };
-        let (store, signal) = fixture().await;
+        let (store, signal) = fixture_on(store).await;
         sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
             .execute(&store.resources().pool)
             .await

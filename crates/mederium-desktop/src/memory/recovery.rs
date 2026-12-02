@@ -4,12 +4,6 @@ use crate::storage::SqliteStore;
 use mederium_domain::budget::{BudgetScope, BudgetUnit, MoneyBound};
 use sqlx::{Row, Sqlite, Transaction};
 
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all_fields = "camelCase", deny_unknown_fields)]
-pub enum MemoryRecoveryChoice {
-    Continue { max_steps: u16 },
-    Reevaluate,
-}
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoryRecoveryHold {

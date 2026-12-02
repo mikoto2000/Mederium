@@ -3,6 +3,9 @@ use crate::storage::SqliteStore;
 use mederium_engine::turn::Experience;
 use sqlx::{Row, Sqlite, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
+#[path = "tests/resource_coverage.rs"]
+mod resource_coverage_tests;
 
 /// Expand the durable provenance DAG once per produced source. Each consumed
 /// source must have contiguous full coverage; no absent/overlapping byte range

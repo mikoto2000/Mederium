@@ -43,5 +43,4 @@ async fn optional_profile_reference_never_proves_pricing_or_inference_readiness(
         invalid.max_output = invalid.context_limit;
         assert!(store.save_profile(invalid).await.is_err());
     }
-    assert!(store.accounting_executions().await.unwrap().is_empty());
 }
