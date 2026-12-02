@@ -152,22 +152,6 @@ CREATE TABLE route_approval_receipts (
     FOREIGN KEY(connection_id, revision) REFERENCES connection_route_approvals(connection_id, revision)
 ) STRICT;
 
-CREATE TABLE model_contract_versions (
-    profile_id TEXT NOT NULL REFERENCES model_profiles(id),
-    revision INTEGER NOT NULL CHECK(revision > 0),
-    profile_revision INTEGER NOT NULL CHECK(profile_revision > 0),
-    connection_revision INTEGER NOT NULL CHECK(connection_revision > 0),
-    spec_json TEXT NOT NULL CHECK(json_valid(spec_json)),
-    PRIMARY KEY(profile_id, revision)
-) STRICT;
-CREATE TABLE model_contract_receipts (
-    command_id TEXT PRIMARY KEY,
-    profile_id TEXT NOT NULL,
-    revision INTEGER NOT NULL,
-    input_json TEXT NOT NULL CHECK(json_valid(input_json)),
-    FOREIGN KEY(profile_id, revision) REFERENCES model_contract_versions(profile_id, revision)
-) STRICT;
-
 CREATE TABLE inference_mode (
     singleton INTEGER PRIMARY KEY CHECK(singleton=1),
     mode TEXT NOT NULL CHECK(mode IN ('Mock','Native')),
@@ -291,7 +275,6 @@ CREATE TABLE memory_generation_receipts (
     old_started_steps INTEGER NOT NULL,
     old_measurements INTEGER NOT NULL,
     max_steps INTEGER NOT NULL CHECK(max_steps BETWEEN 1 AND 128),
-    max_money_per_step INTEGER CHECK(max_money_per_step>=0),
     postprocess_step_id TEXT REFERENCES memory_steps(id),
     old_frontier_json TEXT NOT NULL,
     fingerprint TEXT NOT NULL,
@@ -317,17 +300,6 @@ CREATE TABLE current_activities (
     turn_id TEXT NOT NULL REFERENCES simulation_turns(id)
 ) STRICT;
 CREATE UNIQUE INDEX simulation_one_activity_change ON simulation_events(turn_id,subject_agent_id) WHERE kind='ActivityChanged';
-
-ALTER TABLE model_contract_versions ADD COLUMN facts_json TEXT;
--- Reconstruct only where the archived revisions match the current records.
--- Stale legacy records remain unconfirmed; never infer their previous facts.
-UPDATE model_contract_versions AS v SET facts_json=(
-    SELECT json_object('url',json_extract(c.data,'$.url'),'authMode',json_extract(c.data,'$.authMode'),
-        'modelId',json_extract(p.data,'$.modelId'),'billingClass',json_extract(p.data,'$.billingClass'),
-        'contextLimit',json_extract(p.data,'$.contextLimit'),'maxOutput',json_extract(p.data,'$.maxOutput'))
-    FROM model_profiles p JOIN connections c ON c.id=p.connection_id
-    WHERE p.id=v.profile_id AND p.revision=v.profile_revision AND c.revision=v.connection_revision
-);
 
 -- Only the registered body is immutable. Names, icons and model bindings remain editable.
 CREATE TRIGGER immutable_world_markdown_update BEFORE UPDATE OF data ON worlds

@@ -179,7 +179,7 @@ async fn advance_in(
     .fetch_one(&mut **tx)
     .await
     .map_err(storage)?;
-    sqlx::query("INSERT INTO memory_generation_receipts VALUES(?,?,?,?,?,?,?,NULL,?,?,?)")
+    sqlx::query("INSERT INTO memory_generation_receipts(command_id,job_id,old_generation,new_generation,old_started_steps,old_measurements,max_steps,postprocess_step_id,old_frontier_json,fingerprint) VALUES(?,?,?,?,?,?,?,?,?,?)")
         .bind(command)
         .bind(&job.id)
         .bind(job.generation)

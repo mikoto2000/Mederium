@@ -12,6 +12,9 @@ mod management;
 mod recovery;
 mod registration;
 mod scene;
+#[cfg(test)]
+#[path = "../tests/support/g2_schema_contracts.rs"]
+mod schema_contracts;
 mod turns;
 pub use turns::{ActiveTurn, TurnPreparation, TurnReceipt, TurnStart};
 

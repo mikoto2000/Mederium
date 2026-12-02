@@ -1,0 +1,281 @@
+use super::Generation2Store;
+
+#[tokio::test]
+async fn fresh_g2_keeps_current_safety_tables_without_retired_monetary_schema() {
+    let product = Generation2Store::memory().await.unwrap();
+    let pool = &product.resources().pool;
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    for old in [
+        "model_contract_versions",
+        "model_contract_receipts",
+        "budget_accounts",
+        "executions",
+        "reservations",
+    ] {
+        assert!(
+            !tables.iter().any(|name| name == old),
+            "retired table: {old}"
+        );
+    }
+    for current in [
+        "resource_token_model_versions",
+        "resource_executions",
+        "resource_usage_facts",
+        "resource_account_receipts",
+        "resource_dispatch_claims",
+        "credential_states",
+        "credential_operations",
+        "connection_route_approvals",
+        "memory_heads",
+        "memory_frontiers",
+        "memory_generation_receipts",
+        "simulation_turns",
+        "turn_recovery_receipts",
+    ] {
+        assert!(
+            tables.iter().any(|name| name == current),
+            "missing current table: {current}"
+        );
+    }
+    let columns: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM pragma_table_info('memory_generation_receipts')")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    assert!(!columns.iter().any(|name| name == "max_money_per_step"));
+    product
+        .register_samples(crate::catalog::sample_draft())
+        .await
+        .unwrap();
+    assert_eq!(product.catalog().await.unwrap().agents.len(), 3);
+    assert_eq!(product.lifecycle().await.unwrap(), "Paused");
+    product.close().await;
+}
+
+async fn fingerprint(product: &Generation2Store) -> String {
+    let mut tx = product.resources().pool.begin().await.unwrap();
+    let scene = super::scene::load_in(&mut tx).await.unwrap();
+    tx.rollback().await.unwrap();
+    scene.static_fingerprint
+}
+
+#[tokio::test]
+async fn current_token_contract_revisions_still_invalidate_the_frozen_scene() {
+    use crate::{
+        catalog::{ConnectionDto, ProfileDto},
+        resource_ledger::WorldConfiguration,
+        resource_model::TokenModelSetting,
+    };
+    use mederium_domain::resources::world::{Cycle, Policy};
+    let product = Generation2Store::memory().await.unwrap();
+    product
+        .register_samples(crate::catalog::sample_draft())
+        .await
+        .unwrap();
+    let world = product.catalog().await.unwrap().world.unwrap().id;
+    product
+        .resources()
+        .configure(
+            "11111111-1111-4111-8111-111111111111",
+            &world,
+            0,
+            WorldConfiguration {
+                policy: Policy::Uncapped,
+                cycle: Cycle::Manual,
+                timezone: "UTC".into(),
+                alert_enabled: false,
+                alert_threshold: 20,
+            },
+            1000,
+        )
+        .await
+        .unwrap();
+    let connection = "55555555-5555-4555-8555-555555555555";
+    let profile = "66666666-6666-4666-8666-666666666666";
+    product
+        .save_connection(ConnectionDto {
+            id: connection.into(),
+            name: "offline".into(),
+            url: "https://api.openai.com/v1".into(),
+            auth_mode: "none".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    product
+        .save_profile(ProfileDto {
+            id: profile.into(),
+            connection_id: connection.into(),
+            model_id: "fixture-2026-01-01".into(),
+            context_limit: 4096,
+            max_output: 512,
+            billing_class: "Unknown".into(),
+            verification: "Manual".into(),
+            source: "offline fixture".into(),
+            confirmed_at: "".into(),
+            revision: 0,
+        })
+        .await
+        .unwrap();
+    let mut setting = TokenModelSetting {
+        profile_id: profile.into(),
+        profile_revision: 1,
+        connection_revision: 1,
+        revision: 0,
+        model_name: "offline first".into(),
+        adapter: "OpenAIResponses".into(),
+        input_method: "OpenAIExactInputTokens".into(),
+        total_output_confirmed: true,
+        evidence_source: "offline fixture".into(),
+    };
+    // Owned offline assessment/ledger fixture, never C5 normal-turn evidence.
+    use crate::resource_ledger::{
+        CommunicationFact, NativeRequestFacts, PreparedResourceRequest, RequestIdentity,
+        ResourceUsage, StaminaPreparation, TokenPurpose,
+    };
+    use mederium_domain::{
+        budget::ClockReading,
+        resources::usage::{
+            BoundEvidence, NormalizedUsage, Report, ReportedUsage, ReservationBound,
+        },
+    };
+    let agent = product.catalog().await.unwrap().agents.remove(0);
+    let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+        connection_id: connection.into(),
+        connection_name: "offline".into(),
+        profile_id: profile.into(),
+        model_id: "fixture-2026-01-01".into(),
+        model_name: "offline".into(),
+        connection_revision: 1,
+        profile_revision: 1,
+        contract_revision: 1,
+        route_revision: 1,
+        credential_revision: None,
+        agent_revision: Some(1),
+        memory_revision: None,
+        prompt_version: "stamina-v1".into(),
+        payload_sha256: "a".repeat(64),
+        safety_sha256: "b".repeat(64),
+    })
+    .unwrap();
+    let execution = "77777777-7777-4777-8777-777777777777";
+    let request = PreparedResourceRequest::from_native_snapshot(
+        execution,
+        Some(&agent.id),
+        None,
+        TokenPurpose::Stamina,
+        ReservationBound::new(0, 40, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+        identity.clone(),
+    )
+    .unwrap();
+    let mut clock = product.resources().clock_session().await.unwrap();
+    product
+        .resources()
+        .observe_clock(
+            &mut clock,
+            ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            },
+        )
+        .await
+        .unwrap();
+    let reserved = product
+        .resources()
+        .begin_stamina(
+            StaminaPreparation::from_native_snapshot(&world, 1, 1, &agent.markdown, request)
+                .unwrap(),
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    product
+        .resources()
+        .record_send_intent(&reserved, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = product
+        .resources()
+        .claim_dispatch(&reserved, &identity, &clock, 1000)
+        .await
+        .unwrap();
+    product
+        .resources()
+        .record_headers(&claim, 200)
+        .await
+        .unwrap();
+    let usage = ResourceUsage::Normalized(
+        NormalizedUsage::resolve(
+            Report::Valid(ReportedUsage::new(Some(0), Some(0), None, None, Some(0)).unwrap()),
+            None,
+            None,
+        )
+        .unwrap(),
+    );
+    product
+        .resources()
+        .record_stamina_observation(
+            &claim,
+            CommunicationFact::Response,
+            usage,
+            Some(r#"{"staminaLevel":3,"reason":"offline fixture"}"#),
+            &[],
+        )
+        .await
+        .unwrap();
+    product.resources().finish_stamina(execution).await.unwrap();
+    product.resources().settle_world(execution).await.unwrap();
+    product
+        .accept_resource_change(
+            "offline-member",
+            crate::resource_management::ResourceChange::Member {
+                agent_id: agent.id,
+                present: true,
+                revision: 1,
+            },
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+    product.apply_resource_management_boundary().await.unwrap();
+    let claims_before: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
+        .fetch_one(&product.resources().pool)
+        .await
+        .unwrap();
+    let before = fingerprint(&product).await;
+    product
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", setting.clone())
+        .await
+        .unwrap();
+    let first = fingerprint(&product).await;
+    assert_ne!(before, first);
+    setting.revision = 1;
+    setting.model_name = "offline second".into();
+    product
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab", setting.clone())
+        .await
+        .unwrap();
+    let second = fingerprint(&product).await;
+    assert_ne!(first, second);
+    setting.revision = 0;
+    setting.model_name = "offline first".into();
+    product
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", setting)
+        .await
+        .unwrap();
+    assert_eq!(fingerprint(&product).await, second);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
+            .fetch_one(&product.resources().pool)
+            .await
+            .unwrap(),
+        claims_before
+    );
+    product.close().await;
+}
