@@ -1,10 +1,5 @@
 use mederium_domain::{configuration::ConnectionId, Error};
 use zeroize::Zeroizing;
-// Existing product entry remains on its own adapter until the atomic C3b cutover.
-#[cfg(feature = "memory-inspector")]
-const ALPHA_NAMESPACE: &str = "Mederium.MemoryInspector";
-#[cfg(not(feature = "memory-inspector"))]
-const ALPHA_NAMESPACE: &str = "Mederium.Desktop";
 #[cfg(all(feature = "memory-inspector", not(debug_assertions)))]
 const GENERATION2_NAMESPACE: &str = "Mederium.MemoryInspector.Generation2";
 #[cfg(all(not(feature = "memory-inspector"), not(debug_assertions)))]
@@ -21,18 +16,6 @@ const GENERATION2_NAMESPACE: &str = concat!(
 );
 #[test]
 fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
-    assert_eq!(
-        CredentialVault::NAMESPACE,
-        if cfg!(feature = "memory-inspector") {
-            "Mederium.MemoryInspector"
-        } else {
-            "Mederium.Desktop"
-        }
-    );
-    assert_ne!(
-        CredentialVault::NAMESPACE,
-        Generation2CredentialVault::NAMESPACE
-    );
     let base = if cfg!(feature = "memory-inspector") {
         "Mederium.MemoryInspector.Generation2"
     } else {
@@ -57,7 +40,6 @@ fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
 }
 
 /// Set/delete only. No Serialize, Debug, return-secret or plaintext fallback.
-pub struct CredentialVault;
 pub(crate) struct Generation2CredentialVault;
 macro_rules! fixed_vault {
     ($vault:ty,$namespace:expr) => {
@@ -100,7 +82,6 @@ macro_rules! fixed_vault {
         }
     };
 }
-fixed_vault!(CredentialVault, ALPHA_NAMESPACE);
 fixed_vault!(Generation2CredentialVault, GENERATION2_NAMESPACE);
 
 #[cfg(windows)]
@@ -171,7 +152,7 @@ mod tests {
     #[test]
     fn deleting_invalid_revision_never_reaches_os_store() {
         assert_eq!(
-            CredentialVault.delete("11111111-1111-4111-8111-111111111111", 0),
+            Generation2CredentialVault.delete("11111111-1111-4111-8111-111111111111", 0),
             Err(Error::InvalidInput)
         );
     }
@@ -204,7 +185,7 @@ mod tests {
     #[test]
     fn invalid_secret_never_reaches_os_store() {
         assert_eq!(
-            CredentialVault.set(
+            Generation2CredentialVault.set(
                 "11111111-1111-4111-8111-111111111111",
                 1,
                 Zeroizing::new("dummy\r\ninjected".into())
@@ -217,11 +198,11 @@ mod tests {
     #[cfg(windows)]
     fn windows_dummy_set_only_local_binding() {
         let id = uuid::Uuid::new_v4().to_string();
-        let vault = CredentialVault;
+        let vault = Generation2CredentialVault;
         struct Cleanup(String);
         impl Drop for Cleanup {
             fn drop(&mut self) {
-                let _ = CredentialVault.delete(&self.0, 1);
+                let _ = Generation2CredentialVault.delete(&self.0, 1);
             }
         }
         let _cleanup = Cleanup(id.clone());
@@ -232,12 +213,12 @@ mod tests {
                 Zeroizing::new("MEDERIUM-PRODUCT-DUMMY-NOT-A-KEY".into()),
             )
             .unwrap();
-        let e = entry(CredentialVault::NAMESPACE, &id, 1).unwrap();
+        let e = entry(Generation2CredentialVault::NAMESPACE, &id, 1).unwrap();
         assert_eq!(
             e.get_attributes().unwrap()["persistence"].to_lowercase(),
             "local"
         );
-        assert!(entry(CredentialVault::NAMESPACE, &id, 2)
+        assert!(entry(Generation2CredentialVault::NAMESPACE, &id, 2)
             .unwrap()
             .get_password()
             .is_err());

@@ -8,7 +8,6 @@ use crate::{
         parse_chat_response, parse_responses_response, ParsedResponse, ResultFailure, UsageEvidence,
     },
     route_policy::{AuthMode, RouteApproval, RouteSnapshot},
-    storage::SqliteStore,
 };
 use std::{
     net::{IpAddr, SocketAddr},
@@ -258,44 +257,6 @@ impl PinnedTransport {
     }
     /// Native composition only. No secret argument or read-secret return value.
     /// The actor still owns execution/profile gates and the final dispatch permit.
-    pub async fn authenticated(
-        store: &SqliteStore,
-        approval: &RouteApproval,
-        route: &RouteSnapshot,
-        reference: &DispatchCredentialRef,
-        limits: TransportLimits,
-    ) -> Result<Self, TransportFailure> {
-        Self::authenticated_at_endpoint(
-            store,
-            approval,
-            route,
-            reference,
-            limits,
-            ModelEndpoint::ChatCompletions,
-        )
-        .await
-    }
-    pub async fn authenticated_at_endpoint(
-        store: &SqliteStore,
-        approval: &RouteApproval,
-        route: &RouteSnapshot,
-        reference: &DispatchCredentialRef,
-        limits: TransportLimits,
-        endpoint: ModelEndpoint,
-    ) -> Result<Self, TransportFailure> {
-        approval
-            .revalidate(route, AuthMode::Bearer, reference.consent_revision)
-            .map_err(|_| TransportFailure::GateClosed)?;
-        let mut transport =
-            Self::build_at_endpoint(route, reference.consent_revision, limits, endpoint)?;
-        transport.credential = Some(
-            store
-                .dispatch_credential(reference, route)
-                .await
-                .map_err(|_| TransportFailure::CredentialUnavailable)?,
-        );
-        Ok(transport)
-    }
     pub(crate) async fn authenticated_generation2_at_endpoint(
         store: &crate::generation2::Generation2Store,
         approval: &RouteApproval,

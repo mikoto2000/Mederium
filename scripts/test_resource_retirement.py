@@ -134,6 +134,15 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertNotIn('generation2: bool', source)
         self.assertNotRegex(source, r'\bFROM executions\b')
 
+    def test_credentials_and_transport_have_no_alpha_authenticated_entry(self):
+        source = self.source('credential_commands.rs')
+        self.assertNotRegex(source, r'\bCredentialVault\b')
+        self.assertNotIn('async fn mutate_credential<', source)
+        self.assertNotRegex(source, r'\bFROM executions\b')
+        transport = self.source('transport.rs')
+        self.assertNotIn('pub async fn authenticated(', transport)
+        self.assertNotIn('pub async fn authenticated_at_endpoint(', transport)
+
 
 if __name__ == '__main__':
     unittest.main()

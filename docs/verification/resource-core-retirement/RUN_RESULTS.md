@@ -57,3 +57,11 @@ head確定もpromptによる古い切替をなくし、既存の通常guardま�
 承認APIと全callerを同時に変更する案は自動承認レビューで拒否され、未実行だった。現行のapprove_generation2/review APIと製品callerは維持し、旧入口だけを単独で撤去する方法へ切り替えた。まず既存6試験をG2 fixtureへ移し、全件成功を確認した。外部4試験は同じ契約をtests/support/route_consents_contracts.rsへ保持してunit moduleへ組み込んだ。共有の有限probe fixtureはcfg(test)だけで使用し、HTTP/実APIを呼ばない。
 
 旧approve(&SqliteStore)だけを一時deprecatedにしたNative製品の-D deprecatedコンパイルが成功し、sourceを元どおり復元した後、旧入口・ApprovalTargetのbool・旧executions SQLだけを除いた。現行G2のunfinished SQLと承認のTTL/停止/CAS/route照合/receipt原子性は維持した。通信中は拒否、CommunicationInterrupted後は承認可能でもUnknown hold=53が残ることを同じ試験で確認した。境界試験Red→Green20件、G2承認6件成功。全体CIはまだ未実施。
+
+## 資格情報・認証通信の旧入口を単独撤去
+
+資格情報の既存fixtureを現在のGeneration2Storeと既存mutate_credential_withへ移した。OS書込み前の停止/CAS、再実行不可、OS成功後DB失敗、旧鍵保全、新ID/新generation、削除receipt、cleanup失敗、lease読取前のURL/metadata照合を同じ試験で維持する。旧executionsへの故障注入はcfg(test)の現行G2 probeへ置き換え、通信中の変更拒否を確認した。14 passed/1 explicit OS ignored。
+
+旧SqliteStoreのdispatch/store/removeと旧transport authenticatedの2入口だけを一時deprecatedにしてNative製品を-D deprecatedでコンパイルし、旧transportの内部呼出しだけを例外にした検査が成功した。2 sourceを元どおり復元してから当該入口・旧vault backend・旧executions参照を除いた。現行G2 caller、lease_withとmutate_credential_checkedの安全処理、現行G2 unfinished SQL、HTTP本体は保持した。
+
+旧Alpha OS namespaceのvault entryも参照確認後に撤去し、invalid-input/OS-error sanitization/所有dummy試験は現行G2 vaultに移した。既存利用者のOS keyを削除・移行しない。namespace固定/Debug worktree分離/Releaseの通常とInspectorの分離assertを維持した。境界Red→Green21件。全library203 passed/21 ignoredで、共有transportの取消・echo防止・header-before-body等も成功。全体CI/追加Native検証は続ける。
