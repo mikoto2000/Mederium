@@ -14,7 +14,8 @@
     "test:budget-ui": "node scripts/test_budget_separation.mjs",
     "test:memory-ui": "node scripts/test_memory_guidance.mjs",
     "test:model-confirmation": "node scripts/test_model_confirmation.mjs",
-    "test:immutable-definitions": "node scripts/test_immutable_definitions.mjs"
+    "test:immutable-definitions": "node scripts/test_immutable_definitions.mjs",
+    "test:resources-ui": "node scripts/test_resource_ui.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.0",

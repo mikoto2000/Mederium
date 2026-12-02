@@ -215,9 +215,16 @@ impl Generation2Store {
                 .collect();
         // Allowlisted public kinds and payload fields: private or future events
         // cannot become visible just because their visibility was misclassified.
-        let timeline=sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' AND e.kind IN ('UtterancePublished','ThemeIntroduced','AgentJoined','AgentLeft') ORDER BY e.sequence DESC LIMIT 1000").fetch_all(&mut *tx).await.map_err(storage)?.into_iter().rev().map(|r| {
-            let p:serde_json::Value=decode(r.get("payload"))?;
-            Ok(PublishedEvent{sequence:r.get("sequence"),turn_number:r.get("number"),kind:r.get("kind"),speaker_id:r.get("subject_agent_id"),text:p["text"].as_str().ok_or(Error::Storage)?.into(),speaker:p["speaker"].as_str().map(str::to_owned)})
+        let timeline=sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' AND (e.kind IN ('UtterancePublished','ThemeIntroduced','AgentJoined','AgentLeft') OR (e.kind='SilenceRecorded' AND t.outcome='silent')) ORDER BY e.sequence DESC LIMIT 1000").fetch_all(&mut *tx).await.map_err(storage)?.into_iter().rev().map(|r| {
+            let kind: String = r.get("kind");
+            let quiet = kind == "SilenceRecorded";
+            let p: serde_json::Value = decode(r.get("payload"))?;
+            let (text, speaker, speaker_id) = if quiet {
+                ("場は静かだった。".into(), None, None)
+            } else {
+                (p["text"].as_str().ok_or(Error::Storage)?.into(), p["speaker"].as_str().map(str::to_owned), r.get("subject_agent_id"))
+            };
+            Ok(PublishedEvent { sequence:r.get("sequence"), turn_number:r.get("number"), kind, speaker_id, text, speaker })
         }).collect::<Result<Vec<_>,Error>>()?;
         let catalog = PlayerCatalog {
             world,

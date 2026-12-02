@@ -25,6 +25,8 @@ jobs:
         run: npm test
       - name: UI format
         run: npm run format:check
+      - name: Generation-2 UI interactions and narrow layout (fake native service)
+        run: npm run test:resources-ui
       - name: Frontend production build
         run: npm run build
       - name: Actual product command registry with mock runtime

@@ -24,6 +24,16 @@ export function resourceErrorMessage(error: unknown): string {
     GateClosed:
       "会話を止めて、接続・モデル・世界の上限と住人の準備を確認してください。",
     CredentialUnavailable: "接続先のAPIキー登録を確認してください。",
+    ModelVerificationRequired:
+      "接続とモデルの設定で、入力計数と総出力上限を確認してください。",
+    ModelFixedSnapshotRequired:
+      "モデルIDを日付入りの固定版に変更し、上限を確認してください。",
+    ModelCapabilitiesChanged:
+      "モデルの能力や上限が変わりました。接続とモデルの設定で再確認してください。",
+    ModelSourceRequired:
+      "入力計数と総出力上限の根拠を、接続とモデルの設定で確認してください。",
+    ModelApiFormatInvalid:
+      "接続先に対応するAPI形式と入力計数の設定を確認してください。",
     ModelContractMissing: "モデルのトークン上限と安全条件を確認してください。",
     ModelContractChanged:
       "モデル設定が変わりました。安全条件を確認してください。",
@@ -244,6 +254,16 @@ export function ResourceApp({
             <ResourceObserver
               snapshot={snapshot}
               busy={busy || interrupting}
+              onManage={() => setPage("manage")}
+              onCare={() => {
+                const world = snapshot.catalog.world;
+                return world
+                  ? command(
+                      () => service.care(world.id),
+                      "お手入れを受け付けました。",
+                    )
+                  : Promise.resolve(false);
+              }}
               onControl={(action) =>
                 command(
                   () => service.control(action),

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Gauge, Snapshot } from "./resourceApplication.js";
+import { observationTimeline } from "./observationTimeline.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 
 export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
@@ -22,24 +23,29 @@ const states: Record<string, string> = {
   Running: "日常を観察中",
   Paused: "ひと休み",
   Stopped: "お休み中",
-  Dormant: "静かな時間",
+  Dormant: "世界は休眠中",
 };
 const kinds: Record<string, string> = {
   UtterancePublished: "会話",
   ThemeIntroduced: "話題の種",
   AgentJoined: "参加",
   AgentLeft: "退出",
+  SilenceRecorded: "静かな時間",
 };
 export function ResourceObserver({
   snapshot,
   busy,
   onControl,
   onTheme,
+  onCare,
+  onManage,
 }: {
   snapshot: Snapshot;
   busy: boolean;
   onControl: (action: "Start" | "Pause" | "Stop") => Promise<unknown>;
   onTheme: (text: string) => Promise<boolean>;
+  onCare: () => Promise<unknown>;
+  onManage: () => void;
 }) {
   const history = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -57,6 +63,7 @@ export function ResourceObserver({
   );
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
   const participants = snapshot.catalog.agents.filter((a) => present.has(a.id));
+  const tokens = snapshot.settings.worldTokens;
   return (
     <section className="simulation" aria-label="箱庭の観察">
       <div className="simulation-status" role="status">
@@ -64,9 +71,31 @@ export function ResourceObserver({
       </div>
       {snapshot.lifecycle === "Dormant" && (
         <p className="notice">
-          静かな時間です。世界の残量や未確定の利用、住人の準備を箱庭の管理で確認できます。
+          世界は休眠中です。次の利用に必要な量を確保できない場合や、未確定の利用がある場合は、世界の予算と利用実績を確認してください。
         </p>
       )}
+      <div className="observer-world-budget">
+        <small>
+          現在の予算期間 ·{" "}
+          {tokens ? (
+            tokens.mode === "Uncapped" ? (
+              "上限なし（利用量を制限しません）"
+            ) : (
+              <>
+                世界の残量: {tokens.available} / {tokens.limit} tokens
+              </>
+            )
+          ) : (
+            "世界の予算は未設定です"
+          )}
+        </small>
+        <button type="button" onClick={onManage}>
+          世界の予算設定
+        </button>
+        {tokens?.admissionBlocked && (
+          <small>利用実績や期間の確認が必要です。</small>
+        )}
+      </div>
       <ul className="observer-participants" aria-label="参加中の住人">
         {participants.map((agent) => {
           const resident = residents.get(agent.id);
@@ -105,7 +134,7 @@ export function ResourceObserver({
               まだ出来事はありません。沈黙も、この場の日常のひとつです。
             </p>
           )}
-          {snapshot.timeline.map((event) => (
+          {observationTimeline(snapshot.timeline).map((event) => (
             <article
               key={event.sequence}
               className={
@@ -128,7 +157,11 @@ export function ResourceObserver({
               )}
               <div className="message-content">
                 <small>
-                  ターン {event.turnNumber} · {kinds[event.kind] ?? "出来事"}
+                  ターン {event.turnNumber}
+                  {event.lastTurnNumber !== event.turnNumber
+                    ? `〜${event.lastTurnNumber}`
+                    : ""}{" "}
+                  · {kinds[event.kind] ?? "出来事"}
                 </small>
                 {event.speaker && <strong>{event.speaker}</strong>}
                 <p>{event.text}</p>
@@ -163,6 +196,11 @@ export function ResourceObserver({
             停止
           </button>
         </div>
+        {snapshot.catalog.world && (
+          <button type="button" disabled={busy} onClick={() => void onCare()}>
+            お手入れ
+          </button>
+        )}
         <div className="observer-mail">
           <button
             ref={opener}

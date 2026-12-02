@@ -2359,6 +2359,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4断面2: [PR47](https://github.com/mikoto2000/Mederium/pull/47) draftで世界予算の永続残量通知を通常画面へ接続。実際のcap/閾値/有効設定変更だけで再armし、同値/周期編集・再起動・確認済みで重複しない。通知障害で実行意図/会計を失わず、巨大な期間別保留の表示集計もRed→Green修正した。Native全lib272/ignored28、実registry3・Inspector2・UI106・全Native/検証targets Clippy成功。[局所記録](../verification/resource-operations-ui/RUN_RESULTS.md)。通常観察UI/任意期間usage/CSV/旧撤去・最新全CIとC5は継続し、採用・実装中を維持する。実LLM/有料APIなし。
 
+2026-12-02 C4断面3: PR47 draftで正常沈黙の公開欠落と余分な話者情報のRedを修正し、既存の連続正常沈黙集約をG2観察へ戻した。観察/管理のお手入れを一操作にし、世界の休眠・残量・予算設定導線とモデル準備の具体的修正案内を追加。公開projection3・UI108・Native/検証targets Clippyと実ResourceAppの標準/狭幅6操作ケースが成功。[記録](../verification/resource-operations-ui/RUN_RESULTS.md)。利用量/CSV/旧撤去・最新全CIとC5は継続し、採用・実装中を維持する。実LLM/有料APIなし。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC

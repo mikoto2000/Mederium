@@ -1,11 +1,10 @@
-import type { SimulationSnapshot } from "./application.js";
-
-type Event = SimulationSnapshot["timeline"][number];
-type DisplayEvent = Event & { lastTurnNumber: number };
+type TimelineEvent = { turnNumber: number; kind: string };
 
 // A disposable player-view projection. Never write these rows back to history.
-export function observationTimeline(events: readonly Event[]): DisplayEvent[] {
-  const rows: DisplayEvent[] = [];
+export function observationTimeline<T extends TimelineEvent>(
+  events: readonly T[],
+): (T & { lastTurnNumber: number })[] {
+  const rows: (T & { lastTurnNumber: number })[] = [];
   for (const event of events) {
     const previous = rows.at(-1);
     if (

@@ -312,26 +312,21 @@ export function ResourceManagement({
                 }
               />
             </ActionDialog>
-            <ActionDialog
-              title="住人たちをお世話する"
-              buttonLabel="お世話"
-              busy={busy}
+            <p>
+              お手入れは、参加中かどうかにかかわらず準備済みの住人へ届きます。未確定の利用の保留は残ります。外部送信は行いません。
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void command(
+                  () => service.care(world.id),
+                  "お手入れを受け付けました。",
+                )
+              }
             >
-              <p>
-                準備済みの住人全員に、参加中かどうかにかかわらず届きます。未確定の利用の保留は残ります。外部送信は行いません。
-              </p>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void command(
-                    () => service.care(world.id),
-                    "お世話を受け付けました。",
-                  )
-                }
-              >
-                お世話を届ける
-              </button>
-            </ActionDialog>
+              お手入れ
+            </button>
           </section>
           <section className="settings-card">
             <h3>世界のトークン</h3>

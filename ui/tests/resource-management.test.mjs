@@ -103,6 +103,9 @@ test("resource management presents native balances and current pending state wit
   assert.match(html, /9007199254740000/);
   assert.match(html, /準備待ち/);
   assert.match(html, /場に招く/);
+  assert.match(html, /お手入れ/);
+  assert.doesNotMatch(html, /<dialog[^>]*>(?:(?!<\/dialog>).)*お手入れ/s);
+
   assert.doesNotMatch(
     html,
     /capacity|activityKind|staminaLevel|aria-valuenow|ナノドル/,

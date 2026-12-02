@@ -23,3 +23,17 @@ R29/R32・AC90/91の部分証拠。有限の世界予算だけを対象に、Nat
 大きな保留が複数期間へ残る場合、従来のSQL SUM(held)がStorageで失敗するRedを追加した。保存済み会計を変えず、公開projectionの保留合計と負の残量をi128で計算して文字列化するよう修正した。2×i64::MAXの保留合計とi64範囲を超える負の残量を、切捨て/丸め/0への置換なく表示できる。
 
 Native全lib272 passed/0 failed/28 ignored、通知6件・scheduler4件（全libに含む）、実registry3件、readonly Inspector2件、全UI106件とfrontend build、Native/検証binary全targets Clippy、製品構造/資料・差分検査が成功した。実submit/狭幅・最新全標準CIはC4全体の後続。新依存・実LLM/有料APIなし。元気の内側の数値・Memory・キーを通知へ投影しない。
+
+## 断面3: 観察・お手入れ・正常沈黙と修正案内
+
+R03/R08/R17/R31/R32・AC90、IMP-042/046/047の回帰範囲。正常Silentとしてcommit済みのSilenceRecordedを公開projectionへ戻した。本文は固定の公開文だけ、話者/話者IDは空とし、余分なpayloadや失敗ターンを正常沈黙として公開しない。1件しか返らないRedと、余分な話者が見えるRedを確認して修正した。既存の表示用集約helperを新旧画面で共有できる型へ整理し、連続する正常沈黙だけを範囲表示する。欠番やテーマ/発話は集約を分け、保存イベントを書き換えない。
+
+観察画面に現在予算期間の控えめな世界残量・設定導線を追加し、Dormantは「世界は休眠中」と明示した。必要な次の予約を確保できない場合や利用確認の案内を行う。観察/管理の両方に一操作の「お手入れ」を置き、不要な確認dialogを除いた。Nativeの既存care queueを使い、追加の回復規則・LLM感謝・自動開始を作らない。元気の内側の値は表示しない。
+
+モデル確認/日付入り固定ID/能力上限の変更/根拠/API形式に対する固定の修正案内を追加した。外部本文や任意errorを表示しない既存境界とprototype名の拒否を維持し、価格や旧活動方式の必須入力を復活させない。
+
+実ResourceAppと実TauriResourceAdapterへテスト用native呼出しportだけを注入する、隔離ブラウザーfixtureを追加した。標準幅1182×832と狭幅500×650の観察/休眠・通知/管理の計6ケースが成功。お手入れ・テーマ・世界/活気の二重submitは各一回、通知確認で停止commandなし、WORLDのDOM改変でも確定本文を送信しないこと、表示だけでモデル一覧/評価/キー操作を起動しないことを確認した。会話の内部scroll、操作ボタンが画面内にあること、横overflowなし、正常沈黙の集約と元気のDOM境界も確認。撮影した狭幅画面を目視し、ボタン・公開行動・定性ゲージが読めることを確認した。fixture URLの初期誤りは直して再実行した。
+
+公開projection3件、全UI108件、frontend build、全Native/検証binary targets Clippy、製品構造/差分検査が成功。このブラウザー試験をnpm run test:resources-uiと標準ローカルCI/hosted workflow定義へ追加し、ローカル標準は現時点で53項目。hosted workflowは停止中のまま。ブラウザーfixtureは無通信service試験であり、実Wry/OS資格情報やNativeの正常ターン数の代替証拠ではない。追加依存・実LLM/有料APIなし。任意期間usage/CSV/旧内部撤去とC5は継続する。
+
+画面確認の保存証拠: [狭幅500pxの観察fixture](observer-500.png)、[標準幅1182pxの観察fixture](observer-1182.png)。実Native/LLMの実行画面ではなく、固定の架空データと注入portで操作した通常UIである。

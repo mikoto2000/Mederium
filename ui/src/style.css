@@ -953,3 +953,20 @@ footer {
   transform-origin: left;
   background: var(--accent, #68885b);
 }
+
+.observer-world-budget {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.8rem;
+}
+.observer-world-budget small {
+  overflow-wrap: anywhere;
+}
+.observer-world-budget button {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.8rem;
+}
