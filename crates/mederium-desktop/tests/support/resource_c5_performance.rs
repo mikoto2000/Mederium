@@ -105,6 +105,14 @@ async fn current_native_profile_observes_committed_recovery_and_independent_ener
             .count(),
         2
     );
+    assert_eq!(
+        ended
+            .iter()
+            .filter(|r| r["operation"] == "budgetReserve")
+            .count(),
+        2,
+        "actual Native decision and utterance reservations must be measured"
+    );
     assert!(ended
         .iter()
         .any(|r| r["operation"] == "turnCommit" && r["turnId"] == receipt.turn_id));
