@@ -27,9 +27,7 @@ pub mod credentials;
 #[cfg(feature = "app-shell")]
 mod development_storage;
 pub mod dispatch_permit;
-pub mod fee_facts;
 pub mod generation2;
-pub mod inference_evidence;
 pub mod inference_mode;
 pub mod input_token_count;
 pub mod management;

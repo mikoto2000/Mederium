@@ -31,3 +31,9 @@ inference_evidence/fee_factsの未使用検査は成功したが、旧専用試�
 再起動/全10分類/同値再実行/異なる分類拒否/UPDATE・DELETE拒否、異なるclaim/成功結果への分類拒否、分類DB保存障害後もKnown7を保持・一回精算できる3試験が成功。最初のunit fixtureは受信header記録不足で閉鎖されたためfixtureを修正した。精算receipt replayは元deltaを返す既存契約に合わせ、元receipt一致/実口座7・保留0/receipt1件で二重精算なしを確認する形に直した。成功結果へのraw INSERTが通るRedを確認し、失敗fact必須のDB triggerを加えてGreenにした。
 
 実Native localhostの分類assertがGreen、全固定TLS12件、Native/proof全targets Clippy成功。HTTP本体・lease/parser・現在の数量証拠/Unknown/精算coreは変更しない。IMP-034の既存機能をG2で保持した後に、旧料金fact/usage保存だけを撤去する。実LLM/有料APIは0、状態は採用/検証中を維持する。
+
+## 旧料金fact/usage保存の単独撤去
+
+G2の固定10分類を先に保全し、Nativeの旧record_inference_evidence/fee_summaryが未使用であるコンパイル検査とprivate fee writerの参照範囲を確認して、旧2 moduleと専用9試験を撤去した。旧source・保存試験への履歴リンクは削除前の完全SHAへ固定した。[退役13ケースの個別記録](RETIRED_TESTS.json)に、Gateway2/Overview2/旧usage9の元sourceと現在の保護を記録する。
+
+境界Red→Green24件。現在の失敗分類3件、G2実行台帳45/応答2/世界・時計・schema27件が成功。最初のcargo filterがintegrationを0件に絞った実行は統合成功に数えず、filterなしで45/2/27を確認し直した。旧料金/四重金銭口座・旧billing互換を再現せず、現在のKnown/Unknown・元fact/差分精算・全量超過・情報境界は維持する。残るbudget/料金契約/旧adapter/schemaは次の断面で続ける。

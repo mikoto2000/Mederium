@@ -157,6 +157,12 @@ class ResourceRetirementTests(unittest.TestCase):
                      'crates/mederium-desktop/tests/budget_overview.rs']:
             self.assertFalse((ROOT / path).exists())
 
+    def test_product_has_no_retired_fee_and_usage_writer(self):
+        for name in ['inference_evidence', 'fee_facts']:
+            self.assertNotIn(f'pub mod {name};', self.source('lib.rs'))
+            self.assertFalse((ROOT / 'crates/mederium-desktop/src' / f'{name}.rs').exists())
+        self.assertFalse((ROOT / 'crates/mederium-desktop/tests/inference_evidence.rs').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,145 @@
+[
+  {
+    "retiredFile": "crates/mederium-desktop/tests/gateway.rs",
+    "case": "fake_gateway_reserves_before_inference_and_never_retries",
+    "sourceHead": "be1d1d9bc9a82b1bf7457a52e65a962569bfb5a9",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_gateway.rs",
+      "g2_abrupt_recovery.rs"
+    ],
+    "reason": "fixed Requests/account_targets/FakeLlm retired; current cohort/claim/fence/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/gateway.rs",
+    "case": "reservation_and_guard_failures_cannot_invoke_the_adapter",
+    "sourceHead": "be1d1d9bc9a82b1bf7457a52e65a962569bfb5a9",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_gateway.rs",
+      "g2_abrupt_recovery.rs"
+    ],
+    "reason": "fixed Requests/account_targets/FakeLlm retired; current cohort/claim/fence/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/budget_overview.rs",
+    "case": "overview_distinguishes_current_holds_old_unknown_debt_and_negative_balances",
+    "sourceHead": "efb6197571ff1cd668045fbd69614b3e72326874",
+    "evidence": [
+      "resource_player.rs",
+      "resource_ledger/usage_report.rs",
+      "world_token_storage.rs"
+    ],
+    "reason": "money/fixed-energy overview retired; current World/E usage/private projection retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/budget_overview.rs",
+    "case": "overview_separates_real_accounts_from_mock_and_preserves_exact_amounts_and_archives",
+    "sourceHead": "efb6197571ff1cd668045fbd69614b3e72326874",
+    "evidence": [
+      "resource_player.rs",
+      "resource_ledger/usage_report.rs",
+      "world_token_storage.rs"
+    ],
+    "reason": "money/fixed-energy overview retired; current World/E usage/private projection retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/inference_evidence.rs",
+    "case": "result_failure_categories_survive_reopen_without_private_response_data",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_response.rs",
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/inference_evidence.rs",
+    "case": "legacy_result_receipts_remain_verbatim_and_do_not_repeat_settlement",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_response.rs",
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/inference_evidence.rs",
+    "case": "failed_result_settles_known_money_once_across_four_constraints",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_response.rs",
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/inference_evidence.rs",
+    "case": "missing_usage_keeps_token_and_money_unknown_but_settles_request_count",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_response.rs",
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/inference_evidence.rs",
+    "case": "evidence_cannot_charge_an_execution_that_was_never_sent",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_response.rs",
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/inference_evidence.rs",
+    "case": "last_account_failure_rolls_back_fee_evidence_and_all_settlements_then_reopens",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_response.rs",
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/inference_evidence.rs",
+    "case": "unsupported_billing_preserves_known_tokens_but_not_a_guessed_fee",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_response.rs",
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/inference_evidence.rs",
+    "case": "token_activity_counts_input_and_output_once_without_cache_reasoning_double_addition",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_response.rs",
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/tests/inference_evidence.rs",
+    "case": "billing_rejection_persists_only_categories_and_preserves_legacy_receipts",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_execution_storage.rs",
+      "resource_response.rs",
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old four-money/pricing evidence retired; fixed diagnostics ported before deletion; primary facts/usage/deltas/Unknown retained"
+  }
+]
