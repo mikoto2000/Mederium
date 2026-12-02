@@ -25,6 +25,7 @@ import type {
   Vigor,
   UsageQuery,
   UsageReport,
+  OverrunReview,
 } from "../resourceApplication.js";
 type Call = <T>(
   command: string,
@@ -32,6 +33,15 @@ type Call = <T>(
 ) => Promise<T>;
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
+  reviewOverrun(executionId: string) {
+    return this.call<OverrunReview>("review_overrun", { executionId });
+  }
+  approveOverrun(reviewId: string) {
+    return this.call("approve_overrun", {
+      commandId: this.commandId(),
+      reviewId,
+    });
+  }
   repairKnownUsage(executionId: string, usageRevision: number) {
     return this.call<void>("repair_known_usage", {
       executionId,

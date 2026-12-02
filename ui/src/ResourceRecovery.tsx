@@ -5,6 +5,7 @@ import type {
   ResourceApplicationService,
   Snapshot,
   UsageReview,
+  OverrunReview,
 } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import { ActionDialog } from "./ActionDialog.js";
@@ -295,6 +296,103 @@ const statuses: Record<string, string> = {
   PendingSettlement: "精算の確認待ち",
   Unsent: "未送信を確認済み",
 };
+export function ResourceOverrunDetails({
+  review,
+  busy,
+  approve,
+}: {
+  review: OverrunReview;
+  busy: boolean;
+  approve: () => void;
+}) {
+  return (
+    <div>
+      <p>
+        接続先: {review.connectionName} / モデル: {review.modelName} (
+        {review.modelId})
+      </p>
+      <dl>
+        <dt>確認された最大の利用量</dt>
+        <dd>{review.actual} トークン</dd>
+        <dt>見直したモデルの入出力上限</dt>
+        <dd>{review.correctedReservation} トークン</dd>
+      </dl>
+      <p>
+        元の利用実績と保留は残します。この承認は実績の削除や世界上限の変更を行いません。
+      </p>
+      {review.connectionTestRequired && (
+        <p>
+          承認後も接続の保護は続きます。接続確認は別の操作で行い、API利用料金が発生します。
+        </p>
+      )}
+      <p>
+        確認は5分以内でも設定や安全条件が変わると無効になります。ほかに確認が必要な利用があると再開できません。
+      </p>
+      <button disabled={busy} onClick={approve}>
+        確認した内容を承認
+      </button>
+    </div>
+  );
+}
+function OverrunConfirmation({
+  executionId,
+  snapshot,
+  service,
+  busy,
+  command,
+}: Props & { executionId: string }) {
+  const [review, setReview] = useState<OverrunReview | null>(null);
+  const [approved, setApproved] = useState(false);
+  return (
+    <ActionDialog
+      title="利用量の超過を確認"
+      busy={busy}
+      disabled={
+        !snapshot.realInferenceEnabled ||
+        snapshot.runIntent ||
+        !["Stopped", "Paused"].includes(snapshot.lifecycle)
+      }
+      closeOnSuccess={approved}
+      onClosed={() => {
+        setReview(null);
+        setApproved(false);
+      }}
+    >
+      <p>
+        この確認・承認では外部送信しません。会話を停止し、モデル設定で同じモデルの上限を見直して確認を保存してから操作してください。
+      </p>
+      <p>
+        未確定の利用や未完了の精算がある場合は、先に実績を確認してください。
+      </p>
+      <button
+        disabled={busy}
+        onClick={() =>
+          void command(async () => {
+            setReview(null);
+            setApproved(false);
+            setReview(await service.reviewOverrun(executionId));
+          }, "超過の確認内容を表示しました。")
+        }
+      >
+        確認内容を作成
+      </button>
+      {review && (
+        <ResourceOverrunDetails
+          review={review}
+          busy={busy}
+          approve={() => {
+            const id = review.reviewId;
+            void command(async () => {
+              setReview(null);
+              await service.approveOverrun(id);
+              setApproved(true);
+            }, "超過の確認を承認しました。再開は別の操作です。");
+          }}
+        />
+      )}
+    </ActionDialog>
+  );
+}
 export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
   return (
     <section aria-label="利用実績と復旧">
@@ -307,7 +405,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
       )}
       {snapshot.accountingExecutions.length > 0 && (
         <table>
-          <caption>直近の利用実績</caption>
+          <caption>確認が必要な利用と直近の実績</caption>
           <thead>
             <tr>
               <th>接続・モデル</th>
@@ -366,6 +464,15 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                         保存済み実績で精算
                       </button>
                     </div>
+                  )}
+                  {execution.overrunReviewRequired && (
+                    <OverrunConfirmation
+                      executionId={execution.executionId}
+                      snapshot={snapshot}
+                      service={service}
+                      busy={busy}
+                      command={command}
+                    />
                   )}
                 </td>
               </tr>

@@ -168,6 +168,25 @@
             usageRevision: 1,
           },
         ];
+      if (scene === "overrun") {
+        snapshot.accountingExecutions = [
+          {
+            executionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            connectionName: "確認済み接続",
+            modelId: "fixed-model",
+            modelName: "固定モデル",
+            scope: "World",
+            status: "Known",
+            input: "1",
+            output: "40",
+            total: "41",
+            held: "0",
+            reservation: "40",
+            usageRevision: 1,
+            overrunReviewRequired: true,
+          },
+        ];
+      }
       if (scene === "dormant") {
         Object.assign(tokens, {
           limit: "1000",
@@ -236,6 +255,21 @@
         if (command === "apply_change" && args.value.kind === "Agent") {
           Object.assign(agent, args.value.value);
           agent.revision++;
+          return;
+        }
+        if (command === "review_overrun")
+          return {
+            reviewId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+            executionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            connectionName: "確認済み接続",
+            modelId: "fixed-model",
+            modelName: "固定モデル",
+            actual: "41",
+            correctedReservation: "4096",
+            connectionTestRequired: true,
+          };
+        if (command === "approve_overrun") {
+          snapshot.accountingExecutions[0].overrunReviewRequired = false;
           return;
         }
         if (command === "repair_known_usage") {
@@ -555,6 +589,81 @@
             );
             button("世界の予算設定").click();
             await wait(() => document.querySelector(".management-hub"));
+          } else if (scene === "overrun") {
+            stage = "overrun-open";
+            button("箱庭の管理").click();
+            await wait(() => document.querySelector(".management-hub"));
+            const details = [...document.querySelectorAll("details")].find(
+              (d) =>
+                d.querySelector("summary").textContent === "利用実績と復旧",
+            );
+            details.open = true;
+            button("利用量の超過を確認").click();
+            await wait(() => document.querySelector("dialog[open]"));
+            let modal = document.querySelector("dialog[open]");
+            check(
+              commandCount("review_overrun") === 0 &&
+                commandCount("approve_overrun") === 0,
+              "opening the dialog never prepares or approves automatically",
+            );
+            stage = "overrun-prepare";
+            const prepare = button("確認内容を作成");
+            prepare.click();
+            prepare.click();
+            await wait(() => button("確認した内容を承認"));
+            check(
+              commandCount("review_overrun") === 1 &&
+                commandCount("approve_overrun") === 0,
+              "review is single-flight and requires a separate explicit approval",
+            );
+            check(
+              modal.textContent.includes("4096") &&
+                modal.textContent.includes("41") &&
+                modal.textContent.includes("接続の保護は続きます") &&
+                !modal.querySelector("input"),
+              "native quantities are displayed without an editable contract or automatic probe",
+            );
+            const rect = modal.getBoundingClientRect();
+            check(
+              rect.left >= 0 &&
+                rect.right <= innerWidth + 2 &&
+                rect.top >= 0 &&
+                rect.bottom <= innerHeight + 2,
+              "overrun confirmation fits the viewport",
+            );
+            stage = "overrun-approve";
+            const approve = button("確認した内容を承認");
+            approve.click();
+            approve.click();
+            await wait(() => !document.querySelector("dialog[open]"));
+            await wait(() => !button("利用量の超過を確認"));
+            check(
+              commandCount("approve_overrun") === 1,
+              "approval is single-flight",
+            );
+            check(
+              JSON.stringify(
+                calls.find((c) => c.command === "review_overrun").args,
+              ) ===
+                JSON.stringify({
+                  executionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                }),
+              "review sends only the execution identity",
+            );
+            const approved = calls.find(
+              (c) => c.command === "approve_overrun",
+            ).args;
+            check(
+              Object.keys(approved).sort().join(",") === "commandId,reviewId" &&
+                approved.reviewId === "ffffffff-ffff-4fff-8fff-ffffffffffff",
+              "approval sends only the owned review and command IDs",
+            );
+            check(
+              details.textContent.includes("41") &&
+                snapshot.accountingExecutions[0].held === "0" &&
+                commandCount("simulation_control") === 0,
+              "approval retains accounted usage and never resumes the world",
+            );
           } else if (scene === "usage") {
             button("箱庭の管理").click();
             await wait(() => document.querySelector(".management-hub"));

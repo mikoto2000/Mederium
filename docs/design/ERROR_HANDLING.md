@@ -81,3 +81,10 @@ MemoryProviderFailedを一律の接続失敗だけにせず、固定resultFailur
 ## R28: 確認時刻と変更項目別の再確認
 
 料金・能力の資料期限による失効は[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)で置換する。確認時刻をnativeで記録し、旧期限は互換読込だけ。変更factsに応じた能力/料金の確認と固定codeによる具体的修正案内を追加し、旧spec/receiptを保持する。予算時計/短い承認TTL/Unknown/会計ガードは変更しない。[検証](../verification/model-confirmation/RUN_RESULTS.md)。
+
+
+## G2の既知超過を確認する通常導線
+
+停止中の「利用実績と復旧」から超過を確認する。未確定usageや未精算の口座があれば先に実績を確認する。同一固定モデルの入出力上限を設定画面で改訂・再確認した後、Nativeが過去の要求と現在の契約/経路/資格情報のrevisionを照合して確認内容を作成する。rendererは上限や要求identityを送信できない。
+
+表示された最大usageと訂正上限を明示承認しても、原usage・保留・世界上限を変更せず、外部送信や会話の再開を行わない。接続隔離がある場合は別の明示接続確認を必要とする。確認の期限切れ、Power/停止epoch/clock session、モデルや安全条件の変更時には再確認する。同じ実行IDの自動再送は行わない。[実装・検証](../verification/resource-overrun-review/RUN_RESULTS.md)。

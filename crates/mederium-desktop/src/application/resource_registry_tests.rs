@@ -48,6 +48,37 @@ fn actual_registry_uses_resource_context_and_closes_retired_and_remote_commands(
     assert_eq!(value["accountingExecutions"], serde_json::json!([]));
     assert!(value.get("budgets").is_none());
     assert!(value.get("moneyPolicy").is_none());
+    for (command, args) in [
+        (
+            "review_overrun",
+            serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777","bound":{"input":999999}}),
+        ),
+        (
+            "approve_overrun",
+            serde_json::json!({"commandId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","reviewId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","identity":{"contractRevision":999999}}),
+        ),
+    ] {
+        assert_eq!(
+            invoke(command, args, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
+    for (command, args) in [
+        (
+            "review_overrun",
+            serde_json::json!({"executionId":"77777777-7777-4777-8777-777777777777"}),
+        ),
+        (
+            "approve_overrun",
+            serde_json::json!({"commandId":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","reviewId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}),
+        ),
+    ] {
+        // Registered, but no owned old execution/review exists in this store.
+        assert_eq!(
+            invoke(command, args, local).unwrap_err(),
+            serde_json::json!("InvalidInput")
+        );
+    }
     let old = value["operationContext"].clone();
     invoke(
         "simulation_control",

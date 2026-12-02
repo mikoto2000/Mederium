@@ -100,3 +100,6 @@ C4b-4は[現行G2のMemory保全6件と旧26試験の対応](../verification/res
 C4b-4 PR55の統合範囲を共有Memoryと経路承認/資格情報の旧入口撤去で区切る。MemoryはNative/current token契約へ一本化し、旧金額復旧/Mock planner/旧SQL fallback/旧schema向けfrontier再構成を撤去した。巨大source再評価と欠損frontierの保全をG2で追加確認した。経路承認と資格情報は先に既存安全試験を現行G2へ移し、Nativeコンパイルで旧入口の未使用を確認してから単独撤去した。残る旧financial graph/adapter/schemaは後続C4bで続け、Native超過review/承認・C5を含む依頼全体の完了条件は維持する。
 
 C4b-4 PR55は全48 CIの製品コード6c2bf61と文書追補73a663aを確認して通常merge b506bd3。mainのRust611/UI41・文書229/境界21/台帳12/ambient4と通常cleanupが成功した。[CI/main生ログのhash manifest](../verification/resource-core-retirement/CI_RESULTS.json)。C4b-5ではG2のプロセス強制終了後の保全を確認し、残る旧財務/domain/schemaを責務ごとに整理する。超過承認導線とC5は引き続き未完了。
+
+
+C4b-6 [PR57](https://github.com/mikoto2000/Mederium/pull/57)は既存ledgerの超過確認/承認を、現在のNative source・Driver・通常IPC/UIへ接続する。Unknown/独立精算/通信隔離を維持し、追加通信なしの確認と承認を分ける。Native7/Driver4/台帳45/UI44・標準/狭幅12画面ケースまで成功。[検証記録](../verification/resource-overrun-review/RUN_RESULTS.md)。全CI/通常merge/main回帰/cleanupとC5は継続し、IMP-043/031の採用/実装中、IMP-026の採用/一部実装済みを維持する。

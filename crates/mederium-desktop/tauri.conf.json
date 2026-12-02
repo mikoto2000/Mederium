@@ -46,6 +46,8 @@
           "allow-query-usage",
           "allow-export-usage",
           "allow-repair-known-usage",
+            "allow-review-overrun",
+            "allow-approve-overrun",
             "allow-renew-world-period",
             "allow-save-token-model",
             "allow-enable-native",

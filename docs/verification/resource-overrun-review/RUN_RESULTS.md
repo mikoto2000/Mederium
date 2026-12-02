@@ -29,3 +29,19 @@ Driver4件が成功。ほかの操作との排他、外部送信設定OFF、Powe
 ## 通常投影の超過対応flag
 
 Native側で未承認のWorld超過を判定するflagだけを既存の会計行へ追加した。既知最大usage/入力/出力の履歴と承認済みviolation revisionを使い、ConnectionTestの超過をWorld承認へ混入させない。未承認超過を上限100件の一覧で優先し、古い停止原因が直近の履歴に押し出されることを避ける。通常projectionのfield欠落Red→Green1件と既存player情報境界3件が成功。承認前後のflag変化と、利用量41/保留0の保持、identity/hash/credential revision/持続力理由を会計行へ含めないことを確認した。
+
+## 通常IPCと明示承認画面
+
+PRは[PR57](https://github.com/mikoto2000/Mederium/pull/57)。通常service/platform adapter/Native registryへreview_overrunとapprove_overrunを接続した。rendererから送る値は既存execution ID、Nativeが発行したreview ID、同値処理用command IDだけ。入力上限やRequestIdentityは受け取らない。実registryのRedはhandlerだけでなくbuild-time IPC manifestの不足も検出し、通常版だけに2 commandとローカルcapabilityを追加した。実registry1件が成功した（ipc-overrun-capability-green.log）。remote origin・旧金融command・Inspector commandは閉鎖したまま。
+
+画面は外部送信のない確認作成と明示承認を分け、同一モデル設定の見直し、最大実usage/訂正上限、原実績/保留の保持、別途接続確認の必要性、5分期限を表示する。承認失敗時は古い確認を消して再確認を要する。承認してもprobeや推論を開始せず会話を再開しない。UIのRed2件からGreen43件、巨大整数の正確な表示・名称escape・余分な秘密fieldの非投影を加え44件成功した。buildも成功。
+
+実ResourceApp/adapterをChromeで操作する標準幅/狭幅の12ケースが成功。超過画面は自動確認/承認なし、確認と承認それぞれ一回のsingle-flight、Native値の表示、編集inputなし、画面内収容、承認後の既知usage41保持を確認した。架空Nativeは画面検証専用で、実際のbookkeeping/情報境界はNative7件・Driver4件・既存台帳45件で別に検証する。C5正常turnへは数えない。
+
+未確定のpeer usageが超過承認を妨げる場合、先にUnknown/精算未完了を表示する必要がある。先頭が超過になっていた失敗を確認し、Native queryの優先順をUnknown、Known未精算、未承認超過、通常履歴に修正した。新回帰を含むNative7件が成功。上限100件の固定ページングや既知usage/Unknown保留の計算は変更しない。
+
+## 安全性の自己レビューと未検証事項
+
+新しい依存は0。保存済みNative factsの厳格decoderは内部専用であり、IPC authorityを増やさない。Source/quote/ack/receiptを一transactionに収め、DB待機を含むPower/停止epoch/clockの失効時にrollbackする。古い承認receiptの読取は送信permit・handle・実行意図を復元しない。確認上限を通常のgeneration admissionへ転用せず、HTTP/OSキー読取/LLM/RNGの追加は0。通信隔離とUnknown/Memory保全は維持する。独立した第三者レビューは実施していない。
+
+全標準CI/通常merge/main回帰/cleanupはこの記録時点では未完了。C5のDEV診断・500正常turn・性能・有限Alpha計画へ続ける。実LLM品質・実利用者操作・全OSは未検証で、実APIの追加許可は取得していない。

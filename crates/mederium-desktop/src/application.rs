@@ -185,6 +185,9 @@ args!(KnownSettlementArgs {
     execution_id: String,
     usage_revision: i64
 });
+args!(OverrunArgs {
+    execution_id: String
+});
 args!(MemoryArgs {
     job_id: String,
     choice: crate::memory::player::PlayerMemoryAction
@@ -319,6 +322,32 @@ async fn repair_known_usage(
         state
             .driver
             .repair_known_usage(&a.execution_id, a.usage_revision)
+            .await,
+    )
+}
+#[tauri::command]
+async fn review_overrun(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: OverrunArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .review_overrun(&a.execution_id, state.inference_enabled())
+            .await,
+    )
+}
+#[tauri::command]
+async fn approve_overrun(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: ApprovalArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .approve_overrun(&a.command_id, &a.review_id, state.inference_enabled())
             .await,
     )
 }
@@ -868,6 +897,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         query_usage,
         export_usage,
         repair_known_usage,
+        review_overrun,
+        approve_overrun,
         renew_world_period,
         save_token_model,
         enable_native,

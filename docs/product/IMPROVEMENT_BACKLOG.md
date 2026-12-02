@@ -1340,6 +1340,8 @@ PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成
 
 2026-12-02 C4b-3: PR53で後継G2の保全と承認範囲の旧Native会計経路撤去を統合した。採否/対応状況の現在値は維持し、残作業と全CI/main回帰の証拠は[IMP-043](#imp-043)と[記録](../verification/resource-memory-retirement/RUN_RESULTS.md)で追跡する。
 
+2026-12-02 C4b-6: [PR57](https://github.com/mikoto2000/Mederium/pull/57)でNativeの同一固定model/改訂token契約から超過確認を作成し、停止/lease/Power/時計/source照合とack/receiptを原子的に実施する通常導線を追加。Unknown/全口座精算・通信隔離を維持し、上限入力や自動送信/再開なし。Native7/Driver4/台帳45/UI44・実画面12ケース成功。全CI/通常merge/main回帰/cleanup、C5診断/長時間/性能は残るため、採否と対応状況を維持する。[検証](../verification/resource-overrun-review/RUN_RESULTS.md)。
+
 ## IMP-027 通常版を「遊べる箱庭」に整える
 
 - 分類: UX/SPEC
@@ -1638,6 +1640,8 @@ PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成
 2026-12-02 C3b-2統合: [PR45](https://github.com/mikoto2000/Mederium/pull/45)をhead ad01b56指定で通常merge c999e96。App/Power/readonly Inspector/30コマンド/通常ResourceAppをG2へ原子的に切替済み。全52 CI（流用0、Rust717/ignored28、UI101、resource TLS12件/143 HTTP・Native5件）と同tree mainのRust717/UI101・資料/台帳が成功。実Wry Debug/Releaseのダミー鍵削除、G2 OS Bearer→固定TLS、所有HWND合成通知も成功。旧DBの互換処理/移行、実LLM/有料APIはない。[検証・main回帰](../verification/resource-app-cutover/RUN_RESULTS.md)・[manifest](../verification/resource-app-cutover/CI_RESULTS.json)。C4の活気/alert/usage/CSV/旧内部撤去とC5は継続し、一覧/詳細とも採用・実装中を維持する。実モデル品質/実tokenizer/実OSスリープの検証済みとは扱わない。
 
 2026-12-02 C4b-3: PR53で後継G2の保全と承認範囲の旧Native会計経路撤去を統合した。採否/対応状況の現在値は維持し、残作業と全CI/main回帰の証拠は[IMP-043](#imp-043)と[記録](../verification/resource-memory-retirement/RUN_RESULTS.md)で追跡する。
+
+2026-12-02 C4b-6: [PR57](https://github.com/mikoto2000/Mederium/pull/57)でNativeの同一固定model/改訂token契約から超過確認を作成し、停止/lease/Power/時計/source照合とack/receiptを原子的に実施する通常導線を追加。Unknown/全口座精算・通信隔離を維持し、上限入力や自動送信/再開なし。Native7/Driver4/台帳45/UI44・実画面12ケース成功。全CI/通常merge/main回帰/cleanup、C5診断/長時間/性能は残るため、採否と対応状況を維持する。[検証](../verification/resource-overrun-review/RUN_RESULTS.md)。
 
 ## IMP-032 住人の現在の行動の公開表示
 
@@ -2436,6 +2440,8 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 2026-12-02 C4b-4着手: 依頼者の残作業継続指示により、現行G2へMemory保全6試験を移植。保存sourceの読込上限超過時に明示再評価のreviewも開けない不足をRedで確認し、古い本文を採用しないReevaluateだけmetadata照合へ修正した。Continueの上限/本文hash・停止/時計/予算/承認・旧原文/Unknown保持は維持。6件と既存有限復旧12件・Native Clippy成功。採用/実装中を維持し、旧層撤去と全統合/C5は未完了。[対応と検証](../verification/resource-core-retirement/RUN_RESULTS.md)。
 
 2026-12-03 C4b-4 PR55の進捗: 共有Memoryの旧金額復旧/Mock入口/旧会計fallbackを撤去し、現行G2の巨大source再評価と欠損frontier保全を検証した。経路承認6試験と資格情報14試験をG2へ移し、旧入口の未使用をNativeコンパイルで確認してから単独撤去。共有HTTP/lease/取消/Unknown保全を維持し、library203 passed/21 ignored・Native/proof Clippy成功。残る旧財務/schema・超過承認・C5と全統合は未完了。IMP-043は採用/実装中、IMP-026/031の状態は変更しない。[局所記録](../verification/resource-core-retirement/RUN_RESULTS.md)。
+
+2026-12-02 C4b-6: [PR57](https://github.com/mikoto2000/Mederium/pull/57)でNativeの同一固定model/改訂token契約から超過確認を作成し、停止/lease/Power/時計/source照合とack/receiptを原子的に実施する通常導線を追加。Unknown/全口座精算・通信隔離を維持し、上限入力や自動送信/再開なし。Native7/Driver4/台帳45/UI44・実画面12ケース成功。全CI/通常merge/main回帰/cleanup、C5診断/長時間/性能は残るため、採否と対応状況を維持する。[検証](../verification/resource-overrun-review/RUN_RESULTS.md)。
 
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 

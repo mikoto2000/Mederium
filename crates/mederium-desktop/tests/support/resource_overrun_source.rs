@@ -512,3 +512,16 @@ async fn normal_projection_exposes_only_the_required_overrun_action_and_keeps_sp
     }
     store.close().await;
 }
+
+#[tokio::test]
+async fn unresolved_peer_usage_is_shown_before_an_overrun_that_it_blocks() {
+    let (store, _) = fixture_with_peer(true).await;
+    let snapshot = store.player_snapshot().await.unwrap();
+    assert_eq!(
+        snapshot.accounting_executions[0].execution_id,
+        "77777777-7777-4777-8777-777777777778"
+    );
+    assert_eq!(snapshot.accounting_executions[0].status, "Unknown");
+    assert!(snapshot.accounting_executions[1].overrun_review_required);
+    store.close().await;
+}
