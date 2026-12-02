@@ -331,6 +331,13 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .execute(&self.store.resources().pool)
             .await
             .map_err(storage)?;
+        #[cfg(feature = "diagnostic-dev")]
+        self.store.resources().trace(|| {
+            Some(crate::diagnostic::Event::Lifecycle {
+                state: state.run.state().into(),
+                run_intent: state.run.run_intent(),
+            })
+        });
         Ok(())
     }
     async fn readiness(&self) -> Result<(usize, bool, String), Error> {

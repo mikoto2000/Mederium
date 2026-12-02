@@ -819,6 +819,18 @@ pub fn run() {
                 .await
             })
             .map_err(|_| std::io::Error::other("StorageRecoveryFailed"))?;
+            #[cfg(feature = "diagnostic-dev")]
+            {
+                let diagnostic = crate::diagnostic::DiagnosticRun::from_environment(
+                    &dir.join("diagnostics"),
+                    driver.diagnostic_run_id(),
+                );
+                driver
+                    .store()
+                    .resources()
+                    .attach_diagnostics(diagnostic.link());
+                app.manage(diagnostic);
+            }
             let window = app
                 .get_webview_window("main")
                 .ok_or_else(|| std::io::Error::other("MainWindowMissing"))?;
