@@ -26,10 +26,10 @@
 | 候補 | 正常な判断、wants=true、desire>0、精算後の元気>0、発話の安全な予約可否が必要 | [candidate_weight](../../crates/mederium-domain/src/turn.rs)、[refresh_candidate_budget](../../crates/mederium-engine/src/turn.rs)、[prepare_candidates](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/live.rs) |
 | 発言権 | 整数 `desire × energy` の重み付きで最大1人。全員の候補準備/精算後に抽選。重み総和0は抽選値0、再抽選しない | 同上 |
 | 正常/異常 | 選択者なしは正常沈黙になり得る。選択者がいるが正常な判断が全くない場合はFailed。発話生成失敗もFailed。予算/記憶/中断の状態を沈黙率へ混ぜない | [TurnMachine::arbitrate/finish_utterance](../../crates/mederium-engine/src/turn.rs)、driver |
-| 公開・経験 | Theme/入退出は実ターン開始時にPlace event化し在席IDへ投影、その後本人入力を再読込。発話/正常沈黙/本人判断・抽選の保存は終端transaction | [turns](../../crates/mederium-desktop/src/turns.rs)、[reload_memory_inputs](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) |
-| 沈黙入力 | SilenceRecorded→本人のPublic経験、記憶sourceのallowlist双方に含まれる。圧縮しても元記録/coverageは保全 | [agent_experiences](../../crates/mederium-desktop/src/turns.rs)、[memory::project](../../crates/mederium-desktop/src/memory/snapshot.rs) |
+| 公開・経験 | Theme/入退出は実ターン開始時にPlace event化し在席IDへ投影、その後本人入力を再読込。発話/正常沈黙/本人判断・抽選の保存は終端transaction | [turns](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs)、[reload_memory_inputs](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver.rs) |
+| 沈黙入力 | SilenceRecorded→本人のPublic経験、記憶sourceのallowlist双方に含まれる。圧縮しても元記録/coverageは保全 | [agent_experiences](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs)、[memory::project](../../crates/mederium-desktop/src/memory/snapshot.rs) |
 | 観察UI | 名前/画像/元気/公開ログ。AgentViewの既存activityは処理段階でserialize対象外。**この技術fieldを現在の行動として公開してはならない** | driver、[SimulationPanel](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx) |
-| 行動/情景 | 現在の行動の保存/公開、Scene専用のイベント/commandは未実装 | 同上、[migration0004](../../crates/mederium-desktop/migrations/0004_turns.sql)、[management](../../crates/mederium-desktop/src/management.rs) |
+| 行動/情景 | 現在の行動の保存/公開、Scene専用のイベント/commandは未実装 | 同上、[migration0004](../../crates/mederium-desktop/migrations/0004_turns.sql)、[management](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/management.rs) |
 | ZIP | 製品import/exportはP5未実装。文書のformatVersion2を実装済みと扱わない | [EXPORT_FORMAT](EXPORT_FORMAT.md) |
 
 `weight = desire × energy / 100`は比例重みの説明としては同じだが、実コードは割らず整数積で保持する。整数除算で切り捨てるとdesire=1/energy=1の候補が消えるため、既存の整数積を維持する案を推奨する。

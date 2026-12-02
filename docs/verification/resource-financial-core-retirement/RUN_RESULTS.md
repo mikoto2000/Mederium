@@ -87,3 +87,13 @@ Overviewと旧料金契約の撤去後、connection_methodsは旧方式のSQL ge
 旧turn内部試験が持っていた、SQLiteの書込み待機中に停止した場合の非公開保証を現在のG2へ移した。別connectionでBEGIN IMMEDIATEを保持して現在のcommitを実際に待たせ、停止signalを落としてからlockを解放する。interrupted、公開/経験/回復の未反映、theme未消費と、既に確定したWorld/E利用量の保持・receipt再実行を確認した。対象の新しい1試験が成功した。
 
 この試験は現在のledger/commit fixtureであり、通信やC5の500正常turnの証拠には数えない。既存のG2最終書込み故障による全公開rollback試験と併せ、旧turn固有の安全性を移してから旧実装を撤去する。
+
+## Native未使用の旧財務componentの撤去
+
+pool/停止guard分離後、旧budget各module、旧connection_holds/money_policy/management/turns、storage/legacy_financialの13宣言だけを一時無効化した。通常Native libraryが-D warningsでコンパイル成功し、終了後は全変更を元hashへ復元した。この確認では現在のpool、停止guard、G2の通信隔離・route/credential/lease/parser、共有IANA calendarを外していない。
+
+その後、確認対象13 sourceと専用16試験/helperを撤去し、退役境界はRed（13 failures）からGreen29件になった。固定元気/Requests/四重金銭口座/金額債務/旧移行は終了した方式として扱い、現在のWorld/E・独立精算・Unknown/元期間・時計・停止/CAS・有限probe・原子公開・不変定義・強制終了の証拠へ対応づけた。[名前単位の退役記録](RETIRED_TESTS.json)は元sourceの完全SHAを持つ120ケース。削除対象の元bytes/hashもworktree外の所有作業記録へ保持し、過去の文書リンク11箇所は削除直前の完全SHAへ固定した。
+
+初回workspaceコンパイルで、G2 Driverの3試験だけが旧management_status getterを読んでいたことが判明した。製品の呼出しではなく試験の観測であり、現在のplayer_snapshot.pendingへ同じstatus assertを移した。試験やassertを削除せず再検証する。構造検査自身に残っていた削除済み旧sourceの読取りも、旧module不在と共有停止guard存続の検査へ更新した。バックログ契約12件は成功。標準48項目全体・PR56の統合・C4/C5全体はまだ未完了。
+
+今回のworkspace再実行は497 passed/21 ignoredで成功した（unfiltered 51 summaries、子プロセスの同じ試験3件のfiltered summaryは重複集計しない）。前段のpool分離時に記した589はfiltered子プロセス3件を含む実行件数で、同じ集計基準では586件。今回はG2の取消1件追加・旧90件退役で497件となり、個別ケース台帳と整合する。構造29/バックログ12/製品境界/文書231件も成功した。実APIは0、標準48項目全体は未実施。

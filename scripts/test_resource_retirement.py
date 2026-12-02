@@ -57,7 +57,8 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertNotIn('crate::management::PendingView', self.source('resource_player.rs'))
 
     def test_shared_stopped_guard_is_not_owned_by_financial_definitions(self):
-        self.assertNotIn('fn ensure_budget_stopped_in', self.source('budget_definitions.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/budget_definitions.rs').exists())
+        self.assertIn('async fn ensure_stopped_in', self.source('storage/lifecycle.rs'))
 
     def test_resource_scene_does_not_depend_on_the_legacy_turn_machine_adapter(self):
         for name in ['generation2/management.rs', 'generation2/turns.rs',
@@ -164,11 +165,8 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertFalse((ROOT / 'crates/mederium-desktop/tests/inference_evidence.rs').exists())
 
     def test_retired_money_consent_is_not_a_product_api(self):
-        source = self.source('money_policy.rs')
-        for obsolete in ['pub struct MoneyPolicyChoice', 'pub struct MoneyPolicyView',
-                         'pub async fn money_policy(', 'pub async fn save_money_policy(',
-                         'model_contract_storage::']:
-            self.assertNotIn(obsolete, source)
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/money_policy.rs').exists())
+        self.assertNotIn('pub mod money_policy;', self.source('lib.rs'))
         self.assertFalse((ROOT / 'crates/mederium-desktop/tests/money_policy.rs').exists())
 
     def test_product_has_no_retired_pricing_contract_modules(self):
@@ -190,6 +188,21 @@ class ResourceRetirementTests(unittest.TestCase):
         pool = self.source('storage/pool.rs')
         for dependency in ['settlement', 'budget_', 'MIGRATIONS', 'reserve_budget_plan']:
             self.assertNotIn(dependency, pool)
+
+    def test_product_has_no_retired_financial_component(self):
+        modules = ['budget_activity', 'budget_amounts', 'budget_calendar_storage',
+                   'budget_debt', 'budget_definitions', 'budget_management',
+                   'budget_periods', 'budget_timezone', 'connection_holds',
+                   'money_policy', 'management', 'turns']
+        for name in modules:
+            with self.subTest(module=name):
+                self.assertNotRegex(self.source('lib.rs'), rf'\bmod {name};')
+                self.assertFalse((ROOT / 'crates/mederium-desktop/src' / f'{name}.rs').exists())
+        self.assertNotIn('legacy_financial', self.source('storage.rs'))
+        self.assertFalse((ROOT / 'crates/mederium-desktop/src/storage/legacy_financial.rs').exists())
+        self.assertTrue((ROOT / 'crates/mederium-desktop/src/storage/lifecycle.rs').is_file())
+        self.assertTrue((ROOT / 'crates/mederium-desktop/src/resource_ledger/connection_holds.rs').is_file())
+        self.assertTrue((ROOT / 'crates/mederium-desktop/src/budget_calendar.rs').is_file())
 
 
 if __name__ == '__main__':

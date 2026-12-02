@@ -14,3 +14,9 @@ C4b-5の撤去前の対応表。下記は削除許可範囲の棚卸しであり
 現時点では前PR55のMemory/経路/資格情報に続き、旧固定口座Gateway、旧金銭Overview、旧料金fact/usage保存、旧金銭同意の公開入口、旧料金契約/保存を単独撤去した。[退役した30ケースの名前・元SHA・後継の保護](RETIRED_TESTS.json)を保存する。IMP-034の固定10分類は旧保存試験の退役前にG2へ移し、再起動/不変/保存障害と実Native経路で確認した。その他の旧familyはまだcompiled source/旧fixtureがある。Native製品の旧財務API160件の利用者検査は前phaseの一時deprecated/-D deprecatedで成功し、20 sourceを元hashへ復元した。SQL依存や共有型を含め、各削除前に実際の参照を再確認する。一括storage置換や現行gateの迂回を行わない。
 
 現在のtoken契約の保全は[5件のG2回帰](../../../crates/mederium-desktop/tests/support/token_model_contracts.rs)を参照。旧料金契約の14件には料金表/無料/旧移行を含み、現在のtoken能力/Native count/固定modelとは区別する。原子的receipt、同時CAS、停止/未完turn、古いreceiptの非再有効化を先に確認した。
+
+## 旧財務component撤去の断面
+
+上記「その他の旧familyはまだcompiled source」という時点の後、pool/停止guardの配置分離、通常Nativeの13 module未使用コンパイル、SQLite書込み待ち取消のG2移植を経て、desktopの旧会計componentを撤去した。退役記録は内部試験を含む120ケースになった。現在のG2 turn最終書込みrollback・途中取消・FIFO/rebase/CAS・不変定義・本人経験・World/E独立精算・Unknown/元期間・強制終了5段階を後継の証拠とする。G2 Driverの3試験が観測に使っていた旧status getterは、現在のplayer snapshotに替え、assertを保持した。
+
+共有pool/storage/lifecycle、現在のresource_ledger/connection_holds、IANA calendarと現行通信保護は保持する。旧domain/engineの金銭・参加抽選/TurnMachine、参照がなくなった旧SQLファイル、G2 schemaに残る旧料金DDL/fieldの整理はこの時点で未完了。C4超過確認UIとC5の長時間・診断・性能検証も別の残作業であり、この撤去を依頼全体の完了とはしない。

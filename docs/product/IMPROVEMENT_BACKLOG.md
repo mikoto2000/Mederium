@@ -422,7 +422,7 @@ trace形式の文書・DEVモックのみ。製品のターン単位writer/expor
 
 ### 実装・検証の根拠
 
-[DIAGNOSTIC_TRACE_FORMAT](../design/DIAGNOSTIC_TRACE_FORMAT.md)、[DEVELOPER_TOOLS](../design/DEVELOPER_TOOLS.md)、[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs)。製品src全体にJSONL writerなし。R22の診断項目追補だけでは出力完成としない。
+[DIAGNOSTIC_TRACE_FORMAT](../design/DIAGNOSTIC_TRACE_FORMAT.md)、[DEVELOPER_TOOLS](../design/DEVELOPER_TOOLS.md)、[`crates/mederium-desktop/src/turns.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs)。製品src全体にJSONL writerなし。R22の診断項目追補だけでは出力完成としない。
 
 ### 残作業・未検証事項
 
@@ -660,7 +660,7 @@ PLACE Markdownは編集できるが、動的環境state・更新処理なし。
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs) `simulation_timeline`と[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)のローカル表示を確認。
+[`crates/mederium-desktop/src/turns.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs) `simulation_timeline`と[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)のローカル表示を確認。
 
 ### 残作業・未検証事項
 
@@ -752,7 +752,7 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 ### 実装・検証の根拠
 
-[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)、[`ui/src/style.css`](../../ui/src/style.css)、[`ui/tests/simulation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/simulation.test.mjs)、[`crates/mederium-desktop/tests/turn_storage.rs`](../../crates/mederium-desktop/tests/turn_storage.rs)。[P3検証](../verification/phase-3/RUN_RESULTS.md)と[実画面](../verification/phase-3/LATEST_UI_CHECK.md)、PR13後続回帰。
+[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx)、[`ui/src/style.css`](../../ui/src/style.css)、[`ui/tests/simulation.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/simulation.test.mjs)、[`crates/mederium-desktop/tests/turn_storage.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/tests/turn_storage.rs)。[P3検証](../verification/phase-3/RUN_RESULTS.md)と[実画面](../verification/phase-3/LATEST_UI_CHECK.md)、PR13後続回帰。
 
 ### 残作業・未検証事項
 
@@ -1074,7 +1074,7 @@ app一式の動的継承/個別一式。旧agent個別保持、ターンrevision
 
 ### 実装・検証の根拠
 
-[`ui/src/BudgetPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/BudgetPanel.tsx) `ActivityEditor`、[`ui/src/activityBudgetInput.ts`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/activityBudgetInput.ts)、[`crates/mederium-desktop/src/budget_activity.rs`](../../crates/mederium-desktop/src/budget_activity.rs)。固定初期値をdefault template実装と数えない。
+[`ui/src/BudgetPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/BudgetPanel.tsx) `ActivityEditor`、[`ui/src/activityBudgetInput.ts`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/activityBudgetInput.ts)、[`crates/mederium-desktop/src/budget_activity.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/budget_activity.rs)。固定初期値をdefault template実装と数えない。
 
 ### 残作業・未検証事項
 
@@ -1168,7 +1168,7 @@ default有効値要約と個別選択、非互換/draft不足を明示。登録�
 
 ### 実装・検証の根拠
 
-[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/driver/connection_tests.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)、[`crates/mederium-desktop/src/inference_binding/recovery.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding/recovery.rs)、[`crates/mederium-desktop/tests/connection_test_budget.rs`](../../crates/mederium-desktop/tests/connection_test_budget.rs)、[`ui/tests/connection-test.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/connection-test.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)とPR20のmain回帰。P3の限定実接続は別証拠。
+[`ui/src/ConnectionTestPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/ConnectionTestPanel.tsx)、[`crates/mederium-desktop/src/driver/connection_tests.rs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/crates/mederium-desktop/src/driver/connection_tests.rs)、[`crates/mederium-desktop/src/inference_binding/recovery.rs`](https://github.com/mikoto2000/Mederium/blob/a0f0a899595369ed73df09bd411937e28c1d6d75/crates/mederium-desktop/src/inference_binding/recovery.rs)、[`crates/mederium-desktop/tests/connection_test_budget.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/tests/connection_test_budget.rs)、[`ui/tests/connection-test.test.mjs`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/tests/connection-test.test.mjs)。[分離の検証](../verification/budget-separation/RUN_RESULTS.md)とPR20のmain回帰。P3の限定実接続は別証拠。
 
 ### 残作業・未検証事項
 
@@ -1462,7 +1462,7 @@ Requests/Tokens活動と任意金額保護を分離。未設定/明示上限な�
 
 ### 実装・検証の根拠
 
-[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx) `kinds / theme`、[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs)、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)。登録commit `0769a1e` は文書のみ。
+[`ui/src/SimulationPanel.tsx`](https://github.com/mikoto2000/Mederium/blob/b8905bb3cbc99c083605c712e459359be806038e/ui/src/SimulationPanel.tsx) `kinds / theme`、[`crates/mederium-desktop/src/turns.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs)、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)。登録commit `0769a1e` は文書のみ。
 
 ### 残作業・未検証事項
 
@@ -1514,7 +1514,7 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 
 ### 実装・検証の根拠
 
-[`crates/mederium-desktop/src/turns.rs`](../../crates/mederium-desktop/src/turns.rs) `agent_experiences`、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)、[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs)。登録commit `23fe1b8` は文書のみ。
+[`crates/mederium-desktop/src/turns.rs`](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/src/turns.rs) `agent_experiences`、[`crates/mederium-desktop/src/memory/snapshot.rs`](../../crates/mederium-desktop/src/memory/snapshot.rs)、[`crates/mederium-engine/src/turn.rs`](../../crates/mederium-engine/src/turn.rs)。登録commit `23fe1b8` は文書のみ。
 
 ### 残作業・未検証事項
 
@@ -2495,7 +2495,7 @@ utterance-v3とTurnMachineの保存前正規化を実装。engine/storageの再�
 
 ### 実装・検証の根拠
 
-[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[engine](../../crates/mederium-engine/src/turn.rs)、[保存回帰](../../crates/mederium-desktop/tests/turn_storage.rs)。
+[検証記録](../verification/dialogue-speaker/RUN_RESULTS.md)、[engine](../../crates/mederium-engine/src/turn.rs)、[保存回帰](https://github.com/mikoto2000/Mederium/blob/6da47b880ab16ac375da23b19167ca644a1d394a/crates/mederium-desktop/tests/turn_storage.rs)。
 
 ### 残作業・未検証事項
 
