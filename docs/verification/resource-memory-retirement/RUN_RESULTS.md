@@ -39,3 +39,25 @@ Continue/Reevaluateの選択型はG2でも使うため、旧金額復旧からre
 境界試験Redは13件中1 failure、その後Greenは13件成功。cargo check全targets成功後、未使用となった旧helperを整理し、Native/proof全targets Clippy成功。全体CI前のG2回帰84件成功は撤去前baselineであり、撤去後全体CIは別途記録する。
 
 旧ソースへの相対リンク5箇所は、削除前commit a0f0a89のGitHub履歴へ固定した。過去の設計分析と台帳の根拠を、現在の製品コードが存在する証拠へ混同しない。
+
+
+## C4b-3 統合・main回帰
+
+[PR53](https://github.com/mikoto2000/Mederium/pull/53)を通常merge **2c2dbfbb253eacbe22bfba9a2cfef8c560bfc166**。検証head **632ca63a311b18b485821aa3253dd304b1310b9c**、tested tree **eeafd4632c069c4b8b97231e9ea0ca86d3d9b3f6**。標準ローカルCI **48/48成功**。[manifest](CI_RESULTS.json)に全48ログとmainの3 raw logのbyte数/SHA-256、source5 commits、保持した共通source10ファイルとブラウザー証跡20ファイルを記録した。
+
+| 対象 | 結果 |
+|---|---|
+| workspace Rust | 628 passed / 0 failed / 21 ignored、79 result summaries。0件のdoc-testを成功数へ加算しない |
+| UI/実画面 | UI41件、通常・狭幅×5画面の10ケース成功 |
+| Native全lib | 196 passed / 0 failed / 21 ignored |
+| build/情報境界 | 通常版/InspectorのDebug・Release、registry、資格情報名前空間、通常版への切戻し、読み取り専用境界が成功 |
+| profile/通信/電源 | プロファイルと分析、現行固定localhost TLS12件、所有HWND1件、Clippyが成功。C5の性能再測定とは区別する |
+| 資料/隔離 | 文書226、退役依存境界13、台帳12・ambient4、supplemental/isolatedの標準stepが成功 |
+
+旧専用試験の撤去は59件、新規G2保全は3件。削除による件数減を成功証拠にはせず、[契約の対応表](NATIVE_BINDING_MAPPING.md)と現行G2の保護を根拠とする。価格/Requests口座のassertを新仕様へ戻さない。
+
+自己レビューでは、G2の会計一覧が旧reconciliationの関数/型を使わないこと、claim一回限り・Unknown保持・口座別精算・原文/受信candidate/旧head保全と、共通transport/parser/route/credential/G2 gateway・bindingの削除前後hash一致を確認した。新依存・schema/ライセンス変更・実LLM要求なし。レビュー/threads/commentsとheadのworkflow runsは空で、独立レビューは未実施。Documentation/Product Foundationのdisabled_manuallyを確認し、READMEで承認済みのローカルCI/自己レビュー代替運用で通常mergeした。追加承認前の自動承認拒否は履歴として保全し、依頼者の明示承認後に今回の範囲を実施した。
+
+merge後mainのtreeは検証treeと一致し、Rust628/0/21 ignored、UI41/0、構造・文書226・退役境界13・台帳12・ambient4が成功した。全rawログと最終ブラウザーDOM/stderr20ファイルは共通作業領域へ保全した。source worktreeはclean/expected head/merge祖先/絶対pathを照合して通常cleanupし、並行model-catalogのhead f4346b65を保持した。記録worktreeは追補PRのmain回帰後に通常cleanupする。
+
+今回のPR53範囲は完了したが、旧財務/共有Memory plannerの旧分岐/旧schema残部、Nativeの超過review/承認、C5の独立診断build・JSONL・500正常Fake・性能比較・有限Alpha計画は未完了。実LLMの品質・実スリープ・全OS・CSV dialogの人手操作も未検証であり、C4/IMP-043全体を完了扱いしない。

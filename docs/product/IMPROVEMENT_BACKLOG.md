@@ -1280,13 +1280,13 @@ OpenAI/OpenRouter/汎用互換の既存契約を再利用し任意ID/手動能�
 - 優先度: P0
 - 採否: 採用
 - 対応状況: 一部実装済み
-- 対応フェーズ: C1/C3（安全範囲をIMP-043へ統合）
+- 対応フェーズ: C1/C3/C4（安全範囲をIMP-043へ統合）
 - 関連要求: R17/R29〜31
 - 関連受け入れ条件: AC79〜84（旧範囲AC40/49/50は履歴）
 - 関連する改善項目: [IMP-020](#imp-020)、[IMP-022](#imp-022)、[IMP-023](#imp-023)、[IMP-024](#imp-024)、[IMP-028](#imp-028)
 - 関連ADR: [ADR0014 Proposed](../adr/0014-defaults-and-capability-evidence.md)、[ADR0015](../adr/0015-activity-and-money-separation.md)、[ADR0020](../adr/0020-energy-and-world-token-cap.md)
 - 関連Issue: なし
-- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）
+- 関連PR: [#7](https://github.com/mikoto2000/Mederium/pull/7)、[#20](https://github.com/mikoto2000/Mederium/pull/20)、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）
 
 ### 背景・問題
 
@@ -1329,6 +1329,8 @@ C1/C3で能力/計数/入出力/文脈・凍結revision・進行中予約/口座
 2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
 
 2026-12-02 C3b-2統合: [PR45](https://github.com/mikoto2000/Mederium/pull/45)をhead ad01b56指定で通常merge c999e96。App/Power/readonly Inspector/30コマンド/通常ResourceAppをG2へ原子的に切替済み。全52 CI（流用0、Rust717/ignored28、UI101、resource TLS12件/143 HTTP・Native5件）と同tree mainのRust717/UI101・資料/台帳が成功。実Wry Debug/Releaseのダミー鍵削除、G2 OS Bearer→固定TLS、所有HWND合成通知も成功。旧DBの互換処理/移行、実LLM/有料APIはない。[検証・main回帰](../verification/resource-app-cutover/RUN_RESULTS.md)・[manifest](../verification/resource-app-cutover/CI_RESULTS.json)。C4の活気/alert/usage/CSV/旧内部撤去とC5は継続し、一覧/詳細とも採用・一部実装済みを維持する。実モデル品質/実tokenizer/実OSスリープの検証済みとは扱わない。
+
+2026-12-02 C4b-3: PR53で後継G2の保全と承認範囲の旧Native会計経路撤去を統合した。採否/対応状況の現在値は維持し、残作業と全CI/main回帰の証拠は[IMP-043](#imp-043)と[記録](../verification/resource-memory-retirement/RUN_RESULTS.md)で追跡する。
 
 ## IMP-027 通常版を「遊べる箱庭」に整える
 
@@ -1538,13 +1540,13 @@ AOD-Q06で機能採否/着手・情景の持続/矛盾/作用範囲を決定。�
 - 優先度: P1
 - 採否: 採用
 - 対応状況: 実装中
-- 対応フェーズ: C0/C3（IMP-043と統合）
+- 対応フェーズ: C0/C3/C4（IMP-043と統合）
 - 関連要求: R31
 - 関連受け入れ条件: AC88〜89
 - 関連する改善項目: [IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-032](#imp-032)、[IMP-043](#imp-043)
 - 関連ADR: ADR0020
 - 関連Issue: なし
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（設計のみ）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）
 
 ### 背景・問題
 
@@ -1618,6 +1620,8 @@ IMP-043と一体でC0の予約・回復・疲労投影設計に従ってC3実装
 2026-12-02 C3b-2原子的切替: [PR45](https://github.com/mikoto2000/Mederium/pull/45)で通常App/30コマンド/ResourceApp/Powerとreadonly InspectorをG2へ接続。旧金銭・Requests・Mock/stepのIPCを廃止。実registry3件・Inspector2件・無通信fixture2件・有限計画3件が成功し、Debug WryのダミーOS鍵削除、G2 OS Bearer→固定localhost TLS、所有HWNDの通知と破棄を確認。計測区間を新経路へ接続した。現時点では全標準CI・Release Wry・マージ/main回帰は後続で、C4/C5を含む完了とは扱わない。採用/実装中を維持し、実LLM品質と実スリープは未検証。[断面22](../verification/resource-app-cutover/RUN_RESULTS.md)。
 
 2026-12-02 C3b-2統合: [PR45](https://github.com/mikoto2000/Mederium/pull/45)をhead ad01b56指定で通常merge c999e96。App/Power/readonly Inspector/30コマンド/通常ResourceAppをG2へ原子的に切替済み。全52 CI（流用0、Rust717/ignored28、UI101、resource TLS12件/143 HTTP・Native5件）と同tree mainのRust717/UI101・資料/台帳が成功。実Wry Debug/Releaseのダミー鍵削除、G2 OS Bearer→固定TLS、所有HWND合成通知も成功。旧DBの互換処理/移行、実LLM/有料APIはない。[検証・main回帰](../verification/resource-app-cutover/RUN_RESULTS.md)・[manifest](../verification/resource-app-cutover/CI_RESULTS.json)。C4の活気/alert/usage/CSV/旧内部撤去とC5は継続し、一覧/詳細とも採用・実装中を維持する。実モデル品質/実tokenizer/実OSスリープの検証済みとは扱わない。
+
+2026-12-02 C4b-3: PR53で後継G2の保全と承認範囲の旧Native会計経路撤去を統合した。採否/対応状況の現在値は維持し、残作業と全CI/main回帰の証拠は[IMP-043](#imp-043)と[記録](../verification/resource-memory-retirement/RUN_RESULTS.md)で追跡する。
 
 ## IMP-032 住人の現在の行動の公開表示
 
@@ -2199,7 +2203,7 @@ PR #29にnative時刻/変更facts/review、0038移行、具体的エラー、日
 - 関連する改善項目: [IMP-006](#imp-006)、[IMP-007](#imp-007)、[IMP-017](#imp-017)、[IMP-028](#imp-028)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-032](#imp-032)、[IMP-039](#imp-039)、[IMP-041](#imp-041)、[IMP-042](#imp-042)、[IMP-044](#imp-044)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（0006/0015対象部分の後継、0010安全性維持）
 - 関連Issue: なし
-- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）
+- 関連PR: [#36](https://github.com/mikoto2000/Mederium/pull/36)（C0設計）、[#37](https://github.com/mikoto2000/Mederium/pull/37)（C1隔離実装、通常merge0b76876）、[#38](https://github.com/mikoto2000/Mederium/pull/38)（CI/main記録）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2通常merge5063764）、[#40](https://github.com/mikoto2000/Mederium/pull/40)（C2記録/cleanup）、[#41](https://github.com/mikoto2000/Mederium/pull/41)（C3a通常merge81e6606）、[#43](https://github.com/mikoto2000/Mederium/pull/43)（C3b-1通常merge2a74927）、[#53](https://github.com/mikoto2000/Mederium/pull/53)（G2保全・承認範囲の旧Native会計撤去、通常merge2c2dbfb）
 
 ### 背景・問題
 
@@ -2397,6 +2401,12 @@ C0で[確定契約](../design/ENERGY_WORLD_TOKENS.md)、[全影響分類](../dev
 
 2026-12-02 C4b-3断面1: 記録PR52/main回帰・両worktree通常cleanup後、専用worktreeで現行G2の記憶保全を確認。head更新失敗後もKnown精算/原文/受信candidate/旧headを保全し、実DBのreopenと明示fixture再開で追加生成0/計数0の確定を検証した。新規保全1件・Native Clippy成功。旧内部撤去・残る保全対応・全統合・Native超過承認・C5は継続し、採用・実装中を維持する。[記録](../verification/resource-memory-retirement/RUN_RESULTS.md)。
 
+2026-12-02 C4b-3追加承認: PR53の旧金融Native binding/receipt/会計修復/Memory nativeと専用試験の撤去を依頼者が明示承認。共通通信保護10ファイルのhash一致と、原文coverage/要約参照2件・head失敗/reopen1件を確認した。旧UIの未使用金額投影も撤去。IMP-043/026/031の採用・実装中を維持し、旧金融残部/Native超過承認/C5と、PR53の全CI/通常merge/main回帰/cleanupは現在進行中。[対応表](../verification/resource-memory-retirement/NATIVE_BINDING_MAPPING.md)。
+
+2026-12-02 C4b-3統合: PR53を通常merge2c2dbfb。head632ca63の標準CI48/48（Rust628/UI41/Native196、固定TLS12、通常/Inspector Debug・Release）、同tree mainのRust628/UI41/構造・文書226/退役境界13/台帳12/ambient4が成功。共通通信保護を維持して承認範囲の旧Native会計経路を撤去し、旧専用59試験と新G2保全3件を区別した。採否は3件とも採用を維持し、対応状況はIMP-043/031が実装中、IMP-026が一部実装済みのまま。残る旧財務/共有Memory/旧schema、超過承認、C5を残作業として維持する。[検証と証跡](../verification/resource-memory-retirement/RUN_RESULTS.md)。
+
+2026-12-02 台帳記録の訂正: PR53追加承認の履歴をIMP-047末尾から本項へ移し、本文を保全した。同履歴の「IMP-043/026/031の採用・実装中」は一括表現で不正確だった。現在値は一覧/詳細のとおり、採否は3件とも採用、対応状況は043/031が実装中、026が一部実装済み。今回も正式完了への変更はしない。関連PRとC4の対応フェーズを更新した。
+
 ## IMP-044 WORLD.md・SOUL.mdの登録確定後の不変化
 
 - 分類: SPEC
@@ -2586,6 +2596,3 @@ React表示直前の純粋投影observationTimelineを追加。正常沈黙の�
 2026-12-01: 依頼を採用・実装着手。表示集約のRed→Greenと実画面回帰を追加し、採否「採用」/対応状況「検証中」を独立記録。沈黙の内部イベント除外やLLM入力変更はしない。
 
 2026-12-01検証追補（IMP-047）: コードd8db2a5の全ローカルCI42項目成功。表示76件、実画面5ケースで集約/同じ行の更新/公開イベント順序/再取得/再生成/閲覧位置を検証。時間枠不足の先行失敗を記録し、10秒の有限枠にした最新HEADで成功。採用/検証中を維持し、人間の実環境確認と区別する。
-
-
-2026-12-02 C4b-3追加承認: PR53の旧金融Native binding/receipt/会計修復/Memory nativeと専用試験の撤去を依頼者が明示承認。共通通信保護10ファイルのhash一致と、原文coverage/要約参照2件・head失敗/reopen1件を確認した。旧UIの未使用金額投影も撤去。IMP-043/026/031の採用・実装中を維持し、旧金融残部/Native超過承認/C5と、PR53の全CI/通常merge/main回帰/cleanupは現在進行中。[対応表](../verification/resource-memory-retirement/NATIVE_BINDING_MAPPING.md)。
