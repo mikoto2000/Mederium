@@ -317,5 +317,14 @@
       "resource_execution_storage.rs"
     ],
     "reason": "pricing/tariff/old migration retired; native token capability/revision/count/atomic receipt/concurrency/stopped gate retained"
+  },
+  {
+    "retiredFile": "crates/mederium-desktop/src/inference_evidence.rs",
+    "case": "old_receipts_remain_idempotent_without_replacing_missing_diagnostics",
+    "sourceHead": "5e87fbd1ac8ffe7b2c57ae32dea05bcd9a4b3399",
+    "evidence": [
+      "resource_ledger/result_failure/tests.rs"
+    ],
+    "reason": "old missing-diagnostics receipt compatibility retired; current immutable failure facts/idempotent exact replay retained; no migration/inferred classification"
   }
 ]

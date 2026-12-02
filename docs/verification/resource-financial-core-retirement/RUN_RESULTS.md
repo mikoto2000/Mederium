@@ -79,3 +79,5 @@ Overviewと旧料金契約の撤去後、connection_methodsは旧方式のSQL ge
 旧storage全体の置換で保護を落とさないよう、現在のpool型をstorage/pool.rsへ置き、storage.rsの同じSqliteStore名で再exportした。停止guardは既存storage/lifecycle.rsのまま。全呼出し元/API名を維持し、旧constructor/会計実装/39 SQL source/旧unit試験をstorage/legacy_financial.rsへ配置分離した。この断面では旧処理を削除していない。
 
 旧本文は配置差分を戻すと同一であること、include_strの相対位置調整後も39 SQLが同じ実ファイル/hashであることを確認した。型移動に伴って未使用になったSqlitePool importだけを除いた。境界Red→Green28件、Rust全workspace589 passed/21 ignored、Native/proof全targets Clippyが成功。現在G2のpool/停止確認/metadata/Memory/口座・Unknown・通信の保護を保ったまま、後続で旧componentだけを撤去できる境界になった。標準48項目全体・PR56の統合はまだ未実施。
+
+ケース台帳の追補: 旧inference_evidence.rs内の互換receipt比較unit1件の記載漏れを追加した。旧usage保存は外部9件に加えて内部1件、累計の退役は30件。元source/名前を保持し、旧診断項目欠落の互換は廃止対象、現在の固定分類の不変/同値replayはG2の3件で確認済み。前段の13/15/29という台帳数はこの内部1件を含めていなかった数値として履歴を保持する。Rust全workspace589件の実測結果は変わらない。
