@@ -73,3 +73,9 @@ Overviewと旧料金契約の撤去後、connection_methodsは旧方式のSQL ge
 ## 顔アイコンの保存試験も現在G2へ移植
 
 残っていた共有avatarの保存2件をG2へ移し、拒否/有限ラスタ正規化の2件を含む全4件が成功した。CAS/消去/名前とSOULの分離/再起動後の画像保全を維持する。readonly Inspectorの既存2件は既にG2を使っていたため変更しない。これで現在の共有storage fixtureが旧財務factoryを使わないことを確認し、次はpool所有と旧会計実装の配置を分離する。
+
+## 共有pool所有と旧財務実装の分離
+
+旧storage全体の置換で保護を落とさないよう、現在のpool型をstorage/pool.rsへ置き、storage.rsの同じSqliteStore名で再exportした。停止guardは既存storage/lifecycle.rsのまま。全呼出し元/API名を維持し、旧constructor/会計実装/39 SQL source/旧unit試験をstorage/legacy_financial.rsへ配置分離した。この断面では旧処理を削除していない。
+
+旧本文は配置差分を戻すと同一であること、include_strの相対位置調整後も39 SQLが同じ実ファイル/hashであることを確認した。型移動に伴って未使用になったSqlitePool importだけを除いた。境界Red→Green28件、Rust全workspace589 passed/21 ignored、Native/proof全targets Clippyが成功。現在G2のpool/停止確認/metadata/Memory/口座・Unknown・通信の保護を保ったまま、後続で旧componentだけを撤去できる境界になった。標準48項目全体・PR56の統合はまだ未実施。

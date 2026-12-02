@@ -182,6 +182,15 @@ class ResourceRetirementTests(unittest.TestCase):
         self.assertNotIn('pub mod connection_methods;', self.source('lib.rs'))
         self.assertFalse((ROOT / 'crates/mederium-desktop/src/connection_methods.rs').exists())
 
+    def test_shared_pool_ownership_is_independent_of_legacy_accounting(self):
+        source = self.source('storage.rs')
+        self.assertIn('pub use pool::SqliteStore;', source)
+        self.assertNotIn('SqliteConnectOptions', source)
+        self.assertNotIn('async fn reserve_budget_plan', source)
+        pool = self.source('storage/pool.rs')
+        for dependency in ['settlement', 'budget_', 'MIGRATIONS', 'reserve_budget_plan']:
+            self.assertNotIn(dependency, pool)
+
 
 if __name__ == '__main__':
     unittest.main()
