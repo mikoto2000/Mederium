@@ -1,6 +1,7 @@
 //! Immutable text-only pair; not a reservation or a dispatch authorization.
 use mederium_domain::Error;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use zeroize::Zeroizing;
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -31,6 +32,19 @@ struct Generation<'a> {
     store: bool,
     stream: bool,
     service_tier: &'static str,
+}
+#[derive(Deserialize)]
+struct FrozenMessages<'a> {
+    model: &'a str,
+    #[serde(borrow)]
+    input: &'a RawValue,
+}
+#[derive(Serialize)]
+struct ChatGeneration<'a> {
+    model: &'a str,
+    messages: &'a RawValue,
+    max_tokens: u32,
+    stream: bool,
 }
 impl ResponsesPayload {
     pub fn new(
@@ -85,6 +99,28 @@ impl ResponsesPayload {
             max_output_tokens,
         })
     }
+    pub(crate) fn into_chat_completions(self) -> Result<Self, Error> {
+        let input: FrozenMessages<'_> =
+            serde_json::from_slice(&self.count_body).map_err(|_| Error::InvalidInput)?;
+        let generation_body = Zeroizing::new(
+            serde_json::to_vec(&ChatGeneration {
+                model: input.model,
+                messages: input.input,
+                max_tokens: self.max_output_tokens,
+                stream: false,
+            })
+            .map_err(|_| Error::InvalidInput)?,
+        );
+        if generation_body.len() > MAX_BODY {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self {
+            count_body: Zeroizing::new(Vec::new()),
+            generation_body,
+            max_output_tokens: self.max_output_tokens,
+        })
+    }
+
     pub fn count_body(&self) -> &[u8] {
         &self.count_body
     }

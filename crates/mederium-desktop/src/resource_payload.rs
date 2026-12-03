@@ -89,6 +89,17 @@ impl FrozenResourcePayload {
             purpose: TokenPurpose::Summary,
         })
     }
+    pub fn for_chat_completions(mut self) -> Result<Self, Error> {
+        self.payload = self.payload.into_chat_completions()?;
+        Ok(self)
+    }
+    pub(crate) fn endpoint(&self) -> crate::transport::ModelEndpoint {
+        if self.count_body().is_empty() {
+            crate::transport::ModelEndpoint::ChatCompletions
+        } else {
+            crate::transport::ModelEndpoint::Responses
+        }
+    }
     pub fn model_id(&self) -> &str {
         &self.model
     }

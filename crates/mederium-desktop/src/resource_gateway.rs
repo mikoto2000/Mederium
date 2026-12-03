@@ -27,6 +27,22 @@ use mederium_domain::{
 };
 use std::{future::Future, time::Duration};
 use tokio::sync::watch;
+// Release the admission lock after initiating transport, even if the first
+// poll has to wait. Holding it until headers would serialize in-flight work.
+async fn ordered_transport_start<T>(
+    order: tokio::sync::MutexGuard<'_, ()>,
+    wire: impl Future<Output = T>,
+) -> T {
+    tokio::pin!(wire);
+    let mut order = Some(order);
+    std::future::poll_fn(|cx| {
+        let next = wire.as_mut().poll(cx);
+        drop(order.take());
+        next
+    })
+    .await
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceGatewayFailure {
     Admission(Error),
@@ -340,6 +356,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 utc,
             )
             .await?;
+        if draft.payload().endpoint() != ModelEndpoint::Responses {
+            return Err(Error::GateClosed.into());
+        }
         let count = uuid::Uuid::new_v4().to_string();
         let reserved = self
             .store
@@ -505,8 +524,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 )
                 .await?;
             let transport = self
-                .transport(draft, flight, ModelEndpoint::Responses)
+                .transport(draft, flight, draft.payload().endpoint())
                 .await?;
+            let order = self.store.resources().dispatch_order.lock().await;
             let utc = self.refresh(clock).await?;
             self.current(draft, flight, &cancel)?;
             draft.validate_dispatch_source(self.store).await?;
@@ -519,10 +539,10 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .resources()
                 .claim_dispatch(reserved, draft.identity(), clock, utc)
                 .await?;
-            Ok::<_, ResourceGatewayFailure>((transport, claim))
+            Ok::<_, ResourceGatewayFailure>((transport, claim, order))
         }
         .await;
-        let (transport, claim) = match before_claim {
+        let (transport, claim, order) = match before_claim {
             Ok(ready) => ready,
             Err(error) => {
                 if let ResourceGatewayFailure::Transport(kind) = error {
@@ -553,11 +573,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let permit = StartedFlight::new(draft.signal(), flight);
         let response = match self
             .wait_http(
-                transport.post_chat_observed(
-                    draft.payload().generation_body(),
-                    &mut cancel,
-                    &permit,
-                    &observer,
+                ordered_transport_start(
+                    order,
+                    transport.post_chat_observed(
+                        draft.payload().generation_body(),
+                        &mut cancel,
+                        &permit,
+                        &observer,
+                    ),
                 ),
                 clock,
             )
@@ -1318,11 +1341,32 @@ pub(crate) mod tests {
         );
         store.close().await;
     }
+    #[tokio::test]
+    async fn dispatch_order_covers_first_transport_poll_but_not_waiting_for_headers() {
+        let order = tokio::sync::Mutex::new(());
+        let guard = order.lock().await;
+        let mut polls = 0;
+        let wire = std::future::poll_fn(|cx| {
+            polls += 1;
+            if polls == 1 {
+                assert!(order.try_lock().is_err());
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            } else {
+                assert!(order.try_lock().is_ok());
+                std::task::Poll::Ready(())
+            }
+        });
+        super::ordered_transport_start(guard, wire).await;
+        assert_eq!(polls, 2);
+    }
+
     #[cfg(windows)]
     pub(crate) static LOCAL_TLS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     #[cfg(windows)]
     pub(crate) mod loopback {
         use super::*;
+
         pub(crate) struct Loopback;
         impl AddressResolver for Loopback {
             async fn resolve(

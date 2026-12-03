@@ -179,6 +179,9 @@ pub struct ResourceLedger {
     pub(crate) pool: SqlitePool,
     instance_id: uuid::Uuid,
     store_id: uuid::Uuid,
+    // The product has one active world per store. This orders its native
+    // transport start against usage commits without holding a DB transaction.
+    pub(super) dispatch_order: tokio::sync::Mutex<()>,
     #[cfg(feature = "diagnostic-dev")]
     diagnostic: std::sync::OnceLock<crate::diagnostic::DiagnosticLink>,
 }
@@ -228,6 +231,7 @@ impl ResourceLedger {
             pool,
             instance_id: uuid::Uuid::new_v4(),
             store_id: uuid::Uuid::nil(),
+            dispatch_order: tokio::sync::Mutex::new(()),
             #[cfg(feature = "diagnostic-dev")]
             diagnostic: std::sync::OnceLock::new(),
         };

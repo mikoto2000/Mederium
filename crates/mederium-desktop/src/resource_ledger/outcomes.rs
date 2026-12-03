@@ -338,6 +338,7 @@ impl ResourceLedger {
     }
     async fn settle_world_inner(&self, id: &str) -> Result<ResourceSettlementReceipt, Error> {
         uuid(id)?;
+        let _order = self.dispatch_order.lock().await;
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
