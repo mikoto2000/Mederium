@@ -117,3 +117,7 @@ GROUP BY speaker_id;
 
 
 IMP-041の性能ログは[独立schemaVersion 1](PERFORMANCE_PROFILE.md)。通常版にも存在するため、このDEV診断形式のpayload/内部値は共用しない。IMP-007の診断writer完成とは区別する。
+
+## IMP-048 の送信時点の予算
+
+Execution の DEV 記録は、計上対象設定、claim トランザクションで観測した確定計上量、同時点の上限を保持する。フィールドは count_towards_world_budget、world_usage_before、world_cap_before。旧 claim と独立接続テストは該当値を null とし、上限なしの世界でも world_usage_before は記録する。上界・予約を持たない実行は当該フィールドが null になる。既存の使用量と独立した口座の計上量を参照する。処理時間プロファイルの公開項目に追加しない。

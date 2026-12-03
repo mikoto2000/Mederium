@@ -553,11 +553,13 @@ mod tests {
                     .execute(pool)
                     .await
                     .unwrap();
-                sqlx::query("INSERT INTO resource_dispatch_claims VALUES(?,1000)")
-                    .bind(&id)
-                    .execute(pool)
-                    .await
-                    .unwrap();
+                sqlx::query(
+                    "INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES(?,1000)",
+                )
+                .bind(&id)
+                .execute(pool)
+                .await
+                .unwrap();
             }
             if headers {
                 sqlx::query("INSERT INTO resource_header_facts VALUES(?,200)")

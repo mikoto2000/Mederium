@@ -1995,6 +1995,15 @@ async fn dispatch_rechecks_the_committed_cap_before_claiming_waiting_work() {
         .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
         .await
         .unwrap();
+    let recorded: (i64, i64) = sqlx::query_as(
+        "SELECT world_usage_before,world_cap_before FROM resource_dispatch_claims WHERE execution_id=?",
+    )
+    .bind(X1)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, (0, 200));
+
     // Model committed usage arriving while the next request waits for I/O.
     sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
         .bind(WORLD)
