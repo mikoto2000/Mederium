@@ -69,7 +69,7 @@ pub fn parse_resource_usage(body: &[u8]) -> ResourceUsage {
 }
 
 pub(crate) fn parse_chat_resource_usage(body: &[u8]) -> ResourceUsage {
-    parse_usage(body, |raw| {
+    let usage = parse_usage(body, |raw| {
         let chat: ChatUsage = serde_json::from_str(raw.get())?;
         Ok(Usage {
             input_tokens: chat.prompt_tokens,
@@ -79,7 +79,11 @@ pub(crate) fn parse_chat_resource_usage(body: &[u8]) -> ResourceUsage {
             output_tokens_details: chat.completion_tokens_details,
             other: chat.other,
         })
-    })
+    });
+    match usage {
+        ResourceUsage::Normalized(usage) => ResourceUsage::Normalized(usage.with_reported_total()),
+        ResourceUsage::Invalid => ResourceUsage::Invalid,
+    }
 }
 
 fn parse_usage(
@@ -141,10 +145,13 @@ pub(crate) fn estimate_missing_usage(
     output_bytes: usize,
 ) -> ResourceUsage {
     let reported = match usage {
-        ResourceUsage::Normalized(known) if known.total().is_ok_and(|n| n.is_some()) => {
-            return usage;
+        ResourceUsage::Normalized(known) => {
+            let complete = known.with_reported_total();
+            if complete.total().is_ok_and(|n| n.is_some()) {
+                return ResourceUsage::Normalized(complete);
+            }
+            known.reported().map_or(Report::Missing, Report::Valid)
         }
-        ResourceUsage::Normalized(known) => known.reported().map_or(Report::Missing, Report::Valid),
         ResourceUsage::Invalid => Report::Missing,
     };
     let tokens = |bytes: usize| i64::try_from(bytes.div_ceil(4)).ok().filter(|n| *n > 0);

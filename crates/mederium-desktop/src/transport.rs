@@ -907,6 +907,7 @@ mod tests {
         });
         for (usage, expected) in [
             (None, None),
+            (Some(serde_json::json!({"total_tokens": 15})), Some(15)),
             (
                 Some(serde_json::json!({
                     "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15,
