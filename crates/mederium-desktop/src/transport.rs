@@ -194,6 +194,24 @@ impl TransportResponse {
         }
         parsed
     }
+    pub(crate) fn into_resource_contract_for_request(
+        self,
+        request_bytes: usize,
+    ) -> crate::resource_response::ResourceResponse {
+        let compatible = self.endpoint == ModelEndpoint::ChatCompletions;
+        let mut response = self.into_resource_contract();
+        if compatible {
+            if let Ok(text) = &response.result {
+                response.usage = crate::resource_response::estimate_missing_chat_usage(
+                    response.usage,
+                    request_bytes,
+                    text.len(),
+                );
+            }
+        }
+        response
+    }
+
     pub fn into_input_count(self) -> Result<InputCountEvidence, ResultFailure> {
         if self.endpoint != ModelEndpoint::ResponseInputTokens {
             return Err(ResultFailure::Unsupported);
@@ -914,6 +932,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn complete_compatible_turn_estimates_missing_usage_from_the_observed_text() {
+        use mederium_domain::resources::usage::{Quantity, Source};
+        let make = |status| {
+            TransportResponse {
+            status,
+            body: br#"{"choices":[{"index":0,"message":{"role":"assistant","content":"abcdefgh"},"finish_reason":"stop"}]}"#.to_vec(),
+            redacted_usage: None,
+            endpoint: ModelEndpoint::ChatCompletions,
+        }
+        };
+        let resource = make(200).into_resource_contract_for_request(40);
+        let crate::resource_ledger::ResourceUsage::Normalized(usage) = resource.usage else {
+            panic!("missing reported usage should be estimated");
+        };
+        assert_eq!(usage.total().unwrap(), Some(12));
+        assert!(matches!(
+            usage.output(),
+            Quantity::Known {
+                tokens: 2,
+                source: Source::ConservativeEstimate
+            }
+        ));
+        let resource = make(503).into_resource_contract_for_request(40);
+        let crate::resource_ledger::ResourceUsage::Normalized(usage) = resource.usage else {
+            panic!("missing output remains unknown");
+        };
+        assert_eq!(usage.output(), Quantity::Unknown);
+        assert_eq!(usage.total().unwrap(), None);
+    }
     #[test]
     fn resource_contract_preserves_token_facts_after_http_or_secret_rejection() {
         let body=br#"{"status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15,"cost":999}}"#;

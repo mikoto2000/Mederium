@@ -1,7 +1,7 @@
 //! Token-only generation observation. Prices/tier are not resource accounts.
 //! Preserve original partial reports; uncovered components never become zero.
 use crate::{resource_ledger::ResourceUsage, response_contract::ResultFailure};
-use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
+use mederium_domain::resources::usage::{LocalCounts, NormalizedUsage, Report, ReportedUsage};
 use serde::Deserialize;
 use serde_json::{value::RawValue, Value};
 use std::collections::BTreeMap;
@@ -130,4 +130,26 @@ pub fn parse_responses_resource(body: &[u8]) -> ResourceResponse {
         result: parsed.result,
         usage: parse_resource_usage(body),
     }
+}
+
+/// A byte-based approximation for completed text responses from compatible
+/// providers. Reported counters take precedence. This is a usage observation,
+/// never an upper bound or a measurement of missing provider-internal output.
+pub(crate) fn estimate_missing_chat_usage(
+    usage: ResourceUsage,
+    request_bytes: usize,
+    output_bytes: usize,
+) -> ResourceUsage {
+    let reported = match usage {
+        ResourceUsage::Normalized(known) if known.total().is_ok_and(|n| n.is_some()) => {
+            return usage;
+        }
+        ResourceUsage::Normalized(known) => known.reported().map_or(Report::Missing, Report::Valid),
+        ResourceUsage::Invalid => Report::Missing,
+    };
+    let tokens = |bytes: usize| i64::try_from(bytes.div_ceil(4)).ok().filter(|n| *n > 0);
+    let estimate = LocalCounts::new(tokens(request_bytes), tokens(output_bytes), true, true).ok();
+    NormalizedUsage::resolve(reported, None, estimate)
+        .map(ResourceUsage::Normalized)
+        .unwrap_or(usage)
 }

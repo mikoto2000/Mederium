@@ -727,7 +727,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .attempt(draft, reserved, flight, clock, cancel.clone())
             .await?;
         let status = response.status;
-        let parsed = response.into_resource_contract();
+        let parsed =
+            response.into_resource_contract_for_request(draft.payload().generation_body().len());
         let known = matches!(parsed.usage,ResourceUsage::Normalized(u) if u.total()?.is_some());
         let validated = match parsed.result {
             Ok(text) => match draft.payload().purpose() {
@@ -834,7 +835,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .attempt(&draft, reserved, flight, clock, cancel.clone())
             .await?;
         let status = response.status;
-        let parsed = response.into_resource_contract();
+        let parsed =
+            response.into_resource_contract_for_request(draft.payload().generation_body().len());
         let known =
             matches!(parsed.usage,ResourceUsage::Normalized(usage) if usage.total()?.is_some());
         let issue = if parsed.result == Err(ResultFailure::CredentialEcho) {
