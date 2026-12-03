@@ -50,6 +50,15 @@ async fn head_write_failure_keeps_paid_candidate_and_restart_commits_without_reg
     .await;
     assert!(matches!(result, Err(Error::Storage)));
     assert_eq!(network.generated, 1);
+    let budget_counts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM resource_executions e
+         JOIN resource_metadata_counts c ON c.generation_id=e.id
+         WHERE e.purpose='Summary'",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(budget_counts, 0);
     let head = store
         .native_catalog()
         .memory_head(&agents[0])

@@ -163,7 +163,6 @@ pub use recovery::run_resource_memory_recovery;
 type CountReply = Result<(Box<NativeResourceDraft>, CountedResourceInput), MemoryWorkError>;
 struct Proposal {
     draft: Box<NativeResourceDraft>,
-    counted: Option<CountedResourceInput>,
     reply: oneshot::Sender<Result<String, MemoryWorkError>>,
 }
 enum Event {
@@ -258,23 +257,7 @@ impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
             .map_err(preparation)?;
         let measured = self.metric(prepared).await?;
         let total = u128::from(measured.tokens()) + u128::from(request.max_output);
-        if total > u128::from(job.options().context_limit) {
-            return Ok(false);
-        }
-        if job.options().measurement_method == "LocalApproximation" {
-            return Ok(true);
-        }
-        let energy = self
-            .store
-            .resources()
-            .resource_resident(&job.agent_id)
-            .await?
-            .and_then(|r| r.energy)
-            .ok_or(Error::GateClosed)?;
-        Ok(!matches!(
-            energy.admission(i64::try_from(total).map_err(|_| Error::Overflow)?)?,
-            mederium_domain::resources::energy::EnergyAdmission::ExceedsCapacity
-        ))
+        Ok(total <= u128::from(job.options().context_limit))
     }
     async fn generate(
         &mut self,
@@ -289,22 +272,15 @@ impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
             .prepare_resource_summary_draft(&job.id, &request.execution_id, self.signal.clone())
             .await
             .map_err(preparation)?;
-        let (draft, counted) = if job.options().measurement_method == "LocalApproximation" {
-            if !draft.postpaid_context_fits()? {
-                return Err(MemoryWorkError::InputTooLarge);
-            }
-            (Box::new(draft), None)
-        } else {
-            let (draft, counted) = self.counted(Box::new(draft)).await?;
-            (draft, Some(counted))
-        };
+        if !draft.postpaid_context_fits()? {
+            return Err(MemoryWorkError::InputTooLarge);
+        }
         let (reply, receive) = oneshot::channel();
         self.events
             .send(Event::Generate {
                 index: self.index,
                 proposal: Proposal {
-                    draft,
-                    counted,
+                    draft: Box::new(draft),
                     reply,
                 },
             })
@@ -449,7 +425,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                     proposal.draft.generation_id().to_owned(),
                     (index, proposal.reply),
                 );
-                drafts.push((*proposal.draft, proposal.counted));
+                drafts.push((*proposal.draft, None));
             }
             match store
                 .reserve_prepared_memory_wave(drafts, network.clock(), network.utc())

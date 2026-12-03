@@ -27,7 +27,7 @@ pub(super) async fn check_in(
     }
     let snapshot =
         super::retry::snapshot_in(tx, &row.get::<String, _>("world_id"), allowed).await?;
-    let owned_rows=sqlx::query("SELECT s.execution_id,w.period_id,w.held AS world_held,w.accounted AS world_accounted,w.revision AS world_revision,h.agent_id,h.held AS energy_held,h.accounted AS energy_accounted,h.revision AS energy_revision,(SELECT count(*) FROM resource_executions x WHERE x.cohort_id=e.cohort_id) AS cohort_size FROM resource_memory_recovery_executions s JOIN resource_executions e ON e.id=s.execution_id JOIN resource_world_holds w ON w.execution_id=s.execution_id JOIN resource_energy_holds h ON h.execution_id=s.execution_id WHERE s.review_id=? ORDER BY s.execution_id").bind(review).fetch_all(&mut **tx).await.map_err(storage)?;
+    let owned_rows=sqlx::query("SELECT s.execution_id,w.period_id,w.held AS world_held,w.accounted AS world_accounted,w.revision AS world_revision,h.agent_id,h.held AS energy_held,h.accounted AS energy_accounted,h.accounted - COALESCE((SELECT c.unapplied_debit FROM resource_energy_credits c WHERE c.execution_id=s.execution_id ORDER BY c.usage_revision DESC LIMIT 1),0) + COALESCE((SELECT sum(c.discarded_credit) FROM resource_energy_credits c WHERE c.execution_id=s.execution_id),0) AS energy_applied,h.revision AS energy_revision,(SELECT count(*) FROM resource_executions x WHERE x.cohort_id=e.cohort_id) AS cohort_size FROM resource_memory_recovery_executions s JOIN resource_executions e ON e.id=s.execution_id JOIN resource_world_holds w ON w.execution_id=s.execution_id JOIN resource_energy_holds h ON h.execution_id=s.execution_id WHERE s.review_id=? ORDER BY s.execution_id").bind(review).fetch_all(&mut **tx).await.map_err(storage)?;
     let mut owned = Vec::new();
     for r in owned_rows {
         if r.get::<i64, _>("cohort_size") != 1 {
@@ -42,6 +42,7 @@ pub(super) async fn check_in(
             agent: r.get("agent_id"),
             energy_held: r.get("energy_held"),
             energy_accounted: r.get("energy_accounted"),
+            energy_applied: r.get("energy_applied"),
             energy_revision: r.get("energy_revision"),
         });
     }
@@ -86,28 +87,29 @@ impl ResourceLedger {
     ) -> Result<ReservedResourceRequest, Error> {
         session.check_owner(self)?;
         let scope = check_in(tx, review, session, now, None).await?;
-        self.check_turn_count_in(tx, &request, session, now.utc_ms)
-            .await?;
         let job = scope.get::<String, _>("active_job_id");
         let selected:Option<(String,String,i64)>=sqlx::query_as("SELECT s.id,j.agent_id,j.expected_head_revision FROM memory_jobs j JOIN memory_steps s ON s.job_id=j.id JOIN memory_attempts a ON a.execution_id=s.selected_execution_id AND a.step_id=s.id WHERE j.id=? AND j.generation=? AND j.status='Running' AND s.job_generation=j.generation AND a.job_generation=j.generation AND a.generation=s.generation AND s.status='Prepared' AND a.state='Prepared' AND a.execution_id=?").bind(&job).bind(scope.get::<i64,_>("active_generation")).bind(request.execution_id()).fetch_optional(&mut **tx).await.map_err(storage)?;
         let (step, agent, head) = selected.ok_or(Error::GateClosed)?;
-        if request.purpose() != TokenPurpose::Summary
+        if !request.is_postpaid()
+            || request.purpose() != TokenPurpose::Summary
             || request.agent_id() != Some(agent.as_str())
             || request.turn_id().is_some()
             || request.identity().facts().memory_revision != Some(head)
         {
             return Err(Error::GateClosed);
         }
-        let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_memory_recovery_metadata WHERE review_id=? AND generation_id=?)").bind(review).bind(request.execution_id()).fetch_one(&mut **tx).await.map_err(storage)?;
-        if !linked {
-            return Err(Error::GateClosed);
-        }
-        let (used,tokens):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(e.reservation_total),0) FROM resource_memory_recovery_executions s JOIN resource_executions e ON e.id=s.execution_id WHERE s.review_id=?").bind(review).fetch_one(&mut **tx).await.map_err(storage)?;
+        let (used, tokens): (i64, i64) = sqlx::query_as(
+            "SELECT count(*),COALESCE(sum(u.total),0)
+             FROM resource_memory_recovery_executions s
+             LEFT JOIN resource_effective_usage u ON u.execution_id=s.execution_id
+             WHERE s.review_id=?",
+        )
+        .bind(review)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
         if used >= scope.get::<i64, _>("max_generations")
-            || tokens
-                .checked_add(request.bound()?.total())
-                .ok_or(Error::Overflow)?
-                > scope.get::<i64, _>("max_tokens")
+            || tokens >= scope.get::<i64, _>("max_tokens")
         {
             return Err(Error::BudgetInsufficient);
         }

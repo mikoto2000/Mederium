@@ -87,16 +87,21 @@ pub(super) async fn guard_in(
     tx: &mut Transaction<'_, Sqlite>,
     job: &MemoryJob,
 ) -> Result<(), Error> {
+    let recovery_active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM resource_memory_recovery_runs WHERE state='Active')",
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if recovery_active {
+        return Err(Error::GateClosed);
+    }
     let world: String = sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
         .bind(&job.agent_id)
         .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
-    if job.options().measurement_method == "LocalApproximation" {
-        crate::resource_ledger::ResourceLedger::postpaid_guard_in(tx, &world).await
-    } else {
-        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(tx, &world).await
-    }
+    crate::resource_ledger::ResourceLedger::postpaid_guard_in(tx, &world).await
 }
 pub(super) async fn binding_in(
     tx: &mut Transaction<'_, Sqlite>,

@@ -336,6 +336,7 @@ pub(super) async fn check_reserved_in(
         }
     }
     if reserved.postpaid {
+        super::memory_scope::check_dispatch_in(tx, &reserved.id, session).await?;
         return super::stamina_scope::check_postpaid_dispatch_in(tx, &reserved.id, session).await;
     }
     if super::retry::check_dispatch_in(tx, &reserved.id, session).await?

@@ -139,16 +139,7 @@ impl SqliteStore {
             .map_err(storage)?
             .ok_or(Error::InvalidInput)?;
         let owner: AgentDto = serde_json::from_str(&agent_json).map_err(|_| Error::Storage)?;
-        if options.measurement_method == "LocalApproximation" {
-            crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, &owner.world_id)
-                .await?;
-        } else {
-            crate::resource_ledger::ResourceLedger::normal_commit_guard_in(
-                &mut tx,
-                &owner.world_id,
-            )
-            .await?;
-        }
+        crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, &owner.world_id).await?;
         let assessed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_residents WHERE agent_id=? AND world_id=? AND state='Assessed')").bind(agent).bind(&owner.world_id).fetch_one(&mut *tx).await.map_err(storage)?;
         if !assessed {
             return Err(Error::GateClosed);

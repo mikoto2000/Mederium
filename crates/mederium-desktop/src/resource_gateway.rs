@@ -2748,7 +2748,7 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
-    async fn local_resource_tls_memory_recovery_reserves_a_new_id_and_stops_on_new_unknown() {
+    async fn local_resource_tls_memory_recovery_uses_a_new_id_and_estimates_missing_usage() {
         use crate::{memory::MemoryRecoveryChoice, transport::tls_contract::Certificates};
         use loopback::Loopback;
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
@@ -2860,12 +2860,8 @@ pub(crate) mod tests {
                 super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
             gateway.test_root = Some(certificates.root());
             let (_cancel, receive) = tokio::sync::watch::channel(false);
-            let counted = gateway
-                .count_memory_recovery(&draft, &signal.permit(), &mut clock, receive.clone())
-                .await
-                .unwrap();
             let attempt = active
-                .reserve_summary(&store, draft, counted, &clock, now().unwrap())
+                .reserve_summary(&store, draft, &clock, now().unwrap())
                 .await
                 .unwrap();
             let result = gateway
@@ -2877,30 +2873,19 @@ pub(crate) mod tests {
                     receive,
                 )
                 .await;
-            if unknown {
-                assert!(matches!(
-                    result,
-                    Err(super::ResourceGatewayFailure::Admission(
-                        mederium_domain::Error::AccountingReviewRequired
-                    ))
-                ));
-                assert!(active
-                    .validate(&store, &clock, now().unwrap())
-                    .await
-                    .is_err());
-            } else {
-                assert_eq!(result.unwrap(), "私は庭で静かに過ごした。");
-                active
-                    .validate(&store, &clock, now().unwrap())
-                    .await
-                    .unwrap();
-            }
+            let summary = result.unwrap();
+            active
+                .validate(&store, &clock, now().unwrap())
+                .await
+                .unwrap();
             let after = store.resources().world(&world).await.unwrap().unwrap();
-            assert_eq!(
-                after.consumed,
-                balance.consumed + if unknown { 0 } else { 40 }
-            );
-            assert_eq!(after.held, if unknown { 1098 } else { 549 });
+            let usage = if unknown {
+                37 + i64::try_from(summary.len().div_ceil(4)).unwrap()
+            } else {
+                40
+            };
+            assert_eq!(after.consumed, balance.consumed + usage);
+            assert_eq!(after.held, 549);
             assert_eq!(
                 sqlx::query_scalar::<_, i64>(
                     "SELECT held FROM resource_energy_holds WHERE execution_id=?"

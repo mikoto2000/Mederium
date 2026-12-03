@@ -87,8 +87,13 @@ impl FixedServer {
         Self {
             child,
             output,
-            expected: if mode == "probe-cap" {
+            expected: if matches!(
+                mode,
+                "probe-cap" | "memory-recovery" | "memory-recovery-unknown"
+            ) {
                 1
+            } else if mode == "memory-recovery-cycle" {
+                5
             } else if mode == "normal-oversized" {
                 3
             } else {

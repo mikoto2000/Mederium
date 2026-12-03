@@ -56,6 +56,7 @@ pub(super) struct RecoveryOwnedAccount {
     pub agent: String,
     pub energy_held: i64,
     pub energy_accounted: i64,
+    pub energy_applied: i64,
     pub energy_revision: i64,
 }
 impl Snapshot {
@@ -119,7 +120,7 @@ impl Snapshot {
                 .ok_or(Error::InvariantViolation)?;
             energy.2 = energy
                 .2
-                .checked_add(own.energy_accounted)
+                .checked_add(own.energy_applied)
                 .ok_or(Error::Overflow)?;
             energy.3 = energy
                 .3
@@ -463,6 +464,7 @@ mod recovery_snapshot_tests {
             agent: "resident".into(),
             energy_held: 53,
             energy_accounted: 0,
+            energy_applied: 0,
             energy_revision: 1,
         };
         let mut reserved = baseline();
@@ -484,6 +486,7 @@ mod recovery_snapshot_tests {
             agent: "resident".into(),
             energy_held: 0,
             energy_accounted: 5,
+            energy_applied: 5,
             energy_revision: 2,
         };
         let mut settled = baseline();

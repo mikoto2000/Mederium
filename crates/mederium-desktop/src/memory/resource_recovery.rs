@@ -750,7 +750,6 @@ impl ActiveResourceMemoryRecovery {
         &self,
         store: &Generation2Store,
         draft: crate::resource_binding::NativeResourceDraft,
-        counted: crate::resource_ledger::CountedResourceInput,
         clock: &ResourceClockSession,
         now: ClockReading,
     ) -> Result<ResourceMemoryWaveAttempt, Error> {
@@ -768,7 +767,7 @@ impl ActiveResourceMemoryRecovery {
         }
         draft.validate_source_in(store, &mut tx).await?;
         binding.validate_live_in(&mut tx, store, clock, now).await?;
-        let request = draft.summary_request(counted)?;
+        let request = draft.postpaid_summary_request()?;
         let reservation = store
             .resources()
             .reserve_memory_recovery_in(&mut tx, &self.review, request, clock, now)
@@ -1913,7 +1912,7 @@ pub(crate) mod tests {
                     None
                 )
                 .await,
-            Err(Error::AccountingReviewRequired)
+            Err(Error::GateClosed)
         ));
         let attempt = active
             .start_attempt(&store, &step.id, &execution, &clock, now)
@@ -2020,47 +2019,9 @@ pub(crate) mod tests {
                 .prepare_summary_draft(&store, &jobs[0], &execution)
                 .await
                 .unwrap();
-            // Conditional count/account proof. Fixed TLS covers actual wire separately.
-            let metadata = store
-                .resources()
-                .prepare_metadata_count(
-                    &uuid::Uuid::new_v4().to_string(),
-                    draft.generation_id(),
-                    draft.payload(),
-                    draft.identity(),
-                    &clock,
-                    1000,
-                )
-                .await
-                .unwrap();
-            draft
-                .recovery_binding()
-                .unwrap()
-                .link_count(&store, &metadata, &draft, &clock, now)
-                .await
-                .unwrap();
-            let count_claim = store
-                .resources()
-                .claim_metadata_count(&metadata, draft.identity(), &clock, 1000)
-                .await
-                .unwrap();
-            store
-                .resources()
-                .record_metadata_headers(&count_claim, 200)
-                .await
-                .unwrap();
-            let evidence = crate::input_token_count::parse_input_count(
-                br#"{"object":"response.input_tokens","input_tokens":37}"#,
-            )
-            .unwrap();
-            let counted = store
-                .resources()
-                .complete_metadata_count(&count_claim, &evidence)
-                .await
-                .unwrap();
             let balance = store.resources().world(&world).await.unwrap().unwrap();
             let attempt = active
-                .reserve_summary(&store, draft, counted, &clock, now)
+                .reserve_summary(&store, draft, &clock, now)
                 .await
                 .unwrap();
             attempt
@@ -2126,7 +2087,7 @@ pub(crate) mod tests {
                 after.consumed,
                 balance.consumed + if unknown { 0 } else { 40 }
             );
-            assert_eq!(after.held, if unknown { 1098 } else { 549 });
+            assert_eq!(after.held, 549);
             assert_eq!(
                 sqlx::query_scalar::<_, i64>(
                     "SELECT held FROM resource_world_holds WHERE execution_id=?"

@@ -390,10 +390,7 @@ impl NativeResourceDraft {
         }
     }
     pub(crate) fn postpaid_summary_request(&self) -> Result<PreparedResourceRequest, Error> {
-        if !matches!(self.kind, DraftOwner::Memory(_))
-            || self.source.model.memory_measurement_method() != "LocalApproximation"
-            || !self.postpaid_context_fits()?
-        {
+        if !matches!(self.kind, DraftOwner::Memory(_)) || !self.postpaid_context_fits()? {
             return Err(Error::InvalidInput);
         }
         PreparedResourceRequest::postpaid(

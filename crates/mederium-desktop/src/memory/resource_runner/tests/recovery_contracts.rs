@@ -183,7 +183,7 @@ async fn finite_recovery_keeps_candidates_costs_and_old_holds_when_work_is_inter
         } else {
             assert!(outcome.is_err())
         }
-        let (execution,reserved,total):(String,i64,Option<i64>)=sqlx::query_as("SELECT e.id,e.reservation_total,u.total FROM resource_memory_recovery_executions s JOIN resource_executions e ON e.id=s.execution_id JOIN resource_effective_usage u ON u.execution_id=e.id").fetch_one(&store.resources().pool).await.unwrap();
+        let (execution,reserved,total):(String,Option<i64>,Option<i64>)=sqlx::query_as("SELECT e.id,e.reservation_total,u.total FROM resource_memory_recovery_executions s JOIN resource_executions e ON e.id=s.execution_id JOIN resource_effective_usage u ON u.execution_id=e.id").fetch_one(&store.resources().pool).await.unwrap();
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
                 "SELECT count(*) FROM memory_candidates WHERE execution_id=?"
@@ -215,7 +215,8 @@ async fn finite_recovery_keeps_candidates_costs_and_old_holds_when_work_is_inter
         );
         let after = store.resources().world(&world).await.unwrap().unwrap();
         assert_eq!(after.consumed, before.consumed + total.unwrap_or(0));
-        assert_eq!(after.held, 549 + if total.is_none() { reserved } else { 0 });
+        assert_eq!(reserved, None);
+        assert_eq!(after.held, 549);
         let energy = store
             .resources()
             .resource_resident(&agents[0])
@@ -225,7 +226,7 @@ async fn finite_recovery_keeps_candidates_costs_and_old_holds_when_work_is_inter
             .energy
             .unwrap();
         if matches!(fault, RecoveryFault::EnergyWrite) {
-            assert_eq!((energy.raw(), energy.held()), (raw, 549 + reserved));
+            assert_eq!((energy.raw(), energy.held()), (raw, 549));
             sqlx::query("DROP TRIGGER fail_recovery_energy")
                 .execute(&store.resources().pool)
                 .await
@@ -250,10 +251,7 @@ async fn finite_recovery_keeps_candidates_costs_and_old_holds_when_work_is_inter
         } else {
             assert_eq!(
                 (energy.raw(), energy.held()),
-                (
-                    raw - total.unwrap_or(0),
-                    549 + if total.is_none() { reserved } else { 0 }
-                )
+                (raw - total.unwrap_or(0), 549)
             );
         }
         assert_eq!(
@@ -618,7 +616,7 @@ async fn local_resource_tls_finite_recovery_reaches_head_commit_without_unlockin
             .fetch_one(&store.resources().pool)
             .await
             .unwrap(),
-        5
+        4
     );
     assert_eq!(store.lifecycle().await.unwrap(), "Paused");
     let mut tx = store.resources().pool.begin().await.unwrap();
@@ -696,6 +694,14 @@ async fn finite_recovery_commits_only_its_approved_head_and_keeps_old_world_and_
         crate::memory::MemoryRunOutcome::Committed
     ));
     assert_eq!(network.generated, 1);
+    let budget_counts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM resource_memory_recovery_executions e
+         JOIN resource_metadata_counts c ON c.generation_id=e.execution_id",
+    )
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(budget_counts, 0);
     let head = store
         .native_catalog()
         .memory_head(&agents[0])
@@ -932,7 +938,6 @@ async fn a_finite_generation_cap_preserves_partial_staging_without_an_extra_summ
         )
         .await
         .unwrap();
-    let ceiling = prepared.review().max_tokens.parse::<i64>().unwrap();
     let active = store
         .approve_resource_memory_recovery(&uuid::Uuid::new_v4().to_string(), &prepared, &clock, now)
         .await
@@ -962,7 +967,7 @@ async fn a_finite_generation_cap_preserves_partial_staging_without_an_extra_summ
     assert_eq!(network.generated, 1);
     let (count,reserved):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(e.reservation_total),0) FROM resource_memory_recovery_executions s JOIN resource_executions e ON e.id=s.execution_id").fetch_one(&store.resources().pool).await.unwrap();
     assert_eq!(count, 1);
-    assert!(reserved > 0 && reserved <= ceiling);
+    assert_eq!(reserved, 0);
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM memory_sources WHERE job_id=? AND kind='Staging'"

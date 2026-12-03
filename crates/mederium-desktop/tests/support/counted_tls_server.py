@@ -23,6 +23,10 @@ with socket.socket() as listener:
     listener.settimeout(8)
     print("READY", flush=True)
     paths = (None,) * (rounds * 2) if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else ("/v1/responses/input_tokens", "/v1/responses") * rounds
+    if mode == "memory-recovery-cycle":
+        paths = (None,) * 5
+    if mode in ("memory-recovery", "memory-recovery-unknown"):
+        paths = ("/v1/responses",)
     if mode == "probe-cap":
         paths = ("/v1/responses/input_tokens",)
     if mode == "normal-oversized":
@@ -63,7 +67,8 @@ with socket.socket() as listener:
                 assert set(value) == {"model", "input", "truncation"}
                 reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else 37}
             else:
-                assert encoded_input in counted_inputs if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else current == common
+                if mode not in ("memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle"):
+                    assert encoded_input in counted_inputs if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else current == common
                 assert value["max_output_tokens"] == (512 if mode in ("memory-cycle", "memory-pressure", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle") else 16)
                 assert value["store"] is False and value["stream"] is False
                 assert value["service_tier"] == "default"
