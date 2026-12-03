@@ -93,7 +93,7 @@ impl MemoryNetwork for FaultNetwork<'_> {
     }
 }
 #[tokio::test]
-async fn finite_recovery_keeps_candidates_costs_and_old_holds_when_work_is_interrupted() {
+async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted() {
     use crate::memory::MemoryRecoveryChoice;
     for fault in [
         RecoveryFault::Unknown,
@@ -216,7 +216,7 @@ async fn finite_recovery_keeps_candidates_costs_and_old_holds_when_work_is_inter
         let after = store.resources().world(&world).await.unwrap().unwrap();
         assert_eq!(after.consumed, before.consumed + total.unwrap_or(0));
         assert_eq!(reserved, None);
-        assert_eq!(after.held, 549);
+        assert_eq!(after.held, 0);
         let energy = store
             .resources()
             .resource_resident(&agents[0])
@@ -226,7 +226,7 @@ async fn finite_recovery_keeps_candidates_costs_and_old_holds_when_work_is_inter
             .energy
             .unwrap();
         if matches!(fault, RecoveryFault::EnergyWrite) {
-            assert_eq!((energy.raw(), energy.held()), (raw, 549));
+            assert_eq!((energy.raw(), energy.held()), (raw, 0));
             sqlx::query("DROP TRIGGER fail_recovery_energy")
                 .execute(&store.resources().pool)
                 .await
@@ -244,15 +244,9 @@ async fn finite_recovery_keeps_candidates_costs_and_old_holds_when_work_is_inter
                 .unwrap()
                 .energy
                 .unwrap();
-            assert_eq!(
-                (repaired.raw(), repaired.held()),
-                (raw - total.unwrap(), 549)
-            );
+            assert_eq!((repaired.raw(), repaired.held()), (raw - total.unwrap(), 0));
         } else {
-            assert_eq!(
-                (energy.raw(), energy.held()),
-                (raw - total.unwrap_or(0), 549)
-            );
+            assert_eq!((energy.raw(), energy.held()), (raw - total.unwrap_or(0), 0));
         }
         assert_eq!(
             sqlx::query_scalar::<_, String>("SELECT state FROM resource_memory_recovery_runs")
@@ -590,7 +584,7 @@ async fn local_resource_tls_finite_recovery_reaches_head_commit_without_unlockin
     );
     assert_eq!(
         store.resources().world(&world).await.unwrap().unwrap().held,
-        549
+        0
     );
     assert_eq!(
         store
@@ -602,7 +596,7 @@ async fn local_resource_tls_finite_recovery_reaches_head_commit_without_unlockin
             .energy
             .unwrap()
             .held(),
-        549
+        0
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_memory_recovery_executions")
@@ -622,7 +616,7 @@ async fn local_resource_tls_finite_recovery_reaches_head_commit_without_unlockin
     let mut tx = store.resources().pool.begin().await.unwrap();
     assert_eq!(
         ResourceLedger::normal_commit_guard_in(&mut tx, &world).await,
-        Err(Error::AccountingReviewRequired)
+        Ok(())
     );
     tx.commit().await.unwrap();
     server.finish();
@@ -729,15 +723,17 @@ async fn finite_recovery_commits_only_its_approved_head_and_keeps_old_world_and_
     );
     assert_eq!(
         store.resources().world(&world).await.unwrap().unwrap().held,
-        549
+        0
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT held FROM resource_energy_holds WHERE execution_id=?")
-            .bind(&old)
-            .fetch_one(&store.resources().pool)
-            .await
-            .unwrap(),
-        549
+        sqlx::query_scalar::<_, i64>(
+            "SELECT held FROM resource_energy_account_state WHERE execution_id=?"
+        )
+        .bind(&old)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap(),
+        0
     );
     assert_eq!(store.lifecycle().await.unwrap(), "Paused");
     assert_eq!(
@@ -989,7 +985,7 @@ async fn a_finite_generation_cap_preserves_partial_staging_without_an_extra_summ
     );
     assert_eq!(
         store.resources().world(&world).await.unwrap().unwrap().held,
-        549
+        0
     );
     assert_eq!(
         sqlx::query_scalar::<_, String>("SELECT state FROM resource_memory_recovery_runs")

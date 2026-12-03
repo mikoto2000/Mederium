@@ -94,7 +94,7 @@ pub(super) async fn check_guard_in(
     world: &str,
     admission: bool,
 ) -> Result<(), Error> {
-    let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND ((e.reservation_total IS NOT NULL AND u.total IS NULL) OR (? AND u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))))").bind(world).bind(admission).fetch_one(&mut **tx).await.map_err(storage)?;
+    let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND ? AND u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))").bind(world).bind(admission).fetch_one(&mut **tx).await.map_err(storage)?;
     if blocked {
         Err(Error::AccountingReviewRequired)
     } else {
@@ -347,7 +347,7 @@ impl ResourceLedger {
         if let Some(r)=sqlx::query("SELECT r.target,r.delta,r.released,r.overrun FROM resource_account_versions r JOIN resource_effective_usage u ON u.execution_id=r.execution_id AND u.revision=r.usage_revision WHERE r.execution_id=? AND r.account='World'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)? {
             return Ok(ResourceSettlementReceipt{target:r.get("target"),delta:r.get("delta"),released:r.get("released"),overrun:r.get("overrun")});
         }
-        let row=sqlx::query("SELECT COALESCE(json_extract(e.identity,'$.countTowardsWorldBudget'),1) AS counts_for_world,e.reservation_total,e.input_upper,e.output_upper,h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.consumed,p.held,p.revision,u.total,u.revision AS usage_revision,json_extract(u.evidence,'$.input.tokens') AS actual_input,json_extract(u.evidence,'$.output.tokens') AS actual_output FROM resource_executions e JOIN resource_world_account_state h ON h.execution_id=e.id JOIN world_token_periods p ON p.id=h.period_id JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::AccountingReviewRequired)?;
+        let row=sqlx::query("SELECT COALESCE(json_extract(e.identity,'$.countTowardsWorldBudget'),1) AS counts_for_world,h.period_id,h.held AS own_hold,h.accounted,p.consumed,p.held,p.revision,u.total,u.revision AS usage_revision FROM resource_executions e JOIN resource_world_account_state h ON h.execution_id=e.id JOIN world_token_periods p ON p.id=h.period_id JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::AccountingReviewRequired)?;
         let actual: i64 = row
             .get::<Option<i64>, _>("total")
             .ok_or(Error::AccountingReviewRequired)?;
@@ -364,17 +364,7 @@ impl ResourceLedger {
             row.get("accounted"),
             target,
         )?;
-        let overrun = row
-            .get::<Option<i64>, _>("reservation_total")
-            .is_some_and(|bound| {
-                actual > bound
-                    || row
-                        .get::<Option<i64>, _>("actual_input")
-                        .is_some_and(|n| n > row.get::<i64, _>("input_upper"))
-                    || row
-                        .get::<Option<i64>, _>("actual_output")
-                        .is_some_and(|n| n > row.get::<i64, _>("output_upper"))
-            });
+        let overrun = false;
         sqlx::query("UPDATE world_token_periods SET consumed=?,held=?,revision=? WHERE id=?")
             .bind(plan.consumed)
             .bind(plan.held)
@@ -387,19 +377,6 @@ impl ResourceLedger {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
-        sqlx::query(
-            "UPDATE resource_world_holds SET held=0,accounted=?,revision=? WHERE execution_id=?",
-        )
-        .bind(target)
-        .bind(
-            row.get::<i64, _>("hold_revision")
-                .checked_add(1)
-                .ok_or(Error::Overflow)?,
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(storage)?;
         let usage_revision: i64 = row.get("usage_revision");
         if usage_revision == 1 {
             sqlx::query("INSERT INTO resource_account_receipts(execution_id,account,target,delta,released,overrun) VALUES(?,'World',?,?,?,?)").bind(id).bind(target).bind(plan.delta).bind(own).bind(overrun).execute(&mut *tx).await.map_err(storage)?;
@@ -457,7 +434,7 @@ impl ResourceLedger {
             sqlx::query("INSERT INTO resource_unsent_receipts(execution_id,released) VALUES(?,?)").bind(id).bind(probe.get::<i64,_>("held")).execute(&mut **tx).await.map_err(storage)?;
             return Ok(());
         }
-        let row=sqlx::query("SELECT h.period_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,p.held,p.revision FROM resource_world_account_state h JOIN world_token_periods p ON p.id=h.period_id WHERE h.execution_id=?").bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
+        let row=sqlx::query("SELECT h.period_id,h.held AS own_hold,h.accounted,p.held,p.revision FROM resource_world_account_state h JOIN world_token_periods p ON p.id=h.period_id WHERE h.execution_id=?").bind(id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
         if row.get::<i64, _>("accounted") != 0 {
             return Err(Error::InvariantViolation);
         }
@@ -475,16 +452,6 @@ impl ResourceLedger {
                     .ok_or(Error::Overflow)?,
             )
             .bind(row.get::<String, _>("period_id"))
-            .execute(&mut **tx)
-            .await
-            .map_err(storage)?;
-        sqlx::query("UPDATE resource_world_holds SET held=0,revision=? WHERE execution_id=?")
-            .bind(
-                row.get::<i64, _>("hold_revision")
-                    .checked_add(1)
-                    .ok_or(Error::Overflow)?,
-            )
-            .bind(id)
             .execute(&mut **tx)
             .await
             .map_err(storage)?;

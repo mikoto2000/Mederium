@@ -25,6 +25,14 @@ class ResourceRetirementTests(unittest.TestCase):
                 source = (ROOT / 'ui/src' / name).read_text(encoding='utf-8-sig')
                 self.assertNotIn('retainedWorldTokens', source)
 
+    def test_usage_exports_do_not_project_reservations(self):
+        self.assertNotIn('pub held:', self.source('resource_ledger/usage_report.rs'))
+        self.assertNotIn('pub reservation:', self.source('resource_player/administration.rs'))
+
+    def test_dispatch_uses_confirmed_energy(self):
+        sql = self.source('resource_ledger/executions.rs')
+        self.assertNotRegex(sql, r'\be\.raw\s*>\s*e\.held\b')
+
     def test_compiled_ui_has_no_detached_legacy_modules(self):
         root=(ROOT/'ui/src').resolve()
         visited=set()

@@ -124,11 +124,6 @@ impl Snapshot {
     pub(super) fn encode(&self) -> Result<String, Error> {
         serde_json::to_string(self).map_err(|_| Error::Storage)
     }
-    pub(super) fn retained(&self) -> Result<i64, Error> {
-        self.periods
-            .iter()
-            .try_fold(0i64, |sum, p| sum.checked_add(p.2).ok_or(Error::Overflow))
-    }
 }
 pub(super) async fn snapshot_in(
     tx: &mut Transaction<'_, Sqlite>,
@@ -147,18 +142,6 @@ pub(super) async fn snapshot_in(
     .fetch_all(&mut **tx)
     .await
     .map_err(storage)?;
-    for (period, _, held, _) in &periods {
-        let sum: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(sum(held),0) FROM resource_world_holds WHERE period_id=?",
-        )
-        .bind(period)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(storage)?;
-        if sum != *held {
-            return Err(Error::InvariantViolation);
-        }
-    }
     let unknowns=sqlx::query_as("SELECT e.id,e.period_id,h.held,h.accounted,h.revision,u.revision FROM resource_executions e JOIN resource_world_account_state h ON h.execution_id=e.id JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND u.total IS NULL ORDER BY e.id").bind(world).fetch_all(&mut **tx).await.map_err(storage)?;
     let energies=sqlx::query_as("SELECT e.agent_id,e.capacity,e.raw,e.held,e.revision FROM resident_energy e JOIN resource_residents r USING(agent_id) WHERE r.world_id=? ORDER BY e.agent_id").bind(world).fetch_all(&mut **tx).await.map_err(storage)?;
     let energy_holds=sqlx::query_as("SELECT h.execution_id,h.agent_id,h.held,h.accounted,h.revision FROM resource_energy_account_state h JOIN resource_residents r USING(agent_id) WHERE r.world_id=? ORDER BY h.execution_id").bind(world).fetch_all(&mut **tx).await.map_err(storage)?;

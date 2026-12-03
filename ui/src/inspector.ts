@@ -41,7 +41,6 @@ export type InspectorDetail = {
     staminaLevel: number;
     capacity: string;
     raw: string;
-    held: string;
     available: string;
     fatigue: string;
     activityKind: string | null;
@@ -76,9 +75,7 @@ export type InspectorStepDetail = {
   accounts: {
     executionId: string;
     account: string;
-    reserved: string;
     accounted: string | null;
-    held: string | null;
     state: string;
   }[];
   accountsTruncated: boolean;

@@ -1412,7 +1412,7 @@ pub(crate) mod tests {
         store.close().await;
     }
     #[tokio::test]
-    async fn public_accounting_keeps_unknown_blank_and_retains_holds_after_a_valid_assessment() {
+    async fn public_accounting_keeps_unknown_blank_after_a_valid_assessment() {
         let (store, signal, clock) = assessed_fixture().await;
         let mut agent = store.catalog().await.unwrap().agents.remove(0);
         agent.id = uuid::Uuid::new_v4().to_string();
@@ -1437,7 +1437,7 @@ pub(crate) mod tests {
         assert_eq!(unknown["total"], serde_json::Value::Null);
         assert_eq!(unknown["input"], serde_json::Value::Null);
         assert_eq!(unknown["output"], serde_json::Value::Null);
-        assert_eq!(unknown["held"], "40");
+        assert!(unknown.get("held").is_none());
         let resident = view["residents"]
             .as_array()
             .unwrap()
@@ -1449,7 +1449,7 @@ pub(crate) mod tests {
         assert_eq!(resident["assessmentExecutionId"], serde_json::Value::Null);
         assert!(!view.to_string().contains("PRIVATE_REASON"));
         let settings = serde_json::to_value(store.player_settings().await.unwrap()).unwrap();
-        assert_eq!(settings["worldTokens"]["held"], "40");
+        assert!(settings["worldTokens"].get("held").is_none());
         assert_eq!(settings["worldTokens"]["available"], "5000");
         assert_eq!(settings["worldTokens"]["admissionBlocked"], false);
         store.close().await;

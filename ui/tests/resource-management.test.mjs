@@ -85,12 +85,9 @@ test("resource management presents native balances and current pending state wit
     limit: "9007199254740993",
     available: "9007199254740000",
     consumed: "993",
-    held: "0",
-    retainedHolds: "0",
     signedRemaining: "9007199254740000",
     consumptionBasisPoints: "0",
     overspent: "0",
-    reservationShortfall: "0",
     mode: "Capped",
     cycle: "Manual",
     timezone: "UTC",
@@ -119,11 +116,9 @@ test("resource management presents native balances and current pending state wit
   Object.assign(snapshot.settings.worldTokens, {
     available: "0",
     consumed: "1250",
-    held: "200",
     signedRemaining: "-450",
     consumptionBasisPoints: "12500",
     overspent: "250",
-    reservationShortfall: "200",
   });
   const overrun = renderToStaticMarkup(
     React.createElement(ResourceManagement, {

@@ -598,7 +598,7 @@ async fn review_memory_recovery(
         .await
         .map_err(safe)?;
     Ok(
-        serde_json::json!({"reviewId":q.review_id,"jobId":q.job_id,"agentId":q.agent_id,"maxGenerations":q.max_generations,"maxMetadataRequests":q.max_metadata_requests,"maxTokens":q.max_tokens,"retainedHolds":q.retained_holds,"connectionName":q.connection_name,"modelId":q.model_id,"modelName":q.model_name,"expiresAtMs":q.expires_at_ms}),
+        serde_json::json!({"reviewId":q.review_id,"jobId":q.job_id,"agentId":q.agent_id,"maxGenerations":q.max_generations,"maxMetadataRequests":q.max_metadata_requests,"maxTokens":q.max_tokens,"connectionName":q.connection_name,"modelId":q.model_id,"modelName":q.model_name,"expiresAtMs":q.expires_at_ms}),
     )
 }
 #[tauri::command]

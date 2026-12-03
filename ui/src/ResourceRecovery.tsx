@@ -11,7 +11,6 @@ import { ActionDialog } from "./ActionDialog.js";
 import { ResourceRecipient } from "./ResourceEditors.js";
 type Limit = Pick<FiniteReview, "maxGenerations"> &
   Partial<Pick<FiniteReview, "maxTokens" | "maxMetadataRequests">> & {
-    retainedHolds?: string;
     connectionName?: string;
     modelName?: string;
     extraHolds?: { label: string; amount: string }[];
@@ -54,12 +53,6 @@ export function ResourceRecoveryLimit({
         )}
         <dt>生成の上限</dt>
         <dd>{quote.maxGenerations}回</dd>
-        {quote.retainedHolds !== undefined && (
-          <>
-            <dt>元の保留</dt>
-            <dd>{quote.retainedHolds}</dd>
-          </>
-        )}
         {quote.extraHolds?.map((hold) => (
           <div key={hold.label}>
             <dt>{hold.label}</dt>
@@ -68,7 +61,7 @@ export function ResourceRecoveryLimit({
         ))}
       </dl>
       <p>
-        元の保留は解除しません。外部送信にはAPI利用料金が発生します。有効期限を過ぎたり設定が変わると、この確認は無効になります。
+        外部送信にはAPI利用料金が発生します。有効期限を過ぎたり設定が変わると、この確認は無効になります。
       </p>
       <button disabled={busy} onClick={execute}>
         表示した上限で承認して実行
@@ -252,7 +245,7 @@ function ClockConfirmation({
       closeOnSuccess={false}
       onClosed={() => setReview(null)}
     >
-      <p>アプリが確認した時刻と、更新される期間・残る保留を確認します。</p>
+      <p>アプリが確認した時刻と更新される期間を表示します。</p>
       <button
         disabled={busy}
         onClick={() =>
@@ -273,11 +266,9 @@ function ClockConfirmation({
               <dd>{new Date(grant.startsMs).toISOString()}</dd>
               <dt>期間上限</dt>
               <dd>{grant.capacity ?? "上限なし"}</dd>
-              <dt>残る保留</dt>
-              <dd>{grant.retainedHolds}</dd>
             </dl>
           ))}
-          <p>元の保留を維持します。承認だけでは会話を再開しません。</p>
+          <p>会話を再開するには開始操作が必要です。</p>
           <button
             disabled={busy}
             onClick={() =>
@@ -306,7 +297,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
     <section aria-label="利用実績と復旧">
       <h3>利用実績と復旧</h3>
       <p>
-        未確定の利用と元の保留は、再試行や期間更新だけでは消えません。復旧で同じ実行を自動再送しません。
+        利用量が確定していない実行も履歴に残ります。再送には新たな承認が必要です。
       </p>
       {snapshot.settings.clockReview && (
         <ClockConfirmation service={service} busy={busy} command={command} />
@@ -321,7 +312,6 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
               <th>入力</th>
               <th>出力</th>
               <th>合計</th>
-              <th>保留</th>
               <th>確認</th>
             </tr>
           </thead>
@@ -337,7 +327,6 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 <td>{execution.input ?? "—"}</td>
                 <td>{execution.output ?? "—"}</td>
                 <td>{execution.total ?? "—"}</td>
-                <td>{execution.held}</td>
                 <td>
                   {execution.status === "Unknown" && (
                     <UsageConfirmation
@@ -437,9 +426,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
           approve={(id) => service.approveProbe(id)}
           execute={(id) => service.executeProbe(id)}
         >
-          <p>
-            接続確認の外部推論にもAPI利用料金が発生します。
-          </p>
+          <p>接続確認の外部推論にもAPI利用料金が発生します。</p>
         </FiniteDialog>
       ))}
       {snapshot.memoryNotices.map((notice) => (
@@ -465,9 +452,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
               approve={(id) => service.approveMemoryRecovery(id)}
               execute={(id) => service.executeMemoryRecovery(id)}
             >
-              <p>
-                元の記憶と保留を残して、アプリが今回の処理と上限を確認します。
-              </p>
+              <p>元の記憶を残して、アプリが今回の処理と上限を確認します。</p>
             </FiniteDialog>
           ))}
         </article>

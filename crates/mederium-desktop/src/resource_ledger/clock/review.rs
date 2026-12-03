@@ -11,7 +11,6 @@ struct FrozenWorld {
     period_revision: i64,
     consumed: i64,
     held: i64,
-    retained_holds: i64,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -61,7 +60,6 @@ pub struct ClockGrantPreview {
     pub starts_ms: i64,
     pub ends_ms: Option<i64>,
     pub capacity: Option<String>,
-    pub retained_holds: String,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,7 +77,7 @@ pub struct ClockApprovalReceipt {
     pub advanced_periods: Vec<PeriodRenewalReceipt>,
 }
 async fn frozen_worlds_in(tx: &mut Transaction<'_, Sqlite>) -> Result<Vec<FrozenWorld>, Error> {
-    let rows=sqlx::query("SELECT s.world_id,s.revision AS configuration_revision,p.id,p.revision AS period_revision,p.consumed,p.held,(SELECT COALESCE(sum(old.held),0) FROM world_token_periods old WHERE old.world_id=s.world_id) AS retained_holds FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id ORDER BY s.world_id").fetch_all(&mut **tx).await.map_err(storage)?;
+    let rows=sqlx::query("SELECT s.world_id,s.revision AS configuration_revision,p.id,p.revision AS period_revision,p.consumed,p.held FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id ORDER BY s.world_id").fetch_all(&mut **tx).await.map_err(storage)?;
     Ok(rows
         .into_iter()
         .map(|r| FrozenWorld {
@@ -89,7 +87,6 @@ async fn frozen_worlds_in(tx: &mut Transaction<'_, Sqlite>) -> Result<Vec<Frozen
             period_revision: r.get("period_revision"),
             consumed: r.get("consumed"),
             held: r.get("held"),
-            retained_holds: r.get("retained_holds"),
         })
         .collect())
 }
@@ -145,21 +142,13 @@ impl ResourceLedger {
         let plans = confirmed_plans_in(&mut tx, reading.utc_ms).await?;
         let grants = plans
             .iter()
-            .map(|p| {
-                Ok(ClockGrantPreview {
-                    world_id: p.world_id.clone(),
-                    starts_ms: p.starts_ms,
-                    ends_ms: p.ends_ms,
-                    capacity: p.capacity.map(|n| n.to_string()),
-                    retained_holds: worlds
-                        .iter()
-                        .find(|w| w.world_id == p.world_id)
-                        .ok_or(Error::Storage)?
-                        .retained_holds
-                        .to_string(),
-                })
+            .map(|p| ClockGrantPreview {
+                world_id: p.world_id.clone(),
+                starts_ms: p.starts_ms,
+                ends_ms: p.ends_ms,
+                capacity: p.capacity.map(|n| n.to_string()),
             })
-            .collect::<Result<Vec<_>, Error>>()?;
+            .collect();
         let snapshot =
             serde_json::to_string(&ReviewSnapshot { worlds, plans }).map_err(|_| Error::Storage)?;
         let id = uuid::Uuid::new_v4().to_string();

@@ -2,7 +2,6 @@
 //! These ledger fixtures are not normal simulation turns or C5 turn evidence.
 use super::*;
 use mederium_desktop::resource_ledger::{NativeOutcome, ResultFact};
-use mederium_domain::Error;
 
 const TURN: &str = "44444444-4444-4444-8444-444444444444";
 const DECISION: &str = "77777777-7777-4777-8777-777777777772";
@@ -169,14 +168,14 @@ fn g2_abrupt_exit_preserves_claims_unknown_and_independent_account_commits() {
         assert_eq!(status.code(), Some(71), "{stage}");
         runtime.block_on(async {
             // A second reopen must neither repeat accounting nor create claims.
-            for _ in 0..2 {
+            for reopen in 0..2 {
                 let product = Generation2Store::open(&directory).await.unwrap();
                 assert_eq!(product.lifecycle().await.unwrap(), "Paused");
                 let world = product.resources().world(WORLD).await.unwrap().unwrap();
                 let energy = product.resources().resource_resident(AGENT).await.unwrap()
                     .unwrap().energy.unwrap();
                 let (cost, held) = match stage {
-                    "claimed" => (0, 40),
+                    "claimed" => (0, 0),
                     "partial" => (7, 0),
                     "overrun" => (41, 0),
                     _ => (0, 0),
@@ -211,10 +210,10 @@ fn g2_abrupt_exit_preserves_claims_unknown_and_independent_account_commits() {
                 }).await.unwrap();
                 assert!(product.resources().reserve_cohort(WORLD,1,
                     vec![decision(DECISION)],&clock,1000).await.is_err());
-                if stage == "claimed" {
+                if stage == "claimed" && reopen == 1 {
                     let result = product.resources().reserve_cohort(WORLD,1,
                         vec![decision("77777777-7777-4777-8777-777777777773")],&clock,1000).await;
-                    assert!(matches!(result, Err(Error::AccountingReviewRequired)), "{stage}");
+                    assert!(result.is_ok(), "{stage}");
                 }
                 pool.close().await;
                 product.close().await;

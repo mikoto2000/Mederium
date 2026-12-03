@@ -394,7 +394,7 @@ async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_on
             .unwrap()
             .unwrap()
             .held,
-        80
+        0
     );
     decide(&product, &clock, &mut turn).await;
     let receipt = product
@@ -544,9 +544,16 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
 }
 
 #[tokio::test]
-async fn world_shortage_funds_no_prefix_and_zero_energy_needs_a_real_world_witness() {
+async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world() {
     for (cap, raw, free) in [(60, 40000, false), (20, 0, false), (1000, 0, true)] {
         let (product, clock, pool, dir) = fixture(cap, raw).await;
+        if !free {
+            sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
+                .bind(WORLD)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
         let prepared = product.prepare_turn(TURN).await.unwrap();
         let started = product
             .begin_turn(prepared, decision_requests(), &clock, 1000)
@@ -601,7 +608,10 @@ async fn world_shortage_funds_no_prefix_and_zero_energy_needs_a_real_world_witne
             assert!(product.resources().execution(id).await.unwrap().is_none());
         }
         let world = product.resources().world(WORLD).await.unwrap().unwrap();
-        assert_eq!((world.consumed, world.held), (0, 0));
+        assert_eq!(
+            (world.consumed, world.held),
+            (if free { 0 } else { cap }, 0)
+        );
         close(product, pool, dir).await;
     }
 }
@@ -767,7 +777,7 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
             .unwrap()
             .unwrap()
             .held,
-        40
+        0
     );
     product
         .resources()

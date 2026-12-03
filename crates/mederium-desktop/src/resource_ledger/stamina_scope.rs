@@ -9,7 +9,6 @@ pub struct StaminaRetryScopeReview {
     pub review_id: String,
     pub old_execution_id: String,
     pub execution_id: String,
-    pub retained_holds: String,
     pub max_generations: u8,
     pub expires_at_ms: i64,
 }
@@ -151,7 +150,6 @@ impl ResourceLedger {
         let world:Option<String>=sqlx::query_scalar("SELECT e.world_id FROM resource_executions e JOIN stamina_completions c ON c.execution_id=e.id AND c.successful=0 JOIN resource_residents r ON r.agent_id=e.agent_id AND r.world_id=e.world_id AND r.state='Pending' WHERE e.id=? AND e.agent_id=? AND e.purpose='Stamina' AND e.scope='World'").bind(old).bind(agent).fetch_optional(&mut *tx).await.map_err(storage)?;
         let world = world.ok_or(Error::GateClosed)?;
         let snapshot = super::retry::snapshot_in(&mut tx, &world, None).await?;
-        let retained = snapshot.retained()?;
         let created = i64::try_from(reading.monotonic_ms).map_err(|_| Error::Overflow)?;
         let expires = created.checked_add(300000).ok_or(Error::Overflow)?;
         let expires_at_ms = reading.utc_ms.checked_add(300000).ok_or(Error::Overflow)?;
@@ -179,7 +177,6 @@ impl ResourceLedger {
             review_id: review,
             old_execution_id: old.into(),
             execution_id: generation.into(),
-            retained_holds: retained.to_string(),
             max_generations: 1,
             expires_at_ms,
         })

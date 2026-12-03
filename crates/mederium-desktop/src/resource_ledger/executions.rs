@@ -4,10 +4,7 @@
 use super::*;
 use mederium_domain::{
     configuration::AgentId,
-    resources::{
-        usage::{BoundEvidence, ReservationBound},
-        world::{Admission, Block, TokenBudget},
-    },
+    resources::usage::{BoundEvidence, ReservationBound},
 };
 use sqlx::{Sqlite, Transaction};
 use std::collections::BTreeSet;
@@ -172,15 +169,15 @@ impl PreparedResourceRequest {
         energy: mederium_domain::resources::energy::Energy,
     ) -> Result<mederium_domain::resources::energy::EnergyAdmission, Error> {
         use mederium_domain::resources::energy::EnergyAdmission;
-        match self.bound {
-            Some(bound) => energy.admission(bound.total()),
-            None if energy.raw() > 0 => Ok(EnergyAdmission::Ready),
-            None => Ok(EnergyAdmission::Insufficient),
-        }
+        Ok(if energy.raw() > 0 {
+            EnergyAdmission::Ready
+        } else {
+            EnergyAdmission::Insufficient
+        })
     }
 
     pub(crate) fn energy_threshold(&self) -> i64 {
-        self.bound.map_or(1, |bound| bound.total())
+        1
     }
 
     fn prepare(
@@ -287,10 +284,6 @@ pub(super) async fn world_guard_in(
     world: &str,
     admission: bool,
 ) -> Result<(), Error> {
-    let old_holds:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM world_token_periods p JOIN world_token_settings s ON s.world_id=p.world_id WHERE p.world_id=? AND p.id!=s.current_period AND p.held>0)").bind(world).fetch_one(&mut **tx).await.map_err(storage)?;
-    if old_holds {
-        return Err(Error::AccountingReviewRequired);
-    }
     super::outcomes::check_guard_in(tx, world, admission).await?;
     Ok(())
 }
@@ -402,7 +395,7 @@ impl ResourceLedger {
         if requests.iter().any(|r| !ids.insert(&r.id)) {
             return Err(Error::AlreadySent);
         }
-        let row=sqlx::query("SELECT s.revision,s.mode,s.cycle,s.capacity,s.current_period,p.capacity AS period_capacity,p.consumed,p.held,p.revision AS period_revision,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?")
+        let row=sqlx::query("SELECT s.revision,s.capacity,s.current_period,p.capacity AS period_capacity,p.consumed,p.revision AS period_revision,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?")
             .bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         if row.get::<i64, _>("revision") != expected_revision {
             return Err(Error::StaleBudgetSnapshot);
@@ -420,17 +413,6 @@ impl ResourceLedger {
             return Err(Error::InvariantViolation);
         }
         let consumed: i64 = row.get("consumed");
-        let held: i64 = row.get("held");
-        let aggregate: i64 = sqlx::query_scalar(
-            "SELECT COALESCE(sum(held),0) FROM resource_world_holds WHERE period_id=?",
-        )
-        .bind(&period)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(storage)?;
-        if aggregate != held {
-            return Err(Error::InvariantViolation);
-        }
         for request in &requests {
             let exists: bool =
                 sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=? UNION ALL SELECT 1 FROM resource_metadata_counts WHERE id=?)")
@@ -446,42 +428,11 @@ impl ResourceLedger {
         if capacity.is_some_and(|cap| consumed >= cap) {
             return Err(Error::BudgetInsufficient);
         }
-        let counted: Vec<_> = requests
-            .iter()
-            .filter_map(|request| {
-                request
-                    .bound
-                    .filter(|_| request.identity.facts().count_towards_world_budget)
-            })
-            .collect();
-        let hold = if counted.is_empty() {
-            0
-        } else {
-            let policy = match (row.get::<String, _>("mode").as_str(), capacity) {
-                ("Capped", Some(capacity)) => {
-                    Policy::capped(capacity, cycle_value(&row.get::<String, _>("cycle"))?)?
-                }
-                ("Uncapped", None) => Policy::Uncapped,
-                _ => return Err(Error::InvariantViolation),
-            };
-            match TokenBudget::new(policy, consumed, held)?.admit(&counted, false)? {
-                Admission::Ready { hold } => hold,
-                Admission::Blocked(Block::Insufficient) => return Err(Error::BudgetInsufficient),
-                Admission::Blocked(_) => return Err(Error::GateClosed),
-            }
-        };
         let cohort = uuid::Uuid::new_v4().to_string();
         let mut reserved = vec![];
         for request in requests {
-            let world_hold = request
-                .bound
-                .filter(|_| request.identity.facts().count_towards_world_budget)
-                .map_or(0, |bound| bound.total());
             sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,?,'World',?,?,?,?,?,?,?,?,?,?)")
                 .bind(&request.id).bind(&cohort).bind(world).bind(&period).bind(&request.agent).bind(&request.turn).bind(request.purpose.value()).bind(expected_revision).bind(request.identity.encode()?).bind(request.bound.map(|b| b.input_upper())).bind(request.bound.map(|b| b.max_total_output())).bind(request.bound.map(|b| b.total())).bind(request.bound.map(|b| evidence_name(b.evidence()))).bind(utc_ms).execute(&mut **tx).await.map_err(storage)?;
-            if !request.is_postpaid() {
-                sqlx::query("INSERT INTO resource_world_holds(execution_id,world_id,period_id,held,accounted,revision) VALUES(?,?,?,?,0,1)").bind(&request.id).bind(world).bind(&period).bind(world_hold).execute(&mut **tx).await.map_err(storage)?;
-            }
             sqlx::query(
                 "INSERT INTO resource_required_accounts(execution_id,account) VALUES(?,'World')",
             )
@@ -503,8 +454,7 @@ impl ResourceLedger {
         // Recovery uses this revision to distinguish its own execution
         // registrations from external ledger changes.
         let revision: i64 = row.get("period_revision");
-        sqlx::query("UPDATE world_token_periods SET held=?,revision=? WHERE id=?")
-            .bind(held.checked_add(hold).ok_or(Error::Overflow)?)
+        sqlx::query("UPDATE world_token_periods SET revision=? WHERE id=?")
             .bind(revision.checked_add(1).ok_or(Error::Overflow)?)
             .bind(&period)
             .execute(&mut **tx)
@@ -585,7 +535,7 @@ impl ResourceLedger {
         if reserved.postpaid {
             let eligible: bool = sqlx::query_scalar(
                 "SELECT x.purpose='Stamina' OR EXISTS(SELECT 1 FROM resident_energy e
-                  WHERE e.agent_id=x.agent_id AND e.raw>e.held)
+                  WHERE e.agent_id=x.agent_id AND e.raw>0)
                  FROM resource_executions x WHERE x.id=?",
             )
             .bind(&reserved.id)

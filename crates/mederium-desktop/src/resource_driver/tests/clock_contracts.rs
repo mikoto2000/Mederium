@@ -49,7 +49,7 @@ async fn probe_and_stamina_retry_use_one_coherent_clock_observation_per_confirma
                 .unwrap()
                 .unwrap()
                 .held,
-            549
+            0
         );
         assert!(!driver.status().await.run_intent);
         drop(driver);

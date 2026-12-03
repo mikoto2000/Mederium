@@ -323,7 +323,6 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(preview.review().old_execution_id, old.generation_id());
         assert_ne!(preview.review().execution_id, old.generation_id());
-        assert_eq!(preview.review().retained_holds, "549");
         let review_id = preview.review().review_id.clone();
         let command = uuid::Uuid::new_v4().to_string();
         let (_, approved) = preview
@@ -352,7 +351,7 @@ pub(crate) mod tests {
             Err(Error::GateClosed)
         ));
         let balance = store.resources().world(&world.id).await.unwrap().unwrap();
-        assert_eq!((balance.consumed, balance.held), (0, 549));
+        assert_eq!((balance.consumed, balance.held), (0, 0));
         assert_eq!(
             store
                 .resources()

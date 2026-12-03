@@ -17,7 +17,6 @@ pub struct ResourceMemoryRecoveryReview {
     pub max_generations: u16,
     pub max_metadata_requests: u16,
     pub max_tokens: String,
-    pub retained_holds: String,
     pub connection_name: String,
     pub model_id: String,
     pub model_name: String,
@@ -275,7 +274,6 @@ impl Generation2Store {
             max_generations: max,
             max_metadata_requests: 1024u16.checked_add(max).ok_or(Error::Overflow)?,
             max_tokens: tokens.to_string(),
-            retained_holds: budget.retained_holds.to_string(),
             connection_name: source.connection_name,
             model_id: source.model_id,
             model_name: source.model_name,
@@ -1278,7 +1276,7 @@ pub(crate) mod tests {
         );
     }
     #[tokio::test]
-    async fn approval_keeps_old_unknown_world_and_energy_holds_and_does_not_open_normal_work() {
+    async fn approval_preserves_old_unknown_without_creating_world_or_energy_holds() {
         use crate::resource_ledger::*;
         let (store, signal, clock, jobs, agents, world) =
             crate::memory::resource_runner::tests::fixture_mode(20, true).await;
@@ -1308,7 +1306,6 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(prepared.review().retained_holds, "549");
         let approved = store
             .approve_resource_memory_recovery(
                 &uuid::Uuid::new_v4().to_string(),
@@ -1326,7 +1323,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(
             store.resources().world(&world).await.unwrap().unwrap().held,
-            549
+            0
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT held FROM resident_energy WHERE agent_id=?")
@@ -1334,12 +1331,12 @@ pub(crate) mod tests {
                 .fetch_one(&store.resources().pool)
                 .await
                 .unwrap(),
-            549
+            0
         );
         let mut tx = store.resources().pool.begin().await.unwrap();
         assert_eq!(
             ResourceLedger::normal_commit_guard_in(&mut tx, &world).await,
-            Err(Error::AccountingReviewRequired)
+            Ok(())
         );
         tx.commit().await.unwrap();
         assert_eq!(
@@ -1932,7 +1929,7 @@ pub(crate) mod tests {
         let mut tx = store.resources().pool.begin().await.unwrap();
         assert_eq!(
             crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world).await,
-            Err(Error::AccountingReviewRequired)
+            Ok(())
         );
         tx.commit().await.unwrap();
         assert_eq!(
@@ -1944,8 +1941,7 @@ pub(crate) mod tests {
         );
     }
     #[tokio::test]
-    async fn a_new_summary_reservation_preserves_old_holds_and_only_its_own_known_cost_remains_admissible(
-    ) {
+    async fn a_new_summary_preserves_old_unknown_and_only_charges_its_own_known_usage() {
         use crate::resource_ledger::*;
         use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
         for unknown in [false, true] {
@@ -2087,16 +2083,16 @@ pub(crate) mod tests {
                 after.consumed,
                 balance.consumed + if unknown { 0 } else { 40 }
             );
-            assert_eq!(after.held, 549);
+            assert_eq!(after.held, 0);
             assert_eq!(
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT held FROM resource_world_holds WHERE execution_id=?"
+                    "SELECT held FROM resource_world_account_state WHERE execution_id=?"
                 )
                 .bind(&old)
                 .fetch_one(&store.resources().pool)
                 .await
                 .unwrap(),
-                549
+                0
             );
             assert_eq!(
                 store

@@ -28,8 +28,6 @@ test("known pending settlement offers free receipt repair without a quantity inp
             input: "10",
             output: "5",
             total: "15",
-            held: "100",
-            reservation: "100",
             usageRevision: 1,
           },
         ],
@@ -45,7 +43,7 @@ test("known pending settlement offers free receipt repair without a quantity inp
   assert.match(html, /外部送信はありません/);
   assert.doesNotMatch(html, /<input|プロバイダーの明細|value="0"/);
 });
-test("finite recovery confirmation displays native limits and keeps the original hold", () => {
+test("finite recovery confirmation displays native limits", () => {
   const calls = [];
   const html = renderToStaticMarkup(
     React.createElement(ResourceRecoveryLimit, {
@@ -53,15 +51,13 @@ test("finite recovery confirmation displays native limits and keeps the original
         maxTokens: "9007199254740993",
         maxMetadataRequests: 3,
         maxGenerations: 1,
-        retainedHolds: "549",
       },
       busy: false,
       execute: () => calls.push("execute"),
     }),
   );
   assert.match(html, /9007199254740993/);
-  assert.match(html, /549/);
-  assert.match(html, /元の保留/);
+  assert.doesNotMatch(html, /元の保留/);
   assert.match(html, /API利用料金/);
   assert.deepEqual(calls, []);
 });
@@ -98,8 +94,6 @@ test("unknown usage stays blank and recovery does not call services while render
         input: null,
         output: null,
         total: null,
-        held: "549",
-        reservation: "600",
         usageRevision: 1,
       },
     ],
@@ -122,7 +116,7 @@ test("unknown usage stays blank and recovery does not call services while render
   );
   assert.match(html, /固定した接続名/);
   assert.match(html, /未確定/);
-  assert.match(html, /549/);
+  assert.doesNotMatch(html, /保留/);
   assert.doesNotMatch(
     html,
     /value="0"|ナノドル|Requests|capacity|activityKind/,
@@ -153,8 +147,6 @@ test("historical usage above its old bound remains visible without a dedicated a
             input: "1",
             output: "40",
             total: "41",
-            held: "0",
-            reservation: "40",
             usageRevision: 1,
             overrunReviewRequired: true,
           },

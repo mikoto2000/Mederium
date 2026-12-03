@@ -280,7 +280,7 @@ async fn pending_registration_is_atomic_and_missing_configuration_never_counts_o
 }
 
 #[tokio::test]
-async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fails() {
+async fn manual_usage_confirmation_does_not_write_connection_isolation() {
     use super::*;
     let (store, old, _, _) = crate::resource_stamina_retry::tests::failed_fixture().await;
     let store = Arc::new(store);
@@ -289,6 +289,10 @@ async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fa
         .await
         .unwrap();
     let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
+        .await
+        .unwrap();
+    let issues_before: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_connection_issues")
+        .fetch_one(&store.resources().pool)
         .await
         .unwrap();
     let review = driver
@@ -303,30 +307,17 @@ async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fa
         .unwrap();
     let command = uuid::Uuid::new_v4().to_string();
     sqlx::raw_sql("CREATE TRIGGER fail_issue BEFORE INSERT ON resource_connection_issues BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&store.resources().pool).await.unwrap();
-    assert_eq!(
-        driver
-            .approve_usage_confirmation(&command, &review.review_id)
-            .await
-            .err(),
-        Some(Error::Storage)
-    );
+    let approved = driver
+        .approve_usage_confirmation(&command, &review.review_id)
+        .await
+        .unwrap();
+    assert_eq!(approved.execution_id, old.generation_id());
     let history = store
         .resources()
         .usage_history(old.generation_id())
         .await
         .unwrap();
     assert_eq!(history.last().unwrap().total, Some(1500));
-    let mut tx = store.resources().pool.begin().await.unwrap();
-    assert_eq!(
-        crate::resource_ledger::ResourceLedger::connection_ready_in(
-            &mut tx,
-            &old.identity().facts().connection_id
-        )
-        .await
-        .err(),
-        Some(Error::GateClosed)
-    );
-    tx.commit().await.unwrap();
     sqlx::raw_sql("DROP TRIGGER fail_issue")
         .execute(&store.resources().pool)
         .await
@@ -345,15 +336,11 @@ async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fa
             .len(),
         2
     );
-    assert!(
-        store
-            .resources()
-            .resource_connection_hold(&old.identity().facts().connection_id)
-            .await
-            .unwrap()
-            .unwrap()
-            .active
-    );
+    let issues_after: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_connection_issues")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(issues_after, issues_before);
     let after: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
         .fetch_one(&store.resources().pool)
         .await
@@ -866,22 +853,6 @@ mod compatible_http {
             .await
             .unwrap();
         assert_eq!(counts, 0);
-        let world_reservations: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM resource_world_holds h
-             JOIN resource_executions e ON e.id=h.execution_id WHERE e.reservation_total IS NULL",
-        )
-        .fetch_one(&store.resources().pool)
-        .await
-        .unwrap();
-        assert_eq!(world_reservations, 0);
-        let energy_reservations: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM resource_energy_holds h
-             JOIN resource_executions e ON e.id=h.execution_id WHERE e.reservation_total IS NULL",
-        )
-        .fetch_one(&store.resources().pool)
-        .await
-        .unwrap();
-        assert_eq!(energy_reservations, 0);
         driver.time.0.store(180_000, Ordering::Release);
         let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
         assert!(

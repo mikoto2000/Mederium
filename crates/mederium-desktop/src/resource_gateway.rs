@@ -330,6 +330,16 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         if draft.recovery_binding().is_some() {
             return Err(Error::GateClosed.into());
         }
+        let is_stamina_retry: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_stamina_retry_reviews WHERE execution_id=?)",
+        )
+        .bind(draft.generation_id())
+        .fetch_one(&self.store.resources().pool)
+        .await
+        .map_err(|_| Error::Storage)?;
+        if is_stamina_retry {
+            return Err(Error::GateClosed.into());
+        }
         self.current(draft, flight, &cancel)?;
         draft.validate_source(self.store).await?;
         let utc = self.refresh(clock).await?;
@@ -345,16 +355,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         }
         self.store
             .resources()
-            .preflight_resource_count(
-                draft.world_id(),
-                draft
-                    .identity()
-                    .facts()
-                    .count_towards_world_budget
-                    .then(|| i64::from(draft.payload().max_output_tokens())),
-                clock,
-                utc,
-            )
+            .preflight_resource_count(draft.world_id(), clock, utc)
             .await?;
         if draft.payload().endpoint() != ModelEndpoint::Responses {
             return Err(Error::GateClosed.into());
@@ -1296,7 +1297,7 @@ pub(crate) mod tests {
                 .unwrap()
                 .unwrap()
                 .held,
-            40
+            0
         );
         assert!(gateway
             .execute_stamina(
@@ -1572,7 +1573,7 @@ pub(crate) mod tests {
                         .unwrap()
                         .unwrap()
                         .held,
-                    53
+                    0
                 );
                 if fail_quarantine && unknown {
                     sqlx::raw_sql("CREATE TRIGGER reject_quarantine BEFORE INSERT ON resource_connection_issues BEGIN SELECT RAISE(ABORT,'InjectedQuarantineFailure'); END;") .execute(&store.resources().pool).await.unwrap();
@@ -1594,7 +1595,7 @@ pub(crate) mod tests {
                 assert_eq!(
                     (balance.consumed, balance.held),
                     if unknown {
-                        (0, 53)
+                        (0, 0)
                     } else if overrun {
                         (1200, 0)
                     } else {
@@ -1974,7 +1975,7 @@ pub(crate) mod tests {
                 let balance = store.resources().world(&world.id).await.unwrap().unwrap();
                 assert_eq!(
                     (balance.consumed, balance.held),
-                    if unknown { (40, 53) } else { (80, 0) }
+                    if unknown { (40, 0) } else { (80, 0) }
                 );
                 let energy = store
                     .resources()
@@ -1986,7 +1987,7 @@ pub(crate) mod tests {
                     .unwrap();
                 assert_eq!(
                     (energy.raw(), energy.held()),
-                    if unknown { (100000, 53) } else { (99960, 0) }
+                    if unknown { (100000, 0) } else { (99960, 0) }
                 );
                 for query in [
                     "SELECT count(*) FROM resource_metadata_claims",
@@ -2274,6 +2275,15 @@ pub(crate) mod tests {
                 .execute_probe(probe.unwrap(), &signal.permit(), &mut clock, receive)
                 .await;
             assert_eq!(result.is_ok(), mode == "probe-known", "{mode}: {result:?}");
+            store.resources().recover_connection_issues().await.unwrap();
+            let new_issues: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM resource_connection_issues WHERE source_id=?",
+            )
+            .bind(&receipt.execution_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+            assert_eq!(new_issues, 0, "{mode}");
             assert!(store.resources().world(&world.id).await.unwrap().is_none());
             let accounts: Option<(i64, i64)> = sqlx::query_as(
                 "SELECT accounted,held FROM resource_probe_holds WHERE execution_id=?",
@@ -2482,7 +2492,6 @@ pub(crate) mod tests {
             .prepare_stamina_retry(&agent.id, &old, signal.permit(), &clock, now().unwrap())
             .await
             .unwrap();
-        assert_eq!(preview.review().retained_holds, "53");
         let (receipt, retry) = preview
             .approve(
                 &store,
@@ -2498,7 +2507,7 @@ pub(crate) mod tests {
                 .count(retry.draft(), &signal.permit(), &mut clock, receive.clone())
                 .await,
             Err(super::ResourceGatewayFailure::Admission(
-                mederium_domain::Error::AccountingReviewRequired
+                mederium_domain::Error::GateClosed
             ))
         ));
         gateway
@@ -2507,7 +2516,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_ne!(receipt.execution_id, old);
         let balance = store.resources().world(&world.id).await.unwrap().unwrap();
-        assert_eq!((balance.consumed, balance.held), (40, 53));
+        assert_eq!((balance.consumed, balance.held), (40, 0));
         let assessed = store
             .resources()
             .resource_resident(&agent.id)
@@ -2518,13 +2527,13 @@ pub(crate) mod tests {
         assert_eq!(assessed.energy.unwrap().raw(), 100000);
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
-                "SELECT held FROM resource_world_holds WHERE execution_id=?"
+                "SELECT held FROM resource_world_account_state WHERE execution_id=?"
             )
             .bind(&old)
             .fetch_one(&store.resources().pool)
             .await
             .unwrap(),
-            53
+            0
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
@@ -2612,7 +2621,6 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(prepared.review().retained_holds, "549");
         let active = store
             .approve_resource_memory_recovery(
                 &uuid::Uuid::new_v4().to_string(),
@@ -2680,13 +2688,13 @@ pub(crate) mod tests {
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
-                "SELECT held FROM resource_energy_holds WHERE execution_id=?"
+                "SELECT held FROM resource_energy_account_state WHERE execution_id=?"
             )
             .bind(&old)
             .fetch_one(&store.resources().pool)
             .await
             .unwrap(),
-            549
+            0
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
@@ -2698,7 +2706,7 @@ pub(crate) mod tests {
         let mut tx = store.resources().pool.begin().await.unwrap();
         assert_eq!(
             crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world).await,
-            Err(mederium_domain::Error::AccountingReviewRequired)
+            Ok(())
         );
         tx.commit().await.unwrap();
         active.finish(&store).await.unwrap();
@@ -2850,16 +2858,16 @@ pub(crate) mod tests {
                 40
             };
             assert_eq!(after.consumed, balance.consumed + usage);
-            assert_eq!(after.held, 549);
+            assert_eq!(after.held, 0);
             assert_eq!(
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT held FROM resource_energy_holds WHERE execution_id=?"
+                    "SELECT held FROM resource_energy_account_state WHERE execution_id=?"
                 )
                 .bind(&old)
                 .fetch_one(&store.resources().pool)
                 .await
                 .unwrap(),
-                549
+                0
             );
             assert_eq!(
                 sqlx::query_scalar::<_, i64>(

@@ -30,7 +30,6 @@ export type UsageRow = {
   outputSource: string | null;
   cachedInput: string | null;
   reasoningOutput: string | null;
-  held: string | null;
   settlement: string;
 };
 export type UsageGroup = {
@@ -161,8 +160,6 @@ export type WorldTokens = WorldConfiguration & {
   alertRevision: number;
   worldId: string;
   consumed: string;
-  held: string;
-  retainedHolds: string;
   revision: number;
   periodId: string;
   startsMs: number;
@@ -173,7 +170,6 @@ export type WorldTokens = WorldConfiguration & {
   signedRemaining: string | null;
   consumptionBasisPoints: string | null;
   overspent: string | null;
-  reservationShortfall: string | null;
   admissionBlocked: boolean;
 };
 export type TokenModelSetting = {
@@ -250,7 +246,6 @@ export type StaminaRetryReview = Omit<
   "maxTokens" | "maxMetadataRequests"
 > & {
   oldExecutionId: string;
-  retainedHolds: string;
 };
 export type MemoryReview = {
   reviewId: string;
@@ -259,7 +254,6 @@ export type MemoryReview = {
   maxGenerations: number;
   maxMetadataRequests: number;
   maxTokens: string;
-  retainedHolds: string;
   connectionName: string;
   modelId: string;
   modelName: string;
@@ -274,7 +268,6 @@ export type ClockReview = {
     startsMs: number;
     endsMs: number | null;
     capacity: string | null;
-    retainedHolds: string;
   }[];
 };
 export type UsageReview = {
@@ -297,8 +290,6 @@ export type AccountingExecution = {
   input: string | null;
   output: string | null;
   total: string | null;
-  held: string;
-  reservation: string | null;
   usageRevision: number;
 };
 export type DiscoveredModel = {

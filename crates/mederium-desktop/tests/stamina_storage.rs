@@ -455,7 +455,7 @@ async fn activity_requires_assessment_and_reserves_both_accounts_atomically() {
         .unwrap()
         .energy
         .unwrap();
-    assert_eq!((energy.raw(), energy.held()), (100000, 40));
+    assert_eq!((energy.raw(), energy.held()), (100000, 0));
     ledger.cancel_unclaimed(r.execution_id()).await.unwrap();
     assert_eq!(
         ledger
@@ -508,8 +508,8 @@ async fn usage_is_settled_independently_for_world_and_energy_once() {
             .unwrap()
             .energy
             .unwrap()
-            .held(),
-        40
+            .raw(),
+        100000
     );
     let receipt = ledger.settle_energy(x).await.unwrap();
     assert_eq!(
@@ -519,7 +519,7 @@ async fn usage_is_settled_independently_for_world_and_energy_once() {
             receipt.released,
             receipt.discarded_credit
         ),
-        (7, 7, 40, 0)
+        (7, 7, 0, 0)
     );
     assert_eq!(ledger.settle_energy(x).await.unwrap(), receipt);
     let e = ledger

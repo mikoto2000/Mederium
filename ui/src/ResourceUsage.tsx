@@ -240,8 +240,7 @@ export function ResourceUsage({
                   </p>
                 )}
                 <p className="break-text">
-                  要求ID: {r.requestId} ／ 期間ID: {r.periodId ?? "—"} ／ 保留{" "}
-                  {r.held ?? "対象外"}
+                  要求ID: {r.requestId} ／ 期間ID: {r.periodId ?? "—"}
                 </p>
               </li>
             ))}

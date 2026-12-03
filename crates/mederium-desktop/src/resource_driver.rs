@@ -1316,7 +1316,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .held,
-            549
+            0
         );
         assert!(!recovered.status().await.busy);
     }
@@ -1474,7 +1474,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .held,
-            549
+            0
         );
         assert_eq!(
             recovered

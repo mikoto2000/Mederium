@@ -287,9 +287,8 @@ export function MemoryInspector({ service }: { service: InspectorService }) {
           ))}
           {step.accounts.map((account) => (
             <p key={`${account.executionId}:${account.account}`}>
-              {account.executionId} / {account.account} / 予約{" "}
-              {account.reserved}・実績 {account.accounted ?? "未確定"}・保留{" "}
-              {account.held ?? "要確認"} / {account.state}
+              {account.executionId} / {account.account} / 実績{" "}
+              {account.accounted ?? "未確定"} / {account.state}
             </p>
           ))}
           {step.accountsTruncated && (

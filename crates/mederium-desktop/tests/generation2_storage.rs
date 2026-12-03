@@ -45,6 +45,14 @@ async fn fresh_product_catalog_and_pending_resources_share_one_atomic_database()
         )
         .await
         .unwrap();
+    let old_reservation_tables: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_schema WHERE type='table'
+         AND name IN ('resource_world_holds', 'resource_energy_holds')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(old_reservation_tables, 0);
     sqlx::raw_sql("CREATE TRIGGER fail_pending BEFORE INSERT ON resource_residents BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&pool).await.unwrap();
     assert!(product.save_agent(agent()).await.is_err());
     assert!(product.catalog().await.unwrap().agents.is_empty());

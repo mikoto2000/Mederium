@@ -62,7 +62,7 @@ async fn token_configuration_uses_native_clock_and_exact_strings_without_startin
     let settings = serde_json::to_value(store.player_settings().await.unwrap()).unwrap();
     assert_eq!(settings["worldTokens"]["limit"], "9007199254740993");
     assert_eq!(settings["worldTokens"]["consumed"], "0");
-    assert_eq!(settings["worldTokens"]["held"], "0");
+    assert!(settings["worldTokens"].get("held").is_none());
     assert_eq!(settings["worldTokens"]["available"], "9007199254740993");
     assert_eq!(settings["worldTokens"]["admissionBlocked"], false);
     let mut old = input.clone();

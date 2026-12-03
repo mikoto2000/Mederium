@@ -59,7 +59,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 34] = [
+pub(crate) const SCHEMAS: [&str; 35] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -94,6 +94,7 @@ pub(crate) const SCHEMAS: [&str; 34] = [
     include_str!("../schema/resources_0032.sql"),
     include_str!("../schema/resources_0033.sql"),
     include_str!("../schema/resources_0034.sql"),
+    include_str!("../schema/resources_0035.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -251,7 +252,7 @@ impl ResourceLedger {
     async fn initialize(&self, path: Option<&Path>) -> Result<uuid::Uuid, Error> {
         let mut connection = self.pool.acquire().await.map_err(storage)?;
         if let Some(path) = path {
-            Self::archive_obsolete_approvals(&mut connection, path).await?;
+            Self::archive_obsolete_resource_history(&mut connection, path).await?;
         }
         // The SQLite table rebuild must not cascade to immutable child facts.
         // This startup-only connection validates foreign keys before commit.
@@ -271,7 +272,7 @@ impl ResourceLedger {
         result
     }
 
-    async fn archive_obsolete_approvals(
+    async fn archive_obsolete_resource_history(
         connection: &mut SqliteConnection,
         path: &Path,
     ) -> Result<(), Error> {
@@ -288,6 +289,14 @@ impl ResourceLedger {
             (
                 "resource_stamina_retry_metadata",
                 "SELECT EXISTS(SELECT 1 FROM resource_stamina_retry_reviews)",
+            ),
+            (
+                "resource_world_holds",
+                "SELECT EXISTS(SELECT 1 FROM resource_world_holds)",
+            ),
+            (
+                "resource_energy_holds",
+                "SELECT EXISTS(SELECT 1 FROM resource_energy_holds)",
             ),
         ] {
             let exists: bool = sqlx::query_scalar(
@@ -555,8 +564,10 @@ impl ResourceLedger {
 
 pub(crate) struct RecoveryBudgetSnapshot {
     pub encoded: String,
-    pub retained_holds: i64,
 }
+
+#[cfg(test)]
+mod reservation_migration_tests;
 impl ResourceLedger {
     pub(crate) async fn recovery_budget_snapshot_in(
         &self,
@@ -570,7 +581,6 @@ impl ResourceLedger {
         let snapshot = retry::snapshot_in(tx, world, None).await?;
         Ok(RecoveryBudgetSnapshot {
             encoded: snapshot.encode()?,
-            retained_holds: snapshot.retained()?,
         })
     }
     pub(crate) async fn recovery_clock_epoch_in(

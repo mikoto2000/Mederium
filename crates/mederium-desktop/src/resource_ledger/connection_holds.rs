@@ -62,20 +62,11 @@ async fn quarantine_in(
     connection: &str,
     issue: ResourceConnectionIssue,
 ) -> Result<(), Error> {
-    let evidence_revision = if kind == "Generation"
-        && issue == ResourceConnectionIssue::SecurityRejected
-    {
-        sqlx::query_scalar::<_, i64>("SELECT COALESCE(max(v.revision),0) FROM resource_usage_versions v JOIN resource_executions e ON e.id=v.execution_id WHERE e.id=? AND e.scope='ConnectionTest' AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)")
-            .bind(source).fetch_one(&mut **tx).await.map_err(storage)?
-    } else {
-        0
-    };
     let prior: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT source_kind,connection_id,reason FROM resource_connection_issues WHERE source_id=? AND reason=? AND evidence_revision=?",
+        "SELECT source_kind,connection_id,reason FROM resource_connection_issues WHERE source_id=? AND reason=? AND evidence_revision=0",
     )
     .bind(source)
     .bind(issue.value())
-    .bind(evidence_revision)
     .fetch_optional(&mut **tx)
     .await
     .map_err(storage)?;
@@ -86,38 +77,32 @@ async fn quarantine_in(
             Err(Error::Conflict)
         };
     }
-    sqlx::query("INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason,evidence_revision) VALUES(?,?,?,?,?)").bind(source).bind(kind).bind(connection).bind(issue.value()).bind(evidence_revision).execute(&mut **tx).await.map_err(storage)?;
+    sqlx::query("INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason,evidence_revision) VALUES(?,?,?,?,0)").bind(source).bind(kind).bind(connection).bind(issue.value()).execute(&mut **tx).await.map_err(storage)?;
     Ok(())
 }
-// World usage is accounting evidence. Connection issues come from durable
-// communication facts; the separately approved finite probe retains its scope.
+// Connection issues are derived from durable communication facts.
 macro_rules! generation_issues {
     ($tail:literal) => { concat!(r#"
         WITH observations AS (
           SELECT e.id,json_extract(e.identity,'$.connectionId') AS connection_id,
-            h.http_status,u.total,e.reservation_total,e.scope,
+            h.http_status,
             (COALESCE(t.reason IN ('PeerMismatch','InputCredentialEcho'),0)
               OR COALESCE(r.failure='CredentialEcho',0)) AS unsafe_communication,
             t.reason AS transport_reason,c_facts.status AS communication,
-            (c_facts.status IS NOT NULL OR t.reason IS NOT NULL) AS terminal,
-            COALESCE((SELECT max(v.revision) FROM resource_usage_versions v WHERE v.execution_id=e.id AND e.scope='ConnectionTest'
-              AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper
-                   OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)),0) AS violation_revision
+            (c_facts.status IS NOT NULL OR t.reason IS NOT NULL) AS terminal
           FROM resource_executions e JOIN connections c ON c.id=json_extract(e.identity,'$.connectionId')
           LEFT JOIN resource_header_facts h ON h.execution_id=e.id
-          LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
           LEFT JOIN resource_transport_failures t ON t.execution_id=e.id
           LEFT JOIN resource_result_failures r ON r.execution_id=e.id
           LEFT JOIN resource_communication_facts c_facts ON c_facts.execution_id=e.id
           WHERE EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id)
             AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
         ), pending AS (
-          SELECT *, CASE WHEN unsafe_communication OR violation_revision>0 THEN 'SecurityRejected'
+          SELECT *, CASE WHEN unsafe_communication THEN 'SecurityRejected'
                       WHEN transport_reason='CredentialUnavailable' THEN 'CredentialUnavailable'
                       WHEN transport_reason NOT IN ('Cancelled','DispatchInvalidated','ProgressPersistence') THEN 'Transport'
                       WHEN http_status NOT BETWEEN 200 AND 299 THEN 'ProviderRejected'
                       WHEN communication='Interrupted' THEN 'RecoveredUnknown'
-                      WHEN scope='ConnectionTest' AND total IS NULL AND reservation_total IS NOT NULL THEN 'RecoveredUnknown'
                       WHEN NOT terminal THEN 'RecoveredUnknown'
                       END AS reason
           FROM observations
@@ -130,7 +115,7 @@ async fn unmaterialized_terminal_issue_in(
     tx: &mut Transaction<'_, Sqlite>,
     connection: &str,
 ) -> Result<bool, Error> {
-    sqlx::query_scalar(generation_issues!("SELECT EXISTS(SELECT 1 FROM pending p WHERE p.connection_id=? AND p.terminal AND p.reason IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=p.id AND i.reason=p.reason AND i.evidence_revision=p.violation_revision)) OR EXISTS(SELECT 1 FROM resource_metadata_counts m JOIN resource_metadata_completions f ON f.count_id=m.id WHERE json_extract(m.identity,'$.connectionId')=? AND f.status='Failed' AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=m.id))"))
+    sqlx::query_scalar(generation_issues!("SELECT EXISTS(SELECT 1 FROM pending p WHERE p.connection_id=? AND p.terminal AND p.reason IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=p.id AND i.reason=p.reason AND i.evidence_revision=0)) OR EXISTS(SELECT 1 FROM resource_metadata_counts m JOIN resource_metadata_completions f ON f.count_id=m.id WHERE json_extract(m.identity,'$.connectionId')=? AND f.status='Failed' AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=m.id))"))
         .bind(connection).bind(connection).fetch_one(&mut **tx).await.map_err(storage)
 }
 impl ResourceLedger {
@@ -142,7 +127,7 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let generated=sqlx::query(generation_issues!("SELECT p.id,p.connection_id,p.reason FROM pending p WHERE p.reason IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=p.id AND i.reason=p.reason AND i.evidence_revision=p.violation_revision)"))
+        let generated=sqlx::query(generation_issues!("SELECT p.id,p.connection_id,p.reason FROM pending p WHERE p.reason IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_connection_issues i WHERE i.source_id=p.id AND i.reason=p.reason AND i.evidence_revision=0)"))
             .fetch_all(&mut *tx).await.map_err(storage)?;
         for row in generated {
             let issue = match row.get::<String, _>("reason").as_str() {
@@ -325,7 +310,6 @@ impl ResourceLedger {
         if !settled {
             return Err(Error::AccountingReviewRequired);
         }
-        super::probe::check_probe_contract_in(&mut tx, current).await?;
         sqlx::query("INSERT INTO resource_connection_releases VALUES(?,?,?,?)")
             .bind(id)
             .bind(connection)
