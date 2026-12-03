@@ -489,7 +489,6 @@ function ModelTransportEditor({
   save: (value: TokenModelSetting) => Promise<boolean>;
 }) {
   const [adapter, setAdapter] = useState(setting?.adapter ?? "OpenAIResponses");
-  const chat = adapter === "OpenAIChatCompletions";
   return (
     <form
       onSubmit={(event) => {
@@ -502,8 +501,8 @@ function ModelTransportEditor({
           revision: setting?.revision ?? 0,
           modelName: field(form, "modelName"),
           adapter,
-          inputMethod: chat ? "Unavailable" : "OpenAIExactInputTokens",
-          totalOutputConfirmed: !chat && form.has("totalOutput"),
+          inputMethod: "Unavailable",
+          totalOutputConfirmed: false,
           evidenceSource: field(form, "evidence"),
         });
       }}
@@ -539,18 +538,6 @@ function ModelTransportEditor({
           disabled={busy}
         />
       </label>
-      {!chat && (
-        <label>
-          <input
-            name="totalOutput"
-            type="checkbox"
-            defaultChecked={setting?.totalOutputConfirmed ?? false}
-            required
-            disabled={busy}
-          />
-          総出力上限に全ての出力成分が含まれることを確認しました
-        </label>
-      )}
       <button disabled={busy}>API形式とモデル情報を保存</button>
     </form>
   );

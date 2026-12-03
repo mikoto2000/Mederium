@@ -97,6 +97,9 @@ pub struct UsageReport {
     pub rows: Vec<UsageRow>,
     pub groups: Vec<UsageGroup>,
     pub row_count: String,
+    pub known_total: String,
+    pub budget_charged: String,
+    pub budget_excluded: String,
 }
 
 // One read transaction, immutable acceptance timestamp, stable row ordering.
@@ -397,6 +400,14 @@ impl ResourceLedger {
             add(&mut count, 1)
         })
         .await?;
+        let mut known_total = 0;
+        let mut budget_charged = 0;
+        let mut budget_excluded = 0;
+        for group in groups.values() {
+            add(&mut known_total, group.total)?;
+            add(&mut budget_charged, group.budget_charged)?;
+            add(&mut budget_excluded, group.budget_excluded)?;
+        }
         let groups = groups
             .into_iter()
             .map(
@@ -428,6 +439,9 @@ impl ResourceLedger {
             rows,
             groups,
             row_count: count.to_string(),
+            known_total: known_total.to_string(),
+            budget_charged: budget_charged.to_string(),
+            budget_excluded: budget_excluded.to_string(),
         })
     }
     pub async fn usage_csv(&self, query: &UsageQuery) -> Result<Vec<u8>, Error> {

@@ -135,7 +135,7 @@ pub fn parse_responses_resource(body: &[u8]) -> ResourceResponse {
 /// A byte-based approximation for completed text responses from compatible
 /// providers. Reported counters take precedence. This is a usage observation,
 /// never an upper bound or a measurement of missing provider-internal output.
-pub(crate) fn estimate_missing_chat_usage(
+pub(crate) fn estimate_missing_usage(
     usage: ResourceUsage,
     request_bytes: usize,
     output_bytes: usize,

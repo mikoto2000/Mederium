@@ -105,7 +105,7 @@ async fn token_capability_is_independent_of_price_and_requires_fresh_native_revi
     store.close().await;
 }
 #[tokio::test]
-async fn unproven_output_can_be_saved_but_cannot_open_generation_and_bad_metadata_is_closed() {
+async fn unproven_output_can_be_loaded_for_postpaid_and_bad_metadata_is_closed() {
     let store = fixture().await;
     let mut unproven = setting();
     unproven.total_output_confirmed = false;
@@ -113,7 +113,7 @@ async fn unproven_output_can_be_saved_but_cannot_open_generation_and_bad_metadat
         .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", unproven)
         .await
         .unwrap();
-    assert!(store.load_token_model(PROFILE).await.is_err());
+    assert!(store.load_token_model(PROFILE).await.is_ok());
     for bad in ["", " invalid\n", "unbounded-adapter"] {
         let mut next = setting();
         next.revision = 1;

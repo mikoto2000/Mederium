@@ -578,12 +578,8 @@ mod compatible_http {
             flight: ResourceFlight,
             cancel: watch::Receiver<bool>,
         ) -> Result<ResourceTurnOutcome, Error> {
-            let now = || {
-                Ok(ClockReading {
-                    utc_ms: 1000,
-                    monotonic_ms: 0,
-                })
-            };
+            let reading = clock.observed_reading().ok_or(Error::GateClosed)?;
+            let now = || Ok(reading);
             let gateway =
                 ResourceGateway::new(self.0, &Loopback, &Loopback, &now, native::limits());
             native::run_cycle_with_gateway(
@@ -604,13 +600,22 @@ mod compatible_http {
     ) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
+        let (stop_server, mut server_stop) = tokio::sync::oneshot::channel::<()>();
         let server = tokio::spawn(async move {
-            for text in [
+            let mut script = [
                 r#"{"staminaLevel":3,"reason":"fixture"}"#,
                 r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"庭を楽しむ","currentActivity":null,"activityKind":null}"#,
                 "庭で話しましょう。",
-            ] {
-                let (socket, _) = listener.accept().await.unwrap();
+                "庭で話しかけた。",
+                r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#,
+            ].into_iter();
+            let mut requests = 0;
+            loop {
+                let (socket, _) = tokio::select! {
+                    accepted = listener.accept() => accepted.unwrap(),
+                    _ = &mut server_stop => return requests,
+                };
+                requests += 1;
                 let mut socket = BufReader::new(socket);
                 let mut line = String::new();
                 socket.read_line(&mut line).await.unwrap();
@@ -633,6 +638,15 @@ mod compatible_http {
                 let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
                 assert_eq!(body["model"], "mock-local");
                 assert!(body["messages"].is_array());
+                let input: serde_json::Value =
+                    serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+                let text = script.next().unwrap_or_else(|| {
+                    if input.get("ownMemorySource").is_some() {
+                        "庭で会話した。"
+                    } else {
+                        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#
+                    }
+                });
                 let response = serde_json::json!({
                     "choices": [{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],
                     "usage": {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}
@@ -788,7 +802,7 @@ mod compatible_http {
                 &world.id,
                 balance.revision,
                 WorldConfiguration {
-                    policy: Policy::capped(100, Cycle::Manual).unwrap(),
+                    policy: Policy::capped(100_000, Cycle::Manual).unwrap(),
                     cycle: Cycle::Manual,
                     timezone: "UTC".into(),
                     alert_enabled: false,
@@ -827,6 +841,98 @@ mod compatible_http {
             .await
             .unwrap();
         assert_eq!(counts, 0);
-        server.await.unwrap();
+        let memory = store
+            .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(memory.options().measurement_method, "LocalApproximation");
+        let text = &memory.sources[0].text;
+        for _ in 0..2 {
+            let measured = store
+                .prepare_resource_memory_meter(&memory.id, text, signal.permit())
+                .await
+                .unwrap();
+            let crate::memory::MemoryCountPreparation::Cached(value) = measured else {
+                panic!("compatible Memory measurement must complete locally");
+            };
+            assert!(value.tokens() > 0);
+        }
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+        driver.time.0.store(180_000, Ordering::Release);
+        let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+        assert!(
+            matches!(
+                outcome,
+                Some(ResourceTurnOutcome::Completed { ref receipt, failure: None }) if receipt.outcome == "silent"
+            ),
+            "{outcome:?}"
+        );
+        let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
+            .bind(&memory.id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(status, "Committed");
+        let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (60, 0));
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+        // More than a day of simulated time, using the same normal scheduler
+        // and transport as the first spoken turn.
+        for turn in 2..500 {
+            driver.time.0.store(turn * 180_000, Ordering::Release);
+            let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+            assert!(
+                matches!(
+                    outcome,
+                    Some(ResourceTurnOutcome::Completed { ref receipt, failure: None }) if receipt.outcome == "silent"
+                ),
+                "turn {turn}: {outcome:?}"
+            );
+        }
+        let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+        let persisted_turns: i64 = sqlx::query_scalar("SELECT count(*) FROM simulation_turns")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(persisted_turns, 500);
+        assert_eq!(balance.held, 0);
+        assert!(balance.consumed >= 502 * 12);
+        driver.control(ResourceControl::Stop, false).await.unwrap();
+        store
+            .resources()
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                &world.id,
+                balance.revision,
+                WorldConfiguration {
+                    policy: Policy::capped(balance.consumed, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 20,
+                },
+                driver.time.accounting_utc_seconds().unwrap() * 1000,
+            )
+            .await
+            .unwrap();
+        driver.start_fixture(signal.permit()).await.unwrap();
+        assert_eq!(driver.status().await.lifecycle, "Dormant");
+        assert!(driver.tick(&CycleBackend(&store)).await.unwrap().is_none());
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+        stop_server.send(()).unwrap();
+        assert_eq!(balance.consumed, server.await.unwrap() * 12);
     }
 }

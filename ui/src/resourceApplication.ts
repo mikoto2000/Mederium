@@ -57,6 +57,9 @@ export type UsageReport = {
   rows: UsageRow[];
   groups: UsageGroup[];
   rowCount: string;
+  knownTotal: string;
+  budgetCharged: string;
+  budgetExcluded: string;
 };
 export type World = {
   id: string;

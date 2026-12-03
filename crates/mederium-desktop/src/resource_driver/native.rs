@@ -284,26 +284,14 @@ where
     let draft = store
         .prepare_initial_stamina_draft(agent, admission)
         .await?;
-    let count = if draft.payload().endpoint() == crate::transport::ModelEndpoint::ChatCompletions {
-        gateway.refresh(clock).await?;
-        None
-    } else {
-        Some(
-            gateway
-                .count(&draft, &flight, clock, cancel.clone())
-                .await?,
-        )
-    };
+    gateway.refresh(clock).await?;
     let world = store
         .resources()
         .world(draft.world_id())
         .await?
         .ok_or(Error::GateClosed)?;
     let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
-    let preparation = match count {
-        Some(count) => draft.stamina_preparation(count, world.revision)?,
-        None => draft.postpaid_stamina_preparation(world.revision)?,
-    };
+    let preparation = draft.postpaid_stamina_preparation(world.revision)?;
     let reserved = store
         .resources()
         .begin_stamina(preparation, clock, utc)

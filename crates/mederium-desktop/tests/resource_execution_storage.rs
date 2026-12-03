@@ -2811,6 +2811,9 @@ async fn excluded_execution_retains_usage_and_energy_without_world_tokens() {
     assert_eq!(entry["countTowardsWorldBudget"], false);
     assert_eq!(entry["budgetCharged"], "0");
     assert_eq!(entry["total"], "25");
+    assert_eq!(report["knownTotal"], "25");
+    assert_eq!(report["budgetCharged"], "0");
+    assert_eq!(report["budgetExcluded"], "25");
     let csv = String::from_utf8(ledger.usage_csv(&query).await.unwrap()).unwrap();
     assert!(csv.lines().next().unwrap().contains("budgetCharged"));
 }

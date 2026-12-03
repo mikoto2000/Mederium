@@ -238,7 +238,7 @@ pub(super) async fn capture_job_in(
     let model = crate::resource_model::load_in(tx, profile).await?;
     if options.context_limit > model.profile().context_limit
         || options.output_limit > model.profile().max_output
-        || options.measurement_method != "OpenAIExactInputTokens"
+        || options.measurement_method != model.memory_measurement_method()
     {
         return Err(Error::GateClosed);
     }

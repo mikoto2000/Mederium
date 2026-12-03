@@ -107,7 +107,7 @@ pub(crate) async fn decision_eligible_in(
         Err(error) => Err(error),
     }
 }
-fn bind_payload(
+pub(crate) fn bind_payload(
     model: &crate::resource_model::LoadedTokenModel,
     payload: FrozenResourcePayload,
 ) -> Result<FrozenResourcePayload, Error> {
@@ -389,6 +389,22 @@ impl NativeResourceDraft {
             Err(Error::InvalidInput)
         }
     }
+    pub(crate) fn postpaid_summary_request(&self) -> Result<PreparedResourceRequest, Error> {
+        if !matches!(self.kind, DraftOwner::Memory(_))
+            || self.source.model.memory_measurement_method() != "LocalApproximation"
+            || !self.postpaid_context_fits()?
+        {
+            return Err(Error::InvalidInput);
+        }
+        PreparedResourceRequest::postpaid(
+            &self.generation,
+            self.agent_id(),
+            None,
+            TokenPurpose::Summary,
+            self.identity.clone(),
+        )
+    }
+
     pub fn summary_request(
         &self,
         counted: CountedResourceInput,
@@ -656,9 +672,6 @@ impl NativeResourceDraft {
         let DraftOwner::Turn { id, .. } = &self.kind else {
             return Err(Error::GateClosed);
         };
-        if self.payload.endpoint() != crate::transport::ModelEndpoint::ChatCompletions {
-            return Err(Error::GateClosed);
-        }
         PreparedResourceRequest::postpaid(
             &self.generation,
             self.agent_id(),
@@ -672,9 +685,7 @@ impl NativeResourceDraft {
         &self,
         world_revision: i64,
     ) -> Result<crate::resource_ledger::StaminaPreparation, Error> {
-        if !matches!(self.kind, DraftOwner::Stamina)
-            || self.payload.endpoint() != crate::transport::ModelEndpoint::ChatCompletions
-        {
+        if !matches!(self.kind, DraftOwner::Stamina) {
             return Err(Error::GateClosed);
         }
         if !self.postpaid_context_fits()? {
@@ -785,18 +796,8 @@ impl Generation2Store {
         use mederium_domain::resources::world::Policy;
         match world.configuration.policy {
             Policy::Unconfirmed => return Err(Error::GateClosed),
-            Policy::Capped { capacity, .. } => {
-                let blocked = if draft.payload().endpoint()
-                    == crate::transport::ModelEndpoint::ChatCompletions
-                {
-                    world.consumed >= capacity
-                } else {
-                    i128::from(capacity) - i128::from(world.consumed) - i128::from(world.held)
-                        < i128::from(draft.payload().max_output_tokens())
-                };
-                if blocked {
-                    return Err(Error::BudgetInsufficient);
-                }
+            Policy::Capped { capacity, .. } if world.consumed >= capacity => {
+                return Err(Error::BudgetInsufficient)
             }
             _ => {}
         }
@@ -1416,6 +1417,11 @@ pub(crate) mod tests {
         store
             .resources()
             .configure(&uuid::Uuid::new_v4().to_string(), WORLD, 1, config, 1000)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
+            .bind(WORLD)
+            .execute(&store.resources().pool)
             .await
             .unwrap();
         assert!(matches!(

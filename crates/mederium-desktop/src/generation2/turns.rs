@@ -376,8 +376,6 @@ impl Generation2Store {
                     || model.model_name() != facts.model_name
                     || model.profile().count_towards_world_budget
                         != facts.count_towards_world_budget
-                    || (request.is_postpaid()
-                        && model.endpoint() != crate::transport::ModelEndpoint::ChatCompletions)
                 {
                     return Err(Error::StaleBudgetSnapshot);
                 }

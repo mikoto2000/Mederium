@@ -165,7 +165,7 @@ impl Generation2Store {
             context_limit: model.profile().context_limit,
             target_tokens: model.profile().max_output.min(512),
             output_limit: model.profile().max_output,
-            measurement_method: "OpenAIExactInputTokens".into(),
+            measurement_method: model.memory_measurement_method().into(),
             max_depth: 16,
             max_steps: 128,
         };

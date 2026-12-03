@@ -83,7 +83,13 @@ impl RawWire for StaminaWire {
     }
 }
 #[tokio::test]
-async fn raw_fake_wire_uses_current_count_stamina_parser_and_accounting_without_http() {
+async fn responses_stamina_records_usage_in_postpaid_and_legacy_execution() {
+    for counted in [false, true] {
+        run_responses_assessment(counted).await;
+    }
+}
+
+async fn run_responses_assessment(counted: bool) {
     let (store, original) = crate::resource_gateway::tests::fixture().await;
     let catalog = store.catalog().await.unwrap();
     let agent = &catalog.agents[0];
@@ -155,13 +161,18 @@ async fn raw_fake_wire_uses_current_count_stamina_parser_and_accounting_without_
     gateway.test_wire = Some(wire.clone());
     let (_sender, receive) = tokio::sync::watch::channel(false);
     let flight = draft.signal().clone();
-    let counted = gateway
-        .count(&draft, &flight, &mut clock, receive.clone())
-        .await
-        .unwrap();
+    let preparation = if counted {
+        let result = gateway
+            .count(&draft, &flight, &mut clock, receive.clone())
+            .await
+            .unwrap();
+        draft.stamina_preparation(result, 1).unwrap()
+    } else {
+        draft.postpaid_stamina_preparation(1).unwrap()
+    };
     let reserved = store
         .resources()
-        .begin_stamina(draft.stamina_preparation(counted, 1).unwrap(), &clock, 1000)
+        .begin_stamina(preparation, &clock, 1000)
         .await
         .unwrap();
     gateway
@@ -186,7 +197,10 @@ async fn raw_fake_wire_uses_current_count_stamina_parser_and_accounting_without_
             .consumed,
         40
     );
-    assert_eq!(wire.calls.load(Ordering::Acquire), 2);
+    assert_eq!(
+        wire.calls.load(Ordering::Acquire),
+        if counted { 2 } else { 1 }
+    );
     let claims: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
         .fetch_one(&store.resources().pool)
         .await
@@ -195,6 +209,6 @@ async fn raw_fake_wire_uses_current_count_stamina_parser_and_accounting_without_
         .fetch_one(&store.resources().pool)
         .await
         .unwrap();
-    assert_eq!((claims, counts), (1, 1));
+    assert_eq!((claims, counts), (1, i64::from(counted)));
     store.close().await;
 }

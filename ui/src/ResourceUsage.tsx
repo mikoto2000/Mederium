@@ -15,7 +15,7 @@ const labels: Record<string, string> = {
   Sent: "送信済み",
   Unknown: "未確定",
   Unsent: "未送信確認済み",
-  Reserved: "予約のみ",
+  Reserved: "送信準備中",
   Measured: "実測",
   Estimated: "推定",
   Partial: "一部確定",
@@ -154,6 +154,11 @@ export function ResourceUsage({
           <p>
             検索期間: {utc(query.fromMs)} 〜 {utc(query.toMs)}
             （終了を含まず）・記録 {report.rowCount} 件
+          </p>
+          <p>
+            利用合計 {report.knownTotal} / 世界予算への計上{" "}
+            {report.budgetCharged} / 計上対象外 {report.budgetExcluded}
+            （判明分）
           </p>
           <p>
             トークンは判明分の小計です。未確定を0として扱いません。入力計数・モデル一覧の通信は生成回数と分けています。表示名は要求時のものです。

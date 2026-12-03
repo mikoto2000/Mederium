@@ -180,6 +180,26 @@ impl Generation2Store {
         clock: &crate::resource_ledger::ResourceClockSession,
         utc: i64,
     ) -> Result<ResourceMemoryWave, ResourceMemoryWaveFailure> {
+        self.reserve_prepared_memory_wave(
+            drafts
+                .into_iter()
+                .map(|(draft, counted)| (draft, Some(counted)))
+                .collect(),
+            clock,
+            utc,
+        )
+        .await
+    }
+
+    pub(crate) async fn reserve_prepared_memory_wave(
+        &self,
+        drafts: Vec<(
+            NativeResourceDraft,
+            Option<crate::resource_ledger::CountedResourceInput>,
+        )>,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc: i64,
+    ) -> Result<ResourceMemoryWave, ResourceMemoryWaveFailure> {
         use crate::resource_ledger::ResourceLedger;
         use mederium_domain::resources::energy::{Energy, EnergyAdmission, StaminaLevel};
         use std::collections::BTreeSet;
@@ -227,10 +247,16 @@ impl Generation2Store {
             {
                 return Err(Error::InvalidInput.into());
             }
-            let request = draft.summary_request(counted)?;
-            self.resources()
-                .check_turn_count_in(&mut tx, &request, clock, utc)
-                .await?;
+            let request = match counted {
+                Some(counted) => {
+                    let request = draft.summary_request(counted)?;
+                    self.resources()
+                        .check_turn_count_in(&mut tx, &request, clock, utc)
+                        .await?;
+                    request
+                }
+                None => draft.postpaid_summary_request()?,
+            };
             ResourceLedger::check_turn_identity_in(&mut tx, draft.identity()).await?;
             let row=sqlx::query("SELECT a.stamina_level,e.capacity,e.raw,e.held FROM resident_energy e JOIN resident_assessments a USING(agent_id) WHERE e.agent_id=?").bind(binding.agent()).fetch_one(&mut *tx).await.map_err(storage)?;
             let energy = Energy::restore_assessed(
@@ -241,7 +267,7 @@ impl Generation2Store {
                 row.get("raw"),
                 row.get("held"),
             )?;
-            match energy.admission(request.bound()?.total())? {
+            match request.energy_admission(energy)? {
                 EnergyAdmission::ExceedsCapacity => {
                     return Err(ResourceMemoryWaveFailure::EnergyRequestExceedsCapacity {
                         agent_id: binding.agent().into(),

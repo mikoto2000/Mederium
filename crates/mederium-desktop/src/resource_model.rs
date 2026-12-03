@@ -31,6 +31,9 @@ impl TokenModelSetting {
     fn endpoint(&self) -> Result<ModelEndpoint, Error> {
         match (self.adapter.as_str(), self.input_method.as_str()) {
             ("OpenAIResponses", "OpenAIExactInputTokens") => Ok(ModelEndpoint::Responses),
+            ("OpenAIResponses", "Unavailable") if !self.total_output_confirmed => {
+                Ok(ModelEndpoint::Responses)
+            }
             ("OpenAIChatCompletions", "Unavailable") if !self.total_output_confirmed => {
                 Ok(ModelEndpoint::ChatCompletions)
             }
@@ -54,6 +57,14 @@ pub struct LoadedTokenModel {
 impl LoadedTokenModel {
     pub(crate) fn endpoint(&self) -> ModelEndpoint {
         self.endpoint
+    }
+
+    pub(crate) fn memory_measurement_method(&self) -> &'static str {
+        if self.setting.input_method == "Unavailable" {
+            "LocalApproximation"
+        } else {
+            "OpenAIExactInputTokens"
+        }
     }
 
     pub fn model_name(&self) -> &str {
@@ -109,7 +120,7 @@ async fn sources_in(
     if !matches!(profile.verification.as_str(), "Manual" | "DocVerified") {
         return Err(Error::ModelVerificationRequired);
     }
-    if value.endpoint()? == ModelEndpoint::ChatCompletions {
+    if value.input_method == "Unavailable" {
         return Ok((profile, connection));
     }
     // Names/aliases alone are not capability evidence. A fixed snapshot is an
@@ -147,7 +158,7 @@ pub(crate) async fn load_in(
         ModelEndpoint::Responses if setting.total_output_confirmed => {
             OutputCoverage::TotalIncludingReasoning
         }
-        ModelEndpoint::ChatCompletions => OutputCoverage::Unknown,
+        ModelEndpoint::Responses | ModelEndpoint::ChatCompletions => OutputCoverage::Unknown,
         _ => return Err(Error::GateClosed),
     };
     let contract = ModelTokenContract::new(

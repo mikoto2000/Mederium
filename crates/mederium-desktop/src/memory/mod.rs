@@ -55,7 +55,10 @@ impl MemoryJobOptions {
             || self.target_tokens == 0
             || self.target_tokens > self.output_limit
             || self.output_limit >= self.context_limit
-            || self.measurement_method != "OpenAIExactInputTokens"
+            || !matches!(
+                self.measurement_method.as_str(),
+                "OpenAIExactInputTokens" | "LocalApproximation"
+            )
         {
             return Err(Error::InvalidInput);
         }

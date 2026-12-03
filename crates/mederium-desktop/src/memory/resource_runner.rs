@@ -163,7 +163,7 @@ pub use recovery::run_resource_memory_recovery;
 type CountReply = Result<(Box<NativeResourceDraft>, CountedResourceInput), MemoryWorkError>;
 struct Proposal {
     draft: Box<NativeResourceDraft>,
-    counted: CountedResourceInput,
+    counted: Option<CountedResourceInput>,
     reply: oneshot::Sender<Result<String, MemoryWorkError>>,
 }
 enum Event {
@@ -261,6 +261,9 @@ impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
         if total > u128::from(job.options().context_limit) {
             return Ok(false);
         }
+        if job.options().measurement_method == "LocalApproximation" {
+            return Ok(true);
+        }
         let energy = self
             .store
             .resources()
@@ -286,7 +289,15 @@ impl<F: DispatchPermit> MemoryBackend for QueuedBackend<F> {
             .prepare_resource_summary_draft(&job.id, &request.execution_id, self.signal.clone())
             .await
             .map_err(preparation)?;
-        let (draft, counted) = self.counted(Box::new(draft)).await?;
+        let (draft, counted) = if job.options().measurement_method == "LocalApproximation" {
+            if !draft.postpaid_context_fits()? {
+                return Err(MemoryWorkError::InputTooLarge);
+            }
+            (Box::new(draft), None)
+        } else {
+            let (draft, counted) = self.counted(Box::new(draft)).await?;
+            (draft, Some(counted))
+        };
         let (reply, receive) = oneshot::channel();
         self.events
             .send(Event::Generate {
@@ -441,7 +452,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
                 drafts.push((*proposal.draft, proposal.counted));
             }
             match store
-                .reserve_resource_memory_wave(drafts, network.clock(), network.utc())
+                .reserve_prepared_memory_wave(drafts, network.clock(), network.utc())
                 .await
             {
                 Ok(wave) => {

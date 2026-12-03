@@ -198,11 +198,14 @@ impl TransportResponse {
         self,
         request_bytes: usize,
     ) -> crate::resource_response::ResourceResponse {
-        let compatible = self.endpoint == ModelEndpoint::ChatCompletions;
+        let supported = matches!(
+            self.endpoint,
+            ModelEndpoint::ChatCompletions | ModelEndpoint::Responses
+        );
         let mut response = self.into_resource_contract();
-        if compatible {
+        if supported {
             if let Ok(text) = &response.result {
-                response.usage = crate::resource_response::estimate_missing_chat_usage(
+                response.usage = crate::resource_response::estimate_missing_usage(
                     response.usage,
                     request_bytes,
                     text.len(),

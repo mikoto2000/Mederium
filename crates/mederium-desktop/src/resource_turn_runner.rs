@@ -6,7 +6,6 @@ use crate::{
     network_observation::{AddressResolver, NetworkSource},
     resource_gateway::{ResourceGateway, ResourceGatewayFailure},
     resource_ledger::{PreparedResourceRequest, ResourceClockSession},
-    transport::ModelEndpoint,
 };
 use mederium_domain::{budget::ClockReading, resources::energy::EnergyAdmission, Error};
 use mederium_engine::{random::uniform_below_u128, RandomSource};
@@ -131,36 +130,16 @@ where
     let mut prepared = Vec::new();
     let mut decisions = Vec::new();
     let mut pressure = Vec::new();
+    gateway
+        .refresh(clock)
+        .await
+        .map_err(|_| Error::GateClosed)?;
     for draft in drafts {
-        let request = if draft.payload().endpoint() == ModelEndpoint::ChatCompletions {
-            gateway
-                .refresh(clock)
-                .await
-                .map_err(|_| Error::GateClosed)?;
-            if !draft.postpaid_context_fits()? {
-                pressure.push(draft.agent_id().to_owned());
-                continue;
-            }
-            draft.postpaid_turn_request()?
-        } else {
-            let count = match gateway.count(&draft, flight, clock, cancel.clone()).await {
-                Ok(count) => count,
-                Err(ResourceGatewayFailure::Admission(Error::BudgetInsufficient)) => {
-                    return Ok(ResourceTurnOutcome::Dormant)
-                }
-                Err(ResourceGatewayFailure::Admission(error)) => return Err(error),
-                Err(_) => return Err(Error::GateClosed),
-            };
-            let total = count
-                .measured_input(draft.payload(), draft.token_contract())?
-                .checked_add(i64::from(draft.payload().max_output_tokens()))
-                .ok_or(Error::Overflow)?;
-            if total > draft.token_contract().context_limit() {
-                pressure.push(draft.agent_id().to_owned());
-                continue;
-            }
-            draft.turn_request(count)?
-        };
+        if !draft.postpaid_context_fits()? {
+            pressure.push(draft.agent_id().to_owned());
+            continue;
+        }
+        let request = draft.postpaid_turn_request()?;
         let agent = request
             .agent_id()
             .ok_or(Error::InvariantViolation)?
@@ -220,15 +199,10 @@ where
             .await?;
         let mut candidates: Vec<(_, PreparedResourceRequest)> = Vec::new();
         for draft in utterances {
-            let request = if draft.payload().endpoint() == ModelEndpoint::ChatCompletions {
-                if !draft.postpaid_context_fits()? {
-                    return Err(Error::InvalidInput.into());
-                }
-                draft.postpaid_turn_request()?
-            } else {
-                let count = gateway.count(&draft, flight, clock, cancel.clone()).await?;
-                draft.turn_request(count)?
-            };
+            if !draft.postpaid_context_fits()? {
+                return Err(Error::InvalidInput.into());
+            }
+            let request = draft.postpaid_turn_request()?;
             let agent = request
                 .agent_id()
                 .ok_or(Error::InvariantViolation)?
