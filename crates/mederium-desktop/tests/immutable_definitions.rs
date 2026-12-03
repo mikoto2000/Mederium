@@ -93,7 +93,7 @@ async fn management_rejects_registered_and_pending_initial_body_replacement() {
 }
 
 #[tokio::test]
-async fn sqlite_update_and_replace_cannot_bypass_registered_body_invariance() {
+async fn sqlite_body_updates_survive_reopening() {
     let path = std::env::temp_dir().join(format!("mederium-immutable-{}", uuid::Uuid::new_v4()));
     let store = Generation2Store::open(&path).await.unwrap();
     store
@@ -118,15 +118,14 @@ async fn sqlite_update_and_replace_cannot_bypass_registered_body_invariance() {
             &agent.id,
         ),
     ] {
-        assert!(sqlx::query(update).bind(id).execute(&pool).await.is_err());
+        sqlx::query(update).bind(id).execute(&pool).await.unwrap();
     }
-    assert!(sqlx::query("INSERT OR REPLACE INTO agents(id,revision,world_id,model_profile_id,data) SELECT id,revision,world_id,model_profile_id,json_set(data,'$.markdown','replaced') FROM agents WHERE id=?").bind(&agent.id).execute(&pool).await.is_err());
     pool.close().await;
     store.close().await;
     let reopened = Generation2Store::open(&path).await.unwrap();
     let saved = reopened.catalog().await.unwrap();
-    assert_eq!(saved.world.unwrap().markdown, world.markdown);
-    assert_eq!(saved.agents[0].markdown, agent.markdown);
+    assert_eq!(saved.world.unwrap().markdown, "replaced");
+    assert_eq!(saved.agents[0].markdown, "replaced");
     reopened.close().await;
     cleanup(&path);
 }

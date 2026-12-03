@@ -1,0 +1,4 @@
+DROP TRIGGER immutable_world_markdown_update;
+DROP TRIGGER immutable_world_markdown_insert;
+DROP TRIGGER immutable_agent_markdown_update;
+DROP TRIGGER immutable_agent_markdown_insert;
