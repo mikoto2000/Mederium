@@ -60,7 +60,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 30] = [
+pub(crate) const SCHEMAS: [&str; 31] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -91,6 +91,7 @@ pub(crate) const SCHEMAS: [&str; 30] = [
     include_str!("../schema/resources_0028.sql"),
     include_str!("../schema/resources_0029.sql"),
     include_str!("../schema/resources_0030.sql"),
+    include_str!("../schema/resources_0031.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -206,17 +207,18 @@ impl ResourceLedger {
         self.instance_id
     }
     pub async fn memory() -> Result<Self, Error> {
-        Self::connect(SqliteConnectOptions::new().in_memory(true)).await
+        Self::connect(SqliteConnectOptions::new().in_memory(true), None).await
     }
     pub async fn open(path: &Path) -> Result<Self, Error> {
         Self::connect(
             SqliteConnectOptions::new()
                 .filename(path)
                 .create_if_missing(true),
+            Some(path),
         )
         .await
     }
-    async fn connect(options: SqliteConnectOptions) -> Result<Self, Error> {
+    async fn connect(options: SqliteConnectOptions, path: Option<&Path>) -> Result<Self, Error> {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(
@@ -235,7 +237,7 @@ impl ResourceLedger {
             #[cfg(feature = "diagnostic-dev")]
             diagnostic: std::sync::OnceLock::new(),
         };
-        ledger.store_id = match ledger.initialize().await {
+        ledger.store_id = match ledger.initialize(path).await {
             Ok(id) => id,
             Err(error) => {
                 ledger.pool.close().await;
@@ -244,8 +246,11 @@ impl ResourceLedger {
         };
         Ok(ledger)
     }
-    async fn initialize(&self) -> Result<uuid::Uuid, Error> {
+    async fn initialize(&self, path: Option<&Path>) -> Result<uuid::Uuid, Error> {
         let mut connection = self.pool.acquire().await.map_err(storage)?;
+        if let Some(path) = path {
+            Self::archive_obsolete_approvals(&mut connection, path).await?;
+        }
         // The SQLite table rebuild must not cascade to immutable child facts.
         // This startup-only connection validates foreign keys before commit.
         sqlx::query("PRAGMA foreign_keys=OFF")
@@ -262,6 +267,42 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         result
+    }
+
+    async fn archive_obsolete_approvals(
+        connection: &mut SqliteConnection,
+        path: &Path,
+    ) -> Result<(), Error> {
+        let previous_schema: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+             WHERE type='table' AND name='resource_overrun_reviews')",
+        )
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(storage)?;
+        if !previous_schema {
+            return Ok(());
+        }
+        let has_history: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_overrun_reviews)")
+                .fetch_one(&mut *connection)
+                .await
+                .map_err(storage)?;
+        if has_history {
+            let backup =
+                path.with_extension(format!("pre-imp048-{}.sqlite3", uuid::Uuid::new_v4()));
+            sqlx::query("VACUUM INTO ?")
+                .bind(backup.to_str().ok_or(Error::Storage)?)
+                .execute(&mut *connection)
+                .await
+                .map_err(storage)?;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(backup)
+                .and_then(|file| file.sync_all())
+                .map_err(|_| Error::Storage)?;
+        }
+        Ok(())
     }
 
     async fn initialize_schema(connection: &mut SqliteConnection) -> Result<uuid::Uuid, Error> {

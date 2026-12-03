@@ -2696,3 +2696,89 @@ async fn storage_requires_no_fabricated_token_bound_for_a_world_execution() {
     ledger.close().await;
     std::fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn obsolete_approvals_are_archived_outside_active_storage() {
+    let root = std::env::temp_dir().join(format!(
+        "mederium-approval-migration-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("mederium.db");
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 100).await;
+    let claim = claim(&ledger, &clock, X1, 40).await;
+    ledger
+        .record_outcome(&claim, outcome(Some(50), true))
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    ledger.close().await;
+
+    let connection = sqlx::sqlite::SqliteConnectOptions::new().filename(&path);
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(connection.clone())
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!("../schema/resources_0009.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM resource_schema WHERE version=31")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO resource_overrun_reviews
+         SELECT ?,id,'historical',0,1,1,1,identity,0,60,60,'VerifiedEnvelope'
+         FROM resource_executions WHERE id=?",
+    )
+    .bind(X2)
+    .bind(X1)
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let ledger = ResourceLedger::open(&path).await.unwrap();
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().consumed, 50);
+    assert_eq!(ledger.usage_history(X1).await.unwrap()[0].total, Some(50));
+    ledger.close().await;
+
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(connection)
+        .await
+        .unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_schema WHERE type='table'
+         AND name IN ('resource_overrun_acks','resource_overrun_reviews')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+    pool.close().await;
+
+    let archive = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|name| name.extension().is_some_and(|ext| ext == "sqlite3"))
+        .unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&archive)
+        .read_only(true);
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(options)
+        .await
+        .unwrap();
+    let kept: String =
+        sqlx::query_scalar("SELECT execution_id FROM resource_overrun_reviews WHERE id=?")
+            .bind(X2)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, X1);
+    pool.close().await;
+    std::fs::remove_file(archive).unwrap();
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
