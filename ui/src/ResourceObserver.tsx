@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Gauge, Snapshot } from "./resourceApplication.js";
 import { observationTimeline } from "./observationTimeline.js";
+import { ActionDialog } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 
 export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
@@ -48,22 +49,30 @@ export function ResourceObserver({
   onManage: () => void;
 }) {
   const history = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  const [reading, setReading] = useState<{
+    sequence: number;
+    themeIds: Set<string>;
+  } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
   const lastSequence = snapshot.timeline.at(-1)?.sequence;
   useLayoutEffect(() => {
-    if (pinned.current && history.current)
+    if (!reading && history.current)
       history.current.scrollTop = history.current.scrollHeight;
-  }, [lastSequence, snapshot.themes]);
+  }, [lastSequence, snapshot.themes, reading]);
   const present = new Set(
     snapshot.memberships.filter((m) => m.present).map((m) => m.agentId),
   );
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
   const participants = snapshot.catalog.agents.filter((a) => present.has(a.id));
   const tokens = snapshot.settings.worldTokens;
+  const unread = reading
+    ? snapshot.timeline.filter((event) => event.sequence > reading.sequence)
+        .length +
+      snapshot.themes.filter((theme) => !reading.themeIds.has(theme.id)).length
+    : 0;
   return (
     <section className="simulation" aria-label="箱庭の観察">
       <div className="simulation-status" role="status">
@@ -125,8 +134,17 @@ export function ResourceObserver({
           ref={history}
           onScroll={(event) => {
             const el = event.currentTarget;
-            pinned.current =
-              el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < 32) {
+              setReading(null);
+            } else {
+              setReading(
+                (current) =>
+                  current ?? {
+                    sequence: lastSequence ?? 0,
+                    themeIds: new Set(snapshot.themes.map((theme) => theme.id)),
+                  },
+              );
+            }
           }}
         >
           {snapshot.timeline.length === 0 && snapshot.themes.length === 0 && (
@@ -177,6 +195,17 @@ export function ResourceObserver({
         </div>
       </div>
       <div className="observer-toolbar">
+        {reading && (
+          <button
+            type="button"
+            onClick={() => {
+              setReading(null);
+              history.current?.focus();
+            }}
+          >
+            {unread ? `最新へ（新着 ${unread} 件）` : "最新へ"}
+          </button>
+        )}
         <div className="simulation-controls" aria-label="会話の操作">
           <button
             className="primary play-button"
@@ -187,14 +216,27 @@ export function ResourceObserver({
               void onControl(snapshot.runIntent ? "Pause" : "Start")
             }
           >
-            {snapshot.runIntent ? "一時停止" : "観察を始める"}
+            {snapshot.runIntent
+              ? "一時停止"
+              : snapshot.lifecycle === "Paused"
+                ? "再開する"
+                : "観察を始める"}
           </button>
-          <button
-            disabled={busy || snapshot.lifecycle === "Stopped"}
-            onClick={() => void onControl("Stop")}
+          <ActionDialog
+            title="会話を停止する"
+            buttonLabel="停止"
+            busy={busy}
+            disabled={snapshot.lifecycle === "Stopped"}
           >
-            停止
-          </button>
+            <p>停止を要求します。履歴・記憶・未確定の利用は保持されます。</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onControl("Stop")}
+            >
+              停止を確定する
+            </button>
+          </ActionDialog>
         </div>
         {snapshot.catalog.world && (
           <button type="button" disabled={busy} onClick={() => void onCare()}>

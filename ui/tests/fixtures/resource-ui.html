@@ -435,6 +435,7 @@
           );
           observed = geometry();
           if (scene === "observe") {
+            check(button("再開する"), "paused play action says resume");
             const log = document.querySelector(".timeline");
             stage = "initial-tail";
             await wait(
@@ -461,8 +462,12 @@
               log.scrollTop < 3,
               "history browsing keeps its scroll position",
             );
-            log.scrollTop = log.scrollHeight;
-            log.dispatchEvent(new Event("scroll", { bubbles: true }));
+            button("最新へ（新着 1 件）").click();
+            await wait(
+              () =>
+                Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) <
+                3,
+            );
             snapshot.timeline.push({
               sequence: 204,
               turnNumber: 204,
@@ -512,6 +517,12 @@
               "theme submit is single-flight",
             );
             button("停止").click();
+            await wait(() => document.querySelector("dialog[open]"));
+            check(
+              commandCount("simulation_control") === 0,
+              "stop waits for confirmation",
+            );
+            button("停止を確定する").click();
             await wait(
               () =>
                 commandCount("simulation_control") === 1 &&
