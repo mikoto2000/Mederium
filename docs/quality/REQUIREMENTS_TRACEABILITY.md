@@ -206,3 +206,7 @@ IMP-044 / ADR0019 / AC73〜76 → domain configuration、desktop catalog/managem
 [実装/局所結果](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turn/回復1500/care50](../verification/resource-diagnostics/LONG_RUN.json)、[コード118369bの有限性能正本](../verification/resource-diagnostics/PERFORMANCE.md)、[実行しない有限Alpha計画](../verification/resource-diagnostics/ALPHA_PLAN.md)。実Native pipelineを生I/OだけFakeにして、追加LLM/GameClock/RNGなし・ON/OFF/実worker書込失敗の不変性、Unknown/失敗終端、モデルrevision/期間/明示停止、短い所有OS資格情報echo除外を検証する。通常/診断/InspectorのDebug・Releaseと型/IPC/実binary分離を、従来回帰を含む65項目の最終CIへ組み込む。
 
 合格の現在値は最終CI対象SHAとmain回帰/cleanupを[記録](../verification/resource-diagnostics/RUN_RESULTS.md)で確認し、局所試験を未実施の最終CIや全ACの合格へ読み替えない。全員不足後の活動再開はturn番号で照合し、Unknown/欠損/過去理由を現在状態や0から推測補完しない。実LLM品質・自然な生活リズム・全OS/配布GUIは未検証。
+
+## IMP-048 後継仕様
+
+R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対応する。AC95 は通常版の HTTP 統合、AC96〜98 は台帳・実行境界、AC99 は既存規則と安全性、AC100 は移行と固定 SHA の全体回帰で確認する。旧 G2 の試験結果は新仕様の証跡に転用しない。

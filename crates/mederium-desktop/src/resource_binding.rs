@@ -802,6 +802,12 @@ pub(crate) mod tests {
     pub(crate) async fn fixture_on(
         store: Generation2Store,
     ) -> (Generation2Store, Arc<PermitSignal>) {
+        fixture_with_url(store, "https://api.openai.com/v1").await
+    }
+    async fn fixture_with_url(
+        store: Generation2Store,
+        url: &str,
+    ) -> (Generation2Store, Arc<PermitSignal>) {
         store
             .save_world(WorldDto {
                 id: WORLD.into(),
@@ -818,7 +824,7 @@ pub(crate) mod tests {
             .save_connection(ConnectionDto {
                 id: CONNECTION.into(),
                 name: "bound connection".into(),
-                url: "https://api.openai.com/v1".into(),
+                url: url.into(),
                 auth_mode: "none".into(),
                 revision: 0,
             })
@@ -870,6 +876,44 @@ pub(crate) mod tests {
         let signal = Arc::new(PermitSignal::new());
         signal.activate();
         (store, signal)
+    }
+    #[tokio::test]
+    async fn local_compatible_url_cannot_borrow_the_official_responses_count_contract() {
+        let url = "http://gx10-707e.local:8888";
+        let (store, signal) =
+            fixture_with_url(Generation2Store::memory().await.unwrap(), url).await;
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            url,
+            &["192.168.1.20:8888".parse().unwrap()],
+            "offline-lan",
+            Some(1),
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",
+                &review.review_id,
+                PlaintextConsent::BodyOnly,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            store.prepare_stamina_draft(AGENT, signal.permit()).await,
+            Err(mederium_domain::Error::GateClosed)
+        ));
+        store.close().await;
     }
     #[tokio::test]
     async fn stamina_draft_reads_native_sources_and_rejects_mode_route_or_lifecycle_changes() {

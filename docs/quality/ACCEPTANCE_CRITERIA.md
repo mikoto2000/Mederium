@@ -267,3 +267,16 @@ PNG/JPEG（5MB以内、縦横4096px以内）を中央正方形で128px PNGへ変
 [実装/局所結果](../verification/resource-diagnostics/RUN_RESULTS.md)、[500正常turn/回復1500/care50](../verification/resource-diagnostics/LONG_RUN.json)、[コード118369bの有限性能正本](../verification/resource-diagnostics/PERFORMANCE.md)、[実行しない有限Alpha計画](../verification/resource-diagnostics/ALPHA_PLAN.md)。実Native pipelineを生I/OだけFakeにして、追加LLM/GameClock/RNGなし・ON/OFF/実worker書込失敗の不変性、Unknown/失敗終端、モデルrevision/期間/明示停止、短い所有OS資格情報echo除外を検証する。通常/診断/InspectorのDebug・Releaseと型/IPC/実binary分離を、従来回帰を含む65項目の最終CIへ組み込む。
 
 合格の現在値は最終CI対象SHAとmain回帰/cleanupを[記録](../verification/resource-diagnostics/RUN_RESULTS.md)で確認し、局所試験を未実施の最終CIや全ACの合格へ読み替えない。全員不足後の活動再開はturn番号で照合し、Unknown/欠損/過去理由を現在状態や0から推測補完しない。実LLM品質・自然な生活リズム・全OS/配布GUIは未検証。
+
+## AC95〜100 通常版 OpenAI 互換HTTPと事後計上（R33 / IMP-048）
+
+| ID | 受け入れ条件 |
+|---|---|
+| AC95 | 通常版の認証なし・承認済み互換 HTTP モックで登録、持続力、判断、抽選、発話、公開履歴、経験・記憶、使用量と元気まで通る。認証付き互換経路と Responses も回帰する。 |
+| AC96 | 上限未満・同値・超過、上限なし、送信済み並列の全量計上と待機中送信拒否、期間更新、世界全体の休眠、停止意図、未完了ターンの原子性を確認する。 |
+| AC97 | 計上設定の既定 ON、混在・全除外、応答待機中変更、元気の独立、使用量画面・CSV・アラートを確認する。 |
+| AC98 | API報告・計数・推定・未確定、切断、不正 usage、後日訂正、内訳の重複防止、実行単位の冪等性を確認する。 |
+| AC99 | 元気、回復、持続力、抽選、公開行動、記憶、情報境界、経路・資格情報保護、無条件再送禁止、プロファイル・DEV ログを回帰する。 |
+| AC100 | G2 非破壊移行・再起動、旧予約依存の撤去、長時間 Mock と固定 SHA の通常版・DEV 版 CI を確認する。 |
+
+旧上界・予約を要求する AC77〜81 等の該当部分を本表で置換する。旧実装の合格記録は維持し、R33 の合格は後継実装で別途記録する。

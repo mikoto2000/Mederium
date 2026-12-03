@@ -135,3 +135,5 @@ provider報告costの通貨/creditsの意味・課金項目が検証済み契約
 ## R28: 確認時刻と変更項目別の再確認
 
 料金・能力の資料期限による失効は[ADR0017](../adr/0017-fact-scoped-model-confirmation.md)で置換する。確認時刻をnativeで記録し、旧期限は互換読込だけ。変更factsに応じた能力/料金の確認と固定codeによる具体的修正案内を追加し、旧spec/receiptを保持する。予算時計/短い承認TTL/Unknown/会計ガードは変更しない。[検証](../verification/model-confirmation/RUN_RESULTS.md)。
+
+2026-12-03追記: [ADR0021](../adr/0021-postpaid-world-token-cap.md) が上界・予約・上界違反専用処理を後継仕様で置換する。この文書の該当部分は従来の G2 実装契約の記録である。切替は IMP-048 で追跡する。
