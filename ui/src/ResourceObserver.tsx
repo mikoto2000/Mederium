@@ -71,7 +71,7 @@ export function ResourceObserver({
       </div>
       {snapshot.lifecycle === "Dormant" && (
         <p className="notice">
-          世界は休眠中です。次の利用に必要な量を確保できない場合や、未確定の利用がある場合は、世界の予算と利用実績を確認してください。
+          世界は休眠中です。世界の予算と利用実績を確認してください。
         </p>
       )}
       <div className="observer-world-budget">

@@ -293,7 +293,7 @@ export type AccountingExecution = {
   output: string | null;
   total: string | null;
   held: string;
-  reservation: string;
+  reservation: string | null;
   usageRevision: number;
   overrunReviewRequired: boolean;
 };
