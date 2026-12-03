@@ -74,7 +74,12 @@ export function ActionDialog({
         disabled={disabled || locked}
         onClick={() => {
           setOpenedAt(feedback.version);
-          modal.current?.showModal();
+          const dialog = modal.current;
+          dialog?.showModal();
+          const field = dialog?.querySelector<HTMLElement>(
+            'form input:not([disabled], [type="hidden"], [type="file"]), form select:not([disabled]), form textarea:not([disabled], [readonly])',
+          );
+          field?.focus();
         }}
       >
         {buttonLabel ?? title}

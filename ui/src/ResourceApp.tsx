@@ -227,7 +227,7 @@ export function ResourceApp({
             </p>
           )}
           {feedback.error && (
-            <p role="alert" className="error">
+            <p role="alert" className="error command-error">
               {feedback.error}
             </p>
           )}
@@ -265,6 +265,7 @@ export function ResourceApp({
           ) : management ? (
             <ResourceManagement
               openRecovery={page === "recovery"}
+              onObserve={() => setPage("observe")}
               snapshot={snapshot}
               service={service}
               busy={busy || interrupting}

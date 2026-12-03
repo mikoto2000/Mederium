@@ -71,6 +71,8 @@ export function ResourceObserver({
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
   const participants = snapshot.catalog.agents.filter((a) => present.has(a.id));
   const tokens = snapshot.settings.worldTokens;
+  const startUnavailable =
+    !snapshot.runIntent && !snapshot.realInferenceEnabled;
   const unread = reading
     ? snapshot.timeline.filter((event) => event.sequence > reading.sequence)
         .length +
@@ -214,8 +216,9 @@ export function ResourceObserver({
         <div className="simulation-controls" aria-label="会話の操作">
           <button
             className="primary play-button"
-            disabled={
-              busy || (!snapshot.runIntent && !snapshot.realInferenceEnabled)
+            disabled={busy || startUnavailable}
+            aria-describedby={
+              startUnavailable ? "observation-preparation" : undefined
             }
             onClick={() =>
               void onControl(snapshot.runIntent ? "Pause" : "Start")
@@ -243,6 +246,14 @@ export function ResourceObserver({
             </button>
           </ActionDialog>
         </div>
+        {startUnavailable && (
+          <div id="observation-preparation">
+            <p>この環境では現在、会話の接続機能を利用できません。</p>
+            <button type="button" onClick={onManage}>
+              準備を確認
+            </button>
+          </div>
+        )}
         {snapshot.catalog.world && (
           <button
             type="button"
@@ -269,11 +280,6 @@ export function ResourceObserver({
           </button>
         </div>
       </div>
-      {!snapshot.realInferenceEnabled && (
-        <p className="notice">
-          会話の接続・モデル・世界の上限は、箱庭の管理から準備できます。
-        </p>
-      )}
       <dialog
         ref={dialog}
         className="theme-dialog"

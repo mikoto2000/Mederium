@@ -89,13 +89,16 @@ export function ResourceManagement({
   busy,
   command,
   openRecovery = false,
+  onObserve,
 }: {
   openRecovery?: boolean;
+  onObserve?: () => void;
   snapshot: Snapshot;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
 }) {
+  const connectionSettings = useRef<HTMLDetailsElement>(null);
   const recovery = useRef<HTMLDetailsElement>(null);
   useLayoutEffect(() => {
     if (!openRecovery || !recovery.current) return;
@@ -111,16 +114,77 @@ export function ResourceManagement({
     snapshot.editingMemberships.map((m) => [m.agentId, m.present]),
   );
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
+  const hasModel = snapshot.catalog.profiles.length > 0;
+  const needsPreparation =
+    !world ||
+    !hasModel ||
+    !tokens ||
+    !snapshot.memberships.some((member) => member.present);
   return (
     <section className="management-hub" aria-label="箱庭の管理">
       <h2>箱庭の管理</h2>
+      {needsPreparation && (
+        <section className="settings-card" aria-label="観察の準備">
+          <h3>観察の準備</h3>
+          <ol>
+            <li>
+              {world ? (
+                "世界を登録済み"
+              ) : (
+                <a href="#world-registration">
+                  サンプルまたは自作で世界を登録する
+                </a>
+              )}
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => {
+                  const details = connectionSettings.current;
+                  if (!details) return;
+                  details.open = true;
+                  details.querySelector("summary")?.focus();
+                  details.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                {hasModel
+                  ? "接続先とモデルの設定を確認する"
+                  : "接続先とモデルを設定する"}
+              </button>
+            </li>
+            <li>
+              {tokens ? (
+                "世界の予算を設定済み"
+              ) : world ? (
+                <a href="#world-budget">世界の予算を設定する</a>
+              ) : (
+                "世界を登録してから予算を設定する"
+              )}
+            </li>
+            <li>
+              {world && hasModel && tokens ? (
+                <>
+                  <a href="#world-residents">住人を準備して場に招く</a>
+                  {onObserve && (
+                    <button type="button" onClick={onObserve}>
+                      観察画面へ
+                    </button>
+                  )}
+                </>
+              ) : (
+                "準備が整ったら観察画面で開始する"
+              )}
+            </li>
+          </ol>
+        </section>
+      )}
       {snapshot.legacyDataPresent && (
         <p className="notice">
           以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
         </p>
       )}
       {!world && (
-        <section className="settings-card">
+        <section className="settings-card" id="world-registration">
           <h3>ローカルから箱庭を始める</h3>
           <p>
             クラウドの設定やMarkdownの手書きは不要です。まずはサンプルを確認して、世界と住人を登録できます。登録だけでは外部送信しません。
@@ -142,7 +206,7 @@ export function ResourceManagement({
               save={(value) =>
                 command(
                   () => service.loadSamples(value),
-                  "サンプルを登録しました。",
+                  "サンプルを登録しました。次は「接続先とモデルを設定する」から準備してください。",
                 )
               }
             />
@@ -207,7 +271,7 @@ export function ResourceManagement({
       {world && (
         <>
           <section className="settings-card">
-            <h3>住人たち</h3>
+            <h3 id="world-residents">住人たち</h3>
             <div className="resident-cards">
               {catalog.agents.map((agent) => {
                 const resident = residents.get(agent.id);
@@ -225,6 +289,9 @@ export function ResourceManagement({
                       <ResourceGauge name={agent.name} gauge={resident.gauge} />
                     )}
                     <p>{present ? "参加中" : "招待待ち"}</p>
+                    {!agent.modelProfileId && <p>モデル未選択</p>}
+                    {resident?.assessmentState === "Pending" &&
+                      !resident.assessmentExecutionId && <p>持続力未評価</p>}
                     <button
                       disabled={busy}
                       onClick={() =>
@@ -329,7 +396,7 @@ export function ResourceManagement({
             </button>
           </section>
           <section className="settings-card">
-            <h3>世界のトークン</h3>
+            <h3 id="world-budget">世界のトークン</h3>
             {tokens ? (
               <>
                 <dl>
@@ -394,7 +461,7 @@ export function ResourceManagement({
           </section>
         </>
       )}
-      <details>
+      <details ref={connectionSettings}>
         <summary>接続とモデルの設定</summary>
         <ResourceConnections
           snapshot={snapshot}

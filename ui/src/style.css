@@ -1020,3 +1020,7 @@ footer {
   max-height: 28rem;
   overflow-y: auto;
 }
+
+main:has(.action-dialog[open]) > .command-error {
+  display: none;
+}
