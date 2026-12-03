@@ -56,7 +56,8 @@ test("resource connection preparation is explicit and does not infer model capab
   assert.match(html, /autoComplete="off"/);
   assert.match(html, /モデル一覧を取得/);
   assert.match(html, /手入力/);
-  assert.match(html, /総出力上限/);
+  assert.match(html, /最大出力トークン数/);
+  assert.match(html, /出典（任意）/);
   assert.match(html, /API利用料金/);
   assert.doesNotMatch(html, /billingClass|ナノドル|Requests|name="money"|Mock/);
   assert.deepEqual(calls, []);
@@ -89,6 +90,6 @@ test("accepted connection previews stay visible while network actions wait for a
     }),
   );
   assert.match(html, /受理済みの接続/);
-  assert.match(html, /変更は反映待ち/);
+  assert.match(html, /画面は自動更新されます/);
   assert.match(html, /<button disabled="">モデル一覧を取得<\/button>/);
 });

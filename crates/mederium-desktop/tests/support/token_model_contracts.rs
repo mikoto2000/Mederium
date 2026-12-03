@@ -266,3 +266,25 @@ async fn compatible_model_accepts_alias_without_claiming_counting_capability() {
     assert_eq!(loaded.connection().url, "http://127.0.0.1:18743/v1");
     assert_eq!(loaded.contract().context_limit(), 4096);
 }
+
+#[tokio::test]
+async fn ordinary_model_configuration_accepts_a_missing_source() {
+    let store = fixture().await;
+    let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+    profile.source.clear();
+    store.save_profile(profile).await.unwrap();
+
+    let mut value = setting();
+    value.profile_revision = 2;
+    value.input_method = "Unavailable".into();
+    value.total_output_confirmed = false;
+    value.evidence_source.clear();
+    store
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", value)
+        .await
+        .unwrap();
+    let loaded = store.load_token_model(PROFILE).await.unwrap();
+    assert_eq!(loaded.profile().context_limit, 4096);
+    assert_eq!(loaded.profile().max_output, 512);
+    assert_eq!(loaded.memory_measurement_method(), "LocalApproximation");
+}

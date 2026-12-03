@@ -45,7 +45,18 @@
           revision: 1,
         },
         agents: [agent],
-        connections: [],
+        connections:
+          scene === "models"
+            ? [
+                {
+                  id: "55555555-5555-4555-8555-555555555555",
+                  name: "架空の接続先",
+                  url: "https://example.invalid/v1",
+                  authMode: "none",
+                  revision: 1,
+                },
+              ]
+            : [],
         profiles: [],
       };
       const tokens = {
@@ -296,6 +307,12 @@
           snapshot.settings.budgetAlerts = [];
           return;
         }
+        if (command === "list_connection_models" && scene === "models") {
+          return [
+            { id: "with-context", contextLimit: 8192, maxOutput: null },
+            { id: "with-both", contextLimit: 16384, maxOutput: 2048 },
+          ];
+        }
         if (
           command === "apply_change" ||
           command === "save_world_vigor" ||
@@ -408,6 +425,58 @@
           check(
             document.documentElement.scrollWidth <= innerWidth + 2,
             "sample confirmation fits narrow viewport",
+          );
+          observed = { viewport: [innerWidth, innerHeight] };
+        } else if (scene === "models") {
+          await wait(() => button("箱庭の管理"));
+          button("箱庭の管理").click();
+          await wait(() => button("接続先とモデルを設定する"));
+          button("接続先とモデルを設定する").click();
+          check(
+            commandCount("list_connection_models") === 0,
+            "metadata is opt-in",
+          );
+          button("モデル一覧を取得").click();
+          await wait(
+            () =>
+              commandCount("list_connection_models") === 1 &&
+              !button("モデルを登録").disabled,
+          );
+          button("モデルを登録").click();
+          await wait(() => document.querySelector("dialog[open] form"));
+          const form = document.querySelector("dialog[open] form");
+          const input = (name, value) => {
+            const field = form.elements[name];
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value",
+            ).set.call(field, value);
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          };
+          input("model", "with-both");
+          await wait(() => form.elements.context.value === "16384");
+          check(
+            form.elements.output.value === "2048",
+            "both supplied limits populate",
+          );
+          input("model", "with-context");
+          await wait(() => form.elements.context.value === "8192");
+          check(form.elements.output.value === "", "unknown limit stays blank");
+          check(
+            button("モデル情報を保存").disabled,
+            "unknown required limit blocks saving",
+          );
+          input("output", "512");
+          await wait(() => !button("モデル情報を保存").disabled);
+          form.requestSubmit();
+          await wait(() => commandCount("apply_change") === 1);
+          const value = calls.find((call) => call.command === "apply_change")
+            .args.value.value;
+          check(
+            value.contextLimit === 8192 &&
+              value.maxOutput === 512 &&
+              value.source === "",
+            "mixed API and manual limits save without a source",
           );
           observed = { viewport: [innerWidth, innerHeight] };
         } else {
@@ -858,7 +927,7 @@
         check(
           !calls.some((c) =>
             [
-              "list_connection_models",
+              ...(scene === "models" ? [] : ["list_connection_models"]),
               "assess_stamina",
               "set_credential",
               "execute_connection_probe",
