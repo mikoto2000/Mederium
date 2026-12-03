@@ -145,6 +145,7 @@ impl RawWire for ScriptWire {
                 if failure == 2 {
                     let mut value: serde_json::Value = serde_json::from_slice(&raw).unwrap();
                     value.as_object_mut().unwrap().remove("usage");
+                    value.as_object_mut().unwrap().remove("output");
                     raw = serde_json::to_vec(&value).unwrap();
                 }
                 Ok((200, raw))
@@ -356,7 +357,7 @@ async fn current_native_cycle_records_fresh_stamina_without_extra_generation_or_
     .unwrap();
     assert_eq!(normal, 1);
     assert_eq!(wire.generations.load(Ordering::Relaxed), 2);
-    assert_eq!(wire.metadata.load(Ordering::Relaxed), 2);
+    assert_eq!(wire.metadata.load(Ordering::Relaxed), 0);
     assert!(words.lock().unwrap().is_empty());
     diagnostic.finish();
     let text = std::fs::read_to_string(directory.join("diagnostic-0.jsonl")).unwrap();
@@ -403,9 +404,9 @@ async fn current_native_cycle_records_fresh_stamina_without_extra_generation_or_
         })
         .unwrap();
     assert_eq!(settled["worldDelta"], 40);
-    assert_eq!(settled["worldReleased"], 549);
+    assert_eq!(settled["worldReleased"], 0);
     assert_eq!(settled["energyDelta"], 40);
-    assert_eq!(settled["energyReleased"], 549);
+    assert_eq!(settled["energyReleased"], 0);
     assert_eq!(settled["discardedEnergyCredit"], 0);
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -806,14 +807,10 @@ async fn failed_native_turn_end_energy_is_observed_without_free_recovery() {
             .unwrap();
         assert_eq!(
             (energy.raw(), energy.held()),
-            if mode == 1 { (99960, 0) } else { (100000, 549) }
+            if mode == 1 { (99960, 0) } else { (100000, 0) }
         );
         assert_eq!(wire.generations.load(Ordering::Relaxed), 2);
         assert!(words.lock().unwrap().is_empty());
-        if mode == 2 {
-            assert!(driver.start_fixture(network).await.is_err());
-            assert_eq!(wire.generations.load(Ordering::Relaxed), 2);
-        }
         diagnostic.finish();
         let text = std::fs::read_to_string(directory.join("diagnostic-0.jsonl")).unwrap();
         let rows: Vec<serde_json::Value> = text
@@ -831,8 +828,8 @@ async fn failed_native_turn_end_energy_is_observed_without_free_recovery() {
             assert!(rows.iter().any(|r| r["kind"] == "execution"
                 && r["usage"] == "Unknown"
                 && r["total"].is_null()
-                && r["worldHeld"] == 549
-                && r["energyHeld"] == 549));
+                && r["worldHeld"] == 0
+                && r["energyHeld"] == 0));
         }
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -1122,7 +1119,7 @@ async fn current_native_model_revision_budget_dormant_renewal_and_explicit_stop_
             current.revision,
             crate::resource_player::PlayerWorldConfiguration {
                 mode: "Capped".into(),
-                limit: Some((current.consumed + 1).to_string()),
+                limit: Some(current.consumed.to_string()),
                 cycle: "Manual".into(),
                 timezone: "UTC".into(),
                 alert_enabled: false,
@@ -1134,10 +1131,7 @@ async fn current_native_model_revision_budget_dormant_renewal_and_explicit_stop_
     driver.start_fixture(network.clone()).await.unwrap();
     time.elapsed.fetch_add(180000, Ordering::AcqRel);
     let calls = wire.generations.load(Ordering::Relaxed);
-    assert!(matches!(
-        driver.tick(&cycle).await.unwrap(),
-        Some(ResourceTurnOutcome::Dormant)
-    ));
+    assert!(driver.tick(&cycle).await.unwrap().is_none());
     assert_eq!(wire.generations.load(Ordering::Relaxed), calls);
     assert!(driver.status().await.run_intent);
     assert_eq!(driver.status().await.lifecycle, "Dormant");

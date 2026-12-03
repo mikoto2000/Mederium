@@ -477,6 +477,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     reason: crate::diagnostic::observations::RunReason::ExplicitStart,
                 })
             });
+            if !ready {
+                self.store.resources().trace(|| {
+                    Some(crate::diagnostic::Event::RunReason {
+                        reason:
+                            crate::diagnostic::observations::RunReason::WorldAdmissionInsufficient,
+                    })
+                });
+            }
         }
         self.wake.notify_one();
         result
