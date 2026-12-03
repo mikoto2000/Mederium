@@ -230,7 +230,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         &self,
         agent: &str,
         old_execution: &str,
-        max_tokens: i64,
         inference_enabled: bool,
     ) -> Result<crate::resource_ledger::StaminaRetryScopeReview, Error> {
         let _lease = self.lease()?;
@@ -246,7 +245,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .prepare_stamina_retry(
                 agent,
                 old_execution,
-                max_tokens,
                 self.admission.permit(),
                 state.clock.as_ref().ok_or(Error::Conflict)?,
                 state

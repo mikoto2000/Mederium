@@ -80,7 +80,6 @@ impl Generation2Store {
         &self,
         agent: &str,
         old_execution: &str,
-        max_tokens: i64,
         signal: SignalPermit,
         clock: &ResourceClockSession,
         reading: ClockReading,
@@ -94,7 +93,6 @@ impl Generation2Store {
                 draft.generation_id(),
                 draft.payload(),
                 draft.identity(),
-                max_tokens,
                 clock,
                 reading,
             )
@@ -211,7 +209,6 @@ pub(crate) mod tests {
                 .prepare_stamina_retry(
                     &agent.id,
                     old.generation_id(),
-                    1000,
                     old.signal().clone(),
                     &clock,
                     now
@@ -318,7 +315,6 @@ pub(crate) mod tests {
             .prepare_stamina_retry(
                 &agent.id,
                 old.generation_id(),
-                1000,
                 old.signal().clone(),
                 &clock,
                 now,
@@ -410,7 +406,6 @@ pub(crate) mod tests {
             .prepare_stamina_retry(
                 old.agent_id(),
                 old.generation_id(),
-                1000,
                 old.signal().clone(),
                 &clock,
                 now,

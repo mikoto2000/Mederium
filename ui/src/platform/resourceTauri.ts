@@ -279,15 +279,10 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       operationContext: this.context(),
     });
   }
-  reviewStaminaRetry(
-    agentId: string,
-    oldExecutionId: string,
-    maxTokens: string,
-  ) {
+  reviewStaminaRetry(agentId: string, oldExecutionId: string) {
     return this.call<StaminaRetryReview>("review_stamina_retry", {
       agentId,
       oldExecutionId,
-      maxTokens,
     });
   }
   approveStaminaRetry(reviewId: string) {

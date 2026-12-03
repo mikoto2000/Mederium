@@ -10,7 +10,7 @@ async fn probe_and_stamina_retry_use_one_coherent_clock_observation_per_confirma
             .unwrap();
         if retry {
             let review = driver
-                .review_stamina_retry(&catalog.agents[0].id, old.generation_id(), 1000, true)
+                .review_stamina_retry(&catalog.agents[0].id, old.generation_id(), true)
                 .await
                 .unwrap();
             assert_eq!(driver.time.0.load(Ordering::Acquire), 1);

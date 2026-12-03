@@ -2511,14 +2511,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let preview = store
-            .prepare_stamina_retry(
-                &agent.id,
-                &old,
-                1000,
-                signal.permit(),
-                &clock,
-                now().unwrap(),
-            )
+            .prepare_stamina_retry(&agent.id, &old, signal.permit(), &clock, now().unwrap())
             .await
             .unwrap();
         assert_eq!(preview.review().retained_holds, "53");

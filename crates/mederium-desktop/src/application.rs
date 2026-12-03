@@ -169,8 +169,7 @@ args!(AssessmentArgs {
 });
 args!(RetryArgs {
     agent_id: String,
-    old_execution_id: String,
-    max_tokens: String
+    old_execution_id: String
 });
 args!(ProbeArgs {
     profile_id: String,
@@ -516,12 +515,7 @@ async fn review_stamina_retry(
     output(
         state
             .driver
-            .review_stamina_retry(
-                &a.agent_id,
-                &a.old_execution_id,
-                max_tokens(&a.max_tokens)?,
-                state.inference_enabled(),
-            )
+            .review_stamina_retry(&a.agent_id, &a.old_execution_id, state.inference_enabled())
             .await,
     )
 }

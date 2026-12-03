@@ -2357,7 +2357,14 @@ async fn obsolete_approvals_are_archived_outside_active_storage() {
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP VIEW resource_energy_account_state; DROP VIEW resource_world_account_state; DELETE FROM resource_schema WHERE version>=31",
+        "DROP VIEW resource_energy_account_state;
+         DROP VIEW resource_world_account_state;
+         ALTER TABLE resource_stamina_retry_reviews ADD COLUMN max_tokens INTEGER NOT NULL DEFAULT 1 CHECK(max_tokens>0);
+         CREATE TABLE resource_stamina_retry_metadata (
+             scope_id TEXT PRIMARY KEY REFERENCES resource_stamina_retry_scope_approvals(review_id),
+             count_id TEXT NOT NULL UNIQUE REFERENCES resource_metadata_counts(id)
+         ) STRICT;
+         DELETE FROM resource_schema WHERE version>=31",
     )
     .execute(&pool)
     .await
@@ -2397,7 +2404,7 @@ async fn obsolete_approvals_are_archived_outside_active_storage() {
         .unwrap();
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM sqlite_schema WHERE type='table'
-         AND name IN ('resource_overrun_acks','resource_overrun_reviews','resource_retry_approvals','resource_retry_reviews')",
+         AND name IN ('resource_overrun_acks','resource_overrun_reviews','resource_retry_approvals','resource_retry_reviews','resource_stamina_retry_metadata')",
     )
     .fetch_one(&pool)
     .await

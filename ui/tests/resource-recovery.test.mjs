@@ -65,6 +65,20 @@ test("finite recovery confirmation displays native limits and keeps the original
   assert.match(html, /API利用料金/);
   assert.deepEqual(calls, []);
 });
+test("stamina retry confirmation without a token reservation displays only its send count", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceRecoveryLimit, {
+      quote: { maxGenerations: 1 },
+      busy: false,
+      execute: () => {
+        throw new Error("render must not execute");
+      },
+    }),
+  );
+  assert.match(html, /生成の上限/);
+  assert.doesNotMatch(html, /トークン上限|計数等の通信/);
+});
+
 test("unknown usage stays blank and recovery does not call services while rendering", () => {
   const calls = [];
   const snapshot = {

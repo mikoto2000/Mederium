@@ -9,15 +9,13 @@ import type {
 import type { ResourceCommand } from "./ResourceManagement.js";
 import { ActionDialog } from "./ActionDialog.js";
 import { ResourceRecipient } from "./ResourceEditors.js";
-type Limit = Pick<
-  FiniteReview,
-  "maxTokens" | "maxMetadataRequests" | "maxGenerations"
-> & {
-  retainedHolds?: string;
-  connectionName?: string;
-  modelName?: string;
-  extraHolds?: { label: string; amount: string }[];
-};
+type Limit = Pick<FiniteReview, "maxGenerations"> &
+  Partial<Pick<FiniteReview, "maxTokens" | "maxMetadataRequests">> & {
+    retainedHolds?: string;
+    connectionName?: string;
+    modelName?: string;
+    extraHolds?: { label: string; amount: string }[];
+  };
 type Quote = Limit & { reviewId: string };
 type Props = {
   snapshot: Snapshot;
@@ -42,10 +40,18 @@ export function ResourceRecoveryLimit({
         </p>
       )}
       <dl>
-        <dt>今回のトークン上限</dt>
-        <dd>{quote.maxTokens}</dd>
-        <dt>計数等の通信の上限</dt>
-        <dd>{quote.maxMetadataRequests}回</dd>
+        {quote.maxTokens !== undefined && (
+          <>
+            <dt>今回のトークン上限</dt>
+            <dd>{quote.maxTokens}</dd>
+          </>
+        )}
+        {quote.maxMetadataRequests !== undefined && (
+          <>
+            <dt>計数等の通信の上限</dt>
+            <dd>{quote.maxMetadataRequests}回</dd>
+          </>
+        )}
         <dt>生成の上限</dt>
         <dd>{quote.maxGenerations}回</dd>
         {quote.retainedHolds !== undefined && (
@@ -391,9 +397,8 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
               busy={busy}
               enabled={snapshot.realInferenceEnabled}
               command={command}
-              prepare={(maxTokens) =>
-                service.reviewStaminaRetry(resident.id, old, maxTokens)
-              }
+              needsLimit={false}
+              prepare={() => service.reviewStaminaRetry(resident.id, old)}
               approve={(id) => service.approveStaminaRetry(id)}
               execute={(id) => service.executeStaminaRetry(id)}
             >
@@ -403,7 +408,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 connections={snapshot.catalog.connections}
               />
               <p>
-                新しい実行IDと予約で、一度だけ再評価します。成功済みの評価や元気を作り直す操作ではありません。
+                新しい実行IDで一度だけ再評価し、結果を受け取ってから利用量を計上します。
               </p>
             </FiniteDialog>
           );

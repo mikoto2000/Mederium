@@ -1,11 +1,7 @@
-//! One fixed private SOUL count for an explicitly approved new Stamina ID.
-//! This scope cannot count a turn/Memory payload or release an old Unknown.
+//! One explicitly approved new Stamina ID with the original execution retained.
 use super::*;
 use crate::resource_payload::FrozenResourcePayload;
-use mederium_domain::{
-    budget::ClockReading,
-    resources::{model::ModelTokenContract, usage::ReservationBound},
-};
+use mederium_domain::budget::ClockReading;
 use sqlx::{Sqlite, Transaction};
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -13,9 +9,7 @@ pub struct StaminaRetryScopeReview {
     pub review_id: String,
     pub old_execution_id: String,
     pub execution_id: String,
-    pub max_tokens: String,
     pub retained_holds: String,
-    pub max_metadata_requests: u8,
     pub max_generations: u8,
     pub expires_at_ms: i64,
 }
@@ -25,7 +19,6 @@ pub struct StaminaRetryScopeReceipt {
     pub review_id: String,
     pub old_execution_id: String,
     pub execution_id: String,
-    pub max_tokens: String,
 }
 pub struct StaminaRetryScope {
     owner: uuid::Uuid,
@@ -131,7 +124,6 @@ impl ResourceLedger {
         generation: &str,
         payload: &FrozenResourcePayload,
         current: &RequestIdentity,
-        max_tokens: i64,
         session: &ResourceClockSession,
         reading: ClockReading,
     ) -> Result<StaminaRetryScopeReview, Error> {
@@ -141,7 +133,6 @@ impl ResourceLedger {
         session.check_owner(self)?;
         let facts = current.facts();
         if old == generation
-            || max_tokens < i64::from(payload.max_output_tokens())
             || payload.purpose() != TokenPurpose::Stamina
             || facts.prompt_version != "stamina-v1"
             || facts.agent_revision.is_none()
@@ -169,7 +160,7 @@ impl ResourceLedger {
             return Err(Error::AlreadySent);
         }
         let review = uuid::Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO resource_stamina_retry_reviews VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+        sqlx::query("INSERT INTO resource_stamina_retry_reviews(id,old_execution_id,execution_id,world_id,agent_id,identity,snapshot,session_id,created_mono,expires_mono) VALUES(?,?,?,?,?,?,?,?,?,?)")
             .bind(&review)
             .bind(old)
             .bind(generation)
@@ -177,7 +168,6 @@ impl ResourceLedger {
             .bind(agent)
             .bind(current.encode()?)
             .bind(snapshot.encode()?)
-            .bind(max_tokens)
             .bind(session.review_session())
             .bind(created)
             .bind(expires)
@@ -189,9 +179,7 @@ impl ResourceLedger {
             review_id: review,
             old_execution_id: old.into(),
             execution_id: generation.into(),
-            max_tokens: max_tokens.to_string(),
             retained_holds: retained.to_string(),
-            max_metadata_requests: 1,
             max_generations: 1,
             expires_at_ms,
         })
@@ -235,7 +223,6 @@ impl ResourceLedger {
             review_id: review.into(),
             old_execution_id: row.get("old_execution_id"),
             execution_id: row.get("execution_id"),
-            max_tokens: row.get::<i64, _>("max_tokens").to_string(),
         };
         sqlx::query("INSERT INTO resource_stamina_retry_scope_approvals VALUES(?,?)")
             .bind(review)
@@ -283,84 +270,5 @@ impl ResourceLedger {
             return Err(Error::GateClosed);
         }
         tx.commit().await.map_err(storage)
-    }
-    pub async fn link_stamina_retry_metadata(
-        &self,
-        scope: &StaminaRetryScope,
-        count: &ReservedMetadataCount,
-        current: &RequestIdentity,
-        session: &ResourceClockSession,
-        reading: ClockReading,
-    ) -> Result<(), Error> {
-        if scope.owner != self.instance_id {
-            return Err(Error::GateClosed);
-        }
-        session.check_owner(self)?;
-        count.check_owner(self)?;
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        let row = fresh_in(&mut tx, &scope.review, current, session, reading).await?;
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM resource_stamina_retry_metadata WHERE scope_id=?)",
-        )
-        .bind(&scope.review)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(storage)?;
-        if exists {
-            return Err(Error::AlreadySent);
-        }
-        let count_row:Option<(String,String)>=sqlx::query_as("SELECT generation_id,identity FROM resource_metadata_counts WHERE id=? AND NOT EXISTS(SELECT 1 FROM resource_metadata_claims WHERE count_id=?)").bind(count.count_id()).bind(count.count_id()).fetch_optional(&mut *tx).await.map_err(storage)?;
-        if count_row != Some((row.get("execution_id"), current.encode()?)) {
-            return Err(Error::GateClosed);
-        }
-        sqlx::query("INSERT INTO resource_stamina_retry_metadata VALUES(?,?)")
-            .bind(&scope.review)
-            .bind(count.count_id())
-            .execute(&mut *tx)
-            .await
-            .map_err(storage)?;
-        tx.commit().await.map_err(storage)
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub async fn stamina_retry_bound(
-        &self,
-        scope: &StaminaRetryScope,
-        counted: &CountedResourceInput,
-        payload: &FrozenResourcePayload,
-        contract: &ModelTokenContract,
-        current: &RequestIdentity,
-        session: &ResourceClockSession,
-        reading: ClockReading,
-    ) -> Result<ReservationBound, Error> {
-        if scope.owner != self.instance_id {
-            return Err(Error::GateClosed);
-        }
-        session.check_owner(self)?;
-        let bound = counted.reservation(payload, contract)?;
-        let mut tx = self.pool.begin().await.map_err(storage)?;
-        let row = fresh_in(&mut tx, &scope.review, current, session, reading).await?;
-        if counted.generation_id() != row.get::<String, _>("execution_id") {
-            return Err(Error::GateClosed);
-        }
-        if bound.total() > row.get::<i64, _>("max_tokens") {
-            return Err(Error::BudgetInsufficient);
-        }
-        let saved:Option<(String,String,i64,i64)>=sqlx::query_as("SELECT m.generation_id,m.identity,c.input_tokens,m.max_total_output FROM resource_stamina_retry_metadata s JOIN resource_metadata_counts m ON m.id=s.count_id JOIN resource_metadata_completions c ON c.count_id=m.id AND c.status='Complete' JOIN resource_metadata_headers h ON h.count_id=m.id AND h.status BETWEEN 200 AND 299 WHERE s.scope_id=?").bind(&scope.review).fetch_optional(&mut *tx).await.map_err(storage)?;
-        if saved
-            != Some((
-                counted.generation_id().into(),
-                current.encode()?,
-                bound.input_upper(),
-                bound.max_total_output(),
-            ))
-        {
-            return Err(Error::GateClosed);
-        }
-        tx.commit().await.map_err(storage)?;
-        Ok(bound)
     }
 }

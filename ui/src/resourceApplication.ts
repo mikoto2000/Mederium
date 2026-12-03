@@ -246,7 +246,10 @@ export type ProbeReview = {
   retainedProbeTokens: string;
   retainedWorldTokens: string;
 };
-export type StaminaRetryReview = FiniteReview & {
+export type StaminaRetryReview = Omit<
+  FiniteReview,
+  "maxTokens" | "maxMetadataRequests"
+> & {
   oldExecutionId: string;
   retainedHolds: string;
 };
@@ -414,7 +417,6 @@ export interface ResourceApplicationService {
   reviewStaminaRetry(
     agentId: string,
     oldExecutionId: string,
-    maxTokens: string,
   ): Promise<StaminaRetryReview>;
   approveStaminaRetry(reviewId: string): Promise<unknown>;
   executeStaminaRetry(reviewId: string): Promise<void>;

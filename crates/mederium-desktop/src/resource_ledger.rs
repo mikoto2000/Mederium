@@ -59,7 +59,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 33] = [
+pub(crate) const SCHEMAS: [&str; 34] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -93,6 +93,7 @@ pub(crate) const SCHEMAS: [&str; 33] = [
     include_str!("../schema/resources_0031.sql"),
     include_str!("../schema/resources_0032.sql"),
     include_str!("../schema/resources_0033.sql"),
+    include_str!("../schema/resources_0034.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -283,6 +284,10 @@ impl ResourceLedger {
             (
                 "resource_retry_reviews",
                 "SELECT EXISTS(SELECT 1 FROM resource_retry_reviews)",
+            ),
+            (
+                "resource_stamina_retry_metadata",
+                "SELECT EXISTS(SELECT 1 FROM resource_stamina_retry_reviews)",
             ),
         ] {
             let exists: bool = sqlx::query_scalar(

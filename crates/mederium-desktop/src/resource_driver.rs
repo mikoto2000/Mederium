@@ -1258,12 +1258,12 @@ mod tests {
             .unwrap();
         assert!(matches!(
             driver
-                .review_stamina_retry(&agent, old.generation_id(), 1000, false)
+                .review_stamina_retry(&agent, old.generation_id(), false)
                 .await,
             Err(Error::GateClosed)
         ));
         let review = driver
-            .review_stamina_retry(&agent, old.generation_id(), 1000, true)
+            .review_stamina_retry(&agent, old.generation_id(), true)
             .await
             .unwrap();
         let command = uuid::Uuid::new_v4().to_string();
