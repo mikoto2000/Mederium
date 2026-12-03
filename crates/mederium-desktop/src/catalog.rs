@@ -1,5 +1,5 @@
 use crate::storage::SqliteStore;
-use mederium_domain::{configuration::*, Error};
+use mederium_domain::{Error, configuration::*};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, Sqlite, Transaction};
@@ -412,9 +412,19 @@ pub(crate) async fn write_record_at<T: Serialize>(
     value: &T,
     next: i64,
 ) -> Result<(), Error> {
-    let mut json = serde_json::to_value(value).map_err(|_| Error::InvalidInput)?;
-    let id = json["id"].as_str().ok_or(Error::InvalidInput)?.to_string();
-    validate_definition_in(tx, table, &id, &json).await?;
+    let json = serde_json::to_value(value).map_err(|_| Error::InvalidInput)?;
+    let id = json["id"].as_str().ok_or(Error::InvalidInput)?;
+    validate_definition_in(tx, table, id, &json).await?;
+    write_catalog_record(tx, table, json, next).await
+}
+
+pub(crate) async fn write_catalog_record(
+    tx: &mut Transaction<'_, Sqlite>,
+    table: Table,
+    mut json: serde_json::Value,
+    next: i64,
+) -> Result<(), Error> {
+    let id = json["id"].as_str().ok_or(Error::InvalidInput)?.to_owned();
     let revision = json["revision"].as_i64().ok_or(Error::InvalidInput)?;
     if revision < 0 {
         return Err(Error::InvalidInput);

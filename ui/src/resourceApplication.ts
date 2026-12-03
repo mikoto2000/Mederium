@@ -351,6 +351,12 @@ export interface ResourceApplicationService {
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
   saveWorld(value: World): Promise<void>;
+  correctWorldDefinition(
+    id: string,
+    revision: number,
+    markdown: string,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
   savePlace(value: Place): Promise<void>;
   saveAgent(value: Agent): Promise<void>;
   saveConnection(value: Connection): Promise<void>;

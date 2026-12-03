@@ -151,7 +151,11 @@ function ProfileEditor({
           name="model"
           list={list}
           value={modelId}
-          onChange={(event) => setModelId(event.currentTarget.value)}
+          onChange={(event) => {
+            setModelId(event.currentTarget.value);
+            setContextInput(undefined);
+            setOutputInput(undefined);
+          }}
           required
           disabled={busy}
         />

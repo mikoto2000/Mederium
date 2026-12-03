@@ -307,6 +307,18 @@
           snapshot.settings.budgetAlerts = [];
           return;
         }
+        if (command === "correct_world_definition" && scene === "setup") {
+          const registered = snapshot.catalog.world;
+          if (
+            snapshot.lifecycle !== "Stopped" ||
+            args.revision !== registered.revision ||
+            args.operationContext.epoch !== snapshot.operationContext.epoch
+          )
+            throw "Conflict";
+          registered.markdown = args.markdown;
+          registered.revision++;
+          return;
+        }
         if (command === "list_connection_models" && scene === "models") {
           return [
             { id: "with-context", contextLimit: 8192, maxOutput: null },
@@ -425,6 +437,49 @@
           check(
             document.documentElement.scrollWidth <= innerWidth + 2,
             "sample confirmation fits narrow viewport",
+          );
+          stage = "world-correction";
+          check(
+            button("誤記を訂正する").disabled,
+            "paused world can not be corrected",
+          );
+          document.querySelector("dialog[open]").close();
+          snapshot.lifecycle = "Stopped";
+          document.dispatchEvent(new Event("visibilitychange"));
+          await wait(() => !button("誤記を訂正する").disabled);
+          button("誤記を訂正する").click();
+          const active = () => document.querySelector("dialog[open]");
+          await wait(() => active()?.querySelector("textarea"));
+          check(
+            button("差分を確認する").disabled,
+            "unchanged body cannot be saved",
+          );
+          active().close();
+          check(
+            commandCount("correct_world_definition") === 0,
+            "cancel does not save",
+          );
+          button("誤記を訂正する").click();
+          const editor = active().querySelector("textarea");
+          Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype,
+            "value",
+          ).set.call(editor, "訂正したWORLD");
+          editor.dispatchEvent(new Event("input", { bubbles: true }));
+          await wait(() => !button("差分を確認する").disabled);
+          button("差分を確認する").click();
+          await wait(() => active()?.querySelectorAll("pre").length === 2);
+          check(
+            button("訂正を確定する").disabled,
+            "confirmation requires consent",
+          );
+          active().querySelector('input[type="checkbox"]').click();
+          await wait(() => !button("訂正を確定する").disabled);
+          button("訂正を確定する").click();
+          await wait(() => snapshot.catalog.world.markdown === "訂正したWORLD");
+          check(
+            commandCount("correct_world_definition") === 1,
+            "correction saves only once",
           );
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {

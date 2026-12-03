@@ -18,6 +18,7 @@ import {
   ResourceTokenSettings,
   ResourceVigorSettings,
   ResourceWorldEditor,
+  WorldDefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ResourceCommand = (
   work: () => Promise<unknown>,
@@ -231,6 +232,30 @@ export function ResourceManagement({
             }
           />
         </ActionDialog>
+        {world && (
+          <WorldDefinitionCorrection
+            world={world}
+            operationContext={snapshot.operationContext}
+            stopped={
+              snapshot.lifecycle === "Stopped" &&
+              !snapshot.runIntent &&
+              !snapshot.busy
+            }
+            busy={busy}
+            save={(value, markdown, context) =>
+              command(
+                () =>
+                  service.correctWorldDefinition(
+                    value.id,
+                    value.revision,
+                    markdown,
+                    context,
+                  ),
+                "WORLD.mdを訂正しました。",
+              )
+            }
+          />
+        )}
         {world && (
           <ActionDialog title="場の設定" busy={busy}>
             <ResourcePlaceEditor

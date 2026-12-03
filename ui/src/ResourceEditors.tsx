@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ActionDialog } from "./ActionDialog.js";
 import { AvatarPicker } from "./AgentAvatar.js";
 import type {
   Agent,
@@ -483,5 +484,116 @@ export function ResourceVigorSettings({
       <p>これからの日常の過ごし方に反映します。</p>
       <button disabled={busy}>活気を保存</button>
     </form>
+  );
+}
+
+export function WorldDefinitionCorrection({
+  world,
+  operationContext,
+  stopped,
+  busy,
+  save,
+}: {
+  world: World;
+  operationContext: { sessionId: string; epoch: string };
+  stopped: boolean;
+  busy: boolean;
+  save: (
+    world: World,
+    markdown: string,
+    context: typeof operationContext,
+  ) => Promise<boolean>;
+}) {
+  const [original, setOriginal] = useState<{
+    world: World;
+    context: typeof operationContext;
+  }>();
+  const [markdown, setMarkdown] = useState("");
+  const [reviewed, setReviewed] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const current = Boolean(
+    stopped &&
+    original &&
+    original.world.revision === world.revision &&
+    original.context.sessionId === operationContext.sessionId &&
+    original.context.epoch === operationContext.epoch,
+  );
+  const changed =
+    original !== undefined && original.world.markdown !== markdown;
+  return (
+    <>
+      <ActionDialog
+        title="WORLD.mdの誤記訂正"
+        buttonLabel="誤記を訂正する"
+        busy={busy}
+        disabled={!stopped}
+        onOpened={() => {
+          setOriginal({ world, context: { ...operationContext } });
+          setMarkdown(world.markdown);
+          setReviewed(false);
+          setAgreed(false);
+        }}
+      >
+        {original && (
+          <>
+            <p>
+              登録確定後は原則として本文を変更しないことを推奨します。誤記訂正の範囲を超える変更は、設定と過去の経験・記憶の間に矛盾を生む可能性があります。訂正しても記憶や持続力は変化しません。
+            </p>
+            <label>
+              WORLD.md
+              <textarea
+                value={markdown}
+                disabled={busy || !current}
+                onChange={(event) => {
+                  setMarkdown(event.currentTarget.value);
+                  setReviewed(false);
+                  setAgreed(false);
+                }}
+              />
+            </label>
+            {!current && (
+              <p>
+                世界か設定の状態が変わりました。閉じてから開き直してください。
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={busy || !current || !changed}
+              onClick={() => setReviewed(true)}
+            >
+              差分を確認する
+            </button>
+            {reviewed && (
+              <>
+                <h3>変更前（−）</h3>
+                <pre className="definition-diff">{original.world.markdown}</pre>
+                <h3>変更後（＋）</h3>
+                <pre className="definition-diff">{markdown}</pre>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={agreed}
+                    onChange={(event) => setAgreed(event.currentTarget.checked)}
+                  />
+                  注意事項を理解しました。
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || !current || !agreed || !changed}
+                  onClick={() =>
+                    void save(original.world, markdown, original.context)
+                  }
+                >
+                  訂正を確定する
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </ActionDialog>
+      {!stopped && (
+        <small>WORLD.mdの誤記訂正は会話を停止してから行えます。</small>
+      )}
+    </>
   );
 }

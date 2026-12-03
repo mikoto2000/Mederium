@@ -22,6 +22,25 @@ fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     }
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
+    pub async fn correct_world_definition(
+        &self,
+        id: &str,
+        revision: i64,
+        markdown: &str,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_stopped(&mut state).await?;
+        self.check_context(context, &lease)?;
+        if state.run.state() != RunState::Stopped {
+            return Err(Error::GateClosed);
+        }
+        self.store
+            .correct_world_definition(id, revision, markdown)
+            .await
+    }
+
     pub async fn accept_change(
         &self,
         command: &str,

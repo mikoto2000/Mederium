@@ -98,3 +98,32 @@ async fn operation_context_is_process_owned_and_preserves_large_epochs_as_string
     drop(driver);
     Arc::try_unwrap(store).ok().unwrap().close().await;
 }
+
+#[tokio::test]
+async fn definition_correction_preserves_identity_and_rejects_stale_edits() {
+    let driver = fixture().await;
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let world = driver.store.catalog().await.unwrap().world.unwrap();
+    let context = driver.operation_context();
+    driver
+        .correct_world_definition(&world.id, world.revision, "corrected body", &context)
+        .await
+        .unwrap();
+    let saved = driver.store.catalog().await.unwrap().world.unwrap();
+    assert_eq!(saved.id, world.id);
+    assert_eq!(saved.markdown, "corrected body");
+    assert_eq!(saved.revision, world.revision + 1);
+    assert_eq!(
+        driver
+            .correct_world_definition(&world.id, world.revision, "stale", &context)
+            .await,
+        Err(Error::Conflict)
+    );
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    assert_eq!(
+        driver
+            .correct_world_definition(&world.id, saved.revision, "stale context", &context)
+            .await,
+        Err(Error::GateClosed)
+    );
+}

@@ -5,6 +5,59 @@ use mederium_domain::configuration::AgentId;
 use serde_json::json;
 use sqlx::{Row, Sqlite, Transaction};
 impl Generation2Store {
+    pub(crate) async fn correct_world_definition(
+        &self,
+        id: &str,
+        revision: i64,
+        markdown: &str,
+    ) -> Result<(), Error> {
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let stopped: bool = sqlx::query_scalar(
+            "SELECT lifecycle='Stopped' AND run_intent=0 AND NOT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL) FROM checkpoint WHERE singleton=1",
+        ).fetch_one(&mut *tx).await.map_err(storage)?;
+        if !stopped {
+            return Err(Error::GateClosed);
+        }
+        let row: String = sqlx::query_scalar("SELECT data FROM worlds WHERE id=? AND revision=?")
+            .bind(id)
+            .bind(revision)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?
+            .ok_or(Error::Conflict)?;
+        let mut world: WorldDto = serde_json::from_str(&row).map_err(|_| Error::Storage)?;
+        if world.markdown == markdown {
+            return Ok(());
+        }
+        let target = format!("world:{id}");
+        let versions: Option<(i64, i64, bool)> = sqlx::query_as(
+            "SELECT accepted_revision, applied_revision, EXISTS(SELECT 1 FROM pending_commands p WHERE p.target=t.target AND p.status='Accepted') FROM management_targets t WHERE target=?",
+        ).bind(&target).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let accepted = match versions {
+            Some((accepted, applied, false)) if applied == revision => accepted,
+            Some(_) => return Err(Error::Conflict),
+            None => revision,
+        };
+        let next = accepted.checked_add(1).ok_or(Error::Overflow)?;
+        world.markdown = markdown.into();
+        let world = normalize_world(world)?;
+        let value = serde_json::to_value(&world).map_err(|_| Error::Storage)?;
+        write_catalog_record(&mut tx, Table::World, value, next).await?;
+        if versions.is_some() {
+            let payload = serde_json::to_string(&ResourceChange::World(world).with_revision(next))
+                .map_err(|_| Error::Storage)?;
+            sqlx::query("UPDATE management_targets SET accepted_revision=?,applied_revision=?,preview=?,applied_payload=? WHERE target=?")
+                .bind(next).bind(next).bind(&payload).bind(&payload).bind(target)
+                .execute(&mut *tx).await.map_err(storage)?;
+        }
+        tx.commit().await.map_err(storage)
+    }
+
     pub async fn register_samples(&self, draft: SampleDraft) -> Result<(), Error> {
         let world = normalize_world(WorldDto {
             id: "11111111-1111-4111-8111-111111111111".into(),

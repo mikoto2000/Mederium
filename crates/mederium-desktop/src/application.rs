@@ -11,8 +11,8 @@ use crate::{
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc,
+    atomic::{AtomicBool, Ordering},
 };
 use tauri::{Manager, State};
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
@@ -109,6 +109,12 @@ args!(ChangeArgs {
     value: PlayerChange,
     expected_accepted: i64,
     expected_applied: i64
+});
+args!(CorrectWorldArgs {
+    id: String,
+    revision: i64,
+    markdown: String,
+    operation_context: OperationContext
 });
 args!(RegisterArgs {
     command_id: String,
@@ -254,6 +260,19 @@ async fn apply_change(
                 a.expected_accepted,
                 a.expected_applied,
             )
+            .await,
+    )
+}
+#[tauri::command]
+async fn correct_world_definition(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: CorrectWorldArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .correct_world_definition(&a.id, a.revision, &a.markdown, &a.operation_context)
             .await,
     )
 }
@@ -865,6 +884,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         sample_definitions,
         load_samples,
         apply_change,
+        correct_world_definition,
         register_resident,
         simulation_control,
         care,

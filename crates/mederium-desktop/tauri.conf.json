@@ -37,6 +37,7 @@
             "allow-sample-definitions",
             "allow-load-samples",
             "allow-apply-change",
+            "allow-correct-world-definition",
             "allow-register-resident",
             "allow-simulation-control",
             "allow-care",

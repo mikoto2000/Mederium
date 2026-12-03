@@ -1024,3 +1024,8 @@ footer {
 main:has(.action-dialog[open]) > .command-error {
   display: none;
 }
+
+.definition-diff {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
