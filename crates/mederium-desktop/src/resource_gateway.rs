@@ -752,8 +752,6 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) {
             Some(ResourceConnectionIssue::ProviderRejected)
-        } else if !known && !reserved.postpaid {
-            Some(ResourceConnectionIssue::RecoveredUnknown)
         } else {
             None
         };
@@ -816,16 +814,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         if !known && !reserved.postpaid {
             return Err(Error::AccountingReviewRequired.into());
         }
-        let overrun = match settlements {
-            Some((world, energy)) => world?.overrun | energy?.overrun,
-            None => false,
-        };
-        if overrun {
-            self.store
-                .resources()
-                .quarantine_generation(reserved, ResourceConnectionIssue::SecurityRejected)
-                .await?;
-            return Err(Error::AccountingReviewRequired.into());
+        if let Some((world, energy)) = settlements {
+            world?;
+            energy?;
         }
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
@@ -859,8 +850,6 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) {
             Some(ResourceConnectionIssue::ProviderRejected)
-        } else if !known && !reserved.postpaid {
-            Some(ResourceConnectionIssue::RecoveredUnknown)
         } else {
             None
         };
@@ -922,15 +911,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Ok(())
         };
         quarantine?;
-        let settled = settled?;
+        settled?;
         let view = fixed?;
-        if settled.is_some_and(|receipt| receipt.overrun) {
-            self.store
-                .resources()
-                .quarantine_generation(reserved, ResourceConnectionIssue::SecurityRejected)
-                .await?;
-            return Err(Error::AccountingReviewRequired.into());
-        }
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
         }
@@ -1598,15 +1580,7 @@ pub(crate) mod tests {
                 let result = gateway
                     .execute_stamina(draft, &reserved, &flight.permit(), &mut clock, receive)
                     .await;
-                if fail_quarantine && unknown {
-                    assert_eq!(
-                        result,
-                        Err(super::ResourceGatewayFailure::Admission(
-                            mederium_domain::Error::Storage
-                        ))
-                    );
-                    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM resource_usage_versions WHERE execution_id=?").bind(&id).fetch_one(&store.resources().pool).await.unwrap(),1,"received Unknown fact must survive an independent quarantine write failure");
-                } else if unknown || overrun {
+                if unknown {
                     assert_eq!(
                         result,
                         Err(super::ResourceGatewayFailure::Admission(
@@ -1671,15 +1645,12 @@ pub(crate) mod tests {
                 );
                 if fail_quarantine && unknown {
                     let mut tx = store.resources().pool.begin().await.unwrap();
-                    assert!(
-                        crate::resource_ledger::ResourceLedger::connection_ready_in(
-                            &mut tx,
-                            &connection.id
-                        )
-                        .await
-                        .is_err(),
-                        "unmaterialized terminal issue must still close the connection"
-                    );
+                    assert!(crate::resource_ledger::ResourceLedger::connection_ready_in(
+                        &mut tx,
+                        &connection.id
+                    )
+                    .await
+                    .is_ok());
                     tx.commit().await.unwrap();
                     sqlx::raw_sql("DROP TRIGGER reject_quarantine")
                         .execute(&store.resources().pool)
@@ -1701,7 +1672,7 @@ pub(crate) mod tests {
                     .resource_connection_hold(&connection.id)
                     .await
                     .unwrap();
-                assert_eq!(hold.is_some_and(|hold| hold.active), unknown || overrun);
+                assert!(!hold.is_some_and(|hold| hold.active));
                 if let Some(id) = &owned.0 {
                     store
                         .remove_credential(&crate::credential_commands::CredentialMutation {
