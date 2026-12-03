@@ -211,7 +211,7 @@ fn g2_abrupt_exit_preserves_claims_unknown_and_independent_account_commits() {
                 }).await.unwrap();
                 assert!(product.resources().reserve_cohort(WORLD,1,
                     vec![decision(DECISION)],&clock,1000).await.is_err());
-                if matches!(stage, "claimed" | "overrun") {
+                if stage == "claimed" {
                     let result = product.resources().reserve_cohort(WORLD,1,
                         vec![decision("77777777-7777-4777-8777-777777777773")],&clock,1000).await;
                     assert!(matches!(result, Err(Error::AccountingReviewRequired)), "{stage}");

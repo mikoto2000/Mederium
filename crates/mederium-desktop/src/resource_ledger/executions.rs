@@ -293,7 +293,6 @@ pub(super) async fn check_reserved_in(
     reserved: &ReservedResourceRequest,
     ledger_id: uuid::Uuid,
     session: &ResourceClockSession,
-    require_stamina_attempt: bool,
 ) -> Result<(), Error> {
     if reserved.ledger_id != ledger_id {
         return Err(Error::GateClosed);
@@ -328,7 +327,7 @@ pub(super) async fn check_reserved_in(
             .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
-    if stamina && require_stamina_attempt {
+    if stamina {
         let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM stamina_attempts a JOIN resource_residents r ON r.agent_id=a.agent_id WHERE a.execution_id=? AND r.state='Evaluating' AND r.active_execution=a.execution_id AND r.revision=a.resident_revision AND NOT EXISTS(SELECT 1 FROM stamina_completions c WHERE c.execution_id=a.execution_id))")
             .bind(&reserved.id).fetch_one(&mut **tx).await.map_err(storage)?;
         if !active {
@@ -339,13 +338,7 @@ pub(super) async fn check_reserved_in(
         super::memory_scope::check_dispatch_in(tx, &reserved.id, session).await?;
         return super::stamina_scope::check_postpaid_dispatch_in(tx, &reserved.id, session).await;
     }
-    if super::retry::check_dispatch_in(tx, &reserved.id, session).await?
-        || super::memory_scope::check_dispatch_in(tx, &reserved.id, session).await?
-    {
-        Ok(())
-    } else {
-        world_guard_in(tx, &reserved.world, false).await
-    }
+    world_guard_in(tx, &reserved.world, false).await
 }
 impl ResourceLedger {
     pub async fn reserve_cohort(
@@ -524,7 +517,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        check_reserved_in(&mut tx, reserved, self.instance_id, session, true).await?;
+        check_reserved_in(&mut tx, reserved, self.instance_id, session).await?;
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_send_intents WHERE execution_id=?)",
         )
@@ -567,7 +560,7 @@ impl ResourceLedger {
             return Err(Error::AlreadySent);
         }
         super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        check_reserved_in(&mut tx, reserved, self.instance_id, session, true).await?;
+        check_reserved_in(&mut tx, reserved, self.instance_id, session).await?;
         if current_identity != &reserved.identity {
             return Err(Error::StaleBudgetSnapshot);
         }

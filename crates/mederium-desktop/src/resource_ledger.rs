@@ -43,7 +43,6 @@ mod retry;
 mod turn_admission;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
 pub use residents::{ResidentAssessmentState, ResourceResidentView, StaminaPreparation};
-pub use retry::{ApprovedWorldRetry, WorldRetryReceipt, WorldRetryReview};
 mod usage_review;
 pub use clock::{
     ClockApprovalReceipt, ClockGrantPreview, PeriodRenewalReceipt, ResourceClockReview,
@@ -60,7 +59,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 31] = [
+pub(crate) const SCHEMAS: [&str; 32] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -92,6 +91,7 @@ pub(crate) const SCHEMAS: [&str; 31] = [
     include_str!("../schema/resources_0029.sql"),
     include_str!("../schema/resources_0030.sql"),
     include_str!("../schema/resources_0031.sql"),
+    include_str!("../schema/resources_0032.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -273,21 +273,31 @@ impl ResourceLedger {
         connection: &mut SqliteConnection,
         path: &Path,
     ) -> Result<(), Error> {
-        let previous_schema: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_schema
-             WHERE type='table' AND name='resource_overrun_reviews')",
-        )
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(storage)?;
-        if !previous_schema {
-            return Ok(());
+        let mut has_history = false;
+        for (table, history_query) in [
+            (
+                "resource_overrun_reviews",
+                "SELECT EXISTS(SELECT 1 FROM resource_overrun_reviews)",
+            ),
+            (
+                "resource_retry_reviews",
+                "SELECT EXISTS(SELECT 1 FROM resource_retry_reviews)",
+            ),
+        ] {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?)",
+            )
+            .bind(table)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(storage)?;
+            if exists {
+                has_history |= sqlx::query_scalar::<_, bool>(history_query)
+                    .fetch_one(&mut *connection)
+                    .await
+                    .map_err(storage)?;
+            }
         }
-        let has_history: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_overrun_reviews)")
-                .fetch_one(&mut *connection)
-                .await
-                .map_err(storage)?;
         if has_history {
             let backup =
                 path.with_extension(format!("pre-imp048-{}.sqlite3", uuid::Uuid::new_v4()));
