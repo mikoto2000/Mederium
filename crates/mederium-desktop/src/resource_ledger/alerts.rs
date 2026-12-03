@@ -46,18 +46,17 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let rows = sqlx::query("SELECT s.world_id,s.current_period,s.alert_revision,s.alert_threshold,s.capacity,p.consumed,p.held FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.mode='Capped' AND s.alert_enabled=1 AND NOT EXISTS(SELECT 1 FROM budget_alert_receipts a WHERE a.world_id=s.world_id AND a.period_id=s.current_period AND a.alert_revision=s.alert_revision)").fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows = sqlx::query("SELECT s.world_id,s.current_period,s.alert_revision,s.alert_threshold,s.capacity,p.consumed FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.mode='Capped' AND s.alert_enabled=1 AND NOT EXISTS(SELECT 1 FROM budget_alert_receipts a WHERE a.world_id=s.world_id AND a.period_id=s.current_period AND a.alert_revision=s.alert_revision)").fetch_all(&mut *tx).await.map_err(storage)?;
         let mut count = 0;
         for row in rows {
             let capacity: i64 = row.get("capacity");
             let threshold: i64 = row.get("alert_threshold");
-            let available = i128::from(capacity)
-                - i128::from(row.get::<i64, _>("consumed"))
-                - i128::from(row.get::<i64, _>("held"));
+            let consumed: i64 = row.get("consumed");
+            let available = i128::from(capacity) - i128::from(consumed);
             let budget = mederium_domain::resources::world::TokenBudget::new(
                 Policy::capped(capacity, Cycle::Manual)?,
-                row.get("consumed"),
-                row.get("held"),
+                consumed,
+                0,
             )?;
             if !budget.alert_due(true, threshold.try_into().map_err(|_| Error::Storage)?)? {
                 continue;
@@ -124,6 +123,22 @@ mod tests {
             .unwrap()
             .revision
     }
+    #[tokio::test]
+    async fn a_retained_legacy_hold_does_not_trigger_the_committed_usage_alert() {
+        let ledger = ResourceLedger::memory().await.unwrap();
+        save(&ledger, 0, capped(1000, true, 20)).await;
+        sqlx::query("UPDATE world_token_periods SET held = 10 WHERE world_id=?")
+            .bind(WORLD)
+            .execute(&ledger.pool)
+            .await
+            .unwrap();
+        spent(&ledger, 795).await;
+        assert_eq!(ledger.refresh_budget_alerts().await.unwrap(), 0);
+        spent(&ledger, 800).await;
+        assert_eq!(ledger.refresh_budget_alerts().await.unwrap(), 1);
+        assert_eq!(ledger.budget_alerts().await.unwrap()[0].available, "200");
+    }
+
     #[tokio::test]
     async fn budget_alert_is_durable_once_at_threshold_and_acknowledgement_never_rearms_it() {
         let ledger = ResourceLedger::memory().await.unwrap();
@@ -359,7 +374,10 @@ mod tests {
         let expected = (1_i128 - i128::from(i64::MAX) * 2).to_string();
         assert_eq!(ledger.refresh_budget_alerts().await.unwrap(), 1);
         let settings = store.player_settings().await.unwrap();
-        assert_eq!(settings.budget_alerts[0].available, expected);
+        assert_eq!(
+            settings.budget_alerts[0].available,
+            (1_i128 - i128::from(i64::MAX)).to_string()
+        );
         let tokens = settings.world_tokens.unwrap();
         assert_eq!(tokens.available, Some("0".into()));
         assert_eq!(tokens.signed_remaining, Some(expected));
