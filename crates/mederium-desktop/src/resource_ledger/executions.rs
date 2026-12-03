@@ -120,6 +120,37 @@ pub struct PreparedResourceRequest {
     pub(super) bound: Option<ReservationBound>,
     pub(super) identity: RequestIdentity,
 }
+
+#[cfg(test)]
+mod postpaid_energy_tests {
+    use super::*;
+    use mederium_domain::resources::energy::{Energy, EnergyAdmission, StaminaLevel};
+
+    #[tokio::test]
+    async fn legacy_holds_do_not_block_postpaid_energy_admission() {
+        let (store, draft, _, _) = crate::resource_stamina_retry::tests::failed_fixture().await;
+        let agent = store.catalog().await.unwrap().agents.remove(0);
+        let request = PreparedResourceRequest::postpaid(
+            &uuid::Uuid::new_v4().to_string(),
+            &agent.id,
+            None,
+            TokenPurpose::Summary,
+            draft.identity().clone(),
+        )
+        .unwrap();
+        let level = StaminaLevel::new(3).unwrap();
+        let positive = Energy::restore(level, 1, 40).unwrap();
+        assert_eq!(
+            request.energy_admission(positive),
+            Ok(EnergyAdmission::Ready)
+        );
+        let exhausted = Energy::restore(level, 0, 40).unwrap();
+        assert_eq!(
+            request.energy_admission(exhausted),
+            Ok(EnergyAdmission::Insufficient)
+        );
+    }
+}
 impl PreparedResourceRequest {
     pub(crate) fn execution_id(&self) -> &str {
         &self.id
@@ -170,7 +201,12 @@ impl PreparedResourceRequest {
         &self,
         energy: mederium_domain::resources::energy::Energy,
     ) -> Result<mederium_domain::resources::energy::EnergyAdmission, Error> {
-        energy.admission(self.energy_threshold())
+        use mederium_domain::resources::energy::EnergyAdmission;
+        match self.bound {
+            Some(bound) => energy.admission(bound.total()),
+            None if energy.raw() > 0 => Ok(EnergyAdmission::Ready),
+            None => Ok(EnergyAdmission::Insufficient),
+        }
     }
 
     pub(crate) fn energy_threshold(&self) -> i64 {

@@ -48,7 +48,7 @@ pub(super) async fn admission_in(
     }
     let energy = restore(&row)?;
     let next = if request.is_postpaid() {
-        if energy.available() == 0 {
+        if energy.raw() <= 0 {
             return Err(Error::GateClosed);
         }
         energy
