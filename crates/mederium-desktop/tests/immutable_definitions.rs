@@ -108,6 +108,34 @@ async fn sqlite_body_updates_survive_reopening() {
     )
     .await
     .unwrap();
+    // Reconstruct the prior version of the product schema around existing rows.
+    let prior_schema = include_str!("../schema/resources_0015.sql");
+    let offset = prior_schema
+        .find("CREATE TRIGGER immutable_world_markdown_update")
+        .unwrap();
+    let (triggers, _) = prior_schema[offset..]
+        .split_once("CREATE TABLE current_activity_kinds")
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(triggers).execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM resource_schema WHERE version=36")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    store.close().await;
+
+    let migrated = Generation2Store::open(&path).await.unwrap();
+    let preserved = migrated.catalog().await.unwrap();
+    assert_eq!(preserved.world.unwrap().markdown, world.markdown);
+    assert_eq!(preserved.agents[0].markdown, agent.markdown);
+    let restrictions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name GLOB 'immutable_*_markdown_*'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(restrictions, 0);
     for (update, id) in [
         (
             "UPDATE worlds SET data=json_set(data,'$.markdown','replaced') WHERE id=?",
@@ -121,7 +149,7 @@ async fn sqlite_body_updates_survive_reopening() {
         sqlx::query(update).bind(id).execute(&pool).await.unwrap();
     }
     pool.close().await;
-    store.close().await;
+    migrated.close().await;
     let reopened = Generation2Store::open(&path).await.unwrap();
     let saved = reopened.catalog().await.unwrap();
     assert_eq!(saved.world.unwrap().markdown, "replaced");
@@ -214,7 +242,12 @@ async fn durable_state(pool: &sqlx::SqlitePool) -> Vec<String> {
         "SELECT json_array(agent_id,text,turn_id) FROM current_activities ORDER BY agent_id",
         "SELECT json_array(agent_id,kind,turn_id) FROM current_activity_kinds ORDER BY agent_id",
     ] {
-        rows.extend(sqlx::query_scalar::<_,String>(query).fetch_all(pool).await.unwrap());
+        rows.extend(
+            sqlx::query_scalar::<_, String>(query)
+                .fetch_all(pool)
+                .await
+                .unwrap(),
+        );
     }
     rows
 }
