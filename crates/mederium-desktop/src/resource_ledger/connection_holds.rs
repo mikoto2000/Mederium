@@ -116,8 +116,9 @@ macro_rules! generation_issues {
                       WHEN transport_reason='CredentialUnavailable' THEN 'CredentialUnavailable'
                       WHEN transport_reason NOT IN ('Cancelled','DispatchInvalidated','ProgressPersistence') THEN 'Transport'
                       WHEN http_status NOT BETWEEN 200 AND 299 THEN 'ProviderRejected'
-                      WHEN communication='Interrupted' AND transport_reason IS NULL THEN 'RecoveredUnknown'
+                      WHEN communication='Interrupted' THEN 'RecoveredUnknown'
                       WHEN scope='ConnectionTest' AND total IS NULL AND reservation_total IS NOT NULL THEN 'RecoveredUnknown'
+                      WHEN NOT terminal THEN 'RecoveredUnknown'
                       END AS reason
           FROM observations
         )

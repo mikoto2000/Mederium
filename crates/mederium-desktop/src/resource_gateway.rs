@@ -2000,15 +2000,12 @@ pub(crate) mod tests {
                         2
                     );
                 }
-                assert_eq!(
-                    store
-                        .resources()
-                        .resource_connection_hold(&connection.id)
-                        .await
-                        .unwrap()
-                        .is_some_and(|h| h.active),
-                    unknown
-                );
+                assert!(!store
+                    .resources()
+                    .resource_connection_hold(&connection.id)
+                    .await
+                    .unwrap()
+                    .is_some_and(|h| h.active));
                 server.finish();
                 store.close().await;
                 continue;

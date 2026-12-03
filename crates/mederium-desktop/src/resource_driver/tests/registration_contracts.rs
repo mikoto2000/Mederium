@@ -976,6 +976,12 @@ mod compatible_http {
         );
         let resumed = store.resources().world(&world.id).await.unwrap().unwrap();
         assert_eq!(resumed.consumed, balance.consumed + 12);
+        let connection_issues: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM resource_connection_issues")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        assert_eq!(connection_issues, 0);
         let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
             .fetch_one(&store.resources().pool)
             .await
