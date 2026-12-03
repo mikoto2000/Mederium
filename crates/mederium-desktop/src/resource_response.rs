@@ -1,4 +1,4 @@
-//! Token-only Responses observation. Prices/tier are not resource accounts.
+//! Token-only generation observation. Prices/tier are not resource accounts.
 //! Preserve original partial reports; uncovered components never become zero.
 use crate::{resource_ledger::ResourceUsage, response_contract::ResultFailure};
 use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
@@ -53,7 +53,39 @@ struct Usage {
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
 }
+#[derive(Deserialize)]
+struct ChatUsage {
+    prompt_tokens: Option<i64>,
+    completion_tokens: Option<i64>,
+    total_tokens: Option<i64>,
+    prompt_tokens_details: Option<InputDetails>,
+    completion_tokens_details: Option<OutputDetails>,
+    #[serde(flatten)]
+    other: BTreeMap<String, Value>,
+}
+
 pub fn parse_resource_usage(body: &[u8]) -> ResourceUsage {
+    parse_usage(body, |raw| serde_json::from_str(raw.get()))
+}
+
+pub(crate) fn parse_chat_resource_usage(body: &[u8]) -> ResourceUsage {
+    parse_usage(body, |raw| {
+        let chat: ChatUsage = serde_json::from_str(raw.get())?;
+        Ok(Usage {
+            input_tokens: chat.prompt_tokens,
+            output_tokens: chat.completion_tokens,
+            total_tokens: chat.total_tokens,
+            input_tokens_details: chat.prompt_tokens_details,
+            output_tokens_details: chat.completion_tokens_details,
+            other: chat.other,
+        })
+    })
+}
+
+fn parse_usage(
+    body: &[u8],
+    decode: impl FnOnce(&RawValue) -> serde_json::Result<Usage>,
+) -> ResourceUsage {
     let parsed = (|| {
         if body.len() > 2 * 1024 * 1024 {
             return Err(());
@@ -62,7 +94,7 @@ pub fn parse_resource_usage(body: &[u8]) -> ResourceUsage {
         let Some(raw) = envelope.usage else {
             return NormalizedUsage::resolve(Report::Missing, None, None).map_err(|_| ());
         };
-        let usage: Usage = serde_json::from_str(raw.get()).map_err(|_| ())?;
+        let usage = decode(raw).map_err(|_| ())?;
         let input = usage.input_tokens_details.unwrap_or_default();
         let output = usage.output_tokens_details.unwrap_or_default();
         if input.cache_write_tokens.is_some_and(|n| n < 0) {

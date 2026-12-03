@@ -103,6 +103,14 @@ impl ModelEndpoint {
             Self::Models => "models",
         }
     }
+    fn resource_usage(self, body: &[u8]) -> crate::resource_ledger::ResourceUsage {
+        match self {
+            Self::Responses => crate::resource_response::parse_resource_usage(body),
+            Self::ChatCompletions => crate::resource_response::parse_chat_resource_usage(body),
+            _ => crate::resource_ledger::ResourceUsage::Invalid,
+        }
+    }
+
     fn parse_generation(self, body: &[u8]) -> ParsedResponse {
         match self {
             Self::ChatCompletions => parse_chat_response(body),
@@ -172,13 +180,15 @@ impl TransportResponse {
                 usage: evidence.resource_usage,
             };
         }
-        if self.endpoint != ModelEndpoint::Responses {
-            return crate::resource_response::ResourceResponse {
-                result: Err(ResultFailure::Unsupported),
-                usage: crate::resource_ledger::ResourceUsage::Invalid,
-            };
-        }
-        let mut parsed = crate::resource_response::parse_responses_resource(&self.body);
+        let mut parsed = crate::resource_response::ResourceResponse {
+            result: match self.endpoint {
+                ModelEndpoint::Responses | ModelEndpoint::ChatCompletions => {
+                    self.endpoint.parse_generation(&self.body).result
+                }
+                _ => Err(ResultFailure::Unsupported),
+            },
+            usage: self.endpoint.resource_usage(&self.body),
+        };
         if !(200..300).contains(&self.status) {
             parsed.result = Err(ResultFailure::HttpStatus);
         }
@@ -540,11 +550,7 @@ impl PinnedTransport {
                 text.zeroize();
             }
             let redacted_usage = Some(RedactedUsage {
-                resource_usage: if self.model_endpoint == ModelEndpoint::Responses {
-                    crate::resource_response::parse_resource_usage(&bytes)
-                } else {
-                    crate::resource_ledger::ResourceUsage::Invalid
-                },
+                resource_usage: self.model_endpoint.resource_usage(&bytes),
                 reported_fee_nano_usd: parsed.reported_fee_nano_usd,
                 usage: parsed.usage,
                 unsupported_billing: parsed.unsupported_billing,
@@ -871,6 +877,41 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[test]
+    fn chat_resource_response_preserves_output_and_optional_token_usage() {
+        let base = serde_json::json!({
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "hello"}}]
+        });
+        for (usage, expected) in [
+            (None, None),
+            (
+                Some(serde_json::json!({
+                    "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15,
+                    "prompt_tokens_details": {"cached_tokens": 8},
+                    "completion_tokens_details": {"reasoning_tokens": 4}
+                })),
+                Some(15),
+            ),
+        ] {
+            let mut body = base.clone();
+            if let Some(usage) = usage {
+                body["usage"] = usage;
+            }
+            let response = TransportResponse {
+                status: 200,
+                body: serde_json::to_vec(&body).unwrap(),
+                redacted_usage: None,
+                endpoint: ModelEndpoint::ChatCompletions,
+            };
+            let parsed = response.into_resource_contract();
+            assert_eq!(parsed.result.as_deref(), Ok("hello"));
+            let crate::resource_ledger::ResourceUsage::Normalized(usage) = parsed.usage else {
+                panic!("usage should be normalized");
+            };
+            assert_eq!(usage.total().unwrap(), expected);
+        }
     }
 
     #[test]

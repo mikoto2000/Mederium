@@ -2723,6 +2723,8 @@ React表示直前の純粋投影observationTimelineを追加。正常沈黙の�
 
 ### 実装・検証の根拠
 
+[IMP-048 実行記録](../verification/imp-048/RUN_RESULTS.md)。
+
 [ENERGY_WORLD_TOKENS](../design/ENERGY_WORLD_TOKENS.md)、[LLM_INTEGRATION](../design/LLM_INTEGRATION.md)、[BUDGET_ACCOUNTING](../simulation/BUDGET_ACCOUNTING.md)、[OPEN_ISSUES](../product/OPEN_ISSUES.md)、IMP-043のC5統合記録。ユーザー提供のCodex報告は再現の手がかりで、未公開commit/実サーバーの動作は未確認。新機能の合格証跡なし。
 
 ### 残作業・未検証事項
