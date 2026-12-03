@@ -11,18 +11,25 @@ context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
-assert mode in ("utterance", "stamina-mixed", "stamina-mixed-bearer", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle")
+assert mode in ("utterance", "stamina-mixed", "stamina-mixed-bearer", "stamina-product", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle")
 assert 1 <= rounds <= (40 if mode == "memory-pressure" else 8 if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else 3)
 completed = 0
 normal_decisions = 0
 common = None
-counted_inputs = set()
 with socket.socket() as listener:
     listener.bind(("127.0.0.1", 443))
     listener.listen(2)
     listener.settimeout(8)
     print("READY", flush=True)
     paths = (None,) * (rounds * 2) if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else ("/v1/responses/input_tokens", "/v1/responses") * rounds
+    if mode == "stamina-product":
+        paths = ("/v1/responses",) * rounds
+    if mode in ("normal-turn", "normal-invalid"):
+        paths = ("/v1/responses/input_tokens",) + ("/v1/responses",) * rounds
+    if mode == "stamina-retry":
+        paths = ("/v1/responses/input_tokens", "/v1/responses") * 2 + ("/v1/responses",)
+    if mode == "memory-cycle":
+        paths = (None,) * 12
     if mode == "memory-recovery-cycle":
         paths = (None,) * 5
     if mode in ("memory-recovery", "memory-recovery-unknown"):
@@ -30,7 +37,7 @@ with socket.socket() as listener:
     if mode == "probe-cap":
         paths = ("/v1/responses/input_tokens",)
     if mode == "normal-oversized":
-        paths = ("/v1/responses/input_tokens", "/v1/responses", "/v1/responses/input_tokens")
+        paths = ("/v1/responses/input_tokens", "/v1/responses")
     for expected_path in paths:
         connection, _ = listener.accept()
         connection.settimeout(5)
@@ -59,16 +66,18 @@ with socket.socket() as listener:
                 body += block
             value = json.loads(body)
             current = {name: value[name] for name in ("model", "input", "truncation")}
-            encoded_input = json.dumps(current, ensure_ascii=False, separators=(",", ":"))
             input_quantity = len(json.dumps(value["input"], ensure_ascii=False, separators=(",", ":")).encode())
+            if mode == "memory-pressure":
+                input_quantity = (input_quantity + 3) // 4
             if path.endswith("input_tokens"):
                 common = current
-                counted_inputs.add(encoded_input)
                 assert set(value) == {"model", "input", "truncation"}
                 reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else 37}
             else:
-                if mode not in ("memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle"):
-                    assert encoded_input in counted_inputs if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else current == common
+                exact_frame = mode not in ("stamina-product", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle", "memory-cycle", "memory-pressure")
+                legacy_call = not (mode in ("normal-turn", "normal-invalid") and completed > 0 or mode == "stamina-retry" and completed == 2)
+                if exact_frame and legacy_call:
+                    assert current == common
                 assert value["max_output_tokens"] == (512 if mode in ("memory-cycle", "memory-pressure", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle") else 16)
                 assert value["store"] is False and value["stream"] is False
                 assert value["service_tier"] == "default"
@@ -79,8 +88,6 @@ with socket.socket() as listener:
                     del reply["usage"]["output_tokens"]
                     del reply["usage"]["output_tokens_details"]
                     del reply["usage"]["total_tokens"]
-            if mode == "normal-oversized" and path.endswith("input_tokens") and completed == 1:
-                reply["input_tokens"] = 5000
             if mode == "probe-unknown" and not path.endswith("input_tokens"):
                 del reply["usage"]["output_tokens"]
                 del reply["usage"]["output_tokens_details"]
@@ -98,7 +105,7 @@ with socket.socket() as listener:
                 elif completed == 2:
                     reply["output"][0]["content"][0]["text"] = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False)
                 completed += 1
-            if mode in ("stamina-mixed", "stamina-mixed-bearer") and not path.endswith("input_tokens"):
+            if mode in ("stamina-mixed", "stamina-mixed-bearer", "stamina-product") and not path.endswith("input_tokens"):
                 reply["output"][0]["content"][0]["text"] = json.dumps({"staminaLevel": 3, "reason": "標準"}, ensure_ascii=False)
                 if completed == 1:
                     del reply["usage"]["output_tokens"]

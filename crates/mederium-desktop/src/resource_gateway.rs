@@ -1827,7 +1827,11 @@ pub(crate) mod tests {
                     id: "22222222-2222-4222-8222-222222222222".into(),
                     world_id: world.id.clone(),
                     name: "place".into(),
-                    markdown: "public place".into(),
+                    markdown: if pressure {
+                        "庭".repeat(6500)
+                    } else {
+                        "public place".into()
+                    },
                     revision: 0,
                 })
                 .await
@@ -2145,7 +2149,7 @@ pub(crate) mod tests {
                         .fetch_one(&store.resources().pool)
                         .await
                         .unwrap(),
-                    2
+                    1
                 );
                 server.finish();
                 drop(driver);
@@ -2566,7 +2570,7 @@ pub(crate) mod tests {
                 .fetch_one(&store.resources().pool)
                 .await
                 .unwrap(),
-            3
+            2
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")

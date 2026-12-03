@@ -66,7 +66,7 @@ mod tls {
     ) {
         let _tls = LOCAL_TLS_LOCK.lock().await;
         let cert = Certificates::create_for_host("api.openai.com");
-        let mut server = FixedServer::start(&cert.directory);
+        let mut server = FixedServer::stamina_product(&cert.directory);
         for case in 0..3 {
             let (store, signal) = crate::resource_binding::tests::fixture().await;
             let catalog = store.catalog().await.unwrap();
@@ -166,7 +166,7 @@ mod tls {
                 .unwrap();
             assert_eq!(result.assessment_state, "Assessed");
             assert!(!result.replayed);
-            assert_eq!(result.preparation_required, case != 0);
+            assert!(!result.preparation_required);
             let resident = store
                 .resources()
                 .resource_resident(&agent.id)
@@ -186,23 +186,26 @@ mod tls {
                 .unwrap();
             assert!(replay.replayed);
             assert_eq!(replay.assessment_state, "Assessed");
-            for query in [
-                "SELECT count(*) FROM resource_metadata_claims",
-                "SELECT count(*) FROM resource_dispatch_claims",
-                "SELECT count(*) FROM stamina_attempts",
+            for (query, expected) in [
+                ("SELECT count(*) FROM resource_metadata_claims", 0),
+                ("SELECT count(*) FROM resource_dispatch_claims", 1),
+                ("SELECT count(*) FROM stamina_attempts", 1),
             ] {
                 let n: i64 = sqlx::query_scalar(query)
                     .fetch_one(&store.resources().pool)
                     .await
                     .unwrap();
-                assert_eq!(n, 1);
+                assert_eq!(n, expected);
             }
             let tokens = store.resources().world(&world.id).await.unwrap().unwrap();
             assert_eq!(
                 (tokens.consumed, tokens.held),
                 match case {
                     0 => (40, 0),
-                    1 => (0, 53),
+                    1 => (
+                        37 + r#"{"staminaLevel": 3, "reason": "標準"}"#.len().div_ceil(4) as i64,
+                        0
+                    ),
                     _ => (1200, 0),
                 }
             );

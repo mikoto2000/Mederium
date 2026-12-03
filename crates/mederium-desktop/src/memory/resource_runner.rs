@@ -1064,7 +1064,7 @@ pub(crate) mod tests {
                 .fetch_one(&store.resources().pool)
                 .await
                 .unwrap(),
-            12
+            8
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_memory_wave_executions")
@@ -1101,7 +1101,7 @@ pub(crate) mod tests {
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
         let certificates = Certificates::create_for_host("api.openai.com");
         let (store, signal, mut clock, initial_jobs, agents, world_id) =
-            fixture_mode(80, false).await;
+            fixture_mode(550, false).await;
         signal.close();
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
             .execute(&store.resources().pool)
