@@ -63,6 +63,65 @@ async fn fresh_in(
     }
     Ok(row)
 }
+pub(super) async fn check_postpaid_preparation_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    ledger: &ResourceLedger,
+    scope: &StaminaRetryScope,
+    request: &PreparedResourceRequest,
+    world: &str,
+    session: &ResourceClockSession,
+    reading: ClockReading,
+) -> Result<(), Error> {
+    if scope.owner != ledger.instance_id {
+        return Err(Error::GateClosed);
+    }
+    let review = fresh_in(tx, &scope.review, request.identity(), session, reading).await?;
+    let approved: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM resource_stamina_retry_scope_approvals WHERE review_id=?)",
+    )
+    .bind(&scope.review)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if !approved
+        || review.get::<String, _>("world_id") != world
+        || review.get::<String, _>("execution_id") != request.execution_id()
+        || Some(review.get::<&str, _>("agent_id")) != request.agent_id()
+    {
+        return Err(Error::GateClosed);
+    }
+    Ok(())
+}
+
+pub(super) async fn check_postpaid_dispatch_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    execution: &str,
+    session: &ResourceClockSession,
+) -> Result<(), Error> {
+    let row = sqlx::query(
+        "SELECT q.session_id,q.created_mono,q.expires_mono, a.review_id IS NOT NULL AS approved
+         FROM resource_stamina_retry_reviews q
+         LEFT JOIN resource_stamina_retry_scope_approvals a ON a.review_id=q.id
+         WHERE q.execution_id=?",
+    )
+    .bind(execution)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if let Some(row) = row {
+        let now = session.observed_reading().ok_or(Error::GateClosed)?;
+        let monotonic = i64::try_from(now.monotonic_ms).map_err(|_| Error::Overflow)?;
+        if row.get::<String, _>("session_id") != session.review_session()
+            || !row.get::<bool, _>("approved")
+            || monotonic < row.get::<i64, _>("created_mono")
+            || monotonic >= row.get::<i64, _>("expires_mono")
+        {
+            return Err(Error::GateClosed);
+        }
+    }
+    Ok(())
+}
+
 impl ResourceLedger {
     #[allow(clippy::too_many_arguments)]
     pub async fn review_stamina_retry_scope(

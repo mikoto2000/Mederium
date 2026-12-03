@@ -321,9 +321,9 @@ mod tests {
         let ledger = store.resources();
         let revision = save(ledger, 0, capped(1000, true, 20)).await;
         for (consumed, held, available, signed, over, shortfall, rate) in [
-            (250, 100, "650", "650", "0", "0", "2500"),
-            (500, 700, "0", "-200", "0", "200", "5000"),
-            (1250, 200, "0", "-450", "250", "200", "12500"),
+            (250, 100, "750", "750", "0", "0", "2500"),
+            (500, 700, "500", "500", "0", "200", "5000"),
+            (1250, 200, "0", "-250", "250", "200", "12500"),
         ] {
             sqlx::query("UPDATE world_token_periods SET consumed=?,held=? WHERE world_id=?")
                 .bind(consumed)
@@ -371,7 +371,7 @@ mod tests {
             .await
             .unwrap();
         sqlx::query("INSERT INTO world_token_periods(id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision) VALUES(?,?,0,NULL,'Manual','UTC',1,0,?,1)").bind(uuid::Uuid::new_v4().to_string()).bind(WORLD).bind(i64::MAX).execute(&ledger.pool).await.unwrap();
-        let expected = (1_i128 - i128::from(i64::MAX) * 2).to_string();
+        let expected = (1_i128 - i128::from(i64::MAX)).to_string();
         assert_eq!(ledger.refresh_budget_alerts().await.unwrap(), 1);
         let settings = store.player_settings().await.unwrap();
         assert_eq!(

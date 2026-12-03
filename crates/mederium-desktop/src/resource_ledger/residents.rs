@@ -112,6 +112,68 @@ impl ResourceLedger {
         utc_ms: i64,
     ) -> Result<ReservedResourceRequest, Error> {
         session.check_owner(self)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
+        if preparation.request.is_postpaid() {
+            let fresh: bool = sqlx::query_scalar(
+                "SELECT NOT EXISTS(SELECT 1 FROM stamina_attempts WHERE agent_id=?)",
+            )
+            .bind(preparation.request.agent_id().ok_or(Error::InvalidInput)?)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
+            if !fresh {
+                return Err(Error::GateClosed);
+            }
+        }
+        let result = self.begin_stamina_in(&mut tx, preparation, utc_ms).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(result)
+    }
+
+    pub(crate) async fn begin_postpaid_stamina_retry(
+        &self,
+        preparation: StaminaPreparation,
+        scope: &StaminaRetryScope,
+        session: &ResourceClockSession,
+        reading: mederium_domain::budget::ClockReading,
+    ) -> Result<ReservedResourceRequest, Error> {
+        session.check_owner(self)?;
+        if !preparation.request.is_postpaid() {
+            return Err(Error::InvalidInput);
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        super::stamina_scope::check_postpaid_preparation_in(
+            &mut tx,
+            self,
+            scope,
+            &preparation.request,
+            &preparation.world,
+            session,
+            reading,
+        )
+        .await?;
+        let result = self
+            .begin_stamina_in(&mut tx, preparation, reading.utc_ms)
+            .await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(result)
+    }
+
+    async fn begin_stamina_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        preparation: StaminaPreparation,
+        utc_ms: i64,
+    ) -> Result<ReservedResourceRequest, Error> {
         let StaminaPreparation {
             world,
             world_revision,
@@ -121,29 +183,26 @@ impl ResourceLedger {
         } = preparation;
         let agent = request.agent.clone().ok_or(Error::InvalidInput)?;
         let id = request.id.clone();
-        let mut tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        super::clock::check_clock_in(&mut tx, session, utc_ms).await?;
-        super::executions::world_guard_in(&mut tx, &world, true).await?;
+        if request.is_postpaid() {
+            Self::postpaid_guard_in(tx, &world).await?;
+        } else {
+            super::executions::world_guard_in(tx, &world, true).await?;
+        }
         let changed=sqlx::query("UPDATE resource_residents SET state='Evaluating',active_execution=?,revision=revision+1 WHERE agent_id=? AND world_id=? AND soul_sha256=? AND state='Pending' AND revision=?")
-            .bind(&id).bind(&agent).bind(&world).bind(soul_sha256).bind(resident_revision).execute(&mut *tx).await.map_err(storage)?.rows_affected();
+            .bind(&id).bind(&agent).bind(&world).bind(soul_sha256).bind(resident_revision).execute(&mut **tx).await.map_err(storage)?.rows_affected();
         if changed != 1 {
             return Err(Error::Conflict);
         }
         let mut reserved = self
-            .reserve_world_in(&mut tx, &world, world_revision, vec![request], utc_ms)
+            .reserve_world_in(tx, &world, world_revision, vec![request], utc_ms)
             .await?;
         sqlx::query("INSERT INTO stamina_attempts VALUES(?,?,?)")
             .bind(id)
             .bind(agent)
             .bind(resident_revision.checked_add(1).ok_or(Error::Overflow)?)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
-        tx.commit().await.map_err(storage)?;
         reserved.pop().ok_or(Error::InvariantViolation)
     }
     /// Only the validated bounded candidate survives; raw reply and secrets do

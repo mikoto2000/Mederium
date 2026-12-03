@@ -92,7 +92,11 @@ pub(super) async fn guard_in(
         .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
-    crate::resource_ledger::ResourceLedger::normal_commit_guard_in(tx, &world).await
+    if job.options().measurement_method == "LocalApproximation" {
+        crate::resource_ledger::ResourceLedger::postpaid_guard_in(tx, &world).await
+    } else {
+        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(tx, &world).await
+    }
 }
 pub(super) async fn binding_in(
     tx: &mut Transaction<'_, Sqlite>,
@@ -221,7 +225,11 @@ impl Generation2Store {
             return Err(Error::GateClosed.into());
         }
         let world = drafts[0].0.world_id().to_owned();
-        ResourceLedger::normal_commit_guard_in(&mut tx, &world).await?;
+        if drafts.iter().all(|(_, counted)| counted.is_none()) {
+            ResourceLedger::postpaid_guard_in(&mut tx, &world).await?;
+        } else {
+            ResourceLedger::normal_commit_guard_in(&mut tx, &world).await?;
+        }
         let revision: i64 =
             sqlx::query_scalar("SELECT revision FROM world_token_settings WHERE world_id=?")
                 .bind(&world)

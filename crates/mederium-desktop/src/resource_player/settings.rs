@@ -85,7 +85,7 @@ impl Generation2Store {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         let row=sqlx::query("SELECT s.world_id,s.mode,s.capacity,s.revision,s.current_period,s.cycle,s.timezone,s.alert_enabled,s.alert_threshold,s.alert_revision,p.consumed,p.held,p.starts_ms,p.ends_ms,p.cycle AS effective_cycle,p.timezone AS effective_timezone FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period JOIN worlds w ON w.id=s.world_id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?;
         let admission_blocked = if let Some(row) = &row {
-            match crate::resource_ledger::ResourceLedger::normal_commit_guard_in(
+            match crate::resource_ledger::ResourceLedger::postpaid_guard_in(
                 &mut tx,
                 &row.get::<String, _>("world_id"),
             )
@@ -128,7 +128,7 @@ impl Generation2Store {
                 ) = match capacity {
                     Some(n) if n > 0 => {
                         let cap = i128::from(n);
-                        let remaining = cap - consumed - held;
+                        let remaining = cap - consumed;
                         let over = (consumed - cap).max(0);
                         // All operands originate in nonnegative SQLite i64 columns;
                         // i128 keeps the sum and percentage exact before formatting.
@@ -137,7 +137,7 @@ impl Generation2Store {
                             Some(remaining.to_string()),
                             Some((consumed * 10_000 / cap).to_string()),
                             Some(over.to_string()),
-                            Some(((-remaining).max(0) - over).to_string()),
+                            Some(((held - remaining).max(0) - over).to_string()),
                         )
                     }
                     Some(_) => return Err(Error::Storage),

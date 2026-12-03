@@ -62,6 +62,32 @@ impl ResourceLedger {
     ) -> Result<(), Error> {
         super::executions::world_guard_in(tx, world, true).await
     }
+    /// Usage alone can be unknown. Completed, known usage still requires its
+    /// durable account updates before the next product operation.
+    pub(crate) async fn postpaid_guard_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        world: &str,
+    ) -> Result<(), Error> {
+        let unsettled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM resource_executions e
+                JOIN resource_effective_usage u ON u.execution_id=e.id
+                JOIN resource_required_accounts a ON a.execution_id=e.id
+                WHERE e.world_id=? AND e.scope='World' AND u.total IS NOT NULL
+                  AND NOT EXISTS(SELECT 1 FROM resource_account_versions v
+                    WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)
+            )",
+        )
+        .bind(world)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if unsettled {
+            Err(Error::AccountingReviewRequired)
+        } else {
+            Ok(())
+        }
+    }
     pub(crate) async fn check_turn_identity_in(
         tx: &mut Transaction<'_, Sqlite>,
         identity: &RequestIdentity,
@@ -87,7 +113,11 @@ impl ResourceLedger {
         crate::profile::measure(crate::profile::Operation::BudgetReserve, ids, async {
             session.check_owner(self)?;
             super::clock::check_clock_in(tx, session, utc).await?;
-            super::executions::world_guard_in(tx, world, true).await?;
+            if requests.iter().all(PreparedResourceRequest::is_postpaid) {
+                Self::postpaid_guard_in(tx, world).await?;
+            } else {
+                super::executions::world_guard_in(tx, world, true).await?;
+            }
             self.reserve_world_in(tx, world, revision, requests, utc)
                 .await
         })
@@ -107,7 +137,11 @@ impl ResourceLedger {
     ) -> Result<bool, Error> {
         session.check_owner(self)?;
         super::clock::check_clock_in(tx, session, utc).await?;
-        super::executions::world_guard_in(tx, world, true).await?;
+        if counted_only {
+            super::executions::world_guard_in(tx, world, true).await?;
+        } else {
+            Self::postpaid_guard_in(tx, world).await?;
+        }
         let r=sqlx::query("SELECT s.capacity,p.capacity AS period_capacity,p.consumed,p.held,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?").bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         if utc < r.get::<i64, _>("starts_ms")
             || r.get::<Option<i64>, _>("ends_ms")

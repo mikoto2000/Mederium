@@ -345,6 +345,9 @@ pub(super) async fn check_reserved_in(
             return Err(Error::GateClosed);
         }
     }
+    if reserved.postpaid {
+        return super::stamina_scope::check_postpaid_dispatch_in(tx, &reserved.id, session).await;
+    }
     if super::retry::check_dispatch_in(tx, &reserved.id, session).await?
         || super::memory_scope::check_dispatch_in(tx, &reserved.id, session).await?
     {
@@ -589,6 +592,20 @@ impl ResourceLedger {
         .map_err(storage)?;
         if !intent {
             return Err(Error::GateClosed);
+        }
+        if reserved.postpaid {
+            let eligible: bool = sqlx::query_scalar(
+                "SELECT x.purpose='Stamina' OR EXISTS(SELECT 1 FROM resident_energy e
+                  WHERE e.agent_id=x.agent_id AND e.raw>e.held)
+                 FROM resource_executions x WHERE x.id=?",
+            )
+            .bind(&reserved.id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?;
+            if !eligible {
+                return Err(Error::GateClosed);
+            }
         }
         // Test the committed period usage in the same writer transaction as
         // the one-time claim. A prepared request can wait while usage changes.

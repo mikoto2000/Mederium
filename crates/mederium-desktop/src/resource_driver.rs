@@ -347,7 +347,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await?;
         let world = self.store.catalog().await?.world.ok_or(Error::GateClosed)?;
         let mut tx = self.store.resources().pool.begin().await.map_err(storage)?;
-        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world.id).await?;
+        crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, &world.id).await?;
         tx.commit().await.map_err(storage)?;
         let balance = self
             .store
@@ -357,9 +357,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .ok_or(Error::GateClosed)?;
         let available = match balance.configuration.policy {
             Policy::Uncapped => true,
-            Policy::Capped { capacity, .. } => {
-                i128::from(capacity) - i128::from(balance.consumed) - i128::from(balance.held) > 0
-            }
+            Policy::Capped { capacity, .. } => balance.consumed < capacity,
             Policy::Unconfirmed => return Err(Error::GateClosed),
         };
         Ok((

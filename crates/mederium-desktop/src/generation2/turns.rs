@@ -51,6 +51,7 @@ pub struct ActiveTurn {
     requests: Vec<ReservedResourceRequest>,
     machine: Turn,
     free: bool,
+    postpaid: bool,
 }
 impl ActiveTurn {
     pub fn turn_id(&self) -> &str {
@@ -571,6 +572,7 @@ impl Generation2Store {
             requests: reserved,
             machine,
             free,
+            postpaid: !counted_only,
         };
         tx.commit().await.map_err(storage)?;
         #[cfg(feature = "diagnostic-dev")]
@@ -788,7 +790,11 @@ impl Generation2Store {
         tx: &mut Transaction<'_, Sqlite>,
         turn: &ActiveTurn,
     ) -> Result<(), Error> {
-        ResourceLedger::normal_commit_guard_in(tx, &turn.world).await?;
+        if turn.postpaid {
+            ResourceLedger::postpaid_guard_in(tx, &turn.world).await?;
+        } else {
+            ResourceLedger::normal_commit_guard_in(tx, &turn.world).await?;
+        }
         if scene::load_in(tx).await?.static_fingerprint != turn.static_fingerprint {
             return Err(Error::StaleBudgetSnapshot);
         }

@@ -705,44 +705,6 @@ impl NativeResourceDraft {
             )?,
         )
     }
-    pub(crate) fn stamina_retry_request(
-        &self,
-        counted: CountedResourceInput,
-    ) -> Result<PreparedResourceRequest, Error> {
-        if !matches!(self.kind, DraftOwner::Stamina) || counted.generation_id() != self.generation {
-            return Err(Error::StaleBudgetSnapshot);
-        }
-        PreparedResourceRequest::from_native_snapshot(
-            &self.generation,
-            Some(&self.source.agent.id),
-            None,
-            TokenPurpose::Stamina,
-            counted.reservation(&self.payload, self.source.model.contract())?,
-            self.identity.clone(),
-        )
-    }
-    pub(crate) async fn attach_stamina_retry(
-        &self,
-        store: &Generation2Store,
-        reserved: crate::resource_ledger::ReservedResourceRequest,
-        clock: &crate::resource_ledger::ResourceClockSession,
-        utc_ms: i64,
-    ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
-        if !matches!(self.kind, DraftOwner::Stamina) || reserved.execution_id() != self.generation {
-            return Err(Error::GateClosed);
-        }
-        self.validate_source(store).await?;
-        store
-            .resources()
-            .attach_stamina_retry(
-                reserved,
-                self.source.resident_revision,
-                &self.source.agent.markdown,
-                clock,
-                utc_ms,
-            )
-            .await
-    }
     pub fn stamina_preparation(
         &self,
         counted: CountedResourceInput,
@@ -790,7 +752,7 @@ impl Generation2Store {
             .await?
             .ok_or(Error::GateClosed)?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, draft.world_id())
+        crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, draft.world_id())
             .await?;
         tx.commit().await.map_err(storage)?;
         use mederium_domain::resources::world::Policy;
@@ -1491,8 +1453,8 @@ pub(crate) mod tests {
         assert!(!view.to_string().contains("PRIVATE_REASON"));
         let settings = serde_json::to_value(store.player_settings().await.unwrap()).unwrap();
         assert_eq!(settings["worldTokens"]["held"], "40");
-        assert_eq!(settings["worldTokens"]["available"], "4960");
-        assert_eq!(settings["worldTokens"]["admissionBlocked"], true);
+        assert_eq!(settings["worldTokens"]["available"], "5000");
+        assert_eq!(settings["worldTokens"]["admissionBlocked"], false);
         store.close().await;
     }
     #[tokio::test]
