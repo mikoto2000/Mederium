@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   ResourceRecovery,
   ResourceRecoveryLimit,
-  ResourceOverrunDetails,
 } from "../../.test-build/ResourceRecovery.js";
 test("known pending settlement offers free receipt repair without a quantity input", () => {
   const html = renderToStaticMarkup(
@@ -117,7 +116,7 @@ test("unknown usage stays blank and recovery does not call services while render
   assert.deepEqual(calls, []);
 });
 
-test("pending overrun offers a free explicit confirmation with no editable bound or automatic execution", () => {
+test("historical usage above its old bound remains visible without a dedicated approval", () => {
   const calls = [];
   const html = renderToStaticMarkup(
     React.createElement(ResourceRecovery, {
@@ -152,40 +151,8 @@ test("pending overrun offers a free explicit confirmation with no editable bound
       command: () => calls.push("command"),
     }),
   );
-  assert.match(html, /利用量の超過を確認/);
-  assert.match(html, /この確認・承認では外部送信しません/);
+  assert.match(html, />41</);
+  assert.doesNotMatch(html, /利用量の超過を確認/);
   assert.doesNotMatch(html, /<input|承認して実行/);
-  assert.deepEqual(calls, []);
-});
-
-test("native overrun confirmation keeps integer text and escapes names without exposing extra native fields", () => {
-  const calls = [];
-  const html = renderToStaticMarkup(
-    React.createElement(ResourceOverrunDetails, {
-      review: {
-        reviewId: "review",
-        executionId: "old",
-        connectionName: "<script>name</script>",
-        modelId: "fixed-2026-01-01",
-        modelName: "モデル",
-        actual: "9007199254740993",
-        correctedReservation: "9007199254741993",
-        connectionTestRequired: true,
-        reason: "private-reason-marker",
-        identity: { safetySha256: "private-native-marker" },
-      },
-      busy: false,
-      approve: () => calls.push("approve"),
-    }),
-  );
-  assert.match(html, /9007199254740993/);
-  assert.match(html, /9007199254741993/);
-  assert.match(html, /&lt;script&gt;/);
-  assert.match(html, /接続確認は別の操作/);
-  assert.match(html, /API利用料金/);
-  assert.doesNotMatch(
-    html,
-    /<input|<script>|private-reason-marker|private-native-marker|承認して実行/,
-  );
   assert.deepEqual(calls, []);
 });
