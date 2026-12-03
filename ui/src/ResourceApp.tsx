@@ -52,7 +52,9 @@ export function ResourceApp({
   service: ResourceApplicationService;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [page, setPage] = useState<"observe" | "manage">("observe");
+  const [page, setPage] = useState<"observe" | "manage" | "recovery">(
+    "observe",
+  );
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState("");
   const [feedback, setFeedback] = useState({
@@ -176,7 +178,8 @@ export function ResourceApp({
     }
   }, [service, refresh]);
   const management =
-    page === "manage" || (snapshot !== null && snapshot.catalog.world === null);
+    page !== "observe" ||
+    (snapshot !== null && snapshot.catalog.world === null);
   return (
     <CommandFeedbackContext.Provider
       value={{ ...feedback, busy: busy || interrupting, interrupt }}
@@ -192,6 +195,11 @@ export function ResourceApp({
             aria-current={!management ? "page" : undefined}
             onClick={() => setPage("observe")}
             disabled={!snapshot?.catalog.world}
+            aria-describedby={
+              snapshot && !snapshot.catalog.world
+                ? "observe-unavailable"
+                : undefined
+            }
           >
             観察
           </button>
@@ -201,11 +209,16 @@ export function ResourceApp({
           >
             箱庭の管理
           </button>
+          {snapshot && !snapshot.catalog.world && (
+            <small id="observe-unavailable">
+              世界を登録すると観察できます。
+            </small>
+          )}
         </nav>
         <main aria-busy={busy || interrupting || !snapshot}>
-          {(busy || interrupting || snapshot?.busy || snapshot?.runIntent) && (
+          {(busy || interrupting || snapshot?.busy) && (
             <button disabled={interrupting} onClick={() => void interrupt()}>
-              会話・処理の停止を要求
+              処理を中断して会話を停止
             </button>
           )}
           {pollError && pollError !== feedback.error && (
@@ -218,6 +231,12 @@ export function ResourceApp({
               {feedback.error}
             </p>
           )}
+          {snapshot?.lastError &&
+            resourceErrorMessage(snapshot.lastError) !== feedback.error && (
+              <p role="alert" className="error">
+                {resourceErrorMessage(snapshot.lastError)}
+              </p>
+            )}
           {feedback.notice && (
             <p role="status" className="notice">
               {feedback.notice}
@@ -245,6 +264,7 @@ export function ResourceApp({
             <p>箱庭を読み込んでいます…</p>
           ) : management ? (
             <ResourceManagement
+              openRecovery={page === "recovery"}
               snapshot={snapshot}
               service={service}
               busy={busy || interrupting}
@@ -255,6 +275,7 @@ export function ResourceApp({
               snapshot={snapshot}
               busy={busy || interrupting}
               onManage={() => setPage("manage")}
+              onRecovery={() => setPage("recovery")}
               onCare={() => {
                 const world = snapshot.catalog.world;
                 return world
@@ -275,7 +296,7 @@ export function ResourceApp({
               onTheme={(text) =>
                 command(
                   () => service.introduceTheme(text),
-                  "話題の種を届けました。",
+                  "話題の種を受け付けました。住人には次の会話から届きます。",
                 )
               }
             />

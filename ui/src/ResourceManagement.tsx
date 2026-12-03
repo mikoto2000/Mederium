@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type {
   Place,
   ResourceApplicationService,
@@ -88,12 +88,20 @@ export function ResourceManagement({
   service,
   busy,
   command,
+  openRecovery = false,
 }: {
+  openRecovery?: boolean;
   snapshot: Snapshot;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
 }) {
+  const recovery = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    if (!openRecovery || !recovery.current) return;
+    recovery.current.open = true;
+    recovery.current.querySelector("summary")?.focus();
+  }, [openRecovery]);
   const [samples, setSamples] = useState<SampleDraft | null>(null);
   const catalog = snapshot.editingCatalog;
   const world = catalog.world;
@@ -108,7 +116,7 @@ export function ResourceManagement({
       <h2>箱庭の管理</h2>
       {snapshot.legacyDataPresent && (
         <p className="notice">
-          以前の保存データがあります。現在の箱庭は新しい保存領域を使っています。
+          以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
         </p>
       )}
       {!world && (
@@ -327,7 +335,7 @@ export function ResourceManagement({
                 <dl>
                   <dt>利用可能量</dt>
                   <dd>{tokens.available ?? "上限なし"}</dd>
-                  <dt>確定した利用の消費率（小数第2位まで切捨て）</dt>
+                  <dt>確定した利用の消費率</dt>
                   <dd>{tokenPercent(tokens.consumptionBasisPoints)}</dd>
                   <dt>確定した利用</dt>
                   <dd>{tokens.consumed}</dd>
@@ -406,7 +414,7 @@ export function ResourceManagement({
           />
         </details>
       )}
-      <details>
+      <details id="usage-recovery" ref={recovery}>
         <summary>利用実績と復旧</summary>
         <ResourceRecovery
           snapshot={snapshot}

@@ -162,11 +162,15 @@ export function ResourceWorldEditor({
         <input
           name="interval"
           type="number"
+          min={1}
+          max={86400}
+          aria-describedby="world-interval-range"
           required
           defaultValue={value?.intervalSeconds ?? 180}
           disabled={busy}
         />
       </label>
+      <small id="world-interval-range">1〜86,400秒で入力してください。</small>
       <button disabled={busy}>
         {registered ? "世界の設定を保存" : "世界を登録確定"}
       </button>
@@ -392,11 +396,24 @@ export function ResourceTokenSettings({
         期間のタイムゾーン
         <input
           name="timezone"
-          defaultValue={value?.timezone ?? "UTC"}
+          defaultValue={
+            value?.timezone ??
+            Intl.DateTimeFormat().resolvedOptions().timeZone ??
+            "UTC"
+          }
+          list="world-timezones"
           required
           disabled={busy}
         />
       </label>
+      <datalist id="world-timezones">
+        <option value="UTC" />
+        <option value="Asia/Tokyo" />
+        <option value="America/New_York" />
+        <option value="America/Los_Angeles" />
+        <option value="Europe/London" />
+        <option value="Europe/Paris" />
+      </datalist>
       <p>
         設定を変更しても、確定済みの利用や未確定の保留は消えません。保存だけで会話を開始しません。
       </p>

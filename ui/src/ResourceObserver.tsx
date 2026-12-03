@@ -40,6 +40,7 @@ export function ResourceObserver({
   onTheme,
   onCare,
   onManage,
+  onRecovery = onManage,
 }: {
   snapshot: Snapshot;
   busy: boolean;
@@ -47,6 +48,7 @@ export function ResourceObserver({
   onTheme: (text: string) => Promise<boolean>;
   onCare: () => Promise<unknown>;
   onManage: () => void;
+  onRecovery?: () => void;
 }) {
   const history = useRef<HTMLDivElement>(null);
   const [reading, setReading] = useState<{
@@ -55,6 +57,7 @@ export function ResourceObserver({
   } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const [themeLength, setThemeLength] = useState(0);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
   const lastSequence = snapshot.timeline.at(-1)?.sequence;
@@ -102,7 +105,9 @@ export function ResourceObserver({
           世界の予算設定
         </button>
         {tokens?.admissionBlocked && (
-          <small>利用実績や期間の確認が必要です。</small>
+          <button type="button" onClick={onRecovery}>
+            利用実績と復旧を確認する
+          </button>
         )}
       </div>
       <ul className="observer-participants" aria-label="参加中の住人">
@@ -239,7 +244,12 @@ export function ResourceObserver({
           </ActionDialog>
         </div>
         {snapshot.catalog.world && (
-          <button type="button" disabled={busy} onClick={() => void onCare()}>
+          <button
+            type="button"
+            disabled={busy}
+            title="準備済みの住人にお手入れを届けます。外部送信はありません。"
+            onClick={() => void onCare()}
+          >
             お手入れ
           </button>
         )}
@@ -274,7 +284,9 @@ export function ResourceObserver({
         onClose={() => opener.current?.focus()}
       >
         <h2>話題の種を届ける</h2>
-        <p>住人たちへ、そっと話題を置いてみましょう。</p>
+        <p>
+          受け付けた話題はすぐに記録に表示され、住人には次の会話から届きます。
+        </p>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -287,6 +299,7 @@ export function ResourceObserver({
               .then((ok) => {
                 if (ok) {
                   form.reset();
+                  setThemeLength(0);
                   dialog.current?.close();
                 }
               })
@@ -302,9 +315,14 @@ export function ResourceObserver({
               name="theme"
               required
               maxLength={4000}
+              aria-describedby="theme-length"
+              onChange={(event) =>
+                setThemeLength(event.currentTarget.value.length)
+              }
               disabled={busy || sending}
             />
           </label>
+          <small id="theme-length">{themeLength} / 4000 文字</small>
           <button type="submit" disabled={busy || sending}>
             届ける
           </button>

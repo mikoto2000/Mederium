@@ -168,6 +168,7 @@
           limit: "1000",
           available: "200",
           consumed: "800",
+          admissionBlocked: true,
         });
         snapshot.settings.budgetAlerts = [
           {
@@ -558,8 +559,12 @@
               commandCount("simulation_control") === 0,
               "alert does not pause or stop work",
             );
-            button("世界の予算設定").click();
-            await wait(() => document.querySelector(".management-hub"));
+            button("利用実績と復旧を確認する").click();
+            await wait(() => document.querySelector("#usage-recovery[open]"));
+            check(
+              document.activeElement?.textContent === "利用実績と復旧",
+              "recovery opens at its heading",
+            );
           } else if (scene === "usage") {
             button("箱庭の管理").click();
             await wait(() => document.querySelector(".management-hub"));
