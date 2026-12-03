@@ -26,6 +26,14 @@ const states: Record<string, string> = {
   Stopped: "お休み中",
   Dormant: "世界は休眠中",
 };
+const preparationLabels: Record<string, string> = {
+  InferenceUnavailable: "この環境では現在、会話の接続機能を利用できません。",
+  ConnectionMissing: "接続先を登録してください。",
+  ModelMissing: "モデルを登録し、API形式とモデル情報を確認してください。",
+  BudgetMissing: "世界の予算を設定してください。",
+  SendingDisabled: "送信先を確認して、外部送信を有効にしてください。",
+  ParticipantMissing: "住人の準備を終え、場へ招いてください。",
+};
 const kinds: Record<string, string> = {
   UtterancePublished: "会話",
   ThemeIntroduced: "話題の種",
@@ -71,8 +79,16 @@ export function ResourceObserver({
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
   const participants = snapshot.catalog.agents.filter((a) => present.has(a.id));
   const tokens = snapshot.settings.worldTokens;
-  const startUnavailable =
-    !snapshot.runIntent && !snapshot.realInferenceEnabled;
+  const preparation =
+    snapshot.startPreparation?.flatMap((reason) => {
+      const message = Object.hasOwn(preparationLabels, reason)
+        ? preparationLabels[reason]
+        : null;
+      return message ? [message] : [];
+    }) ?? [];
+  if (!snapshot.realInferenceEnabled && preparation.length === 0)
+    preparation.push(preparationLabels.InferenceUnavailable);
+  const startUnavailable = !snapshot.runIntent && preparation.length > 0;
   const unread = reading
     ? snapshot.timeline.filter((event) => event.sequence > reading.sequence)
         .length +
@@ -248,10 +264,22 @@ export function ResourceObserver({
         </div>
         {startUnavailable && (
           <div id="observation-preparation">
-            <p>この環境では現在、会話の接続機能を利用できません。</p>
-            <button type="button" onClick={onManage}>
-              準備を確認
-            </button>
+            <p>{preparation[0]}</p>
+            <ActionDialog
+              title="観察の準備を確認"
+              buttonLabel="準備を確認"
+              busy={busy}
+              closeOnSuccess={false}
+            >
+              <ul>
+                {preparation.map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
+              <button type="button" onClick={onManage}>
+                箱庭の管理へ
+              </button>
+            </ActionDialog>
           </div>
         )}
         {snapshot.catalog.world && (

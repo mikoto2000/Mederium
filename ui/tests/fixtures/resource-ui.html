@@ -99,6 +99,8 @@
           sessionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
           epoch: "0",
         },
+        startPreparation:
+          scene === "models" ? ["ModelMissing", "BudgetMissing"] : [],
         lifecycle: scene === "dormant" ? "Dormant" : "Paused",
         runIntent: scene === "dormant",
         busy: false,
@@ -483,8 +485,20 @@
           );
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {
-          await wait(() => button("箱庭の管理"));
-          button("箱庭の管理").click();
+          await wait(() => button("準備を確認"));
+          check(
+            button("再開する").disabled,
+            "native preparation blocks starting",
+          );
+          button("準備を確認").click();
+          await wait(() => document.querySelector("dialog[open]"));
+          check(
+            document
+              .querySelector("dialog[open]")
+              .textContent.includes("世界の予算を設定してください"),
+            "all native preparation reasons are visible",
+          );
+          button("箱庭の管理へ").click();
           await wait(() => button("接続先とモデルを設定する"));
           button("接続先とモデルを設定する").click();
           check(

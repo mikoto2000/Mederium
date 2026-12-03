@@ -302,6 +302,7 @@ export type Snapshot = {
   appVersion: string;
   browserStorageDisabled: boolean;
   realInferenceEnabled: boolean;
+  startPreparation?: string[];
   credentialStorageEnabled: boolean;
   automaticRunEnabled: boolean;
   lifecycle: string;
