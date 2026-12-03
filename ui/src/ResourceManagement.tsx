@@ -305,7 +305,7 @@ export function ResourceManagement({
               />
             </ActionDialog>
             <p>
-              お手入れは、参加中かどうかにかかわらず準備済みの住人へ届きます。未確定の利用の保留は残ります。外部送信は行いません。
+              お手入れは、参加中かどうかにかかわらず準備済みの住人へ届きます。外部送信は行いません。
             </p>
             <button
               type="button"
@@ -337,21 +337,10 @@ export function ResourceManagement({
                       <dd>{tokens.overspent}</dd>
                     </>
                   )}
-                  {tokens.reservationShortfall != null &&
-                    tokens.reservationShortfall !== "0" && (
-                      <>
-                        <dt>保留による不足</dt>
-                        <dd>{tokens.reservationShortfall}</dd>
-                      </>
-                    )}
-                  <dt>現在期間の保留</dt>
-                  <dd>{tokens.held}</dd>
-                  <dt>全期間の保留</dt>
-                  <dd>{tokens.retainedHolds}</dd>
                 </dl>
                 {tokens.admissionBlocked && (
                   <p className="notice">
-                    未確定の利用や精算を確認するまで、新しい会話を待機します。
+                    確定した利用の計上処理を確認するまで、新しい会話を待機します。
                   </p>
                 )}
               </>

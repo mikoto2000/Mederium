@@ -135,7 +135,7 @@ test("resource management presents native balances and current pending state wit
   );
   assert.match(overrun, /125\.00%/);
   assert.match(overrun, /確定した超過/);
-  assert.match(overrun, /保留による不足/);
+  assert.doesNotMatch(overrun, /保留による不足/);
   assert.match(overrun, /<dd>250<\/dd>/);
-  assert.match(overrun, /<dd>200<\/dd>/);
+  assert.doesNotMatch(overrun, /<dd>200<\/dd>/);
 });
