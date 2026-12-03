@@ -927,12 +927,42 @@ mod compatible_http {
         driver.start_fixture(signal.permit()).await.unwrap();
         assert_eq!(driver.status().await.lifecycle, "Dormant");
         assert!(driver.tick(&CycleBackend(&store)).await.unwrap().is_none());
+        assert!(driver.status().await.run_intent);
+        let capped = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!(capped.consumed, balance.consumed);
+        driver
+            .configure_world(
+                &uuid::Uuid::new_v4().to_string(),
+                &world.id,
+                capped.revision,
+                crate::resource_player::PlayerWorldConfiguration {
+                    mode: "Capped".into(),
+                    limit: Some((balance.consumed + 1).to_string()),
+                    cycle: "Manual".into(),
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 20,
+                },
+            )
+            .await
+            .unwrap();
+        driver.time.0.store(500 * 180_000, Ordering::Release);
+        let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+        assert!(
+            matches!(
+                outcome,
+                Some(ResourceTurnOutcome::Completed { ref receipt, failure: None }) if receipt.outcome == "silent"
+            ),
+            "{outcome:?}"
+        );
+        let resumed = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!(resumed.consumed, balance.consumed + 12);
         let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
             .fetch_one(&store.resources().pool)
             .await
             .unwrap();
         assert_eq!(counts, 0);
         stop_server.send(()).unwrap();
-        assert_eq!(balance.consumed, server.await.unwrap() * 12);
+        assert_eq!(resumed.consumed, server.await.unwrap() * 12);
     }
 }
