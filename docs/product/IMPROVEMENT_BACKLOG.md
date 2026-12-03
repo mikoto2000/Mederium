@@ -2719,17 +2719,17 @@ React表示直前の純粋投影observationTimelineを追加。正常沈黙の�
 
 ### 現在の実装状況
 
-最新main ada7cd7 を基点に詳細設計を開始。先行worktreeの cd16ef5 は差分を確認し、再現テストだけを検証ブランチへ移した。モデル別の計上設定、実行に固定した計上対象、利用量画面・CSVの計上表示、上限到達後の新規送信claim拒否を実装中のPRで検証した。通常版全体の事後計上・互換HTTPへの切替は未実施。現行G2の厳密上界/予約/Native超過承認はIMP-043の旧採用契約の実装実績として保持する。
+main ada7cd7 を基点とする [PR #60](https://github.com/mikoto2000/Mederium/pull/60) で、通常版の持続力評価・意思判断・発話を事後計上に切り替えた。モデル別の計上設定を送信実行へ固定し、確定計上量による判定と残量表示、CSV、アラート、DEV の送信時点の予算記録を更新した。旧契約の予約専用構造・上界違反専用承認と、一部の記憶復旧経路の事前計数が残っている。
 
 ### 実装・検証の根拠
 
 [IMP-048 実行記録](../verification/imp-048/RUN_RESULTS.md)。
 
-[ENERGY_WORLD_TOKENS](../design/ENERGY_WORLD_TOKENS.md)、[LLM_INTEGRATION](../design/LLM_INTEGRATION.md)、[BUDGET_ACCOUNTING](../simulation/BUDGET_ACCOUNTING.md)、[OPEN_ISSUES](../product/OPEN_ISSUES.md)、IMP-043のC5統合記録。ユーザー提供のCodex報告は再現の手がかりで、未公開commit/実サーバーの動作は未確認。新機能の合格証跡なし。
+通常版の認証なし互換 HTTP モックで、持続力評価・意思判断・発話生成・公開履歴への保存を通過した。500 ターンの実行で記憶要約、事前計数 0 件、上限到達後の休眠を確認した。Responses の持続力評価は Fake 回帰で確認した。設計の参照先は [ADR0021](../adr/0021-postpaid-world-token-cap.md)、[ENERGY_WORLD_TOKENS](../design/ENERGY_WORLD_TOKENS.md)、[LLM_INTEGRATION](../design/LLM_INTEGRATION.md)、[BUDGET_ACCOUNTING](../simulation/BUDGET_ACCOUNTING.md)。
 
 ### 残作業・未検証事項
 
-最新 main と先行 worktree は照合済み。送信gate、usage/元気/世界予算の台帳、並列、休眠と再開、モデル設定とUI/CSV/診断、旧機構の安全な撤去、要求/AC/ADRを詳細設計・実装する。通常版の認証なし互換HTTP mockで持続力評価・意思/行動判断・発話生成・公開会話の保存まで通すことを必須受入とし、Responses既存経路も回帰する。usageなし/推定/不明、上限直前の送信・到達/超過・並列in-flight・計上OFF/ON混在・世界全休眠・期間更新・元気消費回復・再起動/重複計上・接続安全性を検証。実LLM/利用者LANサーバーへの送信は別途明示許可後のみ。
+旧上界違反専用承認、旧来の事前計数と予約専用 DB 構造を、送信事実と元記憶を保全しながら撤去する。AC95〜100 の全体判定、全体 CI、レビューと指摘対応、通常マージ、main 回帰、専用 worktree の削除が残っている。GitHub Actions の Documentation と Product Foundation は手動で無効化されている。実 LLM・利用者 LAN・有料 API への送信には別途明示許可が必要。
 
 ### 更新履歴
 
@@ -2740,3 +2740,5 @@ React表示直前の純粋投影observationTimelineを追加。正常沈黙の�
 2026-12-03: PR #60 をドラフト作成。応答変換のみ Red → Green を確認。設計中を維持し、通常版の送信・公開会話統合は未検証。
 
 2026-12-03: 採用を維持し実装中へ更新。PR #60 で計上設定と使用量表示、送信直前の上限確認を追加。AC95〜100 の全体合格は未確認。
+
+2026-12-03: 通常版の認証なし互換 HTTP モックと 500 ターンの検証実績を追加。旧契約の撤去、全体 CI、レビュー・マージは未完了。採用・実装中を維持。
