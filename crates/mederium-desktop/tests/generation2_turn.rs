@@ -607,7 +607,7 @@ async fn world_shortage_funds_no_prefix_and_zero_energy_needs_a_real_world_witne
 }
 
 #[tokio::test]
-async fn overrun_guard_blocks_normal_commit_even_after_every_account_is_settled() {
+async fn historical_bound_overrun_does_not_block_a_fully_settled_turn() {
     let (product, clock, pool, dir) = fixture(1000, 40000).await;
     let prepared = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
@@ -618,23 +618,11 @@ async fn overrun_guard_blocks_normal_commit_even_after_every_account_is_settled(
         panic!("cohort should fit")
     };
     decide_with(&product, &clock, &mut turn, [7, 51]).await;
-    assert_eq!(
-        product.commit_turn_checked(&mut turn, || true).await,
-        Err(mederium_domain::Error::AccountingReviewRequired)
-    );
-    for query in [
-        "SELECT count(*) FROM simulation_events",
-        "SELECT count(*) FROM turn_recovery_receipts",
-        "SELECT count(*) FROM experienced_turns",
-    ] {
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>(query)
-                .fetch_one(&pool)
-                .await
-                .unwrap(),
-            0
-        );
-    }
+    let receipt = product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .unwrap();
+    assert_eq!(receipt.outcome, "silent");
     assert_eq!(
         product
             .resources()

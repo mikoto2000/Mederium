@@ -186,8 +186,7 @@ pub(super) async fn snapshot_in(
     allowed: Option<&str>,
 ) -> Result<Snapshot, Error> {
     let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) AND (? IS NULL OR e.id!=?) AND (u.execution_id IS NULL OR (u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=e.id AND r.account=a.account AND r.usage_revision=u.revision)))))").bind(world).bind(allowed).bind(allowed).fetch_one(&mut **tx).await.map_err(storage)?;
-    let violation:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_usage_versions v ON v.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper) AND v.revision>COALESCE((SELECT max(a.violation_revision) FROM resource_overrun_acks a WHERE a.execution_id=e.id),0))").bind(world).fetch_one(&mut **tx).await.map_err(storage)?;
-    if blocked || violation {
+    if blocked {
         return Err(Error::AccountingReviewRequired);
     }
     let row=sqlx::query("SELECT s.revision,s.current_period,s.capacity,s.cycle,p.consumed,p.held FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?").bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
@@ -294,7 +293,6 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, reading.utc_ms).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, &request.identity).await?;
         let old_row=sqlx::query("SELECT e.world_id,e.agent_id,e.turn_id,e.purpose,u.total FROM resource_executions e JOIN resource_dispatch_claims c ON c.execution_id=e.id JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.id=? AND e.scope='World'").bind(old).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
         if old_row.get::<Option<i64>, _>("total").is_some()
             || old_row.get::<Option<String>, _>("agent_id") != request.agent

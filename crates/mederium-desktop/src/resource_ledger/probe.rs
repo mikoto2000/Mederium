@@ -91,7 +91,7 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, reading.utc_ms).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, identity).await?;
+        check_probe_contract_in(&mut tx, identity).await?;
         let exists: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=?)")
                 .bind(id)
@@ -155,7 +155,7 @@ impl ResourceLedger {
             .ok_or(Error::InvalidInput)?;
         check_review(&q, current, session, reading)?;
         super::clock::check_clock_in(&mut tx, session, reading.utc_ms).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, current).await?;
+        check_probe_contract_in(&mut tx, current).await?;
         if retained_in(&mut tx, current, None).await? != q.get::<i64, _>("retained_holds") {
             return Err(Error::StaleBudgetSnapshot);
         }
@@ -231,7 +231,7 @@ impl ResourceLedger {
         let q=sqlx::query("SELECT q.* FROM resource_probe_approvals a JOIN resource_probe_reviews q ON q.id=a.review_id WHERE a.execution_id=?").bind(&reserved.id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         check_review(&q, current, session, reading)?;
         super::clock::check_clock_in(&mut tx, session, reading.utc_ms).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, current).await?;
+        check_probe_contract_in(&mut tx, current).await?;
         if retained_in(&mut tx, current, Some(&reserved.id)).await?
             != q.get::<i64, _>("retained_holds")
         {
@@ -328,5 +328,18 @@ impl ResourceLedger {
             released: held,
             overrun,
         })
+    }
+}
+
+pub(super) async fn check_probe_contract_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    identity: &RequestIdentity,
+) -> Result<(), Error> {
+    let f = identity.facts();
+    let bad_probe:Option<i64>=sqlx::query_scalar("SELECT max(json_extract(e.identity,'$.contractRevision')) FROM resource_executions e JOIN resource_usage_versions v ON v.execution_id=e.id WHERE e.scope='ConnectionTest' AND json_extract(e.identity,'$.connectionId')=? AND json_extract(e.identity,'$.profileId')=? AND json_extract(e.identity,'$.modelId')=? AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper)").bind(&f.connection_id).bind(&f.profile_id).bind(&f.model_id).fetch_one(&mut **tx).await.map_err(storage)?;
+    if bad_probe.is_some_and(|bad| f.contract_revision <= bad) {
+        Err(Error::GateClosed)
+    } else {
+        Ok(())
     }
 }

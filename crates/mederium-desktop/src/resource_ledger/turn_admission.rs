@@ -88,13 +88,6 @@ impl ResourceLedger {
             Ok(())
         }
     }
-    pub(crate) async fn check_turn_identity_in(
-        tx: &mut Transaction<'_, Sqlite>,
-        identity: &RequestIdentity,
-    ) -> Result<(), Error> {
-        super::overrun_review::check_contract_floor_in(tx, identity).await
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn reserve_turn_in(
         &self,

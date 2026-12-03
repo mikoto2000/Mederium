@@ -50,11 +50,6 @@ pub mod resource_gateway;
 pub mod resource_ledger;
 pub mod resource_management;
 pub mod resource_model;
-mod resource_overrun;
-pub use resource_overrun::ResourceOverrunReview;
-#[cfg(test)]
-#[path = "../tests/support/resource_overrun_source.rs"]
-mod resource_overrun_source_tests;
 pub mod resource_payload;
 pub mod resource_player;
 pub mod resource_probe;

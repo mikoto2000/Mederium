@@ -265,7 +265,6 @@ impl Generation2Store {
                 }
                 None => draft.postpaid_summary_request()?,
             };
-            ResourceLedger::check_turn_identity_in(&mut tx, draft.identity()).await?;
             let row=sqlx::query("SELECT a.stamina_level,e.capacity,e.raw,e.held FROM resident_energy e JOIN resident_assessments a USING(agent_id) WHERE e.agent_id=?").bind(binding.agent()).fetch_one(&mut *tx).await.map_err(storage)?;
             let energy = Energy::restore_assessed(
                 StaminaLevel::new(

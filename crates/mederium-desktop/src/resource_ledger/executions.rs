@@ -41,15 +41,6 @@ pub struct RequestIdentity {
     facts: NativeRequestFacts,
 }
 impl RequestIdentity {
-    /// Decode only durable native facts, reapplying all constructor checks.
-    /// RequestIdentity itself remains non-deserializable by IPC.
-    pub(crate) fn from_recorded(value: &str) -> Result<Self, Error> {
-        if value.len() > 16 * 1024 {
-            return Err(Error::Storage);
-        }
-        let facts = serde_json::from_str(value).map_err(|_| Error::Storage)?;
-        Self::from_native_facts(facts).map_err(|_| Error::Storage)
-    }
     pub fn from_native_facts(facts: NativeRequestFacts) -> Result<Self, Error> {
         uuid(&facts.connection_id)?;
         uuid(&facts.profile_id)?;
@@ -307,7 +298,6 @@ pub(super) async fn check_reserved_in(
     if reserved.ledger_id != ledger_id {
         return Err(Error::GateClosed);
     }
-    super::overrun_review::check_contract_floor_in(tx, &reserved.identity).await?;
     let row=sqlx::query("SELECT e.world_id,e.period_id,e.configuration_revision,e.identity,s.revision,s.current_period FROM resource_executions e JOIN world_token_settings s ON s.world_id=e.world_id WHERE e.id=?")
         .bind(&reserved.id).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::InvalidInput)?;
     if row.get::<String, _>("world_id") != reserved.world
@@ -411,9 +401,6 @@ impl ResourceLedger {
         let mut ids = BTreeSet::new();
         if requests.iter().any(|r| !ids.insert(&r.id)) {
             return Err(Error::AlreadySent);
-        }
-        for request in &requests {
-            super::overrun_review::check_contract_floor_in(tx, &request.identity).await?;
         }
         let row=sqlx::query("SELECT s.revision,s.mode,s.cycle,s.capacity,s.current_period,p.capacity AS period_capacity,p.consumed,p.held,p.revision AS period_revision,p.starts_ms,p.ends_ms FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.world_id=?")
             .bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;

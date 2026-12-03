@@ -7,7 +7,6 @@ use crate::{
 };
 mod memory_recovery;
 pub(super) mod model_list;
-mod overrun;
 mod registration;
 mod routes;
 mod settings;

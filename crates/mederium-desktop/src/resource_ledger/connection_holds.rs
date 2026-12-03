@@ -312,7 +312,7 @@ impl ResourceLedger {
         if !settled {
             return Err(Error::AccountingReviewRequired);
         }
-        super::overrun_review::check_contract_floor_in(&mut tx, current).await?;
+        super::probe::check_probe_contract_in(&mut tx, current).await?;
         sqlx::query("INSERT INTO resource_connection_releases VALUES(?,?,?,?)")
             .bind(id)
             .bind(connection)

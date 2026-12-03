@@ -101,8 +101,6 @@ fn main() {
                 "query_usage",
                 "export_usage",
                 "repair_known_usage",
-                "review_overrun",
-                "approve_overrun",
                 "renew_world_period",
                 "save_token_model",
                 "enable_native",

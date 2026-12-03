@@ -315,7 +315,6 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, identity).await?;
         let epoch = epoch_in(&mut tx).await?;
         let used: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id IN (?,?) UNION ALL SELECT 1 FROM resource_metadata_counts WHERE id IN (?,?) OR generation_id IN (?,?))",
@@ -396,7 +395,6 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, current).await?;
         let row = sqlx::query("SELECT * FROM resource_metadata_counts WHERE id=?")
             .bind(&reserved.id)
             .fetch_one(&mut *tx)

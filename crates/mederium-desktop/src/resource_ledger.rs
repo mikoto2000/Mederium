@@ -44,8 +44,6 @@ mod turn_admission;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
 pub use residents::{ResidentAssessmentState, ResourceResidentView, StaminaPreparation};
 pub use retry::{ApprovedWorldRetry, WorldRetryReceipt, WorldRetryReview};
-mod overrun_review;
-pub use overrun_review::{OverrunApprovalReceipt, OverrunReview};
 mod usage_review;
 pub use clock::{
     ClockApprovalReceipt, ClockGrantPreview, PeriodRenewalReceipt, ResourceClockReview,

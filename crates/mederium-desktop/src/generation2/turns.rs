@@ -357,7 +357,6 @@ impl Generation2Store {
                 return Err(Error::InvalidInput);
             }
             let expected = state.agents.get(&agent).ok_or(Error::InvalidInput)?;
-            ResourceLedger::check_turn_identity_in(&mut tx, request.identity()).await?;
             let facts = request.identity().facts();
             if facts.agent_revision != Some(expected.0)
                 || facts.memory_revision != Some(expected.1)
