@@ -59,7 +59,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 32] = [
+pub(crate) const SCHEMAS: [&str; 33] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -92,6 +92,7 @@ pub(crate) const SCHEMAS: [&str; 32] = [
     include_str!("../schema/resources_0030.sql"),
     include_str!("../schema/resources_0031.sql"),
     include_str!("../schema/resources_0032.sql"),
+    include_str!("../schema/resources_0033.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

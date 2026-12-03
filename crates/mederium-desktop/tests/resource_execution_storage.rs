@@ -2356,10 +2356,12 @@ async fn obsolete_approvals_are_archived_outside_active_storage() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("DELETE FROM resource_schema WHERE version>=31")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::raw_sql(
+        "DROP VIEW resource_energy_account_state; DROP VIEW resource_world_account_state; DELETE FROM resource_schema WHERE version>=31",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO resource_overrun_reviews
          SELECT ?,id,'historical',0,1,1,1,identity,0,60,60,'VerifiedEnvelope'

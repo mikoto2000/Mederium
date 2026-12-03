@@ -863,6 +863,22 @@ mod compatible_http {
             .await
             .unwrap();
         assert_eq!(counts, 0);
+        let world_reservations: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM resource_world_holds h
+             JOIN resource_executions e ON e.id=h.execution_id WHERE e.reservation_total IS NULL",
+        )
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert_eq!(world_reservations, 0);
+        let energy_reservations: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM resource_energy_holds h
+             JOIN resource_executions e ON e.id=h.execution_id WHERE e.reservation_total IS NULL",
+        )
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert_eq!(energy_reservations, 0);
         driver.time.0.store(180_000, Ordering::Release);
         let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
         assert!(

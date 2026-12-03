@@ -121,7 +121,7 @@ WITH facts AS (
  LEFT JOIN resource_header_facts h ON h.execution_id=e.id
  LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
  LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
- LEFT JOIN resource_world_holds w ON w.execution_id=e.id
+ LEFT JOIN resource_world_account_state w ON w.execution_id=e.id
  LEFT JOIN resource_probe_holds p ON p.execution_id=e.id
  UNION ALL
  SELECT m.id,x.world_id,x.period_id,m.created_utc_ms,'InputCount',x.scope,

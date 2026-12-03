@@ -73,17 +73,15 @@ pub(super) async fn reserve_in(
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
-    sqlx::query("INSERT INTO resource_energy_holds VALUES(?,?,?,0,1)")
-        .bind(&request.id)
-        .bind(agent)
-        .bind(if request.is_postpaid() {
-            0
-        } else {
-            request.bound()?.total()
-        })
-        .execute(&mut **tx)
-        .await
-        .map_err(storage)?;
+    if !request.is_postpaid() {
+        sqlx::query("INSERT INTO resource_energy_holds VALUES(?,?,?,0,1)")
+            .bind(&request.id)
+            .bind(agent)
+            .bind(request.bound()?.total())
+            .execute(&mut **tx)
+            .await
+            .map_err(storage)?;
+    }
     sqlx::query("INSERT INTO resource_required_accounts VALUES(?,'Energy')")
         .bind(&request.id)
         .execute(&mut **tx)
@@ -92,7 +90,7 @@ pub(super) async fn reserve_in(
     Ok(())
 }
 pub(super) async fn cancel_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<(), Error> {
-    let row=sqlx::query("SELECT h.agent_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,e.held,e.revision FROM resource_energy_holds h JOIN resident_energy e USING(agent_id) WHERE h.execution_id=?").bind(id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let row=sqlx::query("SELECT h.agent_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,e.held,e.revision FROM resource_energy_account_state h JOIN resident_energy e USING(agent_id) WHERE h.execution_id=?").bind(id).fetch_optional(&mut **tx).await.map_err(storage)?;
     if let Some(r) = row {
         if r.get::<i64, _>("accounted") != 0 {
             return Err(Error::InvariantViolation);
@@ -154,7 +152,7 @@ impl ResourceLedger {
         if let Some(r)=sqlx::query("SELECT a.target,a.delta,a.released,a.overrun,c.discarded_credit FROM resource_account_versions a JOIN resource_effective_usage u ON u.execution_id=a.execution_id AND u.revision=a.usage_revision JOIN resource_energy_credits c ON c.execution_id=a.execution_id AND c.usage_revision=a.usage_revision WHERE a.execution_id=? AND a.account='Energy'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)? {
             return Ok(EnergySettlementReceipt{target:r.get("target"),delta:r.get("delta"),released:r.get("released"),overrun:r.get("overrun"),discarded_credit:r.get("discarded_credit")});
         }
-        let r=sqlx::query("SELECT h.agent_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,e.capacity,e.raw,e.held,e.revision,a.stamina_level,x.reservation_total,x.input_upper,x.output_upper,u.total,u.revision AS usage_revision,json_extract(u.evidence,'$.input.tokens') AS actual_input,json_extract(u.evidence,'$.output.tokens') AS actual_output FROM resource_energy_holds h JOIN resident_energy e USING(agent_id) JOIN resident_assessments a USING(agent_id) JOIN resource_executions x ON x.id=h.execution_id JOIN resource_effective_usage u ON u.execution_id=x.id WHERE h.execution_id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::AccountingReviewRequired)?;
+        let r=sqlx::query("SELECT h.agent_id,h.held AS own_hold,h.accounted,h.revision AS hold_revision,e.capacity,e.raw,e.held,e.revision,a.stamina_level,x.reservation_total,x.input_upper,x.output_upper,u.total,u.revision AS usage_revision,json_extract(u.evidence,'$.input.tokens') AS actual_input,json_extract(u.evidence,'$.output.tokens') AS actual_output FROM resource_energy_account_state h JOIN resident_energy e USING(agent_id) JOIN resident_assessments a USING(agent_id) JOIN resource_executions x ON x.id=h.execution_id JOIN resource_effective_usage u ON u.execution_id=x.id WHERE h.execution_id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::AccountingReviewRequired)?;
         let target = r
             .get::<Option<i64>, _>("total")
             .ok_or(Error::AccountingReviewRequired)?;
