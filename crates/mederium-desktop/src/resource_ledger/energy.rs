@@ -46,7 +46,15 @@ pub(super) async fn admission_in(
     if sum != row.get::<i64, _>("held") {
         return Err(Error::InvariantViolation);
     }
-    let next = restore(&row)?.reserve(request.bound.total())?;
+    let energy = restore(&row)?;
+    let next = if request.is_postpaid() {
+        if energy.available() == 0 {
+            return Err(Error::GateClosed);
+        }
+        energy
+    } else {
+        energy.reserve(request.bound()?.total())?
+    };
     Ok(Some((next, row.get("revision"))))
 }
 pub(super) async fn reserve_in(
@@ -68,7 +76,11 @@ pub(super) async fn reserve_in(
     sqlx::query("INSERT INTO resource_energy_holds VALUES(?,?,?,0,1)")
         .bind(&request.id)
         .bind(agent)
-        .bind(request.bound.total())
+        .bind(if request.is_postpaid() {
+            0
+        } else {
+            request.bound()?.total()
+        })
         .execute(&mut **tx)
         .await
         .map_err(storage)?;
@@ -146,36 +158,58 @@ impl ResourceLedger {
         let target = r
             .get::<Option<i64>, _>("total")
             .ok_or(Error::AccountingReviewRequired)?;
-        let usage = NormalizedUsage::resolve(
-            Report::Valid(ReportedUsage::new(
-                Some(0),
-                Some(target),
+        let bound: Option<i64> = r.get("reservation_total");
+        let own: i64 = r.get("own_hold");
+        let accounted: i64 = r.get("accounted");
+        let (energy, delta, discarded_credit, overrun, unapplied_debit) = if let Some(bound) = bound
+        {
+            let usage = NormalizedUsage::resolve(
+                Report::Valid(ReportedUsage::new(
+                    Some(0),
+                    Some(target),
+                    None,
+                    None,
+                    Some(target),
+                )?),
                 None,
                 None,
-                Some(target),
-            )?),
-            None,
-            None,
-        )?;
-        let EnergySettlement::Known {
-            energy,
-            delta,
-            discarded_credit,
-            ..
-        } = restore(&r)?.settle(
-            r.get("reservation_total"),
-            r.get("own_hold"),
-            r.get("accounted"),
-            usage,
-        )?
-        else {
-            return Err(Error::AccountingReviewRequired);
+            )?;
+            let EnergySettlement::Known {
+                energy,
+                delta,
+                discarded_credit,
+                ..
+            } = restore(&r)?.settle(bound, own, accounted, usage)?
+            else {
+                return Err(Error::AccountingReviewRequired);
+            };
+            let overrun = target > bound
+                || r.get::<Option<i64>, _>("actual_input")
+                    .is_some_and(|n| n > r.get::<i64, _>("input_upper"))
+                || r.get::<Option<i64>, _>("actual_output")
+                    .is_some_and(|n| n > r.get::<i64, _>("output_upper"));
+            (energy, delta, discarded_credit, overrun, 0)
+        } else {
+            if own != 0 {
+                return Err(Error::InvariantViolation);
+            }
+            let unapplied = sqlx::query_scalar(
+                "SELECT unapplied_debit FROM resource_energy_credits WHERE execution_id=? ORDER BY usage_revision DESC LIMIT 1",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?
+            .unwrap_or(0);
+            let receipt = restore(&r)?.charge_postpaid_usage(accounted, target, unapplied)?;
+            (
+                receipt.energy,
+                receipt.delta,
+                receipt.discarded_credit,
+                false,
+                receipt.unapplied_debit,
+            )
         };
-        let overrun = target > r.get::<i64, _>("reservation_total")
-            || r.get::<Option<i64>, _>("actual_input")
-                .is_some_and(|n| n > r.get::<i64, _>("input_upper"))
-            || r.get::<Option<i64>, _>("actual_output")
-                .is_some_and(|n| n > r.get::<i64, _>("output_upper"));
         sqlx::query("UPDATE resident_energy SET raw=?,held=?,revision=? WHERE agent_id=?")
             .bind(energy.raw())
             .bind(energy.held())
@@ -224,10 +258,11 @@ impl ResourceLedger {
                 .await
                 .map_err(storage)?;
         }
-        sqlx::query("INSERT INTO resource_energy_credits VALUES(?,?,?)")
+        sqlx::query("INSERT INTO resource_energy_credits(execution_id,usage_revision,discarded_credit,unapplied_debit) VALUES(?,?,?,?)")
             .bind(id)
             .bind(rev)
             .bind(discarded_credit)
+            .bind(unapplied_debit)
             .execute(&mut *tx)
             .await
             .map_err(storage)?;

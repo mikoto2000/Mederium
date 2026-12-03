@@ -143,10 +143,10 @@ fn validate_generation_row(
         || row.get::<String, _>("generation_sha256") != request.identity().facts().payload_sha256
         || row.get::<String, _>("completion") != "Complete"
         || !(200..300).contains(&row.get::<i64, _>("http_status"))
-        || row.get::<i64, _>("input_tokens") != request.bound().input_upper()
-        || row.get::<i64, _>("max_total_output") != request.bound().max_total_output()
+        || row.get::<i64, _>("input_tokens") != request.bound()?.input_upper()
+        || row.get::<i64, _>("max_total_output") != request.bound()?.max_total_output()
         || request.identity().facts().prompt_version != expected_prompt
-        || request.bound().evidence() != BoundEvidence::VerifiedRemoteCount
+        || request.bound()?.evidence() != BoundEvidence::VerifiedRemoteCount
     {
         return Err(Error::StaleBudgetSnapshot);
     }
@@ -213,7 +213,7 @@ impl ResourceLedger {
             agent: row.get("agent_id"),
             turn: row.get("turn_id"),
             purpose: TokenPurpose::parse(&row.get::<String, _>("purpose"))?,
-            bound,
+            bound: Some(bound),
             identity: reserved.identity().clone(),
         };
         validate_frozen_generation_in(&mut tx, &request).await?;

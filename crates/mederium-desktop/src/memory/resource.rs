@@ -241,7 +241,7 @@ impl Generation2Store {
                 row.get("raw"),
                 row.get("held"),
             )?;
-            match energy.admission(request.bound().total())? {
+            match energy.admission(request.bound()?.total())? {
                 EnergyAdmission::ExceedsCapacity => {
                     return Err(ResourceMemoryWaveFailure::EnergyRequestExceedsCapacity {
                         agent_id: binding.agent().into(),

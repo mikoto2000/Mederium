@@ -94,7 +94,7 @@ pub(super) async fn check_guard_in(
     world: &str,
     admission: bool,
 ) -> Result<(), Error> {
-    let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND (u.total IS NULL OR EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper) AND v.revision>COALESCE((SELECT max(a.violation_revision) FROM resource_overrun_acks a WHERE a.execution_id=e.id),0)) OR (? AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))))").bind(world).bind(admission).fetch_one(&mut **tx).await.map_err(storage)?;
+    let blocked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_effective_usage u ON u.execution_id=e.id WHERE e.world_id=? AND e.scope='World' AND ((e.reservation_total IS NOT NULL AND u.total IS NULL) OR EXISTS(SELECT 1 FROM resource_usage_versions v WHERE v.execution_id=e.id AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper OR json_extract(v.evidence,'$.output.tokens')>e.output_upper) AND v.revision>COALESCE((SELECT max(a.violation_revision) FROM resource_overrun_acks a WHERE a.execution_id=e.id),0)) OR (? AND u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))))").bind(world).bind(admission).fetch_one(&mut **tx).await.map_err(storage)?;
     if blocked {
         Err(Error::AccountingReviewRequired)
     } else {
@@ -364,13 +364,17 @@ impl ResourceLedger {
             row.get("accounted"),
             target,
         )?;
-        let overrun = actual > row.get::<i64, _>("reservation_total")
-            || row
-                .get::<Option<i64>, _>("actual_input")
-                .is_some_and(|n| n > row.get::<i64, _>("input_upper"))
-            || row
-                .get::<Option<i64>, _>("actual_output")
-                .is_some_and(|n| n > row.get::<i64, _>("output_upper"));
+        let overrun = row
+            .get::<Option<i64>, _>("reservation_total")
+            .is_some_and(|bound| {
+                actual > bound
+                    || row
+                        .get::<Option<i64>, _>("actual_input")
+                        .is_some_and(|n| n > row.get::<i64, _>("input_upper"))
+                    || row
+                        .get::<Option<i64>, _>("actual_output")
+                        .is_some_and(|n| n > row.get::<i64, _>("output_upper"))
+            });
         sqlx::query("UPDATE world_token_periods SET consumed=?,held=?,revision=? WHERE id=?")
             .bind(plan.consumed)
             .bind(plan.held)

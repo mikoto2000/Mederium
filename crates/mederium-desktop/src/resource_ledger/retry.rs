@@ -319,17 +319,18 @@ impl ResourceLedger {
         let world: String = old_row.get("world_id");
         super::energy::admission_in(&mut tx, &world, &request).await?;
         let snapshot = snapshot_in(&mut tx, &world, None).await?;
-        let available = snapshot.after(request.bound)?;
+        let bound = request.bound()?;
+        let available = snapshot.after(bound)?;
         let retained = snapshot.retained()?;
         let review = uuid::Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO resource_retry_reviews(id,old_execution_id,execution_id,world_id,session_id,created_mono,expires_mono,snapshot,agent_id,turn_id,purpose,identity,input_upper,output_upper,reservation_total,bound_evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(&review).bind(old).bind(&request.id).bind(&world).bind(session.review_session()).bind(created).bind(expires).bind(snapshot.encode()?).bind(&request.agent).bind(&request.turn).bind(request.purpose.value()).bind(request.identity.encode()?).bind(request.bound.input_upper()).bind(request.bound.max_total_output()).bind(request.bound.total()).bind(super::executions::evidence_name(request.bound.evidence())).execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("INSERT INTO resource_retry_reviews(id,old_execution_id,execution_id,world_id,session_id,created_mono,expires_mono,snapshot,agent_id,turn_id,purpose,identity,input_upper,output_upper,reservation_total,bound_evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(&review).bind(old).bind(&request.id).bind(&world).bind(session.review_session()).bind(created).bind(expires).bind(snapshot.encode()?).bind(&request.agent).bind(&request.turn).bind(request.purpose.value()).bind(request.identity.encode()?).bind(bound.input_upper()).bind(bound.max_total_output()).bind(bound.total()).bind(super::executions::evidence_name(bound.evidence())).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         Ok(WorldRetryReview {
             review_id: review,
             old_execution_id: old.into(),
             execution_id: request.id,
             retained_holds: retained.to_string(),
-            new_reservation: request.bound.total().to_string(),
+            new_reservation: bound.total().to_string(),
             available_after: available,
             connection_name: request.identity.facts().connection_name.clone(),
             model_id: request.identity.facts().model_id.clone(),

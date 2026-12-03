@@ -95,7 +95,7 @@ macro_rules! generation_issues {
     ($tail:literal) => { concat!(r#"
         WITH observations AS (
           SELECT e.id,json_extract(e.identity,'$.connectionId') AS connection_id,
-            h.http_status,u.total,
+            h.http_status,u.total,e.reservation_total,
             EXISTS(SELECT 1 FROM resource_communication_facts f WHERE f.execution_id=e.id) AS terminal,
             COALESCE((SELECT max(v.revision) FROM resource_usage_versions v WHERE v.execution_id=e.id
               AND (v.total>e.reservation_total OR json_extract(v.evidence,'$.input.tokens')>e.input_upper
@@ -109,7 +109,7 @@ macro_rules! generation_issues {
           SELECT *, CASE WHEN violation_revision>0 THEN 'SecurityRejected'
                       WHEN http_status NOT BETWEEN 200 AND 299 THEN 'ProviderRejected'
                       ELSE 'RecoveredUnknown' END AS reason
-          FROM observations WHERE violation_revision>0 OR http_status NOT BETWEEN 200 AND 299 OR total IS NULL
+          FROM observations WHERE violation_revision>0 OR http_status NOT BETWEEN 200 AND 299 OR (total IS NULL AND reservation_total IS NOT NULL)
         )
         "#, $tail) };
 }

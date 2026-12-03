@@ -513,16 +513,18 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             self.current(draft, flight, &cancel)?;
             draft.validate_dispatch_source(self.store).await?;
             let utc = self.refresh(clock).await?;
-            self.store
-                .resources()
-                .validate_reserved_count(
-                    reserved,
-                    draft.payload(),
-                    draft.token_contract(),
-                    clock,
-                    utc,
-                )
-                .await?;
+            if !reserved.postpaid {
+                self.store
+                    .resources()
+                    .validate_reserved_count(
+                        reserved,
+                        draft.payload(),
+                        draft.token_contract(),
+                        clock,
+                        utc,
+                    )
+                    .await?;
+            }
             let transport = self
                 .transport(draft, flight, draft.payload().endpoint())
                 .await?;
@@ -747,7 +749,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) {
             Some(ResourceConnectionIssue::ProviderRejected)
-        } else if !known {
+        } else if !known && !reserved.postpaid {
             Some(ResourceConnectionIssue::RecoveredUnknown)
         } else {
             None
@@ -781,18 +783,23 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         } else {
             Ok(())
         };
-        // Each account is attempted even if the other account fails. Facts are
-        // already durable, and startup can finish only missing target deltas.
-        let world = self
-            .store
-            .resources()
-            .settle_world(reserved.execution_id())
-            .await;
-        let energy = self
-            .store
-            .resources()
-            .settle_energy(reserved.execution_id())
-            .await;
+        // The facts remain durable independently of accounting. An unknown
+        // postpaid observation can be corrected later without another send.
+        let settlements = if known || !reserved.postpaid {
+            let world = self
+                .store
+                .resources()
+                .settle_world(reserved.execution_id())
+                .await;
+            let energy = self
+                .store
+                .resources()
+                .settle_energy(reserved.execution_id())
+                .await;
+            Some((world, energy))
+        } else {
+            None
+        };
         let quarantine = if let Some(issue) = issue {
             self.store
                 .resources()
@@ -803,10 +810,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         };
         quarantine?;
         candidate?;
-        if !known {
+        if !known && !reserved.postpaid {
             return Err(Error::AccountingReviewRequired.into());
         }
-        let overrun = world?.overrun | energy?.overrun;
+        let overrun = match settlements {
+            Some((world, energy)) => world?.overrun | energy?.overrun,
+            None => false,
+        };
         if overrun {
             self.store
                 .resources()
@@ -843,7 +853,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) {
             Some(ResourceConnectionIssue::ProviderRejected)
-        } else if !known {
+        } else if !known && !reserved.postpaid {
             Some(ResourceConnectionIssue::RecoveredUnknown)
         } else {
             None

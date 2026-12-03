@@ -28,7 +28,7 @@ pub struct PlayerAccountingExecution {
     pub output: Option<String>,
     pub total: Option<String>,
     pub held: String,
-    pub reservation: String,
+    pub reservation: Option<String>,
     pub usage_revision: i64,
     pub overrun_review_required: bool,
 }
@@ -103,7 +103,9 @@ pub(super) async fn project_in(
                 .flatten(),
             total: total.map(|n| n.to_string()),
             held: held.to_string(),
-            reservation: row.get::<i64, _>("reservation_total").to_string(),
+            reservation: row
+                .get::<Option<i64>, _>("reservation_total")
+                .map(|n| n.to_string()),
             usage_revision: row.get("usage_revision"),
             overrun_review_required: row.get("overrun_review_required"),
         });

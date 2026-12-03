@@ -644,6 +644,56 @@ impl NativeResourceDraft {
             )
             .await
     }
+    pub(crate) fn postpaid_context_fits(&self) -> Result<bool, Error> {
+        let input = self.payload.generation_body().len().div_ceil(4);
+        let total = input
+            .checked_add(self.payload.max_output_tokens() as usize)
+            .ok_or(Error::Overflow)?;
+        Ok(total <= self.source.model.profile().context_limit as usize)
+    }
+
+    pub(crate) fn postpaid_turn_request(&self) -> Result<PreparedResourceRequest, Error> {
+        let DraftOwner::Turn { id, .. } = &self.kind else {
+            return Err(Error::GateClosed);
+        };
+        if self.payload.endpoint() != crate::transport::ModelEndpoint::ChatCompletions {
+            return Err(Error::GateClosed);
+        }
+        PreparedResourceRequest::postpaid(
+            &self.generation,
+            self.agent_id(),
+            Some(id),
+            self.payload.purpose(),
+            self.identity.clone(),
+        )
+    }
+
+    pub(crate) fn postpaid_stamina_preparation(
+        &self,
+        world_revision: i64,
+    ) -> Result<crate::resource_ledger::StaminaPreparation, Error> {
+        if !matches!(self.kind, DraftOwner::Stamina)
+            || self.payload.endpoint() != crate::transport::ModelEndpoint::ChatCompletions
+        {
+            return Err(Error::GateClosed);
+        }
+        if !self.postpaid_context_fits()? {
+            return Err(Error::InvalidInput);
+        }
+        crate::resource_ledger::StaminaPreparation::from_native_snapshot(
+            self.world_id(),
+            world_revision,
+            self.source.resident_revision,
+            &self.source.agent.markdown,
+            PreparedResourceRequest::postpaid(
+                &self.generation,
+                self.agent_id(),
+                None,
+                TokenPurpose::Stamina,
+                self.identity.clone(),
+            )?,
+        )
+    }
     pub(crate) fn stamina_retry_request(
         &self,
         counted: CountedResourceInput,
@@ -735,11 +785,18 @@ impl Generation2Store {
         use mederium_domain::resources::world::Policy;
         match world.configuration.policy {
             Policy::Unconfirmed => return Err(Error::GateClosed),
-            Policy::Capped { capacity, .. }
-                if i128::from(capacity) - i128::from(world.consumed) - i128::from(world.held)
-                    < i128::from(draft.payload().max_output_tokens()) =>
-            {
-                return Err(Error::BudgetInsufficient)
+            Policy::Capped { capacity, .. } => {
+                let blocked = if draft.payload().endpoint()
+                    == crate::transport::ModelEndpoint::ChatCompletions
+                {
+                    world.consumed >= capacity
+                } else {
+                    i128::from(capacity) - i128::from(world.consumed) - i128::from(world.held)
+                        < i128::from(draft.payload().max_output_tokens())
+                };
+                if blocked {
+                    return Err(Error::BudgetInsufficient);
+                }
             }
             _ => {}
         }
@@ -823,7 +880,7 @@ pub(crate) mod tests {
     ) -> (Generation2Store, Arc<PermitSignal>) {
         fixture_with_url(store, "https://api.openai.com/v1").await
     }
-    async fn fixture_with_url(
+    pub(crate) async fn fixture_with_url(
         store: Generation2Store,
         url: &str,
     ) -> (Generation2Store, Arc<PermitSignal>) {

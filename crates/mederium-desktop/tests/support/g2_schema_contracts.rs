@@ -280,3 +280,71 @@ async fn current_token_contract_revisions_still_invalidate_the_frozen_scene() {
     );
     product.close().await;
 }
+
+#[tokio::test]
+async fn execution_schema_upgrade_preserves_prior_dispatch_facts_and_foreign_keys() {
+    use crate::resource_ledger::{ResourceLedger, SCHEMAS};
+    let path =
+        std::env::temp_dir().join(format!("mederium-pre-postpaid-{}.db", uuid::Uuid::new_v4()));
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true)
+        .foreign_keys(true);
+    let old_pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .unwrap();
+    let mut tx = old_pool.begin().await.unwrap();
+    sqlx::query("CREATE TABLE resource_schema(generation INTEGER NOT NULL CHECK(generation=2),version INTEGER PRIMARY KEY,source TEXT NOT NULL) STRICT")
+        .execute(&mut *tx).await.unwrap();
+    for (index, sql) in SCHEMAS.iter().copied().take(28).enumerate() {
+        let version = i64::try_from(index + 1).unwrap();
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        if version == 7 {
+            sqlx::query("INSERT INTO resource_store_identity(singleton,id) VALUES(1,'11111111-1111-4111-8111-111111111111')")
+                .execute(&mut *tx).await.unwrap();
+        }
+        sqlx::query("INSERT INTO resource_schema VALUES(2,?,?)")
+            .bind(version)
+            .bind(sql)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let execution = "22222222-2222-4222-8222-222222222222";
+    sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,scope,purpose,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,'ConnectionTest','ConnectionTest','{}',20,30,50,'VerifiedRemoteCount',1000)")
+        .bind(execution).bind(execution).bind("33333333-3333-4333-8333-333333333333")
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO resource_send_intents VALUES(?,1001)")
+        .bind(execution)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_dispatch_claims VALUES(?,1002)")
+        .bind(execution)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    old_pool.close().await;
+
+    let migrated = ResourceLedger::open(&path).await.unwrap();
+    let facts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT reservation_total,recorded_ms,claimed_ms FROM resource_executions e JOIN resource_send_intents i ON i.execution_id=e.id JOIN resource_dispatch_claims d ON d.execution_id=e.id WHERE e.id=?",
+    ).bind(execution).fetch_one(&migrated.pool).await.unwrap();
+    assert_eq!(facts, (50, 1001, 1002));
+    let keys_enabled: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
+        .fetch_one(&migrated.pool)
+        .await
+        .unwrap();
+    assert_eq!(keys_enabled, 1);
+    assert!(
+        sqlx::query("INSERT INTO resource_send_intents VALUES('unmatched',1003)")
+            .execute(&migrated.pool)
+            .await
+            .is_err()
+    );
+    migrated.close().await;
+    std::fs::remove_file(path).unwrap();
+}

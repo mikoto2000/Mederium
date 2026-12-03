@@ -2179,7 +2179,7 @@ async fn reservation_is_all_or_nothing_and_an_execution_id_cannot_be_registered_
             .unwrap()
             .unwrap()
             .reservation_total,
-        30
+        Some(30)
     );
     assert!(matches!(
         ledger
@@ -2543,7 +2543,7 @@ async fn registered_request_snapshot_and_hold_history_cannot_be_rewritten_or_del
             .unwrap()
             .unwrap()
             .reservation_total,
-        40
+        Some(40)
     );
     assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 40);
     pool.close().await;
@@ -2813,4 +2813,38 @@ async fn excluded_execution_retains_usage_and_energy_without_world_tokens() {
     assert_eq!(entry["total"], "25");
     let csv = String::from_utf8(ledger.usage_csv(&query).await.unwrap()).unwrap();
     assert!(csv.lines().next().unwrap().contains("budgetCharged"));
+}
+
+#[tokio::test]
+async fn storage_requires_no_fabricated_token_bound_for_a_world_execution() {
+    let path = std::env::temp_dir().join(format!("mederium-postpaid-{}.db", uuid::Uuid::new_v4()));
+    let (ledger, _) = configured(ResourceLedger::open(&path).await.unwrap(), 40).await;
+    let period = ledger.world(WORLD).await.unwrap().unwrap().period_id;
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+        .await
+        .unwrap();
+    let identity = serde_json::to_string(&facts()).unwrap();
+    sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,created_ms) VALUES(?,?,?,?,'World',?,?,'Decision',1,?,1000)")
+        .bind(X1).bind(X1).bind(WORLD).bind(period).bind(AGENT).bind(TURN).bind(identity)
+        .execute(&pool).await.unwrap();
+    let bounds: (Option<i64>, Option<i64>, Option<i64>, Option<String>) = sqlx::query_as(
+        "SELECT input_upper,output_upper,reservation_total,bound_evidence FROM resource_executions WHERE id=?",
+    ).bind(X1).fetch_one(&pool).await.unwrap();
+    assert_eq!(bounds, (None, None, None, None));
+    assert!(
+        sqlx::query("UPDATE resource_executions SET reservation_total=1 WHERE id=?")
+            .bind(X1)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    let violations = sqlx::query("PRAGMA foreign_key_check")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(violations.is_empty());
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
 }

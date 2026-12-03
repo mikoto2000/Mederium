@@ -105,7 +105,7 @@ impl ResourceLedger {
         let (used,tokens):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(e.reservation_total),0) FROM resource_memory_recovery_executions s JOIN resource_executions e ON e.id=s.execution_id WHERE s.review_id=?").bind(review).fetch_one(&mut **tx).await.map_err(storage)?;
         if used >= scope.get::<i64, _>("max_generations")
             || tokens
-                .checked_add(request.bound().total())
+                .checked_add(request.bound()?.total())
                 .ok_or(Error::Overflow)?
                 > scope.get::<i64, _>("max_tokens")
         {
