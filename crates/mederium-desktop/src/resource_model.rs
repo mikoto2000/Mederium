@@ -2,6 +2,7 @@
 use crate::{
     catalog::{ConnectionDto, ProfileDto},
     generation2::Generation2Store,
+    transport::ModelEndpoint,
 };
 use mederium_domain::{
     configuration::ModelProfileId,
@@ -26,6 +27,18 @@ pub struct TokenModelSetting {
     pub total_output_confirmed: bool,
     pub evidence_source: String,
 }
+impl TokenModelSetting {
+    fn endpoint(&self) -> Result<ModelEndpoint, Error> {
+        match (self.adapter.as_str(), self.input_method.as_str()) {
+            ("OpenAIResponses", "OpenAIExactInputTokens") => Ok(ModelEndpoint::Responses),
+            ("OpenAIChatCompletions", "Unavailable") if !self.total_output_confirmed => {
+                Ok(ModelEndpoint::ChatCompletions)
+            }
+            _ => Err(Error::InvalidInput),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TokenModelReceipt {
@@ -36,8 +49,13 @@ pub struct LoadedTokenModel {
     profile: ProfileDto,
     connection: ConnectionDto,
     contract: ModelTokenContract,
+    endpoint: ModelEndpoint,
 }
 impl LoadedTokenModel {
+    pub(crate) fn endpoint(&self) -> ModelEndpoint {
+        self.endpoint
+    }
+
     pub fn model_name(&self) -> &str {
         &self.setting.model_name
     }
@@ -64,11 +82,10 @@ fn validate(value: &TokenModelSetting) -> Result<(), Error> {
         || value.connection_revision <= 0
         || !bounded(&value.model_name, 500)
         || !bounded(&value.evidence_source, 1000)
-        || value.adapter != "OpenAIResponses"
-        || value.input_method != "OpenAIExactInputTokens"
     {
         return Err(Error::InvalidInput);
     }
+    value.endpoint()?;
     Ok(())
 }
 async fn sources_in(
@@ -91,6 +108,9 @@ async fn sources_in(
     }
     if !matches!(profile.verification.as_str(), "Manual" | "DocVerified") {
         return Err(Error::ModelVerificationRequired);
+    }
+    if value.endpoint()? == ModelEndpoint::ChatCompletions {
+        return Ok((profile, connection));
     }
     // Names/aliases alone are not capability evidence. A fixed snapshot is an
     // additional prerequisite for binding a remote count to a later generation.
@@ -122,21 +142,27 @@ pub(crate) async fn load_in(
         return Err(Error::InvariantViolation);
     }
     let (profile, connection) = sources_in(tx, &setting).await?;
-    if !setting.total_output_confirmed {
-        return Err(Error::GateClosed);
-    }
+    let endpoint = setting.endpoint()?;
+    let coverage = match endpoint {
+        ModelEndpoint::Responses if setting.total_output_confirmed => {
+            OutputCoverage::TotalIncludingReasoning
+        }
+        ModelEndpoint::ChatCompletions => OutputCoverage::Unknown,
+        _ => return Err(Error::GateClosed),
+    };
     let contract = ModelTokenContract::new(
         setting.revision,
         i64::from(profile.context_limit),
         i64::from(profile.max_output),
         true,
-        OutputCoverage::TotalIncludingReasoning,
+        coverage,
     )?;
     Ok(LoadedTokenModel {
         setting,
         profile,
         connection,
         contract,
+        endpoint,
     })
 }
 impl Generation2Store {

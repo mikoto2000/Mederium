@@ -70,7 +70,9 @@ async fn source_in(
     }
     let model = crate::resource_model::load_in(tx, profile).await?;
     let connection = model.connection();
-    if connection.url != "https://api.openai.com/v1" {
+    if model.endpoint() != crate::transport::ModelEndpoint::Responses
+        || connection.url != "https://api.openai.com/v1"
+    {
         return Err(Error::GateClosed);
     }
     let (guard_revision, guard_active) =

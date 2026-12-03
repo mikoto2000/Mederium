@@ -107,6 +107,17 @@ pub(crate) async fn decision_eligible_in(
         Err(error) => Err(error),
     }
 }
+fn bind_payload(
+    model: &crate::resource_model::LoadedTokenModel,
+    payload: FrozenResourcePayload,
+) -> Result<FrozenResourcePayload, Error> {
+    match model.endpoint() {
+        crate::transport::ModelEndpoint::ChatCompletions => payload.for_chat_completions(),
+        crate::transport::ModelEndpoint::Responses => Ok(payload),
+        _ => Err(Error::InvariantViolation),
+    }
+}
+
 async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
@@ -157,10 +168,10 @@ async fn source_in(
         .as_deref()
         .ok_or(Error::ModelContractMissing)?;
     let model = crate::resource_model::load_in(tx, profile).await?;
-    // Existing counted-provider verification supports this precise protocol
-    // and canonical origin. Unknown compatible endpoints remain closed.
-    if !crate::resource_gateway::COUNTED_PROVIDER_READY
-        || model.connection().url != "https://api.openai.com/v1"
+    // Canonical origin verification applies only to the counted Responses adapter.
+    if model.endpoint() == crate::transport::ModelEndpoint::Responses
+        && (!crate::resource_gateway::COUNTED_PROVIDER_READY
+            || model.connection().url != "https://api.openai.com/v1")
     {
         return Err(Error::GateClosed);
     }
@@ -432,6 +443,7 @@ impl NativeResourceDraft {
             binding.output(),
             binding.input(),
         )?;
+        let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
         let profile = source.model.profile();
         let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
@@ -501,6 +513,7 @@ impl NativeResourceDraft {
             binding.output(),
             binding.input(),
         )?;
+        let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
         let profile = source.model.profile();
         let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
@@ -578,6 +591,7 @@ impl NativeResourceDraft {
             purpose,
             context,
         )?;
+        let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
         let profile = source.model.profile();
         let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
@@ -749,6 +763,7 @@ impl Generation2Store {
             source.model.profile().max_output,
             &source.agent.markdown,
         )?;
+        let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
         let profile = source.model.profile();
         let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
@@ -920,6 +935,76 @@ pub(crate) mod tests {
         ));
         store.close().await;
     }
+    #[tokio::test]
+    async fn chat_payload_requires_approved_route_and_keeps_the_local_model_alias() {
+        let url = "http://127.0.0.1:18743/v1";
+        let (store, signal) =
+            fixture_with_url(Generation2Store::memory().await.unwrap(), url).await;
+        let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+        profile.model_id = "local-alias".into();
+        store.save_profile(profile).await.unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaba",
+                TokenModelSetting {
+                    profile_id: PROFILE.into(),
+                    profile_revision: 2,
+                    connection_revision: 1,
+                    revision: 1,
+                    model_name: "Local model".into(),
+                    adapter: "OpenAIChatCompletions".into(),
+                    input_method: "Unavailable".into(),
+                    total_output_confirmed: false,
+                    evidence_source: "explicit local fixture".into(),
+                },
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .is_err());
+
+        let route = RouteSnapshot::new(
+            url,
+            &["127.0.0.1:18743".parse().unwrap()],
+            "offline-loopback",
+            Some(1),
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabb",
+                &review.review_id,
+                PlaintextConsent::BodyOnly,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let draft = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(
+            draft.payload().endpoint(),
+            crate::transport::ModelEndpoint::ChatCompletions
+        );
+        assert_eq!(draft.payload().model_id(), "local-alias");
+        assert!(draft.payload().count_body().is_empty());
+        assert!(draft.identity().facts().credential_revision.is_none());
+    }
+
     #[tokio::test]
     async fn stamina_draft_reads_native_sources_and_rejects_mode_route_or_lifecycle_changes() {
         let (store, signal) = fixture().await;

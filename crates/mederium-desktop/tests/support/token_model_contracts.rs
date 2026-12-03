@@ -241,3 +241,28 @@ async fn running_intent_or_an_unfinished_turn_cannot_change_the_token_contract()
     );
     store.close().await;
 }
+
+#[tokio::test]
+async fn compatible_model_accepts_alias_without_claiming_counting_capability() {
+    let store = fixture().await;
+    let mut connection = store.catalog().await.unwrap().connections.remove(0);
+    connection.url = "http://127.0.0.1:18743/v1".into();
+    store.save_connection(connection).await.unwrap();
+    let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+    profile.model_id = "local-alias".into();
+    store.save_profile(profile).await.unwrap();
+    let mut compatible = setting();
+    compatible.adapter = "OpenAIChatCompletions".into();
+    compatible.input_method = "Unavailable".into();
+    compatible.total_output_confirmed = false;
+    compatible.profile_revision = 2;
+    compatible.connection_revision = 2;
+    store
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabb", compatible)
+        .await
+        .unwrap();
+    let loaded = store.load_token_model(PROFILE).await.unwrap();
+    assert_eq!(loaded.profile().model_id, "local-alias");
+    assert_eq!(loaded.connection().url, "http://127.0.0.1:18743/v1");
+    assert_eq!(loaded.contract().context_limit(), 4096);
+}
