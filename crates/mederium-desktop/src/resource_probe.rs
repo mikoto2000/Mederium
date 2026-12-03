@@ -287,6 +287,7 @@ impl Generation2Store {
             model_name: source.model.model_name().into(),
             connection_revision: connection.revision,
             profile_revision: source.model.profile().revision,
+            count_towards_world_budget: true,
             contract_revision: source.model.contract().revision(),
             route_revision: source.route_revision,
             credential_revision: source.credential_revision,

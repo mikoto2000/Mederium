@@ -22,6 +22,11 @@ pub struct NativeRequestFacts {
     pub model_name: String,
     pub connection_revision: i64,
     pub profile_revision: i64,
+    #[serde(
+        default = "crate::catalog::count_towards_world_budget_by_default",
+        skip_serializing_if = "crate::catalog::is_true"
+    )]
+    pub count_towards_world_budget: bool,
     pub contract_revision: i64,
     pub route_revision: i64,
     pub credential_revision: Option<i64>,
@@ -419,18 +424,34 @@ impl ResourceLedger {
                 return Err(Error::AlreadySent);
             }
         }
-        let bounds: Vec<_> = requests.iter().map(|r| r.bound).collect();
-        let hold = match TokenBudget::new(policy, consumed, held)?.admit(&bounds, false)? {
-            Admission::Ready { hold } => hold,
-            Admission::Blocked(Block::Insufficient) => return Err(Error::BudgetInsufficient),
-            Admission::Blocked(_) => return Err(Error::GateClosed),
+        if capacity.is_some_and(|cap| consumed >= cap) {
+            return Err(Error::BudgetInsufficient);
+        }
+        let bounds: Vec<_> = requests
+            .iter()
+            .filter(|request| request.identity.facts().count_towards_world_budget)
+            .map(|request| request.bound)
+            .collect();
+        let hold = if bounds.is_empty() {
+            0
+        } else {
+            match TokenBudget::new(policy, consumed, held)?.admit(&bounds, false)? {
+                Admission::Ready { hold } => hold,
+                Admission::Blocked(Block::Insufficient) => return Err(Error::BudgetInsufficient),
+                Admission::Blocked(_) => return Err(Error::GateClosed),
+            }
         };
         let cohort = uuid::Uuid::new_v4().to_string();
         let mut reserved = vec![];
         for request in requests {
+            let world_hold = if request.identity.facts().count_towards_world_budget {
+                request.bound.total()
+            } else {
+                0
+            };
             sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,?,'World',?,?,?,?,?,?,?,?,?,?)")
                 .bind(&request.id).bind(&cohort).bind(world).bind(&period).bind(&request.agent).bind(&request.turn).bind(request.purpose.value()).bind(expected_revision).bind(request.identity.encode()?).bind(request.bound.input_upper()).bind(request.bound.max_total_output()).bind(request.bound.total()).bind(evidence_name(request.bound.evidence())).bind(utc_ms).execute(&mut **tx).await.map_err(storage)?;
-            sqlx::query("INSERT INTO resource_world_holds(execution_id,world_id,period_id,held,accounted,revision) VALUES(?,?,?,?,0,1)").bind(&request.id).bind(world).bind(&period).bind(request.bound.total()).execute(&mut **tx).await.map_err(storage)?;
+            sqlx::query("INSERT INTO resource_world_holds(execution_id,world_id,period_id,held,accounted,revision) VALUES(?,?,?,?,0,1)").bind(&request.id).bind(world).bind(&period).bind(world_hold).execute(&mut **tx).await.map_err(storage)?;
             sqlx::query(
                 "INSERT INTO resource_required_accounts(execution_id,account) VALUES(?,'World')",
             )

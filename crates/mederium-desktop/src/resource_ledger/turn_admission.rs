@@ -11,11 +11,11 @@ impl ResourceLedger {
     pub(crate) async fn preflight_resource_count(
         &self,
         world: &str,
-        minimum_output: i64,
+        minimum_output: Option<i64>,
         session: &ResourceClockSession,
         utc: i64,
     ) -> Result<(), Error> {
-        if minimum_output <= 0 {
+        if minimum_output.is_some_and(|minimum| minimum <= 0) {
             return Err(Error::InvalidInput);
         }
         session.check_owner(self)?;
@@ -33,13 +33,18 @@ impl ResourceLedger {
         {
             return Err(Error::StaleBudgetSnapshot);
         }
-        if capacity.is_some_and(|cap| {
-            i128::from(cap)
-                - i128::from(r.get::<i64, _>("consumed"))
-                - i128::from(r.get::<i64, _>("held"))
-                < i128::from(minimum_output)
-        }) {
-            return Err(Error::BudgetInsufficient);
+        if let Some(capacity) = capacity {
+            let consumed: i64 = r.get("consumed");
+            if consumed >= capacity
+                || minimum_output.is_some_and(|minimum| {
+                    i128::from(capacity)
+                        - i128::from(consumed)
+                        - i128::from(r.get::<i64, _>("held"))
+                        < i128::from(minimum)
+                })
+            {
+                return Err(Error::BudgetInsufficient);
+            }
         }
         tx.commit().await.map_err(storage)
     }

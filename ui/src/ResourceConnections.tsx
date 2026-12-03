@@ -109,6 +109,7 @@ function ProfileEditor({
           modelId: field(form, "model"),
           contextLimit: Number(field(form, "context")),
           maxOutput: Number(field(form, "output")),
+          countTowardsWorldBudget: form.has("countTowardsWorldBudget"),
           verification: "Manual",
           source: field(form, "source"),
           confirmedAt: "",
@@ -159,6 +160,18 @@ function ProfileEditor({
           disabled={busy}
         />
       </label>
+      <label>
+        <input
+          name="countTowardsWorldBudget"
+          type="checkbox"
+          defaultChecked={value?.countTowardsWorldBudget ?? true}
+          disabled={busy}
+        />
+        世界のトークン予算に計上する
+      </label>
+      <p>
+        無効でも利用量を記録し、住人の元気を消費します。世界の休眠中はどちらの設定でも新規推論を停止します。
+      </p>
       <label>
         確認した公式情報の参照先
         <input

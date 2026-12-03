@@ -39,6 +39,7 @@ fn identity_prompt(prompt: &str, stamina: bool) -> RequestIdentity {
         model_name: "offline fixture model".into(),
         connection_revision: 1,
         profile_revision: 1,
+        count_towards_world_budget: true,
         contract_revision: 1,
         route_revision: 1,
         credential_revision: None,

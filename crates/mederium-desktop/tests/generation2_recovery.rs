@@ -35,6 +35,7 @@ fn facts_for(version: &str, memory_revision: Option<i64>) -> NativeRequestFacts 
         model_name: "offline fixture model".into(),
         connection_revision: 1,
         profile_revision: 1,
+        count_towards_world_budget: true,
         contract_revision: 1,
         route_revision: 1,
         credential_revision: None,

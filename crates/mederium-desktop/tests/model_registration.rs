@@ -24,6 +24,7 @@ async fn optional_profile_reference_never_proves_capabilities_or_inference_readi
                 model_id: format!("model-{verification}"),
                 context_limit: 4096,
                 max_output: 1024,
+                count_towards_world_budget: true,
                 verification: verification.into(),
                 source: String::new(),
                 confirmed_at: String::new(),

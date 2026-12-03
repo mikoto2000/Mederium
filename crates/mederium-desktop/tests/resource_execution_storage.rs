@@ -1852,6 +1852,7 @@ fn facts() -> NativeRequestFacts {
         model_name: "offline fixture model".into(),
         connection_revision: 1,
         profile_revision: 1,
+        count_towards_world_budget: true,
         contract_revision: 1,
         route_revision: 1,
         credential_revision: None,
@@ -2752,4 +2753,64 @@ async fn response_headers_or_unknown_send_never_become_proven_unsent() {
         assert!(ledger.settle_energy(X1).await.is_err());
         ledger.close().await;
     }
+}
+
+#[tokio::test]
+async fn excluded_execution_retains_usage_and_energy_without_world_tokens() {
+    let (ledger, clock) = fixture(20).await;
+    let mut snapshot = serde_json::to_value(facts()).unwrap();
+    snapshot["countTowardsWorldBudget"] = false.into();
+    let identity =
+        RequestIdentity::from_native_facts(serde_json::from_value(snapshot).unwrap()).unwrap();
+    let request = PreparedResourceRequest::from_native_snapshot(
+        X1,
+        Some(AGENT),
+        Some(TURN),
+        TokenPurpose::Decision,
+        ReservationBound::new(0, 40, 40, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
+        identity.clone(),
+    )
+    .unwrap();
+    let mut requests = ledger
+        .reserve_cohort(WORLD, 1, vec![request], &clock, 1000)
+        .await
+        .unwrap();
+    let reserved = requests.pop().unwrap();
+    ledger
+        .record_send_intent(&reserved, &clock, 1000)
+        .await
+        .unwrap();
+    let claim = ledger
+        .claim_dispatch(&reserved, &identity, &clock, 1000)
+        .await
+        .unwrap();
+    ledger.record_headers(&claim, 200).await.unwrap();
+    ledger
+        .record_outcome(&claim, outcome(Some(25), true))
+        .await
+        .unwrap();
+    assert_eq!(ledger.settle_world(X1).await.unwrap().target, 0);
+    assert_eq!(ledger.settle_energy(X1).await.unwrap().target, 25);
+    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().consumed, 0);
+    let query = mederium_desktop::resource_ledger::usage_report::UsageQuery {
+        world_id: WORLD.into(),
+        from_ms: "1000".into(),
+        to_ms: "1001".into(),
+        connection_id: None,
+        model_id: None,
+        page: 0,
+        page_size: 20,
+    };
+    let report = serde_json::to_value(ledger.usage_report(&query).await.unwrap()).unwrap();
+    let entry = report["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["requestId"] == X1)
+        .unwrap();
+    assert_eq!(entry["countTowardsWorldBudget"], false);
+    assert_eq!(entry["budgetCharged"], "0");
+    assert_eq!(entry["total"], "25");
+    let csv = String::from_utf8(ledger.usage_csv(&query).await.unwrap()).unwrap();
+    assert!(csv.lines().next().unwrap().contains("budgetCharged"));
 }

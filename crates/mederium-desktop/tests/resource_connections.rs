@@ -23,6 +23,7 @@ fn facts(payload: &FrozenResourcePayload) -> NativeRequestFacts {
         model_name: "fixture".into(),
         connection_revision: 1,
         profile_revision: 1,
+        count_towards_world_budget: true,
         contract_revision: 1,
         route_revision: 1,
         credential_revision: None,

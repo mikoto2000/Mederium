@@ -72,10 +72,21 @@ pub struct ProfileDto {
     pub model_id: String,
     pub context_limit: u32,
     pub max_output: u32,
+    #[serde(
+        default = "count_towards_world_budget_by_default",
+        skip_serializing_if = "is_true"
+    )]
+    pub count_towards_world_budget: bool,
     pub verification: String,
     pub source: String,
     pub confirmed_at: String,
     pub revision: i64,
+}
+pub(crate) fn count_towards_world_budget_by_default() -> bool {
+    true
+}
+pub(crate) fn is_true(value: &bool) -> bool {
+    *value
 }
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]

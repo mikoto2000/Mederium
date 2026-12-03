@@ -215,6 +215,7 @@ pub(crate) async fn source_in(
         model_name: model.model_name().into(),
         connection_revision: connection.revision,
         profile_revision: profile.revision,
+        count_towards_world_budget: profile.count_towards_world_budget,
         contract_revision: model.contract().revision(),
         route_revision: current.route_revision,
         credential_revision: current.credential_revision,

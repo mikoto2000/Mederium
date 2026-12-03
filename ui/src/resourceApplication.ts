@@ -24,6 +24,8 @@ export type UsageRow = {
   input: string | null;
   output: string | null;
   total: string | null;
+  countTowardsWorldBudget: boolean | null;
+  budgetCharged: string | null;
   inputSource: string | null;
   outputSource: string | null;
   cachedInput: string | null;
@@ -48,6 +50,8 @@ export type UsageGroup = {
   input: string;
   output: string;
   total: string;
+  budgetCharged: string;
+  budgetExcluded: string;
 };
 export type UsageReport = {
   rows: UsageRow[];
@@ -92,6 +96,7 @@ export type Profile = {
   modelId: string;
   contextLimit: number;
   maxOutput: number;
+  countTowardsWorldBudget?: boolean;
   verification: string;
   source: string;
   confirmedAt: string;

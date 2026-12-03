@@ -187,6 +187,10 @@ export function ResourceUsage({
                 入力 {g.input} / 出力 {g.output} / 合計 {g.total}（判明分）
               </p>
               <p>
+                世界予算への計上 {g.budgetCharged} / 計上対象外{" "}
+                {g.budgetExcluded}（判明分）
+              </p>
+              <p>
                 生成 {g.requests} 回 / 計数・一覧取得 {g.metadataRequests} 回 /
                 送信未確定 {g.transmissionUnknown} 件
               </p>
@@ -218,6 +222,12 @@ export function ResourceUsage({
                   {r.total ??
                     (r.category === "Generation" ? "未確定" : "対象外")}
                 </p>
+                {typeof r.countTowardsWorldBudget === "boolean" && (
+                  <p>
+                    世界予算 {r.countTowardsWorldBudget ? "計上対象" : "対象外"}{" "}
+                    / 計上 {r.budgetCharged ?? "未確定"}
+                  </p>
+                )}
                 {(r.cachedInput !== null || r.reasoningOutput !== null) && (
                   <p>
                     キャッシュ入力 {r.cachedInput ?? "未報告"} / 推論出力{" "}

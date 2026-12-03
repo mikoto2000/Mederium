@@ -938,6 +938,7 @@ pub(crate) mod tests {
             model_name: "conditional fixed model".into(),
             connection_revision: connection.revision,
             profile_revision: profile.revision,
+            count_towards_world_budget: true,
             contract_revision: 1,
             route_revision: 1,
             credential_revision: None,

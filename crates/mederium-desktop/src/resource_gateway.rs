@@ -331,7 +331,11 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .resources()
             .preflight_resource_count(
                 draft.world_id(),
-                i64::from(draft.payload().max_output_tokens()),
+                draft
+                    .identity()
+                    .facts()
+                    .count_towards_world_budget
+                    .then(|| i64::from(draft.payload().max_output_tokens())),
                 clock,
                 utc,
             )
