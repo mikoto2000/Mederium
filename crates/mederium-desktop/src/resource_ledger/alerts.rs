@@ -46,18 +46,17 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let rows = sqlx::query("SELECT s.world_id,s.current_period,s.alert_revision,s.alert_threshold,s.capacity,p.consumed,p.held FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.mode='Capped' AND s.alert_enabled=1 AND NOT EXISTS(SELECT 1 FROM budget_alert_receipts a WHERE a.world_id=s.world_id AND a.period_id=s.current_period AND a.alert_revision=s.alert_revision)").fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows = sqlx::query("SELECT s.world_id,s.current_period,s.alert_revision,s.alert_threshold,s.capacity,p.consumed FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.mode='Capped' AND s.alert_enabled=1 AND NOT EXISTS(SELECT 1 FROM budget_alert_receipts a WHERE a.world_id=s.world_id AND a.period_id=s.current_period AND a.alert_revision=s.alert_revision)").fetch_all(&mut *tx).await.map_err(storage)?;
         let mut count = 0;
         for row in rows {
             let capacity: i64 = row.get("capacity");
             let threshold: i64 = row.get("alert_threshold");
-            let available = i128::from(capacity)
-                - i128::from(row.get::<i64, _>("consumed"))
-                - i128::from(row.get::<i64, _>("held"));
+            let consumed: i64 = row.get("consumed");
+            let available = i128::from(capacity) - i128::from(consumed);
             let budget = mederium_domain::resources::world::TokenBudget::new(
                 Policy::capped(capacity, Cycle::Manual)?,
-                row.get("consumed"),
-                row.get("held"),
+                consumed,
+                0,
             )?;
             if !budget.alert_due(true, threshold.try_into().map_err(|_| Error::Storage)?)? {
                 continue;
@@ -124,6 +123,22 @@ mod tests {
             .unwrap()
             .revision
     }
+    #[tokio::test]
+    async fn a_retained_legacy_hold_does_not_trigger_the_committed_usage_alert() {
+        let ledger = ResourceLedger::memory().await.unwrap();
+        save(&ledger, 0, capped(1000, true, 20)).await;
+        sqlx::query("UPDATE world_token_periods SET held = 10 WHERE world_id=?")
+            .bind(WORLD)
+            .execute(&ledger.pool)
+            .await
+            .unwrap();
+        spent(&ledger, 795).await;
+        assert_eq!(ledger.refresh_budget_alerts().await.unwrap(), 0);
+        spent(&ledger, 800).await;
+        assert_eq!(ledger.refresh_budget_alerts().await.unwrap(), 1);
+        assert_eq!(ledger.budget_alerts().await.unwrap()[0].available, "200");
+    }
+
     #[tokio::test]
     async fn budget_alert_is_durable_once_at_threshold_and_acknowledgement_never_rearms_it() {
         let ledger = ResourceLedger::memory().await.unwrap();
@@ -295,7 +310,7 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn public_budget_separates_holds_from_overspend_and_has_no_uncapped_percentage() {
+    async fn public_budget_reports_confirmed_usage_and_has_no_uncapped_percentage() {
         let store = crate::generation2::Generation2Store::memory()
             .await
             .unwrap();
@@ -305,10 +320,10 @@ mod tests {
             .unwrap();
         let ledger = store.resources();
         let revision = save(ledger, 0, capped(1000, true, 20)).await;
-        for (consumed, held, available, signed, over, shortfall, rate) in [
-            (250, 100, "650", "650", "0", "0", "2500"),
-            (500, 700, "0", "-200", "0", "200", "5000"),
-            (1250, 200, "0", "-450", "250", "200", "12500"),
+        for (consumed, held, available, signed, over, rate) in [
+            (250, 100, "750", "750", "0", "2500"),
+            (500, 700, "500", "500", "0", "5000"),
+            (1250, 200, "0", "-250", "250", "12500"),
         ] {
             sqlx::query("UPDATE world_token_periods SET consumed=?,held=? WHERE world_id=?")
                 .bind(consumed)
@@ -321,7 +336,6 @@ mod tests {
             assert_eq!(tokens.available.as_deref(), Some(available));
             assert_eq!(tokens.signed_remaining.as_deref(), Some(signed));
             assert_eq!(tokens.overspent.as_deref(), Some(over));
-            assert_eq!(tokens.reservation_shortfall.as_deref(), Some(shortfall));
             assert_eq!(tokens.consumption_basis_points.as_deref(), Some(rate));
         }
         let mut config = capped(1000, true, 20);
@@ -329,16 +343,14 @@ mod tests {
         save(ledger, revision, config).await;
         let tokens = store.player_settings().await.unwrap().world_tokens.unwrap();
         assert_eq!(tokens.consumed, "1250");
-        assert_eq!(tokens.held, "200");
         assert!(tokens.available.is_none());
         assert!(tokens.signed_remaining.is_none());
         assert!(tokens.overspent.is_none());
-        assert!(tokens.reservation_shortfall.is_none());
         assert!(tokens.consumption_basis_points.is_none());
         store.close().await;
     }
     #[tokio::test]
-    async fn current_and_retained_large_holds_remain_exact_in_public_settings_and_alerts() {
+    async fn large_confirmed_usage_remains_exact_in_public_settings_and_alerts() {
         let store = crate::generation2::Generation2Store::memory()
             .await
             .unwrap();
@@ -356,10 +368,13 @@ mod tests {
             .await
             .unwrap();
         sqlx::query("INSERT INTO world_token_periods(id,world_id,starts_ms,ends_ms,cycle,timezone,capacity,consumed,held,revision) VALUES(?,?,0,NULL,'Manual','UTC',1,0,?,1)").bind(uuid::Uuid::new_v4().to_string()).bind(WORLD).bind(i64::MAX).execute(&ledger.pool).await.unwrap();
-        let expected = (1_i128 - i128::from(i64::MAX) * 2).to_string();
+        let expected = (1_i128 - i128::from(i64::MAX)).to_string();
         assert_eq!(ledger.refresh_budget_alerts().await.unwrap(), 1);
         let settings = store.player_settings().await.unwrap();
-        assert_eq!(settings.budget_alerts[0].available, expected);
+        assert_eq!(
+            settings.budget_alerts[0].available,
+            (1_i128 - i128::from(i64::MAX)).to_string()
+        );
         let tokens = settings.world_tokens.unwrap();
         assert_eq!(tokens.available, Some("0".into()));
         assert_eq!(tokens.signed_remaining, Some(expected));
@@ -367,15 +382,14 @@ mod tests {
             tokens.overspent,
             Some((i128::from(i64::MAX) - 1).to_string())
         );
-        assert_eq!(tokens.reservation_shortfall, Some(i64::MAX.to_string()));
         assert_eq!(
             tokens.consumption_basis_points,
             Some((i128::from(i64::MAX) * 10_000).to_string())
         );
-        assert_eq!(
-            tokens.retained_holds,
-            (i128::from(i64::MAX) * 2).to_string()
-        );
+        let settings = serde_json::to_value(tokens).unwrap();
+        for obsolete in ["held", "retainedHolds", "reservationShortfall"] {
+            assert!(settings.get(obsolete).is_none());
+        }
         store.close().await;
     }
 }

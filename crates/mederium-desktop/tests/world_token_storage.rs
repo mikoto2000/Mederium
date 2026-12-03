@@ -1357,7 +1357,6 @@ async fn finite_clock_approval_keeps_old_consumption_and_unresolved_holds() {
         monotonic_ms: 259_200_000,
     };
     let review = ledger.prepare_clock_review(&clock, reading).await.unwrap();
-    assert_eq!(review.grants[0].retained_holds, "20");
     ledger
         .approve_clock_review(C2, &review.review_id, &mut clock, reading)
         .await

@@ -39,6 +39,7 @@ async fn fixture() -> Generation2Store {
             model_id: "fixture-2026-01-01".into(),
             context_limit: 4096,
             max_output: 512,
+            count_towards_world_budget: true,
             verification: "Manual".into(),
             source: "offline fixture".into(),
             confirmed_at: "".into(),
@@ -104,7 +105,7 @@ async fn token_capability_is_independent_of_price_and_requires_fresh_native_revi
     store.close().await;
 }
 #[tokio::test]
-async fn unproven_output_can_be_saved_but_cannot_open_generation_and_bad_metadata_is_closed() {
+async fn unproven_output_can_be_loaded_for_postpaid_and_bad_metadata_is_closed() {
     let store = fixture().await;
     let mut unproven = setting();
     unproven.total_output_confirmed = false;
@@ -112,7 +113,7 @@ async fn unproven_output_can_be_saved_but_cannot_open_generation_and_bad_metadat
         .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", unproven)
         .await
         .unwrap();
-    assert!(store.load_token_model(PROFILE).await.is_err());
+    assert!(store.load_token_model(PROFILE).await.is_ok());
     for bad in ["", " invalid\n", "unbounded-adapter"] {
         let mut next = setting();
         next.revision = 1;
@@ -239,4 +240,29 @@ async fn running_intent_or_an_unfinished_turn_cannot_change_the_token_contract()
         1
     );
     store.close().await;
+}
+
+#[tokio::test]
+async fn compatible_model_accepts_alias_without_claiming_counting_capability() {
+    let store = fixture().await;
+    let mut connection = store.catalog().await.unwrap().connections.remove(0);
+    connection.url = "http://127.0.0.1:18743/v1".into();
+    store.save_connection(connection).await.unwrap();
+    let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+    profile.model_id = "local-alias".into();
+    store.save_profile(profile).await.unwrap();
+    let mut compatible = setting();
+    compatible.adapter = "OpenAIChatCompletions".into();
+    compatible.input_method = "Unavailable".into();
+    compatible.total_output_confirmed = false;
+    compatible.profile_revision = 2;
+    compatible.connection_revision = 2;
+    store
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabb", compatible)
+        .await
+        .unwrap();
+    let loaded = store.load_token_model(PROFILE).await.unwrap();
+    assert_eq!(loaded.profile().model_id, "local-alias");
+    assert_eq!(loaded.connection().url, "http://127.0.0.1:18743/v1");
+    assert_eq!(loaded.contract().context_limit(), 4096);
 }

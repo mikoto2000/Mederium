@@ -145,3 +145,21 @@ fn summary_system_preserves_subjective_voice_without_management_metadata() {
     let count: serde_json::Value = serde_json::from_slice(payload.count_body()).unwrap();
     assert_eq!(value["input"], count["input"]);
 }
+
+#[test]
+fn compatible_stamina_request_is_bounded_non_streaming_chat() {
+    let payload = FrozenResourcePayload::for_stamina("local-fixture", 512, "本人SOUL")
+        .unwrap()
+        .for_chat_completions()
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(payload.generation_body()).unwrap();
+    assert_eq!(value["model"], "local-fixture");
+    assert_eq!(value["messages"][0]["role"], "system");
+    assert_eq!(value["messages"][1]["role"], "user");
+    assert_eq!(value["max_tokens"], 512);
+    assert_eq!(value["stream"], false);
+    assert!(value.get("input").is_none());
+    assert!(value.get("response_format").is_none());
+    assert!(value.get("tool_choice").is_none());
+    assert!(payload.count_body().is_empty());
+}

@@ -143,10 +143,10 @@ fn validate_generation_row(
         || row.get::<String, _>("generation_sha256") != request.identity().facts().payload_sha256
         || row.get::<String, _>("completion") != "Complete"
         || !(200..300).contains(&row.get::<i64, _>("http_status"))
-        || row.get::<i64, _>("input_tokens") != request.bound().input_upper()
-        || row.get::<i64, _>("max_total_output") != request.bound().max_total_output()
+        || row.get::<i64, _>("input_tokens") != request.bound()?.input_upper()
+        || row.get::<i64, _>("max_total_output") != request.bound()?.max_total_output()
         || request.identity().facts().prompt_version != expected_prompt
-        || request.bound().evidence() != BoundEvidence::VerifiedRemoteCount
+        || request.bound()?.evidence() != BoundEvidence::VerifiedRemoteCount
     {
         return Err(Error::StaleBudgetSnapshot);
     }
@@ -213,7 +213,7 @@ impl ResourceLedger {
             agent: row.get("agent_id"),
             turn: row.get("turn_id"),
             purpose: TokenPurpose::parse(&row.get::<String, _>("purpose"))?,
-            bound,
+            bound: Some(bound),
             identity: reserved.identity().clone(),
         };
         validate_frozen_generation_in(&mut tx, &request).await?;
@@ -315,7 +315,6 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, identity).await?;
         let epoch = epoch_in(&mut tx).await?;
         let used: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id IN (?,?) UNION ALL SELECT 1 FROM resource_metadata_counts WHERE id IN (?,?) OR generation_id IN (?,?))",
@@ -396,7 +395,6 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, utc).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, current).await?;
         let row = sqlx::query("SELECT * FROM resource_metadata_counts WHERE id=?")
             .bind(&reserved.id)
             .fetch_one(&mut *tx)

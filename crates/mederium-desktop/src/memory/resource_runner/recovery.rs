@@ -87,20 +87,7 @@ impl<N: MemoryNetwork, F: DispatchPermit> MemoryBackend for RecoveryBackend<'_, 
             .map_err(preparation)?;
         let measured = self.metric(prepared).await?;
         let total = u128::from(measured.tokens()) + u128::from(request.max_output);
-        if total > u128::from(job.options().context_limit) {
-            return Ok(false);
-        }
-        let energy = self
-            .store
-            .resources()
-            .resource_resident(&job.agent_id)
-            .await?
-            .and_then(|r| r.energy)
-            .ok_or(Error::GateClosed)?;
-        Ok(!matches!(
-            energy.admission(i64::try_from(total).map_err(|_| Error::Overflow)?)?,
-            mederium_domain::resources::energy::EnergyAdmission::ExceedsCapacity
-        ))
+        Ok(total <= u128::from(job.options().context_limit))
     }
     async fn generate(
         &mut self,
@@ -113,17 +100,10 @@ impl<N: MemoryNetwork, F: DispatchPermit> MemoryBackend for RecoveryBackend<'_, 
             .prepare_summary_draft(self.store, &job.id, &request.execution_id)
             .await
             .map_err(preparation)?;
-        let counted = self.network.count(&draft).await?;
         self.refresh().await?;
         let attempt = self
             .active
-            .reserve_summary(
-                self.store,
-                draft,
-                counted,
-                self.network.clock(),
-                self.reading()?,
-            )
+            .reserve_summary(self.store, draft, self.network.clock(), self.reading()?)
             .await
             .map_err(preparation)?;
         self.network.generate(&attempt).await

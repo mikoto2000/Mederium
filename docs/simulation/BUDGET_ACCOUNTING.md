@@ -117,3 +117,5 @@ default活動予算は容量・補充設定の作成templateで、残高・会�
 上限を有効に戻す際は現行app/world日次/月次の各期間に属する上限なしの利用を調べる。既知額を原executionへ金銭制約として取り込み、同一execution/accountのcatchupを一度だけ行う。元のsettle/origin/debt処理に従うため遅延訂正も反映する。当期に不明額、推定額、送信後まだ料金事実のない実行があれば拒否する。提供元明細を確認して明示記録するか、各対象期間が終わってから再設定する。移行/切替でUnknownを0としない。
 
 料金履歴の正本は予約口座4件の合計ではなくexecutionごとのfee事実。APIReported/Calculated/Estimated/VerifiedNoCharge/Unknownを区別し、元の契約revision/証跡を保持。確認済み合計・不明件数・推定件数は別々に表示する。過去の料金を現行単価で再評価しない。
+
+2026-12-03追記: [ADR0021](../adr/0021-postpaid-world-token-cap.md) が上界・予約・上界違反専用処理を後継仕様で置換する。この文書の該当部分は従来の G2 実装契約の記録である。切替は IMP-048 で追跡する。

@@ -130,24 +130,16 @@ where
     let mut prepared = Vec::new();
     let mut decisions = Vec::new();
     let mut pressure = Vec::new();
+    gateway
+        .refresh(clock)
+        .await
+        .map_err(|_| Error::GateClosed)?;
     for draft in drafts {
-        let count = match gateway.count(&draft, flight, clock, cancel.clone()).await {
-            Ok(count) => count,
-            Err(ResourceGatewayFailure::Admission(Error::BudgetInsufficient)) => {
-                return Ok(ResourceTurnOutcome::Dormant)
-            }
-            Err(ResourceGatewayFailure::Admission(error)) => return Err(error),
-            Err(_) => return Err(Error::GateClosed),
-        };
-        let total = count
-            .measured_input(draft.payload(), draft.token_contract())?
-            .checked_add(i64::from(draft.payload().max_output_tokens()))
-            .ok_or(Error::Overflow)?;
-        if total > draft.token_contract().context_limit() {
+        if !draft.postpaid_context_fits()? {
             pressure.push(draft.agent_id().to_owned());
             continue;
         }
-        let request = draft.turn_request(count)?;
+        let request = draft.postpaid_turn_request()?;
         let agent = request
             .agent_id()
             .ok_or(Error::InvariantViolation)?
@@ -207,14 +199,16 @@ where
             .await?;
         let mut candidates: Vec<(_, PreparedResourceRequest)> = Vec::new();
         for draft in utterances {
-            let count = gateway.count(&draft, flight, clock, cancel.clone()).await?;
-            let request = draft.turn_request(count)?;
+            if !draft.postpaid_context_fits()? {
+                return Err(Error::InvalidInput.into());
+            }
+            let request = draft.postpaid_turn_request()?;
             let agent = request
                 .agent_id()
                 .ok_or(Error::InvariantViolation)?
                 .to_owned();
             let settled = energy(store, &agent).await?;
-            let ready = match settled.admission(request.bound().total())? {
+            let ready = match request.energy_admission(settled)? {
                 EnergyAdmission::Ready => true,
                 EnergyAdmission::Insufficient => false,
                 EnergyAdmission::ExceedsCapacity => return Err(Abort::Capacity(agent)),

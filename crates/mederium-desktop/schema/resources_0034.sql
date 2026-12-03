@@ -1,0 +1,2 @@
+DROP TABLE resource_stamina_retry_metadata;
+ALTER TABLE resource_stamina_retry_reviews DROP COLUMN max_tokens;

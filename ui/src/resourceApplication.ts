@@ -24,11 +24,12 @@ export type UsageRow = {
   input: string | null;
   output: string | null;
   total: string | null;
+  countTowardsWorldBudget: boolean | null;
+  budgetCharged: string | null;
   inputSource: string | null;
   outputSource: string | null;
   cachedInput: string | null;
   reasoningOutput: string | null;
-  held: string | null;
   settlement: string;
 };
 export type UsageGroup = {
@@ -48,11 +49,16 @@ export type UsageGroup = {
   input: string;
   output: string;
   total: string;
+  budgetCharged: string;
+  budgetExcluded: string;
 };
 export type UsageReport = {
   rows: UsageRow[];
   groups: UsageGroup[];
   rowCount: string;
+  knownTotal: string;
+  budgetCharged: string;
+  budgetExcluded: string;
 };
 export type World = {
   id: string;
@@ -92,6 +98,7 @@ export type Profile = {
   modelId: string;
   contextLimit: number;
   maxOutput: number;
+  countTowardsWorldBudget?: boolean;
   verification: string;
   source: string;
   confirmedAt: string;
@@ -153,8 +160,6 @@ export type WorldTokens = WorldConfiguration & {
   alertRevision: number;
   worldId: string;
   consumed: string;
-  held: string;
-  retainedHolds: string;
   revision: number;
   periodId: string;
   startsMs: number;
@@ -165,7 +170,6 @@ export type WorldTokens = WorldConfiguration & {
   signedRemaining: string | null;
   consumptionBasisPoints: string | null;
   overspent: string | null;
-  reservationShortfall: string | null;
   admissionBlocked: boolean;
 };
 export type TokenModelSetting = {
@@ -236,11 +240,12 @@ export type ProbeReview = {
   modelId: string;
   modelName: string;
   retainedProbeTokens: string;
-  retainedWorldTokens: string;
 };
-export type StaminaRetryReview = FiniteReview & {
+export type StaminaRetryReview = Omit<
+  FiniteReview,
+  "maxTokens" | "maxMetadataRequests"
+> & {
   oldExecutionId: string;
-  retainedHolds: string;
 };
 export type MemoryReview = {
   reviewId: string;
@@ -249,7 +254,6 @@ export type MemoryReview = {
   maxGenerations: number;
   maxMetadataRequests: number;
   maxTokens: string;
-  retainedHolds: string;
   connectionName: string;
   modelId: string;
   modelName: string;
@@ -264,7 +268,6 @@ export type ClockReview = {
     startsMs: number;
     endsMs: number | null;
     capacity: string | null;
-    retainedHolds: string;
   }[];
 };
 export type UsageReview = {
@@ -287,20 +290,7 @@ export type AccountingExecution = {
   input: string | null;
   output: string | null;
   total: string | null;
-  held: string;
-  reservation: string;
   usageRevision: number;
-  overrunReviewRequired: boolean;
-};
-export type OverrunReview = {
-  reviewId: string;
-  executionId: string;
-  connectionName: string;
-  modelId: string;
-  modelName: string;
-  actual: string;
-  correctedReservation: string;
-  connectionTestRequired: boolean;
 };
 export type DiscoveredModel = {
   id: string;
@@ -357,8 +347,6 @@ export interface ResourceApplicationService {
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;
-  reviewOverrun(executionId: string): Promise<OverrunReview>;
-  approveOverrun(reviewId: string): Promise<unknown>;
   snapshot(): Promise<Snapshot>;
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
@@ -419,7 +407,6 @@ export interface ResourceApplicationService {
   reviewStaminaRetry(
     agentId: string,
     oldExecutionId: string,
-    maxTokens: string,
   ): Promise<StaminaRetryReview>;
   approveStaminaRetry(reviewId: string): Promise<unknown>;
   executeStaminaRetry(reviewId: string): Promise<void>;

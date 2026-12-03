@@ -107,6 +107,17 @@ pub(crate) async fn decision_eligible_in(
         Err(error) => Err(error),
     }
 }
+pub(crate) fn bind_payload(
+    model: &crate::resource_model::LoadedTokenModel,
+    payload: FrozenResourcePayload,
+) -> Result<FrozenResourcePayload, Error> {
+    match model.endpoint() {
+        crate::transport::ModelEndpoint::ChatCompletions => payload.for_chat_completions(),
+        crate::transport::ModelEndpoint::Responses => Ok(payload),
+        _ => Err(Error::InvariantViolation),
+    }
+}
+
 async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
@@ -157,10 +168,10 @@ async fn source_in(
         .as_deref()
         .ok_or(Error::ModelContractMissing)?;
     let model = crate::resource_model::load_in(tx, profile).await?;
-    // Existing counted-provider verification supports this precise protocol
-    // and canonical origin. Unknown compatible endpoints remain closed.
-    if !crate::resource_gateway::COUNTED_PROVIDER_READY
-        || model.connection().url != "https://api.openai.com/v1"
+    // Canonical origin verification applies only to the counted Responses adapter.
+    if model.endpoint() == crate::transport::ModelEndpoint::Responses
+        && (!crate::resource_gateway::COUNTED_PROVIDER_READY
+            || model.connection().url != "https://api.openai.com/v1")
     {
         return Err(Error::GateClosed);
     }
@@ -378,6 +389,19 @@ impl NativeResourceDraft {
             Err(Error::InvalidInput)
         }
     }
+    pub(crate) fn postpaid_summary_request(&self) -> Result<PreparedResourceRequest, Error> {
+        if !matches!(self.kind, DraftOwner::Memory(_)) || !self.postpaid_context_fits()? {
+            return Err(Error::InvalidInput);
+        }
+        PreparedResourceRequest::postpaid(
+            &self.generation,
+            self.agent_id(),
+            None,
+            TokenPurpose::Summary,
+            self.identity.clone(),
+        )
+    }
+
     pub fn summary_request(
         &self,
         counted: CountedResourceInput,
@@ -432,6 +456,7 @@ impl NativeResourceDraft {
             binding.output(),
             binding.input(),
         )?;
+        let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
         let profile = source.model.profile();
         let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
@@ -442,6 +467,7 @@ impl NativeResourceDraft {
             model_name: source.model.model_name().into(),
             connection_revision: connection.revision,
             profile_revision: profile.revision,
+            count_towards_world_budget: profile.count_towards_world_budget,
             contract_revision: source.model.contract().revision(),
             route_revision: source.route_revision,
             credential_revision: source.credential_revision,
@@ -500,6 +526,7 @@ impl NativeResourceDraft {
             binding.output(),
             binding.input(),
         )?;
+        let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
         let profile = source.model.profile();
         let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
@@ -510,6 +537,7 @@ impl NativeResourceDraft {
             model_name: source.model.model_name().into(),
             connection_revision: connection.revision,
             profile_revision: profile.revision,
+            count_towards_world_budget: profile.count_towards_world_budget,
             contract_revision: source.model.contract().revision(),
             route_revision: source.route_revision,
             credential_revision: source.credential_revision,
@@ -576,6 +604,7 @@ impl NativeResourceDraft {
             purpose,
             context,
         )?;
+        let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
         let profile = source.model.profile();
         let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
@@ -586,6 +615,7 @@ impl NativeResourceDraft {
             model_name: source.model.model_name().into(),
             connection_revision: connection.revision,
             profile_revision: profile.revision,
+            count_towards_world_budget: profile.count_towards_world_budget,
             contract_revision: source.model.contract().revision(),
             route_revision: source.route_revision,
             credential_revision: source.credential_revision,
@@ -627,43 +657,50 @@ impl NativeResourceDraft {
             )
             .await
     }
-    pub(crate) fn stamina_retry_request(
-        &self,
-        counted: CountedResourceInput,
-    ) -> Result<PreparedResourceRequest, Error> {
-        if !matches!(self.kind, DraftOwner::Stamina) || counted.generation_id() != self.generation {
-            return Err(Error::StaleBudgetSnapshot);
-        }
-        PreparedResourceRequest::from_native_snapshot(
+    pub(crate) fn postpaid_context_fits(&self) -> Result<bool, Error> {
+        let input = self.payload.generation_body().len().div_ceil(4);
+        let total = input
+            .checked_add(self.payload.max_output_tokens() as usize)
+            .ok_or(Error::Overflow)?;
+        Ok(total <= self.source.model.profile().context_limit as usize)
+    }
+
+    pub(crate) fn postpaid_turn_request(&self) -> Result<PreparedResourceRequest, Error> {
+        let DraftOwner::Turn { id, .. } = &self.kind else {
+            return Err(Error::GateClosed);
+        };
+        PreparedResourceRequest::postpaid(
             &self.generation,
-            Some(&self.source.agent.id),
-            None,
-            TokenPurpose::Stamina,
-            counted.reservation(&self.payload, self.source.model.contract())?,
+            self.agent_id(),
+            Some(id),
+            self.payload.purpose(),
             self.identity.clone(),
         )
     }
-    pub(crate) async fn attach_stamina_retry(
+
+    pub(crate) fn postpaid_stamina_preparation(
         &self,
-        store: &Generation2Store,
-        reserved: crate::resource_ledger::ReservedResourceRequest,
-        clock: &crate::resource_ledger::ResourceClockSession,
-        utc_ms: i64,
-    ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
-        if !matches!(self.kind, DraftOwner::Stamina) || reserved.execution_id() != self.generation {
+        world_revision: i64,
+    ) -> Result<crate::resource_ledger::StaminaPreparation, Error> {
+        if !matches!(self.kind, DraftOwner::Stamina) {
             return Err(Error::GateClosed);
         }
-        self.validate_source(store).await?;
-        store
-            .resources()
-            .attach_stamina_retry(
-                reserved,
-                self.source.resident_revision,
-                &self.source.agent.markdown,
-                clock,
-                utc_ms,
-            )
-            .await
+        if !self.postpaid_context_fits()? {
+            return Err(Error::InvalidInput);
+        }
+        crate::resource_ledger::StaminaPreparation::from_native_snapshot(
+            self.world_id(),
+            world_revision,
+            self.source.resident_revision,
+            &self.source.agent.markdown,
+            PreparedResourceRequest::postpaid(
+                &self.generation,
+                self.agent_id(),
+                None,
+                TokenPurpose::Stamina,
+                self.identity.clone(),
+            )?,
+        )
     }
     pub fn stamina_preparation(
         &self,
@@ -712,16 +749,13 @@ impl Generation2Store {
             .await?
             .ok_or(Error::GateClosed)?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, draft.world_id())
+        crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, draft.world_id())
             .await?;
         tx.commit().await.map_err(storage)?;
         use mederium_domain::resources::world::Policy;
         match world.configuration.policy {
             Policy::Unconfirmed => return Err(Error::GateClosed),
-            Policy::Capped { capacity, .. }
-                if i128::from(capacity) - i128::from(world.consumed) - i128::from(world.held)
-                    < i128::from(draft.payload().max_output_tokens()) =>
-            {
+            Policy::Capped { capacity, .. } if world.consumed >= capacity => {
                 return Err(Error::BudgetInsufficient)
             }
             _ => {}
@@ -746,6 +780,7 @@ impl Generation2Store {
             source.model.profile().max_output,
             &source.agent.markdown,
         )?;
+        let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
         let profile = source.model.profile();
         let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
@@ -756,6 +791,7 @@ impl Generation2Store {
             model_name: source.model.model_name().into(),
             connection_revision: connection.revision,
             profile_revision: profile.revision,
+            count_towards_world_budget: profile.count_towards_world_budget,
             contract_revision: source.model.contract().revision(),
             route_revision: source.route_revision,
             credential_revision: source.credential_revision,
@@ -802,6 +838,12 @@ pub(crate) mod tests {
     pub(crate) async fn fixture_on(
         store: Generation2Store,
     ) -> (Generation2Store, Arc<PermitSignal>) {
+        fixture_with_url(store, "https://api.openai.com/v1").await
+    }
+    pub(crate) async fn fixture_with_url(
+        store: Generation2Store,
+        url: &str,
+    ) -> (Generation2Store, Arc<PermitSignal>) {
         store
             .save_world(WorldDto {
                 id: WORLD.into(),
@@ -818,7 +860,7 @@ pub(crate) mod tests {
             .save_connection(ConnectionDto {
                 id: CONNECTION.into(),
                 name: "bound connection".into(),
-                url: "https://api.openai.com/v1".into(),
+                url: url.into(),
                 auth_mode: "none".into(),
                 revision: 0,
             })
@@ -831,6 +873,7 @@ pub(crate) mod tests {
                 model_id: "fixture-2026-01-01".into(),
                 context_limit: 4096,
                 max_output: 512,
+                count_towards_world_budget: true,
                 verification: "Manual".into(),
                 source: "offline fixture".into(),
                 confirmed_at: "".into(),
@@ -871,6 +914,114 @@ pub(crate) mod tests {
         signal.activate();
         (store, signal)
     }
+    #[tokio::test]
+    async fn local_compatible_url_cannot_borrow_the_official_responses_count_contract() {
+        let url = "http://gx10-707e.local:8888";
+        let (store, signal) =
+            fixture_with_url(Generation2Store::memory().await.unwrap(), url).await;
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            url,
+            &["192.168.1.20:8888".parse().unwrap()],
+            "offline-lan",
+            Some(1),
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",
+                &review.review_id,
+                PlaintextConsent::BodyOnly,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            store.prepare_stamina_draft(AGENT, signal.permit()).await,
+            Err(mederium_domain::Error::GateClosed)
+        ));
+        store.close().await;
+    }
+    #[tokio::test]
+    async fn chat_payload_requires_approved_route_and_keeps_the_local_model_alias() {
+        let url = "http://127.0.0.1:18743/v1";
+        let (store, signal) =
+            fixture_with_url(Generation2Store::memory().await.unwrap(), url).await;
+        let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+        profile.model_id = "local-alias".into();
+        store.save_profile(profile).await.unwrap();
+        store
+            .save_token_model(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaba",
+                TokenModelSetting {
+                    profile_id: PROFILE.into(),
+                    profile_revision: 2,
+                    connection_revision: 1,
+                    revision: 1,
+                    model_name: "Local model".into(),
+                    adapter: "OpenAIChatCompletions".into(),
+                    input_method: "Unavailable".into(),
+                    total_output_confirmed: false,
+                    evidence_source: "explicit local fixture".into(),
+                },
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        assert!(store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .is_err());
+
+        let route = RouteSnapshot::new(
+            url,
+            &["127.0.0.1:18743".parse().unwrap()],
+            "offline-loopback",
+            Some(1),
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), CONNECTION, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaabb",
+                &review.review_id,
+                PlaintextConsent::BodyOnly,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        let draft = store
+            .prepare_stamina_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(
+            draft.payload().endpoint(),
+            crate::transport::ModelEndpoint::ChatCompletions
+        );
+        assert_eq!(draft.payload().model_id(), "local-alias");
+        assert!(draft.payload().count_body().is_empty());
+        assert!(draft.identity().facts().credential_revision.is_none());
+    }
+
     #[tokio::test]
     async fn stamina_draft_reads_native_sources_and_rejects_mode_route_or_lifecycle_changes() {
         let (store, signal) = fixture().await;
@@ -1227,6 +1378,11 @@ pub(crate) mod tests {
             .configure(&uuid::Uuid::new_v4().to_string(), WORLD, 1, config, 1000)
             .await
             .unwrap();
+        sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
+            .bind(WORLD)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         assert!(matches!(
             store
                 .prepare_initial_stamina_draft(&agent.id, signal.permit())
@@ -1256,7 +1412,7 @@ pub(crate) mod tests {
         store.close().await;
     }
     #[tokio::test]
-    async fn public_accounting_keeps_unknown_blank_and_retains_holds_after_a_valid_assessment() {
+    async fn public_accounting_keeps_unknown_blank_after_a_valid_assessment() {
         let (store, signal, clock) = assessed_fixture().await;
         let mut agent = store.catalog().await.unwrap().agents.remove(0);
         agent.id = uuid::Uuid::new_v4().to_string();
@@ -1281,7 +1437,7 @@ pub(crate) mod tests {
         assert_eq!(unknown["total"], serde_json::Value::Null);
         assert_eq!(unknown["input"], serde_json::Value::Null);
         assert_eq!(unknown["output"], serde_json::Value::Null);
-        assert_eq!(unknown["held"], "40");
+        assert!(unknown.get("held").is_none());
         let resident = view["residents"]
             .as_array()
             .unwrap()
@@ -1293,9 +1449,9 @@ pub(crate) mod tests {
         assert_eq!(resident["assessmentExecutionId"], serde_json::Value::Null);
         assert!(!view.to_string().contains("PRIVATE_REASON"));
         let settings = serde_json::to_value(store.player_settings().await.unwrap()).unwrap();
-        assert_eq!(settings["worldTokens"]["held"], "40");
-        assert_eq!(settings["worldTokens"]["available"], "4960");
-        assert_eq!(settings["worldTokens"]["admissionBlocked"], true);
+        assert!(settings["worldTokens"].get("held").is_none());
+        assert_eq!(settings["worldTokens"]["available"], "5000");
+        assert_eq!(settings["worldTokens"]["admissionBlocked"], false);
         store.close().await;
     }
     #[tokio::test]

@@ -91,7 +91,6 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         super::clock::check_clock_in(&mut tx, session, reading.utc_ms).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, identity).await?;
         let exists: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions WHERE id=?)")
                 .bind(id)
@@ -155,7 +154,6 @@ impl ResourceLedger {
             .ok_or(Error::InvalidInput)?;
         check_review(&q, current, session, reading)?;
         super::clock::check_clock_in(&mut tx, session, reading.utc_ms).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, current).await?;
         if retained_in(&mut tx, current, None).await? != q.get::<i64, _>("retained_holds") {
             return Err(Error::StaleBudgetSnapshot);
         }
@@ -231,7 +229,6 @@ impl ResourceLedger {
         let q=sqlx::query("SELECT q.* FROM resource_probe_approvals a JOIN resource_probe_reviews q ON q.id=a.review_id WHERE a.execution_id=?").bind(&reserved.id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
         check_review(&q, current, session, reading)?;
         super::clock::check_clock_in(&mut tx, session, reading.utc_ms).await?;
-        super::overrun_review::check_contract_floor_in(&mut tx, current).await?;
         if retained_in(&mut tx, current, Some(&reserved.id)).await?
             != q.get::<i64, _>("retained_holds")
         {

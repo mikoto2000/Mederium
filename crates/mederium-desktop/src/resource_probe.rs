@@ -26,33 +26,8 @@ struct Source {
     route_revision: i64,
     credential_revision: Option<i64>,
     guard_revision: i64,
-    guard_active: bool,
     fingerprint: String,
     retained_probe: i64,
-    retained_world: i64,
-}
-/// Inert native configuration for stopped bookkeeping. This is neither a probe
-/// approval nor an HTTP source and carries no route or dispatch permit.
-pub(crate) struct ManagementModelSnapshot {
-    pub model: LoadedTokenModel,
-    pub route_revision: i64,
-    pub credential_revision: Option<i64>,
-    pub fingerprint: String,
-    pub guard_active: bool,
-}
-pub(crate) async fn management_model_snapshot_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    profile: &str,
-    historical_execution: &str,
-) -> Result<ManagementModelSnapshot, Error> {
-    let source = source_in(tx, profile, historical_execution).await?;
-    Ok(ManagementModelSnapshot {
-        model: source.model,
-        route_revision: source.route_revision,
-        credential_revision: source.credential_revision,
-        fingerprint: source.fingerprint,
-        guard_active: source.guard_active,
-    })
 }
 async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
@@ -70,11 +45,12 @@ async fn source_in(
     }
     let model = crate::resource_model::load_in(tx, profile).await?;
     let connection = model.connection();
-    if connection.url != "https://api.openai.com/v1" {
+    if model.endpoint() != crate::transport::ModelEndpoint::Responses
+        || connection.url != "https://api.openai.com/v1"
+    {
         return Err(Error::GateClosed);
     }
-    let (guard_revision, guard_active) =
-        ResourceLedger::connection_guard_in(tx, &connection.id).await?;
+    let (guard_revision, _) = ResourceLedger::connection_guard_in(tx, &connection.id).await?;
     let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision).await?;
     let route_revision: i64 = sqlx::query_scalar(
         "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
@@ -97,12 +73,7 @@ async fn source_in(
         _ => return Err(Error::GateClosed),
     };
     let retained_probe:i64=sqlx::query_scalar("SELECT COALESCE(sum(h.held),0) FROM resource_probe_holds h JOIN resource_executions e ON e.id=h.execution_id WHERE json_extract(e.identity,'$.profileId')=? AND e.id!=?").bind(profile).bind(generation).fetch_one(&mut **tx).await.map_err(storage)?;
-    let retained_world: i64 =
-        sqlx::query_scalar("SELECT COALESCE(sum(held),0) FROM resource_world_holds")
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(storage)?;
-    let value = serde_json::json!({"profile":model.profile(),"modelName":model.model_name(),"contractRevision":model.contract().revision(),"connection":connection,"guardRevision":guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode,"retainedProbe":retained_probe,"retainedWorld":retained_world,"generation":generation});
+    let value = serde_json::json!({"profile":model.profile(),"modelName":model.model_name(),"contractRevision":model.contract().revision(),"connection":connection,"guardRevision":guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode,"retainedProbe":retained_probe,"generation":generation});
     let fingerprint = format!(
         "{:x}",
         Sha256::digest(serde_json::to_vec(&value).map_err(|_| Error::Storage)?)
@@ -114,10 +85,8 @@ async fn source_in(
         route_revision,
         credential_revision,
         guard_revision,
-        guard_active,
         fingerprint,
         retained_probe,
-        retained_world,
     })
 }
 #[derive(Clone, Serialize)]
@@ -128,7 +97,6 @@ pub struct ResourceProbeReview {
     pub model_id: String,
     pub model_name: String,
     pub retained_probe_tokens: String,
-    pub retained_world_tokens: String,
 }
 pub struct PreparedResourceProbe {
     owner: uuid::Uuid,
@@ -287,6 +255,7 @@ impl Generation2Store {
             model_name: source.model.model_name().into(),
             connection_revision: connection.revision,
             profile_revision: source.model.profile().revision,
+            count_towards_world_budget: true,
             contract_revision: source.model.contract().revision(),
             route_revision: source.route_revision,
             credential_revision: source.credential_revision,
@@ -318,7 +287,6 @@ impl Generation2Store {
             model_id: source.model.profile().model_id.clone(),
             model_name: source.model.model_name().into(),
             retained_probe_tokens: source.retained_probe.to_string(),
-            retained_world_tokens: source.retained_world.to_string(),
         };
         Ok(PreparedResourceProbe {
             owner: self.resources().owner_instance(),

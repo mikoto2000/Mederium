@@ -80,7 +80,6 @@ impl Generation2Store {
         &self,
         agent: &str,
         old_execution: &str,
-        max_tokens: i64,
         signal: SignalPermit,
         clock: &ResourceClockSession,
         reading: ClockReading,
@@ -94,7 +93,6 @@ impl Generation2Store {
                 draft.generation_id(),
                 draft.payload(),
                 draft.identity(),
-                max_tokens,
                 clock,
                 reading,
             )
@@ -211,7 +209,6 @@ pub(crate) mod tests {
                 .prepare_stamina_retry(
                     &agent.id,
                     old.generation_id(),
-                    1000,
                     old.signal().clone(),
                     &clock,
                     now
@@ -318,7 +315,6 @@ pub(crate) mod tests {
             .prepare_stamina_retry(
                 &agent.id,
                 old.generation_id(),
-                1000,
                 old.signal().clone(),
                 &clock,
                 now,
@@ -327,7 +323,6 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(preview.review().old_execution_id, old.generation_id());
         assert_ne!(preview.review().execution_id, old.generation_id());
-        assert_eq!(preview.review().retained_holds, "549");
         let review_id = preview.review().review_id.clone();
         let command = uuid::Uuid::new_v4().to_string();
         let (_, approved) = preview
@@ -356,7 +351,7 @@ pub(crate) mod tests {
             Err(Error::GateClosed)
         ));
         let balance = store.resources().world(&world.id).await.unwrap().unwrap();
-        assert_eq!((balance.consumed, balance.held), (0, 549));
+        assert_eq!((balance.consumed, balance.held), (0, 0));
         assert_eq!(
             store
                 .resources()
@@ -402,5 +397,76 @@ pub(crate) mod tests {
             Err(Error::StaleBudgetSnapshot)
         ));
         store.close().await;
+    }
+    #[tokio::test]
+    async fn postpaid_stamina_retry_spends_only_the_new_approval_and_preserves_original_usage() {
+        let (store, old, clock, now) = failed_fixture().await;
+        let preview = store
+            .prepare_stamina_retry(
+                old.agent_id(),
+                old.generation_id(),
+                old.signal().clone(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let (_, approved) = preview
+            .approve(&store, &uuid::Uuid::new_v4().to_string(), &clock, now)
+            .await
+            .unwrap();
+        let approved = approved.unwrap();
+        let draft = approved.draft();
+        let world = store
+            .resources()
+            .world(draft.world_id())
+            .await
+            .unwrap()
+            .unwrap();
+        let attempt = store
+            .resources()
+            .begin_postpaid_stamina_retry(
+                draft.postpaid_stamina_preparation(world.revision).unwrap(),
+                approved.scope(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        assert_ne!(attempt.execution_id(), old.generation_id());
+        store
+            .resources()
+            .record_send_intent(&attempt, &clock, now.utc_ms)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(&attempt, draft.identity(), &clock, now.utc_ms)
+            .await
+            .unwrap();
+        assert!(matches!(
+            store
+                .resources()
+                .claim_dispatch(&attempt, draft.identity(), &clock, now.utc_ms)
+                .await,
+            Err(Error::AlreadySent)
+        ));
+        let data: Vec<(String, Option<i64>)> = sqlx::query_as(
+            "SELECT e.id,u.total FROM resource_executions e
+             LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+             WHERE e.agent_id=(SELECT agent_id FROM resource_executions WHERE id=?) ORDER BY e.id",
+        )
+        .bind(old.generation_id())
+        .fetch_all(&store.resources().pool)
+        .await
+        .unwrap();
+        assert!(data.contains(&(old.generation_id().to_owned(), None)));
+        assert!(data.contains(&(claim.execution_id().to_owned(), None)));
+        assert_eq!(data.len(), 2);
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
     }
 }

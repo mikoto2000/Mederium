@@ -183,7 +183,7 @@ mod tls {
             .unwrap()
             .energy
             .unwrap();
-        assert_eq!((energy.raw(), energy.held()), (100000, 549));
+        assert_eq!((energy.raw(), energy.held()), (100000, 0));
         assert_eq!(
             driver
                 .store
@@ -218,7 +218,7 @@ mod tls {
             .unwrap()
             .energy
             .unwrap();
-        assert_eq!((energy.raw(), energy.held()), (100000, 549));
+        assert_eq!((energy.raw(), energy.held()), (100000, 0));
         assert!(driver
             .store
             .resources()
@@ -235,7 +235,7 @@ mod tls {
                 .unwrap()
                 .unwrap()
                 .held,
-            549
+            0
         );
         assert!(driver.state.lock().await.clock.is_some());
         assert!(driver.state.lock().await.session.is_none());

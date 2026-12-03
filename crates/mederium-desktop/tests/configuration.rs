@@ -23,6 +23,7 @@ async fn connection_profile_and_agent_binding_are_saved_without_inference() {
         model_id: "mock-fixture".into(),
         context_limit: 4096,
         max_output: 256,
+        count_towards_world_budget: true,
         verification: "Manual".into(),
         source: "test fixture, not an enabled endpoint".into(),
         confirmed_at: "2026-11-28".into(),
@@ -122,4 +123,34 @@ async fn endpoint_metadata_cannot_smuggle_credentials_and_unsupported_fields_are
     }
     assert!(serde_json::from_str::<ConnectionDto>(r#"{"id":"","name":"a","url":"https://example.com/v1","authMode":"none","revision":0,"apiKey":"DUMMY"}"#).is_err());
     assert!(s.catalog().await.unwrap().connections.is_empty());
+}
+
+#[test]
+fn model_budget_inclusion_defaults_on_and_preserves_explicit_exclusion() {
+    let mut json = serde_json::json!({
+        "id": "",
+        "connectionId": "",
+        "modelId": "fixture",
+        "contextLimit": 4096,
+        "maxOutput": 256,
+        "verification": "Manual",
+        "source": "fixture",
+        "confirmedAt": "2026-12-03",
+        "revision": 0
+    });
+    for expected in [true, false] {
+        if !expected {
+            json["countTowardsWorldBudget"] = false.into();
+        }
+        let dto: ProfileDto = serde_json::from_value(json.clone()).unwrap();
+        let player = mederium_desktop::resource_player::PlayerProfile::from(dto);
+        assert_eq!(
+            serde_json::to_value(&player).unwrap()["countTowardsWorldBudget"],
+            expected
+        );
+        assert_eq!(
+            ProfileDto::from(player).count_towards_world_budget,
+            expected
+        );
+    }
 }

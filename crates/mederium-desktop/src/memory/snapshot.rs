@@ -139,8 +139,7 @@ impl SqliteStore {
             .map_err(storage)?
             .ok_or(Error::InvalidInput)?;
         let owner: AgentDto = serde_json::from_str(&agent_json).map_err(|_| Error::Storage)?;
-        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &owner.world_id)
-            .await?;
+        crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, &owner.world_id).await?;
         let assessed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_residents WHERE agent_id=? AND world_id=? AND state='Assessed')").bind(agent).bind(&owner.world_id).fetch_one(&mut *tx).await.map_err(storage)?;
         if !assessed {
             return Err(Error::GateClosed);
@@ -238,7 +237,7 @@ pub(super) async fn capture_job_in(
     let model = crate::resource_model::load_in(tx, profile).await?;
     if options.context_limit > model.profile().context_limit
         || options.output_limit > model.profile().max_output
-        || options.measurement_method != "OpenAIExactInputTokens"
+        || options.measurement_method != model.memory_measurement_method()
     {
         return Err(Error::GateClosed);
     }

@@ -59,11 +59,12 @@ pub struct UsageRow {
     pub input: Option<String>,
     pub output: Option<String>,
     pub total: Option<String>,
+    pub count_towards_world_budget: Option<bool>,
+    pub budget_charged: Option<String>,
     pub input_source: Option<String>,
     pub output_source: Option<String>,
     pub cached_input: Option<String>,
     pub reasoning_output: Option<String>,
-    pub held: Option<String>,
     pub settlement: &'static str,
 }
 #[derive(Serialize)]
@@ -86,6 +87,8 @@ pub struct UsageGroup {
     pub input: String,
     pub output: String,
     pub total: String,
+    pub budget_charged: String,
+    pub budget_excluded: String,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +96,9 @@ pub struct UsageReport {
     pub rows: Vec<UsageRow>,
     pub groups: Vec<UsageGroup>,
     pub row_count: String,
+    pub known_total: String,
+    pub budget_charged: String,
+    pub budget_excluded: String,
 }
 
 // One read transaction, immutable acceptance timestamp, stable row ordering.
@@ -104,7 +110,8 @@ WITH facts AS (
  json_extract(e.identity,'$.modelId') model_id,json_extract(e.identity,'$.modelName') model_name,
  CASE WHEN n.execution_id IS NOT NULL THEN 'Unsent' WHEN d.execution_id IS NULL THEN 'Reserved' WHEN h.execution_id IS NOT NULL OR c.status='Response' THEN 'Sent' ELSE 'Unknown' END transmission,
  u.total,u.evidence,
- CASE e.scope WHEN 'World' THEN w.held ELSE p.held END held,
+ CASE e.scope WHEN 'World' THEN COALESCE(json_extract(e.identity,'$.countTowardsWorldBudget'),1) END count_towards_world_budget,
+ CASE WHEN EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=e.id AND v.account='World') THEN w.accounted END budget_charged,
  EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled
  FROM resource_executions e
  LEFT JOIN resource_dispatch_claims d ON d.execution_id=e.id
@@ -112,20 +119,19 @@ WITH facts AS (
  LEFT JOIN resource_header_facts h ON h.execution_id=e.id
  LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
  LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
- LEFT JOIN resource_world_holds w ON w.execution_id=e.id
- LEFT JOIN resource_probe_holds p ON p.execution_id=e.id
+ LEFT JOIN resource_world_account_state w ON w.execution_id=e.id
  UNION ALL
  SELECT m.id,x.world_id,x.period_id,m.created_utc_ms,'InputCount',x.scope,
  json_extract(m.identity,'$.connectionId'),json_extract(m.identity,'$.connectionName'),json_extract(m.identity,'$.modelId'),json_extract(m.identity,'$.modelName'),
  CASE WHEN c.status='NotDispatched' THEN 'Unsent' WHEN d.count_id IS NULL THEN 'Reserved' WHEN h.count_id IS NOT NULL THEN 'Sent' ELSE 'Unknown' END,
- NULL,NULL,NULL,0
+ NULL,NULL,NULL,NULL,0
  FROM resource_metadata_counts m JOIN resource_metadata_context x ON x.count_id=m.id
  LEFT JOIN resource_metadata_claims d ON d.count_id=m.id
  LEFT JOIN resource_metadata_headers h ON h.count_id=m.id
  LEFT JOIN resource_metadata_completions c ON c.count_id=m.id
  UNION ALL
  SELECT m.id,m.world_id,m.period_id,m.created_ms,'ModelList','Metadata',m.connection_id,m.connection_name,NULL,NULL,
- CASE WHEN o.status='Unsent' THEN 'Unsent' WHEN o.http_status IS NOT NULL THEN 'Sent' ELSE 'Unknown' END,NULL,NULL,NULL,0
+ CASE WHEN o.status='Unsent' THEN 'Unsent' WHEN o.http_status IS NOT NULL THEN 'Sent' ELSE 'Unknown' END,NULL,NULL,NULL,NULL,0
  FROM resource_model_list_claims m LEFT JOIN resource_model_list_outcomes o ON o.request_id=m.id
 )
 SELECT * FROM facts WHERE world_id=? AND created_ms>=? AND created_ms<? AND (? IS NULL OR connection_id=?) AND (? IS NULL OR model_id=?) ORDER BY created_ms DESC,id DESC
@@ -197,10 +203,6 @@ fn project(r: sqlx::sqlite::SqliteRow) -> Result<UsageRow, Error> {
     } else {
         "Estimated"
     };
-    let held = r.get::<Option<i64>, _>("held");
-    if generation && held.is_none_or(|n| n < 0) {
-        return Err(Error::Storage);
-    }
     Ok(UsageRow {
         request_id: r.get("id"),
         world_id: r.get("world_id"),
@@ -217,11 +219,14 @@ fn project(r: sqlx::sqlite::SqliteRow) -> Result<UsageRow, Error> {
         input,
         output,
         total: total.clone(),
+        count_towards_world_budget: r.get("count_towards_world_budget"),
+        budget_charged: r
+            .get::<Option<i64>, _>("budget_charged")
+            .map(|n| n.to_string()),
         input_source,
         output_source,
         cached_input: optional_count(&evidence, "cachedInput")?,
         reasoning_output: optional_count(&evidence, "reasoningOutput")?,
-        held: held.map(|n| n.to_string()),
         settlement: if !generation {
             "NotApplicable"
         } else if total.is_some() && r.get::<bool, _>("unsettled") {
@@ -246,6 +251,8 @@ struct Totals {
     input: u128,
     output: u128,
     total: u128,
+    budget_charged: u128,
+    budget_excluded: u128,
 }
 type GroupKey = (
     String,
@@ -287,6 +294,10 @@ fn accumulate(t: &mut Totals, r: &UsageRow) -> Result<(), Error> {
     subtotal(&mut t.input, &r.input)?;
     subtotal(&mut t.output, &r.output)?;
     subtotal(&mut t.total, &r.total)?;
+    subtotal(&mut t.budget_charged, &r.budget_charged)?;
+    if r.count_towards_world_budget == Some(false) {
+        subtotal(&mut t.budget_excluded, &r.total)?;
+    }
     Ok(())
 }
 fn csv_field(text: &str) -> String {
@@ -318,11 +329,13 @@ fn csv_row(r: &UsageRow) -> String {
         r.input.as_deref().unwrap_or(""),
         r.output.as_deref().unwrap_or(""),
         r.total.as_deref().unwrap_or(""),
+        r.count_towards_world_budget
+            .map_or("", |value| if value { "true" } else { "false" }),
+        r.budget_charged.as_deref().unwrap_or(""),
         r.input_source.as_deref().unwrap_or(""),
         r.output_source.as_deref().unwrap_or(""),
         r.cached_input.as_deref().unwrap_or(""),
         r.reasoning_output.as_deref().unwrap_or(""),
-        r.held.as_deref().unwrap_or(""),
         r.settlement,
     ]
     .map(csv_field)
@@ -378,6 +391,14 @@ impl ResourceLedger {
             add(&mut count, 1)
         })
         .await?;
+        let mut known_total = 0;
+        let mut budget_charged = 0;
+        let mut budget_excluded = 0;
+        for group in groups.values() {
+            add(&mut known_total, group.total)?;
+            add(&mut budget_charged, group.budget_charged)?;
+            add(&mut budget_excluded, group.budget_excluded)?;
+        }
         let groups = groups
             .into_iter()
             .map(
@@ -399,6 +420,8 @@ impl ResourceLedger {
                         input: t.input.to_string(),
                         output: t.output.to_string(),
                         total: t.total.to_string(),
+                        budget_charged: t.budget_charged.to_string(),
+                        budget_excluded: t.budget_excluded.to_string(),
                     }
                 },
             )
@@ -407,6 +430,9 @@ impl ResourceLedger {
             rows,
             groups,
             row_count: count.to_string(),
+            known_total: known_total.to_string(),
+            budget_charged: budget_charged.to_string(),
+            budget_excluded: budget_excluded.to_string(),
         })
     }
     pub async fn usage_csv(&self, query: &UsageQuery) -> Result<Vec<u8>, Error> {
@@ -428,11 +454,12 @@ impl ResourceLedger {
                 "input",
                 "output",
                 "total",
+                "countTowardsWorldBudget",
+                "budgetCharged",
                 "inputSource",
                 "outputSource",
                 "cachedInput",
                 "reasoningOutput",
-                "held",
                 "settlement",
             ]
             .map(csv_field)
@@ -496,15 +523,6 @@ mod tests {
             let id = format!("20000000-0000-0000-0000-{i:012}");
             let pool = &store.resources().pool;
             sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?, ?, ?, ?, 'World','Stamina',1,?,50,50,100,'VerifiedEnvelope',?)").bind(&id).bind(&id).bind(&world).bind(&period).bind(&identity).bind(1000+i).execute(pool).await.unwrap();
-            sqlx::query("INSERT INTO resource_world_holds VALUES(?,?,?, ?,?,1)")
-                .bind(&id)
-                .bind(&world)
-                .bind(&period)
-                .bind(if total.is_some() || unsent { 0 } else { 100 })
-                .bind(total.unwrap_or(0))
-                .execute(pool)
-                .await
-                .unwrap();
             sqlx::query("INSERT INTO resource_required_accounts VALUES(?,'World')")
                 .bind(&id)
                 .execute(pool)
@@ -516,11 +534,13 @@ mod tests {
                     .execute(pool)
                     .await
                     .unwrap();
-                sqlx::query("INSERT INTO resource_dispatch_claims VALUES(?,1000)")
-                    .bind(&id)
-                    .execute(pool)
-                    .await
-                    .unwrap();
+                sqlx::query(
+                    "INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES(?,1000)",
+                )
+                .bind(&id)
+                .execute(pool)
+                .await
+                .unwrap();
             }
             if headers {
                 sqlx::query("INSERT INTO resource_header_facts VALUES(?,200)")
@@ -599,6 +619,7 @@ mod tests {
         assert!(csv.starts_with('\u{feff}'));
         assert!(csv.contains("\"'=Original,接続\"\"\""));
         assert!(!csv.contains("PRIVATE"));
+        assert!(!csv.lines().next().unwrap().contains("\"held\""));
         assert_eq!(csv.matches("\r\n").count(), 6);
         let boundary = UsageQuery {
             from_ms: "1004".into(),

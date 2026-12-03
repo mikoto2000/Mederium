@@ -214,7 +214,7 @@ fn now<C: Clock>(time: &C) -> Result<ClockReading, Error> {
         monotonic_ms: time.monotonic_millis(),
     })
 }
-fn limits() -> TransportLimits {
+pub(super) fn limits() -> TransportLimits {
     TransportLimits {
         connect: Duration::from_secs(10),
         body_idle: Duration::from_secs(30),
@@ -284,22 +284,17 @@ where
     let draft = store
         .prepare_initial_stamina_draft(agent, admission)
         .await?;
-    let count = gateway
-        .count(&draft, &flight, clock, cancel.clone())
-        .await?;
+    gateway.refresh(clock).await?;
     let world = store
         .resources()
         .world(draft.world_id())
         .await?
         .ok_or(Error::GateClosed)?;
     let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
+    let preparation = draft.postpaid_stamina_preparation(world.revision)?;
     let reserved = store
         .resources()
-        .begin_stamina(
-            draft.stamina_preparation(count, world.revision)?,
-            clock,
-            utc,
-        )
+        .begin_stamina(preparation, clock, utc)
         .await?;
     gateway
         .execute_stamina(draft, &reserved, &flight, clock, cancel)

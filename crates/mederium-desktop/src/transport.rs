@@ -103,6 +103,14 @@ impl ModelEndpoint {
             Self::Models => "models",
         }
     }
+    fn resource_usage(self, body: &[u8]) -> crate::resource_ledger::ResourceUsage {
+        match self {
+            Self::Responses => crate::resource_response::parse_resource_usage(body),
+            Self::ChatCompletions => crate::resource_response::parse_chat_resource_usage(body),
+            _ => crate::resource_ledger::ResourceUsage::Invalid,
+        }
+    }
+
     fn parse_generation(self, body: &[u8]) -> ParsedResponse {
         match self {
             Self::ChatCompletions => parse_chat_response(body),
@@ -172,18 +180,41 @@ impl TransportResponse {
                 usage: evidence.resource_usage,
             };
         }
-        if self.endpoint != ModelEndpoint::Responses {
-            return crate::resource_response::ResourceResponse {
-                result: Err(ResultFailure::Unsupported),
-                usage: crate::resource_ledger::ResourceUsage::Invalid,
-            };
-        }
-        let mut parsed = crate::resource_response::parse_responses_resource(&self.body);
+        let mut parsed = crate::resource_response::ResourceResponse {
+            result: match self.endpoint {
+                ModelEndpoint::Responses | ModelEndpoint::ChatCompletions => {
+                    self.endpoint.parse_generation(&self.body).result
+                }
+                _ => Err(ResultFailure::Unsupported),
+            },
+            usage: self.endpoint.resource_usage(&self.body),
+        };
         if !(200..300).contains(&self.status) {
             parsed.result = Err(ResultFailure::HttpStatus);
         }
         parsed
     }
+    pub(crate) fn into_resource_contract_for_request(
+        self,
+        request_bytes: usize,
+    ) -> crate::resource_response::ResourceResponse {
+        let supported = matches!(
+            self.endpoint,
+            ModelEndpoint::ChatCompletions | ModelEndpoint::Responses
+        );
+        let mut response = self.into_resource_contract();
+        if supported {
+            if let Ok(text) = &response.result {
+                response.usage = crate::resource_response::estimate_missing_usage(
+                    response.usage,
+                    request_bytes,
+                    text.len(),
+                );
+            }
+        }
+        response
+    }
+
     pub fn into_input_count(self) -> Result<InputCountEvidence, ResultFailure> {
         if self.endpoint != ModelEndpoint::ResponseInputTokens {
             return Err(ResultFailure::Unsupported);
@@ -540,11 +571,7 @@ impl PinnedTransport {
                 text.zeroize();
             }
             let redacted_usage = Some(RedactedUsage {
-                resource_usage: if self.model_endpoint == ModelEndpoint::Responses {
-                    crate::resource_response::parse_resource_usage(&bytes)
-                } else {
-                    crate::resource_ledger::ResourceUsage::Invalid
-                },
+                resource_usage: self.model_endpoint.resource_usage(&bytes),
                 reported_fee_nano_usd: parsed.reported_fee_nano_usd,
                 usage: parsed.usage,
                 unsupported_billing: parsed.unsupported_billing,
@@ -873,6 +900,72 @@ mod tests {
         );
     }
 
+    #[test]
+    fn chat_resource_response_preserves_output_and_optional_token_usage() {
+        let base = serde_json::json!({
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "hello"}}]
+        });
+        for (usage, expected) in [
+            (None, None),
+            (Some(serde_json::json!({"total_tokens": 15})), Some(15)),
+            (
+                Some(serde_json::json!({
+                    "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15,
+                    "prompt_tokens_details": {"cached_tokens": 8},
+                    "completion_tokens_details": {"reasoning_tokens": 4}
+                })),
+                Some(15),
+            ),
+        ] {
+            let mut body = base.clone();
+            if let Some(usage) = usage {
+                body["usage"] = usage;
+            }
+            let response = TransportResponse {
+                status: 200,
+                body: serde_json::to_vec(&body).unwrap(),
+                redacted_usage: None,
+                endpoint: ModelEndpoint::ChatCompletions,
+            };
+            let parsed = response.into_resource_contract();
+            assert_eq!(parsed.result.as_deref(), Ok("hello"));
+            let crate::resource_ledger::ResourceUsage::Normalized(usage) = parsed.usage else {
+                panic!("usage should be normalized");
+            };
+            assert_eq!(usage.total().unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn complete_compatible_turn_estimates_missing_usage_from_the_observed_text() {
+        use mederium_domain::resources::usage::{Quantity, Source};
+        let make = |status| {
+            TransportResponse {
+            status,
+            body: br#"{"choices":[{"index":0,"message":{"role":"assistant","content":"abcdefgh"},"finish_reason":"stop"}]}"#.to_vec(),
+            redacted_usage: None,
+            endpoint: ModelEndpoint::ChatCompletions,
+        }
+        };
+        let resource = make(200).into_resource_contract_for_request(40);
+        let crate::resource_ledger::ResourceUsage::Normalized(usage) = resource.usage else {
+            panic!("missing reported usage should be estimated");
+        };
+        assert_eq!(usage.total().unwrap(), Some(12));
+        assert!(matches!(
+            usage.output(),
+            Quantity::Known {
+                tokens: 2,
+                source: Source::ConservativeEstimate
+            }
+        ));
+        let resource = make(503).into_resource_contract_for_request(40);
+        let crate::resource_ledger::ResourceUsage::Normalized(usage) = resource.usage else {
+            panic!("missing output remains unknown");
+        };
+        assert_eq!(usage.output(), Quantity::Unknown);
+        assert_eq!(usage.total().unwrap(), None);
+    }
     #[test]
     fn resource_contract_preserves_token_facts_after_http_or_secret_rejection() {
         let body=br#"{"status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15,"cost":999}}"#;

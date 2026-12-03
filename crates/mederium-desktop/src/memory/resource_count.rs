@@ -154,6 +154,15 @@ impl Generation2Store {
             request.max_output,
             &request.input,
         )?;
+        let expected_payload = crate::resource_binding::bind_payload(&model, expected_payload)?;
+        let estimated = if job.options().measurement_method == "LocalApproximation" {
+            Some(
+                i64::try_from(expected_payload.generation_body().len().div_ceil(4))
+                    .map_err(|_| Error::Overflow)?,
+            )
+        } else {
+            None
+        };
         let expected_payload_sha = expected_payload.payload_sha256();
         let key = job.measurement_key();
         let content_hash = hash(text);
@@ -165,7 +174,9 @@ impl Generation2Store {
             if expected != content_hash {
                 return Err(Error::Conflict);
             }
-            let receipt = if matches!(state.as_str(), "Pending" | "Complete") {
+            let receipt = if let Some(estimate) = estimated {
+                Some(estimate)
+            } else if matches!(state.as_str(), "Pending" | "Complete") {
                 sqlx::query_scalar::<_,i64>("SELECT f.input_tokens FROM resource_metadata_counts m JOIN resource_metadata_headers h ON h.count_id=m.id JOIN resource_metadata_completions f ON f.count_id=m.id WHERE m.generation_id=? AND m.generation_sha256=? AND h.status BETWEEN 200 AND 299 AND f.status='Complete'").bind(&execution).bind(&expected_payload_sha).fetch_optional(&mut *tx).await.map_err(storage)?
             } else {
                 None
@@ -198,6 +209,22 @@ impl Generation2Store {
         }
         let execution = uuid::Uuid::new_v4().to_string();
         sqlx::query("INSERT INTO memory_measurements(execution_id,job_id,job_generation,measurement_key,content_hash,request_hash) VALUES(?,?,?,?,?,?)").bind(&execution).bind(job_id).bind(job.generation).bind(&key).bind(&content_hash).bind(&request_hash).execute(&mut *tx).await.map_err(storage)?;
+        if let Some(tokens) = estimated {
+            sqlx::query(
+                "UPDATE memory_measurements SET state='Complete',tokens=? WHERE execution_id=?",
+            )
+            .bind(tokens)
+            .bind(&execution)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+            tx.commit().await.map_err(storage)?;
+            return Ok(MemoryCountPreparation::Cached(MemoryMeasured {
+                key,
+                content_hash,
+                tokens: u64::try_from(tokens).map_err(|_| Error::Overflow)?,
+            }));
+        }
         let source = MemoryCountSource {
             job: job_id.into(),
             job_generation: job.generation,

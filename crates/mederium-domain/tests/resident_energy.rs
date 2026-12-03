@@ -181,3 +181,25 @@ fn fatigue_uses_exact_available_capacity_boundaries_and_only_projects_a_qualitat
     assert!(Energy::restore(level, 60001, 0).is_err());
     assert!(Energy::restore(level, 1, -1).is_err());
 }
+
+#[test]
+fn postpaid_energy_stops_at_zero_and_correction_refunds_only_consumed_energy() {
+    let level = StaminaLevel::new(3).unwrap();
+    let initial = Energy::restore(level, 4, 0).unwrap();
+    let debit = initial.charge_postpaid_usage(0, 10, 0).unwrap();
+    assert_eq!(debit.energy.raw(), 0);
+    assert_eq!(debit.unapplied_debit, 6);
+    let partial = debit
+        .energy
+        .charge_postpaid_usage(10, 8, debit.unapplied_debit)
+        .unwrap();
+    assert_eq!(partial.energy.raw(), 0);
+    assert_eq!(partial.unapplied_debit, 4);
+    let refund = partial
+        .energy
+        .charge_postpaid_usage(8, 2, partial.unapplied_debit)
+        .unwrap();
+    assert_eq!(refund.energy.raw(), 2);
+    assert_eq!(refund.unapplied_debit, 0);
+    assert!(debit.energy.recover(2500).unwrap().energy.raw() > 0);
+}

@@ -26,6 +26,7 @@ fn identity_with_revision(agent_revision: Option<i64>) -> RequestIdentity {
         model_name: "offline fixture model".into(),
         connection_revision: 1,
         profile_revision: 1,
+        count_towards_world_budget: true,
         contract_revision: 1,
         route_revision: 1,
         credential_revision: None,
@@ -454,7 +455,7 @@ async fn activity_requires_assessment_and_reserves_both_accounts_atomically() {
         .unwrap()
         .energy
         .unwrap();
-    assert_eq!((energy.raw(), energy.held()), (100000, 40));
+    assert_eq!((energy.raw(), energy.held()), (100000, 0));
     ledger.cancel_unclaimed(r.execution_id()).await.unwrap();
     assert_eq!(
         ledger
@@ -507,8 +508,8 @@ async fn usage_is_settled_independently_for_world_and_energy_once() {
             .unwrap()
             .energy
             .unwrap()
-            .held(),
-        40
+            .raw(),
+        100000
     );
     let receipt = ledger.settle_energy(x).await.unwrap();
     assert_eq!(
@@ -518,7 +519,7 @@ async fn usage_is_settled_independently_for_world_and_energy_once() {
             receipt.released,
             receipt.discarded_credit
         ),
-        (7, 7, 40, 0)
+        (7, 7, 0, 0)
     );
     assert_eq!(ledger.settle_energy(x).await.unwrap(), receipt);
     let e = ledger
@@ -720,158 +721,6 @@ async fn vigor_defaults_to_moderate_and_changes_do_not_grant_energy() {
             100000
         );
     }
-}
-
-#[tokio::test]
-async fn a_failed_unknown_assessment_requires_a_finite_new_id_retry_and_retains_the_old_hold() {
-    let ledger = ResourceLedger::memory().await.unwrap();
-    let clock = configured(&ledger).await;
-    ledger
-        .register_resource_resident(WORLD, AGENT, "長く歩ける")
-        .await
-        .unwrap();
-    let r = ledger
-        .begin_stamina(preparation(EXEC, 1), &clock, 1000)
-        .await
-        .unwrap();
-    ledger.record_send_intent(&r, &clock, 1000).await.unwrap();
-    let c = ledger
-        .claim_dispatch(&r, &identity(), &clock, 1000)
-        .await
-        .unwrap();
-    ledger
-        .record_stamina_observation(&c, CommunicationFact::Interrupted, usage(None), None, &[])
-        .await
-        .unwrap();
-    let failed = ledger.finish_stamina(EXEC).await.unwrap();
-    assert_eq!(failed.state, ResidentAssessmentState::Pending);
-    let id = "77777777-7777-4777-8777-777777777772";
-    assert!(ledger
-        .begin_stamina(preparation(id, failed.revision), &clock, 1000)
-        .await
-        .is_err());
-    let request = PreparedResourceRequest::from_native_snapshot(
-        id,
-        Some(AGENT),
-        None,
-        TokenPurpose::Stamina,
-        ReservationBound::new(0, 40, 40, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
-        identity(),
-    )
-    .unwrap();
-    let reading = ClockReading {
-        utc_ms: 1000,
-        monotonic_ms: 0,
-    };
-    let q = ledger
-        .review_world_retry(EXEC, request, &clock, reading)
-        .await
-        .unwrap();
-    let approved = ledger
-        .approve_world_retry(
-            "88888888-8888-4888-8888-888888888888",
-            &q.review_id,
-            &identity(),
-            &clock,
-            reading,
-        )
-        .await
-        .unwrap()
-        .request
-        .unwrap();
-    let r = ledger
-        .attach_stamina_retry(approved, failed.revision, "長く歩ける", &clock, 1000)
-        .await
-        .unwrap();
-    ledger.record_send_intent(&r, &clock, 1000).await.unwrap();
-    assert!(ledger
-        .claim_dispatch(&r, &identity(), &clock, 1000)
-        .await
-        .is_ok());
-    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 80);
-    assert!(ledger
-        .resource_resident(AGENT)
-        .await
-        .unwrap()
-        .unwrap()
-        .energy
-        .is_none());
-}
-
-#[tokio::test]
-async fn a_retry_without_the_native_resident_revision_cannot_bind_a_stamina_attempt() {
-    let ledger = ResourceLedger::memory().await.unwrap();
-    let clock = configured(&ledger).await;
-    ledger
-        .register_resource_resident(WORLD, AGENT, "長く歩ける")
-        .await
-        .unwrap();
-    let r = ledger
-        .begin_stamina(preparation(EXEC, 1), &clock, 1000)
-        .await
-        .unwrap();
-    ledger.record_send_intent(&r, &clock, 1000).await.unwrap();
-    let c = ledger
-        .claim_dispatch(&r, &identity(), &clock, 1000)
-        .await
-        .unwrap();
-    ledger
-        .record_stamina_observation(&c, CommunicationFact::Interrupted, usage(None), None, &[])
-        .await
-        .unwrap();
-    let failed = ledger.finish_stamina(EXEC).await.unwrap();
-    assert_eq!(failed.state, ResidentAssessmentState::Pending);
-    let id = "77777777-7777-4777-8777-777777777772";
-    assert!(ledger
-        .begin_stamina(preparation(id, failed.revision), &clock, 1000)
-        .await
-        .is_err());
-    let request = PreparedResourceRequest::from_native_snapshot(
-        id,
-        Some(AGENT),
-        None,
-        TokenPurpose::Stamina,
-        ReservationBound::new(0, 40, 40, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
-        identity_with_revision(None),
-    )
-    .unwrap();
-    let reading = ClockReading {
-        utc_ms: 1000,
-        monotonic_ms: 0,
-    };
-    let q = ledger
-        .review_world_retry(EXEC, request, &clock, reading)
-        .await
-        .unwrap();
-    let approved = ledger
-        .approve_world_retry(
-            "88888888-8888-4888-8888-888888888888",
-            &q.review_id,
-            &identity_with_revision(None),
-            &clock,
-            reading,
-        )
-        .await
-        .unwrap()
-        .request
-        .unwrap();
-    assert!(matches!(
-        ledger
-            .attach_stamina_retry(approved, failed.revision, "長く歩ける", &clock, 1000)
-            .await,
-        Err(Error::GateClosed)
-    ));
-    assert_eq!(
-        ledger
-            .resource_resident(AGENT)
-            .await
-            .unwrap()
-            .unwrap()
-            .state,
-        ResidentAssessmentState::Pending
-    );
-    ledger.cancel_unclaimed(id).await.unwrap();
-    assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 40);
 }
 
 #[tokio::test]

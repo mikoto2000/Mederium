@@ -169,8 +169,7 @@ args!(AssessmentArgs {
 });
 args!(RetryArgs {
     agent_id: String,
-    old_execution_id: String,
-    max_tokens: String
+    old_execution_id: String
 });
 args!(ProbeArgs {
     profile_id: String,
@@ -184,9 +183,6 @@ args!(ExecuteArgs { review_id: String });
 args!(KnownSettlementArgs {
     execution_id: String,
     usage_revision: i64
-});
-args!(OverrunArgs {
-    execution_id: String
 });
 args!(MemoryArgs {
     job_id: String,
@@ -322,32 +318,6 @@ async fn repair_known_usage(
         state
             .driver
             .repair_known_usage(&a.execution_id, a.usage_revision)
-            .await,
-    )
-}
-#[tauri::command]
-async fn review_overrun(
-    state: State<'_, ApplicationService>,
-    request: tauri::ipc::Request<'_>,
-) -> Result<serde_json::Value, String> {
-    let a: OverrunArgs = arguments(&request)?;
-    output(
-        state
-            .driver
-            .review_overrun(&a.execution_id, state.inference_enabled())
-            .await,
-    )
-}
-#[tauri::command]
-async fn approve_overrun(
-    state: State<'_, ApplicationService>,
-    request: tauri::ipc::Request<'_>,
-) -> Result<serde_json::Value, String> {
-    let a: ApprovalArgs = arguments(&request)?;
-    output(
-        state
-            .driver
-            .approve_overrun(&a.command_id, &a.review_id, state.inference_enabled())
             .await,
     )
 }
@@ -545,12 +515,7 @@ async fn review_stamina_retry(
     output(
         state
             .driver
-            .review_stamina_retry(
-                &a.agent_id,
-                &a.old_execution_id,
-                max_tokens(&a.max_tokens)?,
-                state.inference_enabled(),
-            )
+            .review_stamina_retry(&a.agent_id, &a.old_execution_id, state.inference_enabled())
             .await,
     )
 }
@@ -633,7 +598,7 @@ async fn review_memory_recovery(
         .await
         .map_err(safe)?;
     Ok(
-        serde_json::json!({"reviewId":q.review_id,"jobId":q.job_id,"agentId":q.agent_id,"maxGenerations":q.max_generations,"maxMetadataRequests":q.max_metadata_requests,"maxTokens":q.max_tokens,"retainedHolds":q.retained_holds,"connectionName":q.connection_name,"modelId":q.model_id,"modelName":q.model_name,"expiresAtMs":q.expires_at_ms}),
+        serde_json::json!({"reviewId":q.review_id,"jobId":q.job_id,"agentId":q.agent_id,"maxGenerations":q.max_generations,"maxMetadataRequests":q.max_metadata_requests,"maxTokens":q.max_tokens,"connectionName":q.connection_name,"modelId":q.model_id,"modelName":q.model_name,"expiresAtMs":q.expires_at_ms}),
     )
 }
 #[tauri::command]
@@ -909,8 +874,6 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         query_usage,
         export_usage,
         repair_known_usage,
-        review_overrun,
-        approve_overrun,
         renew_world_period,
         save_token_model,
         enable_native,

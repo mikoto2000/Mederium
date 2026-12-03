@@ -116,7 +116,7 @@ async fn dormant_does_not_poll_paid_work_but_reconsiders_after_a_changed_native_
 }
 
 #[tokio::test]
-async fn manual_period_renewal_is_one_explicit_native_action_and_keeps_all_old_unknown_holds() {
+async fn manual_period_renewal_is_one_explicit_action_and_preserves_old_unknown_usage() {
     let (store, old, _, _) = crate::resource_stamina_retry::tests::failed_fixture().await;
     let store = Arc::new(store);
     let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
@@ -124,7 +124,7 @@ async fn manual_period_renewal_is_one_explicit_native_action_and_keeps_all_old_u
         .unwrap();
     let world = store.catalog().await.unwrap().world.unwrap();
     let before = store.resources().world(&world.id).await.unwrap().unwrap();
-    assert_eq!(before.held, 549);
+    assert_eq!(before.held, 0);
     driver.time.0.store(1000, Ordering::Release);
     let command = uuid::Uuid::new_v4().to_string();
     let receipt = driver
@@ -145,13 +145,11 @@ async fn manual_period_renewal_is_one_explicit_native_action_and_keeps_all_old_u
         .fetch_one(&store.resources().pool)
         .await
         .unwrap();
-    assert_eq!(old_hold, 549);
+    assert_eq!(old_hold, 0);
     let mut tx = store.resources().pool.begin().await.unwrap();
     assert_eq!(
-        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world.id)
-            .await
-            .err(),
-        Some(Error::AccountingReviewRequired)
+        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world.id).await,
+        Ok(())
     );
     tx.commit().await.unwrap();
     assert!(store

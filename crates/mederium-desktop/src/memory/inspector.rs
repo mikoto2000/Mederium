@@ -96,7 +96,6 @@ pub struct InspectorEnergy {
     pub stamina_level: u8,
     pub capacity: String,
     pub raw: String,
-    pub held: String,
     pub available: String,
     pub fatigue: &'static str,
     pub activity_kind: Option<String>,
@@ -106,9 +105,7 @@ pub struct InspectorEnergy {
 pub struct InspectorAccount {
     pub execution_id: String,
     pub account: String,
-    pub reserved: String,
     pub accounted: Option<String>,
-    pub held: Option<String>,
     pub state: String,
 }
 #[derive(Serialize)]

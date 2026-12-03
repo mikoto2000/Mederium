@@ -51,6 +51,7 @@ pub struct ActiveTurn {
     requests: Vec<ReservedResourceRequest>,
     machine: Turn,
     free: bool,
+    postpaid: bool,
 }
 impl ActiveTurn {
     pub fn turn_id(&self) -> &str {
@@ -343,8 +344,9 @@ impl Generation2Store {
         let mut agents = BTreeSet::new();
         let mut execution_ids = BTreeSet::new();
         let mut eligible = Vec::new();
-        let mut bounds = Vec::new();
         let mut selected = BTreeSet::new();
+        let mut minimum_energy = None::<i64>;
+        let mut counted_only = true;
         for request in requests {
             let agent = request.agent_id().ok_or(Error::InvalidInput)?.to_owned();
             if request.turn_id() != Some(preparation.id.as_str())
@@ -355,7 +357,6 @@ impl Generation2Store {
                 return Err(Error::InvalidInput);
             }
             let expected = state.agents.get(&agent).ok_or(Error::InvalidInput)?;
-            ResourceLedger::check_turn_identity_in(&mut tx, request.identity()).await?;
             let facts = request.identity().facts();
             if facts.agent_revision != Some(expected.0)
                 || facts.memory_revision != Some(expected.1)
@@ -364,13 +365,17 @@ impl Generation2Store {
                 return Err(Error::StaleBudgetSnapshot);
             }
             if state.mode == "Native" {
-                self.resources
-                    .check_turn_count_in(&mut tx, &request, session, utc)
-                    .await?;
+                if !request.is_postpaid() {
+                    self.resources
+                        .check_turn_count_in(&mut tx, &request, session, utc)
+                        .await?;
+                }
                 let actual=sqlx::query("SELECT a.model_profile_id,p.revision AS profile_revision,p.connection_id,json_extract(p.data,'$.modelId') AS model_id,c.revision AS connection_revision FROM agents a JOIN model_profiles p ON p.id=a.model_profile_id JOIN connections c ON c.id=p.connection_id WHERE a.id=?").bind(&agent).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::ModelContractMissing)?;
                 let model = crate::resource_model::load_in(&mut tx, &facts.profile_id).await?;
                 if model.contract().revision() != facts.contract_revision
                     || model.model_name() != facts.model_name
+                    || model.profile().count_towards_world_budget
+                        != facts.count_towards_world_budget
                 {
                     return Err(Error::StaleBudgetSnapshot);
                 }
@@ -392,9 +397,10 @@ impl Generation2Store {
             if !resident.can_decide {
                 return Err(Error::InvalidInput);
             }
-            let bound = request.bound();
-            bounds.push(bound);
-            match resident.energy.admission(bound.total())? {
+            counted_only &= !request.is_postpaid();
+            let threshold = request.energy_threshold();
+            minimum_energy = Some(minimum_energy.map_or(threshold, |n| n.min(threshold)));
+            match request.energy_admission(resident.energy)? {
                 EnergyAdmission::ExceedsCapacity => {
                     return Ok(TurnStart::EnergyRequestExceedsCapacity { agent_id: agent })
                 }
@@ -409,7 +415,14 @@ impl Generation2Store {
         let reserved = if free {
             if !self
                 .resources
-                .recovery_turn_in(&mut tx, &state.world_id, &bounds, session, utc)
+                .recovery_turn_in(
+                    &mut tx,
+                    &state.world_id,
+                    minimum_energy,
+                    counted_only,
+                    session,
+                    utc,
+                )
                 .await?
             {
                 sqlx::query("UPDATE checkpoint SET lifecycle='Dormant' WHERE singleton=1")
@@ -497,11 +510,7 @@ impl Generation2Store {
                 .map_err(storage)?;
         }
         if free {
-            let minimum = bounds
-                .iter()
-                .map(|b| b.total())
-                .min()
-                .ok_or(Error::GateClosed)?;
+            let minimum = minimum_energy.ok_or(Error::GateClosed)?;
             sqlx::query("INSERT INTO turn_no_inference_witness VALUES(?,?,?,?,?)")
                 .bind(&preparation.id)
                 .bind(&state.world_id)
@@ -562,6 +571,7 @@ impl Generation2Store {
             requests: reserved,
             machine,
             free,
+            postpaid: !counted_only,
         };
         tx.commit().await.map_err(storage)?;
         #[cfg(feature = "diagnostic-dev")]
@@ -614,14 +624,17 @@ impl Generation2Store {
             return Err(Error::StaleBudgetSnapshot);
         }
         Self::settled_turn_requests_in(&mut tx, turn).await?;
-        if state.mode == "Native" {
+        if state.mode == "Native" && !request.is_postpaid() {
             self.resources
                 .check_turn_count_in(&mut tx, &request, session, utc)
                 .await?;
         }
-        let previous: Option<String>=sqlx::query_scalar("SELECT e.identity FROM generation2_turn_executions x JOIN resource_executions e ON e.id=x.execution_id WHERE x.turn_id=? AND x.agent_id=? AND x.role='Decision'").bind(&turn.id).bind(speaker).fetch_optional(&mut *tx).await.map_err(storage)?;
-        let previous: Value = serde_json::from_str(&previous.ok_or(Error::InvariantViolation)?)
-            .map_err(|_| Error::Storage)?;
+        let previous: Option<(String, bool)>=sqlx::query_as("SELECT e.identity,e.reservation_total IS NULL FROM generation2_turn_executions x JOIN resource_executions e ON e.id=x.execution_id WHERE x.turn_id=? AND x.agent_id=? AND x.role='Decision'").bind(&turn.id).bind(speaker).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let (previous, was_postpaid) = previous.ok_or(Error::InvariantViolation)?;
+        if request.is_postpaid() != was_postpaid {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        let previous: Value = serde_json::from_str(&previous).map_err(|_| Error::Storage)?;
         let actual =
             serde_json::to_value(request.identity().facts()).map_err(|_| Error::Storage)?;
         // Only the prompt and its payload change between these two calls.
@@ -633,6 +646,7 @@ impl Generation2Store {
             "modelName",
             "connectionRevision",
             "profileRevision",
+            "countTowardsWorldBudget",
             "contractRevision",
             "routeRevision",
             "credentialRevision",
@@ -678,7 +692,7 @@ impl Generation2Store {
         if decisions.into_iter().collect::<BTreeSet<_>>() != turn.selected {
             return Err(Error::InvariantViolation);
         }
-        let missing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions x LEFT JOIN resource_communication_facts c ON c.execution_id=x.execution_id LEFT JOIN resource_result_facts f ON f.execution_id=x.execution_id LEFT JOIN resource_effective_usage u ON u.execution_id=x.execution_id WHERE x.turn_id=? AND (c.status IS NULL OR c.status!='Response' OR f.status IS NULL OR f.status!='Valid' OR u.total IS NULL OR EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision))))").bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
+        let missing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions x JOIN resource_executions e ON e.id=x.execution_id LEFT JOIN resource_communication_facts c ON c.execution_id=x.execution_id LEFT JOIN resource_result_facts f ON f.execution_id=x.execution_id LEFT JOIN resource_effective_usage u ON u.execution_id=x.execution_id WHERE x.turn_id=? AND (c.status IS NULL OR c.status!='Response' OR f.status IS NULL OR f.status!='Valid' OR u.revision IS NULL OR (u.total IS NULL AND e.reservation_total IS NOT NULL) OR (u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))))").bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
         if missing {
             return Err(Error::AccountingReviewRequired);
         }
@@ -775,7 +789,11 @@ impl Generation2Store {
         tx: &mut Transaction<'_, Sqlite>,
         turn: &ActiveTurn,
     ) -> Result<(), Error> {
-        ResourceLedger::normal_commit_guard_in(tx, &turn.world).await?;
+        if turn.postpaid {
+            ResourceLedger::postpaid_guard_in(tx, &turn.world).await?;
+        } else {
+            ResourceLedger::normal_commit_guard_in(tx, &turn.world).await?;
+        }
         if scene::load_in(tx).await?.static_fingerprint != turn.static_fingerprint {
             return Err(Error::StaleBudgetSnapshot);
         }

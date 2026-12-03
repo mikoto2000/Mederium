@@ -33,3 +33,5 @@
 - [0019 登録済みWORLD・SOUL本文固定](0019-immutable-registered-definitions.md): Accepted、R01/IMP-044/AC73〜76。
 
 - [0020 元気・世界token capの分離](0020-energy-and-world-token-cap.md): Accepted、R29〜32/IMP-043、0006/0015の対象部分の後継。
+
+- [0021 世界トークン予算の事後計上と通常版の互換HTTP](0021-postpaid-world-token-cap.md): 採用済み仕様、R33 / AC95〜100 / IMP-048。

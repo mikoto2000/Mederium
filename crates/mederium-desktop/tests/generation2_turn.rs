@@ -39,6 +39,7 @@ fn identity_prompt(prompt: &str, stamina: bool) -> RequestIdentity {
         model_name: "offline fixture model".into(),
         connection_revision: 1,
         profile_revision: 1,
+        count_towards_world_budget: true,
         contract_revision: 1,
         route_revision: 1,
         credential_revision: None,
@@ -393,7 +394,7 @@ async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_on
             .unwrap()
             .unwrap()
             .held,
-        80
+        0
     );
     decide(&product, &clock, &mut turn).await;
     let receipt = product
@@ -543,9 +544,16 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
 }
 
 #[tokio::test]
-async fn world_shortage_funds_no_prefix_and_zero_energy_needs_a_real_world_witness() {
+async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world() {
     for (cap, raw, free) in [(60, 40000, false), (20, 0, false), (1000, 0, true)] {
         let (product, clock, pool, dir) = fixture(cap, raw).await;
+        if !free {
+            sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
+                .bind(WORLD)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
         let prepared = product.prepare_turn(TURN).await.unwrap();
         let started = product
             .begin_turn(prepared, decision_requests(), &clock, 1000)
@@ -600,13 +608,16 @@ async fn world_shortage_funds_no_prefix_and_zero_energy_needs_a_real_world_witne
             assert!(product.resources().execution(id).await.unwrap().is_none());
         }
         let world = product.resources().world(WORLD).await.unwrap().unwrap();
-        assert_eq!((world.consumed, world.held), (0, 0));
+        assert_eq!(
+            (world.consumed, world.held),
+            (if free { 0 } else { cap }, 0)
+        );
         close(product, pool, dir).await;
     }
 }
 
 #[tokio::test]
-async fn overrun_guard_blocks_normal_commit_even_after_every_account_is_settled() {
+async fn historical_bound_overrun_does_not_block_a_fully_settled_turn() {
     let (product, clock, pool, dir) = fixture(1000, 40000).await;
     let prepared = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
@@ -617,23 +628,11 @@ async fn overrun_guard_blocks_normal_commit_even_after_every_account_is_settled(
         panic!("cohort should fit")
     };
     decide_with(&product, &clock, &mut turn, [7, 51]).await;
-    assert_eq!(
-        product.commit_turn_checked(&mut turn, || true).await,
-        Err(mederium_domain::Error::AccountingReviewRequired)
-    );
-    for query in [
-        "SELECT count(*) FROM simulation_events",
-        "SELECT count(*) FROM turn_recovery_receipts",
-        "SELECT count(*) FROM experienced_turns",
-    ] {
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>(query)
-                .fetch_one(&pool)
-                .await
-                .unwrap(),
-            0
-        );
-    }
+    let receipt = product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .unwrap();
+    assert_eq!(receipt.outcome, "silent");
     assert_eq!(
         product
             .resources()
@@ -778,7 +777,7 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
             .unwrap()
             .unwrap()
             .held,
-        40
+        0
     );
     product
         .resources()

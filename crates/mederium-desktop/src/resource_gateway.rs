@@ -27,6 +27,22 @@ use mederium_domain::{
 };
 use std::{future::Future, time::Duration};
 use tokio::sync::watch;
+// Release the admission lock after initiating transport, even if the first
+// poll has to wait. Holding it until headers would serialize in-flight work.
+async fn ordered_transport_start<T>(
+    order: tokio::sync::MutexGuard<'_, ()>,
+    wire: impl Future<Output = T>,
+) -> T {
+    tokio::pin!(wire);
+    let mut order = Some(order);
+    std::future::poll_fn(|cx| {
+        let next = wire.as_mut().poll(cx);
+        drop(order.take());
+        next
+    })
+    .await
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceGatewayFailure {
     Admission(Error),
@@ -314,6 +330,16 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         if draft.recovery_binding().is_some() {
             return Err(Error::GateClosed.into());
         }
+        let is_stamina_retry: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_stamina_retry_reviews WHERE execution_id=?)",
+        )
+        .bind(draft.generation_id())
+        .fetch_one(&self.store.resources().pool)
+        .await
+        .map_err(|_| Error::Storage)?;
+        if is_stamina_retry {
+            return Err(Error::GateClosed.into());
+        }
         self.current(draft, flight, &cancel)?;
         draft.validate_source(self.store).await?;
         let utc = self.refresh(clock).await?;
@@ -329,13 +355,11 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         }
         self.store
             .resources()
-            .preflight_resource_count(
-                draft.world_id(),
-                i64::from(draft.payload().max_output_tokens()),
-                clock,
-                utc,
-            )
+            .preflight_resource_count(draft.world_id(), clock, utc)
             .await?;
+        if draft.payload().endpoint() != ModelEndpoint::Responses {
+            return Err(Error::GateClosed.into());
+        }
         let count = uuid::Uuid::new_v4().to_string();
         let reserved = self
             .store
@@ -490,19 +514,22 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             self.current(draft, flight, &cancel)?;
             draft.validate_dispatch_source(self.store).await?;
             let utc = self.refresh(clock).await?;
-            self.store
-                .resources()
-                .validate_reserved_count(
-                    reserved,
-                    draft.payload(),
-                    draft.token_contract(),
-                    clock,
-                    utc,
-                )
-                .await?;
+            if !reserved.postpaid {
+                self.store
+                    .resources()
+                    .validate_reserved_count(
+                        reserved,
+                        draft.payload(),
+                        draft.token_contract(),
+                        clock,
+                        utc,
+                    )
+                    .await?;
+            }
             let transport = self
-                .transport(draft, flight, ModelEndpoint::Responses)
+                .transport(draft, flight, draft.payload().endpoint())
                 .await?;
+            let order = self.store.resources().dispatch_order.lock().await;
             let utc = self.refresh(clock).await?;
             self.current(draft, flight, &cancel)?;
             draft.validate_dispatch_source(self.store).await?;
@@ -515,10 +542,10 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .resources()
                 .claim_dispatch(reserved, draft.identity(), clock, utc)
                 .await?;
-            Ok::<_, ResourceGatewayFailure>((transport, claim))
+            Ok::<_, ResourceGatewayFailure>((transport, claim, order))
         }
         .await;
-        let (transport, claim) = match before_claim {
+        let (transport, claim, order) = match before_claim {
             Ok(ready) => ready,
             Err(error) => {
                 if let ResourceGatewayFailure::Transport(kind) = error {
@@ -549,11 +576,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let permit = StartedFlight::new(draft.signal(), flight);
         let response = match self
             .wait_http(
-                transport.post_chat_observed(
-                    draft.payload().generation_body(),
-                    &mut cancel,
-                    &permit,
-                    &observer,
+                ordered_transport_start(
+                    order,
+                    transport.post_chat_observed(
+                        draft.payload().generation_body(),
+                        &mut cancel,
+                        &permit,
+                        &observer,
+                    ),
                 ),
                 clock,
             )
@@ -700,7 +730,11 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .attempt(draft, reserved, flight, clock, cancel.clone())
             .await?;
         let status = response.status;
-        let parsed = response.into_resource_contract();
+        let parsed = if reserved.postpaid {
+            response.into_resource_contract_for_request(draft.payload().generation_body().len())
+        } else {
+            response.into_resource_contract()
+        };
         let known = matches!(parsed.usage,ResourceUsage::Normalized(u) if u.total()?.is_some());
         let validated = match parsed.result {
             Ok(text) => match draft.payload().purpose() {
@@ -719,8 +753,6 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) {
             Some(ResourceConnectionIssue::ProviderRejected)
-        } else if !known {
-            Some(ResourceConnectionIssue::RecoveredUnknown)
         } else {
             None
         };
@@ -753,18 +785,23 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         } else {
             Ok(())
         };
-        // Each account is attempted even if the other account fails. Facts are
-        // already durable, and startup can finish only missing target deltas.
-        let world = self
-            .store
-            .resources()
-            .settle_world(reserved.execution_id())
-            .await;
-        let energy = self
-            .store
-            .resources()
-            .settle_energy(reserved.execution_id())
-            .await;
+        // The facts remain durable independently of accounting. An unknown
+        // postpaid observation can be corrected later without another send.
+        let settlements = if known || !reserved.postpaid {
+            let world = self
+                .store
+                .resources()
+                .settle_world(reserved.execution_id())
+                .await;
+            let energy = self
+                .store
+                .resources()
+                .settle_energy(reserved.execution_id())
+                .await;
+            Some((world, energy))
+        } else {
+            None
+        };
         let quarantine = if let Some(issue) = issue {
             self.store
                 .resources()
@@ -775,16 +812,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         };
         quarantine?;
         candidate?;
-        if !known {
+        if !known && !reserved.postpaid {
             return Err(Error::AccountingReviewRequired.into());
         }
-        let overrun = world?.overrun | energy?.overrun;
-        if overrun {
-            self.store
-                .resources()
-                .quarantine_generation(reserved, ResourceConnectionIssue::SecurityRejected)
-                .await?;
-            return Err(Error::AccountingReviewRequired.into());
+        if let Some((world, energy)) = settlements {
+            world?;
+            energy?;
         }
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
@@ -807,15 +840,17 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .attempt(&draft, reserved, flight, clock, cancel.clone())
             .await?;
         let status = response.status;
-        let parsed = response.into_resource_contract();
+        let parsed = if reserved.postpaid {
+            response.into_resource_contract_for_request(draft.payload().generation_body().len())
+        } else {
+            response.into_resource_contract()
+        };
         let known =
             matches!(parsed.usage,ResourceUsage::Normalized(usage) if usage.total()?.is_some());
         let issue = if parsed.result == Err(ResultFailure::CredentialEcho) {
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) {
             Some(ResourceConnectionIssue::ProviderRejected)
-        } else if !known {
-            Some(ResourceConnectionIssue::RecoveredUnknown)
         } else {
             None
         };
@@ -877,15 +912,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Ok(())
         };
         quarantine?;
-        let settled = settled?;
+        settled?;
         let view = fixed?;
-        if settled.is_some_and(|receipt| receipt.overrun) {
-            self.store
-                .resources()
-                .quarantine_generation(reserved, ResourceConnectionIssue::SecurityRejected)
-                .await?;
-            return Err(Error::AccountingReviewRequired.into());
-        }
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
         }
@@ -1269,7 +1297,7 @@ pub(crate) mod tests {
                 .unwrap()
                 .unwrap()
                 .held,
-            40
+            0
         );
         assert!(gateway
             .execute_stamina(
@@ -1314,11 +1342,32 @@ pub(crate) mod tests {
         );
         store.close().await;
     }
+    #[tokio::test]
+    async fn dispatch_order_covers_first_transport_poll_but_not_waiting_for_headers() {
+        let order = tokio::sync::Mutex::new(());
+        let guard = order.lock().await;
+        let mut polls = 0;
+        let wire = std::future::poll_fn(|cx| {
+            polls += 1;
+            if polls == 1 {
+                assert!(order.try_lock().is_err());
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            } else {
+                assert!(order.try_lock().is_ok());
+                std::task::Poll::Ready(())
+            }
+        });
+        super::ordered_transport_start(guard, wire).await;
+        assert_eq!(polls, 2);
+    }
+
     #[cfg(windows)]
     pub(crate) static LOCAL_TLS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     #[cfg(windows)]
     pub(crate) mod loopback {
         use super::*;
+
         pub(crate) struct Loopback;
         impl AddressResolver for Loopback {
             async fn resolve(
@@ -1524,7 +1573,7 @@ pub(crate) mod tests {
                         .unwrap()
                         .unwrap()
                         .held,
-                    53
+                    0
                 );
                 if fail_quarantine && unknown {
                     sqlx::raw_sql("CREATE TRIGGER reject_quarantine BEFORE INSERT ON resource_connection_issues BEGIN SELECT RAISE(ABORT,'InjectedQuarantineFailure'); END;") .execute(&store.resources().pool).await.unwrap();
@@ -1532,15 +1581,7 @@ pub(crate) mod tests {
                 let result = gateway
                     .execute_stamina(draft, &reserved, &flight.permit(), &mut clock, receive)
                     .await;
-                if fail_quarantine && unknown {
-                    assert_eq!(
-                        result,
-                        Err(super::ResourceGatewayFailure::Admission(
-                            mederium_domain::Error::Storage
-                        ))
-                    );
-                    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM resource_usage_versions WHERE execution_id=?").bind(&id).fetch_one(&store.resources().pool).await.unwrap(),1,"received Unknown fact must survive an independent quarantine write failure");
-                } else if unknown || overrun {
+                if unknown {
                     assert_eq!(
                         result,
                         Err(super::ResourceGatewayFailure::Admission(
@@ -1554,7 +1595,7 @@ pub(crate) mod tests {
                 assert_eq!(
                     (balance.consumed, balance.held),
                     if unknown {
-                        (0, 53)
+                        (0, 0)
                     } else if overrun {
                         (1200, 0)
                     } else {
@@ -1605,15 +1646,12 @@ pub(crate) mod tests {
                 );
                 if fail_quarantine && unknown {
                     let mut tx = store.resources().pool.begin().await.unwrap();
-                    assert!(
-                        crate::resource_ledger::ResourceLedger::connection_ready_in(
-                            &mut tx,
-                            &connection.id
-                        )
-                        .await
-                        .is_err(),
-                        "unmaterialized terminal issue must still close the connection"
-                    );
+                    assert!(crate::resource_ledger::ResourceLedger::connection_ready_in(
+                        &mut tx,
+                        &connection.id
+                    )
+                    .await
+                    .is_ok());
                     tx.commit().await.unwrap();
                     sqlx::raw_sql("DROP TRIGGER reject_quarantine")
                         .execute(&store.resources().pool)
@@ -1635,7 +1673,7 @@ pub(crate) mod tests {
                     .resource_connection_hold(&connection.id)
                     .await
                     .unwrap();
-                assert_eq!(hold.is_some_and(|hold| hold.active), unknown || overrun);
+                assert!(!hold.is_some_and(|hold| hold.active));
                 if let Some(id) = &owned.0 {
                     store
                         .remove_credential(&crate::credential_commands::CredentialMutation {
@@ -1761,7 +1799,11 @@ pub(crate) mod tests {
                     id: "22222222-2222-4222-8222-222222222222".into(),
                     world_id: world.id.clone(),
                     name: "place".into(),
-                    markdown: "public place".into(),
+                    markdown: if pressure {
+                        "庭".repeat(6500)
+                    } else {
+                        "public place".into()
+                    },
                     revision: 0,
                 })
                 .await
@@ -1933,7 +1975,7 @@ pub(crate) mod tests {
                 let balance = store.resources().world(&world.id).await.unwrap().unwrap();
                 assert_eq!(
                     (balance.consumed, balance.held),
-                    if unknown { (40, 53) } else { (80, 0) }
+                    if unknown { (40, 0) } else { (80, 0) }
                 );
                 let energy = store
                     .resources()
@@ -1945,7 +1987,7 @@ pub(crate) mod tests {
                     .unwrap();
                 assert_eq!(
                     (energy.raw(), energy.held()),
-                    if unknown { (100000, 53) } else { (99960, 0) }
+                    if unknown { (100000, 0) } else { (99960, 0) }
                 );
                 for query in [
                     "SELECT count(*) FROM resource_metadata_claims",
@@ -1959,15 +2001,12 @@ pub(crate) mod tests {
                         2
                     );
                 }
-                assert_eq!(
-                    store
-                        .resources()
-                        .resource_connection_hold(&connection.id)
-                        .await
-                        .unwrap()
-                        .is_some_and(|h| h.active),
-                    unknown
-                );
+                assert!(!store
+                    .resources()
+                    .resource_connection_hold(&connection.id)
+                    .await
+                    .unwrap()
+                    .is_some_and(|h| h.active));
                 server.finish();
                 store.close().await;
                 continue;
@@ -2079,7 +2118,7 @@ pub(crate) mod tests {
                         .fetch_one(&store.resources().pool)
                         .await
                         .unwrap(),
-                    2
+                    1
                 );
                 server.finish();
                 drop(driver);
@@ -2236,6 +2275,15 @@ pub(crate) mod tests {
                 .execute_probe(probe.unwrap(), &signal.permit(), &mut clock, receive)
                 .await;
             assert_eq!(result.is_ok(), mode == "probe-known", "{mode}: {result:?}");
+            store.resources().recover_connection_issues().await.unwrap();
+            let new_issues: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM resource_connection_issues WHERE source_id=?",
+            )
+            .bind(&receipt.execution_id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+            assert_eq!(new_issues, 0, "{mode}");
             assert!(store.resources().world(&world.id).await.unwrap().is_none());
             let accounts: Option<(i64, i64)> = sqlx::query_as(
                 "SELECT accounted,held FROM resource_probe_holds WHERE execution_id=?",
@@ -2441,17 +2489,9 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let preview = store
-            .prepare_stamina_retry(
-                &agent.id,
-                &old,
-                1000,
-                signal.permit(),
-                &clock,
-                now().unwrap(),
-            )
+            .prepare_stamina_retry(&agent.id, &old, signal.permit(), &clock, now().unwrap())
             .await
             .unwrap();
-        assert_eq!(preview.review().retained_holds, "53");
         let (receipt, retry) = preview
             .approve(
                 &store,
@@ -2467,7 +2507,7 @@ pub(crate) mod tests {
                 .count(retry.draft(), &signal.permit(), &mut clock, receive.clone())
                 .await,
             Err(super::ResourceGatewayFailure::Admission(
-                mederium_domain::Error::AccountingReviewRequired
+                mederium_domain::Error::GateClosed
             ))
         ));
         gateway
@@ -2476,7 +2516,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_ne!(receipt.execution_id, old);
         let balance = store.resources().world(&world.id).await.unwrap().unwrap();
-        assert_eq!((balance.consumed, balance.held), (40, 53));
+        assert_eq!((balance.consumed, balance.held), (40, 0));
         let assessed = store
             .resources()
             .resource_resident(&agent.id)
@@ -2487,20 +2527,20 @@ pub(crate) mod tests {
         assert_eq!(assessed.energy.unwrap().raw(), 100000);
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
-                "SELECT held FROM resource_world_holds WHERE execution_id=?"
+                "SELECT held FROM resource_world_account_state WHERE execution_id=?"
             )
             .bind(&old)
             .fetch_one(&store.resources().pool)
             .await
             .unwrap(),
-            53
+            0
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
                 .fetch_one(&store.resources().pool)
                 .await
                 .unwrap(),
-            3
+            2
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_dispatch_claims")
@@ -2581,7 +2621,6 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(prepared.review().retained_holds, "549");
         let active = store
             .approve_resource_memory_recovery(
                 &uuid::Uuid::new_v4().to_string(),
@@ -2649,13 +2688,13 @@ pub(crate) mod tests {
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
-                "SELECT held FROM resource_energy_holds WHERE execution_id=?"
+                "SELECT held FROM resource_energy_account_state WHERE execution_id=?"
             )
             .bind(&old)
             .fetch_one(&store.resources().pool)
             .await
             .unwrap(),
-            549
+            0
         );
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_metadata_claims")
@@ -2667,7 +2706,7 @@ pub(crate) mod tests {
         let mut tx = store.resources().pool.begin().await.unwrap();
         assert_eq!(
             crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world).await,
-            Err(mederium_domain::Error::AccountingReviewRequired)
+            Ok(())
         );
         tx.commit().await.unwrap();
         active.finish(&store).await.unwrap();
@@ -2682,7 +2721,7 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
-    async fn local_resource_tls_memory_recovery_reserves_a_new_id_and_stops_on_new_unknown() {
+    async fn local_resource_tls_memory_recovery_uses_a_new_id_and_estimates_missing_usage() {
         use crate::{memory::MemoryRecoveryChoice, transport::tls_contract::Certificates};
         use loopback::Loopback;
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
@@ -2794,12 +2833,8 @@ pub(crate) mod tests {
                 super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
             gateway.test_root = Some(certificates.root());
             let (_cancel, receive) = tokio::sync::watch::channel(false);
-            let counted = gateway
-                .count_memory_recovery(&draft, &signal.permit(), &mut clock, receive.clone())
-                .await
-                .unwrap();
             let attempt = active
-                .reserve_summary(&store, draft, counted, &clock, now().unwrap())
+                .reserve_summary(&store, draft, &clock, now().unwrap())
                 .await
                 .unwrap();
             let result = gateway
@@ -2811,39 +2846,28 @@ pub(crate) mod tests {
                     receive,
                 )
                 .await;
-            if unknown {
-                assert!(matches!(
-                    result,
-                    Err(super::ResourceGatewayFailure::Admission(
-                        mederium_domain::Error::AccountingReviewRequired
-                    ))
-                ));
-                assert!(active
-                    .validate(&store, &clock, now().unwrap())
-                    .await
-                    .is_err());
-            } else {
-                assert_eq!(result.unwrap(), "私は庭で静かに過ごした。");
-                active
-                    .validate(&store, &clock, now().unwrap())
-                    .await
-                    .unwrap();
-            }
+            let summary = result.unwrap();
+            active
+                .validate(&store, &clock, now().unwrap())
+                .await
+                .unwrap();
             let after = store.resources().world(&world).await.unwrap().unwrap();
-            assert_eq!(
-                after.consumed,
-                balance.consumed + if unknown { 0 } else { 40 }
-            );
-            assert_eq!(after.held, if unknown { 1098 } else { 549 });
+            let usage = if unknown {
+                37 + i64::try_from(summary.len().div_ceil(4)).unwrap()
+            } else {
+                40
+            };
+            assert_eq!(after.consumed, balance.consumed + usage);
+            assert_eq!(after.held, 0);
             assert_eq!(
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT held FROM resource_energy_holds WHERE execution_id=?"
+                    "SELECT held FROM resource_energy_account_state WHERE execution_id=?"
                 )
                 .bind(&old)
                 .fetch_one(&store.resources().pool)
                 .await
                 .unwrap(),
-                549
+                0
             );
             assert_eq!(
                 sqlx::query_scalar::<_, i64>(

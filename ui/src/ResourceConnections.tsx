@@ -7,6 +7,7 @@ import type {
   ResourceApplicationService,
   RouteReview,
   Snapshot,
+  TokenModelSetting,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
@@ -109,6 +110,7 @@ function ProfileEditor({
           modelId: field(form, "model"),
           contextLimit: Number(field(form, "context")),
           maxOutput: Number(field(form, "output")),
+          countTowardsWorldBudget: form.has("countTowardsWorldBudget"),
           verification: "Manual",
           source: field(form, "source"),
           confirmedAt: "",
@@ -125,7 +127,7 @@ function ProfileEditor({
         モデルIDと上限を手入力します。一覧の取得だけでは能力や安全条件を確定しません。
       </p>
       <label>
-        固定スナップショットのモデルID
+        モデルID
         <input
           name="model"
           list={list}
@@ -159,6 +161,18 @@ function ProfileEditor({
           disabled={busy}
         />
       </label>
+      <label>
+        <input
+          name="countTowardsWorldBudget"
+          type="checkbox"
+          defaultChecked={value?.countTowardsWorldBudget ?? true}
+          disabled={busy}
+        />
+        世界のトークン予算に計上する
+      </label>
+      <p>
+        無効でも利用量を記録し、住人の元気を消費します。世界の休眠中はどちらの設定でも新規推論を停止します。
+      </p>
       <label>
         確認した公式情報の参照先
         <input
@@ -433,7 +447,7 @@ function ConnectionCard({
               />
             </ActionDialog>
             <ActionDialog
-              title="モデルの安全条件を確認"
+              title="API形式とモデル情報を確認"
               busy={busy}
               disabled={
                 !connectionApplied ||
@@ -442,64 +456,90 @@ function ConnectionCard({
                 )
               }
             >
-              <p>
-                入力の計数には追加の通信が必要です。生成の総出力上限がreasoning等を含むことと、固定モデルIDを公式情報で確認してください。会話の前にはアプリも安全条件を検証します。
-              </p>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const form = new FormData(event.currentTarget);
-                  void command(
-                    () =>
-                      service.saveTokenModel({
-                        profileId: profile.id,
-                        profileRevision: profile.revision,
-                        connectionRevision: connection.revision,
-                        revision: setting?.revision ?? 0,
-                        modelName: field(form, "modelName"),
-                        adapter: "OpenAIResponses",
-                        inputMethod: "OpenAIExactInputTokens",
-                        totalOutputConfirmed: form.get("totalOutput") === "on",
-                        evidenceSource: field(form, "evidence"),
-                      }),
-                    "モデルの安全条件を保存しました。",
-                  );
-                }}
-              >
-                <label>
-                  モデルの表示名
-                  <input
-                    name="modelName"
-                    defaultValue={setting?.modelName ?? profile.modelId}
-                    required
-                    disabled={busy}
-                  />
-                </label>
-                <label>
-                  確認した根拠
-                  <input
-                    name="evidence"
-                    defaultValue={setting?.evidenceSource ?? profile.source}
-                    required
-                    disabled={busy}
-                  />
-                </label>
-                <label>
-                  <input
-                    name="totalOutput"
-                    type="checkbox"
-                    required
-                    disabled={busy}
-                  />
-                  総出力上限に全ての出力成分が含まれることを確認しました
-                </label>
-                <button disabled={busy}>現在のモデルの条件を保存</button>
-              </form>
+              <ModelTransportEditor
+                profile={profile}
+                connection={connection}
+                setting={setting}
+                busy={busy}
+                save={(value) =>
+                  command(
+                    () => service.saveTokenModel(value),
+                    "API形式とモデル情報を保存しました。",
+                  )
+                }
+              />
             </ActionDialog>
           </section>
         );
       })}
     </article>
+  );
+}
+function ModelTransportEditor({
+  profile,
+  connection,
+  setting,
+  busy,
+  save,
+}: {
+  profile: Profile;
+  connection: Connection;
+  setting?: TokenModelSetting;
+  busy: boolean;
+  save: (value: TokenModelSetting) => Promise<boolean>;
+}) {
+  const [adapter, setAdapter] = useState(setting?.adapter ?? "OpenAIResponses");
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        void save({
+          profileId: profile.id,
+          profileRevision: profile.revision,
+          connectionRevision: connection.revision,
+          revision: setting?.revision ?? 0,
+          modelName: field(form, "modelName"),
+          adapter,
+          inputMethod: "Unavailable",
+          totalOutputConfirmed: false,
+          evidenceSource: field(form, "evidence"),
+        });
+      }}
+    >
+      <label>
+        API形式
+        <select
+          value={adapter}
+          onChange={(event) => setAdapter(event.currentTarget.value)}
+          disabled={busy}
+        >
+          <option value="OpenAIResponses">OpenAI Responses</option>
+          <option value="OpenAIChatCompletions">
+            OpenAI互換 Chat Completions
+          </option>
+        </select>
+      </label>
+      <label>
+        モデルの表示名
+        <input
+          name="modelName"
+          defaultValue={setting?.modelName ?? profile.modelId}
+          required
+          disabled={busy}
+        />
+      </label>
+      <label>
+        確認した情報の出典
+        <input
+          name="evidence"
+          defaultValue={setting?.evidenceSource ?? profile.source}
+          required
+          disabled={busy}
+        />
+      </label>
+      <button disabled={busy}>API形式とモデル情報を保存</button>
+    </form>
   );
 }
 export function ResourceConnections(props: Props) {
@@ -508,12 +548,9 @@ export function ResourceConnections(props: Props) {
     <section aria-label="接続とモデル">
       <h3>接続とモデル</h3>
       <p>
-        外部送信にはAPI利用料金が発生します。送信先、モデルと上限、安全条件を確認してください。ローカルの登録だけでは外部送信しません。
+        外部送信にはAPI利用料金がかかる場合があります。料金や料金上限は接続先で管理してください。外部送信には接続経路の承認が必要です。
       </p>
-      <p>
-        現在の会話送信は、確認済みのOpenAI
-        Responses経路に限ります。互換APIの保存やモデル一覧の取得だけでは会話送信を許可しません。
-      </p>
+
       <ActionDialog title="接続先を追加" busy={busy}>
         <ConnectionEditor
           busy={busy}

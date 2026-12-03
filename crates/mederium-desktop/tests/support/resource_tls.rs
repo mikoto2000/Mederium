@@ -17,6 +17,9 @@ impl FixedServer {
     pub(crate) fn start(directory: &Path) -> Self {
         Self::start_mode(directory, "stamina-mixed", 3)
     }
+    pub(crate) fn stamina_product(directory: &Path) -> Self {
+        Self::start_mode(directory, "stamina-product", 3)
+    }
     pub(crate) fn stamina_retry(directory: &Path) -> Self {
         Self::start_mode(directory, "stamina-retry", 3)
     }
@@ -87,12 +90,14 @@ impl FixedServer {
         Self {
             child,
             output,
-            expected: if mode == "probe-cap" {
-                1
-            } else if mode == "normal-oversized" {
-                3
-            } else {
-                rounds * 2
+            expected: match mode {
+                "probe-cap" | "memory-recovery" | "memory-recovery-unknown" => 1,
+                "memory-recovery-cycle" | "stamina-retry" => 5,
+                "normal-oversized" => 2,
+                "normal-turn" | "normal-invalid" => rounds + 1,
+                "stamina-product" => rounds,
+                "memory-cycle" => 12,
+                _ => rounds * 2,
             },
         }
     }

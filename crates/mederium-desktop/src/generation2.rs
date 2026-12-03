@@ -165,7 +165,7 @@ impl Generation2Store {
             context_limit: model.profile().context_limit,
             target_tokens: model.profile().max_output.min(512),
             output_limit: model.profile().max_output,
-            measurement_method: "OpenAIExactInputTokens".into(),
+            measurement_method: model.memory_measurement_method().into(),
             max_depth: 16,
             max_steps: 128,
         };
@@ -496,7 +496,7 @@ mod memory_tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!((balance.consumed, balance.held), (0, 549));
+        assert_eq!((balance.consumed, balance.held), (0, 0));
         assert_eq!(
             store
                 .resources()
@@ -507,7 +507,7 @@ mod memory_tests {
                 .energy
                 .unwrap()
                 .held(),
-            549
+            0
         );
         let draft = &attempt.draft;
         store
@@ -646,7 +646,7 @@ mod memory_tests {
         store.close().await;
     }
     #[tokio::test]
-    async fn memory_wave_funds_no_job_prefix_and_excludes_only_personal_energy_shortage() {
+    async fn memory_wave_obeys_the_committed_world_cap_and_skips_zero_energy() {
         use crate::{
             dispatch_permit::PermitSignal, memory::ResourceMemoryWaveFailure, resource_ledger::*,
         };
@@ -830,6 +830,11 @@ mod memory_tests {
                 mederium_domain::Error::StaleBudgetSnapshot
             ))
         ));
+        sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
+            .bind(&world_id)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         assert!(matches!(
             store
                 .reserve_resource_memory_wave(
@@ -843,7 +848,7 @@ mod memory_tests {
             ))
         ));
         let balance = store.resources().world(&world_id).await.unwrap().unwrap();
-        assert_eq!((balance.consumed, balance.held), (0, 0));
+        assert_eq!((balance.consumed, balance.held), (800, 0));
         for execution in executions {
             assert!(store
                 .resources()
@@ -852,6 +857,11 @@ mod memory_tests {
                 .unwrap()
                 .is_none());
         }
+        sqlx::query("UPDATE world_token_periods SET consumed=0 WHERE world_id=?")
+            .bind(&world_id)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         sqlx::query("UPDATE resident_energy SET raw=0,revision=revision+1 WHERE agent_id=?")
             .bind(&second.id)
             .execute(&store.resources().pool)
@@ -869,7 +879,7 @@ mod memory_tests {
         assert_eq!(wave.attempts[0].reservation.execution_id(), executions[0]);
         assert_eq!(wave.skipped, vec![jobs[1]]);
         let balance = store.resources().world(&world_id).await.unwrap().unwrap();
-        assert_eq!((balance.consumed, balance.held), (0, 549));
+        assert_eq!((balance.consumed, balance.held), (0, 0));
         assert!(store
             .resources()
             .execution(executions[1])
@@ -1076,7 +1086,7 @@ mod memory_tests {
             0
         );
         let balance = store.resources().world(&world_id).await.unwrap().unwrap();
-        assert_eq!((balance.consumed, balance.held), (40, 549));
+        assert_eq!((balance.consumed, balance.held), (40, 0));
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM memory_candidates")
                 .fetch_one(&store.resources().pool)
@@ -1094,7 +1104,7 @@ mod memory_tests {
                 .energy
                 .unwrap()
                 .held(),
-            549
+            0
         );
         store.close().await;
     }

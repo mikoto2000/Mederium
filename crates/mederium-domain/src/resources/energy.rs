@@ -84,6 +84,15 @@ pub enum EnergySettlement {
     },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PostpaidEnergySettlement {
+    pub energy: Energy,
+    pub delta: i64,
+    pub discarded_credit: i64,
+    /// Charged usage that exceeded the energy available at settlement. Later
+    /// corrections offset this amount before refunding energy to the resident.
+    pub unapplied_debit: i64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Recovery {
     pub energy: Energy,
     pub requested: i64,
@@ -206,6 +215,35 @@ impl Energy {
             delta,
             overrun: target > reservation,
             discarded_credit,
+        })
+    }
+    pub fn charge_postpaid_usage(
+        self,
+        accounted: i64,
+        target: i64,
+        unapplied_debit: i64,
+    ) -> Result<PostpaidEnergySettlement, Error> {
+        if accounted < 0 || target < 0 || !(0..=accounted).contains(&unapplied_debit) {
+            return Err(Error::InvalidInput);
+        }
+        let delta = target - accounted;
+        let refunded_unapplied = (-delta).max(0).min(unapplied_debit);
+        let raw = i128::from(self.raw);
+        let candidate = raw - i128::from(delta) - i128::from(refunded_unapplied);
+        // Keep any historical negative balance intact while creating no new debt.
+        let floor = raw.min(0);
+        let capped = candidate.clamp(floor, i128::from(self.capacity));
+        let clipped = (floor - candidate).max(0);
+        let unapplied_debit =
+            i64::try_from(i128::from(unapplied_debit - refunded_unapplied) + clipped)
+                .map_err(|_| Error::Overflow)?;
+        let energy = Self::restore_assessed(self.level, self.capacity, capped as i64, self.held)?;
+        Ok(PostpaidEnergySettlement {
+            energy,
+            delta,
+            discarded_credit: i64::try_from((candidate - capped).max(0))
+                .map_err(|_| Error::Overflow)?,
+            unapplied_debit,
         })
     }
     pub fn recover(self, basis_points: u16) -> Result<Recovery, Error> {

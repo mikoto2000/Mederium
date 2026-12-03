@@ -112,6 +112,7 @@ impl LocalCounts {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NormalizedUsage {
     reported: Option<ReportedUsage>,
+    usable_reported_total: Option<i64>,
     input: Quantity,
     output: Quantity,
 }
@@ -138,6 +139,7 @@ impl NormalizedUsage {
         };
         let usage = Self {
             reported: report,
+            usable_reported_total: None,
             input: pick(
                 report.and_then(|n| n.input),
                 tokenizer.and_then(|n| n.input),
@@ -170,6 +172,12 @@ impl NormalizedUsage {
         }
         self
     }
+    /// The postpaid path can use a validated provider total even where the
+    /// provider did not give usable input/output components.
+    pub fn with_reported_total(mut self) -> Self {
+        self.usable_reported_total = self.reported.and_then(|report| report.reported_total());
+        self
+    }
     pub fn reported(&self) -> Option<ReportedUsage> {
         self.reported
     }
@@ -184,7 +192,7 @@ impl NormalizedUsage {
             (Quantity::Known { tokens: input, .. }, Quantity::Known { tokens: output, .. }) => {
                 input.checked_add(output).map(Some).ok_or(Error::Overflow)
             }
-            _ => Ok(None),
+            _ => Ok(self.usable_reported_total),
         }
     }
 }

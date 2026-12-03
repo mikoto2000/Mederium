@@ -322,10 +322,6 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
             Some(ResourceConnectionIssue::SecurityRejected)
         } else if !(200..300).contains(&status) || valid.is_err() {
             Some(ResourceConnectionIssue::ProviderRejected)
-        } else if !known {
-            Some(ResourceConnectionIssue::RecoveredUnknown)
-        } else if settlement.as_ref().is_ok_and(|s| s.overrun) {
-            Some(ResourceConnectionIssue::SecurityRejected)
         } else {
             None
         };

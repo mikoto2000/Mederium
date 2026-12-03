@@ -236,23 +236,3 @@ test("acknowledging a budget alert sends only its native receipt key without sto
     },
   ]);
 });
-
-test("overrun bookkeeping sends only native review keys once and never executes a probe", async () => {
-  const calls = [];
-  const adapter = new TauriResourceAdapter(
-    async (command, args) => {
-      calls.push({ command, args });
-      return command === "review_overrun" ? { reviewId: "review" } : undefined;
-    },
-    () => "overrun-command",
-  );
-  await adapter.reviewOverrun("execution");
-  await adapter.approveOverrun("review");
-  assert.deepEqual(calls, [
-    { command: "review_overrun", args: { executionId: "execution" } },
-    {
-      command: "approve_overrun",
-      args: { commandId: "overrun-command", reviewId: "review" },
-    },
-  ]);
-});

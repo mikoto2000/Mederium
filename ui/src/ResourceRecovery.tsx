@@ -5,20 +5,16 @@ import type {
   ResourceApplicationService,
   Snapshot,
   UsageReview,
-  OverrunReview,
 } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import { ActionDialog } from "./ActionDialog.js";
 import { ResourceRecipient } from "./ResourceEditors.js";
-type Limit = Pick<
-  FiniteReview,
-  "maxTokens" | "maxMetadataRequests" | "maxGenerations"
-> & {
-  retainedHolds?: string;
-  connectionName?: string;
-  modelName?: string;
-  extraHolds?: { label: string; amount: string }[];
-};
+type Limit = Pick<FiniteReview, "maxGenerations"> &
+  Partial<Pick<FiniteReview, "maxTokens" | "maxMetadataRequests">> & {
+    connectionName?: string;
+    modelName?: string;
+    extraHolds?: { label: string; amount: string }[];
+  };
 type Quote = Limit & { reviewId: string };
 type Props = {
   snapshot: Snapshot;
@@ -43,18 +39,20 @@ export function ResourceRecoveryLimit({
         </p>
       )}
       <dl>
-        <dt>今回のトークン上限</dt>
-        <dd>{quote.maxTokens}</dd>
-        <dt>計数等の通信の上限</dt>
-        <dd>{quote.maxMetadataRequests}回</dd>
-        <dt>生成の上限</dt>
-        <dd>{quote.maxGenerations}回</dd>
-        {quote.retainedHolds !== undefined && (
+        {quote.maxTokens !== undefined && (
           <>
-            <dt>元の保留</dt>
-            <dd>{quote.retainedHolds}</dd>
+            <dt>今回のトークン上限</dt>
+            <dd>{quote.maxTokens}</dd>
           </>
         )}
+        {quote.maxMetadataRequests !== undefined && (
+          <>
+            <dt>計数等の通信の上限</dt>
+            <dd>{quote.maxMetadataRequests}回</dd>
+          </>
+        )}
+        <dt>生成の上限</dt>
+        <dd>{quote.maxGenerations}回</dd>
         {quote.extraHolds?.map((hold) => (
           <div key={hold.label}>
             <dt>{hold.label}</dt>
@@ -63,7 +61,7 @@ export function ResourceRecoveryLimit({
         ))}
       </dl>
       <p>
-        元の保留は解除しません。外部送信にはAPI利用料金が発生します。有効期限を過ぎたり設定が変わると、この確認は無効になります。
+        外部送信にはAPI利用料金が発生します。有効期限を過ぎたり設定が変わると、この確認は無効になります。
       </p>
       <button disabled={busy} onClick={execute}>
         表示した上限で承認して実行
@@ -247,7 +245,7 @@ function ClockConfirmation({
       closeOnSuccess={false}
       onClosed={() => setReview(null)}
     >
-      <p>アプリが確認した時刻と、更新される期間・残る保留を確認します。</p>
+      <p>アプリが確認した時刻と更新される期間を表示します。</p>
       <button
         disabled={busy}
         onClick={() =>
@@ -268,11 +266,9 @@ function ClockConfirmation({
               <dd>{new Date(grant.startsMs).toISOString()}</dd>
               <dt>期間上限</dt>
               <dd>{grant.capacity ?? "上限なし"}</dd>
-              <dt>残る保留</dt>
-              <dd>{grant.retainedHolds}</dd>
             </dl>
           ))}
-          <p>元の保留を維持します。承認だけでは会話を再開しません。</p>
+          <p>会話を再開するには開始操作が必要です。</p>
           <button
             disabled={busy}
             onClick={() =>
@@ -296,109 +292,12 @@ const statuses: Record<string, string> = {
   PendingSettlement: "精算の確認待ち",
   Unsent: "未送信を確認済み",
 };
-export function ResourceOverrunDetails({
-  review,
-  busy,
-  approve,
-}: {
-  review: OverrunReview;
-  busy: boolean;
-  approve: () => void;
-}) {
-  return (
-    <div>
-      <p>
-        接続先: {review.connectionName} / モデル: {review.modelName} (
-        {review.modelId})
-      </p>
-      <dl>
-        <dt>確認された最大の利用量</dt>
-        <dd>{review.actual} トークン</dd>
-        <dt>見直したモデルの入出力上限</dt>
-        <dd>{review.correctedReservation} トークン</dd>
-      </dl>
-      <p>
-        元の利用実績と保留は残します。この承認は実績の削除や世界上限の変更を行いません。
-      </p>
-      {review.connectionTestRequired && (
-        <p>
-          承認後も接続の保護は続きます。接続確認は別の操作で行い、API利用料金が発生します。
-        </p>
-      )}
-      <p>
-        確認は5分以内でも設定や安全条件が変わると無効になります。ほかに確認が必要な利用があると再開できません。
-      </p>
-      <button disabled={busy} onClick={approve}>
-        確認した内容を承認
-      </button>
-    </div>
-  );
-}
-function OverrunConfirmation({
-  executionId,
-  snapshot,
-  service,
-  busy,
-  command,
-}: Props & { executionId: string }) {
-  const [review, setReview] = useState<OverrunReview | null>(null);
-  const [approved, setApproved] = useState(false);
-  return (
-    <ActionDialog
-      title="利用量の超過を確認"
-      busy={busy}
-      disabled={
-        !snapshot.realInferenceEnabled ||
-        snapshot.runIntent ||
-        !["Stopped", "Paused"].includes(snapshot.lifecycle)
-      }
-      closeOnSuccess={approved}
-      onClosed={() => {
-        setReview(null);
-        setApproved(false);
-      }}
-    >
-      <p>
-        この確認・承認では外部送信しません。会話を停止し、モデル設定で同じモデルの上限を見直して確認を保存してから操作してください。
-      </p>
-      <p>
-        未確定の利用や未完了の精算がある場合は、先に実績を確認してください。
-      </p>
-      <button
-        disabled={busy}
-        onClick={() =>
-          void command(async () => {
-            setReview(null);
-            setApproved(false);
-            setReview(await service.reviewOverrun(executionId));
-          }, "超過の確認内容を表示しました。")
-        }
-      >
-        確認内容を作成
-      </button>
-      {review && (
-        <ResourceOverrunDetails
-          review={review}
-          busy={busy}
-          approve={() => {
-            const id = review.reviewId;
-            void command(async () => {
-              setReview(null);
-              await service.approveOverrun(id);
-              setApproved(true);
-            }, "超過の確認を承認しました。再開は別の操作です。");
-          }}
-        />
-      )}
-    </ActionDialog>
-  );
-}
 export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
   return (
     <section aria-label="利用実績と復旧">
       <h3>利用実績と復旧</h3>
       <p>
-        未確定の利用と元の保留は、再試行や期間更新だけでは消えません。復旧で同じ実行を自動再送しません。
+        利用量が確定していない実行も履歴に残ります。再送には新たな承認が必要です。
       </p>
       {snapshot.settings.clockReview && (
         <ClockConfirmation service={service} busy={busy} command={command} />
@@ -413,7 +312,6 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
               <th>入力</th>
               <th>出力</th>
               <th>合計</th>
-              <th>保留</th>
               <th>確認</th>
             </tr>
           </thead>
@@ -429,7 +327,6 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 <td>{execution.input ?? "—"}</td>
                 <td>{execution.output ?? "—"}</td>
                 <td>{execution.total ?? "—"}</td>
-                <td>{execution.held}</td>
                 <td>
                   {execution.status === "Unknown" && (
                     <UsageConfirmation
@@ -465,15 +362,6 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                       </button>
                     </div>
                   )}
-                  {execution.overrunReviewRequired && (
-                    <OverrunConfirmation
-                      executionId={execution.executionId}
-                      snapshot={snapshot}
-                      service={service}
-                      busy={busy}
-                      command={command}
-                    />
-                  )}
                 </td>
               </tr>
             ))}
@@ -498,9 +386,8 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
               busy={busy}
               enabled={snapshot.realInferenceEnabled}
               command={command}
-              prepare={(maxTokens) =>
-                service.reviewStaminaRetry(resident.id, old, maxTokens)
-              }
+              needsLimit={false}
+              prepare={() => service.reviewStaminaRetry(resident.id, old)}
               approve={(id) => service.approveStaminaRetry(id)}
               execute={(id) => service.executeStaminaRetry(id)}
             >
@@ -510,7 +397,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 connections={snapshot.catalog.connections}
               />
               <p>
-                新しい実行IDと予約で、一度だけ再評価します。成功済みの評価や元気を作り直す操作ではありません。
+                新しい実行IDで一度だけ再評価し、結果を受け取ってから利用量を計上します。
               </p>
             </FiniteDialog>
           );
@@ -533,16 +420,13 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                   label: "接続確認の元の保留",
                   amount: review.retainedProbeTokens,
                 },
-                { label: "世界の元の保留", amount: review.retainedWorldTokens },
               ],
             };
           }}
           approve={(id) => service.approveProbe(id)}
           execute={(id) => service.executeProbe(id)}
         >
-          <p>
-            接続確認の外部推論にもAPI利用料金が発生します。元の世界の保留を解除する操作ではありません。
-          </p>
+          <p>接続確認の外部推論にもAPI利用料金が発生します。</p>
         </FiniteDialog>
       ))}
       {snapshot.memoryNotices.map((notice) => (
@@ -568,9 +452,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
               approve={(id) => service.approveMemoryRecovery(id)}
               execute={(id) => service.executeMemoryRecovery(id)}
             >
-              <p>
-                元の記憶と保留を残して、アプリが今回の処理と上限を確認します。
-              </p>
+              <p>元の記憶を残して、アプリが今回の処理と上限を確認します。</p>
             </FiniteDialog>
           ))}
         </article>

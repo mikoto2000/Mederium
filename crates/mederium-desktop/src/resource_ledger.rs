@@ -8,7 +8,7 @@ use mederium_domain::{
 use serde::{Deserialize, Serialize};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteSynchronous},
-    Row, SqlitePool,
+    Connection as _, Row, SqliteConnection, SqlitePool,
 };
 use std::{path::Path, time::Duration};
 
@@ -43,9 +43,6 @@ mod retry;
 mod turn_admission;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
 pub use residents::{ResidentAssessmentState, ResourceResidentView, StaminaPreparation};
-pub use retry::{ApprovedWorldRetry, WorldRetryReceipt, WorldRetryReview};
-mod overrun_review;
-pub use overrun_review::{OverrunApprovalReceipt, OverrunReview};
 mod usage_review;
 pub use clock::{
     ClockApprovalReceipt, ClockGrantPreview, PeriodRenewalReceipt, ResourceClockReview,
@@ -62,7 +59,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 28] = [
+pub(crate) const SCHEMAS: [&str; 35] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -91,6 +88,13 @@ pub(crate) const SCHEMAS: [&str; 28] = [
     include_str!("../schema/resources_0026.sql"),
     include_str!("../schema/resources_0027.sql"),
     include_str!("../schema/resources_0028.sql"),
+    include_str!("../schema/resources_0029.sql"),
+    include_str!("../schema/resources_0030.sql"),
+    include_str!("../schema/resources_0031.sql"),
+    include_str!("../schema/resources_0032.sql"),
+    include_str!("../schema/resources_0033.sql"),
+    include_str!("../schema/resources_0034.sql"),
+    include_str!("../schema/resources_0035.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -179,6 +183,9 @@ pub struct ResourceLedger {
     pub(crate) pool: SqlitePool,
     instance_id: uuid::Uuid,
     store_id: uuid::Uuid,
+    // The product has one active world per store. This orders its native
+    // transport start against usage commits without holding a DB transaction.
+    pub(super) dispatch_order: tokio::sync::Mutex<()>,
     #[cfg(feature = "diagnostic-dev")]
     diagnostic: std::sync::OnceLock<crate::diagnostic::DiagnosticLink>,
 }
@@ -203,17 +210,18 @@ impl ResourceLedger {
         self.instance_id
     }
     pub async fn memory() -> Result<Self, Error> {
-        Self::connect(SqliteConnectOptions::new().in_memory(true)).await
+        Self::connect(SqliteConnectOptions::new().in_memory(true), None).await
     }
     pub async fn open(path: &Path) -> Result<Self, Error> {
         Self::connect(
             SqliteConnectOptions::new()
                 .filename(path)
                 .create_if_missing(true),
+            Some(path),
         )
         .await
     }
-    async fn connect(options: SqliteConnectOptions) -> Result<Self, Error> {
+    async fn connect(options: SqliteConnectOptions, path: Option<&Path>) -> Result<Self, Error> {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(
@@ -228,10 +236,11 @@ impl ResourceLedger {
             pool,
             instance_id: uuid::Uuid::new_v4(),
             store_id: uuid::Uuid::nil(),
+            dispatch_order: tokio::sync::Mutex::new(()),
             #[cfg(feature = "diagnostic-dev")]
             diagnostic: std::sync::OnceLock::new(),
         };
-        ledger.store_id = match ledger.initialize().await {
+        ledger.store_id = match ledger.initialize(path).await {
             Ok(id) => id,
             Err(error) => {
                 ledger.pool.close().await;
@@ -240,9 +249,89 @@ impl ResourceLedger {
         };
         Ok(ledger)
     }
-    async fn initialize(&self) -> Result<uuid::Uuid, Error> {
-        let mut tx = self
-            .pool
+    async fn initialize(&self, path: Option<&Path>) -> Result<uuid::Uuid, Error> {
+        let mut connection = self.pool.acquire().await.map_err(storage)?;
+        if let Some(path) = path {
+            Self::archive_obsolete_resource_history(&mut connection, path).await?;
+        }
+        // The SQLite table rebuild must not cascade to immutable child facts.
+        // This startup-only connection validates foreign keys before commit.
+        sqlx::query("PRAGMA foreign_keys=OFF")
+            .execute(&mut *connection)
+            .await
+            .map_err(storage)?;
+        let result = Self::initialize_schema(&mut connection).await;
+        sqlx::query("PRAGMA legacy_alter_table=OFF")
+            .execute(&mut *connection)
+            .await
+            .map_err(storage)?;
+        sqlx::query("PRAGMA foreign_keys=ON")
+            .execute(&mut *connection)
+            .await
+            .map_err(storage)?;
+        result
+    }
+
+    async fn archive_obsolete_resource_history(
+        connection: &mut SqliteConnection,
+        path: &Path,
+    ) -> Result<(), Error> {
+        let mut has_history = false;
+        for (table, history_query) in [
+            (
+                "resource_overrun_reviews",
+                "SELECT EXISTS(SELECT 1 FROM resource_overrun_reviews)",
+            ),
+            (
+                "resource_retry_reviews",
+                "SELECT EXISTS(SELECT 1 FROM resource_retry_reviews)",
+            ),
+            (
+                "resource_stamina_retry_metadata",
+                "SELECT EXISTS(SELECT 1 FROM resource_stamina_retry_reviews)",
+            ),
+            (
+                "resource_world_holds",
+                "SELECT EXISTS(SELECT 1 FROM resource_world_holds)",
+            ),
+            (
+                "resource_energy_holds",
+                "SELECT EXISTS(SELECT 1 FROM resource_energy_holds)",
+            ),
+        ] {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?)",
+            )
+            .bind(table)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(storage)?;
+            if exists {
+                has_history |= sqlx::query_scalar::<_, bool>(history_query)
+                    .fetch_one(&mut *connection)
+                    .await
+                    .map_err(storage)?;
+            }
+        }
+        if has_history {
+            let backup =
+                path.with_extension(format!("pre-imp048-{}.sqlite3", uuid::Uuid::new_v4()));
+            sqlx::query("VACUUM INTO ?")
+                .bind(backup.to_str().ok_or(Error::Storage)?)
+                .execute(&mut *connection)
+                .await
+                .map_err(storage)?;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(backup)
+                .and_then(|file| file.sync_all())
+                .map_err(|_| Error::Storage)?;
+        }
+        Ok(())
+    }
+
+    async fn initialize_schema(connection: &mut SqliteConnection) -> Result<uuid::Uuid, Error> {
+        let mut tx = connection
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
@@ -302,6 +391,15 @@ impl ResourceLedger {
         let parsed = uuid::Uuid::parse_str(&id).map_err(|_| Error::Storage)?;
         if parsed.to_string() != id || parsed.is_nil() {
             return Err(Error::Storage);
+        }
+        if installed.len() != SCHEMAS.len()
+            && sqlx::query("PRAGMA foreign_key_check")
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?
+                .is_some()
+        {
+            return Err(Error::InvariantViolation);
         }
         tx.commit().await.map_err(storage)?;
         Ok(parsed)
@@ -466,8 +564,10 @@ impl ResourceLedger {
 
 pub(crate) struct RecoveryBudgetSnapshot {
     pub encoded: String,
-    pub retained_holds: i64,
 }
+
+#[cfg(test)]
+mod reservation_migration_tests;
 impl ResourceLedger {
     pub(crate) async fn recovery_budget_snapshot_in(
         &self,
@@ -481,7 +581,6 @@ impl ResourceLedger {
         let snapshot = retry::snapshot_in(tx, world, None).await?;
         Ok(RecoveryBudgetSnapshot {
             encoded: snapshot.encode()?,
-            retained_holds: snapshot.retained()?,
         })
     }
     pub(crate) async fn recovery_clock_epoch_in(

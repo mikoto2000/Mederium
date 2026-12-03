@@ -48,14 +48,11 @@ pub struct PlayerWorldTokens {
     pub mode: String,
     pub limit: Option<String>,
     pub consumed: String,
-    pub held: String,
     pub available: Option<String>,
     pub signed_remaining: Option<String>,
     pub consumption_basis_points: Option<String>,
     pub overspent: Option<String>,
-    pub reservation_shortfall: Option<String>,
     pub admission_blocked: bool,
-    pub retained_holds: String,
     pub revision: i64,
     pub period_id: String,
     pub starts_ms: i64,
@@ -83,9 +80,9 @@ impl Generation2Store {
     /// Read-only metadata. No OS secret is read, and no native clock is advanced.
     pub async fn player_settings(&self) -> Result<PlayerSettingsSnapshot, Error> {
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let row=sqlx::query("SELECT s.world_id,s.mode,s.capacity,s.revision,s.current_period,s.cycle,s.timezone,s.alert_enabled,s.alert_threshold,s.alert_revision,p.consumed,p.held,p.starts_ms,p.ends_ms,p.cycle AS effective_cycle,p.timezone AS effective_timezone FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period JOIN worlds w ON w.id=s.world_id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?;
+        let row=sqlx::query("SELECT s.world_id,s.mode,s.capacity,s.revision,s.current_period,s.cycle,s.timezone,s.alert_enabled,s.alert_threshold,s.alert_revision,p.consumed,p.starts_ms,p.ends_ms,p.cycle AS effective_cycle,p.timezone AS effective_timezone FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period JOIN worlds w ON w.id=s.world_id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?;
         let admission_blocked = if let Some(row) = &row {
-            match crate::resource_ledger::ResourceLedger::normal_commit_guard_in(
+            match crate::resource_ledger::ResourceLedger::postpaid_guard_in(
                 &mut tx,
                 &row.get::<String, _>("world_id"),
             )
@@ -98,65 +95,39 @@ impl Generation2Store {
         } else {
             false
         };
-        let retained_holds = if let Some(row) = &row {
-            sqlx::query_scalar::<_, i64>(
-                "SELECT held FROM world_token_periods WHERE world_id=? AND held>0",
-            )
-            .bind(row.get::<String, _>("world_id"))
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(storage)?
-            .into_iter()
-            .try_fold(0_i128, |sum, n| {
-                sum.checked_add(i128::from(n)).ok_or(Error::Overflow)
-            })?
-            .to_string()
-        } else {
-            "0".into()
-        };
         let world_tokens = row
             .map(|r| {
                 let capacity: Option<i64> = r.get("capacity");
                 let consumed = i128::from(r.get::<i64, _>("consumed"));
-                let held = i128::from(r.get::<i64, _>("held"));
-                let (
-                    available,
-                    signed_remaining,
-                    consumption_basis_points,
-                    overspent,
-                    reservation_shortfall,
-                ) = match capacity {
-                    Some(n) if n > 0 => {
-                        let cap = i128::from(n);
-                        let remaining = cap - consumed - held;
-                        let over = (consumed - cap).max(0);
-                        // All operands originate in nonnegative SQLite i64 columns;
-                        // i128 keeps the sum and percentage exact before formatting.
-                        (
-                            Some(remaining.max(0).to_string()),
-                            Some(remaining.to_string()),
-                            Some((consumed * 10_000 / cap).to_string()),
-                            Some(over.to_string()),
-                            Some(((-remaining).max(0) - over).to_string()),
-                        )
-                    }
-                    Some(_) => return Err(Error::Storage),
-                    None => (None, None, None, None, None),
-                };
+                let (available, signed_remaining, consumption_basis_points, overspent) =
+                    match capacity {
+                        Some(n) if n > 0 => {
+                            let cap = i128::from(n);
+                            let remaining = cap - consumed;
+                            let over = (consumed - cap).max(0);
+                            // All operands originate in nonnegative SQLite i64 columns;
+                            // i128 keeps the sum and percentage exact before formatting.
+                            (
+                                Some(remaining.max(0).to_string()),
+                                Some(remaining.to_string()),
+                                Some((consumed * 10_000 / cap).to_string()),
+                                Some(over.to_string()),
+                            )
+                        }
+                        Some(_) => return Err(Error::Storage),
+                        None => (None, None, None, None),
+                    };
                 Ok(PlayerWorldTokens {
                     alert_revision: r.get("alert_revision"),
                     world_id: r.get("world_id"),
                     mode: r.get("mode"),
                     limit: r.get::<Option<i64>, _>("capacity").map(|n| n.to_string()),
                     consumed: r.get::<i64, _>("consumed").to_string(),
-                    held: r.get::<i64, _>("held").to_string(),
                     available,
                     signed_remaining,
                     consumption_basis_points,
                     overspent,
-                    reservation_shortfall,
                     admission_blocked,
-                    retained_holds,
                     revision: r.get("revision"),
                     period_id: r.get("current_period"),
                     starts_ms: r.get("starts_ms"),

@@ -50,6 +50,7 @@ pub(crate) async fn pending_probe(product: &Generation2Store, connection: &str) 
         model_name: "Fixed".into(),
         connection_revision: 1,
         profile_revision: 1,
+        count_towards_world_budget: true,
         contract_revision: 1,
         route_revision: 1,
         credential_revision: None,

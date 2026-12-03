@@ -87,12 +87,21 @@ pub(super) async fn guard_in(
     tx: &mut Transaction<'_, Sqlite>,
     job: &MemoryJob,
 ) -> Result<(), Error> {
+    let recovery_active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM resource_memory_recovery_runs WHERE state='Active')",
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if recovery_active {
+        return Err(Error::GateClosed);
+    }
     let world: String = sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
         .bind(&job.agent_id)
         .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
-    crate::resource_ledger::ResourceLedger::normal_commit_guard_in(tx, &world).await
+    crate::resource_ledger::ResourceLedger::postpaid_guard_in(tx, &world).await
 }
 pub(super) async fn binding_in(
     tx: &mut Transaction<'_, Sqlite>,
@@ -180,6 +189,26 @@ impl Generation2Store {
         clock: &crate::resource_ledger::ResourceClockSession,
         utc: i64,
     ) -> Result<ResourceMemoryWave, ResourceMemoryWaveFailure> {
+        self.reserve_prepared_memory_wave(
+            drafts
+                .into_iter()
+                .map(|(draft, counted)| (draft, Some(counted)))
+                .collect(),
+            clock,
+            utc,
+        )
+        .await
+    }
+
+    pub(crate) async fn reserve_prepared_memory_wave(
+        &self,
+        drafts: Vec<(
+            NativeResourceDraft,
+            Option<crate::resource_ledger::CountedResourceInput>,
+        )>,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc: i64,
+    ) -> Result<ResourceMemoryWave, ResourceMemoryWaveFailure> {
         use crate::resource_ledger::ResourceLedger;
         use mederium_domain::resources::energy::{Energy, EnergyAdmission, StaminaLevel};
         use std::collections::BTreeSet;
@@ -201,7 +230,11 @@ impl Generation2Store {
             return Err(Error::GateClosed.into());
         }
         let world = drafts[0].0.world_id().to_owned();
-        ResourceLedger::normal_commit_guard_in(&mut tx, &world).await?;
+        if drafts.iter().all(|(_, counted)| counted.is_none()) {
+            ResourceLedger::postpaid_guard_in(&mut tx, &world).await?;
+        } else {
+            ResourceLedger::normal_commit_guard_in(&mut tx, &world).await?;
+        }
         let revision: i64 =
             sqlx::query_scalar("SELECT revision FROM world_token_settings WHERE world_id=?")
                 .bind(&world)
@@ -227,11 +260,16 @@ impl Generation2Store {
             {
                 return Err(Error::InvalidInput.into());
             }
-            let request = draft.summary_request(counted)?;
-            self.resources()
-                .check_turn_count_in(&mut tx, &request, clock, utc)
-                .await?;
-            ResourceLedger::check_turn_identity_in(&mut tx, draft.identity()).await?;
+            let request = match counted {
+                Some(counted) => {
+                    let request = draft.summary_request(counted)?;
+                    self.resources()
+                        .check_turn_count_in(&mut tx, &request, clock, utc)
+                        .await?;
+                    request
+                }
+                None => draft.postpaid_summary_request()?,
+            };
             let row=sqlx::query("SELECT a.stamina_level,e.capacity,e.raw,e.held FROM resident_energy e JOIN resident_assessments a USING(agent_id) WHERE e.agent_id=?").bind(binding.agent()).fetch_one(&mut *tx).await.map_err(storage)?;
             let energy = Energy::restore_assessed(
                 StaminaLevel::new(
@@ -241,7 +279,7 @@ impl Generation2Store {
                 row.get("raw"),
                 row.get("held"),
             )?;
-            match energy.admission(request.bound().total())? {
+            match request.energy_admission(energy)? {
                 EnergyAdmission::ExceedsCapacity => {
                     return Err(ResourceMemoryWaveFailure::EnergyRequestExceedsCapacity {
                         agent_id: binding.agent().into(),

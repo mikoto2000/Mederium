@@ -66,7 +66,7 @@ mod tls {
     ) {
         let _tls = LOCAL_TLS_LOCK.lock().await;
         let cert = Certificates::create_for_host("api.openai.com");
-        let mut server = FixedServer::start(&cert.directory);
+        let mut server = FixedServer::stamina_product(&cert.directory);
         for case in 0..3 {
             let (store, signal) = crate::resource_binding::tests::fixture().await;
             let catalog = store.catalog().await.unwrap();
@@ -166,7 +166,7 @@ mod tls {
                 .unwrap();
             assert_eq!(result.assessment_state, "Assessed");
             assert!(!result.replayed);
-            assert_eq!(result.preparation_required, case != 0);
+            assert!(!result.preparation_required);
             let resident = store
                 .resources()
                 .resource_resident(&agent.id)
@@ -186,23 +186,26 @@ mod tls {
                 .unwrap();
             assert!(replay.replayed);
             assert_eq!(replay.assessment_state, "Assessed");
-            for query in [
-                "SELECT count(*) FROM resource_metadata_claims",
-                "SELECT count(*) FROM resource_dispatch_claims",
-                "SELECT count(*) FROM stamina_attempts",
+            for (query, expected) in [
+                ("SELECT count(*) FROM resource_metadata_claims", 0),
+                ("SELECT count(*) FROM resource_dispatch_claims", 1),
+                ("SELECT count(*) FROM stamina_attempts", 1),
             ] {
                 let n: i64 = sqlx::query_scalar(query)
                     .fetch_one(&store.resources().pool)
                     .await
                     .unwrap();
-                assert_eq!(n, 1);
+                assert_eq!(n, expected);
             }
             let tokens = store.resources().world(&world.id).await.unwrap().unwrap();
             assert_eq!(
                 (tokens.consumed, tokens.held),
                 match case {
                     0 => (40, 0),
-                    1 => (0, 53),
+                    1 => (
+                        37 + r#"{"staminaLevel": 3, "reason": "標準"}"#.len().div_ceil(4) as i64,
+                        0
+                    ),
                     _ => (1200, 0),
                 }
             );
@@ -277,7 +280,7 @@ async fn pending_registration_is_atomic_and_missing_configuration_never_counts_o
 }
 
 #[tokio::test]
-async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fails() {
+async fn manual_usage_confirmation_does_not_write_connection_isolation() {
     use super::*;
     let (store, old, _, _) = crate::resource_stamina_retry::tests::failed_fixture().await;
     let store = Arc::new(store);
@@ -286,6 +289,10 @@ async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fa
         .await
         .unwrap();
     let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Random)
+        .await
+        .unwrap();
+    let issues_before: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_connection_issues")
+        .fetch_one(&store.resources().pool)
         .await
         .unwrap();
     let review = driver
@@ -300,30 +307,17 @@ async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fa
         .unwrap();
     let command = uuid::Uuid::new_v4().to_string();
     sqlx::raw_sql("CREATE TRIGGER fail_issue BEFORE INSERT ON resource_connection_issues BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&store.resources().pool).await.unwrap();
-    assert_eq!(
-        driver
-            .approve_usage_confirmation(&command, &review.review_id)
-            .await
-            .err(),
-        Some(Error::Storage)
-    );
+    let approved = driver
+        .approve_usage_confirmation(&command, &review.review_id)
+        .await
+        .unwrap();
+    assert_eq!(approved.execution_id, old.generation_id());
     let history = store
         .resources()
         .usage_history(old.generation_id())
         .await
         .unwrap();
     assert_eq!(history.last().unwrap().total, Some(1500));
-    let mut tx = store.resources().pool.begin().await.unwrap();
-    assert_eq!(
-        crate::resource_ledger::ResourceLedger::connection_ready_in(
-            &mut tx,
-            &old.identity().facts().connection_id
-        )
-        .await
-        .err(),
-        Some(Error::GateClosed)
-    );
-    tx.commit().await.unwrap();
     sqlx::raw_sql("DROP TRIGGER fail_issue")
         .execute(&store.resources().pool)
         .await
@@ -342,15 +336,11 @@ async fn manual_usage_confirmation_keeps_received_facts_if_quarantine_storage_fa
             .len(),
         2
     );
-    assert!(
-        store
-            .resources()
-            .resource_connection_hold(&old.identity().facts().connection_id)
-            .await
-            .unwrap()
-            .unwrap()
-            .active
-    );
+    let issues_after: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_connection_issues")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(issues_after, issues_before);
     let after: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims")
         .fetch_one(&store.resources().pool)
         .await
@@ -493,4 +483,482 @@ async fn native_power_change_during_registration_preflight_cannot_reopen_paid_wo
 #[tokio::test]
 async fn pause_during_registration_preflight_cannot_reopen_paid_admission() {
     registration_preflight_lifecycle_case(false).await;
+}
+
+mod compatible_http {
+    use super::super::*;
+    use crate::{
+        catalog::{AgentDto, PlaceDto},
+        network_observation::{
+            AddressResolver, NetworkSource, ObservationFailure, ObservedNetwork,
+        },
+        resource_gateway::{ResourceGateway, ResourceGatewayFailure},
+        resource_ledger::{ResidentAssessmentState, ResourceResidentView, WorldConfiguration},
+        resource_model::TokenModelSetting,
+        route_consents::RouteConsentService,
+        route_policy::{PlaintextConsent, RouteSnapshot},
+    };
+    use mederium_domain::resources::world::Cycle;
+    use std::net::SocketAddr;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+    struct Loopback;
+    impl AddressResolver for Loopback {
+        async fn resolve(&self, _: &str, _: u16) -> Result<Vec<SocketAddr>, ObservationFailure> {
+            panic!("literal loopback should not need DNS")
+        }
+    }
+    impl NetworkSource for Loopback {
+        async fn epoch(&self) -> Result<String, ObservationFailure> {
+            Ok("test-epoch".into())
+        }
+        async fn observe(
+            &self,
+            addresses: &[SocketAddr],
+            interface: Option<u32>,
+        ) -> Result<ObservedNetwork, ObservationFailure> {
+            assert!(addresses.iter().all(|address| address.ip().is_loopback()));
+            Ok(ObservedNetwork {
+                identity: "test-loopback".into(),
+                epoch: "test-epoch".into(),
+                interface,
+                prefixes: Vec::new(),
+            })
+        }
+    }
+    struct Assessment(String);
+    impl ResourceStoppedBackend for Assessment {
+        type Output = ResourceResidentView;
+
+        async fn execute(
+            self,
+            store: &Arc<Generation2Store>,
+            clock: &mut ResourceClockSession,
+            admission: SignalPermit,
+            flight: ResourceFlight,
+            cancel: watch::Receiver<bool>,
+        ) -> Result<Self::Output, ResourceGatewayFailure> {
+            let now = || {
+                Ok(ClockReading {
+                    utc_ms: 1000,
+                    monotonic_ms: 0,
+                })
+            };
+            let gateway = ResourceGateway::new(store, &Loopback, &Loopback, &now, native::limits());
+            let outcome = native::execute_stamina_with_gateway(
+                store, &gateway, &self.0, clock, admission, flight, cancel,
+            )
+            .await;
+            assert!(
+                outcome.is_ok(),
+                "assessment failed: {:?}",
+                outcome.as_ref().err()
+            );
+            outcome
+        }
+    }
+
+    struct CycleBackend<'a>(&'a Arc<Generation2Store>);
+    impl ResourceCycleBackend for CycleBackend<'_> {
+        async fn execute(
+            &self,
+            clock: &mut ResourceClockSession,
+            random: &mut (dyn mederium_engine::RandomSource + Send),
+            admission: SignalPermit,
+            flight: ResourceFlight,
+            cancel: watch::Receiver<bool>,
+        ) -> Result<ResourceTurnOutcome, Error> {
+            let reading = clock.observed_reading().ok_or(Error::GateClosed)?;
+            let now = || Ok(reading);
+            let gateway =
+                ResourceGateway::new(self.0, &Loopback, &Loopback, &now, native::limits());
+            native::run_cycle_with_gateway(
+                self.0, &gateway, admission, &flight, clock, random, cancel,
+            )
+            .await
+        }
+    }
+    struct Lottery;
+    impl mederium_engine::RandomSource for Lottery {
+        fn next_u64(&mut self) -> Result<u64, Error> {
+            Ok(u64::MAX)
+        }
+    }
+
+    #[tokio::test]
+    async fn approved_unauthenticated_chat_registers_stamina_and_publishes_speech_without_input_count(
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop_server, mut server_stop) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let mut script = [
+                r#"{"staminaLevel":3,"reason":"fixture"}"#,
+                r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"庭を楽しむ","currentActivity":null,"activityKind":null}"#,
+                "庭で話しましょう。",
+                "庭で話しかけた。",
+                r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#,
+            ].into_iter();
+            let mut requests = 0;
+            loop {
+                let (socket, _) = tokio::select! {
+                    accepted = listener.accept() => accepted.unwrap(),
+                    _ = &mut server_stop => return requests,
+                };
+                requests += 1;
+                let mut socket = BufReader::new(socket);
+                let mut line = String::new();
+                socket.read_line(&mut line).await.unwrap();
+                assert_eq!(line, "POST /v1/chat/completions HTTP/1.1\r\n");
+                let mut size = None;
+                loop {
+                    line.clear();
+                    assert!(socket.read_line(&mut line).await.unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    let header = line.to_ascii_lowercase();
+                    assert!(!header.starts_with("authorization:"));
+                    if let Some(value) = header.strip_prefix("content-length:") {
+                        size = Some(value.trim().parse::<usize>().unwrap());
+                    }
+                }
+                let mut body = vec![0; size.unwrap()];
+                socket.read_exact(&mut body).await.unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(body["model"], "mock-local");
+                assert!(body["messages"].is_array());
+                let input: serde_json::Value =
+                    serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+                let text = script.next().unwrap_or_else(|| {
+                    if input.get("ownMemorySource").is_some() {
+                        "庭で会話した。"
+                    } else {
+                        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#
+                    }
+                });
+                let response = serde_json::json!({
+                    "choices": [{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],
+                    "usage": {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}
+                }).to_string();
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            response.len(),
+                            response
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+        let url = format!("http://{address}/v1");
+        let (store, signal) = crate::resource_binding::tests::fixture_with_url(
+            Generation2Store::memory().await.unwrap(),
+            &url,
+        )
+        .await;
+        let catalog = store.catalog().await.unwrap();
+        let world = catalog.world.unwrap();
+        let connection = &catalog.connections[0];
+        let mut profile = catalog.profiles[0].clone();
+        profile.model_id = "mock-local".into();
+        store.save_profile(profile.clone()).await.unwrap();
+        store
+            .save_token_model(
+                &uuid::Uuid::new_v4().to_string(),
+                TokenModelSetting {
+                    profile_id: profile.id.clone(),
+                    profile_revision: 2,
+                    connection_revision: 1,
+                    revision: 1,
+                    model_name: "Local mock".into(),
+                    adapter: "OpenAIChatCompletions".into(),
+                    input_method: "Unavailable".into(),
+                    total_output_confirmed: false,
+                    evidence_source: "loopback fixture".into(),
+                },
+            )
+            .await
+            .unwrap();
+        store
+            .resources()
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                &world.id,
+                0,
+                WorldConfiguration {
+                    policy: Policy::capped(10, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(&url, &[address], "test-loopback", Some(1)).unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), &connection.id, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                PlaintextConsent::BodyOnly,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+
+        let store = Arc::new(store);
+        let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Lottery)
+            .await
+            .unwrap();
+        let agent = AgentDto {
+            id: uuid::Uuid::new_v4().to_string(),
+            world_id: world.id.clone(),
+            name: "registered".into(),
+            markdown: " ".into(),
+            revision: 0,
+            model_profile_id: Some(profile.id),
+            icon_data_url: None,
+        };
+        let result = driver
+            .register_resident_fixture(
+                &uuid::Uuid::new_v4().to_string(),
+                agent.clone(),
+                true,
+                true,
+                Assessment(agent.id.clone()),
+                ResourceNetworkSession::fixture(signal.permit()),
+            )
+            .await
+            .unwrap();
+        let resident = store
+            .resources()
+            .resource_resident(&agent.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(result.assessment_state, "Assessed");
+        assert!(resident.state == ResidentAssessmentState::Assessed);
+        let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (12, 0));
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+        store
+            .save_place(PlaceDto {
+                id: uuid::Uuid::new_v4().to_string(),
+                world_id: world.id.clone(),
+                name: "庭".into(),
+                markdown: "小さな庭".into(),
+                revision: 0,
+            })
+            .await
+            .unwrap();
+        store
+            .accept_resource_change(
+                &uuid::Uuid::new_v4().to_string(),
+                crate::resource_management::ResourceChange::Member {
+                    agent_id: agent.id.clone(),
+                    present: true,
+                    revision: 1,
+                },
+                1,
+                1,
+            )
+            .await
+            .unwrap();
+        store.apply_resource_management_boundary().await.unwrap();
+        store
+            .resources()
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                &world.id,
+                balance.revision,
+                WorldConfiguration {
+                    policy: Policy::capped(100_000, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        driver.start_fixture(signal.permit()).await.unwrap();
+        let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+        assert!(
+            matches!(
+                outcome,
+                Some(ResourceTurnOutcome::Completed { ref receipt, failure: None }) if receipt.outcome == "spoken"
+            ),
+            "{outcome:?}"
+        );
+        let timeline = store.player_snapshot().await.unwrap().timeline;
+        assert!(timeline.iter().any(|event| event.speaker_id.as_deref()
+            == Some(agent.id.as_str())
+            && event.text == "庭で話しましょう。"));
+        let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (36, 0));
+        let energy = store
+            .resources()
+            .resource_resident(&agent.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap();
+        assert_eq!(energy.raw(), 100000 - 24);
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+        let memory = store
+            .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(memory.options().measurement_method, "LocalApproximation");
+        let text = &memory.sources[0].text;
+        for _ in 0..2 {
+            let measured = store
+                .prepare_resource_memory_meter(&memory.id, text, signal.permit())
+                .await
+                .unwrap();
+            let crate::memory::MemoryCountPreparation::Cached(value) = measured else {
+                panic!("compatible Memory measurement must complete locally");
+            };
+            assert!(value.tokens() > 0);
+        }
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+        driver.time.0.store(180_000, Ordering::Release);
+        let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+        assert!(
+            matches!(
+                outcome,
+                Some(ResourceTurnOutcome::Completed { ref receipt, failure: None }) if receipt.outcome == "silent"
+            ),
+            "{outcome:?}"
+        );
+        let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
+            .bind(&memory.id)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(status, "Committed");
+        let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!((balance.consumed, balance.held), (60, 0));
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+        // More than a day of simulated time, using the same normal scheduler
+        // and transport as the first spoken turn.
+        for turn in 2..500 {
+            driver.time.0.store(turn * 180_000, Ordering::Release);
+            let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+            assert!(
+                matches!(
+                    outcome,
+                    Some(ResourceTurnOutcome::Completed { ref receipt, failure: None }) if receipt.outcome == "silent"
+                ),
+                "turn {turn}: {outcome:?}"
+            );
+        }
+        let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+        let persisted_turns: i64 = sqlx::query_scalar("SELECT count(*) FROM simulation_turns")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(persisted_turns, 500);
+        assert_eq!(balance.held, 0);
+        assert!(balance.consumed >= 502 * 12);
+        driver.control(ResourceControl::Stop, false).await.unwrap();
+        store
+            .resources()
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                &world.id,
+                balance.revision,
+                WorldConfiguration {
+                    policy: Policy::capped(balance.consumed, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 20,
+                },
+                driver.time.accounting_utc_seconds().unwrap() * 1000,
+            )
+            .await
+            .unwrap();
+        driver.start_fixture(signal.permit()).await.unwrap();
+        assert_eq!(driver.status().await.lifecycle, "Dormant");
+        assert!(driver.tick(&CycleBackend(&store)).await.unwrap().is_none());
+        assert!(driver.status().await.run_intent);
+        let capped = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!(capped.consumed, balance.consumed);
+        driver
+            .configure_world(
+                &uuid::Uuid::new_v4().to_string(),
+                &world.id,
+                capped.revision,
+                crate::resource_player::PlayerWorldConfiguration {
+                    mode: "Capped".into(),
+                    limit: Some((balance.consumed + 1).to_string()),
+                    cycle: "Manual".into(),
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 20,
+                },
+            )
+            .await
+            .unwrap();
+        driver.time.0.store(500 * 180_000, Ordering::Release);
+        let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+        assert!(
+            matches!(
+                outcome,
+                Some(ResourceTurnOutcome::Completed { ref receipt, failure: None }) if receipt.outcome == "silent"
+            ),
+            "{outcome:?}"
+        );
+        let resumed = store.resources().world(&world.id).await.unwrap().unwrap();
+        assert_eq!(resumed.consumed, balance.consumed + 12);
+        let connection_issues: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM resource_connection_issues")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        assert_eq!(connection_issues, 0);
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+        stop_server.send(()).unwrap();
+        assert_eq!(resumed.consumed, server.await.unwrap() * 12);
+    }
 }

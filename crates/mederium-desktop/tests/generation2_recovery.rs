@@ -35,6 +35,7 @@ fn facts_for(version: &str, memory_revision: Option<i64>) -> NativeRequestFacts 
         model_name: "offline fixture model".into(),
         connection_revision: 1,
         profile_revision: 1,
+        count_towards_world_budget: true,
         contract_revision: 1,
         route_revision: 1,
         credential_revision: None,
@@ -396,7 +397,7 @@ async fn restart_recovers_stamina_facts_without_resending_or_converting_unknown_
             "unknown" => {
                 assert_eq!(resident.state, ResidentAssessmentState::Pending);
                 assert!(resident.energy.is_none());
-                assert_eq!((world.consumed, world.held), (0, 40));
+                assert_eq!((world.consumed, world.held), (0, 0));
                 assert_eq!(history.len(), 1);
                 assert_eq!(history[0].total, None);
             }
@@ -405,7 +406,7 @@ async fn restart_recovers_stamina_facts_without_resending_or_converting_unknown_
                 assert_eq!(resident.energy.unwrap().raw(), 100000);
                 assert_eq!(
                     (world.consumed, world.held),
-                    if case == "candidate" { (7, 0) } else { (0, 40) }
+                    if case == "candidate" { (7, 0) } else { (0, 0) }
                 );
                 assert_eq!(
                     history[0].total,
@@ -467,11 +468,7 @@ async fn restart_recovers_stamina_facts_without_resending_or_converting_unknown_
         }
         assert_eq!(
             again.resources().world(WORLD).await.unwrap().unwrap().held,
-            if case == "unknown" || case == "candidate-unknown" {
-                40
-            } else {
-                0
-            }
+            0
         );
         again.close().await;
         cleanup(&dir);

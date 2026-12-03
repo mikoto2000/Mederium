@@ -126,7 +126,6 @@ struct DriverState<D> {
     approved_stamina_retry: Option<crate::resource_stamina_retry::ApprovedStaminaRetry>,
     memory_recovery_review: Option<crate::memory::PreparedResourceMemoryRecovery>,
     approved_memory_recovery: Option<crate::memory::ApprovedResourceMemoryRecovery>,
-    overrun_review: Option<crate::resource_overrun::PreparedOverrunReview>,
 }
 impl<D> DriverState<D> {
     fn clear_stopped_handles(&mut self) {
@@ -137,7 +136,6 @@ impl<D> DriverState<D> {
         self.approved_stamina_retry = None;
         self.memory_recovery_review = None;
         self.approved_memory_recovery = None;
-        self.overrun_review = None;
     }
 }
 pub struct ResourceDriver<C, D> {
@@ -235,7 +233,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 approved_stamina_retry: None,
                 memory_recovery_review: None,
                 approved_memory_recovery: None,
-                overrun_review: None,
             }),
             busy: AtomicBool::new(false),
             admission: Arc::new(PermitSignal::new()),
@@ -347,7 +344,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await?;
         let world = self.store.catalog().await?.world.ok_or(Error::GateClosed)?;
         let mut tx = self.store.resources().pool.begin().await.map_err(storage)?;
-        crate::resource_ledger::ResourceLedger::normal_commit_guard_in(&mut tx, &world.id).await?;
+        crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, &world.id).await?;
         tx.commit().await.map_err(storage)?;
         let balance = self
             .store
@@ -357,9 +354,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .ok_or(Error::GateClosed)?;
         let available = match balance.configuration.policy {
             Policy::Uncapped => true,
-            Policy::Capped { capacity, .. } => {
-                i128::from(capacity) - i128::from(balance.consumed) - i128::from(balance.held) > 0
-            }
+            Policy::Capped { capacity, .. } => balance.consumed < capacity,
             Policy::Unconfirmed => return Err(Error::GateClosed),
         };
         Ok((
@@ -482,6 +477,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     reason: crate::diagnostic::observations::RunReason::ExplicitStart,
                 })
             });
+            if !ready {
+                self.store.resources().trace(|| {
+                    Some(crate::diagnostic::Event::RunReason {
+                        reason:
+                            crate::diagnostic::observations::RunReason::WorldAdmissionInsufficient,
+                    })
+                });
+            }
         }
         self.wake.notify_one();
         result
@@ -712,7 +715,6 @@ mod tests {
     mod context_contracts;
     mod memory_recovery_contracts;
     mod model_list_contracts;
-    mod overrun_contracts;
     mod registration_contracts;
     mod route_contracts;
     mod scheduler_contracts;
@@ -1256,12 +1258,12 @@ mod tests {
             .unwrap();
         assert!(matches!(
             driver
-                .review_stamina_retry(&agent, old.generation_id(), 1000, false)
+                .review_stamina_retry(&agent, old.generation_id(), false)
                 .await,
             Err(Error::GateClosed)
         ));
         let review = driver
-            .review_stamina_retry(&agent, old.generation_id(), 1000, true)
+            .review_stamina_retry(&agent, old.generation_id(), true)
             .await
             .unwrap();
         let command = uuid::Uuid::new_v4().to_string();
@@ -1314,7 +1316,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .held,
-            549
+            0
         );
         assert!(!recovered.status().await.busy);
     }
@@ -1472,7 +1474,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .held,
-            549
+            0
         );
         assert_eq!(
             recovered
