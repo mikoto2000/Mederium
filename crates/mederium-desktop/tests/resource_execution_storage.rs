@@ -1964,6 +1964,70 @@ async fn configured(ledger: ResourceLedger, cap: i64) -> (ResourceLedger, Resour
     (ledger, clock)
 }
 #[tokio::test]
+async fn dispatch_rechecks_the_committed_cap_before_claiming_waiting_work() {
+    let directory = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&directory).unwrap();
+    let path = directory.join("resources.db");
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 200).await;
+    let requests = ledger
+        .reserve_cohort(
+            WORLD,
+            1,
+            vec![request(X1, 40), request(X2, 40)],
+            &clock,
+            1000,
+        )
+        .await
+        .unwrap();
+    for request in &requests {
+        ledger
+            .record_send_intent(request, &clock, 1000)
+            .await
+            .unwrap();
+    }
+    let in_flight = ledger
+        .claim_dispatch(&requests[0], &identity(), &clock, 1000)
+        .await
+        .unwrap();
+
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+        .await
+        .unwrap();
+    // Model committed usage arriving while the next request waits for I/O.
+    sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
+        .bind(WORLD)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        ledger
+            .claim_dispatch(&requests[1], &identity(), &clock, 1000)
+            .await,
+        Err(Error::BudgetInsufficient)
+    ));
+    assert!(
+        !ledger
+            .execution(X2)
+            .await
+            .unwrap()
+            .unwrap()
+            .has_dispatch_claim
+    );
+    ledger.record_headers(&in_flight, 200).await.unwrap();
+    ledger
+        .record_outcome(&in_flight, outcome(Some(25), true))
+        .await
+        .unwrap();
+    ledger.settle_world(X1).await.unwrap();
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(&directory).unwrap();
+}
+
+#[tokio::test]
 async fn restart_recovers_facts_and_accounts_without_resending_or_losing_unknown_holds() {
     use mederium_desktop::resource_ledger::AbandonedResource;
     let path = std::env::temp_dir().join(format!(

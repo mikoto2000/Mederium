@@ -537,6 +537,19 @@ impl ResourceLedger {
         if !intent {
             return Err(Error::GateClosed);
         }
+        // Test the committed period usage in the same writer transaction as
+        // the one-time claim. A prepared request can wait while usage changes.
+        let cap_reached: bool = sqlx::query_scalar(
+            "SELECT capacity IS NOT NULL AND consumed >= capacity FROM world_token_periods WHERE id=? AND world_id=?",
+        )
+        .bind(&reserved.period)
+        .bind(&reserved.world)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if cap_reached {
+            return Err(Error::BudgetInsufficient);
+        }
         sqlx::query("INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES(?,?)")
             .bind(&reserved.id)
             .bind(utc_ms)
