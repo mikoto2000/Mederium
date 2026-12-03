@@ -244,7 +244,6 @@ export type ProbeReview = {
   modelId: string;
   modelName: string;
   retainedProbeTokens: string;
-  retainedWorldTokens: string;
 };
 export type StaminaRetryReview = Omit<
   FiniteReview,

@@ -18,6 +18,13 @@ class ResourceRetirementTests(unittest.TestCase):
             with self.subTest(source=name):
                 self.assertNotIn('crate::native_gateway::', self.source(name))
 
+    def test_connection_probe_does_not_use_world_reservations(self):
+        self.assertNotIn('resource_world_holds', self.source('resource_probe.rs'))
+        for name in ['resourceApplication.ts', 'ResourceRecovery.tsx']:
+            with self.subTest(source=name):
+                source = (ROOT / 'ui/src' / name).read_text(encoding='utf-8-sig')
+                self.assertNotIn('retainedWorldTokens', source)
+
     def test_compiled_ui_has_no_detached_legacy_modules(self):
         root=(ROOT/'ui/src').resolve()
         visited=set()

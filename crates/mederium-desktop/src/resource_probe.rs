@@ -28,7 +28,6 @@ struct Source {
     guard_revision: i64,
     fingerprint: String,
     retained_probe: i64,
-    retained_world: i64,
 }
 async fn source_in(
     tx: &mut Transaction<'_, Sqlite>,
@@ -74,12 +73,7 @@ async fn source_in(
         _ => return Err(Error::GateClosed),
     };
     let retained_probe:i64=sqlx::query_scalar("SELECT COALESCE(sum(h.held),0) FROM resource_probe_holds h JOIN resource_executions e ON e.id=h.execution_id WHERE json_extract(e.identity,'$.profileId')=? AND e.id!=?").bind(profile).bind(generation).fetch_one(&mut **tx).await.map_err(storage)?;
-    let retained_world: i64 =
-        sqlx::query_scalar("SELECT COALESCE(sum(held),0) FROM resource_world_holds")
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(storage)?;
-    let value = serde_json::json!({"profile":model.profile(),"modelName":model.model_name(),"contractRevision":model.contract().revision(),"connection":connection,"guardRevision":guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode,"retainedProbe":retained_probe,"retainedWorld":retained_world,"generation":generation});
+    let value = serde_json::json!({"profile":model.profile(),"modelName":model.model_name(),"contractRevision":model.contract().revision(),"connection":connection,"guardRevision":guard_revision,"route":{"base":route.base_url(),"addresses":route.addresses(),"network":route.network_identity(),"interface":route.interface(),"revision":route_revision},"credential":credential,"mode":mode,"retainedProbe":retained_probe,"generation":generation});
     let fingerprint = format!(
         "{:x}",
         Sha256::digest(serde_json::to_vec(&value).map_err(|_| Error::Storage)?)
@@ -93,7 +87,6 @@ async fn source_in(
         guard_revision,
         fingerprint,
         retained_probe,
-        retained_world,
     })
 }
 #[derive(Clone, Serialize)]
@@ -104,7 +97,6 @@ pub struct ResourceProbeReview {
     pub model_id: String,
     pub model_name: String,
     pub retained_probe_tokens: String,
-    pub retained_world_tokens: String,
 }
 pub struct PreparedResourceProbe {
     owner: uuid::Uuid,
@@ -295,7 +287,6 @@ impl Generation2Store {
             model_id: source.model.profile().model_id.clone(),
             model_name: source.model.model_name().into(),
             retained_probe_tokens: source.retained_probe.to_string(),
-            retained_world_tokens: source.retained_world.to_string(),
         };
         Ok(PreparedResourceProbe {
             owner: self.resources().owner_instance(),

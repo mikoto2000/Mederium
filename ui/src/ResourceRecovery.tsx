@@ -431,7 +431,6 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                   label: "接続確認の元の保留",
                   amount: review.retainedProbeTokens,
                 },
-                { label: "世界の元の保留", amount: review.retainedWorldTokens },
               ],
             };
           }}
@@ -439,7 +438,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
           execute={(id) => service.executeProbe(id)}
         >
           <p>
-            接続確認の外部推論にもAPI利用料金が発生します。元の世界の保留を解除する操作ではありません。
+            接続確認の外部推論にもAPI利用料金が発生します。
           </p>
         </FiniteDialog>
       ))}
