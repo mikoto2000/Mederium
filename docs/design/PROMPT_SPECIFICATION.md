@@ -1,5 +1,7 @@
 # 基本設計: プロンプト契約
 
+> 2026-12-05 R-01（R27 / R29）: utterance-v4は本人の現在行動をuserロールのJSONにある `currentActivity` から参照する。system指示には行動本文を埋め込まず、定性的な疲労ラベルだけを動的に渡す。計数・Responses生成・Chat Completions互換生成で同じロール境界を維持する。
+
 > 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。decision-v4は必須5key（activityKind追加）とnull/null Keep、utterance-v3は本人の有効行動/定性的疲労。stamina-v1はSOULだけ・2key厳格JSON。既存connection probeは別契約。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
 
 状態: 提案。関連 R03/R06/R07/R09、AC03/06/07/09。プロンプト Markdown の実装配置候補は `prompts/v1/{decision,utterance,summary}.md`。今回は仕様のみ。

@@ -605,7 +605,8 @@ impl Generation2Store {
         if request.purpose() != TokenPurpose::Utterance
             || request.turn_id() != Some(turn.id.as_str())
             || request.agent_id() != Some(speaker)
-            || request.identity().facts().prompt_version != "utterance-v3"
+            || request.identity().facts().prompt_version
+                != crate::resource_decision_contract::UTTERANCE_VERSION
         {
             return Err(Error::InvalidInput);
         }

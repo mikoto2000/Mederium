@@ -79,7 +79,22 @@ fn frozen_payload_uses_only_allowed_text_and_keeps_count_and_generation_identica
         &context,
     )
     .unwrap();
-    assert_eq!(utterance.version(), "utterance-v3");
+    assert_eq!(utterance.version(), "utterance-v4");
+    let wire: serde_json::Value = serde_json::from_slice(utterance.generation_body()).unwrap();
+    let count: serde_json::Value = serde_json::from_slice(utterance.count_body()).unwrap();
+    assert_eq!(wire["input"], count["input"]);
+    assert_eq!(wire["input"][0]["role"], "system");
+    assert!(!wire["input"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("読書"));
+    assert_eq!(wire["input"][1]["role"], "user");
+    let data: serde_json::Value =
+        serde_json::from_str(wire["input"][1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(data["currentActivity"], "読書");
+    let chat = utterance.for_chat_completions().unwrap();
+    let chat: serde_json::Value = serde_json::from_slice(chat.generation_body()).unwrap();
+    assert_eq!(chat["messages"], wire["input"]);
     assert!(FrozenResourcePayload::for_context(
         "fixture-model",
         1024,
