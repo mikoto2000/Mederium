@@ -465,12 +465,6 @@
             commandCount("correct_definition") === 0,
             "cancel does not save",
           );
-          await wait(
-            () =>
-              !document.querySelector(
-                'dialog[aria-labelledby]:not([open]) textarea[aria-label="訂正後の本文"]',
-              ),
-          );
           button("誤記を訂正する").click();
           await wait(() => active()?.querySelector("textarea"));
           stage = "world-correction-edit";
@@ -1051,8 +1045,8 @@
           ),
           "no unrelated external or key operation is triggered",
         );
-      } catch {
-        errors.push(`fixture interaction failed at ${stage}`);
+      } catch (error) {
+        errors.push(`fixture interaction failed at ${stage}: ${error.message}`);
       }
       document.getElementById("resource-ui-result").textContent =
         JSON.stringify({

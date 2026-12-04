@@ -50,7 +50,7 @@ export function ResourceSampleEditor({
       }}
     >
       <p>
-        登録する前に名前と本文を確認・編集できます。WORLDとSOULは登録確定後に変更できません。持続力評価と場への招待は登録後に行えます。
+        登録する前に名前と本文を確認・編集できます。WORLDとSOULは登録後も、会話を停止してから誤記を訂正できます。持続力評価と場への招待は登録後に行えます。
       </p>
       {definitions.map(([prefix, label, definition]) => (
         <fieldset key={prefix} disabled={busy}>
@@ -155,8 +155,8 @@ export function ResourceWorldEditor({
       </label>
       <p>
         {registered
-          ? "登録確定した世界の背景は変更できません。名前と会話の間隔は変更できます。"
-          : "背景は空欄でも登録できます。登録確定後は変更できません。"}
+          ? "登録後の背景は閲覧専用です。誤記は管理画面の訂正操作から修正できます。名前と会話の間隔は変更できます。"
+          : "背景は空欄でも登録できます。登録後の誤記は、世界を停止してから訂正できます。"}
       </p>
       <label>
         会話の間隔（秒）
@@ -267,8 +267,8 @@ export function ResourceResidentEditor({
       </label>
       <p>
         {registered
-          ? "登録確定したSOULは変更できません。名前・アイコン・モデルは変更できます。"
-          : "SOULは空欄でも登録できます。登録確定後は変更できません。"}
+          ? "登録後のSOULは閲覧専用です。誤記は住人カードの訂正操作から修正できます。名前・アイコン・モデルは変更できます。"
+          : "SOULは空欄でも登録できます。登録後の誤記は、世界を停止してから訂正できます。"}
       </p>
       <label>
         会話に使うモデル
@@ -562,10 +562,6 @@ export function DefinitionCorrection({
         buttonLabel="誤記を訂正する"
         busy={busy}
         disabled={!stopped}
-        onClosed={() => {
-          setOriginal(undefined);
-          setMarkdown("");
-        }}
         onOpened={() => {
           setOriginal({ definition, context: { ...operationContext } });
           setMarkdown(definition.markdown);
