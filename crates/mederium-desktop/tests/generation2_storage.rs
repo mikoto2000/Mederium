@@ -76,22 +76,38 @@ async fn fresh_product_catalog_and_pending_resources_share_one_atomic_database()
         .unwrap();
     assert_eq!(resident.state, ResidentAssessmentState::Pending);
     assert!(resident.energy.is_none());
+    for (statement, id) in [
+        (
+            "UPDATE agents SET data=json_set(data,'$.markdown','changed') WHERE id=?",
+            AGENT,
+        ),
+        (
+            "UPDATE worlds SET data=json_set(data,'$.markdown','changed') WHERE id=?",
+            WORLD,
+        ),
+    ] {
+        assert_eq!(
+            sqlx::query(statement)
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap()
+                .rows_affected(),
+            1
+        );
+    }
+    let catalog = product.catalog().await.unwrap();
+    assert_eq!(catalog.world.unwrap().markdown, "changed");
+    let mut renamed = catalog.agents.into_iter().next().unwrap();
+    assert_eq!(renamed.markdown, "changed");
     assert!(
-        sqlx::query("UPDATE agents SET data=json_set(data,'$.markdown','changed') WHERE id=?")
+        sqlx::query("UPDATE resource_residents SET world_id=? WHERE agent_id=?")
+            .bind("99999999-9999-4999-8999-999999999999")
             .bind(AGENT)
             .execute(&pool)
             .await
             .is_err()
     );
-    assert!(
-        sqlx::query("UPDATE worlds SET data=json_set(data,'$.markdown','changed') WHERE id=?")
-            .bind(WORLD)
-            .execute(&pool)
-            .await
-            .is_err()
-    );
-    let mut renamed = agent();
-    renamed.revision = 1;
     renamed.name = "renamed".into();
     product.save_agent(renamed).await.unwrap();
     assert_eq!(product.catalog().await.unwrap().agents[0].name, "renamed");
