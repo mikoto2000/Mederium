@@ -33,10 +33,7 @@ impl FrozenResourcePayload {
             ),
             TokenPurpose::Utterance if context.own_decision.is_some() => (
                 crate::resource_decision_contract::UTTERANCE_VERSION,
-                crate::resource_decision_contract::utterance_system_for_text(
-                    context.fatigue,
-                    context.current_activity.as_deref(),
-                ),
+                crate::resource_decision_contract::utterance_system(context.fatigue),
             ),
             _ => return Err(Error::InvalidInput),
         };

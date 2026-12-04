@@ -92,8 +92,7 @@ fn desire_and_reason_bounds_and_decoded_secret_exclusion_apply_without_forcing_s
     ));
 }
 #[test]
-fn decision_and_utterance_use_only_qualitative_fatigue_and_utterance_uses_own_staging() {
-    let own = Activity::new("窓辺で休んでいる".into(), ActivityKind::Rest).unwrap();
+fn decision_and_utterance_use_only_qualitative_fatigue() {
     for fatigue in [
         Fatigue::Full,
         Fatigue::Ordinary,
@@ -101,10 +100,10 @@ fn decision_and_utterance_use_only_qualitative_fatigue_and_utterance_uses_own_st
         Fatigue::VeryTired,
     ] {
         let d = decision_system(fatigue);
-        let u = utterance_system(fatigue, Some(&own));
+        let u = utterance_system(fatigue);
         assert!(d.contains(fatigue.label()) && u.contains(fatigue.label()));
         assert!(d.contains("activityKind"));
-        assert!(u.contains(own.text()));
+        assert!(u.contains("currentActivity"));
         assert!(!u.contains("REST"));
         for cap in CAPACITIES {
             assert!(!d.contains(&cap.to_string()) && !u.contains(&cap.to_string()));

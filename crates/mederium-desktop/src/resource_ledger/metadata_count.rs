@@ -134,7 +134,7 @@ fn validate_generation_row(
 ) -> Result<(), Error> {
     let expected_prompt = match request.purpose() {
         TokenPurpose::Decision => "decision-v4",
-        TokenPurpose::Utterance => "utterance-v3",
+        TokenPurpose::Utterance => crate::resource_decision_contract::UTTERANCE_VERSION,
         TokenPurpose::Summary => "summary-v1",
         TokenPurpose::Stamina => "stamina-v1",
         TokenPurpose::ConnectionTest => "connection-test-v2",

@@ -741,7 +741,7 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
             Some(TURN),
             TokenPurpose::Utterance,
             ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
-            identity_prompt("utterance-v3", false),
+            identity_prompt("utterance-v4", false),
         )
         .unwrap()
     };
@@ -788,7 +788,7 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
         .resources()
         .claim_dispatch(
             &request,
-            &identity_prompt("utterance-v3", false),
+            &identity_prompt("utterance-v4", false),
             &clock,
             1000,
         )
