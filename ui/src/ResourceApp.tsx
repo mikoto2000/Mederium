@@ -14,7 +14,6 @@ export function resourceErrorMessage(error: unknown): string {
   const messages: Record<string, string> = {
     Conflict:
       "別の処理や設定の変更がありました。現在の状態を確認してください。",
-    DefinitionImmutable: "登録確定したWORLD・SOULは変更できません。",
     InvalidInput: "入力内容を確認してください。",
     BudgetInsufficient:
       "世界の残量が足りません。上限や期間を確認してください。",
@@ -52,7 +51,9 @@ export function ResourceApp({
   service: ResourceApplicationService;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [page, setPage] = useState<"observe" | "manage">("observe");
+  const [page, setPage] = useState<"observe" | "manage" | "recovery">(
+    "observe",
+  );
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState("");
   const [feedback, setFeedback] = useState({
@@ -132,7 +133,9 @@ export function ResourceApp({
             notice:
               outcome === "interrupted"
                 ? "停止を要求しました。確定済みの結果と保留は維持しています。"
-                : notice,
+                : typeof notice === "function"
+                  ? notice()
+                  : notice,
           }));
         return true;
       } catch (error) {
@@ -176,7 +179,8 @@ export function ResourceApp({
     }
   }, [service, refresh]);
   const management =
-    page === "manage" || (snapshot !== null && snapshot.catalog.world === null);
+    page !== "observe" ||
+    (snapshot !== null && snapshot.catalog.world === null);
   return (
     <CommandFeedbackContext.Provider
       value={{ ...feedback, busy: busy || interrupting, interrupt }}
@@ -192,6 +196,11 @@ export function ResourceApp({
             aria-current={!management ? "page" : undefined}
             onClick={() => setPage("observe")}
             disabled={!snapshot?.catalog.world}
+            aria-describedby={
+              snapshot && !snapshot.catalog.world
+                ? "observe-unavailable"
+                : undefined
+            }
           >
             観察
           </button>
@@ -201,11 +210,16 @@ export function ResourceApp({
           >
             箱庭の管理
           </button>
+          {snapshot && !snapshot.catalog.world && (
+            <small id="observe-unavailable">
+              世界を登録すると観察できます。
+            </small>
+          )}
         </nav>
         <main aria-busy={busy || interrupting || !snapshot}>
-          {(busy || interrupting || snapshot?.busy || snapshot?.runIntent) && (
+          {(busy || interrupting || snapshot?.busy) && (
             <button disabled={interrupting} onClick={() => void interrupt()}>
-              会話・処理の停止を要求
+              処理を中断して会話を停止
             </button>
           )}
           {pollError && pollError !== feedback.error && (
@@ -214,10 +228,16 @@ export function ResourceApp({
             </p>
           )}
           {feedback.error && (
-            <p role="alert" className="error">
+            <p role="alert" className="error command-error">
               {feedback.error}
             </p>
           )}
+          {snapshot?.lastError &&
+            resourceErrorMessage(snapshot.lastError) !== feedback.error && (
+              <p role="alert" className="error">
+                {resourceErrorMessage(snapshot.lastError)}
+              </p>
+            )}
           {feedback.notice && (
             <p role="status" className="notice">
               {feedback.notice}
@@ -245,6 +265,8 @@ export function ResourceApp({
             <p>箱庭を読み込んでいます…</p>
           ) : management ? (
             <ResourceManagement
+              openRecovery={page === "recovery"}
+              onObserve={() => setPage("observe")}
               snapshot={snapshot}
               service={service}
               busy={busy || interrupting}
@@ -255,6 +277,7 @@ export function ResourceApp({
               snapshot={snapshot}
               busy={busy || interrupting}
               onManage={() => setPage("manage")}
+              onRecovery={() => setPage("recovery")}
               onCare={() => {
                 const world = snapshot.catalog.world;
                 return world
@@ -275,7 +298,7 @@ export function ResourceApp({
               onTheme={(text) =>
                 command(
                   () => service.introduceTheme(text),
-                  "話題の種を届けました。",
+                  "話題の種を受け付けました。住人には次の会話から届きます。",
                 )
               }
             />

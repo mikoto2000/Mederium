@@ -10,7 +10,6 @@ pub enum Error {
     InvalidInput,
     Overflow,
     Conflict,
-    DefinitionImmutable,
     BudgetInsufficient,
     StaleBudgetSnapshot,
     InvariantViolation,

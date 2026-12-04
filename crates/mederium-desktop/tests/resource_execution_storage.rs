@@ -2324,6 +2324,22 @@ async fn obsolete_approvals_are_archived_outside_active_storage() {
         .execute(&pool)
         .await
         .unwrap();
+    let definitions = include_str!("../schema/resources_0015.sql");
+    let start = definitions
+        .find("CREATE TRIGGER immutable_world_markdown_update")
+        .unwrap();
+    let (definition_triggers, _) = definitions[start..]
+        .split_once("CREATE TABLE current_activity_kinds")
+        .unwrap();
+    sqlx::raw_sql(definition_triggers)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "DROP TRIGGER resource_resident_identity_immutable;
+         CREATE TRIGGER resource_resident_source_immutable BEFORE UPDATE OF agent_id,world_id,soul_sha256,empty_soul ON resource_residents
+         BEGIN SELECT RAISE(ABORT,'ResidentSourceImmutable'); END;",
+    ).execute(&pool).await.unwrap();
     sqlx::raw_sql(
         "DROP VIEW resource_energy_account_state;
          DROP VIEW resource_world_account_state;

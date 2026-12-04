@@ -45,7 +45,18 @@
           revision: 1,
         },
         agents: [agent],
-        connections: [],
+        connections:
+          scene === "models"
+            ? [
+                {
+                  id: "55555555-5555-4555-8555-555555555555",
+                  name: "架空の接続先",
+                  url: "https://example.invalid/v1",
+                  authMode: "none",
+                  revision: 1,
+                },
+              ]
+            : [],
         profiles: [],
       };
       const tokens = {
@@ -88,6 +99,8 @@
           sessionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
           epoch: "0",
         },
+        startPreparation:
+          scene === "models" ? ["ModelMissing", "BudgetMissing"] : [],
         lifecycle: scene === "dormant" ? "Dormant" : "Paused",
         runIntent: scene === "dormant",
         busy: false,
@@ -168,6 +181,7 @@
           limit: "1000",
           available: "200",
           consumed: "800",
+          admissionBlocked: true,
         });
         snapshot.settings.budgetAlerts = [
           {
@@ -295,6 +309,28 @@
           snapshot.settings.budgetAlerts = [];
           return;
         }
+        if (command === "correct_definition" && scene === "setup") {
+          const registered =
+            args.kind === "World"
+              ? snapshot.catalog.world
+              : snapshot.catalog.agents.find((agent) => agent.id === args.id);
+          if (
+            !registered ||
+            snapshot.lifecycle !== "Stopped" ||
+            args.revision !== registered.revision ||
+            args.operationContext.epoch !== snapshot.operationContext.epoch
+          )
+            throw "Conflict";
+          registered.markdown = args.markdown;
+          registered.revision++;
+          return;
+        }
+        if (command === "list_connection_models" && scene === "models") {
+          return [
+            { id: "with-context", contextLimit: 8192, maxOutput: null },
+            { id: "with-both", contextLimit: 16384, maxOutput: 2048 },
+          ];
+        }
         if (
           command === "apply_change" ||
           command === "save_world_vigor" ||
@@ -408,6 +444,150 @@
             document.documentElement.scrollWidth <= innerWidth + 2,
             "sample confirmation fits narrow viewport",
           );
+          stage = "world-correction";
+          check(
+            button("誤記を訂正する").disabled,
+            "paused world can not be corrected",
+          );
+          document.querySelector("dialog[open]").close();
+          snapshot.lifecycle = "Stopped";
+          document.dispatchEvent(new Event("visibilitychange"));
+          await wait(() => !button("誤記を訂正する").disabled);
+          button("誤記を訂正する").click();
+          const active = () => document.querySelector("dialog[open]");
+          await wait(() => active()?.querySelector("textarea"));
+          check(
+            button("差分を確認する").disabled,
+            "unchanged body cannot be saved",
+          );
+          active().close();
+          check(
+            commandCount("correct_definition") === 0,
+            "cancel does not save",
+          );
+          button("誤記を訂正する").click();
+          await wait(() => active()?.querySelector("textarea"));
+          stage = "world-correction-edit";
+          const editor = active().querySelector("textarea");
+          Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype,
+            "value",
+          ).set.call(editor, "訂正したWORLD");
+          editor.dispatchEvent(new Event("input", { bubbles: true }));
+          await wait(() => !button("差分を確認する").disabled);
+          button("差分を確認する").click();
+          await wait(() => active()?.querySelectorAll("pre").length === 2);
+          check(
+            button("訂正を確定する").disabled,
+            "confirmation requires consent",
+          );
+          active().querySelector('input[type="checkbox"]').click();
+          await wait(() => !button("訂正を確定する").disabled);
+          button("訂正を確定する").click();
+          await wait(() => snapshot.catalog.world.markdown === "訂正したWORLD");
+          check(
+            commandCount("correct_definition") === 1,
+            "correction saves only once",
+          );
+          await wait(() => !active());
+          stage = "soul-correction";
+          const residentCorrection = [
+            ...document
+              .querySelector(".resident-card")
+              .querySelectorAll("button"),
+          ].find((entry) => entry.textContent === "誤記を訂正する");
+          await wait(() => residentCorrection && !residentCorrection.disabled);
+          residentCorrection.click();
+          const correctionButton = (label) =>
+            [...active().querySelectorAll("button")].find(
+              (entry) => entry.textContent.trim() === label,
+            );
+          await wait(() => active()?.querySelector("textarea"));
+          const soul = active().querySelector("textarea");
+          Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype,
+            "value",
+          ).set.call(soul, "訂正したSOUL");
+          soul.dispatchEvent(new Event("input", { bubbles: true }));
+          await wait(() => !correctionButton("差分を確認する").disabled);
+          correctionButton("差分を確認する").click();
+          await wait(() => active()?.querySelectorAll("pre").length === 2);
+          active().querySelector('input[type="checkbox"]').click();
+          await wait(() => !correctionButton("訂正を確定する").disabled);
+          correctionButton("訂正を確定する").click();
+          await wait(
+            () => snapshot.catalog.agents[0].markdown === "訂正したSOUL",
+          );
+          check(
+            calls
+              .filter((entry) => entry.command === "correct_definition")
+              .at(-1).args.kind === "Soul",
+            "resident correction identifies SOUL",
+          );
+          observed = { viewport: [innerWidth, innerHeight] };
+        } else if (scene === "models") {
+          await wait(() => button("準備を確認"));
+          check(
+            button("再開する").disabled,
+            "native preparation blocks starting",
+          );
+          button("準備を確認").click();
+          await wait(() => document.querySelector("dialog[open]"));
+          check(
+            document
+              .querySelector("dialog[open]")
+              .textContent.includes("世界の予算を設定してください"),
+            "all native preparation reasons are visible",
+          );
+          button("箱庭の管理へ").click();
+          await wait(() => button("接続先とモデルを設定する"));
+          button("接続先とモデルを設定する").click();
+          check(
+            commandCount("list_connection_models") === 0,
+            "metadata is opt-in",
+          );
+          button("モデル一覧を取得").click();
+          await wait(
+            () =>
+              commandCount("list_connection_models") === 1 &&
+              !button("モデルを登録").disabled,
+          );
+          button("モデルを登録").click();
+          await wait(() => document.querySelector("dialog[open] form"));
+          const form = document.querySelector("dialog[open] form");
+          const input = (name, value) => {
+            const field = form.elements[name];
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value",
+            ).set.call(field, value);
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          };
+          input("model", "with-both");
+          await wait(() => form.elements.context.value === "16384");
+          check(
+            form.elements.output.value === "2048",
+            "both supplied limits populate",
+          );
+          input("model", "with-context");
+          await wait(() => form.elements.context.value === "8192");
+          check(form.elements.output.value === "", "unknown limit stays blank");
+          check(
+            button("モデル情報を保存").disabled,
+            "unknown required limit blocks saving",
+          );
+          input("output", "512");
+          await wait(() => !button("モデル情報を保存").disabled);
+          form.requestSubmit();
+          await wait(() => commandCount("apply_change") === 1);
+          const value = calls.find((call) => call.command === "apply_change")
+            .args.value.value;
+          check(
+            value.contextLimit === 8192 &&
+              value.maxOutput === 512 &&
+              value.source === "",
+            "mixed API and manual limits save without a source",
+          );
           observed = { viewport: [innerWidth, innerHeight] };
         } else {
           await wait(() => document.querySelector(".simulation"));
@@ -435,6 +615,7 @@
           );
           observed = geometry();
           if (scene === "observe") {
+            check(button("再開する"), "paused play action says resume");
             const log = document.querySelector(".timeline");
             stage = "initial-tail";
             await wait(
@@ -461,8 +642,12 @@
               log.scrollTop < 3,
               "history browsing keeps its scroll position",
             );
-            log.scrollTop = log.scrollHeight;
-            log.dispatchEvent(new Event("scroll", { bubbles: true }));
+            button("最新へ（新着 1 件）").click();
+            await wait(
+              () =>
+                Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) <
+                3,
+            );
             snapshot.timeline.push({
               sequence: 204,
               turnNumber: 204,
@@ -512,6 +697,12 @@
               "theme submit is single-flight",
             );
             button("停止").click();
+            await wait(() => document.querySelector("dialog[open]"));
+            check(
+              commandCount("simulation_control") === 0,
+              "stop waits for confirmation",
+            );
+            button("停止を確定する").click();
             await wait(
               () =>
                 commandCount("simulation_control") === 1 &&
@@ -547,8 +738,12 @@
               commandCount("simulation_control") === 0,
               "alert does not pause or stop work",
             );
-            button("世界の予算設定").click();
-            await wait(() => document.querySelector(".management-hub"));
+            button("利用実績と復旧を確認する").click();
+            await wait(() => document.querySelector("#usage-recovery[open]"));
+            check(
+              document.activeElement?.textContent === "利用実績と復旧",
+              "recovery opens at its heading",
+            );
           } else if (scene === "usage") {
             button("箱庭の管理").click();
             await wait(() => document.querySelector(".management-hub"));
@@ -842,7 +1037,7 @@
         check(
           !calls.some((c) =>
             [
-              "list_connection_models",
+              ...(scene === "models" ? [] : ["list_connection_models"]),
               "assess_stamina",
               "set_credential",
               "execute_connection_probe",
@@ -850,8 +1045,8 @@
           ),
           "no unrelated external or key operation is triggered",
         );
-      } catch {
-        errors.push(`fixture interaction failed at ${stage}`);
+      } catch (error) {
+        errors.push(`fixture interaction failed at ${stage}: ${error.message}`);
       }
       document.getElementById("resource-ui-result").textContent =
         JSON.stringify({

@@ -141,3 +141,7 @@ Unconfiguredは準備不足、Uncappedの未確認/条件変更は確認待ち�
 ## 2026-12-01 公開行動の追加（R27 / IMP-032）
 
 [確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。
+
+## 定義の訂正
+
+WORLD・SOULの訂正は `Stopped` かつ実行中ターンがなく、nativeの排他リースを取得できる場合だけ保存できる。停止処理中・一時停止・休眠・実行中は編集確定を拒否する。訂正操作は状態を遷移させず、次回の新規推論から新しい本文を参照する。

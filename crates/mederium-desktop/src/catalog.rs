@@ -395,9 +395,24 @@ pub(crate) async fn write_record<T: Serialize>(
     table: Table,
     value: &T,
 ) -> Result<(), Error> {
-    let revision = serde_json::to_value(value).map_err(|_| Error::InvalidInput)?["revision"]
-        .as_i64()
-        .ok_or(Error::InvalidInput)?;
+    let json = serde_json::to_value(value).map_err(|_| Error::InvalidInput)?;
+    let revision = json["revision"].as_i64().ok_or(Error::InvalidInput)?;
+    let id = json["id"].as_str().ok_or(Error::InvalidInput)?;
+    if json["revision"].as_i64() == Some(0) {
+        let kind = match table {
+            Table::World => Some("world"),
+            Table::Agent => Some("agent"),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            let pending: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pending_commands WHERE target=? AND status='Accepted')",
+            ).bind(format!("{kind}:{id}")).fetch_one(&mut **tx).await.map_err(|_| Error::Storage)?;
+            if pending {
+                return Err(Error::Conflict);
+            }
+        }
+    }
     write_record_at(
         tx,
         table,
@@ -412,9 +427,17 @@ pub(crate) async fn write_record_at<T: Serialize>(
     value: &T,
     next: i64,
 ) -> Result<(), Error> {
-    let mut json = serde_json::to_value(value).map_err(|_| Error::InvalidInput)?;
-    let id = json["id"].as_str().ok_or(Error::InvalidInput)?.to_string();
-    validate_definition_in(tx, table, &id, &json).await?;
+    let json = serde_json::to_value(value).map_err(|_| Error::InvalidInput)?;
+    write_catalog_record(tx, table, json, next).await
+}
+
+pub(crate) async fn write_catalog_record(
+    tx: &mut Transaction<'_, Sqlite>,
+    table: Table,
+    mut json: serde_json::Value,
+    next: i64,
+) -> Result<(), Error> {
+    let id = json["id"].as_str().ok_or(Error::InvalidInput)?.to_owned();
     let revision = json["revision"].as_i64().ok_or(Error::InvalidInput)?;
     if revision < 0 {
         return Err(Error::InvalidInput);
@@ -443,53 +466,11 @@ pub(crate) async fn write_record_at<T: Serialize>(
             Table::Connection=>sqlx::query("UPDATE connections SET revision=?,data=? WHERE id=? AND revision=?").bind(next).bind(&data).bind(&id).bind(revision).execute(&mut **tx).await,
             Table::Profile=>sqlx::query("UPDATE model_profiles SET revision=?,data=? WHERE id=? AND revision=? AND connection_id=?").bind(next).bind(&data).bind(&id).bind(revision).bind(connection).execute(&mut **tx).await,
         }
-    }.map_err(|e|if e.as_database_error().is_some_and(|e|e.message()=="DefinitionImmutable") {Error::DefinitionImmutable} else if e.as_database_error().is_some_and(|e|e.is_unique_violation() || e.is_foreign_key_violation()) {Error::Conflict}else{Error::Storage})?;
+    }.map_err(|e|if e.as_database_error().is_some_and(|e|e.is_unique_violation() || e.is_foreign_key_violation()) {Error::Conflict}else{Error::Storage})?;
     if result.rows_affected() != 1 {
         return Err(Error::Conflict);
     }
     Ok(())
-}
-
-async fn validate_definition_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    table: Table,
-    id: &str,
-    candidate: &serde_json::Value,
-) -> Result<(), Error> {
-    let (query, kind) = match table {
-        Table::World => (
-            "SELECT json_extract(data,'$.markdown') FROM worlds WHERE id=?",
-            "world",
-        ),
-        Table::Agent => (
-            "SELECT json_extract(data,'$.markdown') FROM agents WHERE id=?",
-            "agent",
-        ),
-        _ => return Ok(()),
-    };
-    let mut registered: Option<String> = sqlx::query_scalar(query)
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(|_| Error::Storage)?;
-    if registered.is_none() {
-        let pending: Option<String> = sqlx::query_scalar("SELECT preview FROM management_targets t WHERE target=? AND EXISTS(SELECT 1 FROM pending_commands p WHERE p.target=t.target AND p.status='Accepted')")
-            .bind(format!("{kind}:{id}")).fetch_optional(&mut **tx).await.map_err(|_| Error::Storage)?;
-        if let Some(pending) = pending {
-            let value: serde_json::Value =
-                serde_json::from_str(&pending).map_err(|_| Error::Storage)?;
-            registered = Some(
-                value["value"]["markdown"]
-                    .as_str()
-                    .ok_or(Error::Storage)?
-                    .to_owned(),
-            );
-        }
-    }
-    mederium_domain::configuration::validate_registered_markdown(
-        registered.as_deref(),
-        candidate["markdown"].as_str().ok_or(Error::InvalidInput)?,
-    )
 }
 
 impl mederium_engine::ConfigurationStore for SqliteStore {

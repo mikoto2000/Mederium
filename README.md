@@ -36,7 +36,7 @@ cargo run -p mederium-desktop --features app-shell,custom-protocol --locked
 
 `custom-protocol`はbuild済み画面を埋め込み、別プロジェクトの開発serverへ接続しません。画面からサンプル世界・場・3人格の作成、各定義と接続先/モデルの登録・編集ができます。接続先登録は通信許可ではなく、人格のモデル選択だけでも推論は始まりません。SQLiteはOSのアプリデータディレクトリへ保存し、再起動時に自動実行しません。
 
-サンプルはローカルで内容を確認して登録できます。WORLD・SOULは登録確定後に変更できません。住人は持続力未評価・未参加で登録されます。接続先とモデルの安全条件、世界トークン上限を準備し、評価の送信先と追加利用を確認してから明示的に評価・招待・開始してください。通常画面の元気はゲージと定性的な表示だけで、数値や内部状態は公開しません。保存・招待だけでは推論は始まらず、再起動時も自動開始しません。
+サンプルはローカルで内容を確認して登録できます。WORLD・SOULは通常表示では閲覧専用です。世界を停止した状態で「誤記を訂正する」から訂正できます。住人は持続力未評価・未参加で登録されます。接続先とモデルの安全条件、世界トークン上限を準備し、評価の送信先と追加利用を確認してから明示的に評価・招待・開始してください。通常画面の元気はゲージと定性的な表示だけで、数値や内部状態は公開しません。保存・招待だけでは推論は始まらず、再起動時も自動開始しません。
 
 通常回帰は `cargo test --workspace --locked`、`npm test`、`python scripts/check_product.py`、`python scripts/check_docs.py`、`python scripts/test_tauri_startup.py`。実LLMの隔離probeは通常テストから呼びません。macOSは未検証、Linux nativeは既知依存問題の解消まで無効です。一般公開用installerはまだ作成しません。
 
@@ -89,7 +89,7 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 通常版Releaseを含む起動時性能計測は `MEDERIUM_PROFILE=1` で有効化できます（既定OFF）。[保存先・容量制限・分析方法](docs/design/PERFORMANCE_PROFILE.md)。本文や個別記憶を記録せず、実LLMの追加呼出しは行いません。
 
 
-WORLD.md・SOUL.mdは登録前に確認・修正でき、登録確定後は閲覧のみです。サンプルも確認画面で編集してから登録します。名前・アイコン・モデル設定とPLACE.mdは引き続き変更できます。[登録の境界と復元契約](docs/design/IMMUTABLE_DEFINITIONS.md)。
+WORLD.md・SOUL.mdは登録前に確認・修正でき、登録確定後は通常閲覧専用で、停止中に明示操作から誤記を訂正できます。サンプルも確認画面で編集してから登録します。名前・アイコン・モデル設定とPLACE.mdは引き続き変更できます。[登録の境界と復元契約](docs/design/IMMUTABLE_DEFINITIONS.md)。
 
 
 2026-12-01: [元気・世界トークン予算の後継設計](docs/design/ENERGY_WORLD_TOKENS.md)をC0で確定。現在の製品は切替前で、C1〜C5を独立検証して反映します。新仕様は別データ世代から開始し、既存ファイルを削除・移行しません。

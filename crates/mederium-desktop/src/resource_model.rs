@@ -92,7 +92,7 @@ fn validate(value: &TokenModelSetting) -> Result<(), Error> {
         || value.profile_revision <= 0
         || value.connection_revision <= 0
         || !bounded(&value.model_name, 500)
-        || !bounded(&value.evidence_source, 1000)
+        || (!value.evidence_source.is_empty() && !bounded(&value.evidence_source, 1000))
     {
         return Err(Error::InvalidInput);
     }

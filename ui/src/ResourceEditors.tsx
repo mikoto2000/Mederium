@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ActionDialog } from "./ActionDialog.js";
 import { AvatarPicker } from "./AgentAvatar.js";
 import type {
   Agent,
@@ -49,7 +50,7 @@ export function ResourceSampleEditor({
       }}
     >
       <p>
-        登録する前に名前と本文を確認・編集できます。WORLDとSOULは登録確定後に変更できません。持続力評価と場への招待は登録後に行えます。
+        登録する前に名前と本文を確認・編集できます。WORLDとSOULは登録後も、会話を停止してから誤記を訂正できます。持続力評価と場への招待は登録後に行えます。
       </p>
       {definitions.map(([prefix, label, definition]) => (
         <fieldset key={prefix} disabled={busy}>
@@ -154,19 +155,23 @@ export function ResourceWorldEditor({
       </label>
       <p>
         {registered
-          ? "登録確定した世界の背景は変更できません。名前と会話の間隔は変更できます。"
-          : "背景は空欄でも登録できます。登録確定後は変更できません。"}
+          ? "登録後の背景は閲覧専用です。誤記は管理画面の訂正操作から修正できます。名前と会話の間隔は変更できます。"
+          : "背景は空欄でも登録できます。登録後の誤記は、世界を停止してから訂正できます。"}
       </p>
       <label>
         会話の間隔（秒）
         <input
           name="interval"
           type="number"
+          min={1}
+          max={86400}
+          aria-describedby="world-interval-range"
           required
           defaultValue={value?.intervalSeconds ?? 180}
           disabled={busy}
         />
       </label>
+      <small id="world-interval-range">1〜86,400秒で入力してください。</small>
       <button disabled={busy}>
         {registered ? "世界の設定を保存" : "世界を登録確定"}
       </button>
@@ -262,8 +267,8 @@ export function ResourceResidentEditor({
       </label>
       <p>
         {registered
-          ? "登録確定したSOULは変更できません。名前・アイコン・モデルは変更できます。"
-          : "SOULは空欄でも登録できます。登録確定後は変更できません。"}
+          ? "登録後のSOULは閲覧専用です。誤記は住人カードの訂正操作から修正できます。名前・アイコン・モデルは変更できます。"
+          : "SOULは空欄でも登録できます。登録後の誤記は、世界を停止してから訂正できます。"}
       </p>
       <label>
         会話に使うモデル
@@ -392,11 +397,24 @@ export function ResourceTokenSettings({
         期間のタイムゾーン
         <input
           name="timezone"
-          defaultValue={value?.timezone ?? "UTC"}
+          defaultValue={
+            value?.timezone ??
+            Intl.DateTimeFormat().resolvedOptions().timeZone ??
+            "UTC"
+          }
+          list="world-timezones"
           required
           disabled={busy}
         />
       </label>
+      <datalist id="world-timezones">
+        <option value="UTC" />
+        <option value="Asia/Tokyo" />
+        <option value="America/New_York" />
+        <option value="America/Los_Angeles" />
+        <option value="Europe/London" />
+        <option value="Europe/Paris" />
+      </datalist>
       <p>
         設定を変更しても、確定済みの利用や未確定の保留は消えません。保存だけで会話を開始しません。
       </p>
@@ -466,5 +484,156 @@ export function ResourceVigorSettings({
       <p>これからの日常の過ごし方に反映します。</p>
       <button disabled={busy}>活気を保存</button>
     </form>
+  );
+}
+
+function changedLines(before: string, after: string) {
+  const oldLines = before.split("\n");
+  const newLines = after.split("\n");
+  let start = 0;
+  while (
+    start < oldLines.length &&
+    start < newLines.length &&
+    oldLines[start] === newLines[start]
+  )
+    start++;
+  let end = 0;
+  while (
+    end < oldLines.length - start &&
+    end < newLines.length - start &&
+    oldLines[oldLines.length - end - 1] === newLines[newLines.length - end - 1]
+  )
+    end++;
+  return {
+    before: oldLines
+      .slice(start, oldLines.length - end)
+      .map((line) => `− ${line}`)
+      .join("\n"),
+    after: newLines
+      .slice(start, newLines.length - end)
+      .map((line) => `＋ ${line}`)
+      .join("\n"),
+  };
+}
+
+export function DefinitionCorrection({
+  definition,
+  filename,
+  operationContext,
+  stopped,
+  busy,
+  save,
+}: {
+  definition: World | Agent;
+  filename: "WORLD.md" | "SOUL.md";
+  operationContext: { sessionId: string; epoch: string };
+  stopped: boolean;
+  busy: boolean;
+  save: (
+    definition: World | Agent,
+    markdown: string,
+    context: typeof operationContext,
+  ) => Promise<boolean>;
+}) {
+  const [original, setOriginal] = useState<{
+    definition: World | Agent;
+    context: typeof operationContext;
+  }>();
+  const [markdown, setMarkdown] = useState("");
+  const [reviewed, setReviewed] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const current = Boolean(
+    stopped &&
+    original &&
+    original.definition.revision === definition.revision &&
+    original.context.sessionId === operationContext.sessionId &&
+    original.context.epoch === operationContext.epoch,
+  );
+  const changed =
+    original !== undefined && original.definition.markdown !== markdown;
+  const diff =
+    reviewed && original
+      ? changedLines(original.definition.markdown, markdown)
+      : null;
+  return (
+    <>
+      <ActionDialog
+        title={`${filename}の誤記訂正`}
+        buttonLabel="誤記を訂正する"
+        busy={busy}
+        disabled={!stopped}
+        onOpened={() => {
+          setOriginal({ definition, context: { ...operationContext } });
+          setMarkdown(definition.markdown);
+          setReviewed(false);
+          setAgreed(false);
+        }}
+      >
+        {original && (
+          <>
+            <p>
+              登録確定後は原則として本文を変更しないことを推奨します。誤記訂正の範囲を超える変更は、設定と過去の経験・記憶の間に矛盾を生む可能性があります。訂正しても記憶や持続力は変化しません。
+            </p>
+            <label>
+              {filename}
+              <textarea
+                aria-label="訂正後の本文"
+                value={markdown}
+                disabled={busy || !current}
+                onChange={(event) => {
+                  setMarkdown(event.currentTarget.value);
+                  setReviewed(false);
+                  setAgreed(false);
+                }}
+              />
+            </label>
+            {!current && (
+              <p>
+                世界か設定の状態が変わりました。閉じてから開き直してください。
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={busy || !current || !changed}
+              onClick={() => setReviewed(true)}
+            >
+              差分を確認する
+            </button>
+            {diff && (
+              <>
+                <h3>変更前（−）</h3>
+                <pre className="definition-diff">
+                  {diff.before || "削除なし"}
+                </pre>
+                <h3>変更後（＋）</h3>
+                <pre className="definition-diff">
+                  {diff.after || "追加なし"}
+                </pre>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={agreed}
+                    onChange={(event) => setAgreed(event.currentTarget.checked)}
+                  />
+                  注意事項を理解しました。
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || !current || !agreed || !changed}
+                  onClick={() =>
+                    void save(original.definition, markdown, original.context)
+                  }
+                >
+                  訂正を確定する
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </ActionDialog>
+      {!stopped && (
+        <small>{filename}の誤記訂正は会話を停止してから行えます。</small>
+      )}
+    </>
   );
 }

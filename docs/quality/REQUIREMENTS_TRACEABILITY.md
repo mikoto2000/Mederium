@@ -210,3 +210,7 @@ IMP-044 / ADR0019 / AC73〜76 → domain configuration、desktop catalog/managem
 ## IMP-048 後継仕様
 
 R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対応する。AC95 は通常版の HTTP 統合、AC96〜98 は台帳・実行境界、AC99 は既存規則と安全性、AC100 は移行と固定 SHA の全体回帰で確認する。旧 G2 の試験結果は新仕様の証跡に転用しない。
+
+## 定義訂正（R34 / AC101〜104）
+
+[ADR0022](../adr/0022-stopped-definition-correction.md) がADR0019の本文不変性を置換する。AC101は通常UI、AC102はdriver・カタログの境界、AC103は移行、AC104はFake推論と永続データ比較で検証する。証跡と残作業は[改善バックログ](../product/IMPROVEMENT_BACKLOG.md)のIMP-049へ記録する。

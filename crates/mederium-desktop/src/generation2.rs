@@ -16,6 +16,7 @@ mod scene;
 #[path = "../tests/support/g2_schema_contracts.rs"]
 mod schema_contracts;
 mod turns;
+pub use management::DefinitionTarget;
 pub use turns::{ActiveTurn, TurnPreparation, TurnReceipt, TurnStart};
 
 pub struct Generation2Store {
@@ -1155,10 +1156,7 @@ mod management_tests {
         );
         let mut world = catalog.world.unwrap();
         world.markdown.push_str("changed");
-        assert_eq!(
-            store.save_world(world).await,
-            Err(Error::DefinitionImmutable)
-        );
+        store.save_world(world).await.unwrap();
         assert_eq!(
             store.register_samples(crate::catalog::sample_draft()).await,
             Err(Error::Conflict)
@@ -1195,7 +1193,7 @@ mod management_tests {
                     0
                 )
                 .await,
-            Err(Error::DefinitionImmutable)
+            Err(Error::Conflict)
         );
         store.apply_resource_management_boundary().await.unwrap();
         assert_eq!(

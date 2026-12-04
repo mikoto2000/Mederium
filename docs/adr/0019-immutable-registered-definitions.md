@@ -1,5 +1,7 @@
 # ADR0019: 登録後のWORLD・SOULを固定する
 
+2026-12-04追記: 本文変更禁止は[ADR0022](0022-stopped-definition-correction.md)で置換。実装当時の判断と検証記録を以下に保持する。
+
 - Status: Accepted（2026-12-01ユーザー依頼 Phase B）
 - 対象: IMP-044 / R01 / AC73〜76
 

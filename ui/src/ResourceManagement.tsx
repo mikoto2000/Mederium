@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type {
   Place,
   ResourceApplicationService,
@@ -18,10 +18,11 @@ import {
   ResourceTokenSettings,
   ResourceVigorSettings,
   ResourceWorldEditor,
+  DefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ResourceCommand = (
   work: () => Promise<unknown>,
-  notice: string,
+  notice: string | (() => string),
 ) => Promise<boolean>;
 
 function tokenPercent(basisPoints: string | null): string {
@@ -88,12 +89,23 @@ export function ResourceManagement({
   service,
   busy,
   command,
+  openRecovery = false,
+  onObserve,
 }: {
+  openRecovery?: boolean;
+  onObserve?: () => void;
   snapshot: Snapshot;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
 }) {
+  const connectionSettings = useRef<HTMLDetailsElement>(null);
+  const recovery = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    if (!openRecovery || !recovery.current) return;
+    recovery.current.open = true;
+    recovery.current.querySelector("summary")?.focus();
+  }, [openRecovery]);
   const [samples, setSamples] = useState<SampleDraft | null>(null);
   const catalog = snapshot.editingCatalog;
   const world = catalog.world;
@@ -103,16 +115,77 @@ export function ResourceManagement({
     snapshot.editingMemberships.map((m) => [m.agentId, m.present]),
   );
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
+  const hasModel = snapshot.catalog.profiles.length > 0;
+  const needsPreparation =
+    !world ||
+    !hasModel ||
+    !tokens ||
+    !snapshot.memberships.some((member) => member.present);
   return (
     <section className="management-hub" aria-label="箱庭の管理">
       <h2>箱庭の管理</h2>
+      {needsPreparation && (
+        <section className="settings-card" aria-label="観察の準備">
+          <h3>観察の準備</h3>
+          <ol>
+            <li>
+              {world ? (
+                "世界を登録済み"
+              ) : (
+                <a href="#world-registration">
+                  サンプルまたは自作で世界を登録する
+                </a>
+              )}
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => {
+                  const details = connectionSettings.current;
+                  if (!details) return;
+                  details.open = true;
+                  details.querySelector("summary")?.focus();
+                  details.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                {hasModel
+                  ? "接続先とモデルの設定を確認する"
+                  : "接続先とモデルを設定する"}
+              </button>
+            </li>
+            <li>
+              {tokens ? (
+                "世界の予算を設定済み"
+              ) : world ? (
+                <a href="#world-budget">世界の予算を設定する</a>
+              ) : (
+                "世界を登録してから予算を設定する"
+              )}
+            </li>
+            <li>
+              {world && hasModel && tokens ? (
+                <>
+                  <a href="#world-residents">住人を準備して場に招く</a>
+                  {onObserve && (
+                    <button type="button" onClick={onObserve}>
+                      観察画面へ
+                    </button>
+                  )}
+                </>
+              ) : (
+                "準備が整ったら観察画面で開始する"
+              )}
+            </li>
+          </ol>
+        </section>
+      )}
       {snapshot.legacyDataPresent && (
         <p className="notice">
-          以前の保存データがあります。現在の箱庭は新しい保存領域を使っています。
+          以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
         </p>
       )}
       {!world && (
-        <section className="settings-card">
+        <section className="settings-card" id="world-registration">
           <h3>ローカルから箱庭を始める</h3>
           <p>
             クラウドの設定やMarkdownの手書きは不要です。まずはサンプルを確認して、世界と住人を登録できます。登録だけでは外部送信しません。
@@ -134,7 +207,7 @@ export function ResourceManagement({
               save={(value) =>
                 command(
                   () => service.loadSamples(value),
-                  "サンプルを登録しました。",
+                  "サンプルを登録しました。次は「接続先とモデルを設定する」から準備してください。",
                 )
               }
             />
@@ -159,6 +232,32 @@ export function ResourceManagement({
             }
           />
         </ActionDialog>
+        {world && (
+          <DefinitionCorrection
+            definition={world}
+            filename="WORLD.md"
+            operationContext={snapshot.operationContext}
+            stopped={
+              snapshot.lifecycle === "Stopped" &&
+              !snapshot.runIntent &&
+              !snapshot.busy
+            }
+            busy={busy}
+            save={(value, markdown, context) =>
+              command(
+                () =>
+                  service.correctDefinition(
+                    "World",
+                    value.id,
+                    value.revision,
+                    markdown,
+                    context,
+                  ),
+                "WORLD.mdを訂正しました。",
+              )
+            }
+          />
+        )}
         {world && (
           <ActionDialog title="場の設定" busy={busy}>
             <ResourcePlaceEditor
@@ -199,7 +298,7 @@ export function ResourceManagement({
       {world && (
         <>
           <section className="settings-card">
-            <h3>住人たち</h3>
+            <h3 id="world-residents">住人たち</h3>
             <div className="resident-cards">
               {catalog.agents.map((agent) => {
                 const resident = residents.get(agent.id);
@@ -217,6 +316,9 @@ export function ResourceManagement({
                       <ResourceGauge name={agent.name} gauge={resident.gauge} />
                     )}
                     <p>{present ? "参加中" : "招待待ち"}</p>
+                    {!agent.modelProfileId && <p>モデル未選択</p>}
+                    {resident?.assessmentState === "Pending" &&
+                      !resident.assessmentExecutionId && <p>持続力未評価</p>}
                     <button
                       disabled={busy}
                       onClick={() =>
@@ -250,6 +352,30 @@ export function ResourceManagement({
                         }
                       />
                     </ActionDialog>
+                    <DefinitionCorrection
+                      definition={agent}
+                      filename="SOUL.md"
+                      operationContext={snapshot.operationContext}
+                      stopped={
+                        snapshot.lifecycle === "Stopped" &&
+                        !snapshot.runIntent &&
+                        !snapshot.busy
+                      }
+                      busy={busy}
+                      save={(value, markdown, context) =>
+                        command(
+                          () =>
+                            service.correctDefinition(
+                              "Soul",
+                              value.id,
+                              value.revision,
+                              markdown,
+                              context,
+                            ),
+                          "SOUL.mdを訂正しました。",
+                        )
+                      }
+                    />
                     {resident?.canAssess && (
                       <ActionDialog
                         title={`${agent.name}の持続力を評価`}
@@ -296,12 +422,25 @@ export function ResourceManagement({
                 profiles={snapshot.catalog.profiles}
                 connections={snapshot.catalog.connections}
                 busy={busy}
-                save={(value, assess) =>
-                  command(
-                    () => service.registerResident(value, assess),
-                    "住人を登録しました。準備待ちの場合は設定を確認してください。",
-                  )
-                }
+                save={(value, assess) => {
+                  let message = "";
+                  return command(
+                    async () => {
+                      const registered = await service.registerResident(
+                        value,
+                        assess,
+                      );
+                      const reason = !value.modelProfileId
+                        ? "使用するモデルを選んでください。"
+                        : registered.preparationRequired ||
+                            registered.assessmentState === "Pending"
+                          ? "住人カードから持続力の評価と接続設定を確認してください。"
+                          : "";
+                      message = `${value.name}を登録しました。${reason}`;
+                    },
+                    () => message,
+                  );
+                }}
               />
             </ActionDialog>
             <p>
@@ -321,13 +460,13 @@ export function ResourceManagement({
             </button>
           </section>
           <section className="settings-card">
-            <h3>世界のトークン</h3>
+            <h3 id="world-budget">世界のトークン</h3>
             {tokens ? (
               <>
                 <dl>
                   <dt>利用可能量</dt>
                   <dd>{tokens.available ?? "上限なし"}</dd>
-                  <dt>確定した利用の消費率（小数第2位まで切捨て）</dt>
+                  <dt>確定した利用の消費率</dt>
                   <dd>{tokenPercent(tokens.consumptionBasisPoints)}</dd>
                   <dt>確定した利用</dt>
                   <dd>{tokens.consumed}</dd>
@@ -386,7 +525,7 @@ export function ResourceManagement({
           </section>
         </>
       )}
-      <details>
+      <details ref={connectionSettings}>
         <summary>接続とモデルの設定</summary>
         <ResourceConnections
           snapshot={snapshot}
@@ -406,7 +545,7 @@ export function ResourceManagement({
           />
         </details>
       )}
-      <details>
+      <details id="usage-recovery" ref={recovery}>
         <summary>利用実績と復旧</summary>
         <ResourceRecovery
           snapshot={snapshot}

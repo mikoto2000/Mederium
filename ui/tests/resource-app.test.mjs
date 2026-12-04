@@ -27,9 +27,10 @@ test("resource app waits for a native snapshot without fabricating balances or s
   assert.deepEqual(calls, []);
 });
 test("resource errors never echo arbitrary native or transport text", () => {
-  assert.match(resourceErrorMessage("DefinitionImmutable"), /変更できません/);
+  assert.match(resourceErrorMessage("Conflict"), /現在の状態を確認/);
   for (const error of [
     "PRIVATE_RESPONSE_BODY",
+    "DefinitionImmutable",
     "constructor",
     "toString",
     "__proto__",

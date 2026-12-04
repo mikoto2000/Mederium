@@ -98,6 +98,22 @@ function ProfileEditor({
 }) {
   const [id, setId] = useState(() => value?.id ?? crypto.randomUUID());
   const list = useId();
+  const [modelId, setModelId] = useState(value?.modelId ?? "");
+  const [contextInput, setContextInput] = useState<string>();
+  const [outputInput, setOutputInput] = useState<string>();
+  const discovered = models.find((model) => model.id === modelId.trim());
+  const saved = value?.modelId === modelId.trim() ? value : undefined;
+  const context =
+    contextInput ?? saved?.contextLimit ?? discovered?.contextLimit ?? "";
+  const output = outputInput ?? saved?.maxOutput ?? discovered?.maxOutput ?? "";
+  const missing = [
+    !modelId.trim() && "モデルID",
+    !context && "コンテキスト容量",
+    !output && "最大出力トークン数",
+  ].filter(Boolean);
+  const invalidLimits = Boolean(
+    context && output && Number(output) >= Number(context),
+  );
   return (
     <form
       onSubmit={(event) => {
@@ -107,7 +123,7 @@ function ProfileEditor({
         void save({
           id,
           connectionId: connection.id,
-          modelId: field(form, "model"),
+          modelId: modelId.trim(),
           contextLimit: Number(field(form, "context")),
           maxOutput: Number(field(form, "output")),
           countTowardsWorldBudget: form.has("countTowardsWorldBudget"),
@@ -118,49 +134,78 @@ function ProfileEditor({
         }).then((ok) => {
           if (ok && !value) {
             element.reset();
+            setModelId("");
+            setContextInput(undefined);
+            setOutputInput(undefined);
             setId(crypto.randomUUID());
           }
         });
       }}
     >
       <p>
-        モデルIDと上限を手入力します。一覧の取得だけでは能力や安全条件を確定しません。
+        一覧からモデルIDを選ぶと、接続先から取得できた項目を入力します。取得できない項目は手入力してください。入力内容を確認してから保存します。
       </p>
       <label>
         モデルID
         <input
           name="model"
           list={list}
-          defaultValue={value?.modelId ?? ""}
+          value={modelId}
+          onChange={(event) => {
+            setModelId(event.currentTarget.value);
+            setContextInput(undefined);
+            setOutputInput(undefined);
+          }}
           required
           disabled={busy}
         />
       </label>
       <datalist id={list}>
         {models.map((model) => (
-          <option key={model.id} value={model.id} />
+          <option key={model.id} value={model.id}>
+            接続先のモデル一覧
+          </option>
         ))}
       </datalist>
       <label>
-        コンテキスト上限
+        コンテキスト容量（トークン）
         <input
           name="context"
           type="number"
-          defaultValue={value?.contextLimit ?? ""}
+          value={context}
+          min={1}
+          onChange={(event) => setContextInput(event.currentTarget.value)}
           required
           disabled={busy}
         />
       </label>
       <label>
-        総出力上限
+        最大出力トークン数
         <input
           name="output"
           type="number"
-          defaultValue={value?.maxOutput ?? ""}
+          value={output}
+          min={1}
+          onChange={(event) => setOutputInput(event.currentTarget.value)}
           required
           disabled={busy}
         />
       </label>
+      {discovered &&
+        (discovered.contextLimit != null || discovered.maxOutput != null) && (
+          <p>
+            候補の出典は接続先のモデル一覧です。表示された値は手動で調整できます。
+          </p>
+        )}
+      {missing.length > 0 && (
+        <p>
+          未設定の必須項目は{missing.join("、")}
+          です。候補を選ぶか、空欄を入力してください。
+        </p>
+      )}
+      {invalidLimits && (
+        <p>最大出力トークン数はコンテキスト容量より小さくしてください。</p>
+      )}
       <label>
         <input
           name="countTowardsWorldBudget"
@@ -174,18 +219,20 @@ function ProfileEditor({
         無効でも利用量を記録し、住人の元気を消費します。世界の休眠中はどちらの設定でも新規推論を停止します。
       </p>
       <label>
-        確認した公式情報の参照先
+        出典（任意）
         <input
           name="source"
           defaultValue={value?.source ?? ""}
-          required
+          maxLength={1000}
           disabled={busy}
         />
       </label>
       <p>
         総出力にはreasoning等も含みます。保存後、現在のモデルに適用できる安全条件を別に確認します。モデル変更でも世界の利用や保留、住人の確定済み元気はリセットしません。
       </p>
-      <button disabled={busy}>モデル情報を保存</button>
+      <button disabled={busy || missing.length > 0 || invalidLimits}>
+        モデル情報を保存
+      </button>
     </form>
   );
 }
@@ -214,7 +261,7 @@ function ConnectionCard({
       <p>送信先: {connection.url}</p>
       {!connectionApplied && (
         <p role="status">
-          接続先の変更は反映待ちです。反映後にキー登録と送信経路を確認できます。
+          接続先の変更は処理の区切りで反映されます。画面は自動更新されます。反映後にキー登録と送信経路の確認へ進んでください。
         </p>
       )}
       <ActionDialog
@@ -412,7 +459,7 @@ function ConnectionCard({
       >
         モデル一覧を取得
       </button>
-      <ActionDialog title="モデルを手入力で登録" busy={busy}>
+      <ActionDialog title="モデルを登録" busy={busy}>
         <ProfileEditor
           connection={connection}
           models={models}
@@ -530,11 +577,11 @@ function ModelTransportEditor({
         />
       </label>
       <label>
-        確認した情報の出典
+        出典（任意）
         <input
           name="evidence"
           defaultValue={setting?.evidenceSource ?? profile.source}
-          required
+          maxLength={1000}
           disabled={busy}
         />
       </label>

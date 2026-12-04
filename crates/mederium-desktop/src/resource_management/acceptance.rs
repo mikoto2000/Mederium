@@ -84,14 +84,18 @@ impl ResourceChange {
         }
         copy
     }
-    fn validate_registered_definition(&self, registered: Option<&Self>) -> Result<(), Error> {
+    fn validate_metadata_change(&self, registered: Option<&Self>) -> Result<(), Error> {
         let bodies = match (self, registered) {
             (Self::World(value), Some(Self::World(old))) => Some((&old.markdown, &value.markdown)),
             (Self::Agent(value), Some(Self::Agent(old))) => Some((&old.markdown, &value.markdown)),
             _ => None,
         };
         if let Some((old, value)) = bodies {
-            mederium_domain::configuration::validate_registered_markdown(Some(old), value)?;
+            // Body edits are committed directly by the stopped correction operation.
+            // The management queue retains metadata commands and their payloads.
+            if old != value {
+                return Err(Error::Conflict);
+            }
         }
         Ok(())
     }
@@ -212,7 +216,7 @@ impl Generation2Store {
         } else {
             None
         };
-        change.validate_registered_definition(registered.as_ref())?;
+        change.validate_metadata_change(registered.as_ref())?;
         let (next, before) = mederium_engine::management::accept_revision(
             accepted,
             applied,

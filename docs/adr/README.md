@@ -35,3 +35,5 @@
 - [0020 元気・世界token capの分離](0020-energy-and-world-token-cap.md): Accepted、R29〜32/IMP-043、0006/0015の対象部分の後継。
 
 - [0021 世界トークン予算の事後計上と通常版の互換HTTP](0021-postpaid-world-token-cap.md): 採用済み仕様、R33 / AC95〜100 / IMP-048。
+
+- [0022 停止中の登録済み定義の誤記訂正](0022-stopped-definition-correction.md): 採用済み仕様、R34 / AC101〜104 / IMP-049。

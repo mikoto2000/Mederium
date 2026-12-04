@@ -302,6 +302,8 @@ export type Snapshot = {
   appVersion: string;
   browserStorageDisabled: boolean;
   realInferenceEnabled: boolean;
+  startPreparation?: string[];
+  residentPreparation?: { name: string; reason: string }[];
   credentialStorageEnabled: boolean;
   automaticRunEnabled: boolean;
   lifecycle: string;
@@ -351,6 +353,13 @@ export interface ResourceApplicationService {
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
   saveWorld(value: World): Promise<void>;
+  correctDefinition(
+    kind: "World" | "Soul",
+    id: string,
+    revision: number,
+    markdown: string,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
   savePlace(value: Place): Promise<void>;
   saveAgent(value: Agent): Promise<void>;
   saveConnection(value: Connection): Promise<void>;

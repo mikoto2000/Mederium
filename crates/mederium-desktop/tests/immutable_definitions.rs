@@ -4,7 +4,7 @@ use mederium_desktop::{
 use mederium_domain::Error;
 
 #[tokio::test]
-async fn registered_world_and_soul_reject_body_updates_but_allow_metadata_and_place() {
+async fn catalog_can_write_definitions_and_metadata_and_place() {
     let store = Generation2Store::memory().await.unwrap();
     store
         .register_samples(mederium_desktop::catalog::sample_draft())
@@ -15,28 +15,24 @@ async fn registered_world_and_soul_reject_body_updates_but_allow_metadata_and_pl
     let agent = catalog.agents[0].clone();
     let mut changed_world = world.clone();
     changed_world.markdown.push_str("\nreplacement world");
-    assert_eq!(
-        store.save_world(changed_world).await,
-        Err(Error::DefinitionImmutable)
-    );
+    store.save_world(changed_world.clone()).await.unwrap();
     let mut changed_agent = agent.clone();
     changed_agent.markdown.push_str("\nreplacement soul");
-    assert_eq!(
-        store.save_agent(changed_agent).await,
-        Err(Error::DefinitionImmutable)
-    );
-    let mut renamed_world = world.clone();
+    store.save_agent(changed_agent.clone()).await.unwrap();
+    let mut renamed_world = changed_world.clone();
+    renamed_world.revision += 1;
     renamed_world.name = "表示名だけ".into();
     store.save_world(renamed_world).await.unwrap();
-    let mut renamed_agent = agent.clone();
+    let mut renamed_agent = changed_agent.clone();
+    renamed_agent.revision += 1;
     renamed_agent.name = "別の表示名".into();
     store.save_agent(renamed_agent).await.unwrap();
     let mut place = catalog.place.unwrap();
     place.markdown.push_str("\n雨が降っている。");
     store.save_place(place.clone()).await.unwrap();
     let after = store.catalog().await.unwrap();
-    assert_eq!(after.world.unwrap().markdown, world.markdown);
-    assert_eq!(after.agents[0].markdown, agent.markdown);
+    assert_eq!(after.world.unwrap().markdown, changed_world.markdown);
+    assert_eq!(after.agents[0].markdown, changed_agent.markdown);
     assert_eq!(after.agents[0].name, "別の表示名");
     assert_eq!(after.place.unwrap().markdown, place.markdown);
 }
@@ -55,7 +51,7 @@ async fn management_rejects_registered_and_pending_initial_body_replacement() {
         store
             .accept_resource_change("change-world", Change::World(world), 1, 1)
             .await,
-        Err(Error::DefinitionImmutable)
+        Err(Error::Conflict)
     );
     let mut agent = catalog.agents[0].clone();
     agent.id = uuid::Uuid::new_v4().to_string();
@@ -69,7 +65,7 @@ async fn management_rejects_registered_and_pending_initial_body_replacement() {
     direct_replacement.markdown = "different soul through direct DTO".into();
     assert_eq!(
         store.save_agent(direct_replacement).await,
-        Err(Error::DefinitionImmutable)
+        Err(Error::Conflict)
     );
     let mut replacement = agent.clone();
     replacement.revision = 1;
@@ -78,7 +74,7 @@ async fn management_rejects_registered_and_pending_initial_body_replacement() {
         store
             .accept_resource_change("replace-pending", Change::Agent(replacement), 1, 0)
             .await,
-        Err(Error::DefinitionImmutable)
+        Err(Error::Conflict)
     );
     store.apply_resource_management_boundary().await.unwrap();
     let saved = store
@@ -93,7 +89,7 @@ async fn management_rejects_registered_and_pending_initial_body_replacement() {
 }
 
 #[tokio::test]
-async fn sqlite_update_and_replace_cannot_bypass_registered_body_invariance() {
+async fn sqlite_body_updates_survive_reopening() {
     let path = std::env::temp_dir().join(format!("mederium-immutable-{}", uuid::Uuid::new_v4()));
     let store = Generation2Store::open(&path).await.unwrap();
     store
@@ -108,6 +104,36 @@ async fn sqlite_update_and_replace_cannot_bypass_registered_body_invariance() {
     )
     .await
     .unwrap();
+    // Reconstruct the prior version of the product schema around existing rows.
+    let prior_schema = include_str!("../schema/resources_0015.sql");
+    let offset = prior_schema
+        .find("CREATE TRIGGER immutable_world_markdown_update")
+        .unwrap();
+    let (triggers, _) = prior_schema[offset..]
+        .split_once("CREATE TABLE current_activity_kinds")
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(triggers).execute(&mut *tx).await.unwrap();
+    sqlx::raw_sql("DROP TRIGGER resource_resident_identity_immutable; CREATE TRIGGER resource_resident_source_immutable BEFORE UPDATE OF agent_id,world_id,soul_sha256,empty_soul ON resource_residents BEGIN SELECT RAISE(ABORT,'ResidentSourceImmutable'); END;")
+        .execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM resource_schema WHERE version>=36")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    store.close().await;
+
+    let migrated = Generation2Store::open(&path).await.unwrap();
+    let preserved = migrated.catalog().await.unwrap();
+    assert_eq!(preserved.world.unwrap().markdown, world.markdown);
+    assert_eq!(preserved.agents[0].markdown, agent.markdown);
+    let restrictions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name GLOB 'immutable_*_markdown_*'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(restrictions, 0);
     for (update, id) in [
         (
             "UPDATE worlds SET data=json_set(data,'$.markdown','replaced') WHERE id=?",
@@ -118,21 +144,20 @@ async fn sqlite_update_and_replace_cannot_bypass_registered_body_invariance() {
             &agent.id,
         ),
     ] {
-        assert!(sqlx::query(update).bind(id).execute(&pool).await.is_err());
+        sqlx::query(update).bind(id).execute(&pool).await.unwrap();
     }
-    assert!(sqlx::query("INSERT OR REPLACE INTO agents(id,revision,world_id,model_profile_id,data) SELECT id,revision,world_id,model_profile_id,json_set(data,'$.markdown','replaced') FROM agents WHERE id=?").bind(&agent.id).execute(&pool).await.is_err());
     pool.close().await;
-    store.close().await;
+    migrated.close().await;
     let reopened = Generation2Store::open(&path).await.unwrap();
     let saved = reopened.catalog().await.unwrap();
-    assert_eq!(saved.world.unwrap().markdown, world.markdown);
-    assert_eq!(saved.agents[0].markdown, agent.markdown);
+    assert_eq!(saved.world.unwrap().markdown, "replaced");
+    assert_eq!(saved.agents[0].markdown, "replaced");
     reopened.close().await;
     cleanup(&path);
 }
 
 #[tokio::test]
-async fn rejected_soul_change_and_metadata_rename_preserve_experiences_memory_and_activity() {
+async fn soul_change_and_metadata_rename_preserve_experiences_memory_and_activity() {
     // Persisted current-G2 history only; this is not a C5 normal turn.
     let directory =
         std::env::temp_dir().join(format!("mederium-immutable-{}", uuid::Uuid::new_v4()));
@@ -189,8 +214,8 @@ async fn rejected_soul_change_and_metadata_rename_preserve_experiences_memory_an
     let before = durable_state(&pool).await;
     let mut bad = agent.clone();
     bad.markdown.push_str("different");
-    assert_eq!(store.save_agent(bad).await, Err(Error::DefinitionImmutable));
-    let mut renamed = agent.clone();
+    store.save_agent(bad).await.unwrap();
+    let mut renamed = store.catalog().await.unwrap().agents.remove(0);
     renamed.name = "新しい表示名".into();
     store.save_agent(renamed).await.unwrap();
     assert_eq!(durable_state(&pool).await, before);
@@ -215,7 +240,12 @@ async fn durable_state(pool: &sqlx::SqlitePool) -> Vec<String> {
         "SELECT json_array(agent_id,text,turn_id) FROM current_activities ORDER BY agent_id",
         "SELECT json_array(agent_id,kind,turn_id) FROM current_activity_kinds ORDER BY agent_id",
     ] {
-        rows.extend(sqlx::query_scalar::<_,String>(query).fetch_all(pool).await.unwrap());
+        rows.extend(
+            sqlx::query_scalar::<_, String>(query)
+                .fetch_all(pool)
+                .await
+                .unwrap(),
+        );
     }
     rows
 }

@@ -36,6 +36,7 @@ struct Snapshot {
     app_version: &'static str,
     browser_storage_disabled: bool,
     real_inference_enabled: bool,
+    start_preparation: Vec<&'static str>,
     credential_storage_enabled: bool,
     automatic_run_enabled: bool,
     lifecycle: &'static str,
@@ -51,7 +52,6 @@ fn safe(error: Error) -> String {
     match error {
         Error::InvalidInput => "InvalidInput",
         Error::Conflict => "Conflict",
-        Error::DefinitionImmutable => "DefinitionImmutable",
         Error::GateClosed => "GateClosed",
         Error::BudgetInsufficient => "BudgetInsufficient",
         Error::AccountingReviewRequired => "AccountingReviewRequired",
@@ -109,6 +109,13 @@ args!(ChangeArgs {
     value: PlayerChange,
     expected_accepted: i64,
     expected_applied: i64
+});
+args!(CorrectDefinitionArgs {
+    kind: crate::generation2::DefinitionTarget,
+    id: String,
+    revision: i64,
+    markdown: String,
+    operation_context: OperationContext
 });
 args!(RegisterArgs {
     command_id: String,
@@ -208,10 +215,37 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
             let status = state.driver.status().await;
             let simulation = state.driver.store().player_snapshot().await?;
             let settings = state.driver.store().player_settings().await?;
+            let mut start_preparation = Vec::new();
+            if !state.inference_enabled() {
+                start_preparation.push("InferenceUnavailable");
+            }
+            if simulation.catalog.connections.is_empty() {
+                start_preparation.push("ConnectionMissing");
+            }
+            if simulation.catalog.profiles.is_empty() || settings.token_models.is_empty() {
+                start_preparation.push("ModelMissing");
+            }
+            if settings.world_tokens.is_none() {
+                start_preparation.push("BudgetMissing");
+            }
+            if !settings.native_mode {
+                start_preparation.push("SendingDisabled");
+            }
+            let participants = simulation
+                .memberships
+                .iter()
+                .filter(|member| member.present)
+                .count();
+            if participants == 0 {
+                start_preparation.push("ParticipantMissing");
+            } else if simulation.resident_preparation.len() == participants {
+                start_preparation.push("ParticipantsUnready");
+            }
             Ok::<_, Error>(Snapshot {
                 app_version: env!("CARGO_PKG_VERSION"),
                 browser_storage_disabled: state.browser_storage_disabled.load(Ordering::Acquire),
                 real_inference_enabled: state.inference_enabled(),
+                start_preparation,
                 credential_storage_enabled: state.credentials_enabled(),
                 automatic_run_enabled: state.inference_enabled(),
                 lifecycle: status.lifecycle,
@@ -254,6 +288,19 @@ async fn apply_change(
                 a.expected_accepted,
                 a.expected_applied,
             )
+            .await,
+    )
+}
+#[tauri::command]
+async fn correct_definition(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: CorrectDefinitionArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .correct_definition(a.kind, &a.id, a.revision, &a.markdown, &a.operation_context)
             .await,
     )
 }
@@ -865,6 +912,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         sample_definitions,
         load_samples,
         apply_change,
+        correct_definition,
         register_resident,
         simulation_control,
         care,

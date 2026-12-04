@@ -65,7 +65,7 @@
 .timeline small {
   display: block;
   color: #627168;
-  font-size: 0.72rem;
+  font-size: 0.875rem;
   margin-bottom: 0.3rem;
 }
 .timeline p {
@@ -1019,4 +1019,13 @@ footer {
   padding-left: 1.5rem;
   max-height: 28rem;
   overflow-y: auto;
+}
+
+main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
+  display: none;
+}
+
+.definition-diff {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

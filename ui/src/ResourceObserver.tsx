@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Gauge, Snapshot } from "./resourceApplication.js";
 import { observationTimeline } from "./observationTimeline.js";
+import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 
 export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
@@ -25,6 +26,22 @@ const states: Record<string, string> = {
   Stopped: "お休み中",
   Dormant: "世界は休眠中",
 };
+const preparationLabels: Record<string, string> = {
+  InferenceUnavailable: "この環境では現在、会話の接続機能を利用できません。",
+  ConnectionMissing: "接続先を登録してください。",
+  ModelMissing: "モデルを登録し、API形式とモデル情報を確認してください。",
+  BudgetMissing: "世界の予算を設定してください。",
+  SendingDisabled: "送信先を確認して、外部送信を有効にしてください。",
+  ParticipantMissing: "住人の準備を終え、場へ招いてください。",
+  ParticipantsUnready: "参加中の住人の準備を確認してください。",
+  ResidentModelMissing: "使用するモデルを選んでください。",
+  ResidentAssessmentMissing: "持続力の評価を確認してください。",
+  ResidentCredentialMissing: "接続先のキー登録を確認してください。",
+  ResidentConnectionUnready: "接続先の承認や隔離状態を確認してください。",
+  ResidentRecoveryRequired:
+    "利用実績と復旧から、接続先の確認を行ってください。",
+  ResidentModelUnconfirmed: "API形式とモデル情報を確認してください。",
+};
 const kinds: Record<string, string> = {
   UtterancePublished: "会話",
   ThemeIntroduced: "話題の種",
@@ -39,6 +56,7 @@ export function ResourceObserver({
   onTheme,
   onCare,
   onManage,
+  onRecovery = onManage,
 }: {
   snapshot: Snapshot;
   busy: boolean;
@@ -46,24 +64,46 @@ export function ResourceObserver({
   onTheme: (text: string) => Promise<boolean>;
   onCare: () => Promise<unknown>;
   onManage: () => void;
+  onRecovery?: () => void;
 }) {
   const history = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  const [reading, setReading] = useState<{
+    sequence: number;
+    themeIds: Set<string>;
+  } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const feedback = useContext(CommandFeedbackContext);
+  const [openedAt, setOpenedAt] = useState(0);
+  const [themeLength, setThemeLength] = useState(0);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
   const lastSequence = snapshot.timeline.at(-1)?.sequence;
   useLayoutEffect(() => {
-    if (pinned.current && history.current)
+    if (!reading && history.current)
       history.current.scrollTop = history.current.scrollHeight;
-  }, [lastSequence, snapshot.themes]);
+  }, [lastSequence, snapshot.themes, reading]);
   const present = new Set(
     snapshot.memberships.filter((m) => m.present).map((m) => m.agentId),
   );
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
   const participants = snapshot.catalog.agents.filter((a) => present.has(a.id));
   const tokens = snapshot.settings.worldTokens;
+  const preparation =
+    snapshot.startPreparation?.flatMap((reason) => {
+      const message = Object.hasOwn(preparationLabels, reason)
+        ? preparationLabels[reason]
+        : null;
+      return message ? [message] : [];
+    }) ?? [];
+  if (!snapshot.realInferenceEnabled && preparation.length === 0)
+    preparation.push(preparationLabels.InferenceUnavailable);
+  const startUnavailable = !snapshot.runIntent && preparation.length > 0;
+  const unread = reading
+    ? snapshot.timeline.filter((event) => event.sequence > reading.sequence)
+        .length +
+      snapshot.themes.filter((theme) => !reading.themeIds.has(theme.id)).length
+    : 0;
   return (
     <section className="simulation" aria-label="箱庭の観察">
       <div className="simulation-status" role="status">
@@ -93,7 +133,9 @@ export function ResourceObserver({
           世界の予算設定
         </button>
         {tokens?.admissionBlocked && (
-          <small>利用実績や期間の確認が必要です。</small>
+          <button type="button" onClick={onRecovery}>
+            利用実績と復旧を確認する
+          </button>
         )}
       </div>
       <ul className="observer-participants" aria-label="参加中の住人">
@@ -125,8 +167,17 @@ export function ResourceObserver({
           ref={history}
           onScroll={(event) => {
             const el = event.currentTarget;
-            pinned.current =
-              el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < 32) {
+              setReading(null);
+            } else {
+              setReading(
+                (current) =>
+                  current ?? {
+                    sequence: lastSequence ?? 0,
+                    themeIds: new Set(snapshot.themes.map((theme) => theme.id)),
+                  },
+              );
+            }
           }}
         >
           {snapshot.timeline.length === 0 && snapshot.themes.length === 0 && (
@@ -177,27 +228,92 @@ export function ResourceObserver({
         </div>
       </div>
       <div className="observer-toolbar">
+        {reading && (
+          <button
+            type="button"
+            onClick={() => {
+              setReading(null);
+              history.current?.focus();
+            }}
+          >
+            {unread ? `最新へ（新着 ${unread} 件）` : "最新へ"}
+          </button>
+        )}
         <div className="simulation-controls" aria-label="会話の操作">
           <button
             className="primary play-button"
-            disabled={
-              busy || (!snapshot.runIntent && !snapshot.realInferenceEnabled)
+            disabled={busy || startUnavailable}
+            aria-describedby={
+              startUnavailable ? "observation-preparation" : undefined
             }
             onClick={() =>
               void onControl(snapshot.runIntent ? "Pause" : "Start")
             }
           >
-            {snapshot.runIntent ? "一時停止" : "観察を始める"}
+            {snapshot.runIntent
+              ? "一時停止"
+              : snapshot.lifecycle === "Paused"
+                ? "再開する"
+                : "観察を始める"}
           </button>
-          <button
-            disabled={busy || snapshot.lifecycle === "Stopped"}
-            onClick={() => void onControl("Stop")}
+          <ActionDialog
+            title="会話を停止する"
+            buttonLabel="停止"
+            busy={busy}
+            disabled={snapshot.lifecycle === "Stopped"}
           >
-            停止
-          </button>
+            <p>停止を要求します。履歴・記憶・未確定の利用は保持されます。</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onControl("Stop")}
+            >
+              停止を確定する
+            </button>
+          </ActionDialog>
         </div>
+        {startUnavailable && (
+          <div id="observation-preparation">
+            <p>{preparation[0]}</p>
+            <ActionDialog
+              title="観察の準備を確認"
+              buttonLabel="準備を確認"
+              busy={busy}
+              closeOnSuccess={false}
+            >
+              <ul>
+                {preparation.map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+                {snapshot.residentPreparation?.map(
+                  ({ name, reason }, index) =>
+                    Object.hasOwn(preparationLabels, reason) && (
+                      <li key={index}>
+                        {name} — {preparationLabels[reason]}
+                      </li>
+                    ),
+                )}
+              </ul>
+              {snapshot.residentPreparation?.some(
+                ({ reason }) => reason === "ResidentRecoveryRequired",
+              ) && (
+                <button type="button" onClick={onRecovery}>
+                  利用実績と復旧を確認する
+                </button>
+              )}
+              <button type="button" onClick={onManage}>
+                箱庭の管理へ
+              </button>
+            </ActionDialog>
+          </div>
+        )}
         {snapshot.catalog.world && (
-          <button type="button" disabled={busy} onClick={() => void onCare()}>
+          <button
+            type="button"
+            disabled={busy}
+            title="準備済みの住人にお手入れを届けます。外部送信はありません。"
+            onClick={() => void onCare()}
+          >
             お手入れ
           </button>
         )}
@@ -208,7 +324,10 @@ export function ResourceObserver({
             aria-label="話題の種を届ける"
             title="話題の種を届ける"
             disabled={busy || sending}
-            onClick={() => dialog.current?.showModal()}
+            onClick={() => {
+              setOpenedAt(feedback.version);
+              dialog.current?.showModal();
+            }}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -217,11 +336,6 @@ export function ResourceObserver({
           </button>
         </div>
       </div>
-      {!snapshot.realInferenceEnabled && (
-        <p className="notice">
-          会話の接続・モデル・世界の上限は、箱庭の管理から準備できます。
-        </p>
-      )}
       <dialog
         ref={dialog}
         className="theme-dialog"
@@ -232,7 +346,14 @@ export function ResourceObserver({
         onClose={() => opener.current?.focus()}
       >
         <h2>話題の種を届ける</h2>
-        <p>住人たちへ、そっと話題を置いてみましょう。</p>
+        {feedback.error && feedback.version > openedAt && (
+          <p role="alert" className="error">
+            {feedback.error}
+          </p>
+        )}
+        <p>
+          受け付けた話題はすぐに記録に表示され、住人には次の会話から届きます。
+        </p>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -245,6 +366,7 @@ export function ResourceObserver({
               .then((ok) => {
                 if (ok) {
                   form.reset();
+                  setThemeLength(0);
                   dialog.current?.close();
                 }
               })
@@ -260,9 +382,14 @@ export function ResourceObserver({
               name="theme"
               required
               maxLength={4000}
+              aria-describedby="theme-length"
+              onChange={(event) =>
+                setThemeLength(event.currentTarget.value.length)
+              }
               disabled={busy || sending}
             />
           </label>
+          <small id="theme-length">{themeLength} / 4000 文字</small>
           <button type="submit" disabled={busy || sending}>
             届ける
           </button>

@@ -24,6 +24,7 @@ pub struct StaminaPreparation {
     world_revision: i64,
     resident_revision: i64,
     soul_sha256: String,
+    empty_soul: bool,
     request: PreparedResourceRequest,
 }
 impl StaminaPreparation {
@@ -50,6 +51,7 @@ impl StaminaPreparation {
             world_revision,
             resident_revision,
             soul_sha256: soul_hash(soul)?,
+            empty_soul: soul.trim().is_empty(),
             request,
         })
     }
@@ -135,6 +137,7 @@ impl ResourceLedger {
             world_revision,
             resident_revision,
             soul_sha256,
+            empty_soul,
             request,
         } = preparation;
         let agent = request.agent.clone().ok_or(Error::InvalidInput)?;
@@ -144,8 +147,35 @@ impl ResourceLedger {
         } else {
             super::executions::world_guard_in(tx, &world, true).await?;
         }
-        let changed=sqlx::query("UPDATE resource_residents SET state='Evaluating',active_execution=?,revision=revision+1 WHERE agent_id=? AND world_id=? AND soul_sha256=? AND state='Pending' AND revision=?")
-            .bind(&id).bind(&agent).bind(&world).bind(soul_sha256).bind(resident_revision).execute(&mut **tx).await.map_err(storage)?.rows_affected();
+        let catalog: Option<(i64, String)> = sqlx::query_as(
+            "SELECT revision,json_extract(data,'$.markdown') FROM agents WHERE id=? AND world_id=?",
+        )
+        .bind(&agent)
+        .bind(&world)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if let Some((revision, body)) = catalog {
+            if request.identity.facts().agent_revision != Some(revision)
+                || soul_hash(&body)? != soul_sha256
+            {
+                return Err(Error::Conflict);
+            }
+        } else {
+            let registered: Option<String> = sqlx::query_scalar(
+                "SELECT soul_sha256 FROM resource_residents WHERE agent_id=? AND world_id=?",
+            )
+            .bind(&agent)
+            .bind(&world)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?;
+            if registered.as_deref() != Some(&soul_sha256) {
+                return Err(Error::Conflict);
+            }
+        }
+        let changed=sqlx::query("UPDATE resource_residents SET state='Evaluating',active_execution=?,revision=revision+1,soul_sha256=?,empty_soul=? WHERE agent_id=? AND world_id=? AND state='Pending' AND revision=?")
+            .bind(&id).bind(soul_sha256).bind(empty_soul).bind(&agent).bind(&world).bind(resident_revision).execute(&mut **tx).await.map_err(storage)?.rows_affected();
         if changed != 1 {
             return Err(Error::Conflict);
         }
@@ -178,7 +208,8 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let row=sqlx::query("SELECT r.empty_soul,h.http_status FROM stamina_attempts a JOIN resource_residents r ON r.agent_id=a.agent_id LEFT JOIN resource_header_facts h ON h.execution_id=a.execution_id WHERE a.execution_id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        let row=sqlx::query("SELECT h.http_status FROM stamina_attempts a LEFT JOIN resource_header_facts h ON h.execution_id=a.execution_id WHERE a.execution_id=?").bind(id).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+        let empty_soul = claim.stamina_empty_soul().ok_or(Error::GateClosed)?;
         if communication == CommunicationFact::Interrupted && text.is_some() {
             return Err(Error::InvalidInput);
         }
@@ -187,9 +218,7 @@ impl ResourceLedger {
                 .get::<Option<i64>, _>("http_status")
                 .is_some_and(|s| (200..300).contains(&s))
         {
-            text.and_then(|t| {
-                crate::stamina_contract::parse_for_empty(t, row.get("empty_soul"), secrets).ok()
-            })
+            text.and_then(|t| crate::stamina_contract::parse_for_empty(t, empty_soul, secrets).ok())
         } else {
             None
         };
@@ -345,16 +374,13 @@ impl ResourceLedger {
         WorldId::parse(world)?;
         AgentId::parse(agent)?;
         let hash = soul_hash(soul)?;
-        if let Some(row) =
-            sqlx::query("SELECT world_id,soul_sha256 FROM resource_residents WHERE agent_id=?")
-                .bind(agent)
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(storage)?
+        if let Some(row) = sqlx::query("SELECT world_id FROM resource_residents WHERE agent_id=?")
+            .bind(agent)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(storage)?
         {
-            if row.get::<String, _>("world_id") != world
-                || row.get::<String, _>("soul_sha256") != hash
-            {
+            if row.get::<String, _>("world_id") != world {
                 return Err(Error::Conflict);
             }
         } else {

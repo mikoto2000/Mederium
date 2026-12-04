@@ -91,10 +91,17 @@ pub(crate) async fn decision_eligible_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
 ) -> Result<bool, Error> {
+    Ok(decision_preparation_error_in(tx, agent).await?.is_none())
+}
+
+pub(crate) async fn decision_preparation_error_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<Option<Error>, Error> {
     match source_in(tx, agent, "", SourcePurpose::Readiness).await {
-        Ok(_) => Ok(true),
+        Ok(_) => Ok(None),
         Err(
-            Error::GateClosed
+            error @ (Error::GateClosed
             | Error::CredentialUnavailable
             | Error::ModelContractMissing
             | Error::ModelContractChanged
@@ -102,8 +109,8 @@ pub(crate) async fn decision_eligible_in(
             | Error::ModelFixedSnapshotRequired
             | Error::ModelCapabilitiesChanged
             | Error::ModelApiFormatInvalid
-            | Error::ModelSourceRequired,
-        ) => Ok(false),
+            | Error::ModelSourceRequired),
+        ) => Ok(Some(error)),
         Err(error) => Err(error),
     }
 }
@@ -146,21 +153,18 @@ async fn source_in(
     } else if purpose == SourcePurpose::Stamina {
         crate::storage::ensure_stopped_in(tx).await?;
     }
-    let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.soul_sha256,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+    let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
     let agent: AgentDto =
         serde_json::from_str(&row.get::<String, _>("data")).map_err(|_| Error::Storage)?;
     let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
     let state: String = row.get("state");
-    if soul_hash != row.get::<String, _>("soul_sha256")
-        || if normal {
-            state != "Assessed"
-        } else {
-            !(state == "Pending"
-                || (state == "Evaluating"
-                    && row.get::<Option<String>, _>("active_execution").as_deref()
-                        == Some(generation)))
-        }
-    {
+    if if normal {
+        state != "Assessed"
+    } else {
+        !(state == "Pending"
+            || (state == "Evaluating"
+                && row.get::<Option<String>, _>("active_execution").as_deref() == Some(generation)))
+    } {
         return Err(Error::GateClosed);
     }
     let profile = agent
@@ -756,7 +760,7 @@ impl Generation2Store {
         match world.configuration.policy {
             Policy::Unconfirmed => return Err(Error::GateClosed),
             Policy::Capped { capacity, .. } if world.consumed >= capacity => {
-                return Err(Error::BudgetInsufficient)
+                return Err(Error::BudgetInsufficient);
             }
             _ => {}
         }

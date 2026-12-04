@@ -195,3 +195,7 @@ agent_public_activities(agent_id/place_id/text/revision/committed_turn_id)の独
 ## migration0039: WORLD/SOUL本文固定
 
 [契約](IMMUTABLE_DEFINITIONS.md)。worlds/agentsのJSON markdownは登録後不変。同一IDのUPDATE/INSERT(REPLACE含む)と初回accepted previewとの差替えをtriggerで拒否。共通保存/queueでもdomain規則を適用する。設定revisionはメタ情報更新用として継続し、固定本文のversionと混同しない。既存本文・経験・記憶・行動・会計のデータ変換はしない。
+
+## 登録済み本文の訂正（IMP-049）
+
+0036はWORLD・SOUL本文のUPDATE/INSERTを拒否する4 triggerを撤去する。0037は住人リソースのagent_id・world_idの保護を維持し、新たに明示承認された持続力評価の開始時だけ、当該評価に用いるSOULのdigest・空判定を更新できるようにする。本文訂正自体は住人リソースを更新しない。訂正専用のテーブルやカラムは追加しない。

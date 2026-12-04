@@ -25,6 +25,7 @@ export function ActionDialog({
   children,
   busy = false,
   disabled = false,
+  onOpened,
   onClosed,
   closeOnSuccess = true,
 }: {
@@ -33,6 +34,7 @@ export function ActionDialog({
   children: ReactNode;
   busy?: boolean;
   disabled?: boolean;
+  onOpened?: () => void;
   onClosed?: () => void;
   closeOnSuccess?: boolean;
 }) {
@@ -74,7 +76,13 @@ export function ActionDialog({
         disabled={disabled || locked}
         onClick={() => {
           setOpenedAt(feedback.version);
-          modal.current?.showModal();
+          const dialog = modal.current;
+          dialog?.showModal();
+          onOpened?.();
+          const field = dialog?.querySelector<HTMLElement>(
+            'form input:not([disabled], [type="hidden"], [type="file"]), form select:not([disabled]), form textarea:not([disabled], [readonly])',
+          );
+          field?.focus();
         }}
       >
         {buttonLabel ?? title}
@@ -88,6 +96,7 @@ export function ActionDialog({
           if (locked) event.preventDefault();
         }}
         onClose={() => {
+          if (modal.current?.open) return;
           onClosed?.();
           opener.current?.focus();
         }}
