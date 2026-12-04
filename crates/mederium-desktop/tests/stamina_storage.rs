@@ -724,7 +724,7 @@ async fn vigor_defaults_to_moderate_and_changes_do_not_grant_energy() {
 }
 
 #[tokio::test]
-async fn pending_registration_needs_no_budget_and_never_changes_its_soul_or_owner() {
+async fn pending_registration_is_idempotent_and_preserves_its_owner() {
     let ledger = ResourceLedger::memory().await.unwrap();
     let first = ledger
         .register_resource_resident(WORLD, AGENT, "長く歩ける")
@@ -738,12 +738,13 @@ async fn pending_registration_needs_no_budget_and_never_changes_its_soul_or_owne
         .await
         .unwrap();
     assert_eq!(same.revision, 1);
-    assert!(matches!(
-        ledger
-            .register_resource_resident(WORLD, AGENT, "別の本文")
-            .await,
-        Err(Error::Conflict)
-    ));
+    let repeated = ledger
+        .register_resource_resident(WORLD, AGENT, "別の本文")
+        .await
+        .unwrap();
+    assert_eq!(repeated.revision, first.revision);
+    assert_eq!(repeated.state, first.state);
+    assert!(repeated.energy.is_none());
     assert!(matches!(
         ledger
             .register_resource_resident("22222222-2222-4222-8222-222222222222", AGENT, "長く歩ける")
