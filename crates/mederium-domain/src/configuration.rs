@@ -55,18 +55,6 @@ impl Definition {
     }
 }
 
-/// A draft has no registered body. Configuration metadata is independent of it.
-pub fn validate_registered_markdown(
-    registered: Option<&str>,
-    candidate: &str,
-) -> Result<(), Error> {
-    if registered.is_some_and(|body| body != candidate) {
-        Err(Error::DefinitionImmutable)
-    } else {
-        Ok(())
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
     pub id: WorldId,
@@ -105,23 +93,7 @@ pub struct Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn draft_markdown_is_editable_and_registered_markdown_is_exactly_fixed() {
-        assert_eq!(validate_registered_markdown(None, "draft one"), Ok(()));
-        assert_eq!(validate_registered_markdown(None, "draft two"), Ok(()));
-        assert_eq!(
-            validate_registered_markdown(Some("registered\r\n"), "registered\r\n"),
-            Ok(())
-        );
-        assert_eq!(
-            validate_registered_markdown(Some("registered\r\n"), "registered\n"),
-            Err(Error::DefinitionImmutable)
-        );
-        assert_eq!(
-            validate_registered_markdown(Some(""), "new"),
-            Err(Error::DefinitionImmutable)
-        );
-    }
+
     #[test]
     fn typed_ids_definitions_and_configuration_bounds() {
         assert!(AgentId::parse("path/../secret").is_err());

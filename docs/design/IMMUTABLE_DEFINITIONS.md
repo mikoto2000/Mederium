@@ -6,7 +6,7 @@
 
 訂正は対象の本文と通常の設定revisionを原子的に更新する。実行中の処理と古いrevisionを拒否し、本文の入力制約を適用する。訂正履歴は保持しない。追加のLLM通信、再評価、記憶や利用実績の変更は行わない。次回の新規推論は訂正後の本文を参照し、既存の復旧入力はそのまま保持する。
 
-専用ブランチでは migration 0036 でWORLD・SOULの本文変更禁止triggerを撤去し、WORLDの停止中訂正を実装した。SOULの実装では、現在本文の検証と、実行開始時の持続力入力を識別する情報を区別する必要がある。mainの実装状況と未検証事項は[IMP-049](../product/IMPROVEMENT_BACKLOG.md#imp-049-worldmdsoulmdの誤記訂正と不変性制約の簡素化)を参照。
+[ADR0022](../adr/0022-stopped-definition-correction.md)に従い、migration 0036でWORLD・SOULの本文変更禁止triggerを撤去する。0037では住人IDの保護を保ちつつ、現在本文と持続力評価開始時の判定情報を分離する。mainの実装状況と未検証事項は[IMP-049](../product/IMPROVEMENT_BACKLOG.md#imp-049-worldmdsoulmdの誤記訂正と不変性制約の簡素化)を参照。
 
 ## IMP-044の採用・実装記録
 

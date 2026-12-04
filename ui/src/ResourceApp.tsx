@@ -14,7 +14,6 @@ export function resourceErrorMessage(error: unknown): string {
   const messages: Record<string, string> = {
     Conflict:
       "別の処理や設定の変更がありました。現在の状態を確認してください。",
-    DefinitionImmutable: "登録確定したWORLD・SOULは変更できません。",
     InvalidInput: "入力内容を確認してください。",
     BudgetInsufficient:
       "世界の残量が足りません。上限や期間を確認してください。",
@@ -134,7 +133,9 @@ export function ResourceApp({
             notice:
               outcome === "interrupted"
                 ? "停止を要求しました。確定済みの結果と保留は維持しています。"
-                : notice,
+                : typeof notice === "function"
+                  ? notice()
+                  : notice,
           }));
         return true;
       } catch (error) {

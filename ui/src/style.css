@@ -1021,7 +1021,7 @@ footer {
   overflow-y: auto;
 }
 
-main:has(.action-dialog[open]) > .command-error {
+main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   display: none;
 }
 

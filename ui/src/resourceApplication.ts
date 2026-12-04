@@ -303,6 +303,7 @@ export type Snapshot = {
   browserStorageDisabled: boolean;
   realInferenceEnabled: boolean;
   startPreparation?: string[];
+  residentPreparation?: { name: string; reason: string }[];
   credentialStorageEnabled: boolean;
   automaticRunEnabled: boolean;
   lifecycle: string;
@@ -352,7 +353,8 @@ export interface ResourceApplicationService {
   sampleDefinitions(): Promise<SampleDraft>;
   loadSamples(value: SampleDraft): Promise<void>;
   saveWorld(value: World): Promise<void>;
-  correctWorldDefinition(
+  correctDefinition(
+    kind: "World" | "Soul",
     id: string,
     revision: number,
     markdown: string,

@@ -245,13 +245,18 @@ impl ReservedResourceRequest {
 pub struct ResourceDispatchClaim {
     id: String,
     ledger_id: uuid::Uuid,
+    stamina_empty_soul: Option<bool>,
 }
 impl ResourceDispatchClaim {
     pub(super) fn from_recorded_claim(id: &str, ledger: &ResourceLedger) -> Self {
         Self {
             id: id.into(),
             ledger_id: ledger.instance_id,
+            stamina_empty_soul: None,
         }
+    }
+    pub(super) fn stamina_empty_soul(&self) -> Option<bool> {
+        self.stamina_empty_soul
     }
     pub fn execution_id(&self) -> &str {
         &self.id
@@ -567,10 +572,14 @@ impl ResourceLedger {
             .execute(&mut *tx)
             .await
             .map_err(storage)?;
+        let stamina_empty_soul = sqlx::query_scalar(
+            "SELECT empty_soul FROM resource_residents WHERE active_execution=? AND state='Evaluating'",
+        ).bind(&reserved.id).fetch_optional(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         Ok(ResourceDispatchClaim {
             id: reserved.id.clone(),
             ledger_id: self.instance_id,
+            stamina_empty_soul,
         })
     }
     pub async fn execution(&self, id: &str) -> Result<Option<ResourceExecutionView>, Error> {

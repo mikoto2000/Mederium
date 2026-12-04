@@ -201,7 +201,7 @@ async fn confirmed_and_pending_definition_bodies_are_fixed_while_metadata_stays_
         store
             .accept_resource_change("world-body", Change::World(world), 1, 1)
             .await,
-        Err(Error::DefinitionImmutable)
+        Err(Error::Conflict)
     );
     let mut agent = catalog.agents[0].clone();
     agent.id = uuid::Uuid::new_v4().to_string();
@@ -215,14 +215,14 @@ async fn confirmed_and_pending_definition_bodies_are_fixed_while_metadata_stays_
     changed.markdown = "replacement".into();
     assert_eq!(
         store.save_agent(changed.clone()).await,
-        Err(Error::DefinitionImmutable)
+        Err(Error::Conflict)
     );
     changed.revision = 1;
     assert_eq!(
         store
             .accept_resource_change("replace", Change::Agent(changed), 1, 0)
             .await,
-        Err(Error::DefinitionImmutable)
+        Err(Error::Conflict)
     );
     agent.revision = 1;
     agent.name = "pending rename".into();

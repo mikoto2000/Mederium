@@ -22,8 +22,9 @@ fn require_stopped<D>(state: &DriverState<D>) -> Result<(), Error> {
     }
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
-    pub async fn correct_world_definition(
+    pub async fn correct_definition(
         &self,
+        kind: crate::generation2::DefinitionTarget,
         id: &str,
         revision: i64,
         markdown: &str,
@@ -37,7 +38,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             return Err(Error::GateClosed);
         }
         self.store
-            .correct_world_definition(id, revision, markdown)
+            .correct_definition(kind, id, revision, markdown)
             .await
     }
 

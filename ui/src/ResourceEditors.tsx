@@ -487,25 +487,56 @@ export function ResourceVigorSettings({
   );
 }
 
-export function WorldDefinitionCorrection({
-  world,
+function changedLines(before: string, after: string) {
+  const oldLines = before.split("\n");
+  const newLines = after.split("\n");
+  let start = 0;
+  while (
+    start < oldLines.length &&
+    start < newLines.length &&
+    oldLines[start] === newLines[start]
+  )
+    start++;
+  let end = 0;
+  while (
+    end < oldLines.length - start &&
+    end < newLines.length - start &&
+    oldLines[oldLines.length - end - 1] === newLines[newLines.length - end - 1]
+  )
+    end++;
+  return {
+    before: oldLines
+      .slice(start, oldLines.length - end)
+      .map((line) => `− ${line}`)
+      .join("\n"),
+    after: newLines
+      .slice(start, newLines.length - end)
+      .map((line) => `＋ ${line}`)
+      .join("\n"),
+  };
+}
+
+export function DefinitionCorrection({
+  definition,
+  filename,
   operationContext,
   stopped,
   busy,
   save,
 }: {
-  world: World;
+  definition: World | Agent;
+  filename: "WORLD.md" | "SOUL.md";
   operationContext: { sessionId: string; epoch: string };
   stopped: boolean;
   busy: boolean;
   save: (
-    world: World,
+    definition: World | Agent,
     markdown: string,
     context: typeof operationContext,
   ) => Promise<boolean>;
 }) {
   const [original, setOriginal] = useState<{
-    world: World;
+    definition: World | Agent;
     context: typeof operationContext;
   }>();
   const [markdown, setMarkdown] = useState("");
@@ -514,22 +545,30 @@ export function WorldDefinitionCorrection({
   const current = Boolean(
     stopped &&
     original &&
-    original.world.revision === world.revision &&
+    original.definition.revision === definition.revision &&
     original.context.sessionId === operationContext.sessionId &&
     original.context.epoch === operationContext.epoch,
   );
   const changed =
-    original !== undefined && original.world.markdown !== markdown;
+    original !== undefined && original.definition.markdown !== markdown;
+  const diff =
+    reviewed && original
+      ? changedLines(original.definition.markdown, markdown)
+      : null;
   return (
     <>
       <ActionDialog
-        title="WORLD.mdの誤記訂正"
+        title={`${filename}の誤記訂正`}
         buttonLabel="誤記を訂正する"
         busy={busy}
         disabled={!stopped}
+        onClosed={() => {
+          setOriginal(undefined);
+          setMarkdown("");
+        }}
         onOpened={() => {
-          setOriginal({ world, context: { ...operationContext } });
-          setMarkdown(world.markdown);
+          setOriginal({ definition, context: { ...operationContext } });
+          setMarkdown(definition.markdown);
           setReviewed(false);
           setAgreed(false);
         }}
@@ -540,8 +579,9 @@ export function WorldDefinitionCorrection({
               登録確定後は原則として本文を変更しないことを推奨します。誤記訂正の範囲を超える変更は、設定と過去の経験・記憶の間に矛盾を生む可能性があります。訂正しても記憶や持続力は変化しません。
             </p>
             <label>
-              WORLD.md
+              {filename}
               <textarea
+                aria-label="訂正後の本文"
                 value={markdown}
                 disabled={busy || !current}
                 onChange={(event) => {
@@ -563,12 +603,16 @@ export function WorldDefinitionCorrection({
             >
               差分を確認する
             </button>
-            {reviewed && (
+            {diff && (
               <>
                 <h3>変更前（−）</h3>
-                <pre className="definition-diff">{original.world.markdown}</pre>
+                <pre className="definition-diff">
+                  {diff.before || "削除なし"}
+                </pre>
                 <h3>変更後（＋）</h3>
-                <pre className="definition-diff">{markdown}</pre>
+                <pre className="definition-diff">
+                  {diff.after || "追加なし"}
+                </pre>
                 <label>
                   <input
                     type="checkbox"
@@ -581,7 +625,7 @@ export function WorldDefinitionCorrection({
                   type="button"
                   disabled={busy || !current || !agreed || !changed}
                   onClick={() =>
-                    void save(original.world, markdown, original.context)
+                    void save(original.definition, markdown, original.context)
                   }
                 >
                   訂正を確定する
@@ -592,7 +636,7 @@ export function WorldDefinitionCorrection({
         )}
       </ActionDialog>
       {!stopped && (
-        <small>WORLD.mdの誤記訂正は会話を停止してから行えます。</small>
+        <small>{filename}の誤記訂正は会話を停止してから行えます。</small>
       )}
     </>
   );

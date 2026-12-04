@@ -106,7 +106,13 @@ async fn definition_correction_preserves_identity_and_rejects_stale_edits() {
     let world = driver.store.catalog().await.unwrap().world.unwrap();
     let context = driver.operation_context();
     driver
-        .correct_world_definition(&world.id, world.revision, "corrected body", &context)
+        .correct_definition(
+            crate::generation2::DefinitionTarget::World,
+            &world.id,
+            world.revision,
+            "corrected body",
+            &context,
+        )
         .await
         .unwrap();
     let saved = driver.store.catalog().await.unwrap().world.unwrap();
@@ -115,15 +121,86 @@ async fn definition_correction_preserves_identity_and_rejects_stale_edits() {
     assert_eq!(saved.revision, world.revision + 1);
     assert_eq!(
         driver
-            .correct_world_definition(&world.id, world.revision, "stale", &context)
+            .correct_definition(
+                crate::generation2::DefinitionTarget::World,
+                &world.id,
+                world.revision,
+                "stale",
+                &context
+            )
             .await,
         Err(Error::Conflict)
     );
     driver.control(ResourceControl::Stop, false).await.unwrap();
     assert_eq!(
         driver
-            .correct_world_definition(&world.id, saved.revision, "stale context", &context)
+            .correct_definition(
+                crate::generation2::DefinitionTarget::World,
+                &world.id,
+                saved.revision,
+                "stale context",
+                &context
+            )
             .await,
         Err(Error::GateClosed)
     );
+}
+
+#[tokio::test]
+async fn soul_correction_keeps_completed_assessment_and_usage() {
+    let driver = fixture().await;
+    driver.control(ResourceControl::Stop, false).await.unwrap();
+    let agent = driver.store.catalog().await.unwrap().agents.remove(0);
+    let resources = driver.store.resources();
+    let prior = resources
+        .resource_resident(&agent.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+        .fetch_one(&resources.pool)
+        .await
+        .unwrap();
+    driver
+        .correct_definition(
+            crate::generation2::DefinitionTarget::Soul,
+            &agent.id,
+            agent.revision,
+            "corrected soul",
+            &driver.operation_context(),
+        )
+        .await
+        .unwrap();
+    let updated = driver.store.catalog().await.unwrap().agents.remove(0);
+    assert_eq!(updated.id, agent.id);
+    assert_eq!(updated.markdown, "corrected soul");
+    let after = resources
+        .resource_resident(&agent.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.state, prior.state);
+    assert_eq!(after.revision, prior.revision);
+    assert_eq!(after.energy, prior.energy);
+    let executions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+        .fetch_one(&resources.pool)
+        .await
+        .unwrap();
+    assert_eq!(executions, before);
+    let plan = driver
+        .store
+        .prepare_turn(&uuid::Uuid::new_v4().to_string())
+        .await
+        .unwrap();
+    let own = plan
+        .contexts()
+        .iter()
+        .find(|context| context.agent_id == agent.id)
+        .unwrap();
+    assert_eq!(own.soul, "corrected soul");
+    assert!(plan
+        .contexts()
+        .iter()
+        .filter(|context| context.agent_id != agent.id)
+        .all(|context| context.soul != "corrected soul"));
 }

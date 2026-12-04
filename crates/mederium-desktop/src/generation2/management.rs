@@ -4,9 +4,16 @@ use crate::{catalog::*, resource_management::ResourceChange};
 use mederium_domain::configuration::AgentId;
 use serde_json::json;
 use sqlx::{Row, Sqlite, Transaction};
+#[derive(Clone, Copy, serde::Deserialize)]
+pub enum DefinitionTarget {
+    World,
+    Soul,
+}
+
 impl Generation2Store {
-    pub(crate) async fn correct_world_definition(
+    pub(crate) async fn correct_definition(
         &self,
+        kind: DefinitionTarget,
         id: &str,
         revision: i64,
         markdown: &str,
@@ -23,18 +30,39 @@ impl Generation2Store {
         if !stopped {
             return Err(Error::GateClosed);
         }
-        let row: String = sqlx::query_scalar("SELECT data FROM worlds WHERE id=? AND revision=?")
+        let (table, query, target) = match kind {
+            DefinitionTarget::World => (
+                Table::World,
+                "SELECT data FROM worlds WHERE id=? AND revision=?",
+                format!("world:{id}"),
+            ),
+            DefinitionTarget::Soul => (
+                Table::Agent,
+                "SELECT data FROM agents WHERE id=? AND revision=?",
+                format!("agent:{id}"),
+            ),
+        };
+        let row: String = sqlx::query_scalar(query)
             .bind(id)
             .bind(revision)
             .fetch_optional(&mut *tx)
             .await
             .map_err(storage)?
             .ok_or(Error::Conflict)?;
-        let mut world: WorldDto = serde_json::from_str(&row).map_err(|_| Error::Storage)?;
-        if world.markdown == markdown {
+        let mut value: serde_json::Value =
+            serde_json::from_str(&row).map_err(|_| Error::Storage)?;
+        if value["markdown"].as_str() == Some(markdown) {
             return Ok(());
         }
-        let target = format!("world:{id}");
+        value["markdown"] = markdown.into();
+        let change = match kind {
+            DefinitionTarget::World => ResourceChange::World(normalize_world(
+                serde_json::from_value(value.clone()).map_err(|_| Error::Storage)?,
+            )?),
+            DefinitionTarget::Soul => ResourceChange::Agent(normalize_agent(
+                serde_json::from_value(value.clone()).map_err(|_| Error::Storage)?,
+            )?),
+        };
         let versions: Option<(i64, i64, bool)> = sqlx::query_as(
             "SELECT accepted_revision, applied_revision, EXISTS(SELECT 1 FROM pending_commands p WHERE p.target=t.target AND p.status='Accepted') FROM management_targets t WHERE target=?",
         ).bind(&target).fetch_optional(&mut *tx).await.map_err(storage)?;
@@ -44,13 +72,10 @@ impl Generation2Store {
             None => revision,
         };
         let next = accepted.checked_add(1).ok_or(Error::Overflow)?;
-        world.markdown = markdown.into();
-        let world = normalize_world(world)?;
-        let value = serde_json::to_value(&world).map_err(|_| Error::Storage)?;
-        write_catalog_record(&mut tx, Table::World, value, next).await?;
+        write_catalog_record(&mut tx, table, value, next).await?;
         if versions.is_some() {
-            let payload = serde_json::to_string(&ResourceChange::World(world).with_revision(next))
-                .map_err(|_| Error::Storage)?;
+            let payload =
+                serde_json::to_string(&change.with_revision(next)).map_err(|_| Error::Storage)?;
             sqlx::query("UPDATE management_targets SET accepted_revision=?,applied_revision=?,preview=?,applied_payload=? WHERE target=?")
                 .bind(next).bind(next).bind(&payload).bind(&payload).bind(target)
                 .execute(&mut *tx).await.map_err(storage)?;
@@ -164,24 +189,12 @@ impl Generation2Store {
                             .map_err(storage)?;
                         ("Applied", None)
                     }
-                    Err(
-                        error @ (Error::Conflict
-                        | Error::InvalidInput
-                        | Error::Overflow
-                        | Error::DefinitionImmutable),
-                    ) => {
+                    Err(Error::Conflict | Error::InvalidInput | Error::Overflow) => {
                         sqlx::raw_sql("ROLLBACK TO apply_command; RELEASE apply_command")
                             .execute(&mut *tx)
                             .await
                             .map_err(storage)?;
-                        (
-                            "Rejected",
-                            Some(if error == Error::DefinitionImmutable {
-                                "DefinitionImmutable"
-                            } else {
-                                "Conflict"
-                            }),
-                        )
+                        ("Rejected", Some("Conflict"))
                     }
                     Err(error) => return Err(error),
                 }

@@ -309,9 +309,13 @@
           snapshot.settings.budgetAlerts = [];
           return;
         }
-        if (command === "correct_world_definition" && scene === "setup") {
-          const registered = snapshot.catalog.world;
+        if (command === "correct_definition" && scene === "setup") {
+          const registered =
+            args.kind === "World"
+              ? snapshot.catalog.world
+              : snapshot.catalog.agents.find((agent) => agent.id === args.id);
           if (
+            !registered ||
             snapshot.lifecycle !== "Stopped" ||
             args.revision !== registered.revision ||
             args.operationContext.epoch !== snapshot.operationContext.epoch
@@ -458,10 +462,18 @@
           );
           active().close();
           check(
-            commandCount("correct_world_definition") === 0,
+            commandCount("correct_definition") === 0,
             "cancel does not save",
           );
+          await wait(
+            () =>
+              !document.querySelector(
+                'dialog[aria-labelledby]:not([open]) textarea[aria-label="訂正後の本文"]',
+              ),
+          );
           button("誤記を訂正する").click();
+          await wait(() => active()?.querySelector("textarea"));
+          stage = "world-correction-edit";
           const editor = active().querySelector("textarea");
           Object.getOwnPropertyDescriptor(
             HTMLTextAreaElement.prototype,
@@ -480,8 +492,43 @@
           button("訂正を確定する").click();
           await wait(() => snapshot.catalog.world.markdown === "訂正したWORLD");
           check(
-            commandCount("correct_world_definition") === 1,
+            commandCount("correct_definition") === 1,
             "correction saves only once",
+          );
+          await wait(() => !active());
+          stage = "soul-correction";
+          const residentCorrection = [
+            ...document
+              .querySelector(".resident-card")
+              .querySelectorAll("button"),
+          ].find((entry) => entry.textContent === "誤記を訂正する");
+          await wait(() => residentCorrection && !residentCorrection.disabled);
+          residentCorrection.click();
+          const correctionButton = (label) =>
+            [...active().querySelectorAll("button")].find(
+              (entry) => entry.textContent.trim() === label,
+            );
+          await wait(() => active()?.querySelector("textarea"));
+          const soul = active().querySelector("textarea");
+          Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype,
+            "value",
+          ).set.call(soul, "訂正したSOUL");
+          soul.dispatchEvent(new Event("input", { bubbles: true }));
+          await wait(() => !correctionButton("差分を確認する").disabled);
+          correctionButton("差分を確認する").click();
+          await wait(() => active()?.querySelectorAll("pre").length === 2);
+          active().querySelector('input[type="checkbox"]').click();
+          await wait(() => !correctionButton("訂正を確定する").disabled);
+          correctionButton("訂正を確定する").click();
+          await wait(
+            () => snapshot.catalog.agents[0].markdown === "訂正したSOUL",
+          );
+          check(
+            calls
+              .filter((entry) => entry.command === "correct_definition")
+              .at(-1).args.kind === "Soul",
+            "resident correction identifies SOUL",
           );
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {

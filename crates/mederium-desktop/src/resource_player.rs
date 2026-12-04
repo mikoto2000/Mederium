@@ -109,6 +109,12 @@ pub struct PlayerResident {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ResidentPreparation {
+    name: String,
+    reason: &'static str,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlayerStoreSnapshot {
     pub credential_states: Vec<PlayerCredentialState>,
     pub memory_notices: Vec<PlayerMemoryNotice>,
@@ -121,6 +127,7 @@ pub struct PlayerStoreSnapshot {
     pub themes: Vec<crate::scene_storage::ThemeNotice>,
     pub residents: Vec<PlayerResident>,
     pub memberships: Vec<Membership>,
+    pub resident_preparation: Vec<ResidentPreparation>,
     pub timeline: Vec<PublishedEvent>,
     pub legacy_data_present: bool,
 }
@@ -216,6 +223,45 @@ impl Generation2Store {
                     revision: r.get(2),
                 })
                 .collect();
+        let mut resident_preparation = Vec::new();
+        let native_mode: bool =
+            sqlx::query_scalar("SELECT mode='Native' FROM inference_mode WHERE singleton=1")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        for member in memberships.iter().filter(|member| member.present) {
+            let Some(agent) = agents
+                .iter()
+                .find(|agent: &&AgentDto| agent.id == member.agent_id)
+            else {
+                continue;
+            };
+            let assessed = residents
+                .iter()
+                .any(|resident| resident.id == agent.id && resident.assessment_state == "Assessed");
+            let reason = if agent.model_profile_id.is_none() {
+                Some("ResidentModelMissing")
+            } else if !assessed {
+                Some("ResidentAssessmentMissing")
+            } else if native_mode {
+                match crate::resource_binding::decision_preparation_error_in(&mut tx, &agent.id)
+                    .await?
+                {
+                    None => None,
+                    Some(Error::CredentialUnavailable) => Some("ResidentCredentialMissing"),
+                    Some(Error::GateClosed) => Some("ResidentConnectionUnready"),
+                    Some(_) => Some("ResidentModelUnconfirmed"),
+                }
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                resident_preparation.push(ResidentPreparation {
+                    name: agent.name.clone(),
+                    reason,
+                });
+            }
+        }
         // Allowlisted public kinds and payload fields: private or future events
         // cannot become visible just because their visibility was misclassified.
         let timeline=sqlx::query("SELECT e.sequence,t.number,e.kind,e.payload,e.subject_agent_id FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' AND (e.kind IN ('UtterancePublished','ThemeIntroduced','AgentJoined','AgentLeft') OR (e.kind='SilenceRecorded' AND t.outcome='silent')) ORDER BY e.sequence DESC LIMIT 1000").fetch_all(&mut *tx).await.map_err(storage)?.into_iter().rev().map(|r| {
@@ -251,6 +297,7 @@ impl Generation2Store {
             themes: management.themes,
             residents,
             memberships,
+            resident_preparation,
             timeline,
             legacy_data_present: self.legacy_data_present(),
         })

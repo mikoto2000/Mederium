@@ -18,11 +18,11 @@ import {
   ResourceTokenSettings,
   ResourceVigorSettings,
   ResourceWorldEditor,
-  WorldDefinitionCorrection,
+  DefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ResourceCommand = (
   work: () => Promise<unknown>,
-  notice: string,
+  notice: string | (() => string),
 ) => Promise<boolean>;
 
 function tokenPercent(basisPoints: string | null): string {
@@ -233,8 +233,9 @@ export function ResourceManagement({
           />
         </ActionDialog>
         {world && (
-          <WorldDefinitionCorrection
-            world={world}
+          <DefinitionCorrection
+            definition={world}
+            filename="WORLD.md"
             operationContext={snapshot.operationContext}
             stopped={
               snapshot.lifecycle === "Stopped" &&
@@ -245,7 +246,8 @@ export function ResourceManagement({
             save={(value, markdown, context) =>
               command(
                 () =>
-                  service.correctWorldDefinition(
+                  service.correctDefinition(
+                    "World",
                     value.id,
                     value.revision,
                     markdown,
@@ -350,6 +352,30 @@ export function ResourceManagement({
                         }
                       />
                     </ActionDialog>
+                    <DefinitionCorrection
+                      definition={agent}
+                      filename="SOUL.md"
+                      operationContext={snapshot.operationContext}
+                      stopped={
+                        snapshot.lifecycle === "Stopped" &&
+                        !snapshot.runIntent &&
+                        !snapshot.busy
+                      }
+                      busy={busy}
+                      save={(value, markdown, context) =>
+                        command(
+                          () =>
+                            service.correctDefinition(
+                              "Soul",
+                              value.id,
+                              value.revision,
+                              markdown,
+                              context,
+                            ),
+                          "SOUL.mdを訂正しました。",
+                        )
+                      }
+                    />
                     {resident?.canAssess && (
                       <ActionDialog
                         title={`${agent.name}の持続力を評価`}
@@ -396,12 +422,25 @@ export function ResourceManagement({
                 profiles={snapshot.catalog.profiles}
                 connections={snapshot.catalog.connections}
                 busy={busy}
-                save={(value, assess) =>
-                  command(
-                    () => service.registerResident(value, assess),
-                    "住人を登録しました。準備待ちの場合は設定を確認してください。",
-                  )
-                }
+                save={(value, assess) => {
+                  let message = "";
+                  return command(
+                    async () => {
+                      const registered = await service.registerResident(
+                        value,
+                        assess,
+                      );
+                      const reason = !value.modelProfileId
+                        ? "使用するモデルを選んでください。"
+                        : registered.preparationRequired ||
+                            registered.assessmentState === "Pending"
+                          ? "住人カードから持続力の評価と接続設定を確認してください。"
+                          : "";
+                      message = `${value.name}を登録しました。${reason}`;
+                    },
+                    () => message,
+                  );
+                }}
               />
             </ActionDialog>
             <p>

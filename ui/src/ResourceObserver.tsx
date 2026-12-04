@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Gauge, Snapshot } from "./resourceApplication.js";
 import { observationTimeline } from "./observationTimeline.js";
-import { ActionDialog } from "./ActionDialog.js";
+import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
 
 export function ResourceGauge({ name, gauge }: { name: string; gauge: Gauge }) {
@@ -33,6 +33,12 @@ const preparationLabels: Record<string, string> = {
   BudgetMissing: "世界の予算を設定してください。",
   SendingDisabled: "送信先を確認して、外部送信を有効にしてください。",
   ParticipantMissing: "住人の準備を終え、場へ招いてください。",
+  ParticipantsUnready: "参加中の住人の準備を確認してください。",
+  ResidentModelMissing: "使用するモデルを選んでください。",
+  ResidentAssessmentMissing: "持続力の評価を確認してください。",
+  ResidentCredentialMissing: "接続先のキー登録を確認してください。",
+  ResidentConnectionUnready: "接続先の承認や隔離状態を確認してください。",
+  ResidentModelUnconfirmed: "API形式とモデル情報を確認してください。",
 };
 const kinds: Record<string, string> = {
   UtterancePublished: "会話",
@@ -65,6 +71,8 @@ export function ResourceObserver({
   } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const feedback = useContext(CommandFeedbackContext);
+  const [openedAt, setOpenedAt] = useState(0);
   const [themeLength, setThemeLength] = useState(0);
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
@@ -275,6 +283,14 @@ export function ResourceObserver({
                 {preparation.map((message) => (
                   <li key={message}>{message}</li>
                 ))}
+                {snapshot.residentPreparation?.map(
+                  ({ name, reason }, index) =>
+                    Object.hasOwn(preparationLabels, reason) && (
+                      <li key={index}>
+                        {name} — {preparationLabels[reason]}
+                      </li>
+                    ),
+                )}
               </ul>
               <button type="button" onClick={onManage}>
                 箱庭の管理へ
@@ -299,7 +315,10 @@ export function ResourceObserver({
             aria-label="話題の種を届ける"
             title="話題の種を届ける"
             disabled={busy || sending}
-            onClick={() => dialog.current?.showModal()}
+            onClick={() => {
+              setOpenedAt(feedback.version);
+              dialog.current?.showModal();
+            }}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -318,6 +337,11 @@ export function ResourceObserver({
         onClose={() => opener.current?.focus()}
       >
         <h2>話題の種を届ける</h2>
+        {feedback.error && feedback.version > openedAt && (
+          <p role="alert" className="error">
+            {feedback.error}
+          </p>
+        )}
         <p>
           受け付けた話題はすぐに記録に表示され、住人には次の会話から届きます。
         </p>

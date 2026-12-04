@@ -96,6 +96,7 @@ export function ActionDialog({
           if (locked) event.preventDefault();
         }}
         onClose={() => {
+          if (modal.current?.open) return;
           onClosed?.();
           opener.current?.focus();
         }}

@@ -11,8 +11,8 @@ use crate::{
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use std::sync::{
-    Arc,
     atomic::{AtomicBool, Ordering},
+    Arc,
 };
 use tauri::{Manager, State};
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
@@ -52,7 +52,6 @@ fn safe(error: Error) -> String {
     match error {
         Error::InvalidInput => "InvalidInput",
         Error::Conflict => "Conflict",
-        Error::DefinitionImmutable => "DefinitionImmutable",
         Error::GateClosed => "GateClosed",
         Error::BudgetInsufficient => "BudgetInsufficient",
         Error::AccountingReviewRequired => "AccountingReviewRequired",
@@ -111,7 +110,8 @@ args!(ChangeArgs {
     expected_accepted: i64,
     expected_applied: i64
 });
-args!(CorrectWorldArgs {
+args!(CorrectDefinitionArgs {
+    kind: crate::generation2::DefinitionTarget,
     id: String,
     revision: i64,
     markdown: String,
@@ -231,8 +231,15 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
             if !settings.native_mode {
                 start_preparation.push("SendingDisabled");
             }
-            if !simulation.memberships.iter().any(|member| member.present) {
+            let participants = simulation
+                .memberships
+                .iter()
+                .filter(|member| member.present)
+                .count();
+            if participants == 0 {
                 start_preparation.push("ParticipantMissing");
+            } else if simulation.resident_preparation.len() == participants {
+                start_preparation.push("ParticipantsUnready");
             }
             Ok::<_, Error>(Snapshot {
                 app_version: env!("CARGO_PKG_VERSION"),
@@ -285,15 +292,15 @@ async fn apply_change(
     )
 }
 #[tauri::command]
-async fn correct_world_definition(
+async fn correct_definition(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<serde_json::Value, String> {
-    let a: CorrectWorldArgs = arguments(&request)?;
+    let a: CorrectDefinitionArgs = arguments(&request)?;
     output(
         state
             .driver
-            .correct_world_definition(&a.id, a.revision, &a.markdown, &a.operation_context)
+            .correct_definition(a.kind, &a.id, a.revision, &a.markdown, &a.operation_context)
             .await,
     )
 }
@@ -905,7 +912,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         sample_definitions,
         load_samples,
         apply_change,
-        correct_world_definition,
+        correct_definition,
         register_resident,
         simulation_control,
         care,

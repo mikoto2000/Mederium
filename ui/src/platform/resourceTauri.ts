@@ -99,13 +99,15 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       value.revision,
     );
   }
-  correctWorldDefinition(
+  correctDefinition(
+    kind: "World" | "Soul",
     id: string,
     revision: number,
     markdown: string,
     operationContext: Snapshot["operationContext"],
   ) {
-    return this.call<void>("correct_world_definition", {
+    return this.call<void>("correct_definition", {
+      kind,
       id,
       revision,
       markdown,
