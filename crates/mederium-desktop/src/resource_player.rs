@@ -245,12 +245,14 @@ impl Generation2Store {
                 Some("ResidentAssessmentMissing")
             } else if native_mode {
                 match crate::resource_binding::decision_preparation_error_in(&mut tx, &agent.id)
-                    .await?
+                    .await
                 {
-                    None => None,
-                    Some(Error::CredentialUnavailable) => Some("ResidentCredentialMissing"),
-                    Some(Error::GateClosed) => Some("ResidentConnectionUnready"),
-                    Some(_) => Some("ResidentModelUnconfirmed"),
+                    Ok(None) => None,
+                    Ok(Some(Error::CredentialUnavailable)) => Some("ResidentCredentialMissing"),
+                    Ok(Some(Error::GateClosed)) => Some("ResidentConnectionUnready"),
+                    Ok(Some(_)) => Some("ResidentModelUnconfirmed"),
+                    Err(Error::AccountingReviewRequired) => Some("ResidentRecoveryRequired"),
+                    Err(error) => return Err(error),
                 }
             } else {
                 None

@@ -38,6 +38,8 @@ const preparationLabels: Record<string, string> = {
   ResidentAssessmentMissing: "持続力の評価を確認してください。",
   ResidentCredentialMissing: "接続先のキー登録を確認してください。",
   ResidentConnectionUnready: "接続先の承認や隔離状態を確認してください。",
+  ResidentRecoveryRequired:
+    "利用実績と復旧から、接続先の確認を行ってください。",
   ResidentModelUnconfirmed: "API形式とモデル情報を確認してください。",
 };
 const kinds: Record<string, string> = {
@@ -292,6 +294,13 @@ export function ResourceObserver({
                     ),
                 )}
               </ul>
+              {snapshot.residentPreparation?.some(
+                ({ reason }) => reason === "ResidentRecoveryRequired",
+              ) && (
+                <button type="button" onClick={onRecovery}>
+                  利用実績と復旧を確認する
+                </button>
+              )}
               <button type="button" onClick={onManage}>
                 箱庭の管理へ
               </button>

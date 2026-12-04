@@ -204,3 +204,23 @@ async fn soul_correction_keeps_completed_assessment_and_usage() {
         .filter(|context| context.agent_id != agent.id)
         .all(|context| context.soul != "corrected soul"));
 }
+
+#[tokio::test]
+async fn isolated_connection_keeps_the_preparation_and_recovery_snapshot_available() {
+    let driver = fixture().await;
+    let catalog = driver.store.catalog().await.unwrap();
+    let connection = &catalog.connections[0];
+    sqlx::query("INSERT INTO resource_connection_issues(source_id,source_kind,connection_id,reason,evidence_revision) VALUES(?,'Generation',?,'SecurityRejected',0)")
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&connection.id)
+        .execute(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    let snapshot = driver.store.player_snapshot().await.unwrap();
+    let public = serde_json::to_value(snapshot).unwrap();
+    assert!(public["residentPreparation"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["reason"] == "ResidentRecoveryRequired"));
+}
