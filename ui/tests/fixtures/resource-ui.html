@@ -553,8 +553,42 @@
             document.documentElement.scrollWidth <= innerWidth + 2,
             "many residents fit the viewport",
           );
+          check(
+            nav.querySelector(".world-scope")?.textContent.includes(world.name),
+            "residents show their world in navigation",
+          );
+          const addResident = button("新しい住人を登録");
+          check(
+            !!(
+              addResident.compareDocumentPosition(
+                document.querySelector(".resident-card"),
+              ) & Node.DOCUMENT_POSITION_FOLLOWING
+            ),
+            "registration is reachable above the resident list",
+          );
           await visit("箱庭");
+          check(
+            document.querySelector(".garden-panes .registered-definition")
+              ?.textContent === world.markdown,
+            "world details show the registered definition",
+          );
+          button("庭").click();
+          await wait(() => button("この場を観察する"));
+          check(
+            document.querySelector(".garden-panes .registered-definition")
+              ?.textContent === catalog.place.markdown &&
+              document
+                .querySelector(".place-occupants")
+                ?.textContent.includes(agent.name) &&
+              !document
+                .querySelector(".place-occupants")
+                ?.textContent.includes("住人1"),
+            "place details show its definition and only present residents",
+          );
+          button("この場を観察する").click();
+          await wait(() => button("再開する"));
           await visit("設定");
+          check(!nav.querySelector(".world-scope"), "settings are app-wide");
           check(
             !document.querySelector(".management-hub details"),
             "settings sections are expanded",

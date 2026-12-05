@@ -133,12 +133,7 @@ export function ResourceObserver({
   return (
     <section className="simulation" aria-label="箱庭の観察">
       <div className="simulation-status" role="status">
-        <span>
-          {[snapshot.catalog.world?.name, snapshot.catalog.place?.name]
-            .filter(Boolean)
-            .join(" / ")}
-          　
-        </span>
+        <span>場　{snapshot.catalog.place?.name ?? "未登録"}</span>
         <strong>{states[snapshot.lifecycle] ?? "状態を確認中"}</strong>
       </div>
       {snapshot.lifecycle === "Dormant" && (
