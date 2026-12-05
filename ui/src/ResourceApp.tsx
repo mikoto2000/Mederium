@@ -6,6 +6,7 @@ import type {
 import { CommandFeedbackContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
 import { ResourceObserver } from "./ResourceObserver.js";
+import type { ObservationReadingSession } from "./ResourceObserver.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
 import { ResourceCommandGate } from "./resourceCommandGate.js";
@@ -68,6 +69,10 @@ export function ResourceApp({
     version: 0,
     error: "",
     notice: "",
+  });
+  const observationReading = useRef<ObservationReadingSession>({
+    reading: null,
+    scrollTop: 0,
   });
   const alive = useRef(false);
   const gate = useRef(new ResourceCommandGate());
@@ -293,6 +298,7 @@ export function ResourceApp({
           ) : (
             <ResourceObserver
               snapshot={snapshot}
+              readingSession={observationReading}
               busy={busy || interrupting}
               onManage={() => setPage("garden")}
               onBudget={() => setPage("usage")}

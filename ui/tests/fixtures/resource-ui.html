@@ -942,6 +942,56 @@
               Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) < 3,
               "tail viewing follows newly appended public events",
             );
+            stage = "observation-tab-round-trip";
+            const readingPosition = Math.floor(
+              (log.scrollHeight - log.clientHeight) / 2,
+            );
+            log.scrollTop = readingPosition;
+            log.dispatchEvent(new Event("scroll", { bubbles: true }));
+            await wait(() => button("最新へ"));
+            const callsBeforeNavigation = calls.length;
+            await visit("設定");
+            snapshot.timeline.push({
+              sequence: 205,
+              turnNumber: 205,
+              kind: "UtterancePublished",
+              text: "設定を開いている間に追加された会話",
+              speaker: "アリス",
+              speakerId: agentId,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+            await visit("観察");
+            const returnedLog = document.querySelector(".timeline");
+            await wait(() =>
+              returnedLog.textContent.includes(
+                "設定を開いている間に追加された会話",
+              ),
+            );
+            check(button("再開する"), "tab navigation preserves paused state");
+            check(
+              Math.abs(returnedLog.scrollTop - readingPosition) < 3,
+              "tab navigation preserves the history scroll position",
+            );
+            check(
+              calls.length === callsBeforeNavigation,
+              "tab navigation sends no native mutations",
+            );
+            const jumpToLatest = button("最新へ（新着 1 件）");
+            check(
+              jumpToLatest,
+              "returning to history keeps the jump to latest",
+            );
+            if (jumpToLatest) {
+              jumpToLatest.click();
+              await wait(
+                () =>
+                  Math.abs(
+                    returnedLog.scrollHeight -
+                      returnedLog.clientHeight -
+                      returnedLog.scrollTop,
+                  ) < 3,
+              );
+            }
             const care = button("お手入れ");
             care.click();
             care.click();
