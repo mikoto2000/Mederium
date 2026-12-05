@@ -308,6 +308,8 @@ export type Snapshot = {
   credentialStorageEnabled: boolean;
   automaticRunEnabled: boolean;
   lifecycle: string;
+  turnTiming:
+    { kind: "waiting"; remainingMs: number } | { kind: "processing" } | null;
   runIntent: boolean;
   busy: boolean;
   lastError: string | null;

@@ -145,3 +145,29 @@ test("resource observation aggregates only consecutive normal silence and offers
   assert.doesNotMatch(html, /<dialog[^>]*>(?:(?!<\/dialog>).)*お手入れ/s);
   assert.equal(calls, 0);
 });
+
+test("turn timing shows the native wait or active phase in the observation status", () => {
+  const snapshot = {
+    lifecycle: "Running",
+    runIntent: true,
+    realInferenceEnabled: true,
+    catalog: { agents: [] },
+    memberships: [],
+    residents: [],
+    timeline: [],
+    themes: [],
+    settings: {},
+  };
+  const view = (turnTiming) =>
+    render(ResourceObserver, { snapshot: { ...snapshot, turnTiming } });
+  assert.match(
+    view({ kind: "waiting", remainingMs: 133001 }),
+    /次のターンまで 02:14/,
+  );
+  assert.match(
+    view({ kind: "waiting", remainingMs: 6001000 }),
+    /次のターンまで 100:01/,
+  );
+  assert.match(view({ kind: "processing" }), /ターン進行中/);
+  assert.doesNotMatch(view(null), /次のターンまで|ターン進行中/);
+});

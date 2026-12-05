@@ -137,63 +137,59 @@ export function ResourceManagement({
     !hasModel ||
     !tokens ||
     !snapshot.memberships.some((member) => member.present);
+  const preparationPanel = needsPreparation && (
+    <section className="settings-card" aria-label="観察の準備">
+      <h3>観察の準備</h3>
+      <ol>
+        <li>
+          {world ? (
+            "世界を登録済み"
+          ) : (
+            <a href="#world-registration">サンプルまたは自作で世界を登録する</a>
+          )}
+        </li>
+        <li>
+          <button type="button" onClick={() => onNavigate("settings")}>
+            {hasModel
+              ? "接続先とモデルの設定を確認する"
+              : "接続先とモデルを設定する"}
+          </button>
+        </li>
+        <li>
+          {tokens ? (
+            "世界の予算を設定済み"
+          ) : world ? (
+            <button onClick={() => onNavigate("usage")}>
+              世界の予算を設定する
+            </button>
+          ) : (
+            "世界を登録してから予算を設定する"
+          )}
+        </li>
+        <li>
+          {world && hasModel && tokens ? (
+            <>
+              <button onClick={() => onNavigate("residents")}>
+                住人を準備して場に招く
+              </button>
+              <button type="button" onClick={() => onNavigate("observe")}>
+                観察画面へ
+              </button>
+            </>
+          ) : (
+            "準備が整ったら観察画面で開始する"
+          )}
+        </li>
+      </ol>
+    </section>
+  );
   return (
     <section className="management-hub" aria-label={pageNames[page]}>
-      <h2>{pageNames[page]}</h2>
+      {!(page === "garden" && world) && <h2>{pageNames[page]}</h2>}
       {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
       {page === "garden" && (
         <>
-          {needsPreparation && (
-            <section className="settings-card" aria-label="観察の準備">
-              <h3>観察の準備</h3>
-              <ol>
-                <li>
-                  {world ? (
-                    "世界を登録済み"
-                  ) : (
-                    <a href="#world-registration">
-                      サンプルまたは自作で世界を登録する
-                    </a>
-                  )}
-                </li>
-                <li>
-                  <button type="button" onClick={() => onNavigate("settings")}>
-                    {hasModel
-                      ? "接続先とモデルの設定を確認する"
-                      : "接続先とモデルを設定する"}
-                  </button>
-                </li>
-                <li>
-                  {tokens ? (
-                    "世界の予算を設定済み"
-                  ) : world ? (
-                    <button onClick={() => onNavigate("usage")}>
-                      世界の予算を設定する
-                    </button>
-                  ) : (
-                    "世界を登録してから予算を設定する"
-                  )}
-                </li>
-                <li>
-                  {world && hasModel && tokens ? (
-                    <>
-                      <button onClick={() => onNavigate("residents")}>
-                        住人を準備して場に招く
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate("observe")}
-                      >
-                        観察画面へ
-                      </button>
-                    </>
-                  ) : (
-                    "準備が整ったら観察画面で開始する"
-                  )}
-                </li>
-              </ol>
-            </section>
-          )}
+          {!world && preparationPanel}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
@@ -232,26 +228,35 @@ export function ResourceManagement({
           <div className={world ? "garden-panes" : undefined}>
             {world && (
               <aside aria-label="世界と場" className="garden-tree">
-                <h3>箱庭一覧</h3>
+                <h2>箱庭一覧</h2>
                 <ul>
                   <li>
-                    <button
-                      type="button"
-                      aria-label={
-                        expanded ? "場の一覧を閉じる" : "場の一覧を開く"
-                      }
-                      aria-expanded={expanded}
-                      onClick={() => setExpanded(!expanded)}
-                    >
-                      {expanded ? "▾" : "▸"}
-                    </button>
-                    <button
-                      type="button"
-                      aria-current={selection === "world" ? "true" : undefined}
-                      onClick={() => setSelection("world")}
-                    >
-                      {world.name}
-                    </button>
+                    <div className="tree-row">
+                      <button
+                        className="tree-toggle"
+                        type="button"
+                        aria-label={
+                          expanded ? "場の一覧を閉じる" : "場の一覧を開く"
+                        }
+                        aria-expanded={expanded}
+                        onClick={() => setExpanded(!expanded)}
+                      >
+                        {expanded ? "▾" : "▸"}
+                      </button>
+                      <button
+                        type="button"
+                        aria-current={
+                          selection === "world" ? "true" : undefined
+                        }
+                        onClick={() => setSelection("world")}
+                      >
+                        <span
+                          className="tree-mark world-mark"
+                          aria-hidden="true"
+                        />
+                        {world.name}
+                      </button>
+                    </div>
                     {expanded && (
                       <ul>
                         <li>
@@ -262,6 +267,10 @@ export function ResourceManagement({
                             }
                             onClick={() => setSelection("place")}
                           >
+                            <span
+                              className="tree-mark place-mark"
+                              aria-hidden="true"
+                            />
                             {catalog.place?.name ?? "場を登録"}
                           </button>
                         </li>
@@ -368,6 +377,7 @@ export function ResourceManagement({
                       </button>
                     </div>
                   )}
+                  {world && preparationPanel}
                 </>
               )}
               {selection === "place" && world && (

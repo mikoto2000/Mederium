@@ -70,6 +70,7 @@ export function ResourceApp({
     error: "",
     notice: "",
   });
+  const snapshotReceivedAt = useRef(0);
   const observationReading = useRef<ObservationReadingSession>({
     reading: null,
     scrollTop: 0,
@@ -87,6 +88,7 @@ export function ResourceApp({
         setPage(
           (current) => current ?? (value.catalog.world ? "observe" : "garden"),
         );
+        snapshotReceivedAt.current = performance.now();
         setSnapshot(value);
       }
     })().finally(() => {
@@ -223,11 +225,13 @@ export function ResourceApp({
       value={{ ...feedback, busy: busy || interrupting, interrupt }}
     >
       <div className={management ? "layout" : "layout observing"}>
-        <header>
-          <h1>Mederium</h1>
-          <p>壁になって推しを愛でる。</p>
-          {snapshot && <small>{snapshot.appVersion}</small>}
-        </header>
+        {!snapshot?.catalog.world && (
+          <header>
+            <h1>Mederium</h1>
+            <p>壁になって推しを愛でる。</p>
+            {snapshot && <small>{snapshot.appVersion}</small>}
+          </header>
+        )}
         <nav className="primary-navigation" aria-label="画面の切り替え">
           <div className="nav-group">
             {tab("observe", "観察")}
@@ -307,6 +311,7 @@ export function ResourceApp({
           ) : (
             <ResourceObserver
               snapshot={snapshot}
+              timingObservedAt={pollError ? null : snapshotReceivedAt.current}
               readingSession={observationReading}
               busy={busy || interrupting}
               onManage={() => setPage("garden")}

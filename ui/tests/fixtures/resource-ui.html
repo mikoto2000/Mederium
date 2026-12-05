@@ -572,6 +572,31 @@
               ?.textContent === world.markdown,
             "world details show the registered definition",
           );
+          const tree = document.querySelector(".garden-tree");
+          const pane = document.querySelector(".garden-detail");
+          const treeBox = tree.getBoundingClientRect();
+          const detailBox = pane.getBoundingClientRect();
+          const ratio =
+            treeBox.width / document.querySelector(".garden-panes").clientWidth;
+          check(
+            Math.abs(treeBox.right - detailBox.left) <= 2 &&
+              Math.abs(treeBox.height - detailBox.height) <= 2 &&
+              ratio > 0.27 &&
+              ratio < 0.36,
+            "tree and detail share a full-height divider at the v3 width",
+          );
+          const worldButton = tree.querySelector('button[aria-current="true"]');
+          check(
+            worldButton?.querySelector("[aria-hidden]") &&
+              worldButton.getBoundingClientRect().width > treeBox.width * 0.53,
+            "the world row has a node mark and full-width selection",
+          );
+          const toggle = tree.querySelector("[aria-expanded]");
+          toggle.click();
+          await wait(() => toggle.getAttribute("aria-expanded") === "false");
+          check(!button("庭"), "the collapsed world hides its place");
+          toggle.click();
+          await wait(() => button("庭"));
           button("庭").click();
           await wait(() => button("この場を観察する"));
           check(
@@ -923,7 +948,38 @@
           );
           observed = geometry();
           if (scene === "observe") {
+            check(
+              !document.querySelector(".layout > header") &&
+                observed.logHeight >= innerHeight * 0.35,
+              "compact observation gives the conversation room",
+            );
             check(button("再開する"), "paused play action says resume");
+            check(
+              !document.querySelector('[role="timer"]'),
+              "paused observation has no deadline",
+            );
+            snapshot.turnTiming = { kind: "waiting", remainingMs: 10250 };
+            snapshot.lifecycle = "Running";
+            snapshot.runIntent = true;
+            document.dispatchEvent(new Event("visibilitychange"));
+            const timerText = () =>
+              document.querySelector('[role="timer"]')?.textContent;
+            await wait(() => timerText()?.includes("00:11"));
+            await wait(() => timerText()?.includes("00:10"));
+            snapshot.turnTiming = { kind: "processing" };
+            document.dispatchEvent(new Event("visibilitychange"));
+            await wait(() =>
+              document
+                .querySelector(".simulation-status")
+                .textContent.includes("ターン進行中"),
+            );
+            check(!timerText(), "processing clears the previous countdown");
+            snapshot.turnTiming = null;
+            snapshot.lifecycle = "Paused";
+            snapshot.runIntent = false;
+            document.dispatchEvent(new Event("visibilitychange"));
+            await wait(() => button("再開する"));
+            check(calls.length === 0, "the countdown is read-only");
             const log = document.querySelector(".timeline");
             stage = "initial-tail";
             await wait(
@@ -1231,11 +1287,7 @@
             tree.querySelector("ul ul button").click();
             await wait(() => button("場の設定"));
             check(!button("世界の設定"), "place selection scopes its detail");
-            tree
-              .querySelector(
-                "li > button[aria-current], li > button:nth-child(2)",
-              )
-              .click();
+            button(world.name).click();
             await wait(() => button("世界の設定"));
             await wait(() => document.querySelector(".management-hub"));
             button("世界の設定").click();
