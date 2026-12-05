@@ -962,6 +962,14 @@ pub(crate) mod tests {
             .await
             .unwrap()
             .remove(0);
+        // Simulate a Summary created before the speech-energy cutover.
+        sqlx::query(
+            "INSERT INTO resource_required_accounts(execution_id,account) VALUES(?,'Energy')",
+        )
+        .bind(reserved.execution_id())
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
         store
             .resources()
             .record_send_intent(&reserved, clock, 1000)

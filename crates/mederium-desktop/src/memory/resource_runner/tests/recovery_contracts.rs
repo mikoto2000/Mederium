@@ -643,12 +643,6 @@ async fn finite_recovery_commits_only_its_approved_head_and_keeps_old_world_and_
         &store, &agents[0], &world, &clock,
     )
     .await;
-    // Simulate a Summary created before the speech-energy cutover.
-    sqlx::query("INSERT INTO resource_required_accounts(execution_id,account) VALUES(?,'Energy')")
-        .bind(&old)
-        .execute(&store.resources().pool)
-        .await
-        .unwrap();
     sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
         .execute(&store.resources().pool)
         .await
