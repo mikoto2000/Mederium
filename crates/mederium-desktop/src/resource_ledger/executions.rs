@@ -169,11 +169,13 @@ impl PreparedResourceRequest {
         energy: mederium_domain::resources::energy::Energy,
     ) -> Result<mederium_domain::resources::energy::EnergyAdmission, Error> {
         use mederium_domain::resources::energy::EnergyAdmission;
-        Ok(if energy.raw() > 0 {
-            EnergyAdmission::Ready
-        } else {
-            EnergyAdmission::Insufficient
-        })
+        Ok(
+            if self.purpose != TokenPurpose::Utterance || energy.raw() > 0 {
+                EnergyAdmission::Ready
+            } else {
+                EnergyAdmission::Insufficient
+            },
+        )
     }
 
     pub(crate) fn energy_threshold(&self) -> i64 {
@@ -445,7 +447,7 @@ impl ResourceLedger {
             .execute(&mut **tx)
             .await
             .map_err(storage)?;
-            super::energy::reserve_in(tx, world, &request).await?;
+            super::energy::check_resident_in(tx, world, &request).await?;
             reserved.push(ReservedResourceRequest {
                 ledger_id: self.instance_id,
                 id: request.id,
@@ -539,7 +541,7 @@ impl ResourceLedger {
         }
         if reserved.postpaid {
             let eligible: bool = sqlx::query_scalar(
-                "SELECT x.purpose='Stamina' OR EXISTS(SELECT 1 FROM resident_energy e
+                "SELECT x.purpose!='Utterance' OR EXISTS(SELECT 1 FROM resident_energy e
                   WHERE e.agent_id=x.agent_id AND e.raw>0)
                  FROM resource_executions x WHERE x.id=?",
             )
@@ -622,7 +624,7 @@ mod postpaid_energy_tests {
         let exhausted = Energy::restore(level, 0, 40).unwrap();
         assert_eq!(
             request.energy_admission(exhausted),
-            Ok(EnergyAdmission::Insufficient)
+            Ok(EnergyAdmission::Ready)
         );
     }
 }

@@ -181,7 +181,7 @@ fn g2_abrupt_exit_preserves_claims_unknown_and_independent_account_commits() {
                     _ => (0, 0),
                 };
                 assert_eq!((world.consumed, world.held), (cost, held), "{stage}");
-                assert_eq!((energy.raw(), energy.held()), (100000-cost, held), "{stage}");
+                assert_eq!((energy.raw(), energy.held()), (100000, held), "{stage}");
                 let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1)
                     .connect_with(sqlx::sqlite::SqliteConnectOptions::new()
                         .filename(directory.join("generation-2/mederium.db")))
@@ -202,7 +202,7 @@ fn g2_abrupt_exit_preserves_claims_unknown_and_independent_account_commits() {
                 if matches!(stage, "partial" | "overrun") {
                     let accounts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_account_versions WHERE execution_id=?")
                         .bind(DECISION).fetch_one(&pool).await.unwrap();
-                    assert_eq!(accounts, 2);
+                    assert_eq!(accounts, 1);
                 }
                 let mut clock = product.resources().clock_session().await.unwrap();
                 product.resources().observe_clock(&mut clock, ClockReading {

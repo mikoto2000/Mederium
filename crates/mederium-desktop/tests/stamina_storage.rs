@@ -471,7 +471,7 @@ async fn activity_requires_assessment_and_reserves_both_accounts_atomically() {
 }
 
 #[tokio::test]
-async fn usage_is_settled_independently_for_world_and_energy_once() {
+async fn decision_usage_costs_world_tokens_without_spending_energy() {
     let ledger = ResourceLedger::memory().await.unwrap();
     let clock = configured(&ledger).await;
     assess(&ledger, &clock).await;
@@ -519,7 +519,7 @@ async fn usage_is_settled_independently_for_world_and_energy_once() {
             receipt.released,
             receipt.discarded_credit
         ),
-        (7, 7, 0, 0)
+        (0, 0, 0, 0)
     );
     assert_eq!(ledger.settle_energy(x).await.unwrap(), receipt);
     let e = ledger
@@ -529,7 +529,7 @@ async fn usage_is_settled_independently_for_world_and_energy_once() {
         .unwrap()
         .energy
         .unwrap();
-    assert_eq!((e.raw(), e.held()), (99993, 0));
+    assert_eq!((e.raw(), e.held()), (100000, 0));
 }
 
 #[tokio::test]
@@ -650,7 +650,7 @@ async fn care_freezes_eligibility_and_applies_once_to_current_energy_at_the_boun
             .energy
             .unwrap()
             .raw(),
-        39993
+        40000
     );
     sqlx::raw_sql("DROP TRIGGER fail_care_receipt;")
         .execute(&pool)
@@ -666,7 +666,7 @@ async fn care_freezes_eligibility_and_applies_once_to_current_energy_at_the_boun
             .energy
             .unwrap()
             .raw(),
-        64993
+        65000
     );
     assert_eq!(
         ledger
@@ -692,7 +692,7 @@ async fn care_freezes_eligibility_and_applies_once_to_current_energy_at_the_boun
             .energy
             .unwrap()
             .raw(),
-        64993
+        65000
     );
     pool.close().await;
     ledger.close().await;

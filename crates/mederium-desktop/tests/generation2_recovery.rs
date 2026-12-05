@@ -255,10 +255,7 @@ async fn restart_interrupts_the_turn_without_normal_recovery_and_applies_accepte
             .unwrap()
             .energy
             .unwrap();
-        assert_eq!(
-            (energy.raw(), energy.held()),
-            (if with_care { 100000 } else { 99993 }, 0)
-        );
+        assert_eq!((energy.raw(), energy.held()), (100000, 0));
         assert_eq!(
             reopened
                 .resources()
@@ -309,7 +306,7 @@ async fn restart_interrupts_the_turn_without_normal_recovery_and_applies_accepte
             .fetch_one(&pool)
             .await
             .unwrap();
-            assert_eq!(credit, (25000, 7));
+            assert_eq!(credit, (25000, 0));
         }
         pool.close().await;
         reopened.close().await;
@@ -324,7 +321,7 @@ async fn restart_interrupts_the_turn_without_normal_recovery_and_applies_accepte
                 .energy
                 .unwrap()
                 .raw(),
-            if with_care { 100000 } else { 99993 }
+            100000
         );
         again.close().await;
         cleanup(&dir);

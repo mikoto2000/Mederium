@@ -1,7 +1,54 @@
 //! Resident energy is a fixed-capacity resource, never a daily world budget.
 use super::usage::NormalizedUsage;
 use crate::Error;
-pub const CAPACITIES: [i64; 5] = [60000, 80000, 100000, 120000, 140000];
+/// Game balance uses the persisted energy unit of existing assessments. A standard line costs about
+/// one fifth of level 3 capacity without changing existing assessments.
+#[derive(Clone, Copy)]
+pub struct EnergyBalance {
+    pub capacities: [i64; 5],
+    pub units_per_speech_token: u32,
+    /// Thresholds in descending order for Full, Ordinary and SomewhatTired.
+    pub fatigue_thresholds_bp: [u16; 3],
+    pub care_bp: u16,
+    /// Recovery by vigor, ordered Calm, Moderate, Lively.
+    pub normal_recovery_bp: [u16; 3],
+    pub rest_recovery_bp: [u16; 3],
+    pub maintenance_recovery_bp: [u16; 3],
+    pub other_maintenance_bp: [u16; 3],
+}
+pub const DEFAULT_BALANCE: EnergyBalance = EnergyBalance {
+    capacities: [60000, 80000, 100000, 120000, 140000],
+    units_per_speech_token: 435,
+    fatigue_thresholds_bp: [7500, 5000, 2500],
+    care_bp: 2500,
+    normal_recovery_bp: [250, 500, 1000],
+    rest_recovery_bp: [750, 1500, 3000],
+    maintenance_recovery_bp: [500, 1000, 2000],
+    other_maintenance_bp: [250, 500, 1000],
+};
+pub const CAPACITIES: [i64; 5] = DEFAULT_BALANCE.capacities;
+
+/// One estimated token per four UTF-8 bytes, rounded up.
+pub fn estimated_speech_tokens(text: &str) -> i64 {
+    text.len().div_ceil(4) as i64
+}
+
+impl EnergyBalance {
+    pub fn care(&self, energy: Energy) -> Result<Recovery, Error> {
+        energy.recover(self.care_bp)
+    }
+    /// Provider-independent local estimate used only for the game resource.
+    /// The caller passes the final public text after validation.
+    pub fn spend_for_speech(&self, energy: Energy, text: &str) -> Energy {
+        let tokens = i128::from(estimated_speech_tokens(text));
+        let cost = tokens * i128::from(self.units_per_speech_token);
+        let spent = cost.min(i128::from(energy.raw.max(0))) as i64;
+        Energy {
+            raw: energy.raw - spent,
+            ..energy
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StaminaLevel(u8);
 /// Validated private assessment. No Debug/serialization or observer projection.
@@ -100,12 +147,17 @@ pub struct Recovery {
 }
 impl Energy {
     pub fn full(level: StaminaLevel) -> Self {
+        let capacity = level.capacity();
         Self {
             level,
-            capacity: level.capacity(),
-            raw: level.capacity(),
+            capacity,
+            raw: capacity,
             held: 0,
         }
+    }
+    pub fn full_with_balance(level: StaminaLevel, balance: &EnergyBalance) -> Result<Self, Error> {
+        let capacity = balance.capacities[usize::from(level.value() - 1)];
+        Self::restore_assessed(level, capacity, capacity, 0)
     }
     pub fn restore(level: StaminaLevel, raw: i64, held: i64) -> Result<Self, Error> {
         Self::restore_assessed(level, level.capacity(), raw, held)
@@ -146,13 +198,17 @@ impl Energy {
         (i128::from(self.raw) - i128::from(self.held)).max(0) as i64
     }
     pub fn fatigue(self) -> Fatigue {
-        let available = i128::from(self.available());
+        self.fatigue_with_balance(&DEFAULT_BALANCE)
+    }
+    pub fn fatigue_with_balance(self, balance: &EnergyBalance) -> Fatigue {
+        let [full, ordinary, tired] = balance.fatigue_thresholds_bp;
+        let scaled = i128::from(self.available()) * 10000;
         let capacity = i128::from(self.capacity());
-        if available * 4 >= capacity * 3 {
+        if scaled >= capacity * i128::from(full) {
             Fatigue::Full
-        } else if available * 2 >= capacity {
+        } else if scaled >= capacity * i128::from(ordinary) {
             Fatigue::Ordinary
-        } else if available * 4 >= capacity {
+        } else if scaled >= capacity * i128::from(tired) {
             Fatigue::SomewhatTired
         } else {
             Fatigue::VeryTired

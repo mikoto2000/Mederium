@@ -9,7 +9,7 @@ use crate::resource_ledger::{
 };
 use mederium_domain::resources::{
     activity::{Activity, ActivityKind},
-    energy::{Energy, EnergyAdmission, StaminaLevel},
+    energy::{estimated_speech_tokens, Energy, EnergyAdmission, StaminaLevel, DEFAULT_BALANCE},
     recovery::{plan_recovery, RecoveryOutcome, ResidentEnergy, Vigor},
 };
 use mederium_engine::resource_turn::{Context, Outcome, Turn};
@@ -949,6 +949,23 @@ impl Generation2Store {
                 r.get("raw"),
                 r.get("held"),
             )?;
+            let energy = match turn.machine.utterance() {
+                Some((speaker, text)) if speaker == resident.id => {
+                    let charged = DEFAULT_BALANCE.spend_for_speech(energy, text);
+                    sqlx::query("INSERT INTO speech_energy_debits(turn_id,agent_id,estimated_tokens,before_raw,after_raw) VALUES(?,?,?,?,?)")
+                        .bind(&turn.id)
+                        .bind(speaker)
+                        .bind(estimated_speech_tokens(text))
+                        .bind(energy.raw())
+                        .bind(charged.raw())
+                        .execute(&mut **tx)
+                        .await
+                        .map_err(storage)?;
+                    charged
+                }
+                _ => energy,
+            };
+            // The recovery receipt records the balance immediately before recovery.
             before.insert(resident.id.as_str(), energy);
             let kind = updates
                 .get(&resident.id)

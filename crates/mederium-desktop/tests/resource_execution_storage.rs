@@ -43,7 +43,10 @@ async fn zero_energy_rolls_back_a_whole_cohort_and_care_preserves_unknown_usage(
             .reserve_cohort(
                 WORLD,
                 1,
-                vec![request(X1, 30), request(X2, 40)],
+                vec![
+                    request(X1, 30),
+                    purpose_request(X2, 40, TokenPurpose::Utterance)
+                ],
                 &clock,
                 1000
             )
@@ -95,10 +98,24 @@ async fn zero_energy_rolls_back_a_whole_cohort_and_care_preserves_unknown_usage(
     std::fs::remove_file(path).unwrap();
 }
 #[tokio::test]
-async fn postpaid_energy_clamps_at_zero_and_late_quantity_correction_preserves_history() {
+async fn legacy_postpaid_energy_clamps_at_zero_and_late_quantity_correction_preserves_history() {
     use mederium_desktop::resource_ledger::QuantityEvidenceSource;
-    let (ledger, clock) = fixture(100).await;
+    let path = std::env::temp_dir().join(format!(
+        "mederium-legacy-energy-{}.db",
+        uuid::Uuid::new_v4()
+    ));
+    let (ledger, clock) = configured(ResourceLedger::open(&path).await.unwrap(), 100).await;
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
     let c = claim(&ledger, &clock, X1, 40).await;
+    seed_legacy_energy_account(&pool, X1).await;
     ledger
         .record_outcome(&c, outcome(Some(100007), true))
         .await
@@ -180,6 +197,9 @@ async fn postpaid_energy_clamps_at_zero_and_late_quantity_correction_preserves_h
         .reserve_cohort(WORLD, 1, vec![request(X3, 1)], &clock, 1000)
         .await
         .unwrap();
+    pool.close().await;
+    ledger.close().await;
+    std::fs::remove_file(path).unwrap();
 }
 #[tokio::test]
 async fn failed_energy_settlement_keeps_facts_and_recovery_finishes_only_missing_accounts() {
@@ -203,6 +223,7 @@ async fn failed_energy_settlement_keeps_facts_and_recovery_finishes_only_missing
         )
         .await
         .unwrap();
+    seed_legacy_energy_account(&pool, X1).await;
     sqlx::raw_sql("CREATE TRIGGER fail_energy_receipt BEFORE INSERT ON resource_account_receipts WHEN NEW.account='Energy' BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&pool).await.unwrap();
     assert!(ledger.settle_energy(X1).await.is_err());
     let e = ledger
@@ -713,12 +734,20 @@ async fn correcting_one_execution_does_not_clear_another_unknown() {
         .await
         .unwrap();
     ledger.settle_world(X1).await.unwrap();
-    assert!(matches!(
+    assert_eq!(
         ledger
-            .reserve_cohort(WORLD, 1, vec![request(X3, 1)], &clock, 1000)
-            .await,
-        Err(Error::AccountingReviewRequired)
-    ));
+            .usage_history(X2)
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .total,
+        None
+    );
+    ledger
+        .reserve_cohort(WORLD, 1, vec![request(X3, 1)], &clock, 1000)
+        .await
+        .unwrap();
     assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().held, 0);
 }
 #[tokio::test]
@@ -1071,6 +1100,15 @@ async fn usage_approval_receipt_failure_cannot_publish_a_partial_revision() {
     ledger.close().await;
     std::fs::remove_file(path).unwrap();
 }
+// Prior versions registered an Energy obligation when creating a world execution.
+// Recovery must still honor those durable obligations after upgrading.
+async fn seed_legacy_energy_account(pool: &sqlx::SqlitePool, id: &str) {
+    sqlx::query("INSERT INTO resource_required_accounts(execution_id,account) VALUES(?,'Energy')")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
 async fn claim(
     ledger: &ResourceLedger,
     clock: &ResourceClockSession,
@@ -1125,7 +1163,7 @@ async fn facts_are_durable_before_idempotent_settlement_and_invalid_result_still
         ledger
             .reserve_cohort(WORLD, 1, vec![request(X2, 1)], &clock, 1000)
             .await,
-        Err(Error::AccountingReviewRequired)
+        Err(Error::BudgetInsufficient)
     ));
 }
 #[tokio::test]
@@ -1309,11 +1347,14 @@ fn identity() -> RequestIdentity {
     RequestIdentity::from_native_facts(facts()).unwrap()
 }
 fn request(id: &str, amount: i64) -> PreparedResourceRequest {
+    purpose_request(id, amount, TokenPurpose::Decision)
+}
+fn purpose_request(id: &str, amount: i64, purpose: TokenPurpose) -> PreparedResourceRequest {
     PreparedResourceRequest::from_native_snapshot(
         id,
         Some(AGENT),
         Some(TURN),
-        TokenPurpose::Decision,
+        purpose,
         ReservationBound::new(0, amount, amount, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
         identity(),
     )
@@ -2046,6 +2087,7 @@ async fn native_no_dispatch_releases_both_holds_without_usage_and_cannot_revive_
         )
         .await
         .unwrap();
+    seed_legacy_energy_account(&pool, X1).await;
     sqlx::raw_sql("CREATE TRIGGER fail_native_cancel BEFORE UPDATE OF held ON resident_energy WHEN NEW.held=0 BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&pool).await.unwrap();
     assert!(ledger
         .record_transport_failure(&claim, &failure)
@@ -2198,7 +2240,7 @@ async fn response_headers_or_unknown_send_never_become_proven_unsent() {
 }
 
 #[tokio::test]
-async fn excluded_execution_retains_usage_and_energy_without_world_tokens() {
+async fn excluded_decision_retains_usage_without_spending_world_tokens_or_energy() {
     let (ledger, clock) = fixture(20).await;
     let mut snapshot = serde_json::to_value(facts()).unwrap();
     snapshot["countTowardsWorldBudget"] = false.into();
@@ -2232,7 +2274,7 @@ async fn excluded_execution_retains_usage_and_energy_without_world_tokens() {
         .await
         .unwrap();
     assert_eq!(ledger.settle_world(X1).await.unwrap().target, 0);
-    assert_eq!(ledger.settle_energy(X1).await.unwrap().target, 25);
+    assert_eq!(ledger.settle_energy(X1).await.unwrap().target, 0);
     assert_eq!(ledger.world(WORLD).await.unwrap().unwrap().consumed, 0);
     let query = mederium_desktop::resource_ledger::usage_report::UsageQuery {
         world_id: WORLD.into(),
@@ -2357,7 +2399,7 @@ async fn obsolete_approvals_are_archived_outside_active_storage() {
              count_id TEXT NOT NULL UNIQUE REFERENCES resource_metadata_counts(id)
          ) STRICT;
          DROP VIEW active_model_profiles;
-         DROP TABLE retired_model_profiles;
+         DROP TABLE speech_energy_debits; DROP TABLE retired_model_profiles;
          DELETE FROM resource_schema WHERE version>=31",
     )
     .execute(&pool)

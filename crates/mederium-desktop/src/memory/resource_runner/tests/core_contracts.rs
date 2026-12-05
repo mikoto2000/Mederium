@@ -79,7 +79,7 @@ async fn head_write_failure_keeps_paid_candidate_and_restart_commits_without_reg
         .unwrap()
         .energy
         .unwrap();
-    assert!(paid_energy.raw() < before_energy.raw());
+    assert_eq!(paid_energy.raw(), before_energy.raw());
     assert_eq!(paid_energy.held(), 0);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM memory_candidates")

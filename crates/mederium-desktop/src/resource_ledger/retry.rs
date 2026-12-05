@@ -43,7 +43,7 @@ impl Snapshot {
                 || own.world_accounted < 0
                 || own.energy_accounted < 0
                 || own.world_revision < 1
-                || own.energy_revision < 1
+                || own.energy_revision < 0
             {
                 return Err(Error::InvariantViolation);
             }
@@ -81,6 +81,10 @@ impl Snapshot {
                     .checked_sub(own.world_held)
                     .filter(|n| *n >= 0)
                     .ok_or(Error::InvariantViolation)?;
+            }
+            // Current Memory work only changes the world account.
+            if own.energy_revision == 0 {
+                continue;
             }
             let energy = self
                 .energies

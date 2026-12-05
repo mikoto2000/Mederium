@@ -23,43 +23,20 @@ pub(super) fn restore(row: &sqlx::sqlite::SqliteRow) -> Result<Energy, Error> {
         row.get("held"),
     )
 }
-pub(super) async fn admission_in(
-    tx: &mut Transaction<'_, Sqlite>,
-    world: &str,
-    request: &PreparedResourceRequest,
-) -> Result<Option<(Energy, i64)>, Error> {
-    if request.purpose == TokenPurpose::Stamina {
-        return Ok(None);
-    }
-    let agent = request.agent.as_deref().ok_or(Error::InvalidInput)?;
-    let row=sqlx::query("SELECT a.stamina_level,e.capacity,e.raw,e.held,e.revision FROM resident_energy e JOIN resident_assessments a USING(agent_id) JOIN resource_residents r USING(agent_id) WHERE e.agent_id=? AND r.world_id=? AND r.state='Assessed'").bind(agent).bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
-    let next = restore(&row)?;
-    if next.raw() <= 0 {
-        return Err(Error::GateClosed);
-    }
-    Ok(Some((next, row.get("revision"))))
-}
-pub(super) async fn reserve_in(
+pub(super) async fn check_resident_in(
     tx: &mut Transaction<'_, Sqlite>,
     world: &str,
     request: &PreparedResourceRequest,
 ) -> Result<(), Error> {
-    let Some((next, revision)) = admission_in(tx, world, request).await? else {
+    if request.purpose == TokenPurpose::Stamina {
         return Ok(());
-    };
+    }
     let agent = request.agent.as_deref().ok_or(Error::InvalidInput)?;
-    sqlx::query("UPDATE resident_energy SET held=?,revision=? WHERE agent_id=?")
-        .bind(next.held())
-        .bind(revision.checked_add(1).ok_or(Error::Overflow)?)
-        .bind(agent)
-        .execute(&mut **tx)
-        .await
-        .map_err(storage)?;
-    sqlx::query("INSERT INTO resource_required_accounts VALUES(?,'Energy')")
-        .bind(&request.id)
-        .execute(&mut **tx)
-        .await
-        .map_err(storage)?;
+    let raw: i64 = sqlx::query_scalar("SELECT e.raw FROM resident_energy e JOIN resource_residents r USING(agent_id) WHERE e.agent_id=? AND r.world_id=? AND r.state='Assessed'")
+        .bind(agent).bind(world).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
+    if request.purpose == TokenPurpose::Utterance && raw <= 0 {
+        return Err(Error::GateClosed);
+    }
     Ok(())
 }
 pub(super) async fn cancel_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<(), Error> {
@@ -112,6 +89,19 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        // New generations have no personal usage account. Only pre-cutover
+        // executions can have outstanding historical accounting obligations.
+        let current: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions x JOIN resource_effective_usage u ON u.execution_id=x.id WHERE x.id=? AND x.scope='World' AND x.purpose!='Stamina' AND u.total IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.id AND a.account='Energy'))")
+            .bind(id).fetch_one(&mut *tx).await.map_err(storage)?;
+        if current {
+            return Ok(EnergySettlementReceipt {
+                target: 0,
+                delta: 0,
+                released: 0,
+                overrun: false,
+                discarded_credit: 0,
+            });
+        }
         if let Some(r)=sqlx::query("SELECT a.target,a.delta,a.released,a.overrun,c.discarded_credit FROM resource_account_versions a JOIN resource_effective_usage u ON u.execution_id=a.execution_id AND u.revision=a.usage_revision JOIN resource_energy_credits c ON c.execution_id=a.execution_id AND c.usage_revision=a.usage_revision WHERE a.execution_id=? AND a.account='Energy'").bind(id).fetch_optional(&mut *tx).await.map_err(storage)? {
             return Ok(EnergySettlementReceipt{target:r.get("target"),delta:r.get("delta"),released:r.get("released"),overrun:r.get("overrun"),discarded_credit:r.get("discarded_credit")});
         }
