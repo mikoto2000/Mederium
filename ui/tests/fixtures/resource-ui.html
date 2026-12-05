@@ -152,6 +152,15 @@
         extraPrivateFixture: "PRIVATE_FIXTURE_MEMORY",
         extraActivityKind: "PRIVATE_FIXTURE_KIND",
       };
+      if (scene === "navigation") {
+        for (let i = 1; i < 24; i++) {
+          catalog.agents.push({
+            ...agent,
+            id: "resident-" + i,
+            name: "住人" + i,
+          });
+        }
+      }
       if (scene === "setup") {
         catalog.world = null;
         catalog.place = null;
@@ -459,6 +468,13 @@
         [...document.querySelectorAll("#root button")].find(
           (b) => b.textContent.trim() === label,
         );
+      async function visit(label) {
+        const tab = [
+          ...document.querySelectorAll(".primary-navigation button"),
+        ].find((entry) => entry.textContent.trim() === label);
+        tab.click();
+        await wait(() => tab.getAttribute("aria-current") === "page");
+      }
       const commandCount = (name) =>
         calls.filter((c) => c.command === name).length;
       const geometry = () => {
@@ -491,7 +507,64 @@
         createRoot(document.getElementById("root")).render(
           React.createElement(ResourceApp, { service }),
         );
-        if (scene === "setup") {
+        await wait(() => document.querySelector("nav button"));
+        check(
+          [
+            ...document.querySelectorAll(
+              'nav[aria-label="画面の切り替え"] button',
+            ),
+          ]
+            .map((tab) => tab.textContent.trim())
+            .join("|") === "観察|箱庭|住人|利用量|設定",
+          "the five destinations are reachable in the agreed order",
+        );
+        if (scene === "navigation") {
+          observed = { viewport: [innerWidth, innerHeight] };
+          if (new URLSearchParams(location.search).has("viewport"))
+            check(
+              innerWidth === 390,
+              "the fixture renders at the exact narrow width",
+            );
+          await wait(() => button("世界の予算設定"));
+          button("世界の予算設定").click();
+          await wait(() => button("世界の上限設定"));
+          check(
+            button("利用量").getAttribute("aria-current") === "page",
+            "budget opens usage directly",
+          );
+          await visit("住人");
+          check(
+            document.querySelectorAll(".resident-card").length === 24,
+            "all residents remain accessible",
+          );
+          const nav = document.querySelector(".primary-navigation");
+          const buttons = [...nav.querySelectorAll("button")];
+          check(
+            buttons[2].getBoundingClientRect().right <
+              buttons[3].getBoundingClientRect().left,
+            "garden and administration groups are separated",
+          );
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          check(
+            nav.getBoundingClientRect().top >= -1,
+            "navigation stays visible",
+          );
+          check(
+            document.documentElement.scrollWidth <= innerWidth + 2,
+            "many residents fit the viewport",
+          );
+          await visit("箱庭");
+          await visit("設定");
+          check(
+            !document.querySelector(".management-hub details"),
+            "settings sections are expanded",
+          );
+          await visit("観察");
+          check(
+            calls.length === 0,
+            "navigation does not issue native mutations or network requests",
+          );
+        } else if (scene === "setup") {
           await wait(() => document.querySelector(".management-hub"));
           check(
             calls.length === 0,
@@ -539,6 +612,7 @@
             commandCount("list_connection_models") === 0,
             "opening setup is local",
           );
+          await visit("箱庭");
           button("世界の設定").click();
           await wait(() => document.querySelector("dialog[open] textarea"));
           check(
@@ -600,6 +674,7 @@
           );
           await wait(() => !active());
           stage = "soul-correction";
+          await visit("住人");
           const residentCorrection = [
             ...document
               .querySelector(".resident-card")
@@ -638,7 +713,7 @@
           await wait(() => button("準備を確認"));
           button("準備を確認").click();
           button("利用実績と復旧を確認する").click();
-          await wait(() => document.querySelector("#usage-recovery[open]"));
+          await wait(() => document.querySelector("#usage-recovery h3"));
           for (const [label, operation] of [
             ["local-modelの接続確認", "connection_probe"],
             ["アリスの持続力評価を復旧", "stamina_retry"],
@@ -691,13 +766,14 @@
               .textContent.includes("世界の予算を設定してください"),
             "all native preparation reasons are visible",
           );
-          button("箱庭の管理へ").click();
+          button("箱庭の準備へ").click();
           await wait(() => button("接続先とモデルを設定する"));
           button("接続先とモデルを設定する").click();
           check(
             commandCount("list_connection_models") === 0,
             "metadata is opt-in",
           );
+          await wait(() => button("モデル一覧を取得"));
           button("モデル一覧を取得").click();
           await wait(
             () =>
@@ -868,6 +944,56 @@
               Math.abs(log.scrollHeight - log.clientHeight - log.scrollTop) < 3,
               "tail viewing follows newly appended public events",
             );
+            stage = "observation-tab-round-trip";
+            const readingPosition = Math.floor(
+              (log.scrollHeight - log.clientHeight) / 2,
+            );
+            log.scrollTop = readingPosition;
+            log.dispatchEvent(new Event("scroll", { bubbles: true }));
+            await wait(() => button("最新へ"));
+            const callsBeforeNavigation = calls.length;
+            await visit("設定");
+            snapshot.timeline.push({
+              sequence: 205,
+              turnNumber: 205,
+              kind: "UtterancePublished",
+              text: "設定を開いている間に追加された会話",
+              speaker: "アリス",
+              speakerId: agentId,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+            await visit("観察");
+            const returnedLog = document.querySelector(".timeline");
+            await wait(() =>
+              returnedLog.textContent.includes(
+                "設定を開いている間に追加された会話",
+              ),
+            );
+            check(button("再開する"), "tab navigation preserves paused state");
+            check(
+              Math.abs(returnedLog.scrollTop - readingPosition) < 3,
+              "tab navigation preserves the history scroll position",
+            );
+            check(
+              calls.length === callsBeforeNavigation,
+              "tab navigation sends no native mutations",
+            );
+            const jumpToLatest = button("最新へ（新着 1 件）");
+            check(
+              jumpToLatest,
+              "returning to history keeps the jump to latest",
+            );
+            if (jumpToLatest) {
+              jumpToLatest.click();
+              await wait(
+                () =>
+                  Math.abs(
+                    returnedLog.scrollHeight -
+                      returnedLog.clientHeight -
+                      returnedLog.scrollTop,
+                  ) < 3,
+              );
+            }
             const care = button("お手入れ");
             care.click();
             care.click();
@@ -944,20 +1070,14 @@
               "alert does not pause or stop work",
             );
             button("利用実績と復旧を確認する").click();
-            await wait(() => document.querySelector("#usage-recovery[open]"));
+            await wait(() => document.querySelector("#usage-recovery h3"));
             check(
               document.activeElement?.textContent === "利用実績と復旧",
               "recovery opens at its heading",
             );
           } else if (scene === "usage") {
-            button("箱庭の管理").click();
-            await wait(() => document.querySelector(".management-hub"));
-            const details = [...document.querySelectorAll("details")].find(
-              (d) =>
-                d.querySelector("summary").textContent ===
-                "利用量を確認・CSV保存",
-            );
-            details.open = true;
+            await visit("利用量");
+            const details = document.querySelector(".resource-usage");
             check(
               commandCount("query_usage") === 0,
               "opening usage never starts a request",
@@ -1033,11 +1153,7 @@
               document.documentElement.scrollWidth <= innerWidth + 2,
               "usage fits narrow viewport",
             );
-            const recovery = [...document.querySelectorAll("details")].find(
-              (d) =>
-                d.querySelector("summary").textContent === "利用実績と復旧",
-            );
-            recovery.open = true;
+            await visit("設定");
             const repair = button("保存済み実績で精算");
             repair.click();
             repair.click();
@@ -1061,7 +1177,17 @@
               "usage does not start or stop conversation",
             );
           } else {
-            button("箱庭の管理").click();
+            await visit("箱庭");
+            const tree = document.querySelector(".garden-tree");
+            tree.querySelector("ul ul button").click();
+            await wait(() => button("場の設定"));
+            check(!button("世界の設定"), "place selection scopes its detail");
+            tree
+              .querySelector(
+                "li > button[aria-current], li > button:nth-child(2)",
+              )
+              .click();
+            await wait(() => button("世界の設定"));
             await wait(() => document.querySelector(".management-hub"));
             button("世界の設定").click();
             await wait(() => document.querySelector("dialog[open]"));
@@ -1104,6 +1230,7 @@
                 "Lively",
               "vigor is sent as the selected native choice",
             );
+            await visit("住人");
             const care = button("お手入れ");
             care.click();
             care.click();
@@ -1119,6 +1246,7 @@
               !document.querySelector("dialog[open]"),
               "management care is also one click",
             );
+            await visit("利用量");
             button("世界の上限設定").click();
             await wait(() =>
               document.querySelector("dialog[open] form input[name=limit]"),
@@ -1170,6 +1298,7 @@
               uncapped.mode === "Uncapped" && uncapped.limit === null,
               "uncapped settings never send an invented capacity",
             );
+            await visit("住人");
             button("設定を見る").click();
             await wait(() =>
               document.querySelector("dialog[open] .avatar-picker input"),

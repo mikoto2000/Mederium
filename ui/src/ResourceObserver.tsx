@@ -1,4 +1,5 @@
 import { useContext, useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import type { Gauge, Snapshot } from "./resourceApplication.js";
 import { observationTimeline } from "./observationTimeline.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
@@ -49,28 +50,48 @@ const kinds: Record<string, string> = {
   AgentLeft: "退出",
   SilenceRecorded: "静かな時間",
 };
+type Reading = {
+  sequence: number;
+  themeIds: Set<string>;
+};
+
+export type ObservationReadingSession = {
+  reading: Reading | null;
+  scrollTop: number;
+};
+
 export function ResourceObserver({
   snapshot,
+  readingSession: sharedReadingSession,
   busy,
   onControl,
   onTheme,
   onCare,
   onManage,
   onRecovery = onManage,
+  onBudget = onManage,
 }: {
   snapshot: Snapshot;
+  readingSession?: RefObject<ObservationReadingSession>;
   busy: boolean;
   onControl: (action: "Start" | "Pause" | "Stop") => Promise<unknown>;
   onTheme: (text: string) => Promise<boolean>;
   onCare: () => Promise<unknown>;
   onManage: () => void;
   onRecovery?: () => void;
+  onBudget?: () => void;
 }) {
   const history = useRef<HTMLDivElement>(null);
-  const [reading, setReading] = useState<{
-    sequence: number;
-    themeIds: Set<string>;
-  } | null>(null);
+  const localReadingSession = useRef<ObservationReadingSession>({
+    reading: null,
+    scrollTop: 0,
+  });
+  const readingSession = sharedReadingSession ?? localReadingSession;
+  const [reading, setReading] = useState(() => readingSession.current.reading);
+  function followLatest() {
+    readingSession.current.reading = null;
+    setReading(null);
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const feedback = useContext(CommandFeedbackContext);
@@ -79,6 +100,11 @@ export function ResourceObserver({
   const [sending, setSending] = useState(false);
   const submission = useRef(false);
   const lastSequence = snapshot.timeline.at(-1)?.sequence;
+  useLayoutEffect(() => {
+    const saved = readingSession.current;
+    if (saved.reading && history.current)
+      history.current.scrollTop = saved.scrollTop;
+  }, [readingSession]);
   useLayoutEffect(() => {
     if (!reading && history.current)
       history.current.scrollTop = history.current.scrollHeight;
@@ -107,6 +133,12 @@ export function ResourceObserver({
   return (
     <section className="simulation" aria-label="箱庭の観察">
       <div className="simulation-status" role="status">
+        <span>
+          {[snapshot.catalog.world?.name, snapshot.catalog.place?.name]
+            .filter(Boolean)
+            .join(" / ")}
+          　
+        </span>
         <strong>{states[snapshot.lifecycle] ?? "状態を確認中"}</strong>
       </div>
       {snapshot.lifecycle === "Dormant" && (
@@ -129,7 +161,7 @@ export function ResourceObserver({
             "世界の予算は未設定です"
           )}
         </small>
-        <button type="button" onClick={onManage}>
+        <button type="button" onClick={onBudget}>
           世界の予算設定
         </button>
         {tokens?.admissionBlocked && (
@@ -156,7 +188,7 @@ export function ResourceObserver({
         })}
       </ul>
       {participants.length === 0 && (
-        <p>箱庭の管理から住人を場に招いてください。</p>
+        <p>「住人」から住人を場に招いてください。</p>
       )}
       <div className="simulation-workspace">
         <div
@@ -168,15 +200,17 @@ export function ResourceObserver({
           onScroll={(event) => {
             const el = event.currentTarget;
             if (el.scrollHeight - el.scrollTop - el.clientHeight < 32) {
-              setReading(null);
+              followLatest();
             } else {
-              setReading(
-                (current) =>
-                  current ?? {
-                    sequence: lastSequence ?? 0,
-                    themeIds: new Set(snapshot.themes.map((theme) => theme.id)),
-                  },
-              );
+              const saved = readingSession.current;
+              saved.scrollTop = el.scrollTop;
+              if (!saved.reading) {
+                saved.reading = {
+                  sequence: lastSequence ?? 0,
+                  themeIds: new Set(snapshot.themes.map((theme) => theme.id)),
+                };
+                setReading(saved.reading);
+              }
             }
           }}
         >
@@ -232,7 +266,7 @@ export function ResourceObserver({
           <button
             type="button"
             onClick={() => {
-              setReading(null);
+              followLatest();
               history.current?.focus();
             }}
           >
@@ -310,7 +344,7 @@ export function ResourceObserver({
                 </button>
               )}
               <button type="button" onClick={onManage}>
-                箱庭の管理へ
+                箱庭の準備へ
               </button>
             </ActionDialog>
           </div>

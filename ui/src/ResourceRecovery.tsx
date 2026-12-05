@@ -304,7 +304,7 @@ const statuses: Record<string, string> = {
 export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
   return (
     <section aria-label="利用実績と復旧">
-      <h3>利用実績と復旧</h3>
+      <h3 tabIndex={-1}>利用実績と復旧</h3>
       <p>
         利用量が確定していない実行も履歴に残ります。再送には新たな承認が必要です。
       </p>

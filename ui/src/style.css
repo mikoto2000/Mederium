@@ -1029,3 +1029,62 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.layout > .primary-navigation {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  gap: clamp(2px, 1vw, 12px);
+  justify-content: flex-start;
+  padding-inline: clamp(4px, 2vw, 24px);
+  background: #faf6ed;
+}
+.primary-navigation .usage-tab {
+  margin-inline-start: auto;
+}
+.primary-navigation button {
+  white-space: nowrap;
+  min-width: 0;
+  padding-inline: clamp(5px, 2vw, 20px);
+}
+.primary-navigation button[aria-current="page"],
+.garden-tree button[aria-current="true"] {
+  font-weight: bold;
+  box-shadow: inset 0 -3px #856540;
+}
+.garden-panes {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(0, 3fr);
+  gap: 1rem;
+  align-items: start;
+}
+.garden-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.garden-tree ul ul {
+  padding-inline-start: 1.3rem;
+  border-inline-start: 1px solid #b99a5e;
+}
+.garden-tree button,
+.garden-panes h3,
+.world-scope,
+.resident-card {
+  overflow-wrap: anywhere;
+}
+.garden-tree button {
+  max-width: 100%;
+}
+.resident-cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+@media (max-width: 520px) {
+  .garden-panes {
+    gap: 0.45rem;
+    grid-template-columns: minmax(6rem, 1fr) minmax(0, 1.7fr);
+  }
+}

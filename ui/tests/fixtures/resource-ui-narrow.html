@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <title>390px ナビゲーション試験</title>
+  <iframe title="製品画面" width="390" height="660"></iframe>
+  <pre id="resource-ui-result" hidden></pre>
+  <script>
+    // Chromium on Windows enforces a 500px minimum outer window width.
+    const frame = document.querySelector("iframe");
+    frame.addEventListener("load", () => {
+      const result = frame.contentDocument.getElementById("resource-ui-result");
+      if (!result) return;
+      const copy = () => {
+        document.getElementById("resource-ui-result").textContent =
+          result.textContent;
+      };
+      new MutationObserver(copy).observe(result, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+      copy();
+    });
+    frame.src = "resource-ui.html?scene=navigation&viewport=390";
+  </script>
+</html>
