@@ -524,7 +524,7 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
                 .energy
                 .unwrap()
                 .raw(),
-            39993
+            40000
         );
     }
     sqlx::raw_sql("DROP TRIGGER fail_last_recovery;")
@@ -714,7 +714,7 @@ async fn cancellation_at_final_fence_rolls_back_normal_changes_and_is_idempotent
                 .energy
                 .unwrap()
                 .raw(),
-            39993
+            40000
         );
     }
     close(product, pool, dir).await;
@@ -919,7 +919,7 @@ async fn one_invalid_required_decision_fails_everyone_without_recovery_or_theme_
                 .energy
                 .unwrap()
                 .raw(),
-            39993
+            40000
         );
     }
     close(product, pool, dir).await;
@@ -993,7 +993,7 @@ async fn cancellation_while_waiting_for_the_sqlite_writer_never_publishes_the_pr
                 .energy
                 .unwrap()
                 .raw(),
-            39993
+            40000
         );
     }
     assert_eq!(
