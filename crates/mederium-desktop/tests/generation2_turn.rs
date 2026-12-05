@@ -366,7 +366,7 @@ async fn decide_results(
         turn.machine().outcome(),
         if last_failed {
             Some(Outcome::Failed)
-        } else if wants {
+        } else if wants && turn.machine().total_weight().unwrap() > 0 {
             None
         } else {
             Some(Outcome::Silent)
@@ -402,7 +402,7 @@ async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_on
         .await
         .unwrap();
     assert_eq!(receipt.outcome, "silent");
-    for (agent, raw) in AGENTS.iter().zip([59993, 49993]) {
+    for (agent, raw) in AGENTS.iter().zip([60000, 50000]) {
         assert_eq!(
             product
                 .resources()
@@ -459,7 +459,7 @@ async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_on
             .energy
             .unwrap()
             .raw(),
-        59993
+        60000
     );
     close(product, pool, dir).await;
 }
@@ -545,9 +545,9 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
 
 #[tokio::test]
 async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world() {
-    for (cap, raw, free) in [(60, 40000, false), (20, 0, false), (1000, 0, true)] {
+    for (cap, raw, can_run) in [(60, 40000, false), (20, 0, false), (1000, 0, true)] {
         let (product, clock, pool, dir) = fixture(cap, raw).await;
-        if !free {
+        if !can_run {
             sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
                 .bind(WORLD)
                 .execute(&pool)
@@ -559,18 +559,19 @@ async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world()
             .begin_turn(prepared, decision_requests(), &clock, 1000)
             .await
             .unwrap();
-        if free {
+        if can_run {
             let TurnStart::Active(mut turn) = started else {
                 panic!("witness should fit")
             };
-            assert!(turn.requests().is_empty());
-            assert!(turn.machine().decision_contexts().is_empty());
-            turn.machine_mut().arbitrate(0).unwrap();
+            assert_eq!(turn.requests().len(), 2);
+            decide_votes(&product, &clock, &mut turn, [7, 7], true).await;
+            assert_eq!(turn.machine().total_weight().unwrap(), 0);
+            assert!(turn.machine_mut().take_utterance().unwrap().is_none());
             product
                 .commit_turn_checked(&mut turn, || true)
                 .await
                 .unwrap();
-            for agent in AGENTS {
+            for (agent, recovered) in AGENTS.into_iter().zip([20000, 10000]) {
                 assert_eq!(
                     product
                         .resources()
@@ -581,7 +582,7 @@ async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world()
                         .energy
                         .unwrap()
                         .raw(),
-                    5000
+                    recovered
                 );
             }
         } else {
@@ -605,12 +606,15 @@ async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world()
             }
         }
         for id in DECISIONS {
-            assert!(product.resources().execution(id).await.unwrap().is_none());
+            assert_eq!(
+                product.resources().execution(id).await.unwrap().is_some(),
+                can_run
+            );
         }
         let world = product.resources().world(WORLD).await.unwrap().unwrap();
         assert_eq!(
             (world.consumed, world.held),
-            (if free { 0 } else { cap }, 0)
+            (if can_run { 14 } else { cap }, 0)
         );
         close(product, pool, dir).await;
     }
@@ -816,6 +820,20 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
     turn.machine_mut()
         .finish_utterance(Ok("声".into()))
         .unwrap();
+    // A late recovery write must roll back both the publication and its debit.
+    sqlx::query("CREATE TRIGGER interrupt_publication BEFORE INSERT ON turn_recovery_receipts BEGIN SELECT RAISE(ABORT,'fixture'); END")
+        .execute(&pool).await.unwrap();
+    assert!(product
+        .commit_turn_checked(&mut turn, || true)
+        .await
+        .is_err());
+    let pending: (i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM speech_energy_debits),(SELECT count(*) FROM simulation_events WHERE kind='UtterancePublished')")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(pending, (0, 0));
+    sqlx::query("DROP TRIGGER interrupt_publication")
+        .execute(&pool)
+        .await
+        .unwrap();
     let receipt = product
         .commit_turn_checked(&mut turn, || true)
         .await
@@ -832,7 +850,38 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
         25
     );
     // Speaker has no own REST recovery, but the other maintainer benefits it.
-    for (agent, raw) in AGENTS.iter().zip([44982, 49993]) {
+    let before = mederium_domain::resources::energy::Energy::restore(
+        mederium_domain::resources::energy::StaminaLevel::new(3).unwrap(),
+        40000,
+        0,
+    )
+    .unwrap();
+    let after_publication =
+        mederium_domain::resources::energy::DEFAULT_BALANCE.spend_for_speech(before, "声");
+    assert_eq!(
+        product
+            .commit_turn_checked(&mut turn, || true)
+            .await
+            .unwrap(),
+        receipt
+    );
+    let debit: (String, i64, i64, i64) = sqlx::query_as(
+        "SELECT agent_id,estimated_tokens,before_raw,after_raw FROM speech_energy_debits WHERE turn_id=?",
+    )
+    .bind(TURN)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        debit,
+        (
+            AGENTS[0].to_string(),
+            1,
+            before.raw(),
+            after_publication.raw()
+        )
+    );
+    for (agent, raw) in AGENTS.iter().zip([after_publication.raw() + 5000, 50000]) {
         assert_eq!(
             product
                 .resources()
