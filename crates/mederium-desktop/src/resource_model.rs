@@ -80,6 +80,9 @@ impl LoadedTokenModel {
         &self.connection
     }
 }
+pub(crate) fn supports_responses(connection: &ConnectionDto) -> bool {
+    crate::resource_gateway::COUNTED_PROVIDER_READY && connection.url == "https://api.openai.com/v1"
+}
 fn validate(value: &TokenModelSetting) -> Result<(), Error> {
     ModelProfileId::parse(&value.profile_id)?;
     let bounded = |text: &str, max: usize| {
@@ -119,6 +122,9 @@ async fn sources_in(
     }
     if !matches!(profile.verification.as_str(), "Manual" | "DocVerified") {
         return Err(Error::ModelVerificationRequired);
+    }
+    if value.endpoint()? == ModelEndpoint::Responses && !supports_responses(&connection) {
+        return Err(Error::ModelApiFormatInvalid);
     }
     if value.input_method == "Unavailable" {
         return Ok((profile, connection));

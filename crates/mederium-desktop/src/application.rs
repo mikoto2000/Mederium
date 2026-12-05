@@ -64,6 +64,9 @@ fn safe(error: Error) -> String {
         Error::ModelFixedSnapshotRequired => "ModelFixedSnapshotRequired",
         Error::ModelCapabilitiesChanged => "ModelCapabilitiesChanged",
         Error::ModelSourceRequired => "ModelSourceRequired",
+        Error::SendingDisabled => "SendingDisabled",
+        Error::RouteApprovalRequired => "RouteApprovalRequired",
+        Error::WorldBudgetUnconfigured => "WorldBudgetUnconfigured",
         Error::ModelApiFormatInvalid => "ModelApiFormatInvalid",
         _ => "Storage",
     }

@@ -31,8 +31,14 @@ export function resourceErrorMessage(error: unknown): string {
       "モデルの能力や上限が変わりました。接続とモデルの設定で再確認してください。",
     ModelSourceRequired:
       "入力計数と総出力上限の根拠を、接続とモデルの設定で確認してください。",
+    SendingDisabled:
+      "外部送信が無効です。「接続とモデル」で「外部送信を有効にする」を確認してください。",
+    RouteApprovalRequired:
+      "現在の送信経路が承認されていません。「接続とモデル」で対象の接続先を開き、「送信経路を確認」から承認してください。",
+    WorldBudgetUnconfigured:
+      "世界の予算が未設定です。「箱庭の管理」の世界の予算設定を保存してください。",
     ModelApiFormatInvalid:
-      "接続先に対応するAPI形式と入力計数の設定を確認してください。",
+      "この接続先では OpenAI Responses を使用できません。「接続とモデル」→「API形式とモデル情報を確認」で、接続先が対応していれば「OpenAI互換 Chat Completions」を選び、保存してください。",
     ModelContractMissing: "モデルのトークン上限と安全条件を確認してください。",
     ModelContractChanged:
       "モデル設定が変わりました。安全条件を確認してください。",

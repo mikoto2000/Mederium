@@ -507,6 +507,9 @@ function ConnectionCard({
                 profile={profile}
                 connection={connection}
                 setting={setting}
+                supportsResponses={snapshot.responsesConnectionIds.includes(
+                  connection.id,
+                )}
                 busy={busy}
                 save={(value) =>
                   command(
@@ -526,16 +529,22 @@ function ModelTransportEditor({
   profile,
   connection,
   setting,
+  supportsResponses,
   busy,
   save,
 }: {
+  supportsResponses: boolean;
   profile: Profile;
   connection: Connection;
   setting?: TokenModelSetting;
   busy: boolean;
   save: (value: TokenModelSetting) => Promise<boolean>;
 }) {
-  const [adapter, setAdapter] = useState(setting?.adapter ?? "OpenAIResponses");
+  const [adapter, setAdapter] = useState(
+    setting?.adapter ??
+      (supportsResponses ? "OpenAIResponses" : "OpenAIChatCompletions"),
+  );
+  const unsupported = adapter === "OpenAIResponses" && !supportsResponses;
   return (
     <form
       onSubmit={(event) => {
@@ -561,12 +570,21 @@ function ModelTransportEditor({
           onChange={(event) => setAdapter(event.currentTarget.value)}
           disabled={busy}
         >
-          <option value="OpenAIResponses">OpenAI Responses</option>
+          <option value="OpenAIResponses" disabled={!supportsResponses}>
+            OpenAI Responses（OpenAI公式API）
+          </option>
           <option value="OpenAIChatCompletions">
             OpenAI互換 Chat Completions
           </option>
         </select>
       </label>
+      {unsupported && (
+        <p role="alert">
+          この接続先では OpenAI Responses
+          を使用できません。接続先が対応している場合は「OpenAI互換 Chat
+          Completions」を選び、保存してください。
+        </p>
+      )}
       <label>
         モデルの表示名
         <input
@@ -585,7 +603,7 @@ function ModelTransportEditor({
           disabled={busy}
         />
       </label>
-      <button disabled={busy}>API形式とモデル情報を保存</button>
+      <button disabled={busy || unsupported}>API形式とモデル情報を保存</button>
     </form>
   );
 }

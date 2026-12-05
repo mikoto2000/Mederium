@@ -102,6 +102,8 @@ pub(crate) async fn decision_preparation_error_in(
         Ok(_) => Ok(None),
         Err(
             error @ (Error::GateClosed
+            | Error::SendingDisabled
+            | Error::RouteApprovalRequired
             | Error::CredentialUnavailable
             | Error::ModelContractMissing
             | Error::ModelContractChanged
@@ -139,7 +141,7 @@ async fn source_in(
             .await
             .map_err(storage)?;
     if mode.0 != "Native" {
-        return Err(Error::GateClosed);
+        return Err(Error::SendingDisabled);
     }
     if purpose == SourcePurpose::Normal {
         let running: bool =
@@ -172,13 +174,6 @@ async fn source_in(
         .as_deref()
         .ok_or(Error::ModelContractMissing)?;
     let model = crate::resource_model::load_in(tx, profile).await?;
-    // Canonical origin verification applies only to the counted Responses adapter.
-    if model.endpoint() == crate::transport::ModelEndpoint::Responses
-        && (!crate::resource_gateway::COUNTED_PROVIDER_READY
-            || model.connection().url != "https://api.openai.com/v1")
-    {
-        return Err(Error::GateClosed);
-    }
     let connection = model.connection();
     let connection_guard_revision =
         crate::resource_ledger::ResourceLedger::connection_ready_in(tx, &connection.id)
@@ -190,7 +185,12 @@ async fn source_in(
                     error
                 }
             })?;
-    let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision).await?;
+    let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision)
+        .await
+        .map_err(|error| match error {
+            Error::GateClosed => Error::RouteApprovalRequired,
+            other => other,
+        })?;
     let route_revision: i64 = sqlx::query_scalar(
         "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
     )
@@ -751,14 +751,14 @@ impl Generation2Store {
             .resources()
             .world(draft.world_id())
             .await?
-            .ok_or(Error::GateClosed)?;
+            .ok_or(Error::WorldBudgetUnconfigured)?;
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
         crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, draft.world_id())
             .await?;
         tx.commit().await.map_err(storage)?;
         use mederium_domain::resources::world::Policy;
         match world.configuration.policy {
-            Policy::Unconfirmed => return Err(Error::GateClosed),
+            Policy::Unconfirmed => return Err(Error::WorldBudgetUnconfigured),
             Policy::Capped { capacity, .. } if world.consumed >= capacity => {
                 return Err(Error::BudgetInsufficient);
             }
@@ -894,9 +894,19 @@ pub(crate) mod tests {
                     connection_revision: 1,
                     revision: 0,
                     model_name: "Frozen model".into(),
-                    adapter: "OpenAIResponses".into(),
-                    input_method: "OpenAIExactInputTokens".into(),
-                    total_output_confirmed: true,
+                    adapter: if url == "https://api.openai.com/v1" {
+                        "OpenAIResponses"
+                    } else {
+                        "OpenAIChatCompletions"
+                    }
+                    .into(),
+                    input_method: if url == "https://api.openai.com/v1" {
+                        "OpenAIExactInputTokens"
+                    } else {
+                        "Unavailable"
+                    }
+                    .into(),
+                    total_output_confirmed: url == "https://api.openai.com/v1",
                     evidence_source: "offline fixture".into(),
                 },
             )
@@ -950,9 +960,15 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
+        // Earlier builds allowed this combination to be saved. Keep the old
+        // revision intact and exercise the actual assessment entry point.
+        sqlx::query("INSERT INTO resource_token_model_versions SELECT profile_id,2,profile_revision,connection_revision,json_set(data,'$.revision',2,'$.adapter','OpenAIResponses') FROM resource_token_model_versions WHERE profile_id=? AND revision=1")
+            .bind(PROFILE).execute(&store.resources().pool).await.unwrap();
         assert!(matches!(
-            store.prepare_stamina_draft(AGENT, signal.permit()).await,
-            Err(mederium_domain::Error::GateClosed)
+            store
+                .prepare_initial_stamina_draft(AGENT, signal.permit())
+                .await,
+            Err(mederium_domain::Error::ModelApiFormatInvalid)
         ));
         store.close().await;
     }
@@ -985,10 +1001,10 @@ pub(crate) mod tests {
             .execute(&store.resources().pool)
             .await
             .unwrap();
-        assert!(store
-            .prepare_stamina_draft(AGENT, signal.permit())
-            .await
-            .is_err());
+        assert!(matches!(
+            store.prepare_stamina_draft(AGENT, signal.permit()).await,
+            Err(mederium_domain::Error::RouteApprovalRequired)
+        ));
 
         let route = RouteSnapshot::new(
             url,
