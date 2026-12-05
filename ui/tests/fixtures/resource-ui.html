@@ -517,6 +517,12 @@
           "the five destinations are reachable in the agreed order",
         );
         if (scene === "navigation") {
+          observed = { viewport: [innerWidth, innerHeight] };
+          if (new URLSearchParams(location.search).has("viewport"))
+            check(
+              innerWidth === 390,
+              "the fixture renders at the exact narrow width",
+            );
           await wait(() => button("世界の予算設定"));
           button("世界の予算設定").click();
           await wait(() => button("世界の上限設定"));

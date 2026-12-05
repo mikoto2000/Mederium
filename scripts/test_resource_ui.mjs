@@ -87,7 +87,9 @@ try {
             ? [`--screenshot=${path.join(output, `resource-ui-${suffix}.png`)}`]
             : []),
           "--dump-dom",
-          `http://127.0.0.1:${port}/ui/tests/fixtures/resource-ui.html?scene=${scene}`,
+          width < 500
+            ? `http://127.0.0.1:${port}/ui/tests/fixtures/resource-ui-narrow.html`
+            : `http://127.0.0.1:${port}/ui/tests/fixtures/resource-ui.html?scene=${scene}`,
         ],
         { windowsHide: true, timeout: 45000, maxBuffer: 2 * 1024 * 1024 },
       );

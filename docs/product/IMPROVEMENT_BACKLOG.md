@@ -3317,7 +3317,7 @@ UI、IPC、native/domain、保存・読み込み・編集経路の製品文字�
 - 関連する改善項目: [IMP-027](#imp-027)、[IMP-052](#imp-052)、[IMP-053](#imp-053)、[IMP-056](#imp-056)、[IMP-057](#imp-057)
 - 関連ADR: なし
 - 関連Issue: [#71](https://github.com/mikoto2000/Mederium/issues/71)
-- 関連PR: なし
+- 関連PR: [#78](https://github.com/mikoto2000/Mederium/pull/78)
 
 ### 背景・問題
 
@@ -3349,7 +3349,7 @@ AI提案・具体化候補: 住人一覧は画面幅に追従するコンパク�
 
 ### 実装・検証の根拠
 
-ResourceApp と ResourceManagement の製品画面を Chromium と架空の Native サービスで検証する。保存・招待・承認は既存のサービスを通る。[画面仕様](../ui/UI_SPECIFICATION.md)を参照。
+UI単体44件と Chromium の16ケースが成功。住人24人・実測390pxと1166pxでナビゲーションを検証し、500pxと1166pxで保存・復旧・観察ログを確認した。保存・招待・承認は既存のサービスを通る。[画面仕様](../ui/UI_SPECIFICATION.md)を参照。
 
 ### 残作業・未検証事項
 
