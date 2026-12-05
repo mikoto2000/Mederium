@@ -489,6 +489,12 @@
         createRoot(document.getElementById("root")).render(
           React.createElement(ResourceApp, { service }),
         );
+        await wait(() => document.querySelector("nav button"));
+        check(
+          [...document.querySelectorAll('nav[aria-label="画面の切り替え"] button')]
+            .map((tab) => tab.textContent.trim()).join("|") === "観察|箱庭|住人|利用量|設定",
+          "the five destinations are reachable in the agreed order",
+        );
         if (scene === "setup") {
           await wait(() => document.querySelector(".management-hub"));
           check(
