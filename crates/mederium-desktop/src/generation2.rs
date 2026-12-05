@@ -647,7 +647,7 @@ mod memory_tests {
         store.close().await;
     }
     #[tokio::test]
-    async fn memory_wave_obeys_the_committed_world_cap_and_skips_zero_energy() {
+    async fn memory_wave_obeys_the_world_cap_and_includes_zero_energy() {
         use crate::{
             dispatch_permit::PermitSignal, memory::ResourceMemoryWaveFailure, resource_ledger::*,
         };
@@ -876,9 +876,9 @@ mod memory_tests {
             )
             .await
             .unwrap();
-        assert_eq!(wave.attempts.len(), 1);
+        assert_eq!(wave.attempts.len(), 2);
         assert_eq!(wave.attempts[0].reservation.execution_id(), executions[0]);
-        assert_eq!(wave.skipped, vec![jobs[1]]);
+        assert!(wave.skipped.is_empty());
         let balance = store.resources().world(&world_id).await.unwrap().unwrap();
         assert_eq!((balance.consumed, balance.held), (0, 0));
         assert!(store
@@ -886,7 +886,7 @@ mod memory_tests {
             .execution(executions[1])
             .await
             .unwrap()
-            .is_none());
+            .is_some());
         assert_eq!(
             store
                 .native_catalog()
@@ -991,25 +991,7 @@ mod memory_tests {
             .commit_memory_head(&job.id, job.generation, &step_id)
             .await
             .unwrap();
-        sqlx::query("UPDATE resident_energy SET raw=capacity,revision=revision+1 WHERE agent_id=?")
-            .bind(&second.id)
-            .execute(&store.resources().pool)
-            .await
-            .unwrap();
-        let draft = store
-            .prepare_resource_summary_draft(jobs[1], executions[1], signal.permit())
-            .await
-            .unwrap();
-        let counted = store
-            .resources()
-            .complete_metadata_count(&claims[1], &evidence)
-            .await
-            .unwrap();
-        let next = store
-            .reserve_resource_memory_wave(vec![(draft, counted)], &clock, 1000)
-            .await
-            .unwrap();
-        let attempt = &next.attempts[0];
+        let attempt = &wave.attempts[1];
         store
             .resources()
             .record_send_intent(&attempt.reservation, &clock, 1000)

@@ -5,7 +5,7 @@ enum RecoveryFault {
     Unknown,
     Expired,
     Cancelled,
-    EnergyWrite,
+    WorldWrite,
 }
 struct FaultNetwork<'a> {
     inner: FakeNetwork<'a>,
@@ -99,7 +99,7 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
         RecoveryFault::Unknown,
         RecoveryFault::Expired,
         RecoveryFault::Cancelled,
-        RecoveryFault::EnergyWrite,
+        RecoveryFault::WorldWrite,
     ] {
         let (store, signal, clock, jobs, agents, world) = fixture(20).await;
         crate::memory::resource_recovery::tests::hold_unknown_summary_fixture(
@@ -155,8 +155,8 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
             .energy
             .unwrap()
             .raw();
-        if matches!(fault, RecoveryFault::EnergyWrite) {
-            sqlx::query("CREATE TRIGGER fail_recovery_energy BEFORE INSERT ON resource_account_receipts WHEN NEW.account='Energy' BEGIN SELECT RAISE(ABORT,'energy fault'); END").execute(&store.resources().pool).await.unwrap();
+        if matches!(fault, RecoveryFault::WorldWrite) {
+            sqlx::query("CREATE TRIGGER fail_recovery_world BEFORE INSERT ON resource_account_receipts WHEN NEW.account='World' BEGIN SELECT RAISE(ABORT,'world fault'); END").execute(&store.resources().pool).await.unwrap();
         }
         let flight = Arc::new(PermitSignal::new());
         flight.activate();
@@ -214,7 +214,15 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
             0
         );
         let after = store.resources().world(&world).await.unwrap().unwrap();
-        assert_eq!(after.consumed, before.consumed + total.unwrap_or(0));
+        assert_eq!(
+            after.consumed,
+            before.consumed
+                + if matches!(fault, RecoveryFault::WorldWrite) {
+                    0
+                } else {
+                    total.unwrap_or(0)
+                }
+        );
         assert_eq!(reserved, None);
         assert_eq!(after.held, 0);
         let energy = store
@@ -225,9 +233,9 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
             .unwrap()
             .energy
             .unwrap();
-        if matches!(fault, RecoveryFault::EnergyWrite) {
+        if matches!(fault, RecoveryFault::WorldWrite) {
             assert_eq!((energy.raw(), energy.held()), (raw, 0));
-            sqlx::query("DROP TRIGGER fail_recovery_energy")
+            sqlx::query("DROP TRIGGER fail_recovery_world")
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
@@ -244,9 +252,9 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
                 .unwrap()
                 .energy
                 .unwrap();
-            assert_eq!((repaired.raw(), repaired.held()), (raw - total.unwrap(), 0));
+            assert_eq!((repaired.raw(), repaired.held()), (raw, 0));
         } else {
-            assert_eq!((energy.raw(), energy.held()), (raw - total.unwrap_or(0), 0));
+            assert_eq!((energy.raw(), energy.held()), (raw, 0));
         }
         assert_eq!(
             sqlx::query_scalar::<_, String>("SELECT state FROM resource_memory_recovery_runs")
@@ -635,6 +643,12 @@ async fn finite_recovery_commits_only_its_approved_head_and_keeps_old_world_and_
         &store, &agents[0], &world, &clock,
     )
     .await;
+    // Simulate a Summary created before the speech-energy cutover.
+    sqlx::query("INSERT INTO resource_required_accounts(execution_id,account) VALUES(?,'Energy')")
+        .bind(&old)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
     sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
         .execute(&store.resources().pool)
         .await

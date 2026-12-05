@@ -1088,7 +1088,10 @@ mod compatible_http {
             .unwrap()
             .energy
             .unwrap();
-        assert_eq!(energy.raw(), 100000 - 24);
+        let public_line = "庭で話しましょう。";
+        let cost = mederium_domain::resources::energy::estimated_speech_tokens(public_line)
+            * i64::from(mederium_domain::resources::energy::DEFAULT_BALANCE.units_per_speech_token);
+        assert_eq!(energy.raw(), 100000 - cost);
         let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
             .fetch_one(&store.resources().pool)
             .await

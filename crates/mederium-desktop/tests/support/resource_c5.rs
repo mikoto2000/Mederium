@@ -68,6 +68,7 @@ struct ScriptWire {
     input: AtomicU64,
     step: AtomicU64,
     long: AtomicBool,
+    exhaust_first_speaker: AtomicBool,
     summaries: AtomicU64,
     fatigue_inputs: AtomicU64,
     failure: AtomicU64,
@@ -113,7 +114,12 @@ impl RawWire for ScriptWire {
                     self.summaries.fetch_add(1, Ordering::Relaxed);
                     "私は庭で静かに過ごした。".to_owned()
                 } else if own["ownDecision"].is_object() {
-                    "庭の様子が気持ちいいね。".to_owned()
+                    if self.exhaust_first_speaker.swap(false, Ordering::Relaxed) {
+                        // One long public line exhausts even a level-five resident.
+                        "庭の様子が気持ちいいね。".repeat(40)
+                    } else {
+                        "庭の様子が気持ちいいね。".to_owned()
+                    }
                 } else if self.long.load(Ordering::Relaxed) {
                     let step = self.step.load(Ordering::Relaxed);
                     let system = body["input"][0]["content"].as_str().unwrap();
@@ -391,9 +397,9 @@ async fn current_native_cycle_records_fresh_stamina_without_extra_generation_or_
     assert_eq!(lottery["total"], "0");
     assert!(lottery["draw"].is_null());
     let recovery = rows.iter().find(|r| r["kind"] == "recovery").unwrap();
-    assert_eq!(recovery["rawBefore"], 99960);
+    assert_eq!(recovery["rawBefore"], 100000);
     assert_eq!(recovery["rawAfter"], 100000);
-    assert_eq!(recovery["ownApplied"], 40);
+    assert_eq!(recovery["ownApplied"], 0);
     assert!(rows
         .iter()
         .any(|r| r["kind"] == "execution" && r["purpose"] == "Decision" && r["total"] == 40));
@@ -405,9 +411,9 @@ async fn current_native_cycle_records_fresh_stamina_without_extra_generation_or_
         .unwrap();
     assert_eq!(settled["worldDelta"], 40);
     assert_eq!(settled["worldReleased"], 0);
-    assert_eq!(settled["energyDelta"], 40);
-    assert_eq!(settled["energyReleased"], 0);
-    assert_eq!(settled["discardedEnergyCredit"], 0);
+    assert!(settled["energyDelta"].is_null());
+    assert!(settled["energyReleased"].is_null());
+    assert!(settled["discardedEnergyCredit"].is_null());
     std::fs::remove_dir_all(directory).unwrap();
 }
 
@@ -474,6 +480,7 @@ async fn current_native_five_hundred_normal_turns_preserve_resources_across_reop
     .unwrap();
     let wire = Arc::new(ScriptWire::default());
     wire.input.store(20000, Ordering::Relaxed);
+    wire.exhaust_first_speaker.store(true, Ordering::Relaxed);
     wire.long.store(true, Ordering::Relaxed);
     let trace_dir = directory.join("trace-before-reopen");
     let mut diagnostic =
@@ -654,10 +661,15 @@ async fn current_native_five_hundred_normal_turns_preserve_resources_across_reop
         .fetch_one(pool)
         .await
         .unwrap();
-    assert!(
-        free > 0,
-        "actual all-resident energy shortage must recover without generation"
-    );
+    assert_eq!(free, 0, "zero energy still permits the necessary decisions");
+    let debits: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE after_raw=0) FROM speech_energy_debits",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(debits.0, spoken);
+    assert!(debits.1 > 0);
     assert!(wire.summaries.load(Ordering::Relaxed) > 0);
     assert!(wire.fatigue_inputs.load(Ordering::Relaxed) > 0);
     assert_eq!(
@@ -805,10 +817,7 @@ async fn failed_native_turn_end_energy_is_observed_without_free_recovery() {
             .unwrap()
             .energy
             .unwrap();
-        assert_eq!(
-            (energy.raw(), energy.held()),
-            if mode == 1 { (99960, 0) } else { (100000, 0) }
-        );
+        assert_eq!((energy.raw(), energy.held()), (100000, 0));
         assert_eq!(wire.generations.load(Ordering::Relaxed), 2);
         assert!(words.lock().unwrap().is_empty());
         diagnostic.finish();
@@ -829,7 +838,7 @@ async fn failed_native_turn_end_energy_is_observed_without_free_recovery() {
                 && r["usage"] == "Unknown"
                 && r["total"].is_null()
                 && r["worldHeld"] == 0
-                && r["energyHeld"] == 0));
+                && r["energyHeld"].is_null()));
         }
         std::fs::remove_dir_all(directory).unwrap();
     }

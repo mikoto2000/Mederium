@@ -851,7 +851,7 @@ pub(crate) mod tests {
         }
     }
     #[tokio::test]
-    async fn all_personal_energy_delays_make_no_generation_or_world_charge() {
+    async fn needed_memory_runs_at_zero_energy_and_charges_only_the_world() {
         let (store, signal, clock, jobs, agents, world_id) = fixture(20).await;
         sqlx::query("UPDATE resident_energy SET raw=0,revision=revision+1")
             .execute(&store.resources().pool)
@@ -877,76 +877,22 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        assert!(matches!(outcome,ResourceMemoryBatchOutcome::EnergyDelayed{jobs} if jobs.len()==2));
-        assert_eq!(network.generated, 0);
-        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
-        assert_eq!((balance.consumed, balance.held), (0, 0));
-        for agent in agents {
-            assert_eq!(
-                store
-                    .native_catalog()
-                    .memory_head(&agent)
-                    .await
-                    .unwrap()
-                    .revision,
-                0
-            );
-        }
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM memory_attempts WHERE state='Prepared'"
-            )
-            .fetch_one(&store.resources().pool)
-            .await
-            .unwrap(),
-            2
-        );
-        let metadata_before = network.metadata;
-        let original: Vec<String> =
-            sqlx::query_scalar("SELECT execution_id FROM memory_attempts ORDER BY execution_id")
-                .fetch_all(&store.resources().pool)
-                .await
-                .unwrap();
-        sqlx::query("UPDATE resident_energy SET raw=capacity,revision=revision+1")
-            .execute(&store.resources().pool)
-            .await
-            .unwrap();
-        for elapsed in [50_000, 100_000, 150_000] {
-            store
-                .resources()
-                .observe_clock(
-                    &mut network.clock,
-                    ClockReading {
-                        utc_ms: 1000 + elapsed,
-                        monotonic_ms: elapsed as u64,
-                    },
-                )
-                .await
-                .unwrap();
-        }
-        let (_cancel, receive) = watch::channel(false);
-        let outcome = run_with_network(
-            &store,
-            &mut network,
-            &jobs,
-            signal.permit(),
-            &flight.permit(),
-            receive,
-        )
-        .await
-        .unwrap();
         assert!(matches!(outcome, ResourceMemoryBatchOutcome::Committed));
         assert_eq!(network.generated, 2);
-        let generated: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM resource_executions WHERE purpose='Summary' ORDER BY id",
-        )
-        .fetch_all(&store.resources().pool)
-        .await
-        .unwrap();
-        assert_eq!(original, generated);
-        // Only the new after-text progress metric can add counts. Neither the
-        // old metadata HTTP nor a generation is resent after waiting.
-        assert_eq!(network.metadata - metadata_before, 2);
+        let balance = store.resources().world(&world_id).await.unwrap().unwrap();
+        assert!(balance.consumed > 0);
+        assert_eq!(balance.held, 0);
+        for agent in agents {
+            let head = store.native_catalog().memory_head(&agent).await.unwrap();
+            assert_eq!(head.revision, 1);
+            let resident = store
+                .resources()
+                .resource_resident(&agent)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(resident.energy.unwrap().raw(), 0);
+        }
         drop(network);
         match Arc::try_unwrap(store) {
             Ok(store) => store.close().await,

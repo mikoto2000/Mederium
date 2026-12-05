@@ -1985,10 +1985,7 @@ pub(crate) mod tests {
                     .unwrap()
                     .energy
                     .unwrap();
-                assert_eq!(
-                    (energy.raw(), energy.held()),
-                    if unknown { (100000, 0) } else { (99960, 0) }
-                );
+                assert_eq!((energy.raw(), energy.held()), (100000, 0));
                 for query in [
                     "SELECT count(*) FROM resource_metadata_claims",
                     "SELECT count(*) FROM resource_dispatch_claims",
@@ -2161,7 +2158,15 @@ pub(crate) mod tests {
                 .unwrap()
                 .energy
                 .unwrap();
-            assert_eq!(energy.raw(), if invalid { 99960 } else { 99920 });
+            let cost = if invalid {
+                0
+            } else {
+                mederium_domain::resources::energy::estimated_speech_tokens("架空の庭です。")
+                    * i64::from(
+                        mederium_domain::resources::energy::DEFAULT_BALANCE.units_per_speech_token,
+                    )
+            };
+            assert_eq!(energy.raw(), 100000 - cost);
             let recoveries: i64 = sqlx::query_scalar("SELECT count(*) FROM turn_recovery_receipts")
                 .fetch_one(&store.resources().pool)
                 .await
