@@ -306,3 +306,155 @@ async fn background_emits_budget_alerts_and_notification_failure_never_removes_r
         Arc::try_unwrap(store).ok().unwrap().close().await;
     }
 }
+
+#[tokio::test]
+async fn care_while_idle_recovers_immediately_without_consuming_a_turn_or_moving_its_deadline() {
+    for lifecycle in ["Paused", "Stopped", "Running", "Dormant"] {
+        let driver = fixture().await;
+        let agent = driver.store.catalog().await.unwrap().agents.remove(0);
+        let backend = Immediate {
+            calls: AtomicU64::new(0),
+            dormant: lifecycle == "Dormant",
+        };
+        match lifecycle {
+            "Running" | "Dormant" => {
+                let signal = Arc::new(PermitSignal::new());
+                signal.activate();
+                driver.start_fixture(signal.permit()).await.unwrap();
+                driver.tick(&backend).await.unwrap();
+            }
+            "Stopped" => {
+                driver.control(ResourceControl::Stop, true).await.unwrap();
+            }
+            _ => {}
+        }
+        let before = driver.status().await;
+        assert_eq!(before.lifecycle, lifecycle);
+        let due = driver.state.lock().await.run.next_due();
+        let calls = backend.calls.load(Ordering::Acquire);
+        let pool = &driver.store.resources().pool;
+        sqlx::query("UPDATE resident_energy SET raw=capacity/4 WHERE agent_id=?")
+            .bind(&agent.id)
+            .execute(pool)
+            .await
+            .unwrap();
+        let budget = driver
+            .store
+            .resources()
+            .world(&agent.world_id)
+            .await
+            .unwrap()
+            .unwrap();
+        driver.time.0.store(15000, Ordering::Release);
+        for _ in 0..2 {
+            let id = uuid::Uuid::new_v4().to_string();
+            driver.care(&id, &agent.world_id).await.unwrap();
+            driver.care(&id, &agent.world_id).await.unwrap();
+        }
+        let energy = driver
+            .store
+            .resources()
+            .resource_resident(&agent.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .energy
+            .unwrap();
+        assert_eq!(energy.raw(), energy.capacity() * 3 / 4);
+        assert_eq!(driver.state.lock().await.run.next_due(), due);
+        assert_eq!(driver.status().await.run_intent, before.run_intent);
+        assert_eq!(driver.status().await.lifecycle, lifecycle);
+        assert_eq!(
+            driver
+                .store
+                .resources()
+                .world(&agent.world_id)
+                .await
+                .unwrap()
+                .unwrap(),
+            budget
+        );
+        assert!(driver.tick(&backend).await.unwrap().is_none());
+        assert_eq!(backend.calls.load(Ordering::Acquire), calls);
+        if lifecycle == "Running" {
+            driver.time.0.store(due, Ordering::Release);
+            assert!(driver.tick(&backend).await.unwrap().is_some());
+        }
+    }
+}
+
+struct CareDuringTurn {
+    entered: Notify,
+    finish: Notify,
+    fail: bool,
+}
+impl ResourceCycleBackend for CareDuringTurn {
+    async fn execute(
+        &self,
+        _: &mut ResourceClockSession,
+        _: &mut (dyn RandomSource + Send),
+        _: SignalPermit,
+        _: ResourceFlight,
+        _: watch::Receiver<bool>,
+    ) -> Result<ResourceTurnOutcome, Error> {
+        self.entered.notify_one();
+        self.finish.notified().await;
+        if self.fail {
+            return Err(Error::InvalidInput);
+        }
+        Ok(ResourceTurnOutcome::Completed {
+            receipt: crate::generation2::TurnReceipt {
+                turn_id: "fixture".into(),
+                number: 1,
+                outcome: "silent".into(),
+            },
+            failure: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn accepted_care_is_drained_on_success_or_failure_before_returning_from_the_tick() {
+    for fail in [false, true] {
+        let driver = fixture().await;
+        let world = driver.store.catalog().await.unwrap().world.unwrap();
+        let signal = Arc::new(PermitSignal::new());
+        signal.activate();
+        driver.start_fixture(signal.permit()).await.unwrap();
+        let backend = Arc::new(CareDuringTurn {
+            entered: Notify::new(),
+            finish: Notify::new(),
+            fail,
+        });
+        let tick = {
+            let backend = backend.clone();
+            let driver = driver.clone();
+            tokio::spawn(async move { driver.tick(backend.as_ref()).await })
+        };
+        backend.entered.notified().await;
+        let ledger = driver.store.resources();
+        for _ in 0..2 {
+            let id = uuid::Uuid::new_v4().to_string();
+            driver.care(&id, &world.id).await.unwrap();
+            driver.care(&id, &world.id).await.unwrap();
+        }
+        assert_eq!(
+            ledger.pending_care_commands(&world.id).await.unwrap().len(),
+            2
+        );
+        backend.finish.notify_one();
+        assert_eq!(tick.await.unwrap().is_err(), fail);
+        assert!(ledger
+            .pending_care_commands(&world.id)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM care_completions")
+                .fetch_one(&ledger.pool)
+                .await
+                .unwrap(),
+            2
+        );
+    }
+}
