@@ -533,7 +533,10 @@
             "connection setup is directly available after sample registration",
           );
           button("接続先とモデルを設定する").click();
-          check(commandCount("list_connection_models") === 0, "opening setup is local");
+          check(
+            commandCount("list_connection_models") === 0,
+            "opening setup is local",
+          );
           button("世界の設定").click();
           await wait(() => document.querySelector("dialog[open] textarea"));
           check(
@@ -719,7 +722,9 @@
           input("model", "with-context");
           await wait(() => form.elements.context.value === "8192");
           check(form.elements.output.value === "", "unknown limit stays blank");
-          const hint = document.getElementById(form.elements.output.getAttribute("aria-describedby"));
+          const hint = document.getElementById(
+            form.elements.output.getAttribute("aria-describedby"),
+          );
           check(
             hint?.textContent.includes("取得できませんでした") &&
               hint.textContent.includes("推論") &&

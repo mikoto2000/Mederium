@@ -61,9 +61,7 @@ export function ResourceApp({
   service: ResourceApplicationService;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [page, setPage] = useState<"observe" | "manage" | "recovery">(
-    "observe",
-  );
+  const [page, setPage] = useState<"observe" | "manage" | "recovery">();
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState("");
   const [feedback, setFeedback] = useState({
@@ -80,7 +78,12 @@ export function ResourceApp({
     if (fetching.current) return fetching.current;
     const task = (async () => {
       const value = await service.snapshot();
-      if (alive.current) setSnapshot(value);
+      if (alive.current) {
+        setPage(
+          (current) => current ?? (value.catalog.world ? "observe" : "manage"),
+        );
+        setSnapshot(value);
+      }
     })().finally(() => {
       if (fetching.current === task) fetching.current = null;
     });
