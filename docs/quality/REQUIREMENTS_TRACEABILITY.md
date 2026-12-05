@@ -214,3 +214,7 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 ## 定義訂正（R34 / AC101〜104）
 
 [ADR0022](../adr/0022-stopped-definition-correction.md) がADR0019の本文不変性を置換する。AC101は通常UI、AC102はdriver・カタログの境界、AC103は移行、AC104はFake推論と永続データ比較で検証する。証跡と残作業は[改善バックログ](../product/IMPROVEMENT_BACKLOG.md)のIMP-049へ記録する。
+
+## 公開発話による元気消費（R35 / AC105〜108）
+
+[ADR0023](../adr/0023-public-speech-energy.md) と [Issue #73](https://github.com/mikoto2000/Mederium/issues/73) に対応する。AC105・108はローカル計数とドメインの調整試験、AC106は公開確定と再処理のSQLite試験、AC107は既存データ・世界口座・結果保全の回帰を対象とする。統合の判定は[改善バックログ](../product/IMPROVEMENT_BACKLOG.md#imp-062)で追跡する。
