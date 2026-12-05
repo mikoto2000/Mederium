@@ -65,7 +65,7 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 通常画面の回帰は `npm run test:resources-ui` で実行できます。インストール済みChrome/Chromiumと架空のNative serviceを使い、観察のスクロール/新着追従、登録確認、アイコン、設定、通知、利用量/CSVを検証します。標準の場所にない場合は `MEDERIUM_LAYOUT_BROWSER` に実行可能ファイルを指定してください。ブラウザーの自動インストールや実LLM呼出しは行いません。Nativeの正常ターン数の証拠とは区別します。
 
 
-旧Alphaの[活動予算と金額上限の分離](docs/adr/0015-activity-and-money-separation.md)は過去の設計です。現在は[世界トークン予算と本人元気](docs/design/ENERGY_WORLD_TOKENS.md)を使い、料金表・回数口座・金銭保護・旧DB移行を提供しません。Unknownの保留と原始usageを保持し、世界と本人の精算を独立して行います。今回の変更は実API試験を実施していません。
+旧Alphaの[活動予算と金額上限の分離](docs/adr/0015-activity-and-money-separation.md)は過去の設計です。現在は[世界トークン予算と本人元気](docs/design/ENERGY_WORLD_TOKENS.md)を使い、料金表・回数口座・金銭保護・旧DB移行を提供しません。Unknownの保留と原始usageを保持します。世界予算は実際の使用量を記録し、住人の元気は正常に公開した発話本文の長さで減ります。[発話本文と元気の契約](docs/adr/0023-public-speech-energy.md)。今回の変更は実API試験を実施していません。
 
 
 ## 記憶整理の目標と案内
