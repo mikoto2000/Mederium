@@ -31,6 +31,7 @@ test("resource setup starts with local samples and has no legacy migration actio
   const calls = [];
   const html = renderToStaticMarkup(
     React.createElement(ResourceManagement, {
+      page: "garden",
       snapshot: empty(),
       service: new Proxy(
         {},
@@ -95,6 +96,7 @@ test("resource management presents native balances and current pending state wit
   };
   const html = renderToStaticMarkup(
     React.createElement(ResourceManagement, {
+      page: "usage",
       snapshot,
       service: {},
       busy: false,
@@ -103,13 +105,22 @@ test("resource management presents native balances and current pending state wit
   );
   assert.match(html, /9007199254740000/);
   assert.match(html, /0\.00%/);
-  assert.match(html, /準備待ち/);
-  assert.match(html, /場に招く/);
-  assert.match(html, /お手入れ/);
-  assert.doesNotMatch(html, /<dialog[^>]*>(?:(?!<\/dialog>).)*お手入れ/s);
+  const residents = renderToStaticMarkup(
+    React.createElement(ResourceManagement, {
+      page: "residents",
+      snapshot,
+      service: {},
+      busy: false,
+      command: () => {},
+    }),
+  );
+  assert.match(residents, /準備待ち/);
+  assert.match(residents, /場に招く/);
+  assert.match(residents, /お手入れ/);
+  assert.doesNotMatch(residents, /<dialog[^>]*>(?:(?!<\/dialog>).)*お手入れ/s);
 
   assert.doesNotMatch(
-    html,
+    residents,
     /capacity|activityKind|staminaLevel|aria-valuenow|ナノドル/,
   );
 
@@ -122,6 +133,7 @@ test("resource management presents native balances and current pending state wit
   });
   const overrun = renderToStaticMarkup(
     React.createElement(ResourceManagement, {
+      page: "usage",
       snapshot,
       service: {},
       busy: false,

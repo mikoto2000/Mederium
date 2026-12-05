@@ -51,7 +51,7 @@ test("model preparation errors name the setting to correct without echoing exter
     ["ModelApiFormatInvalid", /公式の入力計数.*API形式/],
     ["SendingDisabled", /外部送信を有効にする/],
     ["RouteApprovalRequired", /送信経路を確認/],
-    ["WorldBudgetUnconfigured", /世界の予算設定/],
+    ["WorldBudgetUnconfigured", /「利用量」の世界の上限設定/],
   ];
   for (const [code, guidance] of cases)
     assert.match(resourceErrorMessage(code), guidance);

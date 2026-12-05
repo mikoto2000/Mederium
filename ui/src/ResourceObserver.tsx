@@ -57,6 +57,7 @@ export function ResourceObserver({
   onCare,
   onManage,
   onRecovery = onManage,
+  onBudget = onManage,
 }: {
   snapshot: Snapshot;
   busy: boolean;
@@ -65,6 +66,7 @@ export function ResourceObserver({
   onCare: () => Promise<unknown>;
   onManage: () => void;
   onRecovery?: () => void;
+  onBudget?: () => void;
 }) {
   const history = useRef<HTMLDivElement>(null);
   const [reading, setReading] = useState<{
@@ -107,6 +109,12 @@ export function ResourceObserver({
   return (
     <section className="simulation" aria-label="箱庭の観察">
       <div className="simulation-status" role="status">
+        <span>
+          {[snapshot.catalog.world?.name, snapshot.catalog.place?.name]
+            .filter(Boolean)
+            .join(" / ")}
+          　
+        </span>
         <strong>{states[snapshot.lifecycle] ?? "状態を確認中"}</strong>
       </div>
       {snapshot.lifecycle === "Dormant" && (
@@ -129,7 +137,7 @@ export function ResourceObserver({
             "世界の予算は未設定です"
           )}
         </small>
-        <button type="button" onClick={onManage}>
+        <button type="button" onClick={onBudget}>
           世界の予算設定
         </button>
         {tokens?.admissionBlocked && (
@@ -156,7 +164,7 @@ export function ResourceObserver({
         })}
       </ul>
       {participants.length === 0 && (
-        <p>箱庭の管理から住人を場に招いてください。</p>
+        <p>「住人」から住人を場に招いてください。</p>
       )}
       <div className="simulation-workspace">
         <div
@@ -310,7 +318,7 @@ export function ResourceObserver({
                 </button>
               )}
               <button type="button" onClick={onManage}>
-                箱庭の管理へ
+                箱庭の準備へ
               </button>
             </ActionDialog>
           </div>

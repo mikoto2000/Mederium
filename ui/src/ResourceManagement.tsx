@@ -20,6 +20,13 @@ import {
   ResourceWorldEditor,
   DefinitionCorrection,
 } from "./ResourceEditors.js";
+export type ManagementPage = "garden" | "residents" | "usage" | "settings";
+const pageNames = {
+  garden: "箱庭",
+  residents: "住人",
+  usage: "利用量",
+  settings: "設定",
+};
 export type ResourceCommand = (
   work: () => Promise<unknown>,
   notice: string | (() => string),
@@ -90,21 +97,22 @@ export function ResourceManagement({
   busy,
   command,
   openRecovery = false,
-  onObserve,
+  page,
+  onNavigate,
 }: {
   openRecovery?: boolean;
-  onObserve?: () => void;
+  page: ManagementPage;
+  onNavigate: (page: ManagementPage | "observe") => void;
   snapshot: Snapshot;
   service: ResourceApplicationService;
   busy: boolean;
   command: ResourceCommand;
 }) {
-  const connectionSettings = useRef<HTMLDetailsElement>(null);
-  const recovery = useRef<HTMLDetailsElement>(null);
+  const recovery = useRef<HTMLDivElement>(null);
+  const [selection, setSelection] = useState<"world" | "place">("world");
+  const [expanded, setExpanded] = useState(true);
   useLayoutEffect(() => {
-    if (!openRecovery || !recovery.current) return;
-    recovery.current.open = true;
-    recovery.current.querySelector("summary")?.focus();
+    if (openRecovery) recovery.current?.querySelector("h3")?.focus();
   }, [openRecovery]);
   const [samples, setSamples] = useState<SampleDraft | null>(null);
   const catalog = snapshot.editingCatalog;
@@ -122,239 +130,168 @@ export function ResourceManagement({
     !tokens ||
     !snapshot.memberships.some((member) => member.present);
   return (
-    <section className="management-hub" aria-label="箱庭の管理">
-      <h2>箱庭の管理</h2>
-      {needsPreparation && (
-        <section className="settings-card" aria-label="観察の準備">
-          <h3>観察の準備</h3>
-          <ol>
-            <li>
-              {world ? (
-                "世界を登録済み"
-              ) : (
-                <a href="#world-registration">
-                  サンプルまたは自作で世界を登録する
-                </a>
-              )}
-            </li>
-            <li>
-              <button
-                type="button"
-                onClick={() => {
-                  const details = connectionSettings.current;
-                  if (!details) return;
-                  details.open = true;
-                  details.querySelector("summary")?.focus();
-                  details.scrollIntoView({ block: "nearest" });
-                }}
-              >
-                {hasModel
-                  ? "接続先とモデルの設定を確認する"
-                  : "接続先とモデルを設定する"}
-              </button>
-            </li>
-            <li>
-              {tokens ? (
-                "世界の予算を設定済み"
-              ) : world ? (
-                <a href="#world-budget">世界の予算を設定する</a>
-              ) : (
-                "世界を登録してから予算を設定する"
-              )}
-            </li>
-            <li>
-              {world && hasModel && tokens ? (
-                <>
-                  <a href="#world-residents">住人を準備して場に招く</a>
-                  {onObserve && (
-                    <button type="button" onClick={onObserve}>
-                      観察画面へ
-                    </button>
-                  )}
-                </>
-              ) : (
-                "準備が整ったら観察画面で開始する"
-              )}
-            </li>
-          </ol>
-        </section>
+    <section className="management-hub" aria-label={pageNames[page]}>
+      <h2>{pageNames[page]}</h2>
+      {page !== "settings" && world && (
+        <p className="world-scope">対象の世界　{world.name}</p>
       )}
-      {snapshot.legacyDataPresent && (
-        <p className="notice">
-          以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
-        </p>
-      )}
-      {!world && (
-        <section className="settings-card" id="world-registration">
-          <h3>ローカルから箱庭を始める</h3>
-          <p>
-            クラウドの設定やMarkdownの手書きは不要です。まずはサンプルを確認して、世界と住人を登録できます。登録だけでは外部送信しません。
-          </p>
-          <button
-            disabled={busy}
-            onClick={() =>
-              void command(async () => {
-                setSamples(await service.sampleDefinitions());
-              }, "サンプル案を読み込みました。")
-            }
-          >
-            サンプルを確認
-          </button>
-          {samples && (
-            <ResourceSampleEditor
-              value={samples}
-              busy={busy}
-              save={(value) =>
-                command(
-                  () => service.loadSamples(value),
-                  "サンプルを登録しました。次は「接続先とモデルを設定する」から準備してください。",
-                )
-              }
-            />
-          )}
-        </section>
-      )}
-      <section className="settings-card">
-        <h3>世界と場</h3>
-        <ActionDialog
-          title={world ? "世界の設定" : "自分で世界を登録"}
-          busy={busy}
-        >
-          <ResourceWorldEditor
-            key={`${world?.id}:${world?.revision}`}
-            value={world ?? undefined}
-            busy={busy}
-            save={(value) =>
-              command(
-                () => service.saveWorld(value),
-                "世界の設定を受け付けました。",
-              )
-            }
-          />
-        </ActionDialog>
-        {world && (
-          <DefinitionCorrection
-            definition={world}
-            filename="WORLD.md"
-            operationContext={snapshot.operationContext}
-            stopped={
-              snapshot.lifecycle === "Stopped" &&
-              !snapshot.runIntent &&
-              !snapshot.busy
-            }
-            busy={busy}
-            save={(value, markdown, context) =>
-              command(
-                () =>
-                  service.correctDefinition(
-                    "World",
-                    value.id,
-                    value.revision,
-                    markdown,
-                    context,
-                  ),
-                "WORLD.mdを訂正しました。",
-              )
-            }
-          />
-        )}
-        {world && (
-          <ActionDialog title="場の設定" busy={busy}>
-            <ResourcePlaceEditor
-              key={`${catalog.place?.id}:${catalog.place?.revision}`}
-              value={catalog.place}
-              worldId={world.id}
-              busy={busy}
-              save={(value) =>
-                command(
-                  () => service.savePlace(value),
-                  "場の設定を受け付けました。",
-                )
-              }
-            />
-          </ActionDialog>
-        )}
-        {world && vigor?.worldId === world.id && (
-          <ActionDialog title="世界の活気" busy={busy}>
-            <ResourceVigorSettings
-              key={`${world.id}:${vigor.revision}`}
-              value={vigor.value}
-              busy={busy}
-              save={(value) =>
-                command(
-                  () =>
-                    service.configureWorldVigor(
-                      world.id,
-                      vigor.revision,
-                      value,
-                    ),
-                  "世界の活気を保存しました。",
-                )
-              }
-            />
-          </ActionDialog>
-        )}
-      </section>
-      {world && (
+      {page === "garden" && (
         <>
-          <section className="settings-card">
-            <h3 id="world-residents">住人たち</h3>
-            <div className="resident-cards">
-              {catalog.agents.map((agent) => {
-                const resident = residents.get(agent.id);
-                const present = memberships.get(agent.id) === true;
-                return (
-                  <article key={agent.id} className="resident-card">
-                    <h4>
-                      <AgentAvatar
-                        name={agent.name}
-                        iconDataUrl={agent.iconDataUrl}
-                      />
-                      {agent.name}
-                    </h4>
-                    {resident && (
-                      <ResourceGauge name={agent.name} gauge={resident.gauge} />
-                    )}
-                    <p>{present ? "参加中" : "招待待ち"}</p>
-                    {!agent.modelProfileId && <p>モデル未選択</p>}
-                    {resident?.assessmentState === "Pending" &&
-                      !resident.assessmentExecutionId && <p>持続力未評価</p>}
+          {needsPreparation && (
+            <section className="settings-card" aria-label="観察の準備">
+              <h3>観察の準備</h3>
+              <ol>
+                <li>
+                  {world ? (
+                    "世界を登録済み"
+                  ) : (
+                    <a href="#world-registration">
+                      サンプルまたは自作で世界を登録する
+                    </a>
+                  )}
+                </li>
+                <li>
+                  <button type="button" onClick={() => onNavigate("settings")}>
+                    {hasModel
+                      ? "接続先とモデルの設定を確認する"
+                      : "接続先とモデルを設定する"}
+                  </button>
+                </li>
+                <li>
+                  {tokens ? (
+                    "世界の予算を設定済み"
+                  ) : world ? (
+                    <button onClick={() => onNavigate("usage")}>
+                      世界の予算を設定する
+                    </button>
+                  ) : (
+                    "世界を登録してから予算を設定する"
+                  )}
+                </li>
+                <li>
+                  {world && hasModel && tokens ? (
+                    <>
+                      <button onClick={() => onNavigate("residents")}>
+                        住人を準備して場に招く
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate("observe")}
+                      >
+                        観察画面へ
+                      </button>
+                    </>
+                  ) : (
+                    "準備が整ったら観察画面で開始する"
+                  )}
+                </li>
+              </ol>
+            </section>
+          )}
+          {snapshot.legacyDataPresent && (
+            <p className="notice">
+              以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
+            </p>
+          )}
+          {!world && (
+            <section className="settings-card" id="world-registration">
+              <h3>ローカルから箱庭を始める</h3>
+              <p>
+                クラウドの設定やMarkdownの手書きは不要です。まずはサンプルを確認して、世界と住人を登録できます。登録だけでは外部送信しません。
+              </p>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void command(async () => {
+                    setSamples(await service.sampleDefinitions());
+                  }, "サンプル案を読み込みました。")
+                }
+              >
+                サンプルを確認
+              </button>
+              {samples && (
+                <ResourceSampleEditor
+                  value={samples}
+                  busy={busy}
+                  save={(value) =>
+                    command(
+                      () => service.loadSamples(value),
+                      "サンプルを登録しました。次は「接続先とモデルを設定する」から準備してください。",
+                    )
+                  }
+                />
+              )}
+            </section>
+          )}
+          <div className={world ? "garden-panes" : undefined}>
+            {world && (
+              <aside aria-label="世界と場" className="garden-tree">
+                <ul>
+                  <li>
                     <button
-                      disabled={busy}
-                      onClick={() =>
-                        void command(
-                          () => service.setMember(agent.id, !present),
-                          present
-                            ? "退出を受け付けました。"
-                            : "招待を受け付けました。",
+                      type="button"
+                      aria-label={
+                        expanded ? "場の一覧を閉じる" : "場の一覧を開く"
+                      }
+                      aria-expanded={expanded}
+                      onClick={() => setExpanded(!expanded)}
+                    >
+                      {expanded ? "▾" : "▸"}
+                    </button>
+                    <button
+                      type="button"
+                      aria-current={selection === "world" ? "true" : undefined}
+                      onClick={() => setSelection("world")}
+                    >
+                      {world.name}
+                    </button>
+                    {expanded && (
+                      <ul>
+                        <li>
+                          <button
+                            type="button"
+                            aria-current={
+                              selection === "place" ? "true" : undefined
+                            }
+                            onClick={() => setSelection("place")}
+                          >
+                            {catalog.place?.name ?? "場を登録"}
+                          </button>
+                        </li>
+                      </ul>
+                    )}
+                  </li>
+                </ul>
+              </aside>
+            )}
+            <section className="settings-card">
+              <h3>
+                {selection === "world" || !world
+                  ? (world?.name ?? "世界を登録")
+                  : (catalog.place?.name ?? "場を登録")}
+              </h3>
+              {(selection === "world" || !world) && (
+                <>
+                  <ActionDialog
+                    title={world ? "世界の設定" : "自分で世界を登録"}
+                    busy={busy}
+                  >
+                    <ResourceWorldEditor
+                      key={`${world?.id}:${world?.revision}`}
+                      value={world ?? undefined}
+                      busy={busy}
+                      save={(value) =>
+                        command(
+                          () => service.saveWorld(value),
+                          "世界の設定を受け付けました。",
                         )
                       }
-                    >
-                      {present ? "場から退出" : "場に招く"}
-                    </button>
-                    <ActionDialog
-                      title={`${agent.name}の設定`}
-                      buttonLabel="設定を見る"
-                      busy={busy}
-                    >
-                      <ResourceResidentEditor
-                        key={`${agent.id}:${agent.revision}`}
-                        value={agent}
-                        worldId={world.id}
-                        profiles={snapshot.catalog.profiles}
-                        connections={snapshot.catalog.connections}
-                        busy={busy}
-                        save={(value) =>
-                          command(
-                            () => service.saveAgent(value),
-                            "住人の設定を受け付けました。",
-                          )
-                        }
-                      />
-                    </ActionDialog>
+                    />
+                  </ActionDialog>
+                  {world && (
                     <DefinitionCorrection
-                      definition={agent}
-                      filename="SOUL.md"
+                      definition={world}
+                      filename="WORLD.md"
                       operationContext={snapshot.operationContext}
                       stopped={
                         snapshot.lifecycle === "Stopped" &&
@@ -366,104 +303,229 @@ export function ResourceManagement({
                         command(
                           () =>
                             service.correctDefinition(
-                              "Soul",
+                              "World",
                               value.id,
                               value.revision,
                               markdown,
                               context,
                             ),
-                          "SOUL.mdを訂正しました。",
+                          "WORLD.mdを訂正しました。",
                         )
                       }
                     />
-                    {resident?.canAssess && (
-                      <ActionDialog
-                        title={`${agent.name}の持続力を評価`}
-                        buttonLabel="準備を進める"
+                  )}
+                  {world && vigor?.worldId === world.id && (
+                    <ActionDialog title="世界の活気" busy={busy}>
+                      <ResourceVigorSettings
+                        key={`${world.id}:${vigor.revision}`}
+                        value={vigor.value}
                         busy={busy}
-                      >
-                        <ResourceRecipient
-                          profileId={
-                            snapshot.catalog.agents.find(
-                              (a) => a.id === agent.id,
-                            )?.modelProfileId ?? null
-                          }
-                          profiles={snapshot.catalog.profiles}
-                          connections={snapshot.catalog.connections}
-                        />
-                        <p>
-                          SOULを設定済みの接続先へ送信し、世界トークンとAPI利用料金を消費します。成功した評価は一度だけ確定し、元気の量を決めます。
-                        </p>
-                        {!snapshot.realInferenceEnabled && (
-                          <p>
-                            この起動環境では外部送信を利用できないため、持続力を評価できません。
-                          </p>
-                        )}
-                        <button
-                          disabled={busy || !snapshot.realInferenceEnabled}
-                          onClick={() =>
-                            void command(
-                              () => service.assessStamina(agent.id),
-                              "持続力評価の結果を確認しました。",
-                            )
-                          }
-                        >
-                          1回だけ評価する
-                        </button>
-                      </ActionDialog>
-                    )}
-                    {resident?.assessmentExecutionId && (
-                      <p className="notice">
-                        前の評価は未確定です。会話を止めて、利用実績と承認付きの復旧を確認してください。
+                        save={(value) =>
+                          command(
+                            () =>
+                              service.configureWorldVigor(
+                                world.id,
+                                vigor.revision,
+                                value,
+                              ),
+                            "世界の活気を保存しました。",
+                          )
+                        }
+                      />
+                    </ActionDialog>
+                  )}
+                </>
+              )}
+              {selection === "place" && world && (
+                <ActionDialog title="場の設定" busy={busy}>
+                  <ResourcePlaceEditor
+                    key={`${catalog.place?.id}:${catalog.place?.revision}`}
+                    value={catalog.place}
+                    worldId={world.id}
+                    busy={busy}
+                    save={(value) =>
+                      command(
+                        () => service.savePlace(value),
+                        "場の設定を受け付けました。",
+                      )
+                    }
+                  />
+                </ActionDialog>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+      {page === "residents" && world && (
+        <section className="settings-card">
+          <h3 id="world-residents">住人たち</h3>
+          <div className="resident-cards">
+            {catalog.agents.map((agent) => {
+              const resident = residents.get(agent.id);
+              const present = memberships.get(agent.id) === true;
+              return (
+                <article key={agent.id} className="resident-card">
+                  <h4>
+                    <AgentAvatar
+                      name={agent.name}
+                      iconDataUrl={agent.iconDataUrl}
+                    />
+                    {agent.name}
+                  </h4>
+                  {resident && (
+                    <ResourceGauge name={agent.name} gauge={resident.gauge} />
+                  )}
+                  <p>{present ? "参加中" : "招待待ち"}</p>
+                  {!agent.modelProfileId && <p>モデル未選択</p>}
+                  {resident?.assessmentState === "Pending" &&
+                    !resident.assessmentExecutionId && <p>持続力未評価</p>}
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void command(
+                        () => service.setMember(agent.id, !present),
+                        present
+                          ? "退出を受け付けました。"
+                          : "招待を受け付けました。",
+                      )
+                    }
+                  >
+                    {present ? "場から退出" : "場に招く"}
+                  </button>
+                  <ActionDialog
+                    title={`${agent.name}の設定`}
+                    buttonLabel="設定を見る"
+                    busy={busy}
+                  >
+                    <ResourceResidentEditor
+                      key={`${agent.id}:${agent.revision}`}
+                      value={agent}
+                      worldId={world.id}
+                      profiles={snapshot.catalog.profiles}
+                      connections={snapshot.catalog.connections}
+                      busy={busy}
+                      save={(value) =>
+                        command(
+                          () => service.saveAgent(value),
+                          "住人の設定を受け付けました。",
+                        )
+                      }
+                    />
+                  </ActionDialog>
+                  <DefinitionCorrection
+                    definition={agent}
+                    filename="SOUL.md"
+                    operationContext={snapshot.operationContext}
+                    stopped={
+                      snapshot.lifecycle === "Stopped" &&
+                      !snapshot.runIntent &&
+                      !snapshot.busy
+                    }
+                    busy={busy}
+                    save={(value, markdown, context) =>
+                      command(
+                        () =>
+                          service.correctDefinition(
+                            "Soul",
+                            value.id,
+                            value.revision,
+                            markdown,
+                            context,
+                          ),
+                        "SOUL.mdを訂正しました。",
+                      )
+                    }
+                  />
+                  {resident?.canAssess && (
+                    <ActionDialog
+                      title={`${agent.name}の持続力を評価`}
+                      buttonLabel="準備を進める"
+                      busy={busy}
+                    >
+                      <ResourceRecipient
+                        profileId={
+                          snapshot.catalog.agents.find((a) => a.id === agent.id)
+                            ?.modelProfileId ?? null
+                        }
+                        profiles={snapshot.catalog.profiles}
+                        connections={snapshot.catalog.connections}
+                      />
+                      <p>
+                        SOULを設定済みの接続先へ送信し、世界トークンとAPI利用料金を消費します。成功した評価は一度だけ確定し、元気の量を決めます。
                       </p>
-                    )}
-                  </article>
+                      {!snapshot.realInferenceEnabled && (
+                        <p>
+                          この起動環境では外部送信を利用できないため、持続力を評価できません。
+                        </p>
+                      )}
+                      <button
+                        disabled={busy || !snapshot.realInferenceEnabled}
+                        onClick={() =>
+                          void command(
+                            () => service.assessStamina(agent.id),
+                            "持続力評価の結果を確認しました。",
+                          )
+                        }
+                      >
+                        1回だけ評価する
+                      </button>
+                    </ActionDialog>
+                  )}
+                  {resident?.assessmentExecutionId && (
+                    <p className="notice">
+                      前の評価は未確定です。会話を止めて、利用実績と承認付きの復旧を確認してください。
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+          <ActionDialog title="新しい住人を登録" busy={busy}>
+            <ResourceResidentEditor
+              worldId={world.id}
+              profiles={snapshot.catalog.profiles}
+              connections={snapshot.catalog.connections}
+              busy={busy}
+              save={(value, assess) => {
+                let message = "";
+                return command(
+                  async () => {
+                    const registered = await service.registerResident(
+                      value,
+                      assess,
+                    );
+                    const reason = !value.modelProfileId
+                      ? "使用するモデルを選んでください。"
+                      : registered.preparationRequired ||
+                          registered.assessmentState === "Pending"
+                        ? "住人カードから持続力の評価と接続設定を確認してください。"
+                        : "";
+                    message = `${value.name}を登録しました。${reason}`;
+                  },
+                  () => message,
                 );
-              })}
-            </div>
-            <ActionDialog title="新しい住人を登録" busy={busy}>
-              <ResourceResidentEditor
-                worldId={world.id}
-                profiles={snapshot.catalog.profiles}
-                connections={snapshot.catalog.connections}
-                busy={busy}
-                save={(value, assess) => {
-                  let message = "";
-                  return command(
-                    async () => {
-                      const registered = await service.registerResident(
-                        value,
-                        assess,
-                      );
-                      const reason = !value.modelProfileId
-                        ? "使用するモデルを選んでください。"
-                        : registered.preparationRequired ||
-                            registered.assessmentState === "Pending"
-                          ? "住人カードから持続力の評価と接続設定を確認してください。"
-                          : "";
-                      message = `${value.name}を登録しました。${reason}`;
-                    },
-                    () => message,
-                  );
-                }}
-              />
-            </ActionDialog>
-            <p>
-              お手入れは、参加中かどうかにかかわらず準備済みの住人へ届きます。外部送信は行いません。
-            </p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void command(
-                  () => service.care(world.id),
-                  "お手入れを受け付けました。",
-                )
-              }
-            >
-              お手入れ
-            </button>
-          </section>
+              }}
+            />
+          </ActionDialog>
+          <p>
+            お手入れは、参加中かどうかにかかわらず準備済みの住人へ届きます。外部送信は行いません。
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void command(
+                () => service.care(world.id),
+                "お手入れを受け付けました。",
+              )
+            }
+          >
+            お手入れ
+          </button>
+        </section>
+      )}
+      {page === "usage" && world && (
+        <>
           <section className="settings-card">
             <h3 id="world-budget">世界のトークン</h3>
             {tokens ? (
@@ -528,37 +590,41 @@ export function ResourceManagement({
               </ActionDialog>
             )}
           </section>
-        </>
-      )}
-      <details ref={connectionSettings}>
-        <summary>接続とモデルの設定</summary>
-        <ResourceConnections
-          snapshot={snapshot}
-          service={service}
-          busy={busy}
-          command={command}
-        />
-      </details>
-      {world && (
-        <details>
-          <summary>利用量を確認・CSV保存</summary>
           <ResourceUsage
             key={world.id}
             worldId={world.id}
             service={service}
             busy={busy}
           />
-        </details>
+        </>
       )}
-      <details id="usage-recovery" ref={recovery}>
-        <summary>利用実績と復旧</summary>
-        <ResourceRecovery
-          snapshot={snapshot}
-          service={service}
-          busy={busy}
-          command={command}
-        />
-      </details>
+      {!world && (page === "residents" || page === "usage") && (
+        <button onClick={() => onNavigate("garden")}>
+          箱庭で世界を登録する
+        </button>
+      )}
+      {page === "settings" && (
+        <>
+          <ResourceConnections
+            snapshot={snapshot}
+            service={service}
+            busy={busy}
+            command={command}
+          />
+          <div id="usage-recovery" ref={recovery}>
+            <ResourceRecovery
+              snapshot={snapshot}
+              service={service}
+              busy={busy}
+              command={command}
+            />
+          </div>
+          <section>
+            <h3>アプリ情報</h3>
+            <p>Mederium {snapshot.appVersion}</p>
+          </section>
+        </>
+      )}
       {snapshot.pending.some((p) => p.status === "Accepted") && (
         <p role="status">
           受け付けた変更は、安全な処理の区切りで反映されます。

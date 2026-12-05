@@ -49,6 +49,8 @@ try {
   await server.waitForRequestsIdle();
   const port = server.httpServer.address().port;
   for (const [width, height, scene] of [
+    [390, 760, "navigation"],
+    [1182, 832, "navigation"],
     [1182, 832, "observe"],
     [500, 650, "observe"],
     [1182, 832, "dormant"],

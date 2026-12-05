@@ -98,6 +98,7 @@ test("a resident portrait appears in management, the lounge and left of their me
   assert.match(html, /class="utterance"><span class="resident-avatar"/);
   const card = renderToStaticMarkup(
     h(ResourceManagement, {
+      page: "residents",
       snapshot: {
         memberships: [],
         catalog: {

@@ -7,7 +7,7 @@ import { CommandFeedbackContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
 import { ResourceObserver } from "./ResourceObserver.js";
 import { ResourceManagement } from "./ResourceManagement.js";
-import type { ResourceCommand } from "./ResourceManagement.js";
+import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
 import { ResourceCommandGate } from "./resourceCommandGate.js";
 
 export function resourceErrorMessage(error: unknown): string {
@@ -38,7 +38,7 @@ export function resourceErrorMessage(error: unknown): string {
     RouteApprovalRequired:
       "現在の送信経路が承認されていません。「接続とモデル」で対象の接続先を開き、「送信経路を確認」から承認してください。",
     WorldBudgetUnconfigured:
-      "世界の予算が未設定です。「箱庭の管理」の世界の予算設定を保存してください。",
+      "世界の予算が未設定です。「利用量」の世界の上限設定を保存してください。",
     ModelApiFormatInvalid:
       "この接続先では OpenAI 公式の入力計数を使えません。「API形式とモデル情報を確認」で、接続先に対応する形式を選んで再保存してください。",
     ModelContractMissing: "モデルのトークン上限と安全条件を確認してください。",
@@ -61,7 +61,7 @@ export function ResourceApp({
   service: ResourceApplicationService;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [page, setPage] = useState<"observe" | "manage" | "recovery">();
+  const [page, setPage] = useState<"observe" | ManagementPage | "recovery">();
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState("");
   const [feedback, setFeedback] = useState({
@@ -80,7 +80,7 @@ export function ResourceApp({
       const value = await service.snapshot();
       if (alive.current) {
         setPage(
-          (current) => current ?? (value.catalog.world ? "observe" : "manage"),
+          (current) => current ?? (value.catalog.world ? "observe" : "garden"),
         );
         setSnapshot(value);
       }
@@ -191,9 +191,8 @@ export function ResourceApp({
       if (alive.current) setInterrupting(false);
     }
   }, [service, refresh]);
-  const management =
-    page !== "observe" ||
-    (snapshot !== null && snapshot.catalog.world === null);
+  const activePage = page === "recovery" ? "settings" : (page ?? "garden");
+  const management = activePage !== "observe";
   return (
     <CommandFeedbackContext.Provider
       value={{ ...feedback, busy: busy || interrupting, interrupt }}
@@ -204,31 +203,36 @@ export function ResourceApp({
           <p>壁になって推しを愛でる。</p>
           {snapshot && <small>{snapshot.appVersion}</small>}
         </header>
-        <nav aria-label="画面の切り替え">
-          <button
-            aria-current={!management ? "page" : undefined}
-            onClick={() => setPage("observe")}
-            disabled={!snapshot?.catalog.world}
-            aria-describedby={
-              snapshot && !snapshot.catalog.world
-                ? "observe-unavailable"
-                : undefined
-            }
-          >
-            観察
-          </button>
-          <button
-            aria-current={management ? "page" : undefined}
-            onClick={() => setPage("manage")}
-          >
-            箱庭の管理
-          </button>
-          {snapshot && !snapshot.catalog.world && (
-            <small id="observe-unavailable">
-              世界を登録すると観察できます。
-            </small>
-          )}
+        <nav className="primary-navigation" aria-label="画面の切り替え">
+          {(
+            [
+              ["observe", "観察"],
+              ["garden", "箱庭"],
+              ["residents", "住人"],
+              ["usage", "利用量"],
+              ["settings", "設定"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={id === "usage" ? "usage-tab" : undefined}
+              aria-current={activePage === id ? "page" : undefined}
+              disabled={id === "observe" && !snapshot?.catalog.world}
+              aria-describedby={
+                id === "observe" && !snapshot?.catalog.world
+                  ? "observe-unavailable"
+                  : undefined
+              }
+              onClick={() => setPage(id)}
+            >
+              {label}
+            </button>
+          ))}
         </nav>
+        {snapshot && !snapshot.catalog.world && (
+          <small id="observe-unavailable">世界を登録すると観察できます。</small>
+        )}
         <main aria-busy={busy || interrupting || !snapshot}>
           {(busy || interrupting || snapshot?.busy) && (
             <button disabled={interrupting} onClick={() => void interrupt()}>
@@ -260,7 +264,7 @@ export function ResourceApp({
             <ResourceBudgetAlerts
               alerts={snapshot.settings.budgetAlerts}
               busy={busy || interrupting}
-              onSettings={() => setPage("manage")}
+              onSettings={() => setPage("usage")}
               onDismiss={(alert) => {
                 void command(
                   () =>
@@ -279,7 +283,8 @@ export function ResourceApp({
           ) : management ? (
             <ResourceManagement
               openRecovery={page === "recovery"}
-              onObserve={() => setPage("observe")}
+              page={activePage}
+              onNavigate={setPage}
               snapshot={snapshot}
               service={service}
               busy={busy || interrupting}
@@ -289,7 +294,8 @@ export function ResourceApp({
             <ResourceObserver
               snapshot={snapshot}
               busy={busy || interrupting}
-              onManage={() => setPage("manage")}
+              onManage={() => setPage("garden")}
+              onBudget={() => setPage("usage")}
               onRecovery={() => setPage("recovery")}
               onCare={() => {
                 const world = snapshot.catalog.world;
