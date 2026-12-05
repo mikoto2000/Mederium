@@ -64,6 +64,7 @@ fn safe(error: Error) -> String {
         Error::ModelFixedSnapshotRequired => "ModelFixedSnapshotRequired",
         Error::ModelCapabilitiesChanged => "ModelCapabilitiesChanged",
         Error::ModelSourceRequired => "ModelSourceRequired",
+        Error::ModelInUse => "ModelInUse",
         Error::SendingDisabled => "SendingDisabled",
         Error::RouteApprovalRequired => "RouteApprovalRequired",
         Error::WorldBudgetUnconfigured => "WorldBudgetUnconfigured",
@@ -112,6 +113,11 @@ args!(ChangeArgs {
     value: PlayerChange,
     expected_accepted: i64,
     expected_applied: i64
+});
+args!(DeleteProfileArgs {
+    id: String,
+    revision: i64,
+    operation_context: OperationContext
 });
 args!(CorrectDefinitionArgs {
     kind: crate::generation2::DefinitionTarget,
@@ -293,6 +299,18 @@ async fn apply_change(
             )
             .await,
     )
+}
+#[tauri::command]
+async fn delete_profile(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let a: DeleteProfileArgs = arguments(&request)?;
+    state
+        .driver
+        .delete_profile(&a.id, a.revision, &a.operation_context)
+        .await
+        .map_err(safe)
 }
 #[tauri::command]
 async fn correct_definition(
@@ -915,6 +933,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         sample_definitions,
         load_samples,
         apply_change,
+        delete_profile,
         correct_definition,
         register_resident,
         simulation_control,

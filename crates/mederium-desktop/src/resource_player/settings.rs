@@ -144,7 +144,7 @@ impl Generation2Store {
                 })
             })
             .transpose()?;
-        let token_models=sqlx::query_scalar::<_,String>("SELECT data FROM resource_token_model_versions v WHERE revision=(SELECT max(revision) FROM resource_token_model_versions latest WHERE latest.profile_id=v.profile_id) ORDER BY profile_id").fetch_all(&mut *tx).await.map_err(storage)?.into_iter().map(decode).collect::<Result<Vec<_>,_>>()?;
+        let token_models=sqlx::query_scalar::<_,String>("SELECT data FROM resource_token_model_versions v WHERE profile_id IN (SELECT id FROM active_model_profiles) AND revision=(SELECT max(revision) FROM resource_token_model_versions latest WHERE latest.profile_id=v.profile_id) ORDER BY profile_id").fetch_all(&mut *tx).await.map_err(storage)?.into_iter().map(decode).collect::<Result<Vec<_>,_>>()?;
         let (mode, mode_revision): (String, i64) =
             sqlx::query_as("SELECT mode,revision FROM inference_mode WHERE singleton=1")
                 .fetch_one(&mut *tx)

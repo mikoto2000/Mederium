@@ -370,7 +370,7 @@ impl Generation2Store {
                         .check_turn_count_in(&mut tx, &request, session, utc)
                         .await?;
                 }
-                let actual=sqlx::query("SELECT a.model_profile_id,p.revision AS profile_revision,p.connection_id,json_extract(p.data,'$.modelId') AS model_id,c.revision AS connection_revision FROM agents a JOIN model_profiles p ON p.id=a.model_profile_id JOIN connections c ON c.id=p.connection_id WHERE a.id=?").bind(&agent).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::ModelContractMissing)?;
+                let actual=sqlx::query("SELECT a.model_profile_id,p.revision AS profile_revision,p.connection_id,json_extract(p.data,'$.modelId') AS model_id,c.revision AS connection_revision FROM agents a JOIN active_model_profiles p ON p.id=a.model_profile_id JOIN connections c ON c.id=p.connection_id WHERE a.id=?").bind(&agent).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::ModelContractMissing)?;
                 let model = crate::resource_model::load_in(&mut tx, &facts.profile_id).await?;
                 if model.contract().revision() != facts.contract_revision
                     || model.model_name() != facts.model_name

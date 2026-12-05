@@ -171,7 +171,7 @@ impl Generation2Store {
                 .map(decode)
                 .collect::<Result<Vec<ConnectionDto>, _>>()?;
         let profiles =
-            sqlx::query_scalar::<_, String>("SELECT data FROM model_profiles ORDER BY id")
+            sqlx::query_scalar::<_, String>("SELECT data FROM active_model_profiles ORDER BY id")
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(storage)?

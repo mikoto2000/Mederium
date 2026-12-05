@@ -364,6 +364,7 @@ export interface ResourceApplicationService {
   savePlace(value: Place): Promise<void>;
   saveAgent(value: Agent): Promise<void>;
   saveConnection(value: Connection): Promise<void>;
+  deleteProfile(id: string, revision: number): Promise<void>;
   saveProfile(value: Profile): Promise<void>;
   registerResident(
     value: Agent,

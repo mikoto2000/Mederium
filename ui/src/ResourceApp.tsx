@@ -31,6 +31,8 @@ export function resourceErrorMessage(error: unknown): string {
       "モデルの能力や上限が変わりました。接続とモデルの設定で再確認してください。",
     ModelSourceRequired:
       "入力計数と総出力上限の根拠を、接続とモデルの設定で確認してください。",
+    ModelInUse:
+      "このモデルを選んでいる住人がいます。「住人たち」の「設定を見る」で会話に使うモデルを変更し、保存してから削除してください。",
     SendingDisabled:
       "外部送信が無効です。「接続とモデル」で「外部送信を有効にする」を確認してください。",
     RouteApprovalRequired:

@@ -163,6 +163,24 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.wake.notify_one();
         Ok(receipt)
     }
+    pub async fn delete_profile(
+        &self,
+        id: &str,
+        revision: i64,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        self.check_context(context, &lease)?;
+        require_stopped(&state)?;
+        if self.suspended.load(Ordering::Acquire) || self.closing.load(Ordering::Acquire) {
+            return Err(Error::GateClosed);
+        }
+        self.store.delete_profile(id, revision).await?;
+        state.clear_stopped_handles();
+        Ok(())
+    }
     pub async fn save_token_model(
         &self,
         command: &str,

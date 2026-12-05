@@ -326,6 +326,24 @@
           registered.revision++;
           return;
         }
+        if (
+          command === "apply_change" &&
+          args.value.kind === "Profile" &&
+          scene === "models"
+        ) {
+          catalog.profiles.push({ ...args.value.value, revision: 1 });
+          return;
+        }
+        if (command === "delete_profile" && scene === "models") {
+          check(
+            args.id === catalog.profiles[0].id &&
+              args.revision === 1 &&
+              args.operationContext.epoch === snapshot.operationContext.epoch,
+            "delete identifies the displayed registration",
+          );
+          catalog.profiles = [];
+          return;
+        }
         if (command === "list_connection_models" && scene === "models") {
           return [
             { id: "with-context", contextLimit: 8192, maxOutput: null },
@@ -589,6 +607,28 @@
               value.source === "",
             "mixed API and manual limits save without a source",
           );
+          await wait(
+            () =>
+              button("モデルを削除") && !document.querySelector("dialog[open]"),
+          );
+          button("API形式とモデル情報を確認").click();
+          const transport = document.querySelector("dialog[open] select");
+          check(
+            transport.value === "OpenAIChatCompletions" &&
+              transport.querySelector('[value="OpenAIResponses"]').disabled,
+            "compatible connection offers only its supported format",
+          );
+          document.querySelector("dialog[open] .dialog-heading button").click();
+          button("モデルを削除").click();
+          document.querySelector("dialog[open] .dialog-heading button").click();
+          check(
+            commandCount("delete_profile") === 0,
+            "closing confirmation preserves registration",
+          );
+          button("モデルを削除").click();
+          button("このモデルの登録を削除する").click();
+          await wait(() => !button("モデルを削除"));
+          check(commandCount("delete_profile") === 1, "one confirmed removal");
           observed = { viewport: [innerWidth, innerHeight] };
         } else {
           await wait(() => document.querySelector(".simulation"));

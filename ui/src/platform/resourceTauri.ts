@@ -135,6 +135,13 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       value.revision,
     );
   }
+  deleteProfile(id: string, revision: number) {
+    return this.call<void>("delete_profile", {
+      id,
+      revision,
+      operationContext: this.context(),
+    });
+  }
   saveProfile(value: Profile) {
     return this.change(
       { kind: "Profile", value },

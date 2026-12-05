@@ -476,6 +476,16 @@ function ConnectionCard({
         const setting = snapshot.settings.tokenModels.find(
           (m) => m.profileId === profile.id,
         );
+        const assigned = snapshot.editingCatalog.agents.filter(
+          (agent) => agent.modelProfileId === profile.id,
+        );
+        const applied = snapshot.catalog.profiles.some(
+          (p) => p.id === profile.id && p.revision === profile.revision,
+        );
+        const idle =
+          !snapshot.runIntent &&
+          !snapshot.busy &&
+          ["Paused", "Stopped"].includes(snapshot.lifecycle);
         return (
           <section key={`${profile.id}:${profile.revision}`}>
             <h5>{profile.modelId}</h5>
@@ -496,14 +506,10 @@ function ConnectionCard({
             <ActionDialog
               title="API形式とモデル情報を確認"
               busy={busy}
-              disabled={
-                !connectionApplied ||
-                !snapshot.catalog.profiles.some(
-                  (p) => p.id === profile.id && p.revision === profile.revision,
-                )
-              }
+              disabled={!connectionApplied || !applied}
             >
               <ModelTransportEditor
+                key={setting?.revision ?? 0}
                 profile={profile}
                 connection={connection}
                 setting={setting}
@@ -518,6 +524,37 @@ function ConnectionCard({
                   )
                 }
               />
+            </ActionDialog>
+            <ActionDialog
+              title={`${profile.modelId}の登録を削除`}
+              buttonLabel="モデルを削除"
+              busy={busy}
+            >
+              <p>
+                {connection.name} から {profile.modelId}{" "}
+                の登録を削除します。過去の利用実績は保存されます。
+              </p>
+              {assigned.length > 0 && (
+                <p>
+                  {assigned.map((agent) => agent.name).join("、")}{" "}
+                  がこのモデルを使用しています。「住人たち」の「設定を見る」で、別のモデルか「あとで設定する」を選び、保存してください。
+                </p>
+              )}
+              {!idle && <p>会話を停止してから削除してください。</p>}
+              {!applied && (
+                <p>モデル情報の変更が反映されるまでお待ちください。</p>
+              )}
+              <button
+                disabled={busy || !applied || !idle || assigned.length > 0}
+                onClick={() =>
+                  void command(
+                    () => service.deleteProfile(profile.id, profile.revision),
+                    "モデルの登録を削除しました。",
+                  )
+                }
+              >
+                このモデルの登録を削除する
+              </button>
             </ActionDialog>
           </section>
         );

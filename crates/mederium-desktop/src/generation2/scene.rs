@@ -153,11 +153,11 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
             .await
             .map_err(storage)?;
     let profiles: Vec<(String, i64)> =
-        sqlx::query_as("SELECT id,revision FROM model_profiles ORDER BY id")
+        sqlx::query_as("SELECT id,revision FROM active_model_profiles ORDER BY id")
             .fetch_all(&mut **tx)
             .await
             .map_err(storage)?;
-    let token_contracts:Vec<(String,i64)>=sqlx::query_as("SELECT profile_id,max(revision) FROM resource_token_model_versions GROUP BY profile_id ORDER BY profile_id").fetch_all(&mut **tx).await.map_err(storage)?;
+    let token_contracts:Vec<(String,i64)>=sqlx::query_as("SELECT profile_id,max(revision) FROM resource_token_model_versions WHERE profile_id IN (SELECT id FROM active_model_profiles) GROUP BY profile_id ORDER BY profile_id").fetch_all(&mut **tx).await.map_err(storage)?;
     let routes:Vec<(String,i64)>=sqlx::query_as("SELECT connection_id,max(revision) FROM connection_route_approvals GROUP BY connection_id ORDER BY connection_id").fetch_all(&mut **tx).await.map_err(storage)?;
     let credentials: Vec<(String, i64)> = sqlx::query_as(
         "SELECT connection_id,revision FROM credential_states ORDER BY connection_id",

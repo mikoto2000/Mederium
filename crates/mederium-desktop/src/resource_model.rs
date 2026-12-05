@@ -183,6 +183,66 @@ pub(crate) async fn load_in(
     })
 }
 impl Generation2Store {
+    pub(crate) async fn delete_profile(&self, id: &str, revision: i64) -> Result<(), Error> {
+        ModelProfileId::parse(id)?;
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
+        let current: Option<i64> =
+            sqlx::query_scalar("SELECT revision FROM active_model_profiles WHERE id=?")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if current != Some(revision) {
+            return Err(Error::Conflict);
+        }
+        let target = format!("profile:{id}");
+        let editing: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pending_commands WHERE target=? AND status='Accepted')",
+        )
+        .bind(&target)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if editing {
+            return Err(Error::Conflict);
+        }
+        let assigned: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM agents WHERE model_profile_id=?)
+             OR EXISTS(SELECT 1 FROM pending_commands WHERE status='Accepted'
+                       AND json_extract(payload,'$.kind')='Agent'
+                       AND json_extract(payload,'$.value.modelProfileId')=?)",
+        )
+        .bind(id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if assigned {
+            return Err(Error::ModelInUse);
+        }
+        sqlx::query("INSERT INTO retired_model_profiles(profile_id) VALUES(?)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        // Applied command receipts still refer to the target. Its preview must
+        // no longer reintroduce the registration in the editing catalog.
+        sqlx::query(
+            "UPDATE management_targets SET preview='null',applied_payload='null' WHERE target=?",
+        )
+        .bind(target)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+        tx.commit().await.map_err(storage)
+    }
+
     pub async fn save_token_model(
         &self,
         command: &str,
