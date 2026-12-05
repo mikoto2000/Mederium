@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ActionDialog } from "./ActionDialog.js";
 import type {
   ResourceApplicationService,
   UsageQuery,
@@ -179,32 +180,83 @@ export function ResourceUsage({
           <p>
             CSVは全ページを含みます。保存場所はOSの画面で選びます。32MiBを超える出力は期間を分けてください。
           </p>
-          {report.groups.map((g, i) => (
-            <article key={i} className="usage-group">
-              <h4>
-                {g.connectionName} / {g.modelName ?? "モデル指定なし"} —{" "}
-                {label(g.category)}・{label(g.scope)}
-              </h4>
-              <p className="break-text">
-                接続先ID: {g.connectionId} ／ モデルID: {g.modelId ?? "—"}
-              </p>
-              <p>
-                入力 {g.input} / 出力 {g.output} / 合計 {g.total}（判明分）
-              </p>
-              <p>
-                世界予算への計上 {g.budgetCharged} / 計上対象外{" "}
-                {g.budgetExcluded}（判明分）
-              </p>
-              <p>
-                生成 {g.requests} 回 / 計数・一覧取得 {g.metadataRequests} 回 /
-                送信未確定 {g.transmissionUnknown} 件
-              </p>
-              <p>
-                実測 {g.measured} / 推定 {g.estimated} / 一部確定 {g.partial} /
-                使用量未確定 {g.usageUnknown} 件
-              </p>
-            </article>
-          ))}
+          {report.groups.length > 0 && (
+            <div
+              className="usage-table-scroll"
+              role="region"
+              aria-label="接続先・モデル別の利用量"
+              tabIndex={0}
+            >
+              <table>
+                <caption>接続先・モデル別の利用量（判明分）</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">接続先／モデル</th>
+                    <th scope="col">入力</th>
+                    <th scope="col">出力</th>
+                    <th scope="col">合計</th>
+                    <th scope="col">内訳</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.groups.map((g) => (
+                    <tr
+                      className="usage-group"
+                      key={JSON.stringify([
+                        g.connectionId,
+                        g.modelId,
+                        g.category,
+                        g.scope,
+                        g.connectionName,
+                        g.modelName,
+                      ])}
+                    >
+                      <th scope="row">
+                        {g.connectionName} / {g.modelName ?? "モデル指定なし"}
+                        <small>
+                          {label(g.category)}・{label(g.scope)}
+                        </small>
+                      </th>
+                      <td>{g.input}</td>
+                      <td>{g.output}</td>
+                      <td>{g.total}</td>
+                      <td>
+                        <ActionDialog
+                          title={`${g.connectionName} / ${g.modelName ?? "モデル指定なし"}の利用内訳`}
+                          buttonLabel="詳細"
+                          closeOnSuccess={false}
+                        >
+                          <p>
+                            {label(g.category)}・{label(g.scope)}
+                          </p>
+                          <p>
+                            接続先ID: {g.connectionId} ／ モデルID:{" "}
+                            {g.modelId ?? "—"}
+                          </p>
+                          <p>
+                            世界予算への計上 {g.budgetCharged} / 計上対象外{" "}
+                            {g.budgetExcluded}（判明分）
+                          </p>
+                          <p>
+                            生成 {g.requests} 回 / 計数・一覧取得{" "}
+                            {g.metadataRequests} 回 / 送信未確定{" "}
+                            {g.transmissionUnknown} 件
+                          </p>
+                          <p>
+                            実測 {g.measured} / 推定 {g.estimated} / 一部確定{" "}
+                            {g.partial} / 使用量未確定 {g.usageUnknown} 件
+                          </p>
+                        </ActionDialog>
+                        {g.usageUnknown !== "0" && (
+                          <small>使用量未確定 {g.usageUnknown} 件</small>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <ol className="usage-requests">
             {report.rows.map((r) => (
               <li key={`${r.category}:${r.requestId}`}>

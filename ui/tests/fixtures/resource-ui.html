@@ -1152,6 +1152,21 @@
                   .textContent.includes("入力 0"),
               "unknown usage is not zero",
             );
+            const groupRow = details.querySelector("table .usage-group");
+            check(
+              groupRow?.cells[1]?.textContent === "9007199254740993" &&
+                groupRow?.cells[3]?.textContent === "9007199254740998",
+              "the comparison table keeps exact input and total tokens",
+            );
+            groupRow?.querySelector("button")?.click();
+            await wait(() => document.querySelector("dialog[open]"));
+            check(
+              document
+                .querySelector("dialog[open]")
+                .textContent.includes("使用量未確定 2 件"),
+              "accounting details remain available for this group",
+            );
+            document.querySelector("dialog[open]").close();
             const exported = button("検索範囲のCSVを保存");
             exported.click();
             exported.click();

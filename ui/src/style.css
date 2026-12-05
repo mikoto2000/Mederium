@@ -1226,3 +1226,34 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
     font-size: 0.85rem;
   }
 }
+
+.usage-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 1rem;
+}
+.usage-table-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.usage-table-scroll caption {
+  text-align: start;
+  font-weight: bold;
+  margin-block-end: 0.5rem;
+}
+.usage-table-scroll td,
+.usage-table-scroll th {
+  padding: 0.5rem;
+  text-align: start;
+}
+.usage-table-scroll td:not(:last-child) {
+  white-space: nowrap;
+}
+.usage-table-scroll thead {
+  background: #efe6d6;
+}
+.usage-table-scroll small {
+  display: block;
+  font-weight: normal;
+}
