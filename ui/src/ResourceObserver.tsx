@@ -39,7 +39,7 @@ const preparationLabels: Record<string, string> = {
   ResidentCredentialMissing: "接続先のキー登録を確認してください。",
   ResidentConnectionUnready: "接続先の承認や隔離状態を確認してください。",
   ResidentRecoveryRequired:
-    "利用実績と復旧から、接続先の確認を行ってください。",
+    "「利用実績と復旧」で、この住人が使うモデルの「接続確認」を行ってください。",
   ResidentModelUnconfirmed: "API形式とモデル情報を確認してください。",
 };
 const kinds: Record<string, string> = {
@@ -294,9 +294,17 @@ export function ResourceObserver({
                     ),
                 )}
               </ul>
-              {snapshot.residentPreparation?.some(
+              {(snapshot.residentPreparation?.some(
                 ({ reason }) => reason === "ResidentRecoveryRequired",
-              ) && (
+              ) ||
+                snapshot.residents.some(
+                  (resident) =>
+                    resident.assessmentExecutionId &&
+                    snapshot.memberships.some(
+                      (member) =>
+                        member.present && member.agentId === resident.id,
+                    ),
+                )) && (
                 <button type="button" onClick={onRecovery}>
                   利用実績と復旧を確認する
                 </button>

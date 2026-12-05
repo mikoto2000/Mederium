@@ -75,6 +75,7 @@ function FiniteDialog({
   enabled,
   command,
   needsLimit = true,
+  contextLimit,
   prepare,
   approve,
   execute,
@@ -85,6 +86,7 @@ function FiniteDialog({
   enabled: boolean;
   command: ResourceCommand;
   needsLimit?: boolean;
+  contextLimit?: number;
   prepare: (maxTokens: string) => Promise<Quote>;
   approve: (reviewId: string) => Promise<unknown>;
   execute: (reviewId: string) => Promise<unknown>;
@@ -107,14 +109,21 @@ function FiniteDialog({
         onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
-          const maxTokens = String(form.get("maxTokens") ?? "");
+          const maxTokens = String(contextLimit ?? form.get("maxTokens") ?? "");
           void command(async () => {
             setQuote(null);
             setQuote(await prepare(maxTokens));
           }, "今回の復旧内容を確認しました。上限と送信先を確認してください。");
         }}
       >
-        {needsLimit && (
+        {contextLimit !== undefined && (
+          <p>
+            この接続先では事前の入力計数を行いません。固定の挨拶を1回送り、設定済みのコンテキスト容量（
+            {contextLimit}
+            トークン）を今回の確認の上限として確保します。実際の利用量は応答後に精算します。
+          </p>
+        )}
+        {needsLimit && contextLimit === undefined && (
           <label>
             今回だけ許可するトークン上限
             <input
@@ -368,6 +377,51 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
           </tbody>
         </table>
       )}
+      {snapshot.catalog.profiles.map((profile) => (
+        <FiniteDialog
+          key={profile.id}
+          title={`${profile.modelId}の接続確認`}
+          contextLimit={
+            snapshot.settings.tokenModels?.some(
+              (model) =>
+                model.profileId === profile.id &&
+                (model.inputMethod === "Unavailable" ||
+                  !model.totalOutputConfirmed),
+            )
+              ? profile.contextLimit
+              : undefined
+          }
+          busy={busy}
+          enabled={snapshot.realInferenceEnabled}
+          command={command}
+          prepare={async (maxTokens) => {
+            const review = await service.reviewProbe(profile.id, maxTokens);
+            return {
+              ...review.budget,
+              connectionName: review.connectionName,
+              modelName: review.modelName,
+              extraHolds: [
+                {
+                  label: "接続確認の元の保留",
+                  amount: review.retainedProbeTokens,
+                },
+              ],
+            };
+          }}
+          approve={(id) => service.approveProbe(id)}
+          execute={(id) => service.executeProbe(id)}
+        >
+          <p>
+            接続先:{" "}
+            {
+              snapshot.catalog.connections.find(
+                (connection) => connection.id === profile.connectionId,
+              )?.name
+            }
+            。接続確認の外部推論にもAPI利用料金が発生します。確認に成功したら、対象の住人の「持続力評価を復旧」へ進んでください。
+          </p>
+        </FiniteDialog>
+      ))}
       {snapshot.residents
         .filter(
           (resident) =>
@@ -397,38 +451,11 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 connections={snapshot.catalog.connections}
               />
               <p>
-                新しい実行IDで一度だけ再評価し、結果を受け取ってから利用量を計上します。
+                接続が保留中の場合は、先にこの画面で対象モデルの「接続確認」を行ってください。再評価は新しい実行IDで一度だけ送り、結果を受け取ってから利用量を計上します。
               </p>
             </FiniteDialog>
           );
         })}
-      {snapshot.catalog.profiles.map((profile) => (
-        <FiniteDialog
-          key={profile.id}
-          title={`${profile.modelId}の接続確認`}
-          busy={busy}
-          enabled={snapshot.realInferenceEnabled}
-          command={command}
-          prepare={async (maxTokens) => {
-            const review = await service.reviewProbe(profile.id, maxTokens);
-            return {
-              ...review.budget,
-              connectionName: review.connectionName,
-              modelName: review.modelName,
-              extraHolds: [
-                {
-                  label: "接続確認の元の保留",
-                  amount: review.retainedProbeTokens,
-                },
-              ],
-            };
-          }}
-          approve={(id) => service.approveProbe(id)}
-          execute={(id) => service.executeProbe(id)}
-        >
-          <p>接続確認の外部推論にもAPI利用料金が発生します。</p>
-        </FiniteDialog>
-      ))}
       {snapshot.memoryNotices.map((notice) => (
         <article key={notice.jobId}>
           <p>

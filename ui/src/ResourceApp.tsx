@@ -43,7 +43,9 @@ export function resourceErrorMessage(error: unknown): string {
       "この接続先では OpenAI 公式の入力計数を使えません。「API形式とモデル情報を確認」で、接続先に対応する形式を選んで再保存してください。",
     ModelContractMissing: "モデルのトークン上限と安全条件を確認してください。",
     ModelContractChanged:
-      "モデル設定が変わりました。安全条件を確認してください。",
+      "「接続とモデルの設定」で対象モデルの「API形式とモデル情報を確認」を開き、現在の設定を保存してください。",
+    ProbeContextLimitRequired:
+      "接続確認には、対象モデルに設定したコンテキスト容量以上のトークン上限が必要です。",
     AlreadySent:
       "この実行は送信済みです。利用実績と復旧の状態を確認してください。",
   };
