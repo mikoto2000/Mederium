@@ -26,6 +26,9 @@ const states: Record<string, string> = {
   Paused: "ひと休み",
   Stopped: "お休み中",
   Dormant: "世界は休眠中",
+  Pausing: "一時停止の準備中",
+  Stopping: "停止の準備中",
+  Error: "会話を停止しました",
 };
 const preparationLabels: Record<string, string> = {
   InferenceUnavailable: "この環境では現在、会話の接続機能を利用できません。",
@@ -60,9 +63,40 @@ export type ObservationReadingSession = {
   scrollTop: number;
 };
 
+function TurnCountdown({
+  remainingMs,
+  observedAt,
+}: {
+  remainingMs: number;
+  observedAt?: number;
+}) {
+  const [seconds, setSeconds] = useState(Math.ceil(remainingMs / 1000));
+  useLayoutEffect(() => {
+    const deadline = (observedAt ?? performance.now()) + remainingMs;
+    let timer: ReturnType<typeof setTimeout>;
+    function update() {
+      const ms = Math.max(0, deadline - performance.now());
+      setSeconds(Math.ceil(ms / 1000));
+      if (ms > 0) timer = setTimeout(update, ms % 1000 || 1000);
+    }
+    update();
+    return () => clearTimeout(timer);
+  }, [remainingMs, observedAt]);
+  const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const remainder = String(seconds % 60).padStart(2, "0");
+  return (
+    <small role="timer">
+      {seconds === 0
+        ? "次のターンを待っています"
+        : `次のターンまで ${minutes}:${remainder}`}
+    </small>
+  );
+}
+
 export function ResourceObserver({
   snapshot,
   readingSession: sharedReadingSession,
+  timingObservedAt,
   busy,
   onControl,
   onTheme,
@@ -73,6 +107,7 @@ export function ResourceObserver({
 }: {
   snapshot: Snapshot;
   readingSession?: RefObject<ObservationReadingSession>;
+  timingObservedAt?: number | null;
   busy: boolean;
   onControl: (action: "Start" | "Pause" | "Stop") => Promise<unknown>;
   onTheme: (text: string) => Promise<boolean>;
@@ -132,14 +167,22 @@ export function ResourceObserver({
     : 0;
   return (
     <section className="simulation" aria-label="箱庭の観察">
-      <div className="simulation-status" role="status">
-        <span>
-          {[snapshot.catalog.world?.name, snapshot.catalog.place?.name]
-            .filter(Boolean)
-            .join(" / ")}
-          　
-        </span>
-        <strong>{states[snapshot.lifecycle] ?? "状態を確認中"}</strong>
+      <div className="simulation-status">
+        <span>場　{snapshot.catalog.place?.name ?? "未登録"}</span>
+        <strong role="status">
+          {states[snapshot.lifecycle] ?? "状態を確認中"}
+        </strong>
+        {timingObservedAt !== null &&
+          snapshot.turnTiming?.kind === "waiting" && (
+            <TurnCountdown
+              remainingMs={snapshot.turnTiming.remainingMs}
+              observedAt={timingObservedAt}
+            />
+          )}
+        {timingObservedAt !== null &&
+          snapshot.turnTiming?.kind === "processing" && (
+            <small>ターン進行中…</small>
+          )}
       </div>
       {snapshot.lifecycle === "Dormant" && (
         <p className="notice">
@@ -176,7 +219,7 @@ export function ResourceObserver({
           return (
             <li key={agent.id}>
               <AgentAvatar name={agent.name} iconDataUrl={agent.iconDataUrl} />
-              {agent.name}
+              <strong className="participant-name">{agent.name}</strong>
               {resident && (
                 <ResourceGauge name={agent.name} gauge={resident.gauge} />
               )}

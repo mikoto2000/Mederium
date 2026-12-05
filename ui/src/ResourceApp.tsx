@@ -70,6 +70,7 @@ export function ResourceApp({
     error: "",
     notice: "",
   });
+  const snapshotReceivedAt = useRef(0);
   const observationReading = useRef<ObservationReadingSession>({
     reading: null,
     scrollTop: 0,
@@ -87,6 +88,7 @@ export function ResourceApp({
         setPage(
           (current) => current ?? (value.catalog.world ? "observe" : "garden"),
         );
+        snapshotReceivedAt.current = performance.now();
         setSnapshot(value);
       }
     })().finally(() => {
@@ -198,42 +200,53 @@ export function ResourceApp({
   }, [service, refresh]);
   const activePage = page === "recovery" ? "settings" : (page ?? "garden");
   const management = activePage !== "observe";
+  const scopeWorld =
+    activePage === "observe"
+      ? snapshot?.catalog.world
+      : activePage === "usage" || activePage === "residents"
+        ? snapshot?.editingCatalog.world
+        : null;
+  function tab(id: ManagementPage | "observe", label: string) {
+    const unavailable = id === "observe" && !snapshot?.catalog.world;
+    return (
+      <button
+        type="button"
+        aria-current={activePage === id ? "page" : undefined}
+        disabled={unavailable}
+        aria-describedby={unavailable ? "observe-unavailable" : undefined}
+        onClick={() => setPage(id)}
+      >
+        {label}
+      </button>
+    );
+  }
   return (
     <CommandFeedbackContext.Provider
       value={{ ...feedback, busy: busy || interrupting, interrupt }}
     >
       <div className={management ? "layout" : "layout observing"}>
-        <header>
-          <h1>Mederium</h1>
-          <p>壁になって推しを愛でる。</p>
-          {snapshot && <small>{snapshot.appVersion}</small>}
-        </header>
+        {!snapshot?.catalog.world && (
+          <header>
+            <h1>Mederium</h1>
+            <p>壁になって推しを愛でる。</p>
+            {snapshot && <small>{snapshot.appVersion}</small>}
+          </header>
+        )}
         <nav className="primary-navigation" aria-label="画面の切り替え">
-          {(
-            [
-              ["observe", "観察"],
-              ["garden", "箱庭"],
-              ["residents", "住人"],
-              ["usage", "利用量"],
-              ["settings", "設定"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={id === "usage" ? "usage-tab" : undefined}
-              aria-current={activePage === id ? "page" : undefined}
-              disabled={id === "observe" && !snapshot?.catalog.world}
-              aria-describedby={
-                id === "observe" && !snapshot?.catalog.world
-                  ? "observe-unavailable"
-                  : undefined
-              }
-              onClick={() => setPage(id)}
-            >
-              {label}
-            </button>
-          ))}
+          <div className="nav-group">
+            {tab("observe", "観察")}
+            {tab("garden", "箱庭")}
+            {tab("residents", "住人")}
+          </div>
+          {scopeWorld && (
+            <span className="world-scope">
+              <small>世界</small> {scopeWorld.name}
+            </span>
+          )}
+          <div className="nav-group nav-admin">
+            {tab("usage", "利用量")}
+            {tab("settings", "設定")}
+          </div>
         </nav>
         {snapshot && !snapshot.catalog.world && (
           <small id="observe-unavailable">世界を登録すると観察できます。</small>
@@ -298,6 +311,7 @@ export function ResourceApp({
           ) : (
             <ResourceObserver
               snapshot={snapshot}
+              timingObservedAt={pollError ? null : snapshotReceivedAt.current}
               readingSession={observationReading}
               busy={busy || interrupting}
               onManage={() => setPage("garden")}

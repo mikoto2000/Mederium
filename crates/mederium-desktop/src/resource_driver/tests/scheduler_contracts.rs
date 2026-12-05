@@ -120,6 +120,10 @@ async fn shutdown_waits_for_the_original_flight_to_finish() {
         tokio::spawn(async move { driver.tick(backend.as_ref()).await })
     };
     backend.entered.notified().await;
+    assert_eq!(
+        driver.status().await.turn_timing,
+        Some(TurnTiming::Processing)
+    );
     let idle = {
         let driver = driver.clone();
         tokio::spawn(async move { driver.wait_idle().await })
@@ -330,6 +334,7 @@ async fn care_while_idle_recovers_immediately_without_consuming_a_turn_or_moving
         }
         let before = driver.status().await;
         assert_eq!(before.lifecycle, lifecycle);
+        assert_eq!(before.turn_timing.is_some(), lifecycle == "Running");
         let due = driver.state.lock().await.run.next_due();
         let calls = backend.calls.load(Ordering::Acquire);
         let pool = &driver.store.resources().pool;
@@ -457,4 +462,32 @@ async fn accepted_care_is_drained_on_success_or_failure_before_returning_from_th
             2
         );
     }
+}
+
+#[tokio::test]
+async fn observer_timing_follows_the_scheduler_and_reads_never_dispatch() {
+    let driver = fixture().await;
+    assert!(driver.status().await.turn_timing.is_none());
+    let signal = Arc::new(PermitSignal::new());
+    signal.activate();
+    driver.start_fixture(signal.permit()).await.unwrap();
+    let backend = Immediate {
+        calls: AtomicU64::new(0),
+        dormant: false,
+    };
+    driver.tick(&backend).await.unwrap();
+    let due = driver.state.lock().await.run.next_due();
+    driver.time.0.store(due - 1234, Ordering::Release);
+    assert_eq!(
+        driver.status().await.turn_timing,
+        Some(TurnTiming::Waiting { remaining_ms: 1234 })
+    );
+    driver.time.0.store(due + 1, Ordering::Release);
+    assert_eq!(
+        driver.status().await.turn_timing,
+        Some(TurnTiming::Waiting { remaining_ms: 0 })
+    );
+    assert_eq!(backend.calls.load(Ordering::Acquire), 1);
+    driver.control(ResourceControl::Pause, true).await.unwrap();
+    assert!(driver.status().await.turn_timing.is_none());
 }

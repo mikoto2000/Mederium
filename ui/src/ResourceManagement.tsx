@@ -123,71 +123,73 @@ export function ResourceManagement({
     snapshot.editingMemberships.map((m) => [m.agentId, m.present]),
   );
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
+  const presentIds = new Set(
+    snapshot.memberships
+      ?.filter((member) => member.present)
+      .map((member) => member.agentId),
+  );
+  const occupants = snapshot.catalog.agents.filter((agent) =>
+    presentIds.has(agent.id),
+  );
   const hasModel = snapshot.catalog.profiles.length > 0;
   const needsPreparation =
     !world ||
     !hasModel ||
     !tokens ||
     !snapshot.memberships.some((member) => member.present);
+  const preparationPanel = needsPreparation && (
+    <section className="settings-card" aria-label="観察の準備">
+      <h3>観察の準備</h3>
+      <ol>
+        <li>
+          {world ? (
+            "世界を登録済み"
+          ) : (
+            <a href="#world-registration">サンプルまたは自作で世界を登録する</a>
+          )}
+        </li>
+        <li>
+          <button type="button" onClick={() => onNavigate("settings")}>
+            {hasModel
+              ? "接続先とモデルの設定を確認する"
+              : "接続先とモデルを設定する"}
+          </button>
+        </li>
+        <li>
+          {tokens ? (
+            "世界の予算を設定済み"
+          ) : world ? (
+            <button onClick={() => onNavigate("usage")}>
+              世界の予算を設定する
+            </button>
+          ) : (
+            "世界を登録してから予算を設定する"
+          )}
+        </li>
+        <li>
+          {world && hasModel && tokens ? (
+            <>
+              <button onClick={() => onNavigate("residents")}>
+                住人を準備して場に招く
+              </button>
+              <button type="button" onClick={() => onNavigate("observe")}>
+                観察画面へ
+              </button>
+            </>
+          ) : (
+            "準備が整ったら観察画面で開始する"
+          )}
+        </li>
+      </ol>
+    </section>
+  );
   return (
     <section className="management-hub" aria-label={pageNames[page]}>
-      <h2>{pageNames[page]}</h2>
-      {page !== "settings" && world && (
-        <p className="world-scope">対象の世界　{world.name}</p>
-      )}
+      {!(page === "garden" && world) && <h2>{pageNames[page]}</h2>}
+      {page === "settings" && <p className="scope-caption">アプリ共通設定</p>}
       {page === "garden" && (
         <>
-          {needsPreparation && (
-            <section className="settings-card" aria-label="観察の準備">
-              <h3>観察の準備</h3>
-              <ol>
-                <li>
-                  {world ? (
-                    "世界を登録済み"
-                  ) : (
-                    <a href="#world-registration">
-                      サンプルまたは自作で世界を登録する
-                    </a>
-                  )}
-                </li>
-                <li>
-                  <button type="button" onClick={() => onNavigate("settings")}>
-                    {hasModel
-                      ? "接続先とモデルの設定を確認する"
-                      : "接続先とモデルを設定する"}
-                  </button>
-                </li>
-                <li>
-                  {tokens ? (
-                    "世界の予算を設定済み"
-                  ) : world ? (
-                    <button onClick={() => onNavigate("usage")}>
-                      世界の予算を設定する
-                    </button>
-                  ) : (
-                    "世界を登録してから予算を設定する"
-                  )}
-                </li>
-                <li>
-                  {world && hasModel && tokens ? (
-                    <>
-                      <button onClick={() => onNavigate("residents")}>
-                        住人を準備して場に招く
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate("observe")}
-                      >
-                        観察画面へ
-                      </button>
-                    </>
-                  ) : (
-                    "準備が整ったら観察画面で開始する"
-                  )}
-                </li>
-              </ol>
-            </section>
-          )}
+          {!world && preparationPanel}
           {snapshot.legacyDataPresent && (
             <p className="notice">
               以前の保存データはそのまま残しています。この画面では新しい保存領域の箱庭を使います。
@@ -226,25 +228,35 @@ export function ResourceManagement({
           <div className={world ? "garden-panes" : undefined}>
             {world && (
               <aside aria-label="世界と場" className="garden-tree">
+                <h2>箱庭一覧</h2>
                 <ul>
                   <li>
-                    <button
-                      type="button"
-                      aria-label={
-                        expanded ? "場の一覧を閉じる" : "場の一覧を開く"
-                      }
-                      aria-expanded={expanded}
-                      onClick={() => setExpanded(!expanded)}
-                    >
-                      {expanded ? "▾" : "▸"}
-                    </button>
-                    <button
-                      type="button"
-                      aria-current={selection === "world" ? "true" : undefined}
-                      onClick={() => setSelection("world")}
-                    >
-                      {world.name}
-                    </button>
+                    <div className="tree-row">
+                      <button
+                        className="tree-toggle"
+                        type="button"
+                        aria-label={
+                          expanded ? "場の一覧を閉じる" : "場の一覧を開く"
+                        }
+                        aria-expanded={expanded}
+                        onClick={() => setExpanded(!expanded)}
+                      >
+                        {expanded ? "▾" : "▸"}
+                      </button>
+                      <button
+                        type="button"
+                        aria-current={
+                          selection === "world" ? "true" : undefined
+                        }
+                        onClick={() => setSelection("world")}
+                      >
+                        <span
+                          className="tree-mark world-mark"
+                          aria-hidden="true"
+                        />
+                        {world.name}
+                      </button>
+                    </div>
                     {expanded && (
                       <ul>
                         <li>
@@ -255,6 +267,10 @@ export function ResourceManagement({
                             }
                             onClick={() => setSelection("place")}
                           >
+                            <span
+                              className="tree-mark place-mark"
+                              aria-hidden="true"
+                            />
                             {catalog.place?.name ?? "場を登録"}
                           </button>
                         </li>
@@ -264,7 +280,12 @@ export function ResourceManagement({
                 </ul>
               </aside>
             )}
-            <section className="settings-card">
+            <section className="settings-card garden-detail">
+              {world && (
+                <small>
+                  {selection === "world" ? "世界" : `${world.name} / 場`}
+                </small>
+              )}
               <h3>
                 {selection === "world" || !world
                   ? (world?.name ?? "世界を登録")
@@ -272,6 +293,18 @@ export function ResourceManagement({
               </h3>
               {(selection === "world" || !world) && (
                 <>
+                  {world && (
+                    <>
+                      <p>
+                        場 {catalog.place ? 1 : 0} 件　住人{" "}
+                        {catalog.agents.length} 人
+                      </p>
+                      <h4>世界の定義 — WORLD.md</h4>
+                      <pre className="registered-definition">
+                        {world.markdown}
+                      </pre>
+                    </>
+                  )}
                   <ActionDialog
                     title={world ? "世界の設定" : "自分で世界を登録"}
                     busy={busy}
@@ -334,23 +367,77 @@ export function ResourceManagement({
                       />
                     </ActionDialog>
                   )}
+                  {world && (
+                    <div className="detail-links">
+                      <button onClick={() => onNavigate("residents")}>
+                        住人を見る
+                      </button>
+                      <button onClick={() => onNavigate("usage")}>
+                        利用量を見る
+                      </button>
+                    </div>
+                  )}
+                  {world && preparationPanel}
                 </>
               )}
               {selection === "place" && world && (
-                <ActionDialog title="場の設定" busy={busy}>
-                  <ResourcePlaceEditor
-                    key={`${catalog.place?.id}:${catalog.place?.revision}`}
-                    value={catalog.place}
-                    worldId={world.id}
-                    busy={busy}
-                    save={(value) =>
-                      command(
-                        () => service.savePlace(value),
-                        "場の設定を受け付けました。",
-                      )
-                    }
-                  />
-                </ActionDialog>
+                <>
+                  {catalog.place && (
+                    <>
+                      <h4>場の定義 — PLACE.md</h4>
+                      <pre className="registered-definition">
+                        {catalog.place.markdown}
+                      </pre>
+                    </>
+                  )}
+                  <ActionDialog title="場の設定" busy={busy}>
+                    <ResourcePlaceEditor
+                      key={`${catalog.place?.id}:${catalog.place?.revision}`}
+                      value={catalog.place}
+                      worldId={world.id}
+                      busy={busy}
+                      save={(value) =>
+                        command(
+                          () => service.savePlace(value),
+                          "場の設定を受け付けました。",
+                        )
+                      }
+                    />
+                  </ActionDialog>
+                  {catalog.place && (
+                    <>
+                      <h4>在席中の住人</h4>
+                      {occupants.length ? (
+                        <ul className="place-occupants">
+                          {occupants.map((agent) => (
+                            <li key={agent.id}>
+                              <AgentAvatar
+                                name={agent.name}
+                                iconDataUrl={agent.iconDataUrl}
+                              />
+                              {agent.name}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p>在席中の住人はいません。</p>
+                      )}
+                      <div className="detail-links">
+                        <button onClick={() => onNavigate("residents")}>
+                          住人を招く・退出する
+                        </button>
+                        {snapshot.catalog.place?.id === catalog.place.id && (
+                          <button
+                            className="primary"
+                            onClick={() => onNavigate("observe")}
+                          >
+                            この場を観察する
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </>
               )}
             </section>
           </div>
@@ -358,11 +445,43 @@ export function ResourceManagement({
       )}
       {page === "residents" && world && (
         <section className="settings-card">
-          <h3 id="world-residents">住人たち</h3>
+          <div className="section-heading">
+            <h3 id="world-residents">住人たち</h3>
+            <ActionDialog title="新しい住人を登録" busy={busy}>
+              <ResourceResidentEditor
+                worldId={world.id}
+                profiles={snapshot.catalog.profiles}
+                connections={snapshot.catalog.connections}
+                busy={busy}
+                save={(value, assess) => {
+                  let message = "";
+                  return command(
+                    async () => {
+                      const registered = await service.registerResident(
+                        value,
+                        assess,
+                      );
+                      const reason = !value.modelProfileId
+                        ? "使用するモデルを選んでください。"
+                        : registered.preparationRequired ||
+                            registered.assessmentState === "Pending"
+                          ? "住人カードから持続力の評価と接続設定を確認してください。"
+                          : "";
+                      message = `${value.name}を登録しました。${reason}`;
+                    },
+                    () => message,
+                  );
+                }}
+              />
+            </ActionDialog>
+          </div>
           <div className="resident-cards">
             {catalog.agents.map((agent) => {
               const resident = residents.get(agent.id);
               const present = memberships.get(agent.id) === true;
+              const profile = catalog.profiles.find(
+                (p) => p.id === agent.modelProfileId,
+              );
               return (
                 <article key={agent.id} className="resident-card">
                   <h4>
@@ -375,8 +494,12 @@ export function ResourceManagement({
                   {resident && (
                     <ResourceGauge name={agent.name} gauge={resident.gauge} />
                   )}
-                  <p>{present ? "参加中" : "招待待ち"}</p>
-                  {!agent.modelProfileId && <p>モデル未選択</p>}
+                  <p>
+                    {present
+                      ? `${catalog.place?.name ?? "場"}に参加中`
+                      : "招待待ち"}
+                  </p>
+                  <p>{profile?.modelId ?? "モデル未選択"}</p>
                   {resident?.assessmentState === "Pending" &&
                     !resident.assessmentExecutionId && <p>持続力未評価</p>}
                   <button
@@ -480,33 +603,7 @@ export function ResourceManagement({
               );
             })}
           </div>
-          <ActionDialog title="新しい住人を登録" busy={busy}>
-            <ResourceResidentEditor
-              worldId={world.id}
-              profiles={snapshot.catalog.profiles}
-              connections={snapshot.catalog.connections}
-              busy={busy}
-              save={(value, assess) => {
-                let message = "";
-                return command(
-                  async () => {
-                    const registered = await service.registerResident(
-                      value,
-                      assess,
-                    );
-                    const reason = !value.modelProfileId
-                      ? "使用するモデルを選んでください。"
-                      : registered.preparationRequired ||
-                          registered.assessmentState === "Pending"
-                        ? "住人カードから持続力の評価と接続設定を確認してください。"
-                        : "";
-                    message = `${value.name}を登録しました。${reason}`;
-                  },
-                  () => message,
-                );
-              }}
-            />
-          </ActionDialog>
+
           <p>
             お手入れは、参加中かどうかにかかわらず準備済みの住人へ届きます。外部送信は行いません。
           </p>
@@ -526,22 +623,34 @@ export function ResourceManagement({
       )}
       {page === "usage" && world && (
         <>
-          <section className="settings-card">
+          <section className="settings-card budget-overview">
             <h3 id="world-budget">世界のトークン</h3>
             {tokens ? (
               <>
-                <dl>
-                  <dt>利用可能量</dt>
-                  <dd>{tokens.available ?? "上限なし"}</dd>
-                  <dt>確定した利用の消費率</dt>
-                  <dd>{tokenPercent(tokens.consumptionBasisPoints)}</dd>
-                  <dt>確定した利用</dt>
-                  <dd>{tokens.consumed}</dd>
+                <dl className="budget-summary">
+                  <div>
+                    <dt>世界の上限</dt>
+                    <dd>
+                      {tokens.mode === "Uncapped" ? "上限なし" : tokens.limit}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>利用可能量</dt>
+                    <dd>{tokens.available ?? "上限なし"}</dd>
+                  </div>
+                  <div>
+                    <dt>確定した利用の消費率</dt>
+                    <dd>{tokenPercent(tokens.consumptionBasisPoints)}</dd>
+                  </div>
+                  <div>
+                    <dt>確定した利用</dt>
+                    <dd>{tokens.consumed}</dd>
+                  </div>
                   {tokens.overspent != null && tokens.overspent !== "0" && (
-                    <>
+                    <div>
                       <dt>確定した超過</dt>
                       <dd>{tokens.overspent}</dd>
-                    </>
+                    </div>
                   )}
                 </dl>
                 {tokens.admissionBlocked && (
@@ -619,7 +728,7 @@ export function ResourceManagement({
               command={command}
             />
           </div>
-          <section>
+          <section className="app-info">
             <h3>アプリ情報</h3>
             <p>Mederium {snapshot.appVersion}</p>
           </section>

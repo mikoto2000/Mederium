@@ -35,7 +35,18 @@ pub enum ResourceControl {
     Pause,
     Stop,
 }
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum TurnTiming {
+    Waiting { remaining_ms: u64 },
+    Processing,
+}
 pub struct ResourceDriverStatus {
+    pub turn_timing: Option<TurnTiming>,
     pub lifecycle: &'static str,
     pub run_intent: bool,
     pub busy: bool,
@@ -373,7 +384,20 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     pub async fn status(&self) -> ResourceDriverStatus {
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
+        let turn_timing = if !state.run.may_dispatch() || state.last_error.is_some() {
+            None
+        } else if state.run.active() {
+            Some(TurnTiming::Processing)
+        } else {
+            Some(TurnTiming::Waiting {
+                remaining_ms: state
+                    .run
+                    .next_due()
+                    .saturating_sub(self.time.monotonic_millis()),
+            })
+        };
         ResourceDriverStatus {
+            turn_timing,
             lifecycle: state.run.state().value(),
             run_intent: state.run.run_intent(),
             busy: self.busy.load(Ordering::Acquire),

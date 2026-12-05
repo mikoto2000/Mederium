@@ -40,6 +40,7 @@ struct Snapshot {
     credential_storage_enabled: bool,
     automatic_run_enabled: bool,
     lifecycle: &'static str,
+    turn_timing: Option<crate::resource_driver::TurnTiming>,
     run_intent: bool,
     busy: bool,
     last_error: Option<String>,
@@ -222,7 +223,6 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
         crate::profile::Operation::Snapshot,
         crate::profile::Ids::default(),
         async {
-            let status = state.driver.status().await;
             let simulation = state.driver.store().player_snapshot().await?;
             let settings = state.driver.store().player_settings().await?;
             let mut start_preparation = Vec::new();
@@ -251,7 +251,9 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
             } else if simulation.resident_preparation.len() == participants {
                 start_preparation.push("ParticipantsUnready");
             }
+            let status = state.driver.status().await;
             Ok::<_, Error>(Snapshot {
+                turn_timing: status.turn_timing,
                 app_version: env!("CARGO_PKG_VERSION"),
                 browser_storage_disabled: state.browser_storage_disabled.load(Ordering::Acquire),
                 real_inference_enabled: state.inference_enabled(),
