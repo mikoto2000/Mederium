@@ -528,8 +528,12 @@
               saved.agents[2].markdown === "編集したSOUL三",
             "edited draft definitions are submitted in one batch",
           );
-          button("箱庭の管理").click();
-          await wait(() => document.querySelector(".management-hub"));
+          check(
+            !!button("接続先とモデルを設定する"),
+            "connection setup is directly available after sample registration",
+          );
+          button("接続先とモデルを設定する").click();
+          check(commandCount("list_connection_models") === 0, "opening setup is local");
           button("世界の設定").click();
           await wait(() => document.querySelector("dialog[open] textarea"));
           check(
@@ -715,6 +719,13 @@
           input("model", "with-context");
           await wait(() => form.elements.context.value === "8192");
           check(form.elements.output.value === "", "unknown limit stays blank");
+          const hint = document.getElementById(form.elements.output.getAttribute("aria-describedby"));
+          check(
+            hint?.textContent.includes("取得できませんでした") &&
+              hint.textContent.includes("推論") &&
+              hint.textContent.includes("ローカル"),
+            "the missing output field identifies its source and total output definition",
+          );
           check(
             button("モデル情報を保存").disabled,
             "unknown required limit blocks saving",
