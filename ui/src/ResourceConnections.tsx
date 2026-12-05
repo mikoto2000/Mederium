@@ -106,6 +106,9 @@ function ProfileEditor({
   const context =
     contextInput ?? saved?.contextLimit ?? discovered?.contextLimit ?? "";
   const output = outputInput ?? saved?.maxOutput ?? discovered?.maxOutput ?? "";
+  const missingContext =
+    discovered && discovered.contextLimit == null && !context;
+  const missingOutput = discovered && discovered.maxOutput == null && !output;
   const missing = [
     !modelId.trim() && "モデルID",
     !context && "コンテキスト容量",
@@ -171,6 +174,7 @@ function ProfileEditor({
         コンテキスト容量（トークン）
         <input
           name="context"
+          aria-describedby={missingContext ? `${list}-context-hint` : undefined}
           type="number"
           value={context}
           min={1}
@@ -179,10 +183,16 @@ function ProfileEditor({
           disabled={busy}
         />
       </label>
+      {missingContext && (
+        <p id={`${list}-context-hint`}>
+          コンテキスト容量を取得できませんでした。モデルの仕様またはローカル接続先の設定で、入力と出力を合わせた上限を確認してください。
+        </p>
+      )}
       <label>
         最大出力トークン数
         <input
           name="output"
+          aria-describedby={missingOutput ? `${list}-output-hint` : undefined}
           type="number"
           value={output}
           min={1}
@@ -191,6 +201,11 @@ function ProfileEditor({
           disabled={busy}
         />
       </label>
+      {missingOutput && (
+        <p id={`${list}-output-hint`}>
+          最大出力トークン数を取得できませんでした。モデルの仕様またはローカル接続先の設定で、推論トークンを含む総出力の上限を確認してください。
+        </p>
+      )}
       {discovered &&
         (discovered.contextLimit != null || discovered.maxOutput != null) && (
           <p>
