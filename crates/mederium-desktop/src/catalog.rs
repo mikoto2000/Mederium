@@ -4,12 +4,30 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, Sqlite, Transaction};
 
+pub(crate) async fn ensure_profile_not_retired(
+    tx: &mut Transaction<'_, Sqlite>,
+    profile: &str,
+) -> Result<(), Error> {
+    let retired: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM retired_model_profiles WHERE profile_id=?)",
+    )
+    .bind(profile)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| Error::Storage)?;
+    if retired {
+        Err(Error::Conflict)
+    } else {
+        Ok(())
+    }
+}
+
 /// Shared catalog identity check, independent of any pricing contract.
 pub(crate) async fn profile_in(
     tx: &mut Transaction<'_, Sqlite>,
     id: &str,
 ) -> Result<ProfileDto, Error> {
-    let row = sqlx::query("SELECT data,revision FROM model_profiles WHERE id=?")
+    let row = sqlx::query("SELECT data,revision FROM active_model_profiles WHERE id=?")
         .bind(id)
         .fetch_optional(&mut **tx)
         .await
@@ -159,8 +177,11 @@ impl SqliteStore {
                     agents: read_rows(&mut tx, "SELECT data FROM agents ORDER BY id").await?,
                     connections: read_rows(&mut tx, "SELECT data FROM connections ORDER BY id")
                         .await?,
-                    profiles: read_rows(&mut tx, "SELECT data FROM model_profiles ORDER BY id")
-                        .await?,
+                    profiles: read_rows(
+                        &mut tx,
+                        "SELECT data FROM active_model_profiles ORDER BY id",
+                    )
+                    .await?,
                 };
                 tx.commit().await.map_err(|_| Error::Storage)?;
                 Ok(result)
@@ -450,6 +471,15 @@ pub(crate) async fn write_catalog_record(
     let world = json["worldId"].as_str().unwrap_or("");
     let profile = json["modelProfileId"].as_str();
     let connection = json["connectionId"].as_str().unwrap_or("");
+    match table {
+        Table::Profile => ensure_profile_not_retired(tx, &id).await?,
+        Table::Agent => {
+            if let Some(id) = profile {
+                ensure_profile_not_retired(tx, id).await?;
+            }
+        }
+        _ => {}
+    }
     let result=if revision==0 {
         match table {
             Table::World=>sqlx::query("INSERT INTO worlds(id,revision,singleton,data) VALUES(?,?,1,?)").bind(&id).bind(next).bind(&data).execute(&mut **tx).await,

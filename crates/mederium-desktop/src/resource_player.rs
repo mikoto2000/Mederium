@@ -120,6 +120,7 @@ pub struct PlayerStoreSnapshot {
     pub memory_notices: Vec<PlayerMemoryNotice>,
     pub accounting_executions: Vec<PlayerAccountingExecution>,
     pub catalog: PlayerCatalog,
+    pub responses_connection_ids: Vec<String>,
     pub editing_catalog: PlayerCatalog,
     pub editing_memberships: Vec<Membership>,
     pub targets: Vec<PlayerTarget>,
@@ -170,7 +171,7 @@ impl Generation2Store {
                 .map(decode)
                 .collect::<Result<Vec<ConnectionDto>, _>>()?;
         let profiles =
-            sqlx::query_scalar::<_, String>("SELECT data FROM model_profiles ORDER BY id")
+            sqlx::query_scalar::<_, String>("SELECT data FROM active_model_profiles ORDER BY id")
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(storage)?
@@ -249,7 +250,9 @@ impl Generation2Store {
                 {
                     Ok(None) => None,
                     Ok(Some(Error::CredentialUnavailable)) => Some("ResidentCredentialMissing"),
-                    Ok(Some(Error::GateClosed)) => Some("ResidentConnectionUnready"),
+                    Ok(Some(
+                        Error::GateClosed | Error::RouteApprovalRequired | Error::SendingDisabled,
+                    )) => Some("ResidentConnectionUnready"),
                     Ok(Some(_)) => Some("ResidentModelUnconfirmed"),
                     Err(Error::AccountingReviewRequired) => Some("ResidentRecoveryRequired"),
                     Err(error) => return Err(error),
@@ -291,6 +294,12 @@ impl Generation2Store {
             credential_states: administration.credential_states,
             memory_notices: administration.memory_notices,
             accounting_executions: administration.accounting_executions,
+            responses_connection_ids: catalog
+                .connections
+                .iter()
+                .filter(|connection| crate::resource_model::supports_responses(connection))
+                .map(|connection| connection.id.clone())
+                .collect(),
             catalog,
             editing_catalog: management.editing_catalog,
             editing_memberships: management.editing_memberships,

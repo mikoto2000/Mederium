@@ -288,3 +288,101 @@ async fn ordinary_model_configuration_accepts_a_missing_source() {
     assert_eq!(loaded.profile().max_output, 512);
     assert_eq!(loaded.memory_measurement_method(), "LocalApproximation");
 }
+
+#[tokio::test]
+async fn local_model_rejects_official_responses_at_configuration() {
+    let store = fixture().await;
+    let mut connection = store.catalog().await.unwrap().connections.remove(0);
+    connection.url = "http://local-model.test:8888".into();
+    store.save_connection(connection).await.unwrap();
+    let mut value = setting();
+    value.connection_revision = 2;
+    value.input_method = "Unavailable".into();
+    value.total_output_confirmed = false;
+    assert_eq!(
+        store
+            .save_token_model(&uuid::Uuid::new_v4().to_string(), value)
+            .await,
+        Err(mederium_domain::Error::ModelApiFormatInvalid)
+    );
+}
+
+#[tokio::test]
+async fn delete_profile_preserves_model_versions_and_excludes_stale_writes() {
+    use crate::resource_management::ResourceChange;
+    use mederium_domain::Error;
+    let store = fixture().await;
+    let profile = store.catalog().await.unwrap().profiles.remove(0);
+    store
+        .save_token_model(&uuid::Uuid::new_v4().to_string(), setting())
+        .await
+        .unwrap();
+    store
+        .accept_resource_change("edit-profile", ResourceChange::Profile(profile), 1, 1)
+        .await
+        .unwrap();
+    assert_eq!(store.delete_profile(PROFILE, 1).await, Err(Error::Conflict));
+    store.apply_resource_management_boundary().await.unwrap();
+    assert_eq!(store.delete_profile(PROFILE, 1).await, Err(Error::Conflict));
+    store
+        .register_samples(crate::catalog::sample_draft())
+        .await
+        .unwrap();
+    let mut agent = store.catalog().await.unwrap().agents.remove(0);
+    agent.model_profile_id = Some(PROFILE.into());
+    store
+        .accept_resource_change("assign", ResourceChange::Agent(agent.clone()), 1, 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.delete_profile(PROFILE, 2).await,
+        Err(Error::ModelInUse)
+    );
+    store.apply_resource_management_boundary().await.unwrap();
+    assert_eq!(
+        store.delete_profile(PROFILE, 2).await,
+        Err(Error::ModelInUse)
+    );
+    agent.revision = 2;
+    agent.model_profile_id = None;
+    store
+        .accept_resource_change("unassign", ResourceChange::Agent(agent.clone()), 2, 2)
+        .await
+        .unwrap();
+    store.apply_resource_management_boundary().await.unwrap();
+
+    let profile = store.catalog().await.unwrap().profiles.remove(0);
+    store.delete_profile(PROFILE, 2).await.unwrap();
+    assert!(store.catalog().await.unwrap().profiles.is_empty());
+    let view = store.player_snapshot().await.unwrap();
+    assert!(view.catalog.profiles.is_empty() && view.editing_catalog.profiles.is_empty());
+    assert!(store
+        .player_settings()
+        .await
+        .unwrap()
+        .token_models
+        .is_empty());
+    assert!(store.load_token_model(PROFILE).await.is_err());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM resource_token_model_versions WHERE profile_id=?"
+        )
+        .bind(PROFILE)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap(),
+        1
+    );
+    assert!(store.save_profile(profile.clone()).await.is_err());
+    assert!(store
+        .accept_resource_change("stale-edit", ResourceChange::Profile(profile), 2, 2)
+        .await
+        .is_err());
+    agent.revision = 3;
+    agent.model_profile_id = Some(PROFILE.into());
+    assert!(store
+        .accept_resource_change("stale-assign", ResourceChange::Agent(agent.clone()), 3, 3)
+        .await
+        .is_err());
+    assert!(store.save_agent(agent).await.is_err());
+}

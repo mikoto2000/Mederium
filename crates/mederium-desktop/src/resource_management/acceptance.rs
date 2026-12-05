@@ -130,7 +130,7 @@ impl ResourceChange {
             Self::Place(_) => "SELECT revision,data FROM places WHERE id=?",
             Self::Agent(_) => "SELECT revision,data FROM agents WHERE id=?",
             Self::Connection(_) => "SELECT revision,data FROM connections WHERE id=?",
-            Self::Profile(_) => "SELECT revision,data FROM model_profiles WHERE id=?",
+            Self::Profile(_) => "SELECT revision,data FROM active_model_profiles WHERE id=?",
             _ => return Err(Error::InvalidInput),
         };
         let existing: Option<(i64, String)> = sqlx::query_as(query)
@@ -185,6 +185,17 @@ impl Generation2Store {
             };
         }
         let change = change.normalize()?;
+        match &change {
+            ResourceChange::Profile(profile) => {
+                ensure_profile_not_retired(&mut tx, &profile.id).await?
+            }
+            ResourceChange::Agent(agent) => {
+                if let Some(profile) = &agent.model_profile_id {
+                    ensure_profile_not_retired(&mut tx, profile).await?;
+                }
+            }
+            _ => {}
+        }
         let record = change.record()?;
         let object_id = record["id"].as_str().ok_or(Error::InvalidInput)?;
         let target = change.target(object_id, id);

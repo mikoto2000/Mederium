@@ -92,6 +92,7 @@ fn main() {
                 "sample_definitions",
                 "load_samples",
                 "apply_change",
+                "delete_profile",
                 "correct_definition",
                 "register_resident",
                 "simulation_control",

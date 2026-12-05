@@ -20,7 +20,7 @@ assert "*" not in security["csp"] and "unsafe-eval" not in security["csp"]
 assert "http:" not in security["csp"].replace("http://ipc.localhost", "")
 permissions = set(security["capabilities"][0]["permissions"])
 expected = {
-    "snapshot", "sample-definitions", "load-samples", "apply-change", "correct-definition", "register-resident",
+    "snapshot", "sample-definitions", "load-samples", "apply-change", "delete-profile", "correct-definition", "register-resident",
     "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model",
     "enable-native", "review-connection-route", "approve-connection-route", "list-connection-models",
     "assess-stamina", "review-stamina-retry", "approve-stamina-retry", "execute-stamina-retry",

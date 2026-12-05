@@ -93,3 +93,51 @@ test("accepted connection previews stay visible while network actions wait for a
   assert.match(html, /画面は自動更新されます/);
   assert.match(html, /<button disabled="">モデル一覧を取得<\/button>/);
 });
+
+test("existing incompatible format and assigned resident have actionable guidance", () => {
+  const connection = {
+    id: "c",
+    name: "LAN",
+    url: "http://example.invalid",
+    authMode: "none",
+    revision: 1,
+  };
+  const profile = {
+    id: "p",
+    connectionId: "c",
+    modelId: "local-model",
+    contextLimit: 4096,
+    maxOutput: 256,
+    revision: 1,
+  };
+  const catalog = {
+    connections: [connection],
+    profiles: [profile],
+    agents: [{ name: "シオン", modelProfileId: "p" }],
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceConnections, {
+      snapshot: {
+        catalog,
+        editingCatalog: catalog,
+        responsesConnectionIds: [],
+        lifecycle: "Paused",
+        runIntent: false,
+        credentialStates: [],
+        settings: {
+          nativeMode: true,
+          tokenModels: [
+            { profileId: "p", adapter: "OpenAIResponses", revision: 1 },
+          ],
+        },
+      },
+      service: {},
+      busy: false,
+      command: () => {},
+    }),
+  );
+  assert.match(html, /この接続先では OpenAI Responses を使用できません/);
+  assert.match(html, /disabled="">API形式とモデル情報を保存/);
+  assert.match(html, /シオン.*あとで設定する/s);
+  assert.match(html, /disabled="">このモデルの登録を削除する/);
+});

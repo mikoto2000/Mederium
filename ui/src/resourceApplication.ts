@@ -298,6 +298,7 @@ export type DiscoveredModel = {
   maxOutput: number | null;
 };
 export type Snapshot = {
+  responsesConnectionIds: string[];
   operationContext: { sessionId: string; epoch: string };
   appVersion: string;
   browserStorageDisabled: boolean;
@@ -363,6 +364,7 @@ export interface ResourceApplicationService {
   savePlace(value: Place): Promise<void>;
   saveAgent(value: Agent): Promise<void>;
   saveConnection(value: Connection): Promise<void>;
+  deleteProfile(id: string, revision: number): Promise<void>;
   saveProfile(value: Profile): Promise<void>;
   registerResident(
     value: Agent,

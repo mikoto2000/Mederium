@@ -476,6 +476,16 @@ function ConnectionCard({
         const setting = snapshot.settings.tokenModels.find(
           (m) => m.profileId === profile.id,
         );
+        const assigned = snapshot.editingCatalog.agents.filter(
+          (agent) => agent.modelProfileId === profile.id,
+        );
+        const applied = snapshot.catalog.profiles.some(
+          (p) => p.id === profile.id && p.revision === profile.revision,
+        );
+        const idle =
+          !snapshot.runIntent &&
+          !snapshot.busy &&
+          ["Paused", "Stopped"].includes(snapshot.lifecycle);
         return (
           <section key={`${profile.id}:${profile.revision}`}>
             <h5>{profile.modelId}</h5>
@@ -496,17 +506,16 @@ function ConnectionCard({
             <ActionDialog
               title="API形式とモデル情報を確認"
               busy={busy}
-              disabled={
-                !connectionApplied ||
-                !snapshot.catalog.profiles.some(
-                  (p) => p.id === profile.id && p.revision === profile.revision,
-                )
-              }
+              disabled={!connectionApplied || !applied}
             >
               <ModelTransportEditor
+                key={setting?.revision ?? 0}
                 profile={profile}
                 connection={connection}
                 setting={setting}
+                supportsResponses={snapshot.responsesConnectionIds.includes(
+                  connection.id,
+                )}
                 busy={busy}
                 save={(value) =>
                   command(
@@ -515,6 +524,37 @@ function ConnectionCard({
                   )
                 }
               />
+            </ActionDialog>
+            <ActionDialog
+              title={`${profile.modelId}の登録を削除`}
+              buttonLabel="モデルを削除"
+              busy={busy}
+            >
+              <p>
+                {connection.name} から {profile.modelId}{" "}
+                の登録を削除します。過去の利用実績は保存されます。
+              </p>
+              {assigned.length > 0 && (
+                <p>
+                  {assigned.map((agent) => agent.name).join("、")}{" "}
+                  がこのモデルを使用しています。「住人たち」の「設定を見る」で、別のモデルか「あとで設定する」を選び、保存してください。
+                </p>
+              )}
+              {!idle && <p>会話を停止してから削除してください。</p>}
+              {!applied && (
+                <p>モデル情報の変更が反映されるまでお待ちください。</p>
+              )}
+              <button
+                disabled={busy || !applied || !idle || assigned.length > 0}
+                onClick={() =>
+                  void command(
+                    () => service.deleteProfile(profile.id, profile.revision),
+                    "モデルの登録を削除しました。",
+                  )
+                }
+              >
+                このモデルの登録を削除する
+              </button>
             </ActionDialog>
           </section>
         );
@@ -526,16 +566,22 @@ function ModelTransportEditor({
   profile,
   connection,
   setting,
+  supportsResponses,
   busy,
   save,
 }: {
+  supportsResponses: boolean;
   profile: Profile;
   connection: Connection;
   setting?: TokenModelSetting;
   busy: boolean;
   save: (value: TokenModelSetting) => Promise<boolean>;
 }) {
-  const [adapter, setAdapter] = useState(setting?.adapter ?? "OpenAIResponses");
+  const [adapter, setAdapter] = useState(
+    setting?.adapter ??
+      (supportsResponses ? "OpenAIResponses" : "OpenAIChatCompletions"),
+  );
+  const unsupported = adapter === "OpenAIResponses" && !supportsResponses;
   return (
     <form
       onSubmit={(event) => {
@@ -561,12 +607,21 @@ function ModelTransportEditor({
           onChange={(event) => setAdapter(event.currentTarget.value)}
           disabled={busy}
         >
-          <option value="OpenAIResponses">OpenAI Responses</option>
+          <option value="OpenAIResponses" disabled={!supportsResponses}>
+            OpenAI Responses（OpenAI公式API）
+          </option>
           <option value="OpenAIChatCompletions">
             OpenAI互換 Chat Completions
           </option>
         </select>
       </label>
+      {unsupported && (
+        <p role="alert">
+          この接続先では OpenAI Responses
+          を使用できません。接続先が対応している場合は「OpenAI互換 Chat
+          Completions」を選び、保存してください。
+        </p>
+      )}
       <label>
         モデルの表示名
         <input
@@ -585,7 +640,7 @@ function ModelTransportEditor({
           disabled={busy}
         />
       </label>
-      <button disabled={busy}>API形式とモデル情報を保存</button>
+      <button disabled={busy || unsupported}>API形式とモデル情報を保存</button>
     </form>
   );
 }

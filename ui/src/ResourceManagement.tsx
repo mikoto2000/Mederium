@@ -394,6 +394,11 @@ export function ResourceManagement({
                         <p>
                           SOULを設定済みの接続先へ送信し、世界トークンとAPI利用料金を消費します。成功した評価は一度だけ確定し、元気の量を決めます。
                         </p>
+                        {!snapshot.realInferenceEnabled && (
+                          <p>
+                            この起動環境では外部送信を利用できないため、持続力を評価できません。
+                          </p>
+                        )}
                         <button
                           disabled={busy || !snapshot.realInferenceEnabled}
                           onClick={() =>

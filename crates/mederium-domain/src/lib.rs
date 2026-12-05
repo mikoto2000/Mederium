@@ -22,7 +22,11 @@ pub enum Error {
     ModelCapabilitiesChanged,
     ModelContractMissing,
     ModelSourceRequired,
+    ModelInUse,
     ModelApiFormatInvalid,
+    SendingDisabled,
+    RouteApprovalRequired,
+    WorldBudgetUnconfigured,
     ModelFixedSnapshotRequired,
     ModelContractChanged,
 }

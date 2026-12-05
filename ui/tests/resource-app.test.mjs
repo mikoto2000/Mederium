@@ -48,7 +48,10 @@ test("model preparation errors name the setting to correct without echoing exter
     ["ModelFixedSnapshotRequired", /モデルID.*日付/],
     ["ModelCapabilitiesChanged", /能力.*上限/],
     ["ModelSourceRequired", /根拠/],
-    ["ModelApiFormatInvalid", /API形式/],
+    ["ModelApiFormatInvalid", /API形式.*OpenAI互換 Chat Completions/],
+    ["SendingDisabled", /外部送信を有効にする/],
+    ["RouteApprovalRequired", /送信経路を確認/],
+    ["WorldBudgetUnconfigured", /世界の予算設定/],
   ];
   for (const [code, guidance] of cases)
     assert.match(resourceErrorMessage(code), guidance);
