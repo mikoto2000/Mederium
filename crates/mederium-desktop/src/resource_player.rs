@@ -120,7 +120,7 @@ pub struct PlayerStoreSnapshot {
     pub memory_notices: Vec<PlayerMemoryNotice>,
     pub accounting_executions: Vec<PlayerAccountingExecution>,
     pub catalog: PlayerCatalog,
-    pub responses_connection_ids: Vec<String>,
+    pub official_responses_connection_ids: Vec<String>,
     pub editing_catalog: PlayerCatalog,
     pub editing_memberships: Vec<Membership>,
     pub targets: Vec<PlayerTarget>,
@@ -294,10 +294,12 @@ impl Generation2Store {
             credential_states: administration.credential_states,
             memory_notices: administration.memory_notices,
             accounting_executions: administration.accounting_executions,
-            responses_connection_ids: catalog
+            official_responses_connection_ids: catalog
                 .connections
                 .iter()
-                .filter(|connection| crate::resource_model::supports_responses(connection))
+                .filter(|connection| {
+                    crate::resource_model::supports_official_input_count(connection)
+                })
                 .map(|connection| connection.id.clone())
                 .collect(),
             catalog,

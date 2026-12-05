@@ -513,7 +513,7 @@ function ConnectionCard({
                 profile={profile}
                 connection={connection}
                 setting={setting}
-                supportsResponses={snapshot.responsesConnectionIds.includes(
+                defaultToResponses={snapshot.officialResponsesConnectionIds.includes(
                   connection.id,
                 )}
                 busy={busy}
@@ -566,11 +566,11 @@ function ModelTransportEditor({
   profile,
   connection,
   setting,
-  supportsResponses,
+  defaultToResponses,
   busy,
   save,
 }: {
-  supportsResponses: boolean;
+  defaultToResponses: boolean;
   profile: Profile;
   connection: Connection;
   setting?: TokenModelSetting;
@@ -579,9 +579,8 @@ function ModelTransportEditor({
 }) {
   const [adapter, setAdapter] = useState(
     setting?.adapter ??
-      (supportsResponses ? "OpenAIResponses" : "OpenAIChatCompletions"),
+      (defaultToResponses ? "OpenAIResponses" : "OpenAIChatCompletions"),
   );
-  const unsupported = adapter === "OpenAIResponses" && !supportsResponses;
   return (
     <form
       onSubmit={(event) => {
@@ -607,21 +606,16 @@ function ModelTransportEditor({
           onChange={(event) => setAdapter(event.currentTarget.value)}
           disabled={busy}
         >
-          <option value="OpenAIResponses" disabled={!supportsResponses}>
-            OpenAI Responses（OpenAI公式API）
-          </option>
+          <option value="OpenAIResponses">OpenAI互換 Responses</option>
           <option value="OpenAIChatCompletions">
             OpenAI互換 Chat Completions
           </option>
         </select>
       </label>
-      {unsupported && (
-        <p role="alert">
-          この接続先では OpenAI Responses
-          を使用できません。接続先が対応している場合は「OpenAI互換 Chat
-          Completions」を選び、保存してください。
-        </p>
-      )}
+      <p>
+        接続先が対応するAPI形式を選んでください。Responsesを選ぶと、登録したAPI
+        URLの末尾に /responses を付けて送信します。
+      </p>
       <label>
         モデルの表示名
         <input
@@ -640,7 +634,7 @@ function ModelTransportEditor({
           disabled={busy}
         />
       </label>
-      <button disabled={busy || unsupported}>API形式とモデル情報を保存</button>
+      <button disabled={busy}>API形式とモデル情報を保存</button>
     </form>
   );
 }

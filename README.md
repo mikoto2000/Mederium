@@ -40,7 +40,7 @@ cargo run -p mederium-desktop --features app-shell,custom-protocol --locked
 
 通常回帰は `cargo test --workspace --locked`、`npm test`、`python scripts/check_product.py`、`python scripts/check_docs.py`、`python scripts/test_tauri_startup.py`。実LLMの隔離probeは通常テストから呼びません。macOSは未検証、Linux nativeは既知依存問題の解消まで無効です。一般公開用installerはまだ作成しません。
 
-現在のNative接続は公式OpenAI Responsesの確認済み入力計数・総出力上限契約を使います。APIキーはset-only入力からOSへ保管し、接続経路の確認・承認は別に行います。モデル一覧取得は能力や上限の自動承認ではありません。Unknownでは保留を維持し、同じ実行IDを自動再送しません。旧回数・金銭口座を通常画面から操作する入口は廃止しました。今回の開発では実LLM・有料APIを利用していません。
+通常版は、接続先が対応する OpenAI 互換 Chat Completions と Responses を利用できます。互換 Responses を使う場合は対象モデルの「API形式とモデル情報を確認」で「OpenAI互換 Responses」を選びます。登録したAPI URLの末尾に `/responses` を追加して送信します。APIキーはset-only入力からOSへ保管し、接続経路の確認・承認は別に行います。モデル一覧取得は能力や上限の自動承認ではありません。Unknownでは保留を維持し、同じ実行IDを自動再送しません。旧回数・金銭口座を通常画面から操作する入口は廃止しました。今回の開発では実LLM・有料APIを利用していません。
 
 MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です。サンプルの世界・場・住人を選んで始められる設計とし、すべての Markdown を手書きする必要はありません。
 

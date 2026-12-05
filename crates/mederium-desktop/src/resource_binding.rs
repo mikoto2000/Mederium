@@ -929,7 +929,7 @@ pub(crate) mod tests {
         (store, signal)
     }
     #[tokio::test]
-    async fn local_compatible_url_cannot_borrow_the_official_responses_count_contract() {
+    async fn local_responses_cannot_borrow_the_official_input_count_contract() {
         let url = "http://gx10-707e.local:8888";
         let (store, signal) =
             fixture_with_url(Generation2Store::memory().await.unwrap(), url).await;
@@ -962,7 +962,7 @@ pub(crate) mod tests {
             .unwrap();
         // Earlier builds allowed this combination to be saved. Keep the old
         // revision intact and exercise the actual assessment entry point.
-        sqlx::query("INSERT INTO resource_token_model_versions SELECT profile_id,2,profile_revision,connection_revision,json_set(data,'$.revision',2,'$.adapter','OpenAIResponses') FROM resource_token_model_versions WHERE profile_id=? AND revision=1")
+        sqlx::query("INSERT INTO resource_token_model_versions SELECT profile_id,2,profile_revision,connection_revision,json_set(data,'$.revision',2,'$.adapter','OpenAIResponses','$.inputMethod','OpenAIExactInputTokens') FROM resource_token_model_versions WHERE profile_id=? AND revision=1")
             .bind(PROFILE).execute(&store.resources().pool).await.unwrap();
         assert!(matches!(
             store

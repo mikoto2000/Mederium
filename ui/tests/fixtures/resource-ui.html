@@ -91,7 +91,7 @@
       });
       const snapshot = {
         appVersion: "ui-fixture",
-        responsesConnectionIds: [],
+        officialResponsesConnectionIds: [],
         browserStorageDisabled: true,
         realInferenceEnabled: true,
         credentialStorageEnabled: true,
@@ -334,6 +334,7 @@
           catalog.profiles.push({ ...args.value.value, revision: 1 });
           return;
         }
+        if (command === "save_token_model" && scene === "models") return;
         if (command === "delete_profile" && scene === "models") {
           check(
             args.id === catalog.profiles[0].id &&
@@ -615,10 +616,25 @@
           const transport = document.querySelector("dialog[open] select");
           check(
             transport.value === "OpenAIChatCompletions" &&
-              transport.querySelector('[value="OpenAIResponses"]').disabled,
-            "compatible connection offers only its supported format",
+              !transport.querySelector('[value="OpenAIResponses"]').disabled,
+            "compatible connection defaults to Chat and offers Responses",
           );
-          document.querySelector("dialog[open] .dialog-heading button").click();
+          transport.value = "OpenAIResponses";
+          transport.dispatchEvent(new Event("change", { bubbles: true }));
+          button("API形式とモデル情報を保存").click();
+          await wait(
+            () =>
+              commandCount("save_token_model") === 1 &&
+              !document.querySelector("dialog[open]"),
+          );
+          const selected = calls.find(
+            ({ command }) => command === "save_token_model",
+          ).args.value;
+          check(
+            selected.adapter === "OpenAIResponses" &&
+              selected.inputMethod === "Unavailable",
+            "Responses saves without exact counting",
+          );
           button("モデルを削除").click();
           document.querySelector("dialog[open] .dialog-heading button").click();
           check(

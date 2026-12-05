@@ -80,7 +80,7 @@ impl LoadedTokenModel {
         &self.connection
     }
 }
-pub(crate) fn supports_responses(connection: &ConnectionDto) -> bool {
+pub(crate) fn supports_official_input_count(connection: &ConnectionDto) -> bool {
     crate::resource_gateway::COUNTED_PROVIDER_READY && connection.url == "https://api.openai.com/v1"
 }
 fn validate(value: &TokenModelSetting) -> Result<(), Error> {
@@ -123,11 +123,12 @@ async fn sources_in(
     if !matches!(profile.verification.as_str(), "Manual" | "DocVerified") {
         return Err(Error::ModelVerificationRequired);
     }
-    if value.endpoint()? == ModelEndpoint::Responses && !supports_responses(&connection) {
-        return Err(Error::ModelApiFormatInvalid);
-    }
     if value.input_method == "Unavailable" {
         return Ok((profile, connection));
+    }
+    // Only the verified official endpoint can provide exact input evidence.
+    if !supports_official_input_count(&connection) {
+        return Err(Error::ModelApiFormatInvalid);
     }
     // Names/aliases alone are not capability evidence. A fixed snapshot is an
     // additional prerequisite for binding a remote count to a later generation.

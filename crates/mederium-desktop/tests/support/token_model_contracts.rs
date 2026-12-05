@@ -290,15 +290,13 @@ async fn ordinary_model_configuration_accepts_a_missing_source() {
 }
 
 #[tokio::test]
-async fn local_model_rejects_official_responses_at_configuration() {
+async fn local_responses_rejects_official_input_count_at_configuration() {
     let store = fixture().await;
     let mut connection = store.catalog().await.unwrap().connections.remove(0);
     connection.url = "http://local-model.test:8888".into();
     store.save_connection(connection).await.unwrap();
     let mut value = setting();
     value.connection_revision = 2;
-    value.input_method = "Unavailable".into();
-    value.total_output_confirmed = false;
     assert_eq!(
         store
             .save_token_model(&uuid::Uuid::new_v4().to_string(), value)

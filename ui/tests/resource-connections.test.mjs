@@ -94,7 +94,7 @@ test("accepted connection previews stay visible while network actions wait for a
   assert.match(html, /<button disabled="">モデル一覧を取得<\/button>/);
 });
 
-test("existing incompatible format and assigned resident have actionable guidance", () => {
+test("compatible Responses can keep its saved format and assigned residents block deletion", () => {
   const connection = {
     id: "c",
     name: "LAN",
@@ -120,7 +120,7 @@ test("existing incompatible format and assigned resident have actionable guidanc
       snapshot: {
         catalog,
         editingCatalog: catalog,
-        responsesConnectionIds: [],
+        officialResponsesConnectionIds: [],
         lifecycle: "Paused",
         runIntent: false,
         credentialStates: [],
@@ -136,8 +136,11 @@ test("existing incompatible format and assigned resident have actionable guidanc
       command: () => {},
     }),
   );
-  assert.match(html, /この接続先では OpenAI Responses を使用できません/);
-  assert.match(html, /disabled="">API形式とモデル情報を保存/);
+  assert.match(
+    html,
+    /<option value="OpenAIResponses" selected="">OpenAI互換 Responses/,
+  );
+  assert.match(html, /<button>API形式とモデル情報を保存/);
   assert.match(html, /シオン.*あとで設定する/s);
   assert.match(html, /disabled="">このモデルの登録を削除する/);
 });
