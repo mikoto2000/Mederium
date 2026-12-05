@@ -1040,11 +1040,20 @@ pub(crate) mod tests {
         assert_eq!(draft.payload().model_id(), "local-alias");
         assert!(draft.payload().count_body().is_empty());
         assert!(draft.identity().facts().credential_revision.is_none());
-        let now = mederium_domain::budget::ClockReading { utc_ms: 1000, monotonic_ms: 0 };
+        let now = mederium_domain::budget::ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
         let mut clock = store.resources().clock_session().await.unwrap();
-        store.resources().observe_clock(&mut clock, now).await.unwrap();
-        let review = store.prepare_resource_probe(PROFILE, 4096, signal.permit(), &clock, now)
-            .await.expect("compatible connection can review its fixed probe");
+        store
+            .resources()
+            .observe_clock(&mut clock, now)
+            .await
+            .unwrap();
+        let review = store
+            .prepare_resource_probe(PROFILE, 4096, signal.permit(), &clock, now)
+            .await
+            .expect("compatible connection can review its fixed probe");
         assert_eq!(review.review().budget.max_metadata_requests, 0);
         assert_eq!(review.review().budget.max_generations, 1);
         assert_eq!(review.review().budget.max_tokens, "4096");

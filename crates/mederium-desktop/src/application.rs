@@ -60,6 +60,7 @@ fn safe(error: Error) -> String {
         Error::CredentialUnavailable => "CredentialUnavailable",
         Error::ModelContractMissing => "ModelContractMissing",
         Error::ModelContractChanged => "ModelContractChanged",
+        Error::ProbeContextLimitRequired => "ProbeContextLimitRequired",
         Error::ModelVerificationRequired => "ModelVerificationRequired",
         Error::ModelFixedSnapshotRequired => "ModelFixedSnapshotRequired",
         Error::ModelCapabilitiesChanged => "ModelCapabilitiesChanged",

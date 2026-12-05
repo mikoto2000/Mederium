@@ -588,16 +588,183 @@ mod compatible_http {
     #[tokio::test]
     async fn approved_unauthenticated_chat_registers_stamina_and_publishes_speech_without_input_count(
     ) {
-        exercise_compatible_http("OpenAIChatCompletions", 500).await;
+        exercise_compatible_http("OpenAIChatCompletions", Some(500)).await;
     }
 
     #[tokio::test]
     async fn approved_compatible_responses_assesses_stamina_and_publishes_speech_without_input_count(
     ) {
-        exercise_compatible_http("OpenAIResponses", 2).await;
+        exercise_compatible_http("OpenAIResponses", Some(2)).await;
     }
 
-    async fn exercise_compatible_http(adapter: &'static str, turns: i64) {
+    #[tokio::test]
+    async fn compatible_recovery_keeps_unknown_and_retries_stamina_for_both_formats() {
+        for adapter in ["OpenAIResponses", "OpenAIChatCompletions"] {
+            exercise_compatible_http(adapter, None).await;
+        }
+    }
+
+    async fn check_recovery(
+        store: &Generation2Store,
+        signal: &Arc<PermitSignal>,
+        agent: &AgentDto,
+        profile: &str,
+        connection: &str,
+    ) {
+        let now = || {
+            Ok(ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            })
+        };
+        let mut clock = store.resources().clock_session().await.unwrap();
+        store
+            .resources()
+            .observe_clock(&mut clock, now().unwrap())
+            .await
+            .unwrap();
+        let gateway = ResourceGateway::new(store, &Loopback, &Loopback, &now, native::limits());
+        let (_sender, cancel) = watch::channel(false);
+        let draft = store
+            .prepare_initial_stamina_draft(&agent.id, signal.permit())
+            .await
+            .unwrap();
+        let original = draft.generation_id().to_owned();
+        let reserved = store
+            .resources()
+            .begin_stamina(draft.postpaid_stamina_preparation(1).unwrap(), &clock, 1000)
+            .await
+            .unwrap();
+        assert!(gateway
+            .execute_stamina(
+                draft,
+                &reserved,
+                &signal.permit(),
+                &mut clock,
+                cancel.clone()
+            )
+            .await
+            .is_err());
+        assert!(
+            store
+                .resources()
+                .resource_connection_hold(connection)
+                .await
+                .unwrap()
+                .unwrap()
+                .active
+        );
+        assert!(store
+            .prepare_stamina_retry(
+                &agent.id,
+                &original,
+                signal.permit(),
+                &clock,
+                now().unwrap()
+            )
+            .await
+            .is_err());
+        assert!(matches!(
+            store
+                .prepare_resource_probe(profile, 32, signal.permit(), &clock, now().unwrap())
+                .await,
+            Err(Error::ProbeContextLimitRequired)
+        ));
+        for success in [false, true] {
+            let review = store
+                .prepare_resource_probe(profile, 4096, signal.permit(), &clock, now().unwrap())
+                .await
+                .unwrap();
+            assert_eq!(review.review().budget.max_metadata_requests, 0);
+            let (_, probe) = review
+                .approve(
+                    store,
+                    &uuid::Uuid::new_v4().to_string(),
+                    &clock,
+                    now().unwrap(),
+                )
+                .await
+                .unwrap();
+            let outcome = gateway
+                .execute_probe(probe.unwrap(), &signal.permit(), &mut clock, cancel.clone())
+                .await;
+            assert_eq!(outcome.is_ok(), success, "{outcome:?}");
+            assert_eq!(
+                store
+                    .resources()
+                    .resource_connection_hold(connection)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .active,
+                !success
+            );
+        }
+        let preview = store
+            .prepare_stamina_retry(
+                &agent.id,
+                &original,
+                signal.permit(),
+                &clock,
+                now().unwrap(),
+            )
+            .await
+            .unwrap();
+        let (receipt, retry) = preview
+            .approve(
+                store,
+                &uuid::Uuid::new_v4().to_string(),
+                &clock,
+                now().unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(receipt.execution_id, original);
+        gateway
+            .execute_stamina_retry(retry.unwrap(), &signal.permit(), &mut clock, cancel)
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .resources()
+                .resource_resident(&agent.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .state,
+            ResidentAssessmentState::Assessed
+        );
+        assert_eq!(
+            store
+                .resources()
+                .world(&agent.world_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .consumed,
+            12
+        );
+        let old_total = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT total FROM resource_effective_usage WHERE execution_id=?",
+        )
+        .bind(&original)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert_eq!(old_total, None);
+        let held: i64 = sqlx::query_scalar("SELECT sum(held) FROM resource_probe_holds")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(held, 4096);
+        let counts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_counts")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(counts, 0);
+    }
+
+    async fn exercise_compatible_http(adapter: &'static str, turns: Option<i64>) {
         let responses = adapter == "OpenAIResponses";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -652,16 +819,33 @@ mod compatible_http {
                 } else {
                     &body["messages"]
                 };
-                let input: serde_json::Value =
-                    serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
-                let text = script.next().unwrap_or_else(|| {
+                let content = messages[1]["content"].as_str().unwrap();
+                if turns.is_none() && requests == 1 {
+                    // Lose the response to the original, already-dispatched assessment.
+                    continue;
+                }
+                let is_probe = content == "こんにちは。";
+                if turns.is_none() {
+                    assert_eq!(is_probe, requests == 2 || requests == 3);
+                }
+                let input: serde_json::Value = if is_probe {
+                    assert!(!messages.to_string().contains("own SOUL"));
+                    serde_json::Value::Null
+                } else {
+                    serde_json::from_str(content).unwrap()
+                };
+                let text = if is_probe {
+                    "こんにちは。"
+                } else {
+                    script.next().unwrap_or_else(|| {
                     if input.get("ownMemorySource").is_some() {
                         "庭で会話した。"
                     } else {
                         r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#
                     }
-                });
-                let response = if responses {
+                })
+                };
+                let mut response = if responses {
                     serde_json::json!({
                         "status": "completed",
                         "output": [{"type":"message","role":"assistant","status":"completed",
@@ -673,7 +857,11 @@ mod compatible_http {
                         "choices": [{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],
                         "usage": {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}
                     })
-                }.to_string();
+                };
+                if turns.is_none() && requests == 2 {
+                    response.as_object_mut().unwrap().remove("usage");
+                }
+                let response = response.to_string();
                 socket
                     .write_all(
                         format!(
@@ -761,6 +949,19 @@ mod compatible_http {
             .await
             .unwrap();
 
+        let Some(turns) = turns else {
+            check_recovery(
+                &store,
+                &signal,
+                &catalog.agents[0],
+                &profile.id,
+                &connection.id,
+            )
+            .await;
+            stop_server.send(()).unwrap();
+            assert_eq!(server.await.unwrap(), 4);
+            return;
+        };
         let store = Arc::new(store);
         let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Lottery)
             .await

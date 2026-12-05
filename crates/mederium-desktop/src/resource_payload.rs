@@ -12,6 +12,8 @@ use mederium_engine::resource_turn::Context;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+pub(crate) const COMPATIBLE_PROBE_VERSION: &str = "connection-test-compatible-v1";
+
 /// No Clone, Debug or Serialize: private input is kept in zeroizing wire buffers.
 pub struct FrozenResourcePayload {
     payload: ResponsesPayload,
@@ -60,6 +62,11 @@ impl FrozenResourcePayload {
         Ok(Self { model: model.into(), payload: ResponsesPayload::new(model,
             "接続確認です。次の架空の挨拶へ短く返答してください。外部操作やツールは使用しません。",
             "こんにちは。", max_output)?, version: "connection-test-v2", purpose: TokenPurpose::ConnectionTest })
+    }
+    pub(crate) fn for_compatible_probe(model: &str, max_output: u32) -> Result<Self, Error> {
+        let mut payload = Self::for_probe(model, max_output)?;
+        payload.version = COMPATIBLE_PROBE_VERSION;
+        Ok(payload)
     }
     pub fn for_stamina(model: &str, max_output: u32, soul: &str) -> Result<Self, Error> {
         let prompt = crate::stamina_contract::stamina_prompt(soul)?;
