@@ -588,19 +588,30 @@ mod compatible_http {
     #[tokio::test]
     async fn approved_unauthenticated_chat_registers_stamina_and_publishes_speech_without_input_count(
     ) {
-        exercise_compatible_http("OpenAIChatCompletions", Some(500)).await;
+        Box::pin(exercise_compatible_http("OpenAIChatCompletions", 500)).await;
     }
 
     #[tokio::test]
     async fn approved_compatible_responses_assesses_stamina_and_publishes_speech_without_input_count(
     ) {
-        exercise_compatible_http("OpenAIResponses", Some(2)).await;
+        Box::pin(exercise_compatible_http("OpenAIResponses", 2)).await;
     }
 
     #[tokio::test]
     async fn compatible_recovery_keeps_unknown_and_retries_stamina_for_both_formats() {
         for adapter in ["OpenAIResponses", "OpenAIChatCompletions"] {
-            exercise_compatible_http(adapter, None).await;
+            let fixture = compatible_fixture(adapter, true).await;
+            let catalog = fixture.store.catalog().await.unwrap();
+            Box::pin(check_recovery(
+                &fixture.store,
+                &fixture.signal,
+                &catalog.agents[0],
+                &catalog.profiles[0].id,
+                &catalog.connections[0].id,
+            ))
+            .await;
+            fixture.stop_server.send(()).unwrap();
+            assert_eq!(fixture.server.await.unwrap(), 4);
         }
     }
 
@@ -764,7 +775,14 @@ mod compatible_http {
         assert_eq!(counts, 0);
     }
 
-    async fn exercise_compatible_http(adapter: &'static str, turns: Option<i64>) {
+    struct CompatibleFixture {
+        store: Generation2Store,
+        signal: Arc<PermitSignal>,
+        stop_server: tokio::sync::oneshot::Sender<()>,
+        server: tokio::task::JoinHandle<i64>,
+    }
+
+    async fn compatible_fixture(adapter: &'static str, recover: bool) -> CompatibleFixture {
         let responses = adapter == "OpenAIResponses";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -820,12 +838,12 @@ mod compatible_http {
                     &body["messages"]
                 };
                 let content = messages[1]["content"].as_str().unwrap();
-                if turns.is_none() && requests == 1 {
+                if recover && requests == 1 {
                     // Lose the response to the original, already-dispatched assessment.
                     continue;
                 }
                 let is_probe = content == "こんにちは。";
-                if turns.is_none() {
+                if recover {
                     assert_eq!(is_probe, requests == 2 || requests == 3);
                 }
                 let input: serde_json::Value = if is_probe {
@@ -858,7 +876,7 @@ mod compatible_http {
                         "usage": {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}
                     })
                 };
-                if turns.is_none() && requests == 2 {
+                if recover && requests == 2 {
                     response.as_object_mut().unwrap().remove("usage");
                 }
                 let response = response.to_string();
@@ -949,19 +967,24 @@ mod compatible_http {
             .await
             .unwrap();
 
-        let Some(turns) = turns else {
-            check_recovery(
-                &store,
-                &signal,
-                &catalog.agents[0],
-                &profile.id,
-                &connection.id,
-            )
-            .await;
-            stop_server.send(()).unwrap();
-            assert_eq!(server.await.unwrap(), 4);
-            return;
-        };
+        CompatibleFixture {
+            store,
+            signal,
+            stop_server,
+            server,
+        }
+    }
+
+    async fn exercise_compatible_http(adapter: &'static str, turns: i64) {
+        let CompatibleFixture {
+            store,
+            signal,
+            stop_server,
+            server,
+        } = compatible_fixture(adapter, false).await;
+        let mut catalog = store.catalog().await.unwrap();
+        let world = catalog.world.unwrap();
+        let profile = catalog.profiles.remove(0);
         let store = Arc::new(store);
         let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Lottery)
             .await
@@ -1043,7 +1066,7 @@ mod compatible_http {
             .await
             .unwrap();
         driver.start_fixture(signal.permit()).await.unwrap();
-        let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+        let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
         assert!(
             matches!(
                 outcome,
@@ -1094,7 +1117,7 @@ mod compatible_http {
             .unwrap();
         assert_eq!(counts, 0);
         driver.time.0.store(180_000, Ordering::Release);
-        let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+        let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
         assert!(
             matches!(
                 outcome,
@@ -1122,7 +1145,7 @@ mod compatible_http {
                 .time
                 .0
                 .store(turn as u64 * 180_000, Ordering::Release);
-            let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+            let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
             assert!(
                 matches!(
                     outcome,
@@ -1159,7 +1182,10 @@ mod compatible_http {
             .unwrap();
         driver.start_fixture(signal.permit()).await.unwrap();
         assert_eq!(driver.status().await.lifecycle, "Dormant");
-        assert!(driver.tick(&CycleBackend(&store)).await.unwrap().is_none());
+        assert!(Box::pin(driver.tick(&CycleBackend(&store)))
+            .await
+            .unwrap()
+            .is_none());
         assert!(driver.status().await.run_intent);
         let capped = store.resources().world(&world.id).await.unwrap().unwrap();
         assert_eq!(capped.consumed, balance.consumed);
@@ -1183,7 +1209,7 @@ mod compatible_http {
             .time
             .0
             .store(turns as u64 * 180_000, Ordering::Release);
-        let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
+        let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
         assert!(
             matches!(
                 outcome,
