@@ -40,7 +40,7 @@ export function resourceErrorMessage(error: unknown): string {
     WorldBudgetUnconfigured:
       "世界の予算が未設定です。「箱庭の管理」の世界の予算設定を保存してください。",
     ModelApiFormatInvalid:
-      "この接続先では OpenAI Responses を使用できません。「接続とモデル」→「API形式とモデル情報を確認」で、接続先が対応していれば「OpenAI互換 Chat Completions」を選び、保存してください。",
+      "この接続先では OpenAI 公式の入力計数を使えません。「API形式とモデル情報を確認」で、接続先に対応する形式を選んで再保存してください。",
     ModelContractMissing: "モデルのトークン上限と安全条件を確認してください。",
     ModelContractChanged:
       "モデル設定が変わりました。安全条件を確認してください。",

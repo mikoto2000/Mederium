@@ -4,11 +4,11 @@
 - 日付: 2026-12-03
 - 関連: R33 / AC95〜100 / IMP-048
 
-ADR0020 の上界証明、予算予約、上界違反専用の停止・承認・復旧を置換する。元気と世界予算の分離、持続力、停止意図、結果・記憶保全は引き継ぐ。通常版は明示承認済みの Chat Completions 互換経路と既存 Responses 経路を扱う。料金の管理は利用者が接続先で行う。
+ADR0020 の上界証明、予算予約、上界違反専用の停止・承認・復旧を置換する。元気と世界予算の分離、持続力、停止意図、結果・記憶保全は引き継ぐ。通常版は明示承認済みの OpenAI 互換経路を扱う。Chat Completions に加え、2026-12-05 の利用者依頼により LAN 等の互換 Responses を通常推論に使用できる。互換 Responses は事前計数なしで送信し、記憶の入力計数にはローカル概算を使う。公式の入力計数を使う設定と公式計数用の接続試験は確認済みの公式 URL に限定する。料金の管理は利用者が接続先で行う。
 
-## 現行コードと変更範囲
+## 当初の制限と切替範囲
 
-- resource_binding の Native source 構築が公式 URL と COUNTED_PROVIDER_READY に限定する。経路承認と資格情報の検査へ到達する前の拒否であり、先行 cd16ef5 のテストは LAN の経路スナップショットをローカルデータで承認してこの停止を再現する。
+- 切替前の resource_binding の Native source 構築は公式 URL と COUNTED_PROVIDER_READY に限定する。経路承認と資格情報の検査へ到達する前の拒否であり、先行 cd16ef5 のテストは LAN の経路スナップショットをローカルデータで承認してこの停止を再現する。
 - resource_model とモデル確認から計数証拠・総出力上界の必須判定を外す。接続先、モデル、認証、構成 revision、context と最大出力指定は保持する。transport の Chat Completions と Responses を再利用し、resource_payload / resource_response で各形式と厳格なローカル応答検証を維持する。
 - resource_gateway の事前 Native count、resource_binding の CountedResourceInput による予約構築、resource_ledger の世界・元気予約を除く。resource_turn_runner と resource_driver は未送信と送信済みを区別する。resource_overrun、ledger の overrun_review、driver の対応操作、UI/IPC の専用再承認を撤去する。memory の概算計数と元記憶を保全する復旧を維持する。
 - resource_player の usage・settings・CSV と ledger の alerts は、同じ台帳から全体使用量、予算計上量および対象外使用量を集計する。通常版は世界・期間・モデルなど既存の公開粒度を守る。DEV のみ用途別・住人別と試行の詳細を持つ。通常の処理時間ログは既存の公開範囲を維持する。

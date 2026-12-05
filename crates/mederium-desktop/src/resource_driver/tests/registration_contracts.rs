@@ -588,6 +588,17 @@ mod compatible_http {
     #[tokio::test]
     async fn approved_unauthenticated_chat_registers_stamina_and_publishes_speech_without_input_count(
     ) {
+        exercise_compatible_http("OpenAIChatCompletions", 500).await;
+    }
+
+    #[tokio::test]
+    async fn approved_compatible_responses_assesses_stamina_and_publishes_speech_without_input_count(
+    ) {
+        exercise_compatible_http("OpenAIResponses", 2).await;
+    }
+
+    async fn exercise_compatible_http(adapter: &'static str, turns: i64) {
+        let responses = adapter == "OpenAIResponses";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop_server, mut server_stop) = tokio::sync::oneshot::channel::<()>();
@@ -609,7 +620,12 @@ mod compatible_http {
                 let mut socket = BufReader::new(socket);
                 let mut line = String::new();
                 socket.read_line(&mut line).await.unwrap();
-                assert_eq!(line, "POST /v1/chat/completions HTTP/1.1\r\n");
+                let path = if responses {
+                    "responses"
+                } else {
+                    "chat/completions"
+                };
+                assert_eq!(line, format!("POST /v1/{path} HTTP/1.1\r\n"));
                 let mut size = None;
                 loop {
                     line.clear();
@@ -627,9 +643,17 @@ mod compatible_http {
                 socket.read_exact(&mut body).await.unwrap();
                 let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
                 assert_eq!(body["model"], "mock-local");
-                assert!(body["messages"].is_array());
+                let messages = if responses {
+                    assert_eq!(body["store"], false);
+                    assert!(body["max_output_tokens"]
+                        .as_u64()
+                        .is_some_and(|limit| limit > 0));
+                    &body["input"]
+                } else {
+                    &body["messages"]
+                };
                 let input: serde_json::Value =
-                    serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+                    serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
                 let text = script.next().unwrap_or_else(|| {
                     if input.get("ownMemorySource").is_some() {
                         "庭で会話した。"
@@ -637,10 +661,19 @@ mod compatible_http {
                         r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#
                     }
                 });
-                let response = serde_json::json!({
-                    "choices": [{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],
-                    "usage": {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}
-                }).to_string();
+                let response = if responses {
+                    serde_json::json!({
+                        "status": "completed",
+                        "output": [{"type":"message","role":"assistant","status":"completed",
+                            "content":[{"type":"output_text","text":text}]}],
+                        "usage": {"input_tokens":9,"output_tokens":3,"total_tokens":12}
+                    })
+                } else {
+                    serde_json::json!({
+                        "choices": [{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],
+                        "usage": {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}
+                    })
+                }.to_string();
                 socket
                     .write_all(
                         format!(
@@ -675,7 +708,7 @@ mod compatible_http {
                     connection_revision: 1,
                     revision: 1,
                     model_name: "Local mock".into(),
-                    adapter: "OpenAIChatCompletions".into(),
+                    adapter: adapter.into(),
                     input_method: "Unavailable".into(),
                     total_output_confirmed: false,
                     evidence_source: "loopback fixture".into(),
@@ -704,6 +737,12 @@ mod compatible_http {
             .execute(&store.resources().pool)
             .await
             .unwrap();
+        assert!(matches!(
+            store
+                .prepare_initial_stamina_draft(&catalog.agents[0].id, signal.permit())
+                .await,
+            Err(Error::RouteApprovalRequired)
+        ));
         let route = RouteSnapshot::new(&url, &[address], "test-loopback", Some(1)).unwrap();
         let service = RouteConsentService::new();
         let review = service
@@ -877,8 +916,11 @@ mod compatible_http {
         assert_eq!(counts, 0);
         // More than a day of simulated time, using the same normal scheduler
         // and transport as the first spoken turn.
-        for turn in 2..500 {
-            driver.time.0.store(turn * 180_000, Ordering::Release);
+        for turn in 2..turns {
+            driver
+                .time
+                .0
+                .store(turn as u64 * 180_000, Ordering::Release);
             let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
             assert!(
                 matches!(
@@ -893,9 +935,9 @@ mod compatible_http {
             .fetch_one(&store.resources().pool)
             .await
             .unwrap();
-        assert_eq!(persisted_turns, 500);
+        assert_eq!(persisted_turns, turns);
         assert_eq!(balance.held, 0);
-        assert!(balance.consumed >= 502 * 12);
+        assert!(balance.consumed >= (turns + 2) * 12);
         driver.control(ResourceControl::Stop, false).await.unwrap();
         store
             .resources()
@@ -936,7 +978,10 @@ mod compatible_http {
             )
             .await
             .unwrap();
-        driver.time.0.store(500 * 180_000, Ordering::Release);
+        driver
+            .time
+            .0
+            .store(turns as u64 * 180_000, Ordering::Release);
         let outcome = driver.tick(&CycleBackend(&store)).await.unwrap();
         assert!(
             matches!(

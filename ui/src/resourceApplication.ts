@@ -298,7 +298,7 @@ export type DiscoveredModel = {
   maxOutput: number | null;
 };
 export type Snapshot = {
-  responsesConnectionIds: string[];
+  officialResponsesConnectionIds: string[];
   operationContext: { sessionId: string; epoch: string };
   appVersion: string;
   browserStorageDisabled: boolean;
