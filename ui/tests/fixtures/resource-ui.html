@@ -384,8 +384,10 @@
             ],
           };
         if (command === "export_usage") return false;
-        if (command === "care")
+        if (command === "care") {
+          snapshot.residents[0].gauge = { ratio: 0.875, label: "元気いっぱい" };
           return { commandId: args.commandId, eligible: 1, excluded: 0 };
+        }
         if (command === "dismiss_budget_alert") {
           snapshot.settings.budgetAlerts = [];
           return;
@@ -855,6 +857,13 @@
             care.click();
             await wait(() => commandCount("care") === 1 && !care.disabled);
             check(
+              document
+                .querySelector(".resource-gauge")
+                ?.getAttribute("aria-label")
+                ?.includes("元気いっぱい"),
+              "the refreshed gauge reflects confirmed care before the next turn",
+            );
+            check(
               !document.querySelector("dialog[open]"),
               "care never needs a confirmation dialog",
             );
@@ -1083,6 +1092,13 @@
             care.click();
             care.click();
             await wait(() => commandCount("care") === 1 && !care.disabled);
+            check(
+              document
+                .querySelector(".resource-gauge")
+                ?.getAttribute("aria-label")
+                ?.includes("元気いっぱい"),
+              "the refreshed gauge reflects confirmed care before the next turn",
+            );
             check(
               !document.querySelector("dialog[open]"),
               "management care is also one click",
