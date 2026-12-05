@@ -29,6 +29,7 @@ pub enum Error {
     WorldBudgetUnconfigured,
     ModelFixedSnapshotRequired,
     ModelContractChanged,
+    ProbeContextLimitRequired,
 }
 
 #[derive(Debug, PartialEq, Eq)]

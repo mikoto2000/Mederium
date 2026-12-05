@@ -41,6 +41,7 @@ pub use stamina_scope::{
 mod memory_scope;
 mod retry;
 mod turn_admission;
+pub(crate) use probe::ProbeBudget;
 pub use probe::{ApprovedTokenProbe, ReservedTokenProbe, TokenProbeReceipt, TokenProbeReview};
 pub use residents::{ResidentAssessmentState, ResourceResidentView, StaminaPreparation};
 mod usage_review;
@@ -59,7 +60,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 38] = [
+pub(crate) const SCHEMAS: [&str; 39] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -98,6 +99,7 @@ pub(crate) const SCHEMAS: [&str; 38] = [
     include_str!("../schema/resources_0036.sql"),
     include_str!("../schema/resources_0037.sql"),
     include_str!("../schema/resources_0038.sql"),
+    include_str!("../schema/resources_0039.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

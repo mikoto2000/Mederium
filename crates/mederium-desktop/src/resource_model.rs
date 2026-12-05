@@ -67,6 +67,9 @@ impl LoadedTokenModel {
         }
     }
 
+    pub(crate) fn supports_counted_probe(&self) -> bool {
+        self.setting.input_method == "OpenAIExactInputTokens" && self.setting.total_output_confirmed
+    }
     pub fn model_name(&self) -> &str {
         &self.setting.model_name
     }

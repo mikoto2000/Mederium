@@ -40,18 +40,18 @@ async fn source_in(
             .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
-    if mode.0 != "Native" || !crate::resource_gateway::COUNTED_PROVIDER_READY {
+    if mode.0 != "Native" {
         return Err(Error::GateClosed);
     }
     let model = crate::resource_model::load_in(tx, profile).await?;
     let connection = model.connection();
-    if model.endpoint() != crate::transport::ModelEndpoint::Responses
-        || connection.url != "https://api.openai.com/v1"
-    {
-        return Err(Error::GateClosed);
-    }
     let (guard_revision, _) = ResourceLedger::connection_guard_in(tx, &connection.id).await?;
-    let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision).await?;
+    let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision)
+        .await
+        .map_err(|error| match error {
+            Error::GateClosed => Error::RouteApprovalRequired,
+            other => other,
+        })?;
     let route_revision: i64 = sqlx::query_scalar(
         "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
     )
@@ -242,15 +242,33 @@ impl Generation2Store {
             .await
             .map_err(storage)?
             .ok_or(Error::GateClosed)?;
-        let payload = FrozenResourcePayload::for_probe(
-            &source.model.profile().model_id,
-            source.model.profile().max_output.min(16),
-        )?;
+        let profile = source.model.profile();
+        // Keep the historic counted probe small. Local reasoning models may need
+        // their configured output allowance to produce a visible greeting.
+        let (payload, max_tokens) = if source.model.supports_counted_probe() {
+            (
+                FrozenResourcePayload::for_probe(&profile.model_id, profile.max_output.min(16))?,
+                max_tokens,
+            )
+        } else {
+            // Without exact counting, ask permission for the full configured context.
+            // No estimated input or hidden reasoning count is treated as verified.
+            let context = i64::from(profile.context_limit);
+            if max_tokens < context {
+                return Err(Error::ProbeContextLimitRequired);
+            }
+            let payload =
+                FrozenResourcePayload::for_compatible_probe(&profile.model_id, profile.max_output)?;
+            (
+                crate::resource_binding::bind_payload(&source.model, payload)?,
+                context,
+            )
+        };
         let connection = source.model.connection();
         let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
             connection_id: connection.id.clone(),
             connection_name: connection.name.clone(),
-            profile_id: profile.into(),
+            profile_id: profile.id.clone(),
             model_id: source.model.profile().model_id.clone(),
             model_name: source.model.model_name().into(),
             connection_revision: connection.revision,

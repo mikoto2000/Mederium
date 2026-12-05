@@ -73,7 +73,11 @@ impl ResourceLedger {
         let facts = current.facts();
         if max_tokens < i64::from(payload.max_output_tokens())
             || payload.purpose() != TokenPurpose::ConnectionTest
-            || facts.prompt_version != "connection-test-v2"
+            || facts.prompt_version != payload.version()
+            || !matches!(
+                payload.version(),
+                "connection-test-v2" | crate::resource_payload::COMPATIBLE_PROBE_VERSION
+            )
             || facts.agent_revision.is_some()
             || facts.memory_revision.is_some()
             || facts.payload_sha256 != payload.payload_sha256()
@@ -112,7 +116,7 @@ impl ResourceLedger {
             review_id: review,
             execution_id: generation.into(),
             max_tokens: max_tokens.to_string(),
-            max_metadata_requests: 1,
+            max_metadata_requests: u8::from(payload.version() == "connection-test-v2"),
             max_generations: 1,
             expires_at_ms,
         })
@@ -261,13 +265,22 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         let scope_row = fresh_in(&mut tx, &scope.review, current, session, reading).await?;
-        let row=sqlx::query("SELECT e.identity,e.reservation_total,e.input_upper,e.output_upper,m.input_tokens,c.max_total_output AS counted_output FROM resource_executions e JOIN resource_probe_scope_metadata l ON l.scope_id=? JOIN resource_metadata_counts c ON c.id=l.count_id AND c.generation_id=e.id JOIN resource_metadata_completions m ON m.count_id=c.id AND m.status='Complete' WHERE e.id=? AND e.scope='ConnectionTest'").bind(&scope.review).bind(reserved.execution_id()).fetch_optional(&mut *tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
-        if reserved.execution_id() != scope_row.get::<String, _>("generation_id")
-            || row.get::<String, _>("identity") != current.encode()?
-            || row.get::<i64, _>("reservation_total") > scope_row.get::<i64, _>("max_tokens")
-            || row.get::<i64, _>("input_upper") != row.get::<i64, _>("input_tokens")
-            || row.get::<i64, _>("output_upper") != row.get::<i64, _>("counted_output")
-        {
+        let compatible =
+            current.facts().prompt_version == crate::resource_payload::COMPATIBLE_PROBE_VERSION;
+        let verified: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_executions e
+             WHERE e.id=? AND e.scope='ConnectionTest' AND e.identity=?
+               AND ((? AND e.input_upper IS NULL AND e.bound_evidence IS NULL AND e.reservation_total=?)
+                    OR (NOT ? AND e.reservation_total<=? AND EXISTS(
+                        SELECT 1 FROM resource_probe_scope_metadata l
+                        JOIN resource_metadata_counts c ON c.id=l.count_id AND c.generation_id=e.id
+                        JOIN resource_metadata_completions m ON m.count_id=c.id AND m.status='Complete'
+                        WHERE l.scope_id=? AND m.input_tokens=e.input_upper AND c.max_total_output=e.output_upper))))")
+            .bind(reserved.execution_id()).bind(current.encode()?)
+            .bind(compatible).bind(scope_row.get::<i64,_>("max_tokens"))
+            .bind(compatible).bind(scope_row.get::<i64,_>("max_tokens")).bind(&scope.review)
+            .fetch_one(&mut *tx).await.map_err(storage)?;
+        if reserved.execution_id() != scope_row.get::<String, _>("generation_id") || !verified {
             return Err(Error::GateClosed);
         }
         sqlx::query("INSERT INTO resource_probe_scope_generations VALUES(?,?)")
@@ -291,6 +304,9 @@ impl ResourceLedger {
         }
         session.check_owner(self)?;
         count.check_owner(self)?;
+        if current.facts().prompt_version != "connection-test-v2" {
+            return Err(Error::GateClosed);
+        }
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")

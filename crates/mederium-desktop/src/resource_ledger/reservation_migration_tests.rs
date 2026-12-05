@@ -45,6 +45,12 @@ async fn retirement_archives_reservations_and_preserves_confirmed_balances_and_s
          INSERT INTO resource_energy_holds VALUES('prior','agent',0,23,2),('pending','agent',11,0,1);
          INSERT INTO resource_send_intents VALUES('prior',1),('pending',2);
          INSERT INTO resource_dispatch_claims(execution_id,claimed_ms) VALUES('prior',1),('pending',2);
+         INSERT INTO resource_executions(id,cohort_id,world_id,scope,purpose,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms)
+         VALUES('old-probe','review','world','ConnectionTest','ConnectionTest','{}',37,16,53,'VerifiedRemoteCount',1);
+         INSERT INTO resource_probe_reviews VALUES('review','old-probe','world','session',0,100,'{}',37,16,53,'VerifiedRemoteCount',0);
+         INSERT INTO resource_commands VALUES('probe-command','ApproveTokenProbe','{}','{}');
+         INSERT INTO resource_probe_approvals VALUES('review','old-probe','probe-command');
+         INSERT INTO resource_probe_holds VALUES('old-probe',53,0,1);
          INSERT INTO resource_communication_facts VALUES('prior','Response');
          INSERT INTO resource_result_facts VALUES('prior','Valid');
          INSERT INTO resource_usage_facts VALUES('prior','Known',23,'{}');
@@ -87,6 +93,16 @@ async fn retirement_archives_reservations_and_preserves_confirmed_balances_and_s
         .await
         .unwrap();
     assert_eq!(old_results, "Valid");
+    let probe: (i64, i64, String) = sqlx::query_as(
+        "SELECT h.held, e.reservation_total, q.bound_evidence FROM resource_probe_holds h
+         JOIN resource_executions e ON e.id=h.execution_id
+         JOIN resource_probe_approvals a ON a.execution_id=e.id
+         JOIN resource_probe_reviews q ON q.id=a.review_id WHERE e.id='old-probe'",
+    )
+    .fetch_one(&ledger.pool)
+    .await
+    .unwrap();
+    assert_eq!(probe, (53, 53, "VerifiedRemoteCount".into()));
     ledger.close().await;
     let archive = std::fs::read_dir(&dir)
         .unwrap()

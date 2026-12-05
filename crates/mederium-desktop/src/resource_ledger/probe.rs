@@ -61,6 +61,10 @@ fn check_review(
     }
     Ok(())
 }
+pub(crate) enum ProbeBudget {
+    Counted(ReservationBound),
+    ConfiguredContext { context: i64, output: u32 },
+}
 impl ResourceLedger {
     pub async fn review_token_probe(
         &self,
@@ -71,16 +75,46 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         reading: ClockReading,
     ) -> Result<TokenProbeReview, Error> {
-        // Six immutable request arguments plus the clock are deliberately native
-        // Rust inputs; no renderer DTO constructor or transport is provided.
+        self.review_probe_budget(
+            world,
+            id,
+            ProbeBudget::Counted(bound),
+            identity,
+            session,
+            reading,
+        )
+        .await
+    }
+    pub(crate) async fn review_probe_budget(
+        &self,
+        world: &str,
+        id: &str,
+        budget: ProbeBudget,
+        identity: &RequestIdentity,
+        session: &ResourceClockSession,
+        reading: ClockReading,
+    ) -> Result<TokenProbeReview, Error> {
         WorldId::parse(world)?;
         uuid(id)?;
         session.check_owner(self)?;
         let facts = identity.facts();
-        if facts.prompt_version != "connection-test-v2"
-            || facts.agent_revision.is_some()
-            || facts.memory_revision.is_some()
-        {
+        let (input, output, total, evidence) = match budget {
+            ProbeBudget::Counted(bound) if facts.prompt_version == "connection-test-v2" => (
+                Some(bound.input_upper()),
+                bound.max_total_output(),
+                bound.total(),
+                Some(super::executions::evidence_name(bound.evidence())),
+            ),
+            ProbeBudget::ConfiguredContext { context, output }
+                if facts.prompt_version == crate::resource_payload::COMPATIBLE_PROBE_VERSION
+                    && output > 0
+                    && i64::from(output) <= context =>
+            {
+                (None, i64::from(output), context, None)
+            }
+            _ => return Err(Error::GateClosed),
+        };
+        if facts.agent_revision.is_some() || facts.memory_revision.is_some() {
             return Err(Error::GateClosed);
         }
         let created = i64::try_from(reading.monotonic_ms).map_err(|_| Error::Overflow)?;
@@ -101,14 +135,14 @@ impl ResourceLedger {
             return Err(Error::AlreadySent);
         }
         let retained = retained_in(&mut tx, identity, None).await?;
-        retained.checked_add(bound.total()).ok_or(Error::Overflow)?;
+        retained.checked_add(total).ok_or(Error::Overflow)?;
         let review = uuid::Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO resource_probe_reviews(id,execution_id,world_id,session_id,created_mono,expires_mono,identity,input_upper,output_upper,reservation_total,bound_evidence,retained_holds) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(&review).bind(id).bind(world).bind(session.review_session()).bind(created).bind(expires).bind(identity.encode()?).bind(bound.input_upper()).bind(bound.max_total_output()).bind(bound.total()).bind(super::executions::evidence_name(bound.evidence())).bind(retained).execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("INSERT INTO resource_probe_reviews(id,execution_id,world_id,session_id,created_mono,expires_mono,identity,input_upper,output_upper,reservation_total,bound_evidence,retained_holds) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(&review).bind(id).bind(world).bind(session.review_session()).bind(created).bind(expires).bind(identity.encode()?).bind(input).bind(output).bind(total).bind(evidence).bind(retained).execute(&mut *tx).await.map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         Ok(TokenProbeReview {
             review_id: review,
             execution_id: id.into(),
-            reservation: bound.total().to_string(),
+            reservation: total.to_string(),
             retained_holds: retained.to_string(),
         })
     }
@@ -167,7 +201,7 @@ impl ResourceLedger {
         if exists {
             return Err(Error::AlreadySent);
         }
-        sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,NULL,'ConnectionTest',NULL,NULL,'ConnectionTest',NULL,?,?,?,?,?,?)").bind(&id).bind(review).bind(q.get::<String,_>("world_id")).bind(current.encode()?).bind(q.get::<i64,_>("input_upper")).bind(q.get::<i64,_>("output_upper")).bind(q.get::<i64,_>("reservation_total")).bind(q.get::<String,_>("bound_evidence")).bind(reading.utc_ms).execute(&mut *tx).await.map_err(storage)?;
+        sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,NULL,'ConnectionTest',NULL,NULL,'ConnectionTest',NULL,?,?,?,?,?,?)").bind(&id).bind(review).bind(q.get::<String,_>("world_id")).bind(current.encode()?).bind(q.get::<Option<i64>,_>("input_upper")).bind(q.get::<i64,_>("output_upper")).bind(q.get::<i64,_>("reservation_total")).bind(q.get::<Option<String>,_>("bound_evidence")).bind(reading.utc_ms).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query(
             "INSERT INTO resource_probe_approvals(review_id,execution_id,command_id) VALUES(?,?,?)",
         )
@@ -296,7 +330,8 @@ impl ResourceLedger {
         let plan = mederium_domain::settlement(accounted, held, held, accounted, target)?;
         let overrun = target > r.get::<i64, _>("reservation_total")
             || r.get::<Option<i64>, _>("input")
-                .is_some_and(|n| n > r.get::<i64, _>("input_upper"))
+                .zip(r.get::<Option<i64>, _>("input_upper"))
+                .is_some_and(|(n, limit)| n > limit)
             || r.get::<Option<i64>, _>("output")
                 .is_some_and(|n| n > r.get::<i64, _>("output_upper"));
         sqlx::query(

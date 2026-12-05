@@ -133,9 +133,9 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
             .await?;
         Ok(count)
     }
-    /// The consumed native scope authorizes one count and at most one new ID.
-    /// It never clears old world/probe holds, supplies a retry loop, or turns a
-    /// renderer quantity into a bound. Complete fixed-wire count proof is used.
+    /// Send the fixed public prompt once. Official counted models reserve from
+    /// their measured input. Compatible models reserve their configured context
+    /// and require actual usage before releasing the connection quarantine.
     pub async fn execute_probe<F: DispatchPermit>(
         &self,
         draft: ApprovedResourceProbe,
@@ -143,29 +143,45 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         clock: &mut ResourceClockSession,
         mut cancel: watch::Receiver<bool>,
     ) -> Result<(), ResourceGatewayFailure> {
-        let count = self
-            .count_fixed(&draft, flight, clock, cancel.clone())
+        use crate::resource_ledger::ProbeBudget;
+        self.refresh(clock).await?;
+        self.current(&draft, flight, &cancel)?;
+        draft.validate_source(self.store).await?;
+        draft
+            .validate_scope(self.store, clock, reading(clock)?)
             .await?;
-        let bound = self
-            .store
-            .resources()
-            .probe_generation_bound(
-                draft.count_scope(),
-                &count,
-                draft.payload(),
-                draft.token_contract(),
-                draft.identity(),
-                clock,
-                reading(clock)?,
-            )
-            .await?;
+        let budget =
+            if draft.payload().version() == crate::resource_payload::COMPATIBLE_PROBE_VERSION {
+                ProbeBudget::ConfiguredContext {
+                    context: draft.token_contract().context_limit(),
+                    output: draft.payload().max_output_tokens(),
+                }
+            } else {
+                let count = self
+                    .count_fixed(&draft, flight, clock, cancel.clone())
+                    .await?;
+                ProbeBudget::Counted(
+                    self.store
+                        .resources()
+                        .probe_generation_bound(
+                            draft.count_scope(),
+                            &count,
+                            draft.payload(),
+                            draft.token_contract(),
+                            draft.identity(),
+                            clock,
+                            reading(clock)?,
+                        )
+                        .await?,
+                )
+            };
         let review = self
             .store
             .resources()
-            .review_token_probe(
+            .review_probe_budget(
                 draft.world_id(),
                 draft.generation_id(),
-                bound,
+                budget,
                 draft.identity(),
                 clock,
                 reading(clock)?,
@@ -189,7 +205,7 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                 .validate_scope(self.store, clock, reading(clock)?)
                 .await?;
             let transport = self
-                .transport(&draft, flight, ModelEndpoint::Responses)
+                .transport(&draft, flight, draft.payload().endpoint())
                 .await?;
             self.refresh(clock).await?;
             self.current(&draft, flight, &cancel)?;
