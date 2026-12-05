@@ -203,3 +203,45 @@ fn postpaid_energy_stops_at_zero_and_correction_refunds_only_consumed_energy() {
     assert_eq!(refund.unapplied_debit, 0);
     assert!(debit.energy.recover(2500).unwrap().energy.raw() > 0);
 }
+
+#[test]
+fn five_reference_lines_exhaust_level_three_and_shorter_lines_cost_less() {
+    use mederium_domain::resources::energy::{EnergyBalance, DEFAULT_BALANCE};
+    let full = Energy::full(StaminaLevel::new(3).unwrap());
+    // The reference length for the initial speech balance.
+    let line = "abcd".repeat(46);
+    let mut energy = full;
+    for n in 1..=5 {
+        energy = DEFAULT_BALANCE.spend_for_speech(energy, &line);
+        assert_eq!(energy.raw(), (full.capacity() - 20_010 * n).max(0));
+    }
+    assert_eq!(DEFAULT_BALANCE.spend_for_speech(energy, "声").raw(), 0);
+    assert_eq!(DEFAULT_BALANCE.spend_for_speech(full, "声").raw(), 99565);
+    let tuned = EnergyBalance {
+        units_per_speech_token: 1,
+        ..DEFAULT_BALANCE
+    };
+    assert_eq!(tuned.spend_for_speech(full, &line).raw(), 99954);
+}
+
+#[test]
+fn balance_parameters_can_change_capacity_fatigue_and_care_without_changing_saved_energy() {
+    use mederium_domain::resources::energy::{EnergyBalance, DEFAULT_BALANCE};
+    let level = StaminaLevel::new(3).unwrap();
+    let balance = EnergyBalance {
+        capacities: [60, 80, 100, 120, 140],
+        fatigue_thresholds_bp: [9000, 7000, 4000],
+        care_bp: 1000,
+        ..DEFAULT_BALANCE
+    };
+    assert_eq!(
+        Energy::full_with_balance(level, &balance)
+            .unwrap()
+            .capacity(),
+        100
+    );
+    let saved = Energy::restore_assessed(level, 200, 100, 0).unwrap();
+    assert_eq!(saved.fatigue_with_balance(&balance), Fatigue::SomewhatTired);
+    assert_eq!(balance.care(saved).unwrap().energy.raw(), 120);
+    assert_eq!(saved.capacity(), 200);
+}

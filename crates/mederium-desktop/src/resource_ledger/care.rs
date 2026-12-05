@@ -211,7 +211,7 @@ impl ResourceLedger {
         }
         for r in targets {
             let before = super::energy::restore(&r)?;
-            let recovery = before.recover(2500)?;
+            let recovery = mederium_domain::resources::energy::DEFAULT_BALANCE.care(before)?;
             let agent: String = r.get("agent_id");
             sqlx::query("UPDATE resident_energy SET raw=?,revision=? WHERE agent_id=?")
                 .bind(recovery.energy.raw())

@@ -1,12 +1,10 @@
 //! End-of-normal-turn energy plans for one scene. No clock, world budget or I/O.
-use super::{activity::ActivityKind, energy::Energy};
+use super::{
+    activity::ActivityKind,
+    energy::{Energy, EnergyBalance, DEFAULT_BALANCE},
+};
 use crate::Error;
 use std::collections::BTreeSet;
-// Alpha constants: only the selected vigor is a user setting.
-const NORMAL: [u16; 3] = [250, 500, 1000];
-const REST: [u16; 3] = [750, 1500, 3000];
-const MAINTENANCE: [u16; 3] = [500, 1000, 2000];
-const OTHER_MAINTENANCE: [u16; 3] = [250, 500, 1000];
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Vigor {
     Calm,
@@ -52,6 +50,15 @@ pub fn plan_recovery<'a>(
     vigor: Vigor,
     outcome: RecoveryOutcome,
 ) -> Result<Vec<RecoveryGrant<'a>>, Error> {
+    plan_recovery_with_balance(residents, speaker, vigor, outcome, &DEFAULT_BALANCE)
+}
+pub fn plan_recovery_with_balance<'a>(
+    residents: &[ResidentEnergy<'a>],
+    speaker: Option<&str>,
+    vigor: Vigor,
+    outcome: RecoveryOutcome,
+    balance: &EnergyBalance,
+) -> Result<Vec<RecoveryGrant<'a>>, Error> {
     let mut ids = BTreeSet::new();
     if residents
         .iter()
@@ -69,9 +76,9 @@ pub fn plan_recovery<'a>(
                 0
             } else {
                 match r.kind {
-                    ActivityKind::Normal => NORMAL[index],
-                    ActivityKind::Rest => REST[index],
-                    ActivityKind::Maintenance => MAINTENANCE[index],
+                    ActivityKind::Normal => balance.normal_recovery_bp[index],
+                    ActivityKind::Rest => balance.rest_recovery_bp[index],
+                    ActivityKind::Maintenance => balance.maintenance_recovery_bp[index],
                 }
             };
             let other = if normal
@@ -79,7 +86,7 @@ pub fn plan_recovery<'a>(
                     .iter()
                     .any(|p| p.id != r.id && p.present && p.kind == ActivityKind::Maintenance)
             {
-                OTHER_MAINTENANCE[index]
+                balance.other_maintenance_bp[index]
             } else {
                 0
             };
