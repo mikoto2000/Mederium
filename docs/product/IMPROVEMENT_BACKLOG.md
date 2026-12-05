@@ -3022,6 +3022,7 @@ npm test 43件、ローカルChromiumのFakeブラウザー回帰10件が成功�
 - 関連要求: R16/R28/R33
 - 関連受け入れ条件: AC46/AC66/AC95
 - 関連する改善項目: [IMP-048](#imp-048)、[IMP-053](#imp-053)
+- 関連PR: [#66](https://github.com/mikoto2000/Mederium/pull/66)
 - 関連ADR: [ADR0021](../adr/0021-postpaid-world-token-cap.md)
 
 ### 背景・問題
