@@ -1,6 +1,6 @@
 import { useContext, useLayoutEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
-import type { Gauge, Snapshot } from "./resourceApplication.js";
+import type { ReactNode, RefObject } from "react";
+import type { Gauge, Profile, Snapshot } from "./resourceApplication.js";
 import { observationTimeline } from "./observationTimeline.js";
 import { ActionDialog, CommandFeedbackContext } from "./ActionDialog.js";
 import { AgentAvatar } from "./AgentAvatar.js";
@@ -42,8 +42,6 @@ const preparationLabels: Record<string, string> = {
   ResidentAssessmentMissing: "持続力の評価を確認してください。",
   ResidentCredentialMissing: "接続先のキー登録を確認してください。",
   ResidentConnectionUnready: "接続先の承認や隔離状態を確認してください。",
-  ResidentRecoveryRequired:
-    "「利用実績と復旧」で、この住人が使うモデルの「接続確認」を行ってください。",
   ResidentModelUnconfirmed: "API形式とモデル情報を確認してください。",
 };
 const kinds: Record<string, string> = {
@@ -103,6 +101,7 @@ export function ResourceObserver({
   onCare,
   onManage,
   onRecovery = onManage,
+  renderResponseCheck,
   onBudget = onManage,
 }: {
   snapshot: Snapshot;
@@ -114,6 +113,7 @@ export function ResourceObserver({
   onCare: () => Promise<unknown>;
   onManage: () => void;
   onRecovery?: () => void;
+  renderResponseCheck: (profile: Profile) => ReactNode;
   onBudget?: () => void;
 }) {
   const history = useRef<HTMLDivElement>(null);
@@ -149,6 +149,17 @@ export function ResourceObserver({
   );
   const residents = new Map(snapshot.residents.map((r) => [r.id, r]));
   const participants = snapshot.catalog.agents.filter((a) => present.has(a.id));
+  const responseProfileIds = new Set(
+    snapshot.residentPreparation?.flatMap(({ responseCheckProfileId }) =>
+      responseCheckProfileId ? [responseCheckProfileId] : [],
+    ),
+  );
+  const responseProfiles =
+    responseProfileIds.size > 0
+      ? snapshot.catalog.profiles.filter((profile) =>
+          responseProfileIds.has(profile.id),
+        )
+      : [];
   const tokens = snapshot.settings.worldTokens;
   const preparation =
     snapshot.startPreparation?.flatMap((reason) => {
@@ -371,19 +382,33 @@ export function ResourceObserver({
                     ),
                 )}
               </ul>
-              {(snapshot.residentPreparation?.some(
-                ({ reason }) => reason === "ResidentRecoveryRequired",
-              ) ||
-                snapshot.residents.some(
-                  (resident) =>
-                    resident.assessmentExecutionId &&
-                    snapshot.memberships.some(
-                      (member) =>
-                        member.present && member.agentId === resident.id,
-                    ),
-                )) && (
+              {responseProfiles.length > 0 && (
+                <ul aria-label="応答確認が必要なモデル">
+                  {responseProfiles.map((profile) => {
+                    const connection = snapshot.catalog.connections.find(
+                      (item) => item.id === profile.connectionId,
+                    );
+                    const names = participants
+                      .filter((agent) => agent.modelProfileId === profile.id)
+                      .map((agent) => agent.name);
+                    return (
+                      <li key={profile.id}>
+                        <p>
+                          {connection?.name} / {profile.modelId}
+                        </p>
+                        <p>住人: {names.join("、")}</p>
+                        {renderResponseCheck(profile)}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {snapshot.residents.some(
+                (resident) =>
+                  resident.assessmentExecutionId && present.has(resident.id),
+              ) && (
                 <button type="button" onClick={onRecovery}>
-                  利用実績と復旧を確認する
+                  持続力評価の復旧へ
                 </button>
               )}
               <button type="button" onClick={onManage}>

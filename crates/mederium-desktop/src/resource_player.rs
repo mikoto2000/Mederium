@@ -112,6 +112,8 @@ pub struct PlayerResident {
 pub struct ResidentPreparation {
     name: String,
     reason: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response_check_profile_id: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -170,7 +172,7 @@ impl Generation2Store {
                 .into_iter()
                 .map(decode)
                 .collect::<Result<Vec<ConnectionDto>, _>>()?;
-        let profiles =
+        let profiles: Vec<PlayerProfile> =
             sqlx::query_scalar::<_, String>("SELECT data FROM active_model_profiles ORDER BY id")
                 .fetch_all(&mut *tx)
                 .await
@@ -237,9 +239,8 @@ impl Generation2Store {
             else {
                 continue;
             };
-            let assessed = residents
-                .iter()
-                .any(|resident| resident.id == agent.id && resident.assessment_state == "Assessed");
+            let resident = residents.iter().find(|resident| resident.id == agent.id);
+            let assessed = resident.is_some_and(|resident| resident.assessment_state == "Assessed");
             let reason = if agent.model_profile_id.is_none() {
                 Some("ResidentModelMissing")
             } else if !assessed {
@@ -261,9 +262,35 @@ impl Generation2Store {
                 None
             };
             if let Some(reason) = reason {
+                let profile = profiles
+                    .iter()
+                    .find(|profile| Some(profile.id.as_str()) == agent.model_profile_id.as_deref());
+                let response_check_profile_id = if reason == "ResidentRecoveryRequired" {
+                    profile.map(|profile| profile.id.clone())
+                } else if native_mode
+                    && resident.is_some_and(|resident| resident.assessment_execution_id.is_some())
+                {
+                    if let Some(profile) = profile {
+                        match crate::resource_ledger::ResourceLedger::connection_ready_in(
+                            &mut tx,
+                            &profile.connection_id,
+                        )
+                        .await
+                        {
+                            Err(Error::GateClosed) => Some(profile.id.clone()),
+                            Err(error) => return Err(error),
+                            Ok(_) => None,
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 resident_preparation.push(ResidentPreparation {
                     name: agent.name.clone(),
                     reason,
+                    response_check_profile_id,
                 });
             }
         }
