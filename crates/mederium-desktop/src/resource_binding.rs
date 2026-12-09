@@ -1515,7 +1515,10 @@ pub(crate) mod tests {
         assert_eq!(drafts.len(), 1);
         let draft = &drafts[0];
         assert_eq!(draft.identity().facts().memory_revision, Some(0));
-        assert_eq!(draft.payload().version(), "decision-v4");
+        assert_eq!(
+            draft.payload().version(),
+            crate::resource_decision_contract::DECISION_VERSION
+        );
         let body = String::from_utf8_lossy(draft.payload().generation_body());
         assert!(body.contains("public place") && body.contains("own SOUL"));
         assert!(!body.contains("staminaLevel") && !body.contains("100000"));

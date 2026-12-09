@@ -360,7 +360,7 @@ impl Generation2Store {
             let facts = request.identity().facts();
             if facts.agent_revision != Some(expected.0)
                 || facts.memory_revision != Some(expected.1)
-                || facts.prompt_version != "decision-v4"
+                || facts.prompt_version != crate::resource_decision_contract::DECISION_VERSION
             {
                 return Err(Error::StaleBudgetSnapshot);
             }
