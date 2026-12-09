@@ -1,5 +1,7 @@
 # 基本設計: プロンプト契約
 
+> 2026-12-09 [#90](https://github.com/mikoto2000/Mederium/issues/90)（R25 / R27）: 新規の Native 判断と発話は decision-v5 / utterance-v5。system ロールに会話と行動の共通9原則を置く。判断は沈黙を選択でき、発話生成は判断・抽選後に本人の本文を返す。既存の出力契約とデータ境界を使用する。[体験評価 ver.2](../verification/CONVERSATION_EXPERIENCE_V2.md)の実モデル比較は未実施。
+
 > 2026-12-05 R-01（R27 / R29）: utterance-v4は本人の現在行動をuserロールのJSONにある `currentActivity` から参照する。system指示には行動本文を埋め込まず、定性的な疲労ラベルだけを動的に渡す。計数・Responses生成・Chat Completions互換生成で同じロール境界を維持する。
 
 > 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。decision-v4は必須5key（activityKind追加）とnull/null Keep、utterance-v3は本人の有効行動/定性的疲労。stamina-v1はSOULだけ・2key厳格JSON。既存connection probeは別契約。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
