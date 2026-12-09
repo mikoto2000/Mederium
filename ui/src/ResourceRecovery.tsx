@@ -2,6 +2,7 @@ import { useState } from "react";
 import type {
   ClockReview,
   FiniteReview,
+  Profile,
   ResourceApplicationService,
   Snapshot,
   UsageReview,
@@ -61,7 +62,7 @@ export function ResourceRecoveryLimit({
         ))}
       </dl>
       <p>
-        外部送信にはAPI利用料金が発生します。有効期限を過ぎたり設定が変わると、この確認は無効になります。
+        外部送信にはAPI利用料金が発生する場合があります。有効期限を過ぎたり設定が変わると、この確認は無効になります。
       </p>
       <button disabled={busy} onClick={execute}>
         表示した上限で承認して実行
@@ -71,6 +72,8 @@ export function ResourceRecoveryLimit({
 }
 function FiniteDialog({
   title,
+  buttonLabel,
+  completionNotice,
   busy,
   enabled,
   command,
@@ -82,6 +85,8 @@ function FiniteDialog({
   children,
 }: {
   title: string;
+  buttonLabel?: string;
+  completionNotice?: string;
   busy: boolean;
   enabled: boolean;
   command: ResourceCommand;
@@ -93,13 +98,20 @@ function FiniteDialog({
   children?: React.ReactNode;
 }) {
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [completed, setCompleted] = useState(false);
+  function reset() {
+    setQuote(null);
+    setCompleted(false);
+  }
   return (
     <ActionDialog
       title={title}
+      buttonLabel={buttonLabel}
       busy={busy}
       disabled={!enabled}
-      closeOnSuccess={false}
-      onClosed={() => setQuote(null)}
+      closeOnSuccess={completed}
+      onOpened={reset}
+      onClosed={reset}
     >
       {children}
       <p>
@@ -142,17 +154,76 @@ function FiniteDialog({
           quote={quote}
           busy={busy || !enabled}
           execute={() =>
-            void command(async () => {
-              setQuote(null);
-              await approve(quote.reviewId);
-              await execute(quote.reviewId);
-            }, "復旧処理の結果を確認しました。会話は明示的に開始してください。")
+            void command(
+              async () => {
+                setQuote(null);
+                await approve(quote.reviewId);
+                await execute(quote.reviewId);
+              },
+              () => {
+                if (completionNotice) setCompleted(true);
+                return (
+                  completionNotice ??
+                  "復旧処理の結果を確認しました。会話は明示的に開始してください。"
+                );
+              },
+            )
           }
         />
       )}
     </ActionDialog>
   );
 }
+export function ModelResponseCheck({
+  profile,
+  snapshot,
+  service,
+  busy,
+  command,
+  buttonLabel,
+}: Props & { profile: Profile; buttonLabel?: string }) {
+  const connection = snapshot.catalog.connections.find(
+    (item) => item.id === profile.connectionId,
+  );
+  const needsConfiguredLimit = snapshot.settings.tokenModels?.some(
+    (model) =>
+      model.profileId === profile.id &&
+      (model.inputMethod === "Unavailable" || !model.totalOutputConfirmed),
+  );
+  return (
+    <FiniteDialog
+      title={`モデルの応答を確認 — ${connection?.name ?? "接続先"} / ${profile.modelId}`}
+      buttonLabel={buttonLabel}
+      contextLimit={needsConfiguredLimit ? profile.contextLimit : undefined}
+      busy={busy}
+      enabled={snapshot.realInferenceEnabled}
+      command={command}
+      completionNotice="モデルの応答を確認しました。観察の準備状況を確認してください。"
+      prepare={async (maxTokens) => {
+        const review = await service.reviewProbe(profile.id, maxTokens);
+        return {
+          ...review.budget,
+          connectionName: review.connectionName,
+          modelName: review.modelName,
+          extraHolds: [
+            {
+              label: "以前の応答確認の保留",
+              amount: review.retainedProbeTokens,
+            },
+          ],
+        };
+      }}
+      approve={(id) => service.approveProbe(id)}
+      execute={(id) => service.executeProbe(id)}
+    >
+      <p>
+        送信先: {connection?.name} / モデル: {profile.modelId}。
+        承認すると、応答を確認するため固定の挨拶を1回送ります。
+      </p>
+    </FiniteDialog>
+  );
+}
+
 function UsageConfirmation({
   executionId,
   service,
@@ -378,49 +449,14 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
         </table>
       )}
       {snapshot.catalog.profiles.map((profile) => (
-        <FiniteDialog
+        <ModelResponseCheck
           key={profile.id}
-          title={`${profile.modelId}の接続確認`}
-          contextLimit={
-            snapshot.settings.tokenModels?.some(
-              (model) =>
-                model.profileId === profile.id &&
-                (model.inputMethod === "Unavailable" ||
-                  !model.totalOutputConfirmed),
-            )
-              ? profile.contextLimit
-              : undefined
-          }
+          profile={profile}
+          snapshot={snapshot}
           busy={busy}
-          enabled={snapshot.realInferenceEnabled}
+          service={service}
           command={command}
-          prepare={async (maxTokens) => {
-            const review = await service.reviewProbe(profile.id, maxTokens);
-            return {
-              ...review.budget,
-              connectionName: review.connectionName,
-              modelName: review.modelName,
-              extraHolds: [
-                {
-                  label: "接続確認の元の保留",
-                  amount: review.retainedProbeTokens,
-                },
-              ],
-            };
-          }}
-          approve={(id) => service.approveProbe(id)}
-          execute={(id) => service.executeProbe(id)}
-        >
-          <p>
-            接続先:{" "}
-            {
-              snapshot.catalog.connections.find(
-                (connection) => connection.id === profile.connectionId,
-              )?.name
-            }
-            。接続確認の外部推論にもAPI利用料金が発生します。確認に成功したら、対象の住人の「持続力評価を復旧」へ進んでください。
-          </p>
-        </FiniteDialog>
+        />
       ))}
       {snapshot.residents
         .filter(
@@ -451,7 +487,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 connections={snapshot.catalog.connections}
               />
               <p>
-                接続が保留中の場合は、先にこの画面で対象モデルの「接続確認」を行ってください。再評価は新しい実行IDで一度だけ送り、結果を受け取ってから利用量を計上します。
+                接続が保留中の場合は、先にこの画面で対象モデルの「モデルの応答を確認」を行ってください。再評価は新しい実行IDで一度だけ送り、結果を受け取ってから利用量を計上します。
               </p>
             </FiniteDialog>
           );

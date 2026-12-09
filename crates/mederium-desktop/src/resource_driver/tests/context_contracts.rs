@@ -222,5 +222,8 @@ async fn isolated_connection_keeps_the_preparation_and_recovery_snapshot_availab
         .as_array()
         .unwrap()
         .iter()
-        .any(|row| row["reason"] == "ResidentRecoveryRequired"));
+        .any(|row| {
+            row["reason"] == "ResidentRecoveryRequired"
+                && row["responseCheckProfileId"] == catalog.profiles[0].id
+        }));
 }

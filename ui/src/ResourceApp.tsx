@@ -9,6 +9,7 @@ import { ResourceObserver } from "./ResourceObserver.js";
 import type { ObservationReadingSession } from "./ResourceObserver.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
+import { ModelResponseCheck } from "./ResourceRecovery.js";
 import { ResourceCommandGate } from "./resourceCommandGate.js";
 
 export function resourceErrorMessage(error: unknown): string {
@@ -37,7 +38,7 @@ export function resourceErrorMessage(error: unknown): string {
     SendingDisabled:
       "外部送信が無効です。「接続とモデル」で「外部送信を有効にする」を確認してください。",
     RouteApprovalRequired:
-      "現在の送信経路が承認されていません。「接続とモデル」で対象の接続先を開き、「送信経路を確認」から承認してください。",
+      "現在の送信経路が承認されていません。「接続とモデル」で対象の接続先を開き、「送信先を承認」から承認してください。",
     WorldBudgetUnconfigured:
       "世界の予算が未設定です。「利用量」の世界の上限設定を保存してください。",
     ModelApiFormatInvalid:
@@ -46,7 +47,7 @@ export function resourceErrorMessage(error: unknown): string {
     ModelContractChanged:
       "「接続とモデルの設定」で対象モデルの「API形式とモデル情報を確認」を開き、現在の設定を保存してください。",
     ProbeContextLimitRequired:
-      "接続確認には、対象モデルに設定したコンテキスト容量以上のトークン上限が必要です。",
+      "モデルの応答確認には、対象モデルに設定したコンテキスト容量以上のトークン上限が必要です。",
     AlreadySent:
       "この実行は送信済みです。利用実績と復旧の状態を確認してください。",
   };
@@ -317,6 +318,16 @@ export function ResourceApp({
               onManage={() => setPage("garden")}
               onBudget={() => setPage("usage")}
               onRecovery={() => setPage("recovery")}
+              renderResponseCheck={(profile) => (
+                <ModelResponseCheck
+                  profile={profile}
+                  snapshot={snapshot}
+                  busy={busy || interrupting}
+                  service={service}
+                  command={command}
+                  buttonLabel="モデルの応答確認へ"
+                />
+              )}
               onCare={() => {
                 const world = snapshot.catalog.world;
                 return world

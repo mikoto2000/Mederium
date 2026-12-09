@@ -380,7 +380,7 @@ function ConnectionCard({
         <p>キーの登録状態を確認できません。</p>
       )}
       <ActionDialog
-        title="送信経路を確認"
+        title="送信先を承認"
         closeOnSuccess={false}
         busy={busy}
         disabled={!snapshot.realInferenceEnabled || !connectionApplied}
@@ -404,7 +404,7 @@ function ConnectionCard({
                 ),
               );
               setPlaintext("Denied");
-            }, "送信経路を確認しました。")
+            }, "承認前に表示された送信先を確認してください。")
           }
         >
           現在の経路を確認
@@ -448,13 +448,13 @@ function ConnectionCard({
               onClick={() =>
                 void command(
                   () => service.approveRoute(route.reviewId, plaintext),
-                  "送信経路の確認を保存しました。",
+                  "送信先の承認を保存しました。",
                 ).then((ok) => {
                   if (ok) setRoute(null);
                 })
               }
             >
-              表示した経路を承認
+              表示した送信先を承認
             </button>
           </>
         )}

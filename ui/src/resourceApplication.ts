@@ -304,7 +304,11 @@ export type Snapshot = {
   browserStorageDisabled: boolean;
   realInferenceEnabled: boolean;
   startPreparation?: string[];
-  residentPreparation?: { name: string; reason: string }[];
+  residentPreparation?: {
+    name: string;
+    reason: string;
+    responseCheckProfileId?: string;
+  }[];
   credentialStorageEnabled: boolean;
   automaticRunEnabled: boolean;
   lifecycle: string;

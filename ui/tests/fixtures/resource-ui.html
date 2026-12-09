@@ -204,9 +204,37 @@
           assessmentExecutionId: "old",
         });
         snapshot.startPreparation = ["ParticipantsUnready"];
-        snapshot.residentPreparation = [
-          { name: agent.name, reason: "ResidentAssessmentMissing" },
-        ];
+        catalog.connections.push({
+          ...catalog.connections[0],
+          id: "other",
+          name: "別の接続",
+        });
+        catalog.profiles.push({
+          ...catalog.profiles[0],
+          id: "other-model",
+          connectionId: "other",
+        });
+        snapshot.settings.tokenModels.push({
+          ...snapshot.settings.tokenModels[0],
+          profileId: "other-model",
+        });
+        for (const [id, name, modelProfileId] of [
+          ["luna", "ルナ", "local-model"],
+          ["shion", "シオン", "local-model"],
+          ["other-resident", "別の住人", "other-model"],
+        ]) {
+          catalog.agents.push({ ...agent, id, name, modelProfileId });
+          snapshot.memberships.push({
+            agentId: id,
+            present: true,
+            revision: 1,
+          });
+        }
+        snapshot.residentPreparation = catalog.agents.map((resident) => ({
+          name: resident.name,
+          reason: "ResidentRecoveryRequired",
+          responseCheckProfileId: resident.modelProfileId,
+        }));
       }
       if (scene === "usage")
         snapshot.accountingExecutions = [
@@ -243,6 +271,7 @@
       }
       const calls = [],
         errors = [];
+      let probeProfileId, probeReviewId;
       const check = (ok, message) => {
         if (!ok) errors.push(message);
       };
@@ -252,17 +281,24 @@
         if (scene === "recovery") {
           if (command === "review_connection_probe") {
             check(
-              args.maxTokens === "4096" && args.profileId === "local-model",
-              "native probe receives selected model and finite approval",
+              args.maxTokens === "4096",
+              "native probe receives a finite approval",
             );
+            probeProfileId = args.profileId;
+            probeReviewId =
+              "probe-" +
+              calls.filter(
+                (entry) => entry.command === "review_connection_probe",
+              ).length;
             return {
               budget: {
-                reviewId: "probe",
+                reviewId: probeReviewId,
                 maxTokens: "4096",
                 maxMetadataRequests: 0,
                 maxGenerations: 1,
               },
-              connectionName: "ローカル接続",
+              connectionName:
+                probeProfileId === "other-model" ? "別の接続" : "ローカル接続",
               modelName: "local-model",
               retainedProbeTokens: "0",
             };
@@ -283,14 +319,45 @@
             snapshot.residentPreparation = [];
             return;
           }
-          if (
-            [
-              "approve_connection_probe",
-              "execute_connection_probe",
-              "approve_stamina_retry",
-            ].includes(command)
-          )
+          if (command === "approve_connection_probe") {
+            check(
+              args.reviewId === probeReviewId,
+              "approval matches the displayed quote",
+            );
             return;
+          }
+          if (command === "execute_connection_probe") {
+            check(
+              args.reviewId === probeReviewId,
+              "execution uses the approved quote",
+            );
+            if (
+              calls.filter((entry) => entry.command === command).length === 1
+            ) {
+              snapshot.accountingExecutions.push({
+                executionId: "unknown-probe",
+                connectionName: "ローカル接続",
+                modelId: "local-model",
+                modelName: "local-model",
+                scope: "World",
+                status: "Unknown",
+                input: null,
+                output: null,
+                total: null,
+                usageRevision: 1,
+              });
+              throw "AccountingReviewRequired";
+            }
+            snapshot.residentPreparation = snapshot.residentPreparation.filter(
+              (row) => row.responseCheckProfileId !== probeProfileId,
+            );
+            if (!snapshot.residentPreparation.length)
+              snapshot.residentPreparation = [
+                { name: agent.name, reason: "ResidentAssessmentMissing" },
+              ];
+            return;
+          }
+          if (command === "approve_stamina_retry") return;
         }
         if (command === "sample_definitions")
           return {
@@ -771,10 +838,127 @@
         } else if (scene === "recovery") {
           await wait(() => button("準備を確認"));
           button("準備を確認").click();
-          button("利用実績と復旧を確認する").click();
+          const targets = [
+            ...document.querySelectorAll("dialog[open] button"),
+          ].filter(
+            (entry) => entry.textContent.trim() === "モデルの応答確認へ",
+          );
+          if (targets.length !== 2)
+            throw new Error(
+              "Expected one response-check entry per registered model",
+            );
+          check(
+            ["アリス", "ルナ", "シオン"].every((name) =>
+              targets[0].closest("li").textContent.includes(name),
+            ),
+            "shared model entry shows all three residents",
+          );
+          check(
+            targets[1].closest("li").textContent.includes("別の接続"),
+            "same model name on another connection has its own entry",
+          );
+          const currentDialog = () =>
+            [...document.querySelectorAll("dialog[open]")].at(-1);
+          const responseEntry = () =>
+            [...currentDialog().querySelectorAll("button")].find(
+              (entry) => entry.textContent.trim() === "モデルの応答確認へ",
+            );
+          const inDialog = (label) =>
+            [...currentDialog().querySelectorAll("button")].find(
+              (entry) => entry.textContent.trim() === label,
+            );
+          async function reviewResponse(entry, expectedConnection) {
+            entry.click();
+            await wait(
+              () =>
+                inDialog("今回の内容と上限を確認") &&
+                !inDialog("表示した上限で承認して実行"),
+            );
+            check(
+              currentDialog().textContent.includes(expectedConnection),
+              "direct dialog identifies the selected recipient",
+            );
+            check(
+              !document.querySelector("#usage-recovery"),
+              "review opens without navigating to the usage history",
+            );
+            inDialog("今回の内容と上限を確認").click();
+            await wait(
+              () => inDialog("表示した上限で承認して実行")?.disabled === false,
+            );
+            check(
+              ["4096", "API利用料金", expectedConnection].every((text) =>
+                currentDialog().textContent.includes(text),
+              ),
+              "quote shows recipient, finite token limit and possible charges",
+            );
+          }
+          stage = "probe-cancellation";
+          await reviewResponse(targets[0], "ローカル接続");
+          inDialog("閉じる").click();
+          await wait(
+            () => document.querySelectorAll("dialog[open]").length === 1,
+          );
+          check(
+            commandCount("approve_connection_probe") === 0 &&
+              commandCount("execute_connection_probe") === 0,
+            "cancelled review sends nothing",
+          );
+          check(
+            button("再開する").disabled,
+            "cancellation keeps observation blocked",
+          );
+          stage = "probe-failure";
+          await reviewResponse(responseEntry(), "ローカル接続");
+          inDialog("表示した上限で承認して実行").click();
+          await wait(() => currentDialog().querySelector('[role="alert"]'));
+          check(
+            commandCount("execute_connection_probe") === 1,
+            "failure is not retried automatically",
+          );
+          check(
+            button("再開する").disabled,
+            "failure keeps observation blocked",
+          );
+          inDialog("閉じる").click();
+          await wait(
+            () => document.querySelectorAll("dialog[open]").length === 1,
+          );
+          for (const [count, connection] of [
+            [2, "ローカル接続"],
+            [3, "別の接続"],
+          ]) {
+            stage = "probe-success-" + count;
+            await reviewResponse(responseEntry(), connection);
+            inDialog("表示した上限で承認して実行").click();
+            await wait(
+              () =>
+                commandCount("execute_connection_probe") === count &&
+                !document.querySelector("main[aria-busy=true]") &&
+                document.querySelectorAll("dialog[open]").length === 1,
+            );
+            check(
+              commandCount("approve_connection_probe") === count,
+              "each response check is approved once",
+            );
+          }
+          check(
+            !responseEntry(),
+            "successful response checks clear both model blockers",
+          );
+          check(
+            button("再開する").disabled,
+            "assessment still blocks starting",
+          );
+          button("持続力評価の復旧へ").click();
           await wait(() => document.querySelector("#usage-recovery h3"));
+          check(
+            document
+              .querySelector("#usage-recovery")
+              .textContent.includes("未確定"),
+            "unknown usage remains in recovery history",
+          );
           for (const [label, operation] of [
-            ["local-modelの接続確認", "connection_probe"],
             ["アリスの持続力評価を復旧", "stamina_retry"],
           ]) {
             button(label).click();
@@ -808,7 +992,7 @@
           button("観察").click();
           await wait(() => button("再開する") && !button("再開する").disabled);
           check(
-            !button("準備を確認"),
+            !button("準備を確認") && commandCount("simulation_control") === 0,
             "resolved preparation notice clears without starting automatically",
           );
         } else if (scene === "models") {
