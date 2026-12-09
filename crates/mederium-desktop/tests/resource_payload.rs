@@ -34,7 +34,7 @@ fn frozen_payload_uses_only_allowed_text_and_keeps_count_and_generation_identica
     let decision =
         FrozenResourcePayload::for_context("fixture-model", 1024, TokenPurpose::Decision, &context)
             .unwrap();
-    assert_eq!(decision.version(), "decision-v4");
+    assert_eq!(decision.version(), "decision-v5");
     let generation: serde_json::Value = serde_json::from_slice(decision.generation_body()).unwrap();
     let count: serde_json::Value = serde_json::from_slice(decision.count_body()).unwrap();
     assert_eq!(generation["input"], count["input"]);
@@ -79,7 +79,7 @@ fn frozen_payload_uses_only_allowed_text_and_keeps_count_and_generation_identica
         &context,
     )
     .unwrap();
-    assert_eq!(utterance.version(), "utterance-v4");
+    assert_eq!(utterance.version(), "utterance-v5");
     let wire: serde_json::Value = serde_json::from_slice(utterance.generation_body()).unwrap();
     let count: serde_json::Value = serde_json::from_slice(utterance.count_body()).unwrap();
     assert_eq!(wire["input"], count["input"]);
@@ -177,4 +177,40 @@ fn compatible_stamina_request_is_bounded_non_streaming_chat() {
     assert!(value.get("response_format").is_none());
     assert!(value.get("tool_choice").is_none());
     assert!(payload.count_body().is_empty());
+}
+
+#[test]
+fn native_conversation_payloads_share_the_nine_conversation_principles() {
+    let mut context = context();
+    for (purpose, version) in [
+        (TokenPurpose::Decision, "decision-v5"),
+        (TokenPurpose::Utterance, "utterance-v5"),
+    ] {
+        if purpose == TokenPurpose::Utterance {
+            context.own_decision = Some(OwnDecision {
+                wants: true,
+                desire: 50,
+                reason: "本人の理由".into(),
+            });
+        }
+        let payload =
+            FrozenResourcePayload::for_context("fixture-model", 1024, purpose, &context).unwrap();
+        assert_eq!(payload.version(), version);
+        let wire: serde_json::Value = serde_json::from_slice(payload.generation_body()).unwrap();
+        let system = wire["input"][0]["content"].as_str().unwrap();
+        for principle in [
+            "伝えたいことがなければ発言しなくてよい",
+            "会話を継続すること自体を目的としない",
+            "感想の繰り返しだけで発言を構成しない",
+            "その雰囲気の中で自然に振る舞う",
+            "自身の人格、関心、価値観、話し方を維持する",
+            "冗談、ツッコミ、反論、茶化し",
+            "自然に別の話題や行動を始めてよい",
+            "独り言や、短い感想も許容する",
+            "何も起こらない時間や沈黙も自然な場の一部",
+        ] {
+            assert!(system.contains(principle), "{version}: {principle}");
+        }
+        assert_eq!(wire["input"][0]["role"], "system");
+    }
 }

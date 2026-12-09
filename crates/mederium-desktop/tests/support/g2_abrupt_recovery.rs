@@ -13,7 +13,7 @@ fn decision(id: &str) -> PreparedResourceRequest {
         Some(TURN),
         TokenPurpose::Decision,
         ReservationBound::new(0, 40, 200, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
-        identity_for("decision-v4", Some(0)),
+        identity_for("decision-v5", Some(0)),
     )
     .unwrap()
 }
@@ -98,7 +98,7 @@ fn g2_abrupt_exit_worker() {
                 .resources()
                 .claim_dispatch(
                     &reserved,
-                    &identity_for("decision-v4", Some(0)),
+                    &identity_for("decision-v5", Some(0)),
                     &clock,
                     1000,
                 )

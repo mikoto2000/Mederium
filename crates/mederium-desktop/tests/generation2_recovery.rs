@@ -179,7 +179,7 @@ async fn restart_interrupts_the_turn_without_normal_recovery_and_applies_accepte
         product.resources().settle_world(EXEC).await.unwrap();
         let turn = "44444444-4444-4444-8444-444444444444";
         let x = "77777777-7777-4777-8777-777777777772";
-        let identity = identity_for("decision-v4", Some(0));
+        let identity = identity_for("decision-v5", Some(0));
         let request = PreparedResourceRequest::from_native_snapshot(
             x,
             Some(AGENT),
