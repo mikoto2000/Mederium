@@ -233,6 +233,10 @@ impl TransportResponse {
 /// retry API and is never exposed through a generic HTTP command.
 #[cfg(test)]
 pub(crate) trait RawWire: Send + Sync {
+    fn response_delay(&self) -> Duration {
+        Duration::ZERO
+    }
+
     fn respond(
         &self,
         endpoint: ModelEndpoint,
@@ -484,6 +488,10 @@ impl PinnedTransport {
             // Replace only raw I/O, after the same route and credential
             // authorization. Native claims, header persistence and parsing stay.
             let (status, bytes) = wire.respond(self.model_endpoint, body)?;
+            let delay = wire.response_delay();
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
             let status_code = reqwest::StatusCode::from_u16(status)
                 .map_err(|_| TransportFailure::InvalidConfiguration)?;
             trace.header_status.store(status, Ordering::Release);
@@ -628,6 +636,76 @@ mod tests {
         net::TcpListener,
     };
     use zeroize::Zeroizing;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_150_second_generation_uses_its_total_deadline_or_stops_early() {
+        use std::sync::{atomic::AtomicUsize, Arc};
+
+        #[derive(Default)]
+        struct DelayedWire(AtomicUsize);
+        impl RawWire for DelayedWire {
+            fn response_delay(&self) -> Duration {
+                Duration::from_secs(150)
+            }
+
+            fn respond(
+                &self,
+                _: ModelEndpoint,
+                _: &[u8],
+            ) -> Result<(u16, Vec<u8>), TransportFailure> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Ok((200, b"{}".to_vec()))
+            }
+        }
+
+        for (seconds, stop) in [(120, false), (180, false), (180, true)] {
+            let wire = Arc::new(DelayedWire::default());
+            let route = RouteSnapshot::new(
+                "http://fixture.invalid:8888/v1",
+                &["127.0.0.1:8888".parse().unwrap()],
+                "fixture",
+                None,
+            )
+            .unwrap();
+            let transport = PinnedTransport::build(
+                &route,
+                1,
+                TransportLimits {
+                    connect: Duration::from_secs(10),
+                    body_idle: Duration::from_secs(30),
+                    total: Duration::from_secs(seconds),
+                    max_body: 1024,
+                },
+            )
+            .unwrap()
+            .with_test_wire(wire.clone());
+            let (sender, mut cancel) = watch::channel(false);
+            if stop {
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(20)).await;
+                    sender.send(true).unwrap();
+                });
+            }
+            let start = tokio::time::Instant::now();
+            let result = transport
+                .post_chat(b"{}", &mut cancel, &CurrentPermit)
+                .await;
+            if stop || seconds == 120 {
+                assert!(matches!(result, Err(TransportError {
+                    kind,
+                    evidence: RequestEvidence::Unknown
+                }) if kind == if stop { TransportFailure::Cancelled } else { TransportFailure::TotalTimeout }));
+                assert_eq!(
+                    start.elapsed(),
+                    Duration::from_secs(if stop { 20 } else { 120 })
+                );
+            } else {
+                assert!(matches!(result, Ok(response) if response.status == 200));
+                assert_eq!(start.elapsed(), Duration::from_secs(150));
+            }
+            assert_eq!(wire.0.load(Ordering::Relaxed), 1);
+        }
+    }
 
     #[test]
     fn response_format_is_native_bound_and_count_is_never_assistant_output() {

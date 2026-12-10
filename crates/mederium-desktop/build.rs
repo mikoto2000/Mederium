@@ -105,6 +105,7 @@ fn main() {
                 "repair_known_usage",
                 "renew_world_period",
                 "save_token_model",
+                "save_generation_timeout",
                 "enable_native",
                 "review_connection_route",
                 "approve_connection_route",

@@ -482,6 +482,29 @@ async fn renew_world_period(
             .await,
     )
 }
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GenerationTimeoutArgs {
+    connection_id: String,
+    revision: i64,
+    expected_seconds: u16,
+    seconds: u16,
+}
+
+#[tauri::command]
+async fn save_generation_timeout(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: GenerationTimeoutArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .save_generation_timeout(&a.connection_id, a.revision, a.expected_seconds, a.seconds)
+            .await,
+    )
+}
+
 #[tauri::command]
 async fn save_token_model(
     state: State<'_, ApplicationService>,
@@ -949,6 +972,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         repair_known_usage,
         renew_world_period,
         save_token_model,
+        save_generation_timeout,
         enable_native,
         review_connection_route,
         approve_connection_route,

@@ -455,6 +455,9 @@
                 cachedInput: null,
                 reasoningOutput: null,
                 settlement: "Unresolved",
+                generationTimeoutMs: 180000,
+                generationElapsedMs: 150000,
+                generationTransportFailure: "TotalTimeout",
                 private: "PRIVATE_FIXTURE_USAGE",
               },
             ],
@@ -493,6 +496,20 @@
           return;
         }
         if (command === "save_token_model" && scene === "models") return;
+        if (command === "save_generation_timeout" && scene === "models") {
+          check(
+            args.expectedSeconds === 120 &&
+              args.seconds === 180 &&
+              catalog.connections.some(
+                (connection) =>
+                  connection.id === args.connectionId &&
+                  connection.revision === args.revision,
+              ),
+            "timeout settings use the existing connection and stopped snapshot",
+          );
+          snapshot.generationTimeouts = { [args.connectionId]: args.seconds };
+          return;
+        }
         if (command === "delete_profile" && scene === "models") {
           check(
             args.id === catalog.profiles[0].id &&
@@ -996,6 +1013,41 @@
             "resolved preparation notice clears without starting automatically",
           );
         } else if (scene === "models") {
+          await visit("設定");
+          button("生成リクエストのタイムアウト").click();
+          await wait(() =>
+            document.querySelector("dialog[open] input[name=seconds]"),
+          );
+          const timeoutInput = document.querySelector(
+            "dialog[open] input[name=seconds]",
+          );
+          check(
+            timeoutInput.value === "120",
+            "existing connection uses 120 seconds by default",
+          );
+          timeoutInput.value = "119";
+          check(
+            !timeoutInput.checkValidity(),
+            "values below the minimum are rejected",
+          );
+          timeoutInput.value = "180";
+          button("タイムアウトを保存").click();
+          await wait(() => !document.querySelector("dialog[open]"));
+          check(
+            commandCount("save_generation_timeout") === 1,
+            "timeout is saved once",
+          );
+          button("生成リクエストのタイムアウト").click();
+          await wait(() =>
+            document.querySelector("dialog[open] input[name=seconds]"),
+          );
+          check(
+            document.querySelector("dialog[open] input[name=seconds]").value ===
+              "180",
+            "saved timeout is shown",
+          );
+          document.querySelector("dialog[open]").close();
+          await visit("観察");
           await wait(() => button("準備を確認"));
           check(
             button("再開する").disabled,
@@ -1391,6 +1443,12 @@
                   .querySelector(".usage-requests")
                   .textContent.includes("入力 0"),
               "unknown usage is not zero",
+            );
+            check(
+              ["全体上限 180 秒", "実測 150000 ms", "TotalTimeout"].every(
+                (text) => details.textContent.includes(text),
+              ),
+              "usage history shows the limit, elapsed time and fixed failure classification",
             );
             const groupRow = details.querySelector("table .usage-group");
             check(

@@ -295,6 +295,52 @@ function ConnectionCard({
           }
         />
       </ActionDialog>
+      <ActionDialog
+        title="生成リクエストのタイムアウト"
+        busy={busy}
+        disabled={
+          !connectionApplied ||
+          snapshot.runIntent ||
+          snapshot.busy ||
+          !["Stopped", "Paused"].includes(snapshot.lifecycle)
+        }
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const seconds = Number(
+              new FormData(event.currentTarget).get("seconds"),
+            );
+            void command(
+              () =>
+                service.saveGenerationTimeout(
+                  connection.id,
+                  connection.revision,
+                  snapshot.generationTimeouts?.[connection.id] ?? 120,
+                  seconds,
+                ),
+              "生成リクエストのタイムアウトを保存しました。",
+            );
+          }}
+        >
+          <p>
+            発話判断・発話・記憶整理の各リクエストに次回の送信から適用します。標準は120秒です。
+          </p>
+          <label>
+            生成リクエストのタイムアウト（秒）
+            <input
+              type="number"
+              name="seconds"
+              min={120}
+              max={600}
+              step={1}
+              required
+              defaultValue={snapshot.generationTimeouts?.[connection.id] ?? 120}
+            />
+          </label>
+          <button disabled={busy}>タイムアウトを保存</button>
+        </form>
+      </ActionDialog>
       {credential ? (
         <>
           <p>
