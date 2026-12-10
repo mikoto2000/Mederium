@@ -13,7 +13,7 @@ pub(super) async fn context_current(
         || row.1 != job.context.world_revision
         || row.3 != job.context.options.mode
         || job.context.options.mode != "Native"
-        || job.summary_prompt().is_err()
+        || job.require_current_summary_revision().is_err()
     {
         return Err(Error::Conflict);
     }
@@ -119,18 +119,14 @@ pub(super) async fn step_in(
     })
 }
 fn key(job: &MemoryJob) -> String {
-    let base = format!(
-        "memory-meter-v1:{}:{}:{}:{}",
+    format!(
+        "memory-meter-v1:{}:{}:{}:{}:{}",
         job.context.options.measurement_method,
         job.context.profile_id.as_deref().unwrap_or_default(),
         job.context.profile_revision.unwrap_or(0),
-        job.context.contract_revision.unwrap_or(0)
-    );
-    if job.summary_prompt() == Ok(SummaryPrompt::V2) {
-        format!("{base}:{}", SummaryPrompt::V2.version())
-    } else {
-        base
-    }
+        job.context.contract_revision.unwrap_or(0),
+        payload::SUMMARY_VERSION
+    )
 }
 impl MemoryJob {
     pub(super) fn measurement_key(&self) -> String {

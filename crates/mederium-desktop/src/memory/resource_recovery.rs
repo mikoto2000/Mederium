@@ -235,7 +235,7 @@ impl Generation2Store {
         stopped(&mut tx).await?;
         let job =
             snapshot::load_job_in(&mut tx, job_id, action == RecoveryAction::Continue).await?;
-        job.summary_prompt()?;
+        job.require_current_summary_revision()?;
         let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
             .bind(job_id)
             .fetch_one(&mut *tx)
@@ -360,6 +360,7 @@ impl Generation2Store {
             action == RecoveryAction::Continue,
         )
         .await?;
+        job.require_current_summary_revision()?;
         if action == RecoveryAction::Continue {
             steps::context_current(&mut tx, &job).await?;
         }
@@ -1465,11 +1466,6 @@ pub(crate) mod tests {
     {
         let (store, signal, clock, jobs, agents, world) =
             crate::memory::resource_runner::tests::fixture_mode(20, true).await;
-        sqlx::query("UPDATE memory_jobs SET context_json=json_set(context_json,'$.prompt_revision','resource-summary-v1') WHERE id=?")
-            .bind(&jobs[0])
-            .execute(&store.resources().pool)
-            .await
-            .unwrap();
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
             .execute(&store.resources().pool)
             .await
@@ -1540,19 +1536,6 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_ne!(approved.receipt.job_id, jobs[0]);
-        let prompt_revisions: Vec<String> = sqlx::query_scalar(
-            "SELECT json_extract(context_json,'$.prompt_revision') FROM memory_jobs WHERE id IN (?,?) ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END",
-        )
-        .bind(&jobs[0])
-        .bind(&approved.receipt.job_id)
-        .bind(&jobs[0])
-        .fetch_all(&store.resources().pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            prompt_revisions,
-            ["resource-summary-v1", "resource-summary-v2"]
-        );
         assert_eq!(approved.receipt.generation, 1);
         approved
             .grant
@@ -1781,11 +1764,6 @@ pub(crate) mod tests {
     async fn recovery_counts_are_bound_to_the_approved_job_and_preserve_its_prompt() {
         let (store, signal, clock, jobs, _, _) =
             crate::memory::resource_runner::tests::fixture_mode(20, true).await;
-        sqlx::query("UPDATE memory_jobs SET context_json=json_set(context_json,'$.prompt_revision','resource-summary-v1') WHERE id=?")
-            .bind(&jobs[0])
-            .execute(&store.resources().pool)
-            .await
-            .unwrap();
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
             .execute(&store.resources().pool)
             .await
@@ -1832,7 +1810,7 @@ pub(crate) mod tests {
         else {
             panic!("first count is pending")
         };
-        assert_eq!(draft.payload().version(), "summary-v1");
+        assert_eq!(draft.payload().version(), "summary-v2");
         draft.validate_source(&store).await.unwrap();
         assert_eq!(
             draft.validate_dispatch_source(&store).await,

@@ -140,9 +140,7 @@ fn validate_generation_row(
         TokenPurpose::Utterance => {
             prompt_version == crate::resource_decision_contract::UTTERANCE_VERSION
         }
-        TokenPurpose::Summary => {
-            crate::memory::payload::SummaryPrompt::supports_version(prompt_version)
-        }
+        TokenPurpose::Summary => prompt_version == crate::memory::payload::SUMMARY_VERSION,
         TokenPurpose::Stamina => prompt_version == "stamina-v1",
         TokenPurpose::ConnectionTest => prompt_version == "connection-test-v2",
     };
