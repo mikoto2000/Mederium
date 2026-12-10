@@ -56,6 +56,7 @@ fn safe(error: Error) -> String {
         Error::GateClosed => "GateClosed",
         Error::BudgetInsufficient => "BudgetInsufficient",
         Error::AccountingReviewRequired => "AccountingReviewRequired",
+        Error::ConnectionResponseCheckRequired => "ConnectionResponseCheckRequired",
         Error::AlreadySent => "AlreadySent",
         Error::StaleBudgetSnapshot => "StaleBudgetSnapshot",
         Error::CredentialUnavailable => "CredentialUnavailable",

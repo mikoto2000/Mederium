@@ -56,3 +56,14 @@ test("model preparation errors name the setting to correct without echoing exter
   for (const [code, guidance] of cases)
     assert.match(resourceErrorMessage(code), guidance);
 });
+
+test("recovery errors give distinct next actions for a held connection and accounting review", () => {
+  const held = resourceErrorMessage("ConnectionResponseCheckRequired");
+  assert.match(held, /接続.*保留/);
+  assert.match(held, /モデルの応答を確認.*記憶整理の復旧を開き直/);
+  assert.doesNotMatch(held, /利用実績を確認/);
+  const accounting = resourceErrorMessage("AccountingReviewRequired");
+  assert.match(accounting, /期間と時計を確認/);
+  assert.match(accounting, /確認が必要な利用/);
+  assert.match(accounting, /明細/);
+});

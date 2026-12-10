@@ -1013,6 +1013,54 @@ pub(crate) mod tests {
         reserved.execution_id().to_owned()
     }
     #[tokio::test]
+    async fn memory_review_identifies_the_required_model_check_and_keeps_unknown_usage() {
+        let (store, signal, clock, jobs, agents, world) =
+            crate::memory::resource_runner::tests::fixture_mode(20, true).await;
+        let execution = hold_unknown_summary_fixture(&store, &agents[0], &world, &clock).await;
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        let choice = MemoryRecoveryChoice::Continue { max_steps: 4 };
+        assert_eq!(
+            store
+                .prepare_resource_memory_recovery(
+                    &jobs[0],
+                    choice.clone(),
+                    signal.permit(),
+                    &clock,
+                    now
+                )
+                .await
+                .err(),
+            Some(Error::ConnectionResponseCheckRequired)
+        );
+        crate::resource_stamina_retry::tests::confirm_connection_fixture(
+            &store,
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await;
+        assert!(store
+            .prepare_resource_memory_recovery(&jobs[0], choice, signal.permit(), &clock, now)
+            .await
+            .is_ok());
+        let state: (String, Option<i64>) = sqlx::query_as(
+            "SELECT status,total FROM resource_effective_usage WHERE execution_id=?",
+        )
+        .bind(execution)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert_eq!(state, ("Unknown".to_owned(), None));
+    }
+
+    #[tokio::test]
     async fn finite_resource_memory_approval_preserves_sources_and_does_not_reserve_or_send() {
         let (store, signal, clock, jobs, _, world) =
             crate::memory::resource_runner::tests::fixture_mode(20, true).await;

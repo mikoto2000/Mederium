@@ -18,13 +18,16 @@ import { ResourceCommandGate } from "./resourceCommandGate.js";
 export function resourceErrorMessage(error: unknown): string {
   const messages: Record<string, string> = {
     Conflict:
-      "別の処理や設定の変更がありました。現在の状態を確認してください。",
+      "別の処理や設定の変更がありました。開いている確認画面を閉じ、現在の状態を確認してから、必要な操作を開き直してください。",
     InvalidInput: "入力内容を確認してください。",
     BudgetInsufficient:
       "世界の残量が足りません。上限や期間を確認してください。",
     AccountingReviewRequired:
-      "未確定の利用や期間の確認が必要です。保留は維持しています。",
-    StaleBudgetSnapshot: "設定が変わりました。現在の状態を確認してください。",
+      "利用実績や期間の確認が必要です。「設定」の「復旧」を開いてください。「期間と時計を確認」が表示されていれば開き、「確認が必要な利用」に精算待ちがあれば「保存済み実績で精算」を選んでください。未確定の実績は接続先の明細で確認できた値を入力してください。",
+    ConnectionResponseCheckRequired:
+      "接続が保留されているため、記憶整理を進められません。この画面を閉じ、「設定」の「復旧」で対象モデルの「モデルの応答を確認」を実行してください。成功したら、記憶整理の復旧を開き直してください。",
+    StaleBudgetSnapshot:
+      "確認を開いてから設定や利用状況が変わりました。画面を閉じ、今回の内容と上限を確認し直してください。",
     GateClosed:
       "会話を止めて、接続・モデル・世界の上限と住人の準備を確認してください。",
     CredentialUnavailable: "接続先のAPIキー登録を確認してください。",
@@ -52,11 +55,11 @@ export function resourceErrorMessage(error: unknown): string {
     ProbeContextLimitRequired:
       "モデルの応答確認には、対象モデルに設定したコンテキスト容量以上のトークン上限が必要です。",
     AlreadySent:
-      "この実行は送信済みです。利用量と復旧の状態を確認してください。",
+      "この実行は送信済みです。「設定」の「復旧」で実行の状態を確認してください。利用が未確定の場合は、接続先の明細で実績を確認してください。",
   };
   return typeof error === "string" && Object.hasOwn(messages, error)
     ? messages[error]
-    : "状態を確認できませんでした。自動再送はしていません。現在の保存状態を確認してください。";
+    : "状態を確認できませんでした。自動再送はしていません。確認画面を閉じ、「設定」の「復旧」に案内が出ているか確認してください。";
 }
 
 /** One public native source. Polling reads state; commands never retry work. */

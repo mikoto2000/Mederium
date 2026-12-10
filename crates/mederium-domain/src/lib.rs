@@ -14,6 +14,7 @@ pub enum Error {
     StaleBudgetSnapshot,
     InvariantViolation,
     AccountingReviewRequired,
+    ConnectionResponseCheckRequired,
     AlreadySent,
     Storage,
     CredentialUnavailable,
