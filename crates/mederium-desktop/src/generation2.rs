@@ -185,6 +185,15 @@ mod memory_tests {
     #[tokio::test]
     async fn resource_memory_snapshot_uses_the_current_token_contract_and_preserves_private_coverage(
     ) {
+        verify_summary_bindings(false, "summary-v2").await;
+    }
+
+    #[tokio::test]
+    async fn existing_memory_job_uses_the_legacy_token_and_payload_contract() {
+        verify_summary_bindings(true, "summary-v1").await;
+    }
+
+    async fn verify_summary_bindings(legacy: bool, version: &str) {
         let (store, signal, mut clock) = crate::resource_binding::tests::assessed_fixture().await;
         let mut catalog = store.catalog().await.unwrap();
         let agent = catalog.agents.remove(0);
@@ -214,6 +223,14 @@ mod memory_tests {
             .await
             .unwrap()
             .unwrap();
+        if legacy {
+            sqlx::query("UPDATE memory_jobs SET context_json=json_set(context_json,'$.prompt_revision','resource-summary-v1') WHERE id=?")
+                .bind(&job.id)
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+        }
+        let job = store.native_catalog().memory_job(&job.id).await.unwrap();
         assert_eq!(job.source_turn_count, 2);
         assert_eq!(job.sources.len(), 2);
         assert!(job.sources[0].text.contains("本人の経験1"));
@@ -244,6 +261,8 @@ mod memory_tests {
             crate::memory::resource_count::MemoryCountPreparation::Ready(draft) => draft,
             _ => panic!("expected fresh count"),
         };
+        assert_eq!(meter.payload().version(), version);
+        assert_eq!(meter.identity().facts().prompt_version, version);
         assert!(meter.validate_dispatch_source(&store).await.is_err());
         let meter_count = store
             .resources()
@@ -397,7 +416,12 @@ mod memory_tests {
             .prepare_resource_summary_draft(&job.id, execution, signal.permit())
             .await
             .unwrap();
-        assert_eq!(draft.payload().version(), "summary-v1");
+        assert_eq!(draft.payload().version(), version);
+        assert_eq!(draft.identity().facts().prompt_version, version);
+        assert_eq!(
+            draft.identity().facts().payload_sha256,
+            draft.payload().payload_sha256()
+        );
         let body = String::from_utf8_lossy(draft.payload().generation_body());
         assert!(body.contains("本人の経験1") && body.contains("本人の経験2"));
         assert!(!body.contains("100000") && !body.contains("staminaLevel"));

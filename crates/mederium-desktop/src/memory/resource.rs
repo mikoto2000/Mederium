@@ -15,6 +15,7 @@ pub(crate) struct MemoryDraftSource {
     fingerprint: String,
     input: String,
     output: u32,
+    pub(crate) prompt: SummaryPrompt,
 }
 impl MemoryDraftSource {
     pub(crate) fn job(&self) -> &str {
@@ -109,9 +110,7 @@ pub(super) async fn binding_in(
     execution: &str,
 ) -> Result<MemoryDraftSource, Error> {
     let job = snapshot::job_in(tx, job_id).await?;
-    if job.context.prompt_revision != RESOURCE_SUMMARY_REVISION {
-        return Err(Error::GateClosed);
-    }
+    let prompt = job.summary_prompt()?;
     steps::context_current(tx, &job).await?;
     if snapshot::head_in(tx, &job.agent_id).await?.revision != job.expected_head_revision {
         return Err(Error::StaleBudgetSnapshot);
@@ -142,6 +141,7 @@ pub(super) async fn binding_in(
         fingerprint,
         input: request.input,
         output: request.max_output,
+        prompt,
     })
 }
 impl Generation2Store {
@@ -241,7 +241,7 @@ impl Generation2Store {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let expected:Vec<String>=sqlx::query_scalar("SELECT j.id FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN memberships m ON m.agent_id=a.id AND m.present=1 JOIN resource_residents r ON r.agent_id=a.id AND r.state='Assessed' WHERE a.world_id=? AND json_extract(j.context_json,'$.prompt_revision')=? AND j.status IN ('Preparing','Running','BudgetWaiting') ORDER BY j.id").bind(&world).bind(RESOURCE_SUMMARY_REVISION).fetch_all(&mut *tx).await.map_err(storage)?;
+        let expected:Vec<String>=sqlx::query_scalar("SELECT j.id FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN memberships m ON m.agent_id=a.id AND m.present=1 JOIN resource_residents r ON r.agent_id=a.id AND r.state='Assessed' WHERE a.world_id=? AND json_extract(j.context_json,'$.prompt_revision') IN (?,?) AND j.status IN ('Preparing','Running','BudgetWaiting') ORDER BY j.id").bind(&world).bind(LEGACY_RESOURCE_SUMMARY_REVISION).bind(RESOURCE_SUMMARY_REVISION).fetch_all(&mut *tx).await.map_err(storage)?;
         // MemoryContext currently stores Rust snake_case field names. Comparing
         // every active job prevents an ID-order funded prefix.
         let expected: BTreeSet<_> = expected.into_iter().collect();
