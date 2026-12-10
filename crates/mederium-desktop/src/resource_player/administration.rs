@@ -14,7 +14,14 @@ pub struct PlayerMemoryNotice {
     pub agent_id: String,
     pub job_id: String,
     pub status: String,
+    pub recovery: PlayerMemoryRecovery,
 }
+#[derive(Serialize)]
+pub enum PlayerMemoryRecovery {
+    SettingsChanged,
+    Incomplete,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerAccountingExecution {
@@ -75,7 +82,43 @@ pub(super) async fn project_in(
             metadata: crate::credential_commands::credential_state_in(tx, &connection.id).await?,
         });
     }
-    let memory_notices=sqlx::query("SELECT id,agent_id,status FROM memory_jobs WHERE status NOT IN ('Committed','Superseded') AND (failure IS NOT NULL OR status NOT IN ('Ready','Preparing','Running')) ORDER BY rowid DESC LIMIT 100").fetch_all(&mut **tx).await.map_err(storage)?.into_iter().map(|r|PlayerMemoryNotice{agent_id:r.get("agent_id"),job_id:r.get("id"),status:r.get("status")}).collect();
+    let memory_notices = sqlx::query(
+        "WITH notices AS (
+          SELECT j.id,j.agent_id,j.status,j.failure,j.rowid AS seq,
+            (j.context_json->>'agent_revision' IS NOT a.revision
+             OR j.context_json->>'world_revision' IS NOT w.revision
+             OR j.context_json->>'place' IS NOT l.data->>'markdown'
+             OR j.context_json->>'profile_id' IS NOT a.model_profile_id
+             OR j.context_json->>'profile_revision' IS NOT p.revision
+             OR j.context_json->>'contract_revision' IS NOT (
+                SELECT max(v.revision) FROM resource_token_model_versions v
+                WHERE v.profile_id=a.model_profile_id)
+             OR j.context_json->'options'->>'mode' IS NOT (
+                SELECT mode FROM inference_mode WHERE singleton=1)) AS settings_changed
+          FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN worlds w ON w.id=a.world_id
+          LEFT JOIN places l ON l.world_id=w.id
+          LEFT JOIN model_profiles p ON p.id=a.model_profile_id
+          WHERE j.status NOT IN ('Committed','Superseded')
+         )
+         SELECT id,agent_id,status,settings_changed FROM notices
+         WHERE settings_changed OR failure IS NOT NULL OR status NOT IN ('Ready','Preparing','Running')
+         ORDER BY seq DESC LIMIT 100",
+    )
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(storage)?
+    .into_iter()
+    .map(|row| PlayerMemoryNotice {
+        agent_id: row.get("agent_id"),
+        job_id: row.get("id"),
+        status: row.get("status"),
+        recovery: if row.get("settings_changed") {
+            PlayerMemoryRecovery::SettingsChanged
+        } else {
+            PlayerMemoryRecovery::Incomplete
+        },
+    })
+    .collect();
     let rows=sqlx::query("SELECT e.id,e.identity,e.scope,u.total,u.evidence,COALESCE(u.revision,0) usage_revision,EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) unsent,EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) claimed,EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id ORDER BY CASE WHEN NOT unsent AND claimed AND u.total IS NULL THEN 0 WHEN NOT unsent AND u.total IS NOT NULL AND unsettled THEN 1 ELSE 3 END,e.created_ms DESC,e.rowid DESC LIMIT 100").fetch_all(&mut **tx).await.map_err(storage)?;
     let mut accounting_executions = Vec::new();
     for row in rows {

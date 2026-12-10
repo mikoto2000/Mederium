@@ -163,3 +163,42 @@ test("settled history above its old bound requires no recovery", () => {
   assert.doesNotMatch(html, /<input|承認して実行/);
   assert.deepEqual(calls, []);
 });
+
+test("a stale memory job offers reevaluation while an unchanged job can continue", () => {
+  const renderNotice = (recovery) =>
+    renderToStaticMarkup(
+      React.createElement(ResourceRecovery, {
+        snapshot: {
+          catalog: {
+            agents: [{ id: "resident", name: "住人A" }],
+            profiles: [],
+            connections: [],
+          },
+          residents: [],
+          memoryNotices: [
+            {
+              agentId: "resident",
+              jobId: "job",
+              status: "ResultMissing",
+              recovery,
+            },
+          ],
+          settings: { clockReview: null },
+          realInferenceEnabled: true,
+          lifecycle: "Paused",
+          runIntent: false,
+          accountingExecutions: [],
+        },
+        service: {},
+        busy: false,
+        command: () => {
+          throw Error("render must not execute");
+        },
+      }),
+    );
+  const stale = renderNotice("SettingsChanged");
+  assert.match(stale, /現在の設定で整理方針を確認/);
+  assert.match(stale, /確定済みの記憶は保持/);
+  assert.doesNotMatch(stale, /記憶整理を上限内で続ける/);
+  assert.match(renderNotice("Incomplete"), /記憶整理を上限内で続ける/);
+});

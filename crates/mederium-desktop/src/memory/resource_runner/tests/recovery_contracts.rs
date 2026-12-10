@@ -1,5 +1,172 @@
 use super::*;
 
+#[tokio::test]
+async fn compatible_reevaluation_runs_with_local_measurement_and_preserves_old_memory() {
+    use crate::memory::MemoryRecoveryChoice;
+    let (store, signal, clock, jobs, agents, world) = fixture(20).await;
+    sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let head_before = store
+        .native_catalog()
+        .memory_head(&agents[0])
+        .await
+        .unwrap();
+    let old_sources = sqlx::query_as::<_, (String, String)>(
+        "SELECT id,content_hash FROM memory_sources WHERE job_id=? ORDER BY id",
+    )
+    .bind(&jobs[0])
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert!(!old_sources.is_empty());
+
+    let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+    profile.context_limit = 8192;
+    store.save_profile(profile.clone()).await.unwrap();
+    store
+        .save_token_model(
+            &uuid::Uuid::new_v4().to_string(),
+            crate::resource_model::TokenModelSetting {
+                profile_id: profile.id,
+                profile_revision: 2,
+                connection_revision: 1,
+                revision: 1,
+                model_name: "Compatible responses".into(),
+                adapter: "OpenAIResponses".into(),
+                input_method: "Unavailable".into(),
+                total_output_confirmed: false,
+                evidence_source: "offline fixture".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let now = ClockReading {
+        utc_ms: 1000,
+        monotonic_ms: 0,
+    };
+    assert!(matches!(
+        store
+            .prepare_resource_memory_recovery(
+                &jobs[0],
+                MemoryRecoveryChoice::Continue { max_steps: 4 },
+                signal.permit(),
+                &clock,
+                now
+            )
+            .await,
+        Err(Error::Conflict)
+    ));
+    let notices = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+    let notices = notices["memoryNotices"].as_array().unwrap();
+    for job in &jobs {
+        assert!(notices.iter().any(|notice| {
+            notice["jobId"] == job.as_str() && notice["recovery"] == "SettingsChanged"
+        }));
+    }
+    let prepared = store
+        .prepare_resource_memory_recovery(
+            &jobs[0],
+            MemoryRecoveryChoice::Reevaluate,
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await
+        .unwrap();
+    let approved = store
+        .approve_resource_memory_recovery(&uuid::Uuid::new_v4().to_string(), &prepared, &clock, now)
+        .await
+        .unwrap();
+    assert_ne!(approved.receipt.job_id, jobs[0]);
+    let captured = store
+        .native_catalog()
+        .memory_job(&approved.receipt.job_id)
+        .await
+        .unwrap();
+    assert_eq!(captured.options().measurement_method, "LocalApproximation");
+    assert_eq!(
+        store
+            .native_catalog()
+            .memory_head(&agents[0])
+            .await
+            .unwrap()
+            .revision,
+        head_before.revision
+    );
+    let active = approved
+        .grant
+        .unwrap()
+        .activate(&store, &clock, now)
+        .await
+        .unwrap();
+    let before = store.resources().world(&world).await.unwrap().unwrap();
+    let flight = Arc::new(PermitSignal::new());
+    flight.activate();
+    let (_cancel, receive) = watch::channel(false);
+    let mut network = FakeNetwork {
+        store: &store,
+        clock,
+        generated: 0,
+        metadata: 0,
+        reserved_before_first: 0,
+    };
+    let outcome =
+        run_recovery_with_network(&store, &mut network, active, &flight.permit(), receive)
+            .await
+            .unwrap();
+    assert!(matches!(
+        outcome,
+        crate::memory::MemoryRunOutcome::Committed
+    ));
+    assert_eq!(network.metadata, 0);
+    assert_eq!(network.generated, 1);
+    assert!(
+        store
+            .resources()
+            .world(&world)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed
+            > before.consumed
+    );
+    assert_eq!(
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT id,content_hash FROM memory_sources WHERE job_id=? ORDER BY id",
+        )
+        .bind(&jobs[0])
+        .fetch_all(&store.resources().pool)
+        .await
+        .unwrap(),
+        old_sources
+    );
+    assert_eq!(
+        store
+            .native_catalog()
+            .memory_head(&agents[0])
+            .await
+            .unwrap()
+            .revision,
+        head_before.revision + 1
+    );
+    let snapshot = store.player_snapshot().await.unwrap();
+    assert!(!snapshot
+        .memory_notices
+        .iter()
+        .any(|notice| notice.agent_id == agents[0]));
+    assert!(snapshot
+        .memory_notices
+        .iter()
+        .any(|notice| notice.agent_id == agents[1]));
+    let life: (String, bool) = sqlx::query_as("SELECT lifecycle,run_intent FROM checkpoint")
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(life, ("Paused".into(), false));
+}
+
 #[derive(Clone, Copy)]
 enum RecoveryFault {
     Unknown,
