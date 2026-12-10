@@ -171,3 +171,67 @@ test("turn timing shows the native wait or active phase in the observation statu
   assert.match(view({ kind: "processing" }), /ターン進行中/);
   assert.doesNotMatch(view(null), /次のターンまで|ターン進行中/);
 });
+
+test("a turn error exposes the participant model check even when all residents are ready", () => {
+  const profiles = [
+    { id: "one", connectionId: "a", modelId: "same" },
+    { id: "two", connectionId: "b", modelId: "same" },
+    { id: "unused", connectionId: "b", modelId: "unused" },
+  ];
+  const snapshot = {
+    lifecycle: "Paused",
+    runIntent: false,
+    realInferenceEnabled: true,
+    lastError: "GateClosed",
+    catalog: {
+      agents: [
+        { id: "first", name: "First", modelProfileId: "one" },
+        { id: "second", name: "Second", modelProfileId: "one" },
+        { id: "third", name: "Third", modelProfileId: "two" },
+        { id: "away", name: "Away", modelProfileId: "unused" },
+      ],
+      profiles,
+      connections: [
+        { id: "a", name: "Local A" },
+        { id: "b", name: "Local B" },
+      ],
+    },
+    settings: {
+      tokenModels: profiles.map((profile) => ({ profileId: profile.id })),
+    },
+    startPreparation: [],
+    residentPreparation: [],
+    memberships: ["first", "second", "third", "away"].map((agentId) => ({
+      agentId,
+      present: agentId !== "away",
+    })),
+    residents: [],
+    timeline: [],
+    themes: [],
+  };
+  const view = (changes = {}) =>
+    render(ResourceObserver, {
+      snapshot: { ...snapshot, ...changes },
+      renderResponseCheck: (profile) =>
+        React.createElement("span", null, "check:" + profile.id),
+    });
+  const multiple = view();
+  assert.match(multiple, /check:one/);
+  assert.equal(multiple.match(/check:one/g)?.length, 1);
+  assert.match(multiple, /check:two/);
+  assert.match(multiple, /Local A \/ same/);
+  assert.match(multiple, /Local B \/ same/);
+  assert.doesNotMatch(multiple, /check:unused/);
+
+  const single = view({ memberships: snapshot.memberships.slice(0, 2) });
+  assert.match(single, /check:one/);
+  assert.doesNotMatch(single, /check:two/);
+  for (const changes of [
+    { lastError: null },
+    { runIntent: true },
+    { lifecycle: "Running" },
+    { realInferenceEnabled: false },
+  ]) {
+    assert.doesNotMatch(view(changes), /check:/);
+  }
+});

@@ -322,7 +322,7 @@ export function ResourceApp({
                 <ModelResponseCheck
                   profile={profile}
                   snapshot={snapshot}
-                  busy={busy || interrupting}
+                  busy={busy || interrupting || snapshot.busy}
                   service={service}
                   command={command}
                   buttonLabel="モデルの応答確認へ"

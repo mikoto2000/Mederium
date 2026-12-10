@@ -160,6 +160,43 @@ export function ResourceObserver({
           responseProfileIds.has(profile.id),
         )
       : [];
+  const stoppedAfterError =
+    snapshot.lastError &&
+    !snapshot.runIntent &&
+    snapshot.realInferenceEnabled &&
+    (snapshot.lifecycle === "Paused" || snapshot.lifecycle === "Stopped");
+  const stoppedResponseProfiles = stoppedAfterError
+    ? snapshot.catalog.profiles.filter(
+        (profile) =>
+          participants.some((agent) => agent.modelProfileId === profile.id) &&
+          snapshot.settings.tokenModels?.some(
+            (model) => model.profileId === profile.id,
+          ),
+      )
+    : [];
+  function responseCheckList(profiles: Profile[], label: string) {
+    return (
+      <ul aria-label={label}>
+        {profiles.map((profile) => {
+          const connection = snapshot.catalog.connections.find(
+            (item) => item.id === profile.connectionId,
+          );
+          const names = participants
+            .filter((agent) => agent.modelProfileId === profile.id)
+            .map((agent) => agent.name);
+          return (
+            <li key={profile.id}>
+              <p>
+                {connection?.name} / {profile.modelId}
+              </p>
+              <p>住人: {names.join("、")}</p>
+              {renderResponseCheck(profile)}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
   const tokens = snapshot.settings.worldTokens;
   const preparation =
     snapshot.startPreparation?.flatMap((reason) => {
@@ -382,27 +419,8 @@ export function ResourceObserver({
                     ),
                 )}
               </ul>
-              {responseProfiles.length > 0 && (
-                <ul aria-label="応答確認が必要なモデル">
-                  {responseProfiles.map((profile) => {
-                    const connection = snapshot.catalog.connections.find(
-                      (item) => item.id === profile.connectionId,
-                    );
-                    const names = participants
-                      .filter((agent) => agent.modelProfileId === profile.id)
-                      .map((agent) => agent.name);
-                    return (
-                      <li key={profile.id}>
-                        <p>
-                          {connection?.name} / {profile.modelId}
-                        </p>
-                        <p>住人: {names.join("、")}</p>
-                        {renderResponseCheck(profile)}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+              {responseProfiles.length > 0 &&
+                responseCheckList(responseProfiles, "応答確認が必要なモデル")}
               {snapshot.residents.some(
                 (resident) =>
                   resident.assessmentExecutionId && present.has(resident.id),
@@ -416,6 +434,21 @@ export function ResourceObserver({
               </button>
             </ActionDialog>
           </div>
+        )}
+        {stoppedResponseProfiles.length === 1 &&
+          renderResponseCheck(stoppedResponseProfiles[0])}
+        {stoppedResponseProfiles.length > 1 && (
+          <ActionDialog
+            title="応答を確認するモデルを選ぶ"
+            buttonLabel="モデルの応答確認"
+            busy={busy || snapshot.busy}
+            closeOnSuccess={false}
+          >
+            {responseCheckList(
+              stoppedResponseProfiles,
+              "参加中の住人が使うモデル",
+            )}
+          </ActionDialog>
         )}
         {snapshot.catalog.world && (
           <button
