@@ -121,6 +121,30 @@ impl ResponsesPayload {
         })
     }
 
+    pub(crate) fn with_system_suffix(&self, model: &str, suffix: &str) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        struct Message {
+            content: String,
+        }
+        #[derive(Deserialize)]
+        struct Messages {
+            #[serde(alias = "messages")]
+            input: [Message; 2],
+        }
+        let Messages {
+            input: [system, user],
+        } = serde_json::from_slice(&self.generation_body).map_err(|_| Error::InvalidInput)?;
+        let mut system = Zeroizing::new(system.content);
+        let user = Zeroizing::new(user.content);
+        system.push_str(suffix);
+        let corrected = Self::new(model, &system, &user, self.max_output_tokens)?;
+        if self.count_body.is_empty() {
+            corrected.into_chat_completions()
+        } else {
+            Ok(corrected)
+        }
+    }
+
     pub fn count_body(&self) -> &[u8] {
         &self.count_body
     }

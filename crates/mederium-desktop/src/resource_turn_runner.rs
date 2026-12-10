@@ -4,8 +4,11 @@ use crate::{
     dispatch_permit::{DispatchPermit, SignalPermit},
     generation2::{ActiveTurn, Generation2Store, TurnReceipt, TurnStart},
     network_observation::{AddressResolver, NetworkSource},
+    resource_binding::NativeResourceDraft,
+    resource_decision_contract::{DecisionFailure, DecisionFailureCode},
     resource_gateway::{ResourceGateway, ResourceGatewayFailure},
     resource_ledger::{PreparedResourceRequest, ResourceClockSession},
+    response_contract::ResultFailure,
 };
 use mederium_domain::{budget::ClockReading, resources::energy::EnergyAdmission, Error};
 use mederium_engine::{random::uniform_below_u128, RandomSource};
@@ -64,8 +67,36 @@ async fn energy(
         .and_then(|r| r.energy)
         .ok_or(Error::InvariantViolation)
 }
+async fn record_decision(
+    store: &Generation2Store,
+    turn: &mut ActiveTurn,
+    agent: &str,
+    _execution: &str,
+    decision: mederium_engine::resource_turn::Decision,
+) -> Result<(), Error> {
+    #[cfg(feature = "diagnostic-dev")]
+    store.resources().trace(|| {
+        use mederium_domain::resources::activity::ActivityUpdate;
+        Some(crate::diagnostic::Event::Decision {
+            turn_id: uuid::Uuid::parse_str(turn.turn_id()).ok()?,
+            agent_id: uuid::Uuid::parse_str(agent).ok()?,
+            execution_id: uuid::Uuid::parse_str(_execution).ok()?,
+            wants: decision.wants(),
+            desire: decision.desire(),
+            activity_kind: match decision.update() {
+                ActivityUpdate::Keep => None,
+                ActivityUpdate::Set(a) => Some(a.kind().into()),
+            },
+        })
+    });
+    let settled = energy(store, agent).await?;
+    turn.machine_mut()
+        .record_decision(agent, Ok(decision), settled, true)?;
+    Ok(())
+}
+
 async fn cleanup(store: &Generation2Store, turn: &ActiveTurn) -> Result<(), Error> {
-    let ids: Vec<String> = sqlx::query_scalar("SELECT execution_id FROM generation2_turn_executions WHERE turn_id=? ORDER BY execution_id")
+    let ids: Vec<String> = sqlx::query_scalar("SELECT execution_id FROM generation2_turn_executions WHERE turn_id=?1 UNION ALL SELECT execution_id FROM resource_decision_corrections WHERE turn_id=?1 ORDER BY execution_id")
         .bind(turn.turn_id()).fetch_all(&store.resources().pool).await.map_err(|_| Error::Storage)?;
     for id in ids {
         // A dispatch claim keeps its facts/hold. Only durable proof of no send
@@ -163,6 +194,7 @@ where
         }
     };
     let advance: Result<(), Abort> = async {
+        let mut corrections: Vec<NativeResourceDraft> = Vec::new();
         for (agent, draft) in decisions {
             // Energy-skipped residents have no reservation, request or draw.
             let Some(reserved) = turn
@@ -172,27 +204,60 @@ where
             else {
                 continue;
             };
-            let decision = gateway
+            match gateway
                 .execute_decision(&draft, reserved, flight, clock, cancel.clone())
-                .await?;
-            #[cfg(feature = "diagnostic-dev")]
-            store.resources().trace(|| {
-                use mederium_domain::resources::activity::ActivityUpdate;
-                Some(crate::diagnostic::Event::Decision {
-                    turn_id: uuid::Uuid::parse_str(turn.turn_id()).ok()?,
-                    agent_id: uuid::Uuid::parse_str(&agent).ok()?,
-                    execution_id: uuid::Uuid::parse_str(reserved.execution_id()).ok()?,
-                    wants: decision.wants(),
-                    desire: decision.desire(),
-                    activity_kind: match decision.update() {
-                        ActivityUpdate::Keep => None,
-                        ActivityUpdate::Set(a) => Some(a.kind().into()),
+                .await
+            {
+                Ok(decision) => {
+                    record_decision(store, &mut turn, &agent, draft.generation_id(), decision)
+                        .await?
+                }
+                Err(ResourceGatewayFailure::Result(ResultFailure::DecisionContract(
+                    DecisionFailure {
+                        code: DecisionFailureCode::ActivityKindOnlyChange,
+                        ..
                     },
-                })
-            });
-            let settled = energy(store, &agent).await?;
-            turn.machine_mut()
-                .record_decision(&agent, Ok(decision), settled, true)?;
+                ))) => corrections.push(draft),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if !corrections.is_empty() {
+            if !signal.is_current() || !current(flight, &cancel) {
+                return Err(Error::GateClosed.into());
+            }
+            gateway.refresh(clock).await.map_err(Abort::Failure)?;
+            let mut drafts = Vec::new();
+            let mut requests = Vec::new();
+            for draft in corrections {
+                draft.validate_source(store).await?;
+                let original = draft.generation_id().to_owned();
+                let corrected = draft.correct_activity_kind()?;
+                if !corrected.postpaid_context_fits()? {
+                    return Err(Error::InvalidInput.into());
+                }
+                requests.push((original, corrected.postpaid_turn_request()?));
+                drafts.push(corrected);
+            }
+            let reserved = store
+                .register_decision_corrections(&turn, requests, clock, utc(clock)?)
+                .await?;
+            for (draft, reservation) in drafts.iter().zip(&reserved) {
+                if !signal.is_current() || !current(flight, &cancel) {
+                    return Err(Error::GateClosed.into());
+                }
+                let decision = gateway
+                    .execute_decision(draft, reservation, flight, clock, cancel.clone())
+                    .await
+                    .map_err(Abort::Failure)?;
+                record_decision(
+                    store,
+                    &mut turn,
+                    draft.agent_id(),
+                    reservation.execution_id(),
+                    decision,
+                )
+                .await?;
+            }
         }
         let utterances = store
             .prepare_utterance_drafts(&turn, signal.clone())

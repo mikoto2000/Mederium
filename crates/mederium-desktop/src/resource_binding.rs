@@ -661,6 +661,16 @@ impl NativeResourceDraft {
             )
             .await
     }
+    pub(crate) fn correct_activity_kind(mut self) -> Result<Self, Error> {
+        self.payload = self.payload.correct_activity_kind()?;
+        self.generation = uuid::Uuid::new_v4().to_string();
+        let mut facts = self.identity.facts().clone();
+        facts.prompt_version = self.payload.version().into();
+        facts.payload_sha256 = self.payload.payload_sha256();
+        self.identity = RequestIdentity::from_native_facts(facts)?;
+        Ok(self)
+    }
+
     pub(crate) fn postpaid_context_fits(&self) -> Result<bool, Error> {
         let input = self.payload.generation_body().len().div_ceil(4);
         let total = input
