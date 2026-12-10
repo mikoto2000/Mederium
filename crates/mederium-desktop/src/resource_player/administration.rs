@@ -67,7 +67,7 @@ pub(super) async fn project_in(
                     recovery_response_check_connection_ids.push(connection.id.clone())
                 }
                 Err(error) => return Err(error),
-                Ok(()) => {}
+                Ok(_) => {}
             }
         }
         credential_states.push(PlayerCredentialState {
