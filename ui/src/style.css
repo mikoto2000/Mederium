@@ -617,6 +617,10 @@ nav {
   align-items: center;
   margin-top: 8px;
 }
+.observer-preparation-note {
+  flex: 0 0 100%;
+  margin: 0;
+}
 .observer-toolbar .observer-mail {
   margin: 0 0 0 auto;
 }
