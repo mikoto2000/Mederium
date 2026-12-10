@@ -127,7 +127,7 @@ async fn threshold_defers_snapshot_but_pressure_can_capture_without_model_or_bud
     assert_eq!(
         job.measurement_key(),
         format!(
-            "memory-meter-v1:OpenAIExactInputTokens:{}:{}:{}",
+            "memory-meter-v1:OpenAIExactInputTokens:{}:{}:{}:summary-v2",
             job.context.profile_id.as_deref().unwrap(),
             job.context.profile_revision.unwrap(),
             job.context.contract_revision.unwrap()

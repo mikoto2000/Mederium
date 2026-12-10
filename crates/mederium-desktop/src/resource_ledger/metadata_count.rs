@@ -132,12 +132,19 @@ fn validate_generation_row(
     row: &sqlx::sqlite::SqliteRow,
     request: &PreparedResourceRequest,
 ) -> Result<(), Error> {
-    let expected_prompt = match request.purpose() {
-        TokenPurpose::Decision => crate::resource_decision_contract::DECISION_VERSION,
-        TokenPurpose::Utterance => crate::resource_decision_contract::UTTERANCE_VERSION,
-        TokenPurpose::Summary => "summary-v1",
-        TokenPurpose::Stamina => "stamina-v1",
-        TokenPurpose::ConnectionTest => "connection-test-v2",
+    let prompt_version = request.identity().facts().prompt_version.as_str();
+    let valid_prompt = match request.purpose() {
+        TokenPurpose::Decision => {
+            prompt_version == crate::resource_decision_contract::DECISION_VERSION
+        }
+        TokenPurpose::Utterance => {
+            prompt_version == crate::resource_decision_contract::UTTERANCE_VERSION
+        }
+        TokenPurpose::Summary => {
+            crate::memory::payload::SummaryPrompt::supports_version(prompt_version)
+        }
+        TokenPurpose::Stamina => prompt_version == "stamina-v1",
+        TokenPurpose::ConnectionTest => prompt_version == "connection-test-v2",
     };
     if row.get::<String, _>("identity") != request.identity().encode()?
         || row.get::<String, _>("generation_sha256") != request.identity().facts().payload_sha256
@@ -145,7 +152,7 @@ fn validate_generation_row(
         || !(200..300).contains(&row.get::<i64, _>("http_status"))
         || row.get::<i64, _>("input_tokens") != request.bound()?.input_upper()
         || row.get::<i64, _>("max_total_output") != request.bound()?.max_total_output()
-        || request.identity().facts().prompt_version != expected_prompt
+        || !valid_prompt
         || request.bound()?.evidence() != BoundEvidence::VerifiedRemoteCount
     {
         return Err(Error::StaleBudgetSnapshot);

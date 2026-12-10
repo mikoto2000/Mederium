@@ -24,9 +24,11 @@ pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkErro
 mod snapshot;
 mod steps;
 use mederium_domain::Error;
+use payload::SummaryPrompt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v1";
+pub(crate) const LEGACY_RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v1";
+pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v2";
 
 pub(super) fn storage(_: sqlx::Error) -> Error {
     Error::Storage

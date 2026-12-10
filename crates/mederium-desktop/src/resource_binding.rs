@@ -458,10 +458,11 @@ impl NativeResourceDraft {
             SourcePurpose::Normal
         };
         let source = source_in(tx, binding.agent(), &generation, purpose).await?;
-        let payload = FrozenResourcePayload::for_summary(
+        let payload = FrozenResourcePayload::for_summary_prompt(
             &source.model.profile().model_id,
             binding.output(),
             binding.input(),
+            binding.prompt,
         )?;
         let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
@@ -528,10 +529,11 @@ impl NativeResourceDraft {
             SourcePurpose::Normal
         };
         let source = source_in(tx, binding.agent(), &generation, purpose).await?;
-        let payload = FrozenResourcePayload::for_summary(
+        let payload = FrozenResourcePayload::for_summary_prompt(
             &source.model.profile().model_id,
             binding.output(),
             binding.input(),
+            binding.prompt,
         )?;
         let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();

@@ -218,3 +218,119 @@ async fn staging_dag_cannot_launder_reordering_future_generations_or_cycles_into
     tx.rollback().await.unwrap();
     store.close().await;
 }
+
+#[test]
+fn summary_wire_changes_only_instructions_for_both_adapters() {
+    use crate::resource_payload::FrozenResourcePayload;
+    use serde_json::Value;
+    let mut job = job();
+    job.sources[0].kind = "PreviousSummary".into();
+    job.sources.push(MemorySource {
+        id: "staging".into(),
+        kind: "Staging".into(),
+        turn_number: 2,
+        text: "約束".into(),
+        content_hash: hash("約束"),
+    });
+    let ranges = [
+        whole(&job, 0),
+        MemoryRange {
+            source_id: job.sources[1].id.clone(),
+            start: "窓".len(),
+            end: "窓の".len(),
+        },
+        whole(&job, 2),
+    ];
+
+    let mut versions = vec![];
+    for revision in [LEGACY_RESOURCE_SUMMARY_REVISION, RESOURCE_SUMMARY_REVISION] {
+        job.context.prompt_revision = revision.into();
+        let prompt = job.summary_prompt().unwrap();
+        let request = payload::summary_request(&job, &ranges, "fixture", 512, Some(4759)).unwrap();
+        versions.push(
+            FrozenResourcePayload::for_summary_prompt(
+                "fixture-model",
+                request.max_output,
+                &request.input,
+                prompt,
+            )
+            .unwrap(),
+        );
+    }
+    let [previous, current]: [_; 2] = versions.try_into().ok().unwrap();
+    assert_eq!(previous.version(), "summary-v1");
+    assert_eq!(current.version(), "summary-v2");
+    // Exact wire digests from the pre-change serializer for this fixture.
+    assert_eq!(
+        previous.payload_sha256(),
+        "85a3f1f44b3d8759704df04b04ba83de0e192989bebf01ad47cc97ad15c0534f"
+    );
+    assert_eq!(
+        format!("{:x}", Sha256::digest(previous.count_body())),
+        "d43c4fbf8b876437302ee67a649e0c63c7cdd2447aebbbda5d4bdbcdad440060"
+    );
+    assert_ne!(previous.payload_sha256(), current.payload_sha256());
+    for payload in [&previous, &current] {
+        let count: Value = serde_json::from_slice(payload.count_body()).unwrap();
+        let generation: Value = serde_json::from_slice(payload.generation_body()).unwrap();
+        assert_eq!(count["input"], generation["input"]);
+        assert_eq!(count["model"], generation["model"]);
+    }
+
+    fn without_messages(mut body: Value, key: &str) -> (Value, Value) {
+        let messages = body.as_object_mut().unwrap().remove(key).unwrap();
+        (body, messages)
+    }
+    fn own_source(messages: &Value) -> Value {
+        assert_eq!(messages[0]["role"], "system");
+        assert_eq!(messages[1]["role"], "user");
+        let envelope: Value =
+            serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
+        serde_json::from_str(envelope["ownMemorySource"].as_str().unwrap()).unwrap()
+    }
+    let (before, old_messages) = without_messages(
+        serde_json::from_slice(previous.generation_body()).unwrap(),
+        "input",
+    );
+    let (after, new_messages) = without_messages(
+        serde_json::from_slice(current.generation_body()).unwrap(),
+        "input",
+    );
+    assert_eq!(before, after);
+    assert_eq!(after["max_output_tokens"], 512);
+    let mut old_source = own_source(&old_messages);
+    let new_source = own_source(&new_messages);
+    assert!(old_source
+        .as_object_mut()
+        .unwrap()
+        .remove("system")
+        .is_some());
+    assert!(old_source["sizeGoal"]
+        .as_object_mut()
+        .unwrap()
+        .remove("instruction")
+        .is_some());
+    assert_eq!(old_source, new_source);
+    assert_eq!(new_source["sizeGoal"]["targetTokens"], 2380);
+    assert_eq!(new_source["data"]["segments"][1]["continuedBefore"], true);
+    assert_eq!(new_source["data"]["segments"][1]["continuedAfter"], true);
+
+    let old_chat = previous.for_chat_completions().unwrap();
+    let new_chat = current.for_chat_completions().unwrap();
+    assert_eq!(
+        old_chat.payload_sha256(),
+        "2678729a6fc9c6c914d7ff4e2228e98a4c8bdca4aad22bee7549efcbb1401b32"
+    );
+    let (old_settings, old_chat_messages) = without_messages(
+        serde_json::from_slice(old_chat.generation_body()).unwrap(),
+        "messages",
+    );
+    let (new_settings, new_chat_messages) = without_messages(
+        serde_json::from_slice(new_chat.generation_body()).unwrap(),
+        "messages",
+    );
+    assert_eq!(old_settings, new_settings);
+    assert_eq!(new_settings["max_tokens"], 512);
+    assert_eq!(old_chat_messages, old_messages);
+    assert_eq!(new_chat_messages, new_messages);
+}

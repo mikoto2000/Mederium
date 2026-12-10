@@ -7,9 +7,7 @@ pub(super) async fn validate_execution(
     job: &MemoryJob,
     execution: &str,
 ) -> Result<(), Error> {
-    if job.context.prompt_revision != RESOURCE_SUMMARY_REVISION {
-        return Err(Error::GateClosed);
-    }
+    job.summary_prompt()?;
     let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_executions e JOIN resource_dispatch_claims d ON d.execution_id=e.id JOIN resource_header_facts h ON h.execution_id=e.id JOIN resource_communication_facts c ON c.execution_id=e.id JOIN resource_result_facts f ON f.execution_id=e.id JOIN (SELECT execution_id,job_id,step_id FROM resource_memory_wave_executions UNION ALL SELECT x.execution_id,q.job_id,x.step_id FROM resource_memory_recovery_executions x JOIN resource_memory_recovery_approvals q ON q.review_id=x.review_id) w ON w.execution_id=e.id JOIN memory_attempts a ON a.execution_id=e.id JOIN memory_steps s ON s.id=a.step_id AND s.selected_execution_id=a.execution_id WHERE e.id=? AND e.agent_id=? AND e.purpose='Summary' AND w.job_id=? AND w.step_id=s.id AND s.job_id=w.job_id AND h.http_status BETWEEN 200 AND 299 AND c.status='Response' AND f.status='Valid' AND json_extract(e.identity,'$.memoryRevision')=?)").bind(execution).bind(&job.agent_id).bind(&job.id).bind(job.expected_head_revision).fetch_one(&mut **tx).await.map_err(storage)?;
     if valid {
         Ok(())
