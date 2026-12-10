@@ -373,6 +373,10 @@
           if (command === "approve_stamina_retry") return;
           if (command === "review_memory_recovery") {
             check(
+              args.choice.action === "Reevaluate",
+              "updated method reviews a new plan",
+            );
+            check(
               args.jobId === "memory-job",
               "review selects the unresolved job",
             );
@@ -1107,13 +1111,17 @@
               agentId: agent.id,
               jobId: "memory-job",
               status: "ResultMissing",
-              recovery: "Incomplete",
+              recovery: "MethodUpdated",
             },
           ];
           stage = "memory-review-rejected";
           await visit("設定");
-          await wait(() => button("記憶整理を上限内で続ける"));
-          button("記憶整理を上限内で続ける").click();
+          await wait(() => button("現在の設定で整理方針を確認"));
+          check(
+            !button("記憶整理を上限内で続ける"),
+            "old method with no reusable work has only a new plan",
+          );
+          button("現在の設定で整理方針を確認").click();
           inDialog("今回の内容と上限を確認").click();
           const alert = () => currentDialog().querySelector('[role="alert"]');
           await wait(() => alert()?.textContent.includes("モデルの応答を確認"));
