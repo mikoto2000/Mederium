@@ -769,7 +769,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .await?;
         let status = response.status;
         let parsed = if reserved.postpaid {
-            response.into_resource_contract_for_request(draft.payload().generation_body().len())
+            response.resource_contract_for_request(
+                draft.payload().generation_body().len(),
+                (draft.payload().purpose() == TokenPurpose::Decision).then(|| {
+                    (
+                        draft.payload().max_output_tokens(),
+                        draft.confirmed_responses_output_contract(),
+                    )
+                }),
+            )
         } else {
             response.into_resource_contract()
         };
@@ -819,7 +827,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Ok(_) => Ok(()),
         };
         #[cfg(feature = "diagnostic-dev")]
-        if diagnosed.is_ok() && matches!(validated, Err(ResultFailure::DecisionContract(_))) {
+        if diagnosed.is_ok()
+            && matches!(
+                validated,
+                Err(ResultFailure::DecisionContract(_) | ResultFailure::OutputTokenLimitReached(_))
+            )
+        {
             self.store
                 .resources()
                 .trace_execution(

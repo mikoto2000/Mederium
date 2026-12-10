@@ -13,6 +13,7 @@ pub enum ResultFailure {
     HttpStatus,
     Malformed,
     Truncated,
+    OutputTokenLimitReached(crate::resource_response::OutputLimitEvidence),
     ToolRequested,
     Refused,
     Empty,

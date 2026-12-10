@@ -718,16 +718,23 @@ impl Generation2Store {
         }
         // Inspect the complete first cohort, including outcomes that could not
         // be sent or accounted. Only the narrowly allowlisted failure qualifies.
-        let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
-            "SELECT e.id,e.agent_id,e.identity,CASE WHEN r.status='Valid' THEN 0 ELSE 1 END
+        let rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT e.id,e.agent_id,e.identity,
+               CASE WHEN r.status='Invalid' THEN COALESCE(l.basis, d.code) END
              FROM generation2_turn_executions x JOIN resource_executions e ON e.id=x.execution_id
              JOIN resource_communication_facts c ON c.execution_id=e.id AND c.status='Response'
              JOIN resource_header_facts h ON h.execution_id=e.id AND h.http_status BETWEEN 200 AND 299
              JOIN resource_result_facts r ON r.execution_id=e.id
              JOIN resource_effective_usage u ON u.execution_id=e.id AND u.total IS NOT NULL
              LEFT JOIN resource_decision_failures d ON d.execution_id=e.id
+             LEFT JOIN resource_result_failures f ON f.execution_id=e.id
+             LEFT JOIN resource_decision_output_limits l ON l.execution_id=e.id
              WHERE x.turn_id=? AND x.role='Decision' AND e.reservation_total IS NULL
-             AND (r.status='Valid' OR (r.status='Invalid' AND d.code='ActivityKindOnlyChange'))
+             AND (r.status='Valid' OR (r.status='Invalid' AND (
+               (f.failure='PurposeContract' AND d.code='ActivityKindOnlyChange')
+               OR (f.failure='Truncated' AND l.basis IS NOT NULL
+                   AND json_extract(u.evidence,'$.output.source')='Reported'
+                   AND json_extract(u.evidence,'$.output.tokens')=l.sent_limit))))
              AND NOT EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id
                AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=e.id
                  AND v.account=a.account AND v.usage_revision=u.revision))",
@@ -741,14 +748,25 @@ impl Generation2Store {
         }
         let mut targets: BTreeMap<_, _> = rows
             .into_iter()
-            .filter_map(|(id, agent, identity, invalid)| invalid.then_some((id, (agent, identity))))
+            .filter_map(|(id, agent, identity, code)| {
+                code.map(|code| (id, (agent, identity, code)))
+            })
             .collect();
         if targets.len() != requests.len() {
             return Err(Error::GateClosed);
         }
         let mut links = Vec::new();
         for (original, request) in &requests {
-            let (agent, identity) = targets.remove(original).ok_or(Error::GateClosed)?;
+            let (agent, identity, code) = targets.remove(original).ok_or(Error::GateClosed)?;
+            use crate::{
+                resource_payload::DecisionCorrection, resource_response::OutputLimitBasis,
+            };
+            let correction = match code.as_str() {
+                "ActivityKindOnlyChange" => DecisionCorrection::ActivityKind,
+                value => DecisionCorrection::OutputLimit(
+                    OutputLimitBasis::parse(value).ok_or(Error::GateClosed)?,
+                ),
+            };
             let mut previous: crate::resource_ledger::NativeRequestFacts =
                 serde_json::from_str(&identity).map_err(|_| Error::Storage)?;
             let actual = request.identity().facts();
@@ -757,7 +775,7 @@ impl Generation2Store {
                 || request.turn_id() != Some(&turn.id)
                 || request.agent_id() != Some(&agent)
                 || previous.prompt_version != crate::resource_decision_contract::DECISION_VERSION
-                || actual.prompt_version != crate::resource_payload::DECISION_CORRECTION_VERSION
+                || actual.prompt_version != correction.version()
                 || actual.payload_sha256 == previous.payload_sha256
             {
                 return Err(Error::GateClosed);
