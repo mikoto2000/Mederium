@@ -371,6 +371,18 @@
             return;
           }
           if (command === "approve_stamina_retry") return;
+          if (command === "review_memory_recovery") {
+            check(
+              args.jobId === "memory-job",
+              "review selects the unresolved job",
+            );
+            if (commandCount(command) === 1)
+              throw "ConnectionResponseCheckRequired";
+            return { reviewId: "memory-review", maxGenerations: 8 };
+          }
+          if (command === "approve_memory_recovery") return;
+          if (command === "execute_memory_recovery")
+            throw "MemoryProviderFailed";
         }
         if (command === "sample_definitions")
           return {
@@ -1085,6 +1097,57 @@
           check(
             commandCount("simulation_control") === 0,
             "model check does not restart observation",
+          );
+          inDialog("閉じる").click();
+          await wait(
+            () => document.querySelectorAll("dialog[open]").length === 0,
+          );
+          snapshot.memoryNotices = [
+            {
+              agentId: agent.id,
+              jobId: "memory-job",
+              status: "ResultMissing",
+              recovery: "Incomplete",
+            },
+          ];
+          stage = "memory-review-rejected";
+          await visit("設定");
+          await wait(() => button("記憶整理を上限内で続ける"));
+          button("記憶整理を上限内で続ける").click();
+          inDialog("今回の内容と上限を確認").click();
+          const alert = () => currentDialog().querySelector('[role="alert"]');
+          await wait(() => alert()?.textContent.includes("モデルの応答を確認"));
+          check(
+            alert().textContent.includes(
+              "今回の内容と上限を確認できませんでした",
+            ) && alert().textContent.includes("推論は送信していません"),
+            "failed memory review explains the unsuccessful step and that nothing was sent",
+          );
+          check(
+            !inDialog("表示した上限で承認して実行") &&
+              commandCount("approve_memory_recovery") === 0 &&
+              commandCount("execute_memory_recovery") === 0,
+            "failed review neither exposes approval nor starts recovery",
+          );
+          inDialog("今回の内容と上限を確認").click();
+          await wait(
+            () => inDialog("表示した上限で承認して実行")?.disabled === false,
+          );
+          check(!alert(), "a fresh review clears earlier error feedback");
+          stage = "memory-recovery-blocked";
+          inDialog("表示した上限で承認して実行").click();
+          await wait(() => alert());
+          check(
+            alert().textContent.includes("要約を確定できませんでした") &&
+              alert().textContent.includes("確定済みの記憶は保持") &&
+              alert().textContent.includes("利用実績"),
+            "blocked recovery explains what is preserved and what to check",
+          );
+          check(
+            !currentDialog().querySelector('[role="status"]') &&
+              !inDialog("表示した上限で承認して実行") &&
+              commandCount("execute_memory_recovery") === 1,
+            "blocked recovery shows no success and does not retry",
           );
         } else if (scene === "models") {
           await visit("設定");
