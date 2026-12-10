@@ -15,6 +15,69 @@ use sha2::{Digest, Sha256};
 pub(crate) const DECISION_CORRECTION_VERSION: &str = "decision-v5-activity-kind-correction-v1";
 const ACTIVITY_KIND_CORRECTION: &str = "\n現在の行動と同じ説明のまま、activityKind だけを変更してはいけません。今の行動を続ける場合は、currentActivity と activityKind を両方 null にしてください。行動を変える場合は、新しい行動の説明と、それに対応する種別を両方指定してください。その他の出力項目についても、通常の出力仕様に従ってください。";
 
+#[derive(Clone, Copy)]
+pub(crate) enum DecisionCorrection {
+    ActivityKind,
+    OutputLimit(crate::resource_response::OutputLimitBasis),
+}
+
+const EXPLICIT_OUTPUT_LIMIT_VERSION: &str = "decision-v5-output-limit-explicit-v1";
+const INFERRED_OUTPUT_LIMIT_VERSION: &str = "decision-v5-output-limit-confirmed-usage-v1";
+const OUTPUT_LIMIT_INSTRUCTION: &str = "今回の判断では必要以上に複雑な検討を行わず、現在の状況と本人の人格に基づいて簡潔に判断し、規定のJSONを完成させてください。通常の出力仕様と行動に関する制約は引き続き厳守してください。";
+
+impl DecisionCorrection {
+    pub(crate) fn for_failure(failure: crate::response_contract::ResultFailure) -> Option<Self> {
+        use crate::{
+            resource_decision_contract::DecisionFailureCode, response_contract::ResultFailure,
+        };
+        match failure {
+            ResultFailure::DecisionContract(detail)
+                if detail.code == DecisionFailureCode::ActivityKindOnlyChange =>
+            {
+                Some(Self::ActivityKind)
+            }
+            ResultFailure::OutputTokenLimitReached(evidence) => {
+                Some(Self::OutputLimit(evidence.basis))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn version(self) -> &'static str {
+        use crate::resource_response::OutputLimitBasis;
+        match self {
+            Self::ActivityKind => DECISION_CORRECTION_VERSION,
+            Self::OutputLimit(OutputLimitBasis::Explicit) => EXPLICIT_OUTPUT_LIMIT_VERSION,
+            Self::OutputLimit(OutputLimitBasis::ConfirmedUsage) => INFERRED_OUTPUT_LIMIT_VERSION,
+        }
+    }
+
+    #[cfg(feature = "diagnostic-dev")]
+    pub(crate) fn known_version(value: &str) -> Option<&'static str> {
+        [
+            DECISION_CORRECTION_VERSION,
+            EXPLICIT_OUTPUT_LIMIT_VERSION,
+            INFERRED_OUTPUT_LIMIT_VERSION,
+        ]
+        .into_iter()
+        .find(|version| *version == value)
+    }
+
+    fn suffix(self) -> String {
+        use crate::resource_response::OutputLimitBasis;
+        let lead = match self {
+            Self::ActivityKind => return ACTIVITY_KIND_CORRECTION.to_owned(),
+            Self::OutputLimit(OutputLimitBasis::Explicit) => {
+                "前回の生成は、出力トークン上限に達したため完了できませんでした。"
+            }
+            Self::OutputLimit(OutputLimitBasis::ConfirmedUsage) => {
+                "前回の生成は完了せず、報告された出力トークン数が送信時の上限に達しました。"
+            }
+        };
+        format!("\n{lead}\n{OUTPUT_LIMIT_INSTRUCTION}")
+    }
+}
+
 pub(crate) const COMPATIBLE_PROBE_VERSION: &str = "connection-test-compatible-v1";
 
 /// No Clone, Debug or Serialize: private input is kept in zeroizing wire buffers.
@@ -96,7 +159,7 @@ impl FrozenResourcePayload {
             purpose: TokenPurpose::Summary,
         })
     }
-    pub(crate) fn correct_activity_kind(&self) -> Result<Self, Error> {
+    pub(crate) fn correct_decision(&self, correction: DecisionCorrection) -> Result<Self, Error> {
         if self.version != crate::resource_decision_contract::DECISION_VERSION
             || self.purpose != TokenPurpose::Decision
         {
@@ -105,9 +168,9 @@ impl FrozenResourcePayload {
         Ok(Self {
             payload: self
                 .payload
-                .with_system_suffix(&self.model, ACTIVITY_KIND_CORRECTION)?,
+                .with_system_suffix(&self.model, &correction.suffix())?,
             model: self.model.clone(),
-            version: DECISION_CORRECTION_VERSION,
+            version: correction.version(),
             purpose: self.purpose,
         })
     }
@@ -175,7 +238,9 @@ mod correction_tests {
             } else {
                 payload
             };
-            let corrected = payload.correct_activity_kind().unwrap();
+            let corrected = payload
+                .correct_decision(DecisionCorrection::ActivityKind)
+                .unwrap();
             assert_eq!(corrected.version(), DECISION_CORRECTION_VERSION);
             let body: serde_json::Value =
                 serde_json::from_slice(corrected.generation_body()).unwrap();
@@ -189,7 +254,9 @@ mod correction_tests {
                     .count(),
                 2
             );
-            assert!(corrected.correct_activity_kind().is_err());
+            assert!(corrected
+                .correct_decision(DecisionCorrection::ActivityKind)
+                .is_err());
         }
     }
 }

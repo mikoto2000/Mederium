@@ -804,6 +804,7 @@ mod compatible_http {
                 r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#,
             ].into_iter();
             let mut requests = 0;
+            let mut first_decisions = std::collections::BTreeMap::new();
             loop {
                 let (socket, _) = tokio::select! {
                     accepted = listener.accept() => accepted.unwrap(),
@@ -860,7 +861,7 @@ mod compatible_http {
                 } else {
                     serde_json::from_str(content).unwrap()
                 };
-                if correction_case == "unknown"
+                if matches!(correction_case, "unknown" | "limit-with-unknown")
                     && input["name"] == "correction-2"
                     && input["currentActivity"].is_string()
                 {
@@ -868,32 +869,60 @@ mod compatible_http {
                 }
                 let text = if !correction_case.is_empty() {
                     const VALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#;
+                    let valid = if correction_case == "limit-silent" {
+                        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#
+                    } else {
+                        VALID
+                    };
                     const INVALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-invalid-unique","currentActivity":"sitting","activityKind":"REST"}"#;
                     assert!(!content.contains("fixture-invalid-unique"));
                     let system = messages[0]["content"].as_str().unwrap();
-                    let corrected = system.contains("現在の行動と同じ説明のまま");
+                    let corrected = system.contains("現在の行動と同じ説明のまま")
+                        || system.contains("規定のJSONを完成させてください");
+                    if let Some(name) = input["name"].as_str().filter(|_| {
+                        input["currentActivity"].is_string() && input["ownDecision"].is_null()
+                    }) {
+                        if corrected {
+                            let (initial, initial_system): &(serde_json::Value, String) =
+                                first_decisions.get(name).unwrap();
+                            assert!(system.starts_with(initial_system));
+                            let mut sent = body.clone();
+                            sent[if responses { "input" } else { "messages" }][0]["content"] =
+                                serde_json::json!(initial_system);
+                            assert_eq!(&sent, initial);
+                        } else {
+                            assert!(first_decisions
+                                .insert(name.to_owned(), (body.clone(), system.to_owned()))
+                                .is_none());
+                        }
+                    }
                     if input.get("name").is_none() {
                         r#"{"staminaLevel":3,"reason":"fixture"}"#
                     } else if input["ownDecision"].is_object() {
-                        "Fixture utterance."
+                        if correction_case == "limit-speech-failed" {
+                            ""
+                        } else {
+                            "Fixture utterance."
+                        }
                     } else if input["currentActivity"].is_null() {
                         assert!(!corrected);
                         r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture","currentActivity":"sitting","activityKind":"NORMAL"}"#
                     } else if corrected {
                         assert_eq!(input["currentActivity"], "sitting");
-                        if correction_case == "failed" {
+                        if matches!(correction_case, "failed" | "limit-then-activity") {
                             INVALID
                         } else {
-                            VALID
+                            valid
                         }
-                    } else if input["name"] == "correction-1"
-                        || (correction_case == "multiple" && input["name"] == "correction-2")
+                    } else if (input["name"] == "correction-1" && correction_case != "all-valid")
+                        || (matches!(correction_case, "multiple" | "limit-mixed")
+                            && input["name"] == "correction-2")
                     {
                         INVALID
                     } else if correction_case == "mixed" && input["name"] == "correction-2" {
                         "{}"
                     } else {
-                        VALID
+                        valid
                     }
                 } else if is_probe {
                     "こんにちは。"
@@ -919,6 +948,41 @@ mod compatible_http {
                         "usage": {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}
                     })
                 };
+                if responses
+                    && input["name"] == "correction-1"
+                    && input["currentActivity"].is_string()
+                    && input["ownDecision"].is_null()
+                {
+                    let system = messages[0]["content"].as_str().unwrap();
+                    let corrected = system.contains("現在の行動と同じ説明のまま")
+                        || system.contains("規定のJSONを完成させてください");
+                    let truncate = match correction_case {
+                        "limit"
+                        | "limit-then-activity"
+                        | "limit-mixed"
+                        | "limit-unknown"
+                        | "limit-with-unknown"
+                        | "limit-budget"
+                        | "limit-silent"
+                        | "limit-speech-failed" => !corrected,
+                        "limit-repeat" => true,
+                        "activity-then-limit" => corrected,
+                        _ => false,
+                    };
+                    if truncate {
+                        let limit = body["max_output_tokens"].as_i64().unwrap();
+                        response = serde_json::json!({
+                            "status":"incomplete",
+                            "output":[{"type":"reasoning","summary":[{"text":"PRIVATE_REASONING_SENTINEL"}]}],
+                            "usage":{"input_tokens":9,"output_tokens":limit,"total_tokens":9+limit,
+                                "output_tokens_details":{"reasoning_tokens":limit}}
+                        });
+                        if correction_case != "limit-unknown" {
+                            response["incomplete_details"] =
+                                serde_json::json!({"reason":"max_output_tokens"});
+                        }
+                    }
+                }
                 if recover && requests == 2 {
                     response.as_object_mut().unwrap().remove("usage");
                 }
@@ -1027,6 +1091,17 @@ mod compatible_http {
             ("unknown", 0, false),
             ("budget", 0, false),
             ("failed", 1, false),
+            ("limit", 1, true),
+            ("limit-repeat", 1, false),
+            ("limit-then-activity", 1, false),
+            ("activity-then-limit", 1, false),
+            ("limit-mixed", 2, true),
+            ("limit-unknown", 0, false),
+            ("limit-with-unknown", 0, false),
+            ("limit-budget", 0, false),
+            ("limit-silent", 1, true),
+            ("limit-speech-failed", 1, false),
+            ("all-valid", 0, true),
         ] {
             let CompatibleFixture {
                 store,
@@ -1047,7 +1122,11 @@ mod compatible_http {
                     balance.revision,
                     WorldConfiguration {
                         policy: Policy::capped(
-                            if case == "budget" { 108 } else { 100_000 },
+                            match case {
+                                "budget" => 108,
+                                "limit-budget" => 617,
+                                _ => 100_000,
+                            },
                             Cycle::Manual,
                         )
                         .unwrap(),
@@ -1128,7 +1207,11 @@ mod compatible_http {
             };
             assert_eq!(
                 receipt.outcome,
-                if valid { "spoken" } else { "failed" },
+                match (case, valid) {
+                    ("limit-silent", _) => "silent",
+                    (_, true) => "spoken",
+                    _ => "failed",
+                },
                 "{case}: {failure:?}"
             );
             assert_eq!(failure.is_none(), valid);
@@ -1136,14 +1219,34 @@ mod compatible_http {
                 "SELECT d.agent_id,o.id,n.id,d.turn_id FROM resource_decision_corrections d
                  JOIN resource_executions o ON o.id=d.original_execution_id
                  JOIN resource_executions n ON n.id=d.execution_id AND n.turn_id=o.turn_id
-                 JOIN resource_effective_usage uo ON uo.execution_id=o.id AND uo.total=12
-                 JOIN resource_effective_usage un ON un.execution_id=n.id AND un.total=12
+                 JOIN resource_effective_usage uo ON uo.execution_id=o.id AND uo.total>=12
+                 JOIN resource_effective_usage un ON un.execution_id=n.id AND un.total>=12
                  ORDER BY d.agent_id",
             )
             .fetch_all(&store.resources().pool)
             .await
             .unwrap();
             assert_eq!(links.len(), corrections, "{case}");
+            let evidence: Vec<(String, i64, i64, i64)> = sqlx::query_as(
+                "SELECT l.basis,l.sent_limit,u.total,json_extract(u.evidence,'$.reported.reasoningOutput')
+                 FROM resource_decision_output_limits l
+                 JOIN resource_effective_usage u ON u.execution_id=l.execution_id",
+            )
+            .fetch_all(&store.resources().pool)
+            .await
+            .unwrap();
+            let expected = match case {
+                "limit-repeat" => 2,
+                "limit" | "limit-then-activity" | "limit-mixed" | "activity-then-limit" => 1,
+                "limit-with-unknown" | "limit-budget" | "limit-silent" | "limit-speech-failed" => 1,
+                _ => 0,
+            };
+            assert_eq!(evidence.len(), expected, "{case}");
+            for (basis, limit, total, reasoning) in evidence {
+                assert_eq!(basis, "Explicit");
+                assert_eq!(total, 9 + limit);
+                assert_eq!(reasoning, limit);
+            }
             for (index, (agent, original, correction, turn)) in links.iter().enumerate() {
                 assert_eq!(agent, &residents[index + 1]);
                 assert_ne!(original, correction);
@@ -1156,7 +1259,13 @@ mod compatible_http {
             assert_eq!(iterations, 2);
             stop_server.send(()).unwrap();
             let count = server.await.unwrap();
-            assert_eq!(count, 9 + corrections as i64 + i64::from(valid), "{case}");
+            assert_eq!(
+                count,
+                (if case == "limit-unknown" { 8 } else { 9 })
+                    + corrections as i64
+                    + i64::from((valid && case != "limit-silent") || case == "limit-speech-failed"),
+                "{case}"
+            );
         }
     }
 

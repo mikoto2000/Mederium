@@ -174,6 +174,13 @@ impl TransportResponse {
     /// Token quantities and output validity are independent. Fee metadata is
     /// excluded; redacted numeric evidence was captured before wiping text.
     pub fn into_resource_contract(self) -> crate::resource_response::ResourceResponse {
+        self.resource_contract(None)
+    }
+
+    fn resource_contract(
+        self,
+        decision_limit: Option<(u32, bool)>,
+    ) -> crate::resource_response::ResourceResponse {
         if let Some(evidence) = self.redacted_usage {
             return crate::resource_response::ResourceResponse {
                 result: Err(ResultFailure::CredentialEcho),
@@ -191,6 +198,19 @@ impl TransportResponse {
         };
         if !(200..300).contains(&self.status) {
             parsed.result = Err(ResultFailure::HttpStatus);
+        } else if let (Err(ResultFailure::Truncated), Some((sent_limit, confirmed))) = (
+            &parsed.result,
+            decision_limit.filter(|_| self.status == 200),
+        ) {
+            if let Some(evidence) = crate::resource_response::output_limit_evidence(
+                self.endpoint,
+                &self.body,
+                parsed.usage,
+                sent_limit,
+                confirmed,
+            ) {
+                parsed.result = Err(ResultFailure::OutputTokenLimitReached(evidence));
+            }
         }
         parsed
     }
@@ -198,11 +218,19 @@ impl TransportResponse {
         self,
         request_bytes: usize,
     ) -> crate::resource_response::ResourceResponse {
+        self.resource_contract_for_request(request_bytes, None)
+    }
+
+    pub(crate) fn resource_contract_for_request(
+        self,
+        request_bytes: usize,
+        decision_limit: Option<(u32, bool)>,
+    ) -> crate::resource_response::ResourceResponse {
         let supported = matches!(
             self.endpoint,
             ModelEndpoint::ChatCompletions | ModelEndpoint::Responses
         );
-        let mut response = self.into_resource_contract();
+        let mut response = self.resource_contract(decision_limit);
         if supported {
             if let Ok(text) = &response.result {
                 response.usage = crate::resource_response::estimate_missing_usage(

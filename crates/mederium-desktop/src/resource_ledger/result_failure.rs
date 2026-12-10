@@ -13,7 +13,7 @@ fn code(failure: ResultFailure) -> &'static str {
         ResultFailure::CredentialEcho => "CredentialEcho",
         ResultFailure::HttpStatus => "HttpStatus",
         ResultFailure::Malformed => "Malformed",
-        ResultFailure::Truncated => "Truncated",
+        ResultFailure::Truncated | ResultFailure::OutputTokenLimitReached(_) => "Truncated",
         ResultFailure::ToolRequested => "ToolRequested",
         ResultFailure::Refused => "Refused",
         ResultFailure::Empty => "Empty",
@@ -48,6 +48,7 @@ impl ResourceLedger {
                 .fetch_optional(&mut *tx)
                 .await
                 .map_err(storage)?;
+        let previous_failure_seen = previous.is_some();
         if let Some(previous) = previous {
             if previous != code(failure) {
                 return Err(Error::Conflict);
@@ -82,6 +83,42 @@ impl ResourceLedger {
                     .await
                     .map_err(storage)?;
             }
+        }
+        if let ResultFailure::OutputTokenLimitReached(evidence) = failure {
+            let next = (evidence.basis.value(), i64::from(evidence.sent_limit));
+            let previous: Option<(String, i64)> = sqlx::query_as(
+                "SELECT basis,sent_limit FROM resource_decision_output_limits WHERE execution_id=?",
+            )
+            .bind(claim.execution_id())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?;
+            if let Some((basis, sent_limit)) = previous {
+                if (basis.as_str(), sent_limit) != next {
+                    return Err(Error::Conflict);
+                }
+            } else if result.as_deref() != Some("Invalid") || previous_failure_seen {
+                return Err(Error::Conflict);
+            } else {
+                sqlx::query("INSERT INTO resource_decision_output_limits VALUES(?,?,?)")
+                    .bind(claim.execution_id())
+                    .bind(next.0)
+                    .bind(next.1)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            }
+        }
+        if failure == ResultFailure::Truncated
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM resource_decision_output_limits WHERE execution_id=?)",
+            )
+            .bind(claim.execution_id())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage)?
+        {
+            return Err(Error::Conflict);
         }
         tx.commit().await.map_err(storage)
     }

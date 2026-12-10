@@ -5,10 +5,9 @@ use crate::{
     generation2::{ActiveTurn, Generation2Store, TurnReceipt, TurnStart},
     network_observation::{AddressResolver, NetworkSource},
     resource_binding::NativeResourceDraft,
-    resource_decision_contract::{DecisionFailure, DecisionFailureCode},
     resource_gateway::{ResourceGateway, ResourceGatewayFailure},
     resource_ledger::{PreparedResourceRequest, ResourceClockSession},
-    response_contract::ResultFailure,
+    resource_payload::DecisionCorrection,
 };
 use mederium_domain::{budget::ClockReading, resources::energy::EnergyAdmission, Error};
 use mederium_engine::{random::uniform_below_u128, RandomSource};
@@ -194,7 +193,7 @@ where
         }
     };
     let advance: Result<(), Abort> = async {
-        let mut corrections: Vec<NativeResourceDraft> = Vec::new();
+        let mut corrections: Vec<(NativeResourceDraft, DecisionCorrection)> = Vec::new();
         for (agent, draft) in decisions {
             // Energy-skipped residents have no reservation, request or draw.
             let Some(reserved) = turn
@@ -212,12 +211,12 @@ where
                     record_decision(store, &mut turn, &agent, draft.generation_id(), decision)
                         .await?
                 }
-                Err(ResourceGatewayFailure::Result(ResultFailure::DecisionContract(
-                    DecisionFailure {
-                        code: DecisionFailureCode::ActivityKindOnlyChange,
-                        ..
-                    },
-                ))) => corrections.push(draft),
+                Err(ResourceGatewayFailure::Result(failure)) => {
+                    let Some(correction) = DecisionCorrection::for_failure(failure) else {
+                        return Err(ResourceGatewayFailure::Result(failure).into());
+                    };
+                    corrections.push((draft, correction));
+                }
                 Err(error) => return Err(error.into()),
             }
         }
@@ -228,10 +227,10 @@ where
             gateway.refresh(clock).await.map_err(Abort::Failure)?;
             let mut drafts = Vec::new();
             let mut requests = Vec::new();
-            for draft in corrections {
+            for (draft, correction) in corrections {
                 draft.validate_source(store).await?;
                 let original = draft.generation_id().to_owned();
-                let corrected = draft.correct_activity_kind()?;
+                let corrected = draft.correct_decision(correction)?;
                 if !corrected.postpaid_context_fits()? {
                     return Err(Error::InvalidInput.into());
                 }

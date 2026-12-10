@@ -160,3 +160,317 @@ pub(crate) fn estimate_missing_usage(
         .map(ResourceUsage::Normalized)
         .unwrap_or(usage)
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum OutputLimitBasis {
+    Explicit,
+    ConfirmedUsage,
+}
+
+impl OutputLimitBasis {
+    pub(crate) fn value(self) -> &'static str {
+        match self {
+            Self::Explicit => "Explicit",
+            Self::ConfirmedUsage => "ConfirmedUsage",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "Explicit" => Some(Self::Explicit),
+            "ConfirmedUsage" => Some(Self::ConfirmedUsage),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputLimitEvidence {
+    pub(crate) basis: OutputLimitBasis,
+    pub(crate) sent_limit: u32,
+}
+
+#[derive(Deserialize)]
+struct IncompleteResponse<'a> {
+    status: String,
+    #[serde(borrow)]
+    output: Vec<IncompleteItem<'a>>,
+    incomplete_details: Option<IncompleteDetails>,
+    max_output_tokens: Option<u32>,
+    error: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct IncompleteDetails {
+    reason: Option<String>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct IncompleteItem<'a> {
+    #[serde(rename = "type")]
+    kind: String,
+    status: Option<String>,
+    role: Option<String>,
+    #[serde(borrow)]
+    content: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct ContentKind {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+pub(crate) fn output_limit_evidence(
+    endpoint: crate::transport::ModelEndpoint,
+    body: &[u8],
+    usage: ResourceUsage,
+    sent_limit: u32,
+    confirmed_responses_contract: bool,
+) -> Option<OutputLimitEvidence> {
+    use crate::transport::ModelEndpoint;
+    use mederium_domain::resources::usage::{Quantity, Source};
+
+    if sent_limit == 0 || body.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    let ResourceUsage::Normalized(usage) = usage else {
+        return None;
+    };
+    let Quantity::Known {
+        source: Source::Reported,
+        ..
+    } = usage.input()
+    else {
+        return None;
+    };
+    let Quantity::Known {
+        tokens,
+        source: Source::Reported,
+    } = usage.output()
+    else {
+        return None;
+    };
+    let report = usage.reported()?;
+    if tokens != i64::from(sent_limit) || report.reported_total().is_none() {
+        return None;
+    }
+    let basis = match endpoint {
+        ModelEndpoint::Responses => {
+            let envelope: IncompleteResponse<'_> = serde_json::from_slice(body).ok()?;
+            if envelope.status != "incomplete"
+                || envelope.error.is_some()
+                || envelope
+                    .max_output_tokens
+                    .is_some_and(|limit| limit != sent_limit)
+                || envelope.output.len() > 8
+                || envelope
+                    .output
+                    .iter()
+                    .filter(|item| item.kind == "message")
+                    .count()
+                    > 1
+                || !envelope.output.iter().all(supported_incomplete_item)
+            {
+                return None;
+            }
+            let reason = match envelope.incomplete_details {
+                Some(details) if details.extra.is_empty() => details.reason,
+                Some(_) => return None,
+                None => None,
+            };
+            match reason.as_deref() {
+                Some("max_output_tokens") => OutputLimitBasis::Explicit,
+                None if confirmed_responses_contract => OutputLimitBasis::ConfirmedUsage,
+                _ => return None,
+            }
+        }
+        // The existing Chat adapter sends legacy max_tokens. Only consider a
+        // verified length stop with zero reported reasoning and matching counts.
+        ModelEndpoint::ChatCompletions if report.reasoning_output() == Some(0) => {
+            let envelope: ChatTermination = serde_json::from_slice(body).ok()?;
+            if envelope.error.is_some()
+                || !matches!(envelope.choices.as_slice(), [choice] if choice.finish_reason == "length")
+            {
+                return None;
+            }
+            OutputLimitBasis::Explicit
+        }
+        _ => return None,
+    };
+    Some(OutputLimitEvidence { basis, sent_limit })
+}
+
+#[derive(Deserialize)]
+struct ChatTermination {
+    choices: Vec<ChatFinishReason>,
+    error: Option<serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct ChatFinishReason {
+    finish_reason: String,
+}
+
+fn supported_incomplete_item(item: &IncompleteItem<'_>) -> bool {
+    if !matches!(
+        item.status.as_deref(),
+        None | Some("completed" | "incomplete")
+    ) {
+        return false;
+    }
+    match item.kind.as_str() {
+        "reasoning" => true,
+        "message" if item.role.as_deref() == Some("assistant") => {
+            item.content.is_some_and(|content| {
+                serde_json::from_str::<Vec<ContentKind>>(content.get()).is_ok_and(|parts| {
+                    parts.len() <= 1 && parts.iter().all(|part| part.kind == "output_text")
+                })
+            })
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod output_limit_tests {
+    use super::*;
+    use crate::transport::ModelEndpoint::Responses;
+    use serde_json::json;
+
+    #[test]
+    fn chat_legacy_limit_requires_length_and_zero_reasoning() {
+        use crate::transport::ModelEndpoint::ChatCompletions;
+        for (finish, reasoning, total, expected) in [
+            ("length", Some(0), 110, Some(OutputLimitBasis::Explicit)),
+            ("length", None, 110, None),
+            ("length", Some(100), 110, None),
+            ("length", Some(0), 120, None),
+            ("stop", Some(0), 110, None),
+            ("content_filter", Some(0), 110, None),
+        ] {
+            let bytes = serde_json::to_vec(&json!({
+                "choices":[{"index":0,"finish_reason":finish,
+                            "message":{"role":"assistant","content":"private"}}],
+                "usage":{"prompt_tokens":10,"completion_tokens":100,"total_tokens":total,
+                         "completion_tokens_details":{"reasoning_tokens":reasoning}}
+            }))
+            .unwrap();
+            assert_eq!(
+                output_limit_evidence(
+                    ChatCompletions,
+                    &bytes,
+                    parse_chat_resource_usage(&bytes),
+                    100,
+                    false
+                )
+                .map(|evidence| evidence.basis),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_coverage_and_estimates_cannot_authorize_correction() {
+        let base = json!({
+            "status":"incomplete","output":[],
+            "incomplete_details":{"reason":"max_output_tokens"},
+            "usage":{"input_tokens":10,"output_tokens":100,"total_tokens":110,
+                     "output_tokens_details":{"reasoning_tokens":70}}
+        });
+        for (key, value) in [
+            ("error", json!({"message":"private"})),
+            (
+                "incomplete_details",
+                json!({"reason":"max_output_tokens","alternate":"content_filter"}),
+            ),
+            (
+                "output",
+                json!([{"type":"message","role":"assistant","content":[{"type":"refusal"}]}]),
+            ),
+            (
+                "usage",
+                json!({"input_tokens":10,"output_tokens":100,"total_tokens":180,
+                             "output_tokens_details":{"reasoning_tokens":70}}),
+            ),
+            (
+                "usage",
+                json!({"input_tokens":10,"output_tokens":100,"total_tokens":110,
+                             "output_tokens_details":{"unknown_tokens":1}}),
+            ),
+        ] {
+            let mut response = base.clone();
+            response[key] = value;
+            let bytes = serde_json::to_vec(&response).unwrap();
+            assert_eq!(
+                output_limit_evidence(Responses, &bytes, parse_resource_usage(&bytes), 100, true),
+                None
+            );
+        }
+        let bytes = serde_json::to_vec(&base).unwrap();
+        let estimated = estimate_missing_usage(ResourceUsage::Invalid, 40, 400);
+        assert_eq!(
+            output_limit_evidence(Responses, &bytes, estimated, 100, true),
+            None
+        );
+    }
+
+    #[test]
+    fn only_protocol_and_reported_limit_evidence_qualify() {
+        for (status, reason, output, reasoning, confirmed, expected) in [
+            (
+                "incomplete",
+                Some("max_output_tokens"),
+                100,
+                100,
+                false,
+                Some(OutputLimitBasis::Explicit),
+            ),
+            (
+                "incomplete",
+                None,
+                100,
+                100,
+                true,
+                Some(OutputLimitBasis::ConfirmedUsage),
+            ),
+            ("incomplete", None, 100, 100, false, None),
+            ("incomplete", Some("content_filter"), 100, 100, true, None),
+            ("incomplete", Some("max_output_tokens"), 99, 99, true, None),
+            (
+                "incomplete",
+                Some("max_output_tokens"),
+                100,
+                101,
+                true,
+                None,
+            ),
+            ("completed", Some("max_output_tokens"), 100, 100, true, None),
+        ] {
+            let mut response = json!({
+                "status": status, "output":[{"type":"reasoning"}],
+                "usage":{"input_tokens":10,"output_tokens":output,"total_tokens":10+output,
+                    "output_tokens_details":{"reasoning_tokens":reasoning}}
+            });
+            if let Some(reason) = reason {
+                response["incomplete_details"] = json!({"reason":reason});
+            }
+            let bytes = serde_json::to_vec(&response).unwrap();
+            assert_eq!(
+                output_limit_evidence(
+                    Responses,
+                    &bytes,
+                    parse_resource_usage(&bytes),
+                    100,
+                    confirmed
+                )
+                .map(|evidence| evidence.basis),
+                expected,
+                "{response}"
+            );
+        }
+    }
+}

@@ -116,7 +116,7 @@ async fn sqlite_body_updates_survive_reopening() {
     sqlx::raw_sql(triggers).execute(&mut *tx).await.unwrap();
     sqlx::raw_sql("DROP TRIGGER resource_resident_identity_immutable; CREATE TRIGGER resource_resident_source_immutable BEFORE UPDATE OF agent_id,world_id,soul_sha256,empty_soul ON resource_residents BEGIN SELECT RAISE(ABORT,'ResidentSourceImmutable'); END;")
         .execute(&mut *tx).await.unwrap();
-    sqlx::raw_sql("DROP TABLE resource_decision_corrections; DROP TABLE resource_decision_failures; DROP TABLE resource_generation_timings; DROP TABLE resource_generation_timeouts; DROP VIEW active_model_profiles; DROP TABLE speech_energy_debits; DROP TABLE retired_model_profiles; DELETE FROM resource_schema WHERE version>=36")
+    sqlx::raw_sql("DROP TABLE resource_decision_output_limits; DROP TABLE resource_decision_corrections; DROP TABLE resource_decision_failures; DROP TABLE resource_generation_timings; DROP TABLE resource_generation_timeouts; DROP VIEW active_model_profiles; DROP TABLE speech_energy_debits; DROP TABLE retired_model_profiles; DELETE FROM resource_schema WHERE version>=36")
         .execute(&mut *tx)
         .await
         .unwrap();

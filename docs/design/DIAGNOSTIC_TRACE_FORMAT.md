@@ -128,3 +128,5 @@ Execution の DEV 記録は、計上対象設定、claim トランザクショ�
 ### 発話判断の補正実行
 
 補正の実行スナップショットには任意の `originalDecisionId` と `decisionCorrectionVersion` を追加する。既存の `turnId`、`agentId`、`executionId`、通信・結果・利用量・確定ターンを結び付けて、同じターン内の追加実行を識別する。通常版のSQLiteには固定コードを持つ元実行とのリンクを保持する。初回違反率は補正実行を除き、補正の実施件数、成功率、追加利用量、補正後に停止した件数はこのリンクと既存factから集計する。登録済み・未送信は送信回数に加えない。応答本文、修正前の値、判断理由や記憶は診断へ追加しない。
+
+R40の上限到達診断は実行スナップショットの任意フィールド `outputTokenLimitReached` に記録する。固定の `basis`（`Explicit` または `ConfirmedUsage`）と正の `sentLimit` のみを値に持つ。数量の根拠は既存の入力・出力カウンターと報告元を使い、`reportedReasoningOutput` と `elapsedMs` は取得できた場合に記録する。SQLiteは既存の `Truncated` に対する詳細factを追加し、このfactのない行は原因不明のまま扱う。実際に補正を登録すると `originalDecisionId` と `decisionCorrectionVersion` を持つ別実行が現れ、送信有無と結果はその実行の通信・結果factから確認できる。過去の診断に対する推定補完は行わない。

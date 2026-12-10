@@ -661,8 +661,16 @@ impl NativeResourceDraft {
             )
             .await
     }
-    pub(crate) fn correct_activity_kind(mut self) -> Result<Self, Error> {
-        self.payload = self.payload.correct_activity_kind()?;
+    pub(crate) fn confirmed_responses_output_contract(&self) -> bool {
+        // A compatible endpoint's format alone does not establish coverage.
+        self.source.model.supports_counted_probe()
+    }
+
+    pub(crate) fn correct_decision(
+        mut self,
+        correction: crate::resource_payload::DecisionCorrection,
+    ) -> Result<Self, Error> {
+        self.payload = self.payload.correct_decision(correction)?;
         self.generation = uuid::Uuid::new_v4().to_string();
         let mut facts = self.identity.facts().clone();
         facts.prompt_version = self.payload.version().into();
