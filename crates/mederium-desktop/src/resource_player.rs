@@ -121,6 +121,7 @@ pub struct PlayerStoreSnapshot {
     pub credential_states: Vec<PlayerCredentialState>,
     pub memory_notices: Vec<PlayerMemoryNotice>,
     pub accounting_executions: Vec<PlayerAccountingExecution>,
+    pub recovery_response_check_connection_ids: Vec<String>,
     pub catalog: PlayerCatalog,
     pub official_responses_connection_ids: Vec<String>,
     pub editing_catalog: PlayerCatalog,
@@ -321,6 +322,8 @@ impl Generation2Store {
             credential_states: administration.credential_states,
             memory_notices: administration.memory_notices,
             accounting_executions: administration.accounting_executions,
+            recovery_response_check_connection_ids: administration
+                .recovery_response_check_connection_ids,
             official_responses_connection_ids: catalog
                 .connections
                 .iter()
