@@ -181,6 +181,26 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         state.clear_stopped_handles();
         Ok(())
     }
+    pub async fn save_generation_timeout(
+        &self,
+        connection: &str,
+        revision: i64,
+        expected_seconds: u16,
+        seconds: u16,
+    ) -> Result<(), Error> {
+        let _lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        require_stopped(&state)?;
+        if self.suspended.load(Ordering::Acquire) || self.closing.load(Ordering::Acquire) {
+            return Err(Error::GateClosed);
+        }
+        self.store
+            .resources()
+            .set_generation_timeout(connection, revision, expected_seconds, seconds)
+            .await
+    }
+
     pub async fn save_token_model(
         &self,
         command: &str,

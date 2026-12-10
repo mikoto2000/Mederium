@@ -36,7 +36,12 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
             .link_count(self.store, &reserved, clock, reading(clock)?)
             .await?;
         let transport = match self
-            .transport(draft, flight, ModelEndpoint::ResponseInputTokens)
+            .transport(
+                draft,
+                flight,
+                ModelEndpoint::ResponseInputTokens,
+                self.limits,
+            )
             .await
         {
             Ok(transport) => transport,
@@ -205,7 +210,7 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                 .validate_scope(self.store, clock, reading(clock)?)
                 .await?;
             let transport = self
-                .transport(&draft, flight, draft.payload().endpoint())
+                .transport(&draft, flight, draft.payload().endpoint(), self.limits)
                 .await?;
             self.refresh(clock).await?;
             self.current(&draft, flight, &cancel)?;

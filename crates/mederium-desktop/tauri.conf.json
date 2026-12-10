@@ -50,6 +50,7 @@
           "allow-repair-known-usage",
             "allow-renew-world-period",
             "allow-save-token-model",
+            "allow-save-generation-timeout",
             "allow-enable-native",
             "allow-review-connection-route",
             "allow-approve-connection-route",

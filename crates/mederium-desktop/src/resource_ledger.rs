@@ -20,6 +20,7 @@ mod energy;
 pub use care::{CareAcceptance, CareReceipt, WorldVigorView};
 mod connection_holds;
 mod executions;
+mod generation_timeout;
 mod metadata_count;
 mod outcomes;
 mod result_failure;
@@ -60,7 +61,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 41] = [
+pub(crate) const SCHEMAS: [&str; 42] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -102,6 +103,7 @@ pub(crate) const SCHEMAS: [&str; 41] = [
     include_str!("../schema/resources_0039.sql"),
     include_str!("../schema/resources_0040.sql"),
     include_str!("../schema/resources_0041.sql"),
+    include_str!("../schema/resources_0042.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error

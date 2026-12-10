@@ -121,6 +121,7 @@ pub struct PlayerStoreSnapshot {
     pub credential_states: Vec<PlayerCredentialState>,
     pub memory_notices: Vec<PlayerMemoryNotice>,
     pub accounting_executions: Vec<PlayerAccountingExecution>,
+    pub generation_timeouts: std::collections::BTreeMap<String, u16>,
     pub recovery_response_check_connection_ids: Vec<String>,
     pub catalog: PlayerCatalog,
     pub official_responses_connection_ids: Vec<String>,
@@ -308,6 +309,14 @@ impl Generation2Store {
             };
             Ok(PublishedEvent { sequence:r.get("sequence"), turn_number:r.get("number"), kind, speaker_id, text, speaker })
         }).collect::<Result<Vec<_>,Error>>()?;
+        let generation_timeouts = sqlx::query_as::<_, (String, u16)>(
+            "SELECT connection_id,seconds FROM resource_generation_timeouts",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?
+        .into_iter()
+        .collect();
         let catalog = PlayerCatalog {
             world,
             place,
@@ -322,6 +331,7 @@ impl Generation2Store {
             credential_states: administration.credential_states,
             memory_notices: administration.memory_notices,
             accounting_executions: administration.accounting_executions,
+            generation_timeouts,
             recovery_response_check_connection_ids: administration
                 .recovery_response_check_connection_ids,
             official_responses_connection_ids: catalog

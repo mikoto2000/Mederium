@@ -228,6 +228,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         draft: &S,
         flight: &F,
         endpoint: ModelEndpoint,
+        limits: TransportLimits,
     ) -> Result<PinnedTransport, ResourceGatewayFailure> {
         draft.validate_source(self.store).await?;
         let fresh = dispatch_permit::guard(
@@ -256,7 +257,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     credential_revision,
                     consent_revision: facts.route_revision,
                 },
-                self.limits,
+                limits,
                 endpoint,
             )
             .await
@@ -266,7 +267,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 &fresh,
                 AuthMode::None,
                 facts.route_revision,
-                self.limits,
+                limits,
                 endpoint,
             )
         };
@@ -375,7 +376,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             )
             .await?;
         let transport = match self
-            .transport(draft, flight, ModelEndpoint::ResponseInputTokens)
+            .transport(
+                draft,
+                flight,
+                ModelEndpoint::ResponseInputTokens,
+                self.limits,
+            )
             .await
         {
             Ok(transport) => transport,
@@ -526,8 +532,20 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     )
                     .await?;
             }
+            let timed = matches!(
+                draft.payload().purpose(),
+                TokenPurpose::Decision | TokenPurpose::Utterance | TokenPurpose::Summary
+            );
+            let mut limits = self.limits;
+            if timed {
+                limits.total = self
+                    .store
+                    .resources()
+                    .generation_timeout(&draft.identity().facts().connection_id, limits.total)
+                    .await?;
+            }
             let transport = self
-                .transport(draft, flight, draft.payload().endpoint())
+                .transport(draft, flight, draft.payload().endpoint(), limits)
                 .await?;
             let order = self.store.resources().dispatch_order.lock().await;
             let utc = self.refresh(clock).await?;
@@ -542,10 +560,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .resources()
                 .claim_dispatch(reserved, draft.identity(), clock, utc)
                 .await?;
-            Ok::<_, ResourceGatewayFailure>((transport, claim, order))
+            Ok::<_, ResourceGatewayFailure>((
+                transport,
+                claim,
+                order,
+                timed.then_some(limits.total),
+            ))
         }
         .await;
-        let (transport, claim, order) = match before_claim {
+        let (transport, claim, order, timeout) = match before_claim {
             Ok(ready) => ready,
             Err(error) => {
                 if let ResourceGatewayFailure::Transport(kind) = error {
@@ -574,7 +597,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             claim: &claim,
         };
         let permit = StartedFlight::new(draft.signal(), flight);
-        let response = match self
+        if let Some(timeout) = timeout {
+            let _ = self
+                .store
+                .resources()
+                .record_generation_timeout(&claim, timeout)
+                .await;
+        }
+        let started = std::time::Instant::now();
+        let response = self
             .wait_http(
                 ordered_transport_start(
                     order,
@@ -587,8 +618,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 ),
                 clock,
             )
-            .await
-        {
+            .await;
+        if timeout.is_some() {
+            let _ = self
+                .store
+                .resources()
+                .record_generation_elapsed(&claim, started.elapsed())
+                .await;
+        }
+        let response = match response {
             Ok(response) => response,
             Err(error) => {
                 let facts = self
@@ -1777,6 +1815,11 @@ pub(crate) mod tests {
             let connection = catalog.connections.remove(0);
             store
                 .resources()
+                .set_generation_timeout(&connection.id, connection.revision, 120, 180)
+                .await
+                .unwrap();
+            store
+                .resources()
                 .configure(
                     "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
                     &world.id,
@@ -2155,6 +2198,15 @@ pub(crate) mod tests {
                 panic!("expected completed turn")
             };
             assert_eq!(failure.is_some(), invalid, "{failure:?}");
+            let timings: Vec<(String, i64, Option<i64>)> = sqlx::query_as(
+                "SELECT e.purpose,t.timeout_ms,t.elapsed_ms FROM resource_generation_timings t JOIN resource_executions e ON e.id=t.execution_id ORDER BY e.rowid",
+            ).fetch_all(&store.resources().pool).await.unwrap();
+            assert_eq!(timings.len(), if invalid { 1 } else { 2 });
+            assert!(timings.iter().all(|(purpose, timeout, elapsed)| matches!(
+                purpose.as_str(),
+                "Decision" | "Utterance"
+            ) && *timeout == 180_000
+                && elapsed.is_some()));
             if invalid {
                 let category: String = sqlx::query_scalar("SELECT f.failure FROM resource_result_failures f JOIN resource_executions e ON e.id=f.execution_id WHERE e.purpose='Decision'")
                     .fetch_one(&store.resources().pool).await.unwrap();

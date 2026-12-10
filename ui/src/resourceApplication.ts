@@ -10,6 +10,9 @@ export type UsageQuery = {
 };
 export type UsageRow = {
   requestId: string;
+  generationTimeoutMs?: number;
+  generationElapsedMs?: number;
+  generationTransportFailure?: string;
   decisionFailure?: { code: string; field: string | null };
   decisionTurnId?: string;
   worldId: string;
@@ -353,6 +356,7 @@ export type Snapshot = {
   }[];
   memoryNotices: { agentId: string; jobId: string; status: string }[];
   accountingExecutions: AccountingExecution[];
+  generationTimeouts?: Record<string, number>;
   recoveryResponseCheckConnectionIds?: string[];
 };
 export interface ResourceApplicationService {
@@ -373,6 +377,12 @@ export interface ResourceApplicationService {
   savePlace(value: Place): Promise<void>;
   saveAgent(value: Agent): Promise<void>;
   saveConnection(value: Connection): Promise<void>;
+  saveGenerationTimeout(
+    connectionId: string,
+    revision: number,
+    expectedSeconds: number,
+    seconds: number,
+  ): Promise<void>;
   deleteProfile(id: string, revision: number): Promise<void>;
   saveProfile(value: Profile): Promise<void>;
   registerResident(

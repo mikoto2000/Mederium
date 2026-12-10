@@ -46,6 +46,12 @@ impl UsageQuery {
 pub struct UsageRow {
     pub request_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub generation_timeout_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generation_elapsed_ms: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generation_transport_failure: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub decision_failure: Option<crate::resource_decision_contract::DecisionFailure>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision_turn_id: Option<String>,
@@ -113,7 +119,8 @@ WITH facts AS (
  json_extract(e.identity,'$.connectionId') connection_id,json_extract(e.identity,'$.connectionName') connection_name,
  json_extract(e.identity,'$.modelId') model_id,json_extract(e.identity,'$.modelName') model_name,
  CASE WHEN n.execution_id IS NOT NULL THEN 'Unsent' WHEN d.execution_id IS NULL THEN 'Reserved' WHEN h.execution_id IS NOT NULL OR c.status='Response' THEN 'Sent' ELSE 'Unknown' END transmission,
- u.total,u.evidence,df.code decision_code,df.field decision_field,CASE WHEN df.execution_id IS NOT NULL THEN e.turn_id END decision_turn_id,
+ u.total,u.evidence, timing.timeout_ms,timing.elapsed_ms,CASE WHEN timing.execution_id IS NOT NULL THEN tf.reason END transport_failure,
+ df.code decision_code,df.field decision_field,CASE WHEN df.execution_id IS NOT NULL THEN e.turn_id END decision_turn_id,
  CASE e.scope WHEN 'World' THEN COALESCE(json_extract(e.identity,'$.countTowardsWorldBudget'),1) END count_towards_world_budget,
  CASE WHEN EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=e.id AND v.account='World') THEN w.accounted END budget_charged,
  EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled
@@ -123,20 +130,22 @@ WITH facts AS (
  LEFT JOIN resource_header_facts h ON h.execution_id=e.id
  LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
  LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+ LEFT JOIN resource_generation_timings timing ON timing.execution_id=e.id
+ LEFT JOIN resource_transport_failures tf ON tf.execution_id=e.id
  LEFT JOIN resource_decision_failures df ON df.execution_id=e.id
  LEFT JOIN resource_world_account_state w ON w.execution_id=e.id
  UNION ALL
  SELECT m.id,x.world_id,x.period_id,m.created_utc_ms,'InputCount',x.scope,
  json_extract(m.identity,'$.connectionId'),json_extract(m.identity,'$.connectionName'),json_extract(m.identity,'$.modelId'),json_extract(m.identity,'$.modelName'),
  CASE WHEN c.status='NotDispatched' THEN 'Unsent' WHEN d.count_id IS NULL THEN 'Reserved' WHEN h.count_id IS NOT NULL THEN 'Sent' ELSE 'Unknown' END,
- NULL,NULL,NULL,NULL,NULL,NULL,NULL,0
+ NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0
  FROM resource_metadata_counts m JOIN resource_metadata_context x ON x.count_id=m.id
  LEFT JOIN resource_metadata_claims d ON d.count_id=m.id
  LEFT JOIN resource_metadata_headers h ON h.count_id=m.id
  LEFT JOIN resource_metadata_completions c ON c.count_id=m.id
  UNION ALL
  SELECT m.id,m.world_id,m.period_id,m.created_ms,'ModelList','Metadata',m.connection_id,m.connection_name,NULL,NULL,
- CASE WHEN o.status='Unsent' THEN 'Unsent' WHEN o.http_status IS NOT NULL THEN 'Sent' ELSE 'Unknown' END,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0
+ CASE WHEN o.status='Unsent' THEN 'Unsent' WHEN o.http_status IS NOT NULL THEN 'Sent' ELSE 'Unknown' END,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0
  FROM resource_model_list_claims m LEFT JOIN resource_model_list_outcomes o ON o.request_id=m.id
 )
 SELECT * FROM facts WHERE world_id=? AND created_ms>=? AND created_ms<? AND (? IS NULL OR connection_id=?) AND (? IS NULL OR model_id=?) ORDER BY created_ms DESC,id DESC
@@ -210,6 +219,9 @@ fn project(r: sqlx::sqlite::SqliteRow) -> Result<UsageRow, Error> {
     };
     Ok(UsageRow {
         request_id: r.get("id"),
+        generation_timeout_ms: r.get("timeout_ms"),
+        generation_elapsed_ms: r.get("elapsed_ms"),
+        generation_transport_failure: r.get("transport_failure"),
         decision_failure: crate::resource_decision_contract::DecisionFailure::stored(
             r.get("decision_code"),
             r.get("decision_field"),

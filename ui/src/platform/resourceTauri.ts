@@ -128,6 +128,19 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       value.revision,
     );
   }
+  saveGenerationTimeout(
+    connectionId: string,
+    revision: number,
+    expectedSeconds: number,
+    seconds: number,
+  ) {
+    return this.call<void>("save_generation_timeout", {
+      connectionId,
+      revision,
+      expectedSeconds,
+      seconds,
+    });
+  }
   saveConnection(value: Connection) {
     return this.change(
       { kind: "Connection", value },

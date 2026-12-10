@@ -311,6 +311,17 @@ export function ResourceUsage({
                     {r.reasoningOutput ?? "未報告"}（内数）
                   </p>
                 )}
+                {r.generationTimeoutMs != null && (
+                  <p>
+                    生成の全体上限 {r.generationTimeoutMs / 1000} 秒
+                    {r.generationElapsedMs != null
+                      ? ` ／ 実測 ${r.generationElapsedMs} ms`
+                      : ""}
+                    {r.generationTransportFailure
+                      ? ` ／ 通信分類 ${r.generationTransportFailure}`
+                      : ""}
+                  </p>
+                )}
                 {r.decisionFailure &&
                   Object.hasOwn(
                     decisionFailureLabels,
