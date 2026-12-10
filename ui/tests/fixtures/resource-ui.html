@@ -1334,6 +1334,58 @@
                 observed.logHeight >= innerHeight * 0.35,
               "compact observation gives the conversation room",
             );
+            const otherResidents = [
+              {
+                id: "66666666-6666-4666-8666-666666666666",
+                name: "リナ",
+                activity:
+                  "紅茶を片手に庭の椅子へ腰かけて、アリスの話に静かに耳を傾ける。",
+              },
+              {
+                id: "44444444-4444-4444-8444-444444444444",
+                name: "エマ",
+                activity: null,
+              },
+            ];
+            for (const { id, name, activity } of otherResidents) {
+              catalog.agents.push({ ...agent, id, name });
+              snapshot.residents.push({
+                ...snapshot.residents[0],
+                id,
+                activity,
+              });
+              snapshot.memberships.push({
+                agentId: id,
+                present: true,
+                revision: 1,
+              });
+            }
+            document.dispatchEvent(new Event("visibilitychange"));
+            await wait(
+              () =>
+                document.querySelectorAll(".observer-participants > li")
+                  .length === 3,
+            );
+            const cards = [
+              ...document.querySelectorAll(".observer-participants > li"),
+            ];
+            const [short, long, empty] = cards.map((card) =>
+              card.querySelector(".resident-activity"),
+            );
+            check(
+              long.offsetHeight > short.offsetHeight &&
+                empty.offsetHeight === 0,
+              "resident activities include wrapped text and an empty value",
+            );
+            check(
+              cards.every(
+                (card) =>
+                  card.getBoundingClientRect().height ===
+                  cards[1].getBoundingClientRect().height,
+              ),
+              "resident cards share a height despite different activity lengths",
+            );
+            geometry();
             check(button("再開する"), "paused play action says resume");
             check(
               !document.querySelector('[role="timer"]'),

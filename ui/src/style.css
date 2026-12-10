@@ -444,7 +444,7 @@ button[aria-current="page"],
 .observer-participants {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
+  align-items: stretch;
   max-height: min(11rem, 23vh);
   overflow-y: auto;
   flex-shrink: 0;
@@ -455,6 +455,7 @@ button[aria-current="page"],
 .observer-participants li {
   min-width: 0;
   display: grid;
+  align-content: start;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 2px 8px;
