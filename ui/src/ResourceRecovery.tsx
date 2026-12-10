@@ -79,6 +79,7 @@ function FiniteDialog({
   command,
   needsLimit = true,
   contextLimit,
+  reviewFailureContext,
   prepare,
   approve,
   execute,
@@ -92,6 +93,7 @@ function FiniteDialog({
   command: ResourceCommand;
   needsLimit?: boolean;
   contextLimit?: number;
+  reviewFailureContext?: string;
   prepare: (maxTokens: string) => Promise<Quote>;
   approve: (reviewId: string) => Promise<unknown>;
   execute: (reviewId: string) => Promise<unknown>;
@@ -118,14 +120,19 @@ function FiniteDialog({
         会話を停止してから確認してください。この確認だけでは推論を送りません。
       </p>
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const maxTokens = String(contextLimit ?? form.get("maxTokens") ?? "");
-          void command(async () => {
-            setQuote(null);
-            setQuote(await prepare(maxTokens));
-          }, "今回の復旧内容を確認しました。上限と送信先を確認してください。");
+          const reviewed = await command(
+            async () => {
+              setQuote(null);
+              setQuote(await prepare(maxTokens));
+            },
+            "今回の復旧内容を確認しました。上限と送信先を確認してください。",
+            reviewFailureContext,
+          );
+          if (!reviewed) setQuote(null);
         }}
       >
         {contextLimit !== undefined && (
@@ -459,6 +466,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 enabled={snapshot.realInferenceEnabled}
                 command={command}
                 needsLimit={false}
+                reviewFailureContext="今回の内容と上限を確認できませんでした。この確認操作で推論は送信していません。"
                 prepare={() =>
                   service.reviewMemoryRecovery(notice.jobId, action)
                 }

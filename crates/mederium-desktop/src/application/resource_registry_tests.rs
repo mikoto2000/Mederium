@@ -365,3 +365,21 @@ fn diagnostic_context_uses_the_current_app_with_a_fixed_separate_storage_root() 
         }
     }
 }
+
+#[test]
+fn memory_recovery_reports_blocked_outcomes_as_errors_to_the_dialog() {
+    use crate::memory::{MemoryFailure, MemoryRunOutcome};
+
+    assert_eq!(
+        super::memory_recovery_completion(MemoryRunOutcome::Committed),
+        Ok(())
+    );
+    assert_eq!(
+        super::memory_recovery_completion(MemoryRunOutcome::Blocked(MemoryFailure::ProviderFailed)),
+        Err("MemoryProviderFailed".into())
+    );
+    assert_eq!(
+        super::memory_recovery_completion(MemoryRunOutcome::Blocked(MemoryFailure::LimitReached)),
+        Err("MemoryLimitReached".into())
+    );
+}

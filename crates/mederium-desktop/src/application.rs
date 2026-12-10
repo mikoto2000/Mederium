@@ -715,13 +715,22 @@ async fn execute_memory_recovery(
     request: tauri::ipc::Request<'_>,
 ) -> Result<(), String> {
     let a: ExecuteArgs = arguments(&request)?;
-    state
+    let outcome = state
         .driver
         .execute_approved_memory_recovery(&a.review_id, state.inference_enabled())
         .await
-        .map(|_| ())
-        .map_err(gateway_safe)
+        .map_err(gateway_safe)?;
+    memory_recovery_completion(outcome)
 }
+
+fn memory_recovery_completion(outcome: crate::memory::MemoryRunOutcome) -> Result<(), String> {
+    use crate::memory::MemoryRunOutcome;
+    match outcome {
+        MemoryRunOutcome::Committed => Ok(()),
+        MemoryRunOutcome::Blocked(reason) => Err(reason.code().into()),
+    }
+}
+
 #[tauri::command]
 async fn review_clock(state: State<'_, ApplicationService>) -> Result<serde_json::Value, String> {
     output(state.driver.review_clock_confirmation().await)

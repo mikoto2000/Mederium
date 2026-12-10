@@ -56,6 +56,24 @@ export function resourceErrorMessage(error: unknown): string {
       "モデルの応答確認には、対象モデルに設定したコンテキスト容量以上のトークン上限が必要です。",
     AlreadySent:
       "この実行は送信済みです。「設定」の「復旧」で実行の状態を確認してください。利用が未確定の場合は、接続先の明細で実績を確認してください。",
+    MemoryProviderFailed:
+      "接続先との通信が完了せず、要約を確定できませんでした。確定済みの記憶は保持しています。この画面を閉じ、「設定」の「復旧」で対象モデルの「モデルの応答を確認」に進んでください。利用実績が未確定なら、接続先の明細を確認してください。",
+    MemoryResultMissing:
+      "今回の要約を確定できませんでした。確定済みの記憶は保持しています。この画面を閉じ、対象の住人の復旧を開き直してください。利用実績が未確定なら、接続先の明細を確認してください。",
+    MemoryBudgetWaiting:
+      "記憶整理に必要な予算を確保できませんでした。確定済みの記憶は保持しています。「利用量」で世界の残量と上限を確認し、予算が確保できてから復旧を開き直してください。",
+    MemoryNoProgress:
+      "今回の整理で記憶をまとめきれませんでした。確定済みの記憶は保持しています。この画面を閉じ、「現在の設定で整理方針を確認」から方針を確認し直してください。",
+    MemorySummaryValidationFailed:
+      "モデルの結果が記憶整理の形式を満たさず、要約を確定できませんでした。確定済みの記憶は保持しています。対象の住人が使うモデルを確認し、「現在の設定で整理方針を確認」を開いてください。",
+    MemoryLimitReached:
+      "承認した処理上限までに記憶整理が終わりませんでした。確定済みの記憶は保持しています。この画面を閉じ、「記憶整理を上限内で続ける」で残りの処理を確認してください。",
+    MemoryConfigurationBlocked:
+      "現在のモデル設定では記憶整理を進められませんでした。確定済みの記憶は保持しています。「接続とモデル」で対象モデルのコンテキスト容量と出力上限を確認し、「現在の設定で整理方針を確認」を開いてください。",
+    MemoryInterrupted:
+      "記憶整理が途中で停止しました。確定済みの記憶は保持しています。会話を停止した状態で、対象の住人の復旧を開き直してください。",
+    MemoryInputCountUnavailable:
+      "記憶整理に必要な入力計数を確認できませんでした。確定済みの記憶は保持しています。「API形式とモデル情報を確認」で接続先の入力計数方式を確認し、「現在の設定で整理方針を確認」を開いてください。",
   };
   return typeof error === "string" && Object.hasOwn(messages, error)
     ? messages[error]
@@ -141,7 +159,7 @@ export function ResourceApp({
     };
   }, [refresh]);
   const command: ResourceCommand = useCallback(
-    async (work, notice) => {
+    async (work, notice, failureContext) => {
       if (gate.current.busy || stopFlight.current) return false;
       setBusy(true);
       try {
@@ -169,7 +187,9 @@ export function ResourceApp({
         if (alive.current)
           setFeedback((previous) => ({
             version: previous.version + 1,
-            error: resourceErrorMessage(error),
+            error: failureContext
+              ? `${failureContext} ${resourceErrorMessage(error)}`
+              : resourceErrorMessage(error),
             notice: "",
           }));
         return false;
