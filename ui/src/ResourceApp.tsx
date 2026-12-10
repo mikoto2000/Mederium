@@ -5,7 +5,10 @@ import type {
 } from "./resourceApplication.js";
 import { CommandFeedbackContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
-import { ResourceObserver } from "./ResourceObserver.js";
+import {
+  observationMemoryBlockers,
+  ResourceObserver,
+} from "./ResourceObserver.js";
 import type { ObservationReadingSession } from "./ResourceObserver.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
@@ -269,6 +272,9 @@ export function ResourceApp({
             </p>
           )}
           {snapshot?.lastError &&
+            (management ||
+              !["Conflict", "GateClosed"].includes(snapshot.lastError) ||
+              observationMemoryBlockers(snapshot).length === 0) &&
             resourceErrorMessage(snapshot.lastError) !== feedback.error && (
               <p role="alert" className="error">
                 {resourceErrorMessage(snapshot.lastError)}

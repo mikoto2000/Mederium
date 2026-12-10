@@ -91,6 +91,31 @@ function TurnCountdown({
   );
 }
 
+export function observationMemoryBlockers(snapshot: Snapshot) {
+  if (
+    snapshot.runIntent ||
+    (snapshot.lifecycle !== "Paused" && snapshot.lifecycle !== "Stopped")
+  ) {
+    return [];
+  }
+  const present = new Set(
+    snapshot.memberships
+      .filter(({ present }) => present)
+      .map(({ agentId }) => agentId),
+  );
+  return (snapshot.memoryNotices ?? []).filter(
+    (notice) =>
+      present.has(notice.agentId) &&
+      (notice.recovery === "SettingsChanged" ||
+        [
+          "ResultMissing",
+          "NoProgress",
+          "LimitReached",
+          "ConfigurationBlocked",
+        ].includes(notice.status)),
+  );
+}
+
 export function ResourceObserver({
   snapshot,
   readingSession: sharedReadingSession,
@@ -160,7 +185,19 @@ export function ResourceObserver({
           responseProfileIds.has(profile.id),
         )
       : [];
+  const memoryBlockers = observationMemoryBlockers(snapshot);
+  const memoryBlocksObservation = memoryBlockers.length > 0;
+  const memorySettingsChanged = memoryBlockers.some(
+    (notice) => notice.recovery === "SettingsChanged",
+  );
+  const blockedNames = participants
+    .filter((agent) =>
+      memoryBlockers.some(({ agentId }) => agentId === agent.id),
+    )
+    .map(({ name }) => name);
+
   const stoppedAfterError =
+    !memoryBlocksObservation &&
     snapshot.lastError &&
     !snapshot.runIntent &&
     snapshot.realInferenceEnabled &&
@@ -215,6 +252,20 @@ export function ResourceObserver({
     : 0;
   return (
     <section className="simulation" aria-label="箱庭の観察">
+      {memoryBlocksObservation && (
+        <div id="observation-memory-recovery" className="error">
+          <p role="alert">
+            {blockedNames.length > 0 ? `${blockedNames.join("、")}の` : ""}
+            記憶整理の復旧が必要です。復旧が済むまで観察を再開できません。
+            {memorySettingsChanged
+              ? "記憶整理を始めたときの設定と現在の設定が異なります。「現在の設定で整理方針を確認」からやり直してください。"
+              : "復旧画面で記憶整理を続ける操作を確認してください。"}
+          </p>
+          <button type="button" onClick={onRecovery}>
+            記憶整理の復旧へ
+          </button>
+        </div>
+      )}
       <div className="simulation-status">
         <span>場　{snapshot.catalog.place?.name ?? "未登録"}</span>
         <strong role="status">
@@ -372,9 +423,13 @@ export function ResourceObserver({
         <div className="simulation-controls" aria-label="会話の操作">
           <button
             className="primary play-button"
-            disabled={busy || startUnavailable}
+            disabled={busy || startUnavailable || memoryBlocksObservation}
             aria-describedby={
-              startUnavailable ? "observation-preparation" : undefined
+              memoryBlocksObservation
+                ? "observation-memory-recovery"
+                : startUnavailable
+                  ? "observation-preparation"
+                  : undefined
             }
             onClick={() =>
               void onControl(snapshot.runIntent ? "Pause" : "Start")

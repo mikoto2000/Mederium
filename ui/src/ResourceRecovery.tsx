@@ -503,25 +503,37 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
               ?.name ?? "住人"}
             の記憶整理を確認してください。確定済みの記憶は保持しています。
           </p>
-          {(["Continue", "Reevaluate"] as const).map((action) => (
-            <FiniteDialog
-              key={action}
-              title={
-                action === "Continue"
-                  ? "記憶整理を上限内で続ける"
-                  : "現在の設定で整理方針を確認"
-              }
-              busy={busy}
-              enabled={snapshot.realInferenceEnabled}
-              command={command}
-              needsLimit={false}
-              prepare={() => service.reviewMemoryRecovery(notice.jobId, action)}
-              approve={(id) => service.approveMemoryRecovery(id)}
-              execute={(id) => service.executeMemoryRecovery(id)}
-            >
-              <p>元の記憶を残して、アプリが今回の処理と上限を確認します。</p>
-            </FiniteDialog>
-          ))}
+          {notice.recovery === "SettingsChanged" && (
+            <p>
+              前回の整理を始めたときの設定と現在の設定が異なります。「現在の設定で整理方針を確認」を選んでください。
+            </p>
+          )}
+          {(["Continue", "Reevaluate"] as const)
+            .filter(
+              (action) =>
+                action !== "Continue" || notice.recovery !== "SettingsChanged",
+            )
+            .map((action) => (
+              <FiniteDialog
+                key={action}
+                title={
+                  action === "Continue"
+                    ? "記憶整理を上限内で続ける"
+                    : "現在の設定で整理方針を確認"
+                }
+                busy={busy}
+                enabled={snapshot.realInferenceEnabled}
+                command={command}
+                needsLimit={false}
+                prepare={() =>
+                  service.reviewMemoryRecovery(notice.jobId, action)
+                }
+                approve={(id) => service.approveMemoryRecovery(id)}
+                execute={(id) => service.executeMemoryRecovery(id)}
+              >
+                <p>元の記憶を残して、アプリが今回の処理と上限を確認します。</p>
+              </FiniteDialog>
+            ))}
         </article>
       ))}
     </section>

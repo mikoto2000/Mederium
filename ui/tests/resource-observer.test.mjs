@@ -235,3 +235,40 @@ test("a turn error exposes the participant model check even when all residents a
     assert.doesNotMatch(view(changes), /check:/);
   }
 });
+
+test("paused observation explains stale memory recovery for participating residents", () => {
+  const html = render(ResourceObserver, {
+    snapshot: {
+      lifecycle: "Paused",
+      runIntent: false,
+      lastError: "Conflict",
+      realInferenceEnabled: true,
+      settings: { worldTokens: null },
+      catalog: { agents: [{ id: "a", name: "アリス" }], profiles: [] },
+      residents: [],
+      memberships: [{ agentId: "a", present: true }],
+      memoryNotices: [
+        {
+          agentId: "a",
+          jobId: "private-job-id",
+          status: "ResultMissing",
+          recovery: "SettingsChanged",
+        },
+        {
+          agentId: "other",
+          jobId: "not-present",
+          status: "ResultMissing",
+          recovery: "SettingsChanged",
+        },
+      ],
+      timeline: [],
+      themes: [],
+    },
+    busy: false,
+  });
+  assert.match(html, /アリスの記憶整理の復旧が必要です/);
+  assert.match(html, /現在の設定で整理方針を確認/);
+  assert.match(html, /記憶整理の復旧へ/);
+  assert.match(html, /play-button" disabled=""/);
+  assert.doesNotMatch(html, /private-job-id|not-present/);
+});

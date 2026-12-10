@@ -354,7 +354,12 @@ export type Snapshot = {
       cleanupPending: boolean;
     };
   }[];
-  memoryNotices: { agentId: string; jobId: string; status: string }[];
+  memoryNotices: {
+    agentId: string;
+    jobId: string;
+    status: string;
+    recovery: "SettingsChanged" | "Incomplete";
+  }[];
   accountingExecutions: AccountingExecution[];
   generationTimeouts?: Record<string, number>;
   recoveryResponseCheckConnectionIds?: string[];
