@@ -3984,7 +3984,7 @@ SQLiteに終了根拠と送信上限の固定factを追加し、[PR #103](https:
 - 関連する改善項目: [IMP-036](#imp-036)、[IMP-069](#imp-069)
 - 関連ADR: [ADR0016](../adr/0016-summary-targets-and-generation-limits.md)
 - 関連Issue: [#109](https://github.com/mikoto2000/Mederium/issues/109)
-- 関連PR: Issue #109 にリンクする。
+- 関連PR: [#110](https://github.com/mikoto2000/Mederium/pull/110)
 
 ### 背景・問題
 
