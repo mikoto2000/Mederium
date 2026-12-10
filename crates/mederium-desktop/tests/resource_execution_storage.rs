@@ -2398,6 +2398,8 @@ async fn obsolete_approvals_are_archived_outside_active_storage() {
              scope_id TEXT PRIMARY KEY REFERENCES resource_stamina_retry_scope_approvals(review_id),
              count_id TEXT NOT NULL UNIQUE REFERENCES resource_metadata_counts(id)
          ) STRICT;
+         DROP TABLE resource_decision_failures;
+         DROP TABLE resource_generation_timings; DROP TABLE resource_generation_timeouts;
          DROP VIEW active_model_profiles;
          DROP TABLE speech_energy_debits; DROP TABLE retired_model_profiles;
          DELETE FROM resource_schema WHERE version>=31",
