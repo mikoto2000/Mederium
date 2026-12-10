@@ -351,6 +351,7 @@ export type Snapshot = {
   }[];
   memoryNotices: { agentId: string; jobId: string; status: string }[];
   accountingExecutions: AccountingExecution[];
+  recoveryResponseCheckConnectionIds?: string[];
 };
 export interface ResourceApplicationService {
   queryUsage(query: UsageQuery): Promise<UsageReport>;

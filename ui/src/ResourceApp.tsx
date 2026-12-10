@@ -49,7 +49,7 @@ export function resourceErrorMessage(error: unknown): string {
     ProbeContextLimitRequired:
       "モデルの応答確認には、対象モデルに設定したコンテキスト容量以上のトークン上限が必要です。",
     AlreadySent:
-      "この実行は送信済みです。利用実績と復旧の状態を確認してください。",
+      "この実行は送信済みです。利用量と復旧の状態を確認してください。",
   };
   return typeof error === "string" && Object.hasOwn(messages, error)
     ? messages[error]

@@ -220,7 +220,7 @@ export function ResourceObserver({
         </button>
         {tokens?.admissionBlocked && (
           <button type="button" onClick={onRecovery}>
-            利用実績と復旧を確認する
+            復旧を確認する
           </button>
         )}
       </div>
