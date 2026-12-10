@@ -42,6 +42,14 @@ impl Generation2Store {
             assessment?;
         }
         self.resources.recover_connection_issues().await?;
+        let mut tx = self
+            .resources
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        crate::memory::resource_recovery::close_recoveries_in(&mut tx, None).await?;
+        tx.commit().await.map_err(storage)?;
         // Accepted care survives a crash. Apply only after all known costs
         // have settled; Unknown holds remain in place and are never released.
         // A failed account write leaves care queued for the next safe attempt.

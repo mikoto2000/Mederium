@@ -704,6 +704,50 @@ impl MemoryWorkflowPermit<'_> {
         Ok(())
     }
 }
+/// Call after reconciling execution facts. At startup the exclusive datastore
+/// owner also retires approvals that never reached activation.
+pub(crate) async fn close_recoveries_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    review: Option<&str>,
+) -> Result<(), Error> {
+    sqlx::query(
+        "UPDATE memory_jobs SET status='ResultMissing',failure=?
+         WHERE status IN ('Preparing','Running','Ready')
+           AND EXISTS (
+             SELECT 1 FROM resource_memory_recovery_approvals a
+             LEFT JOIN resource_memory_recovery_runs r ON r.review_id=a.review_id
+             WHERE a.job_id=memory_jobs.id AND a.generation=memory_jobs.generation
+               AND (?2 IS NULL OR a.review_id=?2)
+               AND (r.state='Active' OR (?2 IS NULL AND r.review_id IS NULL))
+           )",
+    )
+    .bind(MemoryFailure::Interrupted.code())
+    .bind(review)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    sqlx::query(
+        "UPDATE resource_memory_recovery_runs SET state='Finished'
+         WHERE state='Active' AND (?1 IS NULL OR review_id=?1)",
+    )
+    .bind(review)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if review.is_none() {
+        sqlx::query(
+            "INSERT INTO resource_memory_recovery_runs(review_id,state)
+             SELECT a.review_id,'Finished' FROM resource_memory_recovery_approvals a
+             WHERE NOT EXISTS (SELECT 1 FROM resource_memory_recovery_runs r
+                               WHERE r.review_id=a.review_id)",
+        )
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    }
+    Ok(())
+}
+
 impl ActiveResourceMemoryRecovery {
     pub(crate) fn is_current(&self) -> bool {
         self.signal.is_current()
@@ -899,8 +943,14 @@ impl ActiveResourceMemoryRecovery {
         if self.owner != store.resources().owner_instance() {
             return Err(Error::GateClosed);
         }
-        sqlx::query("UPDATE resource_memory_recovery_runs SET state='Finished' WHERE review_id=? AND state='Active'").bind(&self.review).execute(&store.resources().pool).await.map_err(storage)?;
-        Ok(())
+        let mut tx = store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        close_recoveries_in(&mut tx, Some(&self.review)).await?;
+        tx.commit().await.map_err(storage)
     }
 }
 

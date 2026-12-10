@@ -1,6 +1,352 @@
 use super::*;
 
 #[tokio::test]
+async fn restarting_puts_interrupted_memory_recovery_back_in_the_recovery_list() {
+    use crate::memory::MemoryRecoveryChoice;
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum CrashPoint {
+        Approved,
+        Reserved,
+        Dispatched,
+        Received,
+    }
+    use CrashPoint::*;
+    for point in [Approved, Reserved, Dispatched, Received] {
+        let directory =
+            std::env::temp_dir().join(format!("mederium-memory-restart-{}", uuid::Uuid::new_v4()));
+        let product = Generation2Store::open(&directory).await.unwrap();
+        let (store, signal, clock, jobs, agents, world) = fixture_mode_on(product, 20, true).await;
+        let job_id = &jobs[0];
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let now = ClockReading {
+            utc_ms: 1000,
+            monotonic_ms: 0,
+        };
+        let prepared = store
+            .prepare_resource_memory_recovery(
+                job_id,
+                MemoryRecoveryChoice::Continue { max_steps: 2 },
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let approved = store
+            .approve_resource_memory_recovery(
+                &uuid::Uuid::new_v4().to_string(),
+                &prepared,
+                &clock,
+                now,
+            )
+            .await
+            .unwrap();
+        let review = approved.receipt.review_id.clone();
+        let mut known_total = None;
+        let execution = if point != Approved {
+            let active = approved
+                .grant
+                .unwrap()
+                .activate(&store, &clock, now)
+                .await
+                .unwrap();
+            let frontier = store
+                .native_catalog()
+                .memory_frontier(job_id)
+                .await
+                .unwrap();
+            let step = store
+                .native_catalog()
+                .plan_frontier_step(
+                    &uuid::Uuid::new_v4().to_string(),
+                    job_id,
+                    approved.receipt.generation,
+                    frontier.revision,
+                    0,
+                    frontier.nodes.len(),
+                    512,
+                )
+                .await
+                .unwrap();
+            let id = uuid::Uuid::new_v4().to_string();
+            active
+                .start_attempt(&store, &step.id, &id, &clock, now)
+                .await
+                .unwrap();
+            let draft = active
+                .prepare_summary_draft(&store, job_id, &id)
+                .await
+                .unwrap();
+            let attempt = active
+                .reserve_summary(&store, draft, &clock, now)
+                .await
+                .unwrap();
+            match point {
+                Dispatched => {
+                    let ledger = store.resources();
+                    ledger
+                        .record_send_intent(&attempt.reservation, &clock, 1000)
+                        .await
+                        .unwrap();
+                    ledger
+                        .claim_dispatch(
+                            &attempt.reservation,
+                            attempt.draft.identity(),
+                            &clock,
+                            1000,
+                        )
+                        .await
+                        .unwrap();
+                }
+                Received => {
+                    let mut network = FakeNetwork {
+                        store: &store,
+                        clock,
+                        generated: 0,
+                        metadata: 0,
+                        reserved_before_first: 0,
+                    };
+                    assert!(network.generate(&attempt).await.is_ok());
+                    known_total = sqlx::query_scalar(
+                        "SELECT total FROM resource_effective_usage WHERE execution_id=?",
+                    )
+                    .bind(&id)
+                    .fetch_one(&store.resources().pool)
+                    .await
+                    .unwrap();
+                    assert!(known_total.is_some());
+                }
+                _ => {}
+            }
+            Some(id)
+        } else {
+            None
+        };
+        let sources = sqlx::query_as::<_, (String, String)>(
+            "SELECT id,content_hash FROM memory_sources WHERE job_id=? ORDER BY id",
+        )
+        .bind(job_id)
+        .fetch_all(&store.resources().pool)
+        .await
+        .unwrap();
+        let head = store
+            .native_catalog()
+            .memory_head(&agents[0])
+            .await
+            .unwrap();
+        let before = store.resources().world(&world).await.unwrap().unwrap();
+        Arc::try_unwrap(store).ok().unwrap().close().await;
+
+        for reopening in 0..2 {
+            let reopened = Arc::new(Generation2Store::open(&directory).await.unwrap());
+            let pool = &reopened.resources().pool;
+            let state: Option<String> = sqlx::query_scalar(
+                "SELECT state FROM resource_memory_recovery_runs WHERE review_id=?",
+            )
+            .bind(&review)
+            .fetch_optional(pool)
+            .await
+            .unwrap();
+            assert_eq!(state.as_deref(), Some("Finished"));
+            let notices = reopened.player_snapshot().await.unwrap().memory_notices;
+            assert!(notices
+                .iter()
+                .any(|n| n.job_id == *job_id && n.status == "ResultMissing"));
+            assert_eq!(reopened.lifecycle().await.unwrap(), "Paused");
+            assert!(
+                !sqlx::query_scalar::<_, bool>("SELECT run_intent FROM checkpoint")
+                    .fetch_one(pool)
+                    .await
+                    .unwrap()
+            );
+            let kept = reopened
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap();
+            assert_eq!(
+                (kept.revision, kept.compacted_through, kept.summary),
+                (head.revision, head.compacted_through, head.summary.clone())
+            );
+            let after = reopened.resources().world(&world).await.unwrap().unwrap();
+            assert_eq!((after.consumed, after.held), (before.consumed, before.held));
+            assert_eq!(
+                sqlx::query_as::<_, (String, String)>(
+                    "SELECT id,content_hash FROM memory_sources WHERE job_id=? ORDER BY id",
+                )
+                .bind(job_id)
+                .fetch_all(pool)
+                .await
+                .unwrap(),
+                sources
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM resource_executions WHERE purpose='Summary'",
+                )
+                .fetch_one(pool)
+                .await
+                .unwrap(),
+                i64::from(point != Approved)
+            );
+            if let Some(id) = &execution {
+                let usage: Option<(String, Option<i64>)> = sqlx::query_as(
+                    "SELECT status,total FROM resource_effective_usage WHERE execution_id=?",
+                )
+                .bind(id)
+                .fetch_optional(pool)
+                .await
+                .unwrap();
+                match point {
+                    Reserved => {
+                        assert!(usage.is_none());
+                        assert!(sqlx::query_scalar::<_, bool>(
+                            "SELECT EXISTS(SELECT 1 FROM resource_unsent_receipts WHERE execution_id=?)",
+                        ).bind(id).fetch_one(pool).await.unwrap());
+                    }
+                    Dispatched => assert_eq!(usage, Some(("Unknown".into(), None))),
+                    Received => {
+                        assert_eq!(usage, Some(("Known".into(), known_total)));
+                        let candidate: String = sqlx::query_scalar(
+                            "SELECT text FROM memory_candidates WHERE execution_id=?",
+                        )
+                        .bind(id)
+                        .fetch_one(pool)
+                        .await
+                        .unwrap();
+                        assert_eq!(candidate, "私は庭で静かに過ごした。");
+                    }
+                    Approved => unreachable!(),
+                }
+                let step: String = sqlx::query_scalar(
+                    "SELECT status FROM memory_steps WHERE selected_execution_id=?",
+                )
+                .bind(id)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+                assert_eq!(step, "Prepared");
+            }
+            if reopening == 1 {
+                let permit = Arc::new(PermitSignal::new());
+                permit.activate();
+                let mut fresh_clock = reopened.resources().clock_session().await.unwrap();
+                reopened
+                    .resources()
+                    .observe_clock(&mut fresh_clock, now)
+                    .await
+                    .unwrap();
+                let flight = Arc::new(PermitSignal::new());
+                flight.activate();
+                let (_cancel, receive) = watch::channel(false);
+                let mut network = FakeNetwork {
+                    store: &reopened,
+                    clock: fresh_clock,
+                    generated: 0,
+                    metadata: 0,
+                    reserved_before_first: 0,
+                };
+                if point == Received {
+                    let ordinary = run_with_network(
+                        &reopened,
+                        &mut network,
+                        &jobs[..1],
+                        permit.permit(),
+                        &flight.permit(),
+                        receive.clone(),
+                    )
+                    .await
+                    .unwrap();
+                    assert!(matches!(
+                        ordinary,
+                        ResourceMemoryBatchOutcome::Blocked(
+                            crate::memory::MemoryFailure::Interrupted
+                        )
+                    ));
+                    assert_eq!((network.generated, network.metadata), (0, 0));
+                }
+                if point == Dispatched {
+                    assert!(matches!(
+                        reopened
+                            .prepare_resource_memory_recovery(
+                                job_id,
+                                MemoryRecoveryChoice::Continue { max_steps: 2 },
+                                permit.permit(),
+                                &network.clock,
+                                now
+                            )
+                            .await,
+                        Err(Error::ConnectionResponseCheckRequired)
+                    ));
+                    crate::resource_stamina_retry::tests::confirm_connection_fixture(
+                        &reopened,
+                        permit.permit(),
+                        &network.clock,
+                        now,
+                    )
+                    .await;
+                }
+                let prepared = reopened
+                    .prepare_resource_memory_recovery(
+                        job_id,
+                        MemoryRecoveryChoice::Continue { max_steps: 2 },
+                        permit.permit(),
+                        &network.clock,
+                        now,
+                    )
+                    .await
+                    .unwrap();
+                let next = reopened
+                    .approve_resource_memory_recovery(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &prepared,
+                        &network.clock,
+                        now,
+                    )
+                    .await
+                    .unwrap();
+                assert_ne!(next.receipt.review_id, review);
+                assert_eq!(next.receipt.generation, approved.receipt.generation + 1);
+                let active = next
+                    .grant
+                    .unwrap()
+                    .activate(&reopened, &network.clock, now)
+                    .await
+                    .unwrap();
+                if point == Received {
+                    let result = run_recovery_with_network(
+                        &reopened,
+                        &mut network,
+                        active,
+                        &flight.permit(),
+                        receive,
+                    )
+                    .await
+                    .unwrap();
+                    assert!(matches!(result, crate::memory::MemoryRunOutcome::Committed));
+                    assert_eq!(network.generated, 0);
+                }
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>(
+                        "SELECT count(*) FROM resource_executions WHERE purpose='Summary'",
+                    )
+                    .fetch_one(pool)
+                    .await
+                    .unwrap(),
+                    i64::from(point != Approved)
+                );
+            }
+            Arc::try_unwrap(reopened).ok().unwrap().close().await;
+        }
+        assert_eq!(directory.parent(), Some(std::env::temp_dir().as_path()));
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+#[tokio::test]
 async fn compatible_reevaluation_runs_with_local_measurement_and_preserves_old_memory() {
     use crate::memory::MemoryRecoveryChoice;
     let (store, signal, clock, jobs, agents, world) = fixture(20).await;
