@@ -372,6 +372,70 @@ function ClockConfirmation({
     </ActionDialog>
   );
 }
+type MemoryNotice = Snapshot["memoryNotices"][number];
+const memoryRecoveryOptions = {
+  SettingsChanged: {
+    action: "Reevaluate",
+    reason: "前回から設定が変わったため、現在の設定で整理を計画し直します。",
+  },
+  MethodUpdated: {
+    action: "Reevaluate",
+    reason: "整理方法が更新されました。現在の方法で整理を計画し直します。",
+  },
+  PreviousMethodWithProgress: {
+    action: "Continue",
+    reason:
+      "これまでの途中結果があるため、前回の方法で残りの整理を続けられます。",
+  },
+  ReplanNeeded: {
+    action: "Reevaluate",
+    reason:
+      "前回の方針では整理を進められませんでした。モデル設定を確認し、整理を計画し直してください。",
+  },
+  Incomplete: {
+    action: "Continue",
+    reason:
+      "前回と同じ設定で、使える途中結果を引き継ぎ、残りの整理を進めます。",
+  },
+} as const satisfies Record<
+  MemoryNotice["recovery"],
+  { action: "Continue" | "Reevaluate"; reason: string }
+>;
+
+function MemoryRecoveryDialog({
+  notice,
+  action,
+  snapshot,
+  service,
+  busy,
+  command,
+}: Props & { notice: MemoryNotice; action: "Continue" | "Reevaluate" }) {
+  const continuing = action === "Continue";
+  return (
+    <FiniteDialog
+      title={
+        continuing ? "記憶整理を上限内で続ける" : "現在の設定で整理方針を確認"
+      }
+      busy={busy}
+      enabled={snapshot.realInferenceEnabled}
+      command={command}
+      needsLimit={false}
+      reviewFailureContext="今回の内容と上限を確認できませんでした。この確認操作で推論は送信していません。"
+      prepare={() => service.reviewMemoryRecovery(notice.jobId, action)}
+      approve={(id) => service.approveMemoryRecovery(id)}
+      execute={(id) => service.executeMemoryRecovery(id)}
+    >
+      <p>
+        {continuing
+          ? "前回と同じ設定と整理方法で、使える途中結果を引き継ぎます。承認後、残りの整理を進めます。"
+          : "現在のモデル設定と整理方法で、確定済みの記憶と対象の経験から計画し直します。前回の途中結果は今回の整理には使いません。"}
+      </p>
+      <p>
+        確定済みの記憶と過去の利用履歴は保持します。表示されるトークン数と回数は、今回の処理全体で許可する最大値です。実際の利用量は処理に応じて決まります。
+      </p>
+    </FiniteDialog>
+  );
+}
 const statuses: Record<string, string> = {
   Unknown: "未確定",
   PendingSettlement: "精算の確認待ち",
@@ -437,47 +501,34 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
           </FiniteDialog>
         );
       })}
-      {snapshot.memoryNotices.map((notice) => (
-        <article key={notice.jobId}>
-          <p>
-            {snapshot.catalog.agents.find((a) => a.id === notice.agentId)
-              ?.name ?? "住人"}
-            の記憶整理を確認してください。確定済みの記憶は保持しています。
-          </p>
-          {notice.recovery === "SettingsChanged" && (
+      {snapshot.memoryNotices.map((notice) => {
+        const { action, reason } = memoryRecoveryOptions[notice.recovery];
+        const dialogProps = { notice, snapshot, service, busy, command };
+        return (
+          <article key={notice.jobId}>
             <p>
-              前回の整理を始めたときの設定と現在の設定が異なります。「現在の設定で整理方針を確認」を選んでください。
+              {snapshot.catalog.agents.find((a) => a.id === notice.agentId)
+                ?.name ?? "住人"}
+              の記憶整理を確認してください。確定済みの記憶は保持しています。
             </p>
-          )}
-          {(["Continue", "Reevaluate"] as const)
-            .filter(
-              (action) =>
-                action !== "Continue" || notice.recovery !== "SettingsChanged",
-            )
-            .map((action) => (
-              <FiniteDialog
-                key={action}
-                title={
-                  action === "Continue"
-                    ? "記憶整理を上限内で続ける"
-                    : "現在の設定で整理方針を確認"
-                }
-                busy={busy}
-                enabled={snapshot.realInferenceEnabled}
-                command={command}
-                needsLimit={false}
-                reviewFailureContext="今回の内容と上限を確認できませんでした。この確認操作で推論は送信していません。"
-                prepare={() =>
-                  service.reviewMemoryRecovery(notice.jobId, action)
-                }
-                approve={(id) => service.approveMemoryRecovery(id)}
-                execute={(id) => service.executeMemoryRecovery(id)}
-              >
-                <p>元の記憶を残して、アプリが今回の処理と上限を確認します。</p>
-              </FiniteDialog>
-            ))}
-        </article>
-      ))}
+            <p>{reason}</p>
+            <MemoryRecoveryDialog
+              {...dialogProps}
+              key={action}
+              action={action}
+            />
+            {notice.recovery === "PreviousMethodWithProgress" && (
+              <details>
+                <summary>現在の設定でやり直す場合</summary>
+                <p>
+                  現在の整理方法を使うときは、確定済みの記憶と経験から整理を計画し直します。
+                </p>
+                <MemoryRecoveryDialog {...dialogProps} action="Reevaluate" />
+              </details>
+            )}
+          </article>
+        );
+      })}
       {executions.length > 0 && (
         <table>
           <caption>確認が必要な利用</caption>

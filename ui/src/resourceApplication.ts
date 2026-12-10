@@ -358,7 +358,12 @@ export type Snapshot = {
     agentId: string;
     jobId: string;
     status: string;
-    recovery: "SettingsChanged" | "Incomplete";
+    recovery:
+      | "SettingsChanged"
+      | "MethodUpdated"
+      | "PreviousMethodWithProgress"
+      | "ReplanNeeded"
+      | "Incomplete";
   }[];
   accountingExecutions: AccountingExecution[];
   generationTimeouts?: Record<string, number>;
