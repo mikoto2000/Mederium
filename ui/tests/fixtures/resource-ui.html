@@ -1447,7 +1447,7 @@
             await wait(
               () =>
                 commandCount("query_usage") === 2 &&
-                document.querySelector(".usage-group"),
+                details.querySelector("nav")?.textContent.includes("2 ページ"),
             );
             check(
               calls.filter((c) => c.command === "query_usage")[1].args.page ===
