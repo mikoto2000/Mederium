@@ -3931,19 +3931,27 @@ Nativeの判断フェーズに補正を追加し、初回と補正の実行リ�
 - 関連する改善項目: [IMP-069](#imp-069)、[IMP-070](#imp-070)、[IMP-071](#imp-071)
 - 関連ADR: [ADR0021](../adr/0021-postpaid-world-token-cap.md)
 - 関連Issue: [#102](https://github.com/mikoto2000/Mederium/issues/102)
-- 関連PR: 作業ブランチ `codex/decision-output-limit` で追跡
+- 関連PR: [#103](https://github.com/mikoto2000/Mederium/pull/103)
 
 ### 背景・問題
 
 ターン230はHTTP 200、176.607秒、出力5,000（全て推論）、`Truncated` で停止した。保存済み記録に終了理由がないため、原因は確定していない。
 
-### 改善案・採否
+### 改善案
 
-利用者が、上限到達を識別できる場合の同一ターン内補正を採用した。既存の単回補正に固定指示と判定根拠を追加し、設定・送信許可・会計契約を継続する。
+既存の単回補正に固定指示と判定根拠を追加し、設定・送信許可・会計契約を継続する。
 
-### 現在の実装状況と検証根拠
+### 採否・判断根拠
 
-[応答解析](../../crates/mederium-desktop/src/resource_response.rs)、[ターンの模擬接続試験](../../crates/mederium-desktop/src/resource_driver/tests/registration_contracts.rs)、[診断仕様](../design/DIAGNOSTIC_TRACE_FORMAT.md)。SQLiteに終了根拠と送信上限の固定factを追加。通常プロンプトやモデルの設定、体験評価の完了条件は別途管理する。
+利用者が、上限到達を識別できる場合の同一ターン内補正を採用した。自動で回復できた場合は利用者の介入を求めない。
+
+### 現在の実装状況
+
+SQLiteに終了根拠と送信上限の固定factを追加した。補正を登録した場合は既存の診断リンクで件数と結果を集計できる。
+
+### 実装・検証の根拠
+
+[応答解析](../../crates/mederium-desktop/src/resource_response.rs)、[ターンの模擬接続試験](../../crates/mederium-desktop/src/resource_driver/tests/registration_contracts.rs)、[診断仕様](../design/DIAGNOSTIC_TRACE_FORMAT.md)。模擬接続先での回復条件と、[観察の自律継続性の評価](../quality/SIMULATION_EVALUATION.md)や[会話体験評価 ver.2](../verification/CONVERSATION_EXPERIENCE_V2.md)における実モデルの測定を区別する。
 
 ### 残作業・未検証事項
 
