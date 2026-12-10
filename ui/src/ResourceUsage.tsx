@@ -29,6 +29,22 @@ const labels: Record<string, string> = {
   Tokenizer: "tokenizer",
   ConservativeEstimate: "保守推定",
 };
+const decisionFailureLabels: Record<string, string> = {
+  BodyTooLarge: "応答のサイズが上限を超えました",
+  InvalidJson: "JSONの構文が不正です",
+  MissingRequiredField: "必須項目がありません",
+  TypeMismatch: "値の型が合いません",
+  UnknownKey: "未定義の項目があります",
+  DuplicateKey: "同じ項目が複数あります",
+  OutOfRange: "値が範囲外です",
+  BlankReason: "理由が空欄です",
+  ReasonTooLong: "理由の長さが上限を超えました",
+  InvalidActivityKind: "行動種別が不正です",
+  InvalidActivityText: "行動の説明が条件を満たしていません",
+  IncompleteActivityPair: "行動と行動種別の指定が揃っていません",
+  ActivityKindOnlyChange: "行動の説明が同じまま種別だけ変更されています",
+};
+
 function label(value: string) {
   return Object.hasOwn(labels, value) ? labels[value] : value;
 }
@@ -291,6 +307,21 @@ export function ResourceUsage({
                     {r.reasoningOutput ?? "未報告"}（内数）
                   </p>
                 )}
+                {r.decisionFailure &&
+                  Object.hasOwn(
+                    decisionFailureLabels,
+                    r.decisionFailure.code,
+                  ) && (
+                    <p className="break-text">
+                      発話判断の応答を採用できませんでした。
+                      {decisionFailureLabels[r.decisionFailure.code]}
+                      {r.decisionFailure.field
+                        ? `（${r.decisionFailure.field}）`
+                        : ""}
+                      。
+                      {r.decisionTurnId ? ` ターンID: ${r.decisionTurnId}` : ""}
+                    </p>
+                  )}
                 <p className="break-text">
                   要求ID: {r.requestId} ／ 期間ID: {r.periodId ?? "—"}
                 </p>

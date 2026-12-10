@@ -8,7 +8,7 @@ mod tests;
 
 fn code(failure: ResultFailure) -> &'static str {
     match failure {
-        ResultFailure::PurposeContract => "PurposeContract",
+        ResultFailure::PurposeContract | ResultFailure::DecisionContract(_) => "PurposeContract",
         ResultFailure::Missing => "Missing",
         ResultFailure::CredentialEcho => "CredentialEcho",
         ResultFailure::HttpStatus => "HttpStatus",
@@ -49,18 +49,40 @@ impl ResourceLedger {
                 .await
                 .map_err(storage)?;
         if let Some(previous) = previous {
-            return if previous == code(failure) {
-                Ok(())
-            } else {
-                Err(Error::Conflict)
-            };
+            if previous != code(failure) {
+                return Err(Error::Conflict);
+            }
+        } else {
+            sqlx::query("INSERT INTO resource_result_failures VALUES(?,?)")
+                .bind(claim.execution_id())
+                .bind(code(failure))
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
         }
-        sqlx::query("INSERT INTO resource_result_failures VALUES(?,?)")
+        if let ResultFailure::DecisionContract(detail) = failure {
+            let next = (detail.code.value(), detail.field.map(|field| field.value()));
+            let previous: Option<(String, Option<String>)> = sqlx::query_as(
+                "SELECT code,field FROM resource_decision_failures WHERE execution_id=?",
+            )
             .bind(claim.execution_id())
-            .bind(code(failure))
-            .execute(&mut *tx)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(storage)?;
+            if let Some((code, field)) = previous {
+                if (code.as_str(), field.as_deref()) != next {
+                    return Err(Error::Conflict);
+                }
+            } else {
+                sqlx::query("INSERT INTO resource_decision_failures VALUES(?,?,?)")
+                    .bind(claim.execution_id())
+                    .bind(next.0)
+                    .bind(next.1)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            }
+        }
         tx.commit().await.map_err(storage)
     }
 }

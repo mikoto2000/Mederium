@@ -110,3 +110,74 @@ fn decision_and_utterance_use_only_qualitative_fatigue() {
         }
     }
 }
+
+#[test]
+fn diagnostics_only_serialize_the_first_fixed_condition() {
+    fn detail(text: &str, current: Option<&Activity>) -> serde_json::Value {
+        let Err(ResultFailure::DecisionContract(detail)) = parse_decision_v4(text, current, &[])
+        else {
+            panic!("expected a fixed decision diagnostic");
+        };
+        serde_json::to_value(detail).unwrap()
+    }
+
+    let cases = [
+        ("{", "InvalidJson", None),
+        ("[]", "MissingRequiredField", Some("wantsToSpeak")),
+        (
+            r#"{"fixture_private_reason":"fixture_secret"}"#,
+            "UnknownKey",
+            None,
+        ),
+        (
+            r#"{"wantsToSpeak":false,"wantsToSpeak":"fixture_secret"}"#,
+            "DuplicateKey",
+            Some("wantsToSpeak"),
+        ),
+        (
+            r#"{"wantsToSpeak":"fixture_secret"}"#,
+            "TypeMismatch",
+            Some("wantsToSpeak"),
+        ),
+        (
+            r#"{"wantsToSpeak":false,"speakingDesire":256}"#,
+            "OutOfRange",
+            Some("speakingDesire"),
+        ),
+        (
+            r#"[false,0,"fixture_secret",null]"#,
+            "MissingRequiredField",
+            Some("activityKind"),
+        ),
+        (
+            r#"[false,0,"fixture_secret","walk",null]"#,
+            "IncompleteActivityPair",
+            Some("activityKind"),
+        ),
+        (
+            r#"[false,0,"fixture_secret","walk","INVALID"]"#,
+            "InvalidActivityKind",
+            Some("activityKind"),
+        ),
+        (
+            r#"[false,0,"fixture_secret","<x>","REST"]"#,
+            "InvalidActivityText",
+            Some("currentActivity"),
+        ),
+        (r#"[false,0," ",null,null]"#, "BlankReason", Some("reason")),
+    ];
+    for (text, code, field) in cases {
+        let dto = detail(text, None);
+        assert_eq!(dto, serde_json::json!({"code":code,"field":field}));
+        assert!(!dto.to_string().contains("fixture_"));
+    }
+    assert!(parse_decision_v4(r#"[false,0,"fixture_secret",null,null]"#, None, &[]).is_ok());
+    let current = Activity::new("walk".into(), ActivityKind::Normal).unwrap();
+    assert_eq!(
+        detail(
+            r#"[false,0,"fixture_secret","walk","REST"]"#,
+            Some(&current)
+        ),
+        serde_json::json!({"code":"ActivityKindOnlyChange","field":"activityKind"})
+    );
+}
