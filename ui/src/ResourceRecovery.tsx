@@ -378,15 +378,6 @@ const memoryRecoveryOptions = {
     action: "Reevaluate",
     reason: "前回から設定が変わったため、現在の設定で整理を計画し直します。",
   },
-  MethodUpdated: {
-    action: "Reevaluate",
-    reason: "整理方法が更新されました。現在の方法で整理を計画し直します。",
-  },
-  PreviousMethodWithProgress: {
-    action: "Continue",
-    reason:
-      "これまでの途中結果があるため、前回の方法で残りの整理を続けられます。",
-  },
   ReplanNeeded: {
     action: "Reevaluate",
     reason:
@@ -517,15 +508,6 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
               key={action}
               action={action}
             />
-            {notice.recovery === "PreviousMethodWithProgress" && (
-              <details>
-                <summary>現在の設定でやり直す場合</summary>
-                <p>
-                  現在の整理方法を使うときは、確定済みの記憶と経験から整理を計画し直します。
-                </p>
-                <MemoryRecoveryDialog {...dialogProps} action="Reevaluate" />
-              </details>
-            )}
           </article>
         );
       })}

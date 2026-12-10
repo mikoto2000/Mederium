@@ -149,7 +149,8 @@ fn summary_system_preserves_subjective_voice_without_management_metadata() {
         FrozenResourcePayload::for_summary("fixture-model", 512, "私が経験した庭の会話").unwrap();
     let value: serde_json::Value = serde_json::from_slice(payload.generation_body()).unwrap();
     let system = value["input"][0]["content"].as_str().unwrap();
-    assert!(system.contains("主観") && system.contains("一人称"));
+    assert_eq!(payload.version(), "summary-v2");
+    assert!(system.contains("本人の価値観に沿った受け止め方") && system.contains("一人称"));
     assert!(system.contains("管理時刻") && system.contains("処理状態"));
     let data: serde_json::Value =
         serde_json::from_str(value["input"][1]["content"].as_str().unwrap()).unwrap();

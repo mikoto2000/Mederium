@@ -374,7 +374,7 @@
           if (command === "review_memory_recovery") {
             check(
               args.choice.action === "Reevaluate",
-              "updated method reviews a new plan",
+              "changed settings review a new plan",
             );
             check(
               args.jobId === "memory-job",
@@ -1111,7 +1111,7 @@
               agentId: agent.id,
               jobId: "memory-job",
               status: "ResultMissing",
-              recovery: "MethodUpdated",
+              recovery: "SettingsChanged",
             },
           ];
           stage = "memory-review-rejected";
@@ -1119,7 +1119,7 @@
           await wait(() => button("現在の設定で整理方針を確認"));
           check(
             !button("記憶整理を上限内で続ける"),
-            "old method with no reusable work has only a new plan",
+            "changed settings show only a new plan",
           );
           button("現在の設定で整理方針を確認").click();
           inDialog("今回の内容と上限を確認").click();

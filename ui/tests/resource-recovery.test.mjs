@@ -205,20 +205,11 @@ test("a stale memory job offers reevaluation while an unchanged job can continue
   assert.match(incomplete, /使える途中結果を引き継ぎ/);
   assert.doesNotMatch(incomplete, /現在の設定で整理方針を確認/);
 
-  for (const reason of ["MethodUpdated", "ReplanNeeded"]) {
-    const replan = renderNotice(reason);
-    assert.match(replan, /現在の設定で整理方針を確認/);
-    assert.match(replan, /前回の途中結果は今回の整理には使いません/);
-    assert.doesNotMatch(replan, /記憶整理を上限内で続ける/);
-  }
+  const replan = renderNotice("ReplanNeeded");
+  assert.match(replan, /現在の設定で整理方針を確認/);
+  assert.match(replan, /前回の途中結果は今回の整理には使いません/);
+  assert.doesNotMatch(replan, /記憶整理を上限内で続ける/);
 
-  const previous = renderNotice("PreviousMethodWithProgress");
-  assert.match(previous, /記憶整理を上限内で続ける/);
-  assert.match(
-    previous,
-    /<details><summary>現在の設定でやり直す場合<\/summary>/,
-  );
-  assert.match(previous, /現在の設定で整理方針を確認/);
   assert.match(stale, /今回の処理全体で許可する最大値/);
 });
 

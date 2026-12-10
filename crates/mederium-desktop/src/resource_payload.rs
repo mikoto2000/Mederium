@@ -147,28 +147,16 @@ impl FrozenResourcePayload {
     /// Source text must be the selected immutable Memory step, verified again
     /// by the native job/coverage adapter before any reservation or dispatch.
     pub fn for_summary(model: &str, max_output: u32, own_source: &str) -> Result<Self, Error> {
-        Self::for_summary_prompt(
-            model,
-            max_output,
-            own_source,
-            crate::memory::payload::SummaryPrompt::V1,
-        )
-    }
-
-    pub(crate) fn for_summary_prompt(
-        model: &str,
-        max_output: u32,
-        own_source: &str,
-        prompt: crate::memory::payload::SummaryPrompt,
-    ) -> Result<Self, Error> {
         if own_source.trim().is_empty() {
             return Err(Error::InvalidInput);
         }
+        use crate::memory::payload::{SUMMARY_SYSTEM, SUMMARY_VERSION};
+
         let input = json!({"ownMemorySource":own_source}).to_string();
         Ok(Self {
             model: model.into(),
-            payload: ResponsesPayload::new(model, prompt.system(), &input, max_output)?,
-            version: prompt.version(),
+            payload: ResponsesPayload::new(model, SUMMARY_SYSTEM, &input, max_output)?,
+            version: SUMMARY_VERSION,
             purpose: TokenPurpose::Summary,
         })
     }

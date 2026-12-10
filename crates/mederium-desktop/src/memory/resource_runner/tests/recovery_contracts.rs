@@ -1518,7 +1518,7 @@ async fn a_finite_generation_cap_preserves_partial_staging_without_an_extra_summ
 }
 
 #[tokio::test]
-async fn memory_recovery_guidance_distinguishes_method_updates_progress_and_stale_settings() {
+async fn memory_recovery_guidance_distinguishes_continuing_from_replanning() {
     let (store, _, _, jobs, _, _) = fixture_mode(20, true).await;
     let job = &jobs[0];
     let recovery = || async {
@@ -1542,21 +1542,6 @@ async fn memory_recovery_guidance_distinguishes_method_updates_progress_and_stal
     .await
     .unwrap();
     assert_eq!(recovery().await, "Incomplete");
-
-    sqlx::query("UPDATE memory_jobs SET context_json=json_set(context_json,'$.prompt_revision',?) WHERE id=?")
-        .bind(crate::memory::LEGACY_RESOURCE_SUMMARY_REVISION)
-        .bind(job)
-        .execute(pool)
-        .await
-        .unwrap();
-    assert_eq!(recovery().await, "MethodUpdated");
-
-    sqlx::query("INSERT INTO memory_steps(id,job_id,ordinal,depth,ranges_json,input_hash,status,output_limit,job_generation) VALUES('accepted-fixture',?,0,1,'[]','fixture','Accepted',512,1)")
-        .bind(job)
-        .execute(pool)
-        .await
-        .unwrap();
-    assert_eq!(recovery().await, "PreviousMethodWithProgress");
 
     sqlx::query("UPDATE memory_jobs SET status='NoProgress',failure='MemoryNoProgress' WHERE id=?")
         .bind(job)

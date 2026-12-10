@@ -24,11 +24,18 @@ pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkErro
 mod snapshot;
 mod steps;
 use mederium_domain::Error;
-use payload::SummaryPrompt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-pub(crate) const LEGACY_RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v1";
 pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v2";
+
+impl MemoryJob {
+    pub(super) fn require_current_summary_revision(&self) -> Result<(), Error> {
+        if self.context.prompt_revision != RESOURCE_SUMMARY_REVISION {
+            return Err(Error::GateClosed);
+        }
+        Ok(())
+    }
+}
 
 pub(super) fn storage(_: sqlx::Error) -> Error {
     Error::Storage
