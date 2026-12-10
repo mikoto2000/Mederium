@@ -1709,7 +1709,7 @@ PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成
 - 関連する改善項目: [IMP-003](#imp-003)、[IMP-004](#imp-004)、[IMP-009](#imp-009)、[IMP-011](#imp-011)、[IMP-029](#imp-029)、[IMP-030](#imp-030)、[IMP-031](#imp-031)、[IMP-043](#imp-043)
 - 関連ADR: [ADR0020](../adr/0020-energy-and-world-token-cap.md)（後継種別契約）
 - 関連Issue: なし
-- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（先行設計）、[#28](https://github.com/mikoto2000/Mederium/pull/28)（既存製品実装）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2隔離契約draft）
+- 関連PR: [#27](https://github.com/mikoto2000/Mederium/pull/27)（先行設計）、[#28](https://github.com/mikoto2000/Mederium/pull/28)（既存製品実装）、[#39](https://github.com/mikoto2000/Mederium/pull/39)（C2隔離契約draft）、[#114](https://github.com/mikoto2000/Mederium/pull/114)（観察カードの高さ）
 
 ### 背景・問題
 
@@ -1746,6 +1746,8 @@ PR56標準CI: 製品465ce16574b58625bb37ff3909738510f58af8f9で全48項目が成
 2026-12-01検証追補: コードc36debeの全ローカルCI成功。機能実装と機械的検証は完了し、生成品質・人間のながら観察評価は未完了。採否「採用」/対応状況「検証中」を維持。結果と受け入れ残件は[今回の検証記録](../verification/current-activity/RUN_RESULTS.md)。
 
 2026-12-01後続合意: IMP-043で既存の現在の行動と同じ判断要求にNORMAL/REST/MAINTENANCEの行動種別を追加し、元気回復に利用する。現在の行動の公開・他者入力・経験投影を維持。行動種別の内部値は通常画面に公開しない。既存機能の実装/検証実績は維持し、新契約は未実装。
+
+2026-12-11表示修正: ユーザー提供の画面で近況の長さによる高さの不ぞろいを確認。同じ行のカードを最も高いカードに合わせるよう修正した。R27 / AC63 の表示回帰として、[ブラウザーテスト](../../ui/tests/fixtures/resource-ui.html)で1行・複数行・空欄の3枚を標準幅と狭幅で確認した。採用と検証中の状態を継続する。
 
 
 2026-12-01 C2追補: 採否「採用」/対応状況「検証中」を維持。後継nullable pair/同本文kind-only拒否、本人staging/定性的疲労の契約を隔離実装。[C2記録](../verification/energy-system/RUN_RESULTS.md)、[Native契約](../../crates/mederium-desktop/src/resource_decision_contract.rs)。実行入口/表示は未切替で、正式な実品質合格とはしない。
