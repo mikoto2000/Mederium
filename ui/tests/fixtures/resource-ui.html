@@ -1038,6 +1038,36 @@
             !button("準備を確認") && commandCount("simulation_control") === 0,
             "resolved preparation notice clears without starting automatically",
           );
+          snapshot.lastError = "GateClosed";
+          document.dispatchEvent(new Event("visibilitychange"));
+          await wait(() => button("モデルの応答確認"));
+          check(
+            !button("準備を確認"),
+            "ready residents can still check a model after a failed turn",
+          );
+          button("モデルの応答確認").click();
+          const stoppedTargets = [...currentDialog().querySelectorAll("li")];
+          check(
+            stoppedTargets.length === 2,
+            "shared model is listed once per connection after stopping",
+          );
+          check(
+            stoppedTargets[1].textContent.includes("別の接続"),
+            "the two connections are distinguished",
+          );
+          await reviewResponse(responseEntry(), "ローカル接続");
+          check(
+            commandCount("execute_connection_probe") === 3,
+            "direct entry and review do not send",
+          );
+          inDialog("閉じる").click();
+          await wait(
+            () => document.querySelectorAll("dialog[open]").length === 1,
+          );
+          check(
+            commandCount("simulation_control") === 0,
+            "model check does not restart observation",
+          );
         } else if (scene === "models") {
           await visit("設定");
           button("生成リクエストのタイムアウト").click();
