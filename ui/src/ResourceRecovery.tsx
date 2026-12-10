@@ -394,72 +394,6 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
       {snapshot.settings.clockReview && (
         <ClockConfirmation service={service} busy={busy} command={command} />
       )}
-      {executions.length > 0 && (
-        <table>
-          <caption>確認が必要な利用</caption>
-          <thead>
-            <tr>
-              <th>接続・モデル</th>
-              <th>状態</th>
-              <th>入力</th>
-              <th>出力</th>
-              <th>合計</th>
-              <th>確認</th>
-            </tr>
-          </thead>
-          <tbody>
-            {executions.map((execution) => (
-              <tr key={execution.executionId}>
-                <td>
-                  {execution.connectionName}
-                  <br />
-                  {execution.modelName} ({execution.modelId})
-                </td>
-                <td>{statuses[execution.status] ?? "確認待ち"}</td>
-                <td>{execution.input ?? "—"}</td>
-                <td>{execution.output ?? "—"}</td>
-                <td>{execution.total ?? "—"}</td>
-                <td>
-                  {execution.status === "Unknown" && (
-                    <UsageConfirmation
-                      executionId={execution.executionId}
-                      service={service}
-                      busy={busy}
-                      command={command}
-                    />
-                  )}
-                  {execution.status === "PendingSettlement" && (
-                    <div>
-                      <p>
-                        保存済みの実績を使い、未完了の精算を行います。外部送信はありません。会話を止めて操作してください。
-                      </p>
-                      <button
-                        disabled={
-                          busy ||
-                          snapshot.runIntent ||
-                          !["Stopped", "Paused"].includes(snapshot.lifecycle)
-                        }
-                        onClick={() =>
-                          void command(
-                            () =>
-                              service.repairKnownUsage(
-                                execution.executionId,
-                                execution.usageRevision,
-                              ),
-                            "保存済みの実績を精算しました。",
-                          )
-                        }
-                      >
-                        保存済み実績で精算
-                      </button>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
       {recoveryProfiles.map((profile) => (
         <ModelResponseCheck
           key={profile.id}
@@ -536,6 +470,72 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
             ))}
         </article>
       ))}
+      {executions.length > 0 && (
+        <table>
+          <caption>確認が必要な利用</caption>
+          <thead>
+            <tr>
+              <th>接続・モデル</th>
+              <th>状態</th>
+              <th>入力</th>
+              <th>出力</th>
+              <th>合計</th>
+              <th>確認</th>
+            </tr>
+          </thead>
+          <tbody>
+            {executions.map((execution) => (
+              <tr key={execution.executionId}>
+                <td>
+                  {execution.connectionName}
+                  <br />
+                  {execution.modelName} ({execution.modelId})
+                </td>
+                <td>{statuses[execution.status] ?? "確認待ち"}</td>
+                <td>{execution.input ?? "—"}</td>
+                <td>{execution.output ?? "—"}</td>
+                <td>{execution.total ?? "—"}</td>
+                <td>
+                  {execution.status === "Unknown" && (
+                    <UsageConfirmation
+                      executionId={execution.executionId}
+                      service={service}
+                      busy={busy}
+                      command={command}
+                    />
+                  )}
+                  {execution.status === "PendingSettlement" && (
+                    <div>
+                      <p>
+                        保存済みの実績を使い、未完了の精算を行います。外部送信はありません。会話を止めて操作してください。
+                      </p>
+                      <button
+                        disabled={
+                          busy ||
+                          snapshot.runIntent ||
+                          !["Stopped", "Paused"].includes(snapshot.lifecycle)
+                        }
+                        onClick={() =>
+                          void command(
+                            () =>
+                              service.repairKnownUsage(
+                                execution.executionId,
+                                execution.usageRevision,
+                              ),
+                            "保存済みの実績を精算しました。",
+                          )
+                        }
+                      >
+                        保存済み実績で精算
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }

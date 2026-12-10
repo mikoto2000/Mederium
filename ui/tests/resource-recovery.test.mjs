@@ -202,3 +202,61 @@ test("a stale memory job offers reevaluation while an unchanged job can continue
   assert.doesNotMatch(stale, /記憶整理を上限内で続ける/);
   assert.match(renderNotice("Incomplete"), /記憶整理を上限内で続ける/);
 });
+
+test("usage that needs confirmation appears after all resident memory recovery", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceRecovery, {
+      snapshot: {
+        catalog: {
+          agents: [
+            { id: "a", name: "住人A" },
+            { id: "b", name: "住人B" },
+          ],
+          profiles: [],
+          connections: [],
+        },
+        residents: [],
+        memoryNotices: [
+          {
+            agentId: "a",
+            jobId: "one",
+            status: "ResultMissing",
+            recovery: "Incomplete",
+          },
+          {
+            agentId: "b",
+            jobId: "two",
+            status: "ResultMissing",
+            recovery: "SettingsChanged",
+          },
+        ],
+        settings: { clockReview: null },
+        realInferenceEnabled: true,
+        lifecycle: "Paused",
+        runIntent: false,
+        accountingExecutions: [
+          {
+            executionId: "unknown",
+            status: "Unknown",
+            connectionName: "接続先",
+            modelName: "モデル",
+            modelId: "model",
+          },
+        ],
+      },
+      service: {},
+      busy: false,
+      command: () => {
+        throw Error("render must not execute");
+      },
+    }),
+  );
+  const regions = html.match(
+    /住人Aの記憶整理|住人Bの記憶整理|確認が必要な利用/g,
+  );
+  assert.deepEqual(regions, [
+    "住人Aの記憶整理",
+    "住人Bの記憶整理",
+    "確認が必要な利用",
+  ]);
+});
