@@ -33,6 +33,7 @@ pub(super) struct AdministrationProjection {
     pub credential_states: Vec<PlayerCredentialState>,
     pub memory_notices: Vec<PlayerMemoryNotice>,
     pub accounting_executions: Vec<PlayerAccountingExecution>,
+    pub recovery_response_check_connection_ids: Vec<String>,
 }
 fn named(value: &serde_json::Value, key: &str) -> Result<String, Error> {
     value[key].as_str().map(str::to_owned).ok_or(Error::Storage)
@@ -52,7 +53,23 @@ pub(super) async fn project_in(
     catalog: &PlayerCatalog,
 ) -> Result<AdministrationProjection, Error> {
     let mut credential_states = Vec::new();
+    let mut recovery_response_check_connection_ids = Vec::new();
     for connection in &catalog.connections {
+        if catalog
+            .profiles
+            .iter()
+            .any(|profile| profile.connection_id == connection.id)
+        {
+            match crate::resource_ledger::ResourceLedger::connection_ready_in(tx, &connection.id)
+                .await
+            {
+                Err(Error::GateClosed) => {
+                    recovery_response_check_connection_ids.push(connection.id.clone())
+                }
+                Err(error) => return Err(error),
+                Ok(_) => {}
+            }
+        }
         credential_states.push(PlayerCredentialState {
             connection_id: connection.id.clone(),
             metadata: crate::credential_commands::credential_state_in(tx, &connection.id).await?,
@@ -105,5 +122,6 @@ pub(super) async fn project_in(
         credential_states,
         memory_notices,
         accounting_executions,
+        recovery_response_check_connection_ids,
     })
 }

@@ -49,6 +49,7 @@ export function ResourceUsage({
 }) {
   const [report, setReport] = useState<UsageReport | null>(null);
   const [query, setQuery] = useState<UsageQuery | null>(null);
+  const [pageSize, setPageSize] = useState(10);
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const flight = useRef(false);
@@ -114,7 +115,7 @@ export function ResourceUsage({
             connectionId: String(data.get("connection") ?? "").trim() || null,
             modelId: String(data.get("model") ?? "").trim() || null,
             page: 0,
-            pageSize: 50,
+            pageSize,
           };
           void perform(() => read(value));
         }}
@@ -257,6 +258,9 @@ export function ResourceUsage({
               </table>
             </div>
           )}
+          {report.rowCount === "0" && (
+            <p>条件に一致する利用実績はありません。</p>
+          )}
           <ol className="usage-requests">
             {report.rows.map((r) => (
               <li key={`${r.category}:${r.requestId}`}>
@@ -298,6 +302,26 @@ export function ResourceUsage({
             ))}
           </ol>
           <nav aria-label="利用量のページ">
+            <label>
+              1ページの表示件数
+              <select
+                value={pageSize}
+                disabled={working || busy}
+                onChange={(event) => {
+                  const size = Number(event.currentTarget.value);
+                  setPageSize(size);
+                  void perform(() =>
+                    read({ ...query, page: 0, pageSize: size }),
+                  );
+                }}
+              >
+                {[5, 10, 20].map((size) => (
+                  <option key={size} value={size}>
+                    {size}件
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               disabled={working || busy || query.page === 0}
               onClick={() =>

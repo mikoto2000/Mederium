@@ -366,25 +366,37 @@ function ClockConfirmation({
   );
 }
 const statuses: Record<string, string> = {
-  Known: "確定",
   Unknown: "未確定",
-  Reserved: "予約中",
   PendingSettlement: "精算の確認待ち",
-  Unsent: "未送信を確認済み",
 };
 export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
+  const executions = snapshot.accountingExecutions.filter(
+    ({ status }) => status === "Unknown" || status === "PendingSettlement",
+  );
+  const assessments = snapshot.residents.filter(
+    (resident) =>
+      resident.assessmentExecutionId !== null &&
+      resident.assessmentState === "Pending",
+  );
+  const recoveryProfiles = snapshot.catalog.profiles.filter((profile) =>
+    snapshot.recoveryResponseCheckConnectionIds?.includes(profile.connectionId),
+  );
+  const empty =
+    !snapshot.settings.clockReview &&
+    executions.length === 0 &&
+    assessments.length === 0 &&
+    snapshot.memoryNotices.length === 0 &&
+    recoveryProfiles.length === 0;
   return (
-    <section aria-label="利用実績と復旧">
-      <h3 tabIndex={-1}>利用実績と復旧</h3>
-      <p>
-        利用量が確定していない実行も履歴に残ります。再送には新たな承認が必要です。
-      </p>
+    <section aria-label="復旧">
+      <h3 tabIndex={-1}>復旧</h3>
+      {empty && <p>復旧が必要な処理はありません。</p>}
       {snapshot.settings.clockReview && (
         <ClockConfirmation service={service} busy={busy} command={command} />
       )}
-      {snapshot.accountingExecutions.length > 0 && (
+      {executions.length > 0 && (
         <table>
-          <caption>確認が必要な利用と直近の実績</caption>
+          <caption>確認が必要な利用</caption>
           <thead>
             <tr>
               <th>接続・モデル</th>
@@ -396,7 +408,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
             </tr>
           </thead>
           <tbody>
-            {snapshot.accountingExecutions.map((execution) => (
+            {executions.map((execution) => (
               <tr key={execution.executionId}>
                 <td>
                   {execution.connectionName}
@@ -448,7 +460,7 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
           </tbody>
         </table>
       )}
-      {snapshot.catalog.profiles.map((profile) => (
+      {recoveryProfiles.map((profile) => (
         <ModelResponseCheck
           key={profile.id}
           profile={profile}
@@ -458,40 +470,32 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
           command={command}
         />
       ))}
-      {snapshot.residents
-        .filter(
-          (resident) =>
-            resident.assessmentExecutionId !== null &&
-            resident.assessmentState === "Pending",
-        )
-        .map((resident) => {
-          const agent = snapshot.catalog.agents.find(
-            (a) => a.id === resident.id,
-          );
-          const old = resident.assessmentExecutionId!;
-          return (
-            <FiniteDialog
-              key={resident.id}
-              title={`${agent?.name ?? "住人"}の持続力評価を復旧`}
-              busy={busy}
-              enabled={snapshot.realInferenceEnabled}
-              command={command}
-              needsLimit={false}
-              prepare={() => service.reviewStaminaRetry(resident.id, old)}
-              approve={(id) => service.approveStaminaRetry(id)}
-              execute={(id) => service.executeStaminaRetry(id)}
-            >
-              <ResourceRecipient
-                profileId={agent?.modelProfileId ?? null}
-                profiles={snapshot.catalog.profiles}
-                connections={snapshot.catalog.connections}
-              />
-              <p>
-                接続が保留中の場合は、先にこの画面で対象モデルの「モデルの応答を確認」を行ってください。再評価は新しい実行IDで一度だけ送り、結果を受け取ってから利用量を計上します。
-              </p>
-            </FiniteDialog>
-          );
-        })}
+      {assessments.map((resident) => {
+        const agent = snapshot.catalog.agents.find((a) => a.id === resident.id);
+        const old = resident.assessmentExecutionId!;
+        return (
+          <FiniteDialog
+            key={resident.id}
+            title={`${agent?.name ?? "住人"}の持続力評価を復旧`}
+            busy={busy}
+            enabled={snapshot.realInferenceEnabled}
+            command={command}
+            needsLimit={false}
+            prepare={() => service.reviewStaminaRetry(resident.id, old)}
+            approve={(id) => service.approveStaminaRetry(id)}
+            execute={(id) => service.executeStaminaRetry(id)}
+          >
+            <ResourceRecipient
+              profileId={agent?.modelProfileId ?? null}
+              profiles={snapshot.catalog.profiles}
+              connections={snapshot.catalog.connections}
+            />
+            <p>
+              接続が保留中の場合は、先にこの画面で対象モデルの「モデルの応答を確認」を行ってください。再評価は新しい実行IDで一度だけ送り、結果を受け取ってから利用量を計上します。
+            </p>
+          </FiniteDialog>
+        );
+      })}
       {snapshot.memoryNotices.map((notice) => (
         <article key={notice.jobId}>
           <p>

@@ -250,6 +250,18 @@
             total: "15",
             usageRevision: 1,
           },
+          ...Array.from({ length: 100 }, (_, index) => ({
+            executionId: "settled-" + index,
+            connectionName: "正常確定済み",
+            modelId: "fixed-model",
+            modelName: "正常確定済み",
+            scope: "World",
+            status: "Known",
+            input: "10",
+            output: "5",
+            total: "15",
+            usageRevision: 1,
+          })),
         ];
       if (scene === "dormant") {
         Object.assign(tokens, {
@@ -409,6 +421,15 @@
           snapshot.accountingExecutions[0].held = "0";
           return;
         }
+        if (command === "query_usage" && args.modelId === "no-results")
+          return {
+            rowCount: "0",
+            knownTotal: "0",
+            budgetCharged: "0",
+            budgetExcluded: "0",
+            groups: [],
+            rows: [],
+          };
         if (command === "query_usage")
           return {
             rowCount: "51",
@@ -1343,10 +1364,10 @@
               commandCount("simulation_control") === 0,
               "alert does not pause or stop work",
             );
-            button("利用実績と復旧を確認する").click();
+            button("復旧を確認する").click();
             await wait(() => document.querySelector("#usage-recovery h3"));
             check(
-              document.activeElement?.textContent === "利用実績と復旧",
+              document.activeElement?.textContent === "復旧",
               "recovery opens at its heading",
             );
           } else if (scene === "usage") {
@@ -1376,8 +1397,9 @@
               searched.fromMs === "1796083200000" &&
                 searched.toMs === "1796169600000" &&
                 searched.worldId === worldId &&
+                searched.pageSize === 10 &&
                 searched.modelId === "fixed-model",
-              "UTC range and filters reach native unchanged",
+              "UTC range and filters reach native unchanged with 10 rows per page",
             );
             check(
               details.textContent.includes("9007199254740993"),
@@ -1425,12 +1447,42 @@
             await wait(
               () =>
                 commandCount("query_usage") === 2 &&
-                document.querySelector(".usage-group"),
+                details.querySelector("nav")?.textContent.includes("2 ページ"),
             );
             check(
               calls.filter((c) => c.command === "query_usage")[1].args.page ===
                 1,
               "pagination keeps native filtering",
+            );
+            const size = details.querySelector("nav select");
+            size.value = "20";
+            size.dispatchEvent(new Event("change", { bubbles: true }));
+            await wait(
+              () =>
+                commandCount("query_usage") === 3 &&
+                document.querySelector(".usage-group"),
+            );
+            const resized = calls
+              .filter((c) => c.command === "query_usage")
+              .at(-1).args;
+            check(
+              resized.pageSize === 20 &&
+                resized.page === 0 &&
+                resized.modelId === "fixed-model",
+              "page size resets the page and preserves the search",
+            );
+            form.elements.model.value = "no-results";
+            form.requestSubmit();
+            await wait(() =>
+              details.textContent.includes(
+                "条件に一致する利用実績はありません。",
+              ),
+            );
+            check(
+              button("次のページ").disabled &&
+                calls.filter((c) => c.command === "query_usage").at(-1).args
+                  .page === 0,
+              "search resets pagination and empty results cannot advance",
             );
             check(
               !document
@@ -1443,6 +1495,15 @@
               "usage fits narrow viewport",
             );
             await visit("設定");
+            const recovery = document.querySelector("#usage-recovery");
+            check(
+              recovery.querySelectorAll("tbody tr").length === 1,
+              "recovery only lists executions needing action",
+            );
+            check(
+              !recovery.textContent.includes("モデルの応答を確認 —"),
+              "general model checks belong to model management",
+            );
             const repair = button("保存済み実績で精算");
             repair.click();
             repair.click();
@@ -1460,6 +1521,11 @@
                   usageRevision: 1,
                 }),
               "known repair sends no new quantities and is single-flight",
+            );
+            check(
+              recovery.textContent.includes("復旧が必要な処理はありません。") &&
+                recovery.querySelectorAll("tbody tr").length === 0,
+              "settled history disappears from recovery",
             );
             check(
               commandCount("simulation_control") === 0,
