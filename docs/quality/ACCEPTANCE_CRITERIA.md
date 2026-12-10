@@ -157,6 +157,8 @@ R23。50%目標（端数切上げ・最小1）を要求本文へ伝え、目標�
 今回の受け入れはMock/一時DB/実React・CSSのCIによるWindows向け検証。依頼者指定によりComputer Use/実機操作は省略。実LLM品質と全OS検証の完了は含めない。
 
 
+IMP-073。新規ジョブの `summary-v2` は外側に指示を集約し、内側の素材・50%努力目標・生成条件を維持する。旧版のResponsesとChat Completionsの要求バイト列、版と計数・送信の結合、継続と再計画の版選択をFakeで検証する。内容の品質と所要時間は[後続Alpha評価](SIMULATION_EVALUATION.md#記憶整理プロンプトの比較評価-imp-073)で扱う。
+
 ## AC56 テーマの受け付けと公開の表示
 
 受理・保存後、Stopped/Paused/実行中のいずれでもチャット欄にテーマ本文と「テーマを届けました」を表示する。管理キューAccepted→publication_pending→ThemeIntroducedの遷移で二重表示せず、同一commandの再呼出しで増えない。公開一覧と通知を同一読取transactionから投影する。上部からAcceptedのテーマだけを除き、拒否等や他操作の異常は隠さない。未保存を成功表示しない。住人経験化/推論の開始は従来境界を維持。

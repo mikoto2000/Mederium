@@ -82,3 +82,8 @@ R06/R07/R14/R15、AC06/07/09/10/34/39、C37/C38、M-13/M-14。[実行記録](../
 ## 2026-12-01 公開行動の追加（R27 / IMP-032）
 
 [確定契約・データ・原子境界・情報投影・UI/DEV/ZIPへの影響](../design/CURRENT_ACTIVITY.md)を今回の追加仕様とする。判断はdecision-v3（必須nullable currentActivity）、発話はutterance-v2、公開変更イベントはActivityChanged。旧3key判断/公開行動未採用の記述はこの範囲で置換し、沈黙の保存/経験/入力と既存の安全会計・秘密境界は維持。[受け入れ検証](../verification/current-activity/RUN_RESULTS.md)。
+
+
+### 記憶整理プロンプトの版
+
+指示・素材の投影、新旧版の継続・再計画、計数と送信の結合は[記憶整理プロンプト契約](../design/MEMORY_SUMMARY_PROMPT.md)を参照する。記憶の有用性と観察の自律継続性は[後続Alpha評価](../quality/SIMULATION_EVALUATION.md#記憶整理プロンプトの比較評価-imp-073)で比較する。

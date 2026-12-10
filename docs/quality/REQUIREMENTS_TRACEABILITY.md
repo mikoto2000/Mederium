@@ -133,6 +133,8 @@ R08/R16/NFR02・AC46: `ui/tests/budget-editor-save.test.mjs`で同一revisionの
 Domainの半量目標・有限上限はmemory_rules、出力枠分離/非短縮要約/原記憶保全はmemory_storage、通知の閉じた分類・世代分離はmemory::player::tests、文言/説明の関連付けはUI memory/model-registration、実React/CSSの導線はtest:memory-uiで検証する。[検証記録](../verification/memory-guidance/RUN_RESULTS.md)。PlaywrightはIMP-037の後続採用・未着手であり今回の実績ではない。
 
 
+IMP-073は[記憶整理プロンプト契約](../design/MEMORY_SUMMARY_PROMPT.md)、`memory::commit::resource_coverage_tests` の新旧ワイヤ比較、`generation2::memory_tests` の計数・生成・会計、`memory::resource_recovery::tests` の承認付き継続・再計画で追跡する。生成品質と処理時間の検証は[後続Alpha評価](SIMULATION_EVALUATION.md#記憶整理プロンプトの比較評価-imp-073)に残す。
+
 ## R24〜R26 / AC56〜58
 
 | 要求 | 受入 | 主な検証 |
