@@ -401,7 +401,7 @@ impl Generation2Store {
                     context_limit: source.context_limit,
                     target_tokens: source.output_limit.min(512),
                     output_limit: source.output_limit,
-                    measurement_method: "OpenAIExactInputTokens".into(),
+                    measurement_method: source.measurement_method.into(),
                     max_depth: 16,
                     max_steps: prepared.view.max_generations,
                 };
