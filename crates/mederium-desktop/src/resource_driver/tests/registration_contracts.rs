@@ -783,6 +783,14 @@ mod compatible_http {
     }
 
     async fn compatible_fixture(adapter: &'static str, recover: bool) -> CompatibleFixture {
+        compatible_fixture_with_correction(adapter, recover, "").await
+    }
+
+    async fn compatible_fixture_with_correction(
+        adapter: &'static str,
+        recover: bool,
+        correction_case: &'static str,
+    ) -> CompatibleFixture {
         let responses = adapter == "OpenAIResponses";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -852,7 +860,42 @@ mod compatible_http {
                 } else {
                     serde_json::from_str(content).unwrap()
                 };
-                let text = if is_probe {
+                if correction_case == "unknown"
+                    && input["name"] == "correction-2"
+                    && input["currentActivity"].is_string()
+                {
+                    continue;
+                }
+                let text = if !correction_case.is_empty() {
+                    const VALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#;
+                    const INVALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-invalid-unique","currentActivity":"sitting","activityKind":"REST"}"#;
+                    assert!(!content.contains("fixture-invalid-unique"));
+                    let system = messages[0]["content"].as_str().unwrap();
+                    let corrected = system.contains("現在の行動と同じ説明のまま");
+                    if input.get("name").is_none() {
+                        r#"{"staminaLevel":3,"reason":"fixture"}"#
+                    } else if input["ownDecision"].is_object() {
+                        "Fixture utterance."
+                    } else if input["currentActivity"].is_null() {
+                        assert!(!corrected);
+                        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture","currentActivity":"sitting","activityKind":"NORMAL"}"#
+                    } else if corrected {
+                        assert_eq!(input["currentActivity"], "sitting");
+                        if correction_case == "failed" {
+                            INVALID
+                        } else {
+                            VALID
+                        }
+                    } else if input["name"] == "correction-1"
+                        || (correction_case == "multiple" && input["name"] == "correction-2")
+                    {
+                        INVALID
+                    } else if correction_case == "mixed" && input["name"] == "correction-2" {
+                        "{}"
+                    } else {
+                        VALID
+                    }
+                } else if is_probe {
                     "こんにちは。"
                 } else {
                     script.next().unwrap_or_else(|| {
@@ -972,6 +1015,148 @@ mod compatible_http {
             signal,
             stop_server,
             server,
+        }
+    }
+
+    #[tokio::test]
+    async fn decision_correction_only_resends_affected_residents_in_the_same_turn() {
+        for (case, corrections, valid) in [
+            ("single", 1, true),
+            ("multiple", 2, true),
+            ("mixed", 0, false),
+            ("unknown", 0, false),
+            ("budget", 0, false),
+            ("failed", 1, false),
+        ] {
+            let CompatibleFixture {
+                store,
+                signal,
+                stop_server,
+                server,
+            } = compatible_fixture_with_correction("OpenAIResponses", false, case).await;
+            let catalog = store.catalog().await.unwrap();
+            let world = catalog.world.unwrap();
+            let profile = &catalog.profiles[0];
+            let store = Arc::new(store);
+            let balance = store.resources().world(&world.id).await.unwrap().unwrap();
+            store
+                .resources()
+                .configure(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &world.id,
+                    balance.revision,
+                    WorldConfiguration {
+                        policy: Policy::capped(
+                            if case == "budget" { 108 } else { 100_000 },
+                            Cycle::Manual,
+                        )
+                        .unwrap(),
+                        cycle: Cycle::Manual,
+                        timezone: "UTC".into(),
+                        alert_enabled: false,
+                        alert_threshold: 20,
+                    },
+                    1000,
+                )
+                .await
+                .unwrap();
+            let driver = ResourceDriver::new(store.clone(), Time(AtomicU64::new(0)), Lottery)
+                .await
+                .unwrap();
+            let mut residents = Vec::new();
+            for index in 0..3 {
+                let id = format!("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa0{index}");
+                let agent = AgentDto {
+                    id: id.clone(),
+                    world_id: world.id.clone(),
+                    name: format!("correction-{index}"),
+                    markdown: " ".into(),
+                    revision: 0,
+                    model_profile_id: Some(profile.id.clone()),
+                    icon_data_url: None,
+                };
+                let result = driver
+                    .register_resident_fixture(
+                        &uuid::Uuid::new_v4().to_string(),
+                        agent,
+                        true,
+                        true,
+                        Assessment(id.clone()),
+                        ResourceNetworkSession::fixture(signal.permit()),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(result.assessment_state, "Assessed");
+                residents.push(id);
+            }
+            store
+                .save_place(PlaceDto {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    world_id: world.id.clone(),
+                    name: "fixture".into(),
+                    markdown: "fixture".into(),
+                    revision: 0,
+                })
+                .await
+                .unwrap();
+            for id in &residents {
+                store
+                    .accept_resource_change(
+                        &uuid::Uuid::new_v4().to_string(),
+                        crate::resource_management::ResourceChange::Member {
+                            agent_id: id.clone(),
+                            present: true,
+                            revision: 1,
+                        },
+                        1,
+                        1,
+                    )
+                    .await
+                    .unwrap();
+                store.apply_resource_management_boundary().await.unwrap();
+            }
+            driver.start_fixture(signal.permit()).await.unwrap();
+            let baseline = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+            assert!(
+                matches!(baseline, Some(ResourceTurnOutcome::Completed { receipt, failure: None }) if receipt.outcome == "silent"),
+                "{case}"
+            );
+            driver.time.0.store(180_000, Ordering::Release);
+            let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+            let Some(ResourceTurnOutcome::Completed { receipt, failure }) = outcome else {
+                panic!("{case}: unexpected outcome {outcome:?}");
+            };
+            assert_eq!(
+                receipt.outcome,
+                if valid { "spoken" } else { "failed" },
+                "{case}: {failure:?}"
+            );
+            assert_eq!(failure.is_none(), valid);
+            let links: Vec<(String, String, String, String)> = sqlx::query_as(
+                "SELECT d.agent_id,o.id,n.id,d.turn_id FROM resource_decision_corrections d
+                 JOIN resource_executions o ON o.id=d.original_execution_id
+                 JOIN resource_executions n ON n.id=d.execution_id AND n.turn_id=o.turn_id
+                 JOIN resource_effective_usage uo ON uo.execution_id=o.id AND uo.total=12
+                 JOIN resource_effective_usage un ON un.execution_id=n.id AND un.total=12
+                 ORDER BY d.agent_id",
+            )
+            .fetch_all(&store.resources().pool)
+            .await
+            .unwrap();
+            assert_eq!(links.len(), corrections, "{case}");
+            for (index, (agent, original, correction, turn)) in links.iter().enumerate() {
+                assert_eq!(agent, &residents[index + 1]);
+                assert_ne!(original, correction);
+                assert_eq!(turn, &receipt.turn_id);
+            }
+            let iterations: i64 = sqlx::query_scalar("SELECT count(*) FROM simulation_turns")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+            assert_eq!(iterations, 2);
+            stop_server.send(()).unwrap();
+            let count = server.await.unwrap();
+            assert_eq!(count, 9 + corrections as i64 + i64::from(valid), "{case}");
         }
     }
 

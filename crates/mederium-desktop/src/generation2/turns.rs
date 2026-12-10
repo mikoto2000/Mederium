@@ -274,7 +274,7 @@ impl Generation2Store {
             return Err(Error::GateClosed);
         }
         if let Some((execution, agent, purpose)) = dispatch {
-            let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions WHERE execution_id=? AND turn_id=? AND agent_id=? AND role=?)").bind(execution).bind(turn).bind(agent).bind(purpose.value()).fetch_one(&mut **tx).await.map_err(storage)?;
+            let linked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions WHERE execution_id=? AND turn_id=? AND agent_id=? AND role=? UNION ALL SELECT 1 FROM resource_decision_corrections WHERE execution_id=? AND turn_id=? AND agent_id=? AND ?='Decision')").bind(execution).bind(turn).bind(agent).bind(purpose.value()).bind(execution).bind(turn).bind(agent).bind(purpose.value()).fetch_one(&mut **tx).await.map_err(storage)?;
             if !linked || terminal != Some(None) {
                 return Err(Error::GateClosed);
             }
@@ -685,6 +685,116 @@ impl Generation2Store {
         tx.commit().await.map_err(storage)?;
         Ok(request)
     }
+    pub(crate) async fn register_decision_corrections(
+        &self,
+        turn: &ActiveTurn,
+        requests: Vec<(String, PreparedResourceRequest)>,
+        session: &ResourceClockSession,
+        utc: i64,
+    ) -> Result<Vec<ReservedResourceRequest>, Error> {
+        if turn.owner != self.resources.owner_instance() || !turn.postpaid || requests.is_empty() {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self
+            .resources
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        self.validate_turn_draft_in(&mut tx, &turn.id, &turn.static_fingerprint, None)
+            .await?;
+        let allowed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM simulation_turns t JOIN checkpoint c ON c.singleton=1
+             WHERE t.id=? AND t.outcome IS NULL AND c.lifecycle='Running')
+             AND NOT EXISTS(SELECT 1 FROM resource_decision_corrections WHERE turn_id=?)",
+        )
+        .bind(&turn.id)
+        .bind(&turn.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if !allowed {
+            return Err(Error::GateClosed);
+        }
+        // Inspect the complete first cohort, including outcomes that could not
+        // be sent or accounted. Only the narrowly allowlisted failure qualifies.
+        let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
+            "SELECT e.id,e.agent_id,e.identity,CASE WHEN r.status='Valid' THEN 0 ELSE 1 END
+             FROM generation2_turn_executions x JOIN resource_executions e ON e.id=x.execution_id
+             JOIN resource_communication_facts c ON c.execution_id=e.id AND c.status='Response'
+             JOIN resource_header_facts h ON h.execution_id=e.id AND h.http_status BETWEEN 200 AND 299
+             JOIN resource_result_facts r ON r.execution_id=e.id
+             JOIN resource_effective_usage u ON u.execution_id=e.id AND u.total IS NOT NULL
+             LEFT JOIN resource_decision_failures d ON d.execution_id=e.id
+             WHERE x.turn_id=? AND x.role='Decision' AND e.reservation_total IS NULL
+             AND (r.status='Valid' OR (r.status='Invalid' AND d.code='ActivityKindOnlyChange'))
+             AND NOT EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id
+               AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=e.id
+                 AND v.account=a.account AND v.usage_revision=u.revision))",
+        ).bind(&turn.id).fetch_all(&mut *tx).await.map_err(storage)?;
+        if rows.len() != turn.selected.len()
+            || rows
+                .iter()
+                .any(|(_, agent, _, _)| !turn.selected.contains(agent))
+        {
+            return Err(Error::AccountingReviewRequired);
+        }
+        let mut targets: BTreeMap<_, _> = rows
+            .into_iter()
+            .filter_map(|(id, agent, identity, invalid)| invalid.then_some((id, (agent, identity))))
+            .collect();
+        if targets.len() != requests.len() {
+            return Err(Error::GateClosed);
+        }
+        let mut links = Vec::new();
+        for (original, request) in &requests {
+            let (agent, identity) = targets.remove(original).ok_or(Error::GateClosed)?;
+            let mut previous: crate::resource_ledger::NativeRequestFacts =
+                serde_json::from_str(&identity).map_err(|_| Error::Storage)?;
+            let actual = request.identity().facts();
+            if !request.is_postpaid()
+                || request.purpose() != TokenPurpose::Decision
+                || request.turn_id() != Some(&turn.id)
+                || request.agent_id() != Some(&agent)
+                || previous.prompt_version != crate::resource_decision_contract::DECISION_VERSION
+                || actual.prompt_version != crate::resource_payload::DECISION_CORRECTION_VERSION
+                || actual.payload_sha256 == previous.payload_sha256
+            {
+                return Err(Error::GateClosed);
+            }
+            previous.prompt_version.clone_from(&actual.prompt_version);
+            previous.payload_sha256.clone_from(&actual.payload_sha256);
+            if previous != *actual {
+                return Err(Error::StaleBudgetSnapshot);
+            }
+            links.push((original.clone(), agent, request.execution_id().to_owned()));
+        }
+        let budget_revision = scene::load_in(&mut tx).await?.budget_revision;
+        let bound = self
+            .resources
+            .reserve_turn_in(
+                &mut tx,
+                &turn.world,
+                budget_revision,
+                requests.into_iter().map(|(_, request)| request).collect(),
+                session,
+                utc,
+            )
+            .await?;
+        for (original, agent, execution) in links {
+            sqlx::query("INSERT INTO resource_decision_corrections VALUES(?,?,?,?)")
+                .bind(&turn.id)
+                .bind(agent)
+                .bind(original)
+                .bind(execution)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
+        tx.commit().await.map_err(storage)?;
+        Ok(bound)
+    }
+
     async fn settled_turn_requests_in(
         tx: &mut Transaction<'_, Sqlite>,
         turn: &ActiveTurn,
@@ -693,7 +803,22 @@ impl Generation2Store {
         if decisions.into_iter().collect::<BTreeSet<_>>() != turn.selected {
             return Err(Error::InvariantViolation);
         }
-        let missing:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generation2_turn_executions x JOIN resource_executions e ON e.id=x.execution_id LEFT JOIN resource_communication_facts c ON c.execution_id=x.execution_id LEFT JOIN resource_result_facts f ON f.execution_id=x.execution_id LEFT JOIN resource_effective_usage u ON u.execution_id=x.execution_id WHERE x.turn_id=? AND (c.status IS NULL OR c.status!='Response' OR f.status IS NULL OR f.status!='Valid' OR u.revision IS NULL OR (u.total IS NULL AND e.reservation_total IS NOT NULL) OR (u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision)))))").bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
+        let missing:bool=sqlx::query_scalar("WITH candidates AS (
+            SELECT x.execution_id, d.execution_id AS correction, 0 AS is_correction
+            FROM generation2_turn_executions x LEFT JOIN resource_decision_corrections d ON d.original_execution_id=x.execution_id
+            WHERE x.turn_id=?1
+            UNION ALL SELECT execution_id, NULL, 1 FROM resource_decision_corrections WHERE turn_id=?1
+        )
+        SELECT EXISTS(SELECT 1 FROM candidates x JOIN resource_executions e ON e.id=x.execution_id
+          LEFT JOIN resource_communication_facts c ON c.execution_id=x.execution_id
+          LEFT JOIN resource_result_facts f ON f.execution_id=x.execution_id
+          LEFT JOIN resource_effective_usage u ON u.execution_id=x.execution_id
+          WHERE c.status IS NULL OR c.status!='Response'
+             OR f.status IS NULL OR (f.status!='Valid' AND (f.status!='Invalid' OR x.correction IS NULL))
+             OR u.revision IS NULL
+             OR (u.total IS NULL AND (e.reservation_total IS NOT NULL OR x.correction IS NOT NULL OR x.is_correction=1))
+             OR (u.total IS NOT NULL AND EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=x.execution_id
+                 AND NOT EXISTS(SELECT 1 FROM resource_account_versions r WHERE r.execution_id=a.execution_id AND r.account=a.account AND r.usage_revision=u.revision))))").bind(&turn.id).fetch_one(&mut **tx).await.map_err(storage)?;
         if missing {
             return Err(Error::AccountingReviewRequired);
         }

@@ -12,6 +12,9 @@ use mederium_engine::resource_turn::Context;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+pub(crate) const DECISION_CORRECTION_VERSION: &str = "decision-v5-activity-kind-correction-v1";
+const ACTIVITY_KIND_CORRECTION: &str = "\n現在の行動と同じ説明のまま、activityKind だけを変更してはいけません。今の行動を続ける場合は、currentActivity と activityKind を両方 null にしてください。行動を変える場合は、新しい行動の説明と、それに対応する種別を両方指定してください。その他の出力項目についても、通常の出力仕様に従ってください。";
+
 pub(crate) const COMPATIBLE_PROBE_VERSION: &str = "connection-test-compatible-v1";
 
 /// No Clone, Debug or Serialize: private input is kept in zeroizing wire buffers.
@@ -93,6 +96,22 @@ impl FrozenResourcePayload {
             purpose: TokenPurpose::Summary,
         })
     }
+    pub(crate) fn correct_activity_kind(&self) -> Result<Self, Error> {
+        if self.version != crate::resource_decision_contract::DECISION_VERSION
+            || self.purpose != TokenPurpose::Decision
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self {
+            payload: self
+                .payload
+                .with_system_suffix(&self.model, ACTIVITY_KIND_CORRECTION)?,
+            model: self.model.clone(),
+            version: DECISION_CORRECTION_VERSION,
+            purpose: self.purpose,
+        })
+    }
+
     pub fn for_chat_completions(mut self) -> Result<Self, Error> {
         self.payload = self.payload.into_chat_completions()?;
         Ok(self)
@@ -135,5 +154,42 @@ impl FrozenResourcePayload {
             i64::from(self.payload.max_output_tokens()),
             estimator,
         )
+    }
+}
+
+#[cfg(test)]
+mod correction_tests {
+    use super::*;
+
+    #[test]
+    fn correction_preserves_frozen_user_input_and_only_adds_a_fixed_instruction() {
+        for chat in [false, true] {
+            let payload = FrozenResourcePayload {
+                payload: ResponsesPayload::new("model", "system", "frozen user", 256).unwrap(),
+                model: "model".into(),
+                version: crate::resource_decision_contract::DECISION_VERSION,
+                purpose: TokenPurpose::Decision,
+            };
+            let payload = if chat {
+                payload.for_chat_completions().unwrap()
+            } else {
+                payload
+            };
+            let corrected = payload.correct_activity_kind().unwrap();
+            assert_eq!(corrected.version(), DECISION_CORRECTION_VERSION);
+            let body: serde_json::Value =
+                serde_json::from_slice(corrected.generation_body()).unwrap();
+            let messages = &body[if chat { "messages" } else { "input" }];
+            assert_eq!(messages[1]["content"], "frozen user");
+            assert_eq!(
+                messages[0]["content"]
+                    .as_str()
+                    .unwrap()
+                    .matches("activityKind")
+                    .count(),
+                2
+            );
+            assert!(corrected.correct_activity_kind().is_err());
+        }
     }
 }
