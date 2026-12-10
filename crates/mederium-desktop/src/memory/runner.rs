@@ -200,6 +200,15 @@ pub async fn run_memory_job<B: MemoryBackend>(
         if status == "Superseded" {
             return Err(Error::Conflict);
         }
+        if status == "ResultMissing" && failure.as_deref() == Some(MemoryFailure::Interrupted.code()) {
+            let interrupted_recovery: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM resource_memory_recovery_approvals
+                 WHERE job_id=? AND generation=?)",
+            ).bind(&job.id).bind(job.generation).fetch_one(&store.pool).await.map_err(storage)?;
+            if interrupted_recovery {
+                return Ok(MemoryRunOutcome::Blocked(MemoryFailure::Interrupted));
+            }
+        }
         {
             let mut tx = store.pool.begin().await.map_err(storage)?;
             steps::context_current(&mut tx, &job).await?;
