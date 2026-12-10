@@ -204,6 +204,7 @@
           assessmentExecutionId: "old",
         });
         snapshot.startPreparation = ["ParticipantsUnready"];
+        snapshot.lastError = "GateClosed";
         catalog.connections.push({
           ...catalog.connections[0],
           id: "other",
@@ -879,7 +880,24 @@
           );
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "recovery") {
-          await wait(() => button("準備を確認"));
+          await wait(() => button("準備を確認") && button("モデルの応答確認"));
+          const centerY = (label) => {
+            const bounds = button(label).getBoundingClientRect();
+            return bounds.top + bounds.height / 2;
+          };
+          const actionRow = centerY("停止");
+          check(
+            Math.abs(centerY("準備を確認") - actionRow) <= 1 &&
+              Math.abs(centerY("再開する") - actionRow) <= 1,
+            "the preparation button aligns with the simulation controls",
+          );
+          if (innerWidth >= 800) {
+            check(
+              Math.abs(centerY("モデルの応答確認") - actionRow) <= 1 &&
+                Math.abs(centerY("お手入れ") - actionRow) <= 1,
+              "all stopped actions share a row at desktop width",
+            );
+          }
           button("準備を確認").click();
           const targets = [
             ...document.querySelectorAll("dialog[open] button"),
