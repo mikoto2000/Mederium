@@ -102,7 +102,7 @@ pub(crate) const SCHEMAS: [&str; 41] = [
     include_str!("../schema/resources_0038.sql"),
     include_str!("../schema/resources_0039.sql"),
     include_str!("../schema/resources_0040.sql"),
-    include_str!("../schema/resources_0041.sql"),
+    include_str!("../schema/resources_0042.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
