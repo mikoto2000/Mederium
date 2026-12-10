@@ -62,6 +62,7 @@ enum SourcePurpose {
     Stamina,
     Normal,
     Readiness,
+    MemoryRecovery,
 }
 pub(crate) struct RecoveryModelSource {
     pub fingerprint: String,
@@ -76,7 +77,7 @@ pub(crate) async fn recovery_model_source_in(
     tx: &mut Transaction<'_, Sqlite>,
     agent: &str,
 ) -> Result<RecoveryModelSource, Error> {
-    let source = source_in(tx, agent, "", SourcePurpose::Readiness).await?;
+    let source = source_in(tx, agent, "", SourcePurpose::MemoryRecovery).await?;
     Ok(RecoveryModelSource {
         fingerprint: source.fingerprint,
         context_limit: source.model.profile().context_limit,
@@ -180,12 +181,12 @@ async fn source_in(
     let connection_guard_revision =
         crate::resource_ledger::ResourceLedger::connection_ready_in(tx, &connection.id)
             .await
-            .map_err(|error| {
-                if purpose == SourcePurpose::Readiness && error == Error::GateClosed {
-                    Error::AccountingReviewRequired
-                } else {
-                    error
+            .map_err(|error| match (purpose, error) {
+                (SourcePurpose::MemoryRecovery, Error::GateClosed) => {
+                    Error::ConnectionResponseCheckRequired
                 }
+                (SourcePurpose::Readiness, Error::GateClosed) => Error::AccountingReviewRequired,
+                _ => error,
             })?;
     let route = SqliteStore::approved_route_in(tx, &connection.id, connection.revision)
         .await
@@ -313,7 +314,7 @@ impl NativeResourceDraft {
             if matches!(self.kind, DraftOwner::Stamina) {
                 SourcePurpose::Stamina
             } else if self.recovery.is_some() {
-                SourcePurpose::Readiness
+                SourcePurpose::MemoryRecovery
             } else {
                 SourcePurpose::Normal
             },
@@ -452,7 +453,7 @@ impl NativeResourceDraft {
             scope.validate_source_in(tx).await?;
         }
         let purpose = if recovery.is_some() {
-            SourcePurpose::Readiness
+            SourcePurpose::MemoryRecovery
         } else {
             SourcePurpose::Normal
         };
@@ -522,7 +523,7 @@ impl NativeResourceDraft {
             scope.validate_source_in(tx).await?;
         }
         let purpose = if recovery.is_some() {
-            SourcePurpose::Readiness
+            SourcePurpose::MemoryRecovery
         } else {
             SourcePurpose::Normal
         };
