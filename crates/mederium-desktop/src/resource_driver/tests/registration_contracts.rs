@@ -869,6 +869,11 @@ mod compatible_http {
                 }
                 let text = if !correction_case.is_empty() {
                     const VALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#;
+                    let valid = if correction_case == "limit-silent" {
+                        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#
+                    } else {
+                        VALID
+                    };
                     const INVALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-invalid-unique","currentActivity":"sitting","activityKind":"REST"}"#;
                     assert!(!content.contains("fixture-invalid-unique"));
                     let system = messages[0]["content"].as_str().unwrap();
@@ -894,7 +899,11 @@ mod compatible_http {
                     if input.get("name").is_none() {
                         r#"{"staminaLevel":3,"reason":"fixture"}"#
                     } else if input["ownDecision"].is_object() {
-                        "Fixture utterance."
+                        if correction_case == "limit-speech-failed" {
+                            ""
+                        } else {
+                            "Fixture utterance."
+                        }
                     } else if input["currentActivity"].is_null() {
                         assert!(!corrected);
                         r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture","currentActivity":"sitting","activityKind":"NORMAL"}"#
@@ -903,9 +912,9 @@ mod compatible_http {
                         if matches!(correction_case, "failed" | "limit-then-activity") {
                             INVALID
                         } else {
-                            VALID
+                            valid
                         }
-                    } else if input["name"] == "correction-1"
+                    } else if (input["name"] == "correction-1" && correction_case != "all-valid")
                         || (matches!(correction_case, "multiple" | "limit-mixed")
                             && input["name"] == "correction-2")
                     {
@@ -913,7 +922,7 @@ mod compatible_http {
                     } else if correction_case == "mixed" && input["name"] == "correction-2" {
                         "{}"
                     } else {
-                        VALID
+                        valid
                     }
                 } else if is_probe {
                     "こんにちは。"
@@ -953,7 +962,9 @@ mod compatible_http {
                         | "limit-mixed"
                         | "limit-unknown"
                         | "limit-with-unknown"
-                        | "limit-budget" => !corrected,
+                        | "limit-budget"
+                        | "limit-silent"
+                        | "limit-speech-failed" => !corrected,
                         "limit-repeat" => true,
                         "activity-then-limit" => corrected,
                         _ => false,
@@ -1088,6 +1099,9 @@ mod compatible_http {
             ("limit-unknown", 0, false),
             ("limit-with-unknown", 0, false),
             ("limit-budget", 0, false),
+            ("limit-silent", 1, true),
+            ("limit-speech-failed", 1, false),
+            ("all-valid", 0, true),
         ] {
             let CompatibleFixture {
                 store,
@@ -1193,7 +1207,11 @@ mod compatible_http {
             };
             assert_eq!(
                 receipt.outcome,
-                if valid { "spoken" } else { "failed" },
+                match (case, valid) {
+                    ("limit-silent", _) => "silent",
+                    (_, true) => "spoken",
+                    _ => "failed",
+                },
                 "{case}: {failure:?}"
             );
             assert_eq!(failure.is_none(), valid);
@@ -1220,7 +1238,7 @@ mod compatible_http {
             let expected = match case {
                 "limit-repeat" => 2,
                 "limit" | "limit-then-activity" | "limit-mixed" | "activity-then-limit" => 1,
-                "limit-with-unknown" | "limit-budget" => 1,
+                "limit-with-unknown" | "limit-budget" | "limit-silent" | "limit-speech-failed" => 1,
                 _ => 0,
             };
             assert_eq!(evidence.len(), expected, "{case}");
@@ -1245,7 +1263,7 @@ mod compatible_http {
                 count,
                 (if case == "limit-unknown" { 8 } else { 9 })
                     + corrections as i64
-                    + i64::from(valid),
+                    + i64::from((valid && case != "limit-silent") || case == "limit-speech-failed"),
                 "{case}"
             );
         }
