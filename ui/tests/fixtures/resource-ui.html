@@ -476,6 +476,11 @@
                 cachedInput: null,
                 reasoningOutput: null,
                 settlement: "Unresolved",
+                decisionFailure: {
+                  code: "MissingRequiredField",
+                  field: "activityKind",
+                },
+                decisionTurnId: "77777777-7777-4777-8777-777777777777",
                 private: "PRIVATE_FIXTURE_USAGE",
               },
             ],
@@ -1413,6 +1418,15 @@
                   .querySelector(".usage-requests")
                   .textContent.includes("入力 0"),
               "unknown usage is not zero",
+            );
+            check(
+              details.textContent.includes(
+                "必須項目がありません（activityKind）",
+              ) &&
+                details.textContent.includes(
+                  "77777777-7777-4777-8777-777777777777",
+                ),
+              "the usage detail identifies a decision condition and turn",
             );
             const groupRow = details.querySelector("table .usage-group");
             check(

@@ -10,6 +10,8 @@ export type UsageQuery = {
 };
 export type UsageRow = {
   requestId: string;
+  decisionFailure?: { code: string; field: string | null };
+  decisionTurnId?: string;
   worldId: string;
   periodId: string | null;
   acceptedMs: string;

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResultFailure {
     PurposeContract,
+    DecisionContract(crate::resource_decision_contract::DecisionFailure),
     Missing,
     CredentialEcho,
     HttpStatus,
