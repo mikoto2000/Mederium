@@ -13,6 +13,8 @@ export type UsageRow = {
   generationTimeoutMs?: number;
   generationElapsedMs?: number;
   generationTransportFailure?: string;
+  decisionFailure?: { code: string; field: string | null };
+  decisionTurnId?: string;
   worldId: string;
   periodId: string | null;
   acceptedMs: string;
@@ -355,6 +357,7 @@ export type Snapshot = {
   memoryNotices: { agentId: string; jobId: string; status: string }[];
   accountingExecutions: AccountingExecution[];
   generationTimeouts?: Record<string, number>;
+  recoveryResponseCheckConnectionIds?: string[];
 };
 export interface ResourceApplicationService {
   queryUsage(query: UsageQuery): Promise<UsageReport>;

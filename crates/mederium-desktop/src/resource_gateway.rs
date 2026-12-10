@@ -818,6 +818,16 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             }
             Ok(_) => Ok(()),
         };
+        #[cfg(feature = "diagnostic-dev")]
+        if diagnosed.is_ok() && matches!(validated, Err(ResultFailure::DecisionContract(_))) {
+            self.store
+                .resources()
+                .trace_execution(
+                    claim.execution_id(),
+                    crate::diagnostic::observations::ExecutionStage::DecisionRejected,
+                )
+                .await;
+        }
         let candidate = if let Ok(ResourceResult::Summary(text)) = &validated {
             draft.record_summary_candidate(self.store, text).await
         } else {
@@ -1762,7 +1772,23 @@ pub(crate) mod tests {
             } else {
                 super::tls_fixture::FixedServer::normal(&certificates.directory, invalid)
             };
-            let (store, signal) = crate::resource_binding::tests::fixture().await;
+            let history = certificates.directory.join("decision-history");
+            let (store, signal) = if invalid {
+                crate::resource_binding::tests::fixture_on(
+                    Generation2Store::open(&history).await.unwrap(),
+                )
+                .await
+            } else {
+                crate::resource_binding::tests::fixture().await
+            };
+            #[cfg(feature = "diagnostic-dev")]
+            let diagnostic = invalid.then(|| {
+                let run =
+                    crate::diagnostic::DiagnosticRun::start(&history, uuid::Uuid::new_v4(), true)
+                        .unwrap();
+                store.resources().attach_diagnostics(run.link());
+                run
+            });
             let mut catalog = store.catalog().await.unwrap();
             let mut profile = catalog.profiles.remove(0);
             profile.max_output = 16;
@@ -2185,6 +2211,44 @@ pub(crate) mod tests {
                 let category: String = sqlx::query_scalar("SELECT f.failure FROM resource_result_failures f JOIN resource_executions e ON e.id=f.execution_id WHERE e.purpose='Decision'")
                     .fetch_one(&store.resources().pool).await.unwrap();
                 assert_eq!(category, "PurposeContract");
+                let detail: (String, Option<String>) =
+                    sqlx::query_as("SELECT code,field FROM resource_decision_failures")
+                        .fetch_one(&store.resources().pool)
+                        .await
+                        .unwrap();
+                assert_eq!(
+                    detail,
+                    ("MissingRequiredField".into(), Some("activityKind".into()))
+                );
+                let query = crate::resource_ledger::usage_report::UsageQuery {
+                    world_id: world.id.clone(),
+                    from_ms: "0".into(),
+                    to_ms: "10000000".into(),
+                    connection_id: None,
+                    model_id: None,
+                    page: 0,
+                    page_size: 20,
+                };
+                let report = store.resources().usage_report(&query).await.unwrap();
+                let row = report
+                    .rows
+                    .iter()
+                    .find(|row| row.decision_failure.is_some())
+                    .unwrap();
+                assert_eq!(
+                    row.decision_turn_id.as_deref(),
+                    Some(receipt.turn_id.as_str())
+                );
+                let dto = serde_json::to_value(row).unwrap();
+                assert_eq!(
+                    dto["decisionFailure"],
+                    serde_json::json!({
+                        "code":"MissingRequiredField","field":"activityKind"
+                    })
+                );
+                assert!(!dto.to_string().contains("ひと休み"));
+                let csv = store.resources().usage_csv(&query).await.unwrap();
+                assert!(!String::from_utf8(csv).unwrap().contains("ひと休み"));
             }
             assert_eq!(
                 calls.load(std::sync::atomic::Ordering::Acquire),
@@ -2247,6 +2311,42 @@ pub(crate) mod tests {
             }
             server.finish();
             Arc::try_unwrap(store).ok().unwrap().close().await;
+            if invalid {
+                let reopened = Generation2Store::open(&history).await.unwrap();
+                let details: (String, String) = sqlx::query_as(
+                    "SELECT d.code,e.turn_id FROM resource_decision_failures d JOIN resource_executions e ON e.id=d.execution_id",
+                ).fetch_one(&reopened.resources().pool).await.unwrap();
+                assert_eq!(
+                    details,
+                    ("MissingRequiredField".into(), receipt.turn_id.clone())
+                );
+                let balance = reopened
+                    .resources()
+                    .world(&world.id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!((balance.consumed, balance.held), (80, 0));
+                reopened.close().await;
+            }
+            #[cfg(feature = "diagnostic-dev")]
+            if let Some(run) = diagnostic {
+                run.finish();
+                let trace = std::fs::read_to_string(history.join("diagnostic-0.jsonl")).unwrap();
+                let rejected = trace
+                    .lines()
+                    .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                    .find(|event| event["stage"] == "decisionRejected")
+                    .expect("saved decision failure stage");
+                assert_eq!(
+                    rejected["decisionFailure"],
+                    serde_json::json!({
+                        "code":"MissingRequiredField","field":"activityKind"
+                    })
+                );
+                assert_eq!(rejected["turnId"], receipt.turn_id);
+                assert!(!trace.contains("ひと休み"));
+            }
         }
     }
     #[cfg(windows)]

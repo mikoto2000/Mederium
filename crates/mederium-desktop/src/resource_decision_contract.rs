@@ -4,7 +4,12 @@ use mederium_domain::resources::{
     activity::{Activity, ActivityKind, ActivityUpdate},
     energy::Fatigue,
 };
-use serde::Deserialize;
+use serde::{
+    de::{self, MapAccess, Visitor},
+    Deserialize,
+};
+use serde_json::value::RawValue;
+use std::fmt;
 pub const DECISION_VERSION: &str = "decision-v5";
 pub const UTTERANCE_VERSION: &str = "utterance-v5";
 
@@ -18,19 +23,172 @@ const CONVERSATION_PRINCIPLES: &str = "\n会話と行動の原則：\n\
 - 現在の話題に拘束される必要はない。ふと思い出したこと、自身の関心、やりたいことなどから、自然に別の話題や行動を始めてよい。\n\
 - 発言を必ず質問で終える必要はない。他者からの返答を求めない独り言や、短い感想も許容する。\n\
 - 面白い会話を無理に作ろうとする必要はない。何も起こらない時間や沈黙も自然な場の一部である。\n";
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+macro_rules! fixed_tags {
+    ($name:ident { $($variant:ident => $value:literal),+ $(,)? }) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+        pub enum $name {
+            $(#[serde(rename = $value)] $variant),+
+        }
+
+        impl $name {
+            pub(crate) fn value(self) -> &'static str {
+                match self { $(Self::$variant => $value),+ }
+            }
+            pub(crate) fn parse(value: &str) -> Option<Self> {
+                match value { $($value => Some(Self::$variant),)+ _ => None }
+            }
+        }
+    };
+}
+
+fixed_tags!(DecisionFailureCode {
+    BodyTooLarge => "BodyTooLarge",
+    InvalidJson => "InvalidJson",
+    MissingRequiredField => "MissingRequiredField",
+    TypeMismatch => "TypeMismatch",
+    UnknownKey => "UnknownKey",
+    DuplicateKey => "DuplicateKey",
+    OutOfRange => "OutOfRange",
+    BlankReason => "BlankReason",
+    ReasonTooLong => "ReasonTooLong",
+    InvalidActivityKind => "InvalidActivityKind",
+    InvalidActivityText => "InvalidActivityText",
+    IncompleteActivityPair => "IncompleteActivityPair",
+    ActivityKindOnlyChange => "ActivityKindOnlyChange",
+});
+
+fixed_tags!(DecisionField {
+    WantsToSpeak => "wantsToSpeak",
+    SpeakingDesire => "speakingDesire",
+    Reason => "reason",
+    CurrentActivity => "currentActivity",
+    ActivityKind => "activityKind",
+});
+
+impl DecisionField {
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct DecisionFailure {
+    pub(crate) code: DecisionFailureCode,
+    pub(crate) field: Option<DecisionField>,
+}
+
+impl DecisionFailure {
+    pub(crate) fn stored(code: Option<&str>, field: Option<&str>) -> Option<Self> {
+        Some(Self {
+            code: DecisionFailureCode::parse(code?)?,
+            field: field.and_then(DecisionField::parse),
+        })
+    }
+}
+
+fn violation(code: DecisionFailureCode, field: Option<DecisionField>) -> ResultFailure {
+    ResultFailure::DecisionContract(DecisionFailure { code, field })
+}
+
 struct Body {
     wants_to_speak: bool,
     speaking_desire: u8,
     reason: String,
-    #[serde(deserialize_with = "required_nullable")]
     current_activity: Option<String>,
-    #[serde(deserialize_with = "required_nullable")]
     activity_kind: Option<String>,
 }
-fn required_nullable<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    Option::<String>::deserialize(d)
+
+struct Fields<'a> {
+    values: [Option<&'a RawValue>; 5],
+    failure: Option<ResultFailure>,
+}
+
+impl<'de> Deserialize<'de> for Fields<'de> {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct DecisionVisitor;
+
+        impl<'de> Visitor<'de> for DecisionVisitor {
+            type Value = Fields<'de>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a decision object")
+            }
+
+            fn visit_seq<S: de::SeqAccess<'de>>(self, mut seq: S) -> Result<Self::Value, S::Error> {
+                // Preserve Serde's existing positional struct representation.
+                let mut values = [None; 5];
+                for value in &mut values {
+                    *value = seq.next_element::<&'de RawValue>()?;
+                    if value.is_none() {
+                        break;
+                    }
+                }
+                Ok(Fields {
+                    values,
+                    failure: None,
+                })
+            }
+
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+                let mut fields = Fields {
+                    values: [None; 5],
+                    failure: None,
+                };
+                while let Some((key, value)) = map.next_entry::<String, &'de RawValue>()? {
+                    let failure = match DecisionField::parse(&key) {
+                        Some(field) if fields.values[field.index()].is_none() => {
+                            fields.values[field.index()] = Some(value);
+                            continue;
+                        }
+                        Some(field) => violation(DecisionFailureCode::DuplicateKey, Some(field)),
+                        None => violation(DecisionFailureCode::UnknownKey, None),
+                    };
+                    fields.failure.get_or_insert(failure);
+                }
+                Ok(fields)
+            }
+        }
+
+        deserializer.deserialize_struct("Body", &[], DecisionVisitor)
+    }
+}
+
+impl Fields<'_> {
+    fn required(&self, field: DecisionField) -> Result<&str, ResultFailure> {
+        self.values[field.index()]
+            .map(RawValue::get)
+            .ok_or_else(|| violation(DecisionFailureCode::MissingRequiredField, Some(field)))
+    }
+
+    fn get<T: de::DeserializeOwned>(&self, field: DecisionField) -> Result<T, ResultFailure> {
+        serde_json::from_str(self.required(field)?)
+            .map_err(|_| violation(DecisionFailureCode::TypeMismatch, Some(field)))
+    }
+
+    fn into_body(self) -> Result<Body, ResultFailure> {
+        use DecisionField as Field;
+        if let Some(failure) = self.failure {
+            return Err(failure);
+        }
+        let wants_to_speak = self.get(Field::WantsToSpeak)?;
+        let desire = self.required(Field::SpeakingDesire)?;
+        let speaking_desire = serde_json::from_str::<u8>(desire).map_err(|_| {
+            let integer = desire.strip_prefix('-').unwrap_or(desire);
+            let code = if !integer.is_empty() && integer.bytes().all(|b| b.is_ascii_digit()) {
+                DecisionFailureCode::OutOfRange
+            } else {
+                DecisionFailureCode::TypeMismatch
+            };
+            violation(code, Some(Field::SpeakingDesire))
+        })?;
+        Ok(Body {
+            wants_to_speak,
+            speaking_desire,
+            reason: self.get(Field::Reason)?,
+            current_activity: self.get(Field::CurrentActivity)?,
+            activity_kind: self.get(Field::ActivityKind)?,
+        })
+    }
 }
 /// Private validated decision. It is not a public snapshot or log payload.
 pub struct ParsedDecision {
@@ -61,10 +219,21 @@ pub fn parse_decision_v4(
     current: Option<&Activity>,
     secrets: &[&str],
 ) -> Result<ParsedDecision, ResultFailure> {
+    use DecisionFailureCode as Code;
+    use DecisionField as Field;
     if text.len() > 16 * 1024 {
-        return Err(ResultFailure::PurposeContract);
+        return Err(violation(Code::BodyTooLarge, None));
     }
-    let d: Body = serde_json::from_str(text).map_err(|_| ResultFailure::PurposeContract)?;
+    let d = serde_json::from_str::<Fields<'_>>(text)
+        .map_err(|error| {
+            let code = if error.is_data() {
+                Code::TypeMismatch
+            } else {
+                Code::InvalidJson
+            };
+            violation(code, None)
+        })?
+        .into_body()?;
     if secrets.iter().any(|secret| {
         !secret.is_empty()
             && [
@@ -78,21 +247,30 @@ pub fn parse_decision_v4(
     }) {
         return Err(ResultFailure::CredentialEcho);
     }
-    if d.speaking_desire > 100
-        || d.reason.trim().is_empty()
-        || d.reason.chars().count() > 500
-        || d.reason.len() > 2048
-    {
-        return Err(ResultFailure::PurposeContract);
+    if d.speaking_desire > 100 {
+        return Err(violation(Code::OutOfRange, Some(Field::SpeakingDesire)));
+    }
+    if d.reason.trim().is_empty() {
+        return Err(violation(Code::BlankReason, Some(Field::Reason)));
+    }
+    if d.reason.chars().count() > 500 || d.reason.len() > 2048 {
+        return Err(violation(Code::ReasonTooLong, Some(Field::Reason)));
     }
     let kind = d
         .activity_kind
         .as_deref()
         .map(ActivityKind::parse)
         .transpose()
-        .map_err(|_| ResultFailure::PurposeContract)?;
-    let update = ActivityUpdate::resolve(current, d.current_activity.as_deref(), kind)
-        .map_err(|_| ResultFailure::PurposeContract)?;
+        .map_err(|_| violation(Code::InvalidActivityKind, Some(Field::ActivityKind)))?;
+    let text = d.current_activity.as_deref();
+    let update = ActivityUpdate::resolve(current, text, kind).map_err(|_| match (text, kind) {
+        (None, Some(_)) => violation(Code::IncompleteActivityPair, Some(Field::CurrentActivity)),
+        (Some(_), None) => violation(Code::IncompleteActivityPair, Some(Field::ActivityKind)),
+        (Some(text), Some(_)) if current.is_some_and(|previous| previous.text() == text) => {
+            violation(Code::ActivityKindOnlyChange, Some(Field::ActivityKind))
+        }
+        _ => violation(Code::InvalidActivityText, Some(Field::CurrentActivity)),
+    })?;
     Ok(ParsedDecision {
         wants: d.wants_to_speak,
         desire: d.speaking_desire,

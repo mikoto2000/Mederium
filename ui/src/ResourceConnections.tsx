@@ -10,6 +10,7 @@ import type {
   TokenModelSetting,
 } from "./resourceApplication.js";
 import { ActionDialog } from "./ActionDialog.js";
+import { ModelResponseCheck } from "./ResourceRecovery.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 type Props = {
   snapshot: Snapshot;
@@ -550,6 +551,16 @@ function ConnectionCard({
         return (
           <section key={`${profile.id}:${profile.revision}`}>
             <h5>{profile.modelId}</h5>
+            {connectionApplied && applied && (
+              <ModelResponseCheck
+                profile={profile}
+                snapshot={snapshot}
+                service={service}
+                busy={busy}
+                command={command}
+                buttonLabel="モデルの応答を確認"
+              />
+            )}
             <ActionDialog title="モデル情報を編集" busy={busy}>
               <ProfileEditor
                 value={profile}

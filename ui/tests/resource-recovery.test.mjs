@@ -124,7 +124,7 @@ test("unknown usage stays blank and recovery does not call services while render
   assert.deepEqual(calls, []);
 });
 
-test("historical usage above its old bound remains visible without a dedicated approval", () => {
+test("settled history above its old bound requires no recovery", () => {
   const calls = [];
   const html = renderToStaticMarkup(
     React.createElement(ResourceRecovery, {
@@ -157,7 +157,8 @@ test("historical usage above its old bound remains visible without a dedicated a
       command: () => calls.push("command"),
     }),
   );
-  assert.match(html, />41</);
+  assert.match(html, /復旧が必要な処理はありません。/);
+  assert.doesNotMatch(html, />41<|固定モデル/);
   assert.doesNotMatch(html, /利用量の超過を確認/);
   assert.doesNotMatch(html, /<input|承認して実行/);
   assert.deepEqual(calls, []);

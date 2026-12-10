@@ -29,6 +29,22 @@ const labels: Record<string, string> = {
   Tokenizer: "tokenizer",
   ConservativeEstimate: "保守推定",
 };
+const decisionFailureLabels: Record<string, string> = {
+  BodyTooLarge: "応答のサイズが上限を超えました",
+  InvalidJson: "JSONの構文が不正です",
+  MissingRequiredField: "必須項目がありません",
+  TypeMismatch: "値の型が合いません",
+  UnknownKey: "未定義の項目があります",
+  DuplicateKey: "同じ項目が複数あります",
+  OutOfRange: "値が範囲外です",
+  BlankReason: "理由が空欄です",
+  ReasonTooLong: "理由の長さが上限を超えました",
+  InvalidActivityKind: "行動種別が不正です",
+  InvalidActivityText: "行動の説明が条件を満たしていません",
+  IncompleteActivityPair: "行動と行動種別の指定が揃っていません",
+  ActivityKindOnlyChange: "行動の説明が同じまま種別だけ変更されています",
+};
+
 function label(value: string) {
   return Object.hasOwn(labels, value) ? labels[value] : value;
 }
@@ -49,6 +65,7 @@ export function ResourceUsage({
 }) {
   const [report, setReport] = useState<UsageReport | null>(null);
   const [query, setQuery] = useState<UsageQuery | null>(null);
+  const [pageSize, setPageSize] = useState(10);
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
   const flight = useRef(false);
@@ -114,7 +131,7 @@ export function ResourceUsage({
             connectionId: String(data.get("connection") ?? "").trim() || null,
             modelId: String(data.get("model") ?? "").trim() || null,
             page: 0,
-            pageSize: 50,
+            pageSize,
           };
           void perform(() => read(value));
         }}
@@ -257,6 +274,9 @@ export function ResourceUsage({
               </table>
             </div>
           )}
+          {report.rowCount === "0" && (
+            <p>条件に一致する利用実績はありません。</p>
+          )}
           <ol className="usage-requests">
             {report.rows.map((r) => (
               <li key={`${r.category}:${r.requestId}`}>
@@ -302,6 +322,21 @@ export function ResourceUsage({
                       : ""}
                   </p>
                 )}
+                {r.decisionFailure &&
+                  Object.hasOwn(
+                    decisionFailureLabels,
+                    r.decisionFailure.code,
+                  ) && (
+                    <p className="break-text">
+                      発話判断の応答を採用できませんでした。
+                      {decisionFailureLabels[r.decisionFailure.code]}
+                      {r.decisionFailure.field
+                        ? `（${r.decisionFailure.field}）`
+                        : ""}
+                      。
+                      {r.decisionTurnId ? ` ターンID: ${r.decisionTurnId}` : ""}
+                    </p>
+                  )}
                 <p className="break-text">
                   要求ID: {r.requestId} ／ 期間ID: {r.periodId ?? "—"}
                 </p>
@@ -309,6 +344,26 @@ export function ResourceUsage({
             ))}
           </ol>
           <nav aria-label="利用量のページ">
+            <label>
+              1ページの表示件数
+              <select
+                value={pageSize}
+                disabled={working || busy}
+                onChange={(event) => {
+                  const size = Number(event.currentTarget.value);
+                  setPageSize(size);
+                  void perform(() =>
+                    read({ ...query, page: 0, pageSize: size }),
+                  );
+                }}
+              >
+                {[5, 10, 20].map((size) => (
+                  <option key={size} value={size}>
+                    {size}件
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               disabled={working || busy || query.page === 0}
               onClick={() =>
