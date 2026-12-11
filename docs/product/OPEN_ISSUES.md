@@ -279,7 +279,7 @@ Q50追記: 後続依頼によりPR #9もローカル検証・レビューをCI�
 
 ## 記憶容量の確定設計と残る判断
 
-R23 / AC55 / IMP-073 の現行契約はターン数・対象割合・相対目標を使う。後継の [D1〜D7](../design/memory-capacity/DECISIONS.md#d1d7-の確定事項) は確定。残る判断は初期検証後の正式な換算値と、[R5の統合方式](../design/memory-capacity/TRAIT_EVALUATION.md) の採否。現行の承認・精算・復旧・公開境界は後継にも引き継ぐ。実装着手の承認は別工程。
+R23 / AC55 / IMP-073 の現行契約はターン数・対象割合・相対目標を使う。後継の [D1〜D7](../design/memory-capacity/DECISIONS.md#d1d7-の確定事項) は確定。[R5](../design/memory-capacity/TRAIT_EVALUATION.md)は方式Aを採用。正式な換算値は初期検証後に判断する。現行の承認・精算・復旧・公開境界は後継にも引き継ぐ。2026-12-12にPhase 3e-2の実装着手を承認。実モデル検証は別工程。
 
 ## 自由入力と記憶整理の後続判断（2026-12-12）
 
