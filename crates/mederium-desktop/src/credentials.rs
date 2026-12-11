@@ -1,5 +1,7 @@
 use mederium_domain::{configuration::ConnectionId, Error};
 use zeroize::Zeroizing;
+#[cfg(feature = "experiment-dev")]
+const GENERATION2_NAMESPACE: &str = "Mederium.Experiment.Generation2";
 #[cfg(all(feature = "diagnostic-dev", not(debug_assertions)))]
 const GENERATION2_NAMESPACE: &str = "Mederium.Simulation.Generation2";
 #[cfg(all(feature = "diagnostic-dev", debug_assertions))]
@@ -9,18 +11,21 @@ const GENERATION2_NAMESPACE: &str = concat!(
 );
 
 #[cfg(all(
+    not(feature = "experiment-dev"),
     not(feature = "diagnostic-dev"),
     feature = "memory-inspector",
     not(debug_assertions)
 ))]
 const GENERATION2_NAMESPACE: &str = "Mederium.MemoryInspector.Generation2";
 #[cfg(all(
+    not(feature = "experiment-dev"),
     not(feature = "diagnostic-dev"),
     not(feature = "memory-inspector"),
     not(debug_assertions)
 ))]
 const GENERATION2_NAMESPACE: &str = "Mederium.Desktop.Generation2";
 #[cfg(all(
+    not(feature = "experiment-dev"),
     not(feature = "diagnostic-dev"),
     feature = "memory-inspector",
     debug_assertions
@@ -30,6 +35,7 @@ const GENERATION2_NAMESPACE: &str = concat!(
     env!("MEDERIUM_WORKTREE_ID")
 );
 #[cfg(all(
+    not(feature = "experiment-dev"),
     not(feature = "diagnostic-dev"),
     not(feature = "memory-inspector"),
     debug_assertions
@@ -40,7 +46,9 @@ const GENERATION2_NAMESPACE: &str = concat!(
 );
 #[test]
 fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
-    let base = if cfg!(feature = "diagnostic-dev") {
+    let base = if cfg!(feature = "experiment-dev") {
+        "Mederium.Experiment.Generation2"
+    } else if cfg!(feature = "diagnostic-dev") {
         "Mederium.Simulation.Generation2"
     } else if cfg!(feature = "memory-inspector") {
         "Mederium.MemoryInspector.Generation2"
@@ -53,7 +61,7 @@ fn credential_namespace_is_fixed_by_the_build_and_never_selected_at_runtime() {
         Generation2CredentialVault::NAMESPACE,
         "Mederium.MemoryInspector"
     );
-    if cfg!(debug_assertions) {
+    if cfg!(debug_assertions) && !cfg!(feature = "experiment-dev") {
         let id = env!("MEDERIUM_WORKTREE_ID");
         assert_eq!(id.len(), 64);
         assert_eq!(

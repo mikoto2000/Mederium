@@ -120,6 +120,15 @@ impl Generation2Store {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
+        self.register_definitions(world, place, agents).await
+    }
+
+    pub(crate) async fn register_definitions(
+        &self,
+        world: WorldDto,
+        place: PlaceDto,
+        agents: Vec<AgentDto>,
+    ) -> Result<(), Error> {
         let mut tx = self
             .resources()
             .pool

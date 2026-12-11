@@ -1,0 +1,187 @@
+//! Exercises the worker through the same inherited pipes as an external client.
+#![cfg(all(windows, feature = "experiment-dev"))]
+
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    io::{BufRead, BufReader, Write},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+};
+use uuid::Uuid;
+
+struct Worker {
+    child: Child,
+    input: Option<ChildStdin>,
+    output: BufReader<ChildStdout>,
+    experiment: Uuid,
+    trial: Uuid,
+}
+
+impl Worker {
+    fn command(experiment: Uuid, trial: Uuid) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mederium-experiment-dev"));
+        command
+            .args([experiment.to_string(), trial.to_string()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    fn start() -> Self {
+        let experiment = Uuid::new_v4();
+        let trial = Uuid::new_v4();
+        let mut child = Self::command(experiment, trial).spawn().unwrap();
+        let input = child.stdin.take().unwrap();
+        let output = BufReader::new(child.stdout.take().unwrap());
+        Self {
+            child,
+            input: Some(input),
+            output,
+            experiment,
+            trial,
+        }
+    }
+
+    fn request(&self, method: &str, params: Value) -> Value {
+        json!({
+            "protocolVersion": 1, "trialId": self.trial,
+            "operationId": Uuid::new_v4(), "method": method, "params": params
+        })
+    }
+
+    fn send(&mut self, request: Value) -> Value {
+        let response = self.send_line(&request.to_string());
+        assert_eq!(response["operationId"], request["operationId"]);
+        response
+    }
+
+    fn send_line(&mut self, line: &str) -> Value {
+        writeln!(self.input.as_mut().unwrap(), "{line}").unwrap();
+        let mut line = String::new();
+        if self.output.read_line(&mut line).unwrap() == 0 {
+            let mut error = String::new();
+            std::io::Read::read_to_string(self.child.stderr.as_mut().unwrap(), &mut error).unwrap();
+            panic!("worker closed the protocol pipe: {error}");
+        }
+        serde_json::from_str(&line).unwrap()
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn worker_negotiates_only_offline_capabilities_and_shuts_down() {
+    let mut worker = Worker::start();
+    let hello = worker.send(worker.request("hello", json!({})));
+    assert_eq!(hello["status"], "completed");
+    assert_eq!(hello["result"]["realApi"], false);
+    assert_eq!(hello["result"]["protocolVersion"], 1);
+    let status = worker.send(worker.request("status", json!({})));
+    assert_eq!(status["result"]["state"], "Empty");
+    let shutdown = worker.send(worker.request("shutdown", json!({})));
+    assert_eq!(shutdown["status"], "completed");
+    assert!(worker.child.wait().unwrap().success());
+}
+
+fn approved_definitions() -> Value {
+    let world = "11111111-1111-4111-8111-111111111111";
+    let definitions = json!({
+        "world": {
+            "id": world, "name": "箱庭", "markdown": "小さな庭", "revision": 0,
+            "intervalSeconds": 180, "memoryTurns": 100, "compressionPercent": 20
+        },
+        "place": {
+            "id": "22222222-2222-4222-8222-222222222222", "worldId": world,
+            "name": "広場", "markdown": "噴水", "revision": 0
+        },
+        "agents": [{
+            "id": "33333333-3333-4333-8333-333333333333", "worldId": world,
+            "name": "住人", "markdown": "庭を守る", "revision": 0,
+            "modelProfileId": null, "iconDataUrl": null
+        }]
+    });
+    let digest = Sha256::digest(serde_json::to_vec(&definitions).unwrap());
+    json!({
+        "definitions": definitions, "definitionsDigest": format!("{digest:x}"),
+        "settingsVersion": 1, "approvalRef": Uuid::new_v4()
+    })
+}
+
+#[test]
+fn only_approved_definitions_initialize_once_and_never_start_inference() {
+    let mut worker = Worker::start();
+    let mut init = worker.request("initialize", approved_definitions());
+    init["expectedRevision"] = json!(0);
+    let mut bad_digest = init.clone();
+    bad_digest["params"]["definitions"]["world"]["name"] = json!("書き換え");
+    assert_eq!(worker.send(bad_digest)["error"]["code"], "InvalidInput");
+    let mut forbidden = init.clone();
+    forbidden["params"]["apiKey"] = json!("not-an-api-key");
+    assert_eq!(worker.send(forbidden)["error"]["code"], "InvalidInput");
+    let response = worker.send(init.clone());
+    assert_eq!(response["status"], "completed", "{response}");
+    assert_eq!(response["stateRevision"], 1);
+    assert_eq!(response["result"]["state"], "Paused");
+    assert_eq!(response["result"]["completedTurns"], 0);
+    assert_eq!(response["result"]["runIntent"], false);
+    assert_eq!(worker.send(init)["error"]["code"], "StaleRevision");
+    let unsupported = worker.send(worker.request("advance", json!({"target": 1})));
+    assert_eq!(unsupported["error"]["code"], "UnsupportedCapability");
+
+    let concurrent = Worker::command(worker.experiment, worker.trial)
+        .output()
+        .unwrap();
+    assert!(!concurrent.status.success());
+    assert!(concurrent.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(concurrent.stderr).unwrap().trim(),
+        "IdConflict"
+    );
+
+    drop(worker.input.take());
+    assert!(worker.child.wait().unwrap().success());
+    let reuse = Worker::command(worker.experiment, worker.trial)
+        .output()
+        .unwrap();
+    assert!(!reuse.status.success());
+    assert!(reuse.stdout.is_empty());
+}
+
+#[test]
+fn protocol_rejects_invalid_input_without_echoing_it() {
+    let mut worker = Worker::start();
+    let mut wrong_version = worker.request("hello", json!({}));
+    wrong_version["protocolVersion"] = json!(99);
+    assert_eq!(
+        worker.send(wrong_version)["error"]["code"],
+        "VersionMismatch"
+    );
+    let wrong_params = worker.request("hello", json!({"unexpected": true}));
+    assert_eq!(worker.send(wrong_params)["error"]["code"], "InvalidInput");
+    let malformed = worker.send_line("{malformed");
+    assert!(malformed["operationId"].is_null());
+    assert_eq!(malformed["error"]["code"], "InvalidInput");
+    let oversized = worker.send_line(&" ".repeat(1024 * 1024));
+    assert_eq!(oversized["error"]["code"], "InvalidInput");
+    assert!(worker.child.wait().unwrap().success());
+}
+
+#[test]
+fn worker_rejects_path_components_as_launch_ids() {
+    let result = Command::new(env!("CARGO_BIN_EXE_mederium-experiment-dev"))
+        .args(["..", "foo"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(result.stderr).unwrap().trim(),
+        "InvalidInput"
+    );
+}
