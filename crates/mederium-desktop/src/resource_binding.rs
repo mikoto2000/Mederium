@@ -119,15 +119,32 @@ pub(crate) async fn decision_preparation_error_in(
         Err(error) => Err(error),
     }
 }
+#[cfg(test)]
+pub(crate) static PHASE3_SUMMARY_EXPERIMENT: std::sync::OnceLock<(String, String)> =
+    std::sync::OnceLock::new();
+
 pub(crate) fn bind_payload(
     model: &crate::resource_model::LoadedTokenModel,
     payload: FrozenResourcePayload,
 ) -> Result<FrozenResourcePayload, Error> {
-    match model.endpoint() {
-        crate::transport::ModelEndpoint::ChatCompletions => payload.for_chat_completions(),
-        crate::transport::ModelEndpoint::Responses => Ok(payload),
-        _ => Err(Error::InvariantViolation),
-    }
+    let payload = match model.endpoint() {
+        crate::transport::ModelEndpoint::ChatCompletions => payload.for_chat_completions()?,
+        crate::transport::ModelEndpoint::Responses => payload,
+        _ => return Err(Error::InvariantViolation),
+    };
+    #[cfg(test)]
+    let payload = {
+        let mut payload = payload;
+        if let Some((connection, model_id)) = PHASE3_SUMMARY_EXPERIMENT.get() {
+            payload.apply_phase3_reasoning_override(
+                &model.connection().id,
+                connection,
+                model_id,
+            )?;
+        }
+        payload
+    };
+    Ok(payload)
 }
 
 async fn source_in(

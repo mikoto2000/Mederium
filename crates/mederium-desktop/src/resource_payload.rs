@@ -176,6 +176,22 @@ impl FrozenResourcePayload {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn apply_phase3_reasoning_override(
+        &mut self,
+        connection: &str,
+        selected_connection: &str,
+        selected_model: &str,
+    ) -> Result<(), Error> {
+        if self.purpose == TokenPurpose::Summary
+            && connection == selected_connection
+            && self.model == selected_model
+        {
+            self.payload.apply_phase3_reasoning_none()?;
+        }
+        Ok(())
+    }
+
     pub fn for_chat_completions(mut self) -> Result<Self, Error> {
         self.payload = self.payload.into_chat_completions()?;
         Ok(self)
@@ -259,5 +275,47 @@ mod correction_tests {
                 .correct_decision(DecisionCorrection::ActivityKind)
                 .is_err());
         }
+    }
+}
+
+#[cfg(test)]
+mod phase3_reasoning_contract {
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn experimental_reasoning_none_only_rewrites_the_bound_responses_summary() {
+        let summary = |connection: &str, model: &str| {
+            let mut payload =
+                FrozenResourcePayload::for_summary(model, 50000, "diagnostic").unwrap();
+            payload
+                .apply_phase3_reasoning_override(connection, "707e-fixture", "test-model")
+                .unwrap();
+            serde_json::from_slice::<Value>(payload.generation_body()).unwrap()
+        };
+        let mut reasoning_off = summary("707e-fixture", "test-model");
+        assert_eq!(
+            reasoning_off.as_object_mut().unwrap().remove("reasoning"),
+            Some(json!({"effort":"none"}))
+        );
+        assert_eq!(reasoning_off, summary("other-fixture", "test-model"));
+        assert!(summary("707e-fixture", "other-model")
+            .get("reasoning")
+            .is_none());
+        let mut normal = FrozenResourcePayload::for_probe("test-model", 100).unwrap();
+        normal
+            .apply_phase3_reasoning_override("707e-fixture", "707e-fixture", "test-model")
+            .unwrap();
+        assert!(serde_json::from_slice::<Value>(normal.generation_body())
+            .unwrap()
+            .get("reasoning")
+            .is_none());
+        let mut chat = FrozenResourcePayload::for_summary("test-model", 50000, "diagnostic")
+            .unwrap()
+            .for_chat_completions()
+            .unwrap();
+        assert!(chat
+            .apply_phase3_reasoning_override("707e-fixture", "707e-fixture", "test-model")
+            .is_err());
     }
 }
