@@ -1063,6 +1063,9 @@ impl Generation2Store {
             )
             .await?;
         }
+        for agent in &ids {
+            crate::memory::snapshot::measure_turn_in(tx, agent, &turn.id).await?;
+        }
         crate::profile::measure(
             crate::profile::Operation::EnergyRecovery,
             crate::profile::Ids::turn(&turn.id),

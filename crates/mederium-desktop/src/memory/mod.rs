@@ -21,7 +21,7 @@ pub use resource::{ResourceMemoryWave, ResourceMemoryWaveAttempt, ResourceMemory
 pub use resource_count::MemoryCountPreparation;
 mod runner;
 pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkError};
-mod snapshot;
+pub(crate) mod snapshot;
 mod steps;
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
