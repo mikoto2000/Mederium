@@ -544,6 +544,7 @@ pub(crate) async fn run_with_network<P: MemoryNetwork, F: DispatchPermit + Clone
 
 #[cfg(test)]
 pub(crate) mod tests {
+    pub(crate) mod phase3_live;
     use super::*;
     use crate::{
         dispatch_permit::PermitSignal, generation2::Generation2Store,

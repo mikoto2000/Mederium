@@ -767,6 +767,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let (claim, response) = self
             .attempt(draft, reserved, flight, clock, cancel.clone())
             .await?;
+        #[cfg(test)]
+        crate::memory::resource_runner::tests::phase3_live::record_response(draft, &response);
         let status = response.status;
         let parsed = if reserved.postpaid {
             response.resource_contract_for_request(

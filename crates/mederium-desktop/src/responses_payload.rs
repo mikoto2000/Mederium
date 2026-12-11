@@ -99,6 +99,20 @@ impl ResponsesPayload {
             max_output_tokens,
         })
     }
+    #[cfg(test)]
+    pub(crate) fn apply_phase3_reasoning_none(&mut self) -> Result<(), Error> {
+        let suffix = br#","reasoning":{"effort":"none"}}"#;
+        if self.count_body.is_empty()
+            || self.generation_body.len() + suffix.len() - 1 > MAX_BODY
+            || self.generation_body.last() != Some(&b'}')
+        {
+            return Err(Error::InvalidInput);
+        }
+        self.generation_body.pop();
+        self.generation_body.extend_from_slice(suffix);
+        Ok(())
+    }
+
     pub(crate) fn into_chat_completions(self) -> Result<Self, Error> {
         let input: FrozenMessages<'_> =
             serde_json::from_slice(&self.count_body).map_err(|_| Error::InvalidInput)?;
