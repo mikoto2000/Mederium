@@ -371,6 +371,17 @@ fn published_checkpoint_restores_into_a_new_stopped_trial() {
     let observed = source.send(source.request("observe", json!({"completedTurns":1})));
     assert_eq!(observed["status"], "completed", "{observed}");
     assert_eq!(observed["result"]["kind"], "observation");
+    let capture = source.request(
+        "capturePage",
+        json!({
+            "completedTurns":1,"approvalRef":Uuid::new_v4(),"after":0,"limit":128
+        }),
+    );
+    let page = source.send(capture.clone());
+    assert_eq!(page["status"], "completed", "{page}");
+    assert_eq!(page["result"]["complete"], true);
+    assert!(page["result"].get("entries").is_none());
+    assert_eq!(source.send(capture)["result"], page["result"]);
     let mut checkpoint = source.request("checkpoint", json!({"completedTurns":1}));
     checkpoint["expectedRevision"] = finished["stateRevision"].clone();
     let checkpoint = source.send(checkpoint);

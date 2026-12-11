@@ -1,5 +1,6 @@
 //! Phase 1a worker over inherited UTF-8 JSON Lines pipes.
 mod artifacts;
+mod capture;
 #[cfg(test)]
 mod integration_contracts;
 mod isolation;
@@ -533,7 +534,7 @@ impl Worker {
             "pause" | "stop" => return self.control(request).await,
             "previewChange" => return self.preview_switch(request).await,
             "applyChange" => return self.apply_switch(request).await,
-            "events" | "observe" | "checkpoint" | "restore" => {
+            "events" | "observe" | "capturePage" | "checkpoint" | "restore" => {
                 return self.artifact_operation(request).await
             }
             _ => {}
@@ -546,7 +547,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "checkpoint", "restore", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "capturePage", "checkpoint", "restore", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))
@@ -996,6 +997,19 @@ impl Worker {
                 artifacts::observation(&self.trial, store, self.session(), params)
                     .await
                     .map_err(artifact_error)
+            }
+            "capturePage" => {
+                let params =
+                    serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+                capture::page(&self.trial, store, request.operation_id, params)
+                    .await
+                    .map_err(|error| {
+                        if error == Error::Conflict {
+                            "IdConflict"
+                        } else {
+                            artifact_error(error)
+                        }
+                    })
             }
             "checkpoint" => {
                 if request.expected_revision.is_none() {

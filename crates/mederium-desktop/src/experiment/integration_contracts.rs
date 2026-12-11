@@ -233,6 +233,31 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
         }
     }
     assert_eq!(normal, 600);
+    let approval = Uuid::new_v4();
+    let mut after = 0;
+    loop {
+        let params = serde_json::from_value(json!({
+            "completedTurns":600,"approvalRef":approval,"after":after,"limit":128
+        }))
+        .unwrap();
+        let page = super::capture::page(&trial, &store, Uuid::new_v4(), params)
+            .await
+            .unwrap();
+        assert_eq!(page["omittedRows"], 0);
+        after = page["nextCursor"].as_i64().unwrap();
+        if page["hasMore"] == false {
+            assert_eq!(page["complete"], true);
+            assert_eq!(page["sourceCount"], after);
+            break;
+        }
+    }
+    let public_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM simulation_events WHERE visibility='Place'")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(after, public_count);
+    assert!(after >= 600);
     let expected_requests = count_requests(&store).await;
     drop(driver);
     Arc::try_unwrap(store).ok().unwrap().close().await;

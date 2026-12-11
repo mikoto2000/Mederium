@@ -485,7 +485,7 @@ async fn extract(
     Ok(Some(json!({"truncated":truncated,"entries":entries})))
 }
 
-fn looks_sensitive(text: &str) -> bool {
+pub(super) fn looks_sensitive(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     [
         "sk-",
@@ -877,7 +877,7 @@ fn file_record(path: &Path) -> Result<FileRecord, Error> {
     })
 }
 
-fn digest_bytes(bytes: &[u8]) -> String {
+pub(super) fn digest_bytes(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
@@ -892,7 +892,7 @@ fn publish_checkpoint(
     fs::rename(staging, destination).map_err(|_| Error::Storage)
 }
 
-fn enforce_capacity(path: &Path, max: usize) -> Result<(), Error> {
+pub(super) fn enforce_capacity(path: &Path, max: usize) -> Result<(), Error> {
     let mut entries = fs::read_dir(path).map_err(|_| Error::Storage)?;
     for _ in 0..max {
         match entries.next() {
@@ -908,7 +908,7 @@ fn persist_bytes(mut writer: impl Write, bytes: &[u8]) -> Result<(), Error> {
     writer.write_all(bytes).map_err(|_| Error::Storage)
 }
 
-fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+pub(super) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
