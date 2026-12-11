@@ -78,10 +78,13 @@ def validate_mederium(plan):
         profiles.add(profile)
         connections.add(connection)
         profile_connections[profile] = connection
+    active = fake
+    budgeted = ["fakeGrant" in phase.get("options", {}) for phase in plan["phases"]]
+    check(all(budgeted) or not any(budgeted), "MissingFakeGrant")
     previous = observations = checkpoints = estimated_pages = 0
     for index, phase in enumerate(plan["phases"]):
         opts = phase.get("options", {})
-        strict(opts, (), ("observeAt", "checkpoint", "capture", "timeoutSeconds"))
+        strict(opts, (), ("observeAt", "checkpoint", "capture", "timeoutSeconds", "fakeGrant"))
         turns = opts.get("observeAt", [])
         check(isinstance(turns, list) and len(turns) <= 128, "InvalidDefinition")
         cursor = previous
@@ -110,6 +113,12 @@ def validate_mederium(plan):
             check(wanted <= agent_ids and len(wanted) == len(ids)
                   and next_connection == identifier(change["connectionId"]), "InvalidChange")
             identifier(change["approvalRef"])
+            if budgeted[index]:
+                check(wanted == agent_ids, "MixedBudgetProfiles")
+                active = next(model for model in [fake, *alternates]
+                              if model["profileId"] == change["profileId"])
+        if budgeted[index]:
+            validate_fake_grant(opts["fakeGrant"], active)
         previous = phase["target"]
     observations += 2 * sum("change" in phase for phase in plan["phases"])
     check(observations <= 128 and checkpoints <= 16 and estimated_pages <= artifacts.MAX_PAGES,
@@ -117,6 +126,32 @@ def validate_mederium(plan):
     return {"observations": observations, "checkpoints": checkpoints,
             "estimatedMinimumPages": estimated_pages,
             "pageEstimateExcludesByteLimitsAndJobBoundaries": True}
+
+
+def validate_fake_grant(grant, model):
+    strict(grant, ("id", "version", "expiresMs", "notBeforeMs", "experimentLimit", "trialLimit",
+                   "ceiling", "maxWireBytes", "maxOutputTokens", "purposes", "data"))
+    identifier(grant["id"])
+    integer(grant["version"], 1, 2**32 - 1)
+    integer(grant["notBeforeMs"], 0, 2**63 - 2)
+    integer(grant["expiresMs"], grant["notBeforeMs"] + 1, 2**63 - 1)
+    integer(grant["maxWireBytes"], 1, 1024 * 1024)
+    integer(grant["maxOutputTokens"], 512, 512)
+    for key in ("purposes", "data"):
+        values = grant[key]
+        check(isinstance(values, list) and 1 <= len(values) <= 32
+              and all(isinstance(item, str) and re.fullmatch("[A-Za-z:]{1,48}", item)
+                      for item in values), "InvalidFakeGrant")
+    for field in ("experimentLimit", "trialLimit", "ceiling"):
+        strict(grant[field], ("cost", "tokens", "requests"))
+        for key in ("cost", "tokens", "requests"):
+            integer(grant[field][key], int(key != "cost"), 2**63 - 1)
+    for key in ("cost", "tokens", "requests"):
+        check(grant["ceiling"][key] <= grant["trialLimit"][key] <= grant["experimentLimit"][key],
+              "InvalidFakeGrant")
+    check(grant["ceiling"]["requests"] == 1 and grant["ceiling"]["tokens"] >= grant["maxOutputTokens"],
+          "InvalidFakeGrant")
+    identifier(model["connectionId"])
 
 
 def local_app_data():
@@ -209,6 +244,9 @@ class Mederium:
                   and hello.get("progressUnits") == ["completed_turn"]
                   and isinstance(hello.get("capabilities"), list)
                   and CAPABILITIES <= set(hello["capabilities"]), "UnsupportedCapability")
+            if any("fakeGrant" in phase.get("options", {}) for phase in self.plan["phases"]):
+                check({"authorizeFake", "budgetStatus"} <= set(hello["capabilities"]),
+                      "UnsupportedCapability")
             identifier(hello.get("ownerEpoch"))
             return self
         except BaseException:
@@ -344,6 +382,8 @@ class Mederium:
               "QuiescenceRequired")
         schedule = [] if registered else [{"completedTurns": turn} for turn in opts.get("observeAt", [])]
         params = {"unit": "completed_turn", "target": phase["target"], "observeAt": schedule}
+        if "fakeGrant" in opts:
+            params["fakeBudget"] = self._authorize_fake(index, opts["fakeGrant"])
         request = self.journal.intent(phase_label, method, params, self.rev)
         operation = request["operationId"]
         result, control = self._drive_operation(phase_label, request, opts.get("timeoutSeconds", 86400))
@@ -354,9 +394,28 @@ class Mederium:
         if reason in ("StopRequested", "ProcessInterrupted") and control:
             translated = control
         self.journal.save(lastAdvance=operation)
+        if "fakeGrant" in opts:
+            self.journal.save(budget=self.ask("budgetStatus", {})["result"]["totals"])
         return {"progress": value.get("completedTurns"), "ready": value.get("readyStopped") is True,
                 "reason": translated, "stopCode": reason, "anomaly": value.get("anomalyId"),
                 "classification": value.get("anomalyClass")}
+
+    def _authorize_fake(self, index, grant):
+        settings = self.plan["setup"]["fakeSettings"]
+        models = [settings, *settings.get("alternateModels", [])]
+        changes = [phase["change"] for phase in self.plan["phases"][:index + 1] if "change" in phase]
+        profile = changes[-1]["profileId"] if changes else settings["profileId"]
+        model = next(entry for entry in models if entry["profileId"] == profile)
+        connection = model["connectionId"]
+        payload = grant | {"experiment": self.experiment, "trial": self.trial, "phase": index,
+                           "route": f"https://{connection.replace('-', '')}.invalid/v1",
+                           "model": model["model"], "connectionId": connection, "profileId": profile,
+                           "connectionRevision": 1, "routeRevision": 1, "profileRevision": 1,
+                           "contractRevision": 1, "resource": {"mode": "unrestricted"}}
+        receipt = self.call(f"{index}:authorize-fake", "authorizeFake", {"grant": payload})["result"]
+        check(receipt.get("realApi") is False and receipt.get("approvalId") == grant["id"]
+              and receipt.get("version") == grant["version"], "BudgetApprovalMismatch")
+        return {"id": grant["id"], "version": grant["version"]}
 
     def _drive_operation(self, label, request, timeout):
         operation = request["operationId"]

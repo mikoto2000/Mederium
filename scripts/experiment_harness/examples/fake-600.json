@@ -39,7 +39,7 @@
     "fakeSettings": {
       "connectionId": "81433934-d9c2-4b72-af66-43bfee05d9c5",
       "profileId": "e906048e-4049-4a22-b5bb-3c720c0f6cc1",
-      "model": "fixture-model-a",
+      "model": "offline-public-fixture",
       "worldTokenLimit": 100000000,
       "alternateModels": [
         {

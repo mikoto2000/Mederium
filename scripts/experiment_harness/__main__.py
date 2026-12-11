@@ -66,6 +66,7 @@ def parse_args(argv):
         if command == "fork":
             subcommand.add_argument("destination", type=Path)
             subcommand.add_argument("--phase", required=True, type=int)
+            subcommand.add_argument("--definition", type=Path)
     return parser.parse_args(argv)
 
 
@@ -117,7 +118,25 @@ def fork(source, plan, args):
     if index < 0 or index not in state["completedPhases"] or "checkpoint" not in phase:
         raise HarnessError("CheckpointRequired")
     receipt = phase["checkpoint"]
-    lineage = {"sourceTrialId": source.trial, "checkpoint": receipt, "phase": args.phase}
+    lineage = {"sourceTrialId": source.trial, "checkpoint": receipt, "phase": args.phase,
+               "sourceDefinitionDigest": source.plan_digest}
+    if args.definition:
+        candidate, _ = load_plan(args.definition)
+        old, new = plan.value, candidate.value
+        for definition in (old, new):
+            for marked in definition["phases"]:
+                marked.get("options", {}).pop("fakeGrant", None)
+        if old != new:
+            raise HarnessError("ForkDefinitionMismatch")
+        for before, after in zip(plan.value["phases"][args.phase:],
+                                 candidate.value["phases"][args.phase:], strict=True):
+            prior = before.get("options", {}).get("fakeGrant")
+            renewed = after.get("options", {}).get("fakeGrant")
+            if prior and (not renewed or renewed["id"] == prior["id"]):
+                raise HarnessError("NewBudgetApprovalRequired")
+        plan = candidate
+    elif any("fakeGrant" in phase.get("options", {}) for phase in plan.value["phases"][args.phase:]):
+        raise HarnessError("NewBudgetApprovalRequired")
     with Journal.create(args.destination, plan, lineage=lineage) as journal, journal.owner():
         journal.save(state="Paused", phase=args.phase, progress=receipt["completedTurns"])
         with Mederium(journal, args.worker) as adapter:

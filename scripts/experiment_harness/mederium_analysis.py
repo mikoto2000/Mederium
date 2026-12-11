@@ -25,6 +25,11 @@ def summarize(events, through):
     for evidence in usage.values():
         if evidence.get("memoryJobId") in jobs:
             jobs[evidence["memoryJobId"]]["usage"].append(evidence)
+    for job in jobs.values():
+        durations = [entry["elapsedMs"] for entry in job["usage"]
+                     if type(entry.get("elapsedMs")) is int]
+        job["observedGenerationMs"] = sum(durations) if durations else None
+        job["generationsWithoutDuration"] = len(job["usage"]) - len(durations)
     check(len(committed) == through, "EventProgressMismatch")
     silent = sum(value == "silent" for value in committed.values())
     known = [item["totalTokens"] for item in usage.values() if type(item.get("totalTokens")) is int]

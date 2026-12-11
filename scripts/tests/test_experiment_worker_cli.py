@@ -100,3 +100,27 @@ class WorkerCliTests(unittest.TestCase):
             self.assertNotIn(operation, result["pendingOperations"])
             self.assertEqual([r["completedTurns"] for r in result["artifacts"]["0"]["observations"]],
                              [2, 5])
+
+    def test_fake_budget_stops_before_a_second_dispatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
+            plan["experimentId"] = str(uuid.uuid4())
+            quota = {"cost": 7, "tokens": 2048, "requests": 1}
+            grant = {"id": str(uuid.uuid4()), "version": 1, "notBeforeMs": 0,
+                     "expiresMs": time.time_ns() // 1_000_000 + 60_000,
+                     "experimentLimit": quota, "trialLimit": quota, "ceiling": quota,
+                     "maxWireBytes": 65536, "maxOutputTokens": 512,
+                     "purposes": ["Stamina", "Decision"],
+                     "data": ["system", "soul", "name", "world", "place", "currentActivity",
+                              "participants", "experiences", "ownDecision"]}
+            plan["phases"] = [{"target": 1, "options": {"fakeGrant": grant}}]
+            plan_path, journal = root / "plan.json", root / "run.sqlite"
+            plan_path.write_text(json.dumps(plan), encoding="utf-8")
+            binary = os.environ["MEDERIUM_TEST_WORKER"]
+            self.cli("init", plan_path, journal)
+            result = self.cli("start", journal, "--worker", binary, ok=False)
+            self.assertEqual(result["state"], "Blocked")
+            self.assertEqual(result["progress"], 0)
+            self.assertEqual(result["budget"]["spent"], {"cost": 7, "tokens": 40, "requests": 1})
+            self.assertEqual(result["budget"]["held"]["requests"], 0)
