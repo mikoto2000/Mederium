@@ -23,3 +23,7 @@ artifact の復旧は同じ操作 ID と digest に束縛する。staging だけ
 移植時はこの SQLite スキーマ、プロトコル、状態遷移、正規化、終了コードの互換性を維持する。OS ロック、プロセス管理、パイプの締切と backpressure、SQLite トランザクションの接続コードは移植先で実装する。集計・品質評価は試行 journal と確認済み成果物を入力として引き続き実行できる。実際の移植は2製品目を検討する Phase 6 以降の判断とする。
 
 外部台帳 v6 の allocation_evidence は lease ID に承認済み割当の正規 JSON と digest を固定する。取得時に leases と同時に記録し、予算予約の BEGIN IMMEDIATE 内で割当・経路・所有試行を照合する。接続確認は G2 の experiment_probe_operations に Pending を書いてから実行し、Completed の再照会で再送しない。
+
+## 利用権の順序と復旧
+
+外部 SQLite v7 の lease_states、lease_events、lease_owner_losses を使う。予約と利用権変更は同一 DB の BEGIN IMMEDIATE で直列化する。承認時刻をロック取得後に読み、資源条件、上界、owner epoch と execution の新規性を同じ予約に結び付ける。予約コミットを送信許可の線形化点とする。失効より前に予約した送信は進行し得る。後から失効してもその保留を維持する。OS の trial lock を再取得した worker は以前の残留 epoch を OwnerLost に変更する。失効、期限切れ、プロセス終了だけではキーを譲渡しない。通常は owner の drain 後に release、異常時は外部完了証拠を伴う reconcile-release を使う。未確定予約と上界超過を保持している間は両方を拒否する。運用者の承認と発行元の観測が入力であり、worker は外部プロセスを操作しない。

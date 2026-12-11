@@ -5,7 +5,7 @@ import subprocess
 import sys
 import warnings
 
-from .core import HarnessError, digest, identifier, integer, read_json, strict
+from .core import HarnessError, canonical, digest, identifier, integer, read_json, strict
 from .mederium import Mederium
 
 
@@ -114,3 +114,17 @@ def configure(command, journal, args):
     if not isinstance(receipt, dict) or set(receipt) != {"revision", "replayed", "cleanupPending"}:
         raise HarnessError("InvalidCredentialReceipt")
     return receipt
+
+def allocation_control(journal, args, method, params):
+    adapter = Mederium(journal, args.worker)
+    request = adapter._request(method, params)
+    if method == "allocationUpdate":
+        request["operationId"] = identifier(args.operation_id)
+    try:
+        result = subprocess.run([str(adapter.binary), adapter.experiment, adapter.trial, "--allocation-control"],
+                                input=canonical(request), capture_output=True, timeout=30, close_fds=True)
+    except subprocess.TimeoutExpired:
+        raise HarnessError("AllocationOutcomeUnknown") from None
+    if result.returncode:
+        raise HarnessError("ResourceUnavailable")
+    return read_json(result.stdout)

@@ -7,6 +7,7 @@ use uuid::Uuid;
 pub(crate) mod allocation;
 mod dispatch;
 pub(crate) mod evidence;
+pub(crate) mod lifecycle;
 mod pricing;
 use pricing::Cost;
 pub(crate) use pricing::Pricing;
@@ -360,6 +361,19 @@ const ALLOCATION_SCHEMA: &str = "
     PRAGMA user_version=6;
 ";
 
+const LEASE_SCHEMA: &str = "
+    CREATE TABLE lease_states(id TEXT PRIMARY KEY REFERENCES leases(id),
+        revision INTEGER NOT NULL CHECK(revision>0), state TEXT NOT NULL CHECK(state IN ('Active','OwnerLost','Released','Revoked')), owner TEXT) STRICT;
+    INSERT INTO lease_states SELECT id,1,'Active',NULL FROM allocation_evidence;
+    CREATE TABLE lease_events(operation TEXT PRIMARY KEY, lease TEXT NOT NULL REFERENCES lease_states(id),
+        digest TEXT NOT NULL, terms TEXT NOT NULL CHECK(json_valid(terms)),receipt TEXT NOT NULL CHECK(json_valid(receipt))) STRICT;
+    CREATE TABLE lease_owner_losses(lease TEXT NOT NULL,revision INTEGER NOT NULL,owner TEXT NOT NULL, PRIMARY KEY(lease,revision)) STRICT;
+    CREATE TRIGGER lease_owner_lost AFTER UPDATE OF state ON lease_states
+      WHEN NEW.state='OwnerLost' AND OLD.owner IS NOT NULL BEGIN
+      INSERT INTO lease_owner_losses VALUES(NEW.id,NEW.revision,OLD.owner); END;
+    PRAGMA user_version=7;
+";
+
 #[derive(Clone)]
 pub(crate) struct Ledger(SqlitePool);
 
@@ -392,6 +406,7 @@ impl Ledger {
         sqlx::raw_sql(FAULT_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(EVIDENCE_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(ALLOCATION_SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(LEASE_SCHEMA).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(Self(pool))
     }
@@ -424,7 +439,7 @@ impl Ledger {
             2 => {
                 sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
             }
-            3..=6 => {}
+            3..=7 => {}
             _ => return Err(Refusal::Storage),
         }
         if version < 4 {
@@ -435,6 +450,9 @@ impl Ledger {
         }
         if version < 6 {
             sqlx::raw_sql(ALLOCATION_SCHEMA).execute(&mut *tx).await?;
+        }
+        if version < 7 {
+            sqlx::raw_sql(LEASE_SCHEMA).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(Self(pool))
@@ -555,8 +573,19 @@ impl Ledger {
         Ok(())
     }
 
+    #[cfg(test)]
     pub async fn reserve(&self, claim: &Claim, now: i64) -> Result<(), Refusal> {
+        self.reserve_with_owner(claim, None, || Ok(now)).await
+    }
+
+    pub(crate) async fn reserve_with_owner(
+        &self,
+        claim: &Claim,
+        owner: Option<Uuid>,
+        clock: impl FnOnce() -> Result<i64, Refusal>,
+    ) -> Result<(), Refusal> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let now = clock()?;
         let id = claim.execution.to_string();
         let exists: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM reservations WHERE execution=?)")
@@ -591,6 +620,20 @@ impl Ledger {
             return Err(Refusal::Expired);
         }
         Self::available_for(&mut tx, &grant, now).await?;
+        if let (Some(id), Some(owner)) = (grant.resource.lease_id(), owner) {
+            let changed=sqlx::query("UPDATE lease_states SET owner=? WHERE id=? AND state='Active' AND (owner IS NULL OR owner=?)")
+                .bind(owner.to_string()).bind(id.to_string()).bind(owner.to_string()).execute(&mut *tx).await?.rows_affected();
+            if changed == 0 {
+                let governed: bool =
+                    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM lease_states WHERE id=?)")
+                        .bind(id.to_string())
+                        .fetch_one(&mut *tx)
+                        .await?;
+                if governed || grant.transport == TransportClass::Https {
+                    return Err(Refusal::ResourceUnavailable);
+                }
+            }
+        }
         let experiment = grant.experiment.to_string();
         let trial = grant.trial.to_string();
         let evidence = serde_json::to_string(claim).map_err(|_| Refusal::Storage)?;

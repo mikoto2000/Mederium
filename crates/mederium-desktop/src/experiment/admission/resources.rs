@@ -65,8 +65,16 @@ impl ResourceCondition {
     }
 }
 
+impl Observation {
+    pub(super) fn observed_ms(&self) -> i64 {
+        match self {
+            Self::Current { observed_ms, .. } | Self::Missing { observed_ms, .. } => *observed_ms,
+        }
+    }
+}
+
 impl Lease {
-    fn validate(&self) -> Result<(), Refusal> {
+    pub(super) fn validate(&self) -> Result<(), Refusal> {
         let keys_valid = (1..=32).contains(&self.keys.len())
             && self.keys.windows(2).all(|keys| keys[0] < keys[1])
             && self.keys.iter().all(|key| {
@@ -171,7 +179,7 @@ impl Ledger {
 }
 
 async fn available(conn: &mut SqliteConnection) -> Result<Vec<Lease>, Refusal> {
-    let bodies: Vec<String> = sqlx::query_scalar("SELECT body FROM leases LIMIT 1025")
+    let bodies: Vec<String> = sqlx::query_scalar("SELECT l.body FROM leases l LEFT JOIN lease_states s USING(id) WHERE s.state IS NULL OR s.state<>'Released' LIMIT 1025")
         .fetch_all(conn)
         .await?;
     if bodies.len() > 1024 {
@@ -228,7 +236,14 @@ pub(super) async fn admit(
     {
         return Err(Refusal::ResourceUnavailable);
     }
-    if grant.transport == TransportClass::Https {
+    let governed: Option<String> = sqlx::query_scalar("SELECT state FROM lease_states WHERE id=?")
+        .bind(key.to_string())
+        .fetch_optional(&mut *conn)
+        .await?;
+    if governed.as_deref().is_some_and(|state| state != "Active") {
+        return Err(Refusal::ResourceUnavailable);
+    }
+    if grant.transport == TransportClass::Https || governed.is_some() {
         Ledger::verified_allocation(conn, grant, lease).await?;
     }
     if let ResourceCondition::MonitoredShared {
@@ -239,7 +254,9 @@ pub(super) async fn admit(
         let fresh = matches!(lease.observation,
             Some(Observation::Current { observed_ms, valid_until_ms, .. })
             if observed_ms <= now && now < valid_until_ms);
-        if !fresh && !allow_monitoring_gap {
+        let approved_gap = *allow_monitoring_gap
+            && matches!(&lease.observation,Some(Observation::Missing{observed_ms,..}) if *observed_ms<=now);
+        if !fresh && !approved_gap {
             return Err(Refusal::ResourceUnavailable);
         }
     }

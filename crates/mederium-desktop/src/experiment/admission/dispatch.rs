@@ -29,6 +29,7 @@ pub(crate) struct DispatchBudget {
     ledger: Ledger,
     grant: Grant,
     pub(crate) tls_root: Option<reqwest::Certificate>,
+    pub(crate) owner: Option<Uuid>,
 }
 
 pub(crate) struct DispatchReservation {
@@ -36,6 +37,7 @@ pub(crate) struct DispatchReservation {
     claim: Claim,
     endpoint: ModelEndpoint,
     class: TransportClass,
+    owner: Option<Uuid>,
     route: RouteSnapshot,
 }
 
@@ -59,7 +61,15 @@ impl DispatchBudget {
             ledger,
             grant,
             tls_root: None,
+            owner: None,
         }
+    }
+
+    pub(crate) async fn finish_owner(&self) -> Result<(), Error> {
+        if let Some(owner) = self.owner {
+            self.ledger.release_owner(&self.grant, owner).await?;
+        }
+        Ok(())
     }
 
     pub(crate) fn permits_sockets(&self) -> bool {
@@ -128,6 +138,7 @@ impl DispatchBudget {
             ledger: self.ledger.clone(),
             endpoint,
             class: self.grant.transport,
+            owner: self.owner,
             route: route.clone(),
             claim: Claim {
                 approval: self.grant.id,
@@ -283,6 +294,8 @@ impl DispatchReservation {
         {
             return Err(Refusal::Unapproved);
         }
-        self.ledger.reserve(&self.claim, utc_ms()?).await
+        self.ledger
+            .reserve_with_owner(&self.claim, self.owner, utc_ms)
+            .await
     }
 }

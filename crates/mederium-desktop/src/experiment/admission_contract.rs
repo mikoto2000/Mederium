@@ -296,3 +296,111 @@ async fn experiment_admission_resource_modes_require_rights_and_respect_exclusiv
     ledger.record_lease(&shared).await.unwrap();
     ledger.reserve(&shared_claim, 55).await.unwrap();
 }
+
+#[tokio::test]
+async fn experiment_admission_owner_loss_revocation_and_drain_order() {
+    use serde_json::{json, to_vec};
+    use sha2::{Digest, Sha256};
+    for before in [true, false] {
+        for action in ["revoke", "owner-lost", "release"] {
+            let directory = TempDir::new().unwrap();
+            let (mut plan, claim) = fixture();
+            let lease = Lease {
+                id: Uuid::new_v4(),
+                experiment: plan.experiment,
+                trial: plan.trial,
+                keys: vec!["fixture:accelerator".into()],
+                allocation: Allocation::DedicatedEnforced,
+                allocation_proof_sha256: "b".repeat(64),
+                valid_until_ms: i64::MAX,
+                observation: None,
+            };
+            plan.resource = ResourceCondition::Exclusive { lease: lease.id };
+            let ledger = Ledger::create(&directory.path().join("budget.sqlite"), &plan)
+                .await
+                .unwrap();
+            ledger.fixture_allocation(&plan, &lease).await.unwrap();
+            let owner = Uuid::new_v4();
+            let event = |action: &str, rev: i64| {
+                let mut terms = json!({"experiment":plan.experiment,"trial":plan.trial,"lease":lease.id,
+                    "issuer":"fixture","expectedRevision":rev,"action":action,"sourceSha256":format!("{:x}",Sha256::digest(b"operator"))});
+                if action.ends_with("release") {
+                    terms["externalDrained"] = json!(true);
+                }
+                serde_json::from_value(json!({"approvedTermsSha256":format!("{:x}",Sha256::digest(to_vec(&terms).unwrap())),
+                    "terms":terms,"sourceText":"operator"})).unwrap()
+            };
+            if before {
+                ledger
+                    .reserve_with_owner(&claim, Some(owner), || Ok(22))
+                    .await
+                    .unwrap();
+                if action == "release" {
+                    assert!(ledger
+                        .transition(Uuid::new_v4(), event(action, 1))
+                        .await
+                        .is_err());
+                    ledger
+                        .settle(&claim, Some((1, quota(1, 20, 1))))
+                        .await
+                        .unwrap();
+                    ledger.release_owner(&plan, owner).await.unwrap();
+                    ledger
+                        .transition(Uuid::new_v4(), event(action, 1))
+                        .await
+                        .unwrap();
+                } else {
+                    if action == "owner-lost" {
+                        ledger
+                            .observe_owner_loss(plan.trial, Uuid::new_v4())
+                            .await
+                            .unwrap();
+                    } else {
+                        ledger
+                            .transition(Uuid::new_v4(), event(action, 1))
+                            .await
+                            .unwrap();
+                    }
+                    assert_eq!(
+                        ledger
+                            .transition(Uuid::new_v4(), event("reconcile-release", 2))
+                            .await
+                            .unwrap_err(),
+                        Refusal::Unresolved
+                    );
+                    let peer = Lease {
+                        id: Uuid::new_v4(),
+                        trial: Uuid::new_v4(),
+                        ..lease.clone()
+                    };
+                    assert_eq!(
+                        ledger.record_lease(&peer).await.unwrap_err(),
+                        Refusal::ResourceUnavailable
+                    );
+                    ledger
+                        .settle(&claim, Some((1, quota(1, 20, 1))))
+                        .await
+                        .unwrap();
+                    ledger
+                        .transition(Uuid::new_v4(), event("reconcile-release", 2))
+                        .await
+                        .unwrap();
+                    ledger.record_lease(&peer).await.unwrap();
+                }
+            } else {
+                ledger
+                    .transition(Uuid::new_v4(), event(action, 1))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    ledger
+                        .reserve_with_owner(&claim, Some(owner), || Ok(22))
+                        .await
+                        .unwrap_err(),
+                    Refusal::ResourceUnavailable
+                );
+                assert_eq!(ledger.totals(&plan.trial).await.unwrap().held.requests, 0);
+            }
+        }
+    }
+}

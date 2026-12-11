@@ -389,10 +389,14 @@ impl Worker {
             && Box::pin(driver.execute_probe_with_budget(
                 &review.budget.review_id,
                 true,
-                Some(budget),
+                Some(budget.clone()),
             ))
             .await
             .is_ok();
+        budget
+            .finish_owner()
+            .await
+            .map_err(|_| "ResourceUnavailable")?;
         sqlx::query("UPDATE experiment_probe_operations SET status=? WHERE id=?")
             .bind(if ok { "Completed" } else { "Blocked" })
             .bind(&command)

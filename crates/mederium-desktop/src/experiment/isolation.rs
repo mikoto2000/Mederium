@@ -57,6 +57,32 @@ impl Trial {
     }
 
     pub(super) fn claim(experiment: Uuid, trial: Uuid, reopen: bool) -> Result<Self, Error> {
+        let (path, directories) = Self::pin_trial(experiment, trial, reopen)?;
+        // create_new guards initialization; reopen accepts only the trial's
+        // existing plain lock file and must reacquire the OS lock.
+        let owner = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(!reopen)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(path.join("owner.lock"))
+            .map_err(|_| Error::Storage)?;
+        verify_file(&owner)?;
+        owner.try_lock().map_err(|_| Error::Conflict)?;
+        Ok(Self {
+            experiment_id: experiment,
+            path,
+            _owner: owner,
+            _directories: directories,
+        })
+    }
+
+    fn pin_trial(
+        experiment: Uuid,
+        trial: Uuid,
+        reopen: bool,
+    ) -> Result<(PathBuf, Vec<File>), Error> {
         let base = local_app_data()?;
         let mut parts = base.components();
         let prefix = match parts.next() {
@@ -101,24 +127,17 @@ impl Trial {
             security.directory(&path, true)?
         });
 
-        // create_new guards initialization; reopen accepts only the trial's
-        // existing plain lock file and must reacquire the OS lock.
-        let owner = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(!reopen)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
-            .open(path.join("owner.lock"))
-            .map_err(|_| Error::Storage)?;
-        verify_file(&owner)?;
-        owner.try_lock().map_err(|_| Error::Conflict)?;
-        Ok(Self {
-            experiment_id: experiment,
-            path,
-            _owner: owner,
-            _directories: directories,
-        })
+        Ok((path, directories))
+    }
+
+    pub(super) fn existing_admission(
+        experiment: Uuid,
+        trial: Uuid,
+    ) -> Result<(PathBuf, Vec<File>), Error> {
+        let (trial_path, mut pins) = Self::pin_trial(experiment, trial, true)?;
+        let (path, pin) = Self::admission_at(&trial_path, false)?;
+        pins.push(pin);
+        Ok((path, pins))
     }
 
     pub(super) fn prepare_database(&mut self) -> Result<&Path, Error> {
@@ -140,13 +159,21 @@ impl Trial {
     }
 
     pub(super) fn admission_path(&self) -> Result<(PathBuf, File), Error> {
-        let root = self
-            .path
+        Self::admission_at(&self.path, true)
+    }
+
+    fn admission_at(trial_path: &Path, create: bool) -> Result<(PathBuf, File), Error> {
+        let root = trial_path
             .ancestors()
             .nth(4)
             .ok_or(Error::InvariantViolation)?;
         let directory = root.join("admission");
-        let pin = PrivateSecurity::current_user()?.directory(&directory, false)?;
+        let security = PrivateSecurity::current_user()?;
+        let pin = if create {
+            security.directory(&directory, false)?
+        } else {
+            security.existing_directory(&directory)?
+        };
         let path = directory.join("budget-v1.sqlite");
         match fs::symlink_metadata(&path) {
             Ok(_) => {

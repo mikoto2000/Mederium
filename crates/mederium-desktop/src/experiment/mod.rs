@@ -376,9 +376,21 @@ impl Worker {
             .map_err(|_| Error::Storage)?;
         artifacts::observation_schema(&mut tx).await?;
         tx.commit().await.map_err(|_| Error::Storage)?;
+        let budgeted: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_fake_grants)")
+                .fetch_one(&store.resources().pool)
+                .await
+                .map_err(|_| Error::Storage)?;
         self.driver = Some(ResourceDriver::new(store, SystemClock::default(), SystemRandom).await?);
         self.revision = u64::try_from(journal.0).map_err(|_| Error::InvariantViolation)?;
         self.blocked = journal.1;
+        if budgeted {
+            let (path, _pin) = self.trial.admission_path()?;
+            admission::Ledger::open(&path)
+                .await?
+                .observe_owner_loss(self.trial_id, self.owner_epoch)
+                .await?;
+        }
         self.reconcile_interrupted_advance().await?;
         self.initialization = Some(InitializationReceipt {
             operation_id,
@@ -871,6 +883,7 @@ impl Worker {
         };
         let mut budget = admission::DispatchBudget::new(ledger, grant);
         budget.tls_root = root;
+        budget.owner = Some(self.owner_epoch);
         Ok(Some(budget))
     }
 
@@ -1758,6 +1771,9 @@ async fn run_to_target(
         Ok(None)
     }.await;
     let paused = driver.control(ResourceControl::Pause, false).await;
+    if let Some(budget) = budget.as_ref() {
+        budget.finish_owner().await?;
+    }
     match result {
         Ok(result) => paused.map(|()| result),
         Err(error) => Err(error),
@@ -1853,6 +1869,56 @@ fn uuid_arg(arg: std::ffi::OsString) -> Option<Uuid> {
     (!id.is_nil() && id.hyphenated().to_string() == text).then_some(id)
 }
 
+// Independent external writer. The G2 owner can be sending an already admitted request.
+async fn allocation_control(experiment: Uuid, trial: Uuid) -> Result<Value, Error> {
+    let mut bytes = Vec::new();
+    io::stdin()
+        .lock()
+        .take(MAX_LINE as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::Storage)?;
+    if bytes.len() > MAX_LINE {
+        return Err(Error::InvalidInput);
+    }
+    let request: Request = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidInput)?;
+    if request.trial_id != trial
+        || request.protocol_version != VERSION
+        || request.operation_id.is_nil()
+        || request.expected_revision.is_some()
+    {
+        return Err(Error::InvalidInput);
+    }
+    let (path, _pins) = Trial::existing_admission(experiment, trial)?;
+    let ledger = admission::Ledger::open(&path).await?;
+    match request.method {
+        "allocationStatus" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Status {
+                lease: Uuid,
+            }
+            let p: Status =
+                serde_json::from_str(request.params.get()).map_err(|_| Error::InvalidInput)?;
+            ledger
+                .lease_status(experiment, trial, p.lease)
+                .await
+                .map_err(Into::into)
+        }
+        "allocationUpdate" => {
+            let event: admission::lifecycle::Event =
+                serde_json::from_str(request.params.get()).map_err(|_| Error::InvalidInput)?;
+            if event.terms.trial != trial || event.terms.experiment != experiment {
+                return Err(Error::InvalidInput);
+            }
+            ledger
+                .transition(request.operation_id, event)
+                .await
+                .map_err(Into::into)
+        }
+        _ => Err(Error::InvalidInput),
+    }
+}
+
 pub async fn run() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let stdin = io::stdin();
@@ -1873,6 +1939,17 @@ pub async fn run() -> ExitCode {
     let mut credential = None;
     let reopen = match args.next() {
         None => false,
+        Some(flag) if flag == "--allocation-control" && args.next().is_none() => {
+            return match allocation_control(experiment_id, trial_id).await {
+                Ok(value) if serde_json::to_writer(stdout.lock(), &value).is_ok() => {
+                    ExitCode::SUCCESS
+                }
+                _ => {
+                    eprintln!("ResourceUnavailable");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Some(flag) if flag == "--credential-set" || flag == "--credential-revoke" => {
             let profile = args.next().and_then(uuid_arg);
             let operation = args.next().and_then(uuid_arg);

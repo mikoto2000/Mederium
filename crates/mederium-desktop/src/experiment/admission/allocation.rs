@@ -44,6 +44,18 @@ impl Ledger {
             return Err(Refusal::ResourceUnavailable);
         }
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let previous: Option<String> =
+            sqlx::query_scalar("SELECT digest FROM allocation_evidence WHERE id=?")
+                .bind(lease.id.to_string())
+                .fetch_optional(&mut *tx)
+                .await?;
+        if let Some(previous) = previous {
+            return if previous == evidence.approved_terms_sha256 {
+                Ok(())
+            } else {
+                Err(Refusal::ResourceUnavailable)
+            };
+        }
         Self::record_lease_in(&mut tx, lease).await?;
         sqlx::query("INSERT INTO allocation_evidence VALUES(?,?,?) ON CONFLICT DO NOTHING")
             .bind(lease.id.to_string())
@@ -59,6 +71,10 @@ impl Ledger {
         if stored != evidence.approved_terms_sha256 {
             return Err(Refusal::ResourceUnavailable);
         }
+        sqlx::query("INSERT INTO lease_states VALUES(?,1,'Active',NULL)")
+            .bind(lease.id.to_string())
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -86,7 +102,10 @@ impl Ledger {
         let terms: AllocationTerms = serde_json::from_str(&body).map_err(|_| Refusal::Storage)?;
         if digest != format!("{:x}", Sha256::digest(body.as_bytes()))
             || terms.route != grant.route
-            || terms.lease != *lease
+            || terms.lease.keys != lease.keys
+            || terms.lease.allocation != lease.allocation
+            || terms.lease.allocation_proof_sha256 != lease.allocation_proof_sha256
+            || terms.lease.id != lease.id
             || lease.trial != grant.trial
             || lease.experiment != grant.experiment
             || Some(lease.id) != grant.resource.lease_id()
@@ -108,8 +127,8 @@ impl Ledger {
         let terms = AllocationTerms {
             issuer: "fixture".into(),
             route: grant.route.clone(),
+            non_cooperative_excluded: lease.allocation == Allocation::DedicatedEnforced,
             lease,
-            non_cooperative_excluded: false,
         };
         let value = serde_json::to_value(&terms).unwrap();
         let approved_terms_sha256 =

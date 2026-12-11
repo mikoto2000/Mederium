@@ -35,3 +35,9 @@ stdout は UTF-8 JSON 1 行。構文エラーは終了コード 2、契約違反
 定義 version 1 は、UUID の experimentId、adapter、unit、mode、setup、昇順の phases、policy、resources、evaluation、retention を必須とする。setup は定義 DTO と digest、承認参照、登録済み Fake プロフィールを含む。phases[].target は絶対正常ターン数。options は observeAt、checkpoint、capture、timeoutSeconds。change は対象住人、接続、プロフィール、承認参照を指定する。Fake の resources.mode は unrestricted。予算試験では全フェーズの options.fakeGrant に承認 ID・版、UTC ミリ秒の期限、実験・試行上限、1回の上界、用途とデータ種別を明示する。実験定義例には実利用の許可や予算を入れない。Phase 3 用の未承認例は validate が ExternalUseDisabled で拒否する。Fake の options.fakeGrant.pricing に合成の料金契約を指定できる。費用の集計は confirmedCost、conservativeCost、held と overrunCount で区別する。現行の操作は Fake 用。[料金契約](BUDGET_AND_SETTLEMENT.md)実験接続・専用資格情報と HTTPS capability を操作する利用者向け手順は [追加実装](REAL_TRANSPORT.md) に記録した。数値上限・順序はバリデーターと Rust worker の両方で検査する。
 
 register-allocation journal --worker path --terms allocation-terms.json --source source.txt --approved-digest hex で割当証拠を登録する。allocation terms は issuer、route、lease、nonCooperativeExcluded を含む。lease の allocationProofSha256 は source の UTF-8 原バイトに対応する。connection-test journal --worker path --phase N --operation-id UUID は固定データの送信を伴い、preflight と別に実行する。接続確認用の purpose と fixedConnectionTest が必要。
+
+## 資源利用権の操作
+
+`register-allocation` で発行元、割当キー、試行、接続先、一次資料と承認 digest を登録する。exclusive では非協調クライアントも除外した証拠が必要。
+`allocation-status JOURNAL --worker EXE --lease UUID` は現在の利用権、revision、owner epoch を返す。
+`allocation-update JOURNAL --worker EXE --terms EVENT.json --source SOURCE --approved-digest SHA256 --operation-id UUID` は進行中も使用できる。EVENT は experiment、trial、lease、issuer、expectedRevision、action、sourceSha256 を持つ。renew には validUntilMs、observe には observation、release と reconcile-release には externalDrained=true と発行元の drain 証拠が必要。revoke と owner-lost は直後の新規予約を拒否する。再送には同じ operation ID と内容を使う。

@@ -167,6 +167,27 @@ raise SystemExit(main())
         self.assertEqual(result["budget"]["spent"], {"requests": 4, "tokens": 160, "cost": 44})
         self.assertEqual(result["budget"]["confirmedCost"], 44)
         self.assertEqual(len(self.cli("artifacts", journal)["verifiedPhases"]), 2)
+        # Lost owners retain exclusivity until an explicit attestation of external drain.
+        lease = grant["resource"]["lease"]
+        self.assertEqual(self.cli("allocation-status", *target, "--lease", lease)["state"], "Active")
+        proof = root / "lifecycle.txt"
+        proof.write_bytes(b"Test authority certifies the transition of the isolated loopback fixture.")
+        for revision, (action, state) in enumerate([("renew","Active"),("owner-lost","OwnerLost"),
+                                                    ("reconcile-release","Released")], 1):
+            event = {"experiment": plan["experimentId"], "trial": init["trialId"], "lease":lease,
+                     "issuer":"test operator","expectedRevision":revision,"action":action,
+                     "sourceSha256":hashlib.sha256(proof.read_bytes()).hexdigest()}
+            if action == "renew":
+                event["validUntilMs"] = grant["expiresMs"] + 1000
+            if action == "reconcile-release":
+                event["externalDrained"] = True
+            terms_path = root / "event.json"
+            terms_path.write_text(json.dumps(event))
+            op = ["allocation-update", *target, "--terms",terms_path,"--source",proof,"--approved-digest",digest(event),
+                  "--operation-id",str(uuid.uuid4())]
+            self.assertEqual(self.cli(*op)["state"], state)
+            self.assertEqual(self.cli(*op)["revision"], revision + 1)
+        self.cli("preflight", *target, "--phase", 2, success=False)
 
     def test_missing_socket_usage_keeps_full_hold_after_reopen(self):
         from scripts.tests.experiment_loopback import responses_server

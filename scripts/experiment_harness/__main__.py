@@ -94,10 +94,16 @@ def parse_args(argv):
             cmd.add_argument("--allocation", required=True, type=Path)
         if name == "authorize-https":
             cmd.add_argument("--approved-digest", required=True)
-    for name in ("register-pricing", "register-allocation"):
+    status = commands.add_parser("allocation-status")
+    status.add_argument("journal", type=Path)
+    status.add_argument("--worker", required=True, type=Path)
+    status.add_argument("--lease", required=True)
+    for name in ("register-pricing", "register-allocation", "allocation-update"):
         pricing = commands.add_parser(name)
         pricing.add_argument("journal", type=Path)
         pricing.add_argument("--worker", required=True, type=Path)
+        if name == "allocation-update":
+            pricing.add_argument("--operation-id", required=True)
         pricing.add_argument("--terms", required=True, type=Path)
         pricing.add_argument("--source", required=True, type=Path)
         pricing.add_argument("--approved-digest", required=True)
@@ -140,7 +146,11 @@ def execute(args):
             from .https import configure
             with journal.owner():
                 return configure(command, journal, args)
-        if command in ("register-pricing", "register-allocation"):
+        if command == "allocation-status":
+            from .https import allocation_control
+            from .core import identifier
+            return allocation_control(journal, args, "allocationStatus", {"lease": identifier(args.lease)})
+        if command in ("register-pricing", "register-allocation", "allocation-update"):
             with args.terms.open("rb") as stream:
                 encoded = stream.read(32769)
             with args.source.open("rb") as stream:
@@ -150,13 +160,17 @@ def execute(args):
             try:
                 terms = read_json(encoded)
                 text = source.decode("utf-8")
-                facts = terms if command == "register-pricing" else terms["lease"]
-                primary = terms["pricing"]["evidenceSha256"] if command == "register-pricing" else facts["allocationProofSha256"]
+                facts = terms["lease"] if command == "register-allocation" else terms
+                primary = terms["pricing"]["evidenceSha256"] if command == "register-pricing" else facts["allocationProofSha256" if command == "register-allocation" else "sourceSha256"]
                 if (digest(terms) != args.approved_digest or facts["experiment"] != plan.value["experimentId"]
                         or primary != hashlib.sha256(source).hexdigest()):
                     raise HarnessError("PricingEvidenceRejected")
             except (ValueError, KeyError, TypeError, RecursionError):
                 raise HarnessError("PricingEvidenceRejected") from None
+            if command == "allocation-update":
+                from .https import allocation_control
+                return allocation_control(journal, args, "allocationUpdate", {"terms": terms, "sourceText": text,
+                                          "approvedTermsSha256": args.approved_digest})
             with journal.owner(), Mederium(journal, args.worker) as adapter:
                 adapter.initialize()
                 method = "registerPricingEvidence" if command == "register-pricing" else "registerAllocation"
