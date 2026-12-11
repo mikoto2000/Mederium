@@ -885,7 +885,7 @@ pub(crate) mod tests {
             let outcome = run_with_network(
                 &store,
                 &mut network,
-                &[job.id.clone()],
+                std::slice::from_ref(&job.id),
                 signal.permit(),
                 &flight.permit(),
                 receive,

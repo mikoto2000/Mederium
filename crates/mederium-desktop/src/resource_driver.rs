@@ -364,6 +364,20 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let world = self.store.catalog().await?.world.ok_or(Error::GateClosed)?;
         let mut tx = self.store.resources().pool.begin().await.map_err(storage)?;
         crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, &world.id).await?;
+        let memory_pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM memberships m
+               JOIN agents a ON a.id=m.agent_id
+               WHERE m.present=1 AND a.world_id=?
+               AND (SELECT mode FROM inference_mode WHERE singleton=1)='Native'
+               AND NOT EXISTS(SELECT 1 FROM resident_memory_traits t WHERE t.agent_id=a.id))",
+        )
+        .bind(&world.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if memory_pending {
+            return Err(Error::GateClosed);
+        }
         tx.commit().await.map_err(storage)?;
         let balance = self
             .store
