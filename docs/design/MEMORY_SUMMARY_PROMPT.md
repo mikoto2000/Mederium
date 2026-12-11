@@ -2,19 +2,18 @@
 
 R23 / AC55 / IMP-073、[ADR0016](../adr/0016-summary-targets-and-generation-limits.md)、[Issue #109](https://github.com/mikoto2000/Mederium/issues/109)。
 
-現行の記憶整理ジョブは `resource-summary-v2` を記録し、外部要求で `summary-v2` を使用する。Responses の `input` と Chat Completions の `messages` は、システム指示1件と素材を持つユーザーメッセージ1件で構成する。後者は従来どおり `ownMemorySource` に内側のJSONを入れる。
+現行の記憶整理ジョブは `resource-summary-v2` を記録し、外部要求で `summary-v2` を使用する。Responses の `input` と Chat Completions の `messages` は、システム指示1件と素材を持つユーザーメッセージ1件で構成する。Chat Completions では `ownMemorySource` に内側のJSONを入れる。
 
-| 素材 | v1 | v2 |
-|---|---|---|
-| `data` | 本人名、SOUL、WORLD、PLACE、参加者、選択した累積要約・経験・途中の覚え書きと断片の前後フラグ | 同じ投影 |
-| `sizeGoal`（対象量の測定値がある場合） | 推定対象量、目標トークン数、説明文 | 同じ数値。説明はシステム指示に集約 |
-| 内側の `system` | 要約指示 | 省略 |
+| 項目 | 現行の内容 |
+| --- | --- |
+| `data` | 住人本人の名前、人格・世界・場の定義、参加者、確定済みの記憶要約と選んだ未整理経験、途中の覚え書き、断片の前後を示すフラグ。 |
+| `sizeGoal`（対象量の測定値がある場合） | 推定対象量と目標トークン数。目標の説明はシステム指示に含める。 |
 
-目標は `max(1, ceil(推定対象量 / 2))` の努力目標。4,759の測定値なら2,380となる。完結した覚え書きだけを返す既存契約を使い、長さだけで採否を決めない。素材の選択・頻度・coverage・確定処理は[記憶管理仕様](../simulation/MEMORY_MANAGEMENT.md)に従う。
+目標は `max(1, ceil(推定対象量 / 2))` の努力目標。4,759の測定値なら2,380となる。完結した覚え書きだけを返す既存契約を使い、長さだけで採否を決めない。素材の選択、整理の頻度、整理済み範囲、確定処理は[記憶管理仕様](../simulation/MEMORY_MANAGEMENT.md)に従う。
 
-モデル、接続先、総出力上限、タイムアウト、文脈容量、推論強度・推論予算、temperature、top_p の値と指定有無は共通。固定のリクエストフレームも共通で、Responsesは `max_output_tokens`、`truncation: disabled`、`store: false`、`stream: false`、`service_tier: default`、Chat Completionsは `max_tokens` と `stream: false` を使う。文脈適合は各版の実際の入力で計算するため、指示文の差分によって入力計数結果が変わり得る。
+プロンプト版を比較するときは、モデル、接続先、最大出力トークン数、タイムアウト、コンテキスト容量、推論強度・推論予算、`temperature`、`top_p` の値と指定有無を揃える。固定のリクエスト項目も揃える。Responsesは `max_output_tokens`、`truncation: disabled`、`store: false`、`stream: false`、`service_tier: default`、Chat Completionsは `max_tokens` と `stream: false` を使う。コンテキスト容量への適合は各版の実際の入力で確認するため、指示文の差分によって入力計数結果が変わり得る。
 
-用途別の推論設定は、同じ要約指示と圧縮目標に適用される独立の生成設定。Phase 3c の候補は比較検証用として残し、製品では以下の現行指示を使う。[用途別の設定](PURPOSE_REASONING.md)。
+用途別の推論設定は、同じ要約指示と努力目標に適用する。容量ベースの後継設計は [短期記憶・長期記憶の基本設計](memory-capacity/BASIC_DESIGN.md)、用語は [用語集](../product/GLOSSARY.md) を参照。Phase 3c の候補は比較検証用として残し、製品では以下の現行指示を使う。[用途別の設定](PURPOSE_REASONING.md)。
 
 ## v2 のシステム指示
 
@@ -31,8 +30,8 @@ R23 / AC55 / IMP-073、[ADR0016](../adr/0016-summary-targets-and-generation-limi
 ## 送信版と復旧
 
 - 製品の計数・送信は `summary-v2` のみを組み立てる。以前の実行ID、計数根拠、fingerprint、記憶と利用履歴は当時の記録として保持する。未リリース期間の v1 ジョブ向けの継続・再計画経路は廃止済み。
-- v2 ジョブの承認付き復旧は既存契約に従う。「現在の設定で整理方針を確認」から再計画する場合は現在の設定で新規ジョブを凍結する。元の記憶、経験、利用実績、Unknownは保持する。
-- 計数と生成は同じ v2 の入力とpayload SHA-256に結び付き、v2 の既存計測キーを維持する。既存の文脈・送信許可・予約・会計・停止条件を経由する。
+- v2 ジョブの承認付き復旧は既存契約に従う。「現在の設定で整理方針を確認」から再計画する場合は現在の設定で新規ジョブを凍結する。確定済みの記憶要約、未整理経験、利用実績、未確定の利用（Unknown）を保全する。
+- 計数と生成は同じ v2 の入力とpayload SHA-256に結び付き、v2 の既存計測キーを維持する。コンテキスト容量、送信許可、世界のトークン予算、利用実績の事後計上、停止条件の現行契約に従う。
 - 診断に非公開の記憶・応答・推論本文を追加せず、通常版とDEV版は従来の公開範囲を用いる。
 
 ## v1 の指示（比較用の履歴）
