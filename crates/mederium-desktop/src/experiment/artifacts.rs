@@ -40,10 +40,31 @@ impl Session {
 
 pub(super) async fn observation_schema(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
     sqlx::query(
+        "CREATE TABLE IF NOT EXISTS experiment_probe_operations (
+        id TEXT PRIMARY KEY, trial TEXT NOT NULL, approval TEXT NOT NULL, version INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('Pending','Completed','Blocked'))
+    ) STRICT",
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    sqlx::query(
         "CREATE TABLE IF NOT EXISTS experiment_observation_schedule (
         completed_turns INTEGER PRIMARY KEY,
         request TEXT NOT NULL,
         receipt TEXT
+    ) STRICT",
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS experiment_https_models (
+        profile TEXT PRIMARY KEY, connection TEXT NOT NULL UNIQUE, body TEXT NOT NULL CHECK(json_valid(body))
+    ) STRICT").execute(&mut **tx).await.map_err(storage)?;
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS experiment_fake_grants (
+        approval TEXT NOT NULL, version INTEGER NOT NULL, trial TEXT NOT NULL,
+        PRIMARY KEY(approval,version)
     ) STRICT",
     )
     .execute(&mut **tx)
@@ -198,10 +219,12 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
                 'outputTokens',json_extract(u.evidence,'$.output.tokens'),
                 'outputSource',json_extract(u.evidence,'$.output.source'),
                 'communication',c.status,
-                'profileRevision',json_extract(e.identity,'$.profileRevision'))
+                'profileRevision',json_extract(e.identity,'$.profileRevision'),
+                'modelName',json_extract(e.identity,'$.modelId'),'elapsedMs',timing.elapsed_ms)
          FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
            LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
            LEFT JOIN memory_attempts a ON a.execution_id=e.id LEFT JOIN memory_steps m ON m.id=a.step_id
+           LEFT JOIN resource_generation_timings timing ON timing.execution_id=e.id
          ORDER BY e.created_ms,e.id"),
         projection!("SELECT 'energy:'||v.execution_id||':'||v.usage_revision, ?1, ?2, ?3, ?4, ?5, 'mederium.energySettled',
             json_object('executionId',v.execution_id,'turnId',e.turn_id,'usageRevision',v.usage_revision,
@@ -413,11 +436,89 @@ pub(super) async fn capture_scheduled_at(
     Ok(Some(receipt))
 }
 
+pub(super) async fn observe_current(
+    trial: &Trial,
+    store: &Generation2Store,
+    session: Session,
+    request: Observe,
+    operation: Uuid,
+    expected: u64,
+    current: u64,
+    ready: bool,
+) -> Result<Value, &'static str> {
+    if request.validate().is_err() || request.public_transcript || request.memory_diffs {
+        return Err("InvalidInput");
+    }
+    let fingerprint = digest_bytes(
+        &serde_json::to_vec(&json!({"revision":expected,"request":request}))
+            .map_err(|_| "InvalidInput")?,
+    );
+    let (root, _pin) = trial
+        .artifact_root("observations", true)
+        .map_err(|_| "ArtifactIncomplete")?;
+    let published = root.join(format!("{operation}.json"));
+    if published.try_exists().map_err(|_| "ArtifactIncomplete")? {
+        let mut bytes = Vec::new();
+        open_artifact(&published)
+            .map_err(|_| "ArtifactIncomplete")?
+            .take((MAX_OBSERVATION_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "ArtifactIncomplete")?;
+        if bytes.len() > MAX_OBSERVATION_BYTES {
+            return Err("ArtifactIncomplete");
+        }
+        let body: Value = serde_json::from_slice(&bytes).map_err(|_| "ArtifactIncomplete")?;
+        if body["operationFingerprint"] != fingerprint {
+            return Err("IdConflict");
+        }
+        if body["kind"] != "observation"
+            || body["artifactId"] != operation.to_string()
+            || body["completedTurns"] != request.completed_turns
+            || body["stateRevision"] != expected
+            || body["eventWatermark"].as_i64().is_none()
+        {
+            return Err("ArtifactIncomplete");
+        }
+        return Ok(
+            json!({"kind":"observation","artifactId":operation,"digest":digest_bytes(&bytes),
+            "completedTurns":body["completedTurns"],"eventWatermark":body["eventWatermark"],
+            "stateRevision":expected}),
+        );
+    }
+    if expected != current {
+        return Err("StaleRevision");
+    }
+    if !ready {
+        return Err("QuiescenceRequired");
+    }
+    publish_observation(
+        &root,
+        store,
+        session,
+        request,
+        operation,
+        Some((expected, fingerprint)),
+    )
+    .await
+    .map_err(|_| "ArtifactIncomplete")
+}
+
 pub(super) async fn observation_in(
     root: &Path,
     store: &Generation2Store,
     session: Session,
     request: Observe,
+) -> Result<Value, Error> {
+    publish_observation(root, store, session, request, Uuid::new_v4(), None).await
+}
+
+async fn publish_observation(
+    root: &Path,
+    store: &Generation2Store,
+    session: Session,
+    request: Observe,
+    id: Uuid,
+    operation: Option<(u64, String)>,
 ) -> Result<Value, Error> {
     request.validate()?;
     sync_events(&store.resources().pool, session).await?;
@@ -513,13 +614,16 @@ pub(super) async fn observation_in(
     };
     tx.commit().await.map_err(storage)?;
 
-    let id = Uuid::new_v4();
-    let artifact = json!({
+    let mut artifact = json!({
         "kind":"observation","artifactId":id,"completedTurns":completed,"lastTurnNumber":last,
         "eventWatermark":mark,"recordedAt":jiff::Timestamp::now().to_string(),
         "residents":residents,"memoryJobs":memories,
         "publicTranscript":transcript,"publicActions":actions,"memoryDiffs":memory,
     });
+    if let Some((revision, fingerprint)) = &operation {
+        artifact["stateRevision"] = json!(revision);
+        artifact["operationFingerprint"] = json!(fingerprint);
+    }
     let data = serde_json::to_vec(&artifact).map_err(|_| Error::Storage)?;
     if data.len() > MAX_OBSERVATION_BYTES {
         return Err(Error::Overflow);
@@ -529,10 +633,12 @@ pub(super) async fn observation_in(
     let output = root.join(format!("{id}.json"));
     write_new(&staged, &data)?;
     fs::rename(staged, output).map_err(|_| Error::Storage)?;
-    Ok(
-        json!({"kind":"observation","artifactId":id,"digest":digest_bytes(&data),
-        "eventWatermark":mark,"completedTurns":completed}),
-    )
+    let mut receipt = json!({"kind":"observation","artifactId":id,"digest":digest_bytes(&data),
+        "eventWatermark":mark,"completedTurns":completed});
+    if let Some((revision, _)) = operation {
+        receipt["stateRevision"] = json!(revision);
+    }
+    Ok(receipt)
 }
 
 async fn extract(
@@ -621,6 +727,41 @@ pub(super) async fn reconcile_checkpoint(
     Ok(Some(artifact.receipt()))
 }
 
+// Only the private staging copy is changed. Restore must never inherit a usable vault binding.
+async fn detach_checkpoint_credentials(path: &Path) -> Result<(), Error> {
+    use sqlx::{
+        sqlite::{SqliteConnectOptions, SqliteConnection},
+        Connection,
+    };
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(false);
+    let mut db = SqliteConnection::connect_with(&options)
+        .await
+        .map_err(storage)?;
+    let present:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM credential_states) OR EXISTS(SELECT 1 FROM credential_operations)").fetch_one(&mut db).await.map_err(storage)?;
+    if present {
+        let unsafe_state:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM credential_operations o WHERE o.state IN ('Prepared','CleanupPending')
+                OR NOT EXISTS(SELECT 1 FROM experiment_https_models m WHERE m.connection=o.connection_id))
+            OR EXISTS(SELECT 1 FROM credential_states s WHERE s.state='Indeterminate' OR NOT EXISTS(SELECT 1 FROM experiment_https_models m WHERE m.connection=s.connection_id))").fetch_one(&mut db).await.map_err(storage)?;
+        if unsafe_state {
+            return Err(Error::GateClosed);
+        }
+        sqlx::query("PRAGMA secure_delete=ON")
+            .execute(&mut db)
+            .await
+            .map_err(storage)?;
+        let mut tx = db.begin().await.map_err(storage)?;
+        sqlx::raw_sql("CREATE TABLE IF NOT EXISTS experiment_checkpoint_credential_versions(
+            connection TEXT PRIMARY KEY, config_revision INTEGER NOT NULL, revision INTEGER NOT NULL) STRICT;
+            DELETE FROM experiment_checkpoint_credential_versions;
+            INSERT INTO experiment_checkpoint_credential_versions SELECT connection_id,config_revision,revision FROM credential_states WHERE state='Stored';
+            DELETE FROM credential_operations; DELETE FROM credential_states;").execute(&mut *tx).await.map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+    }
+    db.close().await.map_err(storage)
+}
+
 pub(super) async fn checkpoint(
     trial: &Trial,
     store: &Generation2Store,
@@ -661,6 +802,7 @@ pub(super) async fn checkpoint(
         .execute(&store.resources().pool)
         .await
         .map_err(storage)?;
+    detach_checkpoint_credentials(&database).await?;
     OpenOptions::new()
         .write(true)
         .open(&database)
@@ -825,6 +967,21 @@ async fn verify_database(path: &Path, manifest: &Manifest) -> Result<(), Error> 
     {
         return Err(Error::Conflict);
     }
+    let authenticated: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM connections WHERE json_extract(data,'$.authMode')!='none')",
+    )
+    .fetch_one(&mut database)
+    .await
+    .map_err(storage)?;
+    if authenticated {
+        let unregistered:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM connections c WHERE json_extract(c.data,'$.authMode')!='none' AND
+             NOT EXISTS(SELECT 1 FROM experiment_https_models m WHERE m.connection=c.id
+               AND json_extract(c.data,'$.authMode')='bearer' AND json_extract(m.body,'$.authMode')='bearer'
+               AND json_extract(c.data,'$.url')=json_extract(m.body,'$.route')))").fetch_one(&mut database).await.map_err(storage)?;
+        if unregistered {
+            return Err(Error::GateClosed);
+        }
+    }
     let sensitive: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM credential_operations)
          OR EXISTS(SELECT 1 FROM credential_states)
@@ -860,7 +1017,7 @@ async fn verify_database(path: &Path, manifest: &Manifest) -> Result<(), Error> 
              AND NOT EXISTS(SELECT 1 FROM world_token_periods WHERE held>0)
              AND NOT EXISTS(SELECT 1 FROM resource_probe_holds WHERE held>0)
              AND NOT EXISTS(SELECT 1 FROM resident_energy WHERE held>0)
-             AND NOT EXISTS(SELECT 1 FROM connections WHERE json_extract(data,'$.authMode')!='none')
+
              AND NOT EXISTS(SELECT 1 FROM experiment_advances WHERE result IS NULL)
              AND NOT EXISTS(SELECT 1 FROM experiment_controls WHERE result IS NULL)
              AND NOT EXISTS(SELECT 1 FROM pending_commands WHERE status='Accepted')

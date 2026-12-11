@@ -1,0 +1,300 @@
+"""Frozen experiment plans and an external journal; no product-state access."""
+
+import hashlib
+import json
+import os
+import sqlite3
+import uuid
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+
+class HarnessError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def canonical(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                      allow_nan=False).encode("utf-8")
+
+
+def digest(value):
+    return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def read_json(data):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON key")
+            result[key] = value
+        return result
+
+    def nonfinite(_):
+        raise ValueError("nonfinite JSON number")
+
+    return json.loads(data.decode("utf-8"), object_pairs_hook=unique, parse_constant=nonfinite)
+
+
+def strict(value, required, optional=()):
+    if not isinstance(value, dict) or not set(required) <= value.keys() <= set(required) | set(optional):
+        raise HarnessError("InvalidDefinition")
+
+
+def integer(value, lower=0, upper=2**31 - 1):
+    if type(value) is not int or not lower <= value <= upper:
+        raise HarnessError("InvalidDefinition")
+    return value
+
+
+def identifier(value):
+    try:
+        parsed = uuid.UUID(value)
+        if parsed.int and str(parsed) == value:
+            return value
+    except (AttributeError, TypeError, ValueError):
+        pass
+    raise HarnessError("InvalidIdentifier")
+
+
+@dataclass(frozen=True)
+class FrozenPlan:
+    encoded: bytes
+    digest: str
+
+    @property
+    def value(self):
+        return read_json(self.encoded)
+
+
+def validate(plan):
+    strict(plan, ("version", "experimentId", "adapter", "unit", "mode", "setup",
+                  "policy", "phases", "resources", "evaluation", "retention"))
+    if type(plan["version"]) is not int or plan["version"] != 1:
+        raise HarnessError("UnsupportedSchema")
+    identifier(plan["experimentId"])
+    for key in ("adapter", "unit"):
+        if not isinstance(plan[key], str) or not plan[key].isascii() or not 1 <= len(plan[key]) <= 48:
+            raise HarnessError("InvalidDefinition")
+    if plan["mode"] not in ("fake", "https"):
+        raise HarnessError("ExternalUseDisabled")
+    if plan["retention"] != "local-private" or not isinstance(plan["setup"], dict):
+        raise HarnessError("InvalidDefinition")
+    strict(plan["resources"], ("mode",))
+    modes = ("unrestricted", "monitored-shared", "exclusive")
+    if plan["mode"] == "fake" and plan["resources"]["mode"] != "unrestricted":
+        if not isinstance(plan["phases"], list) or not plan["phases"] or not all(
+                isinstance(phase, dict) and isinstance(phase.get("options"), dict)
+                and isinstance(phase["options"].get("fakeGrant"), dict)
+                and "resource" in phase["options"]["fakeGrant"] for phase in plan["phases"]):
+            raise HarnessError("UnsupportedResourceCondition")
+    if plan["resources"]["mode"] not in modes:
+        raise HarnessError("UnsupportedResourceCondition")
+    evaluation = plan["evaluation"]
+    if not isinstance(evaluation, list) or not all(isinstance(item, str) for item in evaluation):
+        raise HarnessError("InvalidDefinition")
+    Policy(plan["policy"])
+    phases = plan["phases"]
+    if not isinstance(phases, list) or not 1 <= len(phases) <= 128:
+        raise HarnessError("InvalidDefinition")
+    previous = 0
+    for phase in phases:
+        strict(phase, ("target",), ("options", "change"))
+        previous = integer(phase["target"], previous + 1)
+        for key in ("options", "change"):
+            if key in phase and not isinstance(phase[key], dict):
+                raise HarnessError("InvalidDefinition")
+    encoded = canonical(plan)
+    if len(encoded) > 1024 * 1024:
+        raise HarnessError("DefinitionTooLarge")
+    return FrozenPlan(encoded, hashlib.sha256(encoded).hexdigest())
+
+
+class Policy:
+    def __init__(self, spec, records=None):
+        strict(spec, ("kind",), ("threshold",))
+        self.kind = spec["kind"]
+        if self.kind in ("stop-after-consecutive", "stop-after-total"):
+            self.threshold = integer(spec.get("threshold"), 1)
+        elif self.kind in ("stop-first", "record-and-continue") and "threshold" not in spec:
+            self.threshold = None
+        else:
+            raise HarnessError("InvalidPolicy")
+        self.records = {} if records is None else records
+        self.consecutive = 0
+        self.total = len(self.records)
+
+    def record(self, anomaly_id, classification, progress):
+        if not anomaly_id or classification not in ("continuable", "blocking"):
+            return False
+        record = [classification, progress]
+        if self.records.setdefault(anomaly_id, record) != record:
+            raise HarnessError("AnomalyConflict")
+        self.total = len(self.records)
+        self.consecutive = sum(value == ["continuable", progress] for value in self.records.values())
+        if classification == "blocking":
+            return False
+        if self.kind == "stop-first":
+            return False
+        if self.kind == "record-and-continue":
+            return True
+        count = self.consecutive if self.kind == "stop-after-consecutive" else self.total
+        return count < self.threshold
+
+
+class Journal:
+    def __init__(self, path):
+        self.path = Path(path).resolve()
+
+    @classmethod
+    @contextmanager
+    def create(cls, path, plan, trial=None, lineage=None):
+        path = Path(path)
+        if trial is not None:
+            identifier(trial)
+        try:
+            with path.open("xb"):
+                pass
+        except FileExistsError:
+            raise HarnessError("TrialExists") from None
+        journal = cls(path)
+        try:
+            with closing(sqlite3.connect(path)) as db, db:
+                db.executescript("""
+                    PRAGMA application_id=1296386098;
+                    PRAGMA user_version=1;
+                    CREATE TABLE run (
+                        id INTEGER PRIMARY KEY CHECK(id=1), definition BLOB NOT NULL,
+                        digest TEXT NOT NULL, trial TEXT NOT NULL,
+                        snapshot BLOB NOT NULL, command TEXT CHECK(command IN ('pause','stop'))
+                    );
+                    CREATE TABLE operations (
+                        label TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+                        request BLOB NOT NULL, digest TEXT NOT NULL,
+                        status TEXT NOT NULL CHECK(status IN ('pending','accepted','completed','rejected')), response BLOB
+                    );
+                """)
+                snapshot = {"state": "Initialized", "phase": 0, "completedPhases": [],
+                            "progress": 0, "revision": 0, "history": [], "anomalies": {},
+                            "lineage": lineage, "artifacts": {}, "started": False}
+                db.execute("INSERT INTO run VALUES(1,?,?,?,?,NULL)",
+                           (plan.encoded, plan.digest, trial or str(uuid.uuid4()), canonical(snapshot)))
+            with journal:
+                yield journal
+        except sqlite3.Error:
+            raise HarnessError("JournalUnavailable") from None
+
+    def __enter__(self):
+        try:
+            self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
+            self.db.execute("PRAGMA synchronous=FULL")
+            if (self.db.execute("PRAGMA application_id").fetchone()[0],
+                    self.db.execute("PRAGMA user_version").fetchone()[0]) != (1296386098, 1):
+                raise HarnessError("UnsupportedJournal")
+            raw, self.plan_digest, self.trial = self.db.execute(
+                "SELECT definition,digest,trial FROM run WHERE id=1").fetchone()
+            if hashlib.sha256(raw if isinstance(raw, bytes) else raw.encode()).hexdigest() != self.plan_digest:
+                raise HarnessError("DefinitionDigestMismatch")
+            self.plan = read_json(raw)
+            identifier(self.trial)
+        except (sqlite3.Error, ValueError, TypeError, HarnessError) as error:
+            if hasattr(self, "db"):
+                self.db.close()
+            if isinstance(error, HarnessError):
+                raise
+            raise HarnessError("JournalUnavailable") from None
+        return self
+
+    def __exit__(self, *_):
+        self.db.close()
+
+    def snapshot(self):
+        return read_json(self.db.execute("SELECT snapshot FROM run WHERE id=1").fetchone()[0])
+
+    def save(self, *, clear_control=False, **values):
+        snapshot = self.snapshot() | values
+        with self.db:
+            self.db.execute("UPDATE run SET snapshot=? WHERE id=1", (canonical(snapshot),))
+            if clear_control:
+                self.db.execute("UPDATE run SET command=NULL WHERE id=1")
+        return snapshot
+
+    def request_control(self, command):
+        if command not in ("pause", "stop"):
+            raise HarnessError("InvalidCommand")
+        with self.db:
+            cursor = self.db.execute(
+                "UPDATE run SET command=? WHERE id=1 AND command IS NULL", (command,))
+            if cursor.rowcount != 1:
+                raise HarnessError("ControlPending")
+
+    def control(self):
+        return self.db.execute("SELECT command FROM run WHERE id=1").fetchone()[0]
+
+    def lookup(self, label):
+        row = self.db.execute("SELECT id,response FROM operations WHERE label=?", (label,)).fetchone()
+        return (row[0], read_json(row[1]) if row[1] else None) if row else (None, None)
+
+    def intent(self, label, method, params, revision):
+        row = self.db.execute(
+            "SELECT request,digest FROM operations WHERE label=?", (label,)).fetchone()
+        if row:
+            raw, fingerprint = row
+            if hashlib.sha256(raw).hexdigest() != fingerprint:
+                raise HarnessError("OperationDigestMismatch")
+            request = read_json(raw)
+            if request["method"] != method or request["params"] != params:
+                raise HarnessError("OperationConflict")
+            return request
+        request = {"protocolVersion": 1, "trialId": self.trial, "operationId": str(uuid.uuid4()),
+                   "method": method, "params": params}
+        if revision is not None:
+            request["expectedRevision"] = revision
+        with self.db:
+            self.db.execute("INSERT INTO operations VALUES(?,?,?,?,?,NULL)",
+                            (label, request["operationId"], canonical(request), digest(request), "pending"))
+        return request
+
+    def accepted(self, operation):
+        with self.db:
+            self.db.execute("UPDATE operations SET status='accepted' WHERE id=? AND status='pending'",
+                            (operation,))
+
+    def finish(self, response):
+        with self.db:
+            self.db.execute("UPDATE operations SET status=?,response=? WHERE id=?",
+                            (response["status"], canonical(response), response["operationId"]))
+
+    def response(self, operation):
+        row = self.db.execute("SELECT response FROM operations WHERE id=?", (operation,)).fetchone()
+        return read_json(row[0]) if row and row[0] else None
+
+    def pending(self):
+        rows = self.db.execute(
+            "SELECT request,digest FROM operations WHERE status IN ('pending','accepted') ORDER BY rowid")
+        result = []
+        for raw, fingerprint in rows:
+            if hashlib.sha256(raw).hexdigest() != fingerprint:
+                raise HarnessError("OperationDigestMismatch")
+            result.append(read_json(raw))
+        return result
+
+    @contextmanager
+    def owner(self):
+        """An OS-released lock; status/control callers only touch SQLite."""
+        with self.path.with_suffix(self.path.suffix + ".owner").open("a+b") as lock:
+            lock.seek(0)
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise HarnessError("AlreadyOwned") from None
+            yield

@@ -11,9 +11,15 @@ pub(crate) struct FixedServer {
     expected: usize,
 }
 impl FixedServer {
+    #[cfg(not(feature = "experiment-dev"))]
     pub(crate) fn bearer(directory: &Path) -> Self {
         Self::start_mode(directory, "stamina-mixed-bearer", 3)
     }
+    #[cfg(feature = "experiment-dev")]
+    pub(crate) fn experiment_bearer(directory: &Path) -> Self {
+        Self::start_mode(directory, "experiment-stamina-bearer", 1)
+    }
+    #[cfg(not(feature = "experiment-dev"))]
     pub(crate) fn start(directory: &Path) -> Self {
         Self::start_mode(directory, "stamina-mixed", 3)
     }

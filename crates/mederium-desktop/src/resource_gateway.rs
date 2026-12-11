@@ -169,6 +169,8 @@ pub struct ResourceGateway<'a, R, N, C> {
     network: &'a N,
     now: &'a C,
     limits: TransportLimits,
+    #[cfg(feature = "experiment-dev")]
+    pub(crate) experiment_budget: Option<crate::experiment::admission::DispatchBudget>,
     #[cfg(test)]
     pub(crate) test_root: Option<reqwest::Certificate>,
     #[cfg(any(test, feature = "experiment-dev"))]
@@ -190,12 +192,46 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             network,
             now,
             limits,
+            #[cfg(feature = "experiment-dev")]
+            experiment_budget: None,
             #[cfg(test)]
             test_root: None,
             #[cfg(any(test, feature = "experiment-dev"))]
             test_wire: None,
         }
     }
+    #[cfg(feature = "experiment-dev")]
+    fn guard_experiment<S: NativeHttpSource>(
+        &self,
+        transport: PinnedTransport,
+        draft: &S,
+        payload: &crate::resource_payload::FrozenResourcePayload,
+        id: &str,
+        endpoint: ModelEndpoint,
+    ) -> Result<PinnedTransport, ResourceGatewayFailure> {
+        match &self.experiment_budget {
+            Some(budget) => {
+                let reservation = budget
+                    .actual_request(id, draft.identity(), draft.route(), payload, endpoint)
+                    .map_err(Error::from)?;
+                Ok(transport.with_experiment_reservation(reservation))
+            }
+            None => Ok(transport),
+        }
+    }
+
+    #[cfg(feature = "experiment-dev")]
+    async fn settle_experiment(
+        &self,
+        id: &str,
+        counting: bool,
+    ) -> Result<(), ResourceGatewayFailure> {
+        if let Some(budget) = &self.experiment_budget {
+            Box::pin(budget.settle_g2(id, self.store, counting)).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn refresh(
         &self,
         clock: &mut ResourceClockSession,
@@ -231,7 +267,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         limits: TransportLimits,
     ) -> Result<PinnedTransport, ResourceGatewayFailure> {
         #[cfg(feature = "experiment-dev")]
-        if self.test_wire.is_none() {
+        if self.test_wire.is_none()
+            && self
+                .experiment_budget
+                .as_ref()
+                .is_none_or(|budget| !budget.permits_sockets())
+        {
             return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
         }
         draft.validate_source(self.store).await?;
@@ -276,6 +317,18 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             )
         };
         let transport = result.map_err(ResourceGatewayFailure::Transport)?;
+        #[cfg(feature = "experiment-dev")]
+        let transport = if let Some(ca) = self
+            .experiment_budget
+            .as_ref()
+            .and_then(|b| b.tls_root.as_ref())
+        {
+            transport
+                .with_experiment_ca(ca.clone())
+                .map_err(ResourceGatewayFailure::Transport)?
+        } else {
+            transport
+        };
         #[cfg(test)]
         let transport = if let Some(root) = &self.test_root {
             transport
@@ -403,6 +456,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         let utc = self.refresh(clock).await?;
         self.current(draft, flight, &cancel)?;
         draft.validate_source(self.store).await?;
+        #[cfg(feature = "experiment-dev")]
+        let transport = self.guard_experiment(
+            transport,
+            draft,
+            draft.payload(),
+            reserved.count_id(),
+            ModelEndpoint::ResponseInputTokens,
+        )?;
         let claim = self
             .store
             .resources()
@@ -470,6 +531,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .resources()
             .complete_metadata_count(&claim, &evidence)
             .await?;
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.count_id(), true).await?;
         self.current(draft, flight, &cancel)?;
         draft.validate_source(self.store).await?;
         Ok(counted)
@@ -554,6 +617,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             let utc = self.refresh(clock).await?;
             self.current(draft, flight, &cancel)?;
             draft.validate_dispatch_source(self.store).await?;
+            #[cfg(feature = "experiment-dev")]
+            let transport = self.guard_experiment(
+                transport,
+                draft,
+                draft.payload(),
+                reserved.execution_id(),
+                draft.payload().endpoint(),
+            )?;
             self.store
                 .resources()
                 .record_send_intent(reserved, clock, utc)
@@ -893,6 +964,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             world?;
             energy?;
         }
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.execution_id(), false).await?;
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
         }
@@ -988,6 +1061,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         quarantine?;
         settled?;
         let view = fixed?;
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.execution_id(), false).await?;
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
         }
@@ -1471,7 +1546,7 @@ pub(crate) mod tests {
             }
         }
     }
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "experiment-dev")))]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
     async fn local_resource_tls_count_reserve_stamina_preserves_known_and_unknown_costs() {
@@ -1502,13 +1577,18 @@ pub(crate) mod tests {
         use std::sync::Arc;
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
         let certificates = Certificates::create_for_host("api.openai.com");
-        for fail_quarantine in [false, true] {
+        let guarded = cfg!(feature = "experiment-dev") && bearer;
+        for fail_quarantine in [false, true].into_iter().filter(|value| !guarded || !value) {
+            #[cfg(feature = "experiment-dev")]
+            let mut server =
+                super::tls_fixture::FixedServer::experiment_bearer(&certificates.directory);
+            #[cfg(not(feature = "experiment-dev"))]
             let mut server = if bearer && !fail_quarantine {
                 super::tls_fixture::FixedServer::bearer(&certificates.directory)
             } else {
                 super::tls_fixture::FixedServer::start(&certificates.directory)
             };
-            for case in 0..3 {
+            for case in 0..if guarded { 1 } else { 3 } {
                 let unknown = case == 1;
                 let overrun = case == 2;
                 let (store, signal) = crate::resource_binding::tests::fixture().await;
@@ -1627,6 +1707,87 @@ pub(crate) mod tests {
                 let mut gateway =
                     super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
                 gateway.test_root = Some(certificates.root());
+                #[cfg(feature = "experiment-dev")]
+                let experiment_ledger = {
+                    use crate::experiment::{
+                        admission::{
+                            Allocation, Amount, DispatchBudget, Lease, Ledger, Pricing,
+                            ResourceCondition, TransportClass,
+                        },
+                        admission_contract::fixture as approval_fixture,
+                    };
+                    use uuid::Uuid;
+                    let (mut grant, _) = approval_fixture();
+                    let identity = draft.identity().facts();
+                    let lease = Uuid::new_v4();
+                    grant.transport = TransportClass::Https;
+                    grant.resource = ResourceCondition::Unrestricted { lease: Some(lease) };
+                    grant.route = route.base_url().to_owned();
+                    grant.model = identity.model_id.clone();
+                    grant.connection_id = Uuid::parse_str(&identity.connection_id).unwrap();
+                    grant.profile_id = Uuid::parse_str(&identity.profile_id).unwrap();
+                    grant.connection_revision = identity.connection_revision;
+                    grant.profile_revision = identity.profile_revision;
+                    grant.route_revision = identity.route_revision;
+                    grant.contract_revision = identity.contract_revision;
+                    grant.credential_revision = identity.credential_revision;
+                    grant.purposes = vec!["Count:Stamina".into(), "Stamina".into()];
+                    grant.data = vec!["system".into(), "soul".into()];
+                    grant.expires_ms = 4_102_444_800_000;
+                    grant.max_wire_bytes = 16_384;
+                    grant.max_output_tokens = 16;
+                    grant.ceiling = Amount {
+                        cost: 140,
+                        tokens: 116,
+                        requests: 1,
+                    };
+                    grant.experiment_limit = Amount {
+                        cost: 300,
+                        tokens: 300,
+                        requests: 2,
+                    };
+                    grant.trial_limit = grant.experiment_limit;
+                    grant.pricing = Some(Pricing {
+                        id: Uuid::new_v4(),
+                        version: 1,
+                        currency: "USD".into(),
+                        minor_unit_exponent: 6,
+                        input_per_million: 1_000_000,
+                        output_per_million: 2_000_000,
+                        count_fee: 4,
+                        generation_fee: 2,
+                        max_input_tokens: 100,
+                        max_request_cost: 140,
+                        includes_reasoning_in_output: true,
+                        evidence_sha256: "a".repeat(64),
+                        exact_settlement: true,
+                    });
+                    let path = certificates
+                        .directory
+                        .join("experiment-stamina-budget.sqlite");
+                    let evidence = crate::experiment::admission::evidence::synthetic(&mut grant);
+                    let ledger = Ledger::create(&path, &grant).await.unwrap();
+                    ledger.register_pricing_evidence(&evidence).await.unwrap();
+                    ledger
+                        .fixture_allocation(
+                            &grant,
+                            &Lease {
+                                id: lease,
+                                experiment: grant.experiment,
+                                trial: grant.trial,
+                                keys: vec!["loopback:443".into()],
+                                allocation: Allocation::UnrestrictedAuthorized,
+                                allocation_proof_sha256: "b".repeat(64),
+                                valid_until_ms: grant.expires_ms,
+                                observation: None,
+                            },
+                        )
+                        .await
+                        .unwrap();
+                    gateway.experiment_budget =
+                        Some(DispatchBudget::new(ledger.clone(), grant.clone()));
+                    (ledger, grant.trial, path)
+                };
                 let flight = Arc::new(PermitSignal::new());
                 flight.activate();
                 let mut clock = store.resources().clock_session().await.unwrap();
@@ -1665,6 +1826,23 @@ pub(crate) mod tests {
                     );
                 } else {
                     result.unwrap();
+                }
+                #[cfg(feature = "experiment-dev")]
+                {
+                    let (ledger, trial, path) = experiment_ledger;
+                    let totals = ledger.totals(&trial).await.unwrap();
+                    assert_eq!(
+                        (
+                            totals.spent.requests,
+                            totals.spent.tokens,
+                            totals.confirmed_cost,
+                            totals.conservative_cost,
+                            totals.held.cost
+                        ),
+                        (2, 77, 49, 0, 0)
+                    );
+                    ledger.close().await;
+                    std::fs::remove_file(path).unwrap();
                 }
                 let balance = store.resources().world(&world.id).await.unwrap().unwrap();
                 assert_eq!(
@@ -1772,7 +1950,7 @@ pub(crate) mod tests {
             server.finish();
         }
     }
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "experiment-dev")))]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
     async fn local_resource_tls_normal_and_memory_results_preserve_costs_and_publication_boundaries(
@@ -2377,7 +2555,7 @@ pub(crate) mod tests {
             }
         }
     }
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "experiment-dev")))]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
     async fn local_resource_tls_finite_probe_keeps_world_unconfirmed_and_retains_unknown_or_overrun(
@@ -2522,7 +2700,7 @@ pub(crate) mod tests {
             store.close().await;
         }
     }
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "experiment-dev")))]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
     async fn local_resource_tls_stamina_retry_uses_new_id_and_keeps_original_unknown_after_probe() {
@@ -2738,7 +2916,7 @@ pub(crate) mod tests {
         server.finish();
         store.close().await;
     }
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "experiment-dev")))]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
     async fn local_resource_tls_finite_memory_count_keeps_old_holds_and_reuses_only_the_same_wire()
@@ -2904,7 +3082,7 @@ pub(crate) mod tests {
             .close()
             .await;
     }
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "experiment-dev")))]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
     async fn local_resource_tls_memory_recovery_uses_a_new_id_and_estimates_missing_usage() {

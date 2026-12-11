@@ -217,6 +217,23 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         review: &str,
         inference_enabled: bool,
     ) -> Result<(), ResourceGatewayFailure> {
+        self.execute_probe_with_budget(
+            review,
+            inference_enabled,
+            #[cfg(feature = "experiment-dev")]
+            None,
+        )
+        .await
+    }
+
+    pub(crate) async fn execute_probe_with_budget(
+        &self,
+        review: &str,
+        inference_enabled: bool,
+        #[cfg(feature = "experiment-dev")] budget: Option<
+            crate::experiment::admission::DispatchBudget,
+        >,
+    ) -> Result<(), ResourceGatewayFailure> {
         let lease = self.lease()?;
         if !inference_enabled {
             return Err(Error::GateClosed.into());
@@ -236,6 +253,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         drop(state);
         self.run_stopped_leased(
             native::ProbeWork {
+                #[cfg(feature = "experiment-dev")]
+                budget,
                 probe,
                 time: &self.time,
             },
@@ -497,7 +516,17 @@ impl<C: Clock + Send + Sync> ResourceStoppedBackend for native::ProbeWork<'_, C>
         flight: ResourceFlight,
         cancel: watch::Receiver<bool>,
     ) -> Result<(), ResourceGatewayFailure> {
-        native::execute_probe_work(store, self.probe, self.time, clock, flight, cancel).await
+        native::execute_probe_work(
+            store,
+            self.probe,
+            self.time,
+            clock,
+            flight,
+            cancel,
+            #[cfg(feature = "experiment-dev")]
+            self.budget,
+        )
+        .await
     }
 }
 impl<C: Clock + Send + Sync> ResourceStoppedBackend for native::StaminaWork<'_, C> {

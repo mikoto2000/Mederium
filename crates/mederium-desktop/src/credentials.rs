@@ -125,6 +125,17 @@ fn os_result<T>(result: keyring_core::Result<T>) -> Result<T, Error> {
     result.map_err(|_| Error::CredentialUnavailable)
 }
 
+#[cfg(all(windows, feature = "experiment-dev"))]
+static TRIAL: std::sync::OnceLock<(uuid::Uuid, uuid::Uuid)> = std::sync::OnceLock::new();
+
+#[cfg(all(windows, feature = "experiment-dev"))]
+pub(crate) fn bind_experiment_trial(
+    experiment: uuid::Uuid,
+    trial: uuid::Uuid,
+) -> Result<(), Error> {
+    TRIAL.set((experiment, trial)).map_err(|_| Error::Conflict)
+}
+
 #[cfg(windows)]
 fn entry(
     namespace: &'static str,
@@ -135,6 +146,12 @@ fn entry(
     // its generation to a connection configuration revision. The credential
     // service and application actor serialize entry operations, including delete.
     let target = format!("{namespace}.{connection}.{revision}");
+    #[cfg(feature = "experiment-dev")]
+    let target = match TRIAL.get() {
+        Some((experiment, trial)) => format!("{target}.{experiment}.{trial}"),
+        None if cfg!(test) => target,
+        None => return Err(Error::CredentialUnavailable),
+    };
     let modifiers =
         std::collections::HashMap::from([("target", target.as_str()), ("persistence", "Local")]);
     let store = os_result(windows_native_keyring_store::Store::new())?;
