@@ -7,3 +7,5 @@
 - [安全性レビュー](SECURITY_REVIEW.md)
 - [Phase 1b の制御・切替・復旧](PHASE_1B.md)
 - [検証記録](VERIFICATION.md)
+- [Phase 1c の観測・checkpoint・復元](PHASE_1C.md)
+- [Phase 2 への引き継ぎ](HANDOVER_PHASE2.md)

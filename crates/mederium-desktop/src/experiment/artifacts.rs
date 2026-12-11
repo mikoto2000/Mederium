@@ -145,11 +145,18 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
     }
     for statement in [
 
+        projection!("SELECT 'turn-start:'||id, ?1, ?2, ?3, ?4, ?5, 'mederium.turnStarted',
+            json_object('turnId',id,'turnNumber',number)
+         FROM simulation_turns ORDER BY number"),
         projection!("SELECT 'turn:'||id, ?1, ?2, ?3, ?4, ?5,
             CASE WHEN outcome IN ('spoken','silent') THEN 'mederium.turnCommitted' ELSE 'mederium.turnTerminated' END,
             json_object('turnId',id,'turnNumber',number,'outcome',outcome,
               'completedTurns',(SELECT count(*) FROM simulation_turns s WHERE s.number<=t.number AND s.outcome IN ('spoken','silent')))
          FROM simulation_turns t WHERE outcome IS NOT NULL ORDER BY number"),
+        projection!("SELECT 'memory-start:'||id, ?1, ?2, ?3, ?4, ?5, 'mederium.memoryStarted',
+            json_object('memoryJobId',id,'agentId',agent_id,'sourceTurnCount',source_turn_count,
+                'sourceRevision',expected_head_revision)
+         FROM memory_jobs ORDER BY compacted_through,id"),
         projection!("SELECT 'memory:'||id||':'||status, ?1, ?2, ?3, ?4, ?5, 'mederium.memoryStatus',
             json_object('memoryJobId',id,'agentId',agent_id,'status',status,
                 'targetThroughTurn',compacted_through,'sourceTurnCount',source_turn_count,
@@ -158,7 +165,9 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
         projection!("SELECT 'publication:'||v.id, ?1, ?2, ?3, ?4, ?5, 'mederium.timelineEvent',
             json_object('eventId',v.id,'turnId',v.turn_id,'turnNumber',t.number,
                 'sequence',v.sequence,'visibility',v.visibility,'eventKind',v.kind,
-                'actorId',v.subject_agent_id)
+                'actorId',v.subject_agent_id,
+                'wantsToSpeak',CASE WHEN v.kind='SpeakingIntentDeclared' THEN
+                    json_extract(v.payload,'$.wantsToSpeak') END)
          FROM simulation_events v JOIN simulation_turns t ON t.id=v.turn_id
          WHERE t.outcome IS NOT NULL ORDER BY t.number,v.sequence"),
         projection!("SELECT 'dispatch:'||d.execution_id, ?1, ?2, ?3, ?4, ?5, 'mederium.executionDispatched',
