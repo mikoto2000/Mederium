@@ -1,6 +1,6 @@
 # 基本設計: プロンプト契約
 
-> 2026-12-09 [#90](https://github.com/mikoto2000/Mederium/issues/90)（R25 / R27）: 新規の Native 判断と発話は decision-v5 / utterance-v5。system ロールに会話と行動の共通9原則を置く。判断は沈黙を選択でき、発話生成は判断・抽選後に本人の本文を返す。既存の出力契約とデータ境界を使用する。[体験評価 ver.2](../verification/CONVERSATION_EXPERIENCE_V2.md)の実モデル比較は未実施。
+> 2026-12-09 [#90](https://github.com/mikoto2000/Mederium/issues/90)（R25 / R27）: 新規の Native 判断と発話は decision-v5 / utterance-v5。system ロールに会話と行動の共通9原則を置く。判断は沈黙を選択でき、発話生成は判断・抽選後に本人の本文を返す。既存の出力契約とデータ境界を使用する。2026-12-11、利用者が[体験評価 ver.2](../verification/CONVERSATION_EXPERIENCE_V2.md)を確定し、共通9原則の改善を正式採用した。現行のプロンプトとシミュレーション機構でターン500まで観察する。
 
 > 2026-12-05 R-01（R27 / R29）: utterance-v4は本人の現在行動をuserロールのJSONにある `currentActivity` から参照する。system指示には行動本文を埋め込まず、定性的な疲労ラベルだけを動的に渡す。計数・Responses生成・Chat Completions互換生成で同じロール境界を維持する。
 
