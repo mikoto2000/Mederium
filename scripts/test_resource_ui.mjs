@@ -57,6 +57,8 @@ try {
     [500, 650, "dormant"],
     [1182, 832, "manage"],
     [500, 650, "manage"],
+    [1182, 832, "memory-capacity"],
+    [500, 650, "memory-capacity"],
     [1182, 832, "usage"],
     [500, 650, "usage"],
     [1182, 832, "setup"],

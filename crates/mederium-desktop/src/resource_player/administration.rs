@@ -14,6 +14,8 @@ pub struct PlayerMemoryNotice {
     pub agent_id: String,
     pub job_id: String,
     pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
     pub recovery: PlayerMemoryRecovery,
 }
 #[derive(Serialize)]
@@ -101,7 +103,7 @@ pub(super) async fn project_in(
           LEFT JOIN model_profiles p ON p.id=a.model_profile_id
           WHERE j.status NOT IN ('Committed','Superseded') AND (j.context_json->>'prompt_revision' = ? OR j.failure='MemoryLegacyCapacityJob')
          )
-         SELECT id,agent_id,status,settings_changed
+         SELECT id,agent_id,status,settings_changed,failure
          FROM notices
          WHERE settings_changed OR failure IS NOT NULL OR status NOT IN ('Ready','Preparing','Running')
          ORDER BY seq DESC LIMIT 100",
@@ -123,6 +125,7 @@ pub(super) async fn project_in(
             PlayerMemoryRecovery::Incomplete
         },
         status: row.get("status"),
+        failure: row.get("failure"),
     })
     .collect();
     let rows=sqlx::query("SELECT e.id,e.identity,e.scope,u.total,u.evidence,COALESCE(u.revision,0) usage_revision,EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) unsent,EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) claimed,EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id ORDER BY CASE WHEN NOT unsent AND claimed AND u.total IS NULL THEN 0 WHEN NOT unsent AND u.total IS NOT NULL AND unsettled THEN 1 ELSE 3 END,e.created_ms DESC,e.rowid DESC LIMIT 100").fetch_all(&mut **tx).await.map_err(storage)?;

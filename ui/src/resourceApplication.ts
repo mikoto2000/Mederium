@@ -367,6 +367,7 @@ export type Snapshot = {
     jobId: string;
     status: string;
     recovery: "SettingsChanged" | "ReplanNeeded" | "Incomplete";
+    failure?: string;
   }[];
   accountingExecutions: AccountingExecution[];
   generationTimeouts?: Record<string, number>;

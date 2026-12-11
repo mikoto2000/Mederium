@@ -502,7 +502,13 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 ?.name ?? "住人"}
               の記憶整理を確認してください。確定済みの記憶は保持しています。
             </p>
-            <p>{reason}</p>
+            <p>
+              {notice.failure === "MemoryLongCapacityExceeded"
+                ? "要約が長期記憶容量に収まりませんでした。「現在の設定で整理方針を確認」から復旧してください。"
+                : notice.failure === "MemoryLegacyCapacityJob"
+                  ? "以前の方式で中断した記憶整理です。「現在の設定で整理方針を確認」から改めて計画してください。"
+                  : reason}
+            </p>
             <MemoryRecoveryDialog
               {...dialogProps}
               key={action}

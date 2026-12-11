@@ -236,7 +236,7 @@ mod memory_tests {
             .unwrap()
             .unwrap();
         if legacy {
-            sqlx::query("UPDATE memory_jobs SET context_json=json_set(context_json,'$.prompt_revision','resource-summary-v1') WHERE id=?")
+            sqlx::query("UPDATE memory_jobs SET context_json=json_set(context_json,'$.prompt_revision','resource-summary-v2') WHERE id=?")
                 .bind(&job.id)
                 .execute(&store.resources().pool)
                 .await

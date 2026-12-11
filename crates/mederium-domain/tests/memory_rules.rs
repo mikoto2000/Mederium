@@ -106,13 +106,25 @@ fn planner_preserves_turn_groups_before_refining_to_events_and_fragments() {
 }
 
 #[test]
-fn summary_size_target_is_half_rounded_up_and_never_a_completion_requirement() {
-    use mederium_domain::memory::summary_target_tokens;
-    assert_eq!(summary_target_tokens(1414), 707);
-    assert_eq!(summary_target_tokens(1413), 707);
-    assert_eq!(summary_target_tokens(1), 1);
-    assert_eq!(summary_target_tokens(0), 1);
-    assert_eq!(summary_target_tokens(u64::MAX), u64::MAX / 2 + 1);
+fn summary_goals_are_bounded_by_capacity_and_source() {
+    use mederium_domain::memory::{capacity_summary_goal, MemoryUnits};
+    let cap = MemoryUnits::new(6000);
+    assert_eq!(
+        capacity_summary_goal(cap, MemoryUnits::new(9900), false).get(),
+        5400
+    );
+    assert_eq!(
+        capacity_summary_goal(cap, MemoryUnits::new(9900), true).get(),
+        4800
+    );
+    assert_eq!(
+        capacity_summary_goal(cap, MemoryUnits::new(1200), true).get(),
+        1200
+    );
+    assert_eq!(
+        capacity_summary_goal(cap, MemoryUnits::new(0), false).get(),
+        1
+    );
 }
 
 #[test]

@@ -1382,6 +1382,36 @@
             "switching API format clears unrelated confirmation evidence",
           );
           observed = { viewport: [innerWidth, innerHeight] };
+        } else if (scene === "memory-capacity") {
+          await visit("箱庭");
+          await wait(() => button("世界の設定"));
+          button("世界の設定").click();
+          await wait(() => document.querySelector("dialog[open]"));
+          const settings = document.querySelector("dialog[open]");
+          const details = settings.querySelector("details");
+          details.open = true;
+          const short = settings.querySelector(
+            "input[name=shortMemoryCapacity]",
+          );
+          const long = settings.querySelector("input[name=longMemoryCapacity]");
+          check(
+            short.value === "12000" && long.value === "6000",
+            "capacity defaults",
+          );
+          check(
+            details.textContent.includes("各住人に独立") &&
+              details.textContent.includes("モデルが報告するトークン数"),
+            "capacity and model token units are distinguished",
+          );
+          check(
+            settings.scrollWidth <= settings.clientWidth + 2,
+            "capacity dialog fits the viewport",
+          );
+          check(
+            commandCount("simulation_control") === 0,
+            "capacity settings do not start generation",
+          );
+          observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {
           await visit("設定");
           button("生成リクエストのタイムアウト").click();
@@ -2019,6 +2049,23 @@
             form.elements.markdown.value = "BROKEN_FIXTURE_WORLD";
             form.elements.name.value = "送信する世界名";
             form.elements.interval.value = "90";
+            const short = form.elements.shortMemoryCapacity;
+            const long = form.elements.longMemoryCapacity;
+            check(
+              short?.value === "12000" && long?.value === "6000",
+              "world shows both migrated memory capacities",
+            );
+            if (short && long) {
+              form.querySelector("details").open = true;
+              short.value = "32001";
+              check(
+                !short.checkValidity(),
+                "short capacity rejects values above its bound",
+              );
+              short.value = "12001";
+              long.value = "7000";
+            }
+
             form.requestSubmit();
             form.requestSubmit();
             await wait(() => calls.some((c) => c.command === "apply_change"));
@@ -2028,8 +2075,10 @@
             check(
               saved.markdown === world.markdown &&
                 saved.name === "送信する世界名" &&
-                saved.intervalSeconds === 90,
-              "name and interval change without rewriting WORLD",
+                saved.intervalSeconds === 90 &&
+                saved.shortMemoryCapacity === 12001 &&
+                saved.longMemoryCapacity === 7000,
+              "name, interval and memory capacity change without rewriting WORLD",
             );
             check(
               commandCount("apply_change") === 1,

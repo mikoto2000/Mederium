@@ -257,9 +257,13 @@ export function ResourceObserver({
           <p role="alert">
             {blockedNames.length > 0 ? `${blockedNames.join("、")}の` : ""}
             記憶整理の復旧が必要です。復旧が済むまで観察を再開できません。
-            {memorySettingsChanged
-              ? "記憶整理を始めたときの設定と現在の設定が異なります。「現在の設定で整理方針を確認」からやり直してください。"
-              : "復旧画面で記憶整理を続ける操作を確認してください。"}
+            {memoryBlockers.some(
+              (notice) => notice.failure === "MemoryLongCapacityExceeded",
+            )
+              ? " 要約が長期記憶容量に収まりませんでした。確定済みの記憶は保持しています。復旧画面から現在の設定で整理方針を確認してください。"
+              : memorySettingsChanged
+                ? "記憶整理を始めたときの設定と現在の設定が異なります。「現在の設定で整理方針を確認」からやり直してください。"
+                : "復旧画面で記憶整理を続ける操作を確認してください。"}
           </p>
           <button type="button" onClick={onRecovery}>
             記憶整理の復旧へ

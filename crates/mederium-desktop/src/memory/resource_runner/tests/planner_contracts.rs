@@ -24,11 +24,12 @@ impl MemoryBackend for NoModelWork {
 }
 
 #[tokio::test]
-async fn hundred_turn_snapshot_selects_oldest_twenty_and_keeps_other_resident_private() {
+async fn capacity_snapshot_selects_only_the_oldest_required_prefix_and_keeps_other_resident_private(
+) {
     let (store, _, _, _, agents, _) =
         fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
     let mut world = store.catalog().await.unwrap().world.unwrap();
-    world.long_memory_capacity = 6000;
+    world.short_memory_capacity = 1000;
     store.save_world(world).await.unwrap();
     for number in 2..=100_i64 {
         let turn = format!("history-{number}");
@@ -53,23 +54,28 @@ async fn hundred_turn_snapshot_selects_oldest_twenty_and_keeps_other_resident_pr
         }
     }
     let job = store
-        .begin_resource_memory_job("selected-twenty", &agents[0], false)
+        .begin_resource_memory_job("selected-capacity", &agents[0], false)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(
-        (
-            job.source_turn_count,
-            job.compacted_through,
-            job.expected_head_revision
-        ),
-        (20, 20, 0)
-    );
-    assert_eq!(job.sources.len(), 20);
+    let sizes: Vec<i64> = sqlx::query_scalar(
+        "SELECT c.units FROM memory_turn_capacity c JOIN simulation_turns t ON t.id=c.turn_id
+         WHERE c.agent_id=? ORDER BY t.number",
+    )
+    .bind(&agents[0])
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    let count = usize::try_from(job.source_turn_count).unwrap();
+    assert_eq!(job.compacted_through, job.source_turn_count);
+    assert_eq!(job.expected_head_revision, 0);
+    assert_eq!(job.sources.len(), count);
+    assert!(sizes[count..].iter().sum::<i64>() <= 500);
+    assert!(sizes[count - 1..].iter().sum::<i64>() > 500);
     assert!(job
         .sources
         .iter()
-        .all(|s| s.turn_number <= 20 && !s.text.contains("OTHER-PRIVATE-SENTINEL")));
+        .all(|s| !s.text.contains("OTHER-PRIVATE-SENTINEL")));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM experienced_turns WHERE agent_id=?")
             .bind(&agents[0])
@@ -252,7 +258,7 @@ async fn frontier_split_cas_and_prepared_attempt_cannot_be_overwritten() {
 }
 
 #[tokio::test]
-async fn completed_turn_without_experience_advances_head_without_count_or_generation() {
+async fn completed_turn_without_experience_has_no_capacity_trigger() {
     let (store, _, _, _, agents, world) =
         fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
     let mut definition = store.catalog().await.unwrap().world.unwrap();
@@ -268,18 +274,11 @@ async fn completed_turn_without_experience_advances_head_without_count_or_genera
         .fetch_one(&store.resources().pool)
         .await
         .unwrap();
-    let job = store
+    assert!(store
         .begin_resource_memory_job("empty-job", &agents[0], false)
         .await
         .unwrap()
-        .unwrap();
-    assert!(job.sources.is_empty());
-    assert!(matches!(
-        run_memory_job(store.native_catalog(), &mut NoModelWork, &job.id)
-            .await
-            .unwrap(),
-        MemoryRunOutcome::Committed
-    ));
+        .is_none());
     let head = store
         .native_catalog()
         .memory_head(&agents[0])
@@ -287,7 +286,7 @@ async fn completed_turn_without_experience_advances_head_without_count_or_genera
         .unwrap();
     assert_eq!(
         (head.revision, head.compacted_through, head.summary.as_str()),
-        (1, 1, "")
+        (0, 0, "")
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
@@ -539,4 +538,92 @@ async fn accepted_work_with_missing_frontier_is_preserved_but_never_silently_rec
     );
     let after = store.resources().world(&world).await.unwrap().unwrap();
     assert_eq!((after.consumed, after.held), (before.consumed, before.held));
+}
+
+#[tokio::test]
+async fn capacity_migration_keeps_old_job_and_requires_a_new_plan() {
+    let directory =
+        std::env::temp_dir().join(format!("mederium-capacity-{}", uuid::Uuid::new_v4()));
+    let database = Generation2Store::open(&directory).await.unwrap();
+    let (store, _, _, jobs, agents, _) = fixture_mode_on(database, 20, true).await;
+    let pool = &store.resources().pool;
+    let job = &jobs[0];
+    let source_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM memory_sources WHERE job_id=?")
+            .bind(job)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let executions: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE memory_jobs SET context_json=json_set(json_remove(context_json,'$.capacity'),
+                '$.prompt_revision','resource-summary-v2'),status='ResultMissing',failure='MemoryInterrupted'")
+        .execute(pool).await.unwrap();
+    sqlx::raw_sql("UPDATE worlds SET data=json_set(json_remove(data,'$.shortMemoryCapacity','$.longMemoryCapacity'),
+                  '$.memoryTurns',12,'$.compressionPercent',95);
+                  DROP TABLE memory_capacity_retries;
+                  DROP TABLE memory_capacity_legacy_jobs;
+                  DROP TABLE memory_summary_capacity;
+                  DROP TABLE memory_turn_capacity;
+                  DELETE FROM resource_schema WHERE version>=45;")
+        .execute(pool).await.unwrap();
+    Arc::try_unwrap(store).ok().unwrap().close().await;
+
+    let reopened = Generation2Store::open(&directory).await.unwrap();
+    let pool = &reopened.resources().pool;
+    let world = reopened.catalog().await.unwrap().world.unwrap();
+    assert_eq!(
+        (world.short_memory_capacity, world.long_memory_capacity),
+        (12000, 6000)
+    );
+    let archived: (String, String) = sqlx::query_as(
+        "SELECT previous_status,previous_failure FROM memory_capacity_legacy_jobs WHERE job_id=?",
+    )
+    .bind(job)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        archived,
+        ("ResultMissing".into(), "MemoryInterrupted".into())
+    );
+    let notice = reopened
+        .player_snapshot()
+        .await
+        .unwrap()
+        .memory_notices
+        .into_iter()
+        .find(|notice| notice.job_id == *job)
+        .unwrap();
+    assert_eq!(notice.failure.as_deref(), Some("MemoryLegacyCapacityJob"));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM memory_sources WHERE job_id=?")
+            .bind(job)
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        source_count
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        executions
+    );
+    let head = reopened
+        .native_catalog()
+        .memory_head(&agents[0])
+        .await
+        .unwrap();
+    assert_eq!((head.revision, head.compacted_through), (0, 0));
+    assert!(matches!(
+        run_memory_job(reopened.native_catalog(), &mut NoModelWork, job)
+            .await
+            .unwrap(),
+        MemoryRunOutcome::Blocked(MemoryFailure::LegacyCapacityJob)
+    ));
+    reopened.close().await;
 }

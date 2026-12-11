@@ -252,6 +252,29 @@ async fn advance_in(
     }
     Ok(next)
 }
+async fn check_recovery_version(
+    tx: &mut Transaction<'_, Sqlite>,
+    job: &MemoryJob,
+    action: RecoveryAction,
+) -> Result<(), Error> {
+    if job.require_current_summary_revision().is_ok() {
+        return Ok(());
+    }
+    if action == RecoveryAction::Reevaluate {
+        let migrated: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM memory_capacity_legacy_jobs WHERE job_id=?)",
+        )
+        .bind(&job.id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+        if migrated {
+            return Ok(());
+        }
+    }
+    Err(Error::GateClosed)
+}
+
 impl Generation2Store {
     pub async fn prepare_resource_memory_recovery(
         &self,
@@ -280,9 +303,7 @@ impl Generation2Store {
         stopped(&mut tx).await?;
         let job =
             snapshot::load_job_in(&mut tx, job_id, action == RecoveryAction::Continue).await?;
-        if action == RecoveryAction::Continue {
-            job.require_current_summary_revision()?;
-        }
+        check_recovery_version(&mut tx, &job, action).await?;
         let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
             .bind(job_id)
             .fetch_one(&mut *tx)
@@ -407,8 +428,8 @@ impl Generation2Store {
             action == RecoveryAction::Continue,
         )
         .await?;
+        check_recovery_version(&mut tx, &job, action).await?;
         if action == RecoveryAction::Continue {
-            job.require_current_summary_revision()?;
             steps::context_current(&mut tx, &job).await?;
         }
         let source =

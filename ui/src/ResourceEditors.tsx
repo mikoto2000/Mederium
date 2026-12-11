@@ -125,8 +125,8 @@ export function ResourceWorldEditor({
           markdown: registered ? value.markdown : text(form, "markdown"),
           revision: value?.revision ?? 0,
           intervalSeconds: Number(text(form, "interval")),
-          shortMemoryCapacity: value?.shortMemoryCapacity ?? 12000,
-          longMemoryCapacity: value?.longMemoryCapacity ?? 6000,
+          shortMemoryCapacity: Number(text(form, "shortMemoryCapacity")),
+          longMemoryCapacity: Number(text(form, "longMemoryCapacity")),
         };
         void save(next).finally(() => {
           submitting.current = false;
@@ -172,6 +172,43 @@ export function ResourceWorldEditor({
         />
       </label>
       <small id="world-interval-range">1〜86,400秒で入力してください。</small>
+      <details>
+        <summary>記憶</summary>
+        <p>
+          この容量は世界の各住人に独立して適用されます。推定トークンは記憶の情報量の目安です。モデルが報告するトークン数は別に計測します。
+        </p>
+        <label>
+          短期記憶容量（推定トークン）
+          <input
+            name="shortMemoryCapacity"
+            type="number"
+            min={1}
+            max={32000}
+            step={1}
+            defaultValue={value?.shortMemoryCapacity ?? 12000}
+            disabled={busy}
+            required
+          />
+          <small>最近の会話や行動を詳細に覚えておける容量です。</small>
+        </label>
+        <label>
+          長期記憶容量（推定トークン）
+          <input
+            name="longMemoryCapacity"
+            type="number"
+            min={1}
+            max={12000}
+            step={1}
+            defaultValue={value?.longMemoryCapacity ?? 6000}
+            disabled={busy}
+            required
+          />
+          <small>過去の経験から形成された記憶の容量です。</small>
+        </label>
+        <p>
+          変更は次の記憶整理で反映されます。保存するときにモデルへは送信しません。
+        </p>
+      </details>
       <button disabled={busy}>
         {registered ? "世界の設定を保存" : "世界を登録確定"}
       </button>
