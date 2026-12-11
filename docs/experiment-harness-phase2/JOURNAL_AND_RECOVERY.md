@@ -12,10 +12,12 @@ application_id は 1296386098、user_version は 1。run は CHECK(id=1) の単�
 
 1. 要求を送る前に同一 label、同一 operation ID と入力を耐久保存する。
 2. accepted は端末状態への遷移と区別する。端末 receipt は Python のフェーズ完了更新より先に保持される。
-3. 再起動時は revision、確定進捗、ReadyStopped と未解決 receipt を worker と照合する。操作の成否が不明なまま新 ID を発行しない。
+3. 再起動時は revision、確定進捗、ReadyStopped と未解決 receipt を worker と照合する。前の worker がパイプ切断後に drain 中で owner lock を保持する場合、既存試行の起動時 IdConflict を受けてから3秒以内、所有権取得だけを再試行する。操作の成否が不明なまま新 ID を発行しない。
 4. crash 後の安全な境界が確認できれば、明示 resume で未実行分へ進む。境界検証に失敗した場合は Blocked を維持する。G2 の初期化途中で確定証拠がない既存試行は worker が拒否する。
 5. フェーズ完了と進捗、停止状態と mailbox の消去は各 SQLite トランザクションで記録する。worker の状態を Python の snapshot で上書きしない。
 
 artifact の復旧は同じ操作 ID と digest に束縛する。staging だけが残った状態の復元は worker が拒否する。端末結果を失ったネットワーク送信の扱いは worker の execution ID と既存の G2 復旧契約に従う。
+
+外部予算台帳は別 SQLite ファイルで application_id 1296386099、user_version 4 を使用する。v1 の保守的消費を移行し、料金契約、精算区分、超過記録を追加した。承認・予約・精算の型と更新境界は [料金契約](BUDGET_AND_SETTLEMENT.md) を参照する。ハーネス journal の schema と operation ID は維持した。
 
 移植時はこの SQLite スキーマ、プロトコル、状態遷移、正規化、終了コードの互換性を維持する。OS ロック、プロセス管理、パイプの締切と backpressure、SQLite トランザクションの接続コードは移植先で実装する。集計・品質評価は試行 journal と確認済み成果物を入力として引き続き実行できる。実際の移植は2製品目を検討する Phase 6 以降の判断とする。

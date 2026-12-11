@@ -1,5 +1,15 @@
 # Phase 2 検証記録
 
+## 2026-12-12 R10・R11 追加検証
+
+- 最新 main ca824b8 を取り込んだ。連続レビューの結果は [R10〜R14](REVIEW_RESPONSE.md)。
+- ループバックの実 TLS で送信先と wire 本文、合成 Bearer、計数、要約用要求、承認外リダイレクト、承認・資格情報・利用権の欠落、要求本文の不一致、同一 execution の再送を確認。正のケースのみ模擬サーバーが受信し、拒否した要求は NotDispatched。外部接続は0件。
+- G2 の実 gateway と専用 OS namespace の合成キーを使うループバック試験で、計数37と生成40トークン、2回のリクエスト、確定料金49整数単位、保守的消費と保留各0を照合した。Fake と別の証拠。
+- 料金計算、SQLite 予約・精算の差分解放、同一精算の再送、試行横断の保留、上界超過記録を耐久試験で検証。外部での利用許可作成、運用上の資源・料金根拠、HTTP 異常系の全範囲、予算付き600ターンは未検証。
+- 通常 Rust ワークスペース、UI 50件、外部 worker Debug／Release 各15件、Python 17件、診断8件、Memory Inspector 2件、文書278ファイルを確認。ローカル TLS・OS 資格情報の試験は明示実行した。GitHub Actions の報告はなく、ローカル結果を使用する。
+- Python では料金付き Fake の確定額を CLI から取得した。再起動試験の途中で旧 worker が owner lock を保持する競合を再現し、起動時の明示的な衝突に限って owner lock を取得し直すよう修正した。
+- C5 の該当1件は Phase 2 未適用の main ca824b8 でも既定スタックで STATUS_STACK_OVERFLOW。同じ main と現行ブランチの両方で RUST_MIN_STACK=8388608 のテスト再実行が通過した。テストスレッドで再現した既存制約で、通常製品実行での発生は未観測。
+
 ## Phase 2a
 
 - Windows x64 の Python CLI と実 Debug worker で2フェーズ、Fake 切替、停止復元、成果物の再検証を確認した。別プロセスからの pause と二重 owner 拒否、Python owner の強制終了と同一操作の復旧を実プロセスで確認した。
