@@ -4,7 +4,7 @@
 
 | 資料 | 内容 |
 | --- | --- |
-| [現行実装](CURRENT_IMPLEMENTATION.md) | 保存、投影、発動、入力計数、確定と復旧 |
+| [旧方式の再現基点](CURRENT_IMPLEMENTATION.md) | Phase 3e-1時点の保存、投影、発動、入力計数、確定と復旧 |
 | [基本設計](BASIC_DESIGN.md) | 容量、計測、整理、技術的制約、移行、UI |
 | [住人固有の容量](RESIDENT_CAPACITY.md) | 所有単位、SOUL評価、永続化、取込・復元とDEVの境界 |
 | [設計評価](DESIGN_EVALUATION.md) | 隔離済み観察ログでの静的計測と再生 |
