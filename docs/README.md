@@ -117,3 +117,7 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 2026-12-02 C3b-1: [Native有限Memory復旧と単一Driverの検証記録](verification/resource-product-cutover/RUN_RESULTS.md)・[52項目CI manifest](verification/resource-product-cutover/CI_RESULTS.json)。PR43を通常merge2a74927。最新headの全52項目と同tree main回帰（Rust688/UI80）が成功。製品入口切替はC3b-2へ継続しC4/C5も未完了。
 
 2026-12-02 C3b-2進行中: [登録確認・公開DTO・G2製品切替の局所記録](verification/resource-app-cutover/RUN_RESULTS.md)。PR45 draft。登録時一回評価と停止中設定/確認、usage補完後の新隔離を検証中。製品入口の原子的切替はまだ未完了。
+
+## 2026-12-11 会話の体験評価 ver.2
+
+[ターン319までの最終評価](verification/CONVERSATION_EXPERIENCE_V2.md)を確定し、共通システムプロンプトの改善を正式採用した。[IMP-067](product/IMPROVEMENT_BACKLOG.md#imp-067)で採用と残存課題を追跡する。現行の仕組みでターン500まで継続観察し、長期評価に基づいて次の改善を判断する。
