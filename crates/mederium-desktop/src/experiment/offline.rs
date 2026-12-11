@@ -81,6 +81,23 @@ impl RawWire for FixtureWire {
             }
             _ => return Err(TransportFailure::GateClosed),
         };
+        #[cfg(test)]
+        let value = {
+            let mut value = value;
+            if endpoint == ModelEndpoint::Responses && own.get("name").is_some() {
+                match request["model"].as_str() {
+                    Some("offline-known-failure") => {
+                        value["output"][0]["content"][0]["text"] = json!("{");
+                    }
+                    Some("offline-unknown-failure") => {
+                        value.as_object_mut().unwrap().remove("usage");
+                        value.as_object_mut().unwrap().remove("output");
+                    }
+                    _ => {}
+                }
+            }
+            value
+        };
         let response =
             serde_json::to_vec(&value).map_err(|_| TransportFailure::InvalidConfiguration)?;
         Ok((200, response))

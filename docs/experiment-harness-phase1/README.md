@@ -5,3 +5,5 @@
 - [Phase 1a の起動と隔離](PHASE_1A.md)
 - [操作仕様とエラー](PROTOCOL_EXAMPLES.md)
 - [安全性レビュー](SECURITY_REVIEW.md)
+- [Phase 1b の制御・切替・復旧](PHASE_1B.md)
+- [検証記録](VERIFICATION.md)

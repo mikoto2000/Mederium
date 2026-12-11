@@ -281,11 +281,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         tx.commit().await.map_err(storage)
     }
 
-    pub(crate) async fn start_offline(&self) -> Result<(), Error> {
+    pub(crate) async fn start_offline(&self, stop: &watch::Receiver<bool>) -> Result<bool, Error> {
         let network = Arc::new(PermitSignal::new());
         network.activate();
         let catalog = self.store.catalog().await?;
         for agent in catalog.agents {
+            if *stop.borrow() {
+                return Ok(false);
+            }
             let resident = self
                 .store
                 .resources()
@@ -322,13 +325,18 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 return Err(Error::GateClosed);
             }
         }
+        if *stop.borrow() {
+            return Ok(false);
+        }
         self.start_with_session(ResourceNetworkSession::fixture(network.permit()), true)
-            .await
+            .await?;
+        Ok(true)
     }
 
     pub(crate) async fn tick_offline(
         &self,
         target: i64,
+        stop: &watch::Receiver<bool>,
     ) -> Result<Option<ResourceTurnOutcome>, Error> {
         let lease = self.lease()?;
         let count: i64 = sqlx::query_scalar(
@@ -337,7 +345,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         .fetch_one(&self.store.resources().pool)
         .await
         .map_err(storage)?;
-        if count >= target {
+        if count >= target || *stop.borrow() {
             return Ok(None);
         }
         self.tick_leased(
@@ -348,5 +356,136 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             lease,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::{PlaceDto, WorldDto};
+
+    struct FixtureClock(Arc<AtomicU64>);
+
+    impl Clock for FixtureClock {
+        fn monotonic_millis(&self) -> u64 {
+            self.0.load(Ordering::Acquire)
+        }
+
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            Ok(1 + (self.monotonic_millis() / 1000) as i64)
+        }
+    }
+
+    struct FixtureRandom;
+    impl RandomSource for FixtureRandom {
+        fn next_u64(&mut self) -> Result<u64, Error> {
+            Ok(17)
+        }
+    }
+
+    async fn count_requests(store: &Generation2Store) -> (i64, i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM resource_executions),
+            (SELECT count(*) FROM memory_jobs), (SELECT count(*) FROM resource_metadata_counts)",
+        )
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
+        let store = Arc::new(Generation2Store::memory().await.unwrap());
+        let world_id = id();
+        let agent_id = id();
+        store
+            .register_definitions(
+                WorldDto {
+                    id: world_id.clone(),
+                    name: "庭".into(),
+                    markdown: "庭".into(),
+                    revision: 0,
+                    interval_seconds: 1,
+                    memory_turns: 20,
+                    compression_percent: 20,
+                },
+                PlaceDto {
+                    id: id(),
+                    world_id: world_id.clone(),
+                    name: "広場".into(),
+                    markdown: "静かな庭".into(),
+                    revision: 0,
+                },
+                vec![AgentDto {
+                    id: agent_id.clone(),
+                    world_id,
+                    name: "住人".into(),
+                    markdown: "毎日庭を眺める".into(),
+                    revision: 0,
+                    icon_data_url: None,
+                    model_profile_id: None,
+                }],
+            )
+            .await
+            .unwrap();
+
+        let time = Arc::new(AtomicU64::new(0));
+        let driver = ResourceDriver::new(store.clone(), FixtureClock(time.clone()), FixtureRandom)
+            .await
+            .unwrap();
+        let profile_b = Uuid::new_v4();
+        driver
+            .configure_offline(OfflineSettings {
+                connection_id: Uuid::new_v4(),
+                profile_id: Uuid::new_v4(),
+                model: "fake-a".into(),
+                world_token_limit: 100_000_000,
+                alternate_models: vec![OfflineModel {
+                    connection_id: Uuid::new_v4(),
+                    profile_id: profile_b,
+                    model: "fake-b".into(),
+                }],
+            })
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE experiment_switches (operation_id TEXT,fingerprint TEXT,revision INTEGER,result TEXT)")
+            .execute(&store.resources().pool).await.unwrap();
+        let (_owner, stop) = watch::channel(false);
+        for (from, target) in [(0, 500), (500, 600)] {
+            assert!(driver.start_offline(&stop).await.unwrap());
+            for expected in (from + 1)..=target {
+                time.fetch_add(1000, Ordering::AcqRel);
+                let result = driver.tick_offline(target, &stop).await.unwrap();
+                assert!(
+                    matches!(&result, Some(ResourceTurnOutcome::Completed { receipt, failure:None }) if receipt.number == expected && receipt.outcome == "silent"),
+                    "turn {expected}: {result:?}"
+                );
+            }
+            let before_denial = count_requests(&store).await;
+            time.fetch_add(1000, Ordering::AcqRel);
+            assert!(driver.tick_offline(target, &stop).await.unwrap().is_none());
+            assert_eq!(count_requests(&store).await, before_denial);
+            driver.control(ResourceControl::Pause, false).await.unwrap();
+            let progress = driver.experiment_progress().await.unwrap();
+            assert_eq!(progress.completed_turns, target);
+            assert_eq!(progress.last_turn_number, Some(target));
+            assert!(progress.ready_stopped);
+            if target == 500 {
+                let mut agent = store.catalog().await.unwrap().agents.remove(0);
+                let prior_resources = count_requests(&store).await;
+                agent.model_profile_id = Some(profile_b.to_string());
+                driver
+                    .apply_offline_switch(
+                        Uuid::new_v4(),
+                        "fixture",
+                        2,
+                        vec![agent],
+                        &serde_json::json!({}),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(count_requests(&store).await, prior_resources);
+            }
+        }
     }
 }

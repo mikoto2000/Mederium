@@ -4,7 +4,7 @@ pub(crate) mod offline;
 
 use crate::{
     catalog::{normalize_agent, normalize_place, normalize_world, AgentDto, PlaceDto, WorldDto},
-    generation2::Generation2Store,
+    generation2::{Generation2Store, TurnReceipt},
     resource_driver::{OfflineSettings, ResourceControl, ResourceDriver, TurnTiming},
     resource_turn_runner::ResourceTurnOutcome,
     runtime::{SystemClock, SystemRandom},
@@ -145,9 +145,10 @@ struct ApplySwitch {
 struct Running {
     id: Uuid,
     target: i64,
+    revision: u64,
     draining: bool,
     pause: watch::Sender<bool>,
-    task: JoinHandle<Result<(), Error>>,
+    task: JoinHandle<Result<Option<TurnReceipt>, Error>>,
 }
 
 struct Worker {
@@ -319,7 +320,7 @@ impl Worker {
         }
         let journal: (i64, bool) = sqlx::query_as(
             "SELECT coalesce(max(revision),1),
-                coalesce(max(result IS NULL OR json_extract(result,'$.state')='Blocked'),0)
+                coalesce(max(json_extract(result,'$.state')='Blocked'),0)
             FROM (
                 SELECT revision,result FROM experiment_advances UNION ALL
                 SELECT revision,result FROM experiment_controls UNION ALL
@@ -332,12 +333,64 @@ impl Worker {
         self.driver = Some(ResourceDriver::new(store, SystemClock::default(), SystemRandom).await?);
         self.revision = u64::try_from(journal.0).map_err(|_| Error::InvariantViolation)?;
         self.blocked = journal.1;
+        self.reconcile_interrupted_advance().await?;
         self.initialization = Some(InitializationReceipt {
             operation_id,
             digest: saved.1,
             result,
         });
         Ok(())
+    }
+
+    async fn reconcile_interrupted_advance(&mut self) -> Result<(), Error> {
+        let driver = self.driver.as_ref().ok_or(Error::InvariantViolation)?;
+        let pool = &driver.store().resources().pool;
+        let open_runs: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT operation_id,target FROM experiment_advances WHERE result IS NULL LIMIT 2",
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|_| Error::Storage)?;
+        if open_runs.is_empty() {
+            return Ok(());
+        }
+        let progress = driver.experiment_progress().await?;
+        if self.blocked || open_runs.len() != 1 || !progress.ready_stopped {
+            self.blocked = true;
+            return Ok(());
+        }
+        let (id, target) = &open_runs[0];
+        if progress.completed_turns > *target {
+            self.blocked = true;
+            return Ok(());
+        }
+        let mut receipt = self.status().await.map_err(|_| Error::Storage)?;
+        receipt["stopReason"] = if progress.completed_turns == *target {
+            json!("TargetReached")
+        } else {
+            json!("ProcessInterrupted")
+        };
+        let mut tx = pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|_| Error::Storage)?;
+        sqlx::query(
+            "UPDATE experiment_advances SET result=? WHERE operation_id=? AND result IS NULL",
+        )
+        .bind(receipt.to_string())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| Error::Storage)?;
+        sqlx::query(
+            "UPDATE experiment_controls SET result=? WHERE advance_id=? AND result IS NULL",
+        )
+        .bind(receipt.to_string())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| Error::Storage)?;
+        tx.commit().await.map_err(|_| Error::Storage)
     }
 
     async fn status(&self) -> Result<Value, &'static str> {
@@ -363,6 +416,13 @@ impl Worker {
             result["completedTurns"] = json!(progress.completed_turns);
             result["lastTurnNumber"] = json!(progress.last_turn_number);
             result["readyStopped"] = json!(!self.blocked && progress.ready_stopped);
+            if progress.ready_stopped
+                && !self.blocked
+                && self.running.is_none()
+                && self.revision > 1
+            {
+                result["state"] = json!("ReadyStopped");
+            }
             result["runIntent"] = json!(progress.run_intent);
         }
         Ok(result)
@@ -377,15 +437,61 @@ impl Worker {
 
     async fn handle(&mut self, request: Request<'_>) -> (Value, bool) {
         let id = request.operation_id;
+        let prior = match self.prior_operation(&request).await {
+            Ok(prior) => prior,
+            Err(code) => return (rejected(Some(id), self.revision, code), false),
+        };
         let result = self.execute(&request).await;
         match result {
             Ok(value) => (
-                json!({"operationId": id, "stateRevision": self.revision,
+                json!({"operationId": id, "stateRevision": prior.unwrap_or(self.revision),
                     "status": if value["pending"].as_bool() == Some(true) { "accepted" } else { "completed" },
                     "result": value}),
                 request.method == "shutdown",
             ),
             Err(code) => (rejected(Some(id), self.revision, code), false),
+        }
+    }
+
+    async fn prior_operation(&self, request: &Request<'_>) -> Result<Option<u64>, &'static str> {
+        self.validate_request(request)?;
+        if self
+            .initialization
+            .as_ref()
+            .is_some_and(|receipt| receipt.operation_id == request.operation_id)
+        {
+            return if request.method == "initialize" {
+                Ok(Some(1))
+            } else {
+                Err("IdConflict")
+            };
+        }
+        let Some(driver) = self.driver.as_ref() else {
+            return Ok(None);
+        };
+        let id = request.operation_id.to_string();
+        let saved: Option<(String, i64)> = sqlx::query_as(
+            "SELECT 'advance',revision FROM experiment_advances WHERE operation_id=?
+             UNION ALL SELECT 'control',revision FROM experiment_controls WHERE operation_id=?
+             UNION ALL SELECT 'applyChange',revision FROM experiment_switches WHERE operation_id=?",
+        )
+        .bind(&id)
+        .bind(&id)
+        .bind(&id)
+        .fetch_optional(&driver.store().resources().pool)
+        .await
+        .map_err(|_| "ReadinessBlocked")?;
+        let kind = match request.method {
+            "resume" => "advance",
+            "pause" | "stop" => "control",
+            other => other,
+        };
+        match saved {
+            None => Ok(None),
+            Some((saved, _)) if saved != kind => Err("IdConflict"),
+            Some((_, revision)) => u64::try_from(revision)
+                .map(Some)
+                .map_err(|_| "ReadinessBlocked"),
         }
     }
 
@@ -403,7 +509,6 @@ impl Worker {
     }
 
     async fn execute(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
-        self.validate_request(request)?;
         if request.method == "initialize" {
             let params: Initialize =
                 serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
@@ -427,13 +532,6 @@ impl Worker {
             }
             self.check_revision(request)?;
             return self.initialize(params, request.operation_id, digest).await;
-        }
-        if self
-            .initialization
-            .as_ref()
-            .is_some_and(|receipt| receipt.operation_id == request.operation_id)
-        {
-            return Err("IdConflict");
         }
         match request.method {
             "advance" | "resume" => return self.advance(request).await,
@@ -517,9 +615,13 @@ impl Worker {
                     WHERE x.revision=(SELECT max(revision) FROM experiment_controls)
                     AND x.method='pause' AND x.result IS NOT NULL AND a.target=?
                     AND a.revision=(SELECT max(revision) FROM experiment_advances)
+                ) OR EXISTS (
+                    SELECT 1 FROM experiment_advances a
+                    WHERE a.revision=(SELECT max(revision) FROM experiment_advances)
+                    AND a.target=? AND json_extract(a.result,'$.stopReason')='ProcessInterrupted'
+                    AND NOT EXISTS(SELECT 1 FROM experiment_controls x WHERE x.advance_id=a.operation_id AND x.method='stop')
                 )",
-            )
-            .bind(params.target)
+            ).bind(params.target).bind(params.target)
             .fetch_one(pool)
             .await
             .map_err(|_| "ReadinessBlocked")?;
@@ -570,6 +672,7 @@ impl Worker {
         self.running = Some(Running {
             id: request.operation_id,
             target: params.target,
+            revision: self.revision,
             draining: false,
             pause,
             task: tokio::spawn(run_to_target(driver, params.target, receive)),
@@ -680,6 +783,27 @@ impl Worker {
         if model.connection().auth_mode != "none" {
             return Err("ReadinessBlocked");
         }
+        let mut route_check = driver
+            .store()
+            .resources()
+            .pool
+            .begin()
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        crate::storage::SqliteStore::approved_route_in(
+            &mut route_check,
+            &model.connection().id,
+            model.connection().revision,
+        )
+        .await
+        .map_err(|_| "ReadinessBlocked")?;
+        crate::resource_ledger::ResourceLedger::connection_ready_in(
+            &mut route_check,
+            &model.connection().id,
+        )
+        .await
+        .map_err(|_| "ReadinessBlocked")?;
+        route_check.commit().await.map_err(|_| "ReadinessBlocked")?;
         let catalog = driver
             .store()
             .catalog()
@@ -768,7 +892,7 @@ impl Worker {
         Ok(value)
     }
 
-    async fn finish_run(&mut self, outcome: Result<(), Error>) -> Value {
+    async fn finish_run(&mut self, outcome: Result<Option<TurnReceipt>, Error>) -> Value {
         let running = self.running.take().expect("selected active experiment");
         let driver = self.driver.as_ref().expect("driver owns active experiment");
         let ready = driver
@@ -780,8 +904,23 @@ impl Worker {
             .status()
             .await
             .unwrap_or_else(|_| self.status_value("Blocked"));
-        if let Err(error) = outcome {
-            result["stopReason"] = json!(format!("{error:?}"));
+        match outcome {
+            Ok(None) => {
+                result["stopReason"] = if result["completedTurns"] == running.target {
+                    json!("TargetReached")
+                } else {
+                    json!("StopRequested")
+                };
+            }
+            Ok(Some(turn)) => {
+                result["anomalyClass"] = json!(if ready { "continuable" } else { "blocking" });
+                result["anomalyId"] = json!(turn.turn_id);
+                result["stopReason"] = json!("TurnFailed");
+            }
+            Err(error) => {
+                result["anomalyClass"] = json!("blocking");
+                result["stopReason"] = json!(format!("{error:?}"));
+            }
         }
         let persisted = async {
             let mut tx = driver
@@ -811,7 +950,7 @@ impl Worker {
             self.blocked = true;
             return rejected(Some(running.id), self.revision, "ReadinessBlocked");
         }
-        json!({"operationId":running.id,"stateRevision":self.revision,"status":"completed","result":result})
+        json!({"operationId":running.id,"stateRevision":running.revision,"status":"completed","result":result})
     }
 
     fn check_revision(&self, request: &Request<'_>) -> Result<(), &'static str> {
@@ -836,23 +975,27 @@ async fn run_to_target(
     driver: Arc<Driver>,
     target: i64,
     mut stop: watch::Receiver<bool>,
-) -> Result<(), Error> {
+) -> Result<Option<TurnReceipt>, Error> {
     let initial = driver.experiment_progress().await?;
     if initial.completed_turns >= target || *stop.borrow() {
-        return Ok(());
+        return Ok(None);
     }
     let result = async {
-        driver.start_offline().await?;
+        if !driver.start_offline(&stop).await? { return Ok(None); }
         while !*stop.borrow() {
             let progress = driver.experiment_progress().await?;
             if progress.completed_turns >= target {
-                return Ok(());
+                return Ok(None);
             }
-            match driver.tick_offline(target).await? {
+            match driver.tick_offline(target, &stop).await? {
                 Some(ResourceTurnOutcome::Completed { receipt, failure: None })
                     if matches!(receipt.outcome.as_str(), "spoken" | "silent") => {}
+                Some(ResourceTurnOutcome::Completed { receipt, .. }) if receipt.outcome == "failed" => {
+                    return Ok(Some(receipt));
+                }
                 Some(_) => return Err(Error::GateClosed),
                 None => {
+                    if *stop.borrow() { return Ok(None); }
                     let status = driver.status().await;
                     if let Some(TurnTiming::Waiting { remaining_ms }) = status.turn_timing {
                         tokio::select! {
@@ -865,10 +1008,13 @@ async fn run_to_target(
                 }
             }
         }
-        Ok(())
+        Ok(None)
     }.await;
     let paused = driver.control(ResourceControl::Pause, false).await;
-    result.and(paused)
+    match result {
+        Ok(result) => paused.map(|()| result),
+        Err(error) => Err(error),
+    }
 }
 
 fn rejected(operation_id: Option<Uuid>, revision: u64, code: &str) -> Value {
@@ -1008,4 +1154,144 @@ pub(crate) async fn fresh_test_store() -> (impl Sized, Generation2Store) {
         .await
         .unwrap();
     (trial, store)
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    fn worker(trial: Trial, trial_id: Uuid) -> Worker {
+        Worker {
+            trial,
+            trial_id,
+            owner_epoch: Uuid::new_v4(),
+            revision: 0,
+            driver: None,
+            blocked: false,
+            initialization: None,
+            running: None,
+        }
+    }
+
+    async fn initialize(worker: &mut Worker, model: &str) {
+        let world = Uuid::new_v4().to_string();
+        let definitions = Definitions {
+            world: WorldDto {
+                id: world.clone(),
+                name: "庭".into(),
+                markdown: "静かな庭".into(),
+                revision: 0,
+                interval_seconds: 1,
+                memory_turns: 100,
+                compression_percent: 20,
+            },
+            place: PlaceDto {
+                id: Uuid::new_v4().to_string(),
+                world_id: world.clone(),
+                name: "広場".into(),
+                markdown: "広場".into(),
+                revision: 0,
+            },
+            agents: vec![AgentDto {
+                id: Uuid::new_v4().to_string(),
+                world_id: world,
+                name: "住人".into(),
+                markdown: "庭を眺める".into(),
+                revision: 0,
+                icon_data_url: None,
+                model_profile_id: None,
+            }],
+        };
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(
+                serde_json::to_vec(&serde_json::to_value(&definitions).unwrap()).unwrap()
+            )
+        );
+        worker
+            .initialize(
+                Initialize {
+                    definitions,
+                    definitions_digest: digest,
+                    settings_version: 1,
+                    approval_ref: Uuid::new_v4(),
+                    fake_settings: Some(OfflineSettings {
+                        connection_id: Uuid::new_v4(),
+                        profile_id: Uuid::new_v4(),
+                        model: model.into(),
+                        world_token_limit: 100_000,
+                        alternate_models: Vec::new(),
+                    }),
+                },
+                Uuid::new_v4(),
+                "a".repeat(64),
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn accepted_run(worker: &mut Worker) -> (String, Result<Option<TurnReceipt>, Error>) {
+        let operation = Uuid::new_v4();
+        let request = json!({
+            "protocolVersion":1, "trialId":worker.trial_id, "operationId":operation,
+            "method":"advance", "expectedRevision":worker.revision, "params":{"unit":"completed_turn","target":1}
+        }).to_string();
+        let request: Request<'_> = serde_json::from_str(&request).unwrap();
+        assert_eq!(worker.handle(request).await.0["status"], "accepted");
+        let result = (&mut worker.running.as_mut().unwrap().task).await.unwrap();
+        (operation.to_string(), result)
+    }
+
+    #[tokio::test]
+    async fn final_commit_without_a_completion_receipt_is_reconciled() {
+        let experiment = Uuid::new_v4();
+        let trial_id = Uuid::new_v4();
+        let mut original = worker(Trial::create(experiment, trial_id).unwrap(), trial_id);
+        initialize(&mut original, "offline-recovery").await;
+        let (operation_id, outcome) = accepted_run(&mut original).await;
+        assert!(matches!(outcome, Ok(None)));
+        assert_eq!(original.status().await.unwrap()["completedTurns"], 1);
+        // Reproduce loss of the process before the receipt writer runs.
+        let running = original.running.take().unwrap();
+        drop(running);
+        let driver = original.driver.take().unwrap();
+        Arc::try_unwrap(driver)
+            .ok()
+            .unwrap()
+            .store()
+            .resources()
+            .close()
+            .await;
+        drop(original);
+
+        let mut reopened = worker(Trial::claim(experiment, trial_id, true).unwrap(), trial_id);
+        reopened.reopen().await.unwrap();
+        let status = reopened.status().await.unwrap();
+        assert_eq!(status["completedTurns"], 1);
+        assert_eq!(status["runIntent"], false);
+        let stored: String =
+            sqlx::query_scalar("SELECT result FROM experiment_advances WHERE operation_id=?")
+                .bind(operation_id)
+                .fetch_one(&reopened.driver.as_ref().unwrap().store().resources().pool)
+                .await
+                .unwrap();
+        let receipt: Value = serde_json::from_str(&stored).unwrap();
+        assert_eq!(receipt["stopReason"], "TargetReached");
+    }
+
+    #[tokio::test]
+    async fn stopped_failure_distinguishes_known_usage_from_unknown_usage() {
+        for (model, classification) in [
+            ("offline-known-failure", "continuable"),
+            ("offline-unknown-failure", "blocking"),
+        ] {
+            let trial_id = Uuid::new_v4();
+            let mut worker = worker(Trial::create(Uuid::new_v4(), trial_id).unwrap(), trial_id);
+            initialize(&mut worker, model).await;
+            let (_, outcome) = accepted_run(&mut worker).await;
+            let report = worker.finish_run(outcome).await;
+            assert_eq!(report["result"]["completedTurns"], 0, "{report}");
+            assert_eq!(report["result"]["anomalyClass"], classification, "{report}");
+        }
+    }
 }

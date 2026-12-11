@@ -28,6 +28,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     AND NOT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL)
                     AND NOT EXISTS(SELECT 1 FROM memory_jobs WHERE status NOT IN ('Committed','Superseded'))
                     AND NOT EXISTS(SELECT 1 FROM pending_commands WHERE status='Accepted')
+                    AND NOT EXISTS(SELECT 1 FROM world_token_periods WHERE held>0)
+                    AND NOT EXISTS(SELECT 1 FROM resident_energy WHERE held>0)
+                    AND NOT EXISTS(SELECT 1 FROM resource_probe_holds WHERE held>0)
+                    AND NOT EXISTS(SELECT 1 FROM resource_memory_recovery_runs WHERE state='Active')
                     AND NOT EXISTS(
                         SELECT 1 FROM resource_metadata_claims m
                          WHERE NOT EXISTS(SELECT 1 FROM resource_metadata_completions f WHERE f.count_id=m.count_id)
