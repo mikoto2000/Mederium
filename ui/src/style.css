@@ -1363,3 +1363,31 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   display: block;
   font-weight: normal;
 }
+
+.purpose-reasoning {
+  display: grid;
+  gap: 0.625rem;
+  min-inline-size: 0;
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+}
+
+.purpose-reasoning legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.purpose-reasoning p {
+  margin: 0;
+}
+
+.purpose-reasoning label,
+.purpose-reasoning small {
+  display: block;
+}
+
+.purpose-reasoning small {
+  margin-top: 0.125rem;
+}

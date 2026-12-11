@@ -45,18 +45,17 @@
           revision: 1,
         },
         agents: [agent],
-        connections:
-          scene === "models"
-            ? [
-                {
-                  id: "55555555-5555-4555-8555-555555555555",
-                  name: "架空の接続先",
-                  url: "https://example.invalid/v1",
-                  authMode: "none",
-                  revision: 1,
-                },
-              ]
-            : [],
+        connections: ["models", "reasoning"].includes(scene)
+          ? [
+              {
+                id: "55555555-5555-4555-8555-555555555555",
+                name: "架空の接続先",
+                url: "https://example.invalid/v1",
+                authMode: "none",
+                revision: 1,
+              },
+            ]
+          : [],
         profiles: [],
       };
       const tokens = {
@@ -170,6 +169,30 @@
         snapshot.memberships = [];
         snapshot.editingMemberships = [];
         snapshot.settings.worldTokens = null;
+      }
+      if (scene === "reasoning") {
+        for (const n of [1, 2]) {
+          const profile = {
+            id: "reasoning-model-" + n,
+            connectionId: catalog.connections[0].id,
+            modelId: "検証モデル " + n,
+            contextLimit: 8192,
+            maxOutput: 2048,
+            revision: 1,
+          };
+          catalog.profiles.push(profile);
+          snapshot.settings.tokenModels.push({
+            profileId: profile.id,
+            profileRevision: 1,
+            connectionRevision: 1,
+            revision: 1,
+            modelName: profile.modelId,
+            adapter: "OpenAIResponses",
+            inputMethod: "Unavailable",
+            totalOutputConfirmed: false,
+            evidenceSource: "",
+          });
+        }
       }
       if (scene === "recovery") {
         catalog.connections = [
@@ -539,6 +562,21 @@
           return;
         }
         if (command === "save_token_model" && scene === "models") return;
+        if (command === "save_token_model" && scene === "reasoning") {
+          const current = snapshot.settings.tokenModels.find(
+            (model) => model.profileId === args.value.profileId,
+          );
+          if (commandCount("save_token_model") === 1)
+            throw "ModelReasoningUnavailable";
+          check(
+            args.value.revision === current.revision,
+            "save carries current native revision",
+          );
+          Object.assign(current, args.value, {
+            revision: current.revision + 1,
+          });
+          return { revision: current.revision };
+        }
         if (command === "save_generation_timeout" && scene === "models") {
           check(
             args.expectedSeconds === 120 &&
@@ -1157,6 +1195,97 @@
               commandCount("execute_memory_recovery") === 1,
             "blocked recovery shows no success and does not retry",
           );
+        } else if (scene === "reasoning") {
+          await visit("設定");
+          const open = (index) =>
+            [...document.querySelectorAll("button")]
+              .filter(
+                (node) =>
+                  node.textContent.trim() === "API形式とモデル情報を確認",
+              )
+              [index].click();
+          const mode = (name) =>
+            document.querySelector(
+              `dialog[open] select[name="reasoning-${name}"]`,
+            );
+          const choose = (select, value) => {
+            select.value = value;
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+          };
+          const close = () =>
+            document
+              .querySelector("dialog[open] .dialog-heading button")
+              .click();
+          const supported = () => choose(mode("support"), "responsesNone");
+          const submit = () => button("API形式とモデル情報を保存").click();
+          open(0);
+          check(
+            mode("summary").disabled,
+            "unknown support prevents enabling non-reasoning",
+          );
+          choose(mode("support"), "unsupported");
+          await wait(() => mode("support").value === "unsupported");
+          check(mode("summary").disabled, "unsupported mode remains disabled");
+          supported();
+          await wait(() => !mode("summary").disabled);
+          choose(mode("summary"), "nonReasoning");
+          submit();
+          await wait(() =>
+            document
+              .querySelector("dialog[open] [role=alert]")
+              ?.textContent.includes("既定"),
+          );
+          check(
+            mode("summary").value === "nonReasoning",
+            "a rejected save keeps the input available",
+          );
+          submit();
+          await wait(
+            () =>
+              commandCount("save_token_model") === 2 &&
+              !document.querySelector("dialog[open]"),
+          );
+          open(1);
+          check(
+            mode("summary").value === "default" && mode("summary").disabled,
+            "second model keeps its own default",
+          );
+          close();
+          open(0);
+          check(
+            mode("summary").value === "nonReasoning",
+            "saved selection reloads",
+          );
+          check(
+            mode("decision").value === "default" &&
+              mode("utterance").value === "default",
+            "other purposes stay default",
+          );
+          choose(mode("summary"), "default");
+          submit();
+          await wait(
+            () =>
+              commandCount("save_token_model") === 3 &&
+              !document.querySelector("dialog[open]"),
+          );
+          open(0);
+          check(
+            mode("summary").value === "default",
+            "explicit default persists",
+          );
+          const transport = document.querySelector("dialog[open] form select");
+          choose(transport, "OpenAIChatCompletions");
+          await wait(() => !mode("support"));
+          check(
+            mode("summary").disabled,
+            "Chat format cannot apply Responses reasoning",
+          );
+          choose(transport, "OpenAIResponses");
+          await wait(() => mode("support")?.value === "unknown");
+          supported();
+          await wait(() => !mode("summary").disabled);
+          choose(mode("summary"), "nonReasoning");
+          observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {
           await visit("設定");
           button("生成リクエストのタイムアウト").click();

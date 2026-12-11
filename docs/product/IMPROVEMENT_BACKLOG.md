@@ -4003,7 +4003,7 @@ SQLiteに終了根拠と送信上限の固定factを追加し、[PR #103](https:
 - 関連する改善項目: [IMP-036](#imp-036)、[IMP-069](#imp-069)
 - 関連ADR: [ADR0016](../adr/0016-summary-targets-and-generation-limits.md)
 - 関連Issue: [#109](https://github.com/mikoto2000/Mederium/issues/109)
-- 関連PR: [#110](https://github.com/mikoto2000/Mederium/pull/110)
+- 関連PR: [#110](https://github.com/mikoto2000/Mederium/pull/110)、[Phase 3c 検証 #121](https://github.com/mikoto2000/Mederium/pull/121)
 
 ### 背景・問題
 
@@ -4027,11 +4027,12 @@ SQLiteに終了根拠と送信上限の固定factを追加し、[PR #103](https:
 
 ### 残作業・未検証事項
 
-[Alpha比較計画](../quality/SIMULATION_EVALUATION.md#記憶整理プロンプトの比較評価-imp-073)に記憶品質、生成量、所要時間、観察停止・手動復旧の評価を残す。実モデル、707eへの再送、接続先設定変更は今回行わない。観測できない内訳は不明として扱う。
+[Alpha比較計画](../quality/SIMULATION_EVALUATION.md#記憶整理プロンプトの比較評価-imp-073)に記憶品質、生成量、所要時間、観察停止・手動復旧の評価を残す。Phase 3c の比較候補は長期の肥大化改善の基準を満たさず、製品は現行指示を継続する。サイズ制御と重要記憶の保持の両立は Phase 3e で検討する。観測できない内訳は不明として扱う。[用途別推論設定と後続計画](../design/PURPOSE_REASONING.md#後続計画)。
 
 ### 更新履歴
 
 - 2026-12-11: 利用者がプロンプトのみの改善を採用。Issue #109で着手し、実モデルの比較計画を作成。
+- 2026-12-12: Phase 3c の候補を不採用とし、比較用コードを #121 に保持。現行 v2 を維持し、サイズ制御は Phase 3e、推論の製品設定は Phase 3d とした。
 - 2026-12-11: 未リリース期間の利用者判断により v1 との送信分岐と旧ジョブ用の復旧を廃止。v2 の生成条件と履歴を保全。
 
 <a id="imp-074"></a>
