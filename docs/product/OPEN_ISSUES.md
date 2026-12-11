@@ -275,4 +275,4 @@ Q50追記: 後続依頼によりPR #9もローカル検証・レビューをCI�
 
 ## 2026-12-11 自動評価ハーネス Phase 0 の未決事項
 
-製品 R33 の事後計上と、実験に必要な事前の硬い費用上限には差がある。[提案](../experiment-harness-phase0/SECURITY_AND_ISOLATION.md)では実験版に独立した dispatch 前予約を追加して両条件を満たす。既存 C5 の rotation 付き診断は全期間の本文採取を保証しないため、[観測契約案](../experiment-harness-phase0/OBSERVABILITY.md)では耐久マイルストーンと許可付き採取を組み合わせる。公開範囲、データ、費用、資源、互換性の判断時期は[判断事項](../experiment-harness-phase0/DECISIONS_REQUIRED.md)を参照。後続の採用・実装許可は未決。
+製品 R33 の事後計上と、実験に必要な事前の硬い費用上限には差がある。[提案](../experiment-harness-phase0/SECURITY_AND_ISOLATION.md)では実験版に独立した dispatch 前予約を追加して両条件を満たす。既存 C5 の rotation 付き診断は全期間の本文採取を保証しないため、[観測契約案](../experiment-harness-phase0/OBSERVABILITY.md)では耐久マイルストーンと許可付き採取を組み合わせる。基本構成と EH-D01〜EH-D06 は採用済み。実験の具体的な送信先、モデル、上限、保存条件、資源とモードの承認は[判断事項](../experiment-harness-phase0/DECISIONS_REQUIRED.md)に残す。Phase 1a の実装は別依頼。

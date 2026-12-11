@@ -124,4 +124,4 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 
 ## 2026-12-11 自動評価ハーネス Phase 0
 
-[現行実装の調査と基本設計](experiment-harness-phase0/README.md)。Mederium の開発者向け機能の再利用、600ターン実験の操作・観測・隔離・上限、後続の実装計画をまとめたレビュー案。
+[現行実装の調査と基本設計](experiment-harness-phase0/README.md)。Mederium の開発者向け機能の再利用、600ターン実験の操作・観測・隔離・上限、採用済み判断とレビュー R1〜R5、後続の実装計画を記録。
