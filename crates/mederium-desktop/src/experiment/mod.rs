@@ -1,4 +1,7 @@
 //! Phase 1a worker over inherited UTF-8 JSON Lines pipes.
+mod artifacts;
+#[cfg(test)]
+mod integration_contracts;
 mod isolation;
 pub(crate) mod offline;
 
@@ -142,6 +145,27 @@ struct ApplySwitch {
     approval_ref: Uuid,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Events {
+    after_seq: i64,
+    limit: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Checkpoint {
+    completed_turns: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Restore {
+    source_trial_id: Uuid,
+    checkpoint_id: Uuid,
+    manifest_digest: Option<String>,
+}
+
 struct Running {
     id: Uuid,
     target: i64,
@@ -155,6 +179,7 @@ struct Worker {
     trial: Trial,
     trial_id: Uuid,
     owner_epoch: Uuid,
+    started: std::time::Instant,
     revision: u64,
     driver: Option<Arc<Driver>>,
     blocked: bool,
@@ -234,18 +259,7 @@ impl Worker {
             definitions.agents,
         )
         .await?;
-        sqlx::query(
-            "CREATE TABLE experiment_initialization (
-                singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-                operation_id TEXT NOT NULL,
-                digest TEXT NOT NULL CHECK(length(digest)=64),
-                receipt TEXT NOT NULL,
-                complete INTEGER NOT NULL CHECK(complete IN (0,1))
-            ) STRICT",
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| Error::Storage)?;
+        artifacts::schema(&mut tx).await?;
         sqlx::query("INSERT INTO experiment_initialization VALUES (1, ?, ?, ?, ?)")
             .bind(receipt.operation_id.to_string())
             .bind(&receipt.digest)
@@ -254,42 +268,6 @@ impl Worker {
             .execute(&mut *tx)
             .await
             .map_err(|_| Error::Storage)?;
-        sqlx::query(
-            "CREATE TABLE experiment_advances (
-                operation_id TEXT PRIMARY KEY NOT NULL,
-                fingerprint TEXT NOT NULL,
-                revision INTEGER NOT NULL,
-                target INTEGER NOT NULL,
-                result TEXT
-            ) STRICT",
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| Error::Storage)?;
-        sqlx::query(
-            "CREATE TABLE experiment_controls (
-                operation_id TEXT PRIMARY KEY NOT NULL,
-                method TEXT NOT NULL CHECK(method IN ('pause','stop')),
-                fingerprint TEXT NOT NULL,
-                revision INTEGER NOT NULL,
-                advance_id TEXT,
-                result TEXT
-            ) STRICT",
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| Error::Storage)?;
-        sqlx::query(
-            "CREATE TABLE experiment_switches (
-                operation_id TEXT PRIMARY KEY NOT NULL,
-                fingerprint TEXT NOT NULL,
-                revision INTEGER NOT NULL,
-                result TEXT NOT NULL
-            ) STRICT",
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| Error::Storage)?;
         tx.commit().await.map_err(|_| Error::Storage)?;
         if let Some(settings) = fake {
             driver.configure_offline(settings).await?;
@@ -324,7 +302,8 @@ impl Worker {
             FROM (
                 SELECT revision,result FROM experiment_advances UNION ALL
                 SELECT revision,result FROM experiment_controls UNION ALL
-                SELECT revision,result FROM experiment_switches
+                SELECT revision,result FROM experiment_switches UNION ALL
+                SELECT revision,NULL FROM experiment_restore
             )",
         )
         .fetch_one(&store.resources().pool)
@@ -473,8 +452,12 @@ impl Worker {
         let saved: Option<(String, i64)> = sqlx::query_as(
             "SELECT 'advance',revision FROM experiment_advances WHERE operation_id=?
              UNION ALL SELECT 'control',revision FROM experiment_controls WHERE operation_id=?
-             UNION ALL SELECT 'applyChange',revision FROM experiment_switches WHERE operation_id=?",
+             UNION ALL SELECT 'applyChange',revision FROM experiment_switches WHERE operation_id=?
+             UNION ALL SELECT 'checkpoint',revision FROM experiment_checkpoints WHERE operation_id=?
+             UNION ALL SELECT 'restore',revision FROM experiment_restore WHERE operation_id=?",
         )
+        .bind(&id)
+        .bind(&id)
         .bind(&id)
         .bind(&id)
         .bind(&id)
@@ -538,6 +521,9 @@ impl Worker {
             "pause" | "stop" => return self.control(request).await,
             "previewChange" => return self.preview_switch(request).await,
             "applyChange" => return self.apply_switch(request).await,
+            "events" | "observe" | "checkpoint" | "restore" => {
+                return self.artifact_operation(request).await
+            }
             _ => {}
         }
         self.check_revision(request)?;
@@ -548,7 +534,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "checkpoint", "restore", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))
@@ -892,6 +878,215 @@ impl Worker {
         Ok(value)
     }
 
+    fn session(&self) -> artifacts::Session {
+        artifacts::Session {
+            experiment_id: self.trial.experiment_id,
+            trial_id: self.trial_id,
+            session_id: self.owner_epoch,
+            started: self.started,
+        }
+    }
+
+    async fn artifact_operation(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
+        if request.method == "restore" {
+            let params = serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+            return self.restore_checkpoint(params, request).await;
+        }
+        if request.method != "checkpoint" {
+            self.check_revision(request)?;
+        }
+        let driver = self.driver.as_ref().ok_or("ReadinessBlocked")?;
+        let store = driver.store();
+        match request.method {
+            "events" => {
+                let params: Events =
+                    serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+                artifacts::events(
+                    &store.resources().pool,
+                    self.session(),
+                    params.after_seq,
+                    params.limit,
+                )
+                .await
+                .map_err(artifact_error)
+            }
+            "observe" => {
+                let params =
+                    serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+                artifacts::observation(&self.trial, store, self.session(), params)
+                    .await
+                    .map_err(artifact_error)
+            }
+            "checkpoint" => {
+                if request.expected_revision.is_none() {
+                    return Err("InvalidInput");
+                }
+                let params: Checkpoint =
+                    serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+                let old: Option<(i64, i64, String)> = sqlx::query_as(
+                    "SELECT revision,completed_turns,receipt FROM experiment_checkpoints WHERE operation_id=?",
+                ).bind(request.operation_id.to_string()).fetch_optional(&store.resources().pool)
+                    .await.map_err(|_| "ArtifactIncomplete")?;
+                if let Some((revision, turns, receipt)) = old {
+                    if u64::try_from(revision).ok() != request.expected_revision
+                        || turns != params.completed_turns
+                    {
+                        return Err("IdConflict");
+                    }
+                    return serde_json::from_str(&receipt).map_err(|_| "ArtifactIncomplete");
+                }
+                self.check_revision(request)?;
+                let progress = driver
+                    .experiment_progress()
+                    .await
+                    .map_err(|_| "ReadinessBlocked")?;
+                if self.running.is_some() || self.blocked || !progress.ready_stopped {
+                    return Err("QuiescenceRequired");
+                }
+                if params.completed_turns != progress.completed_turns {
+                    return Err("StaleRevision");
+                }
+                let receipt = artifacts::checkpoint(
+                    &self.trial,
+                    store,
+                    self.session(),
+                    self.revision,
+                    progress.completed_turns,
+                    progress.last_turn_number,
+                    request.operation_id,
+                )
+                .await
+                .map_err(artifact_error)?;
+                sqlx::query("INSERT INTO experiment_checkpoints VALUES (?,?,?,?)")
+                    .bind(request.operation_id.to_string())
+                    .bind(self.revision as i64)
+                    .bind(progress.completed_turns)
+                    .bind(receipt.to_string())
+                    .execute(&store.resources().pool)
+                    .await
+                    .map_err(|_| "ArtifactIncomplete")?;
+                Ok(receipt)
+            }
+            _ => Err("UnsupportedCapability"),
+        }
+    }
+
+    async fn restore_checkpoint(
+        &mut self,
+        params: Restore,
+        request: &Request<'_>,
+    ) -> Result<Value, &'static str> {
+        if request.expected_revision != Some(0)
+            || params.source_trial_id == self.trial_id
+            || params.source_trial_id.is_nil()
+            || params.checkpoint_id.is_nil()
+        {
+            return Err("InvalidInput");
+        }
+        let fingerprint = format!(
+            "{:x}",
+            Sha256::digest(
+                serde_json::to_vec(
+                    &json!({"source":params.source_trial_id,"artifact":params.checkpoint_id,
+                "digest":params.manifest_digest,"revision":request.expected_revision})
+                )
+                .map_err(|_| "InvalidInput")?
+            )
+        );
+        if let Some(driver) = self.driver.as_ref() {
+            let old: Option<(String, String)> = sqlx::query_as(
+                "SELECT fingerprint,receipt FROM experiment_restore WHERE operation_id=?",
+            )
+            .bind(request.operation_id.to_string())
+            .fetch_optional(&driver.store().resources().pool)
+            .await
+            .map_err(|_| "ArtifactIncomplete")?;
+            if let Some((saved, receipt)) = old {
+                if saved != fingerprint {
+                    return Err("IdConflict");
+                }
+                return serde_json::from_str(&receipt).map_err(|_| "ArtifactIncomplete");
+            }
+        }
+        if self.driver.is_some() || self.running.is_some() || self.blocked {
+            return Err("QuiescenceRequired");
+        }
+        let source = artifacts::restore_source(
+            self.trial.experiment_id,
+            params.source_trial_id,
+            params.checkpoint_id,
+            params.manifest_digest.as_deref(),
+        )
+        .await
+        .map_err(|_| "IncompatibleSnapshot")?;
+        // Once a restore starts writing, any subsequent failure seals the
+        // destination until reviewed. A source error leaves the trial empty.
+        self.blocked = true;
+        let root = self
+            .trial
+            .prepare_database()
+            .map_err(|_| "ArtifactIncomplete")?;
+        artifacts::copy_to_new(source, root).map_err(|_| "ArtifactIncomplete")?;
+        let store = Generation2Store::open(root)
+            .await
+            .map_err(|_| "ArtifactIncomplete")?;
+        let pool = &store.resources().pool;
+        let mut tx = pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|_| "ArtifactIncomplete")?;
+        let old: i64 = sqlx::query_scalar(
+            "SELECT coalesce(max(revision),1) FROM (
+                SELECT revision FROM experiment_advances UNION ALL
+                SELECT revision FROM experiment_controls UNION ALL
+                SELECT revision FROM experiment_switches UNION ALL
+                SELECT revision FROM experiment_restore
+            )",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| "ArtifactIncomplete")?;
+        let next = old.checked_add(1).ok_or("ArtifactIncomplete")?;
+        sqlx::query(
+            "UPDATE experiment_initialization SET receipt=json_set(receipt, '$.trialId', ?, '$.ownerEpoch', ?)
+             WHERE singleton=1 AND complete=1",
+        ).bind(self.trial_id.to_string()).bind(self.owner_epoch.to_string())
+            .execute(&mut *tx).await.map_err(|_| "ArtifactIncomplete")?;
+        let (completed, last): (i64, Option<i64>) = sqlx::query_as(
+            "SELECT count(CASE WHEN outcome IN ('spoken','silent') THEN 1 END), max(number) FROM simulation_turns",
+        ).fetch_one(&mut *tx).await.map_err(|_| "ArtifactIncomplete")?;
+        let mut restored = self.status_value("Paused");
+        restored["completedTurns"] = json!(completed);
+        restored["lastTurnNumber"] = json!(last);
+        restored["readyStopped"] = json!(true);
+        sqlx::query("INSERT INTO experiment_restore VALUES(?,?,?,?,?,?)")
+            .bind(request.operation_id.to_string())
+            .bind(params.source_trial_id.to_string())
+            .bind(params.checkpoint_id.to_string())
+            .bind(next)
+            .bind(fingerprint)
+            .bind(restored.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| "ArtifactIncomplete")?;
+        tx.commit().await.map_err(|_| "ArtifactIncomplete")?;
+        store.close().await;
+        self.reopen().await.map_err(|_| "ArtifactIncomplete")?;
+        let ready = self
+            .driver
+            .as_ref()
+            .ok_or("ArtifactIncomplete")?
+            .experiment_progress()
+            .await
+            .map_err(|_| "ArtifactIncomplete")?
+            .ready_stopped;
+        if self.blocked || !ready {
+            self.blocked = true;
+            return Err("ArtifactIncomplete");
+        }
+        Ok(restored)
+    }
+
     async fn finish_run(&mut self, outcome: Result<Option<TurnReceipt>, Error>) -> Value {
         let running = self.running.take().expect("selected active experiment");
         let driver = self.driver.as_ref().expect("driver owns active experiment");
@@ -1017,6 +1212,14 @@ async fn run_to_target(
     }
 }
 
+fn artifact_error(error: Error) -> &'static str {
+    match error {
+        Error::InvalidInput => "InvalidInput",
+        Error::Conflict => "ArtifactIncomplete",
+        _ => "ArtifactIncomplete",
+    }
+}
+
 fn rejected(operation_id: Option<Uuid>, revision: u64, code: &str) -> Value {
     json!({"operationId": operation_id, "stateRevision": revision,
            "status": "rejected", "error": {"code": code}})
@@ -1121,6 +1324,7 @@ pub async fn run() -> ExitCode {
         trial,
         trial_id,
         owner_epoch: Uuid::new_v4(),
+        started: std::time::Instant::now(),
         revision: 0,
         driver: None,
         blocked: false,
@@ -1131,6 +1335,26 @@ pub async fn run() -> ExitCode {
         eprintln!("ReadinessBlocked");
         return ExitCode::FAILURE;
     }
+    let profile = if std::env::var_os("MEDERIUM_PROFILE").is_some_and(|value| value == "1") {
+        match worker.trial.artifact_root("diagnostics", true) {
+            Ok((directory, _pin)) => {
+                let session = directory.join(worker.owner_epoch.to_string());
+                match isolation::artifact_directory(&session, true) {
+                    Ok(pin) => Some((crate::profile::ProfileRun::from_environment(&session), pin)),
+                    Err(_) => {
+                        eprintln!("MederiumProfileUnavailable");
+                        None
+                    }
+                }
+            }
+            Err(_) => {
+                eprintln!("MederiumProfileUnavailable");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let result = serve(&mut worker, stdout.lock()).await;
     if let Some(running) = worker.running.as_mut() {
         running.pause.send_replace(true);
@@ -1140,6 +1364,9 @@ pub async fn run() -> ExitCode {
         worker.finish_run(result).await;
     }
     worker.close().await;
+    if let Some((profile, _pin)) = profile {
+        profile.finish();
+    }
     if result.is_err() {
         eprintln!("TransportClosed");
         return ExitCode::FAILURE;
@@ -1165,6 +1392,7 @@ mod recovery_tests {
             trial,
             trial_id,
             owner_epoch: Uuid::new_v4(),
+            started: std::time::Instant::now(),
             revision: 0,
             driver: None,
             blocked: false,
@@ -1293,5 +1521,82 @@ mod recovery_tests {
             assert_eq!(report["result"]["completedTurns"], 0, "{report}");
             assert_eq!(report["result"]["anomalyClass"], classification, "{report}");
         }
+    }
+
+    #[tokio::test]
+    async fn approved_public_capture_is_private_and_keeps_event_payloads_body_free() {
+        let trial_id = Uuid::new_v4();
+        let mut worker = worker(Trial::create(Uuid::new_v4(), trial_id).unwrap(), trial_id);
+        initialize(&mut worker, "offline-public-fixture").await;
+        let (_, outcome) = accepted_run(&mut worker).await;
+        let report = worker.finish_run(outcome).await;
+        assert_eq!(report["result"]["completedTurns"], 1, "{report}");
+        let store = worker.driver.as_ref().unwrap().store();
+        let session = worker.session();
+        let before = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        let defaults = artifacts::observation(
+            &worker.trial,
+            store,
+            session,
+            artifacts::Observe {
+                completed_turns: 1,
+                public_transcript: false,
+                memory_diffs: false,
+                approval_ref: None,
+            },
+        )
+        .await
+        .unwrap();
+        let (root, _pin) = worker.trial.artifact_root("observations", false).unwrap();
+        let path = root.join(format!("{}.json", defaults["artifactId"].as_str().unwrap()));
+        let metadata: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert!(metadata["publicTranscript"].is_null());
+        let denied = artifacts::observation(
+            &worker.trial,
+            store,
+            session,
+            artifacts::Observe {
+                completed_turns: 1,
+                public_transcript: true,
+                memory_diffs: false,
+                approval_ref: None,
+            },
+        )
+        .await;
+        assert_eq!(denied, Err(Error::InvalidInput));
+        let approved = artifacts::observation(
+            &worker.trial,
+            store,
+            session,
+            artifacts::Observe {
+                completed_turns: 1,
+                public_transcript: true,
+                memory_diffs: false,
+                approval_ref: Some(Uuid::new_v4()),
+            },
+        )
+        .await
+        .unwrap();
+        let path = root.join(format!("{}.json", approved["artifactId"].as_str().unwrap()));
+        let private: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert!(private["publicTranscript"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("庭の風が心地いいね"))));
+        let exported = artifacts::events(&store.resources().pool, session, 0, 128)
+            .await
+            .unwrap();
+        assert!(!exported.to_string().contains("庭の風が心地いいね"));
+        let after = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+        assert_eq!(before, after);
     }
 }

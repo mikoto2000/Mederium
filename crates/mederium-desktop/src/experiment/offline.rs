@@ -61,7 +61,9 @@ impl RawWire for FixtureWire {
                 json!({"object":"response.input_tokens","input_tokens":37})
             }
             ModelEndpoint::Responses => {
-                let text = if own
+                let text = if own["ownDecision"].is_object() {
+                    "庭の風が心地いいね。"
+                } else if own
                     .as_object()
                     .is_some_and(|fields| fields.len() == 1 && fields.contains_key("soul"))
                 {
@@ -86,6 +88,11 @@ impl RawWire for FixtureWire {
             let mut value = value;
             if endpoint == ModelEndpoint::Responses && own.get("name").is_some() {
                 match request["model"].as_str() {
+                    Some("offline-public-fixture") if own["ownDecision"].is_null() => {
+                        value["output"][0]["content"][0]["text"] = json!(
+                            r#"{"wantsToSpeak":true,"speakingDesire":80,"reason":"静かな時間を分かち合う","currentActivity":"庭の風を感じている","activityKind":"NORMAL"}"#
+                        );
+                    }
                     Some("offline-known-failure") => {
                         value["output"][0]["content"][0]["text"] = json!("{");
                     }

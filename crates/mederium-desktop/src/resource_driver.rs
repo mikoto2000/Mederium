@@ -24,6 +24,8 @@ use tokio::sync::{watch, Mutex, Notify};
 mod experiment_boundary;
 #[cfg(feature = "experiment-dev")]
 mod experiment_offline;
+#[cfg(all(test, feature = "experiment-dev"))]
+pub(crate) use experiment_offline::OfflineModel;
 #[cfg(feature = "experiment-dev")]
 pub(crate) use experiment_offline::OfflineSettings;
 mod native;

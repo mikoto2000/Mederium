@@ -351,3 +351,151 @@ fn a_reviewed_model_switch_keeps_the_confirmed_turn_cursor_and_stays_stopped() {
     let finished = worker.receive();
     assert_eq!(finished["result"]["completedTurns"], 2, "{finished}");
 }
+
+#[test]
+fn published_checkpoint_restores_into_a_new_stopped_trial() {
+    let mut source = Worker::start();
+    let initialized = initialize_fake(&mut source);
+    let mut advance = source.request("advance", json!({"unit":"completed_turn","target":1}));
+    advance["expectedRevision"] = initialized["stateRevision"].clone();
+    assert_eq!(source.send(advance)["status"], "accepted");
+    let finished = source.receive();
+    assert_eq!(finished["result"]["completedTurns"], 1);
+    let events = source.send(source.request("events", json!({"afterSeq":0,"limit":32})));
+    assert_eq!(events["status"], "completed", "{events}");
+    assert!(events["result"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["kind"] == "mederium.turnCommitted"));
+    let observed = source.send(source.request("observe", json!({"completedTurns":1})));
+    assert_eq!(observed["status"], "completed", "{observed}");
+    assert_eq!(observed["result"]["kind"], "observation");
+    let mut checkpoint = source.request("checkpoint", json!({"completedTurns":1}));
+    checkpoint["expectedRevision"] = finished["stateRevision"].clone();
+    let checkpoint = source.send(checkpoint);
+    assert_eq!(checkpoint["status"], "completed", "{checkpoint}");
+
+    assert_eq!(
+        source.send(source.request("shutdown", json!({})))["status"],
+        "completed"
+    );
+    assert!(source.child.wait().unwrap().success());
+    let target_trial = Uuid::new_v4();
+    let child = Worker::command(source.experiment, target_trial)
+        .spawn()
+        .unwrap();
+    let mut trial = Worker::from_child(child, source.experiment, target_trial);
+    let mut non_checkpoint = trial.request(
+        "restore",
+        json!({
+            "sourceTrialId": source.trial,
+            "checkpointId": observed["result"]["artifactId"]
+        }),
+    );
+    non_checkpoint["expectedRevision"] = json!(0);
+    assert_eq!(
+        trial.send(non_checkpoint)["error"]["code"],
+        "IncompatibleSnapshot"
+    );
+    let mut restore = trial.request(
+        "restore",
+        json!({
+            "sourceTrialId": source.trial,
+            "checkpointId": checkpoint["result"]["artifactId"]
+        }),
+    );
+    restore["expectedRevision"] = json!(0);
+    let restored = trial.send(restore);
+    assert_eq!(restored["status"], "completed", "{restored}");
+    assert_eq!(restored["result"]["completedTurns"], 1);
+    assert_eq!(restored["result"]["runIntent"], false);
+    assert_eq!(restored["result"]["state"], "Paused");
+}
+
+#[test]
+fn checkpoint_validation_rejects_staging_corruption_and_foreign_builds() {
+    let mut source = Worker::start();
+    let initialized = initialize_fake(&mut source);
+    let mut request = source.request("checkpoint", json!({"completedTurns":0}));
+    request["expectedRevision"] = initialized["stateRevision"].clone();
+    let published = source.send(request.clone());
+    assert_eq!(published["status"], "completed", "{published}");
+    assert_eq!(source.send(request), published);
+
+    let directory = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("dev.mederium.experiment")
+        .join("experiments")
+        .join(source.experiment.to_string())
+        .join("trials")
+        .join(source.trial.to_string())
+        .join("checkpoints");
+    let id = published["result"]["artifactId"].as_str().unwrap();
+    let checkpoint = directory.join(id);
+    let mut failed_write = source.request("checkpoint", json!({"completedTurns":0}));
+    let failed_id = failed_write["operationId"].as_str().unwrap().to_owned();
+    failed_write["expectedRevision"] = initialized["stateRevision"].clone();
+    std::fs::create_dir(directory.join(format!("{failed_id}.staging"))).unwrap();
+    assert_eq!(
+        source.send(failed_write)["error"]["code"],
+        "ArtifactIncomplete"
+    );
+    assert!(!directory.join(failed_id).exists());
+    assert_eq!(
+        source.send(source.request("shutdown", json!({})))["status"],
+        "completed"
+    );
+    assert!(source.child.wait().unwrap().success());
+
+    let target_trial = Uuid::new_v4();
+    let child = Worker::command(source.experiment, target_trial)
+        .spawn()
+        .unwrap();
+    let mut target = Worker::from_child(child, source.experiment, target_trial);
+    let mut restore = target.request(
+        "restore",
+        json!({"sourceTrialId":source.trial,"checkpointId":id}),
+    );
+    restore["expectedRevision"] = json!(0);
+
+    let manifest = checkpoint.join("manifest.json");
+    let source_body = std::fs::read(&manifest).unwrap();
+    let mut bad_build: Value = serde_json::from_slice(&source_body).unwrap();
+    bad_build["compatibleBuild"] = json!("different-build");
+    std::fs::write(&manifest, serde_json::to_vec(&bad_build).unwrap()).unwrap();
+    assert_eq!(
+        target.send(restore.clone())["error"]["code"],
+        "IncompatibleSnapshot"
+    );
+    std::fs::write(&manifest, source_body).unwrap();
+
+    let state = checkpoint.join("state.sqlite");
+    let original = std::fs::read(&state).unwrap();
+    let mut corrupt = original.clone();
+    corrupt.push(0);
+    std::fs::write(&state, corrupt).unwrap();
+    assert_eq!(
+        target.send(restore.clone())["error"]["code"],
+        "IncompatibleSnapshot"
+    );
+    std::fs::write(&state, original).unwrap();
+
+    let extra = checkpoint.join("unexpected.txt");
+    std::fs::write(&extra, b"fixture").unwrap();
+    assert_eq!(
+        target.send(restore.clone())["error"]["code"],
+        "IncompatibleSnapshot"
+    );
+    std::fs::remove_file(extra).unwrap();
+
+    let staged_only = directory.join(format!("{id}.staging"));
+    std::fs::rename(&checkpoint, &staged_only).unwrap();
+    assert_eq!(
+        target.send(restore.clone())["error"]["code"],
+        "IncompatibleSnapshot"
+    );
+    std::fs::rename(staged_only, checkpoint).unwrap();
+    let restored = target.send(restore.clone());
+    assert_eq!(restored["status"], "completed", "{restored}");
+    assert_eq!(target.send(restore), restored);
+}

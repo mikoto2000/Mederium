@@ -44,6 +44,7 @@ use windows_sys::Win32::{
 const ROOT: &str = "dev.mederium.experiment";
 
 pub(super) struct Trial {
+    pub(super) experiment_id: Uuid,
     path: PathBuf,
     _owner: File,
     _directories: Vec<File>,
@@ -84,8 +85,8 @@ impl Trial {
             directories.push(open_directory(&path, false)?);
         }
         let security = PrivateSecurity::current_user()?;
-        let experiment = experiment.to_string();
-        for name in [ROOT, "experiments", &experiment, "trials"] {
+        let experiment_name = experiment.to_string();
+        for name in [ROOT, "experiments", &experiment_name, "trials"] {
             path.push(name);
             directories.push(if reopen {
                 security.existing_directory(&path)?
@@ -113,6 +114,7 @@ impl Trial {
         verify_file(&owner)?;
         owner.try_lock().map_err(|_| Error::Conflict)?;
         Ok(Self {
+            experiment_id: experiment,
             path,
             _owner: owner,
             _directories: directories,
@@ -124,6 +126,17 @@ impl Trial {
         self._directories
             .push(security.directory(&self.path.join("generation-2"), true)?);
         Ok(&self.path)
+    }
+
+    pub(super) fn artifact_root(&self, kind: &str, create: bool) -> Result<(PathBuf, File), Error> {
+        let path = self.path.join(kind);
+        let security = PrivateSecurity::current_user()?;
+        let handle = if create {
+            security.directory(&path, false)?
+        } else {
+            security.existing_directory(&path)?
+        };
+        Ok((path, handle))
     }
 
     pub(super) fn existing_database(&mut self) -> Result<&Path, Error> {
@@ -151,6 +164,26 @@ impl Trial {
         }
         Ok(&self.path)
     }
+}
+
+pub(super) fn artifact_directory(path: &Path, create: bool) -> Result<File, Error> {
+    let security = PrivateSecurity::current_user()?;
+    if create {
+        security.directory(path, true)
+    } else {
+        security.existing_directory(path)
+    }
+}
+
+pub(super) fn open_artifact(path: &Path) -> Result<File, Error> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+        .map_err(|_| Error::GateClosed)?;
+    verify_file(&file)?;
+    Ok(file)
 }
 
 fn verify_file(file: &File) -> Result<(), Error> {
