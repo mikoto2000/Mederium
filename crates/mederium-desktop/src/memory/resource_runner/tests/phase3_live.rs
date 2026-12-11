@@ -3,6 +3,7 @@ use crate::{
     network_observation::{NativeNetworkSource, OsAddressResolver},
     resource_binding::PHASE3_SUMMARY_EXPERIMENT,
     resource_driver::{ResourceControl, ResourceDriver},
+    resource_payload::PHASE3C_SUMMARY_CANDIDATE,
     transport::{TransportLimits, TransportResponse},
 };
 use serde::Deserialize;
@@ -38,12 +39,16 @@ pub(crate) fn record_response(draft: &NativeResourceDraft, response: &TransportR
         return;
     }
     let payload: Value = serde_json::from_slice(&response.body).unwrap_or(Value::Null);
+    let system = request["input"][0]["content"].as_str().unwrap();
+    use sha2::{Digest, Sha256};
     let input: Value = request["input"][1]["content"]
         .as_str()
-        .and_then(|text| serde_json::from_str(text).ok())
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|frame| serde_json::from_str(frame["ownMemorySource"].as_str()?).ok())
         .unwrap_or(Value::Null);
     emit(json!({
-        "event":"provider_response", "sizeGoal":input["sizeGoal"], "atUnixMs":SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64, "executionId":draft.generation_id(),
+        "event":"provider_response", "sizeGoal":input["sizeGoal"],
+        "systemSha256":format!("{:x}", Sha256::digest(system)), "atUnixMs":SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64, "executionId":draft.generation_id(),
         "http":response.status, "status":payload["status"],
         "usage":payload["usage"], "incompleteDetails":payload["incomplete_details"],
         "requestBytes":draft.payload().generation_body().len(),
@@ -62,6 +67,8 @@ struct Plan {
     profile: String,
     probe: bool,
     pressure: bool,
+    #[serde(default)]
+    candidate: bool,
     cycles: Vec<Vec<String>>,
 }
 
@@ -128,7 +135,13 @@ async fn phase3_native_memory() {
     .await
     .unwrap();
     assert_eq!(binding.0, "707e");
-    assert!(binding.1.starts_with("http://gx10-707e.local:8888"));
+    assert_eq!(
+        binding.1.trim_end_matches('/'),
+        "http://gx10-707e.local:8888"
+    );
+    if plan.candidate {
+        PHASE3C_SUMMARY_CANDIDATE.set(()).unwrap();
+    }
 
     let time = Time(Instant::now());
     let driver = ResourceDriver::new(store.clone(), time.clone(), Random)
@@ -266,9 +279,10 @@ async fn phase3_native_memory() {
         );
         assert_eq!(after.revision, before.revision + 1);
         assert_eq!(after.compacted_through, job.compacted_through);
-        if index == 0 {
-            assert!(rebound, "the next decision must use the committed summary");
-        }
+        assert!(
+            rebound,
+            "cycle {cycle}: the next decision must use the committed summary"
+        );
     }
     driver.control(ResourceControl::Stop, true).await.unwrap();
 }
