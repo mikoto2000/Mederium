@@ -1,4 +1,7 @@
 //! Phase 1a worker over inherited UTF-8 JSON Lines pipes.
+pub(crate) mod admission;
+#[cfg(test)]
+mod admission_contract;
 mod artifacts;
 mod capture;
 #[cfg(test)]
@@ -125,6 +128,23 @@ struct Advance {
     target: i64,
     #[serde(default, rename = "observeAt")]
     observe_at: Vec<artifacts::Observe>,
+    #[serde(default, rename = "fakeBudget")]
+    fake_budget: Option<BudgetRef>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BudgetRef {
+    id: Uuid,
+    version: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AuthorizeFake {
+    grant: admission::Grant,
+    #[serde(default)]
+    lease: Option<admission::Lease>,
 }
 
 #[derive(Deserialize)]
@@ -537,6 +557,8 @@ impl Worker {
             "pause" | "stop" => return self.control(request).await,
             "previewChange" => return self.preview_switch(request).await,
             "applyChange" => return self.apply_switch(request).await,
+            "authorizeFake" => return self.authorize_fake(request).await,
+            "budgetStatus" => return self.budget_status(request).await,
             "events" | "observe" | "observeCurrent" | "capturePage" | "checkpoint" | "restore" => {
                 return self.artifact_operation(request).await
             }
@@ -550,7 +572,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "authorizeFake", "budgetStatus", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))
@@ -569,6 +591,143 @@ impl Worker {
             }
             _ => Err("UnsupportedCapability"),
         }
+    }
+
+    async fn authorize_fake(&self, request: &Request<'_>) -> Result<Value, &'static str> {
+        self.check_revision(request)?;
+        let driver = self.driver.as_ref().ok_or("QuiescenceRequired")?;
+        if self.running.is_some()
+            || self.blocked
+            || !driver
+                .experiment_progress()
+                .await
+                .map_err(|_| "ReadinessBlocked")?
+                .ready_stopped
+        {
+            return Err("QuiescenceRequired");
+        }
+        let params: AuthorizeFake =
+            serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+        let grant = params.grant;
+        if grant.experiment != self.trial.experiment_id
+            || grant.trial != self.trial_id
+            || grant.route != format!("https://{}.invalid/v1", grant.connection_id.simple())
+            || grant.credential_revision.is_some()
+        {
+            return Err("ReadinessBlocked");
+        }
+        let (path, _pin) = self
+            .trial
+            .admission_path()
+            .map_err(|_| "ResourceUnavailable")?;
+        let pool = &driver.store().resources().pool;
+        let has_prior: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_fake_grants)")
+                .fetch_one(pool)
+                .await
+                .map_err(|_| "ReadinessBlocked")?;
+        let ledger = if path.try_exists().map_err(|_| "ResourceUnavailable")? || has_prior {
+            admission::Ledger::open(&path)
+                .await
+                .map_err(|_| "ResourceUnavailable")?
+        } else {
+            match admission::Ledger::create(&path, &grant).await {
+                Ok(ledger) => ledger,
+                Err(admission::Refusal::Duplicate) => admission::Ledger::open(&path)
+                    .await
+                    .map_err(|_| "ResourceUnavailable")?,
+                Err(_) => return Err("ResourceUnavailable"),
+            }
+        };
+        ledger
+            .authorize(&grant)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        if let Some(lease) = params.lease {
+            if lease.experiment != grant.experiment || lease.trial != grant.trial {
+                return Err("ResourceUnavailable");
+            }
+            ledger
+                .record_lease(&lease)
+                .await
+                .map_err(|_| "ResourceUnavailable")?;
+        }
+        sqlx::query("INSERT INTO experiment_fake_grants VALUES(?,?,?) ON CONFLICT DO NOTHING")
+            .bind(grant.id.to_string())
+            .bind(grant.version)
+            .bind(self.trial_id.to_string())
+            .execute(pool)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        Ok(json!({"approvalId":grant.id,"version":grant.version,"realApi":false}))
+    }
+
+    async fn budget_status(&self, request: &Request<'_>) -> Result<Value, &'static str> {
+        self.check_revision(request)?;
+        serde_json::from_str::<NoParams>(request.params.get()).map_err(|_| "InvalidInput")?;
+        let (path, _pin) = self
+            .trial
+            .admission_path()
+            .map_err(|_| "ResourceUnavailable")?;
+        let ledger = admission::Ledger::open(&path)
+            .await
+            .map_err(|_| "ResourceUnavailable")?;
+        let totals = ledger
+            .totals(&self.trial_id)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        Ok(json!({"totals":totals}))
+    }
+
+    async fn budget_for(
+        &self,
+        reference: Option<&BudgetRef>,
+    ) -> Result<Option<admission::DispatchBudget>, &'static str> {
+        let pool = &self
+            .driver
+            .as_ref()
+            .ok_or("ReadinessBlocked")?
+            .store()
+            .resources()
+            .pool;
+        let Some(reference) = reference else {
+            let required: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_fake_grants)")
+                    .fetch_one(pool)
+                    .await
+                    .map_err(|_| "ReadinessBlocked")?;
+            return if required {
+                Err("ReadinessBlocked")
+            } else {
+                Ok(None)
+            };
+        };
+        let ready: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM experiment_fake_grants WHERE approval=? AND version=? AND trial=?)",
+        ).bind(reference.id.to_string()).bind(reference.version).bind(self.trial_id.to_string())
+            .fetch_one(pool).await.map_err(|_| "ReadinessBlocked")?;
+        if !ready {
+            return Err("ReadinessBlocked");
+        }
+        let (path, _pin) = self
+            .trial
+            .admission_path()
+            .map_err(|_| "ResourceUnavailable")?;
+        let ledger = admission::Ledger::open(&path)
+            .await
+            .map_err(|_| "ResourceUnavailable")?;
+        let grant = ledger
+            .load_grant(reference.id, reference.version)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        if grant.experiment != self.trial.experiment_id
+            || grant.trial != self.trial_id
+            || grant.route != format!("https://{}.invalid/v1", grant.connection_id.simple())
+            || grant.credential_revision.is_some()
+        {
+            return Err("ReadinessBlocked");
+        }
+        Ok(Some(admission::DispatchBudget::new(ledger, grant)))
     }
 
     async fn advance(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
@@ -609,6 +768,10 @@ impl Worker {
                 "{fingerprint}:{:x}",
                 Sha256::digest(serde_json::to_vec(&params.observe_at).map_err(|_| "InvalidInput")?)
             )
+        };
+        let fingerprint = match &params.fake_budget {
+            Some(reference) => format!("{fingerprint}:{}:{}", reference.id, reference.version),
+            None => fingerprint,
         };
         let old: Option<(String, Option<String>)> = sqlx::query_as(
             "SELECT fingerprint,result FROM experiment_advances WHERE operation_id=?",
@@ -689,6 +852,7 @@ impl Worker {
         {
             return Err("InvalidInput");
         }
+        let budget = self.budget_for(params.fake_budget.as_ref()).await?;
         let (root, pin) = self
             .trial
             .artifact_root("observations", true)
@@ -745,6 +909,7 @@ impl Worker {
                 root,
                 pin,
                 self.session(),
+                budget,
             )),
         });
         Ok(json!({"pending":true,"target":params.target}))
@@ -1337,19 +1502,20 @@ async fn run_to_target(
     observations: std::path::PathBuf,
     _pin: std::fs::File,
     session: artifacts::Session,
+    budget: Option<admission::DispatchBudget>,
 ) -> Result<Option<TurnReceipt>, Error> {
     let initial = driver.experiment_progress().await?;
     if initial.completed_turns >= target || *stop.borrow() {
         return Ok(None);
     }
     let result = async {
-        if !driver.start_offline(&stop).await? { return Ok(None); }
+        if !driver.start_experiment(&stop, budget.as_ref()).await? { return Ok(None); }
         while !*stop.borrow() {
             let progress = driver.experiment_progress().await?;
             if progress.completed_turns >= target {
                 return Ok(None);
             }
-            match driver.tick_offline(target, &stop).await? {
+            match driver.tick_experiment(target, &stop, budget.as_ref()).await? {
                 Some(ResourceTurnOutcome::Completed { receipt, failure: None })
                     if matches!(receipt.outcome.as_str(), "spoken" | "silent") => {
                         let completed = driver.experiment_progress().await?.completed_turns;

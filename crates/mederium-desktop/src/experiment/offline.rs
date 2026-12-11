@@ -83,7 +83,6 @@ impl RawWire for FixtureWire {
             }
             _ => return Err(TransportFailure::GateClosed),
         };
-        #[cfg(test)]
         let value = {
             let mut value = value;
             if endpoint == ModelEndpoint::Responses && own.get("name").is_some() {

@@ -67,6 +67,14 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
             .resources()
             .claim_metadata_count(&reserved, draft.identity(), clock, reading(clock)?.utc_ms)
             .await?;
+        #[cfg(feature = "experiment-dev")]
+        let transport = self.guard_experiment(
+            transport,
+            draft,
+            draft.payload(),
+            claim.count_id(),
+            ModelEndpoint::ResponseInputTokens,
+        )?;
         let observer = CountHeaders {
             ledger: self.store.resources(),
             claim: &claim,
@@ -131,6 +139,8 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
             .resources()
             .complete_metadata_count(&claim, &evidence)
             .await?;
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.count_id(), true).await?;
         self.refresh(clock).await?;
         self.current(draft, flight, &cancel)?;
         draft
@@ -232,6 +242,14 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                 .resources()
                 .claim_token_probe(&reserved, draft.identity(), clock, reading(clock)?)
                 .await?;
+            #[cfg(feature = "experiment-dev")]
+            let transport = self.guard_experiment(
+                transport,
+                &draft,
+                draft.payload(),
+                claim.execution_id(),
+                draft.payload().endpoint(),
+            )?;
             Ok::<_, ResourceGatewayFailure>((transport, claim))
         }
         .await;
@@ -360,6 +378,8 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         if !known || settlement.overrun {
             return Err(Error::AccountingReviewRequired.into());
         }
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.execution_id(), false).await?;
         diagnosed?;
         valid.map_err(ResourceGatewayFailure::Result)?;
         self.current(&draft, flight, &cancel)?;

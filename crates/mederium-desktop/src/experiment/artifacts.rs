@@ -49,6 +49,15 @@ pub(super) async fn observation_schema(tx: &mut Transaction<'_, Sqlite>) -> Resu
     .execute(&mut **tx)
     .await
     .map_err(storage)?;
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS experiment_fake_grants (
+        approval TEXT NOT NULL, version INTEGER NOT NULL, trial TEXT NOT NULL,
+        PRIMARY KEY(approval,version)
+    ) STRICT",
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
     Ok(())
 }
 
@@ -198,10 +207,12 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
                 'outputTokens',json_extract(u.evidence,'$.output.tokens'),
                 'outputSource',json_extract(u.evidence,'$.output.source'),
                 'communication',c.status,
-                'profileRevision',json_extract(e.identity,'$.profileRevision'))
+                'profileRevision',json_extract(e.identity,'$.profileRevision'),
+                'modelName',json_extract(e.identity,'$.modelId'),'elapsedMs',timing.elapsed_ms)
          FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
            LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
            LEFT JOIN memory_attempts a ON a.execution_id=e.id LEFT JOIN memory_steps m ON m.id=a.step_id
+           LEFT JOIN resource_generation_timings timing ON timing.execution_id=e.id
          ORDER BY e.created_ms,e.id"),
         projection!("SELECT 'energy:'||v.execution_id||':'||v.usage_revision, ?1, ?2, ?3, ?4, ?5, 'mederium.energySettled',
             json_object('executionId',v.execution_id,'turnId',e.turn_id,'usageRevision',v.usage_revision,

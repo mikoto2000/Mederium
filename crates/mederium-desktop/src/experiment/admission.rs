@@ -1,0 +1,540 @@
+//! External, finite dispatch accounting kept outside all G2 checkpoints.
+use serde::{Deserialize, Serialize};
+use sqlx::{sqlite::SqliteConnectOptions, Row, Sqlite, SqlitePool, Transaction};
+use std::{io, path::Path};
+use uuid::Uuid;
+
+mod dispatch;
+mod resources;
+pub(crate) use dispatch::{DispatchBudget, DispatchReservation};
+pub(crate) use resources::Lease;
+pub(crate) use resources::ResourceCondition;
+#[cfg(test)]
+pub(crate) use resources::{Allocation, Observation};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Refusal {
+    Unapproved,
+    Expired,
+    Unresolved,
+    Limit,
+    Duplicate,
+    MissingEvidence,
+    ResourceUnavailable,
+    Storage,
+}
+
+impl From<sqlx::Error> for Refusal {
+    fn from(_: sqlx::Error) -> Self {
+        Self::Storage
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Amount {
+    pub cost: i64,
+    pub tokens: i64,
+    pub requests: i64,
+}
+
+impl Amount {
+    fn finite(self) -> bool {
+        self.cost >= 0 && self.tokens >= 0 && self.requests > 0
+    }
+
+    fn fits(self, limit: Self) -> bool {
+        self.cost <= limit.cost && self.tokens <= limit.tokens && self.requests <= limit.requests
+    }
+
+    fn remaining(self, used: Self) -> Result<Self, Refusal> {
+        if !used.fits(self) {
+            return Err(Refusal::Limit);
+        }
+        Ok(Self {
+            cost: self.cost - used.cost,
+            tokens: self.tokens - used.tokens,
+            requests: self.requests - used.requests,
+        })
+    }
+
+    fn add(self, other: Self) -> Result<Self, Refusal> {
+        Ok(Self {
+            cost: self.cost.checked_add(other.cost).ok_or(Refusal::Storage)?,
+            tokens: self
+                .tokens
+                .checked_add(other.tokens)
+                .ok_or(Refusal::Storage)?,
+            requests: self
+                .requests
+                .checked_add(other.requests)
+                .ok_or(Refusal::Storage)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Grant {
+    pub id: Uuid,
+    pub version: u32,
+    pub experiment: Uuid,
+    pub trial: Uuid,
+    pub phase: u32,
+    pub route: String,
+    pub model: String,
+    pub connection_id: Uuid,
+    pub profile_id: Uuid,
+    pub connection_revision: i64,
+    pub route_revision: i64,
+    pub profile_revision: i64,
+    pub contract_revision: i64,
+    pub credential_revision: Option<i64>,
+    pub purposes: Vec<String>,
+    pub data: Vec<String>,
+    pub not_before_ms: i64,
+    pub expires_ms: i64,
+    pub experiment_limit: Amount,
+    pub trial_limit: Amount,
+    pub max_wire_bytes: usize,
+    pub max_output_tokens: u32,
+    pub ceiling: Amount,
+    pub resource: ResourceCondition,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Claim {
+    pub approval: Uuid,
+    pub approval_version: u32,
+    pub experiment: Uuid,
+    pub trial: Uuid,
+    pub phase: u32,
+    pub execution: Uuid,
+    pub route: String,
+    pub model: String,
+    pub connection_id: Uuid,
+    pub profile_id: Uuid,
+    pub connection_revision: i64,
+    pub route_revision: i64,
+    pub profile_revision: i64,
+    pub contract_revision: i64,
+    pub credential_revision: Option<i64>,
+    pub purpose: String,
+    pub data: Vec<String>,
+    pub wire_bytes: usize,
+    pub output_tokens: u32,
+    pub wire_digest: String,
+}
+
+impl Grant {
+    fn validate(&self) -> Result<(), Refusal> {
+        let route = url::Url::parse(&self.route).map_err(|_| Refusal::Unapproved)?;
+        if route.scheme() != "https"
+            || !route.username().is_empty()
+            || route.password().is_some()
+            || route.query().is_some()
+            || route.fragment().is_some()
+            || route.host().is_none()
+            || self.route.len() > 512
+            || self.model.trim().is_empty()
+            || self.model.len() > 500
+            || self.model.chars().any(char::is_control)
+            || self.version == 0
+            || [
+                self.id,
+                self.experiment,
+                self.trial,
+                self.connection_id,
+                self.profile_id,
+            ]
+            .into_iter()
+            .any(|id| id.is_nil())
+            || [
+                self.connection_revision,
+                self.route_revision,
+                self.profile_revision,
+                self.contract_revision,
+            ]
+            .into_iter()
+            .any(|value| value <= 0)
+            || self
+                .credential_revision
+                .is_some_and(|revision| revision <= 0)
+            || self.not_before_ms < 0
+            || self.expires_ms <= self.not_before_ms
+            || !self.experiment_limit.finite()
+            || !self.trial_limit.finite()
+            || !self.ceiling.finite()
+            || self.ceiling.requests != 1
+            || self.ceiling.tokens == 0
+            || !self.trial_limit.fits(self.experiment_limit)
+            || !self.ceiling.fits(self.trial_limit)
+            || !(1..=1024 * 1024).contains(&self.max_wire_bytes)
+            || self.max_output_tokens == 0
+            || i64::from(self.max_output_tokens) > self.ceiling.tokens
+            || self.purposes.is_empty()
+            || self.data.is_empty()
+        {
+            return Err(Refusal::Unapproved);
+        }
+        Ok(())
+    }
+
+    fn matches(&self, claim: &Claim, now: i64) -> Result<(), Refusal> {
+        if now < self.not_before_ms || now >= self.expires_ms {
+            return Err(Refusal::Expired);
+        }
+        if !(self.id == claim.approval
+            && self.version == claim.approval_version
+            && self.experiment == claim.experiment
+            && self.trial == claim.trial
+            && self.phase == claim.phase
+            && self.route == claim.route
+            && self.model == claim.model
+            && self.connection_id == claim.connection_id
+            && self.profile_id == claim.profile_id
+            && self.connection_revision == claim.connection_revision
+            && self.route_revision == claim.route_revision
+            && self.profile_revision == claim.profile_revision
+            && self.contract_revision == claim.contract_revision
+            && self.credential_revision == claim.credential_revision
+            && self.purposes.contains(&claim.purpose)
+            && !claim.data.is_empty()
+            && claim.data.iter().all(|scope| self.data.contains(scope))
+            && (1..=self.max_wire_bytes).contains(&claim.wire_bytes)
+            && claim.output_tokens <= self.max_output_tokens
+            && claim.wire_digest.len() == 64
+            && claim
+                .wire_digest
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            && !claim.execution.is_nil())
+        {
+            return Err(Refusal::Unapproved);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default, Eq, PartialEq, Serialize)]
+pub(crate) struct Totals {
+    pub held: Amount,
+    pub spent: Amount,
+}
+
+const SCHEMA: &str = "
+    PRAGMA application_id=1296386099;
+    PRAGMA user_version=1;
+    CREATE TABLE scopes (
+        id TEXT PRIMARY KEY, cost INTEGER NOT NULL, tokens INTEGER NOT NULL, requests INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE clock_floor (experiment TEXT PRIMARY KEY, utc_ms INTEGER NOT NULL) STRICT;
+    CREATE TABLE leases (id TEXT PRIMARY KEY, body TEXT NOT NULL CHECK(json_valid(body))) STRICT;
+    CREATE TABLE approvals (
+        id TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)),
+        PRIMARY KEY(id,version)
+    ) STRICT;
+    CREATE TABLE reservations (
+        execution TEXT PRIMARY KEY, experiment TEXT NOT NULL, trial TEXT NOT NULL, approval TEXT NOT NULL,
+        evidence TEXT NOT NULL CHECK(json_valid(evidence)),
+        max_cost INTEGER NOT NULL CHECK(max_cost>=0), max_tokens INTEGER NOT NULL CHECK(max_tokens>=0),
+        max_requests INTEGER NOT NULL CHECK(max_requests=1),
+        usage_revision INTEGER CHECK(usage_revision>0),
+        cost INTEGER CHECK(cost BETWEEN 0 AND max_cost),
+        tokens INTEGER CHECK(tokens BETWEEN 0 AND max_tokens),
+        requests INTEGER CHECK(requests=1),
+        CHECK((usage_revision IS NULL AND cost IS NULL AND tokens IS NULL AND requests IS NULL)
+            OR (usage_revision IS NOT NULL AND cost IS NOT NULL AND tokens IS NOT NULL AND requests IS NOT NULL))
+    ) STRICT;
+    CREATE INDEX reservations_exp ON reservations(experiment);
+    CREATE INDEX reservations_trial ON reservations(trial);
+";
+
+#[derive(Clone)]
+pub(crate) struct Ledger(SqlitePool);
+
+impl Ledger {
+    pub async fn create(path: &Path, grant: &Grant) -> Result<Self, Refusal> {
+        grant.validate()?;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    Refusal::Duplicate
+                } else {
+                    Refusal::Storage
+                }
+            })?;
+        let pool = Self::connect(path).await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        Self::insert_grant(&mut tx, grant).await?;
+        tx.commit().await?;
+        Ok(Self(pool))
+    }
+
+    async fn connect(path: &Path) -> Result<SqlitePool, Refusal> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(false)
+            .synchronous(sqlx::sqlite::SqliteSynchronous::Full);
+        Ok(SqlitePool::connect_with(options).await?)
+    }
+
+    pub async fn open(path: &Path) -> Result<Self, Refusal> {
+        let pool = Self::connect(path).await?;
+        let kind: i64 = sqlx::query_scalar("PRAGMA application_id")
+            .fetch_one(&pool)
+            .await?;
+        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&pool)
+            .await?;
+        if kind != 1296386099 || version != 1 {
+            return Err(Refusal::Storage);
+        }
+        Ok(Self(pool))
+    }
+
+    #[cfg(test)]
+    pub async fn close(&self) {
+        self.0.close().await;
+    }
+
+    pub async fn load_grant(&self, reference: Uuid, version: u32) -> Result<Grant, Refusal> {
+        let body: String =
+            sqlx::query_scalar("SELECT a.body FROM approvals a WHERE a.id=? AND a.version=? AND a.version=(SELECT max(b.version) FROM approvals b WHERE b.id=a.id)")
+                .bind(reference.to_string())
+                .bind(version)
+                .fetch_optional(&self.0)
+                .await?
+                .ok_or(Refusal::Unapproved)?;
+        let grant: Grant = serde_json::from_str(&body).map_err(|_| Refusal::Storage)?;
+        grant.validate()?;
+        Ok(grant)
+    }
+
+    pub async fn authorize(&self, grant: &Grant) -> Result<(), Refusal> {
+        grant.validate()?;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        Self::insert_grant(&mut tx, grant).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn insert_grant(tx: &mut Transaction<'_, Sqlite>, grant: &Grant) -> Result<(), Refusal> {
+        for (key, amount) in [
+            (
+                format!("experiment:{}", grant.experiment),
+                grant.experiment_limit,
+            ),
+            (format!("trial:{}", grant.trial), grant.trial_limit),
+        ] {
+            sqlx::query("INSERT INTO scopes VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING")
+                .bind(&key)
+                .bind(amount.cost)
+                .bind(amount.tokens)
+                .bind(amount.requests)
+                .execute(&mut **tx)
+                .await?;
+            let row = sqlx::query("SELECT cost,tokens,requests FROM scopes WHERE id=?")
+                .bind(&key)
+                .fetch_one(&mut **tx)
+                .await?;
+            if read_amount(&row, 0)? != amount {
+                return Err(Refusal::Unapproved);
+            }
+        }
+        let body = serde_json::to_string(grant).map_err(|_| Refusal::Storage)?;
+        sqlx::query("INSERT INTO approvals VALUES(?,?,?) ON CONFLICT(id,version) DO NOTHING")
+            .bind(grant.id.to_string())
+            .bind(grant.version)
+            .bind(&body)
+            .execute(&mut **tx)
+            .await?;
+        let stored: String =
+            sqlx::query_scalar("SELECT a.body FROM approvals a WHERE a.id=? AND a.version=? AND a.version=(SELECT max(b.version) FROM approvals b WHERE b.id=a.id)")
+                .bind(grant.id.to_string())
+                .bind(grant.version)
+                .fetch_one(&mut **tx)
+                .await?;
+        if stored != body {
+            return Err(Refusal::Unapproved);
+        }
+        Ok(())
+    }
+
+    pub async fn reserve(&self, claim: &Claim, now: i64) -> Result<(), Refusal> {
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let id = claim.execution.to_string();
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM reservations WHERE execution=?)")
+                .bind(&id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if exists {
+            return Err(Refusal::Duplicate);
+        }
+        let body: String =
+            sqlx::query_scalar("SELECT a.body FROM approvals a WHERE a.id=? AND a.version=? AND a.version=(SELECT max(b.version) FROM approvals b WHERE b.id=a.id)")
+                .bind(claim.approval.to_string())
+                .bind(claim.approval_version)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(Refusal::Unapproved)?;
+        let grant: Grant = serde_json::from_str(&body).map_err(|_| Refusal::Storage)?;
+        grant.validate()?;
+        grant.matches(claim, now)?;
+        let changed = sqlx::query(
+            "INSERT INTO clock_floor VALUES(?,?)
+            ON CONFLICT(experiment) DO UPDATE SET utc_ms=excluded.utc_ms
+            WHERE clock_floor.utc_ms<=excluded.utc_ms",
+        )
+        .bind(claim.experiment.to_string())
+        .bind(now)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if changed != 1 {
+            return Err(Refusal::Expired);
+        }
+        resources::admit(&mut tx, &grant.resource, claim, now).await?;
+        let experiment = claim.experiment.to_string();
+        let trial = claim.trial.to_string();
+        let unresolved: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM reservations WHERE experiment=? AND usage_revision IS NULL)",
+        ).bind(&experiment).fetch_one(&mut *tx).await?;
+        if unresolved {
+            return Err(Refusal::Unresolved);
+        }
+        let total = Self::sum(&mut tx, Some(&experiment), None).await?;
+        if !grant.ceiling.fits(
+            grant
+                .experiment_limit
+                .remaining(total.held.add(total.spent)?)?,
+        ) {
+            return Err(Refusal::Limit);
+        }
+        let total = Self::sum(&mut tx, None, Some(&trial)).await?;
+        if !grant
+            .ceiling
+            .fits(grant.trial_limit.remaining(total.held.add(total.spent)?)?)
+        {
+            return Err(Refusal::Limit);
+        }
+        let evidence = serde_json::to_string(claim).map_err(|_| Refusal::Storage)?;
+        sqlx::query("INSERT INTO reservations VALUES(?,?,?,?,?,?,?,?,NULL,NULL,NULL,NULL)")
+            .bind(id)
+            .bind(experiment)
+            .bind(trial)
+            .bind(claim.approval.to_string())
+            .bind(evidence)
+            .bind(grant.ceiling.cost)
+            .bind(grant.ceiling.tokens)
+            .bind(grant.ceiling.requests)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn settle(&self, claim: &Claim, facts: Option<(i64, Amount)>) -> Result<(), Refusal> {
+        let (revision, value) = facts.ok_or(Refusal::MissingEvidence)?;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let mut connection = &mut *tx;
+        self.settle_in(&mut connection, claim, revision, value)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn settle_in(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        claim: &Claim,
+        revision: i64,
+        value: Amount,
+    ) -> Result<(), Refusal> {
+        let row = sqlx::query(
+            "SELECT max_cost,max_tokens,max_requests,usage_revision,cost,tokens,requests,evidence
+             FROM reservations WHERE execution=?",
+        )
+        .bind(claim.execution.to_string())
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(Refusal::MissingEvidence)?;
+        let evidence = serde_json::to_string(claim).map_err(|_| Refusal::Storage)?;
+        let prior: Option<i64> = row.try_get(3)?;
+        if row.try_get::<String, _>(7)? != evidence
+            || revision <= 0
+            || !value.finite()
+            || !value.fits(read_amount(&row, 0)?)
+        {
+            return Err(Refusal::MissingEvidence);
+        }
+        if let Some(current) = prior {
+            if current != revision || read_amount(&row, 4)? != value {
+                return Err(Refusal::MissingEvidence);
+            }
+            return Ok(());
+        }
+        sqlx::query(
+            "UPDATE reservations SET usage_revision=?,cost=?,tokens=?,requests=? WHERE execution=?",
+        )
+        .bind(revision)
+        .bind(value.cost)
+        .bind(value.tokens)
+        .bind(value.requests)
+        .bind(claim.execution.to_string())
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    async fn read_claim(&self, execution: &str) -> Result<Claim, Refusal> {
+        let evidence: String =
+            sqlx::query_scalar("SELECT evidence FROM reservations WHERE execution=?")
+                .bind(execution)
+                .fetch_optional(&self.0)
+                .await?
+                .ok_or(Refusal::MissingEvidence)?;
+        serde_json::from_str(&evidence).map_err(|_| Refusal::Storage)
+    }
+
+    pub async fn totals(&self, trial: &Uuid) -> Result<Totals, Refusal> {
+        let mut connection = self.0.acquire().await?;
+        Self::sum(&mut connection, None, Some(&trial.to_string())).await
+    }
+
+    async fn sum(
+        conn: &mut sqlx::SqliteConnection,
+        experiment: Option<&str>,
+        trial: Option<&str>,
+    ) -> Result<Totals, Refusal> {
+        let row = sqlx::query(
+            "SELECT coalesce(sum(CASE WHEN usage_revision IS NULL THEN max_cost END),0),
+                    coalesce(sum(CASE WHEN usage_revision IS NULL THEN max_tokens END),0),
+                    coalesce(sum(CASE WHEN usage_revision IS NULL THEN max_requests END),0),
+                    coalesce(sum(cost),0),coalesce(sum(tokens),0),coalesce(sum(requests),0)
+             FROM reservations WHERE experiment=? OR trial=?",
+        )
+        .bind(experiment)
+        .bind(trial)
+        .fetch_one(conn)
+        .await?;
+        Ok(Totals {
+            held: read_amount(&row, 0)?,
+            spent: read_amount(&row, 3)?,
+        })
+    }
+}
+
+fn read_amount(row: &sqlx::sqlite::SqliteRow, index: usize) -> Result<Amount, Refusal> {
+    Ok(Amount {
+        cost: row.try_get(index)?,
+        tokens: row.try_get(index + 1)?,
+        requests: row.try_get(index + 2)?,
+    })
+}

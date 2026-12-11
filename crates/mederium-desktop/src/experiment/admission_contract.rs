@@ -1,0 +1,275 @@
+use super::admission::*;
+use std::path::PathBuf;
+use uuid::Uuid;
+
+struct TempDir(PathBuf);
+impl TempDir {
+    fn new() -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("mederium-budget-{}", Uuid::new_v4()));
+        std::fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+fn quota(cost: i64, tokens: i64, requests: i64) -> Amount {
+    Amount {
+        cost,
+        tokens,
+        requests,
+    }
+}
+
+#[tokio::test]
+async fn experiment_admission_reserves_once_and_preserves_hold_after_reopen() {
+    let directory = TempDir::new().unwrap();
+    let path = directory.path().join("budget.sqlite");
+    let (plan, claim) = fixture();
+    let ledger = Ledger::create(&path, &plan).await.unwrap();
+    ledger.reserve(&claim, 10).await.unwrap();
+    assert_eq!(
+        ledger.reserve(&claim, 10).await.unwrap_err(),
+        Refusal::Duplicate
+    );
+    let saved = ledger.totals(&plan.trial).await.unwrap();
+    assert_eq!(saved.held, quota(10, 100, 1));
+    assert_eq!(saved.spent, quota(0, 0, 0));
+    ledger.close().await;
+    let reopened = Ledger::open(&path).await.unwrap();
+    let mut second = claim.clone();
+    second.execution = uuid::Uuid::new_v4();
+    assert_eq!(
+        reopened.reserve(&second, 11).await.unwrap_err(),
+        Refusal::Unresolved
+    );
+    assert_eq!(reopened.totals(&plan.trial).await.unwrap().held, saved.held);
+}
+
+#[tokio::test]
+async fn experiment_admission_rejects_mismatches_and_limits_and_settles_idempotently() {
+    let directory = TempDir::new().unwrap();
+    let (plan, claim) = fixture();
+    let ledger = Ledger::create(&directory.path().join("budget.sqlite"), &plan)
+        .await
+        .unwrap();
+    let mut wrong = claim.clone();
+    wrong.model = "wrong".into();
+    assert_eq!(
+        ledger.reserve(&wrong, 10).await.unwrap_err(),
+        Refusal::Unapproved
+    );
+    assert_eq!(
+        ledger.reserve(&claim, 1000).await.unwrap_err(),
+        Refusal::Expired
+    );
+    ledger.reserve(&claim, 10).await.unwrap();
+    assert_eq!(
+        ledger
+            .settle(&claim, Some((1, quota(11, 80, 1))))
+            .await
+            .unwrap_err(),
+        Refusal::MissingEvidence
+    );
+    assert_eq!(
+        ledger.totals(&plan.trial).await.unwrap().held,
+        quota(10, 100, 1)
+    );
+    ledger
+        .settle(&claim, Some((1, quota(8, 80, 1))))
+        .await
+        .unwrap();
+    ledger
+        .settle(&claim, Some((1, quota(8, 80, 1))))
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger.totals(&plan.trial).await.unwrap().spent,
+        quota(8, 80, 1)
+    );
+    let mut another = claim.clone();
+    another.execution = uuid::Uuid::new_v4();
+    ledger.reserve(&another, 10).await.unwrap();
+    ledger
+        .settle(&another, Some((1, quota(8, 80, 1))))
+        .await
+        .unwrap();
+    let mut exhausted = another;
+    exhausted.execution = uuid::Uuid::new_v4();
+    assert_eq!(
+        ledger.reserve(&exhausted, 11).await.unwrap_err(),
+        Refusal::Limit
+    );
+}
+
+fn fixture() -> (Grant, Claim) {
+    let experiment = uuid::Uuid::new_v4();
+    let trial = uuid::Uuid::new_v4();
+    let id = uuid::Uuid::new_v4();
+    let plan = Grant {
+        id,
+        version: 1,
+        experiment,
+        trial,
+        phase: 0,
+        route: "https://fixture.invalid/v1".into(),
+        model: "fixture".into(),
+        connection_id: Uuid::new_v4(),
+        profile_id: Uuid::new_v4(),
+        connection_revision: 1,
+        route_revision: 1,
+        profile_revision: 1,
+        contract_revision: 1,
+        credential_revision: None,
+        purposes: vec!["Summary".into()],
+        data: vec!["ownMemorySource".into()],
+        not_before_ms: 1,
+        expires_ms: 1000,
+        experiment_limit: quota(20, 200, 2),
+        trial_limit: quota(20, 200, 2),
+        max_wire_bytes: 1024,
+        max_output_tokens: 30,
+        ceiling: quota(10, 100, 1),
+        resource: ResourceCondition::Unrestricted,
+    };
+    let claim = Claim {
+        approval: id,
+        approval_version: 1,
+        experiment,
+        trial,
+        phase: 0,
+        execution: uuid::Uuid::new_v4(),
+        route: plan.route.clone(),
+        model: plan.model.clone(),
+        connection_id: plan.connection_id,
+        profile_id: plan.profile_id,
+        connection_revision: 1,
+        route_revision: 1,
+        profile_revision: 1,
+        contract_revision: 1,
+        credential_revision: None,
+        purpose: "Summary".into(),
+        data: vec!["ownMemorySource".into()],
+        wire_bytes: 100,
+        output_tokens: 30,
+        wire_digest: "a".repeat(64),
+    };
+    (plan, claim)
+}
+
+#[tokio::test]
+async fn experiment_admission_parallel_calls_cannot_spend_the_same_capacity() {
+    let directory = TempDir::new().unwrap();
+    let (plan, claim) = fixture();
+    let ledger = Ledger::create(&directory.path().join("budget.sqlite"), &plan)
+        .await
+        .unwrap();
+    let mut second = claim.clone();
+    second.execution = Uuid::new_v4();
+    let (a, b) = tokio::join!(ledger.reserve(&claim, 10), ledger.reserve(&second, 10));
+    assert!(matches!(
+        (&a, &b),
+        (Ok(()), Err(Refusal::Unresolved)) | (Err(Refusal::Unresolved), Ok(()))
+    ));
+    let mut fork_grant = plan.clone();
+    fork_grant.id = Uuid::new_v4();
+    fork_grant.trial = Uuid::new_v4();
+    ledger.authorize(&fork_grant).await.unwrap();
+    let fork = Claim {
+        execution: Uuid::new_v4(),
+        trial: fork_grant.trial,
+        approval: fork_grant.id,
+        ..claim.clone()
+    };
+    assert_eq!(
+        ledger.reserve(&fork, 11).await.unwrap_err(),
+        Refusal::Unresolved
+    );
+    assert_eq!(
+        ledger.totals(&fork_grant.trial).await.unwrap().held,
+        Amount::default()
+    );
+}
+
+#[tokio::test]
+async fn experiment_admission_resource_modes_require_rights_and_respect_exclusive_overlap() {
+    let directory = TempDir::new().unwrap();
+    let (mut plan, claim) = fixture();
+    let lease_id = Uuid::new_v4();
+    plan.resource = ResourceCondition::Exclusive { lease: lease_id };
+    let ledger = Ledger::create(&directory.path().join("budget.sqlite"), &plan)
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger.reserve(&claim, 10).await.unwrap_err(),
+        Refusal::ResourceUnavailable
+    );
+    let mut exclusive = Lease {
+        id: lease_id,
+        experiment: plan.experiment,
+        trial: plan.trial,
+        keys: vec!["gpu:fixture".into(), "service:fixture".into()],
+        allocation: Allocation::DedicatedEnforced,
+        allocation_proof_sha256: "c".repeat(64),
+        valid_until_ms: 50,
+        observation: None,
+    };
+    ledger.record_lease(&exclusive).await.unwrap();
+    let mut shared = Lease {
+        id: Uuid::new_v4(),
+        trial: Uuid::new_v4(),
+        allocation: Allocation::SharedAuthorized,
+        ..exclusive.clone()
+    };
+    assert_eq!(
+        ledger.record_lease(&shared).await.unwrap_err(),
+        Refusal::ResourceUnavailable
+    );
+    assert_eq!(
+        ledger.reserve(&claim, 50).await.unwrap_err(),
+        Refusal::ResourceUnavailable
+    );
+    exclusive.valid_until_ms = 80;
+    ledger.record_lease(&exclusive).await.unwrap();
+    ledger.reserve(&claim, 55).await.unwrap();
+    ledger
+        .settle(&claim, Some((1, quota(1, 30, 1))))
+        .await
+        .unwrap();
+    shared.keys = vec!["gpu:fixture-2".into()];
+    shared.valid_until_ms = 80;
+    shared.observation = Some(Observation::Missing {
+        observed_ms: 50,
+        reason: "NoTelemetry".into(),
+    });
+    ledger.record_lease(&shared).await.unwrap();
+    let grant = Grant {
+        id: Uuid::new_v4(),
+        trial: shared.trial,
+        resource: ResourceCondition::MonitoredShared {
+            lease: shared.id,
+            allow_monitoring_gap: false,
+        },
+        ..plan
+    };
+    ledger.authorize(&grant).await.unwrap();
+    let shared_claim = Claim {
+        approval: grant.id,
+        trial: grant.trial,
+        execution: Uuid::new_v4(),
+        ..claim
+    };
+    assert_eq!(
+        ledger.reserve(&shared_claim, 55).await.unwrap_err(),
+        Refusal::ResourceUnavailable
+    );
+    shared.observation = Some(Observation::Current {
+        observed_ms: 54,
+        valid_until_ms: 60,
+        competition: true,
+    });
+    ledger.record_lease(&shared).await.unwrap();
+    ledger.reserve(&shared_claim, 55).await.unwrap();
+}

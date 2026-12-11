@@ -279,10 +279,20 @@ pub struct PinnedTransport {
     credential: Option<CredentialLease>,
     consent_revision: i64,
     model_endpoint: ModelEndpoint,
+    #[cfg(feature = "experiment-dev")]
+    experiment_reservation: Option<crate::experiment::admission::DispatchReservation>,
     #[cfg(any(test, feature = "experiment-dev"))]
     test_wire: Option<std::sync::Arc<dyn RawWire>>,
 }
 impl PinnedTransport {
+    #[cfg(feature = "experiment-dev")]
+    pub(crate) fn with_experiment_reservation(
+        mut self,
+        reservation: crate::experiment::admission::DispatchReservation,
+    ) -> Self {
+        self.experiment_reservation = Some(reservation);
+        self
+    }
     #[cfg(any(test, feature = "experiment-dev"))]
     pub(crate) fn with_test_wire(mut self, wire: std::sync::Arc<dyn RawWire>) -> Self {
         self.test_wire = Some(wire);
@@ -403,6 +413,8 @@ impl PinnedTransport {
             credential: None,
             consent_revision,
             model_endpoint,
+            #[cfg(feature = "experiment-dev")]
+            experiment_reservation: None,
             #[cfg(any(test, feature = "experiment-dev"))]
             test_wire: None,
         })
@@ -516,6 +528,12 @@ impl PinnedTransport {
                 .authorization(&self.route, self.consent_revision)
                 .map_err(|_| TransportFailure::CredentialUnavailable)?;
             request = request.header(reqwest::header::AUTHORIZATION, header);
+        }
+        #[cfg(feature = "experiment-dev")]
+        if let Some(reservation) = &self.experiment_reservation {
+            Box::pin(reservation.before_wire(self.model_endpoint, &self.route, body))
+                .await
+                .map_err(|_| TransportFailure::GateClosed)?;
         }
         // Once the send future starts, an error cannot prove that no bytes or
         // billable work reached the peer (including TLS/connect failures).

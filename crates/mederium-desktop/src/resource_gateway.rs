@@ -169,6 +169,8 @@ pub struct ResourceGateway<'a, R, N, C> {
     network: &'a N,
     now: &'a C,
     limits: TransportLimits,
+    #[cfg(feature = "experiment-dev")]
+    pub(crate) experiment_budget: Option<crate::experiment::admission::DispatchBudget>,
     #[cfg(test)]
     pub(crate) test_root: Option<reqwest::Certificate>,
     #[cfg(any(test, feature = "experiment-dev"))]
@@ -190,12 +192,46 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             network,
             now,
             limits,
+            #[cfg(feature = "experiment-dev")]
+            experiment_budget: None,
             #[cfg(test)]
             test_root: None,
             #[cfg(any(test, feature = "experiment-dev"))]
             test_wire: None,
         }
     }
+    #[cfg(feature = "experiment-dev")]
+    fn guard_experiment<S: NativeHttpSource>(
+        &self,
+        transport: PinnedTransport,
+        draft: &S,
+        payload: &crate::resource_payload::FrozenResourcePayload,
+        id: &str,
+        endpoint: ModelEndpoint,
+    ) -> Result<PinnedTransport, ResourceGatewayFailure> {
+        match &self.experiment_budget {
+            Some(budget) => {
+                let reservation = budget
+                    .actual_request(id, draft.identity(), draft.route(), payload, endpoint)
+                    .map_err(Error::from)?;
+                Ok(transport.with_experiment_reservation(reservation))
+            }
+            None => Ok(transport),
+        }
+    }
+
+    #[cfg(feature = "experiment-dev")]
+    async fn settle_experiment(
+        &self,
+        id: &str,
+        counting: bool,
+    ) -> Result<(), ResourceGatewayFailure> {
+        if let Some(budget) = &self.experiment_budget {
+            Box::pin(budget.settle_g2(id, self.store, counting)).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn refresh(
         &self,
         clock: &mut ResourceClockSession,
@@ -408,6 +444,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .resources()
             .claim_metadata_count(&reserved, draft.identity(), clock, utc)
             .await?;
+        #[cfg(feature = "experiment-dev")]
+        let transport = self.guard_experiment(
+            transport,
+            draft,
+            draft.payload(),
+            claim.count_id(),
+            ModelEndpoint::ResponseInputTokens,
+        )?;
         let observer = CountHeaders {
             ledger: self.store.resources(),
             claim: &claim,
@@ -470,6 +514,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             .resources()
             .complete_metadata_count(&claim, &evidence)
             .await?;
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.count_id(), true).await?;
         self.current(draft, flight, &cancel)?;
         draft.validate_source(self.store).await?;
         Ok(counted)
@@ -563,6 +609,14 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .resources()
                 .claim_dispatch(reserved, draft.identity(), clock, utc)
                 .await?;
+            #[cfg(feature = "experiment-dev")]
+            let transport = self.guard_experiment(
+                transport,
+                draft,
+                draft.payload(),
+                claim.execution_id(),
+                draft.payload().endpoint(),
+            )?;
             Ok::<_, ResourceGatewayFailure>((
                 transport,
                 claim,
@@ -885,6 +939,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             world?;
             energy?;
         }
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.execution_id(), false).await?;
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
         }
@@ -980,6 +1036,8 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         quarantine?;
         settled?;
         let view = fixed?;
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.execution_id(), false).await?;
         if !flight.is_current() || *cancel.borrow() || cancel.has_changed().is_err() {
             return Err(ResourceGatewayFailure::Invalidated);
         }

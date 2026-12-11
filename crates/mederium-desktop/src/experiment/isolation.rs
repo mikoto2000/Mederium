@@ -139,6 +139,31 @@ impl Trial {
         Ok((path, handle))
     }
 
+    pub(super) fn admission_path(&self) -> Result<(PathBuf, File), Error> {
+        let root = self
+            .path
+            .ancestors()
+            .nth(4)
+            .ok_or(Error::InvariantViolation)?;
+        let directory = root.join("admission");
+        let pin = PrivateSecurity::current_user()?.directory(&directory, false)?;
+        let path = directory.join("budget-v1.sqlite");
+        match fs::symlink_metadata(&path) {
+            Ok(_) => {
+                let file = OpenOptions::new()
+                    .access_mode(FILE_READ_ATTRIBUTES)
+                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                    .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+                    .open(&path)
+                    .map_err(|_| Error::GateClosed)?;
+                verify_file(&file)?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return Err(Error::Storage),
+        }
+        Ok((path, pin))
+    }
+
     pub(super) fn has_database_directory(&self) -> Result<bool, Error> {
         match fs::symlink_metadata(self.path.join("generation-2")) {
             Ok(_) => Ok(true),
