@@ -277,4 +277,22 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
     let restored = Generation2Store::open(path).await.unwrap();
     assert_eq!(restored.lifecycle().await.unwrap(), "Paused");
     assert_eq!(count_requests(&restored).await, expected_requests);
+    let capacity: (i64, i64, i64, String, String) = sqlx::query_as(
+        "SELECT short_capacity,long_capacity,revision,origin,table_version
+         FROM resident_memory_traits WHERE agent_id=?",
+    )
+    .bind(&agent_id)
+    .fetch_one(&restored.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        capacity,
+        (
+            12_000,
+            6_000,
+            1,
+            "Provisional".into(),
+            "experiment-offline-capacity-v1".into()
+        )
+    );
 }

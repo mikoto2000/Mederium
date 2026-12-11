@@ -145,6 +145,23 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             self.accept_change(&id(), ResourceChange::Agent(agent), revision, revision)
                 .await?;
         }
+        // This synthetic adapter supplies fixed capacity for its offline
+        // fixtures just as it supplies fixed transport and model behavior.
+        // Production registration still requires an explicit assessment.
+        let mut tx = self
+            .store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        crate::storage::ensure_stopped_in(&mut tx).await?;
+        sqlx::query(
+            "INSERT INTO resident_memory_traits(agent_id,revision,origin,short_capacity,long_capacity,table_version)
+             SELECT id,1,'Provisional',12000,6000,'experiment-offline-capacity-v1'
+             FROM agents WHERE world_id=? ON CONFLICT(agent_id) DO NOTHING",
+        ).bind(&world.id).execute(&mut *tx).await.map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
         Ok(())
     }
 
