@@ -13,7 +13,7 @@ R23 / AC55 / IMP-073、[ADR0016](../adr/0016-summary-targets-and-generation-limi
 
 プロンプト版を比較するときは、モデル、接続先、最大出力トークン数、タイムアウト、コンテキスト容量、推論強度・推論予算、`temperature`、`top_p` の値と指定有無を揃える。固定のリクエスト項目も揃える。Responsesは `max_output_tokens`、`truncation: disabled`、`store: false`、`stream: false`、`service_tier: default`、Chat Completionsは `max_tokens` と `stream: false` を使う。コンテキスト容量への適合は各版の実際の入力で確認するため、指示文の差分によって入力計数結果が変わり得る。
 
-用途別の推論設定は、同じ要約指示と努力目標に適用する。容量ベースの後継設計は [短期記憶・長期記憶の基本設計](memory-capacity/BASIC_DESIGN.md)、用語は [用語集](../product/GLOSSARY.md) を参照。Phase 3c の候補は比較検証用として残し、製品では以下の現行指示を使う。[用途別の設定](PURPOSE_REASONING.md)。
+用途別の推論設定は、同じ要約指示と努力目標に適用する。用語は [用語集](../product/GLOSSARY.md) を参照。Phase 3c の候補は比較検証用として残し、製品では以下の現行指示を使う。[用途別の設定](PURPOSE_REASONING.md)。
 
 ## v2 のシステム指示
 
