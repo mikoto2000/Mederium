@@ -11,8 +11,12 @@ MARKERS = (
     "Build the experiment worker separately",
     "authorizeFake",
     "budget-v1.sqlite",
+    "authorizeHttps",
+    "registerPricingEvidence",
+    "usageReconcile",
 )
-WORKER_MARKERS = ("dev.mederium.experiment", "owner.lock", "authorizeFake", "budget-v1.sqlite")
+WORKER_MARKERS = ("dev.mederium.experiment", "owner.lock", "authorizeFake", "budget-v1.sqlite",
+                  "authorizeHttps", "registerPricingEvidence", "usageReconcile")
 
 
 def present(data: bytes, marker: str) -> bool:

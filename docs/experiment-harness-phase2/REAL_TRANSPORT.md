@@ -12,7 +12,7 @@ DEV の ResourceGateway は、明示的な HTTPS 用の予算がある場合に 
 
 隔離 worker の initialize は httpsSettings のモデルと接続を G2 へ登録する。prepare と https-configuration はモデルへの通信を行わない。approve-route は実際の DNS／OS の経路を観測し、凍結定義のアドレス一覧と照合した上で G2 の経路承認を記録する。自営 HTTPS で明示した CA はこのモデルのクライアントだけに使用し、通常の証明書検証とホスト照合を行う。CA を含む設定は承認本文の configurationSha256 に束縛する。
 
-credential-set は専用子プロセスの標準入力パイプで秘密を受け取り、通常モードでは非表示の端末入力を使う。専用 namespace の各エントリーには実験と試行の UUID を含める。check は資格情報の状態と版だけを返し、preflight は dispatch 用の lease 取得を確認する。CLI の register-pricing、approval-preview、authorize-https、preflight、start により、合成 Bearer で実 worker と実 TLS の2回の生成要求、80トークン、22整数単位の確定精算を確認した。
+credential-set は専用子プロセスの標準入力パイプで秘密を受け取り、通常モードでは非表示の端末入力を使う。専用 namespace の各エントリーには実験と試行の UUID を含める。https-configuration の credential は状態と版だけを返し、preflight は dispatch 用の lease 取得を確認する。CLI の register-pricing、approval-preview、authorize-https、preflight、start により、合成 Bearer で実 worker と実 TLS の2回の生成要求、80トークン、22整数単位の確定精算を確認した。
 
 接続確認を加えた2宛先の外部 CLI 試験では4要求160トークン、確定44整数単位。切替コミット後・receipt 保存前のプロセス終了、欠落 usage の保留と後続訂正も確認した。G2 の計数・持続力試験は2要求77トークン、確定49整数単位。[検証記録](VERIFICATION.md)
 

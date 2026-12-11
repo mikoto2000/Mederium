@@ -25,7 +25,7 @@ eh credential-set $journal --worker $worker --profile $profile --revision $curre
 ```
 
 1. 定義に両フェーズの絶対目標、25正常ターンごとの観測、checkpoint、本文採取、最大枠と送信可能データを指定する。初期化の trialId を割当機関に渡す。プロフィールの接続・資格情報の版を凍結済み条件と照合する。キーは credential-set の非表示プロンプトで入力する。
-2. 価格と割当の原資料、正規化した terms と独立に確認した digest を準備する。register-pricing と register-allocation に渡す。排他キーの重なる B は A の解放後に取得する。
+2. 価格と割当の原資料、正規化した terms と独立に確認した digest を準備する。register-pricing と register-allocation に渡す。下の $lease は承認する lease オブジェクトの JSON ファイル、$leaseId は同じ lease の UUID。排他キーの重なる B は A の解放後に取得する。
 
 ```powershell
 eh register-pricing $journal --worker $worker --terms $pricingTerms --source $pricingSource --approved-digest $priceDigest
@@ -40,11 +40,40 @@ eh start $journal --worker $worker --through-phase 1
 4. 発行元の完了資料を取得し、allocation-update で A を release する。B の割当・料金・経路・資格情報を確認し、上記手順で phase 2 を承認する。preflight 後の明示 resume が停止中の previewChange と applyChange を経て次の絶対目標まで進む。最終停止後は B も解放し、不要となった専用キーは credential-revoke で失効させる。
 5. `artifacts JOURNAL` で各ページと checkpoint を再検証する。`events JOURNAL --phase N --output FILE` と `report JOURNAL --output FILE` で新規の報告ファイルを作る。materialsComplete、予定観測数、公開本文・記憶 job の入力と要約、外部台帳の保留・消費と G2 を確認する。
 
+A の停止後の操作例。$releaseTerms に expectedRevision、action=release、externalDrained=true、発行元と一次資料の digest を含める。B も同じ手順で独立に準備し、A と異なる grant と lease を指定する。
+
+```powershell
+eh status $journal
+eh artifacts $journal
+eh budget-status $journal --worker $worker
+eh allocation-status $journal --worker $worker --lease $leaseId
+eh allocation-update $journal --worker $worker --terms $releaseTerms --source $drainSource --approved-digest $releaseDigest --operation-id $releaseOperation
+```
+
+B の登録・承認後に実行し、Completed と資料を確認したら B の drain 証拠で解放する。
+
+```powershell
+eh preflight $journal --worker $worker --phase 2
+eh resume $journal --worker $worker
+eh events $journal --phase 1 --output $phase1Events
+eh events $journal --phase 2 --output $phase2Events
+eh report $journal --output $report
+```
+
 ## 異常終了・復元
 
 - 資源喪失時は allocation-status を読み、外部処理の終了を発行元と照合する。usage-list で通信、結果、usage revision、予約額と保留額を調べる。確定した明細は usage-reconcile に原資料、条件、digest、operation ID を渡す。明細が得られない実行は保留する。使用量確定後も通信や結果が Unknown ならその事実を保持する。
 - `usage-history` の旧新精算を照合する。操作途中で中断した場合は同じ operation ID と同じ資料で再開する。owner 喪失または失効の後は発行元の drain 確認と保留解決後に reconcile-release を実施する。
 - 一時停止・安全な中断からは明示 resume を使う。Blocked は終端。過去の完全 checkpoint がある場合は `fork JOURNAL DEST --phase N --definition NEW_PLAN --worker EXE` で別試行を作り、復元先の https-configuration で資格情報が Empty であることを確認する。後続フェーズの専用キーを revision 0 から新規登録し、新しい承認と試行固有の利用権を取得してから resume する。外部の実験総額・保留は復元対象から独立する。
+
+明細は承認した入力・出力数、現在の G2 revision、訂正理由、一次資料 digest を含む。保留額と実行 ID を確認してから照合する。
+
+```powershell
+eh usage-list $journal --worker $worker
+eh usage-reconcile $journal --worker $worker --terms $usageTerms --source $providerStatement --approved-digest $usageDigest --operation-id $usageOperation
+eh usage-history $journal --worker $worker --execution $executionId
+eh budget-status $journal --worker $worker
+```
 
 ## 将来の Go 移植
 

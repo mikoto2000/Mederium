@@ -1,5 +1,21 @@
 # Phase 2 検証記録
 
+## Phase 2 最終回帰
+
+2026-12-12、Windows x64。レビュー済み 9aeebf3 と main fbfbd9f を含む専用ブランチで確認した。main の最終取り込みは住人ごとの記憶容量設計と OS キーストアのバックログなど文書16件。製品コードの差分はなかった。
+
+| 検証 | 実行結果 |
+|---|---|
+| 通常 Rust workspace | `cargo test --locked --workspace`。472件成功、既定の明示実行用22件を除外。個別に実行したループバック試験は下記。 |
+| 実験 worker | 外部プロトコル試験は Debug・Release 各15件。Native の experiment:: 23件。Release 版を使う Python CLI 統合4件も成功。 |
+| Python CLI | discovery 27件中26件成功。明示実行用の500＋100ターン1件は別途2回完走し、同じ観測・会計結果を得た。短い試行では復元先の進行も検証。 |
+| HTTPS・障害注入 | 最終予約／切断・期限・不正応答、3点でのプロセス終了、G2 の合成 Bearer 計数・生成が成功。通常製品の明示ループバック TLS 12件と TLS handshake 1件も成功。実 LLM・有料 API はともに0件。 |
+| UI・Diagnostic DEV・Memory Inspector | UI 50件、診断8件、Inspector 2件成功。診断ビルドは diagnostic-dev,tauri/test。 |
+| C5 | Fake の隔離状態・乱数・会計と、モデル版・休眠時の予算更新・明示停止の2件。テスト環境で `RUST_MIN_STACK=8388608` を使用した。 |
+| バイナリ境界・文書 | Release 実験 worker に必要なマーカーがあり、通常製品・Diagnostic DEV・Memory DEV の3バイナリに混入していないことを検査。HTTPS 承認・料金資料・利用量調停も検査対象。文書契約289ファイル、Rust フォーマット検査が成功。 |
+
+今回の受入範囲外は実プロバイダー、実機707e、物理電源断、Windows x64 以外。既定の明示実行用には実環境 DNS・OS 通知・資格情報などの環境プローブも含まれる。GitHub の PR に報告済みチェックはなく、上記はローカルの実行結果。Phase 3 の準備に必要な現地判断は [引き継ぎ](HANDOVER_PHASE3.md) に記載した。
+
 ## 一括継続実装・Phase 2b-1
 
 Windows x64、実 Python CLI、実 Debug worker とループバック TLS 2台で確認。接続確認を同じ操作 ID で再実行し、一度だけ送信した。A の持続力・判断、B の判断を加えた計4要求、160トークン、44整数単位を確定。切替の G2 コミット直後、Python が receipt を記録する直前にプロセス終了し、B の受信0件で停止した。resume 後に同じ操作を照合してBへ進んだ。
