@@ -4,6 +4,8 @@ import type {
   DiscoveredModel,
   PlaintextConsent,
   Profile,
+  PurposeReasoning,
+  ReasoningMode,
   ResourceApplicationService,
   RouteReview,
   Snapshot,
@@ -102,6 +104,7 @@ function ProfileEditor({
   const [modelId, setModelId] = useState(value?.modelId ?? "");
   const [contextInput, setContextInput] = useState<string>();
   const [outputInput, setOutputInput] = useState<string>();
+  const [sourceInput, setSourceInput] = useState<string>();
   const discovered = models.find((model) => model.id === modelId.trim());
   const saved = value?.modelId === modelId.trim() ? value : undefined;
   const context =
@@ -141,6 +144,7 @@ function ProfileEditor({
             setModelId("");
             setContextInput(undefined);
             setOutputInput(undefined);
+            setSourceInput(undefined);
             setId(crypto.randomUUID());
           }
         });
@@ -156,6 +160,9 @@ function ProfileEditor({
           list={list}
           value={modelId}
           onChange={(event) => {
+            if (event.currentTarget.value.trim() !== modelId.trim()) {
+              setSourceInput(undefined);
+            }
             setModelId(event.currentTarget.value);
             setContextInput(undefined);
             setOutputInput(undefined);
@@ -238,7 +245,8 @@ function ProfileEditor({
         出典（任意）
         <input
           name="source"
-          defaultValue={value?.source ?? ""}
+          value={sourceInput ?? saved?.source ?? ""}
+          onChange={(event) => setSourceInput(event.currentTarget.value)}
           maxLength={1000}
           disabled={busy}
         />
@@ -634,6 +642,18 @@ function ConnectionCard({
     </article>
   );
 }
+const defaultReasoning: PurposeReasoning = {
+  support: "unknown",
+  decision: "default",
+  utterance: "default",
+  summary: "default",
+};
+const reasoningPurposes = [
+  ["decision", "発話判断", "話すかどうかや次の行動を判断します。"],
+  ["utterance", "会話・行動生成", "会話本文と行動の表現を生成します。"],
+  ["summary", "記憶整理", "これまでの記憶と新しい経験を要約します。"],
+] as const;
+
 function ModelTransportEditor({
   profile,
   connection,
@@ -649,10 +669,23 @@ function ModelTransportEditor({
   busy: boolean;
   save: (value: TokenModelSetting) => Promise<boolean>;
 }) {
+  const sameBinding =
+    setting?.profileRevision === profile.revision &&
+    setting.connectionRevision === connection.revision;
   const [adapter, setAdapter] = useState(
     setting?.adapter ??
       (defaultToResponses ? "OpenAIResponses" : "OpenAIChatCompletions"),
   );
+  const [evidence, setEvidence] = useState(
+    sameBinding ? setting.evidenceSource : "",
+  );
+  const [reasoning, setReasoning] = useState<PurposeReasoning>(
+    () => (sameBinding ? setting?.reasoning : undefined) ?? defaultReasoning,
+  );
+  const responses = adapter === "OpenAIResponses";
+  const available = responses && reasoning.support === "responsesNone";
+  const sameTransport = sameBinding && setting?.adapter === adapter;
+
   return (
     <form
       onSubmit={(event) => {
@@ -665,17 +698,29 @@ function ModelTransportEditor({
           revision: setting?.revision ?? 0,
           modelName: field(form, "modelName"),
           adapter,
-          inputMethod: "Unavailable",
-          totalOutputConfirmed: false,
+          inputMethod: sameTransport ? setting.inputMethod : "Unavailable",
+          totalOutputConfirmed: sameTransport && setting.totalOutputConfirmed,
           evidenceSource: field(form, "evidence"),
+          reasoning: responses
+            ? reasoning
+            : { ...defaultReasoning, support: "unsupported" },
         });
       }}
     >
+      {setting && !sameBinding && (
+        <p>
+          モデル情報または接続先が変わりました。API形式と非推論への対応状況を確認し、確認の根拠を入力し直してください。
+        </p>
+      )}
       <label>
         API形式
         <select
           value={adapter}
-          onChange={(event) => setAdapter(event.currentTarget.value)}
+          onChange={(event) => {
+            setAdapter(event.currentTarget.value);
+            setReasoning(defaultReasoning);
+            setEvidence("");
+          }}
           disabled={busy}
         >
           <option value="OpenAIResponses">OpenAI互換 Responses</option>
@@ -701,11 +746,65 @@ function ModelTransportEditor({
         出典（任意）
         <input
           name="evidence"
-          defaultValue={setting?.evidenceSource ?? profile.source}
+          value={evidence}
+          onChange={(event) => setEvidence(event.currentTarget.value)}
           maxLength={1000}
           disabled={busy}
         />
       </label>
+      <fieldset className="purpose-reasoning">
+        <legend>用途別の推論設定</legend>
+        <p>「既定」では接続先の通常の推論設定を使います。</p>
+        {responses ? (
+          <label>
+            非推論への対応状況
+            <select
+              name="reasoning-support"
+              value={reasoning.support}
+              disabled={busy}
+              onChange={(event) => {
+                const support = event.currentTarget
+                  .value as PurposeReasoning["support"];
+                setReasoning((current) =>
+                  support === "responsesNone"
+                    ? { ...current, support }
+                    : { ...defaultReasoning, support },
+                );
+              }}
+            >
+              <option value="unknown">対応状況は不明</option>
+              <option value="unsupported">非対応</option>
+              <option value="responsesNone">
+                接続先の仕様または動作で確認済み
+              </option>
+            </select>
+          </label>
+        ) : (
+          <p>Chat Completions では、この画面から非推論を指定できません。</p>
+        )}
+        {reasoningPurposes.map(([key, label, detail]) => (
+          <label key={key}>
+            {label}
+            <select
+              name={`reasoning-${key}`}
+              aria-label={label}
+              value={available ? reasoning[key] : "default"}
+              disabled={busy || !available}
+              onChange={(event) => {
+                const value = event.currentTarget.value as ReasoningMode;
+                setReasoning((current) => ({ ...current, [key]: value }));
+              }}
+            >
+              <option value="default">既定</option>
+              <option value="nonReasoning">非推論</option>
+            </select>
+            <small>{detail}</small>
+          </label>
+        ))}
+        <p>
+          非推論でエラーになる場合は、接続先の対応を確認するか、対象の用途を「既定」に戻してください。
+        </p>
+      </fieldset>
       <button disabled={busy}>API形式とモデル情報を保存</button>
     </form>
   );

@@ -191,6 +191,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     input_method: "Unavailable".into(),
                     total_output_confirmed: false,
                     evidence_source: "offline experiment fixture".into(),
+                    reasoning: Default::default(),
                 },
             )
             .await?;

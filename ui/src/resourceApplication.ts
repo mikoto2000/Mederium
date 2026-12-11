@@ -177,6 +177,13 @@ export type WorldTokens = WorldConfiguration & {
   overspent: string | null;
   admissionBlocked: boolean;
 };
+export type ReasoningMode = "default" | "nonReasoning";
+export type PurposeReasoning = {
+  support: "unknown" | "unsupported" | "responsesNone";
+  decision: ReasoningMode;
+  utterance: ReasoningMode;
+  summary: ReasoningMode;
+};
 export type TokenModelSetting = {
   profileId: string;
   profileRevision: number;
@@ -186,6 +193,7 @@ export type TokenModelSetting = {
   adapter: string;
   inputMethod: string;
   totalOutputConfirmed: boolean;
+  reasoning?: PurposeReasoning;
   evidenceSource: string;
 };
 export type Vigor = "Calm" | "Moderate" | "Lively";

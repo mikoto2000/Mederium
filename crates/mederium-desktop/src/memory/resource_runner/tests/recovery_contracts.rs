@@ -384,6 +384,7 @@ async fn compatible_reevaluation_runs_with_local_measurement_and_preserves_old_m
                 input_method: "Unavailable".into(),
                 total_output_confirmed: false,
                 evidence_source: "offline fixture".into(),
+                reasoning: Default::default(),
             },
         )
         .await
@@ -651,6 +652,7 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
                         input_method: "Unavailable".into(),
                         total_output_confirmed: false,
                         evidence_source: "offline fixture".into(),
+                        reasoning: Default::default(),
                     },
                 )
                 .await

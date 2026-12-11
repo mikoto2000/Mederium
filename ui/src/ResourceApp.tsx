@@ -49,6 +49,8 @@ export function resourceErrorMessage(error: unknown): string {
       "世界の予算が未設定です。「利用量」の世界の上限設定を保存してください。",
     ModelApiFormatInvalid:
       "この接続先では OpenAI 公式の入力計数を使えません。「API形式とモデル情報を確認」で、接続先に対応する形式を選んで再保存してください。",
+    ModelReasoningUnavailable:
+      "選んだAPI形式またはモデルでは非推論の対応を確認できません。「API形式とモデル情報を確認」で対応状況を見直すか、対象の用途を「既定」に戻してください。",
     ModelContractMissing: "モデルのトークン上限と安全条件を確認してください。",
     ModelContractChanged:
       "「接続とモデルの設定」で対象モデルの「API形式とモデル情報を確認」を開き、現在の設定を保存してください。",
@@ -65,7 +67,7 @@ export function resourceErrorMessage(error: unknown): string {
     MemoryNoProgress:
       "今回の整理で記憶をまとめきれませんでした。確定済みの記憶は保持しています。この画面を閉じ、「現在の設定で整理方針を確認」から方針を確認し直してください。",
     MemorySummaryValidationFailed:
-      "モデルの結果が記憶整理の形式を満たさず、要約を確定できませんでした。確定済みの記憶は保持しています。対象の住人が使うモデルを確認し、「現在の設定で整理方針を確認」を開いてください。",
+      "モデルの結果が記憶整理の形式を満たさず、要約を確定できませんでした。確定済みの記憶は保持しています。対象の住人が使うモデルを確認してください。非推論を選んでいる場合は接続先の対応を確認するか「既定」に戻し、「現在の設定で整理方針を確認」を開いてください。",
     MemoryLimitReached:
       "承認した処理上限までに記憶整理が終わりませんでした。確定済みの記憶は保持しています。この画面を閉じ、「記憶整理を上限内で続ける」で残りの処理を確認してください。",
     MemoryConfigurationBlocked:

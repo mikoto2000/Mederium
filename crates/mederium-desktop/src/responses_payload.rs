@@ -12,6 +12,7 @@ pub struct ResponsesPayload {
     count_body: Zeroizing<Vec<u8>>,
     generation_body: Zeroizing<Vec<u8>>,
     max_output_tokens: u32,
+    non_reasoning: bool,
 }
 #[derive(Serialize)]
 struct InputMessage<'a> {
@@ -25,19 +26,26 @@ struct CountInput<'a> {
     truncation: &'static str,
 }
 #[derive(Serialize)]
-struct Generation<'a> {
+struct Generation<'a, I> {
     #[serde(flatten)]
-    input: &'a CountInput<'a>,
+    input: &'a I,
     max_output_tokens: u32,
     store: bool,
     stream: bool,
     service_tier: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning: Option<Reasoning>,
 }
-#[derive(Deserialize)]
+#[derive(Serialize)]
+struct Reasoning {
+    effort: &'static str,
+}
+#[derive(Deserialize, Serialize)]
 struct FrozenMessages<'a> {
     model: &'a str,
     #[serde(borrow)]
     input: &'a RawValue,
+    truncation: &'a str,
 }
 #[derive(Serialize)]
 struct ChatGeneration<'a> {
@@ -80,40 +88,54 @@ impl ResponsesPayload {
         };
         let count_body =
             Zeroizing::new(serde_json::to_vec(&common).map_err(|_| Error::InvalidInput)?);
-        let generation_body = Zeroizing::new(
-            serde_json::to_vec(&Generation {
-                input: &common,
-                max_output_tokens,
-                store: false,
-                stream: false,
-                service_tier: "default",
-            })
-            .map_err(|_| Error::InvalidInput)?,
-        );
-        if count_body.len() > MAX_BODY || generation_body.len() > MAX_BODY {
+        let generation_body = Self::encode_generation(&common, max_output_tokens, false)?;
+        if count_body.len() > MAX_BODY {
             return Err(Error::InvalidInput);
         }
         Ok(Self {
             count_body,
             generation_body,
             max_output_tokens,
+            non_reasoning: false,
         })
     }
-    #[cfg(test)]
-    pub(crate) fn apply_phase3_reasoning_none(&mut self) -> Result<(), Error> {
-        let suffix = br#","reasoning":{"effort":"none"}}"#;
-        if self.count_body.is_empty()
-            || self.generation_body.len() + suffix.len() - 1 > MAX_BODY
-            || self.generation_body.last() != Some(&b'}')
-        {
+    fn encode_generation(
+        input: &impl Serialize,
+        max_output_tokens: u32,
+        non_reasoning: bool,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let body = Zeroizing::new(
+            serde_json::to_vec(&Generation {
+                input,
+                max_output_tokens,
+                store: false,
+                stream: false,
+                service_tier: "default",
+                reasoning: non_reasoning.then_some(Reasoning { effort: "none" }),
+            })
+            .map_err(|_| Error::InvalidInput)?,
+        );
+        if body.len() > MAX_BODY {
             return Err(Error::InvalidInput);
         }
-        self.generation_body.pop();
-        self.generation_body.extend_from_slice(suffix);
+        Ok(body)
+    }
+    pub(crate) fn apply_non_reasoning(&mut self) -> Result<(), Error> {
+        // Use the immutable count envelope as the source of system and user
+        // messages. The count request itself has no generation parameters.
+        let input: FrozenMessages<'_> = serde_json::from_slice(&self.count_body)
+            .map_err(|_| Error::ModelReasoningUnavailable)?;
+        self.generation_body = Self::encode_generation(&input, self.max_output_tokens, true)?;
+        self.non_reasoning = true;
         Ok(())
     }
-
+    pub(crate) fn non_reasoning(&self) -> bool {
+        self.non_reasoning
+    }
     pub(crate) fn into_chat_completions(self) -> Result<Self, Error> {
+        if self.non_reasoning {
+            return Err(Error::ModelReasoningUnavailable);
+        }
         let input: FrozenMessages<'_> =
             serde_json::from_slice(&self.count_body).map_err(|_| Error::InvalidInput)?;
         let generation_body = Zeroizing::new(
@@ -132,6 +154,7 @@ impl ResponsesPayload {
             count_body: Zeroizing::new(Vec::new()),
             generation_body,
             max_output_tokens: self.max_output_tokens,
+            non_reasoning: false,
         })
     }
 
@@ -151,7 +174,10 @@ impl ResponsesPayload {
         let mut system = Zeroizing::new(system.content);
         let user = Zeroizing::new(user.content);
         system.push_str(suffix);
-        let corrected = Self::new(model, &system, &user, self.max_output_tokens)?;
+        let mut corrected = Self::new(model, &system, &user, self.max_output_tokens)?;
+        if self.non_reasoning {
+            corrected.apply_non_reasoning()?;
+        }
         if self.count_body.is_empty() {
             corrected.into_chat_completions()
         } else {
@@ -216,5 +242,39 @@ mod tests {
             ResponsesPayload::new("sample-model", "system", &"a".repeat(1024 * 1024 + 1), 1)
                 .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod reasoning_contract {
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn decision_correction_keeps_reasoning_and_count_stays_generation_free() {
+        let make = || ResponsesPayload::new("fixture", "system", "input", 64).unwrap();
+        let mut selected = make();
+        let default = make();
+        selected.apply_non_reasoning().unwrap();
+        assert_eq!(selected.count_body(), default.count_body());
+
+        let corrected = selected
+            .with_system_suffix("fixture", "\ncorrection")
+            .unwrap();
+        let corrected_default = default
+            .with_system_suffix("fixture", "\ncorrection")
+            .unwrap();
+        let mut actual: Value = serde_json::from_slice(corrected.generation_body()).unwrap();
+        let old: Value = serde_json::from_slice(corrected_default.generation_body()).unwrap();
+        assert_eq!(
+            actual.as_object_mut().unwrap().remove("reasoning").unwrap(),
+            serde_json::json!({"effort":"none"})
+        );
+        assert_eq!(actual, old);
+        assert_eq!(corrected.count_body(), corrected_default.count_body());
+        assert!(matches!(
+            selected.into_chat_completions(),
+            Err(Error::ModelReasoningUnavailable)
+        ));
     }
 }
