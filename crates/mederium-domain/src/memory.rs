@@ -2,6 +2,71 @@
 //! never a token metric. Runtime adapters supply model-specific measurements.
 use crate::Error;
 
+pub const DEFAULT_SHORT_MEMORY_CAPACITY: u32 = 12_000;
+pub const DEFAULT_LONG_MEMORY_CAPACITY: u32 = 6_000;
+pub const MAX_SHORT_MEMORY_CAPACITY: u32 = 32_000;
+pub const MAX_LONG_MEMORY_CAPACITY: u32 = 12_000;
+
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub struct MemoryUnits(u64);
+
+impl MemoryUnits {
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+    pub fn from_text(value: &str) -> Self {
+        Self::from_bytes(value.len() as u64)
+    }
+    pub fn from_bytes(value: u64) -> Self {
+        Self(value.div_ceil(4))
+    }
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+pub fn capacity_prefix(
+    experiences: &[MemoryUnits],
+    limit: MemoryUnits,
+    pressure: bool,
+) -> Result<usize, Error> {
+    if limit.get() == 0 {
+        return Err(Error::InvalidInput);
+    }
+    let mut remaining = experiences.iter().try_fold(0u64, |sum, units| {
+        sum.checked_add(units.get()).ok_or(Error::Overflow)
+    })?;
+    if remaining < limit.get() && !pressure {
+        return Ok(0);
+    }
+    // Pressure may arise even when the stored memory is below the normal threshold.
+    let target = if pressure {
+        remaining.min(limit.get()) / 2
+    } else {
+        limit.get() / 2
+    };
+    for (index, units) in experiences.iter().enumerate() {
+        if remaining <= target {
+            return Ok(index);
+        }
+        remaining -= units.get();
+    }
+    Ok(experiences.len())
+}
+
+const FIRST_SUMMARY_PERCENT: u64 = 90;
+const RETRY_SUMMARY_PERCENT: u64 = 80;
+
+pub fn capacity_summary_goal(limit: MemoryUnits, source: MemoryUnits, retry: bool) -> MemoryUnits {
+    let percent = if retry {
+        RETRY_SUMMARY_PERCENT
+    } else {
+        FIRST_SUMMARY_PERCENT
+    };
+    let scaled = (u128::from(limit.get()) * u128::from(percent) / 100) as u64;
+    MemoryUnits::new(source.get().min(scaled).max(1))
+}
+
 /// Advisory source-size target only; never a generation, context or fee bound.
 pub fn summary_target_tokens(source_tokens: u64) -> u64 {
     source_tokens.div_ceil(2).max(1)

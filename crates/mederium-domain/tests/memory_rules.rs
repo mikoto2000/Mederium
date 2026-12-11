@@ -135,3 +135,46 @@ fn summary_size_target_is_half_rounded_up_and_never_a_completion_requirement() {
     assert_eq!(summary_target_tokens(0), 1);
     assert_eq!(summary_target_tokens(u64::MAX), u64::MAX / 2 + 1);
 }
+
+#[test]
+fn capacity_selects_the_minimum_ordered_prefix() {
+    use mederium_domain::memory::{capacity_prefix, MemoryUnits};
+    for (values, limit, expected) in [
+        (vec![], 10, 0),
+        (vec![0, 0], 10, 0),
+        (vec![0, 8], 10, 0),
+        (vec![0, 4, 2, 4], 10, 3),
+        (vec![7, 4], 10, 1),
+        (vec![0, 100], 10, 2),
+        (vec![1], 1, 1),
+    ] {
+        let turns: Vec<_> = values.into_iter().map(MemoryUnits::new).collect();
+        assert_eq!(
+            capacity_prefix(&turns, MemoryUnits::new(limit), false),
+            Ok(expected)
+        );
+    }
+    assert_eq!(
+        capacity_prefix(
+            &[MemoryUnits::new(u64::MAX), MemoryUnits::new(1)],
+            MemoryUnits::new(1),
+            false
+        ),
+        Err(mederium_domain::Error::Overflow)
+    );
+}
+
+#[test]
+fn capacity_units_round_once_across_the_projected_bytes() {
+    use mederium_domain::memory::MemoryUnits;
+    for (text, n) in [
+        ("", 0),
+        ("a", 1),
+        ("abc\n", 1),
+        ("花", 1),
+        ("花🌷", 2),
+        ("🌷\n", 2),
+    ] {
+        assert_eq!(MemoryUnits::from_text(text).get(), n);
+    }
+}
