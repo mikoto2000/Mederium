@@ -1,11 +1,12 @@
 import copy
+import json
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
 
-from scripts.experiment_harness.core import HarnessError, Journal, Policy, validate
+from scripts.experiment_harness.core import HarnessError, Journal, Policy, canonical, digest, validate
 
 
 def definition():
@@ -20,6 +21,12 @@ def definition():
 
 
 class DefinitionTests(unittest.TestCase):
+    def test_portable_canonical_json_vector(self):
+        path = Path('scripts/experiment_harness/examples/canonical-json-v1.json')
+        vector = json.loads(path.read_bytes())
+        self.assertEqual(canonical(vector['input']).decode('utf-8'), vector['canonical'])
+        self.assertEqual(digest(vector['input']), vector['sha256'])
+
     def test_independent_progress_units_and_frozen_plan(self):
         original = definition()
         checked = validate(original)

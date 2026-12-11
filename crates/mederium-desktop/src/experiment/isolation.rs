@@ -2,7 +2,7 @@
 use mederium_domain::Error;
 use std::{
     ffi::{c_void, OsStr, OsString},
-    fs::{File, OpenOptions},
+    fs::{self, File, OpenOptions},
     io,
     mem::{size_of, MaybeUninit},
     os::windows::{
@@ -137,6 +137,14 @@ impl Trial {
             security.existing_directory(&path)?
         };
         Ok((path, handle))
+    }
+
+    pub(super) fn has_database_directory(&self) -> Result<bool, Error> {
+        match fs::symlink_metadata(self.path.join("generation-2")) {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Err(Error::Storage),
+        }
     }
 
     pub(super) fn existing_database(&mut self) -> Result<&Path, Error> {

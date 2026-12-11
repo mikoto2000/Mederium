@@ -413,11 +413,89 @@ pub(super) async fn capture_scheduled_at(
     Ok(Some(receipt))
 }
 
+pub(super) async fn observe_current(
+    trial: &Trial,
+    store: &Generation2Store,
+    session: Session,
+    request: Observe,
+    operation: Uuid,
+    expected: u64,
+    current: u64,
+    ready: bool,
+) -> Result<Value, &'static str> {
+    if request.validate().is_err() || request.public_transcript || request.memory_diffs {
+        return Err("InvalidInput");
+    }
+    let fingerprint = digest_bytes(
+        &serde_json::to_vec(&json!({"revision":expected,"request":request}))
+            .map_err(|_| "InvalidInput")?,
+    );
+    let (root, _pin) = trial
+        .artifact_root("observations", true)
+        .map_err(|_| "ArtifactIncomplete")?;
+    let published = root.join(format!("{operation}.json"));
+    if published.try_exists().map_err(|_| "ArtifactIncomplete")? {
+        let mut bytes = Vec::new();
+        open_artifact(&published)
+            .map_err(|_| "ArtifactIncomplete")?
+            .take((MAX_OBSERVATION_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "ArtifactIncomplete")?;
+        if bytes.len() > MAX_OBSERVATION_BYTES {
+            return Err("ArtifactIncomplete");
+        }
+        let body: Value = serde_json::from_slice(&bytes).map_err(|_| "ArtifactIncomplete")?;
+        if body["operationFingerprint"] != fingerprint {
+            return Err("IdConflict");
+        }
+        if body["kind"] != "observation"
+            || body["artifactId"] != operation.to_string()
+            || body["completedTurns"] != request.completed_turns
+            || body["stateRevision"] != expected
+            || body["eventWatermark"].as_i64().is_none()
+        {
+            return Err("ArtifactIncomplete");
+        }
+        return Ok(
+            json!({"kind":"observation","artifactId":operation,"digest":digest_bytes(&bytes),
+            "completedTurns":body["completedTurns"],"eventWatermark":body["eventWatermark"],
+            "stateRevision":expected}),
+        );
+    }
+    if expected != current {
+        return Err("StaleRevision");
+    }
+    if !ready {
+        return Err("QuiescenceRequired");
+    }
+    publish_observation(
+        &root,
+        store,
+        session,
+        request,
+        operation,
+        Some((expected, fingerprint)),
+    )
+    .await
+    .map_err(|_| "ArtifactIncomplete")
+}
+
 pub(super) async fn observation_in(
     root: &Path,
     store: &Generation2Store,
     session: Session,
     request: Observe,
+) -> Result<Value, Error> {
+    publish_observation(root, store, session, request, Uuid::new_v4(), None).await
+}
+
+async fn publish_observation(
+    root: &Path,
+    store: &Generation2Store,
+    session: Session,
+    request: Observe,
+    id: Uuid,
+    operation: Option<(u64, String)>,
 ) -> Result<Value, Error> {
     request.validate()?;
     sync_events(&store.resources().pool, session).await?;
@@ -513,13 +591,16 @@ pub(super) async fn observation_in(
     };
     tx.commit().await.map_err(storage)?;
 
-    let id = Uuid::new_v4();
-    let artifact = json!({
+    let mut artifact = json!({
         "kind":"observation","artifactId":id,"completedTurns":completed,"lastTurnNumber":last,
         "eventWatermark":mark,"recordedAt":jiff::Timestamp::now().to_string(),
         "residents":residents,"memoryJobs":memories,
         "publicTranscript":transcript,"publicActions":actions,"memoryDiffs":memory,
     });
+    if let Some((revision, fingerprint)) = &operation {
+        artifact["stateRevision"] = json!(revision);
+        artifact["operationFingerprint"] = json!(fingerprint);
+    }
     let data = serde_json::to_vec(&artifact).map_err(|_| Error::Storage)?;
     if data.len() > MAX_OBSERVATION_BYTES {
         return Err(Error::Overflow);
@@ -529,10 +610,12 @@ pub(super) async fn observation_in(
     let output = root.join(format!("{id}.json"));
     write_new(&staged, &data)?;
     fs::rename(staged, output).map_err(|_| Error::Storage)?;
-    Ok(
-        json!({"kind":"observation","artifactId":id,"digest":digest_bytes(&data),
-        "eventWatermark":mark,"completedTurns":completed}),
-    )
+    let mut receipt = json!({"kind":"observation","artifactId":id,"digest":digest_bytes(&data),
+        "eventWatermark":mark,"completedTurns":completed});
+    if let Some((revision, _)) = operation {
+        receipt["stateRevision"] = json!(revision);
+    }
+    Ok(receipt)
 }
 
 async fn extract(

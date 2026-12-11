@@ -1,0 +1,21 @@
+# 永続化・復旧と移植時の契約
+
+## 言語非依存の形式
+
+JSON Lines は UTF-8、LF 終端、1 行 1 MiB 以下。JSON の重複キー、非有限数、未知スキーマ、未対応 capability を拒否する。凍結定義・操作・対象イベントの SHA-256 は小文字16進で保存する。ハーネスの正規化はオブジェクトのキーを Unicode 文字順で再帰ソートし、空白を除去する UTF-8 JSON。配列順を保持し、Unicode を正規化しない。非 ASCII 文字を直接エンコードし、引用符、逆斜線、制御文字のみ JSON 規則でエスケープする。定義と操作の制御数値は整数で、真偽値とは区別する。ファイル digest は再エンコードせず保存バイトをハッシュする。集計で使う比率は digest 対象の操作入力や会計に使用しない。
+
+UTC の実行記録は Unix epoch からの整数ミリ秒。製品時刻は Phase 1 の形式を維持する。タイムアウトはプロセス内の単調時計を使用し、その値をプロセス間の発生順の推定に使用しない。データベースと CLI は Python の pickle、クラスや実行時オブジェクトを保存しない。
+
+## 外部 SQLite の境界
+
+application_id は 1296386098、user_version は 1。run は CHECK(id=1) の単一行で、定義の正規バイト列と SHA-256、試行 UUID、進捗 snapshot、pause／stop の mailbox を保持する。operations はステップ label が主キー、operation ID は UNIQUE。UTF-8 JSON の要求と digest、pending／accepted／completed／rejected の状態、端末 receipt を保存する。SQLite の FULL 同期を使い、他のクライアントが同じ DB の worker を所有しないよう OS ロックを取得する。ユーザーの定義パスや通常 G2 を更新しない。
+
+1. 要求を送る前に同一 label、同一 operation ID と入力を耐久保存する。
+2. accepted は端末状態への遷移と区別する。端末 receipt は Python のフェーズ完了更新より先に保持される。
+3. 再起動時は revision、確定進捗、ReadyStopped と未解決 receipt を worker と照合する。操作の成否が不明なまま新 ID を発行しない。
+4. crash 後の安全な境界が確認できれば、明示 resume で未実行分へ進む。境界検証に失敗した場合は Blocked を維持する。G2 の初期化途中で確定証拠がない既存試行は worker が拒否する。
+5. フェーズ完了と進捗、停止状態と mailbox の消去は各 SQLite トランザクションで記録する。worker の状態を Python の snapshot で上書きしない。
+
+artifact の復旧は同じ操作 ID と digest に束縛する。staging だけが残った状態の復元は worker が拒否する。端末結果を失ったネットワーク送信の扱いは worker の execution ID と既存の G2 復旧契約に従う。
+
+移植時はこの SQLite スキーマ、プロトコル、状態遷移、正規化、終了コードの互換性を維持する。OS ロック、プロセス管理、パイプの締切と backpressure、SQLite トランザクションの接続コードは移植先で実装する。集計・品質評価は試行 journal と確認済み成果物を入力として引き続き実行できる。実際の移植は2製品目を検討する Phase 6 以降の判断とする。

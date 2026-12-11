@@ -1,0 +1,145 @@
+"""Run using python -m scripts.experiment_harness from the repository root."""
+
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from .campaign import run_campaign
+from .core import HarnessError, Journal, canonical, read_json, validate
+from .mederium import Mederium, validate_mederium, verify_collected
+
+
+def load_plan(path):
+    try:
+        with Path(path).open("rb") as stream:
+            raw = stream.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise HarnessError("DefinitionTooLarge")
+        plan = validate(read_json(raw))
+        estimates = validate_mederium(plan.value)
+    except (ValueError, RecursionError):
+        raise HarnessError("InvalidDefinition") from None
+    return plan, estimates
+
+
+def status(journal):
+    state = journal.snapshot()
+    return {"trialId": journal.trial, "experimentId": journal.plan["experimentId"],
+            "definitionDigest": journal.plan_digest, "requestedControl": journal.control(),
+            "pendingOperations": [request["operationId"] for request in journal.pending()]} | state
+
+
+def report(journal):
+    state = status(journal)
+    phases = state["artifacts"]
+    latest = phases.get(str(state["phase"] - 1), {})
+    history = state["history"]
+    elapsed = (state["finishedUtcMs"] - history[0]["utcMs"]) if history and "finishedUtcMs" in state else None
+    complete = state["state"] == "Completed"
+    for captured in phases.values():
+        complete &= captured.get("public", {}).get("complete", True)
+        for job in captured.get("memory", {}).values():
+            complete &= job.get("capture", {}).get("complete", False)
+    return state | {"elapsedWallMs": elapsed, "evaluation": latest.get("evaluation"),
+                    "resources": journal.plan["resources"], "materialsComplete": complete,
+                    "plan": {"unit": journal.plan["unit"],
+                             "targets": [phase["target"] for phase in journal.plan["phases"]],
+                             "policy": journal.plan["policy"], "mode": journal.plan["mode"]}}
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description="Run isolated Mederium experiments")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("validate").add_argument("definition", type=Path)
+    init = commands.add_parser("init")
+    init.add_argument("definition", type=Path)
+    init.add_argument("journal", type=Path)
+    for command in ("start", "resume", "status", "pause", "stop", "artifacts", "report", "fork"):
+        subcommand = commands.add_parser(command)
+        subcommand.add_argument("journal", type=Path)
+        if command in ("start", "resume", "fork"):
+            subcommand.add_argument("--worker", required=True, type=Path)
+        if command == "report":
+            subcommand.add_argument("--output", type=Path)
+        if command == "fork":
+            subcommand.add_argument("destination", type=Path)
+            subcommand.add_argument("--phase", required=True, type=int)
+    return parser.parse_args(argv)
+
+
+def execute(args):
+    command = args.command
+    if command in ("validate", "init"):
+        plan, estimates = load_plan(args.definition)
+        if command == "validate":
+            return {"valid": True, "digest": plan.digest, "capacity": estimates}
+        with Journal.create(args.journal, plan) as journal:
+            return status(journal)
+    with Journal(args.journal) as journal:
+        if command == "status":
+            return status(journal)
+        if command == "artifacts":
+            return verify_collected(journal)
+        if command == "report":
+            value = report(journal)
+            if args.output:
+                with args.output.open("xb") as output:
+                    output.write(canonical(value) + b"\n")
+            return value
+        if command in ("pause", "stop"):
+            if journal.snapshot()["state"] != "Running":
+                raise HarnessError("TrialNotRunning")
+            journal.request_control(command)
+            return {"state": "ControlRequested", "action": command, "trialId": journal.trial}
+        plan = validate(journal.plan)
+        validate_mederium(plan.value)
+        if command == "fork":
+            return fork(journal, plan, args)
+        with journal.owner():
+            state = journal.snapshot()["state"]
+            if state in ("Completed", "Stopped", "Blocked"):
+                raise HarnessError("TrialTerminal")
+            if command == "start" and state != "Initialized":
+                raise HarnessError("ResumeRequired")
+            if command == "resume" and state == "Initialized":
+                raise HarnessError("StartRequired")
+            with Mederium(journal, args.worker) as adapter:
+                run_campaign(journal, adapter, command)
+                return status(journal)
+
+
+def fork(source, plan, args):
+    index = args.phase - 1
+    state = source.snapshot()
+    phase = state["artifacts"].get(str(index), {})
+    if index < 0 or index not in state["completedPhases"] or "checkpoint" not in phase:
+        raise HarnessError("CheckpointRequired")
+    receipt = phase["checkpoint"]
+    lineage = {"sourceTrialId": source.trial, "checkpoint": receipt, "phase": args.phase}
+    with Journal.create(args.destination, plan, lineage=lineage) as journal, journal.owner():
+        journal.save(state="Paused", phase=args.phase, progress=receipt["completedTurns"])
+        with Mederium(journal, args.worker) as adapter:
+            adapter.initialize()
+        return status(journal)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    try:
+        value = execute(args)
+    except HarnessError as error:
+        sys.stdout.buffer.write(canonical({"error": error.code}) + b"\n")
+        return 3
+    except (OSError, sqlite3.Error):
+        sys.stdout.buffer.write(b'{"error":"LocalIO"}\n')
+        return 4
+    sys.stdout.buffer.write(canonical(value) + b"\n")
+    if args.command in ("start", "resume") and value["state"] in ("Blocked", "Interrupted"):
+        return 5
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

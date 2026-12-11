@@ -119,6 +119,11 @@ class Pipe:
         if not sent:
             raise HarnessError("TransportClosed")
 
+    def defer_accepted(self, operation):
+        if self.requests.get(operation) != "accepted":
+            raise HarnessError("UnexpectedReceipt")
+        del self.requests[operation]
+
     def receive(self, timeout=None):
         try:
             response = self.output.get(timeout=self.timeout if timeout is None else timeout)

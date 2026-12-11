@@ -636,3 +636,34 @@ fn scheduled_observations_survive_delayed_external_reads() {
     let missed = trial.send(trial.request("observe", json!({"completedTurns":24})));
     assert_eq!(missed["error"]["code"], "ArtifactIncomplete");
 }
+
+#[test]
+fn stopped_observation_reconciles_the_same_operation_after_reopen() {
+    let mut worker = Worker::start();
+    let initialized = initialize_fake(&mut worker);
+    let mut observe = worker.request("observeCurrent", json!({"completedTurns":0}));
+    observe["expectedRevision"] = initialized["stateRevision"].clone();
+    let first = worker.send(observe.clone());
+    assert_eq!(first["status"], "completed", "{first}");
+    assert_eq!(first["result"]["artifactId"], observe["operationId"]);
+    worker.child.kill().unwrap();
+    worker.child.wait().unwrap();
+    let mut recovered = Worker::reopen(worker.experiment, worker.trial);
+    assert_eq!(recovered.send(observe.clone()), first);
+    observe["params"]["completedTurns"] = json!(1);
+    assert_eq!(recovered.send(observe)["error"]["code"], "IdConflict");
+}
+
+#[test]
+fn an_empty_private_trial_can_be_reopened_without_starting_work() {
+    let mut worker = Worker::start();
+    let status = worker.send(worker.request("status", json!({})));
+    assert_eq!(status["result"]["state"], "Empty");
+    worker.child.kill().unwrap();
+    worker.child.wait().unwrap();
+    let mut recovered = Worker::reopen(worker.experiment, worker.trial);
+    let status = recovered.send(recovered.request("status", json!({})));
+    assert_eq!(status["result"]["state"], "Empty");
+    assert_eq!(status["result"]["runIntent"], false);
+    assert_eq!(initialize_fake(&mut recovered)["stateRevision"], 1);
+}

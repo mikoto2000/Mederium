@@ -1,0 +1,13 @@
+# 実験ハーネス Phase 2
+
+Phase 2a は標準ライブラリだけの Python CLI と Mederium アダプター。Phase 2b は有限許可・外部予算・推論資源の送信制御を扱う。対象は Windows x64 の実験専用 worker。製品の実験データ、G2 の利用量と口座精算は従来の Rust 経路が管理する。
+
+| フェーズ | 判定 | 記録 |
+|---|---|---|
+| 2a | PASS | [操作と保全](PHASE_2A.md)、[検証](VERIFICATION.md) |
+| 2b | 未判定 | 実装と検証の記録を追加後に判定 |
+
+- [CLI とデータ形式](CLI_REFERENCE.md)
+- [永続化・復旧と移植時の契約](JOURNAL_AND_RECOVERY.md)
+- [Phase 3 引き継ぎ](HANDOVER_PHASE3.md)
+- [Phase 0 の確定設計](../experiment-harness-phase0/README.md)と[Phase 1 からの引き継ぎ](../experiment-harness-phase1/HANDOVER_PHASE2.md)

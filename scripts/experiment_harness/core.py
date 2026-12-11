@@ -157,15 +157,17 @@ class Journal:
         try:
             with closing(sqlite3.connect(path)) as db, db:
                 db.executescript("""
+                    PRAGMA application_id=1296386098;
+                    PRAGMA user_version=1;
                     CREATE TABLE run (
                         id INTEGER PRIMARY KEY CHECK(id=1), definition BLOB NOT NULL,
                         digest TEXT NOT NULL, trial TEXT NOT NULL,
-                        snapshot BLOB NOT NULL, command TEXT
+                        snapshot BLOB NOT NULL, command TEXT CHECK(command IN ('pause','stop'))
                     );
                     CREATE TABLE operations (
                         label TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE,
                         request BLOB NOT NULL, digest TEXT NOT NULL,
-                        status TEXT NOT NULL, response BLOB
+                        status TEXT NOT NULL CHECK(status IN ('pending','accepted','completed','rejected')), response BLOB
                     );
                 """)
                 snapshot = {"state": "Initialized", "phase": 0, "completedPhases": [],
@@ -182,6 +184,9 @@ class Journal:
         try:
             self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
             self.db.execute("PRAGMA synchronous=FULL")
+            if (self.db.execute("PRAGMA application_id").fetchone()[0],
+                    self.db.execute("PRAGMA user_version").fetchone()[0]) != (1296386098, 1):
+                raise HarnessError("UnsupportedJournal")
             raw, self.plan_digest, self.trial = self.db.execute(
                 "SELECT definition,digest,trial FROM run WHERE id=1").fetchone()
             if hashlib.sha256(raw if isinstance(raw, bytes) else raw.encode()).hexdigest() != self.plan_digest:
@@ -202,10 +207,12 @@ class Journal:
     def snapshot(self):
         return read_json(self.db.execute("SELECT snapshot FROM run WHERE id=1").fetchone()[0])
 
-    def save(self, **values):
+    def save(self, *, clear_control=False, **values):
         snapshot = self.snapshot() | values
         with self.db:
             self.db.execute("UPDATE run SET snapshot=? WHERE id=1", (canonical(snapshot),))
+            if clear_control:
+                self.db.execute("UPDATE run SET command=NULL WHERE id=1")
         return snapshot
 
     def request_control(self, command):
@@ -220,9 +227,9 @@ class Journal:
     def control(self):
         return self.db.execute("SELECT command FROM run WHERE id=1").fetchone()[0]
 
-    def clear_control(self):
-        with self.db:
-            self.db.execute("UPDATE run SET command=NULL WHERE id=1")
+    def lookup(self, label):
+        row = self.db.execute("SELECT id,response FROM operations WHERE label=?", (label,)).fetchone()
+        return (row[0], read_json(row[1]) if row[1] else None) if row else (None, None)
 
     def intent(self, label, method, params, revision):
         row = self.db.execute(

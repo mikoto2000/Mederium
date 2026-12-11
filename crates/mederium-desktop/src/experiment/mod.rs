@@ -283,6 +283,9 @@ impl Worker {
     }
 
     async fn reopen(&mut self) -> Result<(), Error> {
+        if !self.trial.has_database_directory()? {
+            return Ok(());
+        }
         let store = Arc::new(Generation2Store::open(self.trial.existing_database()?).await?);
         let saved: (String, String, String) = sqlx::query_as(
             "SELECT operation_id,digest,receipt FROM experiment_initialization WHERE singleton=1 AND complete=1",
@@ -534,7 +537,7 @@ impl Worker {
             "pause" | "stop" => return self.control(request).await,
             "previewChange" => return self.preview_switch(request).await,
             "applyChange" => return self.apply_switch(request).await,
-            "events" | "observe" | "capturePage" | "checkpoint" | "restore" => {
+            "events" | "observe" | "observeCurrent" | "capturePage" | "checkpoint" | "restore" => {
                 return self.artifact_operation(request).await
             }
             _ => {}
@@ -547,7 +550,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "capturePage", "checkpoint", "restore", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))
@@ -973,7 +976,7 @@ impl Worker {
             let params = serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
             return self.restore_checkpoint(params, request).await;
         }
-        if request.method != "checkpoint" {
+        if !matches!(request.method, "checkpoint" | "observeCurrent") {
             self.check_revision(request)?;
         }
         let driver = self.driver.as_ref().ok_or("ReadinessBlocked")?;
@@ -997,6 +1000,29 @@ impl Worker {
                 artifacts::observation(&self.trial, store, self.session(), params)
                     .await
                     .map_err(artifact_error)
+            }
+            "observeCurrent" => {
+                let expected = request.expected_revision.ok_or("InvalidInput")?;
+                let params =
+                    serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+                let ready = self.running.is_none()
+                    && !self.blocked
+                    && driver
+                        .experiment_progress()
+                        .await
+                        .map_err(|_| "ReadinessBlocked")?
+                        .ready_stopped;
+                artifacts::observe_current(
+                    &self.trial,
+                    store,
+                    self.session(),
+                    params,
+                    request.operation_id,
+                    expected,
+                    self.revision,
+                    ready,
+                )
+                .await
             }
             "capturePage" => {
                 let params =
@@ -1219,7 +1245,11 @@ impl Worker {
         Ok(restored)
     }
 
-    async fn finish_run(&mut self, outcome: Result<Option<TurnReceipt>, Error>) -> Value {
+    async fn finish_run(
+        &mut self,
+        outcome: Result<Option<TurnReceipt>, Error>,
+        interrupted: bool,
+    ) -> Value {
         let running = self.running.take().expect("selected active experiment");
         let driver = self.driver.as_ref().expect("driver owns active experiment");
         let ready = driver
@@ -1235,6 +1265,8 @@ impl Worker {
             Ok(None) => {
                 result["stopReason"] = if result["completedTurns"] == running.target {
                     json!("TargetReached")
+                } else if interrupted && !running.draining && ready {
+                    json!("ProcessInterrupted")
                 } else {
                     json!("StopRequested")
                 };
@@ -1409,7 +1441,7 @@ async fn serve(worker: &mut Worker, mut output: impl Write) -> io::Result<()> {
         let active = worker.running.is_some();
         let (response, shutdown) = tokio::select! {
             result = async { (&mut worker.running.as_mut().unwrap().task).await }, if active => {
-                (worker.finish_run(result.unwrap_or(Err(Error::InvariantViolation))).await, false)
+                (worker.finish_run(result.unwrap_or(Err(Error::InvariantViolation)), false).await, false)
             }
             row = receive.recv() => {
                 let Some(row) = row else { return Ok(()); };
@@ -1519,7 +1551,7 @@ pub async fn run() -> ExitCode {
         let result = (&mut running.task)
             .await
             .unwrap_or(Err(Error::InvariantViolation));
-        worker.finish_run(result).await;
+        worker.finish_run(result, true).await;
     }
     worker.close().await;
     if let Some((profile, _pin)) = profile {
@@ -1675,7 +1707,7 @@ mod recovery_tests {
             let mut worker = worker(Trial::create(Uuid::new_v4(), trial_id).unwrap(), trial_id);
             initialize(&mut worker, model).await;
             let (_, outcome) = accepted_run(&mut worker).await;
-            let report = worker.finish_run(outcome).await;
+            let report = worker.finish_run(outcome, false).await;
             assert_eq!(report["result"]["completedTurns"], 0, "{report}");
             assert_eq!(report["result"]["anomalyClass"], classification, "{report}");
         }
@@ -1687,7 +1719,7 @@ mod recovery_tests {
         let mut worker = worker(Trial::create(Uuid::new_v4(), trial_id).unwrap(), trial_id);
         initialize(&mut worker, "offline-public-fixture").await;
         let (_, outcome) = accepted_run(&mut worker).await;
-        let report = worker.finish_run(outcome).await;
+        let report = worker.finish_run(outcome, false).await;
         assert_eq!(report["result"]["completedTurns"], 1, "{report}");
         let store = worker.driver.as_ref().unwrap().store();
         let session = worker.session();

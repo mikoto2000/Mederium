@@ -1,0 +1,26 @@
+# Python CLI
+
+リポジトリ直下で Python 3.12 の標準ライブラリを使用する。先に [専用 worker](../experiment-harness-phase1/PHASE_1A.md) をビルドする。専用の利用者フォルダーに journal と出力先を用意し、Git、同期ストレージ、共有フォルダーへの保存を避ける。本文ファイルの保存先は worker の専用 ACL 下に固定される。
+
+```powershell
+python -B -m scripts.experiment_harness validate scripts/experiment_harness/examples/fake-600.json
+python -B -m scripts.experiment_harness init scripts/experiment_harness/examples/fake-600.json private/run.sqlite
+python -B -m scripts.experiment_harness start private/run.sqlite --worker target/debug/mederium-experiment-dev.exe
+```
+
+| コマンド | 役割 |
+|---|---|
+| validate definition | 型、承認済み定義の digest、モデル参照、絶対目標、必要容量を確認 |
+| init definition journal | 新しい journal に凍結済みの定義と試行 ID を記録 |
+| start journal --worker path | 初期化し、凍結済みの実験を実行 |
+| status journal | owner が最後に確認した状態、進捗、未解決操作と要求中の制御を照会 |
+| pause journal | owner に安全な一時停止を要求 |
+| stop journal | owner に終了を要求 |
+| resume journal --worker path | 明示的に再開し、worker と耐久 receipt を照合 |
+| fork journal destination --phase N --worker path | N 番目の完了フェーズの checkpoint を新試行へ復元し、停止状態で終了 |
+| artifacts journal | 収集済みのページ、観測、イベント、checkpoint を再検証 |
+| report journal [--output path] | 集計と完全性を JSON で出力し、指定時は新規ファイルにも保存 |
+
+stdout は UTF-8 JSON 1 行。構文エラーは終了コード 2、契約違反は理由コードと 3、ローカル I/O 不成立は 4、実行後の Blocked／Interrupted は 5。正常な停止、照会、検証は 0。プロセスが OS に終了させられた場合は OS の終了コードに従う。
+
+定義 version 1 は、UUID の experimentId、adapter、unit、mode、setup、昇順の phases、policy、resources、evaluation、retention を必須とする。setup は定義 DTO と digest、承認参照、登録済み Fake プロフィールを含む。phases[].target は絶対正常ターン数。options は observeAt、checkpoint、capture、timeoutSeconds。change は対象住人、接続、プロフィール、承認参照を指定する。Fake の resources.mode は unrestricted。Phase 3 用の未承認例は validate で拒否される。数値上限・順序はバリデーターと Rust worker の両方で検査する。
