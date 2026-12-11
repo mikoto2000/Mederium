@@ -101,6 +101,60 @@ pub(super) fn project(visibility: &str, kind: &str, payload: &str) -> Result<Str
         _ => Err(Error::Storage),
     }
 }
+// v1 counts the UTF-8 projection without wire envelopes or per-event rounding.
+pub(super) const CAPACITY_METER: &str = "memory-utf8-v1";
+
+fn projected_turn_units<'a>(
+    texts: impl IntoIterator<Item = &'a str>,
+) -> Result<mederium_domain::memory::MemoryUnits, Error> {
+    let bytes = texts.into_iter().try_fold(0u64, |total, text| {
+        total.checked_add(text.len() as u64).ok_or(Error::Overflow)
+    })?;
+    Ok(mederium_domain::memory::MemoryUnits::from_bytes(bytes))
+}
+
+pub(super) async fn measured_turns(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    after: i64,
+) -> Result<Vec<(String, i64, mederium_domain::memory::MemoryUnits)>, Error> {
+    use mederium_domain::memory::MemoryUnits;
+    let turns: Vec<(String, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT t.id,t.number,c.units FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id
+         LEFT JOIN memory_turn_capacity c ON c.agent_id=x.agent_id AND c.turn_id=t.id AND c.meter=?
+         WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number",
+    ).bind(CAPACITY_METER).bind(agent).bind(after).fetch_all(&mut **tx).await.map_err(storage)?;
+    check_resource_size(i64::try_from(turns.len()).map_err(|_| Error::Overflow)?, 0)?;
+    let mut measured = Vec::with_capacity(turns.len());
+    for (id, number, cached) in turns {
+        let units = match cached {
+            Some(units) => MemoryUnits::new(u64::try_from(units).map_err(|_| Error::Storage)?),
+            None => {
+                check_experience_size(tx, agent, number - 1, number).await?;
+                let events: Vec<(String, String, String)> = sqlx::query_as(
+                    "SELECT e.visibility,e.kind,e.payload FROM agent_experiences x
+                     JOIN simulation_events e ON e.id=x.event_id WHERE x.agent_id=? AND e.turn_id=?
+                     AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
+                       OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))
+                     ORDER BY e.sequence",
+                ).bind(agent).bind(&id).bind(agent).fetch_all(&mut **tx).await.map_err(storage)?;
+                let text = events
+                    .iter()
+                    .map(|(v, k, p)| project(v, k, p))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let units = projected_turn_units(text.iter().map(String::as_str))?;
+                sqlx::query("INSERT INTO memory_turn_capacity(agent_id,turn_id,meter,units) VALUES(?,?,?,?)
+                    ON CONFLICT(agent_id,turn_id) DO UPDATE SET meter=excluded.meter,units=excluded.units")
+                    .bind(agent).bind(&id).bind(CAPACITY_METER).bind(i64::try_from(units.get()).map_err(|_| Error::Overflow)?)
+                    .execute(&mut **tx).await.map_err(storage)?;
+                units
+            }
+        };
+        measured.push((id, number, units));
+    }
+    Ok(measured)
+}
+
 impl SqliteStore {
     pub async fn memory_head(&self, agent: &str) -> Result<MemoryHead, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
@@ -205,8 +259,11 @@ pub(super) async fn capture_job_in(
     let head = head_in(tx, agent).await?;
     let turn_count:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut **tx).await.map_err(storage)?;
     check_resource_size(turn_count, 0)?;
-    let turns: Vec<(String,i64)> = sqlx::query_as("SELECT t.id,t.number FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number")
-            .bind(agent).bind(head.compacted_through).fetch_all(&mut **tx).await.map_err(storage)?;
+    let turns: Vec<_> = measured_turns(tx, agent, head.compacted_through)
+        .await?
+        .into_iter()
+        .map(|(id, number, _)| (id, number))
+        .collect();
     let count = compression_turn_count(
         turns.len() as u64,
         world.memory_turns,
@@ -323,4 +380,16 @@ pub(super) async fn check_experience_size(
 ) -> Result<(), Error> {
     let (count,bytes):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(e.payload AS BLOB))),0) FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))").bind(agent).bind(after).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
     check_resource_size(count, bytes)
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    #[test]
+    fn projected_turn_capacity_rounds_once_and_preserves_utf8() {
+        assert_eq!(projected_turn_units(["a", "花"]).unwrap().get(), 1);
+        assert_eq!(projected_turn_units(["🌷", "\n"]).unwrap().get(), 2);
+        assert_eq!(projected_turn_units([""]).unwrap().get(), 0);
+    }
 }
