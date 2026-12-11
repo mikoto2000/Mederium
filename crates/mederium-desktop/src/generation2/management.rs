@@ -90,8 +90,6 @@ impl Generation2Store {
             markdown: draft.world.markdown,
             revision: 0,
             interval_seconds: 180,
-            memory_turns: 100,
-            compression_percent: 20,
         })?;
         let place = normalize_place(PlaceDto {
             id: "22222222-2222-4222-8222-222222222222".into(),

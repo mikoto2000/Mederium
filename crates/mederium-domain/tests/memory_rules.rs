@@ -1,25 +1,4 @@
-use mederium_domain::memory::{compression_turn_count, split_range, Fragment, JobLimits};
-
-#[test]
-fn floor_threshold_and_configuration_changes_do_not_delete_overflow() {
-    for (count, expected) in [
-        (99, 0),
-        (100, 20),
-        (101, 20),
-        (104, 20),
-        (105, 21),
-        (10_000, 2000),
-    ] {
-        assert_eq!(compression_turn_count(count, 100, 20, false), Ok(expected));
-    }
-    assert_eq!(compression_turn_count(99, 100, 20, true), Ok(19));
-    assert_eq!(compression_turn_count(1, 100, 1, true), Ok(1));
-    assert_eq!(compression_turn_count(100, 100, 100, false), Ok(100));
-    assert_eq!(compression_turn_count(50, 20, 25, false), Ok(12));
-    assert_eq!(compression_turn_count(0, 100, 20, true), Ok(0));
-    assert!(compression_turn_count(1, 0, 20, true).is_err());
-    assert!(compression_turn_count(1, 100, 0, true).is_err());
-}
+use mederium_domain::memory::{split_range, Fragment, JobLimits};
 
 #[test]
 fn recursive_scalar_splits_cover_original_bytes_without_token_assumptions() {
@@ -124,14 +103,4 @@ fn planner_preserves_turn_groups_before_refining_to_events_and_fragments() {
         },
     ];
     assert_eq!(next_window(&waiting).unwrap().unwrap().start, 1);
-}
-
-#[test]
-fn summary_size_target_is_half_rounded_up_and_never_a_completion_requirement() {
-    use mederium_domain::memory::summary_target_tokens;
-    assert_eq!(summary_target_tokens(1414), 707);
-    assert_eq!(summary_target_tokens(1413), 707);
-    assert_eq!(summary_target_tokens(1), 1);
-    assert_eq!(summary_target_tokens(0), 1);
-    assert_eq!(summary_target_tokens(u64::MAX), u64::MAX / 2 + 1);
 }

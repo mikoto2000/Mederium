@@ -560,6 +560,7 @@ pub(crate) mod tests {
         generated: usize,
         metadata: usize,
         reserved_before_first: i64,
+        oversize_responses: usize,
     }
     impl MemoryNetwork for FakeNetwork<'_> {
         fn clock(&self) -> &ResourceClockSession {
@@ -688,7 +689,11 @@ pub(crate) mod tests {
                     },
                 )
                 .await?;
-            let text = "私は庭で静かに過ごした。".to_owned();
+            let text = if self.generated < self.oversize_responses {
+                "私の長い覚え書きです。".repeat(4)
+            } else {
+                "私は庭で静かに過ごした。".to_owned()
+            };
             attempt
                 .draft
                 .record_summary_candidate(self.store, &text)
@@ -743,10 +748,8 @@ pub(crate) mod tests {
             &store, &second.id, &signal, &clock,
         )
         .await;
-        let mut world = catalog.world.unwrap();
+        let world = catalog.world.unwrap();
         let world_id = world.id.clone();
-        world.memory_turns = if create_jobs { 1 } else { 100 };
-        world.compression_percent = 100;
         store.save_world(world).await.unwrap();
         store
             .resources()
@@ -782,6 +785,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             if create_jobs {
+                crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 1).await;
                 let job = store
                     .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, false)
                     .await
@@ -816,6 +820,7 @@ pub(crate) mod tests {
             generated: 0,
             metadata: 0,
             reserved_before_first: 0,
+            oversize_responses: 0,
         };
         let outcome = run_with_network(
             &store,
@@ -852,6 +857,67 @@ pub(crate) mod tests {
         }
     }
     #[tokio::test]
+    async fn over_capacity_final_summary_retries_at_most_once_with_known_world_usage() {
+        for (oversize_responses, accepted) in [(1, true), (2, false)] {
+            let (store, signal, clock, _, agents, _) = fixture_mode(20, false).await;
+            crate::resource_binding::tests::set_test_short_capacity(&store, &agents[0], 1).await;
+            sqlx::query("UPDATE resident_memory_traits SET long_capacity=20 WHERE agent_id=?")
+                .bind(&agents[0])
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let job = store
+                .begin_resource_memory_job("capacity-test", &agents[0], false)
+                .await
+                .unwrap()
+                .unwrap();
+            let flight = Arc::new(PermitSignal::new());
+            flight.activate();
+            let (_cancel, receive) = watch::channel(false);
+            let mut network = FakeNetwork {
+                store: &store,
+                clock,
+                generated: 0,
+                metadata: 0,
+                reserved_before_first: 0,
+                oversize_responses,
+            };
+            let outcome = run_with_network(
+                &store,
+                &mut network,
+                &[job.id.clone()],
+                signal.permit(),
+                &flight.permit(),
+                receive,
+            )
+            .await
+            .unwrap();
+            assert_eq!(network.generated, 2);
+            let retries: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_capacity_retries WHERE job_id=? AND execution_id<>original_execution_id")
+                .bind(&job.id).fetch_one(&store.resources().pool).await.unwrap();
+            assert_eq!(retries, 1);
+            let head = store
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap();
+            if accepted {
+                assert!(matches!(outcome, ResourceMemoryBatchOutcome::Committed));
+                assert_eq!(head.summary, "私は庭で静かに過ごした。");
+            } else {
+                assert!(matches!(
+                    outcome,
+                    ResourceMemoryBatchOutcome::Blocked(MemoryFailure::LongCapacityExceeded)
+                ));
+                assert_eq!(
+                    (head.revision, head.compacted_through, head.summary.as_str()),
+                    (0, 0, "")
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn needed_memory_runs_at_zero_energy_and_charges_only_the_world() {
         let (store, signal, clock, jobs, agents, world_id) = fixture(20).await;
         sqlx::query("UPDATE resident_energy SET raw=0,revision=revision+1")
@@ -867,6 +933,7 @@ pub(crate) mod tests {
             generated: 0,
             metadata: 0,
             reserved_before_first: 0,
+            oversize_responses: 0,
         };
         let outcome = run_with_network(
             &store,

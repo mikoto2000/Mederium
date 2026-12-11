@@ -95,28 +95,6 @@ pub fn capacity_summary_goal(limit: MemoryUnits, source: MemoryUnits, retry: boo
     MemoryUnits::new(source.get().min(scaled).max(1))
 }
 
-/// Advisory source-size target only; never a generation, context or fee bound.
-pub fn summary_target_tokens(source_tokens: u64) -> u64 {
-    source_tokens.div_ceil(2).max(1)
-}
-
-pub fn compression_turn_count(
-    experienced: u64,
-    maximum: u32,
-    percent: u8,
-    token_pressure: bool,
-) -> Result<u64, Error> {
-    if maximum == 0 || !(1..=100).contains(&percent) {
-        return Err(Error::InvalidInput);
-    }
-    if experienced == 0 || (experienced < u64::from(maximum) && !token_pressure) {
-        return Ok(0);
-    }
-    // Large backlogs retain the same floor rule; subsequent maintenance may
-    // still be needed. Selection never silently drops the unselected range.
-    Ok(((u128::from(experienced) * u128::from(percent)) / 100).max(1) as u64)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fragment {
     pub start: usize,

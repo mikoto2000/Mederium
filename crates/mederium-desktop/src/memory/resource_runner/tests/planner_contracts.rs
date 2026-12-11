@@ -24,11 +24,10 @@ impl MemoryBackend for NoModelWork {
 }
 
 #[tokio::test]
-async fn hundred_turn_snapshot_selects_oldest_twenty_and_keeps_other_resident_private() {
+async fn resident_capacity_selects_oldest_half_and_keeps_other_resident_private() {
     let (store, _, _, _, agents, _) =
         fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
-    let mut world = store.catalog().await.unwrap().world.unwrap();
-    world.compression_percent = 20;
+    let world = store.catalog().await.unwrap().world.unwrap();
     store.save_world(world).await.unwrap();
     for number in 2..=100_i64 {
         let turn = format!("history-{number}");
@@ -52,8 +51,18 @@ async fn hundred_turn_snapshot_selects_oldest_twenty_and_keeps_other_resident_pr
                 .unwrap();
         }
     }
+    for (agent, limit) in [(&agents[0], 100), (&agents[1], 120)] {
+        crate::resource_binding::tests::set_test_short_capacity(&store, agent, limit).await;
+        sqlx::query("INSERT INTO memory_turn_capacity SELECT agent_id,turn_id,'memory-utf8-v1',1 FROM experienced_turns WHERE agent_id=?")
+            .bind(agent).execute(&store.resources().pool).await.unwrap();
+    }
+    assert!(store
+        .begin_resource_memory_job("under-capacity", &agents[1], false)
+        .await
+        .unwrap()
+        .is_none());
     let job = store
-        .begin_resource_memory_job("selected-twenty", &agents[0], false)
+        .begin_resource_memory_job("selected-fifty", &agents[0], false)
         .await
         .unwrap()
         .unwrap();
@@ -63,13 +72,13 @@ async fn hundred_turn_snapshot_selects_oldest_twenty_and_keeps_other_resident_pr
             job.compacted_through,
             job.expected_head_revision
         ),
-        (20, 20, 0)
+        (50, 50, 0)
     );
-    assert_eq!(job.sources.len(), 20);
+    assert_eq!(job.sources.len(), 50);
     assert!(job
         .sources
         .iter()
-        .all(|s| s.turn_number <= 20 && !s.text.contains("OTHER-PRIVATE-SENTINEL")));
+        .all(|s| s.turn_number <= 50 && !s.text.contains("OTHER-PRIVATE-SENTINEL")));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM experienced_turns WHERE agent_id=?")
             .bind(&agents[0])
@@ -127,7 +136,7 @@ async fn threshold_defers_snapshot_but_pressure_can_capture_without_model_or_bud
     assert_eq!(
         job.measurement_key(),
         format!(
-            "memory-meter-v1:OpenAIExactInputTokens:{}:{}:{}:summary-v2",
+            "memory-meter-v1:OpenAIExactInputTokens:{}:{}:{}:summary-capacity-v1",
             job.context.profile_id.as_deref().unwrap(),
             job.context.profile_revision.unwrap(),
             job.context.contract_revision.unwrap()
@@ -252,11 +261,10 @@ async fn frontier_split_cas_and_prepared_attempt_cannot_be_overwritten() {
 }
 
 #[tokio::test]
-async fn completed_turn_without_experience_advances_head_without_count_or_generation() {
+async fn completed_turn_without_experience_does_not_start_memory_work() {
     let (store, _, _, _, agents, world) =
         fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
-    let mut definition = store.catalog().await.unwrap().world.unwrap();
-    definition.memory_turns = 1;
+    let definition = store.catalog().await.unwrap().world.unwrap();
     store.save_world(definition).await.unwrap();
     sqlx::query("DELETE FROM agent_experiences WHERE agent_id=?")
         .bind(&agents[0])
@@ -268,18 +276,11 @@ async fn completed_turn_without_experience_advances_head_without_count_or_genera
         .fetch_one(&store.resources().pool)
         .await
         .unwrap();
-    let job = store
+    assert!(store
         .begin_resource_memory_job("empty-job", &agents[0], false)
         .await
         .unwrap()
-        .unwrap();
-    assert!(job.sources.is_empty());
-    assert!(matches!(
-        run_memory_job(store.native_catalog(), &mut NoModelWork, &job.id)
-            .await
-            .unwrap(),
-        MemoryRunOutcome::Committed
-    ));
+        .is_none());
     let head = store
         .native_catalog()
         .memory_head(&agents[0])
@@ -287,7 +288,7 @@ async fn completed_turn_without_experience_advances_head_without_count_or_genera
         .unwrap();
     assert_eq!(
         (head.revision, head.compacted_through, head.summary.as_str()),
-        (1, 1, "")
+        (0, 0, "")
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_executions")
@@ -476,6 +477,7 @@ async fn accepted_work_with_missing_frontier_is_preserved_but_never_silently_rec
         generated: 0,
         metadata: 0,
         reserved_before_first: 0,
+        oversize_responses: 0,
     };
     assert!(matches!(
         run_with_network(

@@ -98,8 +98,6 @@ async fn fixture(
             markdown: "world".into(),
             revision: 0,
             interval_seconds: 180,
-            memory_turns: 100,
-            compression_percent: 20,
         })
         .await
         .unwrap();

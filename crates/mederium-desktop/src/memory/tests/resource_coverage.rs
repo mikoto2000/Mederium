@@ -23,6 +23,12 @@ fn job() -> MemoryJob {
             })
             .collect(),
         context: MemoryContext {
+            capacity: Some(FrozenMemoryCapacity {
+                revision: 1,
+                short: 12_000,
+                long: 6000,
+                meter: "memory-utf8-v1".into(),
+            }),
             options: MemoryJobOptions {
                 token_pressure: false,
                 mode: "Native".into(),
@@ -220,7 +226,7 @@ async fn staging_dag_cannot_launder_reordering_future_generations_or_cycles_into
 }
 
 #[test]
-fn summary_v2_wire_is_preserved_for_both_adapters() {
+fn capacity_summary_wire_keeps_separate_native_output_limit() {
     use crate::resource_payload::FrozenResourcePayload;
     let mut job = job();
     job.sources[0].kind = "PreviousSummary".into();
@@ -241,24 +247,18 @@ fn summary_v2_wire_is_preserved_for_both_adapters() {
         whole(&job, 2),
     ];
 
-    let request = payload::summary_request(&job, &ranges, "fixture", 512, Some(4759)).unwrap();
+    let request =
+        payload::summary_request(&job, &ranges, "fixture", 512, Some(4759), false).unwrap();
     let payload =
         FrozenResourcePayload::for_summary("fixture-model", request.max_output, &request.input)
             .unwrap();
-    assert_eq!(payload.version(), "summary-v2");
-
-    // Match the frozen v2 wire from before the v1 dispatch branch was removed.
+    assert_eq!(payload.version(), "summary-capacity-v1");
+    let input: serde_json::Value = serde_json::from_str(&request.input).unwrap();
+    assert_eq!(input["sizeGoal"]["estimatedSourceUnits"], 5);
+    assert_eq!(input["sizeGoal"]["targetUnits"], 5);
+    assert_eq!(payload.max_output_tokens(), 512);
     assert_eq!(
-        payload.payload_sha256(),
-        "81f68e0409ab7c3fb24ba29abaa2b74e76b1ebe148baa52a94cdd2b440940c64"
-    );
-    assert_eq!(
-        format!("{:x}", Sha256::digest(payload.count_body())),
-        "ba5762376c54b57aeea8d82b65d352cf8e6df1767780add4c62d645369fe03e7"
-    );
-    let chat = payload.for_chat_completions().unwrap();
-    assert_eq!(
-        chat.payload_sha256(),
-        "fab8776ac8992ebfe0f308ffba1c3c83352e4723452ff8fc0eef0ddd5c76355d"
+        payload.for_chat_completions().unwrap().max_output_tokens(),
+        512
     );
 }

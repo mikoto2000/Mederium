@@ -40,6 +40,7 @@ const preparationLabels: Record<string, string> = {
   ParticipantsUnready: "参加中の住人の準備を確認してください。",
   ResidentModelMissing: "使用するモデルを選んでください。",
   ResidentAssessmentMissing: "持続力の評価を確認してください。",
+  ResidentMemoryAssessmentMissing: "住人の記憶特性の評価を確認してください。",
   ResidentCredentialMissing: "接続先のキー登録を確認してください。",
   ResidentConnectionUnready: "接続先の承認や隔離状態を確認してください。",
   ResidentModelUnconfirmed: "API形式とモデル情報を確認してください。",

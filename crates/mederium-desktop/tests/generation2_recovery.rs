@@ -82,8 +82,6 @@ async fn fixture(dir: &std::path::Path) -> (Generation2Store, ResourceClockSessi
             markdown: "world".into(),
             revision: 0,
             interval_seconds: 180,
-            memory_turns: 100,
-            compression_percent: 20,
         })
         .await
         .unwrap();

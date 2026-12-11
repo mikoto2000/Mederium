@@ -56,8 +56,6 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
                 markdown: "庭".into(),
                 revision: 0,
                 interval_seconds: 1,
-                memory_turns: 20,
-                compression_percent: 20,
             },
             PlaceDto {
                 id: id(),

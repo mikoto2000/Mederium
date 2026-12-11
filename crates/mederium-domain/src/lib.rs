@@ -32,6 +32,7 @@ pub enum Error {
     ModelFixedSnapshotRequired,
     ModelContractChanged,
     ProbeContextLimitRequired,
+    MemoryCapacityExceeded,
 }
 
 #[derive(Debug, PartialEq, Eq)]

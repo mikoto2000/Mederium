@@ -23,8 +23,6 @@
         markdown: "登録したWORLD",
         revision: 1,
         intervalSeconds: 180,
-        memoryTurns: 100,
-        compressionPercent: 20,
       };
       const agent = {
         id: agentId,
@@ -112,6 +110,16 @@
             id: agentId,
             gauge: { ratio: 0.625, label: "普段どおり" },
             assessmentState: "Assessed",
+            memoryAssessmentState: "Assessed",
+            memoryTraits: {
+              origin: "Assessed",
+              shortCapacity: 14000,
+              longCapacity: 5000,
+              shortLevel: 4,
+              longLevel: 2,
+              shortBasis: "Supported",
+              longBasis: "Supported",
+            },
             activity: "庭を眺める",
             canAssess: false,
             assessmentExecutionId: null,

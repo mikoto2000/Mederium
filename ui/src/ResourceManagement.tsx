@@ -595,6 +595,104 @@ export function ResourceManagement({
                       </button>
                     </ActionDialog>
                   )}
+                  {resident?.memoryTraits && (
+                    <dl>
+                      <dt>短期記憶容量</dt>
+                      <dd>
+                        {resident.memoryTraits.shortCapacity.toLocaleString(
+                          "ja-JP",
+                        )}{" "}
+                        推定トークン
+                        {resident.memoryTraits.shortLevel !== null && (
+                          <>（短期記憶力 {resident.memoryTraits.shortLevel}）</>
+                        )}
+                      </dd>
+                      <dt>長期記憶容量</dt>
+                      <dd>
+                        {resident.memoryTraits.longCapacity.toLocaleString(
+                          "ja-JP",
+                        )}{" "}
+                        推定トークン
+                        {resident.memoryTraits.longLevel !== null && (
+                          <>（長期記憶力 {resident.memoryTraits.longLevel}）</>
+                        )}
+                      </dd>
+                    </dl>
+                  )}
+                  {resident?.memoryTraits?.origin === "Provisional" && (
+                    <p>暫定容量を使用しています。</p>
+                  )}
+                  {[
+                    resident?.memoryTraits?.shortBasis,
+                    resident?.memoryTraits?.longBasis,
+                  ].some((basis) => basis && basis !== "Supported") && (
+                    <p>
+                      SOULの記述から判断できない項目には標準値を使用しています。
+                    </p>
+                  )}
+                  {resident?.memoryAssessmentState === "Pending" && (
+                    <p>記憶特性の評価待ち</p>
+                  )}
+                  {resident?.memoryAssessmentState === "Failed" && (
+                    <p>
+                      記憶特性の評価結果を確定できませんでした。確定済みの記憶と容量は保持しています。接続とモデルを確認し、停止中にもう一度評価を承認してください。
+                    </p>
+                  )}
+                  {resident?.memoryAssessmentState === "ReviewRequired" && (
+                    <p>
+                      前回の記憶特性評価の利用実績を設定の「復旧」で確認してください。
+                    </p>
+                  )}
+                  {resident &&
+                    profile &&
+                    resident.memoryAssessmentState &&
+                    resident.memoryAssessmentState !== "ReviewRequired" && (
+                      <ActionDialog
+                        title={agent.name + "の記憶特性を評価"}
+                        buttonLabel={
+                          resident.memoryTraits?.origin === "Assessed"
+                            ? "記憶特性を再評価"
+                            : "記憶特性を評価"
+                        }
+                        busy={busy}
+                      >
+                        <ResourceRecipient
+                          profileId={agent.modelProfileId}
+                          profiles={snapshot.catalog.profiles}
+                          connections={snapshot.catalog.connections}
+                        />
+                        <p>
+                          本人のSOULを外部へ送信し、短期と長期の記憶力を1回のリクエストで評価します。世界のトークン予算を使用し、API利用料金が発生する場合があります。失敗時は現在の容量と記憶を保持します。
+                        </p>
+                        <button
+                          disabled={
+                            busy ||
+                            !snapshot.realInferenceEnabled ||
+                            snapshot.lifecycle !== "Stopped" ||
+                            snapshot.runIntent
+                          }
+                          onClick={() =>
+                            void command(
+                              () =>
+                                service.assessMemoryTraits(agent.id, {
+                                  agentRevision: agent.revision,
+                                  profileId: profile.id,
+                                  profileRevision: profile.revision,
+                                  connectionId: profile.connectionId,
+                                  connectionRevision:
+                                    snapshot.catalog.connections.find(
+                                      (item) =>
+                                        item.id === profile.connectionId,
+                                    )?.revision ?? 0,
+                                }),
+                              "記憶特性の評価結果を確認しました。",
+                            )
+                          }
+                        >
+                          送信先を確認して評価する
+                        </button>
+                      </ActionDialog>
+                    )}
                   {resident?.assessmentExecutionId && (
                     <p className="notice">
                       前の評価は未確定です。会話を止めて、利用実績と承認付きの復旧を確認してください。

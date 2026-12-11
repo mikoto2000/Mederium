@@ -245,14 +245,20 @@ impl SqliteStore {
         }
         coverage(&mut tx, &job, &root).await?;
         let output_source = root.output_source.as_ref().ok_or(Error::Conflict)?;
-        let text: String =
-            sqlx::query_scalar("SELECT text FROM memory_sources WHERE id=? AND job_id=?")
+        let (text, content_hash): (String, String) =
+            sqlx::query_as("SELECT text,content_hash FROM memory_sources WHERE id=? AND job_id=?")
                 .bind(output_source)
                 .bind(&job.id)
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
-        snapshot::measure_summary_in(&mut tx, &text).await?;
+        if hash(&text) != content_hash {
+            return Err(Error::Conflict);
+        }
+        let units = snapshot::measure_summary_in(&mut tx, &text).await?;
+        if !units.fits_within(job.long_capacity()?) {
+            return Err(Error::MemoryCapacityExceeded);
+        }
         let changed=sqlx::query("UPDATE memory_heads SET revision=revision+1,summary_source_id=?,compacted_through=? WHERE agent_id=? AND revision=? AND compacted_through<=?")
             .bind(root.output_source.ok_or(Error::Conflict)?).bind(job.compacted_through).bind(&job.agent_id).bind(head.revision).bind(job.compacted_through).execute(&mut *tx).await.map_err(storage)?.rows_affected();
         if changed != 1 {

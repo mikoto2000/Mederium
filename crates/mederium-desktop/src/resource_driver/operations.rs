@@ -416,6 +416,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     pub async fn assess_memory_traits_scoped(
         &self,
         agent: &str,
+        consent: crate::resource_binding::MemoryTraitConsent,
         inference_enabled: bool,
         context: &crate::resource_driver::OperationContext,
     ) -> Result<(), ResourceGatewayFailure> {
@@ -437,6 +438,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.run_stopped_leased(
             native::MemoryTraitWork {
                 agent: agent.into(),
+                consent,
                 time: &self.time,
             },
             session,

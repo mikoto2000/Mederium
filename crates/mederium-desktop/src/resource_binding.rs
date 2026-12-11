@@ -48,6 +48,30 @@ struct Source {
     credential_revision: Option<i64>,
     fingerprint: String,
 }
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemoryTraitConsent {
+    pub agent_revision: i64,
+    pub profile_id: String,
+    pub profile_revision: i64,
+    pub connection_id: String,
+    pub connection_revision: i64,
+}
+
+impl MemoryTraitConsent {
+    pub(crate) fn validate(&self, draft: &NativeResourceDraft) -> Result<(), Error> {
+        let facts = draft.identity().facts();
+        if facts.agent_revision != Some(self.agent_revision)
+            || facts.profile_id != self.profile_id
+            || facts.profile_revision != self.profile_revision
+            || facts.connection_id != self.connection_id
+            || facts.connection_revision != self.connection_revision
+        {
+            return Err(Error::StaleBudgetSnapshot);
+        }
+        Ok(())
+    }
+}
 /// This is native-owned and non-cloneable. It carries no raw credentials, and
 /// none of its constructors accept renderer-supplied context or model facts.
 pub struct NativeResourceDraft {
@@ -1161,8 +1185,6 @@ pub(crate) mod tests {
                 markdown: "WORLD must not enter stamina".into(),
                 revision: 0,
                 interval_seconds: 180,
-                memory_turns: 100,
-                compression_percent: 20,
             })
             .await
             .unwrap();
@@ -1528,6 +1550,13 @@ pub(crate) mod tests {
         assess_registered_fixture(&store, AGENT, &signal, &clock).await;
         (store, signal, clock)
     }
+    pub(crate) async fn set_test_short_capacity(store: &Generation2Store, agent: &str, short: i64) {
+        sqlx::query("INSERT INTO resident_memory_traits(agent_id,revision,origin,short_capacity,long_capacity,table_version)
+                     VALUES(?,1,'Provisional',?,6000,'resident-memory-capacity-v1')
+                     ON CONFLICT(agent_id) DO UPDATE SET short_capacity=excluded.short_capacity")
+            .bind(agent).bind(short).execute(&store.resources().pool).await.unwrap();
+    }
+
     pub(crate) async fn assess_registered_fixture(
         store: &Generation2Store,
         agent: &str,
@@ -1543,6 +1572,7 @@ pub(crate) mod tests {
             true,
         )
         .await;
+        set_test_short_capacity(store, agent, 12_000).await;
     }
     async fn finish_registered_fixture(
         store: &Generation2Store,

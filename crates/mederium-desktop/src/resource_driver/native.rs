@@ -308,6 +308,7 @@ where
 
 pub(super) struct MemoryTraitWork<'a, C> {
     pub agent: String,
+    pub consent: crate::resource_binding::MemoryTraitConsent,
     pub time: &'a C,
 }
 
@@ -331,6 +332,7 @@ impl<C: Clock + Send + Sync> MemoryTraitWork<'_, C> {
         let draft = store
             .prepare_memory_trait_draft(&self.agent, admission)
             .await?;
+        self.consent.validate(&draft)?;
         gateway.refresh(clock).await?;
         let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
         let reserved = draft.reserve_memory_traits(store, clock, utc).await?;

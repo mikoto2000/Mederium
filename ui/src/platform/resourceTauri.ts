@@ -314,6 +314,16 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       operationContext: this.context(),
     });
   }
+  async assessMemoryTraits(
+    agentId: string,
+    consent: import("../resourceApplication.js").MemoryTraitConsent,
+  ) {
+    return this.call<void>("assess_memory_traits", {
+      agentId,
+      consent,
+      operationContext: this.context(),
+    });
+  }
   reviewStaminaRetry(agentId: string, oldExecutionId: string) {
     return this.call<StaminaRetryReview>("review_stamina_retry", {
       agentId,

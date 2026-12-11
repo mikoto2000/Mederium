@@ -555,6 +555,10 @@ mod compatible_http {
                 "assessment failed: {:?}",
                 outcome.as_ref().err()
             );
+            if outcome.is_ok() {
+                crate::resource_binding::tests::set_test_short_capacity(store, &self.0, 12_000)
+                    .await;
+            }
             outcome
         }
     }

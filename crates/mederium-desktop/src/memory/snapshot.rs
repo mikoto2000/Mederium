@@ -3,7 +3,7 @@ use crate::{
     catalog::{AgentDto, PlaceDto, WorldDto},
     storage::SqliteStore,
 };
-use mederium_domain::memory::{compression_turn_count, MemoryUnits};
+use mederium_domain::memory::{capacity_prefix, MemoryUnits};
 use serde_json::Value;
 use sqlx::{Row, Sqlite, Transaction};
 
@@ -102,6 +102,26 @@ pub(super) fn project(visibility: &str, kind: &str, payload: &str) -> Result<Str
     }
 }
 const CAPACITY_METER: &str = "memory-utf8-v1";
+
+pub(super) async fn resident_capacity_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<FrozenMemoryCapacity, Error> {
+    let (revision, short, long): (i64, i64, i64) = sqlx::query_as(
+        "SELECT revision,short_capacity,long_capacity FROM resident_memory_traits WHERE agent_id=?",
+    )
+    .bind(agent)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?
+    .ok_or(Error::GateClosed)?;
+    Ok(FrozenMemoryCapacity {
+        revision,
+        short: u64::try_from(short).map_err(|_| Error::Storage)?,
+        long: u64::try_from(long).map_err(|_| Error::Storage)?,
+        meter: CAPACITY_METER.into(),
+    })
+}
 
 /// Experience events are immutable after a normal commit. The resident and
 /// committed turn identify the source and the meter identifies the projection.
@@ -291,12 +311,16 @@ pub(super) async fn capture_job_in(
     check_resource_size(turn_count, 0)?;
     let turns: Vec<(String,i64)> = sqlx::query_as("SELECT t.id,t.number FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number")
             .bind(agent).bind(head.compacted_through).fetch_all(&mut **tx).await.map_err(storage)?;
-    let count = compression_turn_count(
-        turns.len() as u64,
-        world.memory_turns,
-        world.compression_percent,
+    let capacity = resident_capacity_in(tx, agent).await?;
+    let mut usage = Vec::with_capacity(turns.len());
+    for (turn, _) in &turns {
+        usage.push(measure_turn_in(tx, agent, turn).await?);
+    }
+    let count = capacity_prefix(
+        &usage,
+        MemoryUnits::new(capacity.short),
         options.token_pressure,
-    )? as usize;
+    )?;
     if count == 0 && !options.token_pressure {
         return Ok(None);
     }
@@ -331,6 +355,7 @@ pub(super) async fn capture_job_in(
         Some(model.contract().revision()),
     );
     let context = MemoryContext {
+        capacity: Some(capacity),
         options: options.clone(),
         name: owner.name,
         soul: owner.markdown,

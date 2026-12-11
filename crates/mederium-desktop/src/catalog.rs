@@ -49,8 +49,6 @@ pub struct WorldDto {
     pub markdown: String,
     pub revision: i64,
     pub interval_seconds: u32,
-    pub memory_turns: u32,
-    pub compression_percent: u8,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -221,8 +219,6 @@ impl SqliteStore {
                 markdown: draft.world.markdown,
                 revision: 0,
                 interval_seconds: 180,
-                memory_turns: 100,
-                compression_percent: 20,
             },
         )
         .await?;
@@ -300,8 +296,6 @@ pub(crate) fn normalize_world(mut value: WorldDto) -> Result<WorldDto, Error> {
         id: WorldId::parse(&value.id)?,
         definition: definition(&value.name, &value.markdown, value.revision),
         interval_seconds: value.interval_seconds,
-        memory_turns: value.memory_turns,
-        compression_percent: value.compression_percent,
     };
     world.validate()?;
     Ok(value)
@@ -513,8 +507,6 @@ impl mederium_engine::ConfigurationStore for SqliteStore {
                 markdown: w.definition.markdown.clone(),
                 revision: w.definition.revision,
                 interval_seconds: w.interval_seconds,
-                memory_turns: w.memory_turns,
-                compression_percent: w.compression_percent,
             },
         )
         .await
