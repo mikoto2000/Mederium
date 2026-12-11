@@ -9,3 +9,9 @@
 SQLite の schema v4 は v1 の予約・支払済み数値を維持し、既存の精算を保守的消費として分類する。monetary_settlements と reservations の更新を同一トランザクションで行う。同じ実行 ID・usage revision・値・区分の再送を許容する。後続 revision の履歴付き調停は R13 の残り。
 
 料金の硬い上限は、対象プロバイダーが証拠どおりの入力制限、推論を含む総出力制限、単価、固定加算費用を適用する場合に成立する。ループバック試験の根拠・通貨・上界は合成。利用者は UTF-8 の根拠資料の原バイトと照合して、対象の実験、発行元、ルート、モデル、計数・生成の単価と固定費、入力および推論込み総出力の強制上限、全費用の包含を確認する。確認した terms の正規 JSON の SHA-256 を独立に指定して登録する。worker は資料の SHA-256、terms の digest、料金の上界を再計算する。HTTPS 予約トランザクションは同じ実験・契約 ID・版の登録内容を実際のモデル・経路・出力上限と照合する。実際のプロバイダー資料の真正性と上界の意味は運用責任者の確認が必要。
+
+## 後続 usage revision と未送信証拠
+
+外部台帳 v8 は usage_reconciliations に operation、実行 ID、承認済み terms と digest、旧精算、完了 receipt（新精算）を保存する。G2 に接続した試行 owner が隔離データを読み、元の承認版・料金契約で精算する。最初の外部 BEGIN IMMEDIATE で意図を記録し、保留中の調停を同じ実験の新規予約ゲートで確認する。G2 の明細承認は同一 operation で一度だけ行い、口座ごとの後続 revision を待つ。外部精算後の別 transaction で receipt を確定する。途中終了では同じ資料と操作 ID で続行する。usage-history に資料 digest、理由、旧新精算を保存する。過去の checkpoint を復元してもこの台帳は独立する。
+
+unsent_releases は G2 の resource_unsent_receipts、または計数の NotDispatched 確定行でのみ追加する。予約行を保存したまま上界保留を外すため同一 execution は再利用できない。通信・結果の Unknown は通信失敗や明細訂正後も独立して保持する。上界超過、証拠の欠落、口座の未確定時は後続送信を停止する。

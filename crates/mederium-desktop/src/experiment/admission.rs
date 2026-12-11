@@ -9,6 +9,7 @@ mod dispatch;
 pub(crate) mod evidence;
 pub(crate) mod lifecycle;
 mod pricing;
+pub(crate) mod reconciliation;
 use pricing::Cost;
 pub(crate) use pricing::Pricing;
 mod resources;
@@ -377,6 +378,15 @@ const LEASE_SCHEMA: &str = "
 #[derive(Clone)]
 pub(crate) struct Ledger(SqlitePool);
 
+const RECONCILE_SCHEMA:&str="
+    CREATE TABLE usage_reconciliations(operation TEXT PRIMARY KEY, execution TEXT NOT NULL REFERENCES reservations(execution),
+        digest TEXT NOT NULL, terms TEXT NOT NULL CHECK(json_valid(terms)), old_value TEXT NOT NULL CHECK(json_valid(old_value)),
+        receipt TEXT CHECK(receipt IS NULL OR json_valid(receipt))) STRICT;
+    CREATE UNIQUE INDEX usage_pending ON usage_reconciliations(execution) WHERE receipt IS NULL;
+    CREATE TABLE unsent_releases(execution TEXT PRIMARY KEY REFERENCES reservations(execution),
+        operation TEXT UNIQUE NOT NULL REFERENCES usage_reconciliations(operation)) STRICT;
+    PRAGMA user_version=8;
+";
 impl Ledger {
     #[cfg(test)]
     pub async fn create(path: &Path, grant: &Grant) -> Result<Self, Refusal> {
@@ -407,6 +417,7 @@ impl Ledger {
         sqlx::raw_sql(EVIDENCE_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(ALLOCATION_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(LEASE_SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(RECONCILE_SCHEMA).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(Self(pool))
     }
@@ -439,7 +450,7 @@ impl Ledger {
             2 => {
                 sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
             }
-            3..=7 => {}
+            3..=8 => {}
             _ => return Err(Refusal::Storage),
         }
         if version < 4 {
@@ -453,6 +464,9 @@ impl Ledger {
         }
         if version < 7 {
             sqlx::raw_sql(LEASE_SCHEMA).execute(&mut *tx).await?;
+        }
+        if version < 8 {
+            sqlx::raw_sql(RECONCILE_SCHEMA).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(Self(pool))
@@ -677,7 +691,8 @@ impl Ledger {
         let trial = grant.trial.to_string();
         let unresolved: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM reservations r WHERE experiment=? AND
-              (usage_revision IS NULL OR EXISTS(SELECT 1 FROM monetary_overruns m WHERE m.execution=r.execution)))",
+              ((usage_revision IS NULL AND NOT EXISTS(SELECT 1 FROM unsent_releases s WHERE s.execution=r.execution)) OR EXISTS(SELECT 1 FROM monetary_overruns m WHERE m.execution=r.execution)
+                OR EXISTS(SELECT 1 FROM usage_reconciliations h WHERE h.execution=r.execution AND h.receipt IS NULL)))",
         ).bind(&experiment).fetch_one(&mut *tx).await?;
         if unresolved {
             return Err(Refusal::Unresolved);
@@ -709,6 +724,7 @@ impl Ledger {
             revision,
             value.tokens,
             Cost::Conservative(value.cost),
+            None,
         )
         .await
     }
@@ -719,6 +735,7 @@ impl Ledger {
         revision: i64,
         tokens: i64,
         cost: Cost,
+        operation: Option<Uuid>,
     ) -> Result<(), Refusal> {
         let value = Amount {
             cost: cost.amount(),
@@ -733,6 +750,7 @@ impl Ledger {
             revision,
             value,
             cost.classification(),
+            operation,
         )
         .await?;
         tx.commit().await?;
@@ -746,6 +764,7 @@ impl Ledger {
         revision: i64,
         value: Amount,
         monetary_kind: &str,
+        operation: Option<Uuid>,
     ) -> Result<(), Refusal> {
         let row = sqlx::query(
             "SELECT max_cost,max_tokens,max_requests,usage_revision,cost,tokens,requests,evidence
@@ -770,10 +789,29 @@ impl Ledger {
                     .bind(claim.execution.to_string())
                     .fetch_one(&mut *conn)
                     .await?;
-            if current != revision || read_amount(&row, 4)? != value || kind != monetary_kind {
+            if current == revision && read_amount(&row, 4)? == value && kind == monetary_kind {
+                return Ok(());
+            }
+            if current >= revision || operation.is_none() {
                 return Err(Refusal::MissingEvidence);
             }
-            return Ok(());
+        }
+        let pending: Option<String> = sqlx::query_scalar(
+            "SELECT operation FROM usage_reconciliations WHERE execution=? AND receipt IS NULL",
+        )
+        .bind(claim.execution.to_string())
+        .fetch_optional(&mut *conn)
+        .await?;
+        if pending != operation.map(|id| id.to_string()) {
+            return Err(Refusal::MissingEvidence);
+        }
+        let unsent: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM unsent_releases WHERE execution=?)")
+                .bind(claim.execution.to_string())
+                .fetch_one(&mut *conn)
+                .await?;
+        if unsent {
+            return Err(Refusal::MissingEvidence);
         }
         sqlx::query(
             "UPDATE reservations SET usage_revision=?,cost=?,tokens=?,requests=? WHERE execution=?",
@@ -785,7 +823,7 @@ impl Ledger {
         .bind(claim.execution.to_string())
         .execute(&mut *conn)
         .await?;
-        sqlx::query("INSERT INTO monetary_settlements VALUES(?,?)")
+        sqlx::query("INSERT INTO monetary_settlements VALUES(?,?) ON CONFLICT(execution) DO UPDATE SET kind=excluded.kind")
             .bind(claim.execution.to_string())
             .bind(monetary_kind)
             .execute(conn)
@@ -844,7 +882,7 @@ impl Ledger {
                     coalesce(sum(CASE WHEN m.kind='Conservative' THEN cost END),0),
                     coalesce(sum(EXISTS (SELECT 1 FROM monetary_overruns o WHERE o.execution=r.execution)),0)
              FROM reservations r LEFT JOIN monetary_settlements m USING(execution)
-             WHERE experiment=? OR trial=?",
+             WHERE (experiment=? OR trial=?) AND NOT EXISTS(SELECT 1 FROM unsent_releases n WHERE n.execution=r.execution)",
         )
         .bind(experiment)
         .bind(trial)

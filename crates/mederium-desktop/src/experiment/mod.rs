@@ -610,6 +610,26 @@ impl Worker {
             "authorizeFake" | "authorizeHttps" => return self.authorize_grant(request).await,
             "connectionTest" => return Box::pin(self.connection_test(request)).await,
             "preflightHttps" => return self.preflight_https(request).await,
+            "usageList" | "usageReconcile" | "usageHistory" => {
+                if self.running.is_some() {
+                    return Err("QuiescenceRequired");
+                }
+                let driver = self.driver.as_ref().ok_or("ReadinessBlocked")?;
+                let (path, _pin) = self
+                    .trial
+                    .admission_path()
+                    .map_err(|_| "ResourceUnavailable")?;
+                let ledger = admission::Ledger::open(&path)
+                    .await
+                    .map_err(|_| "ResourceUnavailable")?;
+                return Box::pin(ledger.usage_operation(
+                    driver,
+                    self.trial.experiment_id,
+                    self.trial_id,
+                    request,
+                ))
+                .await;
+            }
             "budgetStatus" => return self.budget_status(request).await,
             "events" | "observe" | "observeCurrent" | "capturePage" | "checkpoint" | "restore" => {
                 return self.artifact_operation(request).await
@@ -624,7 +644,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "httpsConfiguration", "approveHttpsRoute", "authorizeHttps", "connectionTest", "preflightHttps", "authorizeFake", "registerAllocation", "registerPricingEvidence", "budgetStatus", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "httpsConfiguration", "approveHttpsRoute", "authorizeHttps", "connectionTest", "preflightHttps", "authorizeFake", "registerAllocation", "registerPricingEvidence", "budgetStatus", "usageList", "usageReconcile", "usageHistory", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))

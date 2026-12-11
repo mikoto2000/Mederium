@@ -138,7 +138,7 @@ impl Ledger {
                 {
                     return Err(Refusal::ResourceUnavailable);
                 }
-                let in_flight:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM reservations r JOIN approvals a ON a.id=r.approval AND a.version=json_extract(r.evidence,'$.approvalVersion') WHERE (r.usage_revision IS NULL OR EXISTS(SELECT 1 FROM monetary_overruns o WHERE o.execution=r.execution)) AND json_extract(a.body,'$.resource.lease')=?)")
+                let in_flight:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM reservations r JOIN approvals a ON a.id=r.approval AND a.version=json_extract(r.evidence,'$.approvalVersion') WHERE ((r.usage_revision IS NULL AND NOT EXISTS(SELECT 1 FROM unsent_releases n WHERE n.execution=r.execution)) OR EXISTS(SELECT 1 FROM monetary_overruns o WHERE o.execution=r.execution) OR EXISTS(SELECT 1 FROM usage_reconciliations h WHERE h.execution=r.execution AND h.receipt IS NULL)) AND json_extract(a.body,'$.resource.lease')=?)")
                     .bind(lease.id.to_string()).fetch_one(&mut *tx).await?;
                 if in_flight {
                     return Err(Refusal::Unresolved);
@@ -181,7 +181,7 @@ impl Ledger {
         if let Some(id) = grant.resource.lease_id() {
             sqlx::query("UPDATE lease_states SET owner=NULL WHERE id=? AND owner=? AND NOT EXISTS(
                 SELECT 1 FROM reservations r JOIN approvals a ON a.id=r.approval AND a.version=json_extract(r.evidence,'$.approvalVersion')
-                WHERE (r.usage_revision IS NULL OR EXISTS(SELECT 1 FROM monetary_overruns o WHERE o.execution=r.execution)) AND json_extract(a.body,'$.resource.lease')=?)")
+                WHERE ((r.usage_revision IS NULL AND NOT EXISTS(SELECT 1 FROM unsent_releases n WHERE n.execution=r.execution)) OR EXISTS(SELECT 1 FROM monetary_overruns o WHERE o.execution=r.execution) OR EXISTS(SELECT 1 FROM usage_reconciliations h WHERE h.execution=r.execution AND h.receipt IS NULL)) AND json_extract(a.body,'$.resource.lease')=?)")
                 .bind(id.to_string()).bind(owner.to_string()).bind(id.to_string()).execute(&self.0).await?;
         }
         Ok(())

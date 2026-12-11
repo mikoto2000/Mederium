@@ -94,15 +94,25 @@ def parse_args(argv):
             cmd.add_argument("--allocation", required=True, type=Path)
         if name == "authorize-https":
             cmd.add_argument("--approved-digest", required=True)
+    history = commands.add_parser("usage-history")
+    history.add_argument("journal", type=Path)
+    history.add_argument("--worker", required=True, type=Path)
+    history.add_argument("--execution", required=True)
+    history.add_argument("--after", type=int, default=0)
+    usage = commands.add_parser("usage-list")
+    usage.add_argument("journal", type=Path)
+    usage.add_argument("--worker", required=True, type=Path)
+    usage.add_argument("--all", action="store_true")
+    usage.add_argument("--after")
     status = commands.add_parser("allocation-status")
     status.add_argument("journal", type=Path)
     status.add_argument("--worker", required=True, type=Path)
     status.add_argument("--lease", required=True)
-    for name in ("register-pricing", "register-allocation", "allocation-update"):
+    for name in ("register-pricing", "register-allocation", "allocation-update", "usage-reconcile"):
         pricing = commands.add_parser(name)
         pricing.add_argument("journal", type=Path)
         pricing.add_argument("--worker", required=True, type=Path)
-        if name == "allocation-update":
+        if name in ("allocation-update","usage-reconcile"):
             pricing.add_argument("--operation-id", required=True)
         pricing.add_argument("--terms", required=True, type=Path)
         pricing.add_argument("--source", required=True, type=Path)
@@ -146,11 +156,18 @@ def execute(args):
             from .https import configure
             with journal.owner():
                 return configure(command, journal, args)
+        if command == "usage-history":
+            from .core import identifier
+            with journal.owner(), Mederium(journal,args.worker) as adapter:
+                return adapter.ask("usageHistory",{"execution":identifier(args.execution),"after":args.after})["result"]
+        if command == "usage-list":
+            with journal.owner(), Mederium(journal,args.worker) as adapter:
+                return adapter.ask("usageList",{"all":args.all,"after":args.after})["result"]
         if command == "allocation-status":
             from .https import allocation_control
             from .core import identifier
             return allocation_control(journal, args, "allocationStatus", {"lease": identifier(args.lease)})
-        if command in ("register-pricing", "register-allocation", "allocation-update"):
+        if command in ("register-pricing", "register-allocation", "allocation-update", "usage-reconcile"):
             with args.terms.open("rb") as stream:
                 encoded = stream.read(32769)
             with args.source.open("rb") as stream:
@@ -167,6 +184,14 @@ def execute(args):
                     raise HarnessError("PricingEvidenceRejected")
             except (ValueError, KeyError, TypeError, RecursionError):
                 raise HarnessError("PricingEvidenceRejected") from None
+            if command == "usage-reconcile":
+                from .core import identifier
+                with journal.owner(), Mederium(journal,args.worker) as adapter:
+                    request=adapter._request("usageReconcile",{"terms":terms,"sourceText":text,
+                                                              "approvedTermsSha256":args.approved_digest})
+                    request["operationId"]=identifier(args.operation_id)
+                    adapter.pipe.send(request)
+                    return adapter._completed(adapter._receipt())["result"]
             if command == "allocation-update":
                 from .https import allocation_control
                 return allocation_control(journal, args, "allocationUpdate", {"terms": terms, "sourceText": text,

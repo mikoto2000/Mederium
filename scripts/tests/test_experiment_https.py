@@ -211,6 +211,40 @@ raise SystemExit(main())
         self.assertEqual(result["budget"]["spent"]["requests"], 0)
         self.cli("preflight", *target, "--phase", 1, success=False)
         self.assertEqual(len(calls), 1)
+        listing = self.cli("usage-list", *target)
+        row, = listing["executions"]
+        self.assertEqual(row["held"], grant["ceiling"])
+        self.assertEqual(row["communication"], "Response")
+        self.assertIsNone(row["settledRevision"])
+        self.assertGreaterEqual(row["g2Revision"], 1)
+        for value in [20, 21]:
+            source.write_bytes(f"Provider statement {value} input and 10 output tokens for {row['execution']}".encode())
+            terms = {"experiment": plan["experimentId"], "trial": init["trialId"], "execution": row["execution"],
+                     "expectedG2Revision": row["g2Revision"], "action":"provider-statement",
+                     "input":str(value),"output":"10","reason":"corrected-statement",
+                     "sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest()}
+            terms_path=root/"usage.json"
+            terms_path.write_text(json.dumps(terms))
+            options=["usage-reconcile",*target,"--terms",terms_path,"--source",source,
+                     "--approved-digest",digest(terms),"--operation-id",str(uuid.uuid4())]
+            receipt=self.cli(*options)
+            self.assertEqual(self.cli(*options),receipt)
+            row,=self.cli("usage-list",*target,"--all")["executions"]
+            self.assertEqual(row["spent"]["tokens"],value+10)
+            self.assertEqual(row["settledRevision"],row["g2Revision"])
+            self.assertEqual(row["held"]["requests"],0)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(len(row["history"]),2)
+        history=self.cli("usage-history",*target,"--execution",row["execution"])["history"]
+        self.assertEqual([entry["receipt"]["current"]["spent"]["tokens"] for entry in history],[30,31])
+        self.assertEqual(history[1]["receipt"]["prior"],history[0]["receipt"]["current"])
+        bad=terms | {"action":"g2-unsent","expectedG2Revision":row["g2Revision"]}
+        del bad["input"],bad["output"]
+        terms_path.write_text(json.dumps(bad))
+        self.cli("usage-reconcile",*target,"--terms",terms_path,"--source",source,
+                 "--approved-digest",digest(bad),"--operation-id",str(uuid.uuid4()),success=False)
+        self.assertEqual(self.cli("usage-list",*target)["executions"],[])
+
 
     def test_no_network_credential_rotation_and_revocation(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -177,6 +177,16 @@ impl DispatchBudget {
         store: &Generation2Store,
         counting: bool,
     ) -> Result<(), Error> {
+        self.settle_revision(id, store, counting, None).await
+    }
+
+    pub(super) async fn settle_revision(
+        &self,
+        id: &str,
+        store: &Generation2Store,
+        counting: bool,
+        operation: Option<Uuid>,
+    ) -> Result<(), Error> {
         // Query G2 only after its own immutable facts and required account versions commit.
         let facts: Option<(i64, i64, Option<i64>, Option<i64>)> = if counting {
             sqlx::query_as(
@@ -195,7 +205,7 @@ impl DispatchBudget {
                         THEN json_extract(u.evidence,'$.output.tokens') END
                  FROM resource_effective_usage u
                  JOIN resource_communication_facts c USING(execution_id)
-                 WHERE u.execution_id=? AND u.status='Known' AND c.status='Response'
+                 WHERE u.execution_id=? AND u.status='Known' AND (c.status='Response' OR EXISTS(SELECT 1 FROM resource_usage_revisions z JOIN resource_usage_reviews v ON v.id=z.review_id WHERE z.execution_id=u.execution_id AND z.revision=u.revision AND v.source='ProviderStatement'))
                  AND NOT EXISTS (SELECT 1 FROM resource_required_accounts a
                    WHERE a.execution_id=u.execution_id AND NOT EXISTS (
                     SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id
@@ -265,7 +275,7 @@ impl DispatchBudget {
             None => Cost::Conservative(self.grant.ceiling.cost),
         };
         self.ledger
-            .settle_cost(&claim, revision, tokens, cost)
+            .settle_cost(&claim, revision, tokens, cost, operation)
             .await?;
         Ok(())
     }

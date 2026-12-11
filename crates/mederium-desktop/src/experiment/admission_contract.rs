@@ -404,3 +404,91 @@ async fn experiment_admission_owner_loss_revocation_and_drain_order() {
         }
     }
 }
+
+#[tokio::test]
+async fn experiment_usage_release_needs_native_unsent_fact_and_preserves_execution_id() {
+    use crate::{
+        generation2::Generation2Store,
+        resource_driver::ResourceDriver,
+        runtime::{SystemClock, SystemRandom},
+    };
+    use serde_json::{json, value::to_raw_value};
+    use sha2::{Digest, Sha256};
+    let store = std::sync::Arc::new(Generation2Store::memory().await.unwrap());
+    let driver = ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom)
+        .await
+        .unwrap();
+    let (mut plan, mut claim) = fixture();
+    claim.purpose = "Count:Summary".into();
+    claim.output_tokens = 0;
+    plan.purposes = vec![claim.purpose.clone()];
+    let dir = TempDir::new().unwrap();
+    let ledger = Ledger::create(&dir.path().join("ledger.sqlite"), &plan)
+        .await
+        .unwrap();
+    ledger.reserve(&claim, 10).await.unwrap();
+    let terms = json!({"experiment":plan.experiment,"trial":plan.trial,"execution":claim.execution,"expectedG2Revision":0,
+        "action":"g2-unsent","reason":"inspect durable native receipt","sourceSha256":format!("{:x}",Sha256::digest(b"review"))});
+    let params = to_raw_value(
+        &json!({"approvedTermsSha256":format!("{:x}",Sha256::digest(terms.to_string().as_bytes())),
+        "sourceText":"review","terms":terms}),
+    )
+    .unwrap();
+    let req = super::Request {
+        protocol_version: 1,
+        trial_id: plan.trial,
+        operation_id: Uuid::new_v4(),
+        expected_revision: None,
+        method: "usageReconcile",
+        params: &params,
+    };
+    assert_eq!(
+        ledger
+            .usage_operation(&driver, plan.experiment, plan.trial, &req)
+            .await
+            .unwrap_err(),
+        "MissingG2Evidence"
+    );
+    assert_eq!(ledger.totals(&plan.trial).await.unwrap().held, plan.ceiling);
+    let id = claim.execution.to_string();
+    let pool = &store.resources().pool;
+    sqlx::query(
+        "INSERT INTO resource_metadata_counts VALUES(?,?,?, ?,?,100,'session',0,1002,0,1000)",
+    )
+    .bind(&id)
+    .bind(Uuid::new_v4().to_string())
+    .bind("{}")
+    .bind("a".repeat(64))
+    .bind("b".repeat(64))
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO resource_metadata_claims VALUES(?,1002)")
+        .bind(&id)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO resource_metadata_completions VALUES(?,'NotDispatched',NULL)")
+        .bind(&id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let receipt = ledger
+        .usage_operation(&driver, plan.experiment, plan.trial, &req)
+        .await
+        .unwrap();
+    assert_eq!(receipt["current"]["unsentReleased"], true);
+    assert_eq!(
+        ledger
+            .usage_operation(&driver, plan.experiment, plan.trial, &req)
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(ledger.totals(&plan.trial).await.unwrap().held.requests, 0);
+    assert_eq!(ledger.totals(&plan.trial).await.unwrap().spent.requests, 0);
+    assert_eq!(
+        ledger.reserve(&claim, 11).await.unwrap_err(),
+        Refusal::Duplicate
+    );
+}

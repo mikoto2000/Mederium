@@ -41,3 +41,9 @@ register-allocation journal --worker path --terms allocation-terms.json --source
 `register-allocation` で発行元、割当キー、試行、接続先、一次資料と承認 digest を登録する。exclusive では非協調クライアントも除外した証拠が必要。
 `allocation-status JOURNAL --worker EXE --lease UUID` は現在の利用権、revision、owner epoch を返す。
 `allocation-update JOURNAL --worker EXE --terms EVENT.json --source SOURCE --approved-digest SHA256 --operation-id UUID` は進行中も使用できる。EVENT は experiment、trial、lease、issuer、expectedRevision、action、sourceSha256 を持つ。renew には validUntilMs、observe には observation、release と reconcile-release には externalDrained=true と発行元の drain 証拠が必要。revoke と owner-lost は直後の新規予約を拒否する。再送には同じ operation ID と内容を使う。
+
+## 未確定利用の確認と精算
+
+`usage-list JOURNAL --worker EXE` は未確定の execution を最大16件返す。next を --after に渡す。--all は精算済みも含む。reserved、held、spent、costKind、settledRevision と G2 の communication、result、usage、g2Revision、unsentProof を比較する。古い履歴は `usage-history JOURNAL --worker EXE --execution UUID` の next を --after に渡す。
+
+`usage-reconcile JOURNAL --worker EXE --terms TERMS.json --source SOURCE --approved-digest SHA256 --operation-id UUID` は停止中に使う。terms は experiment、trial、execution、expectedG2Revision、action、reason、sourceSha256 を含む。provider-statement では事業者の計数 input・output を非負十進整数の文字列で指定する。g2-settlement は既存 G2 証拠の再照合、g2-unsent は G2 の耐久的な未送信証明に基づく解放。運用者が一次資料と照合した terms の正規化 digest を渡す。通信・結果の事実と外部精算はそれぞれ照会できる。通信を再実行する操作は含まない。

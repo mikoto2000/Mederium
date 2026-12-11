@@ -178,8 +178,14 @@ mod tests {
         let settled = card.settle(Some(11), Some(3), 30, false).unwrap();
         // A second request can fit only after the first confirmation.
         assert_eq!(ledger.totals(&grant.trial).await.unwrap().held.cost, 148);
-        ledger.settle_cost(&claim, 1, 14, settled).await.unwrap();
-        ledger.settle_cost(&claim, 1, 14, settled).await.unwrap();
+        ledger
+            .settle_cost(&claim, 1, 14, settled, None)
+            .await
+            .unwrap();
+        ledger
+            .settle_cost(&claim, 1, 14, settled, None)
+            .await
+            .unwrap();
         let totals = ledger.totals(&grant.trial).await.unwrap();
         assert_eq!(
             (
