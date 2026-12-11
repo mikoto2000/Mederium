@@ -233,7 +233,7 @@ impl Worker {
         Ok(())
     }
 
-    fn status(&self) -> Value {
+    async fn status(&self) -> Result<Value, &'static str> {
         let state = if self.blocked {
             "Blocked"
         } else if self.driver.is_some() {
@@ -241,13 +241,24 @@ impl Worker {
         } else {
             "Empty"
         };
-        self.status_value(state)
+        let mut result = self.status_value(state);
+        if let Some(driver) = &self.driver {
+            let progress = driver
+                .experiment_progress()
+                .await
+                .map_err(|_| "ReadinessBlocked")?;
+            result["completedTurns"] = json!(progress.completed_turns);
+            result["lastTurnNumber"] = json!(progress.last_turn_number);
+            result["readyStopped"] = json!(!self.blocked && progress.ready_stopped);
+            result["runIntent"] = json!(progress.run_intent);
+        }
+        Ok(result)
     }
 
     fn status_value(&self, state: &str) -> Value {
         json!({
             "state": state, "trialId": self.trial_id, "ownerEpoch": self.owner_epoch,
-            "completedTurns": 0, "lastTurnNumber": null, "runIntent": false,
+            "completedTurns": 0, "lastTurnNumber": null, "runIntent": false, "readyStopped": false,
         })
     }
 
@@ -325,12 +336,12 @@ impl Worker {
             }
             "status" => {
                 no_params()?;
-                Ok(self.status())
+                self.status().await
             }
             "shutdown" => {
                 no_params()?;
                 self.close().await;
-                Ok(self.status())
+                self.status().await
             }
             _ => Err("UnsupportedCapability"),
         }

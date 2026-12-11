@@ -220,6 +220,9 @@ fn restart_after_commit_replays_the_receipt_without_reinitializing() {
     let mut recovered = Worker::reopen(worker.experiment, worker.trial);
     let status = recovered.send(recovered.request("status", json!({})));
     assert_eq!(status["result"]["state"], "Paused");
+    assert_eq!(status["result"]["readyStopped"], true);
+    assert_eq!(status["result"]["completedTurns"], 0);
+    assert!(status["result"]["lastTurnNumber"].is_null());
     assert_eq!(status["result"]["runIntent"], false);
     assert_ne!(
         status["result"]["ownerEpoch"],
