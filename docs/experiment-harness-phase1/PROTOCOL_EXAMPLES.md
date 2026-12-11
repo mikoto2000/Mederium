@@ -63,3 +63,16 @@
 | `QuiescenceRequired` | モデル変更、checkpoint または復元の停止境界が未成立 |
 | `ArtifactIncomplete` | 観測境界不一致、上限、書込みや公開の失敗 |
 | `IncompatibleSnapshot` | ソース不一致、観測の誤使用、未公開、破損、非互換などで復元を拒否 |
+
+## R6〜R9 の追加契約
+
+```json
+{"method":"advance","params":{"unit":"completed_turn","target":50,"observeAt":[{"completedTurns":25},{"completedTurns":50}]}}
+{"method":"observe","params":{"completedTurns":25}}
+{"method":"capturePage","params":{"completedTurns":600,"after":0,"limit":128,"approvalRef":"55555555-5555-4555-8555-555555555555"}}
+{"method":"capturePage","params":{"memoryJobId":"66666666-6666-4666-8666-666666666666","after":0,"limit":128,"approvalRef":"55555555-5555-4555-8555-555555555555"}}
+```
+
+観測予定の項目は `observe` と同型。本文スコープを指定したときは、その承認参照を含めて同じ条件で取得する。 `capturePage` の `after` は対象集合の連続 cursor、`sourceSequence` は元データの順序。最終ページまで `hasMore` と `nextCursor` を使い、全ページに渡って `sourceCount`、`omittedRows`、`sourceComplete` と保存ファイルの digest を確認する。 `complete:true` はその応答に省略がなく次ページがないことを表すため、先行ページの省略件数も検査する。
+
+イベントの `seq` は投影順、`recordedAt` と `sessionElapsedMs` は投影時の時計。 `occurredUtcMs` は確定した製品由来の時刻がある場合だけ値を持つ。 `sourceOrder` の物理ターン、タイムライン内 sequence、状態・usage revision と `refs` の関連 ID は別に扱う。復元時に複製されたイベントは元試行・セッション・digest を保持する。

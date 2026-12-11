@@ -17,3 +17,7 @@ Windows x64 の専用 worker は `advance` と `resume` で `completed_turn` の
 Phase 1b の実験設計版は一つの Fake 用設定と stop-first。実験横断の方針参照、期限付きの利用許可参照、共有資源予約は Phase 2a／2b の接続点とする。worker は同じ operation ID と同じ入力に保存済みの結果を返す。許可を共有する実 API や同じ execution ID を再送する操作は提供しない。
 
 関係する要件は EH-D01/D02、R1、R08/R09/R10/R29〜R33/R35/R36/R38、AC09/10/16/28/77〜100。Native の共通契約は維持し、実行目標、操作 journal と Fake 入口は実験 feature に限定する。
+
+## 観測予定と公開 receipt の補足
+
+R6 の `observeAt` は進行と同じトランザクションで登録し、確定境界の採取を次のサイクルより先に済ませる。到達済み予定の欠損は Blocked として再照合する。 `checkpoint` では R8 の耐久意図を先に記録し、公開済み成果物の再検証で同じ receipt を復旧できる。
