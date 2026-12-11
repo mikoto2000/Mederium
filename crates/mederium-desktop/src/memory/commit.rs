@@ -218,11 +218,13 @@ impl SqliteStore {
         }
         let job = snapshot::job_in(&mut tx, job_id).await?;
         steps::context_current(&mut tx, &job).await?;
-        match workflow {
-            Some(permit) => permit.validate_in(&mut tx, &job).await?,
-            None => resource::guard_in(&mut tx, &job).await?,
-        };
         let executions:Vec<String>=sqlx::query_scalar("SELECT a.execution_id FROM memory_attempts a JOIN memory_steps s ON s.id=a.step_id WHERE s.job_id=? AND a.state='Accepted'").bind(&job.id).fetch_all(&mut *tx).await.map_err(storage)?;
+        if executions.is_empty() {
+            match workflow {
+                Some(permit) => permit.validate_in(&mut tx, &job).await?,
+                None => resource::guard_in(&mut tx, &job).await?,
+            };
+        }
         for execution in executions {
             resource::accounted_with_workflow_in(&mut tx, &job, &execution, workflow).await?;
         }
