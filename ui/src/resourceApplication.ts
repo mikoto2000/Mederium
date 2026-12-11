@@ -149,6 +149,7 @@ export type MemoryTraitConsent = {
   profileRevision: number;
   connectionId: string;
   connectionRevision: number;
+  priorUnknownExecutionId?: string;
 };
 export type Resident = {
   id: string;
@@ -157,6 +158,7 @@ export type Resident = {
   activity: string | null;
   canAssess: boolean;
   assessmentExecutionId: string | null;
+  memoryUnknownExecutionId?: string | null;
   memoryAssessmentState?:
     "Pending" | "Provisional" | "Assessed" | "Failed" | "ReviewRequired";
   memoryTraits?: {

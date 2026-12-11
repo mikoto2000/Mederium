@@ -108,6 +108,7 @@ pub struct PlayerResident {
     pub assessment_execution_id: Option<String>,
     pub memory_traits: Option<PlayerMemoryTraits>,
     pub memory_assessment_state: &'static str,
+    pub memory_unknown_execution_id: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -246,6 +247,17 @@ impl Generation2Store {
             .fetch_optional(&mut *tx)
             .await
             .map_err(storage)?;
+            let memory_unknown_execution_id: Option<String> = sqlx::query_scalar(
+                "SELECT e.id FROM resource_executions e
+                 JOIN resource_communication_facts c ON c.execution_id=e.id
+                 LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+                 WHERE e.agent_id=? AND e.purpose='MemoryTraits' AND u.total IS NULL
+                 ORDER BY e.created_ms DESC,e.rowid DESC LIMIT 1",
+            )
+            .bind(&agent_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?;
             let memory_assessment_state = match latest_memory {
                 Some((_, _, None)) => "ReviewRequired",
                 Some((_, Some(status), _)) if status != "Valid" => "Failed",
@@ -270,6 +282,7 @@ impl Generation2Store {
                 id: agent_id,
                 memory_traits,
                 memory_assessment_state,
+                memory_unknown_execution_id,
                 gauge: EnergyGauge::new(energy),
                 assessment_state: state,
                 activity: row.get("text"),

@@ -640,13 +640,14 @@ export function ResourceManagement({
                   )}
                   {resident?.memoryAssessmentState === "ReviewRequired" && (
                     <p>
-                      前回の記憶特性評価の利用実績を設定の「復旧」で確認してください。
+                      前回の記憶特性評価の利用実績を設定の「復旧」で確認してください。通信が中断した場合は対象モデルの応答も確認してください。
                     </p>
                   )}
                   {resident &&
                     profile &&
                     resident.memoryAssessmentState &&
-                    resident.memoryAssessmentState !== "ReviewRequired" && (
+                    (resident.memoryAssessmentState !== "ReviewRequired" ||
+                      resident.memoryUnknownExecutionId) && (
                       <ActionDialog
                         title={agent.name + "の記憶特性を評価"}
                         buttonLabel={
@@ -664,6 +665,11 @@ export function ResourceManagement({
                         <p>
                           本人のSOULを外部へ送信し、短期と長期の記憶力を1回のリクエストで評価します。世界のトークン予算を使用し、API利用料金が発生する場合があります。失敗時は現在の容量と記憶を保持します。
                         </p>
+                        {resident.memoryUnknownExecutionId && (
+                          <p>
+                            前回の利用実績は未確定のまま保持します。今回の評価を別の実行として送信します。
+                          </p>
+                        )}
                         <button
                           disabled={
                             busy ||
@@ -676,6 +682,9 @@ export function ResourceManagement({
                               () =>
                                 service.assessMemoryTraits(agent.id, {
                                   agentRevision: agent.revision,
+                                  priorUnknownExecutionId:
+                                    resident.memoryUnknownExecutionId ??
+                                    undefined,
                                   profileId: profile.id,
                                   profileRevision: profile.revision,
                                   connectionId: profile.connectionId,

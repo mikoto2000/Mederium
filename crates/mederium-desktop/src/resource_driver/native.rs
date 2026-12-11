@@ -335,7 +335,14 @@ impl<C: Clock + Send + Sync> MemoryTraitWork<'_, C> {
         self.consent.validate(&draft)?;
         gateway.refresh(clock).await?;
         let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
-        let reserved = draft.reserve_memory_traits(store, clock, utc).await?;
+        let reserved = draft
+            .reserve_memory_traits(
+                store,
+                clock,
+                utc,
+                self.consent.prior_unknown_execution_id.as_deref(),
+            )
+            .await?;
         gateway
             .execute_memory_traits(&draft, &reserved, &flight, clock, cancel)
             .await

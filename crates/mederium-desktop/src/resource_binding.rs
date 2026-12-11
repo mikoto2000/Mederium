@@ -56,6 +56,7 @@ pub struct MemoryTraitConsent {
     pub profile_revision: i64,
     pub connection_id: String,
     pub connection_revision: i64,
+    pub prior_unknown_execution_id: Option<String>,
 }
 
 impl MemoryTraitConsent {
@@ -973,6 +974,7 @@ impl NativeResourceDraft {
         store: &Generation2Store,
         clock: &crate::resource_ledger::ResourceClockSession,
         utc: i64,
+        prior_unknown: Option<&str>,
     ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
         if !matches!(self.kind, DraftOwner::MemoryTraits { .. }) || !self.postpaid_context_fits()? {
             return Err(Error::GateClosed);
@@ -984,18 +986,22 @@ impl NativeResourceDraft {
             .await
             .map_err(storage)?;
         self.validate_source_in(store, &mut tx).await?;
-        let unresolved: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM resource_executions e
+        let unresolved: Option<(String, Option<String>)> = sqlx::query_as(
+            "SELECT e.id,comm.status FROM resource_executions e
             LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+            LEFT JOIN resource_communication_facts comm ON comm.execution_id=e.id
             WHERE e.agent_id=? AND e.purpose='MemoryTraits' AND u.total IS NULL
-            AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id))",
+            AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
+            ORDER BY e.created_ms DESC,e.rowid DESC LIMIT 1",
         )
         .bind(self.agent_id())
-        .fetch_one(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(storage)?;
-        if unresolved {
-            return Err(Error::AccountingReviewRequired);
+        match (unresolved, prior_unknown) {
+            (None, None) => {}
+            (Some((id, Some(_))), Some(approved)) if id == approved => {}
+            _ => return Err(Error::AccountingReviewRequired),
         }
         let world_revision =
             sqlx::query_scalar("SELECT revision FROM world_token_settings WHERE world_id=?")
@@ -1118,7 +1124,7 @@ pub(crate) mod tests {
         assert!(!draft.payload().non_reasoning());
         let utc = clock.observed_reading().unwrap().utc_ms;
         let reserved = draft
-            .reserve_memory_traits(&store, &clock, utc)
+            .reserve_memory_traits(&store, &clock, utc, None)
             .await
             .unwrap();
         store
@@ -1184,7 +1190,62 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
         assert_eq!(before, after);
+
+        let interrupted = store
+            .prepare_memory_trait_draft(&agent.id, signal.permit())
+            .await
+            .unwrap();
+        let attempt = interrupted
+            .reserve_memory_traits(&store, &clock, utc, None)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_send_intent(&attempt, &clock, utc)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(&attempt, interrupted.identity(), &clock, utc)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        store
+            .resources()
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: ResultFact::Valid,
+                    usage: ResourceUsage::Normalized(
+                        NormalizedUsage::resolve(Report::Missing, None, None).unwrap(),
+                    ),
+                },
+            )
+            .await
+            .unwrap();
+        let retry = store
+            .prepare_memory_trait_draft(&agent.id, signal.permit())
+            .await
+            .unwrap();
+        assert!(matches!(
+            retry.reserve_memory_traits(&store, &clock, utc, None).await,
+            Err(Error::AccountingReviewRequired)
+        ));
+        let next = retry
+            .reserve_memory_traits(&store, &clock, utc, Some(attempt.execution_id()))
+            .await
+            .unwrap();
+        assert_ne!(next.execution_id(), attempt.execution_id());
+        assert!(store
+            .resources()
+            .usage_history(attempt.execution_id())
+            .await
+            .unwrap()[0]
+            .total
+            .is_none());
     }
+
     pub(crate) async fn fixture() -> (Generation2Store, Arc<PermitSignal>) {
         fixture_on(Generation2Store::memory().await.unwrap()).await
     }
