@@ -422,6 +422,26 @@ fn published_checkpoint_restores_into_a_new_stopped_trial() {
     assert_eq!(restored["result"]["completedTurns"], 1);
     assert_eq!(restored["result"]["runIntent"], false);
     assert_eq!(restored["result"]["state"], "Paused");
+    let fork_events = trial.send(trial.request("events", json!({"afterSeq":0,"limit":128})));
+    let inherited = events["result"]["events"].as_array().unwrap();
+    let actual = fork_events["result"]["events"].as_array().unwrap();
+    assert_eq!(&actual[..inherited.len()], inherited);
+    assert!(actual
+        .iter()
+        .any(|event| event["kind"] == "mederium.trialRestored"
+            && event["trialId"] == target_trial.to_string()
+            && event["refs"]["sourceTrialId"] == source.trial.to_string()
+            && event["refs"]["checkpointId"] == checkpoint["result"]["artifactId"]));
+    assert!(inherited
+        .iter()
+        .any(|event| event["kind"] == "mederium.executionDispatched"
+            && event["occurredUtcMs"].is_i64()
+            && event["refs"]["executionId"].is_string()));
+    assert!(inherited
+        .iter()
+        .any(|event| event["kind"] == "mederium.turnCommitted"
+            && event["occurredUtcMs"].is_null()
+            && event["sourceOrder"]["physicalTurn"] == 1));
 }
 
 #[test]

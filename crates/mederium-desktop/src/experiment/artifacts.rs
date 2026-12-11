@@ -186,11 +186,12 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
          WHERE t.outcome IS NOT NULL ORDER BY t.number,v.sequence"),
         projection!("SELECT 'dispatch:'||d.execution_id, ?1, ?2, ?3, ?4, ?5, 'mederium.executionDispatched',
             json_object('executionId',d.execution_id,'turnId',e.turn_id,'purpose',e.purpose,
-                'claimUtcMs',d.claimed_ms,'connectionRevision',json_extract(e.identity,'$.connectionRevision'))
+                'memoryJobId',m.job_id,'claimUtcMs',d.claimed_ms,'connectionRevision',json_extract(e.identity,'$.connectionRevision'))
          FROM resource_dispatch_claims d JOIN resource_executions e ON e.id=d.execution_id
+         LEFT JOIN memory_attempts a ON a.execution_id=e.id LEFT JOIN memory_steps m ON m.id=a.step_id
          ORDER BY d.claimed_ms,d.execution_id"),
         projection!("SELECT 'usage:'||e.id||':'||coalesce(u.revision,0), ?1, ?2, ?3, ?4, ?5, 'mederium.executionUsage',
-            json_object('executionId',e.id,'turnId',e.turn_id,'purpose',e.purpose,
+            json_object('executionId',e.id,'turnId',e.turn_id,'purpose',e.purpose,'memoryJobId',m.job_id,
                  'usageRevision',u.revision,'totalTokens',u.total,'usageStatus',u.status,
                 'inputTokens',json_extract(u.evidence,'$.input.tokens'),
                 'inputSource',json_extract(u.evidence,'$.input.source'),
@@ -200,6 +201,7 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
                 'profileRevision',json_extract(e.identity,'$.profileRevision'))
          FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
            LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
+           LEFT JOIN memory_attempts a ON a.execution_id=e.id LEFT JOIN memory_steps m ON m.id=a.step_id
          ORDER BY e.created_ms,e.id"),
         projection!("SELECT 'energy:'||v.execution_id||':'||v.usage_revision, ?1, ?2, ?3, ?4, ?5, 'mederium.energySettled',
             json_object('executionId',v.execution_id,'turnId',e.turn_id,'usageRevision',v.usage_revision,
@@ -218,6 +220,20 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
             json_object('operationId',operation_id,'stateRevision',revision,
                 'changes',json_extract(result,'$.change.changes'))
          FROM experiment_switches ORDER BY revision"),
+        projection!("SELECT 'checkpoint:'||operation_id, ?1, ?2, ?3, ?4, ?5, 'mederium.checkpointPublished',
+             json_object('operationId',operation_id,'checkpointId',operation_id,'stateRevision',revision,
+                 'completedTurns',completed_turns,'eventWatermark',json_extract(receipt,'$.eventWatermark'))
+             FROM experiment_checkpoints WHERE receipt!='null' AND json_extract(receipt,'$.kind')='checkpoint'
+             AND json_extract(receipt,'$.eventWatermark')<= (SELECT coalesce(max(seq),0) FROM experiment_events)
+             AND EXISTS(SELECT 1 FROM experiment_initialization
+                 WHERE json_extract(experiment_initialization.receipt,'$.trialId')=?2)
+             AND NOT EXISTS(SELECT 1 FROM experiment_restore r WHERE r.revision>experiment_checkpoints.revision)
+             ORDER BY revision,operation_id"),
+        projection!("SELECT 'restore:'||operation_id, ?1, ?2, ?3, ?4, ?5, 'mederium.trialRestored',
+             json_object('operationId',operation_id,'checkpointId',checkpoint_id,
+                  'sourceTrialId',source_trial_id,'stateRevision',revision)
+             FROM experiment_restore WHERE json_extract(receipt,'$.trialId')=?2
+             ORDER BY revision"),
     ] {
         sqlx::query(statement).bind(&experiment).bind(&trial).bind(&owner).bind(&recorded).bind(elapsed)
             .execute(&mut *tx).await.map_err(storage)?;
@@ -255,6 +271,9 @@ pub(super) async fn events(
     .fetch_all(pool)
     .await
     .map_err(storage)?;
+    if rows.len() as i64 != limit.min(watermark - after) {
+        return Err(Error::InvariantViolation);
+    }
     let mut output = Vec::new();
     let mut cursor = after;
     for (seq, experiment, trial, owner, time, elapsed, kind, payload) in rows {
@@ -267,8 +286,12 @@ pub(super) async fn events(
             "experimentId":experiment,"trialId":trial,"sessionId":owner,
             "recordedAt":time,"sessionElapsedMs":elapsed,"product":"mederium","kind":kind,
             "payloadVersion":1,
+            "occurredUtcMs": payload["claimUtcMs"],
+            "sourceOrder":{"physicalTurn":payload["turnNumber"],"timelineSequence":payload["sequence"],
+                           "stateRevision":payload["stateRevision"],"usageRevision":payload["usageRevision"]},
             "refs":{"turnId":payload["turnId"],"memoryJobId":payload["memoryJobId"],
-                    "executionId":payload["executionId"],
+                    "executionId":payload["executionId"],"operationId":payload["operationId"],
+                    "checkpointId":payload["checkpointId"],"sourceTrialId":payload["sourceTrialId"],
                     "progress": payload["completedTurns"].as_i64().map(|index|json!({"unit":"completed_turn","index":index}))},
             "payload":payload,
         });
