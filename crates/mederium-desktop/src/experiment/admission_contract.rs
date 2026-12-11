@@ -492,3 +492,136 @@ async fn experiment_usage_release_needs_native_unsent_fact_and_preserves_executi
         Refusal::Duplicate
     );
 }
+
+#[tokio::test]
+async fn approval_expiring_under_the_external_writer_lock_cannot_reserve() {
+    use std::{
+        cell::Cell,
+        future::{poll_fn, Future},
+        task::Poll,
+    };
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("ledger.sqlite");
+    let (plan, claim) = fixture();
+    let ledger = Ledger::create(&path, &plan).await.unwrap();
+    let lock =
+        sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+    let writer = lock.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let now = Cell::new(plan.expires_ms - 1);
+    let mut reservation = std::pin::pin!(ledger.reserve_with_owner(&claim, None, || Ok(now.get())));
+    poll_fn(|cx| {
+        assert!(reservation.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    now.set(plan.expires_ms);
+    writer.commit().await.unwrap();
+    assert_eq!(reservation.await.unwrap_err(), Refusal::Expired);
+    assert_eq!(ledger.totals(&plan.trial).await.unwrap().held.requests, 0);
+}
+
+#[tokio::test]
+async fn monitored_allocation_needs_a_fresh_sample_or_an_explicit_approved_gap() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let (mut plan, claim) = fixture();
+    let lease_id = Uuid::new_v4();
+    let now = utc_ms().unwrap();
+    plan.expires_ms = now + 60000;
+    plan.resource = ResourceCondition::MonitoredShared {
+        lease: lease_id,
+        allow_monitoring_gap: false,
+    };
+    let dir = TempDir::new().unwrap();
+    let ledger = Ledger::create(&dir.path().join("monitor.sqlite"), &plan)
+        .await
+        .unwrap();
+    let lease = Lease {
+        id: lease_id,
+        experiment: plan.experiment,
+        trial: plan.trial,
+        keys: vec!["gpu:test".into()],
+        allocation: Allocation::SharedAuthorized,
+        allocation_proof_sha256: "a".repeat(64),
+        valid_until_ms: plan.expires_ms,
+        observation: Some(Observation::Current {
+            observed_ms: now - 20,
+            valid_until_ms: now - 10,
+            competition: false,
+        }),
+    };
+    ledger.fixture_allocation(&plan, &lease).await.unwrap();
+    assert_eq!(
+        ledger.preflight(&plan, now).await.unwrap_err(),
+        Refusal::ResourceUnavailable
+    );
+    let event = |obs: serde_json::Value, revision: i64| {
+        let terms = json!({"experiment":plan.experiment,"trial":plan.trial,"lease":lease_id,"action":"observe",
+            "issuer":"fixture","expectedRevision":revision,"sourceSha256":format!("{:x}",Sha256::digest(b"monitor")),"observation":obs});
+        serde_json::from_value(json!({"terms":terms,"sourceText":"monitor",
+            "approvedTermsSha256":format!("{:x}",Sha256::digest(terms.to_string().as_bytes()))}))
+        .unwrap()
+    };
+    ledger.transition(Uuid::new_v4(),event(json!({"status":"current","observed_ms":now-5,"valid_until_ms":now+60000,"competition":true}),1)).await.unwrap();
+    ledger.preflight(&plan, now).await.unwrap();
+    assert!(ledger
+        .transition(
+            Uuid::new_v4(),
+            event(
+                json!({"status":"missing","observed_ms":now+60000,"reason":"NoTelemetry"}),
+                2
+            )
+        )
+        .await
+        .is_err());
+    ledger
+        .transition(
+            Uuid::new_v4(),
+            event(
+                json!({"status":"missing","observed_ms":now,"reason":"NoTelemetry"}),
+                2,
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ledger.reserve(&claim, now).await.unwrap_err(),
+        Refusal::ResourceUnavailable
+    );
+    plan.id = Uuid::new_v4();
+    plan.resource = ResourceCondition::MonitoredShared {
+        lease: lease_id,
+        allow_monitoring_gap: true,
+    };
+    ledger.authorize(&plan).await.unwrap();
+    let allowed = Claim {
+        approval: plan.id,
+        ..claim
+    };
+    ledger.reserve(&allowed, now).await.unwrap();
+}
+
+#[test]
+fn admission_v8_canonical_vectors_include_source_line_endings_and_native_types() {
+    use sha2::{Digest, Sha256};
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../scripts/experiment_harness/examples/admission-v8-contract.json"
+    ))
+    .unwrap();
+    for example in fixture["examples"].as_array().unwrap() {
+        let terms = &example["terms"];
+        assert_eq!(
+            terms["sourceSha256"],
+            format!(
+                "{:x}",
+                Sha256::digest(fixture["sourceText"].as_str().unwrap().as_bytes())
+            )
+        );
+        assert_eq!(
+            example["approvedTermsSha256"],
+            format!("{:x}", Sha256::digest(terms.to_string().as_bytes()))
+        );
+    }
+}

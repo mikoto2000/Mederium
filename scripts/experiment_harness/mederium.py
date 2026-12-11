@@ -132,10 +132,7 @@ def validate_mederium(plan):
                               if model["profileId"] == change["profileId"])
         if budgeted[index]:
             grant = opts[grant_key]
-            if https:
-                strict(grant, ("id", "version", "expiresMs", "notBeforeMs", "experimentLimit", "trialLimit",
-                               "ceiling", "maxWireBytes", "maxOutputTokens", "purposes", "data", "pricing",
-                               "resource", "routeRevision", "credentialRevision"))
+            if https or "resource" in grant:
                 resource = grant["resource"]
                 strict(resource, ("mode", "lease"), ("allowMonitoringGap",))
                 check(resource["mode"] == plan["resources"]["mode"], "InvalidDefinition")
@@ -144,6 +141,10 @@ def validate_mederium(plan):
                     check(type(resource.get("allowMonitoringGap")) is bool, "InvalidDefinition")
                 else:
                     check("allowMonitoringGap" not in resource, "InvalidDefinition")
+            if https:
+                strict(grant, ("id", "version", "expiresMs", "notBeforeMs", "experimentLimit", "trialLimit",
+                               "ceiling", "maxWireBytes", "maxOutputTokens", "purposes", "data", "pricing",
+                               "resource", "routeRevision", "credentialRevision"))
                 integer(grant["routeRevision"], 1)
                 if active["authMode"] == "bearer":
                     integer(grant["credentialRevision"], 1)
@@ -151,6 +152,8 @@ def validate_mederium(plan):
                     check(grant["credentialRevision"] is None, "InvalidDefinition")
                 grant = {key: value for key, value in grant.items()
                          if key not in ("resource", "routeRevision", "credentialRevision")}
+            elif "resource" in grant:
+                grant = {key: value for key, value in grant.items() if key != "resource"}
             validate_fake_grant(grant, active)
         previous = phase["target"]
     observations += 2 * sum("change" in phase for phase in plan["phases"])
@@ -457,9 +460,14 @@ class Mederium:
             raise HarnessError("ModelChangeMismatch")
         before = self._switch_observation(f"{index}:before-change", target)
         plan = {"agentIds": change["agentIds"], "profileId": change["profileId"]}
-        if self.plan["mode"] == "https":
+        https = self.plan["mode"] == "https"
+        opts = self.plan["phases"][index].get("options", {})
+        if https or "resource" in opts.get("fakeGrant", {}):
+            key = "httpsGrant" if https else "fakeGrant"
+            if not https:
+                self._authorize_fake(index, opts[key])
             for binding, phase_index in (("fromBudget", index - 1), ("toBudget", index)):
-                grant = self.plan["phases"][phase_index]["options"]["httpsGrant"]
+                grant = self.plan["phases"][phase_index]["options"][key]
                 plan[binding] = {"id": grant["id"], "version": grant["version"]}
             check(change["approvalRef"] == plan["toBudget"]["id"], "ApprovalMismatch")
         preview = self.call(f"{index}:preview", "previewChange", plan, self.rev)
@@ -536,7 +544,7 @@ class Mederium:
                            "route": f"https://{connection.replace('-', '')}.invalid/v1",
                            "model": model["model"], "connectionId": connection, "profileId": profile,
                            "connectionRevision": 1, "routeRevision": 1, "profileRevision": 1,
-                           "contractRevision": 1, "resource": {"mode": "unrestricted"}}
+                           "contractRevision": 1, "resource": grant.get("resource", {"mode": "unrestricted"})}
         receipt = self.call(f"{index}:authorize-fake", "authorizeFake", {"grant": payload})["result"]
         check(receipt.get("realApi") is False and receipt.get("approvalId") == grant["id"]
               and receipt.get("version") == grant["version"], "BudgetApprovalMismatch")

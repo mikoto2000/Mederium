@@ -727,6 +727,41 @@ pub(super) async fn reconcile_checkpoint(
     Ok(Some(artifact.receipt()))
 }
 
+// Only the private staging copy is changed. Restore must never inherit a usable vault binding.
+async fn detach_checkpoint_credentials(path: &Path) -> Result<(), Error> {
+    use sqlx::{
+        sqlite::{SqliteConnectOptions, SqliteConnection},
+        Connection,
+    };
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(false);
+    let mut db = SqliteConnection::connect_with(&options)
+        .await
+        .map_err(storage)?;
+    let present:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM credential_states) OR EXISTS(SELECT 1 FROM credential_operations)").fetch_one(&mut db).await.map_err(storage)?;
+    if present {
+        let unsafe_state:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM credential_operations o WHERE o.state IN ('Prepared','CleanupPending')
+                OR NOT EXISTS(SELECT 1 FROM experiment_https_models m WHERE m.connection=o.connection_id))
+            OR EXISTS(SELECT 1 FROM credential_states s WHERE s.state='Indeterminate' OR NOT EXISTS(SELECT 1 FROM experiment_https_models m WHERE m.connection=s.connection_id))").fetch_one(&mut db).await.map_err(storage)?;
+        if unsafe_state {
+            return Err(Error::GateClosed);
+        }
+        sqlx::query("PRAGMA secure_delete=ON")
+            .execute(&mut db)
+            .await
+            .map_err(storage)?;
+        let mut tx = db.begin().await.map_err(storage)?;
+        sqlx::raw_sql("CREATE TABLE IF NOT EXISTS experiment_checkpoint_credential_versions(
+            connection TEXT PRIMARY KEY, config_revision INTEGER NOT NULL, revision INTEGER NOT NULL) STRICT;
+            DELETE FROM experiment_checkpoint_credential_versions;
+            INSERT INTO experiment_checkpoint_credential_versions SELECT connection_id,config_revision,revision FROM credential_states WHERE state='Stored';
+            DELETE FROM credential_operations; DELETE FROM credential_states;").execute(&mut *tx).await.map_err(storage)?;
+        tx.commit().await.map_err(storage)?;
+    }
+    db.close().await.map_err(storage)
+}
+
 pub(super) async fn checkpoint(
     trial: &Trial,
     store: &Generation2Store,
@@ -767,6 +802,7 @@ pub(super) async fn checkpoint(
         .execute(&store.resources().pool)
         .await
         .map_err(storage)?;
+    detach_checkpoint_credentials(&database).await?;
     OpenOptions::new()
         .write(true)
         .open(&database)
@@ -931,6 +967,21 @@ async fn verify_database(path: &Path, manifest: &Manifest) -> Result<(), Error> 
     {
         return Err(Error::Conflict);
     }
+    let authenticated: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM connections WHERE json_extract(data,'$.authMode')!='none')",
+    )
+    .fetch_one(&mut database)
+    .await
+    .map_err(storage)?;
+    if authenticated {
+        let unregistered:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM connections c WHERE json_extract(c.data,'$.authMode')!='none' AND
+             NOT EXISTS(SELECT 1 FROM experiment_https_models m WHERE m.connection=c.id
+               AND json_extract(c.data,'$.authMode')='bearer' AND json_extract(m.body,'$.authMode')='bearer'
+               AND json_extract(c.data,'$.url')=json_extract(m.body,'$.route')))").fetch_one(&mut database).await.map_err(storage)?;
+        if unregistered {
+            return Err(Error::GateClosed);
+        }
+    }
     let sensitive: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM credential_operations)
          OR EXISTS(SELECT 1 FROM credential_states)
@@ -966,7 +1017,7 @@ async fn verify_database(path: &Path, manifest: &Manifest) -> Result<(), Error> 
              AND NOT EXISTS(SELECT 1 FROM world_token_periods WHERE held>0)
              AND NOT EXISTS(SELECT 1 FROM resource_probe_holds WHERE held>0)
              AND NOT EXISTS(SELECT 1 FROM resident_energy WHERE held>0)
-             AND NOT EXISTS(SELECT 1 FROM connections WHERE json_extract(data,'$.authMode')!='none')
+
              AND NOT EXISTS(SELECT 1 FROM experiment_advances WHERE result IS NULL)
              AND NOT EXISTS(SELECT 1 FROM experiment_controls WHERE result IS NULL)
              AND NOT EXISTS(SELECT 1 FROM pending_commands WHERE status='Accepted')

@@ -51,3 +51,14 @@ class CampaignTests(unittest.TestCase):
             self.assertEqual(adapter.targets, [(50, "advance", False), (50, "resume", True),
                                                (100, "advance", False)])
             self.assertEqual(adapter.changes, [(1, {"policy": "fixture"})])
+
+    def test_requested_handoff_survives_an_interrupted_owner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"run.sqlite"
+            adapter=Synthetic()
+            with Journal.create(path,validate(definition())) as journal:
+                self.assertEqual(run_campaign(journal,adapter,"start",1)["state"],"Interrupted")
+            with Journal(path) as journal:
+                stopped=run_campaign(journal,adapter,"resume")
+                self.assertEqual((stopped["state"],stopped["progress"]),("Paused",50))
+                self.assertEqual(run_campaign(journal,adapter,"resume")["progress"],100)

@@ -85,7 +85,13 @@ def validate(plan):
     if plan["retention"] != "local-private" or not isinstance(plan["setup"], dict):
         raise HarnessError("InvalidDefinition")
     strict(plan["resources"], ("mode",))
-    modes = ("unrestricted",) if plan["mode"] == "fake" else ("unrestricted", "monitored-shared", "exclusive")
+    modes = ("unrestricted", "monitored-shared", "exclusive")
+    if plan["mode"] == "fake" and plan["resources"]["mode"] != "unrestricted":
+        if not isinstance(plan["phases"], list) or not plan["phases"] or not all(
+                isinstance(phase, dict) and isinstance(phase.get("options"), dict)
+                and isinstance(phase["options"].get("fakeGrant"), dict)
+                and "resource" in phase["options"]["fakeGrant"] for phase in plan["phases"]):
+            raise HarnessError("UnsupportedResourceCondition")
     if plan["resources"]["mode"] not in modes:
         raise HarnessError("UnsupportedResourceCondition")
     evaluation = plan["evaluation"]

@@ -18,7 +18,7 @@ application_id は 1296386098、user_version は 1。run は CHECK(id=1) の単�
 
 artifact の復旧は同じ操作 ID と digest に束縛する。staging だけが残った状態の復元は worker が拒否する。端末結果を失ったネットワーク送信の扱いは worker の execution ID と既存の G2 復旧契約に従う。
 
-外部予算台帳は別 SQLite ファイルで application_id 1296386099、user_version 5 を使用する。v1 の保守的消費を移行し、料金契約、精算区分、超過記録を追加した。承認・予約・精算の型と更新境界は [料金契約](BUDGET_AND_SETTLEMENT.md) を参照する。v5 の pricing_evidence は experiment・料金 ID・版を主キーとし、承認済み terms の正規 JSON とその SHA-256 を同一トランザクションで固定する。過去の HTTPS 許可で資料登録を省略すると予約を拒否する。初回作成または既存台帳の登録時に作る initialized ファイルは、台帳ファイルだけを失った際の再初期化を防ぐ。ハーネス journal の schema と operation ID は維持した。
+外部予算台帳は別 SQLite ファイルで application_id 1296386099、user_version 8 を使用する。v1 の保守的消費を移行し、料金契約、精算区分、超過記録を追加した。承認・予約・精算の型と更新境界は [料金契約](BUDGET_AND_SETTLEMENT.md) を参照する。v5 の pricing_evidence は experiment・料金 ID・版を主キーとし、承認済み terms の正規 JSON とその SHA-256 を同一トランザクションで固定する。過去の HTTPS 許可で資料登録を省略すると予約を拒否する。初回作成または既存台帳の登録時に作る initialized ファイルは、台帳ファイルだけを失った際の再初期化を防ぐ。ハーネス journal の schema と operation ID は維持した。
 
 移植時はこの SQLite スキーマ、プロトコル、状態遷移、正規化、終了コードの互換性を維持する。OS ロック、プロセス管理、パイプの締切と backpressure、SQLite トランザクションの接続コードは移植先で実装する。集計・品質評価は試行 journal と確認済み成果物を入力として引き続き実行できる。実際の移植は2製品目を検討する Phase 6 以降の判断とする。
 
@@ -27,3 +27,7 @@ artifact の復旧は同じ操作 ID と digest に束縛する。staging だけ
 ## 利用権の順序と復旧
 
 外部 SQLite v7 の lease_states、lease_events、lease_owner_losses を使う。予約と利用権変更は同一 DB の BEGIN IMMEDIATE で直列化する。承認時刻をロック取得後に読み、資源条件、上界、owner epoch と execution の新規性を同じ予約に結び付ける。予約コミットを送信許可の線形化点とする。失効より前に予約した送信は進行し得る。後から失効してもその保留を維持する。OS の trial lock を再取得した worker は以前の残留 epoch を OwnerLost に変更する。失効、期限切れ、プロセス終了だけではキーを譲渡しない。通常は owner の drain 後に release、異常時は外部完了証拠を伴う reconcile-release を使う。未確定予約と上界超過を保持している間は両方を拒否する。運用者の承認と発行元の観測が入力であり、worker は外部プロセスを操作しない。
+
+v8 の usage_reconciliations と unsent_releases は [予算と精算](BUDGET_AND_SETTLEMENT.md) を参照。Go 等の利用側は worker の JSON と専用パイプを利用できる。新しい操作の [共通テストベクトル](../../scripts/experiment_harness/examples/admission-v8-contract.json) に、生の CRLF と日本語を含む原資料、正規化済み条件の期待 digest、操作 ID と期待結果を掲載した。更新例の前提は同じ発行元の有効な revision 1 の lease。精算例は G2 revision 1 に対する事業者明細で、対応口座の精算と十分な上界を前提とする。
+
+認証付き checkpoint は停止した G2 から専用 ACL 下の一時 DB に複製する。未完了の資格情報操作や出所不明の接続は拒否する。確定済みの実験用 Bearer 接続については、複製内で接続 ID・設定 revision・資格情報 revision だけを保存し、旧試行の資格情報状態・操作履歴を消去してからファイルの digest を計算する。復元時にこの版情報を使えるのは親試行の切替元の照合だけ。後続の送信には子試行の OS エントリー、新しい承認・利用権を要する。元試行の G2、vault、外部会計は保存したまま。

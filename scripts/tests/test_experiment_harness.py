@@ -1,3 +1,4 @@
+import hashlib
 import copy
 import json
 import sqlite3
@@ -26,6 +27,13 @@ class DefinitionTests(unittest.TestCase):
         vector = json.loads(path.read_bytes())
         self.assertEqual(canonical(vector['input']).decode('utf-8'), vector['canonical'])
         self.assertEqual(digest(vector['input']), vector['sha256'])
+
+    def test_admission_v8_fixture_preserves_operator_evidence(self):
+        vector = json.loads(Path("scripts/experiment_harness/examples/admission-v8-contract.json").read_bytes())
+        expected = hashlib.sha256(vector["sourceText"].encode("utf8")).hexdigest()
+        for operation in vector["examples"]:
+            self.assertEqual(operation["terms"]["sourceSha256"], expected)
+            self.assertEqual(digest(operation["terms"]), operation["approvedTermsSha256"])
 
     def test_independent_progress_units_and_frozen_plan(self):
         original = definition()

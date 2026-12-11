@@ -1,24 +1,53 @@
 # Phase 3 への引き継ぎ
 
-## 現行の Phase 2b-1 手順
+## 実験前に確定する条件
 
-1. validate と init で定義と試行を凍結し、prepare で隔離設定を登録する。
-2. https-configuration で設定を確認し、approve-route で承認済みアドレスを照合する。credential-set に専用キーを非表示で入力し、版を確認する。
-3. 実験に用いる原資料を運用者が確認し、独立に承認した terms digest を register-pricing と register-allocation へ渡す。approval-preview で送信可能データ・用途・試行・期限・予算・割当条件を確認し、authorize-https で承認する。
-4. preflight でローカル照合を行う。固定の接続確認を行う場合は別途、接続確認を含む有限枠と operation ID で connection-test を実行する。start・status・pause・stop と明示 resume を使用する。採取物は artifacts と report で確認する。
-
-Phase 3 の実環境の宛先、資格情報、料金・資源証拠、有限予算、期限、送信・本文保持の利用者承認は別途必要。資源の失効・解放および Unknown 調停の実装判定は [チェックリスト](REMAINING_WORK.md) に記載する。
-
-Phase 3 の技術的前提は未成立。[Phase 2b の残作業](PHASE_2B.md)
-
-| 分類 | Phase 3 に向けた状態 |
+| 分類 | 作業 |
 |---|---|
-| 技術実装済み | Python CLI の開始／停止／再開、定期観測、本文、checkpoint、レポート。Rust の承認付き HTTPS 最終境界、専用 OS 資格情報 lease、有限枠予約と確定／保守的消費／Unknown 保留はループバックで検証済み。 |
-| 実環境の設定・確認・承認 | モデル、送信先、OS キー、料金契約と上界、予算・期限、送信データ、実運用の資源と監視、採取本文と保持期間。 |
-| 追加実装 | worker と CLI の実接続設定登録・専用資格情報の登録手段・preflight・停止時切替。資源の発行元、利用権の更新・失効・解放、G2 の後続使用量調停、予算と資源制御を有効にした発話あり600ターンの統合。 |
+| A. 技術的に検証済み | 定義凍結、経路観測、資格情報の版管理、有限枠承認、HTTPS 最終予約、資源の取得・更新・失効・解放、G2 利用量の訂正・未送信証拠の照合、観測、本文採取、checkpoint と停止復元。各条件の数値と試験範囲は検証記録を参照。 |
+| B. 実環境での設定・承認 | モデルと接続先、OS に登録する秘密、許可するアドレス、料金資料と上界、最大費用・トークン数・回数、UTC 期限、送信可能な用途とデータ、資源発行元・競合キー・監視・欠測方針、本文の保存・閲覧・保持期間。707e の管理者が実際の利用権を発行し、排他を選ぶ場合は非協調クライアントの除外も確認する。 |
+| C. 技術的な残項目 | 今回の Phase 3 開始条件に該当する追加実装はない。[実行結果](VERIFICATION.md) を参照。 |
 
-[CLI](CLI_REFERENCE.md) の手順で Fake を再現できる。未承認の実験定義例は500正常ターンで完全 checkpoint を取得し、停止中の切替を経て600まで進む計画だけを表す。実験開始には、対象定義と送信可能データ、実際の宛先・モデル・資格情報参照、価格上界と費用・トークン・回数・期限、ローカル推論資源の利用権と監視、本文保持期間・閲覧範囲に明示承認が必要。
+## 準備から最終停止まで
 
-報告書は沈黙や発話分布、記憶 job・利用量・境界の状態、採取範囲を示す。人格や記憶の品質は、完全性を確認した評価資料を用いて事後に評価する。Phase 3 で追加作業が必要な契約は検証記録に記す。
+Windows x64 で実験用 worker をビルドし、利用者専用のローカル作業ディレクトリを用意する。下記の `eh` は PowerShell で定義する。変数には運用者が確認したファイル、ID、digest を設定する。
 
-将来に Go へ移す場合も、成果物・イベント・凍結定義と外部操作は JSON と SQLite の契約を使う。移植対象候補は進行、operation receipt の照合、owner lock、子プロセス・パイプ管理、予算・資源の外部制御。品質評価とレポートは別に維持できる。互換性に関わる正規化、型、時刻、SQLite と復旧は [永続化と復旧](JOURNAL_AND_RECOVERY.md) に記録した。予算と資源の互換性では SQLite の整数枠、排他更新、承認版、UTC 期限、実行 ID と usage revision の比較を維持する。Python 側で Rust の最終送信 gate を再実装する必要はない。移植の判断は Phase 6 以降。
+```powershell
+cargo build --locked -p mederium-desktop --release --features experiment-dev --bin mederium-experiment-dev
+function eh { python -B -m scripts.experiment_harness @args }
+$worker = (Resolve-Path target/release/mederium-experiment-dev.exe).Path
+eh validate $definition
+eh init $definition $journal
+eh prepare $journal --worker $worker
+eh https-configuration $journal --worker $worker --profile $profile
+eh approve-route $journal --worker $worker --profile $profile
+eh credential-set $journal --worker $worker --profile $profile --revision $currentCredentialRevision --operation-id $credentialOperation
+```
+
+1. 定義に両フェーズの絶対目標、25正常ターンごとの観測、checkpoint、本文採取、最大枠と送信可能データを指定する。初期化の trialId を割当機関に渡す。プロフィールの接続・資格情報の版を凍結済み条件と照合する。キーは credential-set の非表示プロンプトで入力する。
+2. 価格と割当の原資料、正規化した terms と独立に確認した digest を準備する。register-pricing と register-allocation に渡す。排他キーの重なる B は A の解放後に取得する。
+
+```powershell
+eh register-pricing $journal --worker $worker --terms $pricingTerms --source $pricingSource --approved-digest $priceDigest
+eh register-allocation $journal --worker $worker --terms $allocationTerms --source $allocationSource --approved-digest $allocationDigest
+eh approval-preview $journal --phase 1 --allocation $lease
+eh authorize-https $journal --worker $worker --phase 1 --allocation $lease --approved-digest $grantDigest
+eh preflight $journal --worker $worker --phase 1
+eh start $journal --worker $worker --through-phase 1
+```
+
+3. preflight はモデルへの送信を伴わない。固定の接続確認を別途行う場合は、ConnectionTest の用途・データと予算を承認し、`connection-test --phase 1 --operation-id UUID` を実行する。実行中は別端末の status で確認し、必要に応じ pause または stop を要求する。Paused と readyStopped、runIntent=false、観測・checkpoint の存在を確認する。
+4. 発行元の完了資料を取得し、allocation-update で A を release する。B の割当・料金・経路・資格情報を確認し、上記手順で phase 2 を承認する。preflight 後の明示 resume が停止中の previewChange と applyChange を経て次の絶対目標まで進む。最終停止後は B も解放し、不要となった専用キーは credential-revoke で失効させる。
+5. `artifacts JOURNAL` で各ページと checkpoint を再検証する。`events JOURNAL --phase N --output FILE` と `report JOURNAL --output FILE` で新規の報告ファイルを作る。materialsComplete、予定観測数、公開本文・記憶 job の入力と要約、外部台帳の保留・消費と G2 を確認する。
+
+## 異常終了・復元
+
+- 資源喪失時は allocation-status を読み、外部処理の終了を発行元と照合する。usage-list で通信、結果、usage revision、予約額と保留額を調べる。確定した明細は usage-reconcile に原資料、条件、digest、operation ID を渡す。明細が得られない実行は保留する。使用量確定後も通信や結果が Unknown ならその事実を保持する。
+- `usage-history` の旧新精算を照合する。操作途中で中断した場合は同じ operation ID と同じ資料で再開する。owner 喪失または失効の後は発行元の drain 確認と保留解決後に reconcile-release を実施する。
+- 一時停止・安全な中断からは明示 resume を使う。Blocked は終端。過去の完全 checkpoint がある場合は `fork JOURNAL DEST --phase N --definition NEW_PLAN --worker EXE` で別試行を作り、復元先の https-configuration で資格情報が Empty であることを確認する。後続フェーズの専用キーを revision 0 から新規登録し、新しい承認と試行固有の利用権を取得してから resume する。外部の実験総額・保留は復元対象から独立する。
+
+## 将来の Go 移植
+
+Python の実験進行・owner lock・パイプ・締切・承認・成果物検証を再実装する場合、JSON Lines v1、証拠の原バイト、正規化 digest、整数費用、UTC ミリ秒、外部 SQLite v8 のトランザクションと冪等性を維持する。G2 と PinnedTransport の最終制御は worker が担当し、評価・統計・報告は確認済み成果物を入力にできる。移植判断は2製品目への適用を検討する Phase 6 以降。
+
+[操作仕様](CLI_REFERENCE.md) · [復旧契約](JOURNAL_AND_RECOVERY.md) · [検証記録](VERIFICATION.md)

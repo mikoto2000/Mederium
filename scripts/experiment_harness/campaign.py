@@ -5,8 +5,13 @@ import time
 from .core import HarnessError, Policy
 
 
-def run_campaign(journal, adapter, action):
+def run_campaign(journal, adapter, action, through_phase=None):
     snapshot = journal.snapshot()
+    if through_phase is not None and not snapshot["phase"] < through_phase <= len(journal.plan["phases"]):
+        raise HarnessError("InvalidPhase")
+    pending_boundary = snapshot.get("throughPhase")
+    if pending_boundary is not None:
+        through_phase = min(pending_boundary, through_phase) if through_phase is not None else pending_boundary
     state = snapshot["state"]
     if state in ("Completed", "Stopped", "Blocked"):
         raise HarnessError("TrialTerminal")
@@ -16,10 +21,10 @@ def run_campaign(journal, adapter, action):
         raise HarnessError("StartRequired")
     now = time.time_ns() // 1_000_000
     history = snapshot["history"] + [{"action": action, "utcMs": now}]
-    snapshot = journal.save(state="Running", history=history, stopReason=None)
+    snapshot = journal.save(state="Running", history=history, stopReason=None, throughPhase=through_phase)
     try:
         adapter.initialize()
-        return _drive(journal, adapter, snapshot, action == "resume")
+        return _drive(journal, adapter, snapshot, action == "resume", through_phase)
     except HarnessError as error:
         interrupted = error.code in ("TransportClosed", "ResponseTimeout", "WriteTimeout",
                                      "WorkerLaunchFailed", "WorkerExitFailed")
@@ -27,7 +32,7 @@ def run_campaign(journal, adapter, action):
         raise
 
 
-def _drive(journal, adapter, snapshot, recover_interruption):
+def _drive(journal, adapter, snapshot, recover_interruption, through_phase):
     policy = Policy(journal.plan["policy"], snapshot["anomalies"])
     phases = journal.plan["phases"]
     for index in range(snapshot["phase"], len(phases)):
@@ -71,7 +76,9 @@ def _drive(journal, adapter, snapshot, recover_interruption):
             snapshot = journal.save(attempt=attempt, advanceMethod=method, registered=True,
                                     progress=progress, anomalies=policy.records)
         artifacts = adapter.collect(index, phase)
-        snapshot = journal.save(phase=index + 1, progress=progress, attempt=0, registered=False,
+        at_boundary = through_phase == index + 1 < len(phases)
+        boundary = {"state": "Paused", "stopReason": "PhaseBoundary", "throughPhase": None} if at_boundary else {}
+        snapshot = journal.save(**boundary, phase=index + 1, progress=progress, attempt=0, registered=False,
                                 advanceMethod="advance",
                                 completedPhases=snapshot["completedPhases"] + [index],
                                 artifacts=snapshot["artifacts"] | {str(index): artifacts})
@@ -80,4 +87,6 @@ def _drive(journal, adapter, snapshot, recover_interruption):
             snapshot = journal.save(state="Stopped" if command == "stop" else "Paused",
                                     stopReason=command, clear_control=True)
             return snapshot
-    return journal.save(state="Completed", finishedUtcMs=time.time_ns() // 1_000_000)
+        if at_boundary:
+            return snapshot
+    return journal.save(state="Completed", throughPhase=None, finishedUtcMs=time.time_ns() // 1_000_000)

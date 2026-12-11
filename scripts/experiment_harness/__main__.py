@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from .campaign import run_campaign
-from .core import HarnessError, Journal, canonical, digest, read_json, validate
+from .core import HarnessError, Journal, canonical, digest, identifier, read_json, validate
 from .mederium import Mederium, collected_events, validate_mederium, verify_collected
 
 
@@ -60,6 +60,8 @@ def parse_args(argv):
     for command in ("start", "resume", "status", "pause", "stop", "artifacts", "events", "report", "fork"):
         subcommand = commands.add_parser(command)
         subcommand.add_argument("journal", type=Path)
+        if command in ("start","resume"):
+            subcommand.add_argument("--through-phase", type=int)
         if command in ("start", "resume", "fork"):
             subcommand.add_argument("--worker", required=True, type=Path)
         if command == "report":
@@ -94,6 +96,9 @@ def parse_args(argv):
             cmd.add_argument("--allocation", required=True, type=Path)
         if name == "authorize-https":
             cmd.add_argument("--approved-digest", required=True)
+    budget = commands.add_parser("budget-status")
+    budget.add_argument("journal", type=Path)
+    budget.add_argument("--worker", required=True, type=Path)
     history = commands.add_parser("usage-history")
     history.add_argument("journal", type=Path)
     history.add_argument("--worker", required=True, type=Path)
@@ -112,7 +117,7 @@ def parse_args(argv):
         pricing = commands.add_parser(name)
         pricing.add_argument("journal", type=Path)
         pricing.add_argument("--worker", required=True, type=Path)
-        if name in ("allocation-update","usage-reconcile"):
+        if name in ("allocation-update", "usage-reconcile"):
             pricing.add_argument("--operation-id", required=True)
         pricing.add_argument("--terms", required=True, type=Path)
         pricing.add_argument("--source", required=True, type=Path)
@@ -156,51 +161,33 @@ def execute(args):
             from .https import configure
             with journal.owner():
                 return configure(command, journal, args)
+        if command == "budget-status":
+            with journal.owner(), Mederium(journal, args.worker) as adapter:
+                return adapter.ask("budgetStatus", {})["result"]
         if command == "usage-history":
-            from .core import identifier
-            with journal.owner(), Mederium(journal,args.worker) as adapter:
-                return adapter.ask("usageHistory",{"execution":identifier(args.execution),"after":args.after})["result"]
+            with journal.owner(), Mederium(journal, args.worker) as adapter:
+                return adapter.ask("usageHistory", {"execution": identifier(args.execution), "after": args.after})["result"]
         if command == "usage-list":
-            with journal.owner(), Mederium(journal,args.worker) as adapter:
-                return adapter.ask("usageList",{"all":args.all,"after":args.after})["result"]
+            with journal.owner(), Mederium(journal, args.worker) as adapter:
+                return adapter.ask("usageList", {"all": args.all, "after": args.after})["result"]
         if command == "allocation-status":
             from .https import allocation_control
-            from .core import identifier
             return allocation_control(journal, args, "allocationStatus", {"lease": identifier(args.lease)})
         if command in ("register-pricing", "register-allocation", "allocation-update", "usage-reconcile"):
-            with args.terms.open("rb") as stream:
-                encoded = stream.read(32769)
-            with args.source.open("rb") as stream:
-                source = stream.read(262145)
-            if len(encoded) > 32768 or len(source) > 262144:
-                raise HarnessError("PricingEvidenceRejected")
-            try:
-                terms = read_json(encoded)
-                text = source.decode("utf-8")
-                facts = terms["lease"] if command == "register-allocation" else terms
-                primary = terms["pricing"]["evidenceSha256"] if command == "register-pricing" else facts["allocationProofSha256" if command == "register-allocation" else "sourceSha256"]
-                if (digest(terms) != args.approved_digest or facts["experiment"] != plan.value["experimentId"]
-                        or primary != hashlib.sha256(source).hexdigest()):
-                    raise HarnessError("PricingEvidenceRejected")
-            except (ValueError, KeyError, TypeError, RecursionError):
-                raise HarnessError("PricingEvidenceRejected") from None
+            payload = reviewed_evidence(args, plan.value["experimentId"])
             if command == "usage-reconcile":
-                from .core import identifier
-                with journal.owner(), Mederium(journal,args.worker) as adapter:
-                    request=adapter._request("usageReconcile",{"terms":terms,"sourceText":text,
-                                                              "approvedTermsSha256":args.approved_digest})
-                    request["operationId"]=identifier(args.operation_id)
+                with journal.owner(), Mederium(journal, args.worker) as adapter:
+                    request = adapter._request("usageReconcile", payload)
+                    request["operationId"] = identifier(args.operation_id)
                     adapter.pipe.send(request)
                     return adapter._completed(adapter._receipt())["result"]
             if command == "allocation-update":
                 from .https import allocation_control
-                return allocation_control(journal, args, "allocationUpdate", {"terms": terms, "sourceText": text,
-                                          "approvedTermsSha256": args.approved_digest})
+                return allocation_control(journal, args, "allocationUpdate", payload)
             with journal.owner(), Mederium(journal, args.worker) as adapter:
                 adapter.initialize()
                 method = "registerPricingEvidence" if command == "register-pricing" else "registerAllocation"
-                return adapter.ask(method, {"terms": terms, "sourceText": text,
-                                   "approvedTermsSha256": args.approved_digest})["result"]
+                return adapter.ask(method, payload)["result"]
         if command == "fork":
             return fork(journal, plan, args)
         with journal.owner():
@@ -212,8 +199,34 @@ def execute(args):
             if command == "resume" and state == "Initialized":
                 raise HarnessError("StartRequired")
             with Mederium(journal, args.worker) as adapter:
-                run_campaign(journal, adapter, command)
+                run_campaign(journal, adapter, command, args.through_phase)
                 return status(journal)
+
+
+def reviewed_evidence(args, experiment):
+    pricing = args.command == "register-pricing"
+    error = "PricingEvidenceRejected" if pricing else "EvidenceMismatch"
+    with args.terms.open("rb") as stream:
+        encoded = stream.read(32769)
+    with args.source.open("rb") as stream:
+        source = stream.read(262145)
+    if len(encoded) > 32768 or len(source) > 262144:
+        raise HarnessError(error)
+    try:
+        terms = read_json(encoded)
+        text = source.decode("utf-8")
+        if args.command == "register-allocation":
+            facts = terms["lease"]
+            primary = facts["allocationProofSha256"]
+        else:
+            facts = terms
+            primary = terms["pricing"]["evidenceSha256"] if pricing else terms["sourceSha256"]
+        if (digest(terms) != args.approved_digest or facts["experiment"] != experiment
+                or primary != hashlib.sha256(source).hexdigest()):
+            raise HarnessError(error)
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise HarnessError(error) from None
+    return {"terms": terms, "sourceText": text, "approvedTermsSha256": args.approved_digest}
 
 
 def fork(source, plan, args):
@@ -230,9 +243,10 @@ def fork(source, plan, args):
         old, new = plan.value, candidate.value
         for definition in (old, new):
             for marked in definition["phases"]:
+                managed = "resource" in marked.get("options", {}).get("fakeGrant", {})
                 marked.get("options", {}).pop("fakeGrant", None)
                 marked.get("options", {}).pop("httpsGrant", None)
-                if definition["mode"] == "https" and "change" in marked:
+                if (definition["mode"] == "https" or managed) and "change" in marked:
                     marked["change"].pop("approvalRef", None)
         if old != new:
             raise HarnessError("ForkDefinitionMismatch")

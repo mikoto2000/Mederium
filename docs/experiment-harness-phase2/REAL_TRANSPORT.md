@@ -14,12 +14,10 @@ DEV の ResourceGateway は、明示的な HTTPS 用の予算がある場合に 
 
 credential-set は専用子プロセスの標準入力パイプで秘密を受け取り、通常モードでは非表示の端末入力を使う。専用 namespace の各エントリーには実験と試行の UUID を含める。check は資格情報の状態と版だけを返し、preflight は dispatch 用の lease 取得を確認する。CLI の register-pricing、approval-preview、authorize-https、preflight、start により、合成 Bearer で実 worker と実 TLS の2回の生成要求、80トークン、22整数単位の確定精算を確認した。
 
-## 9aeebf3 時点の記録
-
-現状の worker プロトコルは authorizeFake までを提供し、HTTPS 用承認は Rust の試験構成で使用する。実験接続の利用者向け登録と preflight、専用 OS 資格情報の登録入口、HTTPS capability、停止中の実設定切替を結合する必要がある。Rust 側の OS キーストア登録・照合・lease は所有を限定した合成資格情報で試験済み。
-
-Python と worker の通常の起動で受け付ける定義は [CLI](CLI_REFERENCE.md) に記載。phase3-unapproved.json は ExternalUseDisabled のまま。実接続用のコマンドは追加実装後に文書化する。
+接続確認を加えた2宛先の外部 CLI 試験では4要求160トークン、確定44整数単位。切替コミット後・receipt 保存前のプロセス終了、欠落 usage の保留と後続訂正も確認した。G2 の計数・持続力試験は2要求77トークン、確定49整数単位。[検証記録](VERIFICATION.md)
 
 ## 割当確認・接続確認
 
 register-allocation は割当機関または運用責任者の原資料と、試行・競合キー・期限・経路・割当方式を含む承認済み terms を照合する。exclusive は非協調クライアントを外部で排除する根拠を要する。authorize-https は登録済み内容を照合し、各 HTTPS 予約も同じ根拠を再確認する。外部の割当証明は運用者が原資料を確認する。connection-test は固定の公開挨拶専用で、用途とデータの許可・予算・資源を検査する。初回の不明結果は同じ operation ID で再送せず調停を求める。
+
+Bearer を登録した試行の checkpoint を別試行へ復元する外部試験では、復元先の認証状態は Empty。新しく資格情報・割当・承認を登録すると B が1要求を受信し、子試行に40トークン・11整数単位が計上された。親試行の4要求と44整数単位は同じだった。

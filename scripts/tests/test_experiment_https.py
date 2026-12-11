@@ -131,6 +131,7 @@ class HttpsWorkerTests(unittest.TestCase):
                               "change": {"agentIds": [a["id"] for a in plan["setup"]["definitions"]["agents"]],
                                          "connectionId": model["connectionId"], "profileId": model["profileId"],
                                          "approvalRef": grant["id"]}})
+        plan["phases"][0]["options"]["checkpoint"] = True
         definition, journal = root / "plan.json", root / "run.sqlite"
         definition.write_text(json.dumps(plan), encoding="utf8")
         init = self.cli("init", definition, journal)
@@ -188,6 +189,41 @@ raise SystemExit(main())
             self.assertEqual(self.cli(*op)["state"], state)
             self.assertEqual(self.cli(*op)["revision"], revision + 1)
         self.cli("preflight", *target, "--phase", 2, success=False)
+
+        # An old checkpoint identifies A. B needs a child-specific grant, lease and secret.
+        childplan = copy.deepcopy(plan)
+        childphase = childplan["phases"][1]
+        childgrant = childphase["options"]["httpsGrant"]
+        childgrant["id"], childgrant["resource"]["lease"] = str(uuid.uuid4()), str(uuid.uuid4())
+        childphase["change"]["approvalRef"] = childgrant["id"]
+        childgrant["credentialRevision"] = 1
+        newdef, childjournal = root / "child.json", root / "child.sqlite"
+        newdef.write_text(json.dumps(childplan), encoding="utf8")
+        child = self.cli("fork", *target, childjournal, "--definition", newdef, "--phase", 1)
+        childargs = [childjournal, "--worker", target[-1]]
+        childprofile = [*childargs, "--profile", model["profileId"]]
+        self.assertEqual(self.cli("https-configuration", *childprofile)["credential"]["state"], "Empty")
+        self.cli("preflight", *childargs, "--phase", 2, success=False)
+        self.cli("credential-set", *childprofile, "--revision", 0, "--operation-id", str(uuid.uuid4()),
+                 "--secret-stdin", input_bytes=b"DUMMY-HTTPS-ONLY")
+        self.addCleanup(self.cli, "credential-revoke", *childprofile, "--revision", 1, "--operation-id", str(uuid.uuid4()))
+        evidence = root / "allocation-source.txt"
+        lease = {"id": childgrant["resource"]["lease"], "experiment": plan["experimentId"], "trial": child["trialId"],
+                 "keys": ["test:" + model["connectionId"]], "allocation": "unrestricted-authorized",
+                 "allocationProofSha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
+                 "validUntilMs": childgrant["expiresMs"], "observation": None}
+        terms = {"issuer":"test operator","lease":lease,"route":model["route"],"nonCooperativeExcluded":False}
+        terms_path.write_text(json.dumps(terms))
+        self.cli("register-allocation", *childargs, "--terms", terms_path, "--source", evidence, "--approved-digest", digest(terms))
+        terms_path.write_text(json.dumps(lease))
+        scope = ["--phase",2,"--allocation",terms_path]
+        preview = self.cli("approval-preview", childjournal, *scope)
+        self.cli("authorize-https", *childargs, *scope, "--approved-digest", preview["digest"])
+        self.assertEqual(len(fixtures[1][2]),1)
+        child_result = self.cli("resume", *childargs)
+        self.assertEqual(child_result["budget"]["spent"],{"tokens":40,"cost":11,"requests":1})
+        self.assertEqual(len(fixtures[1][2]),2)
+        self.assertEqual(self.cli("budget-status", *target)["totals"]["spent"], result["budget"]["spent"])
 
     def test_missing_socket_usage_keeps_full_hold_after_reopen(self):
         from scripts.tests.experiment_loopback import responses_server

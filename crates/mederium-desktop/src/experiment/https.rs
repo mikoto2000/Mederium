@@ -427,6 +427,32 @@ impl Worker {
         &self,
         grant: &admission::Grant,
     ) -> Result<Model, &'static str> {
+        let (model, route) = self.inspect_https_binding(grant).await?;
+        match (model.auth_mode.as_str(), grant.credential_revision) {
+            ("none", None) => {}
+            ("bearer", Some(revision)) => {
+                let reference = crate::credential_commands::DispatchCredentialRef {
+                    connection_id: model.connection_id.to_string(),
+                    connection_revision: grant.connection_revision,
+                    credential_revision: revision,
+                    consent_revision: grant.route_revision,
+                };
+                self.stopped_driver()
+                    .await?
+                    .store()
+                    .dispatch_credential(&reference, &route)
+                    .await
+                    .map_err(|_| "CredentialUnavailable")?;
+            }
+            _ => return Err("CredentialUnavailable"),
+        }
+        Ok(model)
+    }
+
+    pub(super) async fn inspect_https_binding(
+        &self,
+        grant: &admission::Grant,
+    ) -> Result<(Model, crate::route_policy::RouteSnapshot), &'static str> {
         let driver = self.stopped_driver().await?;
         let model = self.https_model(grant.profile_id).await?;
         if grant.transport != admission::TransportClass::Https
@@ -480,23 +506,6 @@ impl Worker {
         {
             return Err("RevisionMismatch");
         }
-        match (model.auth_mode.as_str(), grant.credential_revision) {
-            ("none", None) => {}
-            ("bearer", Some(revision)) => {
-                let reference = crate::credential_commands::DispatchCredentialRef {
-                    connection_id: model.connection_id.to_string(),
-                    connection_revision: grant.connection_revision,
-                    credential_revision: revision,
-                    consent_revision: grant.route_revision,
-                };
-                driver
-                    .store()
-                    .dispatch_credential(&reference, &route)
-                    .await
-                    .map_err(|_| "CredentialUnavailable")?;
-            }
-            _ => return Err("CredentialUnavailable"),
-        }
-        Ok(model)
+        Ok((model, route))
     }
 }

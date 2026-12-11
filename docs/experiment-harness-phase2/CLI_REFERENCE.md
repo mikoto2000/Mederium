@@ -20,11 +20,12 @@ python -B -m scripts.experiment_harness start private/run.sqlite --worker target
 | register-pricing journal --worker path --terms terms.json --source source.txt --approved-digest hex | UTF-8 原資料と独立に確認した terms の digest を照合し、試行の停止中に外部台帳へ登録。再登録は同一内容だけ成功 |
 | validate definition | 型、承認済み定義の digest、モデル参照、絶対目標、必要容量を確認 |
 | init definition journal | 新しい journal に凍結済みの定義と試行 ID を記録 |
-| start journal --worker path | 初期化し、凍結済みの実験を実行 |
+| start journal --worker path [--through-phase N] | 初期化し、凍結済みの実験を実行 |
+| budget-status journal --worker path | 外部予算台帳から現在の試行の held、spent、確定・保守的費用、超過数を取得 |
 | status journal | owner が最後に確認した状態、進捗、未解決操作と要求中の制御を照会 |
 | pause journal | owner に安全な一時停止を要求 |
 | stop journal | owner に終了を要求 |
-| resume journal --worker path | 明示的に再開し、worker と耐久 receipt を照合 |
+| resume journal --worker path [--through-phase N] | 明示的に再開し、worker と耐久 receipt を照合 |
 | fork journal destination --phase N --worker path [--definition path] | N 番目の完了 checkpoint を新試行へ復元。予算付きの残フェーズには新しい試行の承認 ID を指定した定義が必要 |
 | artifacts journal | 収集済みのページ、観測、イベント、checkpoint を再検証 |
 | events journal --phase N --output path | 照合済みのイベントを新規 UTF-8 JSON Lines に出力。試行と発生時刻の欠測を保持 |
@@ -32,7 +33,7 @@ python -B -m scripts.experiment_harness start private/run.sqlite --worker target
 
 stdout は UTF-8 JSON 1 行。構文エラーは終了コード 2、契約違反は理由コードと 3、ローカル I/O 不成立は 4、実行後の Blocked／Interrupted は 5。正常な停止、照会、検証は 0。プロセスが OS に終了させられた場合は OS の終了コードに従う。
 
-定義 version 1 は、UUID の experimentId、adapter、unit、mode、setup、昇順の phases、policy、resources、evaluation、retention を必須とする。setup は定義 DTO と digest、承認参照、登録済み Fake プロフィールを含む。phases[].target は絶対正常ターン数。options は observeAt、checkpoint、capture、timeoutSeconds。change は対象住人、接続、プロフィール、承認参照を指定する。Fake の resources.mode は unrestricted。予算試験では全フェーズの options.fakeGrant に承認 ID・版、UTC ミリ秒の期限、実験・試行上限、1回の上界、用途とデータ種別を明示する。実験定義例には実利用の許可や予算を入れない。Phase 3 用の未承認例は validate が ExternalUseDisabled で拒否する。Fake の options.fakeGrant.pricing に合成の料金契約を指定できる。費用の集計は confirmedCost、conservativeCost、held と overrunCount で区別する。現行の操作は Fake 用。[料金契約](BUDGET_AND_SETTLEMENT.md)実験接続・専用資格情報と HTTPS capability を操作する利用者向け手順は [追加実装](REAL_TRANSPORT.md) に記録した。数値上限・順序はバリデーターと Rust worker の両方で検査する。
+定義 version 1 は、UUID の experimentId、adapter、unit、mode、setup、昇順の phases、policy、resources、evaluation、retention を必須とする。setup は定義 DTO と digest、承認参照、登録済み Fake プロフィールを含む。phases[].target は絶対正常ターン数。options は observeAt、checkpoint、capture、timeoutSeconds。change は対象住人、接続、プロフィール、承認参照を指定する。Fake の既定は unrestricted。各フェーズの finite grant に lease を束縛すると、合成の exclusive・monitored-shared・unrestricted を使える。予算試験では全フェーズの options.fakeGrant に承認 ID・版、UTC ミリ秒の期限、実験・試行上限、1回の上界、用途とデータ種別を明示する。実験定義例には実利用の許可や予算を入れない。Phase 3 用の未承認例は validate が ExternalUseDisabled で拒否する。Fake の options.fakeGrant.pricing に合成の料金契約を指定できる。費用の集計は confirmedCost、conservativeCost、held と overrunCount で区別する。HTTPS の接続設定と資格情報 revision は setup.httpsSettings と options.httpsGrant で凍結する。[料金契約](BUDGET_AND_SETTLEMENT.md) と [HTTPS 操作](REAL_TRANSPORT.md) を参照。数値上限・順序はバリデーターと Rust worker の両方で検査する。
 
 register-allocation journal --worker path --terms allocation-terms.json --source source.txt --approved-digest hex で割当証拠を登録する。allocation terms は issuer、route、lease、nonCooperativeExcluded を含む。lease の allocationProofSha256 は source の UTF-8 原バイトに対応する。connection-test journal --worker path --phase N --operation-id UUID は固定データの送信を伴い、preflight と別に実行する。接続確認用の purpose と fixedConnectionTest が必要。
 
@@ -47,3 +48,5 @@ register-allocation journal --worker path --terms allocation-terms.json --source
 `usage-list JOURNAL --worker EXE` は未確定の execution を最大16件返す。next を --after に渡す。--all は精算済みも含む。reserved、held、spent、costKind、settledRevision と G2 の communication、result、usage、g2Revision、unsentProof を比較する。古い履歴は `usage-history JOURNAL --worker EXE --execution UUID` の next を --after に渡す。
 
 `usage-reconcile JOURNAL --worker EXE --terms TERMS.json --source SOURCE --approved-digest SHA256 --operation-id UUID` は停止中に使う。terms は experiment、trial、execution、expectedG2Revision、action、reason、sourceSha256 を含む。provider-statement では事業者の計数 input・output を非負十進整数の文字列で指定する。g2-settlement は既存 G2 証拠の再照合、g2-unsent は G2 の耐久的な未送信証明に基づく解放。運用者が一次資料と照合した terms の正規化 digest を渡す。通信・結果の事実と外部精算はそれぞれ照会できる。通信を再実行する操作は含まない。
+
+--through-phase は現在位置より後の1始まりのフェーズ番号。中間フェーズの成果物保存後は Paused / PhaseBoundary、最終フェーズは Completed。owner が離れた後に資源の解放と次の承認を実行できる。

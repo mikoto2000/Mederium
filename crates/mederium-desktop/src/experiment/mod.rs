@@ -1208,7 +1208,7 @@ impl Worker {
                 .fetch_one(&driver.store().resources().pool)
                 .await
                 .map_err(|_| "ReadinessBlocked")?;
-        let budgets = if https {
+        let budgets = if https || change.from_budget.is_some() || change.to_budget.is_some() {
             let from = change.from_budget.as_ref().ok_or("ApprovalRequired")?;
             let to = change.to_budget.as_ref().ok_or("ApprovalRequired")?;
             let (path, _pin) = self
@@ -1226,10 +1226,44 @@ impl Worker {
                 .load_grant(to.id, to.version)
                 .await
                 .map_err(|_| "ApprovalRequired")?;
-            self.budget_for(Some(to), true).await?;
-            self.validate_https_grant(&old).await?;
-            if old.trial != self.trial_id
-                || old.experiment != self.trial.experiment_id
+            self.budget_for(Some(to), https).await?;
+            let historical = old.trial != self.trial_id;
+            if historical {
+                // Read-only binding to the source checkpoint. The child still requires its own
+                // destination grant, resource allocation and (for HTTPS) vault entry.
+                let inherited:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_restore r JOIN experiment_fake_grants g
+                    ON g.trial=r.source_trial_id WHERE json_extract(r.receipt,'$.trialId')=? AND r.source_trial_id=? AND g.approval=? AND g.version=?)")
+                    .bind(self.trial_id.to_string()).bind(old.trial.to_string()).bind(old.id.to_string()).bind(old.version)
+                    .fetch_one(&driver.store().resources().pool).await.map_err(|_|"ReadinessBlocked")?;
+                if !inherited {
+                    return Err("ApprovalMismatch");
+                }
+            }
+            if https {
+                if historical {
+                    let (model, _) = self.inspect_https_binding(&old).await?;
+                    if model.auth_mode == "bearer" {
+                        let version:Option<i64>=sqlx::query_scalar("SELECT revision FROM experiment_checkpoint_credential_versions WHERE connection=? AND config_revision=?")
+                            .bind(old.connection_id.to_string()).bind(old.connection_revision).fetch_optional(&driver.store().resources().pool).await.map_err(|_|"RevisionMismatch")?;
+                        if version.is_none() || version != old.credential_revision {
+                            return Err("RevisionMismatch");
+                        }
+                    }
+                } else {
+                    self.validate_https_grant(&old).await?;
+                }
+            } else {
+                if old.transport != admission::TransportClass::Fake
+                    || new.resource.lease_id().is_none()
+                {
+                    return Err("ApprovalMismatch");
+                }
+                ledger
+                    .preflight(&new, admission::utc_ms().map_err(|_| "ReadinessBlocked")?)
+                    .await
+                    .map_err(|_| "ResourceUnavailable")?;
+            }
+            if old.experiment != self.trial.experiment_id
                 || new.profile_id != change.profile_id
                 || old.phase.checked_add(1) != Some(new.phase)
             {
@@ -1239,11 +1273,7 @@ impl Worker {
         } else {
             None
         };
-        if !https
-            && (model.connection().auth_mode != "none"
-                || change.from_budget.is_some()
-                || change.to_budget.is_some())
-        {
+        if !https && model.connection().auth_mode != "none" {
             return Err("ReadinessBlocked");
         }
         let mut route_check = driver
@@ -1307,7 +1337,7 @@ impl Worker {
             };
             diff["fromBudget"] = binding(&old);
             diff["toBudget"] = binding(&new);
-            diff["realApi"] = json!(true);
+            diff["realApi"] = json!(https);
         }
         let data = serde_json::to_vec(&diff).map_err(|_| "InvalidInput")?;
         Ok((

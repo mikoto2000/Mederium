@@ -5,8 +5,9 @@ Phase 2a は標準ライブラリだけの Python CLI と Mederium アダプタ�
 | フェーズ | 判定 | 記録 |
 |---|---|---|
 | 2a | PASS | [操作と保全](PHASE_2A.md)、[検証](VERIFICATION.md) |
-| 2b-1 | PARTIAL | [実 HTTPS の最終送信](REAL_TRANSPORT.md) と [料金契約](BUDGET_AND_SETTLEMENT.md) |
-| 2b-2、2b-3 | 未判定 | 2b-1 の完了後に実施 |
+| 2b-1 | PASS | [実 HTTPS の最終送信](REAL_TRANSPORT.md) と [料金契約](BUDGET_AND_SETTLEMENT.md) |
+| 2b-2 | PASS | [資源の取得・失効・解放](JOURNAL_AND_RECOVERY.md) と [後続 usage revision の調停](BUDGET_AND_SETTLEMENT.md) |
+| 2b-3 | PASS | 予算・資源制御付き500＋100ターンと復元 |
 | 2b、Phase 2 全体 | PARTIAL | [R10〜R14 の対応と残作業](REVIEW_RESPONSE.md) |
 
 - [CLI とデータ形式](CLI_REFERENCE.md)
