@@ -147,6 +147,17 @@ impl Generation2Store {
         agent: &str,
         token_pressure: bool,
     ) -> Result<Option<crate::memory::MemoryJob>, Error> {
+        self.begin_memory_job_with_reason(id, agent, token_pressure, None)
+            .await
+    }
+
+    pub(crate) async fn begin_memory_job_with_reason(
+        &self,
+        id: &str,
+        agent: &str,
+        token_pressure: bool,
+        selection_reason: Option<crate::memory::MemorySelectionReason>,
+    ) -> Result<Option<crate::memory::MemoryJob>, Error> {
         if token_pressure && !self.has_resource_memory_source(agent).await? {
             return Ok(None);
         }
@@ -162,6 +173,7 @@ impl Generation2Store {
         let model = crate::resource_model::load_in(&mut tx, &profile).await?;
         let options = crate::memory::MemoryJobOptions {
             token_pressure,
+            selection_reason,
             mode: "Native".into(),
             context_limit: model.profile().context_limit,
             target_tokens: model.profile().max_output.min(512),

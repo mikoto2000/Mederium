@@ -393,6 +393,7 @@ async fn oversized_persisted_sources_fail_before_loading_and_explicit_reevaluati
 fn memory_options_accept_only_the_current_native_count_contract() {
     let valid = crate::memory::MemoryJobOptions {
         token_pressure: false,
+        selection_reason: None,
         mode: "Native".into(),
         context_limit: 4096,
         target_tokens: 512,

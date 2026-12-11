@@ -805,6 +805,17 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn capacity_job_freezes_its_settings_and_reason() {
+        let (store, _, _, jobs, _, _) = fixture(20).await;
+        let job = store.native_catalog().memory_job(&jobs[0]).await.unwrap();
+        let cap = job.context.capacity.as_ref().unwrap();
+        assert_eq!((cap.short, cap.long), (1, 6000));
+        assert_eq!(cap.meter, "memory-utf8-v1");
+        assert_eq!(cap.reason, crate::memory::MemorySelectionReason::Capacity);
+        assert_eq!(job.source_turn_count, 1);
+    }
+
+    #[tokio::test]
     async fn finite_workers_fund_every_job_before_the_first_summary_and_commit_own_heads() {
         let (store, signal, clock, jobs, agents, world_id) = fixture(20).await;
         let flight = std::sync::Arc::new(PermitSignal::new());

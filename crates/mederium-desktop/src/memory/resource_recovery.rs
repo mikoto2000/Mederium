@@ -441,6 +441,7 @@ impl Generation2Store {
                 }
                 let options = MemoryJobOptions {
                     token_pressure: true,
+                    selection_reason: Some(super::MemorySelectionReason::Recovery),
                     mode: "Native".into(),
                     context_limit: source.context_limit,
                     target_tokens: source.output_limit.min(512),

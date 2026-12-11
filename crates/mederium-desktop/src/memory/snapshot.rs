@@ -303,6 +303,18 @@ pub(super) async fn capture_job_in(
         Some(model.contract().revision()),
     );
     let context = MemoryContext {
+        capacity: Some(FrozenMemoryCapacity {
+            short: world.short_memory_capacity,
+            long: world.long_memory_capacity,
+            meter: CAPACITY_METER.into(),
+            reason: options
+                .selection_reason
+                .unwrap_or(if options.token_pressure {
+                    MemorySelectionReason::ContextPressure
+                } else {
+                    MemorySelectionReason::Capacity
+                }),
+        }),
         options: options.clone(),
         name: owner.name,
         soul: owner.markdown,

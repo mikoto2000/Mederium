@@ -48,6 +48,8 @@ pub(super) fn hash(text: &str) -> String {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemoryJobOptions {
     pub token_pressure: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection_reason: Option<MemorySelectionReason>,
     pub mode: String,
     pub context_limit: u32,
     pub target_tokens: u32,
@@ -74,9 +76,27 @@ impl MemoryJobOptions {
         Ok(())
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MemorySelectionReason {
+    Capacity,
+    ContextPressure,
+    EnergyPressure,
+    Recovery,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct FrozenMemoryCapacity {
+    pub short: u32,
+    pub long: u32,
+    pub meter: String,
+    pub reason: MemorySelectionReason,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct MemoryContext {
     pub options: MemoryJobOptions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<FrozenMemoryCapacity>,
     pub name: String,
     pub soul: String,
     pub world: String,

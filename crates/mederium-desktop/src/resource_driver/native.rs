@@ -139,12 +139,18 @@ where
         cancel.clone(),
     )
     .await?;
-    let pressure = match &outcome {
-        ResourceTurnOutcome::NeedsMemory { agent_ids } => agent_ids.clone(),
+    use crate::memory::MemorySelectionReason;
+    let (pressure, reason) = match &outcome {
+        ResourceTurnOutcome::NeedsMemory { agent_ids } => {
+            (agent_ids.clone(), MemorySelectionReason::ContextPressure)
+        }
         ResourceTurnOutcome::EnergyRequestExceedsCapacity {
             agent_id,
             before_dispatch: true,
-        } => vec![agent_id.clone()],
+        } => (
+            vec![agent_id.clone()],
+            MemorySelectionReason::EnergyPressure,
+        ),
         _ => return Ok(outcome),
     };
     // This is still before every decision reservation/send. Never redo a paid
@@ -158,7 +164,12 @@ where
         let active:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=? AND status NOT IN ('Committed','Superseded'))").bind(agent).fetch_one(&store.resources().pool).await.map_err(storage)?;
         if !active {
             store
-                .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), agent, true)
+                .begin_memory_job_with_reason(
+                    &uuid::Uuid::new_v4().to_string(),
+                    agent,
+                    true,
+                    Some(reason),
+                )
                 .await?
                 .ok_or(Error::InvariantViolation)?;
         }

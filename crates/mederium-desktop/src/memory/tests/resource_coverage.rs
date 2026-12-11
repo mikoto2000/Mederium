@@ -23,8 +23,10 @@ fn job() -> MemoryJob {
             })
             .collect(),
         context: MemoryContext {
+            capacity: None,
             options: MemoryJobOptions {
                 token_pressure: false,
+                selection_reason: None,
                 mode: "Native".into(),
                 context_limit: 4096,
                 target_tokens: 128,
