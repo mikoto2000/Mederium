@@ -147,15 +147,33 @@ impl FrozenResourcePayload {
     /// Source text must be the selected immutable Memory step, verified again
     /// by the native job/coverage adapter before any reservation or dispatch.
     pub fn for_summary(model: &str, max_output: u32, own_source: &str) -> Result<Self, Error> {
+        use crate::memory::payload::SUMMARY_SYSTEM;
+
+        let system = SUMMARY_SYSTEM;
+        #[cfg(test)]
+        let system = if PHASE3C_SUMMARY_CANDIDATE.get().is_some() {
+            PHASE3C_CANDIDATE_SYSTEM.trim_end()
+        } else {
+            system
+        };
+        Self::for_summary_with_system(model, max_output, own_source, system)
+    }
+
+    fn for_summary_with_system(
+        model: &str,
+        max_output: u32,
+        own_source: &str,
+        system: &str,
+    ) -> Result<Self, Error> {
         if own_source.trim().is_empty() {
             return Err(Error::InvalidInput);
         }
-        use crate::memory::payload::{SUMMARY_SYSTEM, SUMMARY_VERSION};
+        use crate::memory::payload::SUMMARY_VERSION;
 
         let input = json!({"ownMemorySource":own_source}).to_string();
         Ok(Self {
             model: model.into(),
-            payload: ResponsesPayload::new(model, SUMMARY_SYSTEM, &input, max_output)?,
+            payload: ResponsesPayload::new(model, system, &input, max_output)?,
             version: SUMMARY_VERSION,
             purpose: TokenPurpose::Summary,
         })
@@ -317,5 +335,43 @@ mod phase3_reasoning_contract {
         assert!(chat
             .apply_phase3_reasoning_override("707e-fixture", "707e-fixture", "test-model")
             .is_err());
+    }
+}
+
+#[cfg(test)]
+pub(crate) static PHASE3C_SUMMARY_CANDIDATE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+#[cfg(test)]
+pub(crate) const PHASE3C_CANDIDATE_SYSTEM: &str =
+    include_str!("memory/resource_runner/tests/phase3c-candidate.txt");
+
+#[cfg(test)]
+mod phase3c_prompt_contract {
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn candidate_prompt_changes_only_the_summary_system_message() {
+        let normal =
+            FrozenResourcePayload::for_summary("local-model", 500, "frozen-input").unwrap();
+        let candidate = FrozenResourcePayload::for_summary_with_system(
+            "local-model",
+            500,
+            "frozen-input",
+            PHASE3C_CANDIDATE_SYSTEM.trim_end(),
+        )
+        .unwrap();
+        let mut actual: Value = serde_json::from_slice(candidate.generation_body()).unwrap();
+        let expected: Value = serde_json::from_slice(normal.generation_body()).unwrap();
+        assert_eq!(
+            actual["input"][0]["content"],
+            PHASE3C_CANDIDATE_SYSTEM.trim_end()
+        );
+        assert_ne!(
+            actual["input"][0]["content"],
+            expected["input"][0]["content"]
+        );
+        actual["input"][0]["content"] = expected["input"][0]["content"].clone();
+        assert_eq!(actual, expected);
+        assert_ne!(candidate.payload_sha256(), normal.payload_sha256());
     }
 }
