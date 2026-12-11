@@ -164,7 +164,47 @@ async fn advance_in(
     let old_frontier = serde_json::to_string(&frontier.nodes).map_err(|_| Error::Storage)?;
     // A received Unknown candidate remains preserved, but cannot be adopted as
     // known work or selected for cost-free postprocessing by this approval.
-    let postprocess:Option<String>=sqlx::query_scalar("SELECT s.id FROM memory_steps s JOIN memory_candidates c ON c.execution_id=s.selected_execution_id JOIN resource_effective_usage u ON u.execution_id=c.execution_id WHERE s.job_id=? AND s.status='Prepared' AND u.total IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=u.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) ORDER BY s.ordinal LIMIT 1").bind(&job.id).fetch_optional(&mut **tx).await.map_err(storage)?;
+    let postprocess: Option<String> = sqlx::query_scalar(
+        "SELECT s.id FROM memory_steps s
+         JOIN memory_attempts a ON a.execution_id=s.selected_execution_id AND a.step_id=s.id
+         JOIN memory_candidates c ON c.execution_id=a.execution_id
+         JOIN resource_effective_usage u ON u.execution_id=c.execution_id
+         WHERE s.job_id=? AND u.total IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM resource_required_accounts account
+             WHERE account.execution_id=u.execution_id AND NOT EXISTS (
+               SELECT 1 FROM resource_account_versions v WHERE v.execution_id=account.execution_id
+                 AND v.account=account.account AND v.usage_revision=u.revision
+             )
+           )
+           AND (
+             (s.status='Prepared' AND a.state='Prepared')
+             OR (s.status='ResultMissing' AND a.state='Rejected' AND a.failure=?
+               AND EXISTS (
+                 SELECT 1 FROM resource_memory_recovery_executions x
+                 JOIN resource_memory_recovery_approvals p ON p.review_id=x.review_id
+                 JOIN resource_memory_recovery_reviews q ON q.id=p.review_id
+                 JOIN resource_memory_recovery_runs r ON r.review_id=q.id AND r.state='Finished'
+                 JOIN resource_dispatch_claims d ON d.execution_id=x.execution_id
+                 JOIN resource_generation_timings t ON t.execution_id=x.execution_id
+                 JOIN resource_header_facts h ON h.execution_id=x.execution_id
+                 JOIN resource_result_facts result ON result.execution_id=x.execution_id
+                 JOIN resource_communication_facts comm ON comm.execution_id=x.execution_id
+                 WHERE x.execution_id=a.execution_id AND x.step_id=s.id AND p.job_id=s.job_id
+                   AND h.http_status BETWEEN 200 AND 299
+                   AND result.status='Valid' AND comm.status='Response'
+                   AND d.claimed_ms < json_extract(q.view_json,'$.expiresAtMs')
+                   AND t.elapsed_ms >= json_extract(q.view_json,'$.expiresAtMs') - d.claimed_ms
+               )
+             )
+           )
+         ORDER BY s.ordinal LIMIT 1",
+    )
+    .bind(&job.id)
+    .bind(MemoryFailure::SummaryValidationFailed.code())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
     let started: i64 = sqlx::query_scalar("SELECT started_steps FROM memory_jobs WHERE id=?")
         .bind(&job.id)
         .fetch_one(&mut **tx)
@@ -197,7 +237,12 @@ async fn advance_in(
     }
     frontier::write_in(tx, &job.id, frontier.revision, &frontier.nodes).await?;
     if let Some(step) = &postprocess {
-        sqlx::query("UPDATE memory_steps SET frontier_revision=? WHERE id=? AND frontier_revision IS NOT NULL").bind(frontier.revision.checked_add(1).ok_or(Error::Overflow)?).bind(step).execute(&mut **tx).await.map_err(storage)?;
+        // A legacy rejection is reopened only for postprocessing. Its original
+        // execution, dispatch claim, recorded response and account rows remain.
+        sqlx::query("UPDATE memory_attempts SET state='Prepared' WHERE state='Rejected' AND execution_id=(SELECT selected_execution_id FROM memory_steps WHERE id=?)")
+            .bind(step).execute(&mut **tx).await.map_err(storage)?;
+        sqlx::query("UPDATE memory_steps SET status='Prepared',frontier_revision=CASE WHEN frontier_revision IS NOT NULL THEN ? END WHERE id=?")
+            .bind(frontier.revision.checked_add(1).ok_or(Error::Overflow)?).bind(step).execute(&mut **tx).await.map_err(storage)?;
     }
     sqlx::query("UPDATE memory_attempts SET state='ResultMissing',failure='MemoryResultMissing' WHERE state='Prepared' AND step_id IN (SELECT id FROM memory_steps WHERE job_id=? AND id IS NOT ?)").bind(&job.id).bind(&postprocess).execute(&mut **tx).await.map_err(storage)?;
     sqlx::query("UPDATE memory_steps SET status='ResultMissing' WHERE status='Prepared' AND job_id=? AND id IS NOT ?").bind(&job.id).bind(&postprocess).execute(&mut **tx).await.map_err(storage)?;
@@ -701,6 +746,19 @@ impl MemoryWorkflowPermit<'_> {
             .validate_live_in(tx, self.store, self.clock, self.now)
             .await?;
         Ok(())
+    }
+
+    pub(super) async fn validate_finalization_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+        job: &MemoryJob,
+    ) -> Result<(), Error> {
+        let binding = self.active.binding_in(self.store, tx, &job.id).await?;
+        binding.validate_source_in(tx).await?;
+        self.store
+            .resources()
+            .check_memory_recovery_finalization_in(tx, &binding.review, self.clock, self.now)
+            .await
     }
 }
 /// Call after reconciling execution facts. At startup the exclusive datastore

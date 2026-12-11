@@ -11,12 +11,28 @@ pub(super) async fn check_in(
     now: ClockReading,
     allowed: Option<&str>,
 ) -> Result<sqlx::sqlite::SqliteRow, Error> {
+    let row = check_finalization_in(tx, review, session, now, allowed).await?;
+    let mono = i64::try_from(now.monotonic_ms).map_err(|_| Error::Overflow)?;
+    if mono >= row.get::<i64, _>("expires_mono") {
+        return Err(Error::GateClosed);
+    }
+    Ok(row)
+}
+
+/// Finalization of a received result has no authority to send. Keep all
+/// scope, budget and clock-session requirements other than the send deadline.
+pub(super) async fn check_finalization_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    review: &str,
+    session: &ResourceClockSession,
+    now: ClockReading,
+    allowed: Option<&str>,
+) -> Result<sqlx::sqlite::SqliteRow, Error> {
     super::clock::check_clock_in(tx, session, now.utc_ms).await?;
     let row=sqlx::query("SELECT q.*,a.job_id AS active_job_id,a.generation AS active_generation FROM resource_memory_recovery_reviews q JOIN resource_memory_recovery_approvals a ON a.review_id=q.id JOIN resource_memory_recovery_runs r ON r.review_id=q.id AND r.state='Active' WHERE q.id=? AND EXISTS(SELECT 1 FROM checkpoint WHERE lifecycle IN ('Paused','Stopped') AND run_intent=0) AND NOT EXISTS(SELECT 1 FROM simulation_turns WHERE outcome IS NULL)").bind(review).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
     let mono = i64::try_from(now.monotonic_ms).map_err(|_| Error::Overflow)?;
     if row.get::<String, _>("session_id") != session.review_session()
         || mono < row.get::<i64, _>("created_mono")
-        || mono >= row.get::<i64, _>("expires_mono")
         || super::clock::approval_epoch_in(tx).await? != row.get::<i64, _>("clock_epoch")
     {
         return Err(Error::GateClosed);

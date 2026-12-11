@@ -611,4 +611,17 @@ impl ResourceLedger {
             .await
             .map(|_| ())
     }
+
+    pub(crate) async fn check_memory_recovery_finalization_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        review: &str,
+        session: &ResourceClockSession,
+        reading: mederium_domain::budget::ClockReading,
+    ) -> Result<(), Error> {
+        session.check_owner(self)?;
+        memory_scope::check_finalization_in(tx, review, session, reading, None)
+            .await
+            .map(|_| ())
+    }
 }

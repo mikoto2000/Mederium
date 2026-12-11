@@ -352,7 +352,7 @@ pub(super) async fn accounted_with_workflow_in(
     workflow: Option<&super::resource_recovery::MemoryWorkflowPermit<'_>>,
 ) -> Result<(), Error> {
     match workflow {
-        Some(permit) => permit.validate_in(tx, job).await?,
+        Some(permit) => permit.validate_finalization_in(tx, job).await?,
         None => guard_in(tx, job).await?,
     };
     let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_effective_usage u WHERE u.execution_id=? AND u.total IS NOT NULL AND NOT EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=u.execution_id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)))").bind(execution).fetch_one(&mut **tx).await.map_err(storage)?;

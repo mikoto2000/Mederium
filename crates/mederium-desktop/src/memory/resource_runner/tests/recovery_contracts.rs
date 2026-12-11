@@ -634,17 +634,36 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
             now,
         )
         .await;
+        let choice = if matches!(fault, RecoveryFault::Expired) {
+            let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+            profile.context_limit = 8192;
+            store.save_profile(profile.clone()).await.unwrap();
+            store
+                .save_token_model(
+                    &uuid::Uuid::new_v4().to_string(),
+                    crate::resource_model::TokenModelSetting {
+                        profile_id: profile.id,
+                        profile_revision: 2,
+                        connection_revision: 1,
+                        revision: 1,
+                        model_name: "Compatible responses".into(),
+                        adapter: "OpenAIResponses".into(),
+                        input_method: "Unavailable".into(),
+                        total_output_confirmed: false,
+                        evidence_source: "offline fixture".into(),
+                    },
+                )
+                .await
+                .unwrap();
+            MemoryRecoveryChoice::Reevaluate
+        } else {
+            MemoryRecoveryChoice::Continue { max_steps: 2 }
+        };
         let prepared = store
-            .prepare_resource_memory_recovery(
-                &jobs[0],
-                MemoryRecoveryChoice::Continue { max_steps: 2 },
-                signal.permit(),
-                &clock,
-                now,
-            )
+            .prepare_resource_memory_recovery(&jobs[0], choice, signal.permit(), &clock, now)
             .await
             .unwrap();
-        let active = store
+        let approved = store
             .approve_resource_memory_recovery(
                 &uuid::Uuid::new_v4().to_string(),
                 &prepared,
@@ -652,7 +671,9 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
                 now,
             )
             .await
-            .unwrap()
+            .unwrap();
+        let job_id = approved.receipt.job_id.clone();
+        let active = approved
             .grant
             .unwrap()
             .activate(&store, &clock, now)
@@ -688,7 +709,14 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
         let outcome =
             run_recovery_with_network(&store, &mut network, active, &flight.permit(), receive)
                 .await;
-        if matches!(fault, RecoveryFault::Unknown) {
+        if matches!(fault, RecoveryFault::Expired) {
+            assert!(matches!(
+                outcome,
+                Ok(crate::memory::MemoryRunOutcome::Committed)
+            ));
+            assert_eq!(network.inner.generated, 1);
+            assert_eq!(network.inner.metadata, 0);
+        } else if matches!(fault, RecoveryFault::Unknown) {
             assert!(matches!(
                 outcome,
                 Ok(crate::memory::MemoryRunOutcome::Blocked(_))
@@ -711,11 +739,11 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
             sqlx::query_scalar::<_, i64>(
                 "SELECT count(*) FROM memory_sources WHERE job_id=? AND kind='Staging'"
             )
-            .bind(&jobs[0])
+            .bind(&job_id)
             .fetch_one(&store.resources().pool)
             .await
             .unwrap(),
-            0
+            i64::from(matches!(fault, RecoveryFault::Expired))
         );
         assert_eq!(
             store
@@ -724,7 +752,7 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
                 .await
                 .unwrap()
                 .revision,
-            0
+            i64::from(matches!(fault, RecoveryFault::Expired))
         );
         let after = store.resources().world(&world).await.unwrap().unwrap();
         assert_eq!(
@@ -866,6 +894,24 @@ async fn a_new_recovery_approval_postprocesses_only_known_work_and_never_adopts_
                 .revision,
             0
         );
+        if matches!(fault, RecoveryFault::Expired) {
+            // Model the state written by the old application when it rejected
+            // a saved, settled candidate after the deadline.
+            let pool = &store.resources().pool;
+            sqlx::query("INSERT INTO resource_generation_timings(execution_id,timeout_ms,elapsed_ms) VALUES(?,500000,300001)")
+                .bind(&first_id).execute(pool).await.unwrap();
+            sqlx::query("UPDATE memory_attempts SET state='Rejected',failure='MemorySummaryValidationFailed' WHERE execution_id=?")
+                .bind(&first_id).execute(pool).await.unwrap();
+            sqlx::query(
+                "UPDATE memory_steps SET status='ResultMissing' WHERE selected_execution_id=?",
+            )
+            .bind(&first_id)
+            .execute(pool)
+            .await
+            .unwrap();
+            sqlx::query("UPDATE memory_jobs SET status='ResultMissing',failure='MemorySummaryValidationFailed' WHERE id=?")
+                .bind(&jobs[0]).execute(pool).await.unwrap();
+        }
         let mut network = failed.inner;
         let now = network.clock.observed_reading().unwrap();
         if matches!(fault, RecoveryFault::Unknown) {
