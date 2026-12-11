@@ -16,6 +16,16 @@ pub enum Basis {
     Indeterminate,
 }
 
+impl Basis {
+    pub(crate) fn storage(self) -> &'static str {
+        match self {
+            Self::Supported => "Supported",
+            Self::InsufficientEvidence => "InsufficientEvidence",
+            Self::Indeterminate => "Indeterminate",
+        }
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub struct Axis {
     pub level: MemoryLevel,

@@ -306,6 +306,40 @@ where
         .ok_or(Error::InvariantViolation.into())
 }
 
+pub(super) struct MemoryTraitWork<'a, C> {
+    pub agent: String,
+    pub time: &'a C,
+}
+
+impl<C: Clock + Send + Sync> MemoryTraitWork<'_, C> {
+    pub(super) async fn execute_with_native(
+        self,
+        store: &Arc<Generation2Store>,
+        clock: &mut ResourceClockSession,
+        admission: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
+        let time = || now(self.time);
+        let gateway = ResourceGateway::new(
+            store,
+            &OsAddressResolver,
+            &NativeNetworkSource,
+            &time,
+            limits(),
+        );
+        let draft = store
+            .prepare_memory_trait_draft(&self.agent, admission)
+            .await?;
+        gateway.refresh(clock).await?;
+        let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
+        let reserved = draft.reserve_memory_traits(store, clock, utc).await?;
+        gateway
+            .execute_memory_traits(&draft, &reserved, &flight, clock, cancel)
+            .await
+    }
+}
+
 pub(super) struct StaminaRetryWork<'a, C> {
     pub retry: crate::resource_stamina_retry::ApprovedStaminaRetry,
     pub time: &'a C,

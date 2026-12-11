@@ -162,6 +162,7 @@ enum ResourceResult {
     Decision(mederium_engine::resource_turn::Decision),
     Utterance(String),
     Summary(String),
+    MemoryTraits(crate::memory_trait_contract::Assessment),
 }
 pub struct ResourceGateway<'a, R, N, C> {
     store: &'a Generation2Store,
@@ -759,6 +760,27 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             _ => Err(Error::InvalidInput.into()),
         }
     }
+    pub async fn execute_memory_traits<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), ResourceGatewayFailure> {
+        if draft.payload().purpose() != TokenPurpose::MemoryTraits {
+            return Err(Error::InvalidInput.into());
+        }
+        let ResourceResult::MemoryTraits(assessment) = self
+            .execute_accounted(draft, reserved, flight, clock, cancel)
+            .await?
+        else {
+            return Err(Error::InvariantViolation.into());
+        };
+        draft.apply_memory_traits(self.store, assessment).await?;
+        Ok(())
+    }
+
     async fn execute_accounted<F: DispatchPermit>(
         &self,
         draft: &NativeResourceDraft,
@@ -797,6 +819,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 Err(ResultFailure::Unsupported)
             }
             Ok(text) => match draft.payload().purpose() {
+                TokenPurpose::MemoryTraits => crate::memory_trait_contract::parse(&text)
+                    .map(ResourceResult::MemoryTraits)
+                    .map_err(|_| ResultFailure::PurposeContract),
                 TokenPurpose::Decision => draft.parse_decision(&text).map(ResourceResult::Decision),
                 TokenPurpose::Utterance => draft
                     .validate_utterance(&text)

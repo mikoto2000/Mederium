@@ -58,7 +58,9 @@ impl PurposeReasoning {
             TokenPurpose::Decision => self.decision,
             TokenPurpose::Utterance => self.utterance,
             TokenPurpose::Summary => self.summary,
-            TokenPurpose::ConnectionTest | TokenPurpose::Stamina => ReasoningMode::Default,
+            TokenPurpose::ConnectionTest | TokenPurpose::Stamina | TokenPurpose::MemoryTraits => {
+                ReasoningMode::Default
+            }
         };
         mode == ReasoningMode::NonReasoning
     }

@@ -144,6 +144,16 @@ impl FrozenResourcePayload {
             purpose: TokenPurpose::Stamina,
         })
     }
+    pub fn for_memory_traits(model: &str, max_output: u32, soul: &str) -> Result<Self, Error> {
+        use crate::memory_trait_contract::{SYSTEM, VERSION};
+        let input = json!({"soul": soul}).to_string();
+        Ok(Self {
+            model: model.into(),
+            payload: ResponsesPayload::new(model, SYSTEM, &input, max_output)?,
+            version: VERSION,
+            purpose: TokenPurpose::MemoryTraits,
+        })
+    }
     /// Source text must be the selected immutable Memory step, verified again
     /// by the native job/coverage adapter before any reservation or dispatch.
     pub fn for_summary(model: &str, max_output: u32, own_source: &str) -> Result<Self, Error> {

@@ -413,6 +413,40 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         )
         .await
     }
+    pub async fn assess_memory_traits_scoped(
+        &self,
+        agent: &str,
+        inference_enabled: bool,
+        context: &crate::resource_driver::OperationContext,
+    ) -> Result<(), ResourceGatewayFailure> {
+        let lease = self.lease()?;
+        self.check_context(context, &lease)?;
+        if !inference_enabled {
+            return Err(Error::GateClosed.into());
+        }
+        let session = ResourceNetworkSession::native()?;
+        let mut state = self.state.lock().await;
+        self.admission.activate();
+        let admission = self.admission.permit();
+        self.observe_stopped(&mut state).await?;
+        if !lease.is_current() || !admission.is_current() {
+            return Err(Error::GateClosed.into());
+        }
+        state.clear_stopped_handles();
+        drop(state);
+        self.run_stopped_leased(
+            native::MemoryTraitWork {
+                agent: agent.into(),
+                time: &self.time,
+            },
+            session,
+            admission,
+            inference_enabled,
+            lease,
+        )
+        .await
+    }
+
     #[cfg(any(test, feature = "experiment-dev"))]
     pub(super) async fn run_stopped<B: ResourceStoppedBackend>(
         &self,
@@ -520,6 +554,21 @@ impl<C: Clock + Send + Sync> ResourceStoppedBackend for native::StaminaWork<'_, 
             cancel,
         )
         .await
+    }
+}
+
+impl<C: Clock + Send + Sync> ResourceStoppedBackend for native::MemoryTraitWork<'_, C> {
+    type Output = ();
+    async fn execute(
+        self,
+        store: &Arc<Generation2Store>,
+        clock: &mut ResourceClockSession,
+        admission: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), ResourceGatewayFailure> {
+        self.execute_with_native(store, clock, admission, flight, cancel)
+            .await
     }
 }
 

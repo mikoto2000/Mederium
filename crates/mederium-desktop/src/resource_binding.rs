@@ -28,6 +28,9 @@ fn digest(value: &impl serde::Serialize) -> Result<String, Error> {
 }
 enum DraftOwner {
     Stamina,
+    MemoryTraits {
+        revision: i64,
+    },
     Memory(crate::memory::resource::MemoryDraftSource),
     MemoryCount(crate::memory::resource_count::MemoryCountSource),
     Turn {
@@ -60,6 +63,7 @@ pub struct NativeResourceDraft {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SourcePurpose {
     Stamina,
+    MemoryTraits,
     Normal,
     Readiness,
     MemoryRecovery,
@@ -173,7 +177,10 @@ async fn source_in(
         if !running {
             return Err(Error::GateClosed);
         }
-    } else if purpose == SourcePurpose::Stamina {
+    } else if matches!(
+        purpose,
+        SourcePurpose::Stamina | SourcePurpose::MemoryTraits
+    ) {
         crate::storage::ensure_stopped_in(tx).await?;
     }
     let row=sqlx::query("SELECT a.data,r.revision,r.state,r.active_execution,r.world_id FROM agents a JOIN resource_residents r ON r.agent_id=a.id WHERE a.id=? AND r.world_id=a.world_id").bind(agent).fetch_optional(&mut **tx).await.map_err(storage)?.ok_or(Error::GateClosed)?;
@@ -181,7 +188,9 @@ async fn source_in(
         serde_json::from_str(&row.get::<String, _>("data")).map_err(|_| Error::Storage)?;
     let soul_hash = format!("{:x}", Sha256::digest(agent.markdown.as_bytes()));
     let state: String = row.get("state");
-    if if normal {
+    if if purpose == SourcePurpose::MemoryTraits {
+        state == "Evaluating"
+    } else if normal {
         state != "Assessed"
     } else {
         !(state == "Pending"
@@ -331,6 +340,8 @@ impl NativeResourceDraft {
             &self.generation,
             if matches!(self.kind, DraftOwner::Stamina) {
                 SourcePurpose::Stamina
+            } else if matches!(self.kind, DraftOwner::MemoryTraits { .. }) {
+                SourcePurpose::MemoryTraits
             } else if self.recovery.is_some() {
                 SourcePurpose::MemoryRecovery
             } else {
@@ -353,6 +364,11 @@ impl NativeResourceDraft {
         }
         if let DraftOwner::Memory(source) = &self.kind {
             source.validate_in(tx, false).await?;
+        }
+        if let DraftOwner::MemoryTraits { revision } = self.kind {
+            if memory_trait_revision_in(tx, self.agent_id()).await? != revision {
+                return Err(Error::StaleBudgetSnapshot);
+            }
         }
         if let DraftOwner::MemoryCount(source) = &self.kind {
             source.validate_in(tx).await?;
@@ -812,17 +828,52 @@ impl Generation2Store {
         agent: &str,
         signal: SignalPermit,
     ) -> Result<NativeResourceDraft, Error> {
+        self.prepare_trait_draft(agent, signal, SourcePurpose::Stamina)
+            .await
+    }
+
+    pub async fn prepare_memory_trait_draft(
+        &self,
+        agent: &str,
+        signal: SignalPermit,
+    ) -> Result<NativeResourceDraft, Error> {
+        self.prepare_trait_draft(agent, signal, SourcePurpose::MemoryTraits)
+            .await
+    }
+
+    async fn prepare_trait_draft(
+        &self,
+        agent: &str,
+        signal: SignalPermit,
+        purpose: SourcePurpose,
+    ) -> Result<NativeResourceDraft, Error> {
         if !signal.is_current() {
             return Err(Error::GateClosed);
         }
         let generation = uuid::Uuid::new_v4().to_string();
         let mut tx = self.resources().pool.begin().await.map_err(storage)?;
-        let source = source_in(&mut tx, agent, &generation, SourcePurpose::Stamina).await?;
-        let payload = FrozenResourcePayload::for_stamina(
-            &source.model.profile().model_id,
-            source.model.profile().max_output,
-            &source.agent.markdown,
-        )?;
+        let source = source_in(&mut tx, agent, &generation, purpose).await?;
+        let profile = source.model.profile();
+        let (payload, kind) = if purpose == SourcePurpose::MemoryTraits {
+            let revision = memory_trait_revision_in(&mut tx, agent).await?;
+            (
+                FrozenResourcePayload::for_memory_traits(
+                    &profile.model_id,
+                    profile.max_output,
+                    &source.agent.markdown,
+                )?,
+                DraftOwner::MemoryTraits { revision },
+            )
+        } else {
+            (
+                FrozenResourcePayload::for_stamina(
+                    &profile.model_id,
+                    profile.max_output,
+                    &source.agent.markdown,
+                )?,
+                DraftOwner::Stamina,
+            )
+        };
         let payload = bind_payload(&source.model, payload)?;
         let connection = source.model.connection();
         let profile = source.model.profile();
@@ -855,11 +906,134 @@ impl Generation2Store {
             payload,
             identity,
             signal,
-            kind: DraftOwner::Stamina,
+            kind,
             recovery: None,
         })
     }
 }
+async fn memory_trait_revision_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<i64, Error> {
+    sqlx::query_scalar(
+        "SELECT COALESCE((SELECT revision FROM resident_memory_traits WHERE agent_id=?),0)",
+    )
+    .bind(agent)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage)
+}
+
+impl NativeResourceDraft {
+    pub async fn reserve_memory_traits(
+        &self,
+        store: &Generation2Store,
+        clock: &crate::resource_ledger::ResourceClockSession,
+        utc: i64,
+    ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
+        if !matches!(self.kind, DraftOwner::MemoryTraits { .. }) || !self.postpaid_context_fits()? {
+            return Err(Error::GateClosed);
+        }
+        let ledger = store.resources();
+        let mut tx = ledger
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        self.validate_source_in(store, &mut tx).await?;
+        let unresolved: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_executions e
+            LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+            WHERE e.agent_id=? AND e.purpose='MemoryTraits' AND u.total IS NULL
+            AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id))",
+        )
+        .bind(self.agent_id())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+        if unresolved {
+            return Err(Error::AccountingReviewRequired);
+        }
+        let world_revision =
+            sqlx::query_scalar("SELECT revision FROM world_token_settings WHERE world_id=?")
+                .bind(self.world_id())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let request = PreparedResourceRequest::postpaid(
+            self.generation_id(),
+            self.agent_id(),
+            None,
+            TokenPurpose::MemoryTraits,
+            self.identity.clone(),
+        )?;
+        let mut reserved = ledger
+            .reserve_turn_in(
+                &mut tx,
+                self.world_id(),
+                world_revision,
+                vec![request],
+                clock,
+                utc,
+            )
+            .await?;
+        let reserved = reserved.pop().ok_or(Error::InvariantViolation)?;
+        tx.commit().await.map_err(storage)?;
+        Ok(reserved)
+    }
+
+    pub(crate) async fn apply_memory_traits(
+        &self,
+        store: &Generation2Store,
+        assessment: crate::memory_trait_contract::Assessment,
+    ) -> Result<(), Error> {
+        use mederium_domain::memory::MEMORY_CAPACITY_TABLE_VERSION;
+        let DraftOwner::MemoryTraits { revision } = self.kind else {
+            return Err(Error::GateClosed);
+        };
+        let mut tx = store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        self.validate_source_in(store, &mut tx).await?;
+        let accounted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM resource_executions e
+            JOIN resource_result_facts r ON r.execution_id=e.id
+            JOIN resource_effective_usage u ON u.execution_id=e.id
+            JOIN resource_account_versions v ON v.execution_id=e.id AND v.usage_revision=u.revision AND v.account='World'
+            WHERE e.id=? AND e.agent_id=? AND e.purpose='MemoryTraits' AND r.status='Valid' AND u.total IS NOT NULL)",
+        ).bind(self.generation_id()).bind(self.agent_id()).fetch_one(&mut *tx).await.map_err(storage)?;
+        if !accounted {
+            return Err(Error::AccountingReviewRequired);
+        }
+        let next = revision.checked_add(1).ok_or(Error::Overflow)?;
+        let soul_hash = format!(
+            "{:x}",
+            Sha256::digest(self.source.agent.markdown.as_bytes())
+        );
+        sqlx::query(
+            "INSERT INTO resident_memory_traits VALUES(?,?,'Assessed',?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(agent_id) DO UPDATE SET revision=excluded.revision,origin=excluded.origin,
+            short_capacity=excluded.short_capacity,long_capacity=excluded.long_capacity,
+            short_level=excluded.short_level,long_level=excluded.long_level,
+            short_basis=excluded.short_basis,long_basis=excluded.long_basis,soul_hash=excluded.soul_hash,
+            evaluation_version=excluded.evaluation_version,table_version=excluded.table_version,
+            execution_id=excluded.execution_id",
+        )
+        .bind(self.agent_id()).bind(next)
+        .bind(assessment.short.level.short_capacity().get() as i64)
+        .bind(assessment.long.level.long_capacity().get() as i64)
+        .bind(i64::from(assessment.short.level.get())).bind(i64::from(assessment.long.level.get()))
+        .bind(assessment.short.basis.storage()).bind(assessment.long.basis.storage())
+        .bind(soul_hash).bind(self.payload.version()).bind(MEMORY_CAPACITY_TABLE_VERSION)
+        .bind(self.generation_id())
+        .execute(&mut *tx).await.map_err(storage)?;
+        tx.commit().await.map_err(storage)
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::{
@@ -875,6 +1049,99 @@ pub(crate) mod tests {
     const AGENT: &str = "33333333-3333-4333-8333-333333333333";
     const CONNECTION: &str = "55555555-5555-4555-8555-555555555555";
     const PROFILE: &str = "66666666-6666-4666-8666-666666666666";
+
+    #[tokio::test]
+    async fn memory_traits_commit_with_own_execution_after_world_settlement() {
+        use crate::resource_ledger::{CommunicationFact, NativeOutcome, ResourceUsage, ResultFact};
+        use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
+        use mederium_domain::Error;
+
+        let (store, signal, clock) = assessed_fixture().await;
+        let agent = store.catalog().await.unwrap().agents.remove(0);
+        let before: (i64, i64, i64) =
+            sqlx::query_as("SELECT capacity,raw,revision FROM resident_energy WHERE agent_id=?")
+                .bind(&agent.id)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        let draft = store
+            .prepare_memory_trait_draft(&agent.id, signal.permit())
+            .await
+            .unwrap();
+        assert_eq!(
+            draft.payload().version(),
+            crate::memory_trait_contract::VERSION
+        );
+        assert!(!draft.payload().non_reasoning());
+        let utc = clock.observed_reading().unwrap().utc_ms;
+        let reserved = draft
+            .reserve_memory_traits(&store, &clock, utc)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .record_send_intent(&reserved, &clock, utc)
+            .await
+            .unwrap();
+        let claim = store
+            .resources()
+            .claim_dispatch(&reserved, draft.identity(), &clock, utc)
+            .await
+            .unwrap();
+        store.resources().record_headers(&claim, 200).await.unwrap();
+        let assessment = || {
+            crate::memory_trait_contract::parse(r#"{"shortTermMemory":{"level":4,"basis":"supported"},"longTermMemory":{"level":2,"basis":"supported"}}"#).unwrap()
+        };
+        assert_eq!(
+            draft.apply_memory_traits(&store, assessment()).await,
+            Err(Error::AccountingReviewRequired)
+        );
+        let usage = NormalizedUsage::resolve(
+            Report::Valid(ReportedUsage::new(Some(2), Some(3), None, None, Some(5)).unwrap()),
+            None,
+            None,
+        )
+        .unwrap();
+        store
+            .resources()
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: ResultFact::Valid,
+                    usage: ResourceUsage::Normalized(usage),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            draft.apply_memory_traits(&store, assessment()).await,
+            Err(Error::AccountingReviewRequired)
+        );
+        store
+            .resources()
+            .settle_world(reserved.execution_id())
+            .await
+            .unwrap();
+        draft
+            .apply_memory_traits(&store, assessment())
+            .await
+            .unwrap();
+        let saved: (i64,i64,String) = sqlx::query_as("SELECT short_capacity,long_capacity,origin FROM resident_memory_traits WHERE agent_id=?")
+            .bind(&agent.id).fetch_one(&store.resources().pool).await.unwrap();
+        assert_eq!(saved, (14000, 5000, "Assessed".into()));
+        assert_eq!(
+            draft.apply_memory_traits(&store, assessment()).await,
+            Err(Error::StaleBudgetSnapshot)
+        );
+        let after: (i64, i64, i64) =
+            sqlx::query_as("SELECT capacity,raw,revision FROM resident_energy WHERE agent_id=?")
+                .bind(&agent.id)
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+        assert_eq!(before, after);
+    }
     pub(crate) async fn fixture() -> (Generation2Store, Arc<PermitSignal>) {
         fixture_on(Generation2Store::memory().await.unwrap()).await
     }
