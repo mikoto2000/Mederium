@@ -135,20 +135,30 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        Self::register_definitions_in(&mut tx, world, place, agents).await?;
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn register_definitions_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        world: WorldDto,
+        place: PlaceDto,
+        agents: Vec<AgentDto>,
+    ) -> Result<(), Error> {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
         if count != 0 {
             return Err(Error::Conflict);
         }
-        write_record(&mut tx, Table::World, &world).await?;
-        write_record(&mut tx, Table::Place, &place).await?;
+        write_record(tx, Table::World, &world).await?;
+        write_record(tx, Table::Place, &place).await?;
         for agent in agents {
-            write_record(&mut tx, Table::Agent, &agent).await?;
-            register_agent(&mut tx, &agent).await?;
+            write_record(tx, Table::Agent, &agent).await?;
+            register_agent(tx, &agent).await?;
         }
-        tx.commit().await.map_err(storage)
+        Ok(())
     }
     pub async fn apply_resource_management_boundary(&self) -> Result<(), Error> {
         let mut tx = self

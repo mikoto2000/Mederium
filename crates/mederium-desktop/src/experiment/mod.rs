@@ -41,7 +41,7 @@ struct Request<'a> {
 #[serde(deny_unknown_fields)]
 struct NoParams {}
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Initialize {
     definitions_digest: String,
@@ -97,6 +97,12 @@ impl Initialize {
     }
 }
 
+struct InitializationReceipt {
+    operation_id: Uuid,
+    digest: String,
+    result: Value,
+}
+
 struct Worker {
     trial: Trial,
     trial_id: Uuid,
@@ -104,10 +110,16 @@ struct Worker {
     revision: u64,
     driver: Option<Arc<Driver>>,
     blocked: bool,
+    initialization: Option<InitializationReceipt>,
 }
 
 impl Worker {
-    async fn initialize(&mut self, params: Initialize) -> Result<Value, &'static str> {
+    async fn initialize(
+        &mut self,
+        params: Initialize,
+        operation_id: Uuid,
+        digest: String,
+    ) -> Result<Value, &'static str> {
         if self.blocked {
             return Err("ReadinessBlocked");
         }
@@ -115,11 +127,18 @@ impl Worker {
             return Err("IdConflict");
         }
         let definitions = params.approved().map_err(|_| "InvalidInput")?;
-        match self.initialize_store(definitions).await {
+        let receipt = InitializationReceipt {
+            operation_id,
+            digest,
+            result: self.status_value("Paused"),
+        };
+        match self.initialize_store(definitions, &receipt).await {
             Ok(driver) => {
                 self.driver = Some(driver);
                 self.revision = 1;
-                Ok(self.status())
+                let result = receipt.result.clone();
+                self.initialization = Some(receipt);
+                Ok(result)
             }
             Err(_) => {
                 self.blocked = true;
@@ -129,11 +148,20 @@ impl Worker {
         }
     }
 
-    async fn initialize_store(&mut self, definitions: Definitions) -> Result<Arc<Driver>, Error> {
-        let store = Generation2Store::open(self.trial.prepare_database()?).await?;
-        store
-            .register_definitions(definitions.world, definitions.place, definitions.agents)
-            .await?;
+    async fn initialize_store(
+        &mut self,
+        definitions: Definitions,
+        receipt: &InitializationReceipt,
+    ) -> Result<Arc<Driver>, Error> {
+        let store = Arc::new(Generation2Store::open(self.trial.prepare_database()?).await?);
+        let driver =
+            ResourceDriver::new(store.clone(), SystemClock::default(), SystemRandom).await?;
+        let mut tx = store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|_| Error::Storage)?;
         let empty: bool = sqlx::query_scalar(
             "SELECT NOT (
                 EXISTS(SELECT 1 FROM simulation_turns) OR
@@ -143,13 +171,66 @@ impl Worker {
                 EXISTS(SELECT 1 FROM resource_executions)
             )",
         )
-        .fetch_one(&store.resources().pool)
+        .fetch_one(&mut *tx)
         .await
         .map_err(|_| Error::Storage)?;
         if !empty {
             return Err(Error::InvariantViolation);
         }
-        ResourceDriver::new(Arc::new(store), SystemClock::default(), SystemRandom).await
+        Generation2Store::register_definitions_in(
+            &mut tx,
+            definitions.world,
+            definitions.place,
+            definitions.agents,
+        )
+        .await?;
+        sqlx::query(
+            "CREATE TABLE experiment_initialization (
+                singleton INTEGER PRIMARY KEY CHECK (singleton=1),
+                operation_id TEXT NOT NULL,
+                digest TEXT NOT NULL CHECK(length(digest)=64),
+                receipt TEXT NOT NULL
+            ) STRICT",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| Error::Storage)?;
+        sqlx::query("INSERT INTO experiment_initialization VALUES (1, ?, ?, ?)")
+            .bind(receipt.operation_id.to_string())
+            .bind(&receipt.digest)
+            .bind(receipt.result.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| Error::Storage)?;
+        tx.commit().await.map_err(|_| Error::Storage)?;
+        Ok(driver)
+    }
+
+    async fn reopen(&mut self) -> Result<(), Error> {
+        let store = Arc::new(Generation2Store::open(self.trial.existing_database()?).await?);
+        let saved: (String, String, String) = sqlx::query_as(
+            "SELECT operation_id,digest,receipt FROM experiment_initialization WHERE singleton=1",
+        )
+        .fetch_one(&store.resources().pool)
+        .await
+        .map_err(|_| Error::Storage)?;
+        let operation_id = uuid_arg(saved.0.into()).ok_or(Error::InvariantViolation)?;
+        let result: Value = serde_json::from_str(&saved.2).map_err(|_| Error::Storage)?;
+        if saved.1.len() != 64
+            || !saved.1.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || result["trialId"] != self.trial_id.to_string()
+            || result["state"] != "Paused"
+        {
+            return Err(Error::InvariantViolation);
+        }
+        self.driver = Some(ResourceDriver::new(store, SystemClock::default(), SystemRandom).await?);
+        self.revision = 1;
+        self.initialization = Some(InitializationReceipt {
+            operation_id,
+            digest: saved.1,
+            result,
+        });
+        Ok(())
     }
 
     fn status(&self) -> Value {
@@ -160,6 +241,10 @@ impl Worker {
         } else {
             "Empty"
         };
+        self.status_value(state)
+    }
+
+    fn status_value(&self, state: &str) -> Value {
         json!({
             "state": state, "trialId": self.trial_id, "ownerEpoch": self.owner_epoch,
             "completedTurns": 0, "lastTurnNumber": null, "runIntent": false,
@@ -168,10 +253,7 @@ impl Worker {
 
     async fn handle(&mut self, request: Request<'_>) -> (Value, bool) {
         let id = request.operation_id;
-        let result = match self.validate_request(&request) {
-            Ok(()) => self.execute(&request).await,
-            Err(code) => Err(code),
-        };
+        let result = self.execute(&request).await;
         match result {
             Ok(value) => (
                 json!({"operationId": id, "stateRevision": self.revision,
@@ -192,16 +274,43 @@ impl Worker {
         if request.method == "initialize" && request.expected_revision.is_none() {
             return Err("InvalidInput");
         }
-        if request
-            .expected_revision
-            .is_some_and(|revision| revision != self.revision)
-        {
-            return Err("StaleRevision");
-        }
         Ok(())
     }
 
     async fn execute(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
+        self.validate_request(request)?;
+        if request.method == "initialize" {
+            let params: Initialize =
+                serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+            let canonical = json!({
+                "method": request.method,
+                "expectedRevision": request.expected_revision,
+                "params": params,
+            });
+            let encoded = serde_json::to_vec(&canonical).map_err(|_| "InvalidInput")?;
+            let digest = format!("{:x}", Sha256::digest(encoded));
+            if let Some(receipt) = self
+                .initialization
+                .as_ref()
+                .filter(|receipt| receipt.operation_id == request.operation_id)
+            {
+                return if receipt.digest == digest {
+                    Ok(receipt.result.clone())
+                } else {
+                    Err("IdConflict")
+                };
+            }
+            self.check_revision(request)?;
+            return self.initialize(params, request.operation_id, digest).await;
+        }
+        if self
+            .initialization
+            .as_ref()
+            .is_some_and(|receipt| receipt.operation_id == request.operation_id)
+        {
+            return Err("IdConflict");
+        }
+        self.check_revision(request)?;
         let no_params =
             || serde_json::from_str::<NoParams>(request.params.get()).map_err(|_| "InvalidInput");
         match request.method {
@@ -218,11 +327,6 @@ impl Worker {
                 no_params()?;
                 Ok(self.status())
             }
-            "initialize" => {
-                let params =
-                    serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
-                self.initialize(params).await
-            }
             "shutdown" => {
                 no_params()?;
                 self.close().await;
@@ -230,6 +334,16 @@ impl Worker {
             }
             _ => Err("UnsupportedCapability"),
         }
+    }
+
+    fn check_revision(&self, request: &Request<'_>) -> Result<(), &'static str> {
+        if request
+            .expected_revision
+            .is_some_and(|revision| revision != self.revision)
+        {
+            return Err("StaleRevision");
+        }
+        Ok(())
     }
 
     async fn close(&self) {
@@ -289,16 +403,23 @@ pub async fn run() -> ExitCode {
         GetFileType(stdin.as_raw_handle()) == FILE_TYPE_PIPE
             && GetFileType(stdout.as_raw_handle()) == FILE_TYPE_PIPE
     };
-    let (Some(experiment_id), Some(trial_id), None, true) = (
+    let (Some(experiment_id), Some(trial_id), true) = (
         args.next().and_then(uuid_arg),
         args.next().and_then(uuid_arg),
-        args.next(),
         pipes,
     ) else {
         eprintln!("InvalidInput");
         return ExitCode::FAILURE;
     };
-    let trial = match Trial::create(experiment_id, trial_id) {
+    let reopen = match args.next() {
+        None => false,
+        Some(flag) if flag == "--reopen" && args.next().is_none() => true,
+        _ => {
+            eprintln!("InvalidInput");
+            return ExitCode::FAILURE;
+        }
+    };
+    let trial = match Trial::claim(experiment_id, trial_id, reopen) {
         Ok(trial) => trial,
         Err(error) => {
             eprintln!(
@@ -319,7 +440,12 @@ pub async fn run() -> ExitCode {
         revision: 0,
         driver: None,
         blocked: false,
+        initialization: None,
     };
+    if reopen && worker.reopen().await.is_err() {
+        eprintln!("ReadinessBlocked");
+        return ExitCode::FAILURE;
+    }
     let result = serve(&mut worker, stdin.lock(), stdout.lock()).await;
     worker.close().await;
     if result.is_err() {

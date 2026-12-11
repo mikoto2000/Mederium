@@ -31,7 +31,19 @@ impl Worker {
     fn start() -> Self {
         let experiment = Uuid::new_v4();
         let trial = Uuid::new_v4();
-        let mut child = Self::command(experiment, trial).spawn().unwrap();
+        let child = Self::command(experiment, trial).spawn().unwrap();
+        Self::from_child(child, experiment, trial)
+    }
+
+    fn reopen(experiment: Uuid, trial: Uuid) -> Self {
+        let child = Self::command(experiment, trial)
+            .arg("--reopen")
+            .spawn()
+            .unwrap();
+        Self::from_child(child, experiment, trial)
+    }
+
+    fn from_child(mut child: Child, experiment: Uuid, trial: Uuid) -> Self {
         let input = child.stdin.take().unwrap();
         let output = BufReader::new(child.stdout.take().unwrap());
         Self {
@@ -130,7 +142,10 @@ fn only_approved_definitions_initialize_once_and_never_start_inference() {
     assert_eq!(response["result"]["state"], "Paused");
     assert_eq!(response["result"]["completedTurns"], 0);
     assert_eq!(response["result"]["runIntent"], false);
-    assert_eq!(worker.send(init)["error"]["code"], "StaleRevision");
+    assert_eq!(worker.send(init.clone()), response);
+    let mut different = init;
+    different["params"]["approvalRef"] = json!(Uuid::new_v4());
+    assert_eq!(worker.send(different)["error"]["code"], "IdConflict");
     let unsupported = worker.send(worker.request("advance", json!({"target": 1})));
     assert_eq!(unsupported["error"]["code"], "UnsupportedCapability");
 
@@ -184,4 +199,34 @@ fn worker_rejects_path_components_as_launch_ids() {
         String::from_utf8(result.stderr).unwrap().trim(),
         "InvalidInput"
     );
+}
+
+#[test]
+fn restart_after_commit_replays_the_receipt_without_reinitializing() {
+    let mut worker = Worker::start();
+    let mut init = worker.request("initialize", approved_definitions());
+    init["expectedRevision"] = json!(0);
+    let receipt = worker.send(init.clone());
+    assert_eq!(receipt["status"], "completed");
+
+    let concurrent = Worker::command(worker.experiment, worker.trial)
+        .arg("--reopen")
+        .output()
+        .unwrap();
+    assert!(!concurrent.status.success());
+    worker.child.kill().unwrap();
+    worker.child.wait().unwrap();
+
+    let mut recovered = Worker::reopen(worker.experiment, worker.trial);
+    let status = recovered.send(recovered.request("status", json!({})));
+    assert_eq!(status["result"]["state"], "Paused");
+    assert_eq!(status["result"]["runIntent"], false);
+    assert_ne!(
+        status["result"]["ownerEpoch"],
+        receipt["result"]["ownerEpoch"]
+    );
+    assert_eq!(recovered.send(init), receipt);
+    let end = recovered.send(recovered.request("shutdown", json!({})));
+    assert_eq!(end["status"], "completed");
+    assert!(recovered.child.wait().unwrap().success());
 }

@@ -4,7 +4,7 @@ use std::{
     ffi::{c_void, OsStr, OsString},
     fs::{File, OpenOptions},
     io,
-    mem::size_of,
+    mem::{size_of, MaybeUninit},
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         fs::{MetadataExt, OpenOptionsExt},
@@ -28,9 +28,10 @@ use windows_sys::Win32::{
         TOKEN_USER,
     },
     Storage::FileSystem::{
-        CreateDirectoryW, GetDriveTypeW, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        READ_CONTROL,
+        CreateDirectoryW, GetDriveTypeW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, READ_CONTROL,
     },
     System::{
         Com::CoTaskMemFree,
@@ -49,7 +50,12 @@ pub(super) struct Trial {
 }
 
 impl Trial {
+    #[cfg(test)]
     pub(super) fn create(experiment: Uuid, trial: Uuid) -> Result<Self, Error> {
+        Self::claim(experiment, trial, false)
+    }
+
+    pub(super) fn claim(experiment: Uuid, trial: Uuid, reopen: bool) -> Result<Self, Error> {
         let base = local_app_data()?;
         let mut parts = base.components();
         let prefix = match parts.next() {
@@ -81,19 +87,30 @@ impl Trial {
         let experiment = experiment.to_string();
         for name in [ROOT, "experiments", &experiment, "trials"] {
             path.push(name);
-            directories.push(security.directory(&path, false)?);
+            directories.push(if reopen {
+                security.existing_directory(&path)?
+            } else {
+                security.directory(&path, false)?
+            });
         }
         path.push(trial.to_string());
-        directories.push(security.directory(&path, true)?);
+        directories.push(if reopen {
+            security.existing_directory(&path)?
+        } else {
+            security.directory(&path, true)?
+        });
 
-        // A new trial cannot inherit a pre-existing lock or database.
+        // create_new guards initialization; reopen accepts only the trial's
+        // existing plain lock file and must reacquire the OS lock.
         let owner = OpenOptions::new()
             .read(true)
             .write(true)
-            .create_new(true)
+            .create_new(!reopen)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
             .open(path.join("owner.lock"))
             .map_err(|_| Error::Storage)?;
+        verify_file(&owner)?;
         owner.try_lock().map_err(|_| Error::Conflict)?;
         Ok(Self {
             path,
@@ -108,6 +125,52 @@ impl Trial {
             .push(security.directory(&self.path.join("generation-2"), true)?);
         Ok(&self.path)
     }
+
+    pub(super) fn existing_database(&mut self) -> Result<&Path, Error> {
+        let database = self.path.join("generation-2");
+        let security = PrivateSecurity::current_user()?;
+        self._directories
+            .push(security.existing_directory(&database)?);
+        for (name, required) in [
+            ("mederium.db", true),
+            ("mederium.lock", true),
+            ("mederium.db-wal", false),
+            ("mederium.db-shm", false),
+            ("mederium.db-journal", false),
+        ] {
+            let result = OpenOptions::new()
+                .access_mode(FILE_READ_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+                .open(database.join(name));
+            match result {
+                Ok(file) => verify_file(&file)?,
+                Err(error) if !required && error.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => return Err(Error::GateClosed),
+            }
+        }
+        Ok(&self.path)
+    }
+}
+
+fn verify_file(file: &File) -> Result<(), Error> {
+    let metadata = file.metadata().map_err(|_| Error::Storage)?;
+    if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(Error::GateClosed);
+    }
+    let mut info = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+    // SAFETY: Windows receives a valid file handle and out buffer. Read the
+    // information only when Windows reports that the buffer was filled.
+    let links = unsafe {
+        if GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) == 0 {
+            return Err(Error::Storage);
+        }
+        info.assume_init().nNumberOfLinks
+    };
+    if links != 1 {
+        return Err(Error::GateClosed);
+    }
+    Ok(())
 }
 
 fn wide(value: &OsStr) -> Vec<u16> {
@@ -230,6 +293,10 @@ impl PrivateSecurity {
                 return Err(Error::Conflict);
             }
         }
+        self.existing_directory(path)
+    }
+
+    fn existing_directory(&self, path: &Path) -> Result<File, Error> {
         let handle = open_directory(path, true)?;
         self.verify(&handle)?;
         Ok(handle)
