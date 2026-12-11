@@ -39,11 +39,18 @@ def report(journal):
     history = state["history"]
     elapsed = (state["finishedUtcMs"] - history[0]["utcMs"]) if history and "finishedUtcMs" in state else None
     complete = state["state"] == "Completed"
+    verification = {}
+    if complete:
+        try:
+            verify_collected(journal)
+        except HarnessError as error:
+            complete = False
+            verification["materialsError"] = error.code
     for captured in phases.values():
         complete &= captured.get("public", {}).get("complete", True)
         for job in captured.get("memory", {}).values():
             complete &= job.get("capture", {}).get("complete", False)
-    return state | {"elapsedWallMs": elapsed, "evaluation": latest.get("evaluation"),
+    return state | verification | {"elapsedWallMs": elapsed, "evaluation": latest.get("evaluation"),
                     "resources": journal.plan["resources"], "materialsComplete": complete,
                     "plan": {"unit": journal.plan["unit"],
                              "targets": [phase["target"] for phase in journal.plan["phases"]],

@@ -50,3 +50,5 @@ register-allocation journal --worker path --terms allocation-terms.json --source
 `usage-reconcile JOURNAL --worker EXE --terms TERMS.json --source SOURCE --approved-digest SHA256 --operation-id UUID` は停止中に使う。terms は experiment、trial、execution、expectedG2Revision、action、reason、sourceSha256 を含む。provider-statement では事業者の計数 input・output を非負十進整数の文字列で指定する。g2-settlement は既存 G2 証拠の再照合、g2-unsent は G2 の耐久的な未送信証明に基づく解放。運用者が一次資料と照合した terms の正規化 digest を渡す。通信・結果の事実と外部精算はそれぞれ照会できる。通信を再実行する操作は含まない。
 
 --through-phase は現在位置より後の1始まりのフェーズ番号。中間フェーズの成果物保存後は Paused / PhaseBoundary、最終フェーズは Completed。owner が離れた後に資源の解放と次の承認を実行できる。
+
+完了済みの report は、凍結した観測予定・成果物の種類を参照一覧と照合し、保存先の各ファイルを再検証する。予定の欠落・ファイル消失では materialsComplete=false と materialsError を返す。途中の報告は確定したところまで出力する。

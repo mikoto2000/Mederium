@@ -54,6 +54,21 @@ class WorkerCliTests(unittest.TestCase):
             self.assertEqual(finished["state"], "Completed")
             self.assertEqual(finished["progress"], 2)
 
+            # Simulate a missing receipt and then a missing observation file in a private journal.
+            from scripts.experiment_harness.core import Journal
+            for missing_reference, code in [(True, "ObservationMismatch"), (False, "ArtifactUnavailable")]:
+                with Journal(journal) as run:
+                    captured = result["artifacts"].copy()
+                    phase = captured["0"].copy()
+                    receipts = phase["observations"]
+                    phase["observations"] = [] if missing_reference else [receipts[0] | {"artifactId": str(uuid.uuid4())}]
+                    captured["0"] = phase
+                    run.save(artifacts=captured)
+                self.assertEqual(self.cli("artifacts", journal, ok=False).get("error"), code)
+                report = self.cli("report", journal)
+                self.assertFalse(report["materialsComplete"])
+                self.assertEqual(report["materialsError"], code)
+
     def test_mailbox_pauses_without_a_second_worker(self):
         self._interrupted_campaign(kill=False)
 

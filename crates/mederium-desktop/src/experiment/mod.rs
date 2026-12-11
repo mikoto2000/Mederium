@@ -2193,6 +2193,31 @@ mod recovery_tests {
             .unwrap();
     }
 
+    #[tokio::test]
+    async fn missing_or_corrupt_external_ledger_cannot_be_reinitialized() {
+        let trial_id = Uuid::new_v4();
+        let mut instance = worker(Trial::create(Uuid::new_v4(), trial_id).unwrap(), trial_id);
+        initialize(&mut instance, "offline-ledger-recovery").await;
+        // Simulate loss only in this test's private directory, never in shared admission storage.
+        let (root, _pin) = instance.trial.artifact_root("ledger-test", true).unwrap();
+        let path = root.join("budget.sqlite");
+        let ledger = instance.open_registration_ledger(&path).await.unwrap();
+        ledger.close().await;
+        std::fs::rename(&path, root.join("saved.sqlite")).unwrap();
+        assert_eq!(
+            instance.open_registration_ledger(&path).await.err(),
+            Some("ResourceUnavailable")
+        );
+        assert!(!path.exists());
+        let corrupt = b"synthetic non-database";
+        std::fs::write(&path, corrupt).unwrap();
+        assert_eq!(
+            instance.open_registration_ledger(&path).await.err(),
+            Some("ResourceUnavailable")
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+    }
+
     async fn accepted_run(worker: &mut Worker) -> (String, Result<Option<TurnReceipt>, Error>) {
         let operation = Uuid::new_v4();
         let request = json!({

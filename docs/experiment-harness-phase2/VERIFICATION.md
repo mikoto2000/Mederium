@@ -6,6 +6,8 @@ Windows x64、実 Python CLI、実 Debug worker とループバック TLS 2台�
 
 接続失敗、応答期限、途中切断、不正応答、リダイレクト、条件違い、重複実行をループバックで検証。実子プロセスを予約直後、サーバーの受信後・応答前、応答後・精算前の3点で終了し、それぞれ台帳を再開して10整数単位・130トークン・1回の保留を照合した。usage 欠落の CLI 試験で、互換プロバイダーの G2 ローカル推計を外部の確定費用に使う問題を再現・修正。再起動後の preflight も拒否し、受信は1件。公式形式の計数・生成は別の G2 ループバック試験で2要求、77トークン、確定49整数単位。実 LLM・有料 API は0件。
 
+R11 の追加境界として、出力3トークンだけを返す HTTPS 応答を試した。従来は入力のローカル推計で次の送信を許した。修正後は1回で停止し、33,280トークン・11整数単位・1回の上界を保持する。事業者明細による訂正と再送でも HTTP 受信は1件。
+
 ## 今回の Phase 2b-2
 
 - R12。実 CLI の合成 TLS 試行で取得・更新・OwnerLost・reconcile-release と再送、解放後の preflight 拒否を検証した。独立した SQLite 上で revoke・owner 喪失・release を予約の前後に置き、先行予約の保留中は資源が移譲されないことを確認した。追加のテストでは writer lock の取得待ちに承認が失効する場合、期限切れ監視、時刻の逆行、未承認欠測、明示承認した欠測を区別した。
@@ -19,6 +21,8 @@ Windows x64、実 Python CLI、実 Debug worker とループバック TLS 2台�
 - 500時点から別の試行を復元し、元試行の969要求はそのまま、新試行は消費0件で開始。短い4ターン試験は新しい承認・割当で復元後も進行し、元の会計を保全した。Bearer を使うループバックでも子の資格情報が Empty であり、新規登録後に子の1要求だけを精算した。Unknown のある分岐で元の保留を維持する検証は外部台帳の耐久試験に含む。
 
 再現には実験専用 Debug worker をビルドし、その絶対パスを `MEDERIUM_TEST_WORKER` に指定する。`MEDERIUM_TEST_600=1` で `python -B -m unittest scripts.tests.test_experiment_campaign_acceptance.CampaignAcceptance.test_full_handoff` を実行する。生成物の plan.json、run.sqlite、report.json、fork.sqlite、result.json は表示された target 内の試験専用ディレクトリに保存される。
+
+異常系の独立検証では、使い捨ての台帳ディレクトリで予算 DB を退避した場合と内容が破損した場合の両方で新規登録を拒否し、ゼロから再作成しなかった。完了済みの合成試行から必須観測参照を外した場合は ObservationMismatch、参照先のファイルが失われた場合は ArtifactUnavailable。両方で report が materialsComplete=false を返すことを確認した。
 
 ## 履歴・9aeebf3 の R10・R11 追加検証
 

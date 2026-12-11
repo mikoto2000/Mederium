@@ -274,31 +274,57 @@ def trial_root(experiment):
 def verify_collected(journal):
     experiment, trial = journal.plan["experimentId"], journal.trial
     root = trial_root(experiment) / trial
+    snapshot = journal.snapshot()
+    phases = journal.plan["phases"]
+    first = (snapshot.get("lineage") or {}).get("phase", 0)
+    stop = snapshot["phase"]
+    check(first <= stop <= len(phases) and (snapshot["state"] != "Completed" or stop == len(phases)),
+          "PhaseEvidenceMissing")
+    completed = list(range(first, stop))
+    check(snapshot["completedPhases"] == completed and set(snapshot["artifacts"]) == set(map(str, completed)),
+          "PhaseEvidenceMissing")
     results = []
-    for index, phase in journal.snapshot()["artifacts"].items():
-        for receipt in phase["observations"]:
-            artifacts.observation(root, receipt, receipt["completedTurns"])
+    for index in completed:
+        phase = snapshot["artifacts"][str(index)]
+        opts, target = phases[index].get("options", {}), phases[index]["target"]
+        schedule = opts.get("observeAt", [])
+        observations = phase.get("observations")
+        check(isinstance(observations, list) and all(isinstance(r, dict) for r in observations)
+              and [r.get("completedTurns") for r in observations] == schedule, "ObservationMismatch")
+        for receipt, boundary in zip(observations, schedule, strict=True):
+            artifacts.observation(root, receipt, boundary)
+        check(not opts.get("checkpoint") or "checkpoint" in phase, "CheckpointMismatch")
         if "checkpoint" in phase:
             receipt = phase["checkpoint"]
-            target = journal.plan["phases"][int(index)]["target"]
             artifacts.checkpoint(root, receipt, experiment, trial, target)
         for key, receipt in phase.get("conditionChange", {}).items():
             if key != "apply":
                 artifacts.observation(root, receipt, receipt["completedTurns"])
-        captures = [phase["public"]] if "public" in phase else []
-        captures.extend(job["capture"] for job in phase.get("memory", {}).values()
-                        if "capture" in job)
-        for capture in captures:
+        events = collected_events(journal, index)
+        capture_spec = opts.get("capture", {})
+        captures = []
+        if capture_spec.get("public"):
+            check("public" in phase, "CaptureMismatch")
+            captures.append((phase["public"], {"kind": "public", "completedTurns": target}))
+        if capture_spec.get("memory"):
+            _, jobs = summarize(events.entries, target)
+            saved = phase.get("memory")
+            check(isinstance(saved, dict) and saved.keys() == jobs.keys(), "CaptureMismatch")
+            for job_id, job in jobs.items():
+                check(saved[job_id].get("status") == job["status"], "CaptureMismatch")
+                if job["status"] in ("Committed", "Superseded"):
+                    check("capture" in saved[job_id], "CaptureMismatch")
+                    captures.append((saved[job_id]["capture"], {"kind": "memory", "jobId": job_id}))
+        for capture, expected_scope in captures:
             receipts = capture["pages"]
             check(bool(receipts), "CaptureMismatch")
-            group = artifacts.CaptureSet(receipts[0]["scope"])
+            group = artifacts.CaptureSet(expected_scope)
             for receipt in receipts:
                 group.add(artifacts.capture(root, receipt))
             check(group.done and group.complete is capture["complete"]
                   and group.source_count == capture["rows"] and group.omitted == capture["omitted"],
                   "CaptureMismatch")
-        events = collected_events(journal, int(index))
-        results.append({"phase": int(index) + 1, "verified": True, "eventCursor": events.cursor})
+        results.append({"phase": index + 1, "verified": True, "eventCursor": events.cursor})
     return {"trialId": trial, "verifiedPhases": results}
 
 
