@@ -6,7 +6,7 @@ const TOKEN_SCALE: i128 = 1_000_000;
 
 /// Immutable rates in integer minor units per million tokens. Output is the
 /// provider's total output, including reasoning. No discounts are assumed.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Pricing {
     pub id: Uuid,
@@ -202,6 +202,75 @@ mod tests {
         let totals = reopened.totals(&grant.trial).await.unwrap();
         assert_eq!((totals.held.cost, totals.overrun_count), (148, 1));
         reopened.close().await;
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn https_reservation_requires_reviewed_source_for_the_exact_model_and_route() {
+        use super::super::{Allocation, Lease, Ledger, ResourceCondition, TransportClass};
+        use crate::experiment::admission_contract::fixture;
+        let path = std::env::temp_dir().join(format!("price-evidence-{}.sqlite", Uuid::new_v4()));
+        let (mut grant, mut claim) = fixture();
+        grant.transport = TransportClass::Https;
+        claim.transport = TransportClass::Https;
+        let lease = Uuid::new_v4();
+        grant.resource = ResourceCondition::Unrestricted { lease: Some(lease) };
+        grant.max_output_tokens = 20;
+        claim.output_tokens = 20;
+        grant.ceiling.cost = 148;
+        grant.ceiling.tokens = 120;
+        grant.experiment_limit.cost = 296;
+        grant.trial_limit = grant.experiment_limit;
+        grant.pricing = Some(contract());
+        let mut evidence = super::super::evidence::synthetic(&mut grant);
+        let ledger = Ledger::create(&path, &grant).await.unwrap();
+        ledger
+            .record_lease(&Lease {
+                id: lease,
+                experiment: grant.experiment,
+                trial: grant.trial,
+                keys: vec!["fixture".into()],
+                allocation: Allocation::UnrestrictedAuthorized,
+                allocation_proof_sha256: "b".repeat(64),
+                valid_until_ms: 1000,
+                observation: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            ledger.reserve(&claim, 10).await,
+            Err(Refusal::MissingEvidence)
+        );
+        evidence.source_text.push('x');
+        assert_eq!(
+            ledger.register_pricing_evidence(&evidence).await,
+            Err(Refusal::MissingEvidence)
+        );
+        evidence.source_text.pop();
+        evidence.terms.model.push('x');
+        assert_eq!(
+            ledger.register_pricing_evidence(&evidence).await,
+            Err(Refusal::MissingEvidence)
+        );
+        evidence.terms.model.pop();
+        ledger.register_pricing_evidence(&evidence).await.unwrap();
+        ledger.register_pricing_evidence(&evidence).await.unwrap();
+        grant.version += 1;
+        grant.model.push('x');
+        claim.approval_version = grant.version;
+        claim.model = grant.model.clone();
+        ledger.authorize(&grant).await.unwrap();
+        assert_eq!(
+            ledger.reserve(&claim, 10).await,
+            Err(Refusal::MissingEvidence)
+        );
+        grant.version += 1;
+        grant.model.pop();
+        claim.approval_version = grant.version;
+        claim.model = grant.model.clone();
+        ledger.authorize(&grant).await.unwrap();
+        ledger.reserve(&claim, 10).await.unwrap();
+        ledger.close().await;
         std::fs::remove_file(path).unwrap();
     }
 

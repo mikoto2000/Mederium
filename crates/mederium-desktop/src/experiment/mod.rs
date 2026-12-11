@@ -557,6 +557,7 @@ impl Worker {
             "pause" | "stop" => return self.control(request).await,
             "previewChange" => return self.preview_switch(request).await,
             "applyChange" => return self.apply_switch(request).await,
+            "registerPricingEvidence" => return self.register_pricing(request).await,
             "authorizeFake" => return self.authorize_fake(request).await,
             "budgetStatus" => return self.budget_status(request).await,
             "events" | "observe" | "observeCurrent" | "capturePage" | "checkpoint" | "restore" => {
@@ -572,7 +573,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "authorizeFake", "budgetStatus", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "authorizeFake", "registerPricingEvidence", "budgetStatus", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))
@@ -591,6 +592,87 @@ impl Worker {
             }
             _ => Err("UnsupportedCapability"),
         }
+    }
+
+    async fn register_pricing(&self, request: &Request<'_>) -> Result<Value, &'static str> {
+        self.check_revision(request)?;
+        let driver = self.driver.as_ref().ok_or("QuiescenceRequired")?;
+        if self.running.is_some()
+            || self.blocked
+            || !driver
+                .experiment_progress()
+                .await
+                .map_err(|_| "ReadinessBlocked")?
+                .ready_stopped
+        {
+            return Err("QuiescenceRequired");
+        }
+        let evidence: admission::evidence::PricingEvidence =
+            serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+        if evidence.terms.experiment != self.trial.experiment_id {
+            return Err("InvalidInput");
+        }
+        let (path, _pin) = self
+            .trial
+            .admission_path()
+            .map_err(|_| "ResourceUnavailable")?;
+        let ledger = self.open_registration_ledger(&path).await?;
+        ledger
+            .register_pricing_evidence(&evidence)
+            .await
+            .map_err(|_| "PricingEvidenceRejected")?;
+        Ok(
+            json!({"termsDigest":evidence.approved_terms_sha256,"pricingId":evidence.terms.pricing.id,"version":evidence.terms.pricing.version}),
+        )
+    }
+
+    async fn open_registration_ledger(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<admission::Ledger, &'static str> {
+        // The private installation marker survives checkpoint rollback and loss of the database file.
+        let marker = path.with_extension("initialized");
+        let ledger = if path.try_exists().map_err(|_| "ResourceUnavailable")? {
+            admission::Ledger::open(path)
+                .await
+                .map_err(|_| "ResourceUnavailable")?
+        } else {
+            let pool = &self
+                .driver
+                .as_ref()
+                .ok_or("ReadinessBlocked")?
+                .store()
+                .resources()
+                .pool;
+            let prior: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_fake_grants)")
+                    .fetch_one(pool)
+                    .await
+                    .map_err(|_| "ReadinessBlocked")?;
+            if prior {
+                return Err("ResourceUnavailable");
+            }
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&marker)
+                .map_err(|_| "ResourceUnavailable")?;
+            file.sync_all().map_err(|_| "ResourceUnavailable")?;
+            admission::Ledger::create_empty(path)
+                .await
+                .map_err(|_| "ResourceUnavailable")?
+        };
+        // Adopt an existing v1-v4 ledger. An existing marker is never opened for writing.
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(marker)
+        {
+            Ok(file) => file.sync_all().map_err(|_| "ResourceUnavailable")?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(_) => return Err("ResourceUnavailable"),
+        }
+        Ok(ledger)
     }
 
     async fn authorize_fake(&self, request: &Request<'_>) -> Result<Value, &'static str> {
@@ -622,24 +704,7 @@ impl Worker {
             .admission_path()
             .map_err(|_| "ResourceUnavailable")?;
         let pool = &driver.store().resources().pool;
-        let has_prior: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_fake_grants)")
-                .fetch_one(pool)
-                .await
-                .map_err(|_| "ReadinessBlocked")?;
-        let ledger = if path.try_exists().map_err(|_| "ResourceUnavailable")? || has_prior {
-            admission::Ledger::open(&path)
-                .await
-                .map_err(|_| "ResourceUnavailable")?
-        } else {
-            match admission::Ledger::create(&path, &grant).await {
-                Ok(ledger) => ledger,
-                Err(admission::Refusal::Duplicate) => admission::Ledger::open(&path)
-                    .await
-                    .map_err(|_| "ResourceUnavailable")?,
-                Err(_) => return Err("ResourceUnavailable"),
-            }
-        };
+        let ledger = self.open_registration_ledger(&path).await?;
         ledger
             .authorize(&grant)
             .await

@@ -1,13 +1,14 @@
 """Run using python -m scripts.experiment_harness from the repository root."""
 
 import argparse
+import hashlib
 import json
 import sqlite3
 import sys
 from pathlib import Path
 
 from .campaign import run_campaign
-from .core import HarnessError, Journal, canonical, read_json, validate
+from .core import HarnessError, Journal, canonical, digest, read_json, validate
 from .mederium import Mederium, collected_events, validate_mederium, verify_collected
 
 
@@ -70,6 +71,12 @@ def parse_args(argv):
             subcommand.add_argument("destination", type=Path)
             subcommand.add_argument("--phase", required=True, type=int)
             subcommand.add_argument("--definition", type=Path)
+    pricing = commands.add_parser("register-pricing")
+    pricing.add_argument("journal", type=Path)
+    pricing.add_argument("--worker", required=True, type=Path)
+    pricing.add_argument("--terms", required=True, type=Path)
+    pricing.add_argument("--source", required=True, type=Path)
+    pricing.add_argument("--approved-digest", required=True)
     return parser.parse_args(argv)
 
 
@@ -105,6 +112,25 @@ def execute(args):
             return {"state": "ControlRequested", "action": command, "trialId": journal.trial}
         plan = validate(journal.plan)
         validate_mederium(plan.value)
+        if command == "register-pricing":
+            with args.terms.open("rb") as stream:
+                encoded = stream.read(32769)
+            with args.source.open("rb") as stream:
+                source = stream.read(262145)
+            if len(encoded) > 32768 or len(source) > 262144:
+                raise HarnessError("PricingEvidenceRejected")
+            try:
+                terms = read_json(encoded)
+                text = source.decode("utf-8")
+                if (digest(terms) != args.approved_digest or terms["experiment"] != plan.value["experimentId"]
+                        or terms["pricing"]["evidenceSha256"] != hashlib.sha256(source).hexdigest()):
+                    raise HarnessError("PricingEvidenceRejected")
+            except (ValueError, KeyError, TypeError, RecursionError):
+                raise HarnessError("PricingEvidenceRejected") from None
+            with journal.owner(), Mederium(journal, args.worker) as adapter:
+                adapter.initialize()
+                return adapter.ask("registerPricingEvidence", {"terms": terms, "sourceText": text,
+                                   "approvedTermsSha256": args.approved_digest})["result"]
         if command == "fork":
             return fork(journal, plan, args)
         with journal.owner():

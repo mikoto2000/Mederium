@@ -5,6 +5,7 @@ use std::{io, path::Path};
 use uuid::Uuid;
 
 mod dispatch;
+pub(crate) mod evidence;
 mod pricing;
 use pricing::Cost;
 pub(crate) use pricing::Pricing;
@@ -339,12 +340,28 @@ const FAULT_SCHEMA: &str = "
     PRAGMA user_version=4;
 ";
 
+const EVIDENCE_SCHEMA: &str = "
+    CREATE TABLE pricing_evidence (
+        experiment TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,
+        digest TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)),
+        PRIMARY KEY(experiment,id,version)
+    ) STRICT;
+    PRAGMA user_version=5;
+";
+
 #[derive(Clone)]
 pub(crate) struct Ledger(SqlitePool);
 
 impl Ledger {
+    #[cfg(test)]
     pub async fn create(path: &Path, grant: &Grant) -> Result<Self, Refusal> {
         grant.validate()?;
+        let ledger = Self::create_empty(path).await?;
+        ledger.authorize(grant).await?;
+        Ok(ledger)
+    }
+
+    pub(crate) async fn create_empty(path: &Path) -> Result<Self, Refusal> {
         std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -362,7 +379,7 @@ impl Ledger {
         sqlx::raw_sql(MONEY_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(FAULT_SCHEMA).execute(&mut *tx).await?;
-        Self::insert_grant(&mut tx, grant).await?;
+        sqlx::raw_sql(EVIDENCE_SCHEMA).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(Self(pool))
     }
@@ -395,11 +412,14 @@ impl Ledger {
             2 => {
                 sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
             }
-            3 | 4 => {}
+            3..=5 => {}
             _ => return Err(Refusal::Storage),
         }
         if version < 4 {
             sqlx::raw_sql(FAULT_SCHEMA).execute(&mut *tx).await?;
+        }
+        if version < 5 {
+            sqlx::raw_sql(EVIDENCE_SCHEMA).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(Self(pool))
@@ -541,6 +561,7 @@ impl Ledger {
         let grant: Grant = serde_json::from_str(&body).map_err(|_| Refusal::Storage)?;
         grant.validate()?;
         grant.matches(claim, now)?;
+        Self::require_pricing_evidence(&mut tx, &grant).await?;
         let changed = sqlx::query(
             "INSERT INTO clock_floor VALUES(?,?)
             ON CONFLICT(experiment) DO UPDATE SET utc_ms=excluded.utc_ms

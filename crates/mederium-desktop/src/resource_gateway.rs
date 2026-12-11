@@ -1753,7 +1753,9 @@ pub(crate) mod tests {
                     let path = certificates
                         .directory
                         .join("experiment-stamina-budget.sqlite");
+                    let evidence = crate::experiment::admission::evidence::synthetic(&mut grant);
                     let ledger = Ledger::create(&path, &grant).await.unwrap();
+                    ledger.register_pricing_evidence(&evidence).await.unwrap();
                     ledger
                         .record_lease(&Lease {
                             id: lease,

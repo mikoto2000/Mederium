@@ -18,6 +18,6 @@ application_id は 1296386098、user_version は 1。run は CHECK(id=1) の単�
 
 artifact の復旧は同じ操作 ID と digest に束縛する。staging だけが残った状態の復元は worker が拒否する。端末結果を失ったネットワーク送信の扱いは worker の execution ID と既存の G2 復旧契約に従う。
 
-外部予算台帳は別 SQLite ファイルで application_id 1296386099、user_version 4 を使用する。v1 の保守的消費を移行し、料金契約、精算区分、超過記録を追加した。承認・予約・精算の型と更新境界は [料金契約](BUDGET_AND_SETTLEMENT.md) を参照する。ハーネス journal の schema と operation ID は維持した。
+外部予算台帳は別 SQLite ファイルで application_id 1296386099、user_version 5 を使用する。v1 の保守的消費を移行し、料金契約、精算区分、超過記録を追加した。承認・予約・精算の型と更新境界は [料金契約](BUDGET_AND_SETTLEMENT.md) を参照する。v5 の pricing_evidence は experiment・料金 ID・版を主キーとし、承認済み terms の正規 JSON とその SHA-256 を同一トランザクションで固定する。過去の HTTPS 許可で資料登録を省略すると予約を拒否する。初回作成または既存台帳の登録時に作る initialized ファイルは、台帳ファイルだけを失った際の再初期化を防ぐ。ハーネス journal の schema と operation ID は維持した。
 
 移植時はこの SQLite スキーマ、プロトコル、状態遷移、正規化、終了コードの互換性を維持する。OS ロック、プロセス管理、パイプの締切と backpressure、SQLite トランザクションの接続コードは移植先で実装する。集計・品質評価は試行 journal と確認済み成果物を入力として引き続き実行できる。実際の移植は2製品目を検討する Phase 6 以降の判断とする。

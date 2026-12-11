@@ -330,9 +330,11 @@ async fn experiment_https_round(mode: &str) {
         evidence_sha256: "c".repeat(64),
         exact_settlement: true,
     });
+    let evidence = crate::experiment::admission::evidence::synthetic(&mut grant);
     let ledger = Ledger::create(&certificates.directory.join("budget.sqlite"), &grant)
         .await
         .unwrap();
+    ledger.register_pricing_evidence(&evidence).await.unwrap();
     let resource_lease = Lease {
         id: lease,
         experiment: grant.experiment,

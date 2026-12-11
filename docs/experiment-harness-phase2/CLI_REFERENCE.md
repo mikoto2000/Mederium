@@ -10,6 +10,7 @@ python -B -m scripts.experiment_harness start private/run.sqlite --worker target
 
 | コマンド | 役割 |
 |---|---|
+| register-pricing journal --worker path --terms terms.json --source source.txt --approved-digest hex | UTF-8 原資料と独立に確認した terms の digest を照合し、試行の停止中に外部台帳へ登録。再登録は同一内容だけ成功 |
 | validate definition | 型、承認済み定義の digest、モデル参照、絶対目標、必要容量を確認 |
 | init definition journal | 新しい journal に凍結済みの定義と試行 ID を記録 |
 | start journal --worker path | 初期化し、凍結済みの実験を実行 |
