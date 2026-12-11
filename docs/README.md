@@ -121,3 +121,7 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 ## 2026-12-11 会話の体験評価 ver.2
 
 [ターン319までの最終評価](verification/CONVERSATION_EXPERIENCE_V2.md)を確定し、共通システムプロンプトの改善を正式採用した。[IMP-067](product/IMPROVEMENT_BACKLOG.md#imp-067)で採用と残存課題を追跡する。現行の仕組みでターン500まで継続観察し、長期評価に基づいて次の改善を判断する。
+
+## 2026-12-11 自動評価ハーネス Phase 0
+
+[現行実装の調査と基本設計](experiment-harness-phase0/README.md)。Mederium の開発者向け機能の再利用、600ターン実験の操作・観測・隔離・上限、後続の実装計画をまとめたレビュー案。
