@@ -1544,6 +1544,7 @@ pub(crate) mod tests {
                     input_method: "OpenAIExactInputTokens".into(),
                     total_output_confirmed: true,
                     evidence_source: "offline fixture".into(),
+                    reasoning: Default::default(),
                 },
             )
             .await

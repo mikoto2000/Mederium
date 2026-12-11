@@ -88,6 +88,7 @@ mod tls {
                         input_method: "OpenAIExactInputTokens".into(),
                         total_output_confirmed: true,
                         evidence_source: "fixed localhost fixture".into(),
+                        reasoning: Default::default(),
                     },
                 )
                 .await
@@ -1025,6 +1026,7 @@ mod compatible_http {
                     input_method: "Unavailable".into(),
                     total_output_confirmed: false,
                     evidence_source: "loopback fixture".into(),
+                    reasoning: Default::default(),
                 },
             )
             .await

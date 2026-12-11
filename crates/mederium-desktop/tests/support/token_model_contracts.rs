@@ -18,6 +18,7 @@ fn setting() -> TokenModelSetting {
         input_method: "OpenAIExactInputTokens".into(),
         total_output_confirmed: true,
         evidence_source: "offline fixture capability evidence".into(),
+        reasoning: Default::default(),
     }
 }
 async fn fixture() -> Generation2Store {
@@ -383,4 +384,77 @@ async fn delete_profile_preserves_model_versions_and_excludes_stale_writes() {
         .await
         .is_err());
     assert!(store.save_agent(agent).await.is_err());
+}
+
+#[tokio::test]
+async fn purpose_reasoning_roundtrip_binds_only_selected_wire() {
+    use crate::{
+        resource_binding::bind_payload,
+        resource_ledger::TokenPurpose,
+        resource_model::{PurposeReasoning, ReasoningMode, ReasoningSupport},
+        resource_payload::FrozenResourcePayload,
+    };
+    let store = fixture().await;
+    let legacy = serde_json::to_string(&setting()).unwrap();
+    assert!(!legacy.contains("reasoning"));
+    let mut config: TokenModelSetting = serde_json::from_str(&legacy).unwrap();
+    assert_eq!(config.reasoning, PurposeReasoning::default());
+    config.input_method = "Unavailable".into();
+    config.total_output_confirmed = false;
+    let build = || FrozenResourcePayload::for_summary("fixture-2026-01-01", 64, "memory").unwrap();
+    let baseline = build();
+    config.reasoning.summary = ReasoningMode::NonReasoning;
+    let command = || uuid::Uuid::new_v4().to_string();
+    assert!(matches!(
+        store.save_token_model(&command(), config.clone()).await,
+        Err(mederium_domain::Error::ModelReasoningUnavailable)
+    ));
+    config.reasoning.support = ReasoningSupport::ResponsesNone;
+    let mut unsupported = config.clone();
+    unsupported.adapter = "OpenAIChatCompletions".into();
+    assert!(matches!(
+        store.save_token_model(&command(), unsupported).await,
+        Err(mederium_domain::Error::ModelReasoningUnavailable)
+    ));
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    let loaded = store.load_token_model(PROFILE).await.unwrap();
+    assert_eq!(loaded.contract().revision(), config.revision);
+    let bound = bind_payload(&loaded, build()).unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(bound.generation_body()).unwrap();
+    assert_eq!(raw["reasoning"]["effort"], "none");
+    assert_ne!(bound.payload_sha256(), baseline.payload_sha256());
+    assert_eq!(bound.count_body(), baseline.count_body());
+    for purpose in [
+        TokenPurpose::Decision,
+        TokenPurpose::Utterance,
+        TokenPurpose::Stamina,
+        TokenPurpose::ConnectionTest,
+    ] {
+        assert!(!loaded.non_reasoning_for(purpose));
+    }
+    config.reasoning.summary = ReasoningMode::Default;
+    config.reasoning.decision = ReasoningMode::NonReasoning;
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    let reloaded = store.load_token_model(PROFILE).await.unwrap();
+    assert!(reloaded.non_reasoning_for(TokenPurpose::Decision));
+    assert!(!reloaded.non_reasoning_for(TokenPurpose::Utterance));
+    assert_eq!(
+        bind_payload(&reloaded, build()).unwrap().generation_body(),
+        baseline.generation_body()
+    );
+    config.reasoning.decision = ReasoningMode::Default;
+    config.reasoning.utterance = ReasoningMode::NonReasoning;
+    store.save_token_model(&command(), config).await.unwrap();
+    let reloaded = store.load_token_model(PROFILE).await.unwrap();
+    assert!(reloaded.non_reasoning_for(TokenPurpose::Utterance));
+    assert!(!reloaded.non_reasoning_for(TokenPurpose::Decision));
+    assert!(!reloaded.non_reasoning_for(TokenPurpose::Summary));
 }

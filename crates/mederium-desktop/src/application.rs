@@ -72,6 +72,7 @@ fn safe(error: Error) -> String {
         Error::RouteApprovalRequired => "RouteApprovalRequired",
         Error::WorldBudgetUnconfigured => "WorldBudgetUnconfigured",
         Error::ModelApiFormatInvalid => "ModelApiFormatInvalid",
+        Error::ModelReasoningUnavailable => "ModelReasoningUnavailable",
         _ => "Storage",
     }
     .into()

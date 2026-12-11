@@ -131,6 +131,7 @@ async fn current_token_contract_revisions_still_invalidate_the_frozen_scene() {
         input_method: "OpenAIExactInputTokens".into(),
         total_output_confirmed: true,
         evidence_source: "offline fixture".into(),
+        reasoning: Default::default(),
     };
     // Owned offline assessment/ledger fixture, never C5 normal-turn evidence.
     use crate::resource_ledger::{
