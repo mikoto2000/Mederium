@@ -70,6 +70,10 @@ impl Worker {
 
     fn send_line(&mut self, line: &str) -> Value {
         writeln!(self.input.as_mut().unwrap(), "{line}").unwrap();
+        self.receive()
+    }
+
+    fn receive(&mut self) -> Value {
         let mut line = String::new();
         if self.output.read_line(&mut line).unwrap() == 0 {
             let mut error = String::new();
@@ -147,7 +151,7 @@ fn only_approved_definitions_initialize_once_and_never_start_inference() {
     different["params"]["approvalRef"] = json!(Uuid::new_v4());
     assert_eq!(worker.send(different)["error"]["code"], "IdConflict");
     let unsupported = worker.send(worker.request("advance", json!({"target": 1})));
-    assert_eq!(unsupported["error"]["code"], "UnsupportedCapability");
+    assert_eq!(unsupported["error"]["code"], "InvalidInput");
 
     let concurrent = Worker::command(worker.experiment, worker.trial)
         .output()
@@ -232,4 +236,77 @@ fn restart_after_commit_replays_the_receipt_without_reinitializing() {
     let end = recovered.send(recovered.request("shutdown", json!({})));
     assert_eq!(end["status"], "completed");
     assert!(recovered.child.wait().unwrap().success());
+}
+
+fn initialize_fake(worker: &mut Worker) -> Value {
+    let mut params = approved_definitions();
+    params["definitions"]["world"]["intervalSeconds"] = json!(1);
+    params["definitionsDigest"] = json!(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&params["definitions"]).unwrap())
+    ));
+    params["fakeSettings"] = json!({
+        "connectionId": Uuid::new_v4(),
+        "profileId": Uuid::new_v4(),
+        "model": "fixture-model-a",
+        "worldTokenLimit": 100000
+    });
+    let mut init = worker.request("initialize", params);
+    init["expectedRevision"] = json!(0);
+    let initialized = worker.send(init);
+    assert_eq!(initialized["status"], "completed", "{initialized}");
+    initialized
+}
+
+#[test]
+fn offline_worker_advances_one_normal_turn_and_stops_without_extra_work() {
+    let mut worker = Worker::start();
+    let initialized = initialize_fake(&mut worker);
+    let mut advance = worker.request("advance", json!({"unit":"completed_turn","target":1}));
+    advance["expectedRevision"] = initialized["stateRevision"].clone();
+    let accepted = worker.send(advance.clone());
+    assert_eq!(accepted["status"], "accepted", "{accepted}");
+    let finished = worker.receive();
+    assert_eq!(finished["operationId"], advance["operationId"]);
+    assert_eq!(finished["result"]["completedTurns"], 1, "{finished}");
+    assert_eq!(finished["result"]["lastTurnNumber"], 1);
+    assert_eq!(finished["result"]["readyStopped"], true);
+    let replay = worker.send(advance);
+    assert_eq!(replay["result"]["completedTurns"], 1);
+    assert_eq!(
+        worker.send(worker.request("shutdown", json!({})))["status"],
+        "completed"
+    );
+}
+
+#[test]
+fn running_worker_drains_and_resumes_only_after_an_explicit_pause() {
+    let mut worker = Worker::start();
+    let initialized = initialize_fake(&mut worker);
+    let mut advance = worker.request("advance", json!({"unit":"completed_turn","target":100}));
+    advance["expectedRevision"] = initialized["stateRevision"].clone();
+    let accepted = worker.send(advance);
+    assert_eq!(accepted["status"], "accepted", "{accepted}");
+    let mut pause = worker.request("pause", json!({"reason":"capture boundary"}));
+    pause["expectedRevision"] = accepted["stateRevision"].clone();
+    let pause_accepted = worker.send(pause.clone());
+    assert_eq!(pause_accepted["status"], "accepted");
+    let ended = worker.receive();
+    assert_eq!(ended["result"]["readyStopped"], true);
+    assert!(ended["result"]["completedTurns"].as_i64().unwrap() < 100);
+    assert_eq!(worker.send(pause)["result"]["readyStopped"], true);
+
+    let mut resume = worker.request("resume", json!({"unit":"completed_turn","target":100}));
+    resume["expectedRevision"] = pause_accepted["stateRevision"].clone();
+    let resumed = worker.send(resume);
+    assert_eq!(resumed["status"], "accepted", "{resumed}");
+    let mut stop = worker.request("stop", json!({"reason":"end trial"}));
+    stop["expectedRevision"] = resumed["stateRevision"].clone();
+    let stop_accepted = worker.send(stop.clone());
+    assert_eq!(stop_accepted["status"], "accepted", "{stop_accepted}");
+    assert_eq!(worker.receive()["result"]["readyStopped"], true);
+    assert_eq!(worker.send(stop)["result"]["readyStopped"], true);
+    let mut resume = worker.request("resume", json!({"unit":"completed_turn","target":100}));
+    resume["expectedRevision"] = stop_accepted["stateRevision"].clone();
+    assert_eq!(worker.send(resume)["error"]["code"], "ReadinessBlocked");
 }

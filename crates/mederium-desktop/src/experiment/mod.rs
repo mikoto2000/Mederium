@@ -1,10 +1,12 @@
 //! Phase 1a worker over inherited UTF-8 JSON Lines pipes.
 mod isolation;
+pub(crate) mod offline;
 
 use crate::{
     catalog::{normalize_agent, normalize_place, normalize_world, AgentDto, PlaceDto, WorldDto},
     generation2::Generation2Store,
-    resource_driver::ResourceDriver,
+    resource_driver::{OfflineSettings, ResourceControl, ResourceDriver, TurnTiming},
+    resource_turn_runner::ResourceTurnOutcome,
     runtime::{SystemClock, SystemRandom},
 };
 use isolation::Trial;
@@ -18,6 +20,11 @@ use std::{
     os::windows::io::AsRawHandle,
     process::ExitCode,
     sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinHandle,
 };
 use uuid::Uuid;
 use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_PIPE};
@@ -48,6 +55,7 @@ struct Initialize {
     settings_version: u32,
     approval_ref: Uuid,
     definitions: Definitions,
+    fake_settings: Option<OfflineSettings>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -59,7 +67,7 @@ struct Definitions {
 }
 
 impl Initialize {
-    fn approved(self) -> Result<Definitions, Error> {
+    fn approved(self) -> Result<(Definitions, Option<OfflineSettings>), Error> {
         let definitions = self.definitions;
         let canonical = serde_json::to_value(&definitions).map_err(|_| Error::InvalidInput)?;
         let canonical = serde_json::to_vec(&canonical).map_err(|_| Error::InvalidInput)?;
@@ -89,11 +97,14 @@ impl Initialize {
             }
             agents.push(agent);
         }
-        Ok(Definitions {
-            world,
-            place,
-            agents,
-        })
+        Ok((
+            Definitions {
+                world,
+                place,
+                agents,
+            },
+            self.fake_settings,
+        ))
     }
 }
 
@@ -101,6 +112,27 @@ struct InitializationReceipt {
     operation_id: Uuid,
     digest: String,
     result: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Advance {
+    unit: String,
+    target: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StopParams {
+    reason: String,
+}
+
+struct Running {
+    id: Uuid,
+    target: i64,
+    draining: bool,
+    pause: watch::Sender<bool>,
+    task: JoinHandle<Result<(), Error>>,
 }
 
 struct Worker {
@@ -111,6 +143,7 @@ struct Worker {
     driver: Option<Arc<Driver>>,
     blocked: bool,
     initialization: Option<InitializationReceipt>,
+    running: Option<Running>,
 }
 
 impl Worker {
@@ -126,13 +159,13 @@ impl Worker {
         if self.driver.is_some() {
             return Err("IdConflict");
         }
-        let definitions = params.approved().map_err(|_| "InvalidInput")?;
+        let (definitions, fake) = params.approved().map_err(|_| "InvalidInput")?;
         let receipt = InitializationReceipt {
             operation_id,
             digest,
             result: self.status_value("Paused"),
         };
-        match self.initialize_store(definitions, &receipt).await {
+        match self.initialize_store(definitions, fake, &receipt).await {
             Ok(driver) => {
                 self.driver = Some(driver);
                 self.revision = 1;
@@ -151,6 +184,7 @@ impl Worker {
     async fn initialize_store(
         &mut self,
         definitions: Definitions,
+        fake: Option<OfflineSettings>,
         receipt: &InitializationReceipt,
     ) -> Result<Arc<Driver>, Error> {
         let store = Arc::new(Generation2Store::open(self.trial.prepare_database()?).await?);
@@ -189,27 +223,61 @@ impl Worker {
                 singleton INTEGER PRIMARY KEY CHECK (singleton=1),
                 operation_id TEXT NOT NULL,
                 digest TEXT NOT NULL CHECK(length(digest)=64),
-                receipt TEXT NOT NULL
+                receipt TEXT NOT NULL,
+                complete INTEGER NOT NULL CHECK(complete IN (0,1))
             ) STRICT",
         )
         .execute(&mut *tx)
         .await
         .map_err(|_| Error::Storage)?;
-        sqlx::query("INSERT INTO experiment_initialization VALUES (1, ?, ?, ?)")
+        sqlx::query("INSERT INTO experiment_initialization VALUES (1, ?, ?, ?, ?)")
             .bind(receipt.operation_id.to_string())
             .bind(&receipt.digest)
             .bind(receipt.result.to_string())
+            .bind(fake.is_none())
             .execute(&mut *tx)
             .await
             .map_err(|_| Error::Storage)?;
+        sqlx::query(
+            "CREATE TABLE experiment_advances (
+                operation_id TEXT PRIMARY KEY NOT NULL,
+                fingerprint TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                target INTEGER NOT NULL,
+                result TEXT
+            ) STRICT",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| Error::Storage)?;
+        sqlx::query(
+            "CREATE TABLE experiment_controls (
+                operation_id TEXT PRIMARY KEY NOT NULL,
+                method TEXT NOT NULL CHECK(method IN ('pause','stop')),
+                fingerprint TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                advance_id TEXT,
+                result TEXT
+            ) STRICT",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| Error::Storage)?;
         tx.commit().await.map_err(|_| Error::Storage)?;
+        if let Some(settings) = fake {
+            driver.configure_offline(settings).await?;
+            sqlx::query("UPDATE experiment_initialization SET complete=1 WHERE singleton=1")
+                .execute(&store.resources().pool)
+                .await
+                .map_err(|_| Error::Storage)?;
+        }
         Ok(driver)
     }
 
     async fn reopen(&mut self) -> Result<(), Error> {
         let store = Arc::new(Generation2Store::open(self.trial.existing_database()?).await?);
         let saved: (String, String, String) = sqlx::query_as(
-            "SELECT operation_id,digest,receipt FROM experiment_initialization WHERE singleton=1",
+            "SELECT operation_id,digest,receipt FROM experiment_initialization WHERE singleton=1 AND complete=1",
         )
         .fetch_one(&store.resources().pool)
         .await
@@ -223,8 +291,20 @@ impl Worker {
         {
             return Err(Error::InvariantViolation);
         }
+        let journal: (i64, bool) = sqlx::query_as(
+            "SELECT coalesce(max(revision),1),
+                coalesce(max(result IS NULL OR json_extract(result,'$.state')='Blocked'),0)
+            FROM (
+                SELECT revision,result FROM experiment_advances UNION ALL
+                SELECT revision,result FROM experiment_controls
+            )",
+        )
+        .fetch_one(&store.resources().pool)
+        .await
+        .map_err(|_| Error::Storage)?;
         self.driver = Some(ResourceDriver::new(store, SystemClock::default(), SystemRandom).await?);
-        self.revision = 1;
+        self.revision = u64::try_from(journal.0).map_err(|_| Error::InvariantViolation)?;
+        self.blocked = journal.1;
         self.initialization = Some(InitializationReceipt {
             operation_id,
             digest: saved.1,
@@ -236,6 +316,12 @@ impl Worker {
     async fn status(&self) -> Result<Value, &'static str> {
         let state = if self.blocked {
             "Blocked"
+        } else if let Some(run) = &self.running {
+            if run.draining {
+                "Draining"
+            } else {
+                "Running"
+            }
         } else if self.driver.is_some() {
             "Paused"
         } else {
@@ -268,7 +354,8 @@ impl Worker {
         match result {
             Ok(value) => (
                 json!({"operationId": id, "stateRevision": self.revision,
-                    "status": "completed", "result": value}),
+                    "status": if value["pending"].as_bool() == Some(true) { "accepted" } else { "completed" },
+                    "result": value}),
                 request.method == "shutdown",
             ),
             Err(code) => (rejected(Some(id), self.revision, code), false),
@@ -321,6 +408,11 @@ impl Worker {
         {
             return Err("IdConflict");
         }
+        match request.method {
+            "advance" | "resume" => return self.advance(request).await,
+            "pause" | "stop" => return self.control(request).await,
+            _ => {}
+        }
         self.check_revision(request)?;
         let no_params =
             || serde_json::from_str::<NoParams>(request.params.get()).map_err(|_| "InvalidInput");
@@ -329,7 +421,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))
@@ -340,11 +432,230 @@ impl Worker {
             }
             "shutdown" => {
                 no_params()?;
+                if self.running.is_some() {
+                    return Err("Busy");
+                }
                 self.close().await;
                 self.status().await
             }
             _ => Err("UnsupportedCapability"),
         }
+    }
+
+    async fn advance(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
+        let params: Advance =
+            serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+        if params.unit != "completed_turn"
+            || params.target < 0
+            || request.expected_revision.is_none()
+        {
+            return Err("InvalidInput");
+        }
+        let driver = self.driver.as_ref().ok_or("ReadinessBlocked")?;
+        let pool = &driver.store().resources().pool;
+        let fingerprint = format!(
+            "{}:{}:{}",
+            request.method,
+            request.expected_revision.unwrap(),
+            params.target
+        );
+        let old: Option<(String, Option<String>)> = sqlx::query_as(
+            "SELECT fingerprint,result FROM experiment_advances WHERE operation_id=?",
+        )
+        .bind(request.operation_id.to_string())
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| "ReadinessBlocked")?;
+        if let Some((recorded, result)) = old {
+            if recorded != fingerprint {
+                return Err("IdConflict");
+            }
+            return match result {
+                Some(result) => serde_json::from_str(&result).map_err(|_| "ReadinessBlocked"),
+                None if !self.blocked => Ok(json!({"pending":true,"target":params.target})),
+                None => Err("ReadinessBlocked"),
+            };
+        }
+        self.check_revision(request)?;
+        if self.running.is_some() {
+            return Err("Busy");
+        }
+        if request.method == "resume" {
+            let resumable: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                    SELECT 1 FROM experiment_controls x
+                    JOIN experiment_advances a ON a.operation_id=x.advance_id
+                    WHERE x.revision=(SELECT max(revision) FROM experiment_controls)
+                    AND x.method='pause' AND x.result IS NOT NULL AND a.target=?
+                    AND a.revision=(SELECT max(revision) FROM experiment_advances)
+                )",
+            )
+            .bind(params.target)
+            .fetch_one(pool)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+            if !resumable {
+                return Err("ReadinessBlocked");
+            }
+        }
+        let status = driver
+            .experiment_progress()
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        if self.blocked || !status.ready_stopped {
+            return Err("ReadinessBlocked");
+        }
+        if params.target < status.completed_turns {
+            return Err("InvalidInput");
+        }
+        let catalog = driver
+            .store()
+            .catalog()
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        if params.target > status.completed_turns
+            && (catalog.agents.is_empty()
+                || catalog
+                    .agents
+                    .iter()
+                    .any(|agent| agent.model_profile_id.is_none()))
+        {
+            return Err("ReadinessBlocked");
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or("ReadinessBlocked")?;
+        sqlx::query("INSERT INTO experiment_advances VALUES (?,?,?, ?,NULL)")
+            .bind(request.operation_id.to_string())
+            .bind(&fingerprint)
+            .bind(revision)
+            .bind(params.target)
+            .execute(pool)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        self.revision = revision as u64;
+        let (pause, receive) = watch::channel(false);
+        let driver = driver.clone();
+        self.running = Some(Running {
+            id: request.operation_id,
+            target: params.target,
+            draining: false,
+            pause,
+            task: tokio::spawn(run_to_target(driver, params.target, receive)),
+        });
+        Ok(json!({"pending":true,"target":params.target}))
+    }
+
+    async fn control(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
+        let params: StopParams =
+            serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+        let expected = request.expected_revision.ok_or("InvalidInput")?;
+        if params.reason.trim().is_empty() || params.reason.len() > 120 {
+            return Err("InvalidInput");
+        }
+        let driver = self.driver.as_ref().ok_or("ReadinessBlocked")?;
+        let pool = &driver.store().resources().pool;
+        let fingerprint = format!(
+            "{:x}",
+            Sha256::digest(format!("{}:{expected}:{}", request.method, params.reason).as_bytes(),)
+        );
+        let old: Option<(String, Option<String>)> = sqlx::query_as(
+            "SELECT fingerprint,result FROM experiment_controls WHERE operation_id=?",
+        )
+        .bind(request.operation_id.to_string())
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| "ReadinessBlocked")?;
+        if let Some((saved, receipt)) = old {
+            if saved != fingerprint {
+                return Err("IdConflict");
+            }
+            return receipt.map_or_else(
+                || Ok(json!({"pending":true})),
+                |receipt| serde_json::from_str(&receipt).map_err(|_| "ReadinessBlocked"),
+            );
+        }
+        self.check_revision(request)?;
+        if self.blocked {
+            return Err("ReadinessBlocked");
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or("ReadinessBlocked")?;
+        let advance_id = self.running.as_ref().map(|run| run.id.to_string());
+        let immediate = if advance_id.is_none() {
+            Some(self.status().await?)
+        } else {
+            None
+        };
+        sqlx::query("INSERT INTO experiment_controls VALUES (?,?,?,?,?,?)")
+            .bind(request.operation_id.to_string())
+            .bind(request.method)
+            .bind(fingerprint)
+            .bind(revision)
+            .bind(advance_id)
+            .bind(immediate.as_ref().map(Value::to_string))
+            .execute(pool)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        self.revision = revision as u64;
+        if let Some(run) = self.running.as_mut() {
+            run.draining = true;
+            run.pause.send_replace(true);
+            Ok(json!({"pending":true,"target":run.target}))
+        } else {
+            immediate.ok_or("ReadinessBlocked")
+        }
+    }
+
+    async fn finish_run(&mut self, outcome: Result<(), Error>) -> Value {
+        let running = self.running.take().expect("selected active experiment");
+        let driver = self.driver.as_ref().expect("driver owns active experiment");
+        let ready = driver
+            .experiment_progress()
+            .await
+            .is_ok_and(|progress| progress.ready_stopped);
+        self.blocked = outcome.is_err() || !ready;
+        let mut result = self
+            .status()
+            .await
+            .unwrap_or_else(|_| self.status_value("Blocked"));
+        if let Err(error) = outcome {
+            result["stopReason"] = json!(format!("{error:?}"));
+        }
+        let persisted = async {
+            let mut tx = driver
+                .store()
+                .resources()
+                .pool
+                .begin_with("BEGIN IMMEDIATE")
+                .await?;
+            sqlx::query(
+                "UPDATE experiment_advances SET result=? WHERE operation_id=? AND result IS NULL",
+            )
+            .bind(result.to_string())
+            .bind(running.id.to_string())
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE experiment_controls SET result=? WHERE advance_id=? AND result IS NULL",
+            )
+            .bind(result.to_string())
+            .bind(running.id.to_string())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await
+        }
+        .await;
+        if persisted.is_err() {
+            self.blocked = true;
+            return rejected(Some(running.id), self.revision, "ReadinessBlocked");
+        }
+        json!({"operationId":running.id,"stateRevision":self.revision,"status":"completed","result":result})
     }
 
     fn check_revision(&self, request: &Request<'_>) -> Result<(), &'static str> {
@@ -365,29 +676,89 @@ impl Worker {
     }
 }
 
+async fn run_to_target(
+    driver: Arc<Driver>,
+    target: i64,
+    mut stop: watch::Receiver<bool>,
+) -> Result<(), Error> {
+    let initial = driver.experiment_progress().await?;
+    if initial.completed_turns >= target || *stop.borrow() {
+        return Ok(());
+    }
+    let result = async {
+        driver.start_offline().await?;
+        while !*stop.borrow() {
+            let progress = driver.experiment_progress().await?;
+            if progress.completed_turns >= target {
+                return Ok(());
+            }
+            match driver.tick_offline(target).await? {
+                Some(ResourceTurnOutcome::Completed { receipt, failure: None })
+                    if matches!(receipt.outcome.as_str(), "spoken" | "silent") => {}
+                Some(_) => return Err(Error::GateClosed),
+                None => {
+                    let status = driver.status().await;
+                    if let Some(TurnTiming::Waiting { remaining_ms }) = status.turn_timing {
+                        tokio::select! {
+                            _ = tokio::time::sleep(Duration::from_millis(remaining_ms.max(1))) => {},
+                            _ = stop.changed() => {},
+                        }
+                    } else {
+                        return Err(Error::GateClosed);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }.await;
+    let paused = driver.control(ResourceControl::Pause, false).await;
+    result.and(paused)
+}
+
 fn rejected(operation_id: Option<Uuid>, revision: u64, code: &str) -> Value {
     json!({"operationId": operation_id, "stateRevision": revision,
            "status": "rejected", "error": {"code": code}})
 }
 
-async fn serve(
-    worker: &mut Worker,
-    mut input: impl BufRead,
-    mut output: impl Write,
-) -> io::Result<()> {
-    loop {
-        let mut line = Vec::new();
-        let mut limited = (&mut input).take((MAX_LINE + 1) as u64);
-        if limited.read_until(b'\n', &mut line)? == 0 {
-            return Ok(());
+async fn serve(worker: &mut Worker, mut output: impl Write) -> io::Result<()> {
+    let (send, mut receive) = mpsc::channel::<io::Result<Vec<u8>>>(1);
+    std::thread::spawn(move || {
+        let mut input = io::stdin().lock();
+        loop {
+            let mut line = Vec::new();
+            let mut limited = (&mut input).take((MAX_LINE + 1) as u64);
+            match limited.read_until(b'\n', &mut line) {
+                Ok(0) => break,
+                Ok(_) => {
+                    let close = line.len() > MAX_LINE || !line.ends_with(b"\n");
+                    if send.blocking_send(Ok(line)).is_err() || close {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    let _ = send.blocking_send(Err(error));
+                    break;
+                }
+            }
         }
-        let overlong = line.len() > MAX_LINE;
-        let (response, shutdown) = if overlong || !line.ends_with(b"\n") {
-            (rejected(None, worker.revision, "InvalidInput"), true)
-        } else {
-            match serde_json::from_slice::<Request<'_>>(&line) {
-                Ok(request) => worker.handle(request).await,
-                Err(_) => (rejected(None, worker.revision, "InvalidInput"), false),
+    });
+    loop {
+        let active = worker.running.is_some();
+        let (response, shutdown) = tokio::select! {
+            result = async { (&mut worker.running.as_mut().unwrap().task).await }, if active => {
+                (worker.finish_run(result.unwrap_or(Err(Error::InvariantViolation))).await, false)
+            }
+            row = receive.recv() => {
+                let Some(row) = row else { return Ok(()); };
+                let line = row?;
+                if line.len() > MAX_LINE || !line.ends_with(b"\n") {
+                    (rejected(None, worker.revision, "InvalidInput"), true)
+                } else {
+                    match serde_json::from_slice::<Request<'_>>(&line) {
+                        Ok(request) => worker.handle(request).await,
+                        Err(_) => (rejected(None, worker.revision, "InvalidInput"), false),
+                    }
+                }
             }
         };
         serde_json::to_writer(&mut output, &response)?;
@@ -452,12 +823,20 @@ pub async fn run() -> ExitCode {
         driver: None,
         blocked: false,
         initialization: None,
+        running: None,
     };
     if reopen && worker.reopen().await.is_err() {
         eprintln!("ReadinessBlocked");
         return ExitCode::FAILURE;
     }
-    let result = serve(&mut worker, stdin.lock(), stdout.lock()).await;
+    let result = serve(&mut worker, stdout.lock()).await;
+    if let Some(running) = worker.running.as_mut() {
+        running.pause.send_replace(true);
+        let result = (&mut running.task)
+            .await
+            .unwrap_or(Err(Error::InvariantViolation));
+        worker.finish_run(result).await;
+    }
     worker.close().await;
     if result.is_err() {
         eprintln!("TransportClosed");

@@ -1,0 +1,108 @@
+//! Deterministic in-process Responses fixture for the experiment-only gateway.
+use crate::{
+    network_observation::{AddressResolver, NetworkSource, ObservationFailure, ObservedNetwork},
+    resource_gateway::ResourceGateway,
+    transport::{ModelEndpoint, RawWire, TransportFailure, TransportLimits},
+};
+use mederium_domain::{budget::ClockReading, Error};
+use serde_json::{json, Value};
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
+
+pub(crate) struct OfflineNetwork;
+
+impl AddressResolver for OfflineNetwork {
+    async fn resolve(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>, ObservationFailure> {
+        if !host.ends_with(".invalid") || port != 443 {
+            return Ok(Vec::new());
+        }
+        Ok(vec![SocketAddr::from((Ipv4Addr::LOCALHOST, port))])
+    }
+}
+
+impl NetworkSource for OfflineNetwork {
+    async fn epoch(&self) -> Result<String, ObservationFailure> {
+        Ok("experiment-offline-v1".into())
+    }
+
+    async fn observe(
+        &self,
+        _: &[SocketAddr],
+        interface: Option<u32>,
+    ) -> Result<ObservedNetwork, ObservationFailure> {
+        Ok(ObservedNetwork {
+            identity: self.epoch().await?,
+            epoch: self.epoch().await?,
+            interface: Some(interface.unwrap_or(1)),
+            prefixes: Vec::new(),
+        })
+    }
+}
+
+struct FixtureWire;
+
+impl RawWire for FixtureWire {
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure> {
+        let request: Value =
+            serde_json::from_slice(body).map_err(|_| TransportFailure::InvalidConfiguration)?;
+        let own: Value = request["input"][1]["content"]
+            .as_str()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .ok_or(TransportFailure::InvalidConfiguration)?;
+        let value = match endpoint {
+            ModelEndpoint::ResponseInputTokens => {
+                json!({"object":"response.input_tokens","input_tokens":37})
+            }
+            ModelEndpoint::Responses => {
+                let text = if own
+                    .as_object()
+                    .is_some_and(|fields| fields.len() == 1 && fields.contains_key("soul"))
+                {
+                    r#"{"staminaLevel":3,"reason":"固定の試験応答"}"#
+                } else if own.get("ownMemorySource").is_some() {
+                    "庭で静かに過ごした。"
+                } else if own.get("name").is_some() {
+                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#
+                } else {
+                    return Err(TransportFailure::InvalidConfiguration);
+                };
+                json!({"status":"completed","service_tier":"default",
+                    "output":[{"type":"message","role":"assistant","status":"completed",
+                               "content":[{"type":"output_text","text":text}]}],
+                    "usage":{"input_tokens":37,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},
+                             "output_tokens":3,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":40}})
+            }
+            _ => return Err(TransportFailure::GateClosed),
+        };
+        let response =
+            serde_json::to_vec(&value).map_err(|_| TransportFailure::InvalidConfiguration)?;
+        Ok((200, response))
+    }
+}
+
+pub(crate) fn gateway<'a, C: Fn() -> Result<ClockReading, Error>>(
+    store: &'a crate::generation2::Generation2Store,
+    time: &'a C,
+) -> ResourceGateway<'a, OfflineNetwork, OfflineNetwork, C> {
+    let mut gateway = ResourceGateway::new(
+        store,
+        &OfflineNetwork,
+        &OfflineNetwork,
+        time,
+        TransportLimits {
+            connect: Duration::from_secs(1),
+            body_idle: Duration::from_secs(1),
+            total: Duration::from_secs(2),
+            max_body: 1024 * 1024,
+        },
+    );
+    gateway.test_wire = Some(Arc::new(FixtureWire));
+    gateway
+}
