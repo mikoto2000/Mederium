@@ -4,6 +4,7 @@ pub(crate) mod admission;
 pub(crate) mod admission_contract;
 mod artifacts;
 mod capture;
+pub(crate) mod https;
 #[cfg(test)]
 mod integration_contracts;
 mod isolation;
@@ -63,6 +64,8 @@ struct Initialize {
     approval_ref: Uuid,
     definitions: Definitions,
     fake_settings: Option<OfflineSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    https_settings: Option<https::Settings>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -130,6 +133,8 @@ struct Advance {
     observe_at: Vec<artifacts::Observe>,
     #[serde(default, rename = "fakeBudget")]
     fake_budget: Option<BudgetRef>,
+    #[serde(default, rename = "httpsBudget")]
+    https_budget: Option<BudgetRef>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -141,7 +146,7 @@ struct BudgetRef {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct AuthorizeFake {
+struct AuthorizeGrant {
     grant: admission::Grant,
     #[serde(default)]
     lease: Option<admission::Lease>,
@@ -156,6 +161,10 @@ struct StopParams {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SwitchPlan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from_budget: Option<BudgetRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to_budget: Option<BudgetRef>,
     agent_ids: Vec<Uuid>,
     profile_id: Uuid,
 }
@@ -213,7 +222,7 @@ struct Worker {
 impl Worker {
     async fn initialize(
         &mut self,
-        params: Initialize,
+        mut params: Initialize,
         operation_id: Uuid,
         digest: String,
     ) -> Result<Value, &'static str> {
@@ -223,13 +232,20 @@ impl Worker {
         if self.driver.is_some() {
             return Err("IdConflict");
         }
+        let https = params.https_settings.take();
+        if https.is_some() && params.fake_settings.is_some() {
+            return Err("InvalidInput");
+        }
         let (definitions, fake) = params.approved().map_err(|_| "InvalidInput")?;
         let receipt = InitializationReceipt {
             operation_id,
             digest,
             result: self.status_value("Paused"),
         };
-        match self.initialize_store(definitions, fake, &receipt).await {
+        match self
+            .initialize_store(definitions, fake, https, &receipt)
+            .await
+        {
             Ok(driver) => {
                 self.driver = Some(driver);
                 self.revision = 1;
@@ -249,6 +265,7 @@ impl Worker {
         &mut self,
         definitions: Definitions,
         fake: Option<OfflineSettings>,
+        https: Option<https::Settings>,
         receipt: &InitializationReceipt,
     ) -> Result<Arc<Driver>, Error> {
         let store = Arc::new(Generation2Store::open(self.trial.prepare_database()?).await?);
@@ -287,13 +304,29 @@ impl Worker {
             .bind(receipt.operation_id.to_string())
             .bind(&receipt.digest)
             .bind(receipt.result.to_string())
-            .bind(fake.is_none())
+            .bind(fake.is_none() && https.is_none())
             .execute(&mut *tx)
             .await
             .map_err(|_| Error::Storage)?;
         tx.commit().await.map_err(|_| Error::Storage)?;
-        if let Some(settings) = fake {
+        let configure = fake.is_some() || https.is_some();
+        if let Some(settings) = https {
+            if !(1..=9).contains(&settings.models.len()) {
+                return Err(Error::InvalidInput);
+            }
+            for model in &settings.models {
+                model.register(&driver).await?;
+            }
+            driver
+                .configure_experiment_world(
+                    settings.world_token_limit,
+                    settings.models[0].profile_id,
+                )
+                .await?;
+        } else if let Some(settings) = fake {
             driver.configure_offline(settings).await?;
+        }
+        if configure {
             sqlx::query("UPDATE experiment_initialization SET complete=1 WHERE singleton=1")
                 .execute(&store.resources().pool)
                 .await
@@ -558,7 +591,11 @@ impl Worker {
             "previewChange" => return self.preview_switch(request).await,
             "applyChange" => return self.apply_switch(request).await,
             "registerPricingEvidence" => return self.register_pricing(request).await,
-            "authorizeFake" => return self.authorize_fake(request).await,
+            "httpsConfiguration" | "approveHttpsRoute" => {
+                return self.https_configuration(request).await
+            }
+            "authorizeFake" | "authorizeHttps" => return self.authorize_grant(request).await,
+            "preflightHttps" => return self.preflight_https(request).await,
             "budgetStatus" => return self.budget_status(request).await,
             "events" | "observe" | "observeCurrent" | "capturePage" | "checkpoint" | "restore" => {
                 return self.artifact_operation(request).await
@@ -573,7 +610,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "authorizeFake", "registerPricingEvidence", "budgetStatus", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "httpsConfiguration", "approveHttpsRoute", "authorizeHttps", "preflightHttps", "authorizeFake", "registerPricingEvidence", "budgetStatus", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))
@@ -675,7 +712,7 @@ impl Worker {
         Ok(ledger)
     }
 
-    async fn authorize_fake(&self, request: &Request<'_>) -> Result<Value, &'static str> {
+    async fn authorize_grant(&self, request: &Request<'_>) -> Result<Value, &'static str> {
         self.check_revision(request)?;
         let driver = self.driver.as_ref().ok_or("QuiescenceRequired")?;
         if self.running.is_some()
@@ -688,12 +725,26 @@ impl Worker {
         {
             return Err("QuiescenceRequired");
         }
-        let params: AuthorizeFake =
+        let params: AuthorizeGrant =
             serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
         let grant = params.grant;
-        if grant.experiment != self.trial.experiment_id
-            || grant.trial != self.trial_id
-            || grant.route != format!("https://{}.invalid/v1", grant.connection_id.simple())
+        let https = request.method == "authorizeHttps";
+        if grant.experiment != self.trial.experiment_id || grant.trial != self.trial_id {
+            return Err("ReadinessBlocked");
+        }
+        if https {
+            let model = self.validate_https_grant(&grant).await?;
+            // Before allocation-authority integration, only the local synthetic allocation is admissible.
+            if !model.literal_loopback()
+                || params.lease.as_ref().is_none_or(|lease| {
+                    lease.experiment != grant.experiment
+                        || lease.trial != grant.trial
+                        || Some(lease.id) != grant.resource.lease_id()
+                })
+            {
+                return Err("ResourceUnavailable");
+            }
+        } else if grant.route != format!("https://{}.invalid/v1", grant.connection_id.simple())
             || grant.credential_revision.is_some()
             || grant.transport != admission::TransportClass::Fake
         {
@@ -718,6 +769,12 @@ impl Worker {
                 .await
                 .map_err(|_| "ResourceUnavailable")?;
         }
+        if https {
+            ledger
+                .preflight(&grant, admission::utc_ms().map_err(|_| "ReadinessBlocked")?)
+                .await
+                .map_err(|_| "ReadinessBlocked")?;
+        }
         sqlx::query("INSERT INTO experiment_fake_grants VALUES(?,?,?) ON CONFLICT DO NOTHING")
             .bind(grant.id.to_string())
             .bind(grant.version)
@@ -725,7 +782,7 @@ impl Worker {
             .execute(pool)
             .await
             .map_err(|_| "ReadinessBlocked")?;
-        Ok(json!({"approvalId":grant.id,"version":grant.version,"realApi":false}))
+        Ok(json!({"approvalId":grant.id,"version":grant.version,"realApi":https}))
     }
 
     async fn budget_status(&self, request: &Request<'_>) -> Result<Value, &'static str> {
@@ -748,6 +805,7 @@ impl Worker {
     async fn budget_for(
         &self,
         reference: Option<&BudgetRef>,
+        https: bool,
     ) -> Result<Option<admission::DispatchBudget>, &'static str> {
         let pool = &self
             .driver
@@ -758,7 +816,7 @@ impl Worker {
             .pool;
         let Some(reference) = reference else {
             let required: bool =
-                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_fake_grants)")
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_fake_grants) OR EXISTS(SELECT 1 FROM experiment_https_models)")
                     .fetch_one(pool)
                     .await
                     .map_err(|_| "ReadinessBlocked")?;
@@ -786,15 +844,31 @@ impl Worker {
             .load_grant(reference.id, reference.version)
             .await
             .map_err(|_| "ReadinessBlocked")?;
-        if grant.experiment != self.trial.experiment_id
-            || grant.trial != self.trial_id
-            || grant.route != format!("https://{}.invalid/v1", grant.connection_id.simple())
-            || grant.credential_revision.is_some()
-            || grant.transport != admission::TransportClass::Fake
-        {
+        if grant.experiment != self.trial.experiment_id || grant.trial != self.trial_id {
             return Err("ReadinessBlocked");
         }
-        Ok(Some(admission::DispatchBudget::new(ledger, grant)))
+        let root = if https {
+            let model = self.validate_https_grant(&grant).await?;
+            if !model.literal_loopback() {
+                return Err("ResourceUnavailable");
+            }
+            ledger
+                .preflight(&grant, admission::utc_ms().map_err(|_| "ReadinessBlocked")?)
+                .await
+                .map_err(|_| "ReadinessBlocked")?;
+            model.ca().map_err(|_| "InvalidInput")?
+        } else {
+            if grant.transport != admission::TransportClass::Fake
+                || grant.credential_revision.is_some()
+                || grant.route != format!("https://{}.invalid/v1", grant.connection_id.simple())
+            {
+                return Err("ReadinessBlocked");
+            }
+            None
+        };
+        let mut budget = admission::DispatchBudget::new(ledger, grant);
+        budget.tls_root = root;
+        Ok(Some(budget))
     }
 
     async fn advance(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
@@ -836,7 +910,16 @@ impl Worker {
                 Sha256::digest(serde_json::to_vec(&params.observe_at).map_err(|_| "InvalidInput")?)
             )
         };
-        let fingerprint = match &params.fake_budget {
+        if params.fake_budget.is_some() && params.https_budget.is_some() {
+            return Err("InvalidInput");
+        }
+        let reference = params.https_budget.as_ref().or(params.fake_budget.as_ref());
+        let fingerprint = if params.https_budget.is_some() {
+            format!("{fingerprint}:https")
+        } else {
+            fingerprint
+        };
+        let fingerprint = match reference {
             Some(reference) => format!("{fingerprint}:{}:{}", reference.id, reference.version),
             None => fingerprint,
         };
@@ -919,7 +1002,9 @@ impl Worker {
         {
             return Err("InvalidInput");
         }
-        let budget = self.budget_for(params.fake_budget.as_ref()).await?;
+        let budget = self
+            .budget_for(reference, params.https_budget.is_some())
+            .await?;
         let (root, pin) = self
             .trial
             .artifact_root("observations", true)
@@ -1082,7 +1167,47 @@ impl Worker {
             .load_token_model(&next_id)
             .await
             .map_err(|_| "ReadinessBlocked")?;
-        if model.connection().auth_mode != "none" {
+        let https: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_https_models)")
+                .fetch_one(&driver.store().resources().pool)
+                .await
+                .map_err(|_| "ReadinessBlocked")?;
+        let budgets = if https {
+            let from = change.from_budget.as_ref().ok_or("ApprovalRequired")?;
+            let to = change.to_budget.as_ref().ok_or("ApprovalRequired")?;
+            let (path, _pin) = self
+                .trial
+                .admission_path()
+                .map_err(|_| "ResourceUnavailable")?;
+            let ledger = admission::Ledger::open(&path)
+                .await
+                .map_err(|_| "ResourceUnavailable")?;
+            let old = ledger
+                .load_grant(from.id, from.version)
+                .await
+                .map_err(|_| "ApprovalRequired")?;
+            let new = ledger
+                .load_grant(to.id, to.version)
+                .await
+                .map_err(|_| "ApprovalRequired")?;
+            self.budget_for(Some(to), true).await?;
+            self.validate_https_grant(&old).await?;
+            if old.trial != self.trial_id
+                || old.experiment != self.trial.experiment_id
+                || new.profile_id != change.profile_id
+                || old.phase.checked_add(1) != Some(new.phase)
+            {
+                return Err("ApprovalMismatch");
+            }
+            Some((old, new))
+        } else {
+            None
+        };
+        if !https
+            && (model.connection().auth_mode != "none"
+                || change.from_budget.is_some()
+                || change.to_budget.is_some())
+        {
             return Err("ReadinessBlocked");
         }
         let mut route_check = driver
@@ -1120,6 +1245,11 @@ impl Worker {
                 .find(|agent| agent.id == id.to_string())
                 .cloned()
                 .ok_or("InvalidInput")?;
+            if let Some((old, _)) = &budgets {
+                if agent.model_profile_id.as_deref() != Some(&old.profile_id.to_string()) {
+                    return Err("ApprovalMismatch");
+                }
+            }
             diffs.push(
                 json!({"agentId": id, "oldProfileId": agent.model_profile_id,
                 "agentRevision": agent.revision, "newProfileId": next_id}),
@@ -1127,11 +1257,22 @@ impl Worker {
             agent.model_profile_id = Some(next_id.clone());
             updates.push(agent);
         }
-        let diff = json!({
+        let mut diff = json!({
             "stateRevision":self.revision, "changes":diffs, "connectionId": model.connection().id,
             "connectionRevision":model.connection().revision, "profileRevision": model.profile().revision,
             "modelContractRevision": model.contract().revision(), "realApi":false
         });
+        if let Some((old, new)) = budgets {
+            let binding = |g: &admission::Grant| {
+                json!({"id":g.id,"version":g.version,"phase":g.phase,"profileId":g.profile_id,
+                "configurationDigest":g.configuration_sha256,"connectionId":g.connection_id,"routeRevision":g.route_revision,
+                "credentialRevision":g.credential_revision,"profileRevision":g.profile_revision,"contractRevision":g.contract_revision,
+                "connectionRevision":g.connection_revision,"lease":g.resource.lease_id()})
+            };
+            diff["fromBudget"] = binding(&old);
+            diff["toBudget"] = binding(&new);
+            diff["realApi"] = json!(true);
+        }
         let data = serde_json::to_vec(&diff).map_err(|_| "InvalidInput")?;
         Ok((
             json!({"diff":diff,"previewDigest":format!("{:x}", Sha256::digest(data))}),
@@ -1145,6 +1286,11 @@ impl Worker {
         let expected = request.expected_revision.ok_or("InvalidInput")?;
         if params.approval_ref.is_nil() || params.preview_digest.len() != 64 {
             return Err("InvalidInput");
+        }
+        if let Some(reference) = &params.change.to_budget {
+            if params.approval_ref != reference.id {
+                return Err("ApprovalMismatch");
+            }
         }
         params.change.agent_ids.sort_unstable();
         let canonical = json!({
@@ -1721,8 +1867,25 @@ pub async fn run() -> ExitCode {
         eprintln!("InvalidInput");
         return ExitCode::FAILURE;
     };
+    let mut credential = None;
     let reopen = match args.next() {
         None => false,
+        Some(flag) if flag == "--credential-set" || flag == "--credential-revoke" => {
+            let profile = args.next().and_then(uuid_arg);
+            let operation = args.next().and_then(uuid_arg);
+            let revision = args
+                .next()
+                .and_then(|s| s.to_str()?.parse::<i64>().ok())
+                .filter(|r| *r >= 0);
+            let (Some(profile), Some(operation), Some(revision), None) =
+                (profile, operation, revision, args.next())
+            else {
+                eprintln!("InvalidInput");
+                return ExitCode::FAILURE;
+            };
+            credential = Some((flag == "--credential-set", profile, operation, revision));
+            true
+        }
         Some(flag) if flag == "--reopen" && args.next().is_none() => true,
         _ => {
             eprintln!("InvalidInput");
@@ -1757,6 +1920,24 @@ pub async fn run() -> ExitCode {
     if reopen && worker.reopen().await.is_err() {
         eprintln!("ReadinessBlocked");
         return ExitCode::FAILURE;
+    }
+    if crate::credentials::bind_experiment_trial(experiment_id, trial_id).is_err() {
+        return ExitCode::FAILURE;
+    }
+    if let Some((set, profile, operation, revision)) = credential {
+        let result = worker
+            .mutate_https_credential(set, profile, operation, revision)
+            .await;
+        worker.close().await;
+        return match result {
+            Ok(receipt) if serde_json::to_writer(stdout.lock(), &receipt).is_ok() => {
+                ExitCode::SUCCESS
+            }
+            _ => {
+                eprintln!("CredentialUnavailable");
+                ExitCode::FAILURE
+            }
+        };
     }
     let profile = if std::env::var_os("MEDERIUM_PROFILE").is_some_and(|value| value == "1") {
         match worker.trial.artifact_root("diagnostics", true) {
@@ -1866,6 +2047,7 @@ mod recovery_tests {
                     definitions_digest: digest,
                     settings_version: 1,
                     approval_ref: Uuid::new_v4(),
+                    https_settings: None,
                     fake_settings: Some(OfflineSettings {
                         connection_id: Uuid::new_v4(),
                         profile_id: Uuid::new_v4(),

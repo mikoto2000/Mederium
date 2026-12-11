@@ -28,6 +28,7 @@ impl From<Refusal> for Error {
 pub(crate) struct DispatchBudget {
     ledger: Ledger,
     grant: Grant,
+    pub(crate) tls_root: Option<reqwest::Certificate>,
 }
 
 pub(crate) struct DispatchReservation {
@@ -42,7 +43,7 @@ fn digest_wire(body: &[u8]) -> String {
     format!("{:x}", Sha256::digest(body))
 }
 
-fn utc_ms() -> Result<i64, Refusal> {
+pub(crate) fn utc_ms() -> Result<i64, Refusal> {
     i64::try_from(
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -54,7 +55,11 @@ fn utc_ms() -> Result<i64, Refusal> {
 
 impl DispatchBudget {
     pub fn new(ledger: Ledger, grant: Grant) -> Self {
-        Self { ledger, grant }
+        Self {
+            ledger,
+            grant,
+            tls_root: None,
+        }
     }
 
     pub(crate) fn permits_sockets(&self) -> bool {

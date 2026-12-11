@@ -71,6 +71,27 @@ def parse_args(argv):
             subcommand.add_argument("destination", type=Path)
             subcommand.add_argument("--phase", required=True, type=int)
             subcommand.add_argument("--definition", type=Path)
+    for name in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("journal", type=Path)
+        cmd.add_argument("--worker", required=True, type=Path)
+        if name != "prepare":
+            cmd.add_argument("--profile", required=True)
+        if name.startswith("credential-"):
+            cmd.add_argument("--revision", required=True, type=int)
+            cmd.add_argument("--operation-id", required=True)
+        if name == "credential-set":
+            cmd.add_argument("--secret-stdin", action="store_true")
+    for name in ("approval-preview", "authorize-https", "preflight"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("journal", type=Path)
+        cmd.add_argument("--phase", required=True, type=int)
+        if name != "approval-preview":
+            cmd.add_argument("--worker", required=True, type=Path)
+        if name != "preflight":
+            cmd.add_argument("--allocation", required=True, type=Path)
+        if name == "authorize-https":
+            cmd.add_argument("--approved-digest", required=True)
     pricing = commands.add_parser("register-pricing")
     pricing.add_argument("journal", type=Path)
     pricing.add_argument("--worker", required=True, type=Path)
@@ -112,6 +133,10 @@ def execute(args):
             return {"state": "ControlRequested", "action": command, "trialId": journal.trial}
         plan = validate(journal.plan)
         validate_mederium(plan.value)
+        if command in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke", "approval-preview", "authorize-https", "preflight"):
+            from .https import configure
+            with journal.owner():
+                return configure(command, journal, args)
         if command == "register-pricing":
             with args.terms.open("rb") as stream:
                 encoded = stream.read(32769)
@@ -161,16 +186,20 @@ def fork(source, plan, args):
         for definition in (old, new):
             for marked in definition["phases"]:
                 marked.get("options", {}).pop("fakeGrant", None)
+                marked.get("options", {}).pop("httpsGrant", None)
+                if definition["mode"] == "https" and "change" in marked:
+                    marked["change"].pop("approvalRef", None)
         if old != new:
             raise HarnessError("ForkDefinitionMismatch")
         for before, after in zip(plan.value["phases"][args.phase:],
                                  candidate.value["phases"][args.phase:], strict=True):
-            prior = before.get("options", {}).get("fakeGrant")
-            renewed = after.get("options", {}).get("fakeGrant")
+            key = "httpsGrant" if plan.value["mode"] == "https" else "fakeGrant"
+            prior = before.get("options", {}).get(key)
+            renewed = after.get("options", {}).get(key)
             if prior and (not renewed or renewed["id"] == prior["id"]):
                 raise HarnessError("NewBudgetApprovalRequired")
         plan = candidate
-    elif any("fakeGrant" in phase.get("options", {}) for phase in plan.value["phases"][args.phase:]):
+    elif any({"fakeGrant", "httpsGrant"} & phase.get("options", {}).keys() for phase in plan.value["phases"][args.phase:]):
         raise HarnessError("NewBudgetApprovalRequired")
     with Journal.create(args.destination, plan, lineage=lineage) as journal, journal.owner():
         journal.save(state="Paused", phase=args.phase, progress=receipt["completedTurns"])

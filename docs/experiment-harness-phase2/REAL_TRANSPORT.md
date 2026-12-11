@@ -8,7 +8,13 @@ DEV の ResourceGateway は、明示的な HTTPS 用の予算がある場合に 
 
 既存 transport のプロキシ禁止、リダイレクト禁止、再試行禁止、観測済みアドレスへの固定と peer 照合を再利用した。検証は 127.0.0.1 に bind した模擬 TLS に限定し、試験用ルート証明書は当該クライアントだけに渡した。試験用の provider ラベルの名前解決を loopback に固定。実サービスへのフォールバックは行わない。
 
-## 残る連携
+## CLI からのループバック送信（R10）
+
+隔離 worker の initialize は httpsSettings のモデルと接続を G2 へ登録する。prepare と https-configuration はモデルへの通信を行わない。approve-route は実際の DNS／OS の経路を観測し、凍結定義のアドレス一覧と照合した上で G2 の経路承認を記録する。自営 HTTPS で明示した CA はこのモデルのクライアントだけに使用し、通常の証明書検証とホスト照合を行う。CA を含む設定は承認本文の configurationSha256 に束縛する。
+
+credential-set は専用子プロセスの標準入力パイプで秘密を受け取り、通常モードでは非表示の端末入力を使う。専用 namespace の各エントリーには実験と試行の UUID を含める。check は資格情報の状態と版だけを返し、preflight は dispatch 用の lease 取得を確認する。CLI の register-pricing、approval-preview、authorize-https、preflight、start により、合成 Bearer で実 worker と実 TLS の2回の生成要求、80トークン、22整数単位の確定精算を確認した。
+
+## 9aeebf3 時点の記録
 
 現状の worker プロトコルは authorizeFake までを提供し、HTTPS 用承認は Rust の試験構成で使用する。実験接続の利用者向け登録と preflight、専用 OS 資格情報の登録入口、HTTPS capability、停止中の実設定切替を結合する必要がある。Rust 側の OS キーストア登録・照合・lease は所有を限定した合成資格情報で試験済み。
 

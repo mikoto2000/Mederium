@@ -47,7 +47,15 @@ with socket.socket() as listener:
             print("HTTP_RECEIVED", flush=True)
             if mode == "experiment-guarded-count":
                 response = b'{"object":"response.input_tokens","input_tokens":11}'
-            if mode == "experiment-guarded-redirect":
+            if mode == "experiment-guarded-cut":
+                stream.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\n{")
+            elif mode == "experiment-guarded-timeout":
+                stream.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n{")
+                # The client's body idle deadline closes the connection, which synchronizes this fixture.
+                stream.recv(1)
+            elif mode == "experiment-guarded-malformed":
+                stream.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n{")
+            elif mode == "experiment-guarded-redirect":
                 stream.sendall(b"HTTP/1.1 308 Permanent Redirect\r\n"
                                b"Location: https://redirect.invalid/v1/responses\r\n"
                                b"Content-Length: 0\r\nConnection: close\r\n\r\n")

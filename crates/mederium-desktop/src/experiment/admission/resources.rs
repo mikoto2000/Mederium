@@ -1,5 +1,5 @@
 //! Typed evidence from the allocation authority. Leases are never inferred from an idle sample.
-use super::{Claim, Ledger, Refusal};
+use super::{Grant, Ledger, Refusal, TransportClass};
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use uuid::Uuid;
@@ -54,6 +54,15 @@ pub(crate) struct Lease {
     pub allocation_proof_sha256: String,
     pub valid_until_ms: i64,
     pub observation: Option<Observation>,
+}
+
+impl ResourceCondition {
+    pub(crate) fn lease_id(&self) -> Option<Uuid> {
+        match *self {
+            Self::Unrestricted { lease } => lease,
+            Self::Exclusive { lease } | Self::MonitoredShared { lease, .. } => Some(lease),
+        }
+    }
 }
 
 impl Lease {
@@ -164,14 +173,16 @@ async fn available(conn: &mut SqliteConnection) -> Result<Vec<Lease>, Refusal> {
 
 pub(super) async fn admit(
     conn: &mut SqliteConnection,
-    condition: &ResourceCondition,
-    claim: &Claim,
+    grant: &Grant,
     now: i64,
 ) -> Result<(), Refusal> {
+    let condition = &grant.resource;
     let (key, required) = match *condition {
         ResourceCondition::Unrestricted { lease: None } => {
             // Only an explicitly synthetic transport may use an unmanaged resource.
-            return if claim.route.ends_with(".invalid/v1") {
+            return if grant.transport == TransportClass::Fake
+                && grant.route.ends_with(".invalid/v1")
+            {
                 Ok(())
             } else {
                 Err(Refusal::ResourceUnavailable)
@@ -188,8 +199,8 @@ pub(super) async fn admit(
         .iter()
         .find(|item| item.id == key)
         .ok_or(Refusal::ResourceUnavailable)?;
-    if lease.experiment != claim.experiment
-        || lease.trial != claim.trial
+    if lease.experiment != grant.experiment
+        || lease.trial != grant.trial
         || lease.valid_until_ms <= now
         || lease.allocation != required
         || leases.iter().any(|peer| {

@@ -10,7 +10,7 @@ mod pricing;
 use pricing::Cost;
 pub(crate) use pricing::Pricing;
 mod resources;
-pub(crate) use dispatch::{DispatchBudget, DispatchReservation};
+pub(crate) use dispatch::{utc_ms, DispatchBudget, DispatchReservation};
 pub(crate) use resources::Lease;
 pub(crate) use resources::ResourceCondition;
 #[cfg(test)]
@@ -121,6 +121,8 @@ pub(crate) struct Grant {
     pub transport: TransportClass,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pricing: Option<Pricing>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configuration_sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -575,31 +577,9 @@ impl Ledger {
         if changed != 1 {
             return Err(Refusal::Expired);
         }
-        resources::admit(&mut tx, &grant.resource, claim, now).await?;
-        let experiment = claim.experiment.to_string();
-        let trial = claim.trial.to_string();
-        let unresolved: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM reservations r WHERE experiment=? AND
-              (usage_revision IS NULL OR EXISTS(SELECT 1 FROM monetary_overruns m WHERE m.execution=r.execution)))",
-        ).bind(&experiment).fetch_one(&mut *tx).await?;
-        if unresolved {
-            return Err(Refusal::Unresolved);
-        }
-        let total = Self::sum(&mut tx, Some(&experiment), None).await?;
-        if !grant.ceiling.fits(
-            grant
-                .experiment_limit
-                .remaining(total.held.add(total.spent)?)?,
-        ) {
-            return Err(Refusal::Limit);
-        }
-        let total = Self::sum(&mut tx, None, Some(&trial)).await?;
-        if !grant
-            .ceiling
-            .fits(grant.trial_limit.remaining(total.held.add(total.spent)?)?)
-        {
-            return Err(Refusal::Limit);
-        }
+        Self::available_for(&mut tx, &grant, now).await?;
+        let experiment = grant.experiment.to_string();
+        let trial = grant.trial.to_string();
         let evidence = serde_json::to_string(claim).map_err(|_| Refusal::Storage)?;
         sqlx::query("INSERT INTO reservations VALUES(?,?,?,?,?,?,?,?,NULL,NULL,NULL,NULL)")
             .bind(id)
@@ -613,6 +593,55 @@ impl Ledger {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn preflight(&self, grant: &Grant, now: i64) -> Result<(), Refusal> {
+        let mut tx = self.0.begin().await?;
+        grant.validate()?;
+        let floor: Option<i64> =
+            sqlx::query_scalar("SELECT utc_ms FROM clock_floor WHERE experiment=?")
+                .bind(grant.experiment.to_string())
+                .fetch_optional(&mut *tx)
+                .await?;
+        if now < grant.not_before_ms || now >= grant.expires_ms || floor.is_some_and(|f| now < f) {
+            return Err(Refusal::Expired);
+        }
+        Self::require_pricing_evidence(&mut tx, grant).await?;
+        Self::available_for(&mut tx, grant, now).await
+    }
+
+    async fn available_for(
+        tx: &mut sqlx::SqliteConnection,
+        grant: &Grant,
+        now: i64,
+    ) -> Result<(), Refusal> {
+        resources::admit(tx, grant, now).await?;
+        let experiment = grant.experiment.to_string();
+        let trial = grant.trial.to_string();
+        let unresolved: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM reservations r WHERE experiment=? AND
+              (usage_revision IS NULL OR EXISTS(SELECT 1 FROM monetary_overruns m WHERE m.execution=r.execution)))",
+        ).bind(&experiment).fetch_one(&mut *tx).await?;
+        if unresolved {
+            return Err(Refusal::Unresolved);
+        }
+        let total = Self::sum(tx, Some(&experiment), None).await?;
+        if !grant.ceiling.fits(
+            grant
+                .experiment_limit
+                .remaining(total.held.add(total.spent)?)?,
+        ) {
+            return Err(Refusal::Limit);
+        }
+        let total = Self::sum(tx, None, Some(&trial)).await?;
+        if !grant
+            .ceiling
+            .fits(grant.trial_limit.remaining(total.held.add(total.spent)?)?)
+        {
+            return Err(Refusal::Limit);
+        }
+
         Ok(())
     }
 

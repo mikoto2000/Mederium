@@ -10,6 +10,13 @@ python -B -m scripts.experiment_harness start private/run.sqlite --worker target
 
 | コマンド | 役割 |
 |---|---|
+| prepare journal --worker path | 凍結済み HTTPS 定義のモデル・接続を隔離 G2 に登録 |
+| https-configuration journal --worker path --profile UUID | 送信なしで設定・資格情報の版を照会 |
+| approve-route journal --worker path --profile UUID | OS が観測した経路と承認対象アドレスを照合し、route revision を登録 |
+| credential-set / credential-revoke journal --worker path --profile UUID --revision N --operation-id UUID | N は現在の資格情報版。登録・更新は非表示入力、失効は秘密入力不要。機械入力には改行なしの専用パイプと --secret-stdin を使用 |
+| approval-preview journal --phase N --allocation file | 当該試行・フェーズ・接続・資源・予算の完全な利用条件と digest を表示 |
+| authorize-https journal --worker path --phase N --allocation file --approved-digest hex | 利用者が確認した利用条件に限定して許可を登録 |
+| preflight journal --worker path --phase N | 送信なしで承認、料金、認証・経路の版、資源と残額を照合 |
 | register-pricing journal --worker path --terms terms.json --source source.txt --approved-digest hex | UTF-8 原資料と独立に確認した terms の digest を照合し、試行の停止中に外部台帳へ登録。再登録は同一内容だけ成功 |
 | validate definition | 型、承認済み定義の digest、モデル参照、絶対目標、必要容量を確認 |
 | init definition journal | 新しい journal に凍結済みの定義と試行 ID を記録 |

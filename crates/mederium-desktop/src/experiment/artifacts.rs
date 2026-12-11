@@ -49,6 +49,9 @@ pub(super) async fn observation_schema(tx: &mut Transaction<'_, Sqlite>) -> Resu
     .execute(&mut **tx)
     .await
     .map_err(storage)?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS experiment_https_models (
+        profile TEXT PRIMARY KEY, connection TEXT NOT NULL UNIQUE, body TEXT NOT NULL CHECK(json_valid(body))
+    ) STRICT").execute(&mut **tx).await.map_err(storage)?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS experiment_fake_grants (
         approval TEXT NOT NULL, version INTEGER NOT NULL, trial TEXT NOT NULL,

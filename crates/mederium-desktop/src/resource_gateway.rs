@@ -317,6 +317,18 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             )
         };
         let transport = result.map_err(ResourceGatewayFailure::Transport)?;
+        #[cfg(feature = "experiment-dev")]
+        let transport = if let Some(ca) = self
+            .experiment_budget
+            .as_ref()
+            .and_then(|b| b.tls_root.as_ref())
+        {
+            transport
+                .with_experiment_ca(ca.clone())
+                .map_err(ResourceGatewayFailure::Transport)?
+        } else {
+            transport
+        };
         #[cfg(test)]
         let transport = if let Some(root) = &self.test_root {
             transport

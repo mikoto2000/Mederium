@@ -298,6 +298,18 @@ impl PinnedTransport {
         self.test_wire = Some(wire);
         self
     }
+    #[cfg(feature = "experiment-dev")]
+    pub(crate) fn with_experiment_ca(
+        mut self,
+        root: reqwest::Certificate,
+    ) -> Result<Self, TransportFailure> {
+        self.client = Self::client_builder(&self.endpoint, &self.route, self.limits)?
+            .tls_certs_only([root])
+            .build()
+            .map_err(|_| TransportFailure::InvalidConfiguration)?;
+        Ok(self)
+    }
+
     #[cfg(test)]
     pub(crate) fn with_test_root(
         mut self,

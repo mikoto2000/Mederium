@@ -1,6 +1,7 @@
 """Mederium's experimental worker, progress and artifact adapter."""
 
 import ctypes
+import ipaddress
 import math
 import os
 import re
@@ -10,6 +11,7 @@ import uuid
 from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import artifacts
 from .artifacts import check
@@ -29,7 +31,9 @@ def validate_mederium(plan):
     check(plan["unit"] == "completed_turn" and plan["adapter"] == "mederium", "UnsupportedAdapter")
     check(set(plan["evaluation"]) <= {"public", "memory", "turns"}, "UnsupportedEvaluation")
     setup = plan["setup"]
-    strict(setup, ("definitions", "definitionsDigest", "approvalRef", "fakeSettings"))
+    https = plan["mode"] == "https"
+    settings_key = "httpsSettings" if https else "fakeSettings"
+    strict(setup, ("definitions", "definitionsDigest", "approvalRef", settings_key))
     definitions = setup["definitions"]
     strict(definitions, ("world", "place", "agents"))
     identifier(setup["approvalRef"])
@@ -59,16 +63,24 @@ def validate_mederium(plan):
             check(isinstance(value, str) and bool(value.strip()) and not SENSITIVE.search(value),
                   "InvalidDefinition")
     check(digest(definitions) == setup["definitionsDigest"], "DefinitionsApprovalMismatch")
-    fake = setup["fakeSettings"]
-    strict(fake, ("connectionId", "profileId", "model", "worldTokenLimit"), ("alternateModels",))
-    alternates = fake.get("alternateModels", [])
-    check(isinstance(alternates, list) and len(alternates) <= 8, "InvalidDefinition")
-    for model in alternates:
-        strict(model, ("connectionId", "profileId", "model"))
-    integer(fake["worldTokenLimit"], 1, 100_000_000)
+    settings = setup[settings_key]
+    if https:
+        strict(settings, ("models", "worldTokenLimit"))
+        models = settings["models"]
+        check(isinstance(models, list) and 1 <= len(models) <= 9, "InvalidDefinition")
+        for model in models:
+            validate_https_model(model)
+    else:
+        strict(settings, ("connectionId", "profileId", "model", "worldTokenLimit"), ("alternateModels",))
+        alternates = settings.get("alternateModels", [])
+        check(isinstance(alternates, list) and len(alternates) <= 8, "InvalidDefinition")
+        for model in alternates:
+            strict(model, ("connectionId", "profileId", "model"))
+        models = [settings, *alternates]
+    integer(settings["worldTokenLimit"], 1, 100_000_000)
     profiles, connections = set(), set()
     profile_connections = {}
-    for model in [fake, *alternates]:
+    for model in models:
         profile = identifier(model["profileId"])
         connection = identifier(model["connectionId"])
         name = model["model"]
@@ -78,13 +90,14 @@ def validate_mederium(plan):
         profiles.add(profile)
         connections.add(connection)
         profile_connections[profile] = connection
-    active = fake
-    budgeted = ["fakeGrant" in phase.get("options", {}) for phase in plan["phases"]]
-    check(all(budgeted) or not any(budgeted), "MissingFakeGrant")
+    active = models[0]
+    grant_key = "httpsGrant" if https else "fakeGrant"
+    budgeted = [grant_key in phase.get("options", {}) for phase in plan["phases"]]
+    check(all(budgeted) or (not https and not any(budgeted)), "MissingGrant")
     previous = observations = checkpoints = estimated_pages = 0
     for index, phase in enumerate(plan["phases"]):
         opts = phase.get("options", {})
-        strict(opts, (), ("observeAt", "checkpoint", "capture", "timeoutSeconds", "fakeGrant"))
+        strict(opts, (), ("observeAt", "checkpoint", "capture", "timeoutSeconds", grant_key))
         turns = opts.get("observeAt", [])
         check(isinstance(turns, list) and len(turns) <= 128, "InvalidDefinition")
         cursor = previous
@@ -115,10 +128,30 @@ def validate_mederium(plan):
             identifier(change["approvalRef"])
             if budgeted[index]:
                 check(wanted == agent_ids, "MixedBudgetProfiles")
-                active = next(model for model in [fake, *alternates]
+                active = next(model for model in models
                               if model["profileId"] == change["profileId"])
         if budgeted[index]:
-            validate_fake_grant(opts["fakeGrant"], active)
+            grant = opts[grant_key]
+            if https:
+                strict(grant, ("id", "version", "expiresMs", "notBeforeMs", "experimentLimit", "trialLimit",
+                               "ceiling", "maxWireBytes", "maxOutputTokens", "purposes", "data", "pricing",
+                               "resource", "routeRevision", "credentialRevision"))
+                resource = grant["resource"]
+                strict(resource, ("mode", "lease"), ("allowMonitoringGap",))
+                check(resource["mode"] == plan["resources"]["mode"], "InvalidDefinition")
+                identifier(resource["lease"])
+                if resource["mode"] == "monitored-shared":
+                    check(type(resource.get("allowMonitoringGap")) is bool, "InvalidDefinition")
+                else:
+                    check("allowMonitoringGap" not in resource, "InvalidDefinition")
+                integer(grant["routeRevision"], 1)
+                if active["authMode"] == "bearer":
+                    integer(grant["credentialRevision"], 1)
+                else:
+                    check(grant["credentialRevision"] is None, "InvalidDefinition")
+                grant = {key: value for key, value in grant.items()
+                         if key not in ("resource", "routeRevision", "credentialRevision")}
+            validate_fake_grant(grant, active)
         previous = phase["target"]
     observations += 2 * sum("change" in phase for phase in plan["phases"])
     check(observations <= 128 and checkpoints <= 16 and estimated_pages <= artifacts.MAX_PAGES,
@@ -126,6 +159,34 @@ def validate_mederium(plan):
     return {"observations": observations, "checkpoints": checkpoints,
             "estimatedMinimumPages": estimated_pages,
             "pageEstimateExcludesByteLimitsAndJobBoundaries": True}
+
+
+def validate_https_model(model):
+    strict(model, ("connectionId", "profileId", "model", "contextLimit", "maxOutputTokens",
+                   "inputMethod", "route", "authMode", "routePolicy"))
+    integer(model["maxOutputTokens"], 1, integer(model["contextLimit"], 1))
+    check(model["authMode"] in ("none", "bearer") and
+          model["inputMethod"] in ("Unavailable", "OpenAIExactInputTokens"), "InvalidDefinition")
+    check(isinstance(model["route"], str), "InvalidDefinition")
+    url = urlsplit(model["route"])
+    check(url.scheme == "https" and url.hostname and url.username is None and url.password is None
+          and not url.query and not url.fragment and not SENSITIVE.search(model["route"]), "InvalidDefinition")
+    policy = model["routePolicy"]
+    strict(policy, ("addresses",), ("caPem", "interface"))
+    addresses = policy["addresses"]
+    check(isinstance(addresses, list) and 1 <= len(addresses) <= 32, "InvalidDefinition")
+    for address in addresses:
+        check(isinstance(address, str), "InvalidDefinition")
+        host, port = address.rsplit(":", 1)
+        ipaddress.ip_address(host.strip("[]"))
+        check(port == str(url.port or 443), "InvalidDefinition")
+    if "interface" in policy:
+        integer(policy["interface"], 1, 2**32-1)
+    if "caPem" in policy:
+        pem = policy["caPem"]
+        check(isinstance(pem, str) and len(pem) <= 16384 and
+              re.fullmatch(r"-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*", pem),
+              "InvalidDefinition")
 
 
 def validate_fake_grant(grant, model):
@@ -136,7 +197,8 @@ def validate_fake_grant(grant, model):
     integer(grant["notBeforeMs"], 0, 2**63 - 2)
     integer(grant["expiresMs"], grant["notBeforeMs"] + 1, 2**63 - 1)
     integer(grant["maxWireBytes"], 1, 1024 * 1024)
-    integer(grant["maxOutputTokens"], 512, 512)
+    maximum = model.get("maxOutputTokens", 512)
+    integer(grant["maxOutputTokens"], maximum, maximum)
     for key in ("purposes", "data"):
         values = grant[key]
         check(isinstance(values, list) and 1 <= len(values) <= 32
@@ -300,6 +362,9 @@ class Mederium:
         if any("fakeGrant" in phase.get("options", {}) for phase in self.plan["phases"]):
             check({"authorizeFake", "budgetStatus"} <= set(hello["capabilities"]),
                   "UnsupportedCapability")
+        if self.plan["mode"] == "https":
+            check({"httpsConfiguration", "approveHttpsRoute", "registerPricingEvidence", "authorizeHttps",
+                   "preflightHttps", "budgetStatus"} <= set(hello["capabilities"]), "UnsupportedCapability")
         identifier(hello.get("ownerEpoch"))
         return self
 
@@ -392,11 +457,16 @@ class Mederium:
             raise HarnessError("ModelChangeMismatch")
         before = self._switch_observation(f"{index}:before-change", target)
         plan = {"agentIds": change["agentIds"], "profileId": change["profileId"]}
+        if self.plan["mode"] == "https":
+            for label, phase_index in (("fromBudget", index - 1), ("toBudget", index)):
+                grant = self.plan["phases"][phase_index]["options"]["httpsGrant"]
+                plan[label] = {"id": grant["id"], "version": grant["version"]}
+            check(change["approvalRef"] == plan["toBudget"]["id"], "ApprovalMismatch")
         preview = self.call(f"{index}:preview", "previewChange", plan, self.rev)
         diff = preview["result"].get("diff")
         preview_digest = preview["result"].get("previewDigest")
         check(isinstance(diff, dict) and digest(diff) == preview_digest
-              and diff.get("realApi") is False and diff.get("connectionId") == change["connectionId"]
+              and diff.get("realApi") is (self.plan["mode"] == "https") and diff.get("connectionId") == change["connectionId"]
               and diff.get("stateRevision") == preview["stateRevision"]
               and isinstance(diff.get("changes"), list), "ModelChangeMismatch")
         changes = {item["agentId"]: item["newProfileId"] for item in diff["changes"]}
@@ -432,6 +502,11 @@ class Mederium:
               "QuiescenceRequired")
         schedule = [] if registered else [{"completedTurns": turn} for turn in opts.get("observeAt", [])]
         params = {"unit": "completed_turn", "target": phase["target"], "observeAt": schedule}
+        if self.plan["mode"] == "https":
+            grant = opts["httpsGrant"]
+            reference = {"id": grant["id"], "version": grant["version"]}
+            self.ask("preflightHttps", reference)
+            params["httpsBudget"] = reference
         if "fakeGrant" in opts:
             params["fakeBudget"] = self._authorize_fake(index, opts["fakeGrant"])
         request = self.journal.intent(phase_label, method, params, self.rev)
@@ -444,7 +519,7 @@ class Mederium:
         if reason in ("StopRequested", "ProcessInterrupted") and control:
             translated = control
         self.journal.save(lastAdvance=operation)
-        if "fakeGrant" in opts:
+        if "fakeGrant" in opts or "httpsGrant" in opts:
             self.journal.save(budget=self.ask("budgetStatus", {})["result"]["totals"])
         return {"progress": value.get("completedTurns"), "ready": value.get("readyStopped") is True,
                 "reason": translated, "stopCode": reason, "anomaly": value.get("anomalyId"),

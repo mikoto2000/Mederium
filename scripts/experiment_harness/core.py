@@ -80,11 +80,13 @@ def validate(plan):
     for key in ("adapter", "unit"):
         if not isinstance(plan[key], str) or not plan[key].isascii() or not 1 <= len(plan[key]) <= 48:
             raise HarnessError("InvalidDefinition")
-    if plan["mode"] != "fake":
+    if plan["mode"] not in ("fake", "https"):
         raise HarnessError("ExternalUseDisabled")
     if plan["retention"] != "local-private" or not isinstance(plan["setup"], dict):
         raise HarnessError("InvalidDefinition")
-    if plan["resources"] != {"mode": "unrestricted"}:
+    strict(plan["resources"], ("mode",))
+    modes = ("unrestricted",) if plan["mode"] == "fake" else ("unrestricted", "monitored-shared", "exclusive")
+    if plan["resources"]["mode"] not in modes:
         raise HarnessError("UnsupportedResourceCondition")
     evaluation = plan["evaluation"]
     if not isinstance(evaluation, list) or not all(isinstance(item, str) for item in evaluation):

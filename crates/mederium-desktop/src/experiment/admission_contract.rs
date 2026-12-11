@@ -153,6 +153,7 @@ pub(crate) fn fixture() -> (Grant, Claim) {
         ceiling: quota(10, 100, 1),
         resource: ResourceCondition::Unrestricted { lease: None },
         pricing: None,
+        configuration_sha256: None,
         transport: TransportClass::Fake,
     };
     let claim = Claim {

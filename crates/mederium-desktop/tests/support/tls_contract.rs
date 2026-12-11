@@ -271,6 +271,9 @@ async fn experiment_r10_scoped_https_reserves_before_the_only_loopback_request()
         "experiment-guarded",
         "experiment-guarded-count",
         "experiment-guarded-redirect",
+        "experiment-guarded-cut",
+        "experiment-guarded-timeout",
+        "experiment-guarded-malformed",
     ] {
         experiment_https_round(mode).await;
     }
@@ -425,7 +428,14 @@ async fn experiment_https_round(mode: &str) {
     let response = make_client(true, true)
         .post_chat(body, &mut cancel, &CurrentPermit)
         .await;
-    if mode == "experiment-guarded-redirect" {
+    if matches!(
+        mode,
+        "experiment-guarded-cut" | "experiment-guarded-timeout"
+    ) {
+        assert!(response.is_err());
+    } else if mode == "experiment-guarded-malformed" {
+        assert!(response.unwrap().into_input_count().is_err());
+    } else if mode == "experiment-guarded-redirect" {
         assert!(matches!(
             response,
             Err(TransportError {
