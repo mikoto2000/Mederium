@@ -179,6 +179,7 @@
             contextLimit: 8192,
             maxOutput: 2048,
             revision: 1,
+            source: "旧モデルの容量の出典",
           };
           catalog.profiles.push(profile);
           snapshot.settings.tokenModels.push({
@@ -188,9 +189,9 @@
             revision: 1,
             modelName: profile.modelId,
             adapter: "OpenAIResponses",
-            inputMethod: "Unavailable",
-            totalOutputConfirmed: false,
-            evidenceSource: "",
+            inputMethod: "OpenAIExactInputTokens",
+            totalOutputConfirmed: true,
+            evidenceSource: "旧契約の入力計数の出典",
           });
         }
       }
@@ -562,6 +563,20 @@
           return;
         }
         if (command === "save_token_model" && scene === "models") return;
+        if (
+          command === "apply_change" &&
+          scene === "reasoning" &&
+          args.value.kind === "Profile"
+        ) {
+          const value = args.value.value;
+          const profile = catalog.profiles.find((item) => item.id === value.id);
+          check(
+            value.revision === profile.revision,
+            "model edit carries the current revision",
+          );
+          Object.assign(profile, value, { revision: profile.revision + 1 });
+          return;
+        }
         if (command === "save_token_model" && scene === "reasoning") {
           const current = snapshot.settings.tokenModels.find(
             (model) => model.profileId === args.value.profileId,
@@ -1245,6 +1260,13 @@
               commandCount("save_token_model") === 2 &&
               !document.querySelector("dialog[open]"),
           );
+          const setting = snapshot.settings.tokenModels[0];
+          check(
+            setting.inputMethod === "OpenAIExactInputTokens" &&
+              setting.totalOutputConfirmed &&
+              setting.evidenceSource === "旧契約の入力計数の出典",
+            "changing only reasoning keeps current capability evidence",
+          );
           open(1);
           check(
             mode("summary").value === "default" && mode("summary").disabled,
@@ -1273,18 +1295,92 @@
             mode("summary").value === "default",
             "explicit default persists",
           );
-          const transport = document.querySelector("dialog[open] form select");
-          choose(transport, "OpenAIChatCompletions");
+          supported();
+          await wait(() => !mode("summary").disabled);
+          choose(mode("summary"), "nonReasoning");
+          const changeInput = (name, value) => {
+            const node = document.querySelector(
+              `dialog[open] input[name="${name}"]`,
+            );
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value",
+            ).set.call(node, value);
+            node.dispatchEvent(new Event("input", { bubbles: true }));
+          };
+          changeInput("modelName", "同じモデルの表示名");
+          submit();
+          await wait(
+            () =>
+              commandCount("save_token_model") === 4 &&
+              !document.querySelector("dialog[open]"),
+          );
+          check(
+            setting.totalOutputConfirmed &&
+              setting.reasoning.summary === "nonReasoning" &&
+              setting.evidenceSource === "旧契約の入力計数の出典",
+            "a display alias does not change the sent model or invalidate its confirmation",
+          );
+          [...document.querySelectorAll("button")]
+            .find((b) => b.textContent.trim() === "モデル情報を編集")
+            .click();
+          changeInput("model", "replacement-model-id");
+          check(
+            document.querySelector("dialog[open] input[name=source]").value ===
+              "",
+            "changing the transmitted model ID clears the old model source",
+          );
+          changeInput("context", "8192");
+          changeInput("output", "2048");
+          const profileForm = document.querySelector("dialog[open] form");
+          await wait(() => !profileForm.querySelector("button").disabled);
+          profileForm.requestSubmit();
+          await wait(
+            () =>
+              commandCount("apply_change") === 1 &&
+              !document.querySelector("dialog[open]"),
+          );
+          open(0);
+          choose(
+            document.querySelector("dialog[open] form select"),
+            "OpenAIResponses",
+          );
+          await wait(() => mode("support"));
+          check(
+            mode("support").value === "unknown" &&
+              mode("summary").value === "default" &&
+              mode("summary").disabled &&
+              document.querySelector("dialog[open] input[name=evidence]")
+                .value === "",
+            "a new profile revision requires capability reconfirmation without the old evidence",
+          );
+          submit();
+          await wait(
+            () =>
+              commandCount("save_token_model") === 5 &&
+              !document.querySelector("dialog[open]"),
+          );
+          check(
+            setting.inputMethod === "Unavailable" &&
+              !setting.totalOutputConfirmed,
+            "unconfirmed model cannot inherit confirmed counts",
+          );
+          open(0);
+          changeInput("evidence", "Responsesの確認根拠");
+          choose(
+            document.querySelector("dialog[open] form select"),
+            "OpenAIChatCompletions",
+          );
           await wait(() => !mode("support"));
           check(
             mode("summary").disabled,
             "Chat format cannot apply Responses reasoning",
           );
-          choose(transport, "OpenAIResponses");
-          await wait(() => mode("support")?.value === "unknown");
-          supported();
-          await wait(() => !mode("summary").disabled);
-          choose(mode("summary"), "nonReasoning");
+          check(
+            document.querySelector("dialog[open] input[name=evidence]")
+              .value === "",
+            "switching API format clears unrelated confirmation evidence",
+          );
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {
           await visit("設定");

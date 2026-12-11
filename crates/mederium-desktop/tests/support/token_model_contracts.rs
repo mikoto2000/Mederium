@@ -100,9 +100,37 @@ async fn token_capability_is_independent_of_price_and_requires_fresh_native_revi
         "変更後"
     );
     let mut profile = store.catalog().await.unwrap().profiles.remove(0);
-    profile.max_output = 1024;
+    profile.model_id = "replacement-2026-01-02".into();
     store.save_profile(profile).await.unwrap();
-    assert!(store.load_token_model(PROFILE).await.is_err());
+    assert!(matches!(
+        store.load_token_model(PROFILE).await,
+        Err(mederium_domain::Error::ModelContractChanged)
+    ));
+    let mut replacement = setting();
+    replacement.revision = 2;
+    assert!(matches!(
+        store
+            .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac", replacement.clone())
+            .await,
+        Err(mederium_domain::Error::ModelContractChanged)
+    ));
+    replacement.profile_revision = 2;
+    replacement.input_method = "Unavailable".into();
+    replacement.total_output_confirmed = false;
+    replacement.evidence_source.clear();
+    store
+        .save_token_model("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac", replacement)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .load_token_model(PROFILE)
+            .await
+            .unwrap()
+            .profile()
+            .model_id,
+        "replacement-2026-01-02"
+    );
     store.close().await;
 }
 #[tokio::test]
