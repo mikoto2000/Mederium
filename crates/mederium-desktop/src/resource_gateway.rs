@@ -171,7 +171,7 @@ pub struct ResourceGateway<'a, R, N, C> {
     limits: TransportLimits,
     #[cfg(test)]
     pub(crate) test_root: Option<reqwest::Certificate>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "experiment-dev"))]
     pub(crate) test_wire: Option<std::sync::Arc<dyn crate::transport::RawWire>>,
 }
 impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error>>
@@ -192,7 +192,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             limits,
             #[cfg(test)]
             test_root: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "experiment-dev"))]
             test_wire: None,
         }
     }
@@ -230,6 +230,10 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         endpoint: ModelEndpoint,
         limits: TransportLimits,
     ) -> Result<PinnedTransport, ResourceGatewayFailure> {
+        #[cfg(feature = "experiment-dev")]
+        if self.test_wire.is_none() {
+            return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
+        }
         draft.validate_source(self.store).await?;
         let fresh = dispatch_permit::guard(
             flight,
@@ -273,19 +277,18 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         };
         let transport = result.map_err(ResourceGatewayFailure::Transport)?;
         #[cfg(test)]
-        let transport = {
-            let transport = if let Some(root) = &self.test_root {
-                transport
-                    .with_test_root(root.clone())
-                    .map_err(ResourceGatewayFailure::Transport)?
-            } else {
-                transport
-            };
-            if let Some(wire) = &self.test_wire {
-                transport.with_test_wire(wire.clone())
-            } else {
-                transport
-            }
+        let transport = if let Some(root) = &self.test_root {
+            transport
+                .with_test_root(root.clone())
+                .map_err(ResourceGatewayFailure::Transport)?
+        } else {
+            transport
+        };
+        #[cfg(any(test, feature = "experiment-dev"))]
+        let transport = if let Some(wire) = &self.test_wire {
+            transport.with_test_wire(wire.clone())
+        } else {
+            transport
         };
         Ok(transport)
     }

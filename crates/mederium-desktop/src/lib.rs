@@ -19,6 +19,22 @@ mod development_storage;
 #[cfg(feature = "diagnostic-dev")]
 mod diagnostic;
 pub mod dispatch_permit;
+#[cfg(all(
+    feature = "experiment-dev",
+    any(
+        feature = "app-shell",
+        feature = "memory-inspector",
+        feature = "secret-boundary-proof",
+        feature = "playable-proof"
+    )
+))]
+compile_error!("Build the experiment worker separately from the product and other DEV binaries");
+#[cfg(all(feature = "experiment-dev", not(windows)))]
+compile_error!("The experiment worker requires Windows trial isolation");
+#[cfg(all(feature = "experiment-dev", windows))]
+mod experiment;
+#[cfg(all(feature = "experiment-dev", windows))]
+pub use experiment::run as run_experiment_worker;
 pub mod generation2;
 pub mod inference_mode;
 pub mod input_token_count;

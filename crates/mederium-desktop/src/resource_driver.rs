@@ -20,6 +20,14 @@ use std::{
     },
 };
 use tokio::sync::{watch, Mutex, Notify};
+#[cfg(feature = "experiment-dev")]
+mod experiment_boundary;
+#[cfg(feature = "experiment-dev")]
+mod experiment_offline;
+#[cfg(all(test, feature = "experiment-dev"))]
+pub(crate) use experiment_offline::OfflineModel;
+#[cfg(feature = "experiment-dev")]
+pub(crate) use experiment_offline::OfflineSettings;
 mod native;
 mod operation_context;
 mod operations;
@@ -73,7 +81,7 @@ impl ResourceNetworkSession {
             Err(Error::GateClosed)
         }
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "experiment-dev"))]
     fn fixture(permit: SignalPermit) -> Self {
         Self {
             permit,
@@ -554,6 +562,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         backend: &B,
     ) -> Result<Option<ResourceTurnOutcome>, Error> {
         let lease = self.lease()?;
+        self.tick_leased(backend, lease).await
+    }
+
+    async fn tick_leased<B: ResourceCycleBackend>(
+        &self,
+        backend: &B,
+        lease: Lease<'_>,
+    ) -> Result<Option<ResourceTurnOutcome>, Error> {
         self.care_boundary().await?;
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
@@ -732,7 +748,7 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
     mod budget_port_contracts;
-    #[cfg(feature = "diagnostic-dev")]
+    #[cfg(any(feature = "diagnostic-dev", feature = "experiment-dev"))]
     #[path = "../../../tests/support/resource_c5.rs"]
     mod c5_contracts;
     mod clock_contracts;

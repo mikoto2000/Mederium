@@ -3,6 +3,8 @@ mod worktree_identity;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    #[cfg(feature = "experiment-dev")]
+    experiment_build_id();
     // Headless native debug builds also need their own credential namespace.
     // Only the digest is embedded; no executable needs its source path later.
     println!("cargo:rerun-if-changed=src/worktree_identity.rs");
@@ -140,4 +142,56 @@ fn main() {
         )
         .expect("Tauri application manifest");
     }
+}
+
+#[cfg(feature = "experiment-dev")]
+fn experiment_build_id() {
+    use sha2::{Digest, Sha256};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
+
+    fn add(files: &mut Vec<PathBuf>, path: &Path) {
+        if path.is_dir() {
+            for entry in fs::read_dir(path).expect("build source directory") {
+                add(files, &entry.expect("build source entry").path());
+            }
+        } else {
+            files.push(path.to_owned());
+        }
+    }
+
+    let base = Path::new("../..");
+    let mut files = Vec::new();
+    for path in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "crates/mederium-domain/src",
+        "crates/mederium-engine/src",
+        "crates/mederium-desktop/src",
+        "crates/mederium-desktop/schema",
+        "crates/mederium-desktop/build.rs",
+        "crates/mederium-desktop/Cargo.toml",
+        "examples/worlds/default",
+        "examples/agents",
+    ] {
+        println!("cargo:rerun-if-changed={}", base.join(path).display());
+        add(&mut files, &base.join(path));
+    }
+    files.sort();
+    let mut digest = Sha256::new();
+    for file in files {
+        let bytes = fs::read(&file).expect("build source file");
+        digest.update(file.to_string_lossy().replace('\\', "/").as_bytes());
+        digest.update([0]);
+        digest.update(bytes.len().to_le_bytes());
+        digest.update(bytes);
+    }
+    let target = std::env::var("TARGET").expect("build target");
+    digest.update(target.as_bytes());
+    println!(
+        "cargo:rustc-env=MEDERIUM_EXPERIMENT_BUILD={:x}",
+        digest.finalize()
+    );
 }

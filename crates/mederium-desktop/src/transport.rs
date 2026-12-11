@@ -259,7 +259,7 @@ impl TransportResponse {
 /// One use only. The actor must reobserve the approved network and guard before
 /// construction and cancel on power/network changes. This is not an execution
 /// retry API and is never exposed through a generic HTTP command.
-#[cfg(test)]
+#[cfg(any(test, feature = "experiment-dev"))]
 pub(crate) trait RawWire: Send + Sync {
     fn response_delay(&self) -> Duration {
         Duration::ZERO
@@ -279,11 +279,11 @@ pub struct PinnedTransport {
     credential: Option<CredentialLease>,
     consent_revision: i64,
     model_endpoint: ModelEndpoint,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "experiment-dev"))]
     test_wire: Option<std::sync::Arc<dyn RawWire>>,
 }
 impl PinnedTransport {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "experiment-dev"))]
     pub(crate) fn with_test_wire(mut self, wire: std::sync::Arc<dyn RawWire>) -> Self {
         self.test_wire = Some(wire);
         self
@@ -343,6 +343,9 @@ impl PinnedTransport {
         limits: TransportLimits,
         endpoint: ModelEndpoint,
     ) -> Result<Self, TransportFailure> {
+        if cfg!(feature = "experiment-dev") {
+            return Err(TransportFailure::GateClosed);
+        }
         approval
             .revalidate(route, AuthMode::Bearer, reference.consent_revision)
             .map_err(|_| TransportFailure::GateClosed)?;
@@ -400,7 +403,7 @@ impl PinnedTransport {
             credential: None,
             consent_revision,
             model_endpoint,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "experiment-dev"))]
             test_wire: None,
         })
     }
@@ -484,6 +487,12 @@ impl PinnedTransport {
         trace: &DispatchTrace,
         observer: &H,
     ) -> Result<TransportResponse, TransportFailure> {
+        #[cfg(feature = "experiment-dev")]
+        if self.test_wire.is_none() {
+            // A dispatch mark or socket attempt is forbidden without a
+            // compile-time DEV fixture. The product build is unchanged.
+            return Err(TransportFailure::GateClosed);
+        }
         if self
             .credential
             .as_ref()
@@ -511,7 +520,7 @@ impl PinnedTransport {
         // Once the send future starts, an error cannot prove that no bytes or
         // billable work reached the peer (including TLS/connect failures).
         trace.may_have_sent.store(true, Ordering::Release);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "experiment-dev"))]
         if let Some(wire) = &self.test_wire {
             // Replace only raw I/O, after the same route and credential
             // authorization. Native claims, header persistence and parsing stay.
@@ -665,6 +674,38 @@ mod tests {
     };
     use zeroize::Zeroizing;
 
+    #[cfg(feature = "experiment-dev")]
+    #[tokio::test]
+    async fn experiment_build_rejects_sockets_without_a_fake_wire() {
+        let route = RouteSnapshot::new(
+            "http://fixture.invalid:9/v1",
+            &["127.0.0.1:9".parse().unwrap()],
+            "offline-worker-test",
+            None,
+        )
+        .unwrap();
+        let transport = PinnedTransport::build(
+            &route,
+            1,
+            TransportLimits {
+                connect: Duration::from_millis(100),
+                body_idle: Duration::from_millis(100),
+                total: Duration::from_millis(250),
+                max_body: 1024,
+            },
+        )
+        .unwrap();
+        let (_owner, mut cancel) = watch::channel(false);
+        assert!(matches!(
+            transport
+                .post_chat(b"{}", &mut cancel, &CurrentPermit)
+                .await,
+            Err(TransportError {
+                kind: TransportFailure::GateClosed,
+                evidence: RequestEvidence::NotDispatched,
+            })
+        ));
+    }
     #[tokio::test(start_paused = true)]
     async fn a_150_second_generation_uses_its_total_deadline_or_stops_early() {
         use std::sync::{atomic::AtomicUsize, Arc};
