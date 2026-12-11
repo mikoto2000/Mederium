@@ -57,10 +57,29 @@ async fn experiment_admission_rejects_mismatches_and_limits_and_settles_idempote
         .unwrap();
     let mut wrong = claim.clone();
     wrong.model = "wrong".into();
-    assert_eq!(
-        ledger.reserve(&wrong, 10).await.unwrap_err(),
-        Refusal::Unapproved
-    );
+    let mut wrong_route = claim.clone();
+    wrong_route.route = "https://different.invalid/v1".into();
+    let mut wrong_purpose = claim.clone();
+    wrong_purpose.purpose = "Decision".into();
+    let mut wrong_data = claim.clone();
+    wrong_data.data.push("extraScope".into());
+    let mut wrong_version = claim.clone();
+    wrong_version.approval_version = 2;
+    let mut wrong_credential = claim.clone();
+    wrong_credential.credential_revision = Some(2);
+    for wrong in [
+        wrong,
+        wrong_route,
+        wrong_purpose,
+        wrong_data,
+        wrong_version,
+        wrong_credential,
+    ] {
+        assert_eq!(
+            ledger.reserve(&wrong, 10).await.unwrap_err(),
+            Refusal::Unapproved
+        );
+    }
     assert_eq!(
         ledger.reserve(&claim, 1000).await.unwrap_err(),
         Refusal::Expired
@@ -132,7 +151,7 @@ fn fixture() -> (Grant, Claim) {
         max_wire_bytes: 1024,
         max_output_tokens: 30,
         ceiling: quota(10, 100, 1),
-        resource: ResourceCondition::Unrestricted,
+        resource: ResourceCondition::Unrestricted { lease: None },
     };
     let claim = Claim {
         approval: id,

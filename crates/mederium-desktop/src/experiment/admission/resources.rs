@@ -7,9 +7,9 @@ use uuid::Uuid;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
 pub(crate) enum ResourceCondition {
-    Unrestricted,
-    ManagedUnrestricted {
-        lease: Uuid,
+    Unrestricted {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lease: Option<Uuid>,
     },
     Exclusive {
         lease: Uuid,
@@ -169,7 +169,7 @@ pub(super) async fn admit(
     now: i64,
 ) -> Result<(), Refusal> {
     let (key, required) = match *condition {
-        ResourceCondition::Unrestricted => {
+        ResourceCondition::Unrestricted { lease: None } => {
             // Only an explicitly synthetic transport may use an unmanaged resource.
             return if claim.route.ends_with(".invalid/v1") {
                 Ok(())
@@ -177,7 +177,7 @@ pub(super) async fn admit(
                 Err(Refusal::ResourceUnavailable)
             };
         }
-        ResourceCondition::ManagedUnrestricted { lease } => {
+        ResourceCondition::Unrestricted { lease: Some(lease) } => {
             (lease, Allocation::UnrestrictedAuthorized)
         }
         ResourceCondition::Exclusive { lease } => (lease, Allocation::DedicatedEnforced),

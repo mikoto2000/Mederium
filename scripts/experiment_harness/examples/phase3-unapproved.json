@@ -8,7 +8,8 @@
     "approvedDefinitionsRef": null,
     "phase1Route": "OpenAI",
     "phase2Route": "local",
-    "connectionApprovals": null
+    "connectionApprovals": null,
+    "approvalStatus": "pending"
   },
   "policy": {
     "kind": "stop-first"
@@ -79,19 +80,5 @@
         }
       }
     }
-  ],
-  "explicitPending": [
-    "definitions",
-    "destinations",
-    "models",
-    "credentialReferences",
-    "dataScopes",
-    "priceCeilings",
-    "requests",
-    "tokens",
-    "cost",
-    "expiresAt",
-    "resourceAllocation",
-    "retention"
   ]
 }

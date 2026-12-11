@@ -127,6 +127,16 @@ pub(crate) struct Claim {
     pub wire_digest: String,
 }
 
+fn valid_scopes(items: &[String]) -> bool {
+    (1..=32).contains(&items.len())
+        && items.iter().all(|item| {
+            (1..=48).contains(&item.len())
+                && item
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphabetic() || byte == b':')
+        })
+}
+
 impl Grant {
     fn validate(&self) -> Result<(), Refusal> {
         let route = url::Url::parse(&self.route).map_err(|_| Refusal::Unapproved)?;
@@ -138,8 +148,9 @@ impl Grant {
             || route.host().is_none()
             || self.route.len() > 512
             || self.model.trim().is_empty()
-            || self.model.len() > 500
-            || self.model.chars().any(char::is_control)
+            || self.model.len() > 255
+            || !self.model.bytes().all(|byte| byte.is_ascii_graphic())
+            || super::artifacts::looks_sensitive(&self.model)
             || self.version == 0
             || [
                 self.id,
@@ -173,8 +184,8 @@ impl Grant {
             || !(1..=1024 * 1024).contains(&self.max_wire_bytes)
             || self.max_output_tokens == 0
             || i64::from(self.max_output_tokens) > self.ceiling.tokens
-            || self.purposes.is_empty()
-            || self.data.is_empty()
+            || !valid_scopes(&self.purposes)
+            || !valid_scopes(&self.data)
         {
             return Err(Refusal::Unapproved);
         }
