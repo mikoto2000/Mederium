@@ -577,3 +577,31 @@ async fn checkpoint_replay_reconciles_publication_and_rejects_staging() {
             .exists());
     }
 }
+
+#[test]
+fn scheduled_observations_survive_delayed_external_reads() {
+    let mut trial = Worker::start();
+    let initialized = initialize_fake(&mut trial);
+    let mut request = trial.request(
+        "advance",
+        json!({
+            "unit":"completed_turn","target":50,
+            "observeAt":[{"completedTurns":25},{"completedTurns":50}]
+        }),
+    );
+    request["expectedRevision"] = initialized["stateRevision"].clone();
+    assert_eq!(trial.send(request.clone())["status"], "accepted");
+    // Wait for completion at 50 before reading either boundary.
+    assert_eq!(trial.receive()["result"]["completedTurns"], 50);
+    assert_eq!(trial.send(request)["result"]["completedTurns"], 50);
+    for target in [25, 50] {
+        let first = trial.send(trial.request("observe", json!({"completedTurns":target})));
+        assert_eq!(first["status"], "completed", "{first}");
+        assert_eq!(first["result"]["completedTurns"], target);
+        assert!(first["result"]["captureElapsedMs"].is_number());
+        let repeat = trial.send(trial.request("observe", json!({"completedTurns":target})));
+        assert_eq!(first["result"], repeat["result"]);
+    }
+    let missed = trial.send(trial.request("observe", json!({"completedTurns":24})));
+    assert_eq!(missed["error"]["code"], "ArtifactIncomplete");
+}

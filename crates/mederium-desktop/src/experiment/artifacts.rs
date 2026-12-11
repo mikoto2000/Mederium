@@ -38,6 +38,20 @@ impl Session {
     }
 }
 
+pub(super) async fn observation_schema(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS experiment_observation_schedule (
+        completed_turns INTEGER PRIMARY KEY,
+        request TEXT NOT NULL,
+        receipt TEXT
+    ) STRICT",
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    Ok(())
+}
+
 pub(super) async fn schema(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
     sqlx::query(
         "CREATE TABLE experiment_initialization (
@@ -127,7 +141,7 @@ pub(super) async fn schema(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error
     .execute(&mut **tx)
     .await
     .map_err(storage)?;
-    Ok(())
+    observation_schema(tx).await
 }
 
 pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i64, Error> {
@@ -269,7 +283,7 @@ pub(super) async fn events(
     )
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Observe {
     pub completed_turns: i64,
@@ -280,18 +294,64 @@ pub(super) struct Observe {
     pub approval_ref: Option<Uuid>,
 }
 
+impl Observe {
+    pub(super) fn validate(&self) -> Result<(), Error> {
+        if self.completed_turns < 0
+            || ((self.public_transcript || self.memory_diffs)
+                && self.approval_ref.is_none_or(|id| id.is_nil()))
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(())
+    }
+}
+
 pub(super) async fn observation(
     trial: &Trial,
     store: &Generation2Store,
     session: Session,
     request: Observe,
 ) -> Result<Value, Error> {
-    if request.completed_turns < 0
-        || ((request.public_transcript || request.memory_diffs)
-            && request.approval_ref.is_none_or(|id| id.is_nil()))
-    {
-        return Err(Error::InvalidInput);
+    request.validate()?;
+    let encoded = serde_json::to_string(&request).map_err(|_| Error::InvalidInput)?;
+    let scheduled: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT request,receipt FROM experiment_observation_schedule WHERE completed_turns=?",
+    )
+    .bind(request.completed_turns)
+    .fetch_optional(&store.resources().pool)
+    .await
+    .map_err(storage)?;
+    if let Some((saved, receipt)) = scheduled {
+        if saved == encoded {
+            let receipt: Value = serde_json::from_str(receipt.as_deref().ok_or(Error::Conflict)?)
+                .map_err(|_| Error::Storage)?;
+            let id = receipt["artifactId"]
+                .as_str()
+                .and_then(|value| Uuid::parse_str(value).ok())
+                .ok_or(Error::Storage)?;
+            let (root, _pin) = trial.artifact_root("observations", false)?;
+            let mut bytes = Vec::new();
+            open_artifact(&root.join(format!("{id}.json")))?
+                .take((MAX_OBSERVATION_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| Error::Storage)?;
+            if bytes.len() > MAX_OBSERVATION_BYTES || receipt["digest"] != digest_bytes(&bytes) {
+                return Err(Error::Storage);
+            }
+            return Ok(receipt);
+        }
     }
+    let (root, _pin) = trial.artifact_root("observations", true)?;
+    observation_in(&root, store, session, request).await
+}
+
+pub(super) async fn observation_in(
+    root: &Path,
+    store: &Generation2Store,
+    session: Session,
+    request: Observe,
+) -> Result<Value, Error> {
+    request.validate()?;
     sync_events(&store.resources().pool, session).await?;
     let mut tx = store.resources().pool.begin().await.map_err(storage)?;
     let (mark, stable): (i64, bool) = sqlx::query_as(
@@ -396,8 +456,7 @@ pub(super) async fn observation(
     if data.len() > MAX_OBSERVATION_BYTES {
         return Err(Error::Overflow);
     }
-    let (root, _pin) = trial.artifact_root("observations", true)?;
-    enforce_capacity(&root, MAX_OBSERVATIONS)?;
+    enforce_capacity(root, MAX_OBSERVATIONS)?;
     let staged = root.join(format!("{id}.staging"));
     let output = root.join(format!("{id}.json"));
     write_new(&staged, &data)?;

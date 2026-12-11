@@ -122,6 +122,8 @@ struct InitializationReceipt {
 struct Advance {
     unit: String,
     target: i64,
+    #[serde(default, rename = "observeAt")]
+    observe_at: Vec<artifacts::Observe>,
 }
 
 #[derive(Deserialize)]
@@ -309,6 +311,14 @@ impl Worker {
         .fetch_one(&store.resources().pool)
         .await
         .map_err(|_| Error::Storage)?;
+        let mut tx = store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|_| Error::Storage)?;
+        artifacts::observation_schema(&mut tx).await?;
+        tx.commit().await.map_err(|_| Error::Storage)?;
         self.driver = Some(ResourceDriver::new(store, SystemClock::default(), SystemRandom).await?);
         self.revision = u64::try_from(journal.0).map_err(|_| Error::InvariantViolation)?;
         self.blocked = journal.1;
@@ -339,7 +349,9 @@ impl Worker {
             return Ok(());
         }
         let (id, target) = &open_runs[0];
-        if progress.completed_turns > *target {
+        let missed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_observation_schedule WHERE completed_turns<=? AND receipt IS NULL)")
+            .bind(progress.completed_turns).fetch_one(pool).await.map_err(|_| Error::Storage)?;
+        if missed || progress.completed_turns > *target {
             self.blocked = true;
             return Ok(());
         }
@@ -556,7 +568,7 @@ impl Worker {
     }
 
     async fn advance(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
-        let params: Advance =
+        let mut params: Advance =
             serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
         if params.unit != "completed_turn"
             || params.target < 0
@@ -566,12 +578,34 @@ impl Worker {
         }
         let driver = self.driver.as_ref().ok_or("ReadinessBlocked")?;
         let pool = &driver.store().resources().pool;
+        params
+            .observe_at
+            .sort_by_key(|observe| observe.completed_turns);
+        if params.observe_at.len() > 128
+            || params
+                .observe_at
+                .windows(2)
+                .any(|pair| pair[0].completed_turns == pair[1].completed_turns)
+            || params.observe_at.iter().any(|observe| {
+                observe.validate().is_err() || observe.completed_turns > params.target
+            })
+        {
+            return Err("InvalidInput");
+        }
         let fingerprint = format!(
             "{}:{}:{}",
             request.method,
             request.expected_revision.unwrap(),
             params.target
         );
+        let fingerprint = if params.observe_at.is_empty() {
+            fingerprint
+        } else {
+            format!(
+                "{fingerprint}:{:x}",
+                Sha256::digest(serde_json::to_vec(&params.observe_at).map_err(|_| "InvalidInput")?)
+            )
+        };
         let old: Option<(String, Option<String>)> = sqlx::query_as(
             "SELECT fingerprint,result FROM experiment_advances WHERE operation_id=?",
         )
@@ -644,14 +678,53 @@ impl Worker {
             .checked_add(1)
             .and_then(|value| i64::try_from(value).ok())
             .ok_or("ReadinessBlocked")?;
+        if params
+            .observe_at
+            .iter()
+            .any(|observe| observe.completed_turns <= status.completed_turns)
+        {
+            return Err("InvalidInput");
+        }
+        let (root, pin) = self
+            .trial
+            .artifact_root("observations", true)
+            .map_err(artifact_error)?;
+        let mut tx = pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        let registered: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM experiment_observation_schedule")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| "ReadinessBlocked")?;
+        if registered + params.observe_at.len() as i64 > 128 {
+            return Err("InvalidInput");
+        }
+        for observe in &params.observe_at {
+            let encoded = serde_json::to_string(observe).map_err(|_| "InvalidInput")?;
+            let inserted = sqlx::query(
+                "INSERT OR IGNORE INTO experiment_observation_schedule VALUES(?,?,NULL)",
+            )
+            .bind(observe.completed_turns)
+            .bind(encoded)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| "ReadinessBlocked")?
+            .rows_affected();
+            if inserted != 1 {
+                return Err("IdConflict");
+            }
+        }
         sqlx::query("INSERT INTO experiment_advances VALUES (?,?,?, ?,NULL)")
             .bind(request.operation_id.to_string())
             .bind(&fingerprint)
             .bind(revision)
             .bind(params.target)
-            .execute(pool)
+            .execute(&mut *tx)
             .await
             .map_err(|_| "ReadinessBlocked")?;
+        tx.commit().await.map_err(|_| "ReadinessBlocked")?;
         self.revision = revision as u64;
         let (pause, receive) = watch::channel(false);
         let driver = driver.clone();
@@ -661,7 +734,14 @@ impl Worker {
             revision: self.revision,
             draining: false,
             pause,
-            task: tokio::spawn(run_to_target(driver, params.target, receive)),
+            task: tokio::spawn(run_to_target(
+                driver,
+                params.target,
+                receive,
+                root,
+                pin,
+                self.session(),
+            )),
         });
         Ok(json!({"pending":true,"target":params.target}))
     }
@@ -1065,6 +1145,14 @@ impl Worker {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|_| "ArtifactIncomplete")?;
+        artifacts::observation_schema(&mut tx)
+            .await
+            .map_err(|_| "ArtifactIncomplete")?;
+        // Capture approval is scoped to the source trial; the fork starts with no schedule.
+        sqlx::query("DELETE FROM experiment_observation_schedule")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| "ArtifactIncomplete")?;
         let old: i64 = sqlx::query_scalar(
             "SELECT coalesce(max(revision),1) FROM (
                 SELECT revision FROM experiment_advances UNION ALL
@@ -1200,6 +1288,9 @@ async fn run_to_target(
     driver: Arc<Driver>,
     target: i64,
     mut stop: watch::Receiver<bool>,
+    observations: std::path::PathBuf,
+    _pin: std::fs::File,
+    session: artifacts::Session,
 ) -> Result<Option<TurnReceipt>, Error> {
     let initial = driver.experiment_progress().await?;
     if initial.completed_turns >= target || *stop.borrow() {
@@ -1214,7 +1305,21 @@ async fn run_to_target(
             }
             match driver.tick_offline(target, &stop).await? {
                 Some(ResourceTurnOutcome::Completed { receipt, failure: None })
-                    if matches!(receipt.outcome.as_str(), "spoken" | "silent") => {}
+                    if matches!(receipt.outcome.as_str(), "spoken" | "silent") => {
+                        let pool = &driver.store().resources().pool;
+                        let completed = driver.experiment_progress().await?.completed_turns;
+                        let scheduled: Option<String> = sqlx::query_scalar(
+                            "SELECT request FROM experiment_observation_schedule WHERE completed_turns=? AND receipt IS NULL"
+                        ).bind(completed).fetch_optional(pool).await.map_err(|_| Error::Storage)?;
+                        if let Some(scheduled) = scheduled {
+                            let request = serde_json::from_str(&scheduled).map_err(|_| Error::Storage)?;
+                            let start = std::time::Instant::now();
+                            let mut receipt = artifacts::observation_in(&observations, driver.store(), session, request).await?;
+                            receipt["captureElapsedMs"] = json!(start.elapsed().as_millis() as u64);
+                            sqlx::query("UPDATE experiment_observation_schedule SET receipt=? WHERE completed_turns=? AND receipt IS NULL")
+                                .bind(receipt.to_string()).bind(completed).execute(pool).await.map_err(|_| Error::Storage)?;
+                        }
+                    }
                 Some(ResourceTurnOutcome::Completed { receipt, .. }) if receipt.outcome == "failed" => {
                     return Ok(Some(receipt));
                 }
