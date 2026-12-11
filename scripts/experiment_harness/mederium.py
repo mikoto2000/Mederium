@@ -206,17 +206,24 @@ def verify_collected(journal):
             check(group.done and group.complete is capture["complete"]
                   and group.source_count == capture["rows"] and group.omitted == capture["omitted"],
                   "CaptureMismatch")
-        events = artifacts.EventRange(experiment)
-        while True:
-            _, receipt = journal.lookup(f"{index}:events:{events.cursor}")
-            check(receipt is not None and receipt["status"] == "completed", "EventMismatch")
-            page = receipt["result"]
-            events.add(page)
-            if page["complete"]:
-                break
-        check(events.cursor == phase["eventCursor"], "EventMismatch")
+        events = collected_events(journal, int(index))
         results.append({"phase": int(index) + 1, "verified": True, "eventCursor": events.cursor})
     return {"trialId": trial, "verifiedPhases": results}
+
+
+def collected_events(journal, phase):
+    snapshot = journal.snapshot()["artifacts"].get(str(phase))
+    check(snapshot is not None, "PhaseEvidenceMissing")
+    events = artifacts.EventRange(journal.plan["experimentId"])
+    for _ in range(1024):
+        _, receipt = journal.lookup(f"{phase}:events:{events.cursor}")
+        check(receipt is not None and receipt["status"] == "completed", "EventMismatch")
+        page = receipt["result"]
+        events.add(page)
+        if page["complete"]:
+            check(events.cursor == snapshot["eventCursor"], "EventMismatch")
+            return events
+    raise HarnessError("EventLimit")
 
 
 class Mederium:

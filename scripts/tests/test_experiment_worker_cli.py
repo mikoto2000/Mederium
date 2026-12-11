@@ -41,6 +41,11 @@ class WorkerCliTests(unittest.TestCase):
             self.assertEqual(self.cli("report", journal)["evaluation"]["turns"]["normal"], 2)
             checked = self.cli("artifacts", journal)
             self.assertEqual(len(checked["verifiedPhases"]), 2)
+            event_file = root / "events.jsonl"
+            export = self.cli("events", journal, "--phase", 2, "--output", event_file)
+            events = [json.loads(line) for line in event_file.read_bytes().splitlines()]
+            self.assertEqual(len(events), export["eventCursor"])
+            self.assertEqual([event["seq"] for event in events], list(range(1, len(events) + 1)))
             restored = self.cli("fork", journal, branch, "--phase", 1, "--worker", binary)
             self.assertEqual(restored["progress"], 1)
             self.assertEqual(restored["state"], "Paused")

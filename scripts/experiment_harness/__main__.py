@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .campaign import run_campaign
 from .core import HarnessError, Journal, canonical, read_json, validate
-from .mederium import Mederium, validate_mederium, verify_collected
+from .mederium import Mederium, collected_events, validate_mederium, verify_collected
 
 
 def load_plan(path):
@@ -56,13 +56,16 @@ def parse_args(argv):
     init = commands.add_parser("init")
     init.add_argument("definition", type=Path)
     init.add_argument("journal", type=Path)
-    for command in ("start", "resume", "status", "pause", "stop", "artifacts", "report", "fork"):
+    for command in ("start", "resume", "status", "pause", "stop", "artifacts", "events", "report", "fork"):
         subcommand = commands.add_parser(command)
         subcommand.add_argument("journal", type=Path)
         if command in ("start", "resume", "fork"):
             subcommand.add_argument("--worker", required=True, type=Path)
         if command == "report":
             subcommand.add_argument("--output", type=Path)
+        if command == "events":
+            subcommand.add_argument("--phase", required=True, type=int)
+            subcommand.add_argument("--output", required=True, type=Path)
         if command == "fork":
             subcommand.add_argument("destination", type=Path)
             subcommand.add_argument("--phase", required=True, type=int)
@@ -83,6 +86,12 @@ def execute(args):
             return status(journal)
         if command == "artifacts":
             return verify_collected(journal)
+        if command == "events":
+            events = collected_events(journal, args.phase - 1)
+            with args.output.open("xb") as output:
+                for event in events.entries:
+                    output.write(canonical(event) + b"\n")
+            return {"trialId": journal.trial, "eventCursor": events.cursor}
         if command == "report":
             value = report(journal)
             if args.output:

@@ -19,6 +19,7 @@ python -B -m scripts.experiment_harness start private/run.sqlite --worker target
 | resume journal --worker path | 明示的に再開し、worker と耐久 receipt を照合 |
 | fork journal destination --phase N --worker path [--definition path] | N 番目の完了 checkpoint を新試行へ復元。予算付きの残フェーズには新しい試行の承認 ID を指定した定義が必要 |
 | artifacts journal | 収集済みのページ、観測、イベント、checkpoint を再検証 |
+| events journal --phase N --output path | 照合済みのイベントを新規 UTF-8 JSON Lines に出力。試行と発生時刻の欠測を保持 |
 | report journal [--output path] | 集計と完全性を JSON で出力し、指定時は新規ファイルにも保存 |
 
 stdout は UTF-8 JSON 1 行。構文エラーは終了コード 2、契約違反は理由コードと 3、ローカル I/O 不成立は 4、実行後の Blocked／Interrupted は 5。正常な停止、照会、検証は 0。プロセスが OS に終了させられた場合は OS の終了コードに従う。
