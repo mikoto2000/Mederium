@@ -127,7 +127,7 @@ async fn threshold_defers_snapshot_but_pressure_can_capture_without_model_or_bud
     assert_eq!(
         job.measurement_key(),
         format!(
-            "memory-meter-v1:OpenAIExactInputTokens:{}:{}:{}:summary-v2",
+            "memory-meter-v1:OpenAIExactInputTokens:{}:{}:{}:summary-capacity-v1",
             job.context.profile_id.as_deref().unwrap(),
             job.context.profile_revision.unwrap(),
             job.context.contract_revision.unwrap()
@@ -427,7 +427,7 @@ async fn retired_mock_or_prompt_context_cannot_reenter_the_planner() {
             .unwrap()
             .unwrap();
         let mut context = serde_json::to_value(&job.context).unwrap();
-        context["prompt_revision"] = serde_json::json!("summary-v2");
+        context["prompt_revision"] = serde_json::json!("summary-capacity-v1");
         if legacy_mock {
             context["options"]["mode"] = serde_json::json!("Mock");
             context["options"]["measurementMethod"] = serde_json::json!("MockScalars-v1");

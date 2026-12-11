@@ -125,6 +125,16 @@ impl<N: MemoryNetwork, F: DispatchPermit> MemoryBackend for RecoveryBackend<'_, 
             )
             .await
     }
+    async fn begin_capacity_retry(
+        &mut self,
+        _: &SqliteStore,
+        _: &MemoryAttempt,
+    ) -> Result<MemoryAttempt, Error> {
+        // A stopped explicit recovery uses its own reviewed grant. Do not
+        // reserve an automatic replacement with the ordinary running permit.
+        Err(Error::GateClosed)
+    }
+
     async fn resume_unsent(
         &mut self,
         _store: &SqliteStore,

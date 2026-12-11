@@ -244,6 +244,28 @@ impl SqliteStore {
             return Err(Error::Conflict);
         }
         coverage(&mut tx, &job, &root).await?;
+        let (body_hash, body): (String, String) =
+            sqlx::query_as("SELECT content_hash,text FROM memory_sources WHERE id=? AND job_id=?")
+                .bind(root.output_source.as_deref().ok_or(Error::Conflict)?)
+                .bind(job_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        if body_hash != hash(&body) {
+            return Err(Error::Conflict);
+        }
+        let units = mederium_domain::memory::MemoryUnits::from_text(&body);
+        if units > job.long_capacity()? {
+            return Err(Error::MemoryCapacityExceeded);
+        }
+        sqlx::query("INSERT OR IGNORE INTO memory_summary_capacity VALUES(?,?,?)")
+            .bind(body_hash)
+            .bind(snapshot::CAPACITY_METER)
+            .bind(i64::try_from(units.get()).map_err(|_| Error::Overflow)?)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+
         let changed=sqlx::query("UPDATE memory_heads SET revision=revision+1,summary_source_id=?,compacted_through=? WHERE agent_id=? AND revision=? AND compacted_through<=?")
             .bind(root.output_source.ok_or(Error::Conflict)?).bind(job.compacted_through).bind(&job.agent_id).bind(head.revision).bind(job.compacted_through).execute(&mut *tx).await.map_err(storage)?.rows_affected();
         if changed != 1 {

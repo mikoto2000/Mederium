@@ -26,7 +26,7 @@ mod steps;
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v2";
+pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-capacity-v1";
 
 impl MemoryJob {
     pub(super) fn require_current_summary_revision(&self) -> Result<(), Error> {
@@ -127,6 +127,14 @@ pub struct MemoryJob {
     pub(super) context: MemoryContext,
 }
 impl MemoryJob {
+    pub(super) fn long_capacity(&self) -> Result<mederium_domain::memory::MemoryUnits, Error> {
+        self.context
+            .capacity
+            .as_ref()
+            .filter(|capacity| capacity.meter == snapshot::CAPACITY_METER && capacity.long > 0)
+            .map(|capacity| mederium_domain::memory::MemoryUnits::new(u64::from(capacity.long)))
+            .ok_or(Error::Conflict)
+    }
     pub fn options(&self) -> &MemoryJobOptions {
         &self.context.options
     }
@@ -207,6 +215,8 @@ pub enum MemoryFailure {
     BudgetWaiting,
     NoProgress,
     SummaryValidationFailed,
+    LongCapacityExceeded,
+    LegacyCapacityJob,
     LimitReached,
     ConfigurationBlocked,
     Interrupted,
@@ -220,6 +230,8 @@ impl MemoryFailure {
             Self::BudgetWaiting => "MemoryBudgetWaiting",
             Self::NoProgress => "MemoryNoProgress",
             Self::SummaryValidationFailed => "MemorySummaryValidationFailed",
+            Self::LongCapacityExceeded => "MemoryLongCapacityExceeded",
+            Self::LegacyCapacityJob => "MemoryLegacyCapacityJob",
             Self::LimitReached => "MemoryLimitReached",
             Self::ConfigurationBlocked => "MemoryConfigurationBlocked",
             Self::Interrupted => "MemoryInterrupted",
@@ -232,7 +244,9 @@ impl MemoryFailure {
             Self::BudgetWaiting | Self::InputCountUnavailable => "BudgetWaiting",
             Self::NoProgress => "NoProgress",
             Self::LimitReached => "LimitReached",
-            Self::ConfigurationBlocked => "ConfigurationBlocked",
+            Self::ConfigurationBlocked | Self::LongCapacityExceeded | Self::LegacyCapacityJob => {
+                "ConfigurationBlocked"
+            }
             _ => "ResultMissing",
         }
     }

@@ -280,7 +280,9 @@ impl Generation2Store {
         stopped(&mut tx).await?;
         let job =
             snapshot::load_job_in(&mut tx, job_id, action == RecoveryAction::Continue).await?;
-        job.require_current_summary_revision()?;
+        if action == RecoveryAction::Continue {
+            job.require_current_summary_revision()?;
+        }
         let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
             .bind(job_id)
             .fetch_one(&mut *tx)
@@ -405,8 +407,8 @@ impl Generation2Store {
             action == RecoveryAction::Continue,
         )
         .await?;
-        job.require_current_summary_revision()?;
         if action == RecoveryAction::Continue {
+            job.require_current_summary_revision()?;
             steps::context_current(&mut tx, &job).await?;
         }
         let source =
@@ -1870,7 +1872,7 @@ pub(crate) mod tests {
         else {
             panic!("first count is pending")
         };
-        assert_eq!(draft.payload().version(), "summary-v2");
+        assert_eq!(draft.payload().version(), "summary-capacity-v1");
         draft.validate_source(&store).await.unwrap();
         assert_eq!(
             draft.validate_dispatch_source(&store).await,

@@ -522,3 +522,90 @@ async fn non_reasoning_turn_failures_settle_once_without_publication_or_retry() 
         assert_accounting(&store, &world, &before, consumed, &expected).await;
     }
 }
+
+#[tokio::test]
+async fn world_capacity_rejects_oversized_final_candidate_and_regenerates_at_most_once() {
+    for accepted in [true, false] {
+        let (store, signal, mut clock, _, agents, world) = setup(PurposeReasoning::default()).await;
+        let pool = &store.resources().pool;
+        sqlx::query("UPDATE worlds SET data=json_set(data,'$.longMemoryCapacity',4)")
+            .execute(pool)
+            .await
+            .unwrap();
+        let agent = &agents[0];
+        let wire = Arc::new(Wire::default());
+        wire.expect(
+            Purpose::Summary,
+            false,
+            "abcdefghijklmnopq",
+            Usage::Reported(Some(0)),
+        );
+        wire.expect(
+            Purpose::Summary,
+            false,
+            if accepted {
+                "abcdefghijklmnop"
+            } else {
+                "abcdefghijklmnopq"
+            },
+            Usage::Reported(Some(0)),
+        );
+        let mut gateway =
+            ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
+        gateway.test_wire = Some(wire.clone());
+        let (_sender, cancel) = watch::channel(false);
+        let before = usage(&store, &world).await;
+        let consumed = store
+            .resources()
+            .world(&world)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed;
+        let job = store
+            .begin_resource_memory_job(&id(), agent, true)
+            .await
+            .unwrap()
+            .unwrap();
+        let result = run_resource_memory_jobs(
+            &store,
+            &gateway,
+            &[job.id.clone()],
+            signal.permit(),
+            &signal.permit(),
+            &mut clock,
+            cancel,
+        )
+        .await
+        .unwrap();
+        wire.assert_complete(2);
+        let head = store.native_catalog().memory_head(agent).await.unwrap();
+        if accepted {
+            assert!(
+                matches!(result, ResourceMemoryBatchOutcome::Committed),
+                "{result:?}"
+            );
+            assert_eq!(
+                (&*head.summary, head.revision, head.compacted_through),
+                ("abcdefghijklmnop", 1, 1)
+            );
+        } else {
+            assert!(
+                matches!(result, ResourceMemoryBatchOutcome::Blocked(_)),
+                "{result:?}"
+            );
+            assert_eq!(
+                (&*head.summary, head.revision, head.compacted_through),
+                ("", 0, 0)
+            );
+        }
+        assert_accounting(
+            &store,
+            &world,
+            &before,
+            consumed,
+            &[Usage::Reported(Some(0)), Usage::Reported(Some(0))],
+        )
+        .await;
+    }
+}

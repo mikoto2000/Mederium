@@ -304,8 +304,11 @@ mod memory_tests {
             crate::memory::resource_count::MemoryCountPreparation::Ready(draft) => draft,
             _ => panic!("expected fresh count"),
         };
-        assert_eq!(meter.payload().version(), "summary-v2");
-        assert_eq!(meter.identity().facts().prompt_version, "summary-v2");
+        assert_eq!(meter.payload().version(), "summary-capacity-v1");
+        assert_eq!(
+            meter.identity().facts().prompt_version,
+            "summary-capacity-v1"
+        );
         assert!(meter.validate_dispatch_source(&store).await.is_err());
         let meter_count = store
             .resources()
@@ -459,8 +462,11 @@ mod memory_tests {
             .prepare_resource_summary_draft(&job.id, execution, signal.permit())
             .await
             .unwrap();
-        assert_eq!(draft.payload().version(), "summary-v2");
-        assert_eq!(draft.identity().facts().prompt_version, "summary-v2");
+        assert_eq!(draft.payload().version(), "summary-capacity-v1");
+        assert_eq!(
+            draft.identity().facts().prompt_version,
+            "summary-capacity-v1"
+        );
         assert_eq!(
             draft.identity().facts().payload_sha256,
             draft.payload().payload_sha256()

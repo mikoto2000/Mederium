@@ -23,7 +23,12 @@ fn job() -> MemoryJob {
             })
             .collect(),
         context: MemoryContext {
-            capacity: None,
+            capacity: Some(FrozenMemoryCapacity {
+                short: 12000,
+                long: 6000,
+                meter: snapshot::CAPACITY_METER.into(),
+                reason: MemorySelectionReason::Capacity,
+            }),
             options: MemoryJobOptions {
                 token_pressure: false,
                 selection_reason: None,
@@ -243,11 +248,12 @@ fn summary_v2_wire_is_preserved_for_both_adapters() {
         whole(&job, 2),
     ];
 
-    let request = payload::summary_request(&job, &ranges, "fixture", 512, Some(4759)).unwrap();
+    let request =
+        payload::summary_request(&job, &ranges, "fixture", 512, Some(4759), false).unwrap();
     let payload =
         FrozenResourcePayload::for_summary("fixture-model", request.max_output, &request.input)
             .unwrap();
-    assert_eq!(payload.version(), "summary-v2");
+    assert_eq!(payload.version(), "summary-capacity-v1");
 
     // Match the frozen v2 wire from before the v1 dispatch branch was removed.
     assert_eq!(

@@ -343,7 +343,12 @@ mod tests {
         store.register_samples(sample_draft()).await.unwrap();
         let agent = store.catalog().await.unwrap().agents.remove(0);
         let context = MemoryContext {
-            capacity: None,
+            capacity: Some(FrozenMemoryCapacity {
+                short: 12000,
+                long: 6000,
+                meter: snapshot::CAPACITY_METER.into(),
+                reason: MemorySelectionReason::Capacity,
+            }),
             options: MemoryJobOptions {
                 token_pressure: false,
                 selection_reason: None,

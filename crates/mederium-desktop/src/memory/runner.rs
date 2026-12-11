@@ -38,6 +38,21 @@ pub trait MemoryBackend {
             .start_memory_attempt(&uuid::Uuid::new_v4().to_string(), step, 0, execution, None)
             .await
     }
+    async fn begin_capacity_retry(
+        &mut self,
+        store: &SqliteStore,
+        previous: &MemoryAttempt,
+    ) -> Result<MemoryAttempt, Error> {
+        store
+            .start_memory_attempt(
+                &uuid::Uuid::new_v4().to_string(),
+                &previous.step_id,
+                previous.step_generation,
+                &uuid::Uuid::new_v4().to_string(),
+                Some(previous.execution_id()),
+            )
+            .await
+    }
     async fn resume_unsent(
         &mut self,
         store: &SqliteStore,
@@ -150,6 +165,8 @@ async fn work_error(
 }
 fn reason(code: Option<&str>) -> MemoryFailure {
     match code {
+        Some("MemoryLongCapacityExceeded") => MemoryFailure::LongCapacityExceeded,
+        Some("MemoryLegacyCapacityJob") => MemoryFailure::LegacyCapacityJob,
         Some("MemoryNoProgress") => MemoryFailure::NoProgress,
         Some("MemorySummaryValidationFailed") => MemoryFailure::SummaryValidationFailed,
         Some("MemoryLimitReached") => MemoryFailure::LimitReached,
@@ -183,6 +200,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
     job_id: &str,
 ) -> Result<MemoryRunOutcome, Error> {
     crate::profile::measure(crate::profile::Operation::MemoryCompression, crate::profile::Ids::default(), async {
+    let mut capacity_retry = None;
     for _ in 0..4096 {
         if !backend.is_current() {
             return Err(Error::GateClosed);
@@ -196,6 +214,9 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 .map_err(storage)?;
         if status == "Committed" {
             return Ok(MemoryRunOutcome::Committed);
+        }
+        if failure.as_deref() == Some(MemoryFailure::LegacyCapacityJob.code()) {
+            return Ok(MemoryRunOutcome::Blocked(MemoryFailure::LegacyCapacityJob));
         }
         if status == "Superseded" {
             return Err(Error::Conflict);
@@ -233,7 +254,11 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 None
             };
             let unused = if candidate.is_none() && step.status == "Prepared" {
-                backend.resume_unsent(store,&id).await?
+                if let Some(lease) = capacity_retry.take() {
+                    Some(lease)
+                } else {
+                    backend.resume_unsent(store,&id).await?
+                }
             } else {
                 None
             };
@@ -276,12 +301,17 @@ pub async fn run_memory_job<B: MemoryBackend>(
                     let execution = uuid::Uuid::new_v4().to_string();
                     backend.begin_attempt(store,&step.id,&execution).await?
                 };
+                let retry = {
+                    let mut tx = store.pool.begin().await.map_err(storage)?;
+                    steps::is_capacity_retry_in(&mut tx, lease.execution_id()).await?
+                };
                 let request = summary_request(
                     &job,
                     &step.ranges,
                     lease.execution_id(),
                     step.output_limit,
                     source_tokens,
+                    retry,
                 )?;
                 if !backend.is_current() {
                     store
@@ -347,6 +377,22 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 .await
             {
                 Ok(()) => {}
+                Err(Error::MemoryCapacityExceeded) => {
+                    store.fail_memory_attempt(&lease, MemoryFailure::LongCapacityExceeded).await?;
+                    if !backend.is_current() {
+                        return Ok(MemoryRunOutcome::Blocked(MemoryFailure::LongCapacityExceeded));
+                    }
+                    match backend.begin_capacity_retry(store, &lease).await {
+                        Ok(retry) => {
+                            capacity_retry = Some(retry);
+                            continue;
+                        }
+                        Err(Error::GateClosed | Error::BudgetInsufficient | Error::AccountingReviewRequired) => {
+                            return Ok(MemoryRunOutcome::Blocked(MemoryFailure::LongCapacityExceeded));
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
                 Err(Error::GateClosed | Error::InvalidInput) => {
                     if !backend.is_current() {
                         store
@@ -407,7 +453,10 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 .map_err(storage)?;
                 return Err(Error::GateClosed);
             }
-            backend.commit_head(store,&job,&producer).await?;
+            match backend.commit_head(store,&job,&producer).await {
+                Err(Error::MemoryCapacityExceeded) => return blocked(store, &job, MemoryFailure::LongCapacityExceeded).await,
+                other => other?,
+            }
             return Ok(MemoryRunOutcome::Committed);
         };
         if started >= i64::from(job.options().max_steps) {
@@ -445,6 +494,7 @@ pub async fn run_memory_job<B: MemoryBackend>(
                     &uuid::Uuid::new_v4().to_string(),
                     output,
                     Some(before.tokens()),
+                    false,
                 );
                 if let Ok(mut probe) = probe {
                     fits = match backend.fits(&job, &probe).await {

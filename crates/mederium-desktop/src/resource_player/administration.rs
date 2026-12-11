@@ -86,7 +86,7 @@ pub(super) async fn project_in(
     let memory_notices = sqlx::query(
         "WITH notices AS (
           SELECT j.id,j.agent_id,j.status,j.failure,j.rowid AS seq,
-            (j.context_json->>'agent_revision' IS NOT a.revision
+            (j.context_json->>'prompt_revision' IS NOT ? OR j.context_json->>'agent_revision' IS NOT a.revision
              OR j.context_json->>'world_revision' IS NOT w.revision
              OR j.context_json->>'place' IS NOT l.data->>'markdown'
              OR j.context_json->>'profile_id' IS NOT a.model_profile_id
@@ -99,13 +99,14 @@ pub(super) async fn project_in(
           FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN worlds w ON w.id=a.world_id
           LEFT JOIN places l ON l.world_id=w.id
           LEFT JOIN model_profiles p ON p.id=a.model_profile_id
-          WHERE j.status NOT IN ('Committed','Superseded') AND j.context_json->>'prompt_revision' = ?
+          WHERE j.status NOT IN ('Committed','Superseded') AND (j.context_json->>'prompt_revision' = ? OR j.failure='MemoryLegacyCapacityJob')
          )
          SELECT id,agent_id,status,settings_changed
          FROM notices
          WHERE settings_changed OR failure IS NOT NULL OR status NOT IN ('Ready','Preparing','Running')
          ORDER BY seq DESC LIMIT 100",
     )
+    .bind(crate::memory::RESOURCE_SUMMARY_REVISION)
     .bind(crate::memory::RESOURCE_SUMMARY_REVISION)
     .fetch_all(&mut **tx)
     .await

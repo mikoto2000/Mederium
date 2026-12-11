@@ -67,11 +67,6 @@ pub fn capacity_summary_goal(limit: MemoryUnits, source: MemoryUnits, retry: boo
     MemoryUnits::new(source.get().min(scaled).max(1))
 }
 
-/// Advisory source-size target only; never a generation, context or fee bound.
-pub fn summary_target_tokens(source_tokens: u64) -> u64 {
-    source_tokens.div_ceil(2).max(1)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fragment {
     pub start: usize,
