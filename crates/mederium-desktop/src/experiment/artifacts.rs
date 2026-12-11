@@ -258,6 +258,14 @@ pub(super) async fn events(
         return Err(Error::InvalidInput);
     }
     let watermark = sync_events(pool, session).await?;
+    let present: i64 = sqlx::query_scalar("SELECT count(*) FROM experiment_events WHERE seq<=?")
+        .bind(watermark)
+        .fetch_one(pool)
+        .await
+        .map_err(storage)?;
+    if present != watermark {
+        return Err(Error::InvariantViolation);
+    }
     if after > watermark {
         return Err(Error::Conflict);
     }
@@ -1007,5 +1015,32 @@ mod tests {
         assert_eq!(failed, Err(Error::Storage));
         assert!(staging.is_dir());
         assert!(!published.exists());
+    }
+
+    #[tokio::test]
+    async fn experiment_event_cursor_rejects_an_earlier_gap() {
+        let store = Generation2Store::memory().await.unwrap();
+        let pool = &store.resources().pool;
+        let mut tx = pool.begin().await.unwrap();
+        schema(&mut tx).await.unwrap();
+        sqlx::query(
+            "INSERT INTO experiment_events VALUES
+            (1,'fixture-1','experiment','trial','session','projected',0,'fixture','{}'),
+            (3,'fixture-3','experiment','trial','session','projected',0,'fixture','{}')",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let session = Session {
+            experiment_id: Uuid::new_v4(),
+            trial_id: Uuid::new_v4(),
+            session_id: Uuid::new_v4(),
+            started: std::time::Instant::now(),
+        };
+        assert_eq!(
+            events(pool, session, 2, 128).await,
+            Err(Error::InvariantViolation)
+        );
     }
 }
