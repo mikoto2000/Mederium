@@ -6,7 +6,7 @@ import sys
 import warnings
 
 from .core import HarnessError, canonical, digest, identifier, integer, read_json, strict
-from .mederium import Mederium
+from .mederium import Mederium, SENSITIVE
 
 
 def phase_grant(journal, index):
@@ -47,6 +47,8 @@ def permission(command, journal, args):
         lease = read_json(data)
     except (ValueError, RecursionError):
         raise HarnessError("InvalidAllocation") from None
+    if SENSITIVE.search(canonical(lease).decode("utf-8")):
+        raise HarnessError("InvalidAllocation")
     strict(lease, ("id", "experiment", "trial", "keys", "allocation", "allocationProofSha256",
                   "validUntilMs"), ("observation",))
     if (lease["experiment"] != grant["experiment"] or lease["trial"] != grant["trial"]

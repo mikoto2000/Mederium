@@ -48,10 +48,11 @@ impl Ledger {
     pub(crate) async fn transition(&self, operation: Uuid, event: Event) -> Result<Value, Refusal> {
         let terms = event.terms;
         let encoded =
-            serde_json::to_vec(&serde_json::to_value(&terms).map_err(|_| Refusal::Storage)?)
+            serde_json::to_string(&serde_json::to_value(&terms).map_err(|_| Refusal::Storage)?)
                 .map_err(|_| Refusal::Storage)?;
         if operation.is_nil()
-            || event.approved_terms_sha256 != format!("{:x}", Sha256::digest(&encoded))
+            || super::super::artifacts::looks_sensitive(&encoded)
+            || event.approved_terms_sha256 != format!("{:x}", Sha256::digest(encoded.as_bytes()))
             || terms.source_sha256 != format!("{:x}", Sha256::digest(event.source_text.as_bytes()))
             || event.source_text.trim().is_empty()
             || event.source_text.len() > 262144
@@ -160,7 +161,7 @@ impl Ledger {
             .bind(operation.to_string())
             .bind(lease.id.to_string())
             .bind(event.approved_terms_sha256)
-            .bind(std::str::from_utf8(&encoded).map_err(|_| Refusal::Storage)?)
+            .bind(&encoded)
             .bind(receipt.to_string())
             .execute(&mut *tx)
             .await?;

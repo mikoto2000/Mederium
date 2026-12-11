@@ -78,6 +78,10 @@ class HttpsWorkerTests(unittest.TestCase):
                  "totalOutputLimitEnforced": True, "allChargesIncluded": True,
                  "maxOutputTokens": 512, "pricing": grant["pricing"]}
         terms_path = root / "terms.json"
+        sensitive = terms | {"issuer": "Bearer synthetic-fixture"}
+        terms_path.write_text(json.dumps(sensitive))
+        self.cli("register-pricing", *target, "--terms", terms_path, "--source", root / "source.txt",
+                 "--approved-digest", digest(sensitive), success=False)
         terms_path.write_text(json.dumps(terms))
         self.cli("register-pricing", *target, "--terms", terms_path, "--source", root / "source.txt",
                  "--approved-digest", digest(terms))
@@ -98,6 +102,10 @@ class HttpsWorkerTests(unittest.TestCase):
         allocation_terms = {"issuer": "test operator", "lease": lease, "route": model["route"],
                             "nonCooperativeExcluded": False}
         allocation_terms_path = root / "allocation-terms.json"
+        sensitive = allocation_terms | {"issuer": "Bearer synthetic-fixture"}
+        allocation_terms_path.write_text(json.dumps(sensitive))
+        self.cli("register-allocation", *target, "--terms", allocation_terms_path, "--source", proof,
+                 "--approved-digest", digest(sensitive), success=False)
         allocation_terms_path.write_text(json.dumps(allocation_terms))
         self.cli("register-allocation", *target, "--terms", allocation_terms_path, "--source", proof,
                  "--approved-digest", digest(allocation_terms))
@@ -226,9 +234,15 @@ raise SystemExit(main())
         self.assertEqual(self.cli("budget-status", *target)["totals"]["spent"], result["budget"]["spent"])
 
     def test_missing_socket_usage_keeps_full_hold_after_reopen(self):
+        self.check_usage_hold("missing")
+
+    def test_partial_provider_usage_requires_a_statement_before_releasing_tokens(self):
+        self.check_usage_hold("output-only")
+
+    def check_usage_hold(self, usage_mode):
         from scripts.tests.experiment_loopback import responses_server
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        route, ca, calls = self.enterContext(responses_server(root, omit_usage=True))
+        route, ca, calls = self.enterContext(responses_server(root, usage_mode=usage_mode))
         plan = plan_for(route)
         model = plan["setup"]["httpsSettings"]["models"][0]
         model["routePolicy"]["caPem"] = ca
@@ -260,6 +274,10 @@ raise SystemExit(main())
                      "input":str(value),"output":"10","reason":"corrected-statement",
                      "sourceSha256":hashlib.sha256(source.read_bytes()).hexdigest()}
             terms_path=root/"usage.json"
+            sensitive = terms | {"reason": "Bearer synthetic-fixture"}
+            terms_path.write_text(json.dumps(sensitive))
+            self.cli("usage-reconcile", *target, "--terms", terms_path, "--source", source,
+                     "--approved-digest", digest(sensitive), "--operation-id", str(uuid.uuid4()), success=False)
             terms_path.write_text(json.dumps(terms))
             options=["usage-reconcile",*target,"--terms",terms_path,"--source",source,
                      "--approved-digest",digest(terms),"--operation-id",str(uuid.uuid4())]

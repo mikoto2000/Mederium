@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 @contextmanager
-def responses_server(root, omit_usage=False):
+def responses_server(root, usage_mode="complete"):
     openssl = Path("C:/Program Files/Git/usr/bin/openssl.exe")
     def cert(*args):
         subprocess.run([openssl, *args], cwd=root, check=True, capture_output=True)
@@ -45,8 +45,10 @@ def responses_server(root, omit_usage=False):
                  "content": [{"type": "output_text", "text": json.dumps(result, ensure_ascii=False)}]}],
                 "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
                           "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
-            if omit_usage:
+            if usage_mode == "missing":
                 value.pop("usage")
+            elif usage_mode == "output-only":
+                value["usage"] = {"output_tokens": 3}
             data = json.dumps(value).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

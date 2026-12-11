@@ -32,9 +32,9 @@ fn hash(bytes: &[u8]) -> String {
 }
 
 impl PricingTerms {
-    fn encoded(&self) -> Result<Vec<u8>, Refusal> {
+    fn encoded(&self) -> Result<String, Refusal> {
         let value = serde_json::to_value(self).map_err(|_| Refusal::Storage)?;
-        serde_json::to_vec(&value).map_err(|_| Refusal::Storage)
+        serde_json::to_string(&value).map_err(|_| Refusal::Storage)
     }
 
     fn matches(&self, grant: &Grant) -> bool {
@@ -53,7 +53,8 @@ impl Ledger {
     ) -> Result<(), Refusal> {
         let terms = &evidence.terms;
         let body = terms.encoded()?;
-        if evidence.approved_terms_sha256 != hash(&body)
+        if super::super::artifacts::looks_sensitive(&body)
+            || evidence.approved_terms_sha256 != hash(body.as_bytes())
             || evidence.source_text.trim().is_empty()
             || evidence.source_text.len() > 256 * 1024
             || terms.pricing.evidence_sha256 != hash(evidence.source_text.as_bytes())
@@ -81,7 +82,7 @@ impl Ledger {
             .bind(terms.pricing.id.to_string())
             .bind(terms.pricing.version)
             .bind(&evidence.approved_terms_sha256)
-            .bind(std::str::from_utf8(&body).map_err(|_| Refusal::Storage)?)
+            .bind(&body)
             .execute(&mut *tx)
             .await?;
         let stored: String = sqlx::query_scalar(
@@ -142,7 +143,7 @@ pub(crate) fn synthetic(grant: &mut Grant) -> PricingEvidence {
         pricing: card.clone(),
     };
     PricingEvidence {
-        approved_terms_sha256: hash(&terms.encoded().unwrap()),
+        approved_terms_sha256: hash(terms.encoded().unwrap().as_bytes()),
         source_text,
         terms,
     }

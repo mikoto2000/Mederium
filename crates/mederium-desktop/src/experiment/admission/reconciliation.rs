@@ -149,7 +149,8 @@ impl Ledger {
         let terms = serde_json::to_value(t)
             .map_err(|_| "InvalidInput")?
             .to_string();
-        if t.trial != trial
+        if super::super::artifacts::looks_sensitive(&terms)
+            || t.trial != trial
             || t.experiment != experiment
             || t.expected_g2_revision < 0
             || t.reason.trim().is_empty()

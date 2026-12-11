@@ -28,7 +28,8 @@ impl Ledger {
         let lease = &terms.lease;
         let value = serde_json::to_value(terms).map_err(|_| Refusal::Storage)?;
         let encoded = serde_json::to_string(&value).map_err(|_| Refusal::Storage)?;
-        if terms.issuer.trim().is_empty()
+        if super::super::artifacts::looks_sensitive(&encoded)
+            || terms.issuer.trim().is_empty()
             || terms.issuer.len() > 128
             || terms.issuer.chars().any(char::is_control)
             || crate::route_policy::endpoint_url(&terms.route).is_err()

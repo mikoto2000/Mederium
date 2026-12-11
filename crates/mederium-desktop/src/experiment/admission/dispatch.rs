@@ -238,11 +238,11 @@ impl DispatchBudget {
             return Err(Error::AccountingReviewRequired);
         };
         // G2 can account a successful compatible-provider result using local estimates.
-        // Without reported provider usage this is not evidence of an externally billable quantity.
+        // A partial report can leave one locally estimated component in G2's total.
+        // Keep the full external hold until both billable components have provider evidence.
         if self.grant.transport == TransportClass::Https
             && !counting
-            && input.is_none()
-            && output.is_none()
+            && (input.is_none() || output.is_none())
         {
             return Err(Error::AccountingReviewRequired);
         }
