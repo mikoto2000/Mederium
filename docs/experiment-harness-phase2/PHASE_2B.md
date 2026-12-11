@@ -1,5 +1,9 @@
 # Phase 2b の利用許可・予算・資源
 
+## 2026-12-12 の実装進捗
+
+R10・R11 の外部操作と受入試験が完了した。後述の Fake 限定の記述は前回レビュー時点の証拠。現行の HTTPS 運用は [CLI](CLI_REFERENCE.md) と [最終送信境界](REAL_TRANSPORT.md) を参照。
+
 **判定は PARTIAL。** 通常の worker 起動で構成できる許可は .invalid 経路を使う Fake。内側の HTTPS 送信境界は専用 OS 資格情報と料金契約・外部予算を結合してループバック検証した。実験接続の登録と worker 操作の連携は未完成。[HTTPS 経路](REAL_TRANSPORT.md) と [R10〜R14 の判定](REVIEW_RESPONSE.md)
 
 ## 送信境界と会計

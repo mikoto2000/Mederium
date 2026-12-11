@@ -4,6 +4,7 @@ use sqlx::{sqlite::SqliteConnectOptions, Row, Sqlite, SqlitePool, Transaction};
 use std::{io, path::Path};
 use uuid::Uuid;
 
+pub(crate) mod allocation;
 mod dispatch;
 pub(crate) mod evidence;
 mod pricing;
@@ -351,6 +352,14 @@ const EVIDENCE_SCHEMA: &str = "
     PRAGMA user_version=5;
 ";
 
+const ALLOCATION_SCHEMA: &str = "
+    CREATE TABLE allocation_evidence (
+        id TEXT PRIMARY KEY REFERENCES leases(id), digest TEXT NOT NULL,
+        body TEXT NOT NULL CHECK(json_valid(body))
+    ) STRICT;
+    PRAGMA user_version=6;
+";
+
 #[derive(Clone)]
 pub(crate) struct Ledger(SqlitePool);
 
@@ -382,6 +391,7 @@ impl Ledger {
         sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(FAULT_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(EVIDENCE_SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(ALLOCATION_SCHEMA).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(Self(pool))
     }
@@ -414,7 +424,7 @@ impl Ledger {
             2 => {
                 sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
             }
-            3..=5 => {}
+            3..=6 => {}
             _ => return Err(Refusal::Storage),
         }
         if version < 4 {
@@ -422,6 +432,9 @@ impl Ledger {
         }
         if version < 5 {
             sqlx::raw_sql(EVIDENCE_SCHEMA).execute(&mut *tx).await?;
+        }
+        if version < 6 {
+            sqlx::raw_sql(ALLOCATION_SCHEMA).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(Self(pool))

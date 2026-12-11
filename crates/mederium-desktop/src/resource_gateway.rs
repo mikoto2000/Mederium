@@ -1769,16 +1769,19 @@ pub(crate) mod tests {
                     let ledger = Ledger::create(&path, &grant).await.unwrap();
                     ledger.register_pricing_evidence(&evidence).await.unwrap();
                     ledger
-                        .record_lease(&Lease {
-                            id: lease,
-                            experiment: grant.experiment,
-                            trial: grant.trial,
-                            keys: vec!["loopback:443".into()],
-                            allocation: Allocation::UnrestrictedAuthorized,
-                            allocation_proof_sha256: "b".repeat(64),
-                            valid_until_ms: grant.expires_ms,
-                            observation: None,
-                        })
+                        .fixture_allocation(
+                            &grant,
+                            &Lease {
+                                id: lease,
+                                experiment: grant.experiment,
+                                trial: grant.trial,
+                                keys: vec!["loopback:443".into()],
+                                allocation: Allocation::UnrestrictedAuthorized,
+                                allocation_proof_sha256: "b".repeat(64),
+                                valid_until_ms: grant.expires_ms,
+                                observation: None,
+                            },
+                        )
                         .await
                         .unwrap();
                     gateway.experiment_budget =

@@ -225,16 +225,19 @@ mod tests {
         let mut evidence = super::super::evidence::synthetic(&mut grant);
         let ledger = Ledger::create(&path, &grant).await.unwrap();
         ledger
-            .record_lease(&Lease {
-                id: lease,
-                experiment: grant.experiment,
-                trial: grant.trial,
-                keys: vec!["fixture".into()],
-                allocation: Allocation::UnrestrictedAuthorized,
-                allocation_proof_sha256: "b".repeat(64),
-                valid_until_ms: 1000,
-                observation: None,
-            })
+            .fixture_allocation(
+                &grant,
+                &Lease {
+                    id: lease,
+                    experiment: grant.experiment,
+                    trial: grant.trial,
+                    keys: vec!["fixture".into()],
+                    allocation: Allocation::UnrestrictedAuthorized,
+                    allocation_proof_sha256: "b".repeat(64),
+                    valid_until_ms: 1000,
+                    observation: None,
+                },
+            )
             .await
             .unwrap();
         assert_eq!(

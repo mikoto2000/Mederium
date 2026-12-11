@@ -21,3 +21,5 @@ artifact の復旧は同じ操作 ID と digest に束縛する。staging だけ
 外部予算台帳は別 SQLite ファイルで application_id 1296386099、user_version 5 を使用する。v1 の保守的消費を移行し、料金契約、精算区分、超過記録を追加した。承認・予約・精算の型と更新境界は [料金契約](BUDGET_AND_SETTLEMENT.md) を参照する。v5 の pricing_evidence は experiment・料金 ID・版を主キーとし、承認済み terms の正規 JSON とその SHA-256 を同一トランザクションで固定する。過去の HTTPS 許可で資料登録を省略すると予約を拒否する。初回作成または既存台帳の登録時に作る initialized ファイルは、台帳ファイルだけを失った際の再初期化を防ぐ。ハーネス journal の schema と operation ID は維持した。
 
 移植時はこの SQLite スキーマ、プロトコル、状態遷移、正規化、終了コードの互換性を維持する。OS ロック、プロセス管理、パイプの締切と backpressure、SQLite トランザクションの接続コードは移植先で実装する。集計・品質評価は試行 journal と確認済み成果物を入力として引き続き実行できる。実際の移植は2製品目を検討する Phase 6 以降の判断とする。
+
+外部台帳 v6 の allocation_evidence は lease ID に承認済み割当の正規 JSON と digest を固定する。取得時に leases と同時に記録し、予算予約の BEGIN IMMEDIATE 内で割当・経路・所有試行を照合する。接続確認は G2 の experiment_probe_operations に Pending を書いてから実行し、Completed の再照会で再送しない。

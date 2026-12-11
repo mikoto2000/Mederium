@@ -19,3 +19,7 @@ credential-set は専用子プロセスの標準入力パイプで秘密を受�
 現状の worker プロトコルは authorizeFake までを提供し、HTTPS 用承認は Rust の試験構成で使用する。実験接続の利用者向け登録と preflight、専用 OS 資格情報の登録入口、HTTPS capability、停止中の実設定切替を結合する必要がある。Rust 側の OS キーストア登録・照合・lease は所有を限定した合成資格情報で試験済み。
 
 Python と worker の通常の起動で受け付ける定義は [CLI](CLI_REFERENCE.md) に記載。phase3-unapproved.json は ExternalUseDisabled のまま。実接続用のコマンドは追加実装後に文書化する。
+
+## 割当確認・接続確認
+
+register-allocation は割当機関または運用責任者の原資料と、試行・競合キー・期限・経路・割当方式を含む承認済み terms を照合する。exclusive は非協調クライアントを外部で排除する根拠を要する。authorize-https は登録済み内容を照合し、各 HTTPS 予約も同じ根拠を再確認する。外部の割当証明は運用者が原資料を確認する。connection-test は固定の公開挨拶専用で、用途とデータの許可・予算・資源を検査する。初回の不明結果は同じ operation ID で再送せず調停を求める。

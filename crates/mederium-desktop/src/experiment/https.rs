@@ -43,21 +43,6 @@ pub(crate) struct Model {
 }
 
 impl Model {
-    pub(super) fn literal_loopback(&self) -> bool {
-        crate::route_policy::endpoint_url(&self.route)
-            .ok()
-            .is_some_and(|u| match u.host() {
-                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-                _ => false,
-            })
-            && self
-                .route_policy
-                .addresses
-                .iter()
-                .all(|a| a.ip().is_loopback())
-    }
-
     pub(crate) fn ca(&self) -> Result<Option<reqwest::Certificate>, Error> {
         self.route_policy
             .ca_pem
@@ -174,7 +159,14 @@ impl Worker {
         revision: i64,
     ) -> Result<crate::credential_commands::CredentialReceipt, &'static str> {
         use std::io::Read;
-        let driver = self.stopped_driver().await?;
+        let driver = if set {
+            self.stopped_driver().await?
+        } else {
+            if self.running.is_some() {
+                return Err("QuiescenceRequired");
+            }
+            self.driver.as_deref().ok_or("ReadinessBlocked")?
+        };
         let model = self.https_model(profile).await?;
         if model.auth_mode != "bearer" {
             return Err("CredentialUnavailable");
@@ -301,6 +293,117 @@ impl Worker {
             "model":model.model,"configurationDigest":model.fingerprint().map_err(|_| "InvalidInput")?,
             "credential":credential}),
         )
+    }
+
+    pub(super) async fn register_allocation(
+        &self,
+        request: &Request<'_>,
+    ) -> Result<Value, &'static str> {
+        self.stopped_driver().await?;
+        let evidence: admission::allocation::AllocationEvidence =
+            serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+        if evidence.terms.lease.experiment != self.trial.experiment_id
+            || evidence.terms.lease.trial != self.trial_id
+        {
+            return Err("ResourceUnavailable");
+        }
+        let (path, _pin) = self
+            .trial
+            .admission_path()
+            .map_err(|_| "ResourceUnavailable")?;
+        let ledger = self.open_registration_ledger(&path).await?;
+        ledger
+            .register_allocation(&evidence)
+            .await
+            .map_err(|_| "ResourceUnavailable")?;
+        Ok(json!({"lease":evidence.terms.lease.id,"termsDigest":evidence.approved_terms_sha256}))
+    }
+
+    pub(super) async fn connection_test(
+        &self,
+        request: &Request<'_>,
+    ) -> Result<Value, &'static str> {
+        self.check_revision(request)?;
+        let reference: super::BudgetRef =
+            serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+        let driver = self.stopped_driver().await?;
+        let pool = &driver.store().resources().pool;
+        let command = request.operation_id.to_string();
+        let trial = self.trial_id.to_string();
+        let approval = reference.id.to_string();
+        let prior: Option<(String, String, u32, String)> = sqlx::query_as(
+            "SELECT trial,approval,version,status FROM experiment_probe_operations WHERE id=?",
+        )
+        .bind(&command)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| "ReadinessBlocked")?;
+        if let Some((previous, grant, version, status)) = prior {
+            if previous != trial || grant != approval || version != reference.version {
+                return Err("IdConflict");
+            }
+            return if status == "Completed" {
+                Ok(json!({"completed":true}))
+            } else {
+                Err("ReconciliationRequired")
+            };
+        }
+        let budget = self
+            .budget_for(Some(&reference), true)
+            .await?
+            .ok_or("ApprovalRequired")?;
+        let (path, _pin) = self
+            .trial
+            .admission_path()
+            .map_err(|_| "ResourceUnavailable")?;
+        let ledger = admission::Ledger::open(&path)
+            .await
+            .map_err(|_| "ResourceUnavailable")?;
+        let grant = ledger
+            .load_grant(reference.id, reference.version)
+            .await
+            .map_err(|_| "ApprovalRequired")?;
+        if !grant.purposes.iter().any(|s| s == "ConnectionTest")
+            || !["system", "fixedConnectionTest"]
+                .iter()
+                .all(|k| grant.data.iter().any(|s| s == k))
+        {
+            return Err("ApprovalRequired");
+        }
+        let review = driver
+            .review_connection_probe(&grant.profile_id.to_string(), grant.ceiling.tokens, true)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        sqlx::query("INSERT INTO experiment_probe_operations VALUES(?,?,?,?,'Pending')")
+            .bind(&command)
+            .bind(&trial)
+            .bind(&approval)
+            .bind(reference.version)
+            .execute(pool)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        let ok = driver
+            .approve_connection_probe(&command, &review.budget.review_id, true)
+            .await
+            .is_ok()
+            && Box::pin(driver.execute_probe_with_budget(
+                &review.budget.review_id,
+                true,
+                Some(budget),
+            ))
+            .await
+            .is_ok();
+        sqlx::query("UPDATE experiment_probe_operations SET status=? WHERE id=?")
+            .bind(if ok { "Completed" } else { "Blocked" })
+            .bind(&command)
+            .execute(pool)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        if ok {
+            Ok(json!({"completed":true}))
+        } else {
+            Err("ReconciliationRequired")
+        }
     }
 
     pub(super) async fn preflight_https(

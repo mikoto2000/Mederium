@@ -458,9 +458,9 @@ class Mederium:
         before = self._switch_observation(f"{index}:before-change", target)
         plan = {"agentIds": change["agentIds"], "profileId": change["profileId"]}
         if self.plan["mode"] == "https":
-            for label, phase_index in (("fromBudget", index - 1), ("toBudget", index)):
+            for binding, phase_index in (("fromBudget", index - 1), ("toBudget", index)):
                 grant = self.plan["phases"][phase_index]["options"]["httpsGrant"]
-                plan[label] = {"id": grant["id"], "version": grant["version"]}
+                plan[binding] = {"id": grant["id"], "version": grant["version"]}
             check(change["approvalRef"] == plan["toBudget"]["id"], "ApprovalMismatch")
         preview = self.call(f"{index}:preview", "previewChange", plan, self.rev)
         diff = preview["result"].get("diff")

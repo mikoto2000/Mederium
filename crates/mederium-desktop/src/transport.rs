@@ -546,6 +546,8 @@ impl PinnedTransport {
                 .await
                 .map_err(|_| TransportFailure::GateClosed)?;
         }
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        tls_contract::reserved_test_boundary();
         // Once the send future starts, an error cannot prove that no bytes or
         // billable work reached the peer (including TLS/connect failures).
         trace.may_have_sent.store(true, Ordering::Release);

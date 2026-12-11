@@ -590,11 +590,13 @@ impl Worker {
             "pause" | "stop" => return self.control(request).await,
             "previewChange" => return self.preview_switch(request).await,
             "applyChange" => return self.apply_switch(request).await,
+            "registerAllocation" => return self.register_allocation(request).await,
             "registerPricingEvidence" => return self.register_pricing(request).await,
             "httpsConfiguration" | "approveHttpsRoute" => {
                 return self.https_configuration(request).await
             }
             "authorizeFake" | "authorizeHttps" => return self.authorize_grant(request).await,
+            "connectionTest" => return Box::pin(self.connection_test(request)).await,
             "preflightHttps" => return self.preflight_https(request).await,
             "budgetStatus" => return self.budget_status(request).await,
             "events" | "observe" | "observeCurrent" | "capturePage" | "checkpoint" | "restore" => {
@@ -610,7 +612,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "httpsConfiguration", "approveHttpsRoute", "authorizeHttps", "preflightHttps", "authorizeFake", "registerPricingEvidence", "budgetStatus", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "httpsConfiguration", "approveHttpsRoute", "authorizeHttps", "connectionTest", "preflightHttps", "authorizeFake", "registerAllocation", "registerPricingEvidence", "budgetStatus", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))
@@ -733,15 +735,12 @@ impl Worker {
             return Err("ReadinessBlocked");
         }
         if https {
-            let model = self.validate_https_grant(&grant).await?;
-            // Before allocation-authority integration, only the local synthetic allocation is admissible.
-            if !model.literal_loopback()
-                || params.lease.as_ref().is_none_or(|lease| {
-                    lease.experiment != grant.experiment
-                        || lease.trial != grant.trial
-                        || Some(lease.id) != grant.resource.lease_id()
-                })
-            {
+            self.validate_https_grant(&grant).await?;
+            if params.lease.as_ref().is_none_or(|lease| {
+                lease.experiment != grant.experiment
+                    || lease.trial != grant.trial
+                    || Some(lease.id) != grant.resource.lease_id()
+            }) {
                 return Err("ResourceUnavailable");
             }
         } else if grant.route != format!("https://{}.invalid/v1", grant.connection_id.simple())
@@ -756,18 +755,21 @@ impl Worker {
             .map_err(|_| "ResourceUnavailable")?;
         let pool = &driver.store().resources().pool;
         let ledger = self.open_registration_ledger(&path).await?;
-        ledger
-            .authorize(&grant)
-            .await
-            .map_err(|_| "ReadinessBlocked")?;
         if let Some(lease) = params.lease {
             if lease.experiment != grant.experiment || lease.trial != grant.trial {
                 return Err("ResourceUnavailable");
             }
-            ledger
-                .record_lease(&lease)
-                .await
-                .map_err(|_| "ResourceUnavailable")?;
+            if https {
+                ledger
+                    .match_allocation(&grant, &lease)
+                    .await
+                    .map_err(|_| "ResourceUnavailable")?;
+            } else {
+                ledger
+                    .record_lease(&lease)
+                    .await
+                    .map_err(|_| "ResourceUnavailable")?;
+            }
         }
         if https {
             ledger
@@ -775,6 +777,10 @@ impl Worker {
                 .await
                 .map_err(|_| "ReadinessBlocked")?;
         }
+        ledger
+            .authorize(&grant)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
         sqlx::query("INSERT INTO experiment_fake_grants VALUES(?,?,?) ON CONFLICT DO NOTHING")
             .bind(grant.id.to_string())
             .bind(grant.version)
@@ -849,9 +855,6 @@ impl Worker {
         }
         let root = if https {
             let model = self.validate_https_grant(&grant).await?;
-            if !model.literal_loopback() {
-                return Err("ResourceUnavailable");
-            }
             ledger
                 .preflight(&grant, admission::utc_ms().map_err(|_| "ReadinessBlocked")?)
                 .await

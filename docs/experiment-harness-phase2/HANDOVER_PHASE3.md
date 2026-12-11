@@ -1,5 +1,14 @@
 # Phase 3 への引き継ぎ
 
+## 現行の Phase 2b-1 手順
+
+1. validate と init で定義と試行を凍結し、prepare で隔離設定を登録する。
+2. https-configuration で設定を確認し、approve-route で承認済みアドレスを照合する。credential-set に専用キーを非表示で入力し、版を確認する。
+3. 実験に用いる原資料を運用者が確認し、独立に承認した terms digest を register-pricing と register-allocation へ渡す。approval-preview で送信可能データ・用途・試行・期限・予算・割当条件を確認し、authorize-https で承認する。
+4. preflight でローカル照合を行う。固定の接続確認を行う場合は別途、接続確認を含む有限枠と operation ID で connection-test を実行する。start・status・pause・stop と明示 resume を使用する。採取物は artifacts と report で確認する。
+
+Phase 3 の実環境の宛先、資格情報、料金・資源証拠、有限予算、期限、送信・本文保持の利用者承認は別途必要。資源の失効・解放および Unknown 調停の実装判定は [チェックリスト](REMAINING_WORK.md) に記載する。
+
 Phase 3 の技術的前提は未成立。[Phase 2b の残作業](PHASE_2B.md)
 
 | 分類 | Phase 3 に向けた状態 |

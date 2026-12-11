@@ -216,6 +216,15 @@ impl DispatchBudget {
             }
             return Err(Error::AccountingReviewRequired);
         };
+        // G2 can account a successful compatible-provider result using local estimates.
+        // Without reported provider usage this is not evidence of an externally billable quantity.
+        if self.grant.transport == TransportClass::Https
+            && !counting
+            && input.is_none()
+            && output.is_none()
+        {
+            return Err(Error::AccountingReviewRequired);
+        }
         if !(0..=self.grant.ceiling.tokens).contains(&tokens) {
             self.ledger.record_overrun(&claim, revision).await?;
             return Err(Error::AccountingReviewRequired);

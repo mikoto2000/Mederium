@@ -271,6 +271,7 @@ async fn experiment_r10_scoped_https_reserves_before_the_only_loopback_request()
         "experiment-guarded",
         "experiment-guarded-count",
         "experiment-guarded-redirect",
+        "experiment-guarded-untrusted",
         "experiment-guarded-cut",
         "experiment-guarded-timeout",
         "experiment-guarded-malformed",
@@ -281,6 +282,26 @@ async fn experiment_r10_scoped_https_reserves_before_the_only_loopback_request()
 
 #[cfg(feature = "experiment-dev")]
 async fn experiment_https_round(mode: &str) {
+    let certificates = Certificates::create();
+    let server = Server::start_mode(&certificates, mode);
+    experiment_https_request(mode, &certificates.directory, server.address).await;
+    server.finish(mode != "experiment-guarded-untrusted");
+    certificates.cleanup();
+}
+
+#[cfg(feature = "experiment-dev")]
+static CRASH_AFTER_RESERVE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "experiment-dev")]
+pub(super) fn reserved_test_boundary() {
+    if CRASH_AFTER_RESERVE.load(std::sync::atomic::Ordering::Acquire) {
+        std::process::exit(71);
+    }
+}
+
+#[cfg(feature = "experiment-dev")]
+async fn experiment_https_request(mode: &str, directory: &std::path::Path, address: SocketAddr) {
     use crate::experiment::{
         admission::{
             Allocation, Amount, DispatchBudget, Lease, Ledger, Pricing, ResourceCondition,
@@ -292,15 +313,13 @@ async fn experiment_https_round(mode: &str) {
     use crate::resource_payload::FrozenResourcePayload;
     use uuid::Uuid;
 
-    let certificates = Certificates::create();
-    let server = Server::start_mode(&certificates, mode);
     let counting = mode == "experiment-guarded-count";
     let endpoint = if counting {
         ModelEndpoint::ResponseInputTokens
     } else {
         ModelEndpoint::Responses
     };
-    let route = route(server.address, "does-not-resolve.invalid");
+    let route = route(address, "does-not-resolve.invalid");
     assert!(route
         .addresses()
         .iter()
@@ -334,7 +353,7 @@ async fn experiment_https_round(mode: &str) {
         exact_settlement: true,
     });
     let evidence = crate::experiment::admission::evidence::synthetic(&mut grant);
-    let ledger = Ledger::create(&certificates.directory.join("budget.sqlite"), &grant)
+    let ledger = Ledger::create(&directory.join("budget.sqlite"), &grant)
         .await
         .unwrap();
     ledger.register_pricing_evidence(&evidence).await.unwrap();
@@ -371,10 +390,17 @@ async fn experiment_https_round(mode: &str) {
     let budget = DispatchBudget::new(ledger.clone(), grant.clone());
     let execution = Uuid::new_v4().to_string();
     let make_client = |scope, credential| {
-        let mut http = PinnedTransport::build_at_endpoint(&route, 1, limits(), endpoint)
-            .unwrap()
-            .with_test_root(certificates.root())
-            .unwrap();
+        let mut http = PinnedTransport::build_at_endpoint(&route, 1, limits(), endpoint).unwrap();
+        if mode != "experiment-guarded-untrusted" {
+            http = http
+                .with_test_root(
+                    reqwest::Certificate::from_pem(
+                        &std::fs::read(directory.join("ca.pem")).unwrap(),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+        }
         if credential {
             http.credential = Some(
                 CredentialLease::new(
@@ -424,13 +450,27 @@ async fn experiment_https_round(mode: &str) {
         ledger.totals(&grant.trial).await.unwrap().held,
         Amount::default()
     );
-    ledger.record_lease(&resource_lease).await.unwrap();
+    ledger
+        .fixture_allocation(&grant, &resource_lease)
+        .await
+        .unwrap();
+    if mode.starts_with("crash-") {
+        std::fs::write(directory.join("trial"), grant.trial.to_string()).unwrap();
+        CRASH_AFTER_RESERVE.store(
+            mode == "crash-reserved",
+            std::sync::atomic::Ordering::Release,
+        );
+    }
     let response = make_client(true, true)
         .post_chat(body, &mut cancel, &CurrentPermit)
         .await;
+    if mode == "crash-received" {
+        assert_eq!(response.unwrap().status, 200);
+        std::process::exit(71);
+    }
     if matches!(
         mode,
-        "experiment-guarded-cut" | "experiment-guarded-timeout"
+        "experiment-guarded-cut" | "experiment-guarded-timeout" | "experiment-guarded-untrusted"
     ) {
         assert!(response.is_err());
     } else if mode == "experiment-guarded-malformed" {
@@ -450,7 +490,6 @@ async fn experiment_https_round(mode: &str) {
             assert_eq!(response.into_input_count().unwrap().input_tokens(), 11);
         }
     }
-    server.finish(true);
     let held = ledger.totals(&grant.trial).await.unwrap().held;
     assert_eq!(held, grant.ceiling);
     assert!(matches!(
@@ -463,6 +502,97 @@ async fn experiment_https_round(mode: &str) {
         })
     ));
     ledger.close().await;
-    std::fs::remove_file(certificates.directory.join("budget.sqlite")).unwrap();
-    certificates.cleanup();
+    std::fs::remove_file(directory.join("budget.sqlite")).unwrap();
+}
+
+#[cfg(feature = "experiment-dev")]
+#[tokio::test]
+async fn experiment_https_crash_child() {
+    let Ok(mode) = std::env::var("MEDERIUM_UNIT_CRASH_STAGE") else {
+        return;
+    };
+    assert!(matches!(
+        mode.as_str(),
+        "crash-reserved" | "crash-sent" | "crash-received"
+    ));
+    let port: u16 = std::env::var("MEDERIUM_UNIT_TLS_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let directory = PathBuf::from(std::env::var_os("MEDERIUM_UNIT_TLS_DIR").unwrap());
+    experiment_https_request(&mode, &directory, SocketAddr::from(([127, 0, 0, 1], port))).await;
+    panic!("crash boundary was not reached");
+}
+
+#[cfg(feature = "experiment-dev")]
+#[tokio::test]
+async fn experiment_https_process_loss_preserves_full_hold_at_three_boundaries() {
+    use crate::experiment::admission::Ledger;
+    for stage in ["crash-reserved", "crash-sent", "crash-received"] {
+        let certificates = Certificates::create();
+        let directory = &certificates.directory;
+        let server = Server::start_mode(&certificates, stage);
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "transport::tls_contract::experiment_https_crash_child",
+                "--nocapture",
+            ])
+            .env("MEDERIUM_UNIT_CRASH_STAGE", stage)
+            .env("MEDERIUM_UNIT_TLS_DIR", directory)
+            .env("MEDERIUM_UNIT_TLS_PORT", server.address.port().to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let status = loop {
+            if stage == "crash-sent" && directory.join("http-received").exists() {
+                child.kill().unwrap();
+                break child.wait().unwrap();
+            }
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("missing test boundary: {stage}");
+            }
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        };
+        assert!(!status.success());
+        if stage != "crash-sent" {
+            assert_eq!(status.code(), Some(71));
+        }
+        assert_eq!(
+            directory.join("http-received").exists(),
+            stage != "crash-reserved"
+        );
+        drop(server);
+        let trial =
+            uuid::Uuid::parse_str(&std::fs::read_to_string(directory.join("trial")).unwrap())
+                .unwrap();
+        let ledger = Ledger::open(&directory.join("budget.sqlite"))
+            .await
+            .unwrap();
+        let totals = ledger.totals(&trial).await.unwrap();
+        assert_eq!(
+            (
+                totals.held.cost,
+                totals.held.tokens,
+                totals.held.requests,
+                totals.spent.requests
+            ),
+            (10, 130, 1, 0)
+        );
+        ledger.close().await;
+        for name in ["http-received", "trial", "budget.sqlite"] {
+            let path = directory.join(name);
+            if path.exists() {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+        certificates.cleanup();
+    }
 }

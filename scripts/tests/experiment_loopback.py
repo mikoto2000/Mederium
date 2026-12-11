@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 @contextmanager
-def responses_server(root):
+def responses_server(root, omit_usage=False):
     openssl = Path("C:/Program Files/Git/usr/bin/openssl.exe")
     def cert(*args):
         subprocess.run([openssl, *args], cwd=root, check=True, capture_output=True)
@@ -30,9 +30,12 @@ def responses_server(root):
 
         def do_POST(self):
             wire = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            own = json.loads(wire["input"][1]["content"])
+            content = wire["input"][1]["content"]
+            own = {} if content == "こんにちは。" else json.loads(content)
             calls.append((self.path, self.headers.get("Authorization") == "Bearer DUMMY-HTTPS-ONLY", wire["model"]))
-            if set(own) == {"soul"}:
+            if content == "こんにちは。":
+                result = "こんにちは。"
+            elif set(own) == {"soul"}:
                 result = {"staminaLevel": 3, "reason": "合成"}
             else:
                 result = {"wantsToSpeak": False, "speakingDesire": 0, "reason": "静観",
@@ -42,6 +45,8 @@ def responses_server(root):
                  "content": [{"type": "output_text", "text": json.dumps(result, ensure_ascii=False)}]}],
                 "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
                           "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
+            if omit_usage:
+                value.pop("usage")
             data = json.dumps(value).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

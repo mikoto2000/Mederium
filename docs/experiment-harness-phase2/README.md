@@ -14,3 +14,5 @@ Phase 2a は標準ライブラリだけの Python CLI と Mederium アダプタ�
 - [安全性レビュー](SECURITY_REVIEW.md)
 - [Phase 3 引き継ぎ](HANDOVER_PHASE3.md)
 - [Phase 0 の確定設計](../experiment-harness-phase0/README.md)と[Phase 1 からの引き継ぎ](../experiment-harness-phase1/HANDOVER_PHASE2.md)
+
+[一括継続実装のチェックリスト](REMAINING_WORK.md)で最新の受入結果を確認できる。Phase 2b-1 の HTTPS・料金契約は CLI からループバックまで検証済み。

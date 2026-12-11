@@ -82,22 +82,25 @@ def parse_args(argv):
             cmd.add_argument("--operation-id", required=True)
         if name == "credential-set":
             cmd.add_argument("--secret-stdin", action="store_true")
-    for name in ("approval-preview", "authorize-https", "preflight"):
+    for name in ("approval-preview", "authorize-https", "preflight", "connection-test"):
         cmd = commands.add_parser(name)
         cmd.add_argument("journal", type=Path)
         cmd.add_argument("--phase", required=True, type=int)
         if name != "approval-preview":
             cmd.add_argument("--worker", required=True, type=Path)
-        if name != "preflight":
+        if name == "connection-test":
+            cmd.add_argument("--operation-id", required=True)
+        if name in ("approval-preview", "authorize-https"):
             cmd.add_argument("--allocation", required=True, type=Path)
         if name == "authorize-https":
             cmd.add_argument("--approved-digest", required=True)
-    pricing = commands.add_parser("register-pricing")
-    pricing.add_argument("journal", type=Path)
-    pricing.add_argument("--worker", required=True, type=Path)
-    pricing.add_argument("--terms", required=True, type=Path)
-    pricing.add_argument("--source", required=True, type=Path)
-    pricing.add_argument("--approved-digest", required=True)
+    for name in ("register-pricing", "register-allocation"):
+        pricing = commands.add_parser(name)
+        pricing.add_argument("journal", type=Path)
+        pricing.add_argument("--worker", required=True, type=Path)
+        pricing.add_argument("--terms", required=True, type=Path)
+        pricing.add_argument("--source", required=True, type=Path)
+        pricing.add_argument("--approved-digest", required=True)
     return parser.parse_args(argv)
 
 
@@ -133,11 +136,11 @@ def execute(args):
             return {"state": "ControlRequested", "action": command, "trialId": journal.trial}
         plan = validate(journal.plan)
         validate_mederium(plan.value)
-        if command in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke", "approval-preview", "authorize-https", "preflight"):
+        if command in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke", "approval-preview", "authorize-https", "preflight", "connection-test"):
             from .https import configure
             with journal.owner():
                 return configure(command, journal, args)
-        if command == "register-pricing":
+        if command in ("register-pricing", "register-allocation"):
             with args.terms.open("rb") as stream:
                 encoded = stream.read(32769)
             with args.source.open("rb") as stream:
@@ -147,14 +150,17 @@ def execute(args):
             try:
                 terms = read_json(encoded)
                 text = source.decode("utf-8")
-                if (digest(terms) != args.approved_digest or terms["experiment"] != plan.value["experimentId"]
-                        or terms["pricing"]["evidenceSha256"] != hashlib.sha256(source).hexdigest()):
+                facts = terms if command == "register-pricing" else terms["lease"]
+                primary = terms["pricing"]["evidenceSha256"] if command == "register-pricing" else facts["allocationProofSha256"]
+                if (digest(terms) != args.approved_digest or facts["experiment"] != plan.value["experimentId"]
+                        or primary != hashlib.sha256(source).hexdigest()):
                     raise HarnessError("PricingEvidenceRejected")
             except (ValueError, KeyError, TypeError, RecursionError):
                 raise HarnessError("PricingEvidenceRejected") from None
             with journal.owner(), Mederium(journal, args.worker) as adapter:
                 adapter.initialize()
-                return adapter.ask("registerPricingEvidence", {"terms": terms, "sourceText": text,
+                method = "registerPricingEvidence" if command == "register-pricing" else "registerAllocation"
+                return adapter.ask(method, {"terms": terms, "sourceText": text,
                                    "approvedTermsSha256": args.approved_digest})["result"]
         if command == "fork":
             return fork(journal, plan, args)

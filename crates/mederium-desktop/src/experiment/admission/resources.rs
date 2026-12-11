@@ -120,9 +120,26 @@ impl Lease {
 
 impl Ledger {
     pub async fn record_lease(&self, lease: &Lease) -> Result<(), Refusal> {
-        lease.validate()?;
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
-        let current = available(&mut tx).await?;
+        let reviewed: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM allocation_evidence WHERE id=?)")
+                .bind(lease.id.to_string())
+                .fetch_one(&mut *tx)
+                .await?;
+        if reviewed {
+            return Err(Refusal::ResourceUnavailable);
+        }
+        Self::record_lease_in(&mut tx, lease).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(super) async fn record_lease_in(
+        tx: &mut SqliteConnection,
+        lease: &Lease,
+    ) -> Result<(), Refusal> {
+        lease.validate()?;
+        let current = available(tx).await?;
         for active in current {
             if active.id == lease.id {
                 let same = active.experiment == lease.experiment
@@ -149,7 +166,6 @@ impl Ledger {
         .bind(body)
         .execute(&mut *tx)
         .await?;
-        tx.commit().await?;
         Ok(())
     }
 }
@@ -211,6 +227,9 @@ pub(super) async fn admit(
         })
     {
         return Err(Refusal::ResourceUnavailable);
+    }
+    if grant.transport == TransportClass::Https {
+        Ledger::verified_allocation(conn, grant, lease).await?;
     }
     if let ResourceCondition::MonitoredShared {
         allow_monitoring_gap,

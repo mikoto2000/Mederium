@@ -30,6 +30,12 @@ def phase_grant(journal, index):
 def permission(command, journal, args):
     grant = phase_grant(journal, args.phase - 1)
     reference = {"id": grant["id"], "version": grant["version"]}
+    if command == "connection-test":
+        with Mederium(journal, args.worker) as adapter:
+            request = adapter._request("connectionTest", reference)
+            request["operationId"] = identifier(args.operation_id)
+            adapter.pipe.send(request)
+            return adapter._completed(adapter._receipt(250))["result"]
     if command == "preflight":
         with Mederium(journal, args.worker) as adapter:
             return adapter.ask("preflightHttps", reference)["result"]
@@ -59,10 +65,11 @@ def permission(command, journal, args):
 def configure(command, journal, args):
     if journal.plan["mode"] != "https":
         raise HarnessError("HttpsConfigurationRequired")
-    if command in ("approval-preview", "authorize-https", "preflight"):
+    if command in ("approval-preview", "authorize-https", "preflight", "connection-test"):
         return permission(command, journal, args)
     with Mederium(journal, args.worker) as adapter:
-        adapter.initialize()
+        if command != "credential-revoke":
+            adapter.initialize()
         if command == "prepare":
             return adapter.status()
         profile = identifier(args.profile)

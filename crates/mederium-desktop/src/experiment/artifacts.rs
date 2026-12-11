@@ -40,6 +40,15 @@ impl Session {
 
 pub(super) async fn observation_schema(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
     sqlx::query(
+        "CREATE TABLE IF NOT EXISTS experiment_probe_operations (
+        id TEXT PRIMARY KEY, trial TEXT NOT NULL, approval TEXT NOT NULL, version INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('Pending','Completed','Blocked'))
+    ) STRICT",
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    sqlx::query(
         "CREATE TABLE IF NOT EXISTS experiment_observation_schedule (
         completed_turns INTEGER PRIMARY KEY,
         request TEXT NOT NULL,

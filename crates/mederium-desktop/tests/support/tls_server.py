@@ -44,6 +44,11 @@ with socket.socket() as listener:
                 wire = json.loads(body)
                 assert wire["model"] == "fixture"
                 assert json.loads(wire["input"][1]["content"]) == {"ownMemorySource": "synthetic"}
+            if mode.startswith("crash-"):
+                (directory / "http-received").touch()
+                if mode == "crash-sent":
+                    stream.recv(1)
+                    sys.exit(0)
             print("HTTP_RECEIVED", flush=True)
             if mode == "experiment-guarded-count":
                 response = b'{"object":"response.input_tokens","input_tokens":11}'

@@ -26,9 +26,9 @@ def plan_for(route):
     limit = {"cost": 220, "tokens": 665600, "requests": 20}
     grant = {"id": str(uuid.uuid4()), "version": 1, "notBeforeMs": 0, "expiresMs": 4102444800000,
              "experimentLimit": limit, "trialLimit": limit, "ceiling": cap, "maxWireBytes": 65536,
-             "maxOutputTokens": 512, "purposes": ["Stamina", "Decision"],
+             "maxOutputTokens": 512, "purposes": ["Stamina", "Decision", "ConnectionTest"],
              "data": ["system", "soul", "world", "place", "name", "currentActivity", "memory",
-                      "participants", "experiences", "ownDecision"], "credentialRevision": 1, "routeRevision": 1,
+                      "participants", "experiences", "ownDecision", "fixedConnectionTest"], "credentialRevision": 1, "routeRevision": 1,
              "resource": {"mode": "unrestricted", "lease": lease_id},
              "pricing": {"id": str(uuid.uuid4()), "version": 1, "currency": "USD",
                          "minorUnitExponent": 6, "inputPerMillion": 1, "outputPerMillion": 1,
@@ -61,58 +61,135 @@ class HttpsWorkerTests(unittest.TestCase):
         if success:
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         else:
-            self.assertNotEqual(run.returncode, 0)
+            self.assertNotEqual(run.returncode, 0, {k:json.loads(run.stdout).get(k) for k in ("state","budget","stopReason","progress")})
         return json.loads(run.stdout)
 
+    def provision(self, root, plan, index, init, journal):
+        model = plan["setup"]["httpsSettings"]["models"][index]
+        grant = plan["phases"][index]["options"]["httpsGrant"]
+        target = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
+        profile = [*target, "--profile", model["profileId"]]
+        self.cli("approve-route", *profile)
+        self.cli("credential-set", *profile, "--revision", 0, "--operation-id", str(uuid.uuid4()),
+                 "--secret-stdin", input_bytes=b"DUMMY-HTTPS-ONLY")
+        self.addCleanup(self.cli, "credential-revoke", *profile, "--revision", 1, "--operation-id", str(uuid.uuid4()))
+        terms = {"issuer": "loopback test", "adapter": "OpenAIResponses", "experiment": plan["experimentId"],
+                 "route": model["route"], "model": model["model"], "inputLimitEnforced": True,
+                 "totalOutputLimitEnforced": True, "allChargesIncluded": True,
+                 "maxOutputTokens": 512, "pricing": grant["pricing"]}
+        terms_path = root / "terms.json"
+        terms_path.write_text(json.dumps(terms))
+        self.cli("register-pricing", *target, "--terms", terms_path, "--source", root / "source.txt",
+                 "--approved-digest", digest(terms))
+        lease = {"id": grant["resource"]["lease"], "experiment": plan["experimentId"],
+                 "trial": init["trialId"], "keys": ["test:" + model["connectionId"]],
+                 "allocation": "unrestricted-authorized", "allocationProofSha256": "b"*64,
+                 "validUntilMs": grant["expiresMs"], "observation": None}
+        allocation = root / "lease.json"
+        allocation.write_text(json.dumps(lease))
+        scope = ["--phase", index + 1, "--allocation", allocation]
+        self.cli("preflight", *target, "--phase", index + 1, success=False)
+        preview = self.cli("approval-preview", journal, *scope)
+        self.cli("authorize-https", *target, *scope, "--approved-digest", preview["digest"], success=False)
+        proof = root / "allocation-source.txt"
+        proof.write_bytes(b"Isolated loopback allocation issued to this synthetic trial.")
+        lease["allocationProofSha256"] = hashlib.sha256(proof.read_bytes()).hexdigest()
+        allocation.write_text(json.dumps(lease))
+        allocation_terms = {"issuer": "test operator", "lease": lease, "route": model["route"],
+                            "nonCooperativeExcluded": False}
+        allocation_terms_path = root / "allocation-terms.json"
+        allocation_terms_path.write_text(json.dumps(allocation_terms))
+        self.cli("register-allocation", *target, "--terms", allocation_terms_path, "--source", proof,
+                 "--approved-digest", digest(allocation_terms))
+        preview = self.cli("approval-preview", journal, *scope)
+        self.cli("authorize-https", *target, *scope, "--approved-digest", preview["digest"])
+        self.assertTrue(self.cli("preflight", *target, "--phase", index + 1)["ready"])
+
     def test_real_cli_tls_dispatch_and_confirmed_settlement(self):
+        import copy
         from scripts.tests.experiment_loopback import responses_server
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            with responses_server(root) as (route, ca, calls):
-                plan = plan_for(route)
-                model = plan["setup"]["httpsSettings"]["models"][0]
-                model["routePolicy"]["caPem"] = ca
-                grant = plan["phases"][0]["options"]["httpsGrant"]
-                source = root / "source.txt"
-                source.write_bytes(b"Operator synthetic Responses pricing; input and total output caps enforced.")
-                grant["pricing"]["evidenceSha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
-                terms = {"issuer": "loopback test", "adapter": "OpenAIResponses", "experiment": plan["experimentId"],
-                         "route": route, "model": model["model"], "inputLimitEnforced": True,
-                         "totalOutputLimitEnforced": True, "allChargesIncluded": True,
-                         "maxOutputTokens": 512, "pricing": grant["pricing"]}
-                terms_path = root / "terms.json"
-                terms_path.write_text(json.dumps(terms))
-                definition, journal = root / "plan.json", root / "run.sqlite"
-                definition.write_text(json.dumps(plan), encoding="utf8")
-                init = self.cli("init", definition, journal)
-                target = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
-                profile = [*target, "--profile", model["profileId"]]
-                self.cli("prepare", *target)
-                self.cli("approve-route", *profile)
-                self.cli("credential-set", *profile, "--revision", 0, "--operation-id", str(uuid.uuid4()),
-                         "--secret-stdin", input_bytes=b"DUMMY-HTTPS-ONLY")
-                try:
-                    self.cli("register-pricing", *target, "--terms", terms_path, "--source", source,
-                             "--approved-digest", digest(terms))
-                    lease = {"id": grant["resource"]["lease"], "experiment": plan["experimentId"],
-                             "trial": init["trialId"], "keys": ["test:" + model["connectionId"]],
-                             "allocation": "unrestricted-authorized", "allocationProofSha256": "b"*64,
-                             "validUntilMs": grant["expiresMs"]}
-                    allocation = root / "lease.json"
-                    allocation.write_text(json.dumps(lease))
-                    scope = ["--phase", 1, "--allocation", allocation]
-                    self.cli("preflight", *target, "--phase", 1, success=False)
-                    preview = self.cli("approval-preview", journal, *scope)
-                    self.cli("authorize-https", *target, *scope, "--approved-digest", preview["digest"])
-                    self.assertTrue(self.cli("preflight", *target, "--phase", 1)["ready"])
-                    self.assertEqual(calls, [])
-                    result = self.cli("start", *target)
-                    self.assertEqual(result["progress"], 1)
-                    self.assertEqual(calls, [("/v1/responses", True, "fixture")]*2)
-                    self.assertEqual(result["budget"]["spent"], {"requests": 2, "tokens": 80, "cost": 22})
-                    self.assertEqual(result["budget"]["confirmedCost"], 22)
-                finally:
-                    self.cli("credential-revoke", *profile, "--revision", 1, "--operation-id", str(uuid.uuid4()))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        fixtures = []
+        for name in ("first", "second"):
+            directory = root / name
+            directory.mkdir()
+            fixtures.append(self.enterContext(responses_server(directory)))
+        plan = plan_for(fixtures[0][0])
+        source = root / "source.txt"
+        source.write_bytes(b"Operator synthetic Responses pricing; input and total output caps enforced.")
+        previous_model = plan["setup"]["httpsSettings"]["models"][0]
+        previous_model["routePolicy"]["caPem"] = fixtures[0][1]
+        previous_grant = plan["phases"][0]["options"]["httpsGrant"]
+        previous_grant["pricing"]["evidenceSha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+        model = plan_for(fixtures[1][0])["setup"]["httpsSettings"]["models"][0]
+        model["routePolicy"]["caPem"] = fixtures[1][1]
+        model["model"] = "fixture-b"
+        plan["setup"]["httpsSettings"]["models"].append(model)
+        grant = copy.deepcopy(previous_grant)
+        grant["id"], grant["resource"]["lease"], grant["pricing"]["id"] = (str(uuid.uuid4()) for _ in range(3))
+        plan["phases"].append({"target": 2, "options": {"httpsGrant": grant},
+                              "change": {"agentIds": [a["id"] for a in plan["setup"]["definitions"]["agents"]],
+                                         "connectionId": model["connectionId"], "profileId": model["profileId"],
+                                         "approvalRef": grant["id"]}})
+        definition, journal = root / "plan.json", root / "run.sqlite"
+        definition.write_text(json.dumps(plan), encoding="utf8")
+        init = self.cli("init", definition, journal)
+        target = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
+        self.cli("prepare", *target)
+        for index in range(2):
+            self.provision(root, plan, index, init, journal)
+            self.assertEqual(fixtures[index][2], [])
+        probe = ["connection-test", *target, "--phase", 1, "--operation-id", str(uuid.uuid4())]
+        self.cli(*probe)
+        self.cli(*probe)
+        self.assertEqual(len(fixtures[0][2]), 1)
+        # Terminate the actual CLI after the worker committed applyChange, before its journal receipt.
+        crash = """
+import os
+from scripts.experiment_harness.core import Journal
+from scripts.experiment_harness.__main__ import main
+finish = Journal.finish
+def lose_receipt(self, response):
+    row = self.db.execute('SELECT label FROM operations WHERE id=?', (response['operationId'],)).fetchone()
+    if row and row[0] == '1:apply' and response['status'] == 'completed':
+        os._exit(73)
+    return finish(self, response)
+Journal.finish = lose_receipt
+raise SystemExit(main())
+"""
+        lost = subprocess.run([sys.executable,"-B","-c",crash,"start",*map(str,target)],capture_output=True,timeout=60)
+        self.assertEqual(lost.returncode,73,lost.stdout + lost.stderr)
+        self.assertEqual(fixtures[1][2], [])
+        result = self.cli("resume", *target)
+        self.assertEqual(result["progress"], 2)
+        self.assertEqual(fixtures[0][2], [("/v1/responses", True, "fixture")]*3)
+        self.assertEqual(fixtures[1][2], [("/v1/responses", True, "fixture-b")])
+        self.assertEqual(result["budget"]["spent"], {"requests": 4, "tokens": 160, "cost": 44})
+        self.assertEqual(result["budget"]["confirmedCost"], 44)
+        self.assertEqual(len(self.cli("artifacts", journal)["verifiedPhases"]), 2)
+
+    def test_missing_socket_usage_keeps_full_hold_after_reopen(self):
+        from scripts.tests.experiment_loopback import responses_server
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        route, ca, calls = self.enterContext(responses_server(root, omit_usage=True))
+        plan = plan_for(route)
+        model = plan["setup"]["httpsSettings"]["models"][0]
+        model["routePolicy"]["caPem"] = ca
+        grant = plan["phases"][0]["options"]["httpsGrant"]
+        source = root / "source.txt"
+        source.write_bytes(b"Reviewed synthetic rates and enforced caps.")
+        grant["pricing"]["evidenceSha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+        definition, journal = root / "plan.json", root / "run.sqlite"
+        definition.write_text(json.dumps(plan), encoding="utf8")
+        init = self.cli("init", definition, journal)
+        target = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
+        self.cli("prepare", *target)
+        self.provision(root, plan, 0, init, journal)
+        result = self.cli("start", *target, success=False)
+        self.assertEqual(result["budget"]["held"], grant["ceiling"])
+        self.assertEqual(result["budget"]["spent"]["requests"], 0)
+        self.cli("preflight", *target, "--phase", 1, success=False)
+        self.assertEqual(len(calls), 1)
 
     def test_no_network_credential_rotation_and_revocation(self):
         with tempfile.TemporaryDirectory() as directory:
