@@ -166,6 +166,14 @@ where
         .map_err(|_| Error::GateClosed)?;
     for draft in drafts {
         if !draft.postpaid_context_fits()? {
+            let context = prep
+                .contexts()
+                .iter()
+                .find(|context| context.agent_id == draft.agent_id())
+                .ok_or(Error::InvariantViolation)?;
+            if !draft.background_fits(context)? {
+                return Err(Error::MemoryBackgroundExceedsContext);
+            }
             pressure.push(draft.agent_id().to_owned());
             continue;
         }

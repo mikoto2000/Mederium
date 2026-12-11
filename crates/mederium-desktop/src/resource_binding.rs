@@ -741,9 +741,28 @@ impl NativeResourceDraft {
     }
 
     pub(crate) fn postpaid_context_fits(&self) -> Result<bool, Error> {
-        let input = self.payload.generation_body().len().div_ceil(4);
+        self.payload_fits(&self.payload)
+    }
+
+    pub(crate) fn background_fits(
+        &self,
+        context: &mederium_engine::resource_turn::Context,
+    ) -> Result<bool, Error> {
+        if context.agent_id != self.agent_id() || self.payload.purpose() != TokenPurpose::Decision {
+            return Err(Error::InvalidInput);
+        }
+        let payload = FrozenResourcePayload::without_memory(
+            &self.source.model.profile().model_id,
+            self.payload.max_output_tokens(),
+            context,
+        )?;
+        self.payload_fits(&bind_payload(&self.source.model, payload)?)
+    }
+
+    fn payload_fits(&self, payload: &FrozenResourcePayload) -> Result<bool, Error> {
+        let input = payload.generation_body().len().div_ceil(4);
         let total = input
-            .checked_add(self.payload.max_output_tokens() as usize)
+            .checked_add(payload.max_output_tokens() as usize)
             .ok_or(Error::Overflow)?;
         Ok(total <= self.source.model.profile().context_limit as usize)
     }

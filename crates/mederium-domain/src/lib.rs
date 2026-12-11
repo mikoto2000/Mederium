@@ -33,6 +33,7 @@ pub enum Error {
     ModelContractChanged,
     ProbeContextLimitRequired,
     MemoryCapacityExceeded,
+    MemoryBackgroundExceedsContext,
 }
 
 #[derive(Debug, PartialEq, Eq)]

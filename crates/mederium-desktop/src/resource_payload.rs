@@ -94,6 +94,24 @@ impl FrozenResourcePayload {
         purpose: TokenPurpose,
         context: &Context,
     ) -> Result<Self, Error> {
+        Self::context_payload(model, max_output, purpose, context, &context.experiences)
+    }
+
+    pub(crate) fn without_memory(
+        model: &str,
+        max_output: u32,
+        context: &Context,
+    ) -> Result<Self, Error> {
+        Self::context_payload(model, max_output, TokenPurpose::Decision, context, &[])
+    }
+
+    fn context_payload(
+        model: &str,
+        max_output: u32,
+        purpose: TokenPurpose,
+        context: &Context,
+        included_experiences: &[mederium_engine::turn::Experience],
+    ) -> Result<Self, Error> {
         let (version, system) = match purpose {
             TokenPurpose::Decision if context.own_decision.is_none() => (
                 crate::resource_decision_contract::DECISION_VERSION,
@@ -105,8 +123,7 @@ impl FrozenResourcePayload {
             ),
             _ => return Err(Error::InvalidInput),
         };
-        let experiences: Vec<_> = context
-            .experiences
+        let experiences: Vec<_> = included_experiences
             .iter()
             .map(|e| crate::scene_storage::experience_payload(e).1)
             .collect();
