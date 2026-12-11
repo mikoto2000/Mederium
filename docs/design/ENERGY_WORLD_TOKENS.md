@@ -54,6 +54,8 @@ request本体/設定snapshotは不変。usageの推定・報告・手動確認�
 
 ## 6. 持続力と元気
 
+後継の記憶容量設計では住人の元気と世界のLLM利用トークン予算の契約を維持する。記憶特性評価との統合案および個別評価の境界は [R5の比較設計](memory-capacity/TRAIT_EVALUATION.md) を参照。
+
 `Pending`/`Evaluating(execution)`/`Assessed(level,capacity,reason,sourceSoul,modelSnapshot)`を保存する。初回登録画面で一回の評価送信・世界予算消費を説明し、その登録確定を当該一回の明示承認とする。活動開始承認とは分ける。初回登録時に設定/送信許可/世界予算が揃っている場合だけ、本人LLMに不変SOULのみを一回評価させる。WORLD/PLACE/他者/記憶/元気を評価入力に入れない。登録は評価を待たず可能、Pending住人は活動不可。条件が未達なら送信せずPending、条件が後から揃っても黙って再送せず明示的評価/再試行を使う。
 
 stamina-v1は重複/未知key禁止の2key JSON `{staminaLevel:1..5の整数,reason:非空文字列}`。reasonは500文字/2048bytes以下。社交性/外向性と混同せず身体的/精神的な活動持続力を評価。判断材料なしは3という指示を固定する。空/空白SOULで3以外は不正、非空SOULの材料十分性は意味評価の限界としてAlphaで確認する。通信/契約不正を3成功へ置換しない。

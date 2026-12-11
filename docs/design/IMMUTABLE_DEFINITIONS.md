@@ -53,3 +53,5 @@ migration0039は既存正本をそのまま保護する制約追加であり、�
 [実行記録](../verification/immutable-definitions/RUN_RESULTS.md)を正とする。既存のstale persona試験は本文変更から名前変更へ変え、設定revisionの競合拒否を保持した。旧schema再現fixtureはmigration0039のtriggerも除去してから旧版へ戻し、38/39両方の再適用を確認する。過去の仕様違反を許すために製品制約を弱めない。
 
 新依存なし。LLM/有料APIなし。復元ランタイム、別OS、実機GUIの操作、持続力評価品質は未検証。
+
+承認済みの記憶容量の後継設計でも、SOULの訂正手順は現行どおり。訂正の保存だけで記憶特性を再評価せず、停止中の明示操作と凍結したSOUL版を使用する。[住人固有の記憶容量](memory-capacity/RESIDENT_CAPACITY.md#永続化と再評価)。
