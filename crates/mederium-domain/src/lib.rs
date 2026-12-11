@@ -27,6 +27,7 @@ pub enum Error {
     ModelApiFormatInvalid,
     ModelReasoningUnavailable,
     MemoryCapacityExceeded,
+    MemoryFixedContextTooLarge,
     SendingDisabled,
     RouteApprovalRequired,
     WorldBudgetUnconfigured,

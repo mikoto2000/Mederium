@@ -708,6 +708,16 @@ impl NativeResourceDraft {
         Ok(total <= self.source.model.profile().context_limit as usize)
     }
 
+    pub(crate) fn fixed_decision_context_fits(&self) -> Result<bool, Error> {
+        let total = self
+            .payload
+            .decision_body_bytes_without_memory()?
+            .div_ceil(4)
+            .checked_add(self.payload.max_output_tokens() as usize)
+            .ok_or(Error::Overflow)?;
+        Ok(total <= self.source.model.profile().context_limit as usize)
+    }
+
     pub(crate) fn postpaid_turn_request(&self) -> Result<PreparedResourceRequest, Error> {
         let DraftOwner::Turn { id, .. } = &self.kind else {
             return Err(Error::GateClosed);

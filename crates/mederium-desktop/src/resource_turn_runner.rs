@@ -166,6 +166,9 @@ where
         .map_err(|_| Error::GateClosed)?;
     for draft in drafts {
         if !draft.postpaid_context_fits()? {
+            if !draft.fixed_decision_context_fits()? {
+                return Err(Error::MemoryFixedContextTooLarge);
+            }
             pressure.push(draft.agent_id().to_owned());
             continue;
         }

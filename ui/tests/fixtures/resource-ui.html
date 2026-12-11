@@ -1411,6 +1411,7 @@
             commandCount("simulation_control") === 0,
             "capacity settings do not start generation",
           );
+          details.scrollIntoView({ block: "start" });
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {
           await visit("設定");

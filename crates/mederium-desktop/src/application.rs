@@ -72,6 +72,7 @@ fn safe(error: Error) -> String {
         Error::RouteApprovalRequired => "RouteApprovalRequired",
         Error::WorldBudgetUnconfigured => "WorldBudgetUnconfigured",
         Error::ModelApiFormatInvalid => "ModelApiFormatInvalid",
+        Error::MemoryFixedContextTooLarge => "MemoryFixedContextTooLarge",
         Error::MemoryCapacityExceeded => "MemoryLongCapacityExceeded",
         Error::ModelReasoningUnavailable => "ModelReasoningUnavailable",
         _ => "Storage",

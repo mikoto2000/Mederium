@@ -244,6 +244,25 @@ impl FrozenResourcePayload {
     pub fn generation_body(&self) -> &[u8] {
         self.payload.generation_body()
     }
+    pub(crate) fn decision_body_bytes_without_memory(&self) -> Result<usize, Error> {
+        if self.purpose != TokenPurpose::Decision {
+            return Err(Error::InvalidInput);
+        }
+        let mut body: serde_json::Value = serde_json::from_slice(self.generation_body())
+            .map_err(|_| Error::InvariantViolation)?;
+        let field = if self.count_body().is_empty() {
+            "messages"
+        } else {
+            "input"
+        };
+        let user = &mut body[field][1]["content"];
+        let mut input: serde_json::Value =
+            serde_json::from_str(user.as_str().ok_or(Error::InvariantViolation)?)
+                .map_err(|_| Error::InvariantViolation)?;
+        input["experiences"] = json!([]);
+        *user = json!(input.to_string());
+        Ok(body.to_string().len())
+    }
     pub fn max_output_tokens(&self) -> u32 {
         self.payload.max_output_tokens()
     }
@@ -266,6 +285,35 @@ impl FrozenResourcePayload {
 #[cfg(test)]
 mod correction_tests {
     use super::*;
+
+    #[test]
+    fn decision_context_floor_excludes_only_experiences() {
+        let user =
+            json!({"world":"固定の背景", "soul":"人格", "experiences":["大きな記憶".repeat(30)]});
+        let without_memory = json!({"world":"固定の背景", "soul":"人格", "experiences":[]});
+        let make = |input: &serde_json::Value, chat| {
+            let draft = FrozenResourcePayload {
+                payload: ResponsesPayload::new("model", "system", &input.to_string(), 256).unwrap(),
+                model: "model".into(),
+                version: crate::resource_decision_contract::DECISION_VERSION,
+                purpose: TokenPurpose::Decision,
+            };
+            if chat {
+                draft.for_chat_completions().unwrap()
+            } else {
+                draft
+            }
+        };
+        for chat in [false, true] {
+            let full = make(&user, chat);
+            let floor = make(&without_memory, chat);
+            assert_eq!(
+                full.decision_body_bytes_without_memory().unwrap(),
+                floor.generation_body().len()
+            );
+            assert!(full.generation_body().len() > floor.generation_body().len());
+        }
+    }
 
     #[test]
     fn correction_preserves_frozen_user_input_and_only_adds_a_fixed_instruction() {

@@ -66,6 +66,8 @@ export function resourceErrorMessage(error: unknown): string {
       "記憶整理に必要な予算を確保できませんでした。確定済みの記憶は保持しています。「利用量」で世界の残量と上限を確認し、予算が確保できてから復旧を開き直してください。",
     MemoryNoProgress:
       "今回の整理で記憶をまとめきれませんでした。確定済みの記憶は保持しています。この画面を閉じ、「現在の設定で整理方針を確認」から方針を確認し直してください。",
+    MemoryFixedContextTooLarge:
+      "人格・世界・場の定義と生成枠だけで、モデルのコンテキスト上限を超えています。設定で利用モデルと出力枠を確認してください。",
     MemoryLongCapacityExceeded:
       "要約が長期記憶容量に収まりませんでした。確定済みの記憶は保持しています。復旧画面で「現在の設定で整理方針を確認」を選んでください。",
     MemorySummaryValidationFailed:

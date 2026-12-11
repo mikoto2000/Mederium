@@ -609,3 +609,43 @@ async fn world_capacity_rejects_oversized_final_candidate_and_regenerates_at_mos
         .await;
     }
 }
+
+#[tokio::test]
+async fn capacity_does_not_regenerate_without_reported_usage() {
+    let (store, signal, mut clock, _, agents, _) = setup(PurposeReasoning::default()).await;
+    let pool = &store.resources().pool;
+    sqlx::query("UPDATE worlds SET data=json_set(data,'$.longMemoryCapacity',4)")
+        .execute(pool)
+        .await
+        .unwrap();
+    let agent = &agents[0];
+    let wire = Arc::new(Wire::default());
+    wire.expect(Purpose::Summary, false, "abcdefghijklmnopq", Usage::Missing);
+    let mut gateway =
+        ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
+    gateway.test_wire = Some(wire.clone());
+    let (_sender, cancel) = watch::channel(false);
+    let job = store
+        .begin_resource_memory_job(&id(), agent, true)
+        .await
+        .unwrap()
+        .unwrap();
+    let result = run_resource_memory_jobs(
+        &store,
+        &gateway,
+        &[job.id],
+        signal.permit(),
+        &signal.permit(),
+        &mut clock,
+        cancel,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        result,
+        ResourceMemoryBatchOutcome::Blocked(MemoryFailure::LongCapacityExceeded)
+    ));
+    wire.assert_complete(1);
+    let head = store.native_catalog().memory_head(agent).await.unwrap();
+    assert_eq!((head.revision, head.compacted_through), (0, 0));
+}
