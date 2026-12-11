@@ -19,6 +19,7 @@ class Pipe:
         self.output = queue.Queue(16)
         self.input = queue.Queue(1)
         self.closing = threading.Event()
+        self.startup_code = None
 
     def __enter__(self):
         try:
@@ -97,6 +98,9 @@ class Pipe:
 
     def _drain(self):
         try:
+            first = self.child.stderr.readline(64)
+            if first in (b"IdConflict\n", b"IdConflict\r\n"):
+                self.startup_code = "IdConflict"
             while self.child.stderr.read(8192):
                 pass
         except OSError:

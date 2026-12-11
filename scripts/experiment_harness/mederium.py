@@ -130,7 +130,7 @@ def validate_mederium(plan):
 
 def validate_fake_grant(grant, model):
     strict(grant, ("id", "version", "expiresMs", "notBeforeMs", "experimentLimit", "trialLimit",
-                   "ceiling", "maxWireBytes", "maxOutputTokens", "purposes", "data"))
+                   "ceiling", "maxWireBytes", "maxOutputTokens", "purposes", "data"), ("pricing",))
     identifier(grant["id"])
     integer(grant["version"], 1, 2**32 - 1)
     integer(grant["notBeforeMs"], 0, 2**63 - 2)
@@ -151,7 +151,33 @@ def validate_fake_grant(grant, model):
               "InvalidFakeGrant")
     check(grant["ceiling"]["requests"] == 1 and grant["ceiling"]["tokens"] >= grant["maxOutputTokens"],
           "InvalidFakeGrant")
+    if "pricing" in grant:
+        validate_pricing(grant["pricing"], grant)
     identifier(model["connectionId"])
+
+
+def validate_pricing(pricing, grant):
+    strict(pricing, ("id", "version", "currency", "minorUnitExponent", "inputPerMillion",
+                     "outputPerMillion", "countFee", "generationFee", "maxInputTokens",
+                     "maxRequestCost", "includesReasoningInOutput", "evidenceSha256",
+                     "exactSettlement"))
+    identifier(pricing["id"])
+    integer(pricing["version"], 1, 2**32 - 1)
+    integer(pricing["minorUnitExponent"], 0, 9)
+    for key in ("inputPerMillion", "outputPerMillion", "countFee", "generationFee", "maxRequestCost"):
+        integer(pricing[key], 0, 2**63 - 1)
+    maximum_input = integer(pricing["maxInputTokens"], 1, 2**63 - 1)
+    output = grant["maxOutputTokens"]
+    scaled = maximum_input * pricing["inputPerMillion"] + output * pricing["outputPerMillion"]
+    bound = (scaled + 999_999) // 1_000_000 + pricing["generationFee"]
+    check(isinstance(pricing["currency"], str) and re.fullmatch("[A-Z]{3}", pricing["currency"])
+          and isinstance(pricing["evidenceSha256"], str)
+          and re.fullmatch("[a-f0-9]{64}", pricing["evidenceSha256"])
+          and pricing["includesReasoningInOutput"] is True
+          and type(pricing["exactSettlement"]) is bool
+          and maximum_input + output <= grant["ceiling"]["tokens"]
+          and max(bound, pricing["countFee"]) <= pricing["maxRequestCost"] == grant["ceiling"]["cost"],
+          "InvalidPricing")
 
 
 def local_app_data():
@@ -240,25 +266,42 @@ class Mederium:
         self.rev = 0
 
     def __enter__(self):
-        self.stack = ExitStack()
         command = [str(self.binary), self.experiment, self.trial]
-        if self.root.exists():
+        reopen = self.root.exists()
+        if reopen:
             command.append("--reopen")
-        try:
-            self.pipe = self.stack.enter_context(Pipe(command))
-            hello = self.ask("hello", {})["result"]
-            check(hello.get("protocolVersion") == 1 and hello.get("realApi") is False
-                  and hello.get("progressUnits") == ["completed_turn"]
-                  and isinstance(hello.get("capabilities"), list)
-                  and CAPABILITIES <= set(hello["capabilities"]), "UnsupportedCapability")
-            if any("fakeGrant" in phase.get("options", {}) for phase in self.plan["phases"]):
-                check({"authorizeFake", "budgetStatus"} <= set(hello["capabilities"]),
-                      "UnsupportedCapability")
-            identifier(hello.get("ownerEpoch"))
-            return self
-        except BaseException:
-            self.stack.close()
-            raise
+        deadline = time.monotonic() + 3.0
+        while True:
+            self.stack = ExitStack()
+            try:
+                return self._open_worker(command)
+            except HarnessError as error:
+                self.stack.close()
+                owner_still_draining = (reopen and error.code == "TransportClosed"
+                                        and self.pipe.startup_code == "IdConflict")
+                if not owner_still_draining:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise HarnessError("WorkerStillOwned") from None
+                # The failed process admitted no operations. Retry only acquiring
+                # the owner lock while the previous worker drains and exits.
+                time.sleep(0.05)
+            except BaseException:
+                self.stack.close()
+                raise
+
+    def _open_worker(self, command):
+        self.pipe = self.stack.enter_context(Pipe(command))
+        hello = self.ask("hello", {})["result"]
+        check(hello.get("protocolVersion") == 1 and hello.get("realApi") is False
+              and hello.get("progressUnits") == ["completed_turn"]
+              and isinstance(hello.get("capabilities"), list)
+              and CAPABILITIES <= set(hello["capabilities"]), "UnsupportedCapability")
+        if any("fakeGrant" in phase.get("options", {}) for phase in self.plan["phases"]):
+            check({"authorizeFake", "budgetStatus"} <= set(hello["capabilities"]),
+                  "UnsupportedCapability")
+        identifier(hello.get("ownerEpoch"))
+        return self
 
     def __exit__(self, exc_type, exc, traceback):
         try:

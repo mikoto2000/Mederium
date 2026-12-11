@@ -119,6 +119,12 @@ class WorkerCliTests(unittest.TestCase):
                      "purposes": ["Stamina", "Decision"],
                      "data": ["system", "soul", "name", "world", "place", "currentActivity",
                               "participants", "experiences", "ownDecision"]}
+            grant["pricing"] = {
+                "id": str(uuid.uuid4()), "version": 1, "currency": "USD", "minorUnitExponent": 6,
+                "inputPerMillion": 0, "outputPerMillion": 0, "countFee": 0, "generationFee": 3,
+                "maxInputTokens": 512, "maxRequestCost": 7, "includesReasoningInOutput": True,
+                "evidenceSha256": "e" * 64, "exactSettlement": True,
+            }
             plan["phases"] = [{"target": 1, "options": {"fakeGrant": grant}}]
             plan_path, journal = root / "plan.json", root / "run.sqlite"
             plan_path.write_text(json.dumps(plan), encoding="utf-8")
@@ -127,5 +133,7 @@ class WorkerCliTests(unittest.TestCase):
             result = self.cli("start", journal, "--worker", binary, ok=False)
             self.assertEqual(result["state"], "Blocked")
             self.assertEqual(result["progress"], 0)
-            self.assertEqual(result["budget"]["spent"], {"cost": 7, "tokens": 40, "requests": 1})
+            self.assertEqual(result["budget"]["spent"], {"cost": 3, "tokens": 40, "requests": 1})
+            self.assertEqual(result["budget"]["confirmedCost"], 3)
+            self.assertEqual(result["budget"]["conservativeCost"], 0)
             self.assertEqual(result["budget"]["held"]["requests"], 0)

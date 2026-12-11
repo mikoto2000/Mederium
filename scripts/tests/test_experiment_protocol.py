@@ -46,6 +46,14 @@ respond(control, 'completed')
                         client.receive()
                 self.assertIsNotNone(client.child.returncode)
 
+    def test_owner_conflict_is_the_only_stderr_startup_marker_retained(self):
+        for line, expected in [("IdConflict", "IdConflict"), ("untrusted fixture text", None)]:
+            child = f"import sys; sys.stderr.write({line!r} + chr(10))"
+            with Pipe([sys.executable, "-u", "-c", child]) as client:
+                with self.assertRaisesRegex(HarnessError, "TransportClosed"):
+                    client.receive()
+            self.assertEqual(client.startup_code, expected)
+
     def test_rejects_unsolicited_completion(self):
         child = """
 import json, uuid
