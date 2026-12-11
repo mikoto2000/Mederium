@@ -4037,7 +4037,7 @@ SQLiteに終了根拠と送信上限の固定factを追加し、[PR #103](https:
 
 <a id="imp-074"></a>
 
-2026-12-12追補: [Phase 3e-1 基本設計・静的評価](../design/memory-capacity/README.md)をレビュー案として追加。容量・移行・新しい要約指示の採用と実装は後続判断。正式採用と製品検証の状態は従来どおり。
+2026-12-12追補: [Phase 3e-1 基本設計・静的評価](../design/memory-capacity/README.md)の設計と試験値を承認。製品反映は Phase 3e-2、正式な既定値・品質の検証は Phase 3e-3。
 
 
 ## IMP-074 行動描写の定型化

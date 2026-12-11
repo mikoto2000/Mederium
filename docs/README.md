@@ -128,6 +128,6 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 
 [Phase 1 の実装と検証](experiment-harness-phase1/README.md)に worker の起動、厳密停止、切替、観測、復元と Phase 2 への引き継ぎを記録。
 
-## Phase 3e-1 容量ベースの記憶モデル（レビュー案）
+## Phase 3e-1 容量ベースの記憶モデル（設計確定）
 
 [基本設計と評価](design/memory-capacity/README.md)。短期・長期の容量、移行、後続の実装と検証の計画。
