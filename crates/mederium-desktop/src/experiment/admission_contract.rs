@@ -123,7 +123,7 @@ async fn experiment_admission_rejects_mismatches_and_limits_and_settles_idempote
     );
 }
 
-fn fixture() -> (Grant, Claim) {
+pub(crate) fn fixture() -> (Grant, Claim) {
     let experiment = uuid::Uuid::new_v4();
     let trial = uuid::Uuid::new_v4();
     let id = uuid::Uuid::new_v4();
@@ -152,6 +152,8 @@ fn fixture() -> (Grant, Claim) {
         max_output_tokens: 30,
         ceiling: quota(10, 100, 1),
         resource: ResourceCondition::Unrestricted { lease: None },
+        pricing: None,
+        transport: TransportClass::Fake,
     };
     let claim = Claim {
         approval: id,
@@ -174,6 +176,7 @@ fn fixture() -> (Grant, Claim) {
         wire_bytes: 100,
         output_tokens: 30,
         wire_digest: "a".repeat(64),
+        transport: TransportClass::Fake,
     };
     (plan, claim)
 }

@@ -1,5 +1,5 @@
 //! Adapter from the frozen native request and the G2 settlement evidence.
-use super::{Amount, Claim, Grant, Ledger, Refusal};
+use super::{Claim, Cost, Grant, Ledger, Refusal, TransportClass};
 use crate::{
     generation2::Generation2Store, resource_ledger::RequestIdentity,
     resource_payload::FrozenResourcePayload, route_policy::RouteSnapshot, transport::ModelEndpoint,
@@ -34,6 +34,8 @@ pub(crate) struct DispatchReservation {
     ledger: Ledger,
     claim: Claim,
     endpoint: ModelEndpoint,
+    class: TransportClass,
+    route: RouteSnapshot,
 }
 
 fn digest_wire(body: &[u8]) -> String {
@@ -53,6 +55,10 @@ fn utc_ms() -> Result<i64, Refusal> {
 impl DispatchBudget {
     pub fn new(ledger: Ledger, grant: Grant) -> Self {
         Self { ledger, grant }
+    }
+
+    pub(crate) fn permits_sockets(&self) -> bool {
+        self.grant.transport == TransportClass::Https
     }
 
     pub fn actual_request(
@@ -116,6 +122,8 @@ impl DispatchBudget {
         Ok(DispatchReservation {
             ledger: self.ledger.clone(),
             endpoint,
+            class: self.grant.transport,
+            route: route.clone(),
             claim: Claim {
                 approval: self.grant.id,
                 approval_version: self.grant.version,
@@ -142,6 +150,7 @@ impl DispatchBudget {
                     payload.max_output_tokens()
                 },
                 wire_digest: digest_wire(body),
+                transport: self.grant.transport,
             },
         })
     }
@@ -153,9 +162,9 @@ impl DispatchBudget {
         counting: bool,
     ) -> Result<(), Error> {
         // Query G2 only after its own immutable facts and required account versions commit.
-        let facts: Option<(i64, i64)> = if counting {
+        let facts: Option<(i64, i64, Option<i64>, Option<i64>)> = if counting {
             sqlx::query_as(
-                "SELECT 1,input_tokens FROM resource_metadata_completions
+                "SELECT 1,input_tokens,input_tokens,NULL FROM resource_metadata_completions
                  WHERE count_id=? AND status='Complete'",
             )
             .bind(id)
@@ -163,7 +172,12 @@ impl DispatchBudget {
             .await
         } else {
             sqlx::query_as(
-                "SELECT u.revision,u.total FROM resource_effective_usage u
+                "SELECT u.revision,u.total,
+                   CASE WHEN json_extract(u.evidence,'$.input.source')='Reported'
+                        THEN json_extract(u.evidence,'$.input.tokens') END,
+                   CASE WHEN json_extract(u.evidence,'$.output.source')='Reported'
+                        THEN json_extract(u.evidence,'$.output.tokens') END
+                 FROM resource_effective_usage u
                  JOIN resource_communication_facts c USING(execution_id)
                  WHERE u.execution_id=? AND u.status='Known' AND c.status='Response'
                  AND NOT EXISTS (SELECT 1 FROM resource_required_accounts a
@@ -176,9 +190,6 @@ impl DispatchBudget {
             .await
         }
         .map_err(|_| Error::Storage)?;
-        let Some((revision, tokens)) = facts else {
-            return Err(Error::AccountingReviewRequired);
-        };
         let claim = self.ledger.read_claim(id).await?;
         if claim.approval != self.grant.id
             || claim.approval_version != self.grant.version
@@ -187,19 +198,63 @@ impl DispatchBudget {
         {
             return Err(Error::GateClosed);
         }
-        // The approved all-in bound is charged conservatively; verified G2 token
-        // evidence alone does not establish a smaller monetary charge.
-        let value = Amount {
-            cost: self.grant.ceiling.cost,
-            tokens,
-            requests: 1,
+        let Some((revision, tokens, input, output)) = facts else {
+            if !counting {
+                let overrun: Option<i64> = sqlx::query_scalar(
+                    "SELECT u.revision FROM resource_effective_usage u
+                     WHERE u.execution_id=? AND EXISTS (SELECT 1 FROM resource_account_versions v
+                         WHERE v.execution_id=u.execution_id AND v.usage_revision=u.revision AND v.overrun=1)",
+                ).bind(id).fetch_optional(&store.resources().pool).await.map_err(|_| Error::Storage)?;
+                if let Some(revision) = overrun {
+                    self.ledger.record_overrun(&claim, revision).await?;
+                }
+            }
+            return Err(Error::AccountingReviewRequired);
         };
-        self.ledger.settle(&claim, Some((revision, value))).await?;
+        if !(0..=self.grant.ceiling.tokens).contains(&tokens) {
+            self.ledger.record_overrun(&claim, revision).await?;
+            return Err(Error::AccountingReviewRequired);
+        }
+        let cost = match &self.grant.pricing {
+            Some(pricing) => {
+                let token_cap = pricing
+                    .max_input_tokens
+                    .checked_add(i64::from(claim.output_tokens))
+                    .ok_or(Error::Overflow)?;
+                let totals_match = match (input, output) {
+                    (Some(input), Some(output)) => input.checked_add(output) == Some(tokens),
+                    _ => true,
+                };
+                if tokens > token_cap || !totals_match {
+                    self.ledger.record_overrun(&claim, revision).await?;
+                    return Err(Error::AccountingReviewRequired);
+                }
+                match pricing.settle(input, output, claim.output_tokens, counting) {
+                    Ok(cost) => cost,
+                    Err(_) => {
+                        self.ledger.record_overrun(&claim, revision).await?;
+                        return Err(Error::AccountingReviewRequired);
+                    }
+                }
+            }
+            None => Cost::Conservative(self.grant.ceiling.cost),
+        };
+        self.ledger
+            .settle_cost(&claim, revision, tokens, cost)
+            .await?;
         Ok(())
     }
 }
 
 impl DispatchReservation {
+    pub(crate) fn is_socket(&self) -> bool {
+        self.class == TransportClass::Https
+    }
+
+    pub(crate) fn expects_credential(&self) -> bool {
+        self.claim.credential_revision.is_some()
+    }
+
     pub async fn before_wire(
         &self,
         endpoint: ModelEndpoint,
@@ -207,6 +262,7 @@ impl DispatchReservation {
         body: &[u8],
     ) -> Result<(), Refusal> {
         if self.endpoint != endpoint
+            || &self.route != route
             || self.claim.route != route.base_url()
             || self.claim.wire_bytes != body.len()
             || self.claim.wire_digest != digest_wire(body)

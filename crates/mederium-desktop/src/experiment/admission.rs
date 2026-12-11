@@ -5,6 +5,9 @@ use std::{io, path::Path};
 use uuid::Uuid;
 
 mod dispatch;
+mod pricing;
+use pricing::Cost;
+pub(crate) use pricing::Pricing;
 mod resources;
 pub(crate) use dispatch::{DispatchBudget, DispatchReservation};
 pub(crate) use resources::Lease;
@@ -73,6 +76,19 @@ impl Amount {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum TransportClass {
+    #[default]
+    Fake,
+    Https,
+}
+impl TransportClass {
+    fn is_fake(&self) -> bool {
+        *self == Self::Fake
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Grant {
@@ -100,6 +116,10 @@ pub(crate) struct Grant {
     pub max_output_tokens: u32,
     pub ceiling: Amount,
     pub resource: ResourceCondition,
+    #[serde(default, skip_serializing_if = "TransportClass::is_fake")]
+    pub transport: TransportClass,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pricing: Option<Pricing>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -125,6 +145,8 @@ pub(crate) struct Claim {
     pub wire_bytes: usize,
     pub output_tokens: u32,
     pub wire_digest: String,
+    #[serde(default, skip_serializing_if = "TransportClass::is_fake")]
+    pub transport: TransportClass,
 }
 
 fn valid_scopes(items: &[String]) -> bool {
@@ -189,6 +211,26 @@ impl Grant {
         {
             return Err(Refusal::Unapproved);
         }
+        if self.transport == TransportClass::Https
+            && (self.pricing.is_none()
+                || matches!(
+                    self.resource,
+                    ResourceCondition::Unrestricted { lease: None }
+                ))
+        {
+            return Err(Refusal::Unapproved);
+        }
+        if let Some(pricing) = &self.pricing {
+            pricing.validate(self.max_output_tokens)?;
+            if pricing.max_request_cost != self.ceiling.cost
+                || pricing
+                    .max_input_tokens
+                    .checked_add(i64::from(self.max_output_tokens))
+                    .is_none_or(|tokens| tokens > self.ceiling.tokens)
+            {
+                return Err(Refusal::Limit);
+            }
+        }
         Ok(())
     }
 
@@ -201,6 +243,7 @@ impl Grant {
             && self.experiment == claim.experiment
             && self.trial == claim.trial
             && self.phase == claim.phase
+            && self.transport == claim.transport
             && self.route == claim.route
             && self.model == claim.model
             && self.connection_id == claim.connection_id
@@ -229,9 +272,13 @@ impl Grant {
 }
 
 #[derive(Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Totals {
     pub held: Amount,
     pub spent: Amount,
+    pub confirmed_cost: i64,
+    pub conservative_cost: i64,
+    pub overrun_count: i64,
 }
 
 const SCHEMA: &str = "
@@ -262,6 +309,36 @@ const SCHEMA: &str = "
     CREATE INDEX reservations_trial ON reservations(trial);
 ";
 
+const MONEY_SCHEMA: &str = "
+    CREATE TABLE monetary_settlements (
+        execution TEXT PRIMARY KEY REFERENCES reservations(execution),
+        kind TEXT NOT NULL CHECK(kind IN ('Confirmed','Conservative'))
+    ) STRICT;
+    INSERT INTO monetary_settlements
+        SELECT execution,'Conservative' FROM reservations WHERE usage_revision IS NOT NULL;
+    PRAGMA user_version=2;
+";
+
+const PRICING_SCHEMA: &str = "
+    CREATE TABLE pricing_contracts (
+        id TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)),
+        PRIMARY KEY(id,version)
+    ) STRICT;
+    CREATE TABLE pricing_units (
+        experiment TEXT PRIMARY KEY, unit TEXT NOT NULL
+    ) STRICT;
+    PRAGMA user_version=3;
+";
+
+const FAULT_SCHEMA: &str = "
+    CREATE TABLE monetary_overruns (
+        execution TEXT NOT NULL REFERENCES reservations(execution),
+        usage_revision INTEGER NOT NULL CHECK(usage_revision>0),
+        PRIMARY KEY(execution,usage_revision)
+    ) STRICT;
+    PRAGMA user_version=4;
+";
+
 #[derive(Clone)]
 pub(crate) struct Ledger(SqlitePool);
 
@@ -282,6 +359,9 @@ impl Ledger {
         let pool = Self::connect(path).await?;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(MONEY_SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(FAULT_SCHEMA).execute(&mut *tx).await?;
         Self::insert_grant(&mut tx, grant).await?;
         tx.commit().await?;
         Ok(Self(pool))
@@ -300,12 +380,28 @@ impl Ledger {
         let kind: i64 = sqlx::query_scalar("PRAGMA application_id")
             .fetch_one(&pool)
             .await?;
-        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-            .fetch_one(&pool)
-            .await?;
-        if kind != 1296386099 || version != 1 {
+        if kind != 1296386099 {
             return Err(Refusal::Storage);
         }
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&mut *tx)
+            .await?;
+        match version {
+            1 => {
+                sqlx::raw_sql(MONEY_SCHEMA).execute(&mut *tx).await?;
+                sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
+            }
+            2 => {
+                sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
+            }
+            3 | 4 => {}
+            _ => return Err(Refusal::Storage),
+        }
+        if version < 4 {
+            sqlx::raw_sql(FAULT_SCHEMA).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
         Ok(Self(pool))
     }
 
@@ -336,6 +432,53 @@ impl Ledger {
     }
 
     async fn insert_grant(tx: &mut Transaction<'_, Sqlite>, grant: &Grant) -> Result<(), Refusal> {
+        let experiment = grant.experiment.to_string();
+        let unit = grant.pricing.as_ref().map_or_else(
+            || "fixture".to_owned(),
+            |pricing| format!("{}:{}", pricing.currency, pricing.minor_unit_exponent),
+        );
+        let old_unpriced: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+            SELECT 1 FROM approvals WHERE json_extract(body,'$.experiment')=?
+              AND json_extract(body,'$.pricing') IS NULL)",
+        )
+        .bind(&experiment)
+        .fetch_one(&mut **tx)
+        .await?;
+        if old_unpriced && grant.pricing.is_some() {
+            return Err(Refusal::Unapproved);
+        }
+        sqlx::query("INSERT INTO pricing_units VALUES(?,?) ON CONFLICT DO NOTHING")
+            .bind(&experiment)
+            .bind(&unit)
+            .execute(&mut **tx)
+            .await?;
+        let existing: String =
+            sqlx::query_scalar("SELECT unit FROM pricing_units WHERE experiment=?")
+                .bind(&experiment)
+                .fetch_one(&mut **tx)
+                .await?;
+        if existing != unit {
+            return Err(Refusal::Unapproved);
+        }
+        if let Some(pricing) = &grant.pricing {
+            let card = serde_json::to_string(pricing).map_err(|_| Refusal::Storage)?;
+            sqlx::query("INSERT INTO pricing_contracts VALUES(?,?,?) ON CONFLICT DO NOTHING")
+                .bind(pricing.id.to_string())
+                .bind(pricing.version)
+                .bind(&card)
+                .execute(&mut **tx)
+                .await?;
+            let stored: String =
+                sqlx::query_scalar("SELECT body FROM pricing_contracts WHERE id=? AND version=?")
+                    .bind(pricing.id.to_string())
+                    .bind(pricing.version)
+                    .fetch_one(&mut **tx)
+                    .await?;
+            if stored != card {
+                return Err(Refusal::Unapproved);
+            }
+        }
         for (key, amount) in [
             (
                 format!("experiment:{}", grant.experiment),
@@ -415,7 +558,8 @@ impl Ledger {
         let experiment = claim.experiment.to_string();
         let trial = claim.trial.to_string();
         let unresolved: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM reservations WHERE experiment=? AND usage_revision IS NULL)",
+            "SELECT EXISTS(SELECT 1 FROM reservations r WHERE experiment=? AND
+              (usage_revision IS NULL OR EXISTS(SELECT 1 FROM monetary_overruns m WHERE m.execution=r.execution)))",
         ).bind(&experiment).fetch_one(&mut *tx).await?;
         if unresolved {
             return Err(Refusal::Unresolved);
@@ -451,12 +595,40 @@ impl Ledger {
         Ok(())
     }
 
+    #[cfg(test)]
     pub async fn settle(&self, claim: &Claim, facts: Option<(i64, Amount)>) -> Result<(), Refusal> {
         let (revision, value) = facts.ok_or(Refusal::MissingEvidence)?;
+        self.settle_cost(
+            claim,
+            revision,
+            value.tokens,
+            Cost::Conservative(value.cost),
+        )
+        .await
+    }
+
+    async fn settle_cost(
+        &self,
+        claim: &Claim,
+        revision: i64,
+        tokens: i64,
+        cost: Cost,
+    ) -> Result<(), Refusal> {
+        let value = Amount {
+            cost: cost.amount(),
+            tokens,
+            requests: 1,
+        };
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         let mut connection = &mut *tx;
-        self.settle_in(&mut connection, claim, revision, value)
-            .await?;
+        self.settle_in(
+            &mut connection,
+            claim,
+            revision,
+            value,
+            cost.classification(),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -467,6 +639,7 @@ impl Ledger {
         claim: &Claim,
         revision: i64,
         value: Amount,
+        monetary_kind: &str,
     ) -> Result<(), Refusal> {
         let row = sqlx::query(
             "SELECT max_cost,max_tokens,max_requests,usage_revision,cost,tokens,requests,evidence
@@ -486,7 +659,12 @@ impl Ledger {
             return Err(Refusal::MissingEvidence);
         }
         if let Some(current) = prior {
-            if current != revision || read_amount(&row, 4)? != value {
+            let kind: String =
+                sqlx::query_scalar("SELECT kind FROM monetary_settlements WHERE execution=?")
+                    .bind(claim.execution.to_string())
+                    .fetch_one(&mut *conn)
+                    .await?;
+            if current != revision || read_amount(&row, 4)? != value || kind != monetary_kind {
                 return Err(Refusal::MissingEvidence);
             }
             return Ok(());
@@ -499,8 +677,35 @@ impl Ledger {
         .bind(value.tokens)
         .bind(value.requests)
         .bind(claim.execution.to_string())
-        .execute(conn)
+        .execute(&mut *conn)
         .await?;
+        sqlx::query("INSERT INTO monetary_settlements VALUES(?,?)")
+            .bind(claim.execution.to_string())
+            .bind(monetary_kind)
+            .execute(conn)
+            .await?;
+        Ok(())
+    }
+
+    async fn record_overrun(&self, claim: &Claim, revision: i64) -> Result<(), Refusal> {
+        let request = serde_json::to_string(claim).map_err(|_| Refusal::Storage)?;
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM reservations WHERE execution=? AND evidence=?)",
+        )
+        .bind(claim.execution.to_string())
+        .bind(request)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !exists || revision <= 0 {
+            return Err(Refusal::MissingEvidence);
+        }
+        sqlx::query("INSERT INTO monetary_overruns VALUES(?,?) ON CONFLICT DO NOTHING")
+            .bind(claim.execution.to_string())
+            .bind(revision)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -528,8 +733,12 @@ impl Ledger {
             "SELECT coalesce(sum(CASE WHEN usage_revision IS NULL THEN max_cost END),0),
                     coalesce(sum(CASE WHEN usage_revision IS NULL THEN max_tokens END),0),
                     coalesce(sum(CASE WHEN usage_revision IS NULL THEN max_requests END),0),
-                    coalesce(sum(cost),0),coalesce(sum(tokens),0),coalesce(sum(requests),0)
-             FROM reservations WHERE experiment=? OR trial=?",
+                    coalesce(sum(cost),0),coalesce(sum(tokens),0),coalesce(sum(requests),0),
+                    coalesce(sum(CASE WHEN m.kind='Confirmed' THEN cost END),0),
+                    coalesce(sum(CASE WHEN m.kind='Conservative' THEN cost END),0),
+                    coalesce(sum(EXISTS (SELECT 1 FROM monetary_overruns o WHERE o.execution=r.execution)),0)
+             FROM reservations r LEFT JOIN monetary_settlements m USING(execution)
+             WHERE experiment=? OR trial=?",
         )
         .bind(experiment)
         .bind(trial)
@@ -538,6 +747,9 @@ impl Ledger {
         Ok(Totals {
             held: read_amount(&row, 0)?,
             spent: read_amount(&row, 3)?,
+            confirmed_cost: row.try_get(6)?,
+            conservative_cost: row.try_get(7)?,
+            overrun_count: row.try_get(8)?,
         })
     }
 }
