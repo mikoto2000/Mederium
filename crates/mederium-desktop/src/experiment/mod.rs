@@ -127,6 +127,21 @@ struct StopParams {
     reason: String,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SwitchPlan {
+    agent_ids: Vec<Uuid>,
+    profile_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ApplySwitch {
+    change: SwitchPlan,
+    preview_digest: String,
+    approval_ref: Uuid,
+}
+
 struct Running {
     id: Uuid,
     target: i64,
@@ -263,6 +278,17 @@ impl Worker {
         .execute(&mut *tx)
         .await
         .map_err(|_| Error::Storage)?;
+        sqlx::query(
+            "CREATE TABLE experiment_switches (
+                operation_id TEXT PRIMARY KEY NOT NULL,
+                fingerprint TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                result TEXT NOT NULL
+            ) STRICT",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| Error::Storage)?;
         tx.commit().await.map_err(|_| Error::Storage)?;
         if let Some(settings) = fake {
             driver.configure_offline(settings).await?;
@@ -296,7 +322,8 @@ impl Worker {
                 coalesce(max(result IS NULL OR json_extract(result,'$.state')='Blocked'),0)
             FROM (
                 SELECT revision,result FROM experiment_advances UNION ALL
-                SELECT revision,result FROM experiment_controls
+                SELECT revision,result FROM experiment_controls UNION ALL
+                SELECT revision,result FROM experiment_switches
             )",
         )
         .fetch_one(&store.resources().pool)
@@ -411,6 +438,8 @@ impl Worker {
         match request.method {
             "advance" | "resume" => return self.advance(request).await,
             "pause" | "stop" => return self.control(request).await,
+            "previewChange" => return self.preview_switch(request).await,
+            "applyChange" => return self.apply_switch(request).await,
             _ => {}
         }
         self.check_revision(request)?;
@@ -421,7 +450,7 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))
@@ -610,6 +639,133 @@ impl Worker {
         } else {
             immediate.ok_or("ReadinessBlocked")
         }
+    }
+
+    async fn preview_switch(&self, request: &Request<'_>) -> Result<Value, &'static str> {
+        self.check_revision(request)?;
+        let mut change = serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+        let (preview, _) = self.switch_projection(&mut change).await?;
+        Ok(preview)
+    }
+
+    async fn switch_projection(
+        &self,
+        change: &mut SwitchPlan,
+    ) -> Result<(Value, Vec<AgentDto>), &'static str> {
+        if self.running.is_some() || self.blocked {
+            return Err("QuiescenceRequired");
+        }
+        let driver = self.driver.as_ref().ok_or("ReadinessBlocked")?;
+        if !driver
+            .experiment_progress()
+            .await
+            .map_err(|_| "ReadinessBlocked")?
+            .ready_stopped
+        {
+            return Err("QuiescenceRequired");
+        }
+        change.agent_ids.sort_unstable();
+        if change.agent_ids.is_empty()
+            || change.agent_ids.len() > 32
+            || change.agent_ids.windows(2).any(|pair| pair[0] == pair[1])
+        {
+            return Err("InvalidInput");
+        }
+        let next_id = change.profile_id.to_string();
+        let model = driver
+            .store()
+            .load_token_model(&next_id)
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        if model.connection().auth_mode != "none" {
+            return Err("ReadinessBlocked");
+        }
+        let catalog = driver
+            .store()
+            .catalog()
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        let mut updates = Vec::new();
+        let mut diffs = Vec::new();
+        for id in &change.agent_ids {
+            let mut agent = catalog
+                .agents
+                .iter()
+                .find(|agent| agent.id == id.to_string())
+                .cloned()
+                .ok_or("InvalidInput")?;
+            diffs.push(
+                json!({"agentId": id, "oldProfileId": agent.model_profile_id,
+                "agentRevision": agent.revision, "newProfileId": next_id}),
+            );
+            agent.model_profile_id = Some(next_id.clone());
+            updates.push(agent);
+        }
+        let diff = json!({
+            "stateRevision":self.revision, "changes":diffs, "connectionId": model.connection().id,
+            "connectionRevision":model.connection().revision, "profileRevision": model.profile().revision,
+            "modelContractRevision": model.contract().revision(), "realApi":false
+        });
+        let data = serde_json::to_vec(&diff).map_err(|_| "InvalidInput")?;
+        Ok((
+            json!({"diff":diff,"previewDigest":format!("{:x}", Sha256::digest(data))}),
+            updates,
+        ))
+    }
+
+    async fn apply_switch(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
+        let mut params: ApplySwitch =
+            serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+        let expected = request.expected_revision.ok_or("InvalidInput")?;
+        if params.approval_ref.is_nil() || params.preview_digest.len() != 64 {
+            return Err("InvalidInput");
+        }
+        params.change.agent_ids.sort_unstable();
+        let canonical = json!({
+            "revision":expected,"change":params.change,"previewDigest":params.preview_digest,
+            "approvalRef":params.approval_ref
+        });
+        let fingerprint = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&canonical).map_err(|_| "InvalidInput")?,)
+        );
+        let driver = self.driver.as_ref().ok_or("ReadinessBlocked")?;
+        let old: Option<(String, String)> = sqlx::query_as(
+            "SELECT fingerprint,result FROM experiment_switches WHERE operation_id=?",
+        )
+        .bind(request.operation_id.to_string())
+        .fetch_optional(&driver.store().resources().pool)
+        .await
+        .map_err(|_| "ReadinessBlocked")?;
+        if let Some((saved, receipt)) = old {
+            if saved != fingerprint {
+                return Err("IdConflict");
+            }
+            return serde_json::from_str(&receipt).map_err(|_| "ReadinessBlocked");
+        }
+        self.check_revision(request)?;
+        let (preview, updates) = self.switch_projection(&mut params.change).await?;
+        if preview["previewDigest"] != params.preview_digest {
+            return Err("StaleRevision");
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or("ReadinessBlocked")?;
+        let value = json!({"state":"ReadyStopped","runIntent":false,"change":preview["diff"]});
+        driver
+            .apply_offline_switch(
+                request.operation_id,
+                &fingerprint,
+                revision,
+                updates,
+                &value,
+            )
+            .await
+            .map_err(|_| "ReadinessBlocked")?;
+        self.revision = revision as u64;
+        Ok(value)
     }
 
     async fn finish_run(&mut self, outcome: Result<(), Error>) -> Value {

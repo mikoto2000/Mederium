@@ -1,7 +1,7 @@
 //! Headless fixture composition using the existing Native cycle and stopped work.
 use super::*;
 use crate::{
-    catalog::{ConnectionDto, ProfileDto},
+    catalog::{AgentDto, ConnectionDto, ProfileDto},
     experiment::offline,
     inference_mode::InferenceMode,
     network_observation::observe_route,
@@ -23,6 +23,16 @@ pub(crate) struct OfflineSettings {
     pub profile_id: Uuid,
     pub model: String,
     pub world_token_limit: i64,
+    #[serde(default)]
+    pub alternate_models: Vec<OfflineModel>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OfflineModel {
+    pub connection_id: Uuid,
+    pub profile_id: Uuid,
+    pub model: String,
 }
 
 fn id() -> String {
@@ -98,9 +108,53 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
         let catalog = self.store.catalog().await?;
         let world = catalog.world.ok_or(Error::GateClosed)?;
-        let connection_id = settings.connection_id.to_string();
         let profile_id = settings.profile_id.to_string();
-        let url = format!("https://{}.invalid/v1", settings.connection_id.simple());
+        if settings.alternate_models.len() > 8 {
+            return Err(Error::InvalidInput);
+        }
+        self.register_offline_model(OfflineModel {
+            connection_id: settings.connection_id,
+            profile_id: settings.profile_id,
+            model: settings.model,
+        })
+        .await?;
+        for model in settings.alternate_models {
+            self.register_offline_model(model).await?;
+        }
+        self.configure_world(
+            &id(),
+            &world.id,
+            0,
+            PlayerWorldConfiguration {
+                mode: "Capped".into(),
+                limit: Some(settings.world_token_limit.to_string()),
+                cycle: "Manual".into(),
+                timezone: "UTC".into(),
+                alert_enabled: false,
+                alert_threshold: 20,
+            },
+        )
+        .await?;
+        self.store
+            .native_catalog()
+            .set_inference_mode(&id(), 0, InferenceMode::Native)
+            .await?;
+        for mut agent in catalog.agents {
+            let revision = agent.revision;
+            agent.model_profile_id = Some(profile_id.clone());
+            self.accept_change(&id(), ResourceChange::Agent(agent), revision, revision)
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn register_offline_model(&self, model: OfflineModel) -> Result<(), Error> {
+        if model.connection_id.is_nil() || model.profile_id.is_nil() {
+            return Err(Error::InvalidInput);
+        }
+        let connection_id = model.connection_id.to_string();
+        let profile_id = model.profile_id.to_string();
+        let url = format!("https://{}.invalid/v1", model.connection_id.simple());
         self.store
             .save_connection(ConnectionDto {
                 id: connection_id.clone(),
@@ -114,7 +168,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .save_profile(ProfileDto {
                 id: profile_id.clone(),
                 connection_id: connection_id.clone(),
-                model_id: settings.model,
+                model_id: model.model,
                 context_limit: 32768,
                 max_output: 512,
                 count_towards_world_budget: true,
@@ -163,27 +217,68 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 1,
             )
             .await?;
-        self.configure_world(
-            &id(),
-            &world.id,
-            0,
-            PlayerWorldConfiguration {
-                mode: "Capped".into(), limit: Some(settings.world_token_limit.to_string()),
-                cycle: "Manual".into(), timezone: "UTC".into(),
-                alert_enabled: false, alert_threshold: 20,
-            },
-        ).await?;
-        self.store
-            .native_catalog()
-            .set_inference_mode(&id(), 0, InferenceMode::Native)
-            .await?;
-        for mut agent in catalog.agents {
-            let revision = agent.revision;
-            agent.model_profile_id = Some(profile_id.clone());
-            self.accept_change(&id(), ResourceChange::Agent(agent), revision, revision)
-                .await?;
-        }
         Ok(())
+    }
+
+    pub(crate) async fn apply_offline_switch(
+        &self,
+        operation_id: Uuid,
+        fingerprint: &str,
+        revision: i64,
+        agents: Vec<AgentDto>,
+        result: &serde_json::Value,
+    ) -> Result<(), Error> {
+        let _lease = self.lease()?;
+        let state = self.state.lock().await;
+        if state.run.active()
+            || state.run.run_intent()
+            || self.admission.permit().is_current()
+            || !matches!(state.run.state(), RunState::Paused | RunState::Stopped)
+        {
+            return Err(Error::GateClosed);
+        }
+        let mut tx = self
+            .store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let mut commands = Vec::new();
+        for agent in agents {
+            let command = id();
+            let observed = agent.revision;
+            Generation2Store::accept_resource_change_in(
+                &mut tx,
+                &command,
+                ResourceChange::Agent(agent),
+                observed,
+                observed,
+            )
+            .await?;
+            commands.push(command);
+        }
+        Generation2Store::apply_resource_management_boundary_in(&mut tx).await?;
+        for command in commands {
+            let applied: bool =
+                sqlx::query_scalar("SELECT status='Applied' FROM pending_commands WHERE id=?")
+                    .bind(command)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            if !applied {
+                return Err(Error::Conflict);
+            }
+        }
+        sqlx::query("INSERT INTO experiment_switches VALUES (?,?,?,?)")
+            .bind(operation_id.to_string())
+            .bind(fingerprint)
+            .bind(revision)
+            .bind(result.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        tx.commit().await.map_err(storage)
     }
 
     pub(crate) async fn start_offline(&self) -> Result<(), Error> {

@@ -249,7 +249,11 @@ fn initialize_fake(worker: &mut Worker) -> Value {
         "connectionId": Uuid::new_v4(),
         "profileId": Uuid::new_v4(),
         "model": "fixture-model-a",
-        "worldTokenLimit": 100000
+        "worldTokenLimit": 100000,
+        "alternateModels":[{
+            "connectionId":"66a67755-f49b-4b8d-a0fb-c91bf10bac9d",
+            "profileId":"0f4f4bf3-8863-44cf-bd12-618b86ba4234", "model":"fixture-model-b"
+        }]
     });
     let mut init = worker.request("initialize", params);
     init["expectedRevision"] = json!(0);
@@ -309,4 +313,41 @@ fn running_worker_drains_and_resumes_only_after_an_explicit_pause() {
     let mut resume = worker.request("resume", json!({"unit":"completed_turn","target":100}));
     resume["expectedRevision"] = stop_accepted["stateRevision"].clone();
     assert_eq!(worker.send(resume)["error"]["code"], "ReadinessBlocked");
+}
+
+#[test]
+fn a_reviewed_model_switch_keeps_the_confirmed_turn_cursor_and_stays_stopped() {
+    let mut worker = Worker::start();
+    let initialized = initialize_fake(&mut worker);
+    let mut advance = worker.request("advance", json!({"unit":"completed_turn","target":1}));
+    advance["expectedRevision"] = initialized["stateRevision"].clone();
+    assert_eq!(worker.send(advance)["status"], "accepted");
+    let after_first = worker.receive();
+    assert_eq!(after_first["result"]["completedTurns"], 1);
+    let change = json!({
+        "agentIds":["33333333-3333-4333-8333-333333333333"],
+        "profileId":"0f4f4bf3-8863-44cf-bd12-618b86ba4234"
+    });
+    let preview = worker.send(worker.request("previewChange", change.clone()));
+    assert_eq!(preview["status"], "completed", "{preview}");
+    let mut apply = worker.request(
+        "applyChange",
+        json!({
+            "change": change, "previewDigest":preview["result"]["previewDigest"],
+            "approvalRef":Uuid::new_v4()
+        }),
+    );
+    apply["expectedRevision"] = preview["stateRevision"].clone();
+    let switched = worker.send(apply.clone());
+    assert_eq!(switched["status"], "completed", "{switched}");
+    assert_eq!(worker.send(apply), switched);
+    let stopped = worker.send(worker.request("status", json!({})));
+    assert_eq!(stopped["result"]["completedTurns"], 1);
+    assert_eq!(stopped["result"]["runIntent"], false);
+    assert_eq!(stopped["result"]["readyStopped"], true);
+    let mut advance = worker.request("advance", json!({"unit":"completed_turn","target":2}));
+    advance["expectedRevision"] = stopped["stateRevision"].clone();
+    assert_eq!(worker.send(advance)["status"], "accepted");
+    let finished = worker.receive();
+    assert_eq!(finished["result"]["completedTurns"], 2, "{finished}");
 }

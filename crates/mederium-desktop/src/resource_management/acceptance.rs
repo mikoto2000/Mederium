@@ -157,6 +157,24 @@ impl Generation2Store {
         expected_accepted: i64,
         expected_applied: i64,
     ) -> Result<(), Error> {
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        Self::accept_resource_change_in(&mut tx, id, change, expected_accepted, expected_applied)
+            .await?;
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn accept_resource_change_in(
+        tx: &mut Transaction<'_, Sqlite>,
+        id: &str,
+        change: ResourceChange,
+        expected_accepted: i64,
+        expected_applied: i64,
+    ) -> Result<(), Error> {
         if id.is_empty() || id.len() > 100 {
             return Err(Error::InvalidInput);
         }
@@ -165,16 +183,10 @@ impl Generation2Store {
         let fingerprint = encode(
             &json!({"change":change,"accepted":expected_accepted,"applied":expected_applied}),
         )?;
-        let mut tx = self
-            .resources()
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
         let existing: Option<String> =
             sqlx::query_scalar("SELECT fingerprint FROM pending_commands WHERE id=?")
                 .bind(id)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut **tx)
                 .await
                 .map_err(storage)?;
         if let Some(old) = existing {
@@ -186,12 +198,10 @@ impl Generation2Store {
         }
         let change = change.normalize()?;
         match &change {
-            ResourceChange::Profile(profile) => {
-                ensure_profile_not_retired(&mut tx, &profile.id).await?
-            }
+            ResourceChange::Profile(profile) => ensure_profile_not_retired(tx, &profile.id).await?,
             ResourceChange::Agent(agent) => {
                 if let Some(profile) = &agent.model_profile_id {
-                    ensure_profile_not_retired(&mut tx, profile).await?;
+                    ensure_profile_not_retired(tx, profile).await?;
                 }
             }
             _ => {}
@@ -199,7 +209,7 @@ impl Generation2Store {
         let record = change.record()?;
         let object_id = record["id"].as_str().ok_or(Error::InvalidInput)?;
         let target = change.target(object_id, id);
-        let (initial, payload) = change.initial(&mut tx, object_id).await?;
+        let (initial, payload) = change.initial(tx, object_id).await?;
         sqlx::query(
             "INSERT INTO management_targets VALUES(?,?,?,?,?) ON CONFLICT(target) DO NOTHING",
         )
@@ -208,16 +218,16 @@ impl Generation2Store {
         .bind(initial)
         .bind(&payload)
         .bind(&payload)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(storage)?;
         let (accepted, applied, preview): (i64, i64, String) = sqlx::query_as("SELECT accepted_revision,applied_revision,preview FROM management_targets WHERE target=?")
-            .bind(&target).fetch_one(&mut *tx).await.map_err(storage)?;
+            .bind(&target).fetch_one(&mut **tx).await.map_err(storage)?;
         let pending: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pending_commands WHERE target=? AND status='Accepted'",
         )
         .bind(&target)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await
         .map_err(storage)?;
         let registered: Option<ResourceChange> = if initial > 0 {
@@ -239,14 +249,14 @@ impl Generation2Store {
             return Err(Error::Conflict);
         }
         sqlx::query("INSERT INTO pending_commands(id,fingerprint,target,before_revision,after_revision,payload,status) VALUES(?,?,?,?,?,?,'Accepted')")
-            .bind(id).bind(fingerprint).bind(&target).bind(before).bind(next).bind(encode(&change)?).execute(&mut *tx).await.map_err(storage)?;
+            .bind(id).bind(fingerprint).bind(&target).bind(before).bind(next).bind(encode(&change)?).execute(&mut **tx).await.map_err(storage)?;
         sqlx::query("UPDATE management_targets SET accepted_revision=?,preview=? WHERE target=?")
             .bind(next)
             .bind(encode(&change.with_revision(next))?)
             .bind(target)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(storage)?;
-        tx.commit().await.map_err(storage)
+        Ok(())
     }
 }

@@ -167,15 +167,22 @@ impl Generation2Store {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        Self::apply_resource_management_boundary_in(&mut tx).await?;
+        tx.commit().await.map_err(storage)
+    }
+
+    pub(crate) async fn apply_resource_management_boundary_in(
+        tx: &mut Transaction<'_, Sqlite>,
+    ) -> Result<(), Error> {
         let active: i64 =
             sqlx::query_scalar("SELECT count(*) FROM simulation_turns WHERE outcome IS NULL")
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(storage)?;
         if active != 0 {
             return Err(Error::Conflict);
         }
-        let rows=sqlx::query("SELECT id,target,before_revision,after_revision,payload FROM pending_commands WHERE status='Accepted' ORDER BY accept_sequence").fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows=sqlx::query("SELECT id,target,before_revision,after_revision,payload FROM pending_commands WHERE status='Accepted' ORDER BY accept_sequence").fetch_all(&mut **tx).await.map_err(storage)?;
         for row in rows {
             let id: String = row.get(0);
             let target: String = row.get(1);
@@ -186,31 +193,31 @@ impl Generation2Store {
                 "SELECT applied_revision FROM management_targets WHERE target=?",
             )
             .bind(&target)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;
             let (status, code) = if applied != before {
                 ("DependencyFailed", Some("Conflict"))
             } else {
                 sqlx::raw_sql("SAVEPOINT apply_command")
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await
                     .map_err(storage)?;
                 let change: ResourceChange =
                     serde_json::from_str(&payload).map_err(|_| Error::Storage)?;
-                match apply(&mut tx, &change, &id, next).await {
+                match apply(tx, &change, &id, next).await {
                     Ok(()) => {
                         sqlx::query("UPDATE management_targets SET applied_revision=?,applied_payload=? WHERE target=?")
-                            .bind(next).bind(serde_json::to_string(&change.with_revision(next)).map_err(|_| Error::Storage)?).bind(&target).execute(&mut *tx).await.map_err(storage)?;
+                            .bind(next).bind(serde_json::to_string(&change.with_revision(next)).map_err(|_| Error::Storage)?).bind(&target).execute(&mut **tx).await.map_err(storage)?;
                         sqlx::raw_sql("RELEASE apply_command")
-                            .execute(&mut *tx)
+                            .execute(&mut **tx)
                             .await
                             .map_err(storage)?;
                         ("Applied", None)
                     }
                     Err(Error::Conflict | Error::InvalidInput | Error::Overflow) => {
                         sqlx::raw_sql("ROLLBACK TO apply_command; RELEASE apply_command")
-                            .execute(&mut *tx)
+                            .execute(&mut **tx)
                             .await
                             .map_err(storage)?;
                         ("Rejected", Some("Conflict"))
@@ -222,15 +229,15 @@ impl Generation2Store {
                 .bind(status)
                 .bind(code)
                 .bind(&id)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .map_err(storage)?;
         }
         // Completed failed chains retain their accepted history, but preview rebases
         // to the effective applied value. A new command must name both revisions.
         sqlx::query("UPDATE management_targets SET preview=applied_payload WHERE NOT EXISTS(SELECT 1 FROM pending_commands p WHERE p.target=management_targets.target AND p.status='Accepted')")
-            .execute(&mut *tx).await.map_err(storage)?;
-        tx.commit().await.map_err(storage)
+            .execute(&mut **tx).await.map_err(storage)?;
+        Ok(())
     }
 }
 pub(super) async fn register_agent(
