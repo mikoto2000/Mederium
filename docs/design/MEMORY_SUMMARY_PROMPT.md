@@ -14,6 +14,8 @@ R23 / AC55 / IMP-073、[ADR0016](../adr/0016-summary-targets-and-generation-limi
 
 モデル、接続先、総出力上限、タイムアウト、文脈容量、推論強度・推論予算、temperature、top_p の値と指定有無は共通。固定のリクエストフレームも共通で、Responsesは `max_output_tokens`、`truncation: disabled`、`store: false`、`stream: false`、`service_tier: default`、Chat Completionsは `max_tokens` と `stream: false` を使う。文脈適合は各版の実際の入力で計算するため、指示文の差分によって入力計数結果が変わり得る。
 
+用途別の推論設定は、同じ要約指示と圧縮目標に適用される独立の生成設定。Phase 3c の候補は比較検証用として残し、製品では以下の現行指示を使う。[用途別の設定](PURPOSE_REASONING.md)。
+
 ## v2 のシステム指示
 
 ```text

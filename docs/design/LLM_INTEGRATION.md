@@ -38,6 +38,10 @@ billing_classはPaid/VerifiedNoCharge/Unknown。無課金ローカルは利用�
 
 同一AGENTは同じモデル設定を全用途で使う。自動fallback/未知のprovider routingで条件を変えない。Decision必須3key、bool/int0..100/string、extra key/型変換/fence/不正JSONは拒否。発話/要約はUTF-8、空/上限超過/途中切れ/tool要求を拒否。補修LLMは自動呼出しせず、失敗出力も課金精算する。[PROMPT_SPECIFICATION](PROMPT_SPECIFICATION.md)が契約の正本。
 
+## モデルごとの用途別推論設定
+
+[設定の手順・対応範囲と後続計画](PURPOSE_REASONING.md)。
+
 ## 時間制御（M-07、数値は検証候補）
 
 ターン間隔180秒は制限時間でない。遅い推論中もターン排他を維持する。

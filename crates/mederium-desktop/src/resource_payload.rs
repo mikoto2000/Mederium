@@ -194,6 +194,14 @@ impl FrozenResourcePayload {
         })
     }
 
+    pub(crate) fn apply_non_reasoning(&mut self) -> Result<(), Error> {
+        self.payload.apply_non_reasoning()
+    }
+
+    pub(crate) fn non_reasoning(&self) -> bool {
+        self.payload.non_reasoning()
+    }
+
     #[cfg(test)]
     pub(crate) fn apply_phase3_reasoning_override(
         &mut self,
@@ -205,7 +213,7 @@ impl FrozenResourcePayload {
             && connection == selected_connection
             && self.model == selected_model
         {
-            self.payload.apply_phase3_reasoning_none()?;
+            self.apply_non_reasoning()?;
         }
         Ok(())
     }

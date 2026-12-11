@@ -127,14 +127,16 @@ pub(crate) fn bind_payload(
     model: &crate::resource_model::LoadedTokenModel,
     payload: FrozenResourcePayload,
 ) -> Result<FrozenResourcePayload, Error> {
-    let payload = match model.endpoint() {
+    let mut payload = match model.endpoint() {
         crate::transport::ModelEndpoint::ChatCompletions => payload.for_chat_completions()?,
         crate::transport::ModelEndpoint::Responses => payload,
         _ => return Err(Error::InvariantViolation),
     };
+    if model.non_reasoning_for(payload.purpose()) {
+        payload.apply_non_reasoning()?;
+    }
     #[cfg(test)]
-    let payload = {
-        let mut payload = payload;
+    {
         if let Some((connection, model_id)) = PHASE3_SUMMARY_EXPERIMENT.get() {
             payload.apply_phase3_reasoning_override(
                 &model.connection().id,
@@ -142,8 +144,7 @@ pub(crate) fn bind_payload(
                 model_id,
             )?;
         }
-        payload
-    };
+    }
     Ok(payload)
 }
 
@@ -946,6 +947,7 @@ pub(crate) mod tests {
                     .into(),
                     total_output_confirmed: url == "https://api.openai.com/v1",
                     evidence_source: "offline fixture".into(),
+                    reasoning: Default::default(),
                 },
             )
             .await
@@ -1031,6 +1033,7 @@ pub(crate) mod tests {
                     input_method: "Unavailable".into(),
                     total_output_confirmed: false,
                     evidence_source: "explicit local fixture".into(),
+                    reasoning: Default::default(),
                 },
             )
             .await

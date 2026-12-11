@@ -212,3 +212,6 @@ async fn run_responses_assessment(counted: bool) {
     assert_eq!((claims, counts), (1, i64::from(counted)));
     store.close().await;
 }
+
+#[path = "reasoning_review.rs"]
+mod reasoning_review;

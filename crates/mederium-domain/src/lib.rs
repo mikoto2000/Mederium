@@ -25,6 +25,7 @@ pub enum Error {
     ModelSourceRequired,
     ModelInUse,
     ModelApiFormatInvalid,
+    ModelReasoningUnavailable,
     SendingDisabled,
     RouteApprovalRequired,
     WorldBudgetUnconfigured,

@@ -63,6 +63,8 @@ try {
     [500, 650, "setup"],
     [1182, 832, "models"],
     [500, 650, "models"],
+    [1182, 1000, "reasoning"],
+    [500, 650, "reasoning"],
     [1182, 832, "recovery"],
     [500, 650, "recovery"],
   ]) {

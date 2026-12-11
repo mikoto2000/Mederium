@@ -841,7 +841,15 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             response.into_resource_contract()
         };
         let known = matches!(parsed.usage,ResourceUsage::Normalized(u) if u.total()?.is_some());
+        let reported_reasoning = matches!(
+            parsed.usage,
+            ResourceUsage::Normalized(usage) if usage.reported()
+                .and_then(|report| report.reasoning_output()).is_some_and(|tokens| tokens > 0)
+        );
         let validated = match parsed.result {
+            Ok(_) if draft.payload().non_reasoning() && reported_reasoning => {
+                Err(ResultFailure::Unsupported)
+            }
             Ok(text) => match draft.payload().purpose() {
                 TokenPurpose::Decision => draft.parse_decision(&text).map(ResourceResult::Decision),
                 TokenPurpose::Utterance => draft
@@ -1611,6 +1619,7 @@ pub(crate) mod tests {
                             input_method: "OpenAIExactInputTokens".into(),
                             total_output_confirmed: true,
                             evidence_source: "fixed localhost TLS fixture".into(),
+                            reasoning: Default::default(),
                         },
                     )
                     .await
@@ -1882,6 +1891,7 @@ pub(crate) mod tests {
                         input_method: "OpenAIExactInputTokens".into(),
                         total_output_confirmed: true,
                         evidence_source: "fixed localhost TLS fixture".into(),
+                        reasoning: Default::default(),
                     },
                 )
                 .await
@@ -2600,6 +2610,7 @@ pub(crate) mod tests {
                     input_method: "OpenAIExactInputTokens".into(),
                     total_output_confirmed: true,
                     evidence_source: "fixed localhost TLS fixture".into(),
+                    reasoning: Default::default(),
                 },
             )
             .await

@@ -14,6 +14,56 @@ use sqlx::{Sqlite, Transaction};
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
 }
+/// This capability is explicitly recorded for the selected adapter and
+/// model. API shape or a successful ordinary probe alone is not evidence.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReasoningSupport {
+    #[default]
+    Unknown,
+    Unsupported,
+    ResponsesNone,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReasoningMode {
+    #[default]
+    Default,
+    NonReasoning,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct PurposeReasoning {
+    pub support: ReasoningSupport,
+    pub decision: ReasoningMode,
+    pub utterance: ReasoningMode,
+    pub summary: ReasoningMode,
+}
+impl PurposeReasoning {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+    fn validate(&self, endpoint: ModelEndpoint) -> Result<(), Error> {
+        let needs_support =
+            [self.decision, self.utterance, self.summary].contains(&ReasoningMode::NonReasoning);
+        match (self.support, endpoint, needs_support) {
+            (ReasoningSupport::ResponsesNone, ModelEndpoint::Responses, _)
+            | (ReasoningSupport::Unknown | ReasoningSupport::Unsupported, _, false) => Ok(()),
+            _ => Err(Error::ModelReasoningUnavailable),
+        }
+    }
+    pub(crate) fn non_reasoning_for(&self, purpose: crate::resource_ledger::TokenPurpose) -> bool {
+        use crate::resource_ledger::TokenPurpose;
+        let mode = match purpose {
+            TokenPurpose::Decision => self.decision,
+            TokenPurpose::Utterance => self.utterance,
+            TokenPurpose::Summary => self.summary,
+            TokenPurpose::ConnectionTest | TokenPurpose::Stamina => ReasoningMode::Default,
+        };
+        mode == ReasoningMode::NonReasoning
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TokenModelSetting {
@@ -26,6 +76,8 @@ pub struct TokenModelSetting {
     pub input_method: String,
     pub total_output_confirmed: bool,
     pub evidence_source: String,
+    #[serde(default, skip_serializing_if = "PurposeReasoning::is_default")]
+    pub reasoning: PurposeReasoning,
 }
 impl TokenModelSetting {
     fn endpoint(&self) -> Result<ModelEndpoint, Error> {
@@ -57,6 +109,10 @@ pub struct LoadedTokenModel {
 impl LoadedTokenModel {
     pub(crate) fn endpoint(&self) -> ModelEndpoint {
         self.endpoint
+    }
+
+    pub(crate) fn non_reasoning_for(&self, purpose: crate::resource_ledger::TokenPurpose) -> bool {
+        self.setting.reasoning.non_reasoning_for(purpose)
     }
 
     pub(crate) fn memory_measurement_method(&self) -> &'static str {
@@ -102,8 +158,7 @@ fn validate(value: &TokenModelSetting) -> Result<(), Error> {
     {
         return Err(Error::InvalidInput);
     }
-    value.endpoint()?;
-    Ok(())
+    value.reasoning.validate(value.endpoint()?)
 }
 async fn sources_in(
     tx: &mut Transaction<'_, Sqlite>,

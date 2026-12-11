@@ -69,6 +69,8 @@ struct Plan {
     pressure: bool,
     #[serde(default)]
     candidate: bool,
+    #[serde(default)]
+    product_reasoning: bool,
     cycles: Vec<Vec<String>>,
 }
 
@@ -122,9 +124,12 @@ async fn phase3_native_memory() {
         "prepare a fresh isolated database before running"
     );
     TRACE.set(trace).unwrap();
-    PHASE3_SUMMARY_EXPERIMENT
-        .set((plan.connection.clone(), plan.model))
-        .unwrap();
+    assert!(!(plan.candidate && plan.product_reasoning));
+    if !plan.product_reasoning {
+        PHASE3_SUMMARY_EXPERIMENT
+            .set((plan.connection.clone(), plan.model))
+            .unwrap();
+    }
 
     let store = Arc::new(Generation2Store::open(Path::new(&plan.root)).await.unwrap());
     let binding: (String, String) = sqlx::query_as(
@@ -147,6 +152,31 @@ async fn phase3_native_memory() {
     let driver = ResourceDriver::new(store.clone(), time.clone(), Random)
         .await
         .unwrap();
+    let mut settings = if plan.product_reasoning {
+        use crate::resource_model::{ReasoningMode, ReasoningSupport, TokenModelSetting};
+        let data: String = sqlx::query_scalar(
+            "SELECT data FROM resource_token_model_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1",
+        )
+        .bind(&plan.profile)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        let mut setting: TokenModelSetting = serde_json::from_str(&data).unwrap();
+        setting.reasoning.support = ReasoningSupport::ResponsesNone;
+        setting.reasoning.summary = ReasoningMode::NonReasoning;
+        setting.reasoning.decision = ReasoningMode::Default;
+        setting.reasoning.utterance = ReasoningMode::Default;
+        let revision = driver
+            .save_token_model(&uuid::Uuid::new_v4().to_string(), setting.clone())
+            .await
+            .expect("save reasoning on the normal driver")
+            .revision;
+        setting.revision = revision;
+        emit(json!({"event":"product_reasoning_saved","settingRevision":revision}));
+        Some(setting)
+    } else {
+        None
+    };
     if plan.probe {
         let review = driver
             .review_connection_probe(&plan.profile, 1_000_000, true)
@@ -285,4 +315,23 @@ async fn phase3_native_memory() {
         );
     }
     driver.control(ResourceControl::Stop, true).await.unwrap();
+    if let Some(ref mut setting) = settings {
+        use crate::{
+            resource_binding::bind_payload, resource_model::ReasoningMode,
+            resource_payload::FrozenResourcePayload,
+        };
+        setting.reasoning.summary = ReasoningMode::Default;
+        driver
+            .save_token_model(&uuid::Uuid::new_v4().to_string(), setting.clone())
+            .await
+            .expect("return the isolated profile to default");
+        let model = store.load_token_model(&plan.profile).await.unwrap();
+        let draft = || {
+            FrozenResourcePayload::for_summary(&model.profile().model_id, 128, "isolation check")
+                .unwrap()
+        };
+        let bound = bind_payload(&model, draft()).unwrap();
+        assert_eq!(bound.generation_body(), draft().generation_body());
+        emit(json!({"event":"product_reasoning_reset","legacySummaryBytesMatch":true}));
+    }
 }
