@@ -368,6 +368,43 @@ pub(super) async fn observation(
     observation_in(&root, store, session, request).await
 }
 
+pub(super) async fn capture_scheduled_at(
+    root: &Path,
+    store: &Generation2Store,
+    session: Session,
+    completed: i64,
+) -> Result<Option<Value>, Error> {
+    let pool = &store.resources().pool;
+    let due: Option<(i64, String)> = sqlx::query_as(
+        "SELECT completed_turns,request FROM experiment_observation_schedule
+         WHERE completed_turns<=? AND receipt IS NULL ORDER BY completed_turns LIMIT 1",
+    )
+    .bind(completed)
+    .fetch_optional(pool)
+    .await
+    .map_err(storage)?;
+    let Some((turn, request)) = due else {
+        return Ok(None);
+    };
+    if turn != completed {
+        return Err(Error::Conflict);
+    }
+    let request: Observe = serde_json::from_str(&request).map_err(|_| Error::Storage)?;
+    if request.completed_turns != turn {
+        return Err(Error::Conflict);
+    }
+    let start = std::time::Instant::now();
+    let mut receipt = observation_in(root, store, session, request).await?;
+    receipt["captureElapsedMs"] = json!(start.elapsed().as_millis() as u64);
+    let changed = sqlx::query(
+        "UPDATE experiment_observation_schedule SET receipt=? WHERE completed_turns=? AND receipt IS NULL",
+    ).bind(receipt.to_string()).bind(turn).execute(pool).await.map_err(storage)?.rows_affected();
+    if changed != 1 {
+        return Err(Error::Conflict);
+    }
+    Ok(Some(receipt))
+}
+
 pub(super) async fn observation_in(
     root: &Path,
     store: &Generation2Store,

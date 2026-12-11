@@ -1320,19 +1320,8 @@ async fn run_to_target(
             match driver.tick_offline(target, &stop).await? {
                 Some(ResourceTurnOutcome::Completed { receipt, failure: None })
                     if matches!(receipt.outcome.as_str(), "spoken" | "silent") => {
-                        let pool = &driver.store().resources().pool;
                         let completed = driver.experiment_progress().await?.completed_turns;
-                        let scheduled: Option<String> = sqlx::query_scalar(
-                            "SELECT request FROM experiment_observation_schedule WHERE completed_turns=? AND receipt IS NULL"
-                        ).bind(completed).fetch_optional(pool).await.map_err(|_| Error::Storage)?;
-                        if let Some(scheduled) = scheduled {
-                            let request = serde_json::from_str(&scheduled).map_err(|_| Error::Storage)?;
-                            let start = std::time::Instant::now();
-                            let mut receipt = artifacts::observation_in(&observations, driver.store(), session, request).await?;
-                            receipt["captureElapsedMs"] = json!(start.elapsed().as_millis() as u64);
-                            sqlx::query("UPDATE experiment_observation_schedule SET receipt=? WHERE completed_turns=? AND receipt IS NULL")
-                                .bind(receipt.to_string()).bind(completed).execute(pool).await.map_err(|_| Error::Storage)?;
-                        }
+                        artifacts::capture_scheduled_at(&observations, driver.store(), session, completed).await?;
                     }
                 Some(ResourceTurnOutcome::Completed { receipt, .. }) if receipt.outcome == "failed" => {
                     return Ok(Some(receipt));

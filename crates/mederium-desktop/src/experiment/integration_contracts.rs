@@ -118,9 +118,24 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
         .execute(&mut *tx)
         .await
         .unwrap();
+    for completed_turns in (25..=600).step_by(25) {
+        let request = artifacts::Observe {
+            completed_turns,
+            public_transcript: true,
+            memory_diffs: true,
+            approval_ref: Some(Uuid::new_v4()),
+        };
+        sqlx::query("INSERT INTO experiment_observation_schedule VALUES(?,?,NULL)")
+            .bind(completed_turns)
+            .bind(serde_json::to_string(&request).unwrap())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
     tx.commit().await.unwrap();
     let mut last_checkpoint = None;
     let mut snapshots = 0;
+    let (observation_root, _observation_pin) = trial.artifact_root("observations", true).unwrap();
     let mut memory_captured = false;
     let (_owner, stop) = watch::channel(false);
     for (from, target) in [(0, 500), (500, 600)] {
@@ -134,23 +149,15 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
             );
             if expected % 25 == 0 {
                 let before = count_requests(&store).await;
-                let observed = artifacts::observation(
-                    &trial,
-                    &store,
-                    session,
-                    artifacts::Observe {
-                        completed_turns: expected,
-                        public_transcript: true,
-                        memory_diffs: true,
-                        approval_ref: Some(Uuid::new_v4()),
-                    },
-                )
-                .await
-                .unwrap();
-                let (root, _pin) = trial.artifact_root("observations", false).unwrap();
+                let observed =
+                    artifacts::capture_scheduled_at(&observation_root, &store, session, expected)
+                        .await
+                        .unwrap()
+                        .unwrap();
                 let data: Value = serde_json::from_slice(
                     &std::fs::read(
-                        root.join(format!("{}.json", observed["artifactId"].as_str().unwrap())),
+                        observation_root
+                            .join(format!("{}.json", observed["artifactId"].as_str().unwrap())),
                     )
                     .unwrap(),
                 )
