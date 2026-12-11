@@ -1,5 +1,7 @@
 # ADR0016: 要約の努力目標と生成枠を分離する
 
+> Phase 3e で相対要約目標を容量ベースの方式へ更新した。ここに残す旧目標は経緯の記録。現行の発動・選定・確定条件は[容量ベースの記憶モデル](../design/memory-capacity/README.md)を参照。
+
 - Status: Accepted（2026-11-30のユーザー決定）
 - R23 / AC55 / IMP-036
 - Source: [今回の決定事項](../development/MEMORY_GUIDANCE_TASK.md)
