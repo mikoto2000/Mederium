@@ -470,6 +470,30 @@ struct FileRecord {
     digest: String,
 }
 
+pub(super) async fn reconcile_checkpoint(
+    trial: &Trial,
+    session: Session,
+    id: Uuid,
+    revision: u64,
+    completed: i64,
+) -> Result<Option<Value>, Error> {
+    let (root, _pin) = trial.artifact_root("checkpoints", true)?;
+    if !root
+        .join(id.to_string())
+        .try_exists()
+        .map_err(|_| Error::Storage)?
+    {
+        return Ok(None);
+    }
+    let artifact = verified_checkpoint(&root, session.experiment_id, session.trial_id, id).await?;
+    if artifact.manifest.journal_watermark != revision
+        || artifact.manifest.completed_turns != completed
+    {
+        return Err(Error::Conflict);
+    }
+    Ok(Some(artifact.receipt()))
+}
+
 pub(super) async fn checkpoint(
     trial: &Trial,
     store: &Generation2Store,

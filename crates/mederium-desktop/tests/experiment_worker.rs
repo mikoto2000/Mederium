@@ -499,3 +499,81 @@ fn checkpoint_validation_rejects_staging_corruption_and_foreign_builds() {
     assert_eq!(restored["status"], "completed", "{restored}");
     assert_eq!(target.send(restore), restored);
 }
+
+#[tokio::test]
+async fn checkpoint_replay_reconciles_publication_and_rejects_staging() {
+    use sqlx::{
+        sqlite::{SqliteConnectOptions, SqliteConnection},
+        Connection,
+    };
+    let mut worker = Worker::start();
+    let initialized = initialize_fake(&mut worker);
+    let mut request = worker.request("checkpoint", json!({"completedTurns":0}));
+    request["expectedRevision"] = initialized["stateRevision"].clone();
+    let published = worker.send(request.clone());
+    assert_eq!(published["status"], "completed");
+    let mut next = worker.request("stop", json!({"reason":"later revision"}));
+    next["expectedRevision"] = initialized["stateRevision"].clone();
+    assert_eq!(worker.send(next)["status"], "completed");
+    worker.child.kill().unwrap();
+    worker.child.wait().unwrap();
+    let trial = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("dev.mederium.experiment")
+        .join("experiments")
+        .join(worker.experiment.to_string())
+        .join("trials")
+        .join(worker.trial.to_string());
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(trial.join("generation-2/mederium.db")),
+    )
+    .await
+    .unwrap();
+    // Fault injection: the durable intent survives, but the receipt write does not.
+    sqlx::query("UPDATE experiment_checkpoints SET receipt='null' WHERE operation_id=?")
+        .bind(request["operationId"].as_str().unwrap())
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let mut pending = Vec::new();
+    for phase in 1..=4 {
+        let mut other = worker.request("checkpoint", json!({"completedTurns":0}));
+        other["expectedRevision"] = json!(2);
+        let id = other["operationId"].as_str().unwrap();
+        sqlx::query("INSERT INTO experiment_checkpoints VALUES(?,2,0,'null')")
+            .bind(id)
+            .execute(&mut db)
+            .await
+            .unwrap();
+        if phase > 1 {
+            let stage = trial.join("checkpoints").join(format!("{id}.staging"));
+            std::fs::create_dir(&stage).unwrap();
+            let valid = trial
+                .join("checkpoints")
+                .join(request["operationId"].as_str().unwrap());
+            if phase > 2 {
+                std::fs::copy(valid.join("state.sqlite"), stage.join("state.sqlite")).unwrap();
+            }
+            if phase > 3 {
+                std::fs::copy(valid.join("manifest.json"), stage.join("manifest.json")).unwrap();
+            }
+        }
+        pending.push(other);
+    }
+    db.close().await.unwrap();
+    let mut reopened = Worker::reopen(worker.experiment, worker.trial);
+    assert_eq!(reopened.send(request.clone()), published);
+    assert_eq!(reopened.send(request.clone()), published);
+    request["params"]["completedTurns"] = json!(1);
+    assert_eq!(reopened.send(request)["error"]["code"], "IdConflict");
+    assert_eq!(reopened.send(pending.remove(0))["status"], "completed");
+    for staged in pending {
+        assert_eq!(
+            reopened.send(staged.clone())["error"]["code"],
+            "ArtifactIncomplete"
+        );
+        assert!(!trial
+            .join("checkpoints")
+            .join(staged["operationId"].as_str().unwrap())
+            .exists());
+    }
+}

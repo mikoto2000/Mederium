@@ -927,13 +927,42 @@ impl Worker {
                     "SELECT revision,completed_turns,receipt FROM experiment_checkpoints WHERE operation_id=?",
                 ).bind(request.operation_id.to_string()).fetch_optional(&store.resources().pool)
                     .await.map_err(|_| "ArtifactIncomplete")?;
-                if let Some((revision, turns, receipt)) = old {
-                    if u64::try_from(revision).ok() != request.expected_revision
+                let revision = request.expected_revision.unwrap();
+                if let Some((recorded_revision, turns, ref receipt)) = old {
+                    if u64::try_from(recorded_revision).ok() != Some(revision)
                         || turns != params.completed_turns
                     {
                         return Err("IdConflict");
                     }
-                    return serde_json::from_str(&receipt).map_err(|_| "ArtifactIncomplete");
+                    let published = artifacts::reconcile_checkpoint(
+                        &self.trial,
+                        self.session(),
+                        request.operation_id,
+                        revision,
+                        turns,
+                    )
+                    .await
+                    .map_err(artifact_error)?;
+                    if let Some(published) = published {
+                        if receipt != "null" {
+                            let saved: Value =
+                                serde_json::from_str(receipt).map_err(|_| "ArtifactIncomplete")?;
+                            return if saved == published {
+                                Ok(saved)
+                            } else {
+                                Err("ArtifactIncomplete")
+                            };
+                        }
+                        return finish_checkpoint(
+                            &store.resources().pool,
+                            request.operation_id,
+                            published,
+                        )
+                        .await;
+                    }
+                    if receipt != "null" {
+                        return Err("ArtifactIncomplete");
+                    }
                 }
                 self.check_revision(request)?;
                 let progress = driver
@@ -946,6 +975,15 @@ impl Worker {
                 if params.completed_turns != progress.completed_turns {
                     return Err("StaleRevision");
                 }
+                if old.is_none() {
+                    sqlx::query("INSERT INTO experiment_checkpoints VALUES (?,?,?,'null')")
+                        .bind(request.operation_id.to_string())
+                        .bind(revision as i64)
+                        .bind(params.completed_turns)
+                        .execute(&store.resources().pool)
+                        .await
+                        .map_err(|_| "ArtifactIncomplete")?;
+                }
                 let receipt = artifacts::checkpoint(
                     &self.trial,
                     store,
@@ -957,15 +995,7 @@ impl Worker {
                 )
                 .await
                 .map_err(artifact_error)?;
-                sqlx::query("INSERT INTO experiment_checkpoints VALUES (?,?,?,?)")
-                    .bind(request.operation_id.to_string())
-                    .bind(self.revision as i64)
-                    .bind(progress.completed_turns)
-                    .bind(receipt.to_string())
-                    .execute(&store.resources().pool)
-                    .await
-                    .map_err(|_| "ArtifactIncomplete")?;
-                Ok(receipt)
+                finish_checkpoint(&store.resources().pool, request.operation_id, receipt).await
             }
             _ => Err("UnsupportedCapability"),
         }
@@ -1210,6 +1240,26 @@ async fn run_to_target(
         Ok(result) => paused.map(|()| result),
         Err(error) => Err(error),
     }
+}
+
+async fn finish_checkpoint(
+    pool: &sqlx::SqlitePool,
+    id: Uuid,
+    receipt: Value,
+) -> Result<Value, &'static str> {
+    let changed = sqlx::query(
+        "UPDATE experiment_checkpoints SET receipt=? WHERE operation_id=? AND receipt='null'",
+    )
+    .bind(receipt.to_string())
+    .bind(id.to_string())
+    .execute(pool)
+    .await
+    .map_err(|_| "ArtifactIncomplete")?
+    .rows_affected();
+    if changed != 1 {
+        return Err("ArtifactIncomplete");
+    }
+    Ok(receipt)
 }
 
 fn artifact_error(error: Error) -> &'static str {
