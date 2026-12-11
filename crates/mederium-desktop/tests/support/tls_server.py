@@ -23,7 +23,36 @@ with socket.socket() as listener:
                 if not block or len(request) + len(block) > 8192:
                     raise OSError("fixture request incomplete")
                 request += block
+            mode = sys.argv[2] if len(sys.argv) > 2 else ""
+            response = b"{}"
+            if mode.startswith("experiment-guarded"):
+                import json
+
+                headers, body = request.split(b"\r\n\r\n", 1)
+                fields = dict(line.lower().split(b": ", 1) for line in headers.split(b"\r\n")[1:])
+                content_length = int(fields[b"content-length"])
+                if content_length > 8192:
+                    raise OSError("fixture request too large")
+                while len(body) < content_length:
+                    chunk = stream.recv(8192)
+                    if not chunk:
+                        raise OSError("fixture request body incomplete")
+                    body += chunk
+                endpoint = b"/v1/responses/input_tokens" if mode == "experiment-guarded-count" else b"/v1/responses"
+                assert headers.startswith(b"POST " + endpoint + b" HTTP/1.1\r\n")
+                assert fields.get(b"authorization") == b"bearer fixture-r10-synthetic"
+                wire = json.loads(body)
+                assert wire["model"] == "fixture"
+                assert json.loads(wire["input"][1]["content"]) == {"ownMemorySource": "synthetic"}
             print("HTTP_RECEIVED", flush=True)
-            stream.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+            if mode == "experiment-guarded-count":
+                response = b'{"object":"response.input_tokens","input_tokens":11}'
+            if mode == "experiment-guarded-redirect":
+                stream.sendall(b"HTTP/1.1 308 Permanent Redirect\r\n"
+                               b"Location: https://redirect.invalid/v1/responses\r\n"
+                               b"Content-Length: 0\r\nConnection: close\r\n\r\n")
+            else:
+                stream.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(response)).encode("ascii")
+                               + b"\r\nConnection: close\r\n\r\n" + response)
     except (ssl.SSLError, OSError):
         print("HANDSHAKE_REJECTED", flush=True)

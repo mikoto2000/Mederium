@@ -353,9 +353,6 @@ impl PinnedTransport {
         limits: TransportLimits,
         endpoint: ModelEndpoint,
     ) -> Result<Self, TransportFailure> {
-        if cfg!(feature = "experiment-dev") {
-            return Err(TransportFailure::GateClosed);
-        }
         approval
             .revalidate(route, AuthMode::Bearer, reference.consent_revision)
             .map_err(|_| TransportFailure::GateClosed)?;
@@ -500,10 +497,12 @@ impl PinnedTransport {
         observer: &H,
     ) -> Result<TransportResponse, TransportFailure> {
         #[cfg(feature = "experiment-dev")]
-        if self.test_wire.is_none() {
-            // A dispatch mark or socket attempt is forbidden without a
-            // compile-time DEV fixture. The product build is unchanged.
-            return Err(TransportFailure::GateClosed);
+        match (&self.test_wire, &self.experiment_reservation) {
+            (None, Some(reservation))
+                if reservation.is_socket()
+                    && reservation.expects_credential() == self.credential.is_some() => {}
+            (Some(_), reservation) if reservation.as_ref().is_none_or(|r| !r.is_socket()) => {}
+            _ => return Err(TransportFailure::GateClosed),
         }
         if self
             .credential

@@ -133,9 +133,14 @@ struct Server {
 }
 impl Server {
     fn start(certificates: &Certificates) -> Self {
+        Self::start_mode(certificates, "")
+    }
+
+    fn start_mode(certificates: &Certificates, mode: &str) -> Self {
         let mut child = Command::new("python")
             .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/tls_server.py"))
             .arg(&certificates.directory)
+            .arg(mode)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -256,5 +261,196 @@ async fn windows_loopback_tls_verification_and_handshake_deadline() {
     ));
     assert!(started.elapsed() < Duration::from_secs(2));
     stall.await.unwrap();
+    certificates.cleanup();
+}
+
+#[cfg(feature = "experiment-dev")]
+#[tokio::test]
+async fn experiment_r10_scoped_https_reserves_before_the_only_loopback_request() {
+    for mode in [
+        "experiment-guarded",
+        "experiment-guarded-count",
+        "experiment-guarded-redirect",
+    ] {
+        experiment_https_round(mode).await;
+    }
+}
+
+#[cfg(feature = "experiment-dev")]
+async fn experiment_https_round(mode: &str) {
+    use crate::experiment::{
+        admission::{
+            Allocation, Amount, DispatchBudget, Lease, Ledger, Pricing, ResourceCondition,
+            TransportClass,
+        },
+        admission_contract::fixture,
+    };
+    use crate::resource_ledger::{NativeRequestFacts, RequestIdentity};
+    use crate::resource_payload::FrozenResourcePayload;
+    use uuid::Uuid;
+
+    let certificates = Certificates::create();
+    let server = Server::start_mode(&certificates, mode);
+    let counting = mode == "experiment-guarded-count";
+    let endpoint = if counting {
+        ModelEndpoint::ResponseInputTokens
+    } else {
+        ModelEndpoint::Responses
+    };
+    let route = route(server.address, "does-not-resolve.invalid");
+    assert!(route
+        .addresses()
+        .iter()
+        .all(|address| address.ip().is_loopback()));
+    let (mut grant, _) = fixture();
+    let lease = Uuid::new_v4();
+    grant.route = route.base_url().to_owned();
+    grant.transport = TransportClass::Https;
+    grant.resource = ResourceCondition::Unrestricted { lease: Some(lease) };
+    grant.credential_revision = Some(1);
+    grant.expires_ms = 4_102_444_800_000;
+    grant.ceiling.tokens = 130;
+    grant.max_wire_bytes = 8192;
+    grant.data.push("system".into());
+    if counting {
+        grant.purposes = vec!["Count:Summary".into()];
+    }
+    grant.pricing = Some(Pricing {
+        id: Uuid::new_v4(),
+        version: 1,
+        currency: "USD".into(),
+        minor_unit_exponent: 6,
+        input_per_million: 0,
+        output_per_million: 0,
+        count_fee: 0,
+        generation_fee: 1,
+        max_input_tokens: 100,
+        max_request_cost: 10,
+        includes_reasoning_in_output: true,
+        evidence_sha256: "c".repeat(64),
+        exact_settlement: true,
+    });
+    let ledger = Ledger::create(&certificates.directory.join("budget.sqlite"), &grant)
+        .await
+        .unwrap();
+    let resource_lease = Lease {
+        id: lease,
+        experiment: grant.experiment,
+        trial: grant.trial,
+        keys: vec!["fixture:loopback".into()],
+        allocation: Allocation::UnrestrictedAuthorized,
+        allocation_proof_sha256: "d".repeat(64),
+        valid_until_ms: grant.expires_ms,
+        observation: None,
+    };
+    let payload = FrozenResourcePayload::for_summary("fixture", 30, "synthetic").unwrap();
+    let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
+        connection_id: grant.connection_id.to_string(),
+        connection_name: "fixture".into(),
+        profile_id: grant.profile_id.to_string(),
+        model_id: "fixture".into(),
+        model_name: "fixture".into(),
+        connection_revision: 1,
+        profile_revision: 1,
+        route_revision: 1,
+        contract_revision: 1,
+        credential_revision: Some(1),
+        agent_revision: None,
+        memory_revision: None,
+        count_towards_world_budget: true,
+        prompt_version: payload.version().into(),
+        payload_sha256: payload.payload_sha256(),
+        safety_sha256: "e".repeat(64),
+    })
+    .unwrap();
+    let budget = DispatchBudget::new(ledger.clone(), grant.clone());
+    let execution = Uuid::new_v4().to_string();
+    let make_client = |scope, credential| {
+        let mut http = PinnedTransport::build_at_endpoint(&route, 1, limits(), endpoint)
+            .unwrap()
+            .with_test_root(certificates.root())
+            .unwrap();
+        if credential {
+            http.credential = Some(
+                CredentialLease::new(
+                    zeroize::Zeroizing::new("fixture-r10-synthetic".into()),
+                    route.clone(),
+                    1,
+                )
+                .unwrap(),
+            );
+        }
+        if scope {
+            http = http.with_experiment_reservation(
+                budget
+                    .actual_request(&execution, &identity, &route, &payload, endpoint)
+                    .unwrap(),
+            );
+        }
+        http
+    };
+    let (_send, mut cancel) = watch::channel(false);
+    let body = if counting {
+        payload.count_body()
+    } else {
+        payload.generation_body()
+    };
+    assert!(
+        body.len() <= grant.max_wire_bytes,
+        "fixture body bytes {}",
+        body.len()
+    );
+    for (http, input) in [
+        (make_client(false, true), body),
+        (make_client(true, false), body),
+        (make_client(true, true), b"{}"),
+        (make_client(true, true), body),
+    ] {
+        let rejected = http.post_chat(input, &mut cancel, &CurrentPermit).await;
+        assert!(matches!(
+            rejected,
+            Err(TransportError {
+                kind: TransportFailure::GateClosed,
+                evidence: RequestEvidence::NotDispatched
+            })
+        ));
+    }
+    assert_eq!(
+        ledger.totals(&grant.trial).await.unwrap().held,
+        Amount::default()
+    );
+    ledger.record_lease(&resource_lease).await.unwrap();
+    let response = make_client(true, true)
+        .post_chat(body, &mut cancel, &CurrentPermit)
+        .await;
+    if mode == "experiment-guarded-redirect" {
+        assert!(matches!(
+            response,
+            Err(TransportError {
+                kind: TransportFailure::Redirect,
+                ..
+            })
+        ));
+    } else {
+        let response = response.unwrap();
+        assert_eq!(response.status, 200);
+        if counting {
+            assert_eq!(response.into_input_count().unwrap().input_tokens(), 11);
+        }
+    }
+    server.finish(true);
+    let held = ledger.totals(&grant.trial).await.unwrap().held;
+    assert_eq!(held, grant.ceiling);
+    assert!(matches!(
+        make_client(true, true)
+            .post_chat(body, &mut cancel, &CurrentPermit)
+            .await,
+        Err(TransportError {
+            kind: TransportFailure::GateClosed,
+            evidence: RequestEvidence::NotDispatched
+        })
+    ));
+    ledger.close().await;
+    std::fs::remove_file(certificates.directory.join("budget.sqlite")).unwrap();
     certificates.cleanup();
 }

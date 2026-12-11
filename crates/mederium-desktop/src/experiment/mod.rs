@@ -1,7 +1,7 @@
 //! Phase 1a worker over inherited UTF-8 JSON Lines pipes.
 pub(crate) mod admission;
 #[cfg(test)]
-mod admission_contract;
+pub(crate) mod admission_contract;
 mod artifacts;
 mod capture;
 #[cfg(test)]
@@ -613,6 +613,7 @@ impl Worker {
             || grant.trial != self.trial_id
             || grant.route != format!("https://{}.invalid/v1", grant.connection_id.simple())
             || grant.credential_revision.is_some()
+            || grant.transport != admission::TransportClass::Fake
         {
             return Err("ReadinessBlocked");
         }
@@ -724,6 +725,7 @@ impl Worker {
             || grant.trial != self.trial_id
             || grant.route != format!("https://{}.invalid/v1", grant.connection_id.simple())
             || grant.credential_revision.is_some()
+            || grant.transport != admission::TransportClass::Fake
         {
             return Err("ReadinessBlocked");
         }

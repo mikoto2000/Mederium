@@ -62,19 +62,19 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         draft
             .validate_count_scope(self.store, clock, reading(clock)?)
             .await?;
-        let claim = self
-            .store
-            .resources()
-            .claim_metadata_count(&reserved, draft.identity(), clock, reading(clock)?.utc_ms)
-            .await?;
         #[cfg(feature = "experiment-dev")]
         let transport = self.guard_experiment(
             transport,
             draft,
             draft.payload(),
-            claim.count_id(),
+            reserved.count_id(),
             ModelEndpoint::ResponseInputTokens,
         )?;
+        let claim = self
+            .store
+            .resources()
+            .claim_metadata_count(&reserved, draft.identity(), clock, reading(clock)?.utc_ms)
+            .await?;
         let observer = CountHeaders {
             ledger: self.store.resources(),
             claim: &claim,
@@ -237,19 +237,19 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                     reading(clock)?,
                 )
                 .await?;
-            let claim = self
-                .store
-                .resources()
-                .claim_token_probe(&reserved, draft.identity(), clock, reading(clock)?)
-                .await?;
             #[cfg(feature = "experiment-dev")]
             let transport = self.guard_experiment(
                 transport,
                 &draft,
                 draft.payload(),
-                claim.execution_id(),
+                reserved.execution_id(),
                 draft.payload().endpoint(),
             )?;
+            let claim = self
+                .store
+                .resources()
+                .claim_token_probe(&reserved, draft.identity(), clock, reading(clock)?)
+                .await?;
             Ok::<_, ResourceGatewayFailure>((transport, claim))
         }
         .await;
