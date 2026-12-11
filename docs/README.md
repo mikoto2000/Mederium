@@ -25,6 +25,10 @@ A/B/C0〜C5の許可された製品実装・機械検証・全PR通常merge/main
 
 要件の意味は担当する仕様書を正本とし、企画書・ADR・画面例はその規則を上書きしない。矛盾は未決事項に追加し、解消するまで該当実装を確定しない。ワイヤーフレームの数値・人物・文章は例示である。
 
+## 自由入力と記憶整理のセキュリティ
+
+[暫定レビューと既存指摘の突合](verification/prompt-injection/SECURITY_REVIEW.md)、[Phase 3e と初回配布に向けた対応計画](verification/prompt-injection/PLAN.md)、[IMP-076](product/IMPROVEMENT_BACKLOG.md#imp-076)。
+
 ## 基本設計レビュー成果物（2026-11-28）
 
 状態: 全てレビュー用提案。確定した企画方針と提案の区別は維持し、Tauriひな形・本実装は未着手。
