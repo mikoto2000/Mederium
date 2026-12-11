@@ -3,7 +3,7 @@ use crate::{
     catalog::{AgentDto, PlaceDto, WorldDto},
     storage::SqliteStore,
 };
-use mederium_domain::memory::compression_turn_count;
+use mederium_domain::memory::{capacity_prefix, MemoryUnits};
 use serde_json::Value;
 use sqlx::{Row, Sqlite, Transaction};
 
@@ -259,21 +259,20 @@ pub(super) async fn capture_job_in(
     let head = head_in(tx, agent).await?;
     let turn_count:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL").bind(agent).bind(head.compacted_through).fetch_one(&mut **tx).await.map_err(storage)?;
     check_resource_size(turn_count, 0)?;
-    let turns: Vec<_> = measured_turns(tx, agent, head.compacted_through)
-        .await?
-        .into_iter()
-        .map(|(id, number, _)| (id, number))
-        .collect();
-    let count = compression_turn_count(
-        turns.len() as u64,
-        world.memory_turns,
-        world.compression_percent,
+    let turns = measured_turns(tx, agent, head.compacted_through).await?;
+    let units: Vec<_> = turns.iter().map(|(_, _, units)| *units).collect();
+    let count = capacity_prefix(
+        &units,
+        MemoryUnits::new(u64::from(world.short_memory_capacity)),
         options.token_pressure,
-    )? as usize;
+    )?;
     if count == 0 && !options.token_pressure {
         return Ok(None);
     }
-    let selected = &turns[..count];
+    let selected: Vec<_> = turns[..count]
+        .iter()
+        .map(|(id, number, _)| (id, *number))
+        .collect();
     let through = selected
         .last()
         .map(|t| t.1)
@@ -338,7 +337,8 @@ pub(super) async fn capture_job_in(
     }
     let context_json = serde_json::to_string(&context).map_err(|_| Error::Storage)?;
     let snapshot_hash = hash(
-        &serde_json::to_string(&(&context_json, selected, &sources)).map_err(|_| Error::Storage)?,
+        &serde_json::to_string(&(&context_json, &selected, &sources))
+            .map_err(|_| Error::Storage)?,
     );
     sqlx::query("INSERT OR IGNORE INTO memory_heads(agent_id) VALUES(?)")
         .bind(agent)

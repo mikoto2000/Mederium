@@ -1,25 +1,4 @@
-use mederium_domain::memory::{compression_turn_count, split_range, Fragment, JobLimits};
-
-#[test]
-fn floor_threshold_and_configuration_changes_do_not_delete_overflow() {
-    for (count, expected) in [
-        (99, 0),
-        (100, 20),
-        (101, 20),
-        (104, 20),
-        (105, 21),
-        (10_000, 2000),
-    ] {
-        assert_eq!(compression_turn_count(count, 100, 20, false), Ok(expected));
-    }
-    assert_eq!(compression_turn_count(99, 100, 20, true), Ok(19));
-    assert_eq!(compression_turn_count(1, 100, 1, true), Ok(1));
-    assert_eq!(compression_turn_count(100, 100, 100, false), Ok(100));
-    assert_eq!(compression_turn_count(50, 20, 25, false), Ok(12));
-    assert_eq!(compression_turn_count(0, 100, 20, true), Ok(0));
-    assert!(compression_turn_count(1, 0, 20, true).is_err());
-    assert!(compression_turn_count(1, 100, 0, true).is_err());
-}
+use mederium_domain::memory::{split_range, Fragment, JobLimits};
 
 #[test]
 fn recursive_scalar_splits_cover_original_bytes_without_token_assumptions() {

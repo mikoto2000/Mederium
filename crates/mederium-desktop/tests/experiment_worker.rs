@@ -110,7 +110,7 @@ fn approved_definitions() -> Value {
     let definitions = json!({
         "world": {
             "id": world, "name": "箱庭", "markdown": "小さな庭", "revision": 0,
-            "intervalSeconds": 180, "memoryTurns": 100, "compressionPercent": 20
+            "intervalSeconds": 180, "shortMemoryCapacity": 100, "longMemoryCapacity": 20
         },
         "place": {
             "id": "22222222-2222-4222-8222-222222222222", "worldId": world,

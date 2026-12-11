@@ -1568,8 +1568,8 @@ mod recovery_tests {
                 markdown: "静かな庭".into(),
                 revision: 0,
                 interval_seconds: 1,
-                memory_turns: 100,
-                compression_percent: 20,
+                short_memory_capacity: 12000,
+                long_memory_capacity: 6000,
             },
             place: PlaceDto {
                 id: Uuid::new_v4().to_string(),

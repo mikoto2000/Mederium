@@ -198,8 +198,8 @@ mod memory_tests {
         let mut catalog = store.catalog().await.unwrap();
         let agent = catalog.agents.remove(0);
         let mut world = catalog.world.unwrap();
-        world.memory_turns = 1;
-        world.compression_percent = 100;
+        world.short_memory_capacity = 1;
+        world.long_memory_capacity = 6000;
         store.save_world(world).await.unwrap();
         for (number, suffix) in [(1, "1"), (2, "2")] {
             let turn = format!("44444444-4444-4444-8444-44444444444{suffix}");
@@ -722,8 +722,8 @@ mod memory_tests {
         )
         .await;
         let mut world = catalog.world.unwrap();
-        world.memory_turns = 1;
-        world.compression_percent = 100;
+        world.short_memory_capacity = 1;
+        world.long_memory_capacity = 6000;
         let world_id = world.id.clone();
         store.save_world(world).await.unwrap();
         store

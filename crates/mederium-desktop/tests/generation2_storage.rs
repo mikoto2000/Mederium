@@ -12,8 +12,8 @@ fn world() -> WorldDto {
         markdown: "immutable world".into(),
         revision: 0,
         interval_seconds: 180,
-        memory_turns: 100,
-        compression_percent: 20,
+        short_memory_capacity: 12000,
+        long_memory_capacity: 6000,
     }
 }
 fn agent() -> AgentDto {

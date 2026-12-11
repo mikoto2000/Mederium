@@ -49,8 +49,8 @@ pub struct WorldDto {
     pub markdown: String,
     pub revision: i64,
     pub interval_seconds: u32,
-    pub memory_turns: u32,
-    pub compression_percent: u8,
+    pub short_memory_capacity: u32,
+    pub long_memory_capacity: u32,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -221,8 +221,8 @@ impl SqliteStore {
                 markdown: draft.world.markdown,
                 revision: 0,
                 interval_seconds: 180,
-                memory_turns: 100,
-                compression_percent: 20,
+                short_memory_capacity: 12000,
+                long_memory_capacity: 6000,
             },
         )
         .await?;
@@ -300,8 +300,8 @@ pub(crate) fn normalize_world(mut value: WorldDto) -> Result<WorldDto, Error> {
         id: WorldId::parse(&value.id)?,
         definition: definition(&value.name, &value.markdown, value.revision),
         interval_seconds: value.interval_seconds,
-        memory_turns: value.memory_turns,
-        compression_percent: value.compression_percent,
+        short_memory_capacity: value.short_memory_capacity,
+        long_memory_capacity: value.long_memory_capacity,
     };
     world.validate()?;
     Ok(value)
@@ -513,8 +513,8 @@ impl mederium_engine::ConfigurationStore for SqliteStore {
                 markdown: w.definition.markdown.clone(),
                 revision: w.definition.revision,
                 interval_seconds: w.interval_seconds,
-                memory_turns: w.memory_turns,
-                compression_percent: w.compression_percent,
+                short_memory_capacity: w.short_memory_capacity,
+                long_memory_capacity: w.long_memory_capacity,
             },
         )
         .await
@@ -553,5 +553,26 @@ impl mederium_engine::ConfigurationStore for SqliteStore {
             },
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod memory_capacity_world_tests {
+    use super::*;
+
+    #[test]
+    fn memory_capacity_world_config_validates_both_bounds() {
+        let mut world: WorldDto = serde_json::from_value(serde_json::json!({
+            "id":"11111111-1111-4111-8111-111111111111",
+            "name":"world","markdown":"","revision":0,"intervalSeconds":180,
+            "shortMemoryCapacity":12000,"longMemoryCapacity":6000
+        }))
+        .unwrap();
+        assert!(normalize_world(world.clone()).is_ok());
+        world.short_memory_capacity = 32001;
+        assert!(normalize_world(world.clone()).is_err());
+        world.short_memory_capacity = 1;
+        world.long_memory_capacity = 12001;
+        assert!(normalize_world(world).is_err());
     }
 }

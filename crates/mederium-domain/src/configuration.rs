@@ -60,16 +60,16 @@ pub struct World {
     pub id: WorldId,
     pub definition: Definition,
     pub interval_seconds: u32,
-    pub memory_turns: u32,
-    pub compression_percent: u8,
+    pub short_memory_capacity: u32,
+    pub long_memory_capacity: u32,
 }
 impl World {
     pub fn validate(&self) -> Result<(), Error> {
         self.definition.validate()?;
         if self.interval_seconds == 0
             || self.interval_seconds > 86400
-            || self.memory_turns == 0
-            || !(1..=100).contains(&self.compression_percent)
+            || !(1..=crate::memory::MAX_SHORT_MEMORY_CAPACITY).contains(&self.short_memory_capacity)
+            || !(1..=crate::memory::MAX_LONG_MEMORY_CAPACITY).contains(&self.long_memory_capacity)
         {
             return Err(Error::InvalidInput);
         }
@@ -106,13 +106,13 @@ mod tests {
                 revision: 0,
             },
             interval_seconds: 180,
-            memory_turns: 100,
-            compression_percent: 20,
+            short_memory_capacity: 12000,
+            long_memory_capacity: 6000,
         };
         assert_eq!(w.validate(), Ok(()));
-        w.compression_percent = 0;
+        w.long_memory_capacity = 0;
         assert_eq!(w.validate(), Err(Error::InvalidInput));
-        w.compression_percent = 20;
+        w.long_memory_capacity = 6000;
         w.definition.name = " ".into();
         assert!(w.validate().is_err());
     }

@@ -28,7 +28,7 @@ async fn hundred_turn_snapshot_selects_oldest_twenty_and_keeps_other_resident_pr
     let (store, _, _, _, agents, _) =
         fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
     let mut world = store.catalog().await.unwrap().world.unwrap();
-    world.compression_percent = 20;
+    world.long_memory_capacity = 6000;
     store.save_world(world).await.unwrap();
     for number in 2..=100_i64 {
         let turn = format!("history-{number}");
@@ -256,7 +256,7 @@ async fn completed_turn_without_experience_advances_head_without_count_or_genera
     let (store, _, _, _, agents, world) =
         fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
     let mut definition = store.catalog().await.unwrap().world.unwrap();
-    definition.memory_turns = 1;
+    definition.short_memory_capacity = 1;
     store.save_world(definition).await.unwrap();
     sqlx::query("DELETE FROM agent_experiences WHERE agent_id=?")
         .bind(&agents[0])

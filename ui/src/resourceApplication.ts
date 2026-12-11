@@ -71,8 +71,8 @@ export type World = {
   markdown: string;
   revision: number;
   intervalSeconds: number;
-  memoryTurns: number;
-  compressionPercent: number;
+  shortMemoryCapacity: number;
+  longMemoryCapacity: number;
 };
 export type Place = {
   id: string;

@@ -8,8 +8,8 @@ const world = {
   name: "world",
   markdown: "WORLD",
   intervalSeconds: 180,
-  memoryTurns: 100,
-  compressionPercent: 20,
+  shortMemoryCapacity: 12000,
+  longMemoryCapacity: 6000,
 };
 test("known usage repair sends only immutable execution and usage revision once", async () => {
   const calls = [];

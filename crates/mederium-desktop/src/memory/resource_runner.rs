@@ -745,8 +745,8 @@ pub(crate) mod tests {
         .await;
         let mut world = catalog.world.unwrap();
         let world_id = world.id.clone();
-        world.memory_turns = if create_jobs { 1 } else { 100 };
-        world.compression_percent = 100;
+        world.short_memory_capacity = if create_jobs { 1 } else { 12000 };
+        world.long_memory_capacity = 6000;
         store.save_world(world).await.unwrap();
         store
             .resources()

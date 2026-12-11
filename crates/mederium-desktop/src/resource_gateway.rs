@@ -1951,8 +1951,8 @@ pub(crate) mod tests {
                 .unwrap();
             if memory {
                 let mut current_world = store.catalog().await.unwrap().world.unwrap();
-                current_world.memory_turns = 1;
-                current_world.compression_percent = 100;
+                current_world.short_memory_capacity = 1;
+                current_world.long_memory_capacity = 6000;
                 store.save_world(current_world).await.unwrap();
                 sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
                     .execute(&store.resources().pool)
