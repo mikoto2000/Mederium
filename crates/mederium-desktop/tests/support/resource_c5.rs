@@ -1,8 +1,9 @@
 //! Current Driver + full Native cycle with raw Fake I/O, never stub Completed.
 use super::*;
+#[cfg(feature = "diagnostic-dev")]
+use crate::diagnostic::DiagnosticRun;
 use crate::{
     catalog::PlaceDto,
-    diagnostic::DiagnosticRun,
     resource_fake_wire_tests::{limits, response, FixedNetwork},
     resource_gateway::{ResourceGateway, ResourceGatewayFailure},
     resource_ledger::{ResourceResidentView, WorldConfiguration},
@@ -220,6 +221,7 @@ impl ResourceCycleBackend for Cycle {
         .await
     }
 }
+#[cfg(feature = "diagnostic-dev")]
 async fn configured() -> (Generation2Store, SignalPermit) {
     configured_on(Generation2Store::memory().await.unwrap()).await
 }
@@ -293,6 +295,7 @@ async fn configured_on(store: Generation2Store) -> (Generation2Store, SignalPerm
         .unwrap();
     (store, signal.permit())
 }
+#[cfg(feature = "diagnostic-dev")]
 #[tokio::test]
 async fn current_native_cycle_records_fresh_stamina_without_extra_generation_or_rng() {
     let (store, network) = configured().await;
@@ -461,6 +464,7 @@ async fn prepare_campaign(store: Generation2Store) -> (Generation2Store, SignalP
     }
     (store, network)
 }
+#[cfg(feature = "diagnostic-dev")]
 #[tokio::test]
 async fn current_native_five_hundred_normal_turns_preserve_resources_across_reopen() {
     let directory = std::env::temp_dir().join(format!("mederium-c5-long-{}", command()));
@@ -736,6 +740,7 @@ async fn current_native_five_hundred_normal_turns_preserve_resources_across_reop
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+#[cfg(feature = "diagnostic-dev")]
 #[tokio::test]
 async fn failed_native_turn_end_energy_is_observed_without_free_recovery() {
     for mode in [1, 2] {
@@ -844,8 +849,11 @@ async fn failed_native_turn_end_energy_is_observed_without_free_recovery() {
     }
 }
 
-async fn invariant_campaign(mode: u8) -> serde_json::Value {
-    let (store, network) = prepare_campaign(Generation2Store::memory().await.unwrap()).await;
+async fn fake_campaign<T>(
+    store: Generation2Store,
+    attach: impl FnOnce(&ResourceDriver<GameTime, GameRandom>) -> T,
+) -> (serde_json::Value, T) {
+    let (store, network) = prepare_campaign(store).await;
     let time = GameTime::new();
     let words = Arc::new(SyncMutex::new(Vec::new()));
     let driver = ResourceDriver::new(
@@ -858,16 +866,7 @@ async fn invariant_campaign(mode: u8) -> serde_json::Value {
     )
     .await
     .unwrap();
-    let directory = std::env::temp_dir().join(format!("mederium-c5-invariant-{}", command()));
-    let diagnostic = if mode == 2 {
-        DiagnosticRun::with_write_failure_for_test(&directory, driver.diagnostic_run_id()).unwrap()
-    } else {
-        DiagnosticRun::start(&directory, driver.diagnostic_run_id(), mode == 1).unwrap()
-    };
-    driver
-        .store
-        .resources()
-        .attach_diagnostics(diagnostic.link());
+    let observer = attach(&driver);
     let wire = Arc::new(ScriptWire::default());
     wire.input.store(20000, Ordering::Relaxed);
     wire.long.store(true, Ordering::Relaxed);
@@ -955,6 +954,26 @@ async fn invariant_campaign(mode: u8) -> serde_json::Value {
         .unwrap();
     let history:Vec<(i64,String,Option<String>,String)>=sqlx::query_as("SELECT t.number,e.kind,e.subject_agent_id,e.payload FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id WHERE e.visibility='Place' ORDER BY t.number,e.sequence").fetch_all(pool).await.unwrap();
     let result = serde_json::json!({"history":history,"outcomes":outcomes,"energy":energy,"usage":usage,"memory":memory,"experiences":experiences,"activities":activities,"summaries":summaries,"worldConsumed":balance.consumed,"worldHeld":balance.held,"generations":wire.generations.load(Ordering::Relaxed),"metadata":wire.metadata.load(Ordering::Relaxed),"randomWords":*words.lock().unwrap(),"clockReads":time.reads.load(Ordering::Relaxed)});
+    (result, observer)
+}
+
+#[cfg(feature = "diagnostic-dev")]
+async fn invariant_campaign(mode: u8) -> serde_json::Value {
+    let directory = std::env::temp_dir().join(format!("mederium-c5-invariant-{}", command()));
+    let (result, diagnostic) = fake_campaign(Generation2Store::memory().await.unwrap(), |driver| {
+        let diagnostic = if mode == 2 {
+            DiagnosticRun::with_write_failure_for_test(&directory, driver.diagnostic_run_id())
+                .unwrap()
+        } else {
+            DiagnosticRun::start(&directory, driver.diagnostic_run_id(), mode == 1).unwrap()
+        };
+        driver
+            .store
+            .resources()
+            .attach_diagnostics(diagnostic.link());
+        diagnostic
+    })
+    .await;
     diagnostic.finish();
     if mode == 0 {
         assert!(!directory.exists());
@@ -974,6 +993,19 @@ async fn invariant_campaign(mode: u8) -> serde_json::Value {
     }
     result
 }
+
+#[cfg(feature = "experiment-dev")]
+#[tokio::test]
+async fn isolated_database_uses_the_same_native_results_rng_and_accounting() {
+    let (_trial, isolated) = crate::experiment::fresh_test_store().await;
+    let (worker, ()) = fake_campaign(isolated, |_| ()).await;
+    let (product, ()) = fake_campaign(Generation2Store::memory().await.unwrap(), |_| ()).await;
+    assert_eq!(worker["outcomes"].as_array().unwrap().len(), 36);
+    assert!(!worker["randomWords"].as_array().unwrap().is_empty());
+    assert_eq!(worker, product);
+}
+
+#[cfg(feature = "diagnostic-dev")]
 #[tokio::test]
 async fn current_native_trace_on_off_and_actual_writer_failure_preserve_results_accounts_rng_and_clock(
 ) {
@@ -985,6 +1017,7 @@ async fn current_native_trace_on_off_and_actual_writer_failure_preserve_results_
     println!("C5_INVARIANCE trace off/on/real write failure: 36 normal turns each, identical outcomes/energy/usage/Memory/activity/clock/RNG; real API 0");
 }
 
+#[cfg(feature = "diagnostic-dev")]
 #[tokio::test]
 async fn current_native_model_revision_budget_dormant_renewal_and_explicit_stop_keep_distinct_state(
 ) {
@@ -1211,6 +1244,7 @@ async fn current_native_model_revision_budget_dormant_renewal_and_explicit_stop_
 }
 
 #[cfg(windows)]
+#[cfg(feature = "diagnostic-dev")]
 #[tokio::test]
 async fn current_native_credential_echo_never_becomes_a_diagnostic_stamina_reason() {
     struct OwnedKey(String);
@@ -1378,5 +1412,6 @@ async fn current_native_credential_echo_never_becomes_a_diagnostic_stamina_reaso
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+#[cfg(feature = "diagnostic-dev")]
 #[path = "resource_c5_performance.rs"]
 mod performance;
