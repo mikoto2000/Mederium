@@ -28,3 +28,8 @@ python -B verification/memory-traits-phase3e3a/score.py score --stage primary --
 
 
 707eパイロットの承認・基点・過去の実行は[コホート記録](COHORTS.md)を参照。
+
+
+## 2026-12-12 確定追記
+
+[正式採用・適用時期と対象範囲](ADOPTION.md)を参照。この文書の従来部分は、当時の計画・承認・評価結果として保持する。

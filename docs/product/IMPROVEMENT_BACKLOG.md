@@ -4063,6 +4063,8 @@ Phase 3e-2の住人別容量・方式Aの製品差分をレビュー用ブラン
 2026-12-12追補: [Phase 3e-1 基本設計・静的評価](../design/memory-capacity/README.md)の設計と試験値を承認。製品反映は Phase 3e-2、正式な既定値・品質の検証は Phase 3e-3。
 
 
+2026-12-12確定: 合成30素材×3反復の主要評価をPASSとし、記憶特性評価プロンプトv2を正式採用。既存容量と換算表は維持する。実SOUL・他モデルでの評価と新旧整理方式の比較は未実施。[採用記録](../../verification/memory-traits-phase3e3a/ADOPTION.md)
+
 ## IMP-074 行動描写の定型化
 
 - 分類: QUALITY

@@ -136,3 +136,8 @@ Git管理外に第2・第3ラウンドの個別REPORT.md、本文、固定計画
 | T28 | 4 supported／3 insufficientEvidence | 4 supported／3 insufficientEvidence | 4 supported／3 insufficientEvidence | 14,000／6,000 | 4 supported／3 insufficientEvidence |
 | T29 | 2 supported／5 supported | 2 supported／5 supported | 2 supported／5 supported | 10,000／8,000 | 2 supported／5 supported |
 | T30 | 5 supported／1 supported | 5 supported／1 supported | 5 supported／1 supported | 16,000／4,000 | 5 supported／1 supported |
+
+
+## 2026-12-12 確定追記
+
+[正式採用・適用時期と対象範囲](ADOPTION.md)を参照。この文書の従来部分は、当時の計画・承認・評価結果として保持する。

@@ -24,6 +24,19 @@ fn sha(bytes: &[u8]) -> String {
 }
 
 #[test]
+fn adopted_prompt_matches_the_approved_candidate() {
+    let adopted = read_json("adoption.json");
+    assert_eq!(adopted["status"], "adopted");
+    assert_eq!(adopted["prompt_version"], VERSION);
+    assert_eq!(adopted["prompt_sha256"], sha(SYSTEM.as_bytes()));
+    assert_eq!(adopted["response_schema_version"], RESPONSE_SCHEMA_VERSION);
+    assert_eq!(
+        adopted["capacity_table_version"],
+        MEMORY_CAPACITY_TABLE_VERSION
+    );
+}
+
+#[test]
 fn candidate_prompt_matches_frozen_version_and_hash() {
     let candidate = read_json("candidate-v2.json");
     assert_eq!(candidate["prompt_version"], VERSION);

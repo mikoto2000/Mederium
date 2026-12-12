@@ -28,3 +28,8 @@
 ## 保存形式
 
 JSONLは各コホート・各段階に一つ。試行につき `fixture`、`fixture_sha256`、`repeat`、`execution_id`、`status` を必須とする。成功時のみ `assessment`（`short` と `long` に `level`・`basis`・`capacity`）を含める。取得可能なら `response_complete`、`contract_valid`（製品証跡で確認できるとき）、`elapsed_ms`、`usage` の `input/output/reasoning/total`、`cost_micro`、`finish_reason`、`residual_generation`（`none/observed/unavailable`）を記録する。各試行のキーと実行IDは一意。素材ハッシュが一致しない行は取り込まない。本文、資格情報、接続先の秘密は入力行に含めない。モデルと世代、契約版、通貨、試行条件、失敗の根拠、採用理由は別のコホート情報に記録する。
+
+
+## 2026-12-12 確定追記
+
+[正式採用・適用時期と対象範囲](ADOPTION.md)を参照。この文書の従来部分は、当時の計画・承認・評価結果として保持する。

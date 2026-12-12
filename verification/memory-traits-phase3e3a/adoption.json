@@ -1,0 +1,8 @@
+{
+  "status": "adopted",
+  "prompt_version": "resident-memory-traits-v2",
+  "prompt_sha256": "f7bf0c02047123f09212c3142e92f5d1918ee33cd039f1450a794d3295a81ff1",
+  "response_schema_version": "resident-memory-traits-v1",
+  "capacity_table_version": "resident-memory-capacity-v1",
+  "reviewed_head": "5f38e0b977279aed63e4da2f8004e68d6ff4d3c9"
+}
