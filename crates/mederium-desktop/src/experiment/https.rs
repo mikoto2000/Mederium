@@ -568,3 +568,63 @@ impl Worker {
         Ok((model, route))
     }
 }
+
+#[cfg(test)]
+mod fixed_material_admission_tests {
+    use super::*;
+    use crate::resource_model::{
+        ConfirmedReasoning, ReasoningEvidenceSource, ReasoningMode, ReasoningSupport,
+    };
+
+    #[test]
+    fn exact_count_for_astra_does_not_enable_exact_count_for_compatible_deepseek() {
+        let mut capability = Capability {
+            api: "OpenAIResponses".into(),
+            revision: 1,
+            evidence_sha256: "a".repeat(64),
+            support: ReasoningSupport::Unknown,
+            decision: ReasoningMode::Default,
+            utterance: ReasoningMode::Default,
+            summary: ReasoningMode::Low,
+            confirmed: Some(ConfirmedReasoning {
+                source: ReasoningEvidenceSource::OfficialSpecification,
+                efforts: [ReasoningMode::Low].into_iter().collect(),
+            }),
+        };
+        let mut model = Model {
+            connection_id: Uuid::new_v4(),
+            profile_id: Uuid::new_v4(),
+            model: "gpt-6.3-astra".into(),
+            route: "https://api.openai.com/v1".into(),
+            auth_mode: "bearer".into(),
+            context_limit: 58_000,
+            max_output_tokens: 8_000,
+            input_method: "OpenAIExactInputTokens".into(),
+            route_policy: RoutePolicy {
+                addresses: vec![],
+                interface: None,
+                ca_pem: None,
+            },
+            capability: None,
+        };
+        let official = capability.reasoning(&model).unwrap();
+        assert_eq!(official.summary, ReasoningMode::Low);
+        assert_eq!(official.decision, ReasoningMode::Default);
+
+        model.model = "DeepSeek-V4.1-Flash-1017".into();
+        model.route = "https://compatible.invalid/v1".into();
+        capability.api = "CompatibleResponses".into();
+        capability.support = ReasoningSupport::ResponsesNone;
+        capability.summary = ReasoningMode::NonReasoning;
+        capability.confirmed = None;
+        assert!(matches!(
+            capability.reasoning(&model),
+            Err(Error::InvalidInput)
+        ));
+        model.input_method = "Unavailable".into();
+        assert_eq!(
+            capability.reasoning(&model).unwrap().summary,
+            ReasoningMode::NonReasoning
+        );
+    }
+}

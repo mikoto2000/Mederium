@@ -38,3 +38,15 @@ class CapabilityTests(unittest.TestCase):
             other["capability"].update(changes)
             with self.assertRaises(HarnessError):
                 validate_https_model(other)
+
+    def test_existing_deepseek_http_route_cannot_enter_strict_worker(self):
+        model = plan_for("https://127.0.0.1:4443/v1")["setup"]["httpsSettings"]["models"][0]
+        model.update(model="DeepSeek-V4.1-Flash-1017", route="http://gx10-707e.local:8888",
+                     inputMethod="Unavailable", maxOutputTokens=8000, contextLimit=1_000_000)
+        model["capability"] = {
+            "api": "CompatibleResponses", "revision": 1, "evidenceSha256": "1" * 64,
+            "support": "responsesNone", "summary": "nonReasoning",
+            "decision": "default", "utterance": "default",
+        }
+        with self.assertRaisesRegex(HarnessError, "InvalidDefinition"):
+            validate_https_model(model)
