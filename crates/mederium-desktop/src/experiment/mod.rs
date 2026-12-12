@@ -90,7 +90,8 @@ impl Initialize {
         let definitions = self.definitions;
         let canonical = serde_json::to_value(&definitions).map_err(|_| Error::InvalidInput)?;
         let canonical = serde_json::to_vec(&canonical).map_err(|_| Error::InvalidInput)?;
-        if definitions.contract_version != PRODUCT_CONTRACT || self.settings_version != 1
+        if definitions.contract_version != PRODUCT_CONTRACT
+            || self.settings_version != 1
             || self.approval_ref.is_nil()
             || self.definitions_digest != format!("{:x}", Sha256::digest(canonical))
             || definitions.world.revision != 0
@@ -106,7 +107,10 @@ impl Initialize {
         let mut ids = HashSet::new();
         let mut agents = Vec::new();
         for agent in definitions.agents {
-            if agent.icon_data_url.is_some() || agent.revision != 0 || agent.model_profile_id.is_some() || agent.world_id != world.id
+            if agent.icon_data_url.is_some()
+                || agent.revision != 0
+                || agent.model_profile_id.is_some()
+                || agent.world_id != world.id
             {
                 return Err(Error::InvalidInput);
             }
@@ -589,8 +593,13 @@ impl Worker {
 
     async fn execute(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
         if request.method == "initialize" {
-            let wire: Value = serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
-            if wire.pointer("/definitions/contractVersion").and_then(Value::as_str) != Some(PRODUCT_CONTRACT) {
+            let wire: Value =
+                serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+            if wire
+                .pointer("/definitions/contractVersion")
+                .and_then(Value::as_str)
+                != Some(PRODUCT_CONTRACT)
+            {
                 return Err("UnsupportedProductDefinitionContract");
             }
             let params: Initialize =
@@ -2011,7 +2020,8 @@ const PRODUCT_CONTRACT: &str = "mederium-resident-memory-v2";
 pub async fn run() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let contract = args.next();
-    if contract.as_deref() == Some(std::ffi::OsStr::new("--definition-contract")) && args.len() == 0 {
+    if contract.as_deref() == Some(std::ffi::OsStr::new("--definition-contract")) && args.len() == 0
+    {
         println!("{PRODUCT_CONTRACT}");
         return ExitCode::SUCCESS;
     }

@@ -344,9 +344,16 @@ def check_resident_observation(plan, observed, *, initial=False):
           and {row.get("agentId") for row in residents} == expected, "RequiredObservationMissing")
     for row in residents:
         missing = row.get("missing")
-        # Before the first stamina evaluation, G2 intentionally has no energy account.
-        check(isinstance(missing, list) and all(initial and item.get("field") == "energy"
-              and item.get("reason") == "NoEnergyRecordAtBoundary" for item in missing),
+        expected_missing = {"energy": "NoEnergyRecordAtBoundary", "capacity": "NoMemoryTraitRecordAtBoundary"}
+        capacity = row.get("capacity")
+        check(row.get("observationVersion") == 2 and "capacity" in row and
+              ((initial and capacity is None and isinstance(missing, list) and
+                any(item.get("field") == "capacity" for item in missing)) or
+               (isinstance(capacity, dict) and capacity.get("origin") == "Assessed"
+                and all(type(capacity.get(k)) is int and capacity[k] > 0 for k in ("short", "long", "revision")))),
+              "RequiredObservationMissing")
+        check(isinstance(missing, list) and all(initial and item.get("field") in expected_missing and
+              expected_missing[item["field"]] == item.get("reason") for item in missing),
               "RequiredObservationMissing")
 
 

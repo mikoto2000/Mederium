@@ -7,7 +7,7 @@ use crate::{
     network_observation::{observe_route, NativeNetworkSource, OsAddressResolver},
     resource_gateway::ResourceGateway,
     resource_gateway::ResourceGatewayFailure,
-    resource_ledger::{ResidentAssessmentState, ResourceResidentView},
+    resource_ledger::ResidentAssessmentState,
     resource_management::ResourceChange,
     resource_model::TokenModelSetting,
     resource_player::PlayerWorldConfiguration,
@@ -50,6 +50,7 @@ struct CycleWork<'a, C> {
 }
 
 struct Assessment<'a, C> {
+    memory: Option<crate::resource_binding::MemoryTraitConsent>,
     agent: &'a str,
     clock: &'a C,
     budget: Option<&'a DispatchBudget>,
@@ -113,7 +114,7 @@ impl<C: Clock + Send + Sync> ResourceCycleBackend for CycleWork<'_, C> {
 }
 
 impl<C: Clock + Send + Sync> ResourceStoppedBackend for Assessment<'_, C> {
-    type Output = ResourceResidentView;
+    type Output = ();
 
     async fn execute(
         self,
@@ -122,21 +123,48 @@ impl<C: Clock + Send + Sync> ResourceStoppedBackend for Assessment<'_, C> {
         admission: SignalPermit,
         flight: ResourceFlight,
         cancel: watch::Receiver<bool>,
-    ) -> Result<ResourceResidentView, ResourceGatewayFailure> {
+    ) -> Result<(), ResourceGatewayFailure> {
         let read = || reading(self.clock);
         if let Some(budget) = self.budget.filter(|b| b.permits_sockets()) {
             let gateway = https_gateway(store, &read, budget);
-            return native::execute_stamina_with_gateway(
-                store, &gateway, self.agent, clock, admission, flight, cancel,
-            )
-            .await;
+            return self
+                .with_gateway(store, &gateway, clock, admission, flight, cancel)
+                .await;
         }
         let mut gateway = offline::gateway(store, &read);
         gateway.experiment_budget = self.budget.cloned();
-        native::execute_stamina_with_gateway(
-            store, &gateway, self.agent, clock, admission, flight, cancel,
-        )
-        .await
+        self.with_gateway(store, &gateway, clock, admission, flight, cancel)
+            .await
+    }
+}
+
+impl<C> Assessment<'_, C> {
+    async fn with_gateway<R, N, F>(
+        &self,
+        store: &Arc<Generation2Store>,
+        gateway: &ResourceGateway<'_, R, N, F>,
+        clock: &mut ResourceClockSession,
+        admission: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), ResourceGatewayFailure>
+    where
+        R: crate::network_observation::AddressResolver,
+        N: crate::network_observation::NetworkSource,
+        F: Fn() -> Result<ClockReading, Error>,
+    {
+        if let Some(consent) = &self.memory {
+            native::execute_memory_traits_with_gateway(
+                store, gateway, self.agent, consent, clock, admission, flight, cancel,
+            )
+            .await
+        } else {
+            native::execute_stamina_with_gateway(
+                store, gateway, self.agent, clock, admission, flight, cancel,
+            )
+            .await
+            .map(|_| ())
+        }
     }
 }
 
@@ -201,23 +229,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             self.accept_change(&id(), ResourceChange::Agent(agent), revision, revision)
                 .await?;
         }
-        // This synthetic adapter supplies fixed capacity for its offline
-        // fixtures just as it supplies fixed transport and model behavior.
-        // Production registration still requires an explicit assessment.
-        let mut tx = self
-            .store
-            .resources()
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(storage)?;
-        crate::storage::ensure_stopped_in(&mut tx).await?;
-        sqlx::query(
-            "INSERT INTO resident_memory_traits(agent_id,revision,origin,short_capacity,long_capacity,table_version)
-             SELECT id,1,'Provisional',12000,6000,'experiment-offline-capacity-v1'
-             FROM agents WHERE world_id=? ON CONFLICT(agent_id) DO NOTHING",
-        ).bind(&world.id).execute(&mut *tx).await.map_err(storage)?;
-        tx.commit().await.map_err(storage)?;
         Ok(())
     }
 
@@ -388,6 +399,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             if resident.state == ResidentAssessmentState::Pending {
                 self.run_stopped(
                     Assessment {
+                        memory: None,
                         agent: &agent.id,
                         clock: &self.time,
                         budget,
@@ -404,7 +416,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 self.accept_change(
                     &id(),
                     ResourceChange::Member {
-                        agent_id: agent.id,
+                        agent_id: agent.id.clone(),
                         present: true,
                         revision: 1,
                     },
@@ -414,6 +426,44 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 .await?;
             } else if resident.state != ResidentAssessmentState::Assessed {
                 return Err(Error::GateClosed);
+            }
+            if *stop.borrow() {
+                return Ok(false);
+            }
+            let snapshot = self.store.player_snapshot().await?;
+            let traits = snapshot
+                .residents
+                .iter()
+                .find(|r| r.id == agent.id)
+                .ok_or(Error::GateClosed)?;
+            match traits.memory_assessment_state {
+                "Assessed" => (),
+                "Pending" if traits.memory_unknown_execution_id.is_none() => {
+                    let consent = crate::resource_binding::MemoryTraitConsent {
+                        assessment_revision: traits
+                            .memory_assessment_revision
+                            .clone()
+                            .ok_or(Error::GateClosed)?,
+                        prior_unknown_execution_id: None,
+                    };
+                    self.run_stopped(
+                        Assessment {
+                            memory: Some(consent),
+                            agent: &agent.id,
+                            clock: &self.time,
+                            budget,
+                        },
+                        session()?,
+                        network.permit(),
+                        true,
+                    )
+                    .await
+                    .map_err(|failure| match failure {
+                        ResourceGatewayFailure::Admission(code) => code,
+                        _ => Error::GateClosed,
+                    })?;
+                }
+                _ => return Err(Error::GateClosed),
             }
         }
         if *stop.borrow() {

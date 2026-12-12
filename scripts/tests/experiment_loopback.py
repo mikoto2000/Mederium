@@ -33,19 +33,21 @@ def responses_server(root, usage_mode="complete", purpose_log=None):
             content = wire["input"][1]["content"]
             own = {} if content == "こんにちは。" else json.loads(content)
             calls.append((self.path, self.headers.get("Authorization") == "Bearer DUMMY-HTTPS-ONLY", wire["model"]))
-            purpose = ("Probe" if not own else "Stamina" if set(own) == {"soul"} else "Summary"
+            purpose = ("Probe" if not own else "MemoryTraits" if "shortTermMemory" in wire["input"][0]["content"] else "Stamina" if set(own) == {"soul"} else "Summary"
                        if "ownMemorySource" in own else "Utterance" if isinstance(own.get("ownDecision"),dict)
                        else "Decision")
             if purpose_log is not None:
                 purpose_log.append((purpose,wire.get("reasoning")))
             if content == "こんにちは。":
                 result = "こんにちは。"
+            elif purpose == "MemoryTraits":
+                result = {axis: {"level":1,"basis":"supported"} for axis in ("shortTermMemory","longTermMemory")}
             elif set(own) == {"soul"}:
                 result = {"staminaLevel": 3, "reason": "合成"}
             elif purpose == "Summary":
                 result = "庭を記憶した。"
             elif purpose == "Utterance":
-                result = "庭がきれい。"
+                result = "庭がきれい。" * (180 if purpose_log is not None else 1)
             elif purpose_log is not None:
                 result = {"wantsToSpeak":True,"speakingDesire":100,"reason":"共有",
                           "currentActivity":None,"activityKind":None}

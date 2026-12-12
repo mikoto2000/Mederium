@@ -26,7 +26,7 @@ def plan_for(route):
     limit = {"cost": 220, "tokens": 665600, "requests": 20}
     grant = {"id": str(uuid.uuid4()), "version": 1, "notBeforeMs": 0, "expiresMs": 4102444800000,
              "experimentLimit": limit, "trialLimit": limit, "ceiling": cap, "maxWireBytes": 65536,
-             "maxOutputTokens": 512, "purposes": ["Stamina", "Decision", "ConnectionTest"],
+             "maxOutputTokens": 512, "purposes": ["MemoryTraits", "Stamina", "Decision", "ConnectionTest"],
              "data": ["system", "soul", "world", "place", "name", "currentActivity", "memory",
                       "participants", "experiences", "ownDecision", "fixedConnectionTest"], "credentialRevision": 1, "routeRevision": 1,
              "resource": {"mode": "unrestricted", "lease": lease_id},
@@ -130,12 +130,14 @@ class HttpsWorkerTests(unittest.TestCase):
         model["capability"] = {"api":"CompatibleResponses","revision":1,"evidenceSha256":"1"*64,
             "support":"responsesNone","decision":"default","utterance":"default","summary":"nonReasoning"}
         definitions = plan["setup"]["definitions"]
-        definitions["world"]["memoryTurns"] = 1
+        definitions["world"]["intervalSeconds"] = 1
         plan["setup"]["definitionsDigest"] = digest(definitions)
         phase = plan["phases"][0]
-        phase["target"] = 2
+        phase["target"] = 18
         grant = phase["options"]["httpsGrant"]
         grant["purposes"] += ["Utterance","Summary"]
+        for key in ("experimentLimit","trialLimit"):
+            grant[key] = {"requests": 100, "cost": 1100, "tokens": 3328000}
         grant["data"].append("ownMemorySource")
         proof = root/"source.txt"
         proof.write_bytes(b"Finite synthetic compatible Responses service")
@@ -159,7 +161,7 @@ class HttpsWorkerTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM memory_heads WHERE revision>0").fetchone()[0], 0)
         else:
             self.assertEqual(result["state"],"Completed")
-        self.assertEqual({p for p,_ in purposes},{"Stamina","Decision","Utterance","Summary"})
+        self.assertEqual({p for p,_ in purposes},{"MemoryTraits","Stamina","Decision","Utterance","Summary"})
         for purpose,reasoning in purposes:
             self.assertEqual(reasoning,{"effort":"none"} if purpose=="Summary" else None)
         self.assertEqual(result["budget"]["spent"]["requests"],len(purposes))
@@ -225,9 +227,9 @@ raise SystemExit(main())
         self.assertEqual(fixtures[1][2], [])
         result = self.cli("resume", *target)
         self.assertEqual(result["progress"], 2)
-        self.assertEqual(fixtures[0][2], [("/v1/responses", True, "fixture")]*3)
+        self.assertEqual(fixtures[0][2], [("/v1/responses", True, "fixture")]*4)
         self.assertEqual(fixtures[1][2], [("/v1/responses", True, "fixture-b")])
-        self.assertEqual(result["budget"]["spent"], {"requests": 4, "tokens": 160, "cost": 44})
+        self.assertEqual(result["budget"]["spent"], {"requests": 5, "tokens": 200, "cost": 55})
         self.assertEqual(result["budget"]["confirmedCost"], 44)
         self.assertEqual(len(self.cli("artifacts", journal)["verifiedPhases"]), 2)
         # Lost owners retain exclusivity until an explicit attestation of external drain.
