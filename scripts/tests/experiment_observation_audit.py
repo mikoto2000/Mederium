@@ -38,6 +38,17 @@ def check_baseline_observations(case, trial_root, checkpoint, receipts):
             case.assertEqual(snapshot["lastTurnNumber"], last)
             for row in snapshot["residentMemory"]:
                 agent, revision = row["agentId"], row["memoryRevision"]
+                committed = db.execute("""
+                    SELECT count(DISTINCT json_extract(payload,'$.memoryJobId')) FROM experiment_events
+                    WHERE seq<=? AND kind='mederium.memoryStatus' AND json_extract(payload,'$.status')='Committed'
+                      AND json_extract(payload,'$.agentId')=?""", (snapshot["eventWatermark"], agent)).fetchone()[0]
+                failed = db.execute("""
+                    SELECT count(DISTINCT j.id) FROM experiment_events e JOIN memory_jobs j
+                    ON json_extract(e.payload,'$.memoryJobId')=j.id
+                    WHERE e.seq<=? AND e.kind='mederium.memoryFailure' AND j.agent_id=?""",
+                                    (snapshot["eventWatermark"], agent)).fetchone()[0]
+                case.assertEqual((revision, row["committedJobs"], row["interruptedJobs"]),
+                                 (committed, committed, failed))
                 through, summary = 0, ""
                 if revision:
                     through, summary = db.execute("""
