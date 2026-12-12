@@ -1,0 +1,716 @@
+"""Mederium's experimental worker, progress and artifact adapter."""
+
+import ctypes
+import ipaddress
+import math
+import os
+import re
+import subprocess
+import time
+import uuid
+from collections import Counter
+from contextlib import ExitStack
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from . import artifacts
+from .artifacts import check
+from .core import HarnessError, digest, identifier, integer, strict
+from .protocol import Pipe
+from .mederium_analysis import summarize
+
+CAPABILITIES = frozenset({
+    "hello", "status", "initialize", "advance", "resume", "pause", "stop",
+    "previewChange", "applyChange", "events", "observe", "capturePage",
+    "checkpoint", "restore", "shutdown", "observeCurrent",
+})
+SENSITIVE = re.compile(r"sk-|bearer |api_key|apikey|access_token|authorization:", re.IGNORECASE)
+
+
+def validate_mederium(plan):
+    check(plan["unit"] == "completed_turn" and plan["adapter"] == "mederium", "UnsupportedAdapter")
+    check(set(plan["evaluation"]) <= {"public", "memory", "turns"}, "UnsupportedEvaluation")
+    setup = plan["setup"]
+    https = plan["mode"] == "https"
+    settings_key = "httpsSettings" if https else "fakeSettings"
+    strict(setup, ("definitions", "definitionsDigest", "approvalRef", settings_key))
+    definitions = setup["definitions"]
+    strict(definitions, ("world", "place", "agents"))
+    identifier(setup["approvalRef"])
+    strict(definitions["world"], ("id", "name", "markdown", "revision", "intervalSeconds",
+                                  "memoryTurns", "compressionPercent"))
+    strict(definitions["place"], ("id", "worldId", "name", "markdown", "revision"))
+    world = identifier(definitions["world"]["id"])
+    identifier(definitions["place"]["id"])
+    integer(definitions["world"]["intervalSeconds"], 1, 86400)
+    integer(definitions["world"]["memoryTurns"], 1, 2**32 - 1)
+    integer(definitions["world"]["compressionPercent"], 1, 100)
+    check(definitions["place"]["worldId"] == world, "InvalidDefinition")
+    agents = definitions["agents"]
+    check(isinstance(agents, list) and 1 <= len(agents) <= 32, "InvalidDefinition")
+    for agent in agents:
+        strict(agent, ("id", "worldId", "name", "markdown", "revision", "modelProfileId",
+                       "iconDataUrl"))
+        identifier(agent["id"])
+        check(agent["worldId"] == world and agent["modelProfileId"] is None
+              and agent["iconDataUrl"] is None, "InvalidDefinition")
+    agent_ids = {agent["id"] for agent in agents}
+    check(len(agent_ids) == len(agents), "InvalidDefinition")
+    for item in [definitions["world"], definitions["place"], *agents]:
+        integer(item["revision"], 0, 0)
+        for key in ("name", "markdown"):
+            value = item[key]
+            check(isinstance(value, str) and bool(value.strip()) and not SENSITIVE.search(value),
+                  "InvalidDefinition")
+    check(digest(definitions) == setup["definitionsDigest"], "DefinitionsApprovalMismatch")
+    settings = setup[settings_key]
+    if https:
+        strict(settings, ("models", "worldTokenLimit"))
+        models = settings["models"]
+        check(isinstance(models, list) and 1 <= len(models) <= 9, "InvalidDefinition")
+        for model in models:
+            validate_https_model(model)
+    else:
+        strict(settings, ("connectionId", "profileId", "model", "worldTokenLimit"), ("alternateModels",))
+        alternates = settings.get("alternateModels", [])
+        check(isinstance(alternates, list) and len(alternates) <= 8, "InvalidDefinition")
+        for model in alternates:
+            strict(model, ("connectionId", "profileId", "model"))
+        models = [settings, *alternates]
+    integer(settings["worldTokenLimit"], 1, 100_000_000)
+    profiles, connections = set(), set()
+    profile_connections = {}
+    for model in models:
+        profile = identifier(model["profileId"])
+        connection = identifier(model["connectionId"])
+        name = model["model"]
+        check(profile not in profiles and connection not in connections and isinstance(name, str)
+              and bool(re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name)) and not SENSITIVE.search(name),
+              "InvalidDefinition")
+        profiles.add(profile)
+        connections.add(connection)
+        profile_connections[profile] = connection
+    active = models[0]
+    grant_key = "httpsGrant" if https else "fakeGrant"
+    budgeted = [grant_key in phase.get("options", {}) for phase in plan["phases"]]
+    check(all(budgeted) or (not https and not any(budgeted)), "MissingGrant")
+    previous = observations = checkpoints = estimated_pages = 0
+    for index, phase in enumerate(plan["phases"]):
+        opts = phase.get("options", {})
+        strict(opts, (), ("observeAt", "checkpoint", "capture", "timeoutSeconds", grant_key))
+        turns = opts.get("observeAt", [])
+        check(isinstance(turns, list) and len(turns) <= 128, "InvalidDefinition")
+        cursor = previous
+        for turn in turns:
+            cursor = integer(turn, cursor + 1, phase["target"])
+        observations += len(turns)
+        checkpoint = opts.get("checkpoint", False)
+        check(type(checkpoint) is bool, "InvalidDefinition")
+        checkpoints += int(checkpoint)
+        integer(opts.get("timeoutSeconds", 86400), 1, 86400)
+        if "capture" in opts:
+            capture = opts["capture"]
+            strict(capture, ("approvalRef", "public", "memory", "estimatedRows"))
+            identifier(capture["approvalRef"])
+            check(type(capture["public"]) is bool and type(capture["memory"]) is bool
+                  and (capture["public"] or capture["memory"]), "InvalidDefinition")
+            estimated_pages += math.ceil(integer(capture["estimatedRows"], 1) / 128)
+        if "change" in phase:
+            change = phase["change"]
+            strict(change, ("agentIds", "profileId", "connectionId", "approvalRef"))
+            ids = change["agentIds"]
+            check(index > 0 and isinstance(ids, list) and 1 <= len(ids) <= len(agents),
+                  "InvalidChange")
+            wanted = {identifier(agent) for agent in ids}
+            next_connection = profile_connections.get(identifier(change["profileId"]))
+            check(wanted <= agent_ids and len(wanted) == len(ids)
+                  and next_connection == identifier(change["connectionId"]), "InvalidChange")
+            identifier(change["approvalRef"])
+            if budgeted[index]:
+                check(wanted == agent_ids, "MixedBudgetProfiles")
+                active = next(model for model in models
+                              if model["profileId"] == change["profileId"])
+        if budgeted[index]:
+            grant = opts[grant_key]
+            if https or "resource" in grant:
+                resource = grant["resource"]
+                strict(resource, ("mode", "lease"), ("allowMonitoringGap",))
+                check(resource["mode"] == plan["resources"]["mode"], "InvalidDefinition")
+                identifier(resource["lease"])
+                if resource["mode"] == "monitored-shared":
+                    check(type(resource.get("allowMonitoringGap")) is bool, "InvalidDefinition")
+                else:
+                    check("allowMonitoringGap" not in resource, "InvalidDefinition")
+            if https:
+                strict(grant, ("id", "version", "expiresMs", "notBeforeMs", "experimentLimit", "trialLimit",
+                               "ceiling", "maxWireBytes", "maxOutputTokens", "purposes", "data", "pricing",
+                               "resource", "routeRevision", "credentialRevision"))
+                integer(grant["routeRevision"], 1)
+                if active["authMode"] == "bearer":
+                    integer(grant["credentialRevision"], 1)
+                else:
+                    check(grant["credentialRevision"] is None, "InvalidDefinition")
+                grant = {key: value for key, value in grant.items()
+                         if key not in ("resource", "routeRevision", "credentialRevision")}
+            elif "resource" in grant:
+                grant = {key: value for key, value in grant.items() if key != "resource"}
+            validate_fake_grant(grant, active)
+        previous = phase["target"]
+    observations += 2 * sum("change" in phase for phase in plan["phases"])
+    check(observations <= 128 and checkpoints <= 16 and estimated_pages <= artifacts.MAX_PAGES,
+          "ArtifactPlanCapacity")
+    return {"observations": observations, "checkpoints": checkpoints,
+            "estimatedMinimumPages": estimated_pages,
+            "pageEstimateExcludesByteLimitsAndJobBoundaries": True}
+
+
+def validate_https_model(model):
+    strict(model, ("connectionId", "profileId", "model", "contextLimit", "maxOutputTokens",
+                   "inputMethod", "route", "authMode", "routePolicy"))
+    integer(model["maxOutputTokens"], 1, integer(model["contextLimit"], 1))
+    check(model["authMode"] in ("none", "bearer") and
+          model["inputMethod"] in ("Unavailable", "OpenAIExactInputTokens"), "InvalidDefinition")
+    check(isinstance(model["route"], str), "InvalidDefinition")
+    url = urlsplit(model["route"])
+    check(url.scheme == "https" and url.hostname and url.username is None and url.password is None
+          and not url.query and not url.fragment and not SENSITIVE.search(model["route"]), "InvalidDefinition")
+    policy = model["routePolicy"]
+    strict(policy, ("addresses",), ("caPem", "interface"))
+    addresses = policy["addresses"]
+    check(isinstance(addresses, list) and 1 <= len(addresses) <= 32, "InvalidDefinition")
+    for address in addresses:
+        check(isinstance(address, str), "InvalidDefinition")
+        host, port = address.rsplit(":", 1)
+        ipaddress.ip_address(host.strip("[]"))
+        check(port == str(url.port or 443), "InvalidDefinition")
+    if "interface" in policy:
+        integer(policy["interface"], 1, 2**32-1)
+    if "caPem" in policy:
+        pem = policy["caPem"]
+        check(isinstance(pem, str) and len(pem) <= 16384 and
+              re.fullmatch(r"-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*", pem),
+              "InvalidDefinition")
+
+
+def validate_fake_grant(grant, model):
+    strict(grant, ("id", "version", "expiresMs", "notBeforeMs", "experimentLimit", "trialLimit",
+                   "ceiling", "maxWireBytes", "maxOutputTokens", "purposes", "data"), ("pricing",))
+    identifier(grant["id"])
+    integer(grant["version"], 1, 2**32 - 1)
+    integer(grant["notBeforeMs"], 0, 2**63 - 2)
+    integer(grant["expiresMs"], grant["notBeforeMs"] + 1, 2**63 - 1)
+    integer(grant["maxWireBytes"], 1, 1024 * 1024)
+    maximum = model.get("maxOutputTokens", 512)
+    integer(grant["maxOutputTokens"], maximum, maximum)
+    for key in ("purposes", "data"):
+        values = grant[key]
+        check(isinstance(values, list) and 1 <= len(values) <= 32
+              and all(isinstance(item, str) and re.fullmatch("[A-Za-z:]{1,48}", item)
+                      for item in values), "InvalidFakeGrant")
+    for field in ("experimentLimit", "trialLimit", "ceiling"):
+        strict(grant[field], ("cost", "tokens", "requests"))
+        for key in ("cost", "tokens", "requests"):
+            integer(grant[field][key], int(key != "cost"), 2**63 - 1)
+    for key in ("cost", "tokens", "requests"):
+        check(grant["ceiling"][key] <= grant["trialLimit"][key] <= grant["experimentLimit"][key],
+              "InvalidFakeGrant")
+    check(grant["ceiling"]["requests"] == 1 and grant["ceiling"]["tokens"] >= grant["maxOutputTokens"],
+          "InvalidFakeGrant")
+    if "pricing" in grant:
+        validate_pricing(grant["pricing"], grant)
+    identifier(model["connectionId"])
+
+
+def validate_pricing(pricing, grant):
+    strict(pricing, ("id", "version", "currency", "minorUnitExponent", "inputPerMillion",
+                     "outputPerMillion", "countFee", "generationFee", "maxInputTokens",
+                     "maxRequestCost", "includesReasoningInOutput", "evidenceSha256",
+                     "exactSettlement"))
+    identifier(pricing["id"])
+    integer(pricing["version"], 1, 2**32 - 1)
+    integer(pricing["minorUnitExponent"], 0, 9)
+    for key in ("inputPerMillion", "outputPerMillion", "countFee", "generationFee", "maxRequestCost"):
+        integer(pricing[key], 0, 2**63 - 1)
+    maximum_input = integer(pricing["maxInputTokens"], 1, 2**63 - 1)
+    output = grant["maxOutputTokens"]
+    scaled = maximum_input * pricing["inputPerMillion"] + output * pricing["outputPerMillion"]
+    bound = (scaled + 999_999) // 1_000_000 + pricing["generationFee"]
+    check(isinstance(pricing["currency"], str) and re.fullmatch("[A-Z]{3}", pricing["currency"])
+          and isinstance(pricing["evidenceSha256"], str)
+          and re.fullmatch("[a-f0-9]{64}", pricing["evidenceSha256"])
+          and pricing["includesReasoningInOutput"] is True
+          and type(pricing["exactSettlement"]) is bool
+          and maximum_input + output <= grant["ceiling"]["tokens"]
+          and max(bound, pricing["countFee"]) <= pricing["maxRequestCost"] == grant["ceiling"]["cost"],
+          "InvalidPricing")
+
+
+def local_app_data():
+    if os.name != "nt":
+        raise HarnessError("UnsupportedPlatform")
+    from ctypes import wintypes
+
+    class Guid(ctypes.Structure):
+        _fields_ = [("bytes", ctypes.c_ubyte * 16)]
+
+    folder = Guid.from_buffer_copy(uuid.UUID("f1b32785-6fba-4fcf-9d55-7b8e7f157091").bytes_le)
+    path = ctypes.c_void_p()
+    shell = ctypes.windll.shell32.SHGetKnownFolderPath
+    shell.argtypes = (ctypes.POINTER(Guid), wintypes.DWORD, wintypes.HANDLE,
+                      ctypes.POINTER(ctypes.c_void_p))
+    shell.restype = ctypes.c_long
+    if shell(ctypes.byref(folder), 0, None, ctypes.byref(path)) != 0 or not path.value:
+        raise HarnessError("ResourceUnavailable")
+    try:
+        return Path(ctypes.wstring_at(path.value))
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(path)
+
+
+def trial_root(experiment):
+    return local_app_data() / "dev.mederium.experiment" / "experiments" / identifier(experiment) / "trials"
+
+
+def verify_collected(journal):
+    experiment, trial = journal.plan["experimentId"], journal.trial
+    root = trial_root(experiment) / trial
+    snapshot = journal.snapshot()
+    phases = journal.plan["phases"]
+    first = (snapshot.get("lineage") or {}).get("phase", 0)
+    stop = snapshot["phase"]
+    check(first <= stop <= len(phases) and (snapshot["state"] != "Completed" or stop == len(phases)),
+          "PhaseEvidenceMissing")
+    completed = list(range(first, stop))
+    check(snapshot["completedPhases"] == completed and set(snapshot["artifacts"]) == set(map(str, completed)),
+          "PhaseEvidenceMissing")
+    results = []
+    for index in completed:
+        phase = snapshot["artifacts"][str(index)]
+        opts, target = phases[index].get("options", {}), phases[index]["target"]
+        schedule = opts.get("observeAt", [])
+        observations = phase.get("observations")
+        check(isinstance(observations, list) and all(isinstance(r, dict) for r in observations)
+              and [r.get("completedTurns") for r in observations] == schedule, "ObservationMismatch")
+        for receipt, boundary in zip(observations, schedule, strict=True):
+            artifacts.observation(root, receipt, boundary)
+        check(not opts.get("checkpoint") or "checkpoint" in phase, "CheckpointMismatch")
+        if "checkpoint" in phase:
+            receipt = phase["checkpoint"]
+            artifacts.checkpoint(root, receipt, experiment, trial, target)
+        for key, receipt in phase.get("conditionChange", {}).items():
+            if key != "apply":
+                artifacts.observation(root, receipt, receipt["completedTurns"])
+        events = collected_events(journal, index)
+        capture_spec = opts.get("capture", {})
+        captures = []
+        if capture_spec.get("public"):
+            check("public" in phase, "CaptureMismatch")
+            captures.append((phase["public"], {"kind": "public", "completedTurns": target}))
+        if capture_spec.get("memory"):
+            _, jobs = summarize(events.entries, target)
+            saved = phase.get("memory")
+            check(isinstance(saved, dict) and saved.keys() == jobs.keys(), "CaptureMismatch")
+            for job_id, job in jobs.items():
+                check(saved[job_id].get("status") == job["status"], "CaptureMismatch")
+                if job["status"] in ("Committed", "Superseded"):
+                    check("capture" in saved[job_id], "CaptureMismatch")
+                    captures.append((saved[job_id]["capture"], {"kind": "memory", "jobId": job_id}))
+        for capture, expected_scope in captures:
+            receipts = capture["pages"]
+            check(bool(receipts), "CaptureMismatch")
+            group = artifacts.CaptureSet(expected_scope)
+            for receipt in receipts:
+                group.add(artifacts.capture(root, receipt))
+            check(group.done and group.complete is capture["complete"]
+                  and group.source_count == capture["rows"] and group.omitted == capture["omitted"],
+                  "CaptureMismatch")
+        results.append({"phase": index + 1, "verified": True, "eventCursor": events.cursor})
+    return {"trialId": trial, "verifiedPhases": results}
+
+
+def collected_events(journal, phase):
+    snapshot = journal.snapshot()["artifacts"].get(str(phase))
+    check(snapshot is not None, "PhaseEvidenceMissing")
+    events = artifacts.EventRange(journal.plan["experimentId"])
+    for _ in range(1024):
+        _, receipt = journal.lookup(f"{phase}:events:{events.cursor}")
+        check(receipt is not None and receipt["status"] == "completed", "EventMismatch")
+        page = receipt["result"]
+        events.add(page)
+        if page["complete"]:
+            check(events.cursor == snapshot["eventCursor"], "EventMismatch")
+            return events
+    raise HarnessError("EventLimit")
+
+
+class Mederium:
+    def __init__(self, journal, binary):
+        self.journal = journal
+        self.plan = journal.plan
+        self.experiment = self.plan["experimentId"]
+        self.trial = journal.trial
+        self.binary = Path(binary).resolve()
+        check(self.binary.is_file() and self.binary.name.lower() == "mederium-experiment-dev.exe",
+              "WorkerBinaryInvalid")
+        self.trials = trial_root(self.experiment)
+        self.root = self.trials / self.trial
+        self.rev = 0
+
+    def __enter__(self):
+        command = [str(self.binary), self.experiment, self.trial]
+        reopen = self.root.exists()
+        if reopen:
+            command.append("--reopen")
+        deadline = time.monotonic() + 3.0
+        while True:
+            self.stack = ExitStack()
+            try:
+                return self._open_worker(command)
+            except HarnessError as error:
+                self.stack.close()
+                owner_still_draining = (reopen and error.code == "TransportClosed"
+                                        and self.pipe.startup_code == "IdConflict")
+                if not owner_still_draining:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise HarnessError("WorkerStillOwned") from None
+                # The failed process admitted no operations. Retry only acquiring
+                # the owner lock while the previous worker drains and exits.
+                time.sleep(0.05)
+            except BaseException:
+                self.stack.close()
+                raise
+
+    def _open_worker(self, command):
+        self.pipe = self.stack.enter_context(Pipe(command))
+        hello = self.ask("hello", {})["result"]
+        check(hello.get("protocolVersion") == 1 and hello.get("realApi") is False
+              and hello.get("progressUnits") == ["completed_turn"]
+              and isinstance(hello.get("capabilities"), list)
+              and CAPABILITIES <= set(hello["capabilities"]), "UnsupportedCapability")
+        if any("fakeGrant" in phase.get("options", {}) for phase in self.plan["phases"]):
+            check({"authorizeFake", "budgetStatus"} <= set(hello["capabilities"]),
+                  "UnsupportedCapability")
+        if self.plan["mode"] == "https":
+            check({"httpsConfiguration", "approveHttpsRoute", "registerPricingEvidence", "authorizeHttps",
+                   "preflightHttps", "budgetStatus"} <= set(hello["capabilities"]), "UnsupportedCapability")
+        identifier(hello.get("ownerEpoch"))
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        try:
+            if exc_type is None:
+                self.ask("shutdown", {})
+                try:
+                    exit_code = self.pipe.child.wait(timeout=self.pipe.timeout)
+                except subprocess.TimeoutExpired:
+                    raise HarnessError("WorkerExitFailed") from None
+                check(exit_code == 0, "WorkerExitFailed")
+        finally:
+            self.stack.close()
+
+    def _request(self, method, params, revision=None):
+        request = {"protocolVersion": 1, "trialId": self.trial, "operationId": str(uuid.uuid4()),
+                   "method": method, "params": params}
+        if revision is not None:
+            request["expectedRevision"] = revision
+        return request
+
+    def _receipt(self, timeout=None):
+        receipt = self.pipe.receive(timeout)
+        self.rev = max(self.rev, receipt["stateRevision"])
+        return receipt
+
+    @staticmethod
+    def _completed(receipt):
+        if receipt["status"] == "rejected":
+            raise HarnessError(receipt["error"]["code"])
+        check(receipt["status"] == "completed", "UnexpectedReceipt")
+        return receipt
+
+    def ask(self, method, params):
+        self.pipe.send(self._request(method, params))
+        return self._completed(self._receipt())
+
+    def call(self, label, method, params, revision=None):
+        request = self.journal.intent(label, method, params, revision)
+        receipt = self.journal.response(request["operationId"])
+        if receipt is None:
+            self.pipe.send(request)
+            receipt = self._receipt()
+            if receipt["status"] != "accepted":
+                self.journal.finish(receipt)
+        return self._completed(receipt)
+
+    def status(self):
+        response = self.ask("status", {})
+        value = response["result"]
+        check(value.get("trialId") == self.trial and type(value.get("completedTurns")) is int,
+              "WorkerStatusMismatch")
+        self.journal.save(worker=value, revision=response["stateRevision"])
+        return value
+
+    def initialize(self):
+        value = self.status()
+        if value.get("state") == "Blocked":
+            raise HarnessError("ReadinessBlocked")
+        lineage = self.journal.snapshot()["lineage"]
+        if lineage:
+            self.restore(lineage)
+        else:
+            params = self.plan["setup"] | {"settingsVersion": 1}
+            self.call("initialize", "initialize", params, 0)
+        self.journal.save(started=True)
+
+    def restore(self, lineage):
+        receipt = lineage["checkpoint"]
+        source = identifier(lineage["sourceTrialId"])
+        target = receipt["completedTurns"]
+        artifacts.checkpoint(self.trials / source, receipt, self.experiment, source, target)
+        result = self.call("restore", "restore", {"sourceTrialId": source,
+                           "checkpointId": receipt["artifactId"], "manifestDigest": receipt["digest"]},
+                           0)["result"]
+        check(result.get("completedTurns") == target and result.get("readyStopped") is True
+              and result.get("runIntent") is False, "RestoreMismatch")
+
+    def change(self, index, change):
+        target = self.plan["phases"][index - 1]["target"]
+        label = f"{index}:apply"
+        _, existing = self.journal.lookup(label)
+        _, observed_after = self.journal.lookup(f"{index}:after-change")
+        if observed_after is None:
+            state = self.status()
+            check(state.get("readyStopped") is True and state.get("runIntent") is False
+                  and state["completedTurns"] == target, "QuiescenceRequired")
+        elif existing is None:
+            raise HarnessError("ModelChangeMismatch")
+        before = self._switch_observation(f"{index}:before-change", target)
+        plan = {"agentIds": change["agentIds"], "profileId": change["profileId"]}
+        https = self.plan["mode"] == "https"
+        opts = self.plan["phases"][index].get("options", {})
+        if https or "resource" in opts.get("fakeGrant", {}):
+            key = "httpsGrant" if https else "fakeGrant"
+            if not https:
+                self._authorize_fake(index, opts[key])
+            for binding, phase_index in (("fromBudget", index - 1), ("toBudget", index)):
+                grant = self.plan["phases"][phase_index]["options"][key]
+                plan[binding] = {"id": grant["id"], "version": grant["version"]}
+            check(change["approvalRef"] == plan["toBudget"]["id"], "ApprovalMismatch")
+        preview = self.call(f"{index}:preview", "previewChange", plan, self.rev)
+        diff = preview["result"].get("diff")
+        preview_digest = preview["result"].get("previewDigest")
+        check(isinstance(diff, dict) and digest(diff) == preview_digest
+              and diff.get("realApi") is (self.plan["mode"] == "https") and diff.get("connectionId") == change["connectionId"]
+              and diff.get("stateRevision") == preview["stateRevision"]
+              and isinstance(diff.get("changes"), list), "ModelChangeMismatch")
+        changes = {item["agentId"]: item["newProfileId"] for item in diff["changes"]}
+        check(changes == dict.fromkeys(change["agentIds"], change["profileId"]), "ModelChangeMismatch")
+        params = {"change": plan, "previewDigest": preview_digest, "approvalRef": change["approvalRef"]}
+        applied = self.call(label, "applyChange", params, preview["stateRevision"])
+        check(applied["result"].get("change") == diff
+              and applied["stateRevision"] == preview["stateRevision"] + 1
+              and applied["result"].get("runIntent") is False, "ModelChangeMismatch")
+        after = self._switch_observation(f"{index}:after-change", target)
+        self._check_switch(before, after, changes)
+
+    def _switch_observation(self, label, target):
+        receipt = self.call(label, "observeCurrent", {"completedTurns": target}, self.rev)["result"]
+        captured = artifacts.observation(self.root, receipt, target)
+        check(captured.get("stateRevision") == receipt.get("stateRevision"), "ObservationMismatch")
+        return captured
+
+    @staticmethod
+    def _check_switch(before, after, changes):
+        check(before["memoryJobs"] == after["memoryJobs"]
+              and before["lastTurnNumber"] == after["lastTurnNumber"], "ModelChangeMismatch")
+        previous = {resident[0]: resident[1:] for resident in before["residents"]}
+        expected = {agent: [changes.get(agent, old[0]), *old[1:]] for agent, old in previous.items()}
+        check(expected == {resident[0]: resident[1:] for resident in after["residents"]},
+              "ModelChangeMismatch")
+
+    def advance(self, index, attempt, phase, method, registered):
+        phase_label = f"{index}:advance:{attempt}"
+        opts = phase.get("options", {})
+        expected = self.status()
+        check(expected.get("readyStopped") is True and expected.get("runIntent") is False,
+              "QuiescenceRequired")
+        schedule = [] if registered else [{"completedTurns": turn} for turn in opts.get("observeAt", [])]
+        params = {"unit": "completed_turn", "target": phase["target"], "observeAt": schedule}
+        if self.plan["mode"] == "https":
+            grant = opts["httpsGrant"]
+            reference = {"id": grant["id"], "version": grant["version"]}
+            self.ask("preflightHttps", reference)
+            params["httpsBudget"] = reference
+        if "fakeGrant" in opts:
+            params["fakeBudget"] = self._authorize_fake(index, opts["fakeGrant"])
+        request = self.journal.intent(phase_label, method, params, self.rev)
+        operation = request["operationId"]
+        result, control = self._drive_operation(phase_label, request, opts.get("timeoutSeconds", 86400))
+        value = result["result"]
+        reason = value.get("stopReason")
+        translated = {"TargetReached": "target", "ProcessInterrupted": "interrupted",
+                      "TurnFailed": "anomaly"}.get(reason, "blocking")
+        if reason in ("StopRequested", "ProcessInterrupted") and control:
+            translated = control
+        self.journal.save(lastAdvance=operation)
+        if "fakeGrant" in opts or "httpsGrant" in opts:
+            self.journal.save(budget=self.ask("budgetStatus", {})["result"]["totals"])
+        return {"progress": value.get("completedTurns"), "ready": value.get("readyStopped") is True,
+                "reason": translated, "stopCode": reason, "anomaly": value.get("anomalyId"),
+                "classification": value.get("anomalyClass")}
+
+    def _authorize_fake(self, index, grant):
+        settings = self.plan["setup"]["fakeSettings"]
+        models = [settings, *settings.get("alternateModels", [])]
+        changes = [phase["change"] for phase in self.plan["phases"][:index + 1] if "change" in phase]
+        profile = changes[-1]["profileId"] if changes else settings["profileId"]
+        model = next(entry for entry in models if entry["profileId"] == profile)
+        connection = model["connectionId"]
+        payload = grant | {"experiment": self.experiment, "trial": self.trial, "phase": index,
+                           "route": f"https://{connection.replace('-', '')}.invalid/v1",
+                           "model": model["model"], "connectionId": connection, "profileId": profile,
+                           "connectionRevision": 1, "routeRevision": 1, "profileRevision": 1,
+                           "contractRevision": 1, "resource": grant.get("resource", {"mode": "unrestricted"})}
+        receipt = self.call(f"{index}:authorize-fake", "authorizeFake", {"grant": payload})["result"]
+        check(receipt.get("realApi") is False and receipt.get("approvalId") == grant["id"]
+              and receipt.get("version") == grant["version"], "BudgetApprovalMismatch")
+        return {"id": grant["id"], "version": grant["version"]}
+
+    def _drive_operation(self, label, request, timeout):
+        operation = request["operationId"]
+        result = self.journal.response(operation)
+        control = self.journal.control()
+        control_key = None
+        if result is None:
+            self.pipe.send(request)
+        deadline = time.monotonic() + timeout
+        accepted = False
+        status_key = None
+        next_status = time.monotonic() + 1
+        while result is None or control_key in self.pipe.requests or status_key in self.pipe.requests:
+            if time.monotonic() >= deadline:
+                raise HarnessError("ResponseTimeout")
+            control = self.journal.control()
+            if accepted and control and control_key is None and result is None and status_key is None:
+                data = self.journal.intent(f"{label}:control", control,
+                                           {"reason": "operator request"}, self.rev)
+                control_key = data["operationId"]
+                done = self.journal.response(control_key)
+                if done is None:
+                    self.pipe.send(data)
+                else:
+                    self._completed(done)
+            if (accepted and result is None and control_key is None and status_key is None
+                    and time.monotonic() >= next_status):
+                enquiry = self._request("status", {})
+                status_key = enquiry["operationId"]
+                self.pipe.send(enquiry)
+                next_status = time.monotonic() + 1
+            try:
+                receipt = self._receipt(timeout=min(0.25, max(0, deadline - time.monotonic())))
+            except HarnessError as error:
+                if error.code == "ResponseTimeout":
+                    continue
+                raise
+            receipt_id = receipt["operationId"]
+            if receipt_id == status_key:
+                live = self._completed(receipt)["result"]
+                check(live.get("trialId") == self.trial, "WorkerStatusMismatch")
+                self.journal.save(worker=live, revision=self.rev)
+                status_key = None
+                continue
+            if receipt["status"] == "accepted":
+                self.journal.accepted(receipt_id)
+                accepted |= receipt_id == operation
+                if receipt_id == control_key:
+                    self.pipe.defer_accepted(receipt_id)
+                self.journal.save(revision=self.rev)
+            else:
+                self.journal.finish(receipt)
+                if receipt_id == operation:
+                    result = self._completed(receipt)
+                else:
+                    self._completed(receipt)
+        if control:
+            # The worker journals the drain result when the advance completes.
+            # Replay the exact control envelope to retrieve the terminal receipt.
+            self.call(f"{label}:control", control, {"reason": "operator request"}, self.rev)
+        return self._completed(result), control
+
+    def _events(self, index):
+        events = artifacts.EventRange(self.experiment)
+        for _ in range(1024):
+            label = f"{index}:events:{events.cursor}"
+            result = self.call(label, "events", {"afterSeq": events.cursor, "limit": 128})["result"]
+            events.add(result)
+            if result["complete"]:
+                return events
+        raise HarnessError("EventLimit")
+
+    def _capture(self, index, scope, approval):
+        pages = artifacts.CaptureSet(scope)
+        refs, counts = [], Counter()
+        before = after = 0
+        selector = ({"completedTurns": scope["completedTurns"]} if scope["kind"] == "public"
+                    else {"memoryJobId": scope["jobId"]})
+        key = scope.get("jobId", "public")
+        while not pages.done:
+            params = selector | {"after": pages.cursor, "limit": 128, "approvalRef": approval}
+            label = f"{index}:capture:{key}:{pages.cursor}"
+            receipt = self.call(label, "capturePage", params)["result"]
+            page = artifacts.capture(self.root, receipt)
+            pages.add(page)
+            refs.append(receipt)
+            for entry in page["entries"]:
+                counts[entry["kind"]] += 1
+                if entry["text"] is None:
+                    continue
+                size = len(entry["text"].encode("utf-8"))
+                if entry["kind"] in ("PreviousSummary", "Experience"):
+                    before += size
+                elif entry["kind"] == "AfterSummary":
+                    after += size
+        return {"pages": refs, "rows": pages.source_count, "omitted": pages.omitted,
+                "sourceComplete": pages.source_complete, "complete": pages.complete,
+                "kinds": dict(counts), "inputBytes": before, "summaryBytes": after,
+                "summaryToInputRatio": after / before if before and counts["AfterSummary"]
+                and pages.complete else None}
+
+    def collect(self, index, phase):
+        opts, target = phase.get("options", {}), phase["target"]
+        state = self.status()
+        check(state.get("readyStopped") is True and state.get("runIntent") is False
+              and state["completedTurns"] == target, "QuiescenceRequired")
+        collected = {"observations": [], "energy": []}
+        if "change" in phase:
+            collected["conditionChange"] = {
+                key: self.journal.lookup(f"{index}:{key}")[1]["result"]
+                for key in ("before-change", "apply", "after-change")
+            }
+        for boundary in opts.get("observeAt", []):
+            receipt = self.call(f"{index}:observe:{boundary}", "observe",
+                                {"completedTurns": boundary})["result"]
+            observed = artifacts.observation(self.root, receipt, boundary)
+            collected["observations"].append(receipt)
+            collected["energy"].append({"progress": boundary, "residents": observed["residents"],
+                                        "memoryJobs": observed["memoryJobs"]})
+        if opts.get("checkpoint"):
+            label = f"{index}:checkpoint"
+            receipt = self.call(label, "checkpoint", {"completedTurns": target}, self.rev)["result"]
+            artifacts.checkpoint(self.root, receipt, self.experiment, self.trial, target)
+            collected["checkpoint"] = receipt
+        event_range = self._events(index)
+        collected["eventCursor"] = event_range.cursor
+        evaluation, jobs = summarize(event_range.entries, target)
+        collected["evaluation"] = evaluation
+        capture = opts.get("capture")
+        if capture and capture["public"]:
+            collected["public"] = self._capture(index, {"kind": "public", "completedTurns": target},
+                                                capture["approvalRef"])
+        if capture and capture["memory"]:
+            collected["memory"] = jobs
+            for job_id, job in jobs.items():
+                if job["status"] in ("Committed", "Superseded"):
+                    label_scope = {"kind": "memory", "jobId": job_id}
+                    job["capture"] = self._capture(index, label_scope, capture["approvalRef"])
+        return collected

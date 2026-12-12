@@ -198,6 +198,8 @@ where
 }
 
 pub(super) struct ProbeWork<'a, C> {
+    #[cfg(feature = "experiment-dev")]
+    pub budget: Option<crate::experiment::admission::DispatchBudget>,
     pub probe: crate::resource_probe::ApprovedResourceProbe,
     pub time: &'a C,
 }
@@ -229,6 +231,7 @@ pub(super) async fn execute_probe_work<C: Clock + Send + Sync>(
     clock: &mut ResourceClockSession,
     flight: ResourceFlight,
     cancel: watch::Receiver<bool>,
+    #[cfg(feature = "experiment-dev")] budget: Option<crate::experiment::admission::DispatchBudget>,
 ) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
     let time = || now(time);
     let gateway = ResourceGateway::new(
@@ -238,6 +241,12 @@ pub(super) async fn execute_probe_work<C: Clock + Send + Sync>(
         &time,
         limits(),
     );
+    #[cfg(feature = "experiment-dev")]
+    let gateway = {
+        let mut gateway = gateway;
+        gateway.experiment_budget = budget;
+        gateway
+    };
     gateway.execute_probe(probe, &flight, clock, cancel).await
 }
 #[allow(clippy::too_many_arguments)]

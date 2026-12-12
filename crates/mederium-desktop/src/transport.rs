@@ -279,15 +279,37 @@ pub struct PinnedTransport {
     credential: Option<CredentialLease>,
     consent_revision: i64,
     model_endpoint: ModelEndpoint,
+    #[cfg(feature = "experiment-dev")]
+    experiment_reservation: Option<crate::experiment::admission::DispatchReservation>,
     #[cfg(any(test, feature = "experiment-dev"))]
     test_wire: Option<std::sync::Arc<dyn RawWire>>,
 }
 impl PinnedTransport {
+    #[cfg(feature = "experiment-dev")]
+    pub(crate) fn with_experiment_reservation(
+        mut self,
+        reservation: crate::experiment::admission::DispatchReservation,
+    ) -> Self {
+        self.experiment_reservation = Some(reservation);
+        self
+    }
     #[cfg(any(test, feature = "experiment-dev"))]
     pub(crate) fn with_test_wire(mut self, wire: std::sync::Arc<dyn RawWire>) -> Self {
         self.test_wire = Some(wire);
         self
     }
+    #[cfg(feature = "experiment-dev")]
+    pub(crate) fn with_experiment_ca(
+        mut self,
+        root: reqwest::Certificate,
+    ) -> Result<Self, TransportFailure> {
+        self.client = Self::client_builder(&self.endpoint, &self.route, self.limits)?
+            .tls_certs_only([root])
+            .build()
+            .map_err(|_| TransportFailure::InvalidConfiguration)?;
+        Ok(self)
+    }
+
     #[cfg(test)]
     pub(crate) fn with_test_root(
         mut self,
@@ -343,9 +365,6 @@ impl PinnedTransport {
         limits: TransportLimits,
         endpoint: ModelEndpoint,
     ) -> Result<Self, TransportFailure> {
-        if cfg!(feature = "experiment-dev") {
-            return Err(TransportFailure::GateClosed);
-        }
         approval
             .revalidate(route, AuthMode::Bearer, reference.consent_revision)
             .map_err(|_| TransportFailure::GateClosed)?;
@@ -403,6 +422,8 @@ impl PinnedTransport {
             credential: None,
             consent_revision,
             model_endpoint,
+            #[cfg(feature = "experiment-dev")]
+            experiment_reservation: None,
             #[cfg(any(test, feature = "experiment-dev"))]
             test_wire: None,
         })
@@ -488,10 +509,12 @@ impl PinnedTransport {
         observer: &H,
     ) -> Result<TransportResponse, TransportFailure> {
         #[cfg(feature = "experiment-dev")]
-        if self.test_wire.is_none() {
-            // A dispatch mark or socket attempt is forbidden without a
-            // compile-time DEV fixture. The product build is unchanged.
-            return Err(TransportFailure::GateClosed);
+        match (&self.test_wire, &self.experiment_reservation) {
+            (None, Some(reservation))
+                if reservation.is_socket()
+                    && reservation.expects_credential() == self.credential.is_some() => {}
+            (Some(_), reservation) if reservation.as_ref().is_none_or(|r| !r.is_socket()) => {}
+            _ => return Err(TransportFailure::GateClosed),
         }
         if self
             .credential
@@ -517,6 +540,14 @@ impl PinnedTransport {
                 .map_err(|_| TransportFailure::CredentialUnavailable)?;
             request = request.header(reqwest::header::AUTHORIZATION, header);
         }
+        #[cfg(feature = "experiment-dev")]
+        if let Some(reservation) = &self.experiment_reservation {
+            Box::pin(reservation.before_wire(self.model_endpoint, &self.route, body))
+                .await
+                .map_err(|_| TransportFailure::GateClosed)?;
+        }
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        tls_contract::reserved_test_boundary();
         // Once the send future starts, an error cannot prove that no bytes or
         // billable work reached the peer (including TLS/connect failures).
         trace.may_have_sent.store(true, Ordering::Release);

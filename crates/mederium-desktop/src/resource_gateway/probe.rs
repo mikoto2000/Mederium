@@ -62,6 +62,14 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         draft
             .validate_count_scope(self.store, clock, reading(clock)?)
             .await?;
+        #[cfg(feature = "experiment-dev")]
+        let transport = self.guard_experiment(
+            transport,
+            draft,
+            draft.payload(),
+            reserved.count_id(),
+            ModelEndpoint::ResponseInputTokens,
+        )?;
         let claim = self
             .store
             .resources()
@@ -131,6 +139,8 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
             .resources()
             .complete_metadata_count(&claim, &evidence)
             .await?;
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.count_id(), true).await?;
         self.refresh(clock).await?;
         self.current(draft, flight, &cancel)?;
         draft
@@ -227,6 +237,14 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
                     reading(clock)?,
                 )
                 .await?;
+            #[cfg(feature = "experiment-dev")]
+            let transport = self.guard_experiment(
+                transport,
+                &draft,
+                draft.payload(),
+                reserved.execution_id(),
+                draft.payload().endpoint(),
+            )?;
             let claim = self
                 .store
                 .resources()
@@ -360,6 +378,8 @@ impl<R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, Error
         if !known || settlement.overrun {
             return Err(Error::AccountingReviewRequired.into());
         }
+        #[cfg(feature = "experiment-dev")]
+        self.settle_experiment(claim.execution_id(), false).await?;
         diagnosed?;
         valid.map_err(ResourceGatewayFailure::Result)?;
         self.current(&draft, flight, &cancel)?;

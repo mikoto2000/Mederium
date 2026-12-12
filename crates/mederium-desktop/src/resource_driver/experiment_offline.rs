@@ -2,15 +2,17 @@
 use super::*;
 use crate::{
     catalog::{AgentDto, ConnectionDto, ProfileDto},
-    experiment::offline,
+    experiment::{admission::DispatchBudget, offline},
     inference_mode::InferenceMode,
-    network_observation::observe_route,
+    network_observation::{observe_route, NativeNetworkSource, OsAddressResolver},
+    resource_gateway::ResourceGateway,
     resource_gateway::ResourceGatewayFailure,
     resource_ledger::{ResidentAssessmentState, ResourceResidentView},
     resource_management::ResourceChange,
     resource_model::TokenModelSetting,
     resource_player::PlayerWorldConfiguration,
     route_policy::PlaintextConsent,
+    transport::TransportLimits,
 };
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -42,11 +44,13 @@ fn id() -> String {
 struct CycleWork<'a, C> {
     store: &'a Arc<Generation2Store>,
     clock: &'a C,
+    budget: Option<&'a DispatchBudget>,
 }
 
 struct Assessment<'a, C> {
     agent: &'a str,
     clock: &'a C,
+    budget: Option<&'a DispatchBudget>,
 }
 
 fn reading(time: &impl Clock) -> Result<ClockReading, Error> {
@@ -59,6 +63,27 @@ fn reading(time: &impl Clock) -> Result<ClockReading, Error> {
     })
 }
 
+fn https_gateway<'a, C: Fn() -> Result<ClockReading, Error>>(
+    store: &'a Generation2Store,
+    clock: &'a C,
+    budget: &DispatchBudget,
+) -> ResourceGateway<'a, OsAddressResolver, NativeNetworkSource, C> {
+    let mut gateway = ResourceGateway::new(
+        store,
+        &OsAddressResolver,
+        &NativeNetworkSource,
+        clock,
+        TransportLimits {
+            connect: Duration::from_secs(10),
+            body_idle: Duration::from_secs(30),
+            total: Duration::from_secs(120),
+            max_body: 1024 * 1024,
+        },
+    );
+    gateway.experiment_budget = Some(budget.clone());
+    gateway
+}
+
 impl<C: Clock + Send + Sync> ResourceCycleBackend for CycleWork<'_, C> {
     async fn execute(
         &self,
@@ -69,7 +94,15 @@ impl<C: Clock + Send + Sync> ResourceCycleBackend for CycleWork<'_, C> {
         cancel: watch::Receiver<bool>,
     ) -> Result<ResourceTurnOutcome, Error> {
         let read = || reading(self.clock);
-        let gateway = offline::gateway(self.store, &read);
+        if let Some(budget) = self.budget.filter(|b| b.permits_sockets()) {
+            let gateway = https_gateway(self.store, &read, budget);
+            return native::run_cycle_with_gateway(
+                self.store, &gateway, admission, &flight, clock, random, cancel,
+            )
+            .await;
+        }
+        let mut gateway = offline::gateway(self.store, &read);
+        gateway.experiment_budget = self.budget.cloned();
         native::run_cycle_with_gateway(
             self.store, &gateway, admission, &flight, clock, random, cancel,
         )
@@ -89,7 +122,15 @@ impl<C: Clock + Send + Sync> ResourceStoppedBackend for Assessment<'_, C> {
         cancel: watch::Receiver<bool>,
     ) -> Result<ResourceResidentView, ResourceGatewayFailure> {
         let read = || reading(self.clock);
-        let gateway = offline::gateway(store, &read);
+        if let Some(budget) = self.budget.filter(|b| b.permits_sockets()) {
+            let gateway = https_gateway(store, &read, budget);
+            return native::execute_stamina_with_gateway(
+                store, &gateway, self.agent, clock, admission, flight, cancel,
+            )
+            .await;
+        }
+        let mut gateway = offline::gateway(store, &read);
+        gateway.experiment_budget = self.budget.cloned();
         native::execute_stamina_with_gateway(
             store, &gateway, self.agent, clock, admission, flight, cancel,
         )
@@ -106,9 +147,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         {
             return Err(Error::GateClosed);
         }
-        let catalog = self.store.catalog().await?;
-        let world = catalog.world.ok_or(Error::GateClosed)?;
-        let profile_id = settings.profile_id.to_string();
         if settings.alternate_models.len() > 8 {
             return Err(Error::InvalidInput);
         }
@@ -121,13 +159,28 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         for model in settings.alternate_models {
             self.register_offline_model(model).await?;
         }
+        self.configure_experiment_world(settings.world_token_limit, settings.profile_id)
+            .await
+    }
+
+    pub(crate) async fn configure_experiment_world(
+        &self,
+        limit: i64,
+        profile: Uuid,
+    ) -> Result<(), Error> {
+        if !(1..=100_000_000).contains(&limit) {
+            return Err(Error::InvalidInput);
+        }
+        let catalog = self.store.catalog().await?;
+        let world = catalog.world.ok_or(Error::GateClosed)?;
+        let profile_id = profile.to_string();
         self.configure_world(
             &id(),
             &world.id,
             0,
             PlayerWorldConfiguration {
                 mode: "Capped".into(),
-                limit: Some(settings.world_token_limit.to_string()),
+                limit: Some(limit.to_string()),
                 cycle: "Manual".into(),
                 timezone: "UTC".into(),
                 alert_enabled: false,
@@ -299,9 +352,25 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         tx.commit().await.map_err(storage)
     }
 
+    #[cfg(test)]
     pub(crate) async fn start_offline(&self, stop: &watch::Receiver<bool>) -> Result<bool, Error> {
+        self.start_experiment(stop, None).await
+    }
+
+    pub(crate) async fn start_experiment(
+        &self,
+        stop: &watch::Receiver<bool>,
+        budget: Option<&DispatchBudget>,
+    ) -> Result<bool, Error> {
         let network = Arc::new(PermitSignal::new());
         network.activate();
+        let session = || {
+            if budget.is_some_and(DispatchBudget::permits_sockets) {
+                ResourceNetworkSession::native()
+            } else {
+                Ok(ResourceNetworkSession::fixture(network.permit()))
+            }
+        };
         let catalog = self.store.catalog().await?;
         for agent in catalog.agents {
             if *stop.borrow() {
@@ -318,8 +387,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     Assessment {
                         agent: &agent.id,
                         clock: &self.time,
+                        budget,
                     },
-                    ResourceNetworkSession::fixture(network.permit()),
+                    session()?,
                     network.permit(),
                     true,
                 )
@@ -346,15 +416,24 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         if *stop.borrow() {
             return Ok(false);
         }
-        self.start_with_session(ResourceNetworkSession::fixture(network.permit()), true)
-            .await?;
+        self.start_with_session(session()?, true).await?;
         Ok(true)
     }
 
+    #[cfg(test)]
     pub(crate) async fn tick_offline(
         &self,
         target: i64,
         stop: &watch::Receiver<bool>,
+    ) -> Result<Option<ResourceTurnOutcome>, Error> {
+        self.tick_experiment(target, stop, None).await
+    }
+
+    pub(crate) async fn tick_experiment(
+        &self,
+        target: i64,
+        stop: &watch::Receiver<bool>,
+        budget: Option<&DispatchBudget>,
     ) -> Result<Option<ResourceTurnOutcome>, Error> {
         let lease = self.lease()?;
         let count: i64 = sqlx::query_scalar(
@@ -370,6 +449,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             &CycleWork {
                 store: &self.store,
                 clock: &self.time,
+                budget,
             },
             lease,
         )

@@ -636,3 +636,151 @@ fn scheduled_observations_survive_delayed_external_reads() {
     let missed = trial.send(trial.request("observe", json!({"completedTurns":24})));
     assert_eq!(missed["error"]["code"], "ArtifactIncomplete");
 }
+
+#[test]
+fn stopped_observation_reconciles_the_same_operation_after_reopen() {
+    let mut worker = Worker::start();
+    let initialized = initialize_fake(&mut worker);
+    let mut observe = worker.request("observeCurrent", json!({"completedTurns":0}));
+    observe["expectedRevision"] = initialized["stateRevision"].clone();
+    let first = worker.send(observe.clone());
+    assert_eq!(first["status"], "completed", "{first}");
+    assert_eq!(first["result"]["artifactId"], observe["operationId"]);
+    worker.child.kill().unwrap();
+    worker.child.wait().unwrap();
+    let mut recovered = Worker::reopen(worker.experiment, worker.trial);
+    assert_eq!(recovered.send(observe.clone()), first);
+    observe["params"]["completedTurns"] = json!(1);
+    assert_eq!(recovered.send(observe)["error"]["code"], "IdConflict");
+}
+
+#[test]
+fn an_empty_private_trial_can_be_reopened_without_starting_work() {
+    let mut worker = Worker::start();
+    let status = worker.send(worker.request("status", json!({})));
+    assert_eq!(status["result"]["state"], "Empty");
+    worker.child.kill().unwrap();
+    worker.child.wait().unwrap();
+    let mut recovered = Worker::reopen(worker.experiment, worker.trial);
+    let status = recovered.send(recovered.request("status", json!({})));
+    assert_eq!(status["result"]["state"], "Empty");
+    assert_eq!(status["result"]["runIntent"], false);
+    assert_eq!(initialize_fake(&mut recovered)["stateRevision"], 1);
+}
+
+#[test]
+fn budgeted_fake_reserves_before_stamina_and_decision_and_preserves_caps() {
+    for (request_limit, expected_turns, model, unknown) in [
+        (1, 0, "fixture-budget", false),
+        (2, 1, "fixture-budget", false),
+        (2, 0, "offline-unknown-failure", true),
+    ] {
+        let mut worker = Worker::start();
+        let mut params = approved_definitions();
+        params["definitions"]["world"]["intervalSeconds"] = json!(1);
+        params["definitionsDigest"] = json!(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&params["definitions"]).unwrap())
+        ));
+        let connection = Uuid::new_v4();
+        let profile = Uuid::new_v4();
+        params["fakeSettings"] = json!({
+            "connectionId":connection,"profileId":profile,"model":model,
+            "worldTokenLimit":100000
+        });
+        let mut init = worker.request("initialize", params);
+        init["expectedRevision"] = json!(0);
+        assert_eq!(worker.send(init)["status"], "completed");
+        let grant_id = Uuid::new_v4();
+        let limit = json!({"cost":10 * request_limit,"tokens":5120 * request_limit,"requests":request_limit});
+        let approval = worker.send(worker.request("authorizeFake", json!({"grant":{
+            "id":grant_id,"version":1,"experiment":worker.experiment,"trial":worker.trial,
+            "phase":0,"route":format!("https://{}.invalid/v1", connection.simple()),
+            "model":model,"connectionId":connection,"profileId":profile,
+            "connectionRevision":1,"routeRevision":1,"profileRevision":1,"contractRevision":1,
+            "purposes":["Stamina","Decision"],"data":["system","soul","name","world","place",
+                "currentActivity","participants","experiences","ownDecision"],
+            "notBeforeMs":0,"expiresMs":4102444800000_i64,"experimentLimit":limit,"trialLimit":limit,
+            "maxWireBytes":65536,"maxOutputTokens":512,"ceiling":{"cost":10,"tokens":5120,"requests":1},
+            "resource":{"mode":"unrestricted"}
+        }})));
+        assert_eq!(approval["status"], "completed", "{approval}");
+        let mut advance = worker.request(
+            "advance",
+            json!({
+                "unit":"completed_turn","target":1,"fakeBudget":{"id":grant_id,"version":1}
+            }),
+        );
+        advance["expectedRevision"] = json!(1);
+        assert_eq!(worker.send(advance)["status"], "accepted");
+        let finished = worker.receive();
+        assert_eq!(
+            finished["result"]["completedTurns"], expected_turns,
+            "{finished}"
+        );
+        let totals = worker.send(worker.request("budgetStatus", json!({})));
+        assert_eq!(
+            totals["result"]["totals"]["spent"]["requests"],
+            if unknown { 1 } else { request_limit },
+            "{totals}"
+        );
+        assert_eq!(
+            totals["result"]["totals"]["held"]["requests"],
+            i64::from(unknown),
+            "{totals}"
+        );
+        if unknown {
+            worker.child.kill().unwrap();
+            worker.child.wait().unwrap();
+            let mut reopened = Worker::reopen(worker.experiment, worker.trial);
+            let totals = reopened.send(reopened.request("budgetStatus", json!({})));
+            assert_eq!(
+                totals["result"]["totals"]["held"]["requests"], 1,
+                "{totals}"
+            );
+        }
+        if expected_turns == 1 {
+            let mut checkpoint = worker.request("checkpoint", json!({"completedTurns":1}));
+            checkpoint["expectedRevision"] = finished["stateRevision"].clone();
+            let published = worker.send(checkpoint)["result"].clone();
+            assert_eq!(published["kind"], "checkpoint", "{published}");
+            let _ = worker.send(worker.request("shutdown", json!({})));
+            assert!(worker.child.wait().unwrap().success());
+
+            let destination = Uuid::new_v4();
+            let child = Worker::command(worker.experiment, destination)
+                .spawn()
+                .unwrap();
+            let mut fork = Worker::from_child(child, worker.experiment, destination);
+            let mut restore = fork.request(
+                "restore",
+                json!({
+                    "sourceTrialId":worker.trial,
+                    "checkpointId":published["artifactId"],"manifestDigest":published["digest"]
+                }),
+            );
+            restore["expectedRevision"] = json!(0);
+            let restored = fork.send(restore);
+            assert_eq!(restored["status"], "completed", "{restored}");
+            let mut omitted = fork.request("advance", json!({"unit":"completed_turn","target":2}));
+            omitted["expectedRevision"] = restored["stateRevision"].clone();
+            assert_eq!(
+                fork.send(omitted.clone())["error"]["code"],
+                "ReadinessBlocked"
+            );
+            omitted["params"]["fakeBudget"] = json!({"id":grant_id,"version":1});
+            assert_eq!(fork.send(omitted)["error"]["code"], "ReadinessBlocked");
+            let totals = fork.send(fork.request("budgetStatus", json!({})));
+            assert_eq!(
+                totals["result"]["totals"]["spent"]["requests"], 0,
+                "{totals}"
+            );
+            let mut reopened = Worker::reopen(worker.experiment, worker.trial);
+            let totals = reopened.send(reopened.request("budgetStatus", json!({})));
+            assert_eq!(
+                totals["result"]["totals"]["spent"]["requests"], 2,
+                "{totals}"
+            );
+        }
+    }
+}

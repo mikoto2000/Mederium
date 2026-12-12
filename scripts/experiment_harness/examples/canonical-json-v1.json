@@ -1,0 +1,15 @@
+{
+  "input": {
+    "z": [
+      "世界",
+      true,
+      null
+    ],
+    "a": {
+      "text": "行動\n声",
+      "revision": 7
+    }
+  },
+  "canonical": "{\"a\":{\"revision\":7,\"text\":\"行動\\n声\"},\"z\":[\"世界\",true,null]}",
+  "sha256": "18ea0a2f2267cc59b1202cadf0b74e7598f8f9455a04eab8d31b87f86f8f5bc0"
+}
