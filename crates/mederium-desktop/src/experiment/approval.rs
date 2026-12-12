@@ -56,9 +56,17 @@ fn valid_digest(value: &str) -> bool {
 }
 
 impl Plan {
+    pub(super) fn single_fixed_fixture(&self) -> Option<admission::FixedSummary> {
+        match self.phases.as_slice() {
+            [phase] => phase.fixed_summary,
+            _ => None,
+        }
+    }
+
     pub fn valid(&self) -> bool {
         valid_digest(&self.plan_digest)
             && (1..=128).contains(&self.phases.len())
+            && (self.phases.len() == 1 || self.phases.iter().all(|p| p.fixed_summary.is_none()))
             && self.phases.iter().all(|p| {
                 p.target > 0
                     && valid_digest(&p.grant_digest)

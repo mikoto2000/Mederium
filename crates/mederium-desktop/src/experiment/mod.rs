@@ -6,6 +6,7 @@ mod approval;
 mod artifacts;
 mod baseline_capture;
 mod capture;
+pub(crate) mod fixed_fixture;
 mod fixed_summary;
 pub(crate) mod https;
 #[cfg(test)]
@@ -66,6 +67,8 @@ struct NoParams {}
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Initialize {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fixed_fixture: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     capture_policy: Option<Vec<baseline_capture::Policy>>,
     definitions_digest: String,
@@ -322,6 +325,19 @@ impl Worker {
         {
             return Err("InvalidInput");
         }
+        let material = plan.as_ref().and_then(approval::Plan::single_fixed_fixture);
+        let fixture = match (material, params.fixed_fixture.take()) {
+            (Some(material), Some(raw)) if policy.is_none() => {
+                let fixture =
+                    fixed_fixture::Fixture::parse(material, &raw).map_err(|_| "InvalidInput")?;
+                if !fixture.matches(&params.definitions) {
+                    return Err("InvalidInput");
+                }
+                Some(fixture)
+            }
+            (None, None) => None,
+            _ => return Err("InvalidInput"),
+        };
         let frozen = plan.map(|p| {
             approval::Frozen::new(
                 self.trial_id,
@@ -338,9 +354,16 @@ impl Worker {
             digest,
             result,
         };
-        match self
-            .initialize_store(definitions, fake, https, frozen, policy, &receipt)
-            .await
+        match Box::pin(self.initialize_store(
+            definitions,
+            fake,
+            https,
+            frozen,
+            policy,
+            fixture,
+            &receipt,
+        ))
+        .await
         {
             Ok(driver) => {
                 self.driver = Some(driver);
@@ -364,6 +387,7 @@ impl Worker {
         https: Option<https::Settings>,
         frozen: Option<approval::Frozen>,
         policy: Option<Vec<baseline_capture::Policy>>,
+        fixture: Option<fixed_fixture::Fixture>,
         receipt: &InitializationReceipt,
     ) -> Result<Arc<Driver>, Error> {
         let store = Arc::new(Generation2Store::open(self.trial.prepare_database()?).await?);
@@ -418,15 +442,25 @@ impl Worker {
             if !(1..=9).contains(&settings.models.len()) {
                 return Err(Error::InvalidInput);
             }
+            if let Some(fixture) = &fixture {
+                // A fresh local-only fixture prepares the synthetic resident.
+                // No external profile exists yet and no old receipts are imported.
+                driver
+                    .prepare_fixed_fixture_resident(settings.world_token_limit)
+                    .await?;
+                fixture.install(&driver).await?;
+            }
             for model in &settings.models {
                 model.register(&driver).await?;
             }
-            driver
-                .configure_experiment_world(
-                    settings.world_token_limit,
-                    settings.models[0].profile_id,
-                )
-                .await?;
+            let profile = settings.models[0].profile_id;
+            if fixture.is_some() {
+                driver.assign_experiment_model(profile).await?;
+            } else {
+                driver
+                    .configure_experiment_world(settings.world_token_limit, profile)
+                    .await?;
+            }
         } else if let Some(settings) = fake {
             driver.configure_offline(settings).await?;
         }
@@ -2376,6 +2410,7 @@ mod recovery_tests {
         worker
             .initialize(
                 Initialize {
+                    fixed_fixture: None,
                     capture_policy: None,
                     definitions,
                     definitions_digest: digest,

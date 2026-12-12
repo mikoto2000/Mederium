@@ -206,7 +206,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
         let catalog = self.store.catalog().await?;
         let world = catalog.world.ok_or(Error::GateClosed)?;
-        let profile_id = profile.to_string();
         self.configure_world(
             &id(),
             &world.id,
@@ -225,11 +224,36 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .native_catalog()
             .set_inference_mode(&id(), 0, InferenceMode::Native)
             .await?;
-        for mut agent in catalog.agents {
+        self.assign_experiment_model(profile).await
+    }
+
+    pub(crate) async fn assign_experiment_model(&self, profile: Uuid) -> Result<(), Error> {
+        let profile_id = profile.to_string();
+        for mut agent in self.store.catalog().await?.agents {
             let revision = agent.revision;
             agent.model_profile_id = Some(profile_id.clone());
             self.accept_change(&id(), ResourceChange::Agent(agent), revision, revision)
                 .await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn prepare_fixed_fixture_resident(&self, limit: i64) -> Result<(), Error> {
+        self.configure_offline(OfflineSettings {
+            connection_id: Uuid::new_v4(),
+            profile_id: Uuid::new_v4(),
+            model: "e3-synthetic-resident-fixture".into(),
+            world_token_limit: limit,
+            alternate_models: Vec::new(),
+        })
+        .await?;
+        let (_, stop) = watch::channel(false);
+        if !Box::pin(self.start_experiment(&stop, None)).await? {
+            return Err(Error::GateClosed);
+        }
+        self.control(ResourceControl::Stop, false).await?;
+        if !self.experiment_progress().await?.ready_stopped {
+            return Err(Error::GateClosed);
         }
         Ok(())
     }

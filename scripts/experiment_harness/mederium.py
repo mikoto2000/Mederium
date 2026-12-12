@@ -88,7 +88,14 @@ def validate_mederium(plan):
     setup = plan["setup"]
     https = plan["mode"] == "https"
     settings_key = "httpsSettings" if https else "fakeSettings"
-    strict(setup, ("definitions", "definitionsDigest", "approvalRef", settings_key), ("baselineEvidence",))
+    strict(setup, ("definitions", "definitionsDigest", "approvalRef", settings_key), ("baselineEvidence", "fixedFixture"))
+    has_fixed_summary = any("fixedSummary" in phase.get("options", {}) for phase in plan["phases"])
+    check(has_fixed_summary == ("fixedFixture" in setup), "InvalidFixedFixture")
+    if has_fixed_summary:
+        check(https and "baselineEvidence" not in setup and len(plan["phases"]) == 1
+              and isinstance(setup["fixedFixture"], str)
+              and 0 < len(setup["fixedFixture"].encode("utf-8")) <= 256_000,
+              "InvalidFixedFixture")
     if "baselineEvidence" in setup:
         integer(setup["baselineEvidence"], 1, 1)
     definitions = setup["definitions"]
