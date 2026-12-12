@@ -20,3 +20,5 @@
 [180ターン延長の結果と未送信ジョブの扱い](EXTENSION_180_RESULTS.md)。
 
 [旧180の明示復旧と180ターン比較の確定結果](RECOVERY_180_RESULTS.md)。
+
+[300ターン連続比較](COMPARISON_300_RESULTS.md) · [長期容量逼迫試験のオフライン準備](PRESSURE_PREP.md)
