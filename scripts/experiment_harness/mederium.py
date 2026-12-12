@@ -14,7 +14,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import artifacts
+from . import artifacts, baseline_evidence
 from .artifacts import check
 from .core import HarnessError, digest, identifier, integer, strict
 from .protocol import Pipe
@@ -318,6 +318,21 @@ def trial_root(experiment):
     return local_app_data() / "dev.mederium.experiment" / "experiments" / identifier(experiment) / "trials"
 
 
+def check_resident_observation(plan, observed, *, initial=False):
+    if not plan["setup"].get("baselineEvidence"):
+        return
+    expected = {agent["id"] for agent in plan["setup"]["definitions"]["agents"]}
+    residents = observed.get("residentMemory")
+    check(isinstance(residents, list) and len(residents) == len(expected)
+          and {row.get("agentId") for row in residents} == expected, "RequiredObservationMissing")
+    for row in residents:
+        missing = row.get("missing")
+        # Before the first stamina evaluation, G2 intentionally has no energy account.
+        check(isinstance(missing, list) and all(initial and item.get("field") == "energy"
+              and item.get("reason") == "NoEnergyRecordAtBoundary" for item in missing),
+              "RequiredObservationMissing")
+
+
 def verify_collected(journal):
     experiment, trial = journal.plan["experimentId"], journal.trial
     root = trial_root(experiment) / trial
@@ -332,7 +347,8 @@ def verify_collected(journal):
           "PhaseEvidenceMissing")
     if journal.plan["setup"].get("baselineEvidence") and not snapshot.get("lineage") and snapshot.get("started"):
         check("initialObservation" in snapshot, "ObservationMismatch")
-        artifacts.observation(root, snapshot["initialObservation"], 0)
+        initial = artifacts.observation(root, snapshot["initialObservation"], 0)
+        check_resident_observation(journal.plan, initial, initial=True)
     results = []
     for index in completed:
         phase = snapshot["artifacts"][str(index)]
@@ -342,14 +358,26 @@ def verify_collected(journal):
         check(isinstance(observations, list) and all(isinstance(r, dict) for r in observations)
               and [r.get("completedTurns") for r in observations] == schedule, "ObservationMismatch")
         for receipt, boundary in zip(observations, schedule, strict=True):
-            artifacts.observation(root, receipt, boundary)
+            observed = artifacts.observation(root, receipt, boundary)
+            check_resident_observation(journal.plan, observed)
         check(not opts.get("checkpoint") or "checkpoint" in phase, "CheckpointMismatch")
         if "checkpoint" in phase:
             receipt = phase["checkpoint"]
             artifacts.checkpoint(root, receipt, experiment, trial, target)
-        for key, receipt in phase.get("conditionChange", {}).items():
-            if key != "apply":
-                artifacts.observation(root, receipt, receipt["completedTurns"])
+        if "change" in phases[index]:
+            change = phases[index]["change"]
+            receipts = phase.get("conditionChange")
+            keys = ("before-change", "apply", "after-change")
+            check(isinstance(receipts, dict) and set(receipts) == set(keys), "ModelChangeMismatch")
+            for key in keys:
+                response = journal.lookup(f"{index}:{key}")[1]
+                check(response is not None and response.get("result") == receipts[key], "ModelChangeMismatch")
+            boundary = phases[index - 1]["target"]
+            before, after = (artifacts.observation(root, receipts[key], boundary)
+                             for key in ("before-change", "after-change"))
+            check_resident_observation(journal.plan, before)
+            check_resident_observation(journal.plan, after)
+            Mederium._check_switch(before, after, dict.fromkeys(change["agentIds"], change["profileId"]))
         events = collected_events(journal, index)
         capture_spec = opts.get("capture", {})
         captures = []
@@ -380,8 +408,7 @@ def verify_collected(journal):
                   and group.source_count == capture["rows"] and group.omitted == capture["omitted"],
                   "CaptureMismatch")
         if journal.plan["setup"].get("baselineEvidence"):
-            from .baseline_evidence import verify
-            verify(root, phase, events.entries)
+            baseline_evidence.verify(root, phase, events.entries)
         results.append({"phase": index + 1, "verified": True, "eventCursor": events.cursor})
     return {"trialId": trial, "verifiedPhases": results}
 
@@ -764,6 +791,10 @@ class Mederium:
             label = f"{index}:capture:{key}:{pages.cursor}"
             if stop_operation:
                 label = f"safe-stop:{stop_operation}:{label}"
+            if scope.get("formatVersion") == 2:
+                baseline_evidence.reserve_page(self.journal.db, label)
+                if self.journal.lookup(label)[1] is None:
+                    check(shutil.disk_usage(self.root).free >= 1024**3, "StorageReservationUnavailable")
             receipt = self.call(label, "capturePage", params)["result"]
             page = artifacts.capture(self.root, receipt)
             pages.add(page)
@@ -801,9 +832,7 @@ class Mederium:
             receipt = self.call(f"{index}:observe:{boundary}", "observe",
                                 {"completedTurns": boundary})["result"]
             observed = artifacts.observation(self.root, receipt, boundary)
-            if self.plan["setup"].get("baselineEvidence"):
-                check(bool(observed.get("residentMemory")) and all(not row.get("missing") for row in observed["residentMemory"]),
-                      "RequiredObservationMissing")
+            check_resident_observation(self.plan, observed)
             collected["observations"].append(receipt)
             collected["energy"].append({"progress": boundary, "residents": observed["residents"],
                                         "memoryJobs": observed["memoryJobs"]})
@@ -843,6 +872,5 @@ class Mederium:
                     if "capture" not in job:
                         job["capture"] = self._capture(index, scope, capture["approvalRef"])
         if self.plan["setup"].get("baselineEvidence"):
-            from .baseline_evidence import verify
-            verify(self.root, collected, event_range.entries)
+            baseline_evidence.verify(self.root, collected, event_range.entries)
         return collected

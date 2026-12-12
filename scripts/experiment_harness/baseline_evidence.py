@@ -5,6 +5,23 @@ import hashlib
 from . import artifacts
 
 
+def reserve_page(db, label):
+    """Reserve one 512 KiB page against the trial's 256 MiB capture allowance."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='capture_reservations'").fetchone()
+        if not exists:
+            db.execute("CREATE TABLE capture_reservations(label TEXT PRIMARY KEY) STRICT")
+            # Include pending and rejected captures from journals created before the explicit reservation table.
+            db.execute("""INSERT INTO capture_reservations SELECT label FROM operations
+                          WHERE json_extract(CAST(request AS TEXT), '$.method')='capturePage'""")
+        if db.execute("SELECT 1 FROM capture_reservations WHERE label=?", (label,)).fetchone():
+            return
+        used = db.execute("SELECT count(*) FROM capture_reservations").fetchone()[0]
+        artifacts.check(used < 512, "CaptureReservationExhausted")
+        db.execute("INSERT INTO capture_reservations VALUES(?)", (label,))
+
+
 def verify(root, collected, events):
     check = artifacts.check
     payloads = [(e["kind"],e["payload"]) for e in events]

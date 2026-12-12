@@ -57,6 +57,8 @@ def responses_server(root, usage_mode="complete", purpose_log=None):
                  "content": [{"type": "output_text", "text": result if isinstance(result,str) else json.dumps(result, ensure_ascii=False)}]}],
                 "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
                           "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
+            if purpose == "Summary" and usage_mode == "violates-summary-none":
+                value["usage"]["output_tokens_details"]["reasoning_tokens"] = 2
             if usage_mode == "missing":
                 value.pop("usage")
             elif usage_mode == "output-only":

@@ -7,6 +7,25 @@ SCHEMA = Path("crates/mederium-desktop/src/experiment/archive.sql")
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_page_reservation_survives_restart_and_holds_unfinished_slots(self):
+        import tempfile
+        from contextlib import closing
+        from scripts.experiment_harness import baseline_evidence
+        from scripts.experiment_harness.core import HarnessError
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "journal.sqlite"
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("CREATE TABLE operations(label TEXT PRIMARY KEY, request BLOB NOT NULL)")
+                db.execute("INSERT INTO operations VALUES(?,?)", ("old:capture", b'{"method":"capturePage"}'))
+                db.commit()
+                for i in range(511):
+                    baseline_evidence.reserve_page(db, f"phase:capture:public:{i}")
+            with closing(sqlite3.connect(path)) as db:
+                baseline_evidence.reserve_page(db, "old:capture")
+                baseline_evidence.reserve_page(db, "phase:capture:public:510")
+                with self.assertRaisesRegex(HarnessError, "CaptureReservationExhausted"):
+                    baseline_evidence.reserve_page(db, "phase:capture:public:512")
+
     def test_commit_reference_survives_replacement_and_failure_history(self):
         with sqlite3.connect(":memory:") as db:
             db.executescript("""

@@ -46,6 +46,13 @@ class CampaignAcceptance(unittest.TestCase):
         plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
         plan["experimentId"] = uid()
         plan["setup"]["baselineEvidence"] = 1
+        definitions = plan["setup"]["definitions"]
+        agents = definitions["agents"]
+        for name, soul in (("架空の記録係", "庭の出来事を記す。"), ("架空の園芸係", "花を育てる。")):
+            agents.append(dict(agents[0], id=uid(), name=name, markdown=soul))
+        agent_ids = {agent["id"] for agent in agents}
+        plan["setup"]["definitionsDigest"] = digest(definitions)
+        plan["phases"][1]["change"]["agentIds"] = sorted(agent_ids)
         plan["setup"]["fakeSettings"]["alternateModels"][0]["reasoning"] = {"support":"responsesNone","summary":"nonReasoning"}
         first = copy.deepcopy(plan["phases"][0])
         first["target"] = 250
@@ -86,9 +93,11 @@ class CampaignAcceptance(unittest.TestCase):
         self.assertEqual([r["completedTurns"] for r in observations],list(range(25,601,25)))
         for receipt in observations:
             at = receipt["completedTurns"]
-            state = files.observation(root_trial,receipt,at)["residentMemory"][0]
-            self.assertEqual(state["experienceTurns"],at)
-            self.assertEqual(state["shortTurns"],at-state["compactedThrough"])
+            residents = files.observation(root_trial, receipt, at)["residentMemory"]
+            self.assertEqual({row["agentId"] for row in residents}, agent_ids)
+            for state in residents:
+                self.assertEqual(state["experienceTurns"], at)
+                self.assertEqual(state["shortTurns"], at - state["compactedThrough"])
         for index,target in (("1",500),("2",600)):
             saved=evidence[index]
             self.assertEqual(saved["checkpoint"]["completedTurns"],target)

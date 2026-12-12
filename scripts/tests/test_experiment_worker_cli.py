@@ -66,6 +66,13 @@ class WorkerCliTests(unittest.TestCase):
 
             # Simulate a missing receipt and then a missing observation file in a private journal.
             from scripts.experiment_harness.core import Journal
+            with Journal(journal) as run:
+                evidence = dict(result["artifacts"])
+                changed = dict(evidence["1"])
+                changed.pop("conditionChange")
+                evidence["1"] = changed
+                run.save(artifacts=evidence)
+            self.assertFalse(self.cli("report", journal)["materialsComplete"])
             for missing_reference, code in [(True, "ObservationMismatch"), (False, "ArtifactUnavailable")]:
                 with Journal(journal) as run:
                     captured = result["artifacts"].copy()
@@ -78,6 +85,67 @@ class WorkerCliTests(unittest.TestCase):
                 report = self.cli("report", journal)
                 self.assertFalse(report["materialsComplete"])
                 self.assertEqual(report["materialsError"], code)
+
+    def test_baseline_capture_recovers_a_lost_page_receipt_without_duplicate_files(self):
+        from scripts.experiment_harness.mederium import trial_root
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
+            plan["experimentId"] = str(uuid.uuid4())
+            plan["setup"]["baselineEvidence"] = 1
+            capture = plan["phases"][0]["options"]["capture"]
+            plan["phases"] = [{"target": 2, "options": {"capture": capture, "observeAt": [2]}}]
+            definition, journal = root / "plan.json", root / "run.sqlite"
+            definition.write_text(json.dumps(plan), encoding="utf8")
+            args = [str(journal), "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
+            trial_id = self.cli("init", definition, journal)["trialId"]
+            # Lose the Python process after the worker's atomic rename and before journal acknowledgement.
+            crash = """
+import os
+from scripts.experiment_harness.core import Journal
+from scripts.experiment_harness.__main__ import main
+finish = Journal.finish
+def after_page(self, response):
+    row = self.db.execute("SELECT label FROM operations WHERE id=?", (response["operationId"],)).fetchone()
+    if row and ":capture:public:" in row[0] and response["status"] == "completed":
+        os._exit(74)
+    return finish(self, response)
+Journal.finish = after_page
+raise SystemExit(main())
+"""
+            lost = subprocess.run([sys.executable, "-B", "-c", crash, "start", *args],
+                                  capture_output=True, timeout=60)
+            self.assertEqual(lost.returncode, 74, lost.stdout + lost.stderr)
+            captures = trial_root(plan["experimentId"]) / trial_id / "captures"
+            before = {path.name: path.read_bytes() for path in captures.glob("*.json")}
+            self.assertEqual(len(before), 1)
+            completed = self.cli("resume", *args)
+            self.assertEqual(completed["state"], "Completed")
+            self.assertEqual(before, {p.name: p.read_bytes() for p in captures.glob("*.json")})
+            self.assertTrue(self.cli("report", journal)["materialsComplete"])
+
+    def test_baseline_storage_shortfall_blocks_initialization(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
+            plan["experimentId"] = str(uuid.uuid4())
+            plan["setup"]["baselineEvidence"] = 1
+            definition, journal = root / "plan.json", root / "run.sqlite"
+            definition.write_text(json.dumps(plan), encoding="utf8")
+            self.cli("init", definition, journal)
+            simulation = """
+from unittest.mock import patch
+from types import SimpleNamespace
+from scripts.experiment_harness.__main__ import main
+with patch("scripts.experiment_harness.mederium.shutil.disk_usage", return_value=SimpleNamespace(free=1)):
+    raise SystemExit(main())
+"""
+            run = subprocess.run([sys.executable, "-B", "-c", simulation, "start", str(journal),
+                                  "--worker", os.environ["MEDERIUM_TEST_WORKER"]],
+                                 capture_output=True, timeout=60)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn(b"StorageReservationUnavailable", run.stdout)
+            self.assertEqual(self.cli("status", journal)["progress"], 0)
 
     def test_mailbox_pauses_without_a_second_worker(self):
         self._interrupted_campaign(kill=False)

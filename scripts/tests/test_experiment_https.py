@@ -114,10 +114,16 @@ class HttpsWorkerTests(unittest.TestCase):
         self.assertTrue(self.cli("preflight", *target, "--phase", index + 1)["ready"])
 
     def test_summary_only_reasoning_contract_over_tls(self):
+        self.check_summary_reasoning("complete")
+
+    def test_summary_reasoning_violation_preserves_usage_and_previous_memory(self):
+        self.check_summary_reasoning("violates-summary-none")
+
+    def check_summary_reasoning(self, usage_mode):
         from scripts.tests.experiment_loopback import responses_server
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         purposes = []
-        route, ca, _ = self.enterContext(responses_server(root,purpose_log=purposes))
+        route, ca, _ = self.enterContext(responses_server(root, usage_mode=usage_mode, purpose_log=purposes))
         plan = plan_for(route)
         model = plan["setup"]["httpsSettings"]["models"][0]
         model["routePolicy"]["caPem"] = ca
@@ -140,8 +146,19 @@ class HttpsWorkerTests(unittest.TestCase):
         target=[journal,"--worker",os.environ["MEDERIUM_TEST_WORKER"]]
         self.cli("prepare",*target)
         self.provision(root,plan,0,init,journal)
-        result=self.cli("start",*target)
-        self.assertEqual(result["state"],"Completed")
+        violation = usage_mode == "violates-summary-none"
+        result=self.cli("start", *target, success=not violation)
+        if violation:
+            from scripts.experiment_harness.mederium import trial_root
+            from contextlib import closing
+            import sqlite3
+            self.assertNotEqual(result["state"], "Completed")
+            dbfile = trial_root(plan["experimentId"]) / init["trialId"] / "generation-2" / "mederium.db"
+            with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM memory_jobs WHERE status='Committed'").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT count(*) FROM memory_heads WHERE revision>0").fetchone()[0], 0)
+        else:
+            self.assertEqual(result["state"],"Completed")
         self.assertEqual({p for p,_ in purposes},{"Stamina","Decision","Utterance","Summary"})
         for purpose,reasoning in purposes:
             self.assertEqual(reasoning,{"effort":"none"} if purpose=="Summary" else None)
