@@ -4058,6 +4058,8 @@ Phase 3e-2の住人別容量・方式Aの製品差分をレビュー用ブラン
 
 2026-12-12レビュー追補: [PR #132](https://github.com/mikoto2000/Mederium/pull/132) の R8〜R11 で評価の承認と再起動時の精算表示、技術的圧迫による整理の対象選定、有限再生成の保全を確認する。品質評価・比較検証・採否判断は [Phase 3e-3a〜3e-3c](../design/memory-capacity/PLAN.md) で行う。
 
+2026-12-12検証準備: PR #132 をマージ。住人の記憶特性について [Phase 3e-3a の素材・採点基準とオフライン検証](../../verification/memory-traits-phase3e3a/README.md) を用意した。実モデルによる妥当性確認は承認待ち。連続整理の比較と正式な採否判断は後続工程。
+
 2026-12-12追補: [Phase 3e-1 基本設計・静的評価](../design/memory-capacity/README.md)の設計と試験値を承認。製品反映は Phase 3e-2、正式な既定値・品質の検証は Phase 3e-3。
 
 
