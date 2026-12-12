@@ -478,6 +478,8 @@ async fn accepted_work_with_missing_frontier_is_preserved_but_never_silently_rec
         metadata: 0,
         reserved_before_first: 0,
         oversize_responses: 0,
+        omit_first_usage: false,
+        interruption: None,
     };
     assert!(matches!(
         run_with_network(
