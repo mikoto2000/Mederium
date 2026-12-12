@@ -17,24 +17,97 @@ struct Envelope<'a> {
 #[derive(Default, Deserialize)]
 struct InputDetails {
     cached_tokens: Option<i64>,
+    #[serde(default, deserialize_with = "present_optional")]
+    cache_write_tokens: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "present_optional")]
+    cache_write_tokens_details: Option<Box<RawValue>>,
+    #[serde(flatten)]
+    other: BTreeMap<String, Value>,
+}
+fn present_optional<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+struct CacheWriteDetails {
+    ttl_30m_tokens: Option<i64>,
+    ttl_12h_tokens: Option<i64>,
+    #[serde(flatten)]
+    other: BTreeMap<String, serde::de::IgnoredAny>,
+}
+
+#[derive(Default, Deserialize)]
+struct CompatibleInputDetails {
+    cached_tokens: Option<i64>,
     cache_write_tokens: Option<i64>,
     cache_write_tokens_details: Option<Value>,
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
 }
-impl InputDetails {
-    fn covered(&self) -> bool {
-        self.other.is_empty()
-            && match (self.cache_write_tokens, &self.cache_write_tokens_details) {
-                (None, None) | (Some(0), None) => true,
-                (Some(0), Some(Value::Null)) => true,
+
+impl CompatibleInputDetails {
+    fn coverage(self, _: Option<i64>) -> Result<(Option<i64>, bool), ()> {
+        if self.cache_write_tokens.is_some_and(|n| n < 0) {
+            return Err(());
+        }
+        let covered = self.other.is_empty()
+            && match (self.cache_write_tokens, self.cache_write_tokens_details) {
+                (None | Some(0), None) => true,
                 (Some(0), Some(Value::Object(fields))) => {
                     fields.len() == 2
                         && fields.get("ttl_12h_tokens").and_then(Value::as_i64) == Some(0)
                         && fields.get("ttl_30m_tokens").and_then(Value::as_i64) == Some(0)
                 }
                 _ => false,
+            };
+        Ok((self.cached_tokens, covered))
+    }
+}
+
+impl InputDetails {
+    fn official_coverage(self, input: Option<i64>) -> Result<(Option<i64>, bool), ()> {
+        let reads = self.cached_tokens.unwrap_or(0);
+        let writes = self.cache_write_tokens.flatten().unwrap_or(0);
+        let cached = reads.checked_add(writes).ok_or(())?;
+        if reads < 0 || writes < 0 || input.is_some_and(|count| cached > count) {
+            return Err(());
+        }
+        let covers_ttl = match self
+            .cache_write_tokens_details
+            .as_deref()
+            .map(RawValue::get)
+        {
+            None => true,
+            // Keep the legacy zero shape; null does not verify a positive write.
+            Some("null") => self.cache_write_tokens == Some(Some(0)),
+            Some(raw) => {
+                let details: CacheWriteDetails = serde_json::from_str(raw).map_err(|_| ())?;
+                let counts = [details.ttl_30m_tokens, details.ttl_12h_tokens];
+                if counts.into_iter().flatten().any(|count| count < 0) {
+                    return Err(());
+                }
+                match (counts, self.cache_write_tokens.flatten()) {
+                    ([Some(short), Some(long)], Some(reported)) => {
+                        if short.checked_add(long) != Some(reported) {
+                            return Err(());
+                        }
+                        details.other.is_empty()
+                    }
+                    _ => false,
+                }
             }
+        };
+        Ok((
+            self.cached_tokens.filter(|_| input.is_some()),
+            input.is_some()
+                && self.cache_write_tokens != Some(None)
+                && covers_ttl
+                && self.other.is_empty(),
+        ))
     }
 }
 #[derive(Default, Deserialize)]
@@ -44,11 +117,11 @@ struct OutputDetails {
     other: BTreeMap<String, Value>,
 }
 #[derive(Deserialize)]
-struct Usage {
+struct Usage<I> {
     input_tokens: Option<i64>,
     output_tokens: Option<i64>,
     total_tokens: Option<i64>,
-    input_tokens_details: Option<InputDetails>,
+    input_tokens_details: Option<I>,
     output_tokens_details: Option<OutputDetails>,
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
@@ -58,37 +131,58 @@ struct ChatUsage {
     prompt_tokens: Option<i64>,
     completion_tokens: Option<i64>,
     total_tokens: Option<i64>,
-    prompt_tokens_details: Option<InputDetails>,
+    prompt_tokens_details: Option<CompatibleInputDetails>,
     completion_tokens_details: Option<OutputDetails>,
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
 }
 
 pub fn parse_resource_usage(body: &[u8]) -> ResourceUsage {
-    parse_usage(body, |raw| serde_json::from_str(raw.get()))
+    parse_usage(
+        body,
+        false,
+        |raw| serde_json::from_str(raw.get()),
+        CompatibleInputDetails::coverage,
+    )
+}
+
+pub(crate) fn parse_official_responses_usage(body: &[u8]) -> ResourceUsage {
+    parse_usage(
+        body,
+        true,
+        |raw| serde_json::from_str(raw.get()),
+        InputDetails::official_coverage,
+    )
 }
 
 pub(crate) fn parse_chat_resource_usage(body: &[u8]) -> ResourceUsage {
-    let usage = parse_usage(body, |raw| {
-        let chat: ChatUsage = serde_json::from_str(raw.get())?;
-        Ok(Usage {
-            input_tokens: chat.prompt_tokens,
-            output_tokens: chat.completion_tokens,
-            total_tokens: chat.total_tokens,
-            input_tokens_details: chat.prompt_tokens_details,
-            output_tokens_details: chat.completion_tokens_details,
-            other: chat.other,
-        })
-    });
+    let usage = parse_usage(
+        body,
+        false,
+        |raw| {
+            let chat: ChatUsage = serde_json::from_str(raw.get())?;
+            Ok(Usage {
+                input_tokens: chat.prompt_tokens,
+                output_tokens: chat.completion_tokens,
+                total_tokens: chat.total_tokens,
+                input_tokens_details: chat.prompt_tokens_details,
+                output_tokens_details: chat.completion_tokens_details,
+                other: chat.other,
+            })
+        },
+        CompatibleInputDetails::coverage,
+    );
     match usage {
         ResourceUsage::Normalized(usage) => ResourceUsage::Normalized(usage.with_reported_total()),
         ResourceUsage::Invalid => ResourceUsage::Invalid,
     }
 }
 
-fn parse_usage(
+fn parse_usage<I: Default>(
     body: &[u8],
-    decode: impl FnOnce(&RawValue) -> serde_json::Result<Usage>,
+    official: bool,
+    decode: impl FnOnce(&RawValue) -> serde_json::Result<Usage<I>>,
+    cover_input: impl FnOnce(I, Option<i64>) -> Result<(Option<i64>, bool), ()>,
 ) -> ResourceUsage {
     let parsed = (|| {
         if body.len() > 2 * 1024 * 1024 {
@@ -101,14 +195,17 @@ fn parse_usage(
         let usage = decode(raw).map_err(|_| ())?;
         let input = usage.input_tokens_details.unwrap_or_default();
         let output = usage.output_tokens_details.unwrap_or_default();
-        if input.cache_write_tokens.is_some_and(|n| n < 0) {
+        if official && output.reasoning_tokens.is_some_and(|count| count < 0) {
             return Err(());
         }
+        let (cached_tokens, covers_input) = cover_input(input, usage.input_tokens)?;
         let report = ReportedUsage::new(
             usage.input_tokens,
             usage.output_tokens,
-            input.cached_tokens,
-            output.reasoning_tokens,
+            cached_tokens,
+            output
+                .reasoning_tokens
+                .filter(|_| !official || usage.output_tokens.is_some()),
             usage.total_tokens,
         )
         .map_err(|_| ())?;
@@ -119,7 +216,7 @@ fn parse_usage(
         Ok(NormalizedUsage::resolve(Report::Valid(report), None, None)
             .map_err(|_| ())?
             .restrict_coverage(
-                known_metadata && input.covered(),
+                known_metadata && covers_input,
                 known_metadata && output.other.is_empty(),
             ))
     })();
@@ -342,6 +439,89 @@ mod output_limit_tests {
     use serde_json::json;
 
     #[test]
+    fn compatible_cache_details_match_pre_official_contract() {
+        let cases = [
+            ("omit", None),
+            ("null", Some("null")),
+            (
+                "zero details",
+                Some(r#"{"ttl_30m_tokens":0,"ttl_12h_tokens":0}"#),
+            ),
+            (
+                "positive details",
+                Some(r#"{"ttl_30m_tokens":10,"ttl_12h_tokens":0}"#),
+            ),
+            ("partial details", Some(r#"{"ttl_30m_tokens":0}"#)),
+            (
+                "unknown detail",
+                Some(r#"{"ttl_30m_tokens":0,"ttl_12h_tokens":0,"extra_tokens":0}"#),
+            ),
+            ("out of range", Some("1e400")),
+        ];
+        for writes in [None, Some("null"), Some("0"), Some("10")] {
+            for (label, ttl) in cases {
+                let mut details = r#""cached_tokens":4"#.to_string();
+                if let Some(writes) = writes {
+                    details += &format!(r#","cache_write_tokens":{writes}"#);
+                }
+                if let Some(ttl) = ttl {
+                    details += &format!(r#","cache_write_tokens_details":{ttl}"#);
+                }
+                for chat in [false, true] {
+                    let (input, output) = if chat {
+                        ("prompt_tokens", "completion_tokens")
+                    } else {
+                        ("input_tokens", "output_tokens")
+                    };
+                    let parser = if chat {
+                        parse_chat_resource_usage
+                    } else {
+                        parse_resource_usage
+                    };
+                    // Without a reported total, Chat cannot mask coverage differences.
+                    let body = format!(
+                        r#"{{"usage":{{"{input}":100,"{output}":20,"{input}_details":{{{details}}}}}}}"#
+                    );
+                    let status = match parser(body.as_bytes()) {
+                        ResourceUsage::Normalized(usage) => usage.total().unwrap(),
+                        ResourceUsage::Invalid => {
+                            assert_eq!(label, "out of range", "{body}");
+                            continue;
+                        }
+                    };
+                    assert_ne!(label, "out of range", "{body}");
+                    let covered = match label {
+                        "omit" | "null" => writes != Some("10"),
+                        "zero details" => writes == Some("0"),
+                        _ => false,
+                    };
+                    assert_eq!(status, covered.then_some(120), "{body}");
+                }
+            }
+        }
+        for (parser, input, output) in [
+            (
+                parse_resource_usage as fn(&[u8]) -> ResourceUsage,
+                "input_tokens",
+                "output_tokens",
+            ),
+            (
+                parse_chat_resource_usage,
+                "prompt_tokens",
+                "completion_tokens",
+            ),
+        ] {
+            let body = format!(
+                r#"{{"usage":{{"{input}":100,"{output}":20,"{input}_details":{{"unknown_tokens":0}}}}}}"#
+            );
+            let ResourceUsage::Normalized(usage) = parser(body.as_bytes()) else {
+                panic!("{body}")
+            };
+            assert_eq!(usage.total().unwrap(), None, "{body}");
+        }
+    }
+
+    #[test]
     fn chat_legacy_limit_requires_length_and_zero_reasoning() {
         use crate::transport::ModelEndpoint::ChatCompletions;
         for (finish, reasoning, total, expected) in [
@@ -472,5 +652,66 @@ mod output_limit_tests {
                 "{response}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod official_usage_shape_tests {
+    use super::*;
+
+    #[test]
+    fn official_responses_cache_counts_validate_before_world_total() {
+        use serde_json::json;
+        let check = |input: Value, expected: Option<Option<i64>>| {
+            let data = json!({"usage":{"input_tokens":100,"output_tokens":20,"total_tokens":120,
+                "input_tokens_details":input,"output_tokens_details":{"reasoning_tokens":10}}});
+            let parsed = parse_official_responses_usage(&serde_json::to_vec(&data).unwrap());
+            match (parsed, expected) {
+                (ResourceUsage::Normalized(usage), Some(total)) => {
+                    assert_eq!(usage.total().unwrap(), total)
+                }
+                (ResourceUsage::Invalid, None) => (),
+                _ => panic!("wrong settlement classification for {data}"),
+            }
+        };
+        check(json!({}), Some(Some(120)));
+        check(
+            json!({"cache_write_tokens":60,"cached_tokens":40}),
+            Some(Some(120)),
+        );
+        check(
+            json!({"cache_write_tokens":0,"cache_write_tokens_details":null}),
+            Some(Some(120)),
+        );
+        check(
+            json!({"cache_write_tokens":60,"cache_write_tokens_details":null}),
+            Some(None),
+        );
+        check(json!({"cache_write_tokens":null}), Some(None));
+        check(
+            json!({"cache_write_tokens":60,"cache_write_tokens_details":{"ttl_30m_tokens":60}}),
+            Some(None),
+        );
+        check(
+            json!({"cache_write_tokens_details":{"ttl_30m_tokens":60,"ttl_12h_tokens":0}}),
+            Some(None),
+        );
+        check(
+            json!({"cache_write_tokens":60,"extra_tokens":1}),
+            Some(None),
+        );
+        check(json!({"cache_write_tokens":60,"cached_tokens":41}), None);
+        check(
+            json!({"cache_write_tokens":60,"cache_write_tokens_details":{"ttl_30m_tokens":50,"ttl_12h_tokens":1}}),
+            None,
+        );
+        check(
+            json!({"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_30m_tokens":-1,"ttl_12h_tokens":1}}),
+            None,
+        );
+        check(
+            json!({"cache_write_tokens":i64::MAX,"cached_tokens":1}),
+            None,
+        );
     }
 }

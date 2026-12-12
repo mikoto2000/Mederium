@@ -2,6 +2,8 @@
 
 > 2026-12-01 C0後継契約: [元気・世界トークン予算](ENERGY_WORLD_TOKENS.md)。ADR0020/R29〜32/AC77〜94。能力/入出力/文脈/上界・revision/送信承認と秘密境界を維持し、pricing/billing必須条件は撤去。stamina-v1追加、decision-v4/utterance-v3、Unknownの0化禁止。 C0時点の製品は未切替であり、旧仕様の対象部分は履歴として区別する。
 
+現行の通常製品は [世界トークン予算の事後計上](../adr/0021-postpaid-world-token-cap.md) と [BYOKの料金責務](../product/PROPOSAL.md#提供形態) に従う。以下の旧金銭保護・価格表は設計の履歴。用途別推論強度とキャッシュ書込の [Responses API互換性調査](responses-api-compatibility/CURRENT.md) と [基本設計案](responses-api-compatibility/DESIGN.md) はAPI-0〜API-2のレビュー対象。
+
 ## Phase 0 の反映
 
 [V02/V10](../verification/phase-0/README.md): reqwest0.13.5のloopback Chat Completions形状/usage、resolve固定/no_proxy/redirect拒否/全体timeoutを実測。実provider・実LLM品質は全て未検証。有料API0回。[同梱候補](../../verification/phase-0/model-profiles.json)はMock/Docとnullを明示し全例製品利用無効。OpenAI例は出典付き能力/価格で、料金再確認・token上界・予算承認の代替ではない。

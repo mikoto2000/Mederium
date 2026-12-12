@@ -462,7 +462,7 @@ async fn purpose_reasoning_roundtrip_binds_only_selected_wire() {
         TokenPurpose::Stamina,
         TokenPurpose::ConnectionTest,
     ] {
-        assert!(!loaded.non_reasoning_for(purpose));
+        assert_eq!(loaded.reasoning_for(purpose), ReasoningMode::Default);
     }
     config.reasoning.summary = ReasoningMode::Default;
     config.reasoning.decision = ReasoningMode::NonReasoning;
@@ -472,8 +472,14 @@ async fn purpose_reasoning_roundtrip_binds_only_selected_wire() {
         .unwrap()
         .revision;
     let reloaded = store.load_token_model(PROFILE).await.unwrap();
-    assert!(reloaded.non_reasoning_for(TokenPurpose::Decision));
-    assert!(!reloaded.non_reasoning_for(TokenPurpose::Utterance));
+    assert_eq!(
+        reloaded.reasoning_for(TokenPurpose::Decision),
+        ReasoningMode::NonReasoning
+    );
+    assert_eq!(
+        reloaded.reasoning_for(TokenPurpose::Utterance),
+        ReasoningMode::Default
+    );
     assert_eq!(
         bind_payload(&reloaded, build()).unwrap().generation_body(),
         baseline.generation_body()
@@ -482,7 +488,164 @@ async fn purpose_reasoning_roundtrip_binds_only_selected_wire() {
     config.reasoning.utterance = ReasoningMode::NonReasoning;
     store.save_token_model(&command(), config).await.unwrap();
     let reloaded = store.load_token_model(PROFILE).await.unwrap();
-    assert!(reloaded.non_reasoning_for(TokenPurpose::Utterance));
-    assert!(!reloaded.non_reasoning_for(TokenPurpose::Decision));
-    assert!(!reloaded.non_reasoning_for(TokenPurpose::Summary));
+    assert_eq!(
+        reloaded.reasoning_for(TokenPurpose::Utterance),
+        ReasoningMode::NonReasoning
+    );
+    assert_eq!(
+        reloaded.reasoning_for(TokenPurpose::Decision),
+        ReasoningMode::Default
+    );
+    assert_eq!(
+        reloaded.reasoning_for(TokenPurpose::Summary),
+        ReasoningMode::Default
+    );
+}
+
+#[tokio::test]
+async fn astra_low_requires_evidence_and_is_bound_to_profile_and_only_summary() {
+    use crate::{
+        resource_binding::bind_payload,
+        resource_ledger::TokenPurpose,
+        resource_model::{ConfirmedReasoning, ReasoningEvidenceSource, ReasoningMode},
+        resource_payload::FrozenResourcePayload,
+    };
+    let store = fixture().await;
+    let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+    profile.model_id = "gpt-6.3-astra".into();
+    profile.max_output = 8000;
+    profile.context_limit = 50_000;
+    store.save_profile(profile).await.unwrap();
+    let mut config = setting();
+    config.profile_revision = 2;
+    config.input_method = "Unavailable".into();
+    config.total_output_confirmed = false;
+    config.evidence_source.clear();
+    config.reasoning.summary = ReasoningMode::Low;
+    let cmd = || uuid::Uuid::new_v4().to_string();
+    assert!(matches!(
+        store.save_token_model(&cmd(), config.clone()).await,
+        Err(mederium_domain::Error::ModelReasoningUnavailable)
+    ));
+    config.reasoning.confirmed = Some(ConfirmedReasoning {
+        source: ReasoningEvidenceSource::OfficialSpecification,
+        efforts: [ReasoningMode::Low, ReasoningMode::Medium]
+            .into_iter()
+            .collect(),
+    });
+    let mut wrong = config.clone();
+    wrong.reasoning.decision = ReasoningMode::High;
+    assert!(matches!(
+        store.save_token_model(&cmd(), wrong).await,
+        Err(mederium_domain::Error::ModelReasoningUnavailable)
+    ));
+    store.save_token_model(&cmd(), config).await.unwrap();
+    let model = store.load_token_model(PROFILE).await.unwrap();
+    for purpose in [
+        TokenPurpose::Decision,
+        TokenPurpose::Utterance,
+        TokenPurpose::Stamina,
+        TokenPurpose::MemoryTraits,
+        TokenPurpose::ConnectionTest,
+    ] {
+        assert_eq!(model.reasoning_for(purpose), ReasoningMode::Default);
+    }
+    let bound = bind_payload(
+        &model,
+        FrozenResourcePayload::for_summary(
+            &model.profile().model_id,
+            8000,
+            "Synthetic summary input",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let wire: serde_json::Value = serde_json::from_slice(bound.generation_body()).unwrap();
+    assert_eq!(wire["model"], "gpt-6.3-astra");
+    assert_eq!(wire["reasoning"]["effort"], "low");
+    let mut changed = model.profile().clone();
+    changed.model_id = "different-model".into();
+    store.save_profile(changed).await.unwrap();
+    assert!(matches!(
+        store.load_token_model(PROFILE).await,
+        Err(mederium_domain::Error::ModelContractChanged)
+    ));
+}
+
+#[tokio::test]
+async fn current_reasoning_evidence_overrides_legacy_none_and_remains_revoked() {
+    use crate::{
+        resource_binding::bind_payload,
+        resource_model::{
+            ConfirmedReasoning, ReasoningEvidenceSource, ReasoningMode, ReasoningSupport,
+        },
+        resource_payload::FrozenResourcePayload,
+    };
+    let store = fixture().await;
+    let mut config = setting();
+    let command = || uuid::Uuid::new_v4().to_string();
+    let payload =
+        || FrozenResourcePayload::for_summary("fixture-2026-01-01", 64, "memory").unwrap();
+    let read_effort = |model: &crate::resource_model::LoadedTokenModel| {
+        let bound = bind_payload(model, payload()).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(bound.generation_body()).unwrap();
+        value["reasoning"]["effort"].clone()
+    };
+    config.reasoning.support = ReasoningSupport::ResponsesNone;
+    config.reasoning.summary = ReasoningMode::NonReasoning;
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    let legacy_model = store.load_token_model(PROFILE).await.unwrap();
+    assert_eq!(read_effort(&legacy_model), "none");
+
+    let mut evidence = ConfirmedReasoning {
+        source: ReasoningEvidenceSource::UserConfirmed,
+        efforts: [ReasoningMode::NonReasoning, ReasoningMode::Low]
+            .into_iter()
+            .collect(),
+    };
+    config.reasoning.confirmed = Some(evidence.clone());
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    assert_eq!(
+        read_effort(&store.load_token_model(PROFILE).await.unwrap()),
+        "none"
+    );
+
+    evidence.efforts.remove(&ReasoningMode::NonReasoning);
+    config.reasoning.confirmed = Some(evidence);
+    assert!(matches!(
+        store.save_token_model(&command(), config.clone()).await,
+        Err(mederium_domain::Error::ModelReasoningUnavailable)
+    ));
+    config.reasoning.summary = ReasoningMode::Default;
+    config.reasoning.decision = ReasoningMode::Low;
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    assert!(read_effort(&store.load_token_model(PROFILE).await.unwrap()).is_null());
+    assert_eq!(read_effort(&legacy_model), "none");
+
+    config.reasoning.support = ReasoningSupport::Unknown;
+    config.reasoning.confirmed = None;
+    config.reasoning.decision = ReasoningMode::Default;
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    assert!(read_effort(&store.load_token_model(PROFILE).await.unwrap()).is_null());
+    config.reasoning.summary = ReasoningMode::NonReasoning;
+    assert!(matches!(
+        store.save_token_model(&command(), config).await,
+        Err(mederium_domain::Error::ModelReasoningUnavailable)
+    ));
 }

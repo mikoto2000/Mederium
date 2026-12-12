@@ -54,6 +54,8 @@ struct Capability {
     decision: crate::resource_model::ReasoningMode,
     utterance: crate::resource_model::ReasoningMode,
     summary: crate::resource_model::ReasoningMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    confirmed: Option<crate::resource_model::ConfirmedReasoning>,
 }
 impl Capability {
     fn reasoning(&self, model: &Model) -> Result<crate::resource_model::PurposeReasoning, Error> {
@@ -79,6 +81,7 @@ impl Capability {
             decision: self.decision,
             utterance: self.utterance,
             summary: self.summary,
+            confirmed: self.confirmed.clone(),
         })
     }
 }

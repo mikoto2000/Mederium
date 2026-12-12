@@ -20,3 +20,21 @@ class CapabilityTests(unittest.TestCase):
         model["inputMethod"] = "OpenAIExactInputTokens"
         with self.assertRaises(HarnessError):
             validate_https_model(model)
+
+    def test_official_explicit_effort_uses_typed_scoped_evidence(self):
+        model = plan_for("https://127.0.0.1:443/v1")["setup"]["httpsSettings"]["models"][0]
+        model["route"] = "https://api.openai.com/v1"
+        model["capability"] = {
+            "api":"OpenAIResponses", "revision":1, "evidenceSha256":"1"*64,
+            "support":"unknown", "summary":"low", "decision":"default", "utterance":"default",
+            "confirmed":{"source":"officialSpecification", "efforts":["low", "medium"]},
+        }
+        validate_https_model(model)
+        for changes in ({"decision":"max"}, {"confirmed":{"source":"unknown", "efforts":["low"]}},
+                        {"confirmed":{"source":"userConfirmed", "efforts":["automatic"]}},
+                        {"support":"unsupported"}, {"confirmed":None},
+                        {"support":"responsesNone", "summary":"nonReasoning"}):
+            other = deepcopy(model)
+            other["capability"].update(changes)
+            with self.assertRaises(HarnessError):
+                validate_https_model(other)

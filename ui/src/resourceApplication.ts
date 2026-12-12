@@ -198,12 +198,24 @@ export type WorldTokens = WorldConfiguration & {
   overspent: string | null;
   admissionBlocked: boolean;
 };
-export type ReasoningMode = "default" | "nonReasoning";
+export type ReasoningMode =
+  | "default"
+  | "nonReasoning"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max";
 export type PurposeReasoning = {
   support: "unknown" | "unsupported" | "responsesNone";
   decision: ReasoningMode;
   utterance: ReasoningMode;
   summary: ReasoningMode;
+  confirmed?: {
+    source: "officialSpecification" | "userConfirmed" | "approvedObservation";
+    efforts: Exclude<ReasoningMode, "default">[];
+  };
 };
 export type TokenModelSetting = {
   profileId: string;

@@ -213,8 +213,11 @@ impl FrozenResourcePayload {
         })
     }
 
-    pub(crate) fn apply_non_reasoning(&mut self) -> Result<(), Error> {
-        self.payload.apply_non_reasoning()
+    pub(crate) fn apply_reasoning(
+        &mut self,
+        mode: crate::resource_model::ReasoningMode,
+    ) -> Result<(), Error> {
+        self.payload.apply_reasoning(mode)
     }
 
     pub(crate) fn non_reasoning(&self) -> bool {
@@ -232,7 +235,7 @@ impl FrozenResourcePayload {
             && connection == selected_connection
             && self.model == selected_model
         {
-            self.apply_non_reasoning()?;
+            self.apply_reasoning(crate::resource_model::ReasoningMode::NonReasoning)?;
         }
         Ok(())
     }

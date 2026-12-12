@@ -50,7 +50,7 @@ export function resourceErrorMessage(error: unknown): string {
     ModelApiFormatInvalid:
       "この接続先では OpenAI 公式の入力計数を使えません。「API形式とモデル情報を確認」で、接続先に対応する形式を選んで再保存してください。",
     ModelReasoningUnavailable:
-      "選んだAPI形式またはモデルでは非推論の対応を確認できません。「API形式とモデル情報を確認」で対応状況を見直すか、対象の用途を「既定」に戻してください。",
+      "選んだAPI形式またはモデルでは、指定した推論強度への対応を確認できません。「API形式とモデル情報を確認」で対応状況を見直すか、対象の用途を「既定」に戻してください。",
     ModelContractMissing: "モデルのトークン上限と安全条件を確認してください。",
     ModelContractChanged:
       "「接続とモデルの設定」で対象モデルの「API形式とモデル情報を確認」を開き、現在の設定を保存してください。",
