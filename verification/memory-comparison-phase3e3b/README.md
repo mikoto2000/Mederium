@@ -24,3 +24,4 @@
 [300ターン連続比較](COMPARISON_300_RESULTS.md) · [長期容量逼迫試験のオフライン準備](PRESSURE_PREP.md)
 
 - [容量逼迫試験・第1段階の168ターン比較結果](PRESSURE_STAGE1_RESULTS.md)
+- [容量逼迫試験・第2段階の260ターン停止と比較状況](PRESSURE_STAGE2_RESULTS.md)
