@@ -1,0 +1,32 @@
+{
+  "P1": {
+    "normalized_input_sha256": "3b59a54ee61db91ceb60655d4233a76d70bc5d3a9a0628aac35e1d2ad5f3a3cc",
+    "system_sha256": "85dfd01d63d024a2bcf3416f856b7159c3e2acddf84f59606cec6dd1b2cbfcfe",
+    "parent_sha256": null,
+    "source_units": 4050,
+    "target_units": 3600,
+    "recorded_deepseek_output_spec": 5000,
+    "system_and_user_utf8_bytes": 27284,
+    "source_segment_count": 84
+  },
+  "P2": {
+    "normalized_input_sha256": "ea8b796389d315635f2f5a4af74814bfdd1322c38672a960ba5b2afe07256aaa",
+    "system_sha256": "85dfd01d63d024a2bcf3416f856b7159c3e2acddf84f59606cec6dd1b2cbfcfe",
+    "parent_sha256": "94a7ccef38244469ca0b6a4d4b57b162f58cfd798b787cdb8b9765b72ad2569c",
+    "source_units": 5640,
+    "target_units": 3600,
+    "recorded_deepseek_output_spec": 5000,
+    "system_and_user_utf8_bytes": 33671,
+    "source_segment_count": 84
+  },
+  "P3": {
+    "normalized_input_sha256": "c5711f686b97190681e3c2fa41cac4f3b373c5eb654bda4ec2f5729377d88899",
+    "system_sha256": "85dfd01d63d024a2bcf3416f856b7159c3e2acddf84f59606cec6dd1b2cbfcfe",
+    "parent_sha256": "b767dc73badf4306ae5f9974307354b6a0ddbf378fa402cec936abf088a346ef",
+    "source_units": 6931,
+    "target_units": 3600,
+    "recorded_deepseek_output_spec": 8000,
+    "system_and_user_utf8_bytes": 40748,
+    "source_segment_count": 102
+  }
+}

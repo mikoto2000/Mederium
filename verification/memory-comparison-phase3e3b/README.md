@@ -37,3 +37,5 @@
 - [非LLM型記憶整理のローカル比較と導入案](EXTRACTIVE_RESULTS.md)
 - [関連経験のグルーピング・ローカルEmbedding比較（E5・E6）](RELATED_EMBEDDING_RESULTS.md)
 - [E7-A・E7-B キャッシュ保持戦略の比較](CACHE_RETENTION_RESULTS.md)
+- [E3のモデル比較と開始条件](MODEL_COMPARISON_RESULTS.md)
+- [探索的比較の総括](EXPLORATORY_COMPARISON_SYNTHESIS.md)

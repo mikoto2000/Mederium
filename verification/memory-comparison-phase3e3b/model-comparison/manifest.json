@@ -1,0 +1,32 @@
+{
+  "review_base": "6c2f138253730a258246c6c32185fa1549ea31ba",
+  "checked_jst": "2026-12-13",
+  "status": {"E3-A":"PARTIAL","E3-B":"NOT RUN (blocked)","E3-C":"NOT RUN"},
+  "summary_prompt": "summary-capacity-v1",
+  "capacity": {"short":8000,"long":4000,"low_water":4000,"first_target":3600,"retry_target":3200},
+  "astra": {
+    "model":"gpt-6.3-astra","api":"Responses API","route":"https://api.openai.com/v1",
+    "metadata_http_status":200,"generation_access":"unverified","application_profiles_matching":0,
+    "required_effort":"low","native_supports_required_effort":false,"service_tier":"default",
+    "max_output_tokens":8000,"store":false,"stream":false,"concurrency":1,
+    "planned_input_ceiling_per_request":50000,"input_ceiling_verified":false,
+    "standard_usd_per_million":{"uncached_input":8,"cached_input":0.4,"cache_write_default_30m":10,"output_including_reasoning":40},
+    "planned_max_calls":{"B":9,"C":2},"planned_tokens_max_if_input_bound_verified":638000,
+    "planned_cost_max_if_input_bound_verified_usd":9.02,"budget_usd":10
+  },
+  "deepseek": {
+    "connection":"707e","model":"DeepSeek-V4.1-Flash-1017","api":"compatible Responses API",
+    "effort":"none","max_output_tokens":8000,"historical_profile_context_limit":1000000,
+    "deployment_context_limit":1048576,"deployment_max_tokens":32768,"engine":"TensorFold native",
+    "deployment_image":"tensorfold-dsv41:exl3-tp2-9d0f4a04af7f-sec20261110",
+    "deployment_image_id":"sha256:0e0d13a6249bee55b0ed7c25dc89925eafb3b50c9d7138a0de0d08c15ce34e3b",
+    "upstream_exact_model_revision":null,
+    "historical_exact_counts":{"P1":0,"P2":0,"P3":2},
+    "planned_max_new_calls":9,"planned_observed_token_stop_threshold":522000,"api_cost_usd":0
+  },
+  "plan":{"wall_time_minutes":180,"request_timeout_seconds":500,"minimum_remaining_before_dispatch_seconds":530,
+    "max_generation_requests":20,"auto_resends":0,"maximum_eligible_capacity_retry_C":1,"minimum_successful_P3":2},
+  "observed":{"openai_metadata_get":1,"generation_requests":0,"openai_responses_input_count_requests":0,
+    "other_cloud_inference_requests":0,"external_embedding_requests":0,"known_generation_usage_tokens":0,
+    "generation_fee_usd":0,"invoice_verified":false}
+}
