@@ -387,7 +387,9 @@ async fn experiment_https_request(mode: &str, directory: &std::path::Path, addre
         safety_sha256: "e".repeat(64),
     })
     .unwrap();
-    let budget = DispatchBudget::new(ledger.clone(), grant.clone());
+    let context = "c".repeat(64);
+    let mut budget = DispatchBudget::new(ledger.clone(), grant.clone());
+    budget.approval_context = Some(context.clone());
     let execution = Uuid::new_v4().to_string();
     let make_client = |scope, credential| {
         let mut http = PinnedTransport::build_at_endpoint(&route, 1, limits(), endpoint).unwrap();
@@ -454,6 +456,39 @@ async fn experiment_https_request(mode: &str, directory: &std::path::Path, addre
         .fixture_allocation(&grant, &resource_lease)
         .await
         .unwrap();
+    // An allocation and a legacy grant are insufficient at the final socket gate.
+    assert!(matches!(
+        make_client(true, true)
+            .post_chat(body, &mut cancel, &CurrentPermit)
+            .await,
+        Err(TransportError {
+            kind: TransportFailure::GateClosed,
+            evidence: RequestEvidence::NotDispatched
+        })
+    ));
+    assert_eq!(
+        ledger.totals(&grant.trial).await.unwrap().held,
+        Amount::default()
+    );
+    // This transport fixture starts below the Worker. The JSONL acceptance
+    // tests verify creation and replay of the actual approval evidence.
+    let db = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(directory.join("budget.sqlite")),
+    )
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO https_approval_terms VALUES(?,?,?,?,?,?,?)")
+        .bind(grant.id.to_string())
+        .bind(grant.version)
+        .bind(grant.trial.to_string())
+        .bind(grant.phase)
+        .bind(&context)
+        .bind("d".repeat(64))
+        .bind("{}")
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
     if mode.starts_with("crash-") {
         std::fs::write(directory.join("trial"), grant.trial.to_string()).unwrap();
         CRASH_AFTER_RESERVE.store(
