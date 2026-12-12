@@ -1,13 +1,13 @@
 //! Phase 3e-3a contract checks. No network, credentials, or user datastore.
 use mederium_desktop::{
-    memory_trait_contract::{parse, SYSTEM, VERSION},
+    memory_trait_contract::{RESPONSE_SCHEMA_VERSION, SYSTEM, SYSTEM_V1, VERSION, parse},
     resource_ledger::TokenPurpose,
     resource_payload::FrozenResourcePayload,
     resource_response::parse_responses_resource,
     response_contract::ResultFailure,
 };
-use mederium_domain::memory::{MemoryLevel, MEMORY_CAPACITY_TABLE_VERSION};
-use serde_json::{json, Value};
+use mederium_domain::memory::{MEMORY_CAPACITY_TABLE_VERSION, MemoryLevel};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 
@@ -24,11 +24,31 @@ fn sha(bytes: &[u8]) -> String {
 }
 
 #[test]
+fn candidate_prompt_matches_frozen_version_and_hash() {
+    let candidate = read_json("candidate-v2.json");
+    assert_eq!(candidate["prompt_version"], VERSION);
+    assert_eq!(candidate["prompt_sha256"], sha(SYSTEM.as_bytes()));
+    let original = read_json("campaign.json");
+    assert_eq!(candidate["base_prompt_version"], original["prompt_version"]);
+    assert_eq!(candidate["base_prompt_sha256"], sha(SYSTEM_V1.as_bytes()));
+    assert_eq!(candidate["base_prompt_sha256"], original["prompt_sha256"]);
+    assert_eq!(candidate["contract_version"], RESPONSE_SCHEMA_VERSION);
+    assert_eq!(candidate["contract_version"], original["contract_version"]);
+    assert_eq!(candidate["capacity_version"], original["capacity_version"]);
+    assert_eq!(candidate["manifest_sha256"], original["manifest_sha256"]);
+    assert_eq!(candidate["pilot"], original["pilot"]);
+    let suffix = SYSTEM.strip_prefix(SYSTEM_V1).unwrap();
+    assert_eq!(
+        suffix,
+        "\nbasisの値は分類コードです。supported、insufficientEvidence、indeterminate のいずれか一つに、綴りと大文字・小文字まで完全に一致させてください。理由、引用、説明、括弧書きは含めないでください。"
+    );
+}
+
+#[test]
 fn phase3e3a_manifest_matches_product_wire_and_capacity_table() {
     let campaign = read_json("campaign.json");
-    assert_eq!(campaign["prompt_version"], VERSION);
-    assert_eq!(campaign["contract_version"], VERSION);
-    assert_eq!(campaign["prompt_sha256"], sha(SYSTEM.as_bytes()));
+    assert_eq!(campaign["contract_version"], RESPONSE_SCHEMA_VERSION);
+    assert_eq!(campaign["prompt_sha256"], sha(SYSTEM_V1.as_bytes()));
     assert_eq!(campaign["capacity_version"], MEMORY_CAPACITY_TABLE_VERSION);
     assert_eq!(
         campaign["manifest_sha256"],
