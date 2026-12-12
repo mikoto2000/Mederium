@@ -46,4 +46,3 @@ class FixedFixtureTest(unittest.TestCase):
         self.assertEqual(by_id["3-handoff"]["classification"], "lost")
         self.assertIn("inputError", by_id["4-relationship"])
         self.assertEqual(by_id["Y01"]["classification"], "outside")
-

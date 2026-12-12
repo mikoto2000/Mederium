@@ -96,4 +96,3 @@ if __name__ == "__main__":
         json.dump(result, file, ensure_ascii=False, indent=2)
         file.write("\n")
     print(result["counts"], result["denominator"])
-
