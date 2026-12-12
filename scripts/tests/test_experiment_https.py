@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import json
 import os
@@ -26,7 +27,7 @@ def plan_for(route):
     limit = {"cost": 220, "tokens": 665600, "requests": 20}
     grant = {"id": str(uuid.uuid4()), "version": 1, "notBeforeMs": 0, "expiresMs": 4102444800000,
              "experimentLimit": limit, "trialLimit": limit, "ceiling": cap, "maxWireBytes": 65536,
-             "maxOutputTokens": 512, "purposes": ["Stamina", "Decision", "ConnectionTest"],
+             "maxOutputTokens": 512, "purposes": ["MemoryTraits", "Stamina", "Decision", "ConnectionTest"],
              "data": ["system", "soul", "world", "place", "name", "currentActivity", "memory",
                       "participants", "experiences", "ownDecision", "fixedConnectionTest"], "credentialRevision": 1, "routeRevision": 1,
              "resource": {"mode": "unrestricted", "lease": lease_id},
@@ -64,7 +65,7 @@ class HttpsWorkerTests(unittest.TestCase):
             self.assertNotEqual(run.returncode, 0, {k:json.loads(run.stdout).get(k) for k in ("state","budget","stopReason","progress")})
         return json.loads(run.stdout)
 
-    def provision(self, root, plan, index, init, journal):
+    def provision(self, root, plan, index, init, journal, *, verify_binding=False):
         model = plan["setup"]["httpsSettings"]["models"][index]
         grant = plan["phases"][index]["options"]["httpsGrant"]
         target = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
@@ -110,8 +111,122 @@ class HttpsWorkerTests(unittest.TestCase):
         self.cli("register-allocation", *target, "--terms", allocation_terms_path, "--source", proof,
                  "--approved-digest", digest(allocation_terms))
         preview = self.cli("approval-preview", journal, *scope)
+        if verify_binding:
+            self.check_direct_approval(journal, target[-1], preview, scope)
         self.cli("authorize-https", *target, *scope, "--approved-digest", preview["digest"])
+        self.assertEqual(preview["terms"]["planDigest"], digest(plan))
+        self.assertEqual(preview["terms"]["definition"], {
+            "contractVersion": plan["setup"]["definitions"]["contractVersion"],
+            "definitionsDigest": plan["setup"]["definitionsDigest"],
+            "approvalRef": plan["setup"]["approvalRef"],
+        })
         self.assertTrue(self.cli("preflight", *target, "--phase", index + 1)["ready"])
+
+    def check_direct_approval(self, journal, worker, preview, scope):
+        from scripts.experiment_harness.core import Journal
+        from scripts.experiment_harness.mederium import Mederium
+
+        terms = preview["terms"]
+        legacy = {key: terms[key] for key in ("grant", "lease")}
+        before = self.cli("budget-status", journal, "--worker", worker)["totals"]
+        stale = self.cli("authorize-https", journal, "--worker", worker, *scope,
+                         "--approved-digest", digest(legacy), success=False)
+        self.assertEqual(stale["error"], "ApprovalDigestMismatch")
+        changes = (
+            (("definition", "definitionsDigest"), "0" * 64),
+            (("definition", "contractVersion"), "old"),
+            (("definition", "approvalRef"), str(uuid.uuid4())),
+            (("planDigest",), "1" * 64),
+            (("grant", "trial"), str(uuid.uuid4())),
+            (("grant", "phase"), terms["grant"]["phase"] + 1),
+            (("grant", "maxWireBytes"), terms["grant"]["maxWireBytes"] - 1),
+        )
+        with Journal(journal) as run, run.owner(), Mederium(run, worker) as adapter:
+            with self.assertRaisesRegex(HarnessError, "ApprovalMismatch"):
+                adapter.ask("authorizeHttps", legacy)
+            for path, value in changes:
+                with self.subTest(path=path):
+                    changed = copy.deepcopy(terms)
+                    owner = changed
+                    for key in path[:-1]:
+                        owner = owner[key]
+                    owner[path[-1]] = value
+                    for evidence in (preview["digest"], digest(changed)):
+                        with self.assertRaisesRegex(HarnessError, "ApprovalMismatch|ReadinessBlocked"):
+                            adapter.ask("authorizeHttps", changed | {"approvedDigest": evidence})
+            request = adapter._request("authorizeHttps", terms | {"approvedDigest": preview["digest"]})
+            adapter.pipe.send(request)
+            approved = adapter._completed(adapter._receipt())
+            replay = copy.deepcopy(request)
+            adapter.pipe.send(replay)
+            self.assertEqual(adapter._completed(adapter._receipt()), approved)
+            changed = copy.deepcopy(request)
+            changed["params"]["approvedDigest"] = "a" * 64
+            adapter.pipe.send(changed)
+            with self.assertRaisesRegex(HarnessError, "ApprovalMismatch"):
+                adapter._completed(adapter._receipt())
+        with Journal(journal) as run, run.owner(), Mederium(run, worker) as adapter:
+            adapter.pipe.send(request)
+            self.assertEqual(adapter._completed(adapter._receipt())["result"], approved["result"])
+            self.assertEqual(adapter.status()["completedTurns"], 0)
+            grant = terms["grant"]
+            different_target = run.plan["phases"][grant["phase"]]["target"] + 1
+            wrong_phase = adapter._request("advance", {"unit": "completed_turn", "target": different_target,
+                "httpsBudget": {"id": grant["id"], "version": grant["version"]}}, adapter.rev)
+            adapter.pipe.send(wrong_phase)
+            with self.assertRaisesRegex(HarnessError, "ApprovalMismatch"):
+                adapter._completed(adapter._receipt())
+        self.assertEqual(self.cli("budget-status", journal, "--worker", worker)["totals"], before)
+
+    def prepare_assessment(self, mode, purposes=None, extra_resident=None, *, verify_binding=False):
+        from scripts.tests.experiment_loopback import responses_server
+        from scripts.experiment_harness.mederium import trial_root
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        route, ca, calls = self.enterContext(responses_server(root, usage_mode=mode, purpose_log=purposes))
+        plan = plan_for(route)
+        definitions = plan["setup"]["definitions"]
+        if extra_resident:
+            definitions["agents"].append(definitions["agents"][0] | extra_resident)
+            plan["setup"]["definitionsDigest"] = digest(definitions)
+        plan["setup"]["httpsSettings"]["models"][0]["routePolicy"]["caPem"] = ca
+        proof = root / "source.txt"
+        proof.write_bytes(b"Synthetic local price evidence")
+        plan["phases"][0]["options"]["httpsGrant"]["pricing"]["evidenceSha256"] = hashlib.sha256(proof.read_bytes()).hexdigest()
+        path, journal = root/"plan.json", root/"run.sqlite"
+        path.write_text(json.dumps(plan), encoding="utf8")
+        init = self.cli("init", path, journal)
+        args = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
+        self.cli("prepare", *args)
+        self.provision(root, plan, 0, init, journal, verify_binding=verify_binding)
+        if verify_binding:
+            self.assertEqual(calls, [], "approval and rejected advance must not contact the TLS server")
+        dbfile = trial_root(plan["experimentId"]) / init["trialId"] / "generation-2" / "mederium.db"
+        return args, dbfile, definitions["agents"][0]["id"]
+
+    def test_distinct_memory_axes_are_assessed_for_each_synthetic_resident(self):
+        import sqlite3
+        from contextlib import closing
+        extra = {"id": str(uuid.uuid4()), "name":"合成記録係", "markdown":"合成・短期4長期2"}
+        args, dbfile, first = self.prepare_assessment("distinct-memory-traits", extra_resident=extra, verify_binding=True)
+        result = self.cli("start", *args)
+        self.assertEqual(result["progress"], 1)
+        with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
+            traits = db.execute("SELECT agent_id,short_capacity,long_capacity,origin,execution_id FROM resident_memory_traits").fetchall()
+        self.assertEqual({agent:(short,long,origin) for agent,short,long,origin,_ in traits},
+                         {first:(8000,4000,"Assessed"), extra["id"]:(14000,5000,"Assessed")})
+        self.assertEqual(len({execution for *_,execution in traits if execution}), 2)
+
+    def test_rejected_memory_assessment_preserves_usage_and_empty_capacity(self):
+        import sqlite3
+        from contextlib import closing
+        purposes = []
+        args, dbfile, _ = self.prepare_assessment("invalid-memory-traits", purposes)
+        self.cli("start", *args, success=False)
+        self.assertEqual([purpose for purpose, _ in purposes], ["Stamina", "MemoryTraits"])
+        with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM resident_memory_traits").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM simulation_turns").fetchone()[0], 0)
+        self.assertEqual(self.cli("budget-status", *args)["totals"]["spent"], {"requests":2,"cost":22,"tokens":80})
 
     def test_summary_only_reasoning_contract_over_tls(self):
         self.check_summary_reasoning("complete")
@@ -130,12 +245,14 @@ class HttpsWorkerTests(unittest.TestCase):
         model["capability"] = {"api":"CompatibleResponses","revision":1,"evidenceSha256":"1"*64,
             "support":"responsesNone","decision":"default","utterance":"default","summary":"nonReasoning"}
         definitions = plan["setup"]["definitions"]
-        definitions["world"]["memoryTurns"] = 1
+        definitions["world"]["intervalSeconds"] = 1
         plan["setup"]["definitionsDigest"] = digest(definitions)
         phase = plan["phases"][0]
-        phase["target"] = 2
+        phase["target"] = 38
         grant = phase["options"]["httpsGrant"]
         grant["purposes"] += ["Utterance","Summary"]
+        for key in ("experimentLimit","trialLimit"):
+            grant[key] = {"requests": 100, "cost": 1100, "tokens": 3328000}
         grant["data"].append("ownMemorySource")
         proof = root/"source.txt"
         proof.write_bytes(b"Finite synthetic compatible Responses service")
@@ -159,7 +276,7 @@ class HttpsWorkerTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT count(*) FROM memory_heads WHERE revision>0").fetchone()[0], 0)
         else:
             self.assertEqual(result["state"],"Completed")
-        self.assertEqual({p for p,_ in purposes},{"Stamina","Decision","Utterance","Summary"})
+        self.assertEqual({p for p,_ in purposes},{"MemoryTraits","Stamina","Decision","Utterance","Summary"})
         for purpose,reasoning in purposes:
             self.assertEqual(reasoning,{"effort":"none"} if purpose=="Summary" else None)
         self.assertEqual(result["budget"]["spent"]["requests"],len(purposes))
@@ -225,10 +342,10 @@ raise SystemExit(main())
         self.assertEqual(fixtures[1][2], [])
         result = self.cli("resume", *target)
         self.assertEqual(result["progress"], 2)
-        self.assertEqual(fixtures[0][2], [("/v1/responses", True, "fixture")]*3)
+        self.assertEqual(fixtures[0][2], [("/v1/responses", True, "fixture")]*4)
         self.assertEqual(fixtures[1][2], [("/v1/responses", True, "fixture-b")])
-        self.assertEqual(result["budget"]["spent"], {"requests": 4, "tokens": 160, "cost": 44})
-        self.assertEqual(result["budget"]["confirmedCost"], 44)
+        self.assertEqual(result["budget"]["spent"], {"requests": 5, "tokens": 200, "cost": 55})
+        self.assertEqual(result["budget"]["confirmedCost"], 55)
         self.assertEqual(len(self.cli("artifacts", journal)["verifiedPhases"]), 2)
         # Lost owners retain exclusivity until an explicit attestation of external drain.
         lease = grant["resource"]["lease"]

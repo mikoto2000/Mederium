@@ -43,6 +43,9 @@ class WorkerCliTests(unittest.TestCase):
             trial = trial_root(plan["experimentId"]) / result["trialId"]
             receipt = result["artifacts"]["0"]["observations"][0]
             state = observation(trial, receipt, 1)["residentMemory"][0]
+            self.assertEqual(state["capacity"]["origin"], "Assessed")
+            self.assertEqual(state["capacity"]["short"], 8000)
+            self.assertEqual(state["capacity"]["long"], 4000)
             self.assertEqual(state["experienceTurns"], 1)
             self.assertEqual(state["shortTurns"], 1)
             self.assertEqual(state["shortUnits"], (state["shortBytes"] + 3) // 4)
@@ -56,6 +59,16 @@ class WorkerCliTests(unittest.TestCase):
             events = [json.loads(line) for line in event_file.read_bytes().splitlines()]
             self.assertEqual(len(events), export["eventCursor"])
             self.assertEqual([event["seq"] for event in events], list(range(1, len(events) + 1)))
+            from scripts.experiment_harness.core import digest
+            changed = json.loads(plan_path.read_bytes())
+            changed["setup"]["definitions"]["agents"][0]["markdown"] += "合成差分"
+            changed["setup"]["definitionsDigest"] = digest(changed["setup"]["definitions"])
+            altered_path = root / "altered.json"
+            altered_path.write_text(json.dumps(changed), encoding="utf8")
+            rejected = self.cli("fork", journal, branch, "--phase", 1, "--worker", binary,
+                                "--definition", altered_path, ok=False)
+            self.assertEqual(rejected["error"], "ForkDefinitionMismatch")
+            self.assertFalse(branch.exists())
             restored = self.cli("fork", journal, branch, "--phase", 1, "--worker", binary)
             self.assertEqual(restored["progress"], 1)
             self.assertEqual(restored["state"], "Paused")
@@ -250,7 +263,7 @@ with patch("scripts.experiment_harness.mederium.shutil.disk_usage", return_value
                      "expiresMs": time.time_ns() // 1_000_000 + 60_000,
                      "experimentLimit": quota, "trialLimit": quota, "ceiling": quota,
                      "maxWireBytes": 65536, "maxOutputTokens": 512,
-                     "purposes": ["Stamina", "Decision"],
+                     "purposes": ["MemoryTraits", "Stamina", "Decision"],
                      "data": ["system", "soul", "name", "world", "place", "currentActivity",
                               "participants", "experiences", "ownDecision"]}
             grant["pricing"] = {

@@ -5,18 +5,20 @@ import ipaddress
 import math
 import os
 import re
+import json
 import shutil
+import sqlite3
 import subprocess
 import time
 import uuid
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import artifacts, baseline_evidence
 from .artifacts import check
-from .core import HarnessError, digest, identifier, integer, strict
+from .core import HarnessError, digest, identifier, integer, read_json, strict
 from .protocol import Pipe
 from .mederium_analysis import summarize
 
@@ -48,6 +50,38 @@ def public_scope(plan, target):
     return scope
 
 
+PRODUCT_CONTRACT = "mederium-resident-memory-v2"
+DEFINITION_WHITESPACE = "\t\n\r \u00a0\u1680" + "".join(map(chr, range(0x2000, 0x200b))) + "\u2028\u2029\u202f\u205f\u3000"
+CAPACITY_CONTRACT = json.loads(
+    Path(__file__).with_name("fixtures").joinpath("memory-capacity-v1.json").read_bytes()
+)
+DEFINITION_RESERVED = re.compile(SENSITIVE.pattern)
+DEFINITION_RESERVED_FOLD = str.maketrans(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZİıſK", "abcdefghijklmnopqrstuvwxyziisk"
+)
+
+
+def valid_definition_text(value):
+    return (isinstance(value, str)
+            and bool(value.strip(DEFINITION_WHITESPACE))
+            and all(char in "\t\r\n" or not (ord(char) < 32 or 127 <= ord(char) <= 159
+                                                or 0xD800 <= ord(char) <= 0xDFFF)
+                    for char in value)
+            and not DEFINITION_RESERVED.search(value.translate(DEFINITION_RESERVED_FOLD)))
+
+
+def check_worker_contract(binary):
+    path = Path(binary).resolve()
+    check(path.is_file() and path.name.lower() == "mederium-experiment-dev.exe", "WorkerBinaryInvalid")
+    try:
+        result = subprocess.run([str(path), "--definition-contract"], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        raise HarnessError("WorkerUnavailable") from None
+    check(result.returncode == 0 and result.stdout.strip() == PRODUCT_CONTRACT.encode(),
+          "UnsupportedProductDefinitionContract")
+
+
 def validate_mederium(plan):
     check(plan["unit"] == "completed_turn" and plan["adapter"] == "mederium", "UnsupportedAdapter")
     check(set(plan["evaluation"]) <= {"public", "memory", "turns"}, "UnsupportedEvaluation")
@@ -58,16 +92,15 @@ def validate_mederium(plan):
     if "baselineEvidence" in setup:
         integer(setup["baselineEvidence"], 1, 1)
     definitions = setup["definitions"]
-    strict(definitions, ("world", "place", "agents"))
+    check(isinstance(definitions, dict) and definitions.get("contractVersion") == PRODUCT_CONTRACT,
+          "UnsupportedProductDefinitionContract")
+    strict(definitions, ("contractVersion", "world", "place", "agents"))
     identifier(setup["approvalRef"])
-    strict(definitions["world"], ("id", "name", "markdown", "revision", "intervalSeconds",
-                                  "memoryTurns", "compressionPercent"))
+    strict(definitions["world"], ("id", "name", "markdown", "revision", "intervalSeconds"))
     strict(definitions["place"], ("id", "worldId", "name", "markdown", "revision"))
     world = identifier(definitions["world"]["id"])
     identifier(definitions["place"]["id"])
     integer(definitions["world"]["intervalSeconds"], 1, 86400)
-    integer(definitions["world"]["memoryTurns"], 1, 2**32 - 1)
-    integer(definitions["world"]["compressionPercent"], 1, 100)
     check(definitions["place"]["worldId"] == world, "InvalidDefinition")
     agents = definitions["agents"]
     check(isinstance(agents, list) and 1 <= len(agents) <= 32, "InvalidDefinition")
@@ -81,10 +114,9 @@ def validate_mederium(plan):
     check(len(agent_ids) == len(agents), "InvalidDefinition")
     for item in [definitions["world"], definitions["place"], *agents]:
         integer(item["revision"], 0, 0)
-        for key in ("name", "markdown"):
-            value = item[key]
-            check(isinstance(value, str) and bool(value.strip()) and not SENSITIVE.search(value),
-                  "InvalidDefinition")
+        check(valid_definition_text(item["name"]) and valid_definition_text(item["markdown"])
+              and len(item["name"]) <= 100 and len(item["markdown"].encode("utf-8")) <= 65536,
+              "InvalidDefinition")
     check(digest(definitions) == setup["definitionsDigest"], "DefinitionsApprovalMismatch")
     settings = setup[settings_key]
     if https:
@@ -204,16 +236,29 @@ def validate_https_model(model):
                    "inputMethod", "route", "authMode", "routePolicy"), ("capability",))
     if "capability" in model:
         cap = model["capability"]
-        strict(cap, ("api", "revision", "evidenceSha256", "support", "decision", "utterance", "summary"))
+        strict(cap, ("api", "revision", "evidenceSha256", "support", "decision", "utterance", "summary"), ("confirmed",))
         official = model["route"] == "https://api.openai.com/v1"
         check(cap["api"] == ("OpenAIResponses" if official else "CompatibleResponses")
               and (official or model["inputMethod"] == "Unavailable")
               and type(cap["revision"]) is int and cap["revision"] == 1
               and isinstance(cap["evidenceSha256"], str) and re.fullmatch("[0-9a-f]{64}", cap["evidenceSha256"])
               and cap["support"] in ("unknown", "unsupported", "responsesNone"), "CapabilityMismatch")
+        allowed = {"default"}
+        if "confirmed" in cap:
+            evidence = cap["confirmed"]
+            strict(evidence, ("source", "efforts"))
+            efforts = evidence["efforts"]
+            names = ("nonReasoning", "minimal", "low", "medium", "high", "xhigh", "max")
+            check(cap["support"] != "unsupported"
+                  and evidence["source"] in ("officialSpecification", "userConfirmed", "approvedObservation")
+                  and isinstance(efforts, list) and bool(efforts)
+                  and all(isinstance(effort, str) and effort in names for effort in efforts),
+                  "CapabilityMismatch")
+            allowed.update(efforts)
+        elif cap["support"] == "responsesNone":
+            allowed.add("nonReasoning")
         for purpose in ("decision", "utterance", "summary"):
-            check(cap[purpose] == "default" or
-                  (cap[purpose] == "nonReasoning" and cap["support"] == "responsesNone"), "CapabilityMismatch")
+            check(isinstance(cap[purpose], str) and cap[purpose] in allowed, "CapabilityMismatch")
     integer(model["maxOutputTokens"], 1, integer(model["contextLimit"], 1))
     check(model["authMode"] in ("none", "bearer") and
           model["inputMethod"] in ("Unavailable", "OpenAIExactInputTokens"), "InvalidDefinition")
@@ -318,19 +363,128 @@ def trial_root(experiment):
     return local_app_data() / "dev.mederium.experiment" / "experiments" / identifier(experiment) / "trials"
 
 
-def check_resident_observation(plan, observed, *, initial=False):
-    if not plan["setup"].get("baselineEvidence"):
-        return
-    expected = {agent["id"] for agent in plan["setup"]["definitions"]["agents"]}
+# The build fingerprints below identify the archived producers whose output was
+# checked against the preserved fixtures. They are never used for live admission.
+CURRENT_OBSERVATION = (3, True)
+FIXED_BASELINE_OBSERVATION = (1, False)
+ARCHIVED_OBSERVATIONS = {
+    "17ed1961bbd7e1694404f9a93055ddcee94a39c6e88c751686feeb6ba40bfbcd": FIXED_BASELINE_OBSERVATION,
+    "581b2c9992dc480d5eefcfa45b0042ce4e7ff114ed7b71f919bfada154b49171": FIXED_BASELINE_OBSERVATION,
+    "5f9498068a198070b024645ddf4998b834c18bc66055a775149f23b256af5ac8": (2, False),
+    "e86d29a7dbbeb6fc9a2178e9f0c8fa86e92f50efe94eea7b8171ea664663507c": (2, True),
+}
+
+
+def runtime_observation_contract(result):
+    origin = result.get("observationContract")
+    check(isinstance(origin, dict) and type(origin.get("version")) is int
+          and origin["version"] == CURRENT_OBSERVATION[0]
+          and isinstance(origin.get("compatibleBuild"), str)
+          and re.fullmatch("[0-9a-f]{64}", origin["compatibleBuild"]), "ObservationContractUnknown")
+    return origin
+
+
+def observation_origin(journal, lineage):
+    operation, response = journal.lookup("restore" if lineage else "initialize")
+    if response is None or response.get("status") == "rejected":
+        return operation, None
+    result = response.get("result")
+    check(response.get("status") == "completed" and response.get("operationId") == operation
+          and isinstance(result, dict) and result.get("trialId") == journal.trial,
+          "ObservationContractUnknown")
+    return operation, result
+
+
+def expected_observation_contract(journal, lineage, root, checkpoints):
+    operation, result = observation_origin(journal, lineage)
+    check(result is not None, "ObservationContractUnknown")
+    builds = set()
+    query = ("SELECT CAST(receipt AS BLOB) FROM experiment_restore WHERE operation_id=?" if lineage else
+             "SELECT CAST(receipt AS BLOB) FROM experiment_initialization WHERE operation_id=? AND complete=1")
+    for manifest in checkpoints:
+        build = manifest["compatibleBuild"]
+        check(isinstance(build, str), "ObservationContractUnknown")
+        builds.add(build)
+        path = root / "checkpoints" / manifest["artifactId"] / "state.sqlite"
+        try:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                native = db.execute(query, (operation,)).fetchone()
+            check(native is not None and read_json(native[0]) == result, "ObservationContractUnknown")
+        except (sqlite3.Error, ValueError):
+            raise HarnessError("ObservationContractUnknown") from None
+    if "observationContract" in result:
+        origin = runtime_observation_contract(result)
+        check(not builds or builds == {origin["compatibleBuild"]}, "ObservationContractUnknown")
+        return CURRENT_OBSERVATION
+    check(len(builds) == 1, "ObservationContractUnknown")
+    contract = ARCHIVED_OBSERVATIONS.get(next(iter(builds)))
+    check(contract is not None, "ObservationContractUnknown")
+    return contract
+
+
+def match_artifact_receipt(journal, label, receipt, code):
+    operation, response = journal.lookup(label)
+    check(response is not None and response.get("status") == "completed"
+          and response.get("operationId") == operation and response.get("result") == receipt, code)
+
+
+def check_resident_observation(plan, observed, contract, *, initial=False):
+    definitions = plan["setup"]["definitions"]
+    legacy = "contractVersion" not in definitions and {"memoryTurns", "compressionPercent"} <= definitions["world"].keys()
+    check(legacy or definitions.get("contractVersion") == PRODUCT_CONTRACT, "UnsupportedProductDefinitionContract")
+    check(legacy == (contract == FIXED_BASELINE_OBSERVATION), "ObservationContractUnknown")
+    expected_version, require_evaluation = contract
+    expected = {agent["id"] for agent in definitions["agents"]}
     residents = observed.get("residentMemory")
     check(isinstance(residents, list) and len(residents) == len(expected)
-          and {row.get("agentId") for row in residents} == expected, "RequiredObservationMissing")
+          and all(isinstance(row, dict) and isinstance(row.get("agentId"), str) for row in residents)
+          and {row["agentId"] for row in residents} == expected, "RequiredObservationMissing")
     for row in residents:
         missing = row.get("missing")
-        # Before the first stamina evaluation, G2 intentionally has no energy account.
-        check(isinstance(missing, list) and all(initial and item.get("field") == "energy"
-              and item.get("reason") == "NoEnergyRecordAtBoundary" for item in missing),
+        if legacy:
+            # Archived E2 receipts predate the capacity field. Admission separately requires v2.
+            check(isinstance(missing, list) and all(initial and item.get("field") == "energy"
+                  and item.get("reason") == "NoEnergyRecordAtBoundary" for item in missing),
+                  "RequiredObservationMissing")
+            continue
+        expected_missing = {
+            "energy": "NoEnergyRecordAtBoundary",
+            "capacity": "NoMemoryTraitRecordAtBoundary",
+            "modelRevisions": "NoProfileContractAtBoundary",
+        }
+        check(isinstance(missing, list) and all(
+            initial and isinstance(item, dict)
+            and set(item) == {"field", "reason", "recoverableFromLaterState"}
+            and isinstance(item["field"], str)
+            and expected_missing.get(item["field"]) == item["reason"]
+            and item["recoverableFromLaterState"] is False
+            and row.get(item["field"]) is None
+            for item in missing
+        ), "RequiredObservationMissing")
+        fields = {item["field"] for item in missing}
+        check(len(fields) == len(missing), "RequiredObservationMissing")
+        for field in ("energy", "modelRevisions"):
+            if field in row:
+                check((row[field] is None) == (field in fields), "RequiredObservationMissing")
+        capacity = row.get("capacity")
+        version = row.get("observationVersion")
+        check(type(version) is int and version == expected_version and "capacity" in row, "RequiredObservationMissing")
+        if capacity is None:
+            check(initial and "capacity" in fields, "RequiredObservationMissing")
+            continue
+        check(isinstance(capacity, dict) and capacity.get("origin") == "Assessed"
+              and type(capacity.get("revision")) is int and 1 <= capacity["revision"] <= 2**63 - 1,
               "RequiredObservationMissing")
+        table = CAPACITY_CONTRACT["tableVersion"]
+        check(capacity.get("tableVersion") == table and all(
+            type(capacity.get(axis)) is int and capacity[axis] in CAPACITY_CONTRACT[axis]
+            for axis in ("short", "long")
+        ), "RequiredObservationMissing")
+        if require_evaluation or "evaluationVersion" in capacity:
+            evaluation = capacity.get("evaluationVersion")
+            check(isinstance(evaluation, str) and evaluation in CAPACITY_CONTRACT["evaluationVersions"],
+                  "RequiredObservationMissing")
 
 
 def verify_collected(journal):
@@ -345,10 +499,35 @@ def verify_collected(journal):
     completed = list(range(first, stop))
     check(snapshot["completedPhases"] == completed and set(snapshot["artifacts"]) == set(map(str, completed)),
           "PhaseEvidenceMissing")
-    if journal.plan["setup"].get("baselineEvidence") and not snapshot.get("lineage") and snapshot.get("started"):
+    checkpoints = []
+    for index in completed:
+        phase = snapshot["artifacts"][str(index)]
+        check(not phases[index].get("options", {}).get("checkpoint") or "checkpoint" in phase,
+              "CheckpointMismatch")
+        if "checkpoint" in phase:
+            receipt = phase["checkpoint"]
+            match_artifact_receipt(journal, f"{index}:checkpoint", receipt, "CheckpointMismatch")
+            manifest = artifacts.checkpoint(root, receipt, experiment, trial, phases[index]["target"])
+            checkpoints.append(manifest)
+    has_initial = (journal.plan["setup"].get("baselineEvidence") and not snapshot.get("lineage")
+                   and snapshot.get("started"))
+    safe_stop = snapshot.get("safeStopObservation") or {}
+    contract = None
+    if has_initial or "receipt" in safe_stop or any(
+        "change" in phases[index] or phases[index].get("options", {}).get("observeAt") for index in completed
+    ):
+        contract = expected_observation_contract(journal, snapshot.get("lineage"), root, checkpoints)
+    if has_initial:
         check("initialObservation" in snapshot, "ObservationMismatch")
-        initial = artifacts.observation(root, snapshot["initialObservation"], 0)
-        check_resident_observation(journal.plan, initial, initial=True)
+        receipt = snapshot["initialObservation"]
+        match_artifact_receipt(journal, "initial-observation", receipt, "ObservationMismatch")
+        initial = artifacts.observation(root, receipt, 0)
+        check_resident_observation(journal.plan, initial, contract, initial=True)
+    if "receipt" in safe_stop:
+        receipt = safe_stop["receipt"]
+        match_artifact_receipt(journal, f"safe-stop:{safe_stop['operation']}", receipt, "ObservationMismatch")
+        observed = artifacts.observation(root, receipt, safe_stop["progress"])
+        check_resident_observation(journal.plan, observed, contract, initial=safe_stop["progress"] == 0)
     legacy_cache = None
     def legacy_sources():
         nonlocal legacy_cache
@@ -368,24 +547,20 @@ def verify_collected(journal):
               and [r.get("completedTurns") for r in observations] == schedule, "ObservationMismatch")
         for receipt, boundary in zip(observations, schedule, strict=True):
             observed = artifacts.observation(root, receipt, boundary)
-            check_resident_observation(journal.plan, observed)
-        check(not opts.get("checkpoint") or "checkpoint" in phase, "CheckpointMismatch")
-        if "checkpoint" in phase:
-            receipt = phase["checkpoint"]
-            artifacts.checkpoint(root, receipt, experiment, trial, target)
+            match_artifact_receipt(journal, f"{index}:observe:{boundary}", receipt, "ObservationMismatch")
+            check_resident_observation(journal.plan, observed, contract)
         if "change" in phases[index]:
             change = phases[index]["change"]
             receipts = phase.get("conditionChange")
             keys = ("before-change", "apply", "after-change")
             check(isinstance(receipts, dict) and set(receipts) == set(keys), "ModelChangeMismatch")
             for key in keys:
-                response = journal.lookup(f"{index}:{key}")[1]
-                check(response is not None and response.get("result") == receipts[key], "ModelChangeMismatch")
+                match_artifact_receipt(journal, f"{index}:{key}", receipts[key], "ModelChangeMismatch")
             boundary = phases[index - 1]["target"]
             before, after = (artifacts.observation(root, receipts[key], boundary)
                              for key in ("before-change", "after-change"))
-            check_resident_observation(journal.plan, before)
-            check_resident_observation(journal.plan, after)
+            check_resident_observation(journal.plan, before, contract)
+            check_resident_observation(journal.plan, after, contract)
             Mederium._check_switch(before, after, dict.fromkeys(change["agentIds"], change["profileId"]))
         events = collected_events(journal, index)
         capture_spec = opts.get("capture", {})
@@ -451,7 +626,7 @@ class Mederium:
         self.rev = 0
 
     def __enter__(self):
-        command = [str(self.binary), self.experiment, self.trial]
+        command = [str(self.binary), PRODUCT_CONTRACT, self.experiment, self.trial]
         reopen = self.root.exists()
         if reopen:
             command.append("--reopen")
@@ -482,6 +657,7 @@ class Mederium:
               and hello.get("progressUnits") == ["completed_turn"]
               and isinstance(hello.get("capabilities"), list)
               and CAPABILITIES <= set(hello["capabilities"]), "UnsupportedCapability")
+        check(hello.get("definitionContract") == PRODUCT_CONTRACT, "UnsupportedProductDefinitionContract")
         if any("fakeGrant" in phase.get("options", {}) for phase in self.plan["phases"]):
             check({"authorizeFake", "budgetStatus"} <= set(hello["capabilities"]),
                   "UnsupportedCapability")
@@ -489,7 +665,19 @@ class Mederium:
             check({"httpsConfiguration", "approveHttpsRoute", "registerPricingEvidence", "authorizeHttps",
                    "preflightHttps", "budgetStatus"} <= set(hello["capabilities"]), "UnsupportedCapability")
         identifier(hello.get("ownerEpoch"))
+        self.observation_contract = runtime_observation_contract(hello)
+        _, saved = observation_origin(self.journal, self.journal.snapshot()["lineage"])
+        if saved is not None:
+            self._check_observation_origin(saved)
         return self
+
+    def _check_observation_origin(self, result):
+        check(runtime_observation_contract(result) == self.observation_contract, "ObservationContractUnknown")
+
+    def _observation(self, receipt, target, *, initial=False):
+        observed = artifacts.observation(self.root, receipt, target)
+        check_resident_observation(self.plan, observed, CURRENT_OBSERVATION, initial=initial)
+        return observed
 
     def __exit__(self, exc_type, exc, traceback):
         try:
@@ -553,17 +741,20 @@ class Mederium:
             self.restore(lineage)
         else:
             params = self.plan["setup"] | {"settingsVersion": 1}
+            if self.plan["mode"] == "https":
+                from .https import frozen_plan
+                params["httpsPlan"] = frozen_plan(self.journal)
             baseline = params.pop("baselineEvidence", None)
             if baseline:
                 reserve = 1 if self.journal.lookup("initialize")[1] else 4
                 for path in (self.root, self.journal.path.parent):
                     check(shutil.disk_usage(path).free >= reserve * 1024**3, "StorageReservationUnavailable")
                 params["capturePolicy"] = capture_policies(self.plan)
-            self.call("initialize", "initialize", params, 0)
+            response = self.call("initialize", "initialize", params, 0)
+            self._check_observation_origin(response["result"])
             if baseline:
                 receipt = self.call("initial-observation", "observeCurrent", {"completedTurns": 0}, self.rev)["result"]
-                observed = artifacts.observation(self.root, receipt, 0)
-                check_resident_observation(self.plan, observed, initial=True)
+                self._observation(receipt, 0, initial=True)
                 self.journal.save(initialObservation=receipt)
         self.journal.save(started=True)
 
@@ -572,9 +763,13 @@ class Mederium:
         source = identifier(lineage["sourceTrialId"])
         target = receipt["completedTurns"]
         artifacts.checkpoint(self.trials / source, receipt, self.experiment, source, target)
-        result = self.call("restore", "restore", {"sourceTrialId": source,
-                           "checkpointId": receipt["artifactId"], "manifestDigest": receipt["digest"]},
-                           0)["result"]
+        params = {"sourceTrialId": source, "checkpointId": receipt["artifactId"],
+                  "manifestDigest": receipt["digest"]}
+        if self.plan["mode"] == "https":
+            from .https import frozen_plan
+            params["httpsPlan"] = frozen_plan(self.journal)
+        result = self.call("restore", "restore", params, 0)["result"]
+        self._check_observation_origin(result)
         check(result.get("completedTurns") == target and result.get("readyStopped") is True
               and result.get("runIntent") is False, "RestoreMismatch")
 
@@ -620,8 +815,7 @@ class Mederium:
 
     def _switch_observation(self, label, target):
         receipt = self.call(label, "observeCurrent", {"completedTurns": target}, self.rev)["result"]
-        captured = artifacts.observation(self.root, receipt, target)
-        check_resident_observation(self.plan, captured)
+        captured = self._observation(receipt, target)
         check(captured.get("stateRevision") == receipt.get("stateRevision"), "ObservationMismatch")
         return captured
 
@@ -670,7 +864,7 @@ class Mederium:
                 check(value.get("readyStopped") is True, "QuiescenceRequired")
                 receipt = self.call(f"safe-stop:{operation}", "observeCurrent",
                                     {"completedTurns": evidence["progress"]}, self.rev)["result"]
-                artifacts.observation(self.root, receipt, evidence["progress"])
+                self._observation(receipt, evidence["progress"], initial=evidence["progress"] == 0)
                 evidence["receipt"] = receipt
                 if opts.get("capture"):
                     events = self._events(f"safe-stop:{operation}")
@@ -844,8 +1038,7 @@ class Mederium:
         for boundary in opts.get("observeAt", []):
             receipt = self.call(f"{index}:observe:{boundary}", "observe",
                                 {"completedTurns": boundary})["result"]
-            observed = artifacts.observation(self.root, receipt, boundary)
-            check_resident_observation(self.plan, observed)
+            observed = self._observation(receipt, boundary)
             collected["observations"].append(receipt)
             collected["energy"].append({"progress": boundary, "residents": observed["residents"],
                                         "memoryJobs": observed["memoryJobs"]})

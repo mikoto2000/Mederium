@@ -61,7 +61,11 @@ impl RawWire for FixtureWire {
                 json!({"object":"response.input_tokens","input_tokens":37})
             }
             ModelEndpoint::Responses => {
-                let text = if own["ownDecision"].is_object() {
+                let text = if request["input"][0]["content"].as_str()
+                    == Some(crate::memory_trait_contract::SYSTEM)
+                {
+                    r#"{"shortTermMemory":{"level":1,"basis":"supported"},"longTermMemory":{"level":1,"basis":"supported"}}"#
+                } else if own["ownDecision"].is_object() {
                     "庭の風が心地いいね。"
                 } else if own
                     .as_object()
@@ -71,7 +75,7 @@ impl RawWire for FixtureWire {
                 } else if own.get("ownMemorySource").is_some() {
                     "庭で静かに過ごした。"
                 } else if own.get("name").is_some() {
-                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#
+                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"風の中で花の向きが少しずつ変わる。今日は庭の様子をよく見て、あとで仲間とその変化について話してみたい。","currentActivity":null,"activityKind":null}"#
                 } else {
                     return Err(TransportFailure::InvalidConfiguration);
                 };
@@ -89,7 +93,7 @@ impl RawWire for FixtureWire {
                 match request["model"].as_str() {
                     Some("offline-public-fixture") if own["ownDecision"].is_null() => {
                         value["output"][0]["content"][0]["text"] = json!(
-                            r#"{"wantsToSpeak":true,"speakingDesire":80,"reason":"静かな時間を分かち合う","currentActivity":"庭の風を感じている","activityKind":"NORMAL"}"#
+                            r#"{"wantsToSpeak":true,"speakingDesire":80,"reason":"庭の奥で花が開き始めた。昨日と違う葉の色や風の音について、仲間が気づいたことを聞いてみたい。","currentActivity":"庭の風を感じている","activityKind":"NORMAL"}"#
                         );
                     }
                     Some("offline-known-failure") => {

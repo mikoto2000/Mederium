@@ -11,9 +11,7 @@
         "name": "Fixture",
         "markdown": "外部送信を行わない架空の世界。",
         "revision": 0,
-        "intervalSeconds": 1,
-        "memoryTurns": 100,
-        "compressionPercent": 20
+        "intervalSeconds": 1
       },
       "place": {
         "id": "22222222-2222-4222-8222-222222222222",
@@ -32,9 +30,10 @@
           "modelProfileId": null,
           "iconDataUrl": null
         }
-      ]
+      ],
+      "contractVersion": "mederium-resident-memory-v2"
     },
-    "definitionsDigest": "248197ff58ff739a5c2e151507a02ccc9ef9d0e7a3907fdf6e619977c301bfd1",
+    "definitionsDigest": "f2feb601d19e109267a191a77b50aae464b860e583d3113605d144d0eb1d7fbc",
     "approvalRef": "55555555-5555-4555-8555-555555555555",
     "fakeSettings": {
       "connectionId": "81433934-d9c2-4b72-af66-43bfee05d9c5",

@@ -13,7 +13,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const BUILD: &str = env!("MEDERIUM_EXPERIMENT_BUILD");
+pub(super) const BUILD: &str = env!("MEDERIUM_EXPERIMENT_BUILD");
 const MAX_CHECKPOINT_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_OBSERVATION_BYTES: usize = 512 * 1024;
 const MAX_CAPTURE_ROWS: i64 = 128;

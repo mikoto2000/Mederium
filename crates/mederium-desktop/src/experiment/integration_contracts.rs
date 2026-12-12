@@ -102,9 +102,6 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
         })
         .await
         .unwrap();
-    // Exercise actual consolidation inside this finite synthetic trial.
-    // The production and general offline bootstrap capacities are unchanged.
-    crate::resource_binding::tests::set_test_short_capacity(&store, &agent_id, 400).await;
     let session = artifacts::Session {
         experiment_id: experiment,
         trial_id,
@@ -297,11 +294,11 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
     assert_eq!(
         capacity,
         (
-            400,
-            6_000,
+            8_000,
+            4_000,
             1,
-            "Provisional".into(),
-            "experiment-offline-capacity-v1".into()
+            "Assessed".into(),
+            "resident-memory-capacity-v1".into()
         )
     );
 }

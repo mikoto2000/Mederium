@@ -143,8 +143,9 @@ pub(crate) fn bind_payload(
         crate::transport::ModelEndpoint::Responses => payload,
         _ => return Err(Error::InvariantViolation),
     };
-    if model.non_reasoning_for(payload.purpose()) {
-        payload.apply_non_reasoning()?;
+    let mode = model.reasoning_for(payload.purpose());
+    if mode != crate::resource_model::ReasoningMode::Default {
+        payload.apply_reasoning(mode)?;
     }
     #[cfg(test)]
     {

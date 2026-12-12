@@ -1,5 +1,7 @@
 # Python CLI
 
+住人固有の記憶容量を採用した現行製品では、先に [製品定義の版・対応worker・診断](../experiment-harness-phase3a-regression/DEFINITION_CONTRACT.md) を確認する。旧記憶方式のBaselineは固定版のCLIとworkerを組み合わせる。
+
 リポジトリ直下で Python 3.12 の標準ライブラリを使用する。先に [専用 worker](../experiment-harness-phase1/PHASE_1A.md) をビルドする。専用の利用者フォルダーに journal と出力先を用意し、Git、同期ストレージ、共有フォルダーへの保存を避ける。本文ファイルの保存先は worker の専用 ACL 下に固定される。
 
 ```powershell

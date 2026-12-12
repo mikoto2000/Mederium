@@ -6,6 +6,7 @@ from collections import defaultdict
 from contextlib import closing
 
 from scripts.experiment_harness import artifacts
+from scripts.experiment_harness.mederium import check_resident_observation, expected_observation_contract
 
 
 def projected_bytes(visibility, kind, payload):
@@ -27,17 +28,27 @@ def projected_bytes(visibility, kind, payload):
     return text.encode("utf8")
 
 
-def check_baseline_observations(case, trial_root, checkpoint, receipts):
+def check_baseline_observations(case, journal, trial_root, checkpoint, receipts):
+    manifest = artifacts.checkpoint(trial_root, checkpoint, journal.plan["experimentId"],
+                                    journal.trial, checkpoint["completedTurns"])
+    contract = expected_observation_contract(journal, journal.snapshot()["lineage"], trial_root, [manifest])
     path = trial_root / "checkpoints" / checkpoint["artifactId"] / "state.sqlite"
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
         for receipt in receipts:
             completed = receipt["completedTurns"]
             snapshot = artifacts.observation(trial_root, receipt, completed)
+            check_resident_observation(journal.plan, snapshot, contract)
             last = db.execute("""SELECT number FROM simulation_turns WHERE outcome IN ('spoken','silent')
                                  ORDER BY number LIMIT 1 OFFSET ?""", (completed - 1,)).fetchone()[0]
             case.assertEqual(snapshot["lastTurnNumber"], last)
             for row in snapshot["residentMemory"]:
                 agent, revision = row["agentId"], row["memoryRevision"]
+                traits = db.execute("""SELECT short_capacity,long_capacity,origin,revision,table_version,evaluation_version
+                    FROM resident_memory_traits WHERE agent_id=?""", (agent,)).fetchone()
+                keys = ("short", "long", "origin", "revision", "tableVersion")
+                if "evaluationVersion" in row["capacity"]:
+                    keys += ("evaluationVersion",)
+                case.assertEqual(tuple(row["capacity"][key] for key in keys), traits[:len(keys)])
                 committed = db.execute("""
                     SELECT count(DISTINCT json_extract(payload,'$.memoryJobId')) FROM experiment_events
                     WHERE seq<=? AND kind='mederium.memoryStatus' AND json_extract(payload,'$.status')='Committed'

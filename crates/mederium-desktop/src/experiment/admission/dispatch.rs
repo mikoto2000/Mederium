@@ -30,6 +30,7 @@ pub(crate) struct DispatchBudget {
     grant: Grant,
     pub(crate) tls_root: Option<reqwest::Certificate>,
     pub(crate) owner: Option<Uuid>,
+    pub(crate) approval_context: Option<String>,
 }
 
 pub(crate) struct DispatchReservation {
@@ -39,6 +40,7 @@ pub(crate) struct DispatchReservation {
     class: TransportClass,
     owner: Option<Uuid>,
     route: RouteSnapshot,
+    approval_context: Option<String>,
 }
 
 fn digest_wire(body: &[u8]) -> String {
@@ -62,6 +64,7 @@ impl DispatchBudget {
             grant,
             tls_root: None,
             owner: None,
+            approval_context: None,
         }
     }
 
@@ -70,6 +73,10 @@ impl DispatchBudget {
             self.ledger.release_owner(&self.grant, owner).await?;
         }
         Ok(())
+    }
+
+    pub(crate) fn phase(&self) -> u32 {
+        self.grant.phase
     }
 
     pub(crate) fn permits_sockets(&self) -> bool {
@@ -139,6 +146,7 @@ impl DispatchBudget {
             endpoint,
             class: self.grant.transport,
             owner: self.owner,
+            approval_context: self.approval_context.clone(),
             route: route.clone(),
             claim: Claim {
                 approval: self.grant.id,
@@ -305,7 +313,12 @@ impl DispatchReservation {
             return Err(Refusal::Unapproved);
         }
         self.ledger
-            .reserve_with_owner(&self.claim, self.owner, utc_ms)
+            .reserve_wire(
+                &self.claim,
+                self.owner,
+                self.approval_context.as_deref(),
+                utc_ms,
+            )
             .await
     }
 }

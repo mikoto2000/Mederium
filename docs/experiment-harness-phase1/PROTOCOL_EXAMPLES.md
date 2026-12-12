@@ -1,6 +1,8 @@
 # Phase 1a プロトコル
 
-親が worker の stdin/stdout を接続する。起動引数は実験 ID、試行 ID の順。要求行は LF を含めて最大 1 MiB。過大・途中終了の行は `InvalidInput` を返し、セッションを終了する。値の破損や未対応メソッドのエラーに入力本文は含まれない。
+以下はPhase 1a時点の電文例。現行workerは起動時に製品定義契約を照合し、helloに `definitionContract` を含める。[現行の定義・照会手順](../experiment-harness-phase3a-regression/DEFINITION_CONTRACT.md)
+
+親が worker の stdin/stdout を接続する。Phase 1a時点の起動引数は実験 ID、試行 ID の順。要求行は LF を含めて最大 1 MiB。過大・途中終了の行は `InvalidInput` を返し、セッションを終了する。値の破損や未対応メソッドのエラーに入力本文は含まれない。
 
 ```json
 {"protocolVersion":1,"trialId":"22222222-2222-4222-8222-222222222222","operationId":"33333333-3333-4333-8333-333333333333","method":"hello","params":{}}

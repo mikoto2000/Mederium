@@ -1,4 +1,5 @@
 //! Immutable text-only pair; not a reservation or a dispatch authorization.
+use crate::resource_model::ReasoningMode;
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -12,7 +13,7 @@ pub struct ResponsesPayload {
     count_body: Zeroizing<Vec<u8>>,
     generation_body: Zeroizing<Vec<u8>>,
     max_output_tokens: u32,
-    non_reasoning: bool,
+    reasoning_mode: ReasoningMode,
 }
 #[derive(Serialize)]
 struct InputMessage<'a> {
@@ -88,7 +89,8 @@ impl ResponsesPayload {
         };
         let count_body =
             Zeroizing::new(serde_json::to_vec(&common).map_err(|_| Error::InvalidInput)?);
-        let generation_body = Self::encode_generation(&common, max_output_tokens, false)?;
+        let generation_body =
+            Self::encode_generation(&common, max_output_tokens, ReasoningMode::Default)?;
         if count_body.len() > MAX_BODY {
             return Err(Error::InvalidInput);
         }
@@ -96,13 +98,13 @@ impl ResponsesPayload {
             count_body,
             generation_body,
             max_output_tokens,
-            non_reasoning: false,
+            reasoning_mode: ReasoningMode::Default,
         })
     }
     fn encode_generation(
         input: &impl Serialize,
         max_output_tokens: u32,
-        non_reasoning: bool,
+        reasoning_mode: ReasoningMode,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
         let body = Zeroizing::new(
             serde_json::to_vec(&Generation {
@@ -111,7 +113,7 @@ impl ResponsesPayload {
                 store: false,
                 stream: false,
                 service_tier: "default",
-                reasoning: non_reasoning.then_some(Reasoning { effort: "none" }),
+                reasoning: reasoning_mode.effort().map(|effort| Reasoning { effort }),
             })
             .map_err(|_| Error::InvalidInput)?,
         );
@@ -120,20 +122,20 @@ impl ResponsesPayload {
         }
         Ok(body)
     }
-    pub(crate) fn apply_non_reasoning(&mut self) -> Result<(), Error> {
+    pub(crate) fn apply_reasoning(&mut self, mode: ReasoningMode) -> Result<(), Error> {
         // Use the immutable count envelope as the source of system and user
         // messages. The count request itself has no generation parameters.
         let input: FrozenMessages<'_> = serde_json::from_slice(&self.count_body)
             .map_err(|_| Error::ModelReasoningUnavailable)?;
-        self.generation_body = Self::encode_generation(&input, self.max_output_tokens, true)?;
-        self.non_reasoning = true;
+        self.generation_body = Self::encode_generation(&input, self.max_output_tokens, mode)?;
+        self.reasoning_mode = mode;
         Ok(())
     }
     pub(crate) fn non_reasoning(&self) -> bool {
-        self.non_reasoning
+        self.reasoning_mode == ReasoningMode::NonReasoning
     }
     pub(crate) fn into_chat_completions(self) -> Result<Self, Error> {
-        if self.non_reasoning {
+        if self.reasoning_mode != ReasoningMode::Default {
             return Err(Error::ModelReasoningUnavailable);
         }
         let input: FrozenMessages<'_> =
@@ -154,7 +156,7 @@ impl ResponsesPayload {
             count_body: Zeroizing::new(Vec::new()),
             generation_body,
             max_output_tokens: self.max_output_tokens,
-            non_reasoning: false,
+            reasoning_mode: ReasoningMode::Default,
         })
     }
 
@@ -175,8 +177,8 @@ impl ResponsesPayload {
         let user = Zeroizing::new(user.content);
         system.push_str(suffix);
         let mut corrected = Self::new(model, &system, &user, self.max_output_tokens)?;
-        if self.non_reasoning {
-            corrected.apply_non_reasoning()?;
+        if self.reasoning_mode != ReasoningMode::Default {
+            corrected.apply_reasoning(self.reasoning_mode)?;
         }
         if self.count_body.is_empty() {
             corrected.into_chat_completions()
@@ -255,7 +257,9 @@ mod reasoning_contract {
         let make = || ResponsesPayload::new("fixture", "system", "input", 64).unwrap();
         let mut selected = make();
         let default = make();
-        selected.apply_non_reasoning().unwrap();
+        selected
+            .apply_reasoning(ReasoningMode::NonReasoning)
+            .unwrap();
         assert_eq!(selected.count_body(), default.count_body());
 
         let corrected = selected
@@ -276,5 +280,29 @@ mod reasoning_contract {
             selected.into_chat_completions(),
             Err(Error::ModelReasoningUnavailable)
         ));
+    }
+}
+
+#[cfg(test)]
+mod explicit_effort_tests {
+    use super::*;
+
+    #[test]
+    fn astra_low_keeps_count_and_correction_bound_to_the_same_messages() {
+        let mut request = ResponsesPayload::new("gpt-6.3-astra", "system", "memory", 8000).unwrap();
+        let count = request.count_body().to_vec();
+        request.apply_reasoning(ReasoningMode::Low).unwrap();
+        assert_eq!(count, request.count_body());
+        assert_eq!(request.generation_body(), br#"{"model":"gpt-6.3-astra","input":[{"role":"system","content":"system"},{"role":"user","content":"memory"}],"truncation":"disabled","max_output_tokens":8000,"store":false,"stream":false,"service_tier":"default","reasoning":{"effort":"low"}}"#);
+        let correction = request
+            .with_system_suffix("gpt-6.3-astra", " corrected")
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(correction.generation_body()).unwrap()
+                ["reasoning"]["effort"],
+            "low"
+        );
+        assert!(!request.non_reasoning());
+        assert!(request.into_chat_completions().is_err());
     }
 }
