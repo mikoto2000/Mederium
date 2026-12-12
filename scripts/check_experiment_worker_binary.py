@@ -17,10 +17,14 @@ MARKERS = (
     "experiment_committed_memory",
     "managed_lease_evidence",
     "visible-turn-utf8-ceil4-v1",
+    "allocationStop",
+    "managed_monitor_stops",
+    "mederium.memorySourceManifest",
 )
 WORKER_MARKERS = ("dev.mederium.experiment", "owner.lock", "authorizeFake", "budget-v1.sqlite",
                   "authorizeHttps", "registerPricingEvidence", "usageReconcile",
-                  "experiment_committed_memory", "managed_lease_evidence", "visible-turn-utf8-ceil4-v1")
+                  "experiment_committed_memory", "managed_lease_evidence", "visible-turn-utf8-ceil4-v1",
+                  "allocationStop", "managed_monitor_stops", "mederium.memorySourceManifest")
 
 
 def present(data: bytes, marker: str) -> bool:
