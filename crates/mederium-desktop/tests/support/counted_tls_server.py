@@ -11,7 +11,7 @@ context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.load_cert_chain(directory / "server.pem", directory / "server.key")
 rounds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 mode = sys.argv[3] if len(sys.argv) > 3 else "utterance"
-assert mode in ("utterance", "stamina-mixed", "stamina-mixed-bearer", "experiment-stamina-bearer", "stamina-product", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle")
+assert mode in ("memory-traits-invalid", "utterance", "stamina-mixed", "stamina-mixed-bearer", "experiment-stamina-bearer", "stamina-product", "normal-turn", "normal-invalid", "memory-known", "memory-unknown", "probe-known", "probe-unknown", "probe-overrun", "probe-cap", "memory-cycle", "normal-oversized", "memory-pressure", "stamina-retry", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle")
 assert 1 <= rounds <= (40 if mode == "memory-pressure" else 8 if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else 3)
 completed = 0
 normal_decisions = 0
@@ -22,7 +22,7 @@ with socket.socket() as listener:
     listener.settimeout(8)
     print("READY", flush=True)
     paths = (None,) * (rounds * 2) if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else ("/v1/responses/input_tokens", "/v1/responses") * rounds
-    if mode == "stamina-product":
+    if mode in ("stamina-product", "memory-traits-invalid"):
         paths = ("/v1/responses",) * rounds
     if mode in ("normal-turn", "normal-invalid"):
         paths = ("/v1/responses/input_tokens",) + ("/v1/responses",) * rounds
@@ -74,14 +74,18 @@ with socket.socket() as listener:
                 assert set(value) == {"model", "input", "truncation"}
                 reply = {"object": "response.input_tokens", "input_tokens": input_quantity if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") else 37}
             else:
-                exact_frame = mode not in ("stamina-product", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle", "memory-cycle", "memory-pressure")
+                exact_frame = mode not in ("memory-traits-invalid", "stamina-product", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle", "memory-cycle", "memory-pressure")
                 legacy_call = not (mode in ("normal-turn", "normal-invalid") and completed > 0 or mode == "stamina-retry" and completed == 2)
                 if exact_frame and legacy_call:
                     assert current == common
-                assert value["max_output_tokens"] == (512 if mode in ("memory-cycle", "memory-pressure", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle") else 16)
+                assert value["max_output_tokens"] == (512 if mode in ("memory-traits-invalid", "memory-cycle", "memory-pressure", "memory-recovery", "memory-recovery-unknown", "memory-recovery-cycle") else 16)
                 assert value["store"] is False and value["stream"] is False
                 assert value["service_tier"] == "default"
                 reply = {"status": "completed", "service_tier": "default", "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "架空の庭です。"}]}], "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0}, "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
+            if mode == "memory-traits-invalid":
+                assert "reasoning" not in value and "own SOUL" in value["input"][1]["content"]
+                assert "WORLD must not enter stamina" not in value["input"][1]["content"]
+                reply["output"][0]["content"][0]["text"] = '{"shortTermMemory":{"level":3,"basis":"supported"},"longTermMemory":{"level":3,"basis":"fixture_not_a_basis"}}'
             if mode in ("memory-recovery", "memory-recovery-unknown") and not path.endswith("input_tokens"):
                 reply["output"][0]["content"][0]["text"] = "私は庭で静かに過ごした。"
                 if mode == "memory-recovery-unknown":
