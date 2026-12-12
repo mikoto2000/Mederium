@@ -80,3 +80,37 @@ def stable_counter(samples):
 def one_new_completion(before, after):
     old, new = stable_counter(before), stable_counter(after)
     return old is not None and new == old + 1
+
+def classify_completion(observed, known, execution, start, input_tokens,
+                        output_tokens, before_counter, send_intents):
+    """Correlate one terminal event. Eligibility is not product acceptance."""
+    active = observed.get("active")
+    before = stable_counter(before_counter)
+    after = stable_counter(observed.get("completed"))
+    rows = observed.get("finishes")
+    posts = observed.get("posts")
+    if type(active) is int and active > 0:
+        return "competing_requests", None
+    if type(posts) is int and isinstance(rows, list) and posts > len(rows):
+        return "competing_requests", None
+    if before is None or after is None:
+        return "unconfirmed", None
+    if after > before + 1:
+        return "competing_requests", None
+    if after != before + 1 or active != 0 or not observed.get("gpu"):
+        return "unconfirmed", None
+    if (send_intents != 1 or not execution or execution in known
+            or (indexed := indexes(observed, known)) is None):
+        return "uncorrelated", None
+    events, credited = indexed
+    fresh = events.keys() - credited
+    if len(fresh) > 1:
+        return "competing_requests", None
+    if len(fresh) != 1 or (dispatch := timestamp(start)) is None:
+        return "uncorrelated", None
+    key, = fresh
+    if (timestamp(key[0]) < dispatch or key[1:3] != (input_tokens, output_tokens)
+            or (key[-1] is not None and any(k[-1] == key[-1] for k in credited))):
+        return "uncorrelated", None
+    category = "confirmed_eligible" if key[3] == "stop" else "confirmed_ineligible"
+    return category, events[key]
