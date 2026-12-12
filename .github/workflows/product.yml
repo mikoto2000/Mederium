@@ -19,8 +19,10 @@ jobs:
         run: cargo +1.99.1 fmt --all -- --check
       - name: Deterministic product tests (no real LLM)
         run: cargo +1.99.1 test --workspace --locked
-      - name: Build the isolated experiment worker for definition conformance
-        run: cargo +1.99.1 build --locked -p mederium-desktop --features experiment-dev --bin mederium-experiment-dev
+      - name: Test the isolated native worker and checkpoint protocol
+        env:
+          RUST_MIN_STACK: '8388608'
+        run: cargo +1.99.1 test --locked -p mederium-desktop --features experiment-dev --test experiment_worker
       - name: Product definitions across the Python CLI and Rust worker
         shell: pwsh
         run: |

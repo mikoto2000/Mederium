@@ -21,6 +21,7 @@ impl Worker {
     fn command(experiment: Uuid, trial: Uuid) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_mederium-experiment-dev"));
         command
+            .arg(product_contract())
             .args([experiment.to_string(), trial.to_string()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -98,6 +99,7 @@ fn worker_negotiates_only_offline_capabilities_and_shuts_down() {
     assert_eq!(hello["status"], "completed");
     assert_eq!(hello["result"]["realApi"], false);
     assert_eq!(hello["result"]["protocolVersion"], 1);
+    assert_eq!(hello["result"]["definitionContract"], product_contract());
     let status = worker.send(worker.request("status", json!({})));
     assert_eq!(status["result"]["state"], "Empty");
     let shutdown = worker.send(worker.request("shutdown", json!({})));
@@ -105,26 +107,26 @@ fn worker_negotiates_only_offline_capabilities_and_shuts_down() {
     assert!(worker.child.wait().unwrap().success());
 }
 
+fn product_fixture() -> &'static Value {
+    static FIXTURE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    FIXTURE.get_or_init(|| {
+        serde_json::from_str(include_str!(
+            "../../../scripts/experiment_harness/fixtures/product-definitions-v2.json"
+        ))
+        .unwrap()
+    })
+}
+
+fn product_contract() -> &'static str {
+    product_fixture()["definitions"]["contractVersion"]
+        .as_str()
+        .unwrap()
+}
+
 fn approved_definitions() -> Value {
-    let world = "11111111-1111-4111-8111-111111111111";
-    let definitions = json!({
-        "world": {
-            "id": world, "name": "箱庭", "markdown": "小さな庭", "revision": 0,
-            "intervalSeconds": 180
-        },
-        "place": {
-            "id": "22222222-2222-4222-8222-222222222222", "worldId": world,
-            "name": "広場", "markdown": "噴水", "revision": 0
-        },
-        "agents": [{
-            "id": "33333333-3333-4333-8333-333333333333", "worldId": world,
-            "name": "住人", "markdown": "庭を守る", "revision": 0,
-            "modelProfileId": null, "iconDataUrl": null
-        }]
-    });
-    let digest = Sha256::digest(serde_json::to_vec(&definitions).unwrap());
+    let fixture = product_fixture();
     json!({
-        "definitions": definitions, "definitionsDigest": format!("{digest:x}"),
+        "definitions": fixture["definitions"], "definitionsDigest": fixture["digest"],
         "settingsVersion": 1, "approvalRef": Uuid::new_v4()
     })
 }
@@ -194,7 +196,7 @@ fn protocol_rejects_invalid_input_without_echoing_it() {
 #[test]
 fn worker_rejects_path_components_as_launch_ids() {
     let result = Command::new(env!("CARGO_BIN_EXE_mederium-experiment-dev"))
-        .args(["..", "foo"])
+        .args([product_contract(), "..", "foo"])
         .output()
         .unwrap();
     assert!(!result.status.success());
@@ -672,8 +674,9 @@ fn an_empty_private_trial_can_be_reopened_without_starting_work() {
 fn budgeted_fake_reserves_before_stamina_and_decision_and_preserves_caps() {
     for (request_limit, expected_turns, model, unknown) in [
         (1, 0, "fixture-budget", false),
-        (2, 1, "fixture-budget", false),
-        (2, 0, "offline-unknown-failure", true),
+        (2, 0, "fixture-budget", false),
+        (3, 1, "fixture-budget", false),
+        (3, 0, "offline-unknown-failure", true),
     ] {
         let mut worker = Worker::start();
         let mut params = approved_definitions();
@@ -698,7 +701,7 @@ fn budgeted_fake_reserves_before_stamina_and_decision_and_preserves_caps() {
             "phase":0,"route":format!("https://{}.invalid/v1", connection.simple()),
             "model":model,"connectionId":connection,"profileId":profile,
             "connectionRevision":1,"routeRevision":1,"profileRevision":1,"contractRevision":1,
-            "purposes":["Stamina","Decision"],"data":["system","soul","name","world","place",
+            "purposes":["Stamina","MemoryTraits","Decision"],"data":["system","soul","name","world","place",
                 "currentActivity","participants","experiences","ownDecision"],
             "notBeforeMs":0,"expiresMs":4102444800000_i64,"experimentLimit":limit,"trialLimit":limit,
             "maxWireBytes":65536,"maxOutputTokens":512,"ceiling":{"cost":10,"tokens":5120,"requests":1},
@@ -721,7 +724,7 @@ fn budgeted_fake_reserves_before_stamina_and_decision_and_preserves_caps() {
         let totals = worker.send(worker.request("budgetStatus", json!({})));
         assert_eq!(
             totals["result"]["totals"]["spent"]["requests"],
-            if unknown { 1 } else { request_limit },
+            request_limit - i64::from(unknown),
             "{totals}"
         );
         assert_eq!(
@@ -778,7 +781,7 @@ fn budgeted_fake_reserves_before_stamina_and_decision_and_preserves_caps() {
             let mut reopened = Worker::reopen(worker.experiment, worker.trial);
             let totals = reopened.send(reopened.request("budgetStatus", json!({})));
             assert_eq!(
-                totals["result"]["totals"]["spent"]["requests"], 2,
+                totals["result"]["totals"]["spent"]["requests"], request_limit,
                 "{totals}"
             );
         }
