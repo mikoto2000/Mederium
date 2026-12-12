@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 import subprocess
+import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -121,6 +123,11 @@ class ProductDefinitionTests(unittest.TestCase):
                     params = plan["setup"] | {"settingsVersion": 1}
                     if case["accept"]:
                         self.assertEqual(worker.call("initialize", "initialize", params, 0)["status"], "completed")
+                        if case["id"] == "markdown-original":
+                            database = worker.root / "generation-2" / "mederium.db"
+                            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+                                saved = json.loads(db.execute("SELECT data FROM agents").fetchone()[0])
+                            self.assertEqual(saved["markdown"], params["definitions"]["agents"][0]["markdown"])
                     else:
                         with self.assertRaises(HarnessError) as error:
                             worker.call("initialize", "initialize", params, 0)

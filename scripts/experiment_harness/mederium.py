@@ -49,6 +49,20 @@ def public_scope(plan, target):
 
 
 PRODUCT_CONTRACT = "mederium-resident-memory-v2"
+DEFINITION_WHITESPACE = "\t\n\r \u00a0\u1680" + "".join(map(chr, range(0x2000, 0x200b))) + "\u2028\u2029\u202f\u205f\u3000"
+DEFINITION_RESERVED = re.compile(SENSITIVE.pattern)
+DEFINITION_RESERVED_FOLD = str.maketrans(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZİıſK", "abcdefghijklmnopqrstuvwxyziisk"
+)
+
+
+def valid_definition_text(value):
+    return (isinstance(value, str)
+            and bool(value.strip(DEFINITION_WHITESPACE))
+            and all(char in "\t\r\n" or not (ord(char) < 32 or 127 <= ord(char) <= 159
+                                                or 0xD800 <= ord(char) <= 0xDFFF)
+                    for char in value)
+            and not DEFINITION_RESERVED.search(value.translate(DEFINITION_RESERVED_FOLD)))
 
 
 def check_worker_contract(binary):
@@ -95,13 +109,9 @@ def validate_mederium(plan):
     check(len(agent_ids) == len(agents), "InvalidDefinition")
     for item in [definitions["world"], definitions["place"], *agents]:
         integer(item["revision"], 0, 0)
-        check(isinstance(item["name"], str) and len(item["name"]) <= 100 and
-              isinstance(item["markdown"], str) and len(item["markdown"].encode("utf-8")) <= 65536,
+        check(valid_definition_text(item["name"]) and valid_definition_text(item["markdown"])
+              and len(item["name"]) <= 100 and len(item["markdown"].encode("utf-8")) <= 65536,
               "InvalidDefinition")
-        for key in ("name", "markdown"):
-            value = item[key]
-            check(isinstance(value, str) and bool(value.strip()) and not SENSITIVE.search(value),
-                  "InvalidDefinition")
     check(digest(definitions) == setup["definitionsDigest"], "DefinitionsApprovalMismatch")
     settings = setup[settings_key]
     if https:

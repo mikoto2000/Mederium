@@ -10,6 +10,12 @@
 | agents | 1〜32名、重複のないID。各要素は `id,worldId,name,markdown,revision,iconDataUrl,modelProfileId`。最後の2項目は明示的なnull。モデルは別の凍結設定で選択 |
 | 共通 | 小文字・ハイフン付き・非nilのUUID。初期revisionは整数0。名前は100文字以下、本文はUTF-8で65,536バイト以下。空白だけの名前・本文と資格情報を示す予約文字列を拒否。未知フィールド、直接指定した容量、旧WORLDの整理条件を拒否 |
 
+### 定義原文の文字規則
+
+名前の上限は Unicode スカラー100個、本文は原文の UTF-8 65,536バイト。空文字列と、U+0009/U+000A/U+000D/U+0020/U+00A0/U+1680/U+2000–U+200A/U+2028/U+2029/U+202F/U+205F/U+3000 だけで構成される名前・本文を拒否する。C0・DEL・C1（U+0000–U+001F、U+007F–U+009F）は TAB、LF、CR だけ許容する。NUL と非スカラー値は不可。
+
+予約文字列は比較時だけ ASCII A–Z を a–z とし、U+0130/U+0131 を i、U+017F を s、U+212A を k に写す。それ以外の文字は変えない。この固定写像で「sk-」「bearer と末尾空白」「api_key」「apikey」「access_token」「authorization:」の部分一致を拒否する。Unicode データベースの版やロケールには依存しない。比較用の変換は原文、保存値、送信本文、digest に適用しない。
+
 **状態と予算。** 定義に保存するSOULは初期評価の入力。住人登録後、停止状態から製品の持続力・記憶力評価を実行する。本人の凍結SOUL、モデル・評価版、評価revisionを製品側で照合し、確定した短期・長期レベルを製品の版付き表で容量に変換する。初期評価にも既存の目的別送信・予約・精算を適用する。資源管理・予算付き試行では許可用途に `Stamina` と `MemoryTraits` が必要。容量の推定単位、世界のLLM利用枠、モデルのコンテキスト上限、試行・実験の予約上限は別々に扱う。[住人別容量](../design/memory-capacity/RESIDENT_CAPACITY.md)
 
 **ダイジェストと承認。** 定義全体（契約版・WORLD・PLACE・全SOULの順序付き配列）のJSONを、オブジェクトキー順、空白・BOMなし、非ASCIIをUTF-8のまま正規化し、SHA-256を小文字hexで保存する。配列順は保持する。wireで欠落したnullを補って承認対象を作ることも拒否する。setup、承認参照、モデル・料金・資源条件を含むplan全体にも別のdigestがあり、journalのopen時に検査する。HTTPSのapproval-previewはplan digest・製品契約版・grant・lease全体に対するfingerprintを返す。authorize-httpsはその一致を要求する。旧プレビューを再使用する運用は不可。評価後に得る容量やexecution IDは結果としてG2・checkpointに残る。金額の整数、UTCミリ秒、操作ID、receiptの冪等性は従来の規約に従う。[共通JSON例](../../scripts/experiment_harness/examples/canonical-json-v1.json)

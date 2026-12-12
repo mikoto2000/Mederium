@@ -85,6 +85,36 @@ struct Definitions {
     agents: Vec<AgentDto>,
 }
 
+// Keep these scalar ranges and the reservation fold in sync with the Python
+// definition validator. Comparison never changes the approved source text.
+fn valid_definition_text(value: &str) -> bool {
+    let whitespace = |c| {
+        matches!(
+            c,
+            '\t' | '\n' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+                ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+        )
+    };
+    if value.trim_matches(whitespace).is_empty()
+        || value.chars().any(|c| {
+            matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}')
+                && !matches!(c, '\t' | '\n' | '\r')
+        })
+    {
+        return false;
+    }
+    let folded: String = value
+        .chars()
+        .map(|c| match c {
+            'İ' | 'ı' => 'i',
+            'ſ' => 's',
+            'K' => 'k',
+            _ => c,
+        })
+        .collect();
+    !artifacts::looks_sensitive(&folded)
+}
+
 impl Initialize {
     fn approved(self) -> Result<(Definitions, Option<OfflineSettings>), Error> {
         let definitions = self.definitions;
@@ -121,9 +151,8 @@ impl Initialize {
                 .map(|a| (&a.id, &a.name, &a.markdown)),
         ) {
             if Uuid::parse_str(id).map_or(true, |uuid| uuid.is_nil() || uuid.to_string() != *id)
-                || body.trim().is_empty()
-                || artifacts::looks_sensitive(name)
-                || artifacts::looks_sensitive(body)
+                || !valid_definition_text(name)
+                || !valid_definition_text(body)
             {
                 return Err(Error::InvalidInput);
             }

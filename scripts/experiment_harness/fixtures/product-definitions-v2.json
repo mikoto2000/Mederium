@@ -331,6 +331,188 @@
       ],
       "keepDigest": true,
       "accept": false
+    },
+    {
+      "id": "control-only-information-separator",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "\u001c"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "unicode-dotted-i-reserved",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "合成 APİKEY 記録"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "unicode-dotless-i-reserved",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "APı_KEY 合成"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "unicode-long-s-reserved",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "acceſſ_token 合成"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "unicode-kelvin-reserved",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "sK-合成"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "ascii-case-reserved",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "BeArEr 合成"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "ascii-blank",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          " \t\r\n"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "unicode-blank",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "  　"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "c0-embedded",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "庭\u0001花"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "delete-embedded",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "庭花"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "c1-embedded",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "庭花"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "nul-embedded",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "庭\u0000花"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "markdown-original",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          " \t# 庭🌻\r\n\nCafé\t "
+        ]
+      ],
+      "accept": true
     }
   ],
   "envelopes": [
