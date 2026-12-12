@@ -1,13 +1,13 @@
 //! Phase 3e-3a contract checks. No network, credentials, or user datastore.
 use mederium_desktop::{
-    memory_trait_contract::{RESPONSE_SCHEMA_VERSION, SYSTEM, SYSTEM_V1, VERSION, parse},
+    memory_trait_contract::{parse, RESPONSE_SCHEMA_VERSION, SYSTEM, SYSTEM_V1, VERSION},
     resource_ledger::TokenPurpose,
     resource_payload::FrozenResourcePayload,
     resource_response::parse_responses_resource,
     response_contract::ResultFailure,
 };
-use mederium_domain::memory::{MEMORY_CAPACITY_TABLE_VERSION, MemoryLevel};
-use serde_json::{Value, json};
+use mederium_domain::memory::{MemoryLevel, MEMORY_CAPACITY_TABLE_VERSION};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 

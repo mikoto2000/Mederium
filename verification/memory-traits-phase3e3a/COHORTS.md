@@ -15,3 +15,8 @@
 隔離DBの `resource_generation_timings` と `resource_result_failures` / `resource_memory_trait_failures` を実行IDで照合する。診断・精算・試行ログはGit管理外の `pilot-707e-post-r136-01` に保存する。応答本文の採取、試行の補充、実SOULと主要評価の実行は承認範囲外。
 
 既知の確認事項として、現行のSerde型付きデシリアライズは位置ベースの配列形式を受理し得る。R12・R13と今回のコホートで受理条件は変更していない。[PR #136 の確認記録](https://github.com/mikoto2000/Mederium/pull/136#issuecomment-7645510142)
+
+
+## v2候補コホート
+
+承認済み合成6件を実行した。候補の固定条件は [候補manifest](candidate-v2.json)、結果・比較と承認案は [v2パイロット報告](V2_PILOT.md) を参照。

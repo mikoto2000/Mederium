@@ -1,6 +1,6 @@
 //! Wire contract for independent memory-trait assessment. SOUL is input data.
-use mederium_domain::{Error, memory::MemoryLevel};
-use serde::{Deserialize, de};
+use mederium_domain::{memory::MemoryLevel, Error};
+use serde::{de, Deserialize};
 use serde_json::value::RawValue;
 
 /// Prompt version stamped into approvals, payloads and assessment provenance.
