@@ -1,0 +1,84 @@
+{
+  "reviewBase": "be50f592be2cad9a7d2cf27dc8338563ac764063",
+  "common": {
+    "fixtures": [
+      "P1",
+      "P2",
+      "P3"
+    ],
+    "prompt": "summary-capacity-v1",
+    "sourceManifest": "materials.json",
+    "evaluation": "../MODEL_COMPARISON_RESULTS.md",
+    "firstTargetUnits": 3600,
+    "longCapacityUnits": 4000,
+    "maxOutputTokens": 8000,
+    "repetitionsPerFixture": 3
+  },
+  "deepseek": {
+    "model": "DeepSeek-V4.1-Flash-1017",
+    "transport": "HTTP",
+    "provider": "707e / TensorFold EXL3",
+    "hardware": "707e (GX10)",
+    "reasoningEffort": "none",
+    "inputMethod": "Unavailable",
+    "accounting": "native postpaid",
+    "totalOutputConfirmed": false,
+    "apiPriceUsd": 0,
+    "observedTokenStopThreshold": 522000,
+    "plannedAdditionalByFixture": {
+      "P1": 3,
+      "P2": 3,
+      "P3": 1
+    },
+    "historicalMatchedP3": 2,
+    "liveReadiness": "not rechecked"
+  },
+  "astra": {
+    "model": "gpt-6.3-astra",
+    "transport": "official HTTPS",
+    "provider": "OpenAI",
+    "hardware": "provider-managed; unreported",
+    "reasoningEffort": "low",
+    "inputMethod": "OpenAIExactInputTokens",
+    "accounting": "strict product reservation and DEV USD reservation",
+    "totalOutputConfirmedByContract": true,
+    "tier": "default (Standard)",
+    "store": false,
+    "stream": false,
+    "tools": false,
+    "continuation": false,
+    "inputCeiling": 50000,
+    "historicalPreflightCounts": {
+      "P1": 6927,
+      "P2": 8732,
+      "P3": 10948
+    }
+  },
+  "limits": {
+    "maxAstraGenerations": 11,
+    "maxDeepSeekGenerations": 9,
+    "maxGenerations": 20,
+    "maxOpenAiUsd": 10,
+    "concurrency": 1,
+    "automaticRetries": 0,
+    "timeoutSeconds": 500,
+    "deadlineMinutes": 180,
+    "externalEmbeddingRequests": 0
+  },
+  "status": {
+    "D1": "BLOCKED",
+    "D2": "PARTIAL",
+    "AstraA": "BLOCKED",
+    "DeepSeekA": "NOT RECHECKED",
+    "B": "NOT RUN",
+    "C": "NOT RUN"
+  },
+  "observed": {
+    "externalInferenceApiRequests": 0,
+    "generations": 0,
+    "newUsageTokens": 0,
+    "newCostUsd": 0,
+    "protectedFiles": 9643,
+    "protectedChanges": 0
+  }
+}
