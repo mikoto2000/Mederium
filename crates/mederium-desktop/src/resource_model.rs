@@ -11,6 +11,7 @@ use mederium_domain::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{Sqlite, Transaction};
+use std::collections::BTreeSet;
 fn storage(_: sqlx::Error) -> Error {
     Error::Storage
 }
@@ -24,45 +25,101 @@ pub enum ReasoningSupport {
     Unsupported,
     ResponsesNone,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReasoningMode {
     #[default]
     Default,
     NonReasoning,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl ReasoningMode {
+    pub(crate) fn effort(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Default => return None,
+            Self::NonReasoning => "none",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReasoningEvidenceSource {
+    OfficialSpecification,
+    UserConfirmed,
+    ApprovedObservation,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConfirmedReasoning {
+    pub source: ReasoningEvidenceSource,
+    pub efforts: BTreeSet<ReasoningMode>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct PurposeReasoning {
     pub support: ReasoningSupport,
     pub decision: ReasoningMode,
     pub utterance: ReasoningMode,
     pub summary: ReasoningMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirmed: Option<ConfirmedReasoning>,
 }
 impl PurposeReasoning {
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
     fn validate(&self, endpoint: ModelEndpoint) -> Result<(), Error> {
-        let needs_support =
-            [self.decision, self.utterance, self.summary].contains(&ReasoningMode::NonReasoning);
-        match (self.support, endpoint, needs_support) {
-            (ReasoningSupport::ResponsesNone, ModelEndpoint::Responses, _)
-            | (ReasoningSupport::Unknown | ReasoningSupport::Unsupported, _, false) => Ok(()),
-            _ => Err(Error::ModelReasoningUnavailable),
+        let modes = [self.decision, self.utterance, self.summary];
+        let has_explicit_support =
+            self.support == ReasoningSupport::ResponsesNone || self.confirmed.is_some();
+        if endpoint != ModelEndpoint::Responses && has_explicit_support {
+            return Err(Error::ModelReasoningUnavailable);
         }
+        if let Some(confirmed) = &self.confirmed {
+            if self.support == ReasoningSupport::Unsupported
+                || confirmed.efforts.is_empty()
+                || confirmed.efforts.contains(&ReasoningMode::Default)
+            {
+                return Err(Error::ModelReasoningUnavailable);
+            }
+        }
+        let supported = |mode| {
+            mode == ReasoningMode::Default
+                || (mode == ReasoningMode::NonReasoning
+                    && self.support == ReasoningSupport::ResponsesNone)
+                || self
+                    .confirmed
+                    .as_ref()
+                    .is_some_and(|e| e.efforts.contains(&mode))
+        };
+        if !modes.into_iter().all(supported) {
+            return Err(Error::ModelReasoningUnavailable);
+        }
+        Ok(())
     }
-    pub(crate) fn non_reasoning_for(&self, purpose: crate::resource_ledger::TokenPurpose) -> bool {
+    pub(crate) fn mode_for(&self, purpose: crate::resource_ledger::TokenPurpose) -> ReasoningMode {
         use crate::resource_ledger::TokenPurpose;
-        let mode = match purpose {
+        match purpose {
             TokenPurpose::Decision => self.decision,
             TokenPurpose::Utterance => self.utterance,
             TokenPurpose::Summary => self.summary,
             TokenPurpose::ConnectionTest | TokenPurpose::Stamina | TokenPurpose::MemoryTraits => {
                 ReasoningMode::Default
             }
-        };
-        mode == ReasoningMode::NonReasoning
+        }
     }
 }
 
@@ -113,8 +170,11 @@ impl LoadedTokenModel {
         self.endpoint
     }
 
-    pub(crate) fn non_reasoning_for(&self, purpose: crate::resource_ledger::TokenPurpose) -> bool {
-        self.setting.reasoning.non_reasoning_for(purpose)
+    pub(crate) fn reasoning_for(
+        &self,
+        purpose: crate::resource_ledger::TokenPurpose,
+    ) -> ReasoningMode {
+        self.setting.reasoning.mode_for(purpose)
     }
 
     pub(crate) fn memory_measurement_method(&self) -> &'static str {

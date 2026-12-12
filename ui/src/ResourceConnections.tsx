@@ -654,6 +654,16 @@ const reasoningPurposes = [
   ["summary", "記憶整理", "これまでの記憶と新しい経験を要約します。"],
 ] as const;
 
+const explicitReasoning = [
+  ["nonReasoning", "非推論"],
+  ["minimal", "最小"],
+  ["low", "低"],
+  ["medium", "中"],
+  ["high", "高"],
+  ["xhigh", "非常に高い"],
+  ["max", "最大"],
+] as const;
+
 function ModelTransportEditor({
   profile,
   connection,
@@ -679,17 +689,33 @@ function ModelTransportEditor({
   const [evidence, setEvidence] = useState(
     sameBinding ? setting.evidenceSource : "",
   );
-  const [reasoning, setReasoning] = useState<PurposeReasoning>(
-    () => (sameBinding ? setting?.reasoning : undefined) ?? defaultReasoning,
-  );
+  const [reasoning, setReasoning] = useState<PurposeReasoning>(() => {
+    const previous = setting?.reasoning ?? defaultReasoning;
+    return sameBinding
+      ? previous
+      : {
+          ...defaultReasoning,
+          decision: previous.decision,
+          utterance: previous.utterance,
+          summary: previous.summary,
+        };
+  });
   const responses = adapter === "OpenAIResponses";
-  const available = responses && reasoning.support === "responsesNone";
+  const supports = (mode: ReasoningMode) =>
+    mode === "default" ||
+    (responses &&
+      ((mode === "nonReasoning" && reasoning.support === "responsesNone") ||
+        (reasoning.confirmed?.efforts.includes(mode) ?? false)));
+  const invalidSelection = reasoningPurposes.some(
+    ([key]) => !supports(reasoning[key]),
+  );
   const sameTransport = sameBinding && setting?.adapter === adapter;
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
+        if (invalidSelection) return;
         const form = new FormData(event.currentTarget);
         void save({
           profileId: profile.id,
@@ -709,7 +735,7 @@ function ModelTransportEditor({
     >
       {setting && !sameBinding && (
         <p>
-          モデル情報または接続先が変わりました。API形式と非推論への対応状況を確認し、確認の根拠を入力し直してください。
+          モデル情報または接続先が変わりました。API形式と推論強度への対応を確認し、用途の設定を選び直してください。
         </p>
       )}
       <label>
@@ -718,7 +744,11 @@ function ModelTransportEditor({
           value={adapter}
           onChange={(event) => {
             setAdapter(event.currentTarget.value);
-            setReasoning(defaultReasoning);
+            setReasoning((current) => ({
+              ...current,
+              support: "unknown",
+              confirmed: undefined,
+            }));
             setEvidence("");
           }}
           disabled={busy}
@@ -768,7 +798,14 @@ function ModelTransportEditor({
                 setReasoning((current) =>
                   support === "responsesNone"
                     ? { ...current, support }
-                    : { ...defaultReasoning, support },
+                    : {
+                        ...current,
+                        support,
+                        confirmed:
+                          support === "unsupported"
+                            ? undefined
+                            : current.confirmed,
+                      },
                 );
               }}
             >
@@ -780,7 +817,44 @@ function ModelTransportEditor({
             </select>
           </label>
         ) : (
-          <p>Chat Completions では、この画面から非推論を指定できません。</p>
+          <p>Chat Completions で使える設定は「既定」です。</p>
+        )}
+        {responses && (
+          <fieldset disabled={busy || reasoning.support === "unsupported"}>
+            <legend>接続先の仕様で確認した推論強度</legend>
+            <p>
+              対応する値にチェックを入れてください。この操作による通信はありません。
+              {reasoning.confirmed &&
+                (reasoning.confirmed.source === "approvedObservation"
+                  ? "保存済みの根拠は承認済みの観測です。"
+                  : reasoning.confirmed.source === "officialSpecification"
+                    ? "保存済みの根拠は公式仕様です。"
+                    : "保存済みの根拠は利用者による確認です。")}
+            </p>
+            {explicitReasoning.map(([mode, label]) => (
+              <label key={mode}>
+                <input
+                  type="checkbox"
+                  checked={reasoning.confirmed?.efforts.includes(mode) ?? false}
+                  onChange={(event) => {
+                    const checked = event.currentTarget.checked;
+                    setReasoning((current) => {
+                      const efforts = new Set(current.confirmed?.efforts);
+                      if (checked) efforts.add(mode);
+                      else efforts.delete(mode);
+                      return {
+                        ...current,
+                        confirmed: efforts.size
+                          ? { source: "userConfirmed", efforts: [...efforts] }
+                          : undefined,
+                      };
+                    });
+                  }}
+                />
+                {label}に対応
+              </label>
+            ))}
+          </fieldset>
         )}
         {reasoningPurposes.map(([key, label, detail]) => (
           <label key={key}>
@@ -788,24 +862,32 @@ function ModelTransportEditor({
             <select
               name={`reasoning-${key}`}
               aria-label={label}
-              value={available ? reasoning[key] : "default"}
-              disabled={busy || !available}
+              value={reasoning[key]}
+              disabled={busy}
               onChange={(event) => {
                 const value = event.currentTarget.value as ReasoningMode;
                 setReasoning((current) => ({ ...current, [key]: value }));
               }}
             >
               <option value="default">既定</option>
-              <option value="nonReasoning">非推論</option>
+              {explicitReasoning
+                .filter(([mode]) => supports(mode) || reasoning[key] === mode)
+                .map(([mode, name]) => (
+                  <option key={mode} value={mode} disabled={!supports(mode)}>
+                    {supports(mode) ? name : `${name}（対応未確認）`}
+                  </option>
+                ))}
             </select>
             <small>{detail}</small>
           </label>
         ))}
         <p>
-          非推論でエラーになる場合は、接続先の対応を確認するか、対象の用途を「既定」に戻してください。
+          選択した強度が使えない場合は、接続先の対応を確認するか、対象の用途を「既定」に戻してください。
         </p>
       </fieldset>
-      <button disabled={busy}>API形式とモデル情報を保存</button>
+      <button disabled={busy || invalidSelection}>
+        API形式とモデル情報を保存
+      </button>
     </form>
   );
 }

@@ -144,3 +144,66 @@ test("compatible Responses can keep its saved format and assigned residents bloc
   assert.match(html, /シオン.*あとで設定する/s);
   assert.match(html, /disabled="">このモデルの登録を削除する/);
 });
+
+test("Responses summary can display a declared low effort without probing", () => {
+  const connection = {
+    id: "c",
+    name: "OpenAI",
+    url: "https://api.openai.com/v1",
+    revision: 1,
+  };
+  const profile = {
+    id: "p",
+    connectionId: "c",
+    modelId: "gpt-6.3-astra",
+    revision: 1,
+  };
+  const catalog = {
+    connections: [connection],
+    profiles: [profile],
+    agents: [],
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceConnections, {
+      snapshot: {
+        catalog,
+        editingCatalog: catalog,
+        officialResponsesConnectionIds: ["c"],
+        lifecycle: "Paused",
+        runIntent: false,
+        credentialStates: [],
+        settings: {
+          nativeMode: true,
+          tokenModels: [
+            {
+              profileId: "p",
+              profileRevision: 1,
+              connectionRevision: 1,
+              adapter: "OpenAIResponses",
+              revision: 1,
+              evidenceSource: "",
+              reasoning: {
+                support: "unknown",
+                decision: "default",
+                utterance: "default",
+                summary: "low",
+                confirmed: { source: "userConfirmed", efforts: ["low"] },
+              },
+            },
+          ],
+        },
+      },
+      service: {},
+      busy: false,
+      command: () => {
+        throw new Error("render must not dispatch");
+      },
+    }),
+  );
+  assert.match(html, /保存済みの根拠は利用者による確認です/);
+  assert.match(
+    html,
+    /aria-label="記憶整理".*?<option value="low" selected="">低/s,
+  );
+  assert.doesNotMatch(html, /option value="high"/);
+});
