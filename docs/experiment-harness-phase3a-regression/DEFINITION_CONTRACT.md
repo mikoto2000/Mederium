@@ -18,7 +18,7 @@
 
 **状態と予算。** 定義に保存するSOULは初期評価の入力。住人登録後、停止状態から製品の持続力・記憶力評価を実行する。本人の凍結SOUL、モデル・評価版、評価revisionを製品側で照合し、確定した短期・長期レベルを製品の版付き表で容量に変換する。初期評価にも既存の目的別送信・予約・精算を適用する。資源管理・予算付き試行では許可用途に `Stamina` と `MemoryTraits` が必要。容量の推定単位、世界のLLM利用枠、モデルのコンテキスト上限、試行・実験の予約上限は別々に扱う。[住人別容量](../design/memory-capacity/RESIDENT_CAPACITY.md)
 
-**ダイジェストと承認。** 定義全体（契約版・WORLD・PLACE・全SOULの順序付き配列）のJSONを、オブジェクトキー順、空白・BOMなし、非ASCIIをUTF-8のまま正規化し、SHA-256を小文字hexで保存する。配列順は保持する。wireで欠落したnullを補って承認対象を作ることも拒否する。setup、承認参照、モデル・料金・資源条件を含むplan全体にも別のdigestがあり、journalのopen時に検査する。HTTPSのapproval-previewはplan digest・製品契約版・grant・lease全体に対するfingerprintを返す。authorize-httpsはその一致を要求する。旧プレビューを再使用する運用は不可。評価後に得る容量やexecution IDは結果としてG2・checkpointに残る。金額の整数、UTCミリ秒、操作ID、receiptの冪等性は従来の規約に従う。[共通JSON例](../../scripts/experiment_harness/examples/canonical-json-v1.json)
+**ダイジェストと承認。** 定義全体（契約版・WORLD・PLACE・全SOULの順序付き配列）のJSONを、オブジェクトキー順、空白・BOMなし、非ASCIIをUTF-8のまま正規化し、SHA-256を小文字hexで保存する。配列順は保持する。wireで欠落したnullを補って承認対象を作ることも拒否する。setup、承認参照、モデル・料金・資源条件を含むplan全体にも別のdigestがあり、journalのopen時に検査する。HTTPS のプレビューと Native が照合する承認条件は、下記の HTTPS 承認境界で定義する。旧プレビューを再使用する運用は不可。評価後に得る容量やexecution IDは結果としてG2・checkpointに残る。金額の整数、UTCミリ秒、操作ID、receiptの冪等性は従来の規約に従う。[共通JSON例](../../scripts/experiment_harness/examples/canonical-json-v1.json)
 
 | 境界 | 判定と責務 |
 | --- | --- |
@@ -27,6 +27,22 @@
 | JSON Lines | リクエスト・receipt・eventの運搬とcapability。定義の意味は上記の別フィールドで識別 |
 | SQLite | 製品のG2と外部journal・予算台帳にはそれぞれのスキーマ。今回新しい移行処理はない |
 | checkpoint | compatibleBuildは実装ソース等とターゲット由来の互換印。製品版・DBスキーマ・manifest・配布物digestも検査。分岐では同一の凍結設定を要求し、新trialの利用許可を別途取得。親の外部台帳は巻き戻さない |
+
+## HTTPS 承認境界
+
+HTTPS initialize の httpsPlan は、運用者の planDigest とフェーズ順の target・grantDigest を持つ。Python CLI は journal 内の正規 plan から planDigest を再計算し、各フェーズで送る完全な grant の正規 JSON から grantDigest を計算する。Native は受理した WORLD・PLACE・SOUL の definitionsDigest を自ら再計算する。初期化のトランザクションで、この digest・契約版・approvalRef と httpsPlan を試行別に凍結する。Native は plan 全文を受け取らないため、planDigest の出所は信頼済みローカル運用者の宣言であり、そのダイジェストを Native が再計算した記録は作らない。
+
+preview の terms は grant・lease・definition（contractVersion、definitionsDigest、approvalRef）・planDigest の4項目。grant と lease に実験ID・試行ID・承認ID・版・資源条件が含まれ、grant は対象フェーズを含む。authorizeHttps の wire は terms に approvedDigest を付加する。Native は受信した terms の正規 JSON の SHA-256 を再計算して approvedDigest を検証し、同じ試行の凍結定義および grantDigest と比較する。承認は外部台帳の grant と同じ書き込みトランザクションに証拠および操作IDを保存する。矛盾した再送を拒否する。正規 JSON の照合は資料の同一性を確認する。操作者本人の真正性を保証する仕組みは、既存のローカル運用者・継承パイプ・ACL の信頼境界による。
+
+再起動後は現在の試行の凍結レコードと、外部台帳の grant にひも付く承認証拠を照合する。通常進行は承認したフェーズの到達点を使い、前フェーズの到達前には進めない。最終 wire 手前の BEGIN IMMEDIATE 内で試行・フェーズ・grant の版・凍結レコードに対する承認を再照合してから予算予約する。既存の価格・経路・資源・期限・用途・原始usage・Unknown の契約を使用する。
+
+既存台帳に証拠用の2表を追加する。過去の承認から証拠を補う移行はない。新規 HTTPS 送信は証拠のない既存承認を拒否する。過去の使用量・保留・調停・解放は従来の正本を保持する。checkpoint は現在の凍結レコードを含む。分岐には子の httpsPlan と新規の対象フェーズ承認が必要。子は親の定義識別を継承し、親の外部台帳を変更しない。異種の互換ビルドからは復元できない。旧 Baseline の元 worker・台帳は、その固定組合せで保全する。
+
+## 住人容量観測
+
+observationVersion は整数2。評価済み容量は Assessed、正の整数 revision、製品の resident-memory-capacity-v1 表で定義された軸別の整数値を持つ。現在の観測器は評価プロンプト版 evaluationVersion も記録する。既存の v2 成果物でこの項目だけが存在しない場合は読取検証を継続する。項目がある場合は v1/v2 の既知の評価版を要求する。評価プロンプト版と容量表の版は独立している。ハーネスの容量 fixture は Rust の版・レベル・評価版を比較する試験で照合する。独立監査は同じ住人IDの checkpoint に記録された容量・revision・出所・両方の版を照合する。
+
+初期観測のみ未評価を許容する。capacity が null なら初期であること、容量欠測の正しい理由と recoverableFromLaterState=false がそろうことが必要。評価済み容量と容量欠測は排他。欠測に重複・未知理由・回復可能フラグは許容しない。定期観測とモデル切替前後は確定容量を要求する。版不正、欠測・容量不整合はファイルハッシュが一致しても report の完全性に反映する。旧 Baseline の読取検証は旧 WORLD 契約で識別する。
 
 ### 実装を変更する場合
 

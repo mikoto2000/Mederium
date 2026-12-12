@@ -1,5 +1,7 @@
 # 固定BaselineとPhase 3bへの引き継ぎ
 
+AR-01〜AR-03 修正後の記録は [今回の検証](AR_VERIFICATION.md) に記載する。以下は初回実装時の記録。
+
 | 対象 | 識別子と扱い |
 | --- | --- |
 | 試験仕様 | `mederium-old-memory-600-v1`。100経験ターンで古い20%を整理し、相対目標50%、summary-v2 |

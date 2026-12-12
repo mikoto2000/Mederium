@@ -1,5 +1,7 @@
 # 検証記録
 
+AR-01〜AR-03 修正後の記録は [今回の検証](AR_VERIFICATION.md) に記載する。以下は初回実装時の記録。
+
 2026-12-12、Windows x64、Rust 1.99.1、Python 3.12.10、Node 24.22.1。origin/main `389b42d` から専用worktreeを作成した。通常利用のmainと他のworktreeは検証に使っていない。DEV用の合成データ、明示的なlocalhost TLS、Fake、注入時計を使用した。実LLM・有料API・実計数・実モデル一覧・実サービス接続はいずれも0件。
 
 ## 再現から修正まで
