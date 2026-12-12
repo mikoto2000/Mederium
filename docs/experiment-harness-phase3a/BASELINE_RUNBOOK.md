@@ -17,7 +17,7 @@
 ## 実験専用ビルドと設定
 
 1. #134 のレビュー済みコードSHAから別 checkout を作り、`cargo build --offline --locked -p mederium-desktop --features experiment-dev --bin mederium-experiment-dev`。Windows x64で `Get-FileHash -Algorithm SHA256` を使用し、実際に配備するファイルを固定する。
-   今回の隔離試験用workerのソースは `f8f147c8d5fe6253967921d7fba3110077328617`、SHA-256は `31c4979b3339ec2c964e8baeca00637fa1bec1adf884589e25776680dc2ea80e`。オフライン検証したPython ownerは `b1b8c599b7f2b6cefb25114023c82a5630f8b842`。3bでは配備物、Python ownerのコミット、最終定義digestをひと組として固定する。提案JSONの `testedWorkerSha256` は照合用で、`approvedWorkerSha256` は未設定。
+   F01〜F04再検証用のRust・Pythonソースは `19b8bafe8d276dd7ed1d7c55fdde9351769bee60`、隔離workerのSHA-256は `2193f6bc87a4b4ff3323a1a779e35b2c282db0456c0f8e945235d4f1647c085d`。3bでは配備物、Python ownerのコミット、最終定義digestをひと組として固定する。提案JSONの `testedWorkerSha256` は照合用で、`approvedWorkerSha256` は未設定。
 2. [既存の承認CLI](RUNBOOK.md)に従い私有の `plan.json` を作る。`setup.baselineEvidence=1` を含める。Phase 1・2・3の対象は250、500、600。全区間に25刻みのobserveAtと本文許諾を登録し、後の二つだけにcheckpoint。D13の送信許可とD14のローカル採取許可を個別に照合。同じ許諾下で過去の確定jobを参照する場合は同じcapture.approvalRefを使う。
 3. 各HTTPSモデルに `capability` を設定する。前半は api=OpenAIResponses、後半は CompatibleResponses。revision=1、evidenceSha256を根拠原本から算出。後半は support=responsesNone、summary=nonReasoning、decision/utterance=default。前半全用途default。互換経路のinputMethod=Unavailable。価格資料adapterも各api種別と一致させる。probeやモデル一覧を暗黙に許可しない。
 4. 各 grant の `issuerPublicKey` に独立発行元のEd25519公開鍵（標準Base64）を固定する。全区間で allowMonitoringGap=false。allocation-terms の `managed` に同じ issuerPublicKey、startMs、deadlineMs、limit（cost=65000000・tokens=90000000・requests=5000、USD 10⁻⁶単位）を入れる。初回leaseのobservation=null、発行時から最長6時間。期限を開始+48h以内に固定する。同一共有資源・経路の前半2区間は同一leaseを参照できる。Phase 3b の定義確定時に残り時間・予算を再照合する。
@@ -56,4 +56,4 @@ python -B -m scripts.experiment_harness artifacts $journal
 python -B -m scripts.experiment_harness report $journal --output $freshReport
 ~~~
 
-失効・未観測・署名不一致・発行拒否・owner喪失・競合超過では監視をラッチし、進行中の操作へpause要求を記録する。最終dispatchでも実験予算と資源台帳を検査する。監視プロセスだけが終了しても観測は180秒以内に失効する。発行元との復旧、Unknown調停、未取得範囲の確認、再開の明示承認を経て新たな運転条件を準備する。停止ラッチを削除する運用は認めない。再取得は保存済み operation ID・cursor・digest で行い、同じ生成executionを再送しない。公開本文や記憶品質の評価は Phase 3d で行う。
+失効・未観測・署名不一致・発行拒否・owner喪失・競合超過では、monitorが試行の停止マーカーを作成し、外部資源台帳にallocationStopを通知する。allocation-statusのmonitorStopReasonを保存し、進行中の操作にはpauseを要求する。NativeStopUnconfirmedまたはStopPersistenceUnconfirmedは担当者に引き継ぎ、停止確定と未解決予約の照合を優先する。監視プロセスだけが終了しても観測は180秒以内に失効する。発行元との復旧、Unknown調停、未取得範囲の確認、再開の明示承認を経て新たな運転条件を準備する。停止ラッチを削除する運用は認めない。再取得は保存済み operation ID・cursor・digest で行い、同じ生成executionを再送しない。公開本文や記憶品質の評価は Phase 3d で行う。

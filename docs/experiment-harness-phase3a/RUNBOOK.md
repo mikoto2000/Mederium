@@ -11,7 +11,7 @@
 1. [阻害事項](BLOCKERS.md)と[P3-D01〜17](DECISIONS_REQUIRED.md)を解決。固定 checkout の HEAD、worker の SHA-256・feature・ビルド環境を記録する。C 対応の別ビルドを使う場合は差分を審査して P3-D01 を更新する。
 2. 承認済みの定義のみから `setup.definitions={world,place,agents}` を作る。新規 UUID・revision 0、worldId一致、agentのmodelProfileId/iconDataUrl=null、空DBを使用。元版と3人それぞれの由来を私有の manifest に保持。3a の注記フィールドは実行用 setup にコピーしない。
 3. `plan.json` に version 1、mode=https、setup の definitions / definitionsDigest / approvalRef / httpsSettings と baselineEvidence=1、専用 worldTokenLimit と順序付き2モデル、操作 phases 250・500・600 を指定。各 model は connectionId/profileId/model/route/authMode/contextLimit/maxOutputTokens/inputMethod/routePolicy。routePolicy に実IP:port一覧、必要に応じ interface・公開 CA。モデル名・hash・経路は証拠から取得。各区間固有の grant ID、前半2区間共通の lease A と後半の lease B、版、UTC ms範囲、experimentLimit/trialLimit/ceiling、maxWireBytes、maxOutputTokens、purposes、data、pricing、resource、routeRevision、credentialRevision を凍結。250と500は同じプロフィール、600だけに change（全員の agentIds、connectionId、profileId、approvalRef=区間3のhttpsGrant.id）。capture.approvalRef は本文採取許可を指定。既存CLIが受理する evaluation は public/memory/turns、retention は local-private。保管日数や詳細採点・製品版は digest 付き外部 manifest に結び付ける。
-4. private ルートに plan.json、定義出典・採取許可、pricing-{A,B}.json と出所原文、区間別 lease.json、allocation-terms.json と発行証拠、運転manifest、各操作ID/承認digestの台帳を準備。lease の trial は init が発行した実 UUID を記入する。凍結済み plan の lease ID と一致を確認。価格 terms は issuer/adapter/experiment/route/model/maxOutputTokens/pricing と inputLimitEnforced/totalOutputLimitEnforced/allChargesIncluded。原資料はUTF-8最大256 KiB、terms は32 KiB。割当 terms は issuer/route/lease/nonCooperativeExcluded。lease の allocationProofSha256 は原資料の原バイトから計算する。[参照fixture（合成値）](../../scripts/tests/test_experiment_https.py)
+4. private ルートに plan.json、定義出典・採取許可、pricing-{A,B}.json と出所原文、A・Bそれぞれの lease.json、allocation-terms.json と発行証拠、運転manifest、各操作ID/承認digestの台帳を準備。lease の trial は init が発行した実 UUID を記入する。凍結済み plan の lease ID と一致を確認。価格 terms は issuer/adapter/experiment/route/model/maxOutputTokens/pricing と inputLimitEnforced/totalOutputLimitEnforced/allChargesIncluded。原資料はUTF-8最大256 KiB、terms は32 KiB。割当 terms は issuer/route/lease/nonCooperativeExcluded。lease の allocationProofSha256 は原資料の原バイトから計算する。[参照fixture（合成値）](../../scripts/tests/test_experiment_https.py)
 5. terms の小文字 SHA-256 は UTF-8・Unicodeキー順・空白なし・配列順維持の正規JSON。原資料の hash とは別に運用者が内容を照合する。モデル・用途・許可入力・価格・単位・認証版・最大額・送信期間・採取保管範囲を承認記録に束縛。原文/キーを Git・端末ログに出力しない。
 
 以下は private ディレクトリの承認済みファイル・UUIDを変数に設定して実行する例。各 CLI は終了コードと1行 JSON の両方を確認し、失敗時に後続へ進まない。$j は新規 journal の絶対パス、$w は実 worker。$n は区間番号1/2/3。
@@ -36,6 +36,10 @@ prepare は送信なし。approve-route は明示許可したOS経路観測。�
 ```powershell
 eh register-pricing $j --worker $w --terms $priceTerms --source $priceSource --approved-digest $priceDigest
 eh register-allocation $j --worker $w --terms $allocationTerms --source $allocationSource --approved-digest $allocationDigest
+# 独立した監視プロセスを起動する。Aのthrough-phaseは2、Bは3。
+# 別端末: eh monitor-allocation $j --worker $w --lease $leaseId --inbox $issuerResponses --outbox $issuerRequests --through-phase $lastPhase
+eh allocation-status $j --worker $w --lease $leaseId
+# Activeと初回署名済みcurrent観測の時刻・有効期限・revisionを確認して続ける。
 eh approval-preview $j --phase $n --allocation $lease
 eh authorize-https $j --worker $w --phase $n --allocation $lease --approved-digest $reviewedGrantDigest
 eh preflight $j --worker $w --phase $n
