@@ -14,9 +14,13 @@ MARKERS = (
     "authorizeHttps",
     "registerPricingEvidence",
     "usageReconcile",
+    "experiment_committed_memory",
+    "managed_lease_evidence",
+    "visible-turn-utf8-ceil4-v1",
 )
 WORKER_MARKERS = ("dev.mederium.experiment", "owner.lock", "authorizeFake", "budget-v1.sqlite",
-                  "authorizeHttps", "registerPricingEvidence", "usageReconcile")
+                  "authorizeHttps", "registerPricingEvidence", "usageReconcile",
+                  "experiment_committed_memory", "managed_lease_evidence", "visible-turn-utf8-ceil4-v1")
 
 
 def present(data: bytes, marker: str) -> bool:

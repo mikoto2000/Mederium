@@ -28,7 +28,17 @@ def run_campaign(journal, adapter, action, through_phase=None):
     except HarnessError as error:
         interrupted = error.code in ("TransportClosed", "ResponseTimeout", "WriteTimeout",
                                      "WorkerLaunchFailed", "WorkerExitFailed")
-        journal.save(state="Interrupted" if interrupted else "Blocked", stopReason=error.code)
+        missing = {}
+        if journal.plan.get("setup", {}).get("baselineEvidence"):
+            saved=journal.snapshot()
+            last=saved.get("initialObservation")
+            for phase in saved.get("completedPhases", []):
+                receipts=saved["artifacts"][str(phase)].get("observations", [])
+                if receipts:
+                    last=receipts[-1]
+            missing["interruptedEvidence"]={"missingReason":error.code, "lastVerifiedObservation":last,
+                                            "recoverability":"InspectDurableWorkerReceiptsBeforeExplicitResume"}
+        journal.save(state="Interrupted" if interrupted else "Blocked", stopReason=error.code, **missing)
         raise
 
 
