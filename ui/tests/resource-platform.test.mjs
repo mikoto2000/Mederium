@@ -238,11 +238,8 @@ test("memory trait approval sends one dedicated request with the approved revisi
   const calls = [];
   const context = { sessionId: "native-session", epoch: "1" };
   const consent = {
-    agentRevision: 3,
-    profileId: "profile",
-    profileRevision: 2,
-    connectionId: "connection",
-    connectionRevision: 5,
+    assessmentRevision: "native-revision-of-confirmed-assessment",
+    priorUnknownExecutionId: "old-unknown",
   };
   const adapter = new TauriResourceAdapter(async (command, args) => {
     calls.push({ command, args });

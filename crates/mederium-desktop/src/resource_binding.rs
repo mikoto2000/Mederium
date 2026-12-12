@@ -998,6 +998,7 @@ async fn memory_trait_confirmation_in(
     owner: uuid::Uuid,
     source: &Source,
     capacity_revision: i64,
+    prior_unknown_execution_id: Option<&str>,
 ) -> Result<String, Error> {
     let latest: Option<String> = sqlx::query_scalar(
         "SELECT id FROM resource_executions WHERE agent_id=? AND purpose='MemoryTraits'
@@ -1014,6 +1015,7 @@ async fn memory_trait_confirmation_in(
         crate::memory_trait_contract::VERSION,
         mederium_domain::memory::MEMORY_CAPACITY_TABLE_VERSION,
         latest,
+        prior_unknown_execution_id,
     ))
 }
 
@@ -1021,6 +1023,7 @@ pub(crate) async fn memory_trait_confirmation_for_player_in(
     tx: &mut Transaction<'_, Sqlite>,
     owner: uuid::Uuid,
     agent: &str,
+    prior_unknown_execution_id: Option<&str>,
 ) -> Result<Option<String>, Error> {
     let source = match source_in(tx, agent, "", SourcePurpose::MemoryTraits).await {
         Ok(source) => source,
@@ -1029,7 +1032,8 @@ pub(crate) async fn memory_trait_confirmation_for_player_in(
     };
     let revision = memory_trait_revision_in(tx, agent).await?;
     Ok(Some(
-        memory_trait_confirmation_in(tx, owner, &source, revision).await?,
+        memory_trait_confirmation_in(tx, owner, &source, revision, prior_unknown_execution_id)
+            .await?,
     ))
 }
 
@@ -1054,11 +1058,6 @@ impl NativeResourceDraft {
             .await
             .map_err(storage)?;
         self.validate_source_in(store, &mut tx).await?;
-        if memory_trait_confirmation_in(&mut tx, self.owner, &self.source, revision).await?
-            != consent.assessment_revision
-        {
-            return Err(Error::StaleBudgetSnapshot);
-        }
         let unresolved: Option<(String, Option<String>)> = sqlx::query_as(
             "SELECT e.id,comm.status FROM resource_executions e
             LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
@@ -1075,6 +1074,18 @@ impl NativeResourceDraft {
             (None, None) => {}
             (Some((id, Some(_))), Some(approved)) if id == approved => {}
             _ => return Err(Error::AccountingReviewRequired),
+        }
+        if memory_trait_confirmation_in(
+            &mut tx,
+            self.owner,
+            &self.source,
+            revision,
+            consent.prior_unknown_execution_id.as_deref(),
+        )
+        .await?
+            != consent.assessment_revision
+        {
+            return Err(Error::StaleBudgetSnapshot);
         }
         let world_revision =
             sqlx::query_scalar("SELECT revision FROM world_token_settings WHERE world_id=?")
@@ -1222,6 +1233,81 @@ pub(crate) mod tests {
         let sent: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM resource_send_intents i JOIN resource_executions e ON e.id=i.execution_id WHERE e.purpose='MemoryTraits'")
             .fetch_one(&store.resources().pool).await.unwrap();
         assert_eq!(sent, 0);
+    }
+
+    #[tokio::test]
+    async fn memory_trait_consent_binds_subject_soul_and_model_contract() {
+        let (store, signal, clock) = assessed_fixture().await;
+        let utc = clock.observed_reading().unwrap().utc_ms;
+        let old = memory_consent(&store, None).await;
+        let mut other = store.catalog().await.unwrap().agents.remove(0);
+        other.id = "33333333-3333-4333-8333-333333333335".into();
+        other.name = "other".into();
+        other.revision = 0;
+        store.save_agent(other.clone()).await.unwrap();
+        let other_draft = store
+            .prepare_memory_trait_draft(&other.id, signal.permit())
+            .await
+            .unwrap();
+        assert!(matches!(
+            other_draft
+                .reserve_memory_traits(&store, &clock, utc, &old)
+                .await,
+            Err(mederium_domain::Error::StaleBudgetSnapshot)
+        ));
+        assert_eq!(
+            old.assessment_revision,
+            memory_consent(&store, None).await.assessment_revision
+        );
+
+        let mut subject = store.catalog().await.unwrap().agents.remove(0);
+        subject.markdown.push_str("\nUpdate to the resident's SOUL");
+        store.save_agent(subject).await.unwrap();
+        let changed = store
+            .prepare_memory_trait_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert!(matches!(
+            changed
+                .reserve_memory_traits(&store, &clock, utc, &old)
+                .await,
+            Err(mederium_domain::Error::StaleBudgetSnapshot)
+        ));
+        let with_soul = memory_consent(&store, None).await;
+        sqlx::query("INSERT INTO resource_token_model_versions SELECT profile_id,2,profile_revision,connection_revision,json_set(data,'$.revision',2) FROM resource_token_model_versions WHERE profile_id=? AND revision=1")
+            .bind(PROFILE).execute(&store.resources().pool).await.unwrap();
+        let changed = store
+            .prepare_memory_trait_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert!(matches!(
+            changed
+                .reserve_memory_traits(&store, &clock, utc, &with_soul)
+                .await,
+            Err(mederium_domain::Error::StaleBudgetSnapshot)
+        ));
+
+        let wrong_use: String = sqlx::query_scalar(
+            "SELECT id FROM resource_executions WHERE agent_id=? AND purpose='Stamina'",
+        )
+        .bind(AGENT)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        let wrong = memory_consent(&store, Some(&wrong_use)).await;
+        assert!(matches!(
+            changed
+                .reserve_memory_traits(&store, &clock, utc, &wrong)
+                .await,
+            Err(mederium_domain::Error::AccountingReviewRequired)
+        ));
+        let queued: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM resource_executions WHERE purpose='MemoryTraits'",
+        )
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert_eq!(queued, 0);
     }
 
     #[tokio::test]

@@ -276,6 +276,7 @@ impl Generation2Store {
                     &mut tx,
                     self.resources().owner_instance(),
                     &agent_id,
+                    memory_unknown_execution_id.as_deref(),
                 )
                 .await?;
             residents.push(PlayerResident {
