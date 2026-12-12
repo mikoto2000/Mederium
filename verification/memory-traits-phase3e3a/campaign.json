@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "mode": "offline",
+  "authorization": "pending",
+  "endpoint": null,
+  "source_commit": "b85062f9280768718b0d32ef3a678c3e7f3f475d",
+  "prompt_version": "resident-memory-traits-v1",
+  "prompt_sha256": "a2698b01be3846f85d67e333e67047725e9192dbddb445f0d3a34827edd2e722",
+  "contract_version": "resident-memory-traits-v1",
+  "capacity_version": "resident-memory-capacity-v1",
+  "manifest_sha256": "40b4c42438770ffabcfab3a657f67cd22ecb56e4dacd7a68f541732256a4ee41",
+  "pilot": [
+    "T03",
+    "T11",
+    "T15",
+    "T18",
+    "T27",
+    "T29"
+  ],
+  "primary_repetitions": 3,
+  "limits_proposed": {
+    "pilot_requests": 6,
+    "timeout_seconds": 500,
+    "max_output_tokens": 5000,
+    "pilot_total_tokens": 48000,
+    "pilot_wall_seconds": 3600,
+    "paid_cost_micro": 0
+  },
+  "quality_threshold_bp": {
+    "contract": 9500,
+    "explicit_level": 9000,
+    "in_range": 9500,
+    "unsupported_default": 10000,
+    "insufficient_basis": 9500,
+    "contradiction_basis": 9000,
+    "opposite_direction": 9500
+  }
+}
