@@ -17,6 +17,10 @@ const MAX_PAGES: usize = 256;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Capture {
     approval_ref: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    baseline_boundary: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from_completed_turns: Option<i64>,
     completed_turns: Option<i64>,
     memory_job_id: Option<Uuid>,
     after: i64,
@@ -37,11 +41,26 @@ pub(super) async fn page(
     {
         return Err(Error::InvalidInput);
     }
-    let scope = match (request.completed_turns, request.memory_job_id) {
+    let mut scope = match (request.completed_turns, request.memory_job_id) {
         (Some(turn), None) if turn > 0 => json!({"kind":"public","completedTurns":turn}),
         (None, Some(job)) if !job.is_nil() => json!({"kind":"memory","jobId":job}),
         _ => return Err(Error::InvalidInput),
     };
+    let baseline = super::baseline_capture::authorize(
+        &store.resources().pool,
+        request.approval_ref,
+        request.baseline_boundary,
+        request.from_completed_turns,
+        request.completed_turns,
+        request.memory_job_id,
+    )
+    .await?;
+    if baseline {
+        scope["formatVersion"] = json!(2);
+        if let Some(from) = request.from_completed_turns {
+            scope["fromCompletedTurns"] = json!(from);
+        }
+    }
     let fingerprint = digest_bytes(&serde_json::to_vec(&request).map_err(|_| Error::Storage)?);
     let (root, _pin) = trial.artifact_root("captures", true)?;
     let output = root.join(format!("{operation}.json"));
@@ -62,71 +81,85 @@ pub(super) async fn page(
     }
     let pool = &store.resources().pool;
     let mut tx = pool.begin().await.map_err(|_| Error::Storage)?;
-    let (source_complete, source_count, rows): (bool, i64, Vec<SourceRow>) = if let Some(
-        completed,
-    ) =
-        request.completed_turns
-    {
-        let turn: i64 = sqlx::query_scalar(
+    let page = if baseline {
+        super::baseline_capture::page(
+            &mut tx,
+            operation,
+            scope,
+            &fingerprint,
+            request.completed_turns,
+            request.from_completed_turns,
+            request.memory_job_id,
+            request.after,
+            request.limit,
+        )
+        .await?
+    } else {
+        let (source_complete, source_count, rows): (bool, i64, Vec<SourceRow>) = if let Some(
+            completed,
+        ) =
+            request.completed_turns
+        {
+            let turn: i64 = sqlx::query_scalar(
             "SELECT number FROM simulation_turns WHERE outcome IN ('spoken','silent') ORDER BY number LIMIT 1 OFFSET ?",
         ).bind(completed - 1).fetch_optional(&mut *tx).await.map_err(|_| Error::Storage)?
             .ok_or(Error::GateClosed)?;
-        let source_count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id
+            let source_count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id
              WHERE e.visibility='Place' AND t.number<=? AND t.outcome IN ('spoken','silent')",
-        )
-        .bind(turn)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|_| Error::Storage)?;
-        let rows = sqlx::query_as(
-            "SELECT cursor,id,kind,body,source_sequence FROM (
+            )
+            .bind(turn)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| Error::Storage)?;
+            let rows = sqlx::query_as(
+                "SELECT cursor,id,kind,body,source_sequence FROM (
                 SELECT row_number() OVER (ORDER BY e.sequence) AS cursor,e.id,e.kind,
                     substr(CAST(e.payload AS BLOB),1,65537) AS body,e.sequence AS source_sequence
                 FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id
                 WHERE e.visibility='Place' AND t.number<=? AND t.outcome IN ('spoken','silent')
              ) WHERE cursor>? ORDER BY cursor LIMIT ?",
-        )
-        .bind(turn)
-        .bind(request.after)
-        .bind(request.limit + 1)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|_| Error::Storage)?;
-        (true, source_count, rows)
-    } else {
-        let job = request
-            .memory_job_id
-            .ok_or(Error::InvalidInput)?
-            .to_string();
-        let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
-            .bind(&job)
-            .fetch_optional(&mut *tx)
+            )
+            .bind(turn)
+            .bind(request.after)
+            .bind(request.limit + 1)
+            .fetch_all(&mut *tx)
             .await
-            .map_err(|_| Error::Storage)?
-            .ok_or(Error::InvalidInput)?;
-        if status != "Committed" && status != "Superseded" {
-            return Err(Error::GateClosed);
-        }
-        const AFTER_SUMMARY: &str = "SELECT coalesce(
+            .map_err(|_| Error::Storage)?;
+            (true, source_count, rows)
+        } else {
+            let job = request
+                .memory_job_id
+                .ok_or(Error::InvalidInput)?
+                .to_string();
+            let status: String = sqlx::query_scalar("SELECT status FROM memory_jobs WHERE id=?")
+                .bind(&job)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|_| Error::Storage)?
+                .ok_or(Error::InvalidInput)?;
+            if status != "Committed" && status != "Superseded" {
+                return Err(Error::GateClosed);
+            }
+            const AFTER_SUMMARY: &str = "SELECT coalesce(
             (SELECT substr(CAST(s.text AS BLOB),1,65537) FROM memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id
              WHERE s.job_id=j.id),
             (SELECT substr(CAST(s.text AS BLOB),1,65537) FROM memory_jobs later JOIN memory_sources s ON s.job_id=later.id
              WHERE later.agent_id=j.agent_id AND later.expected_head_revision=j.expected_head_revision+1
              AND s.kind='PreviousSummary' ORDER BY later.id,s.ordinal LIMIT 1)
         ) FROM memory_jobs j WHERE j.id=?";
-        let after_summary: Option<Vec<u8>> = sqlx::query_scalar(AFTER_SUMMARY)
-            .bind(&job)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| Error::Storage)?;
-        let source_complete = status != "Committed" || after_summary.is_some();
-        let source_count: i64 = sqlx::query_scalar(
+            let after_summary: Option<Vec<u8>> = sqlx::query_scalar(AFTER_SUMMARY)
+                .bind(&job)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| Error::Storage)?;
+            let source_complete = status != "Committed" || after_summary.is_some();
+            let source_count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM memory_sources WHERE job_id=? AND kind IN ('PreviousSummary','Experience')",
         ).bind(&job).fetch_one(&mut *tx).await.map_err(|_| Error::Storage)?;
-        let source_count = source_count + i64::from(after_summary.is_some());
-        let rows = sqlx::query_as(
-            "SELECT cursor,id,kind,body,ordinal FROM (
+            let source_count = source_count + i64::from(after_summary.is_some());
+            let rows = sqlx::query_as(
+                "SELECT cursor,id,kind,body,ordinal FROM (
                  SELECT row_number() OVER (ORDER BY ordinal,id) AS cursor,id,kind,body,ordinal
                  FROM (
                     SELECT id,kind,substr(CAST(text AS BLOB),1,65537) AS body,ordinal
@@ -136,68 +169,82 @@ pub(super) async fn page(
                     WHERE ? IS NOT NULL
                  )
              ) WHERE cursor>? ORDER BY cursor LIMIT ?",
-        )
-        .bind(&job)
-        .bind(&job)
-        .bind(&after_summary)
-        .bind(&after_summary)
-        .bind(request.after)
-        .bind(request.limit + 1)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|_| Error::Storage)?;
-        (source_complete, source_count, rows)
+            )
+            .bind(&job)
+            .bind(&job)
+            .bind(&after_summary)
+            .bind(&after_summary)
+            .bind(request.after)
+            .bind(request.limit + 1)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| Error::Storage)?;
+            (source_complete, source_count, rows)
+        };
+        if request.after > source_count {
+            return Err(Error::InvalidInput);
+        }
+        let row_limit = rows.len() as i64 > request.limit;
+        let mut entries = Vec::new();
+        let mut cursor = request.after;
+        let mut bytes_budget = MAX_PAGE_BYTES - 2048;
+        let mut omitted = 0;
+        let mut byte_limit = false;
+        for (sequence, id, kind, body, source_sequence) in
+            rows.into_iter().take(request.limit as usize)
+        {
+            if cursor.checked_add(1) != Some(sequence) {
+                return Err(Error::InvariantViolation);
+            }
+            let (text, omission) = if body.len() > MAX_BODY_BYTES {
+                (None, Some("ByteLimit"))
+            } else {
+                let text = std::str::from_utf8(&body).map_err(|_| Error::Storage)?;
+                if looks_sensitive(text) {
+                    (None, Some("PossibleCredential"))
+                } else {
+                    (Some(text), None)
+                }
+            };
+            let row = json!({"cursor":sequence,"sourceSequence":source_sequence,"id":id,"kind":kind,
+            "text":text,"omitted":omission,"digest":text.map(|body| digest_bytes(body.as_bytes()))});
+            let n = serde_json::to_vec(&row).map_err(|_| Error::Storage)?.len() + 1;
+            if n > bytes_budget {
+                byte_limit = true;
+                break;
+            }
+            bytes_budget -= n;
+            cursor = sequence;
+            omitted += usize::from(omission.is_some());
+            entries.push(row);
+        }
+        let more = row_limit || byte_limit;
+        json!({
+            "kind":"capturePage","artifactId":operation,"scope":scope,"requestDigest":fingerprint,
+            "after":request.after,"nextCursor":cursor,"hasMore":more,
+            "sourceComplete":source_complete,"sourceCount":source_count,"omittedRows":omitted,
+            "complete":source_complete && omitted==0 && !more,"entries":entries
+        })
     };
     tx.commit().await.map_err(|_| Error::Storage)?;
-    if request.after > source_count {
-        return Err(Error::InvalidInput);
-    }
-    let row_limit = rows.len() as i64 > request.limit;
-    let mut entries = Vec::new();
-    let mut cursor = request.after;
-    let mut bytes_budget = MAX_PAGE_BYTES - 2048;
-    let mut omitted = 0;
-    let mut byte_limit = false;
-    for (sequence, id, kind, body, source_sequence) in rows.into_iter().take(request.limit as usize)
-    {
-        if cursor.checked_add(1) != Some(sequence) {
-            return Err(Error::InvariantViolation);
-        }
-        let (text, omission) = if body.len() > MAX_BODY_BYTES {
-            (None, Some("ByteLimit"))
-        } else {
-            let text = std::str::from_utf8(&body).map_err(|_| Error::Storage)?;
-            if looks_sensitive(text) {
-                (None, Some("PossibleCredential"))
-            } else {
-                (Some(text), None)
-            }
-        };
-        let row = json!({"cursor":sequence,"sourceSequence":source_sequence,"id":id,"kind":kind,
-            "text":text,"omitted":omission,"digest":text.map(|body| digest_bytes(body.as_bytes()))});
-        let n = serde_json::to_vec(&row).map_err(|_| Error::Storage)?.len() + 1;
-        if n > bytes_budget {
-            byte_limit = true;
-            break;
-        }
-        bytes_budget -= n;
-        cursor = sequence;
-        omitted += usize::from(omission.is_some());
-        entries.push(row);
-    }
-    let more = row_limit || byte_limit;
-    let page = json!({
-        "kind":"capturePage","artifactId":operation,"scope":scope,"requestDigest":fingerprint,
-        "after":request.after,"nextCursor":cursor,"hasMore":more,
-        "sourceComplete":source_complete,"sourceCount":source_count,"omittedRows":omitted,
-        "complete":source_complete && omitted==0 && !more,"entries":entries
-    });
     let bytes = serde_json::to_vec(&page).map_err(|_| Error::Storage)?;
     if bytes.len() > MAX_PAGE_BYTES {
         return Err(Error::Overflow);
     }
-    enforce_capacity(&root, MAX_PAGES)?;
     let stage = root.join(format!("{operation}.staging"));
+    if baseline && stage.try_exists().map_err(|_| Error::Storage)? {
+        // The worker owns the isolated directory. Replay only a prefix of the identical page.
+        let mut prefix = Vec::new();
+        open_artifact(&stage)?
+            .take(MAX_PAGE_BYTES as u64 + 1)
+            .read_to_end(&mut prefix)
+            .map_err(|_| Error::Storage)?;
+        if !bytes.starts_with(&prefix) {
+            return Err(Error::Conflict);
+        }
+        fs::remove_file(&stage).map_err(|_| Error::Storage)?;
+    }
+    enforce_capacity(&root, if baseline { 512 } else { MAX_PAGES })?;
     write_new(&stage, &bytes)?;
     fs::rename(stage, output).map_err(|_| Error::Storage)?;
     Ok(receipt(&page, &bytes))
@@ -217,6 +264,8 @@ mod tests {
     fn capture(through: Option<i64>, job: Option<Uuid>, after: i64, limit: i64) -> Capture {
         Capture {
             approval_ref: Uuid::new_v4(),
+            baseline_boundary: None,
+            from_completed_turns: None,
             completed_turns: through,
             memory_job_id: job,
             after,
@@ -230,6 +279,62 @@ mod tests {
         let bytes = fs::read(path).unwrap();
         assert_eq!(receipt["digest"], digest_bytes(&bytes));
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn baseline_archive_401_pages_with_bounded_chunks_and_frozen_consent() {
+        let trial = Trial::create(Uuid::new_v4(), Uuid::new_v4()).unwrap();
+        let store = Generation2Store::memory().await.unwrap();
+        let mut tx = store.resources().pool.begin().await.unwrap();
+        super::super::artifacts::observation_schema(&mut tx)
+            .await
+            .unwrap();
+        let approval = Uuid::new_v4();
+        let policy = serde_json::from_value(
+            json!({"boundary":1,"from":0,"approvalRef":approval,"public":true,"memory":false}),
+        )
+        .unwrap();
+        super::super::baseline_capture::install(&mut tx, &[policy])
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome)
+            VALUES('a',1,'{}','[]','spoken');
+            WITH RECURSIVE x(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM x WHERE n<400)
+            INSERT INTO simulation_events(id,turn_id,visibility,kind,payload)
+            SELECT 'e'||n,'a','Place','UtterancePublished',json_object('text','話') FROM x;",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let large = "日本😀A".repeat(7000);
+        sqlx::query("INSERT INTO simulation_events(id,turn_id,visibility,kind,payload) VALUES('large','a','Place','UtterancePublished',?)")
+            .bind(&large).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut after = 0;
+        let mut recovered = String::new();
+        loop {
+            let mut request = capture(Some(1), None, after, 1);
+            request.baseline_boundary = Some(1);
+            request.from_completed_turns = Some(0);
+            assert!(page(&trial, &store, Uuid::new_v4(), request).await.is_err());
+            let mut request = capture(Some(1), None, after, 1);
+            request.approval_ref = approval;
+            request.baseline_boundary = Some(1);
+            request.from_completed_turns = Some(0);
+            let receipt = page(&trial, &store, Uuid::new_v4(), request).await.unwrap();
+            let value = contents(&trial, &receipt);
+            let entry = &value["entries"][0];
+            if entry["sourceId"] == "large" {
+                recovered.push_str(entry["text"].as_str().unwrap());
+            }
+            after = receipt["nextCursor"].as_i64().unwrap();
+            if receipt["hasMore"] == false {
+                break;
+            }
+        }
+        assert!(after > 401 && after <= 512);
+        assert_eq!(recovered, large);
     }
 
     #[tokio::test]

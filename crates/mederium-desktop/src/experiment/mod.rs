@@ -3,6 +3,7 @@ pub(crate) mod admission;
 #[cfg(test)]
 pub(crate) mod admission_contract;
 mod artifacts;
+mod baseline_capture;
 mod capture;
 pub(crate) mod https;
 #[cfg(test)]
@@ -60,6 +61,8 @@ struct NoParams {}
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Initialize {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    capture_policy: Option<Vec<baseline_capture::Policy>>,
     definitions_digest: String,
     settings_version: u32,
     approval_ref: Uuid,
@@ -233,6 +236,7 @@ impl Worker {
         if self.driver.is_some() {
             return Err("IdConflict");
         }
+        let policy = params.capture_policy.take();
         let https = params.https_settings.take();
         if https.is_some() && params.fake_settings.is_some() {
             return Err("InvalidInput");
@@ -244,7 +248,7 @@ impl Worker {
             result: self.status_value("Paused"),
         };
         match self
-            .initialize_store(definitions, fake, https, &receipt)
+            .initialize_store(definitions, fake, https, policy, &receipt)
             .await
         {
             Ok(driver) => {
@@ -267,6 +271,7 @@ impl Worker {
         definitions: Definitions,
         fake: Option<OfflineSettings>,
         https: Option<https::Settings>,
+        policy: Option<Vec<baseline_capture::Policy>>,
         receipt: &InitializationReceipt,
     ) -> Result<Arc<Driver>, Error> {
         let store = Arc::new(Generation2Store::open(self.trial.prepare_database()?).await?);
@@ -301,6 +306,9 @@ impl Worker {
         )
         .await?;
         artifacts::schema(&mut tx).await?;
+        if let Some(policy) = policy {
+            baseline_capture::install(&mut tx, &policy).await?;
+        }
         sqlx::query("INSERT INTO experiment_initialization VALUES (1, ?, ?, ?, ?)")
             .bind(receipt.operation_id.to_string())
             .bind(&receipt.digest)
@@ -2174,6 +2182,7 @@ mod recovery_tests {
         worker
             .initialize(
                 Initialize {
+                    capture_policy: None,
                     definitions,
                     definitions_digest: digest,
                     settings_version: 1,

@@ -32,7 +32,7 @@ pub(super) async fn measure(
     ).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(|_| Error::Storage)?;
     let (committed, interrupted): (i64,i64) = sqlx::query_as(
         "SELECT count(CASE WHEN status='Committed' THEN 1 END),
-         count(CASE WHEN status IN ('BudgetWaiting','ResultMissing','NoProgress','LimitReached','ConfigurationBlocked','Superseded') OR failure IS NOT NULL THEN 1 END)
+         count(CASE WHEN EXISTS(SELECT 1 FROM experiment_memory_failures f WHERE f.job_id=memory_jobs.id) OR status IN ('BudgetWaiting','ResultMissing','NoProgress','LimitReached','ConfigurationBlocked','Superseded') OR failure IS NOT NULL THEN 1 END)
          FROM memory_jobs WHERE agent_id=?"
     ).bind(agent).fetch_one(&mut **tx).await.map_err(|_| Error::Storage)?;
     let versions: Option<(i64, i64, i64)> = sqlx::query_as(

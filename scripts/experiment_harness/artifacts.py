@@ -100,6 +100,7 @@ class CaptureSet:
         self.source_sequence = None
         self.pages = 0
         self.done = False
+        self.partial = None
 
     @property
     def complete(self):
@@ -109,7 +110,7 @@ class CaptureSet:
         code = "CaptureMismatch"
         entries, count = page.get("entries"), page.get("sourceCount")
         end = page.get("nextCursor")
-        check(not self.done and self.pages < MAX_PAGES and page.get("scope") == self.scope
+        check(not self.done and self.pages < (512 if self.scope.get('formatVersion') == 2 else MAX_PAGES) and page.get("scope") == self.scope
               and type(count) is int and count >= 0 and self.source_count in (None, count)
               and page.get("after") == self.cursor and isinstance(entries, list)
               and len(entries) <= 128 and type(end) is int and end == self.cursor + len(entries)
@@ -126,7 +127,7 @@ class CaptureSet:
                   and type(source) is int and isinstance(entry.get("kind"), str), code)
             if self.source_sequence is not None:
                 if self.scope["kind"] == "public":
-                    check(source > self.source_sequence, code)
+                    check(source > self.source_sequence or (self.partial is not None and source == self.source_sequence), code)
                 else:
                     check(source >= self.source_sequence, code)
             self.seen.add(key)
@@ -141,6 +142,23 @@ class CaptureSet:
                 raw = text.encode("utf-8")
                 check(len(raw) <= 64 * 1024 and hashlib.sha256(raw).hexdigest() == entry.get("digest"),
                       code)
+            if self.scope.get("formatVersion") == 2:
+                part, parts, original = entry.get("part"), entry.get("parts"), entry.get("sourceId")
+                check(type(part) is int and type(parts) is int and 1 <= part <= parts
+                      and isinstance(original, str), code)
+                if self.partial is None:
+                    check(part == 1, code)
+                    self.partial = (original, parts, 1, entry.get("sourceDigest"), hashlib.sha256())
+                stable, total, expected, source_hash, sha = self.partial
+                check((stable, total, expected, source_hash) == (original, parts, part, entry.get("sourceDigest")), code)
+                if text is not None:
+                    sha.update(raw)
+                if part == parts:
+                    check(text is None or source_hash is None or sha.hexdigest() == source_hash, code)
+                    self.partial = None
+                else:
+                    self.partial = (stable, total, expected + 1, source_hash, sha)
+        check(end < count or self.partial is None, code)
         check(page.get("omittedRows") == omitted
               and page.get("complete") is (page["sourceComplete"] and omitted == 0 and end == count),
               code)

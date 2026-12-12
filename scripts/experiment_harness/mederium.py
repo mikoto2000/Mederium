@@ -27,6 +27,26 @@ CAPABILITIES = frozenset({
 SENSITIVE = re.compile(r"sk-|bearer |api_key|apikey|access_token|authorization:", re.IGNORECASE)
 
 
+def capture_policies(plan):
+    policies, prior = [], 0
+    for phase in plan["phases"]:
+        capture = phase.get("options", {}).get("capture")
+        if capture:
+            policies.append({key: capture[key] for key in ("approvalRef", "public", "memory")} |
+                            {"from": prior, "boundary": phase["target"]})
+            if capture["public"]:
+                prior = phase["target"]
+    return policies
+
+
+def public_scope(plan, target):
+    scope = {"kind": "public", "completedTurns": target}
+    if plan["setup"].get("baselineEvidence"):
+        policy = next(p for p in capture_policies(plan) if p["boundary"] == target)
+        scope.update(formatVersion=2, fromCompletedTurns=policy["from"])
+    return scope
+
+
 def validate_mederium(plan):
     check(plan["unit"] == "completed_turn" and plan["adapter"] == "mederium", "UnsupportedAdapter")
     check(set(plan["evaluation"]) <= {"public", "memory", "turns"}, "UnsupportedEvaluation")
@@ -159,7 +179,7 @@ def validate_mederium(plan):
             validate_fake_grant(grant, active)
         previous = phase["target"]
     observations += 2 * sum("change" in phase for phase in plan["phases"])
-    check(observations <= 128 and checkpoints <= 16 and estimated_pages <= artifacts.MAX_PAGES,
+    check(observations <= 128 and checkpoints <= 16 and estimated_pages <= (512 if setup.get("baselineEvidence") else artifacts.MAX_PAGES),
           "ArtifactPlanCapacity")
     return {"observations": observations, "checkpoints": checkpoints,
             "estimatedMinimumPages": estimated_pages,
@@ -322,22 +342,27 @@ def verify_collected(journal):
         captures = []
         if capture_spec.get("public"):
             check("public" in phase, "CaptureMismatch")
-            captures.append((phase["public"], {"kind": "public", "completedTurns": target}))
+            captures.append((phase["public"], public_scope(journal.plan, target)))
         if capture_spec.get("memory"):
             _, jobs = summarize(events.entries, target)
             saved = phase.get("memory")
             check(isinstance(saved, dict) and saved.keys() == jobs.keys(), "CaptureMismatch")
             for job_id, job in jobs.items():
                 check(saved[job_id].get("status") == job["status"], "CaptureMismatch")
-                if job["status"] in ("Committed", "Superseded"):
+                if job["status"] in ("Committed", "Superseded") or journal.plan["setup"].get("baselineEvidence"):
                     check("capture" in saved[job_id], "CaptureMismatch")
-                    captures.append((saved[job_id]["capture"], {"kind": "memory", "jobId": job_id}))
+                    scope = {"kind": "memory", "jobId": job_id}
+                    if journal.plan["setup"].get("baselineEvidence"):
+                        scope["formatVersion"] = 2
+                    captures.append((saved[job_id]["capture"], scope))
         for capture, expected_scope in captures:
             receipts = capture["pages"]
             check(bool(receipts), "CaptureMismatch")
             group = artifacts.CaptureSet(expected_scope)
             for receipt in receipts:
                 group.add(artifacts.capture(root, receipt))
+            if expected_scope.get("formatVersion") == 2:
+                check(group.complete, "RequiredCaptureIncomplete")
             check(group.done and group.complete is capture["complete"]
                   and group.source_count == capture["rows"] and group.omitted == capture["omitted"],
                   "CaptureMismatch")
@@ -477,6 +502,8 @@ class Mederium:
         else:
             params = self.plan["setup"] | {"settingsVersion": 1}
             baseline = params.pop("baselineEvidence", None)
+            if baseline:
+                params["capturePolicy"] = capture_policies(self.plan)
             self.call("initialize", "initialize", params, 0)
             if baseline:
                 receipt = self.call("initial-observation", "observeCurrent", {"completedTurns": 0}, self.rev)["result"]
@@ -691,6 +718,10 @@ class Mederium:
         before = after = 0
         selector = ({"completedTurns": scope["completedTurns"]} if scope["kind"] == "public"
                     else {"memoryJobId": scope["jobId"]})
+        if scope.get("formatVersion") == 2:
+            selector["baselineBoundary"] = self.plan["phases"][index]["target"]
+            if "fromCompletedTurns" in scope:
+                selector["fromCompletedTurns"] = scope["fromCompletedTurns"]
         key = scope.get("jobId", "public")
         while not pages.done:
             params = selector | {"after": pages.cursor, "limit": 128, "approvalRef": approval}
@@ -708,6 +739,8 @@ class Mederium:
                     before += size
                 elif entry["kind"] == "AfterSummary":
                     after += size
+        if scope.get("formatVersion") == 2:
+            check(pages.complete, "RequiredCaptureIncomplete")
         return {"pages": refs, "rows": pages.source_count, "omitted": pages.omitted,
                 "sourceComplete": pages.source_complete, "complete": pages.complete,
                 "kinds": dict(counts), "inputBytes": before, "summaryBytes": after,
@@ -743,12 +776,28 @@ class Mederium:
         collected["evaluation"] = evaluation
         capture = opts.get("capture")
         if capture and capture["public"]:
-            collected["public"] = self._capture(index, {"kind": "public", "completedTurns": target},
+            collected["public"] = self._capture(index, public_scope(self.plan, target),
                                                 capture["approvalRef"])
         if capture and capture["memory"]:
             collected["memory"] = jobs
             for job_id, job in jobs.items():
-                if job["status"] in ("Committed", "Superseded"):
-                    label_scope = {"kind": "memory", "jobId": job_id}
-                    job["capture"] = self._capture(index, label_scope, capture["approvalRef"])
+                baseline = self.plan["setup"].get("baselineEvidence")
+                if job["status"] in ("Committed", "Superseded") or baseline:
+                    scope = {"kind": "memory", "jobId": job_id}
+                    if baseline:
+                        scope["formatVersion"] = 2
+                    if baseline and job["status"] == "Committed":
+                        for previous, evidence in self.journal.snapshot()["artifacts"].items():
+                            prior = evidence.get("memory", {}).get(job_id, {})
+                            prior_capture = self.plan["phases"][int(previous)]["options"].get("capture", {})
+                            if (prior.get("status") == "Committed" and "capture" in prior
+                                    and prior_capture.get("approvalRef") == capture["approvalRef"]):
+                                group = artifacts.CaptureSet(scope)
+                                for receipt in prior["capture"]["pages"]:
+                                    group.add(artifacts.capture(self.root, receipt))
+                                check(group.complete, "RequiredCaptureIncomplete")
+                                job["capture"] = prior["capture"]
+                                break
+                    if "capture" not in job:
+                        job["capture"] = self._capture(index, scope, capture["approvalRef"])
         return collected
