@@ -3,6 +3,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
 
+pub(super) const VERSION: u32 = 3;
+
 #[cfg(test)]
 #[path = "memory_observation_tests.rs"]
 mod tests;
@@ -97,7 +99,7 @@ pub(super) async fn measure(
         missing.push(json!({"field":"modelRevisions","reason":"NoProfileContractAtBoundary","recoverableFromLaterState":false}));
     }
     Ok(
-        json!({"observationVersion":2,"capacity":memory_capacity,"method":"visible-turn-utf8-ceil4-v1","agentId":agent,"completedTurns":completed,
+        json!({"observationVersion":VERSION,"capacity":memory_capacity,"method":"visible-turn-utf8-ceil4-v1","agentId":agent,"completedTurns":completed,
         "lastTurnNumber":last,"experienceTurns":total,"normalExperienceTurns":normal,"nonNormalExperienceTurns":total-normal,"shortTurns":retained,"shortBytes":bytes,"shortUnits":units,
         "longBytes":summary.len(),"longUnits":summary.len().div_ceil(4),"memoryRevision":revision,
         "compactedThrough":through,"committedJobs":committed,"interruptedJobs":interrupted,

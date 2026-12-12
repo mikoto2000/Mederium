@@ -7,17 +7,18 @@ import os
 import re
 import json
 import shutil
+import sqlite3
 import subprocess
 import time
 import uuid
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import artifacts, baseline_evidence
 from .artifacts import check
-from .core import HarnessError, digest, identifier, integer, strict
+from .core import HarnessError, digest, identifier, integer, read_json, strict
 from .protocol import Pipe
 from .mederium_analysis import summarize
 
@@ -349,12 +350,76 @@ def trial_root(experiment):
     return local_app_data() / "dev.mederium.experiment" / "experiments" / identifier(experiment) / "trials"
 
 
-def check_resident_observation(plan, observed, *, initial=False):
-    if not plan["setup"].get("baselineEvidence"):
-        return
+# The build fingerprints below identify the archived producers whose output was
+# checked against the preserved fixtures. They are never used for live admission.
+CURRENT_OBSERVATION = (3, True)
+FIXED_BASELINE_OBSERVATION = (1, False)
+ARCHIVED_OBSERVATIONS = {
+    "17ed1961bbd7e1694404f9a93055ddcee94a39c6e88c751686feeb6ba40bfbcd": FIXED_BASELINE_OBSERVATION,
+    "581b2c9992dc480d5eefcfa45b0042ce4e7ff114ed7b71f919bfada154b49171": FIXED_BASELINE_OBSERVATION,
+    "5f9498068a198070b024645ddf4998b834c18bc66055a775149f23b256af5ac8": (2, False),
+    "e86d29a7dbbeb6fc9a2178e9f0c8fa86e92f50efe94eea7b8171ea664663507c": (2, True),
+}
+
+
+def runtime_observation_contract(result):
+    origin = result.get("observationContract")
+    check(isinstance(origin, dict) and type(origin.get("version")) is int
+          and origin["version"] == CURRENT_OBSERVATION[0]
+          and isinstance(origin.get("compatibleBuild"), str)
+          and re.fullmatch("[0-9a-f]{64}", origin["compatibleBuild"]), "ObservationContractUnknown")
+    return origin
+
+
+def observation_origin(journal, lineage):
+    operation, response = journal.lookup("restore" if lineage else "initialize")
+    if response is None or response.get("status") == "rejected":
+        return operation, None
+    result = response.get("result")
+    check(response.get("status") == "completed" and response.get("operationId") == operation
+          and isinstance(result, dict) and result.get("trialId") == journal.trial,
+          "ObservationContractUnknown")
+    return operation, result
+
+
+def expected_observation_contract(journal, lineage, root, checkpoints):
+    operation, result = observation_origin(journal, lineage)
+    check(result is not None, "ObservationContractUnknown")
+    builds = set()
+    query = ("SELECT CAST(receipt AS BLOB) FROM experiment_restore WHERE operation_id=?" if lineage else
+             "SELECT CAST(receipt AS BLOB) FROM experiment_initialization WHERE operation_id=? AND complete=1")
+    for manifest in checkpoints:
+        builds.add(manifest["compatibleBuild"])
+        path = root / "checkpoints" / manifest["artifactId"] / "state.sqlite"
+        try:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                native = db.execute(query, (operation,)).fetchone()
+            check(native is not None and read_json(native[0]) == result, "ObservationContractUnknown")
+        except (sqlite3.Error, ValueError):
+            raise HarnessError("ObservationContractUnknown") from None
+    if "observationContract" in result:
+        origin = runtime_observation_contract(result)
+        check(not builds or builds == {origin["compatibleBuild"]}, "ObservationContractUnknown")
+        return CURRENT_OBSERVATION
+    check(len(builds) == 1, "ObservationContractUnknown")
+    contract = ARCHIVED_OBSERVATIONS.get(next(iter(builds)))
+    check(contract is not None, "ObservationContractUnknown")
+    return contract
+
+
+def match_artifact_receipt(journal, label, receipt, code):
+    operation, response = journal.lookup(label)
+    check(response is not None and response.get("status") == "completed"
+          and response.get("operationId") == operation and response.get("result") == receipt, code)
+
+
+def check_resident_observation(plan, observed, contract, *, initial=False):
     definitions = plan["setup"]["definitions"]
     legacy = "contractVersion" not in definitions and {"memoryTurns", "compressionPercent"} <= definitions["world"].keys()
     check(legacy or definitions.get("contractVersion") == PRODUCT_CONTRACT, "UnsupportedProductDefinitionContract")
+    check(legacy == (contract == FIXED_BASELINE_OBSERVATION), "ObservationContractUnknown")
+    expected_version, require_evaluation = contract
     expected = {agent["id"] for agent in definitions["agents"]}
     residents = observed.get("residentMemory")
     check(isinstance(residents, list) and len(residents) == len(expected)
@@ -389,7 +454,7 @@ def check_resident_observation(plan, observed, *, initial=False):
                 check((row[field] is None) == (field in fields), "RequiredObservationMissing")
         capacity = row.get("capacity")
         version = row.get("observationVersion")
-        check(type(version) is int and version == 2 and "capacity" in row, "RequiredObservationMissing")
+        check(type(version) is int and version == expected_version and "capacity" in row, "RequiredObservationMissing")
         if capacity is None:
             check(initial and "capacity" in fields, "RequiredObservationMissing")
             continue
@@ -401,9 +466,9 @@ def check_resident_observation(plan, observed, *, initial=False):
             type(capacity.get(axis)) is int and capacity[axis] in CAPACITY_CONTRACT[axis]
             for axis in ("short", "long")
         ), "RequiredObservationMissing")
-        # Existing v2 observation receipts predate assessment prompt provenance.
-        if "evaluationVersion" in capacity:
-            check(capacity["evaluationVersion"] in CAPACITY_CONTRACT["evaluationVersions"],
+        if require_evaluation or "evaluationVersion" in capacity:
+            evaluation = capacity.get("evaluationVersion")
+            check(isinstance(evaluation, str) and evaluation in CAPACITY_CONTRACT["evaluationVersions"],
                   "RequiredObservationMissing")
 
 
@@ -419,10 +484,35 @@ def verify_collected(journal):
     completed = list(range(first, stop))
     check(snapshot["completedPhases"] == completed and set(snapshot["artifacts"]) == set(map(str, completed)),
           "PhaseEvidenceMissing")
-    if journal.plan["setup"].get("baselineEvidence") and not snapshot.get("lineage") and snapshot.get("started"):
+    checkpoints = []
+    for index in completed:
+        phase = snapshot["artifacts"][str(index)]
+        check(not phases[index].get("options", {}).get("checkpoint") or "checkpoint" in phase,
+              "CheckpointMismatch")
+        if "checkpoint" in phase:
+            receipt = phase["checkpoint"]
+            match_artifact_receipt(journal, f"{index}:checkpoint", receipt, "CheckpointMismatch")
+            manifest = artifacts.checkpoint(root, receipt, experiment, trial, phases[index]["target"])
+            checkpoints.append(manifest)
+    has_initial = (journal.plan["setup"].get("baselineEvidence") and not snapshot.get("lineage")
+                   and snapshot.get("started"))
+    safe_stop = snapshot.get("safeStopObservation") or {}
+    contract = None
+    if has_initial or "receipt" in safe_stop or any(
+        "change" in phases[index] or phases[index].get("options", {}).get("observeAt") for index in completed
+    ):
+        contract = expected_observation_contract(journal, snapshot.get("lineage"), root, checkpoints)
+    if has_initial:
         check("initialObservation" in snapshot, "ObservationMismatch")
-        initial = artifacts.observation(root, snapshot["initialObservation"], 0)
-        check_resident_observation(journal.plan, initial, initial=True)
+        receipt = snapshot["initialObservation"]
+        match_artifact_receipt(journal, "initial-observation", receipt, "ObservationMismatch")
+        initial = artifacts.observation(root, receipt, 0)
+        check_resident_observation(journal.plan, initial, contract, initial=True)
+    if "receipt" in safe_stop:
+        receipt = safe_stop["receipt"]
+        match_artifact_receipt(journal, f"safe-stop:{safe_stop['operation']}", receipt, "ObservationMismatch")
+        observed = artifacts.observation(root, receipt, safe_stop["progress"])
+        check_resident_observation(journal.plan, observed, contract, initial=safe_stop["progress"] == 0)
     legacy_cache = None
     def legacy_sources():
         nonlocal legacy_cache
@@ -442,24 +532,20 @@ def verify_collected(journal):
               and [r.get("completedTurns") for r in observations] == schedule, "ObservationMismatch")
         for receipt, boundary in zip(observations, schedule, strict=True):
             observed = artifacts.observation(root, receipt, boundary)
-            check_resident_observation(journal.plan, observed)
-        check(not opts.get("checkpoint") or "checkpoint" in phase, "CheckpointMismatch")
-        if "checkpoint" in phase:
-            receipt = phase["checkpoint"]
-            artifacts.checkpoint(root, receipt, experiment, trial, target)
+            match_artifact_receipt(journal, f"{index}:observe:{boundary}", receipt, "ObservationMismatch")
+            check_resident_observation(journal.plan, observed, contract)
         if "change" in phases[index]:
             change = phases[index]["change"]
             receipts = phase.get("conditionChange")
             keys = ("before-change", "apply", "after-change")
             check(isinstance(receipts, dict) and set(receipts) == set(keys), "ModelChangeMismatch")
             for key in keys:
-                response = journal.lookup(f"{index}:{key}")[1]
-                check(response is not None and response.get("result") == receipts[key], "ModelChangeMismatch")
+                match_artifact_receipt(journal, f"{index}:{key}", receipts[key], "ModelChangeMismatch")
             boundary = phases[index - 1]["target"]
             before, after = (artifacts.observation(root, receipts[key], boundary)
                              for key in ("before-change", "after-change"))
-            check_resident_observation(journal.plan, before)
-            check_resident_observation(journal.plan, after)
+            check_resident_observation(journal.plan, before, contract)
+            check_resident_observation(journal.plan, after, contract)
             Mederium._check_switch(before, after, dict.fromkeys(change["agentIds"], change["profileId"]))
         events = collected_events(journal, index)
         capture_spec = opts.get("capture", {})
@@ -564,7 +650,19 @@ class Mederium:
             check({"httpsConfiguration", "approveHttpsRoute", "registerPricingEvidence", "authorizeHttps",
                    "preflightHttps", "budgetStatus"} <= set(hello["capabilities"]), "UnsupportedCapability")
         identifier(hello.get("ownerEpoch"))
+        self.observation_contract = runtime_observation_contract(hello)
+        _, saved = observation_origin(self.journal, self.journal.snapshot()["lineage"])
+        if saved is not None:
+            self._check_observation_origin(saved)
         return self
+
+    def _check_observation_origin(self, result):
+        check(runtime_observation_contract(result) == self.observation_contract, "ObservationContractUnknown")
+
+    def _observation(self, receipt, target, *, initial=False):
+        observed = artifacts.observation(self.root, receipt, target)
+        check_resident_observation(self.plan, observed, CURRENT_OBSERVATION, initial=initial)
+        return observed
 
     def __exit__(self, exc_type, exc, traceback):
         try:
@@ -637,11 +735,11 @@ class Mederium:
                 for path in (self.root, self.journal.path.parent):
                     check(shutil.disk_usage(path).free >= reserve * 1024**3, "StorageReservationUnavailable")
                 params["capturePolicy"] = capture_policies(self.plan)
-            self.call("initialize", "initialize", params, 0)
+            response = self.call("initialize", "initialize", params, 0)
+            self._check_observation_origin(response["result"])
             if baseline:
                 receipt = self.call("initial-observation", "observeCurrent", {"completedTurns": 0}, self.rev)["result"]
-                observed = artifacts.observation(self.root, receipt, 0)
-                check_resident_observation(self.plan, observed, initial=True)
+                self._observation(receipt, 0, initial=True)
                 self.journal.save(initialObservation=receipt)
         self.journal.save(started=True)
 
@@ -656,6 +754,7 @@ class Mederium:
             from .https import frozen_plan
             params["httpsPlan"] = frozen_plan(self.journal)
         result = self.call("restore", "restore", params, 0)["result"]
+        self._check_observation_origin(result)
         check(result.get("completedTurns") == target and result.get("readyStopped") is True
               and result.get("runIntent") is False, "RestoreMismatch")
 
@@ -701,8 +800,7 @@ class Mederium:
 
     def _switch_observation(self, label, target):
         receipt = self.call(label, "observeCurrent", {"completedTurns": target}, self.rev)["result"]
-        captured = artifacts.observation(self.root, receipt, target)
-        check_resident_observation(self.plan, captured)
+        captured = self._observation(receipt, target)
         check(captured.get("stateRevision") == receipt.get("stateRevision"), "ObservationMismatch")
         return captured
 
@@ -751,7 +849,7 @@ class Mederium:
                 check(value.get("readyStopped") is True, "QuiescenceRequired")
                 receipt = self.call(f"safe-stop:{operation}", "observeCurrent",
                                     {"completedTurns": evidence["progress"]}, self.rev)["result"]
-                artifacts.observation(self.root, receipt, evidence["progress"])
+                self._observation(receipt, evidence["progress"], initial=evidence["progress"] == 0)
                 evidence["receipt"] = receipt
                 if opts.get("capture"):
                     events = self._events(f"safe-stop:{operation}")
@@ -925,8 +1023,7 @@ class Mederium:
         for boundary in opts.get("observeAt", []):
             receipt = self.call(f"{index}:observe:{boundary}", "observe",
                                 {"completedTurns": boundary})["result"]
-            observed = artifacts.observation(self.root, receipt, boundary)
-            check_resident_observation(self.plan, observed)
+            observed = self._observation(receipt, boundary)
             collected["observations"].append(receipt)
             collected["energy"].append({"progress": boundary, "residents": observed["residents"],
                                         "memoryJobs": observed["memoryJobs"]})

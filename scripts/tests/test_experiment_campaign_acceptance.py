@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from contextlib import closing
 
-from scripts.experiment_harness.core import digest
+from scripts.experiment_harness.core import Journal, digest
 from scripts.experiment_harness import artifacts as files
 from scripts.experiment_harness.mederium import trial_root
 
@@ -119,7 +119,8 @@ class CampaignAcceptance(unittest.TestCase):
                     entries = [e for r in saved["memory"][job]["capture"]["pages"] for e in files.capture(root_trial,r)["entries"]]
                     self.assertEqual("".join(e["text"] for e in entries if e["kind"]=="AfterSummary"),text)
         from scripts.tests.experiment_observation_audit import check_baseline_observations
-        check_baseline_observations(self, root_trial, evidence["2"]["checkpoint"], observations)
+        with Journal(journal) as run:
+            check_baseline_observations(self, run, root_trial, evidence["2"]["checkpoint"], observations)
         second_phase_jobs = set(evidence["2"]["memory"]) - set(evidence["1"]["memory"])
         self.assertTrue(second_phase_jobs)
         for job in second_phase_jobs:

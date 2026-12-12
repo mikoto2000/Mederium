@@ -295,6 +295,10 @@ struct Worker {
     running: Option<Running>,
 }
 
+fn observation_contract() -> Value {
+    json!({"version":memory_observation::VERSION,"compatibleBuild":artifacts::BUILD})
+}
+
 impl Worker {
     async fn initialize(
         &mut self,
@@ -326,10 +330,12 @@ impl Worker {
             )
         });
         let (definitions, fake) = params.approved().map_err(|_| "InvalidInput")?;
+        let mut result = self.status_value("Paused");
+        result["observationContract"] = observation_contract();
         let receipt = InitializationReceipt {
             operation_id,
             digest,
-            result: self.status_value("Paused"),
+            result,
         };
         match self
             .initialize_store(definitions, fake, https, frozen, policy, &receipt)
@@ -756,6 +762,7 @@ impl Worker {
                 Ok(json!({
                     "protocolVersion": VERSION,
                     "definitionContract": PRODUCT_CONTRACT,
+                    "observationContract": observation_contract(),
                     "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "httpsConfiguration", "approveHttpsRoute", "authorizeHttps", "connectionTest", "preflightHttps", "authorizeFake", "registerAllocation", "registerPricingEvidence", "budgetStatus", "usageList", "usageReconcile", "usageHistory", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
@@ -1826,6 +1833,7 @@ impl Worker {
             "SELECT count(CASE WHEN outcome IN ('spoken','silent') THEN 1 END), max(number) FROM simulation_turns",
         ).fetch_one(&mut *tx).await.map_err(|_| "ArtifactIncomplete")?;
         let mut restored = self.status_value("Paused");
+        restored["observationContract"] = observation_contract();
         restored["completedTurns"] = json!(completed);
         restored["lastTurnNumber"] = json!(last);
         restored["readyStopped"] = json!(true);

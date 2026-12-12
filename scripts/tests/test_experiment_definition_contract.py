@@ -13,7 +13,9 @@ import unittest
 import uuid
 
 from scripts.experiment_harness.core import HarnessError, Journal, digest, validate
-from scripts.experiment_harness.mederium import Mederium, validate_mederium
+from scripts.experiment_harness.mederium import (
+    CURRENT_OBSERVATION, FIXED_BASELINE_OBSERVATION, Mederium, validate_mederium,
+)
 
 VECTORS = Path("scripts/experiment_harness/fixtures/product-definitions-v2.json")
 SAMPLE = Path("scripts/experiment_harness/examples/fake-600.json")
@@ -46,14 +48,14 @@ class ProductDefinitionTests(unittest.TestCase):
         row = {"agentId": definitions["agents"][0]["id"], "missing": []}
         observed = {"residentMemory": [row]}
         with self.assertRaises(HarnessError):
-            check_resident_observation(plan, observed)
+            check_resident_observation(plan, observed, CURRENT_OBSERVATION)
         del definitions["contractVersion"]
         definitions["world"].update(memoryTurns=100, compressionPercent=20)
-        check_resident_observation(plan, observed)
+        check_resident_observation(plan, observed, FIXED_BASELINE_OBSERVATION)
         row["missing"] = [{"field": "energy", "reason": "NoEnergyRecordAtBoundary"}]
-        check_resident_observation(plan, observed, initial=True)
+        check_resident_observation(plan, observed, FIXED_BASELINE_OBSERVATION, initial=True)
         with self.assertRaises(HarnessError):
-            check_resident_observation(plan, observed)
+            check_resident_observation(plan, observed, FIXED_BASELINE_OBSERVATION)
         with self.assertRaises(HarnessError):
             validate_mederium(validate(plan).value)
 
@@ -67,35 +69,35 @@ class ProductDefinitionTests(unittest.TestCase):
         gap = {"field": "capacity", "reason": "NoMemoryTraitRecordAtBoundary",
                "recoverableFromLaterState": False}
         cases = (
-            ("initial-null", 2, None, [gap], True, True),
-            ("initial-assessed-and-reported-missing", 2, valid, [gap], True, False),
-            ("initial-gap-recoverable", 2, None, [gap | {"recoverableFromLaterState": True}], True, False),
-            ("initial-gap-duplicate", 2, None, [gap, gap], True, False),
-            ("scheduled-valid", 2, valid, [], False, True),
-            ("scheduled-impossible-table-values", 2, valid | {"short": 1, "long": 1}, [], False, False),
-            ("scheduled-provisional", 2, valid | {"origin": "Provisional"}, [], False, False),
-            ("scheduled-wrong-table", 2, valid | {"tableVersion": "unknown"}, [], False, False),
-            ("scheduled-capacity-missing", 2, None, [], False, False),
-            ("scheduled-version-float", 2.0, valid, [], False, False),
+            ("initial-null", 3, None, [gap], True, True),
+            ("initial-assessed-and-reported-missing", 3, valid, [gap], True, False),
+            ("initial-gap-recoverable", 3, None, [gap | {"recoverableFromLaterState": True}], True, False),
+            ("initial-gap-duplicate", 3, None, [gap, gap], True, False),
+            ("scheduled-valid", 3, valid, [], False, True),
+            ("scheduled-impossible-table-values", 3, valid | {"short": 1, "long": 1}, [], False, False),
+            ("scheduled-provisional", 3, valid | {"origin": "Provisional"}, [], False, False),
+            ("scheduled-wrong-table", 3, valid | {"tableVersion": "unknown"}, [], False, False),
+            ("scheduled-capacity-missing", 3, None, [], False, False),
+            ("scheduled-version-float", 3.0, valid, [], False, False),
             ("scheduled-wrong-version", 1, valid, [], False, False),
             ("scheduled-version-bool", True, valid, [], False, False),
-            ("initial-no-reason", 2, None, [], True, False),
-            ("initial-unknown-reason", 2, None, [gap | {"reason": "unknown"}], True, False),
-            ("initial-assessed", 2, valid, [], True, True),
-            ("change-capacity-missing", 2, None, [gap], False, False),
-            ("bad-revision", 2, valid | {"revision": True}, [], False, False),
-            ("bad-capacity-type", 2, valid | {"short": 8000.0}, [], False, False),
-            ("bad-evaluation-version", 2, valid | {"evaluationVersion": "unknown"}, [], False, False),
+            ("initial-no-reason", 3, None, [], True, False),
+            ("initial-unknown-reason", 3, None, [gap | {"reason": "unknown"}], True, False),
+            ("initial-assessed", 3, valid, [], True, True),
+            ("change-capacity-missing", 3, None, [gap], False, False),
+            ("bad-revision", 3, valid | {"revision": True}, [], False, False),
+            ("bad-capacity-type", 3, valid | {"short": 8000.0}, [], False, False),
+            ("bad-evaluation-version", 3, valid | {"evaluationVersion": "unknown"}, [], False, False),
         )
         for label, version, capacity, missing, initial, accept in cases:
             with self.subTest(label=label):
                 observed = {"residentMemory": [{"agentId": agent, "observationVersion": version,
                                                 "capacity": capacity, "missing": missing}]}
                 if accept:
-                    check_resident_observation(plan, observed, initial=initial)
+                    check_resident_observation(plan, observed, CURRENT_OBSERVATION, initial=initial)
                 else:
                     with self.assertRaisesRegex(HarnessError, "RequiredObservationMissing"):
-                        check_resident_observation(plan, observed, initial=initial)
+                        check_resident_observation(plan, observed, CURRENT_OBSERVATION, initial=initial)
 
     def test_worker_version_refusal_precedes_owner_and_trial_changes(self):
         from scripts.experiment_harness.__main__ import execute, parse_args
