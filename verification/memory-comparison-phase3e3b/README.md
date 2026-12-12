@@ -18,3 +18,5 @@
 [承認済み実SOUL評価と合成パイロットの結果](PILOT_RESULTS.md)。本比較への進行は別途承認。
 
 [180ターン延長の結果と未送信ジョブの扱い](EXTENSION_180_RESULTS.md)。
+
+[旧180の明示復旧と180ターン比較の確定結果](RECOVERY_180_RESULTS.md)。
