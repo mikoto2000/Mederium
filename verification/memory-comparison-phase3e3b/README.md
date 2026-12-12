@@ -1,0 +1,14 @@
+# Phase 3e-3b 記憶整理方式の比較準備
+
+[計画](PLAN.md) · [素材](MATERIALS.md) · [Baseline](BASELINE.md) · [Candidate](CANDIDATE.md) · [採点](SCORING.md) · [承認案](APPROVAL.md) · [報告](REPORT.md)
+
+実LLMへの送信を伴わないオフライン準備。公開対象は合成素材、固定条件、採点コード、再現手順のみ。実SOULや実会話、成果物の生本文、接続資格情報は Git 管理外に置く。
+
+## 再現
+
+1. Candidate のこの検証ブランチと、別 worktree の detached Baseline を使う。各基点を [material-manifest.json](material-manifest.json) で確認する。
+2. Candidate で `python -B -m unittest discover -s verification/memory-comparison-phase3e3b` と `python -B verification/memory-comparison-phase3e3b/score.py` を実行する。
+3. Git 管理外に新規絶対パスを作り、空の `.phase3e3b-isolated` を置く。各 checkout で、差分のない `crates/mederium-desktop/src/resource_binding.rs` に一時的に `#[cfg(test)]`、`#[path = "<Candidate のこのフォルダーの絶対パス>/native_fixture.rs"]`、`mod phase3e3b_offline;` の3行を追加する。Windows でも Rust のパス区切りには `/` を使う。
+4. `MEDERIUM_3E3B_MATERIAL` を Candidate のこのフォルダーの絶対パスに、`MEDERIUM_3E3B_ARTIFACTS` を手順3のパスに、`MEDERIUM_3E3B_SIDE` を `baseline` または `candidate` に設定する。checkout ごとに独立した `CARGO_TARGET_DIR` を設定する。
+5. 各 checkout で `cargo test --offline --locked -p mederium-desktop --lib phase3e3b_both_checkouts -- --nocapture` と `cargo test --offline --locked -p mederium-desktop --lib summaries_respect_all_reported_and_unreported_reasoning_cases` を実行する。試験は専用の新規DBを開く。成果物パスを再利用すると試験を中止する。
+6. 一時追加した3行を取り除き、製品ソースの差分がないことを確認する。
