@@ -8,6 +8,7 @@ pub(crate) mod allocation;
 mod dispatch;
 pub(crate) mod evidence;
 pub(crate) mod lifecycle;
+mod managed;
 mod pricing;
 pub(crate) mod reconciliation;
 use pricing::Cost;
@@ -128,6 +129,8 @@ pub(crate) struct Grant {
     pub configuration_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_api: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer_public_key: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

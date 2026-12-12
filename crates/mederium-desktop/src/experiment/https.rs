@@ -506,6 +506,10 @@ impl Worker {
     ) -> Result<(Model, crate::route_policy::RouteSnapshot), &'static str> {
         let driver = self.stopped_driver().await?;
         let model = self.https_model(grant.profile_id).await?;
+        let baseline: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='experiment_capture_policy')").fetch_one(&driver.store().resources().pool).await.map_err(|_| "ReadinessBlocked")?;
+        if baseline && (grant.issuer_public_key.is_none() || model.capability.is_none()) {
+            return Err("ReadinessBlocked");
+        }
         if grant.transport != admission::TransportClass::Https
             || grant.connection_id != model.connection_id
             || grant.model != model.model

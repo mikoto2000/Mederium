@@ -9,6 +9,8 @@ pub(crate) struct AllocationTerms {
     pub route: String,
     pub lease: Lease,
     pub non_cooperative_excluded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) managed: Option<super::managed::Policy>,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +59,9 @@ impl Ledger {
                 Err(Refusal::ResourceUnavailable)
             };
         }
+        if let Some(policy) = &terms.managed {
+            policy.registration(lease, super::utc_ms()?)?;
+        }
         Self::record_lease_in(&mut tx, lease).await?;
         sqlx::query("INSERT INTO allocation_evidence VALUES(?,?,?) ON CONFLICT DO NOTHING")
             .bind(lease.id.to_string())
@@ -101,6 +106,11 @@ impl Ledger {
                 .await?
                 .ok_or(Refusal::ResourceUnavailable)?;
         let terms: AllocationTerms = serde_json::from_str(&body).map_err(|_| Refusal::Storage)?;
+        if let Some(policy) = &terms.managed {
+            policy.grant(grant)?;
+        } else if grant.issuer_public_key.is_some() {
+            return Err(Refusal::ResourceUnavailable);
+        }
         if digest != format!("{:x}", Sha256::digest(body.as_bytes()))
             || terms.route != grant.route
             || terms.lease.keys != lease.keys
@@ -127,6 +137,7 @@ impl Ledger {
         lease.allocation_proof_sha256 = format!("{:x}", Sha256::digest(source_text.as_bytes()));
         let terms = AllocationTerms {
             issuer: "fixture".into(),
+            managed: None,
             route: grant.route.clone(),
             non_cooperative_excluded: lease.allocation == Allocation::DedicatedEnforced,
             lease,

@@ -116,6 +116,13 @@ def parse_args(argv):
     usage.add_argument("--worker", required=True, type=Path)
     usage.add_argument("--all", action="store_true")
     usage.add_argument("--after")
+    monitor = commands.add_parser("monitor-allocation")
+    monitor.add_argument("journal", type=Path)
+    monitor.add_argument("--worker", required=True, type=Path)
+    monitor.add_argument("--lease", required=True)
+    monitor.add_argument("--inbox", required=True, type=Path)
+    monitor.add_argument("--outbox", required=True, type=Path)
+    monitor.add_argument("--through-phase", required=True, type=int)
     status = commands.add_parser("allocation-status")
     status.add_argument("journal", type=Path)
     status.add_argument("--worker", required=True, type=Path)
@@ -177,6 +184,9 @@ def execute(args):
         if command == "usage-list":
             with journal.owner(), Mederium(journal, args.worker) as adapter:
                 return adapter.ask("usageList", {"all": args.all, "after": args.after})["result"]
+        if command == "monitor-allocation":
+            from .monitor import run
+            return run(journal, args)
         if command == "allocation-status":
             from .https import allocation_control
             return allocation_control(journal, args, "allocationStatus", {"lease": identifier(args.lease)})

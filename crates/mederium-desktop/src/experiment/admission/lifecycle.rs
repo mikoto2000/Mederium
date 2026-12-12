@@ -42,7 +42,19 @@ impl Ledger {
              WHERE s.id=? AND json_extract(l.body,'$.trial')=? AND json_extract(l.body,'$.experiment')=?").bind(id.to_string()).bind(trial.to_string()).bind(experiment.to_string())
             .fetch_optional(&self.0).await?.ok_or(Refusal::ResourceUnavailable)?;
         let lease: Lease = serde_json::from_str(&body).map_err(|_| Refusal::Storage)?;
-        Ok(json!({"state":state,"revision":revision,"ownerEpoch":owner,"lease":lease}))
+        let managed: Option<String> = sqlx::query_scalar(
+            "SELECT json_extract(body,'$.managed') FROM allocation_evidence WHERE id=?",
+        )
+        .bind(id.to_string())
+        .fetch_one(&self.0)
+        .await?;
+        let policy: Option<Value> = managed
+            .map(|m| serde_json::from_str(&m))
+            .transpose()
+            .map_err(|_| Refusal::Storage)?;
+        Ok(
+            json!({"state":state,"revision":revision,"ownerEpoch":owner,"lease":lease,"managed":policy}),
+        )
     }
 
     pub(crate) async fn transition(&self, operation: Uuid, event: Event) -> Result<Value, Refusal> {
@@ -85,6 +97,41 @@ impl Ledger {
             return Err(Refusal::ResourceUnavailable);
         }
         let now = super::utc_ms()?;
+        let (managed, allocation_digest): (Option<String>, String) = sqlx::query_as(
+            "SELECT json_extract(body,'$.managed'),digest FROM allocation_evidence WHERE id=?",
+        )
+        .bind(lease.id.to_string())
+        .fetch_one(&mut *tx)
+        .await?;
+        if let Some(raw) = managed {
+            let policy: super::managed::Policy =
+                serde_json::from_str(&raw).map_err(|_| Refusal::Storage)?;
+            let value = serde_json::to_value(&terms).map_err(|_| Refusal::Storage)?;
+            policy.verify(
+                operation,
+                &allocation_digest,
+                value,
+                &event.source_text,
+                &lease,
+                now,
+            )?;
+            sqlx::query("CREATE TABLE IF NOT EXISTS managed_lease_evidence(operation TEXT PRIMARY KEY, lease TEXT NOT NULL, evidence TEXT NOT NULL) STRICT")
+                .execute(&mut *tx).await?;
+            let count: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM managed_lease_evidence WHERE lease=?")
+                    .bind(lease.id.to_string())
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if count >= 4096 {
+                return Err(Refusal::Limit);
+            }
+            sqlx::query("INSERT INTO managed_lease_evidence VALUES(?,?,?)")
+                .bind(operation.to_string())
+                .bind(lease.id.to_string())
+                .bind(&event.source_text)
+                .execute(&mut *tx)
+                .await?;
+        }
         let new_state = match terms.action.as_str() {
             "renew"
                 if state == "Active"
