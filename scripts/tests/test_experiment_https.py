@@ -115,15 +115,16 @@ class HttpsWorkerTests(unittest.TestCase):
         self.assertEqual(preview["terms"]["productDefinitionContract"], plan["setup"]["definitions"]["contractVersion"])
         self.assertTrue(self.cli("preflight", *target, "--phase", index + 1)["ready"])
 
-    def test_rejected_memory_assessment_preserves_usage_and_empty_capacity(self):
-        import sqlite3
-        from contextlib import closing
+    def prepare_assessment(self, mode, purposes=None, extra_resident=None):
         from scripts.tests.experiment_loopback import responses_server
         from scripts.experiment_harness.mederium import trial_root
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        purposes = []
-        route, ca, _ = self.enterContext(responses_server(root, usage_mode="invalid-memory-traits", purpose_log=purposes))
+        route, ca, _ = self.enterContext(responses_server(root, usage_mode=mode, purpose_log=purposes))
         plan = plan_for(route)
+        definitions = plan["setup"]["definitions"]
+        if extra_resident:
+            definitions["agents"].append(definitions["agents"][0] | extra_resident)
+            plan["setup"]["definitionsDigest"] = digest(definitions)
         plan["setup"]["httpsSettings"]["models"][0]["routePolicy"]["caPem"] = ca
         proof = root / "source.txt"
         proof.write_bytes(b"Synthetic local price evidence")
@@ -134,9 +135,29 @@ class HttpsWorkerTests(unittest.TestCase):
         args = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
         self.cli("prepare", *args)
         self.provision(root, plan, 0, init, journal)
+        dbfile = trial_root(plan["experimentId"]) / init["trialId"] / "generation-2" / "mederium.db"
+        return args, dbfile, definitions["agents"][0]["id"]
+
+    def test_distinct_memory_axes_are_assessed_for_each_synthetic_resident(self):
+        import sqlite3
+        from contextlib import closing
+        extra = {"id": str(uuid.uuid4()), "name":"合成記録係", "markdown":"合成・短期4長期2"}
+        args, dbfile, first = self.prepare_assessment("distinct-memory-traits", extra_resident=extra)
+        result = self.cli("start", *args)
+        self.assertEqual(result["progress"], 1)
+        with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
+            traits = db.execute("SELECT agent_id,short_capacity,long_capacity,origin,execution_id FROM resident_memory_traits").fetchall()
+        self.assertEqual({agent:(short,long,origin) for agent,short,long,origin,_ in traits},
+                         {first:(8000,4000,"Assessed"), extra["id"]:(14000,5000,"Assessed")})
+        self.assertEqual(len({execution for *_,execution in traits if execution}), 2)
+
+    def test_rejected_memory_assessment_preserves_usage_and_empty_capacity(self):
+        import sqlite3
+        from contextlib import closing
+        purposes = []
+        args, dbfile, _ = self.prepare_assessment("invalid-memory-traits", purposes)
         self.cli("start", *args, success=False)
         self.assertEqual([purpose for purpose, _ in purposes], ["Stamina", "MemoryTraits"])
-        dbfile = trial_root(plan["experimentId"]) / init["trialId"] / "generation-2" / "mederium.db"
         with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM resident_memory_traits").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT count(*) FROM simulation_turns").fetchone()[0], 0)

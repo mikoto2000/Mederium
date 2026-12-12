@@ -43,6 +43,9 @@ def responses_server(root, usage_mode="complete", purpose_log=None):
             elif purpose == "MemoryTraits":
                 level = 0 if usage_mode == "invalid-memory-traits" else 1
                 result = {axis: {"level":level,"basis":"supported"} for axis in ("shortTermMemory","longTermMemory")}
+                if usage_mode == "distinct-memory-traits" and own["soul"] == "合成・短期4長期2":
+                    result["shortTermMemory"]["level"] = 4
+                    result["longTermMemory"]["level"] = 2
             elif set(own) == {"soul"}:
                 result = {"staminaLevel": 3, "reason": "合成"}
             elif purpose == "Summary":
