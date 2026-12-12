@@ -9,6 +9,8 @@ API-0の調査結果を整理した。API-1／API-2はPR #144のレビューでD
 | API-3c 統合 | 3a/3bの個別受け入れ。 `resource_gateway.rs`、`memory/resource_runner*`、`memory/resource_recovery.rs`、隔離DEVハーネス・テスト | 隔離SQLiteとフェイクResponsesで正規経路、送信フレーム、精算、有限復旧を通し、再起動と既存互換APIを確認する。Astra相当固定応答とDeepSeek互換形状を分離し、実APIを要求しない |
 | API-4 レビューとリリース準備 | 実装PRと上記証跡。設定・設計・テスト・バックログのレビュー | Rust workspace、Tauriコマンド、UIの保存・再表示・操作、通常／DEVビルド、Clippy・書式・文書検査、製品境界、資源会計・復旧・秘密のレビュー。マージに必要なレビューとCIを確認し、承認後に実施。資源・承認境界の不具合を残した状態でE3可とはしない |
 
+実装結果と検証証跡は [API-3実装報告](IMPLEMENTATION.md) を参照。
+
 ### 推論強度の受入ケース
 
 - 旧設定と新設定の往復。旧 `reasoning` 欠落、`default`、`nonReasoning` の既存ワイヤを比較する。 `low` と許可された他の有限値は形状を固定し、入力計数ボディ・他用途を変えない。
