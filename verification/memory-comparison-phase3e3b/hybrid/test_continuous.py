@@ -56,6 +56,21 @@ class ContinuousTests(unittest.TestCase):
             commit(s,p,'{"items":[{"id":"E001","importance":5}]}',1)
         self.assertEqual(snapshot(s),before)
 
+    def test_persisted_state_rejects_missing_pending_experience(self):
+        state, _ = self.stage(['あ'*8,'い'*8])
+        forged = snapshot(state)
+        forged['short'].pop()
+        with self.assertRaises(ValueError):
+            load_state(forged)
+
+    def test_run_limit_stops_before_observer_or_send(self):
+        from continuous_run import MAX_CALLS, Observer
+        from run import stamp
+        observer = object.__new__(Observer)
+        observer.count, observer.total, observer.origin = MAX_CALLS, 0, stamp()
+        with self.assertRaisesRegex(ValueError,'experiment limit'):
+            observer.evaluate(1,None,None)
+
     def test_score_uses_current_input_and_restatement(self):
         rows = [{'id':'state','source':[1,2],'category':'状態更新'},
                 {'id':'other','source':[3],'category':'保持必須'}]
