@@ -103,8 +103,15 @@ impl ModelEndpoint {
             Self::Models => "models",
         }
     }
-    fn resource_usage(self, body: &[u8]) -> crate::resource_ledger::ResourceUsage {
+    fn resource_usage(
+        self,
+        body: &[u8],
+        official_responses: bool,
+    ) -> crate::resource_ledger::ResourceUsage {
         match self {
+            Self::Responses if official_responses => {
+                crate::resource_response::parse_official_responses_usage(body)
+            }
             Self::Responses => crate::resource_response::parse_resource_usage(body),
             Self::ChatCompletions => crate::resource_response::parse_chat_resource_usage(body),
             _ => crate::resource_ledger::ResourceUsage::Invalid,
@@ -133,6 +140,7 @@ pub struct TransportResponse {
     pub body: Vec<u8>,
     redacted_usage: Option<RedactedUsage>,
     endpoint: ModelEndpoint,
+    official_responses: bool,
 }
 struct RedactedUsage {
     resource_usage: crate::resource_ledger::ResourceUsage,
@@ -194,7 +202,9 @@ impl TransportResponse {
                 }
                 _ => Err(ResultFailure::Unsupported),
             },
-            usage: self.endpoint.resource_usage(&self.body),
+            usage: self
+                .endpoint
+                .resource_usage(&self.body, self.official_responses),
         };
         if !(200..300).contains(&self.status) {
             parsed.result = Err(ResultFailure::HttpStatus);
@@ -226,12 +236,19 @@ impl TransportResponse {
         request_bytes: usize,
         decision_limit: Option<(u32, bool)>,
     ) -> crate::resource_response::ResourceResponse {
+        let official_responses = self.official_responses;
         let supported = matches!(
             self.endpoint,
             ModelEndpoint::ChatCompletions | ModelEndpoint::Responses
         );
         let mut response = self.resource_contract(decision_limit);
-        if supported {
+        // Complete absence has no provider observation to contradict. Keep the
+        // established postpaid estimate in that case, never for a rejected or
+        // insufficient official report.
+        let may_estimate = !official_responses
+            || matches!(response.usage, crate::resource_ledger::ResourceUsage::Normalized(usage)
+                if usage.reported().is_none());
+        if supported && may_estimate {
             if let Ok(text) = &response.result {
                 response.usage = crate::resource_response::estimate_missing_usage(
                     response.usage,
@@ -637,6 +654,8 @@ impl PinnedTransport {
         status: u16,
         mut bytes: Vec<u8>,
     ) -> Result<TransportResponse, TransportFailure> {
+        let official_responses = self.model_endpoint == ModelEndpoint::Responses
+            && self.route.base_url() == "https://api.openai.com/v1";
         if self
             .credential
             .as_ref()
@@ -647,7 +666,9 @@ impl PinnedTransport {
                 text.zeroize();
             }
             let redacted_usage = Some(RedactedUsage {
-                resource_usage: self.model_endpoint.resource_usage(&bytes),
+                resource_usage: self
+                    .model_endpoint
+                    .resource_usage(&bytes, official_responses),
                 reported_fee_nano_usd: parsed.reported_fee_nano_usd,
                 usage: parsed.usage,
                 unsupported_billing: parsed.unsupported_billing,
@@ -660,6 +681,7 @@ impl PinnedTransport {
                 body: bytes,
                 redacted_usage,
                 endpoint: self.model_endpoint,
+                official_responses,
             });
         }
         Ok(TransportResponse {
@@ -667,6 +689,7 @@ impl PinnedTransport {
             body: bytes,
             redacted_usage: None,
             endpoint: self.model_endpoint,
+            official_responses,
         })
     }
 }
@@ -891,6 +914,7 @@ mod tests {
         let count = TransportResponse {
             status: 200,
             body: body.clone(),
+            official_responses: false,
             redacted_usage: None,
             endpoint: ModelEndpoint::ResponseInputTokens,
         };
@@ -898,6 +922,7 @@ mod tests {
         let count = TransportResponse {
             status: 200,
             body,
+            official_responses: false,
             redacted_usage: None,
             endpoint: ModelEndpoint::ResponseInputTokens,
         };
@@ -908,6 +933,7 @@ mod tests {
         let wrong = TransportResponse {
             status: 200,
             body: br#"{"object":"response.input_tokens","input_tokens":37}"#.to_vec(),
+            official_responses: false,
             redacted_usage: None,
             endpoint: ModelEndpoint::Responses,
         };
@@ -918,6 +944,7 @@ mod tests {
         let failed = TransportResponse {
             status: 503,
             body: br#"{"object":"response.input_tokens","input_tokens":37}"#.to_vec(),
+            official_responses: false,
             redacted_usage: None,
             endpoint: ModelEndpoint::ResponseInputTokens,
         };
@@ -1220,6 +1247,7 @@ mod tests {
             let response = TransportResponse {
                 status: 200,
                 body: serde_json::to_vec(&body).unwrap(),
+                official_responses: false,
                 redacted_usage: None,
                 endpoint: ModelEndpoint::ChatCompletions,
             };
@@ -1239,6 +1267,7 @@ mod tests {
             TransportResponse {
             status,
             body: br#"{"choices":[{"index":0,"message":{"role":"assistant","content":"abcdefgh"},"finish_reason":"stop"}]}"#.to_vec(),
+            official_responses: false,
             redacted_usage: None,
             endpoint: ModelEndpoint::ChatCompletions,
         }
@@ -1271,6 +1300,7 @@ mod tests {
                 status: 401,
                 body: if redacted { vec![] } else { body.to_vec() },
                 endpoint: ModelEndpoint::Responses,
+                official_responses: false,
                 redacted_usage: if redacted {
                     Some(RedactedUsage {
                         reported_fee_nano_usd: None,
@@ -1303,6 +1333,7 @@ mod tests {
         let response = TransportResponse {
             status: 503,
             body: br#"{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#.to_vec(),
+            official_responses: false,
             redacted_usage: None,
             endpoint: ModelEndpoint::ChatCompletions,
         };
@@ -1525,5 +1556,56 @@ mod tests {
         if let Some(server) = server {
             server.await.unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod official_usage_settlement_tests {
+    use super::*;
+
+    #[test]
+    fn official_cache_write_is_known_and_imperfect_reports_cannot_be_estimated() {
+        use crate::resource_ledger::ResourceUsage;
+        let make = |details: serde_json::Value, expected_total: i64| TransportResponse {
+            status: 200,
+            body: serde_json::to_vec(&serde_json::json!({
+                "status":"completed",
+                "output":[{"type":"message","role":"assistant","status":"completed",
+                    "content":[{"type":"output_text","text":"valid body"}]}],
+                "usage":{"input_tokens":1800,"output_tokens":150,"total_tokens":expected_total,
+                    "input_tokens_details":details,"output_tokens_details":{"reasoning_tokens":20}}
+            }))
+            .unwrap(),
+            redacted_usage: None,
+            endpoint: ModelEndpoint::Responses,
+            official_responses: true,
+        };
+        let complete = serde_json::json!({"cached_tokens":200,"cache_write_tokens":1024,
+            "cache_write_tokens_details":{"ttl_30m_tokens":724,"ttl_12h_tokens":300}});
+        for details in [
+            complete.clone(),
+            serde_json::json!({"cached_tokens":200,"cache_write_tokens":1024}),
+        ] {
+            let ResourceUsage::Normalized(known) =
+                make(details, 1950).into_resource_contract().usage
+            else {
+                panic!("expected validated usage")
+            };
+            assert_eq!(known.total().unwrap(), Some(1950));
+        }
+        let unknown = serde_json::json!({"cached_tokens":200,"cache_write_tokens":1024,
+            "cache_write_tokens_details":{"ttl_30m_tokens":1024}});
+        let outcome = make(unknown, 1950).into_resource_contract_for_request(20);
+        assert!(outcome.result.is_ok());
+        let ResourceUsage::Normalized(unknown) = outcome.usage else {
+            panic!("expected unknown")
+        };
+        assert_eq!(unknown.total().unwrap(), None);
+        assert!(matches!(
+            make(complete, 1951)
+                .into_resource_contract_for_request(20)
+                .usage,
+            ResourceUsage::Invalid
+        ));
     }
 }

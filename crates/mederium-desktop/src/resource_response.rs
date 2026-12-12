@@ -17,17 +17,38 @@ struct Envelope<'a> {
 #[derive(Default, Deserialize)]
 struct InputDetails {
     cached_tokens: Option<i64>,
-    cache_write_tokens: Option<i64>,
-    cache_write_tokens_details: Option<Value>,
+    #[serde(default, deserialize_with = "present_optional")]
+    cache_write_tokens: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "present_optional")]
+    cache_write_tokens_details: Option<Box<RawValue>>,
     #[serde(flatten)]
     other: BTreeMap<String, Value>,
 }
+fn present_optional<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+struct CacheWriteDetails {
+    ttl_30m_tokens: Option<i64>,
+    ttl_12h_tokens: Option<i64>,
+    #[serde(flatten)]
+    other: BTreeMap<String, serde::de::IgnoredAny>,
+}
+
 impl InputDetails {
     fn covered(&self) -> bool {
+        let details = self
+            .cache_write_tokens_details
+            .as_ref()
+            .and_then(|raw| serde_json::from_str::<Value>(raw.get()).ok());
         self.other.is_empty()
-            && match (self.cache_write_tokens, &self.cache_write_tokens_details) {
-                (None, None) | (Some(0), None) => true,
-                (Some(0), Some(Value::Null)) => true,
+            && match (self.cache_write_tokens.flatten(), details) {
+                (None | Some(0), None | Some(Value::Null)) => true,
                 (Some(0), Some(Value::Object(fields))) => {
                     fields.len() == 2
                         && fields.get("ttl_12h_tokens").and_then(Value::as_i64) == Some(0)
@@ -35,6 +56,44 @@ impl InputDetails {
                 }
                 _ => false,
             }
+    }
+
+    fn official_coverage(&self, input: Option<i64>) -> Result<bool, ()> {
+        let reads = self.cached_tokens.unwrap_or(0);
+        let writes = self.cache_write_tokens.flatten().unwrap_or(0);
+        let cached = reads.checked_add(writes).ok_or(())?;
+        if reads < 0 || writes < 0 || input.is_some_and(|count| cached > count) {
+            return Err(());
+        }
+        let covers_ttl = match self
+            .cache_write_tokens_details
+            .as_deref()
+            .map(RawValue::get)
+        {
+            None => true,
+            // Keep the legacy zero shape; null does not verify a positive write.
+            Some("null") => self.cache_write_tokens == Some(Some(0)),
+            Some(raw) => {
+                let details: CacheWriteDetails = serde_json::from_str(raw).map_err(|_| ())?;
+                let counts = [details.ttl_30m_tokens, details.ttl_12h_tokens];
+                if counts.into_iter().flatten().any(|count| count < 0) {
+                    return Err(());
+                }
+                match (counts, self.cache_write_tokens.flatten()) {
+                    ([Some(short), Some(long)], Some(reported)) => {
+                        if short.checked_add(long) != Some(reported) {
+                            return Err(());
+                        }
+                        details.other.is_empty()
+                    }
+                    _ => false,
+                }
+            }
+        };
+        Ok(input.is_some()
+            && self.cache_write_tokens != Some(None)
+            && covers_ttl
+            && self.other.is_empty())
     }
 }
 #[derive(Default, Deserialize)]
@@ -65,11 +124,15 @@ struct ChatUsage {
 }
 
 pub fn parse_resource_usage(body: &[u8]) -> ResourceUsage {
-    parse_usage(body, |raw| serde_json::from_str(raw.get()))
+    parse_usage(body, false, |raw| serde_json::from_str(raw.get()))
+}
+
+pub(crate) fn parse_official_responses_usage(body: &[u8]) -> ResourceUsage {
+    parse_usage(body, true, |raw| serde_json::from_str(raw.get()))
 }
 
 pub(crate) fn parse_chat_resource_usage(body: &[u8]) -> ResourceUsage {
-    let usage = parse_usage(body, |raw| {
+    let usage = parse_usage(body, false, |raw| {
         let chat: ChatUsage = serde_json::from_str(raw.get())?;
         Ok(Usage {
             input_tokens: chat.prompt_tokens,
@@ -88,6 +151,7 @@ pub(crate) fn parse_chat_resource_usage(body: &[u8]) -> ResourceUsage {
 
 fn parse_usage(
     body: &[u8],
+    official: bool,
     decode: impl FnOnce(&RawValue) -> serde_json::Result<Usage>,
 ) -> ResourceUsage {
     let parsed = (|| {
@@ -101,14 +165,26 @@ fn parse_usage(
         let usage = decode(raw).map_err(|_| ())?;
         let input = usage.input_tokens_details.unwrap_or_default();
         let output = usage.output_tokens_details.unwrap_or_default();
-        if input.cache_write_tokens.is_some_and(|n| n < 0) {
+        if input.cache_write_tokens.flatten().is_some_and(|n| n < 0) {
             return Err(());
         }
+        let covers_input = if official {
+            if output.reasoning_tokens.is_some_and(|count| count < 0) {
+                return Err(());
+            }
+            input.official_coverage(usage.input_tokens)?
+        } else {
+            input.covered()
+        };
         let report = ReportedUsage::new(
             usage.input_tokens,
             usage.output_tokens,
-            input.cached_tokens,
-            output.reasoning_tokens,
+            input
+                .cached_tokens
+                .filter(|_| !official || usage.input_tokens.is_some()),
+            output
+                .reasoning_tokens
+                .filter(|_| !official || usage.output_tokens.is_some()),
             usage.total_tokens,
         )
         .map_err(|_| ())?;
@@ -119,7 +195,7 @@ fn parse_usage(
         Ok(NormalizedUsage::resolve(Report::Valid(report), None, None)
             .map_err(|_| ())?
             .restrict_coverage(
-                known_metadata && input.covered(),
+                known_metadata && covers_input,
                 known_metadata && output.other.is_empty(),
             ))
     })();
@@ -472,5 +548,66 @@ mod output_limit_tests {
                 "{response}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod official_usage_shape_tests {
+    use super::*;
+
+    #[test]
+    fn official_responses_cache_counts_validate_before_world_total() {
+        use serde_json::json;
+        let check = |input: Value, expected: Option<Option<i64>>| {
+            let data = json!({"usage":{"input_tokens":100,"output_tokens":20,"total_tokens":120,
+                "input_tokens_details":input,"output_tokens_details":{"reasoning_tokens":10}}});
+            let parsed = parse_official_responses_usage(&serde_json::to_vec(&data).unwrap());
+            match (parsed, expected) {
+                (ResourceUsage::Normalized(usage), Some(total)) => {
+                    assert_eq!(usage.total().unwrap(), total)
+                }
+                (ResourceUsage::Invalid, None) => (),
+                _ => panic!("wrong settlement classification for {data}"),
+            }
+        };
+        check(json!({}), Some(Some(120)));
+        check(
+            json!({"cache_write_tokens":60,"cached_tokens":40}),
+            Some(Some(120)),
+        );
+        check(
+            json!({"cache_write_tokens":0,"cache_write_tokens_details":null}),
+            Some(Some(120)),
+        );
+        check(
+            json!({"cache_write_tokens":60,"cache_write_tokens_details":null}),
+            Some(None),
+        );
+        check(json!({"cache_write_tokens":null}), Some(None));
+        check(
+            json!({"cache_write_tokens":60,"cache_write_tokens_details":{"ttl_30m_tokens":60}}),
+            Some(None),
+        );
+        check(
+            json!({"cache_write_tokens_details":{"ttl_30m_tokens":60,"ttl_12h_tokens":0}}),
+            Some(None),
+        );
+        check(
+            json!({"cache_write_tokens":60,"extra_tokens":1}),
+            Some(None),
+        );
+        check(json!({"cache_write_tokens":60,"cached_tokens":41}), None);
+        check(
+            json!({"cache_write_tokens":60,"cache_write_tokens_details":{"ttl_30m_tokens":50,"ttl_12h_tokens":1}}),
+            None,
+        );
+        check(
+            json!({"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_30m_tokens":-1,"ttl_12h_tokens":1}}),
+            None,
+        );
+        check(
+            json!({"cache_write_tokens":i64::MAX,"cached_tokens":1}),
+            None,
+        );
     }
 }
