@@ -88,6 +88,11 @@ class ProductDefinitionTests(unittest.TestCase):
                 self.assertFalse(journal.exists())
 
     def test_python_vectors(self):
+        vectors = json.loads(VECTORS.read_bytes())
+        example = json.loads(SAMPLE.read_bytes())["setup"]
+        self.assertEqual(digest(vectors["definitions"]), vectors["digest"])
+        self.assertEqual((example["definitions"], example["definitionsDigest"]),
+                         (vectors["definitions"], vectors["digest"]))
         for case, plan in self.cases():
             with self.subTest(case=case["id"]):
                 if case["accept"]:
