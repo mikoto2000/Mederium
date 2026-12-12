@@ -10,7 +10,7 @@ build = "build.rs"
 [features]
 app-shell = ["dep:tauri", "dep:tauri-build", "dep:webview2-com"]
 diagnostic-dev = ["app-shell"]
-experiment-dev = ["uuid/serde", "windows-sys/Win32_Security_Authorization", "windows-sys/Win32_Storage_FileSystem", "windows-sys/Win32_System_Com", "windows-sys/Win32_System_Threading", "windows-sys/Win32_System_WindowsProgramming"]
+experiment-dev = ["dep:ring", "uuid/serde", "windows-sys/Win32_Security_Authorization", "windows-sys/Win32_Storage_FileSystem", "windows-sys/Win32_System_Com", "windows-sys/Win32_System_Threading", "windows-sys/Win32_System_WindowsProgramming"]
 # Compatibility for existing native verification commands.
 desktop-shell = ["app-shell"]
 custom-protocol = ["tauri/custom-protocol"]
@@ -59,6 +59,7 @@ tauri-build = { version = "=2.7.6", optional = true, features = [] }
 sha2 = "=0.10.9"
 
 [dependencies]
+ring = { version = "=0.17.14", optional = true }
 mederium-domain.workspace = true
 mederium-engine.workspace = true
 serde.workspace = true

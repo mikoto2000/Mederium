@@ -73,7 +73,7 @@ class HttpsWorkerTests(unittest.TestCase):
         self.cli("credential-set", *profile, "--revision", 0, "--operation-id", str(uuid.uuid4()),
                  "--secret-stdin", input_bytes=b"DUMMY-HTTPS-ONLY")
         self.addCleanup(self.cli, "credential-revoke", *profile, "--revision", 1, "--operation-id", str(uuid.uuid4()))
-        terms = {"issuer": "loopback test", "adapter": "OpenAIResponses", "experiment": plan["experimentId"],
+        terms = {"issuer": "loopback test", "adapter": model.get("capability", {}).get("api","OpenAIResponses"), "experiment": plan["experimentId"],
                  "route": model["route"], "model": model["model"], "inputLimitEnforced": True,
                  "totalOutputLimitEnforced": True, "allChargesIncluded": True,
                  "maxOutputTokens": 512, "pricing": grant["pricing"]}
@@ -113,6 +113,57 @@ class HttpsWorkerTests(unittest.TestCase):
         self.cli("authorize-https", *target, *scope, "--approved-digest", preview["digest"])
         self.assertTrue(self.cli("preflight", *target, "--phase", index + 1)["ready"])
 
+    def test_summary_only_reasoning_contract_over_tls(self):
+        self.check_summary_reasoning("complete")
+
+    def test_summary_reasoning_violation_preserves_usage_and_previous_memory(self):
+        self.check_summary_reasoning("violates-summary-none")
+
+    def check_summary_reasoning(self, usage_mode):
+        from scripts.tests.experiment_loopback import responses_server
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        purposes = []
+        route, ca, _ = self.enterContext(responses_server(root, usage_mode=usage_mode, purpose_log=purposes))
+        plan = plan_for(route)
+        model = plan["setup"]["httpsSettings"]["models"][0]
+        model["routePolicy"]["caPem"] = ca
+        model["capability"] = {"api":"CompatibleResponses","revision":1,"evidenceSha256":"1"*64,
+            "support":"responsesNone","decision":"default","utterance":"default","summary":"nonReasoning"}
+        definitions = plan["setup"]["definitions"]
+        definitions["world"]["memoryTurns"] = 1
+        plan["setup"]["definitionsDigest"] = digest(definitions)
+        phase = plan["phases"][0]
+        phase["target"] = 2
+        grant = phase["options"]["httpsGrant"]
+        grant["purposes"] += ["Utterance","Summary"]
+        grant["data"].append("ownMemorySource")
+        proof = root/"source.txt"
+        proof.write_bytes(b"Finite synthetic compatible Responses service")
+        grant["pricing"]["evidenceSha256"] = hashlib.sha256(proof.read_bytes()).hexdigest()
+        path,journal=root/"plan.json",root/"run.sqlite"
+        path.write_text(json.dumps(plan),encoding="utf8")
+        init=self.cli("init",path,journal)
+        target=[journal,"--worker",os.environ["MEDERIUM_TEST_WORKER"]]
+        self.cli("prepare",*target)
+        self.provision(root,plan,0,init,journal)
+        violation = usage_mode == "violates-summary-none"
+        result=self.cli("start", *target, success=not violation)
+        if violation:
+            from scripts.experiment_harness.mederium import trial_root
+            from contextlib import closing
+            import sqlite3
+            self.assertNotEqual(result["state"], "Completed")
+            dbfile = trial_root(plan["experimentId"]) / init["trialId"] / "generation-2" / "mederium.db"
+            with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM memory_jobs WHERE status='Committed'").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT count(*) FROM memory_heads WHERE revision>0").fetchone()[0], 0)
+        else:
+            self.assertEqual(result["state"],"Completed")
+        self.assertEqual({p for p,_ in purposes},{"Stamina","Decision","Utterance","Summary"})
+        for purpose,reasoning in purposes:
+            self.assertEqual(reasoning,{"effort":"none"} if purpose=="Summary" else None)
+        self.assertEqual(result["budget"]["spent"]["requests"],len(purposes))
+
     def test_real_cli_tls_dispatch_and_confirmed_settlement(self):
         import copy
         from scripts.tests.experiment_loopback import responses_server
@@ -132,6 +183,9 @@ class HttpsWorkerTests(unittest.TestCase):
         model = plan_for(fixtures[1][0])["setup"]["httpsSettings"]["models"][0]
         model["routePolicy"]["caPem"] = fixtures[1][1]
         model["model"] = "fixture-b"
+        model["capability"] = {"api": "CompatibleResponses", "revision": 1, "evidenceSha256": "b" * 64,
+                               "support": "responsesNone", "decision": "default", "utterance": "default",
+                               "summary": "nonReasoning"}
         plan["setup"]["httpsSettings"]["models"].append(model)
         grant = copy.deepcopy(previous_grant)
         grant["id"], grant["resource"]["lease"], grant["pricing"]["id"] = (str(uuid.uuid4()) for _ in range(3))
@@ -209,6 +263,20 @@ raise SystemExit(main())
         newdef.write_text(json.dumps(childplan), encoding="utf8")
         child = self.cli("fork", *target, childjournal, "--definition", newdef, "--phase", 1)
         childargs = [childjournal, "--worker", target[-1]]
+        from scripts.experiment_harness.mederium import trial_root
+        from contextlib import closing
+        import sqlite3
+        # A restored trial retains the reviewed inference contract, while admission and credentials are fresh.
+        trial_dir = trial_root(plan["experimentId"])
+        for trial_id in (init["trialId"], child["trialId"]):
+            dbfile = trial_dir / trial_id / "generation-2" / "mederium.db"
+            with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
+                record = db.execute("SELECT data FROM resource_token_model_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1",
+                                    (model["profileId"],)).fetchone()
+            token_model = json.loads(record[0])
+            self.assertEqual(token_model["reasoning"], {key: model["capability"][key]
+                             for key in ("support", "decision", "utterance", "summary")})
+            self.assertIn(model["capability"]["evidenceSha256"], token_model["evidenceSource"])
         childprofile = [*childargs, "--profile", model["profileId"]]
         self.assertEqual(self.cli("https-configuration", *childprofile)["credential"]["state"], "Empty")
         self.cli("preflight", *childargs, "--phase", 2, success=False)

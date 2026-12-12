@@ -32,6 +32,8 @@ pub(crate) struct OfflineSettings {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct OfflineModel {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<crate::resource_model::PurposeReasoning>,
     pub connection_id: Uuid,
     pub profile_id: Uuid,
     pub model: String,
@@ -151,6 +153,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             return Err(Error::InvalidInput);
         }
         self.register_offline_model(OfflineModel {
+            reasoning: None,
             connection_id: settings.connection_id,
             profile_id: settings.profile_id,
             model: settings.model,
@@ -261,7 +264,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     input_method: "Unavailable".into(),
                     total_output_confirmed: false,
                     evidence_source: "offline experiment fixture".into(),
-                    reasoning: Default::default(),
+                    reasoning: model.reasoning.unwrap_or_default(),
                 },
             )
             .await?;

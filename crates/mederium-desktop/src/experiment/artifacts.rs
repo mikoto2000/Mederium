@@ -39,6 +39,10 @@ impl Session {
 }
 
 pub(super) async fn observation_schema(tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
+    sqlx::raw_sql(include_str!("archive.sql"))
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS experiment_probe_operations (
         id TEXT PRIMARY KEY, trial TEXT NOT NULL, approval TEXT NOT NULL, version INTEGER NOT NULL,
@@ -195,8 +199,13 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
         projection!("SELECT 'memory:'||id||':'||status, ?1, ?2, ?3, ?4, ?5, 'mederium.memoryStatus',
             json_object('memoryJobId',id,'agentId',agent_id,'status',status,
                 'targetThroughTurn',compacted_through,'sourceTurnCount',source_turn_count,
-                'sourceRevision',expected_head_revision)
+                'sourceRevision',expected_head_revision,'generation',generation,'failure',failure,
+                'promptRevision',json_extract(context_json,'$.prompt_revision'),'snapshotDigest',snapshot_hash,
+                'tokenPressure',json_extract(context_json,'$.options.tokenPressure'))
          FROM memory_jobs ORDER BY compacted_through,id"),
+        projection!("SELECT 'memory-failure:'||seq, ?1, ?2, ?3, ?4, ?5, 'mederium.memoryFailure',
+            json_object('memoryJobId',job_id,'generation',generation,'status',status,'failure',reason)
+            FROM experiment_memory_failures ORDER BY seq"),
         projection!("SELECT 'publication:'||v.id, ?1, ?2, ?3, ?4, ?5, 'mederium.timelineEvent',
             json_object('eventId',v.id,'turnId',v.turn_id,'turnNumber',t.number,
                 'sequence',v.sequence,'visibility',v.visibility,'eventKind',v.kind,
@@ -214,16 +223,20 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
         projection!("SELECT 'usage:'||e.id||':'||coalesce(u.revision,0), ?1, ?2, ?3, ?4, ?5, 'mederium.executionUsage',
             json_object('executionId',e.id,'turnId',e.turn_id,'purpose',e.purpose,'memoryJobId',m.job_id,
                  'usageRevision',u.revision,'totalTokens',u.total,'usageStatus',u.status,
+                'stepId',m.id,'stepOrdinal',m.ordinal,'generation',a.job_generation,'replaces',a.replaces_execution_id,
                 'inputTokens',json_extract(u.evidence,'$.input.tokens'),
                 'inputSource',json_extract(u.evidence,'$.input.source'),
                 'outputTokens',json_extract(u.evidence,'$.output.tokens'),
                 'outputSource',json_extract(u.evidence,'$.output.source'),
-                'communication',c.status,
+                'communication',c.status,'profileId',json_extract(e.identity,'$.profileId'),
+                'contractRevision',json_extract(e.identity,'$.contractRevision'),
+                'reasoningSetting',CASE WHEN tok.revision IS NULL THEN NULL WHEN e.purpose IN ('Summary','Decision','Utterance') THEN coalesce(json_extract(tok.data,'$.reasoning.'||lower(e.purpose)),'default') ELSE 'default' END,
                 'profileRevision',json_extract(e.identity,'$.profileRevision'),
                 'modelName',json_extract(e.identity,'$.modelId'),'elapsedMs',timing.elapsed_ms)
          FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
            LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
            LEFT JOIN memory_attempts a ON a.execution_id=e.id LEFT JOIN memory_steps m ON m.id=a.step_id
+           LEFT JOIN resource_token_model_versions tok ON tok.profile_id=json_extract(e.identity,'$.profileId') AND tok.revision=json_extract(e.identity,'$.contractRevision')
            LEFT JOIN resource_generation_timings timing ON timing.execution_id=e.id
          ORDER BY e.created_ms,e.id"),
         projection!("SELECT 'energy:'||v.execution_id||':'||v.usage_revision, ?1, ?2, ?3, ?4, ?5, 'mederium.energySettled',
@@ -261,6 +274,7 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
         sqlx::query(statement).bind(&experiment).bind(&trial).bind(&owner).bind(&recorded).bind(elapsed)
             .execute(&mut *tx).await.map_err(storage)?;
     }
+    super::source_manifest::publish(&mut tx, session, &recorded, elapsed).await?;
     let watermark: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM experiment_events")
         .fetch_one(&mut *tx)
         .await
@@ -554,6 +568,23 @@ async fn publish_observation(
          FROM agents a LEFT JOIN resident_energy e ON e.agent_id=a.id LEFT JOIN memory_heads h ON h.agent_id=a.id
          ORDER BY a.id",
     ).fetch_all(&mut *tx).await.map_err(storage)?;
+    let started = std::time::Instant::now();
+    let mut resident_memory = Vec::with_capacity(residents.len());
+    for (agent, profile, energy, capacity, _) in &residents {
+        resident_memory.push(
+            super::memory_observation::measure(
+                &mut tx,
+                agent,
+                profile.as_deref(),
+                *energy,
+                *capacity,
+                completed,
+                last,
+            )
+            .await?,
+        );
+    }
+    let measurement_us = started.elapsed().as_micros() as u64;
     let memories: Vec<(String, String, i64, Option<i64>)> = sqlx::query_as(
         "SELECT j.id,j.status,j.source_turn_count,
          (SELECT sum(length(s.text)) FROM memory_sources s WHERE s.job_id=j.id)
@@ -617,7 +648,7 @@ async fn publish_observation(
     let mut artifact = json!({
         "kind":"observation","artifactId":id,"completedTurns":completed,"lastTurnNumber":last,
         "eventWatermark":mark,"recordedAt":jiff::Timestamp::now().to_string(),
-        "residents":residents,"memoryJobs":memories,
+        "residents":residents,"memoryJobs":memories,"residentMemory":resident_memory,"residentMeasurementUs":measurement_us,
         "publicTranscript":transcript,"publicActions":actions,"memoryDiffs":memory,
     });
     if let Some((revision, fingerprint)) = &operation {

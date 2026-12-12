@@ -40,6 +40,47 @@ pub(crate) struct Model {
     pub max_output_tokens: u32,
     pub input_method: String,
     pub route_policy: RoutePolicy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    capability: Option<Capability>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Capability {
+    api: String,
+    revision: u32,
+    evidence_sha256: String,
+    support: crate::resource_model::ReasoningSupport,
+    decision: crate::resource_model::ReasoningMode,
+    utterance: crate::resource_model::ReasoningMode,
+    summary: crate::resource_model::ReasoningMode,
+}
+impl Capability {
+    fn reasoning(&self, model: &Model) -> Result<crate::resource_model::PurposeReasoning, Error> {
+        let official = model.route == "https://api.openai.com/v1";
+        let api = if official {
+            "OpenAIResponses"
+        } else {
+            "CompatibleResponses"
+        };
+        if self.api != api
+            || self.revision != 1
+            || (!official && model.input_method != "Unavailable")
+            || self.evidence_sha256.len() != 64
+            || !self
+                .evidence_sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok(crate::resource_model::PurposeReasoning {
+            support: self.support,
+            decision: self.decision,
+            utterance: self.utterance,
+            summary: self.summary,
+        })
+    }
 }
 
 impl Model {
@@ -90,6 +131,16 @@ impl Model {
             return Err(Error::InvalidInput);
         }
         self.ca()?;
+        let reasoning = self
+            .capability
+            .as_ref()
+            .map(|c| c.reasoning(self))
+            .transpose()?
+            .unwrap_or_default();
+        let evidence_source = self.capability.as_ref().map_or_else(
+            || "approved experiment definition".to_string(),
+            |c| format!("{} v{} sha256={}", c.api, c.revision, c.evidence_sha256),
+        );
         let store = driver.store();
         let connection = self.connection_id.to_string();
         let profile = self.profile_id.to_string();
@@ -128,8 +179,8 @@ impl Model {
                     adapter: "OpenAIResponses".into(),
                     input_method: self.input_method.clone(),
                     total_output_confirmed: self.input_method == "OpenAIExactInputTokens",
-                    evidence_source: "approved experiment definition".into(),
-                    reasoning: Default::default(),
+                    evidence_source,
+                    reasoning,
                 },
             )
             .await?;
@@ -455,9 +506,14 @@ impl Worker {
     ) -> Result<(Model, crate::route_policy::RouteSnapshot), &'static str> {
         let driver = self.stopped_driver().await?;
         let model = self.https_model(grant.profile_id).await?;
+        let baseline: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='experiment_capture_policy')").fetch_one(&driver.store().resources().pool).await.map_err(|_| "ReadinessBlocked")?;
+        if baseline && (grant.issuer_public_key.is_none() || model.capability.is_none()) {
+            return Err("ReadinessBlocked");
+        }
         if grant.transport != admission::TransportClass::Https
             || grant.connection_id != model.connection_id
             || grant.model != model.model
+            || grant.provider_api.as_deref() != model.capability.as_ref().map(|c| c.api.as_str())
             || grant.route != model.route
             || grant.max_output_tokens != model.max_output_tokens
             || grant.configuration_sha256.as_deref()
