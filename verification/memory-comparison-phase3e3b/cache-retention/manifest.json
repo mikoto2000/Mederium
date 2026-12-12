@@ -1,0 +1,58 @@
+{
+  "base": "ef1ebef47e40fd66bf49b99bb302f4fb7d294b08",
+  "baseline": [
+    "B0",
+    "B1",
+    "B4",
+    "B8"
+  ],
+  "capacity_sensitivity": [
+    2000,
+    6000,
+    8000
+  ],
+  "fixed": {
+    "cases.json": "f8176bb3dbaab8c5bc3e7f227f5aa543ca46c217352f1cb41f514b2a95782967",
+    "profile.json": "57edc8ac9d75c4ca7d14bcb9c0901991bcf4cb242b8695d9e78f03f24746afb2",
+    "synthetic-design.json": "ee75e4e6046557e1dfed36aa2265a425e74cbc16943d0819bf00eb92c65c0fc8",
+    "synthetic-held.json": "f1b47cfc60fe18420749b965bfceea1e957e8e862e1c31dc729eb78502824ebf"
+  },
+  "gate": {
+    "additional_stale_pairs_allowed": 0,
+    "distinct_held_patterns": 2,
+    "maximum_critical_loss_pp": 5,
+    "maximum_pressure_coverage_loss_pp": 10,
+    "maximum_reading_coverage_loss_pp": 10,
+    "maximum_sparse_loss_pp": 10,
+    "minimum_gain_pp": 5,
+    "minimum_long_requests": 10
+  },
+  "half_life_sensitivity": [
+    24,
+    96
+  ],
+  "historical_hashes": {
+    "p3e-3b-300-01/full-series.jsonl": "82b0fffab9a51d8875d6d75f64e6691cea7e84d3eae1e33f66048fcd871308ea",
+    "p3e-3b-pressure-386-01/SCORING_RESULTS.json": "0c981b274b5153da80af3c85701256d855001506012fc38846c262834b6482b3",
+    "p3e-3b-pressure-386-01/full-series.jsonl": "b72be2ede6d77f8b301bb3178e4da6e5dd700a03e66add942d83ec647a515ad6",
+    "p3e-3b-pressure-386-01/rubric-source-check.json": "48396b751d07ab77a0650730a2c42f21c25b4c865e0f36edc6499e6c92f4d3dc",
+    "p3e-3b-related-embedding-01/inputs/S6.jsonl": "b2ef57435f812ab561456f989379155a87a9d09fdfdeae643ad230a247b0ea42",
+    "p3e-3b-related-embedding-01/inputs/S7.jsonl": "e8ffbf2c635f1d571efe4e66785310f5bfee8db977dfce51ac6901144d490ff8",
+    "p3e-3b-related-embedding-01/inputs/related-labels.json": "f13ad5338157afb687933afec4963eb022e99d96133af5baa6ecf30de42a3ed3",
+    "p3e-3b-related-embedding-01/run-length/selections.json": "c9c3e41b3d400391397f5173e0dea22c99d0171db73e15c3c92137df30bcc4c6",
+    "p3e-3b-related-embedding-01/run-length/vectors.npz": "61594fd751f2c7fe6899675745852f207805f7c8f7c36785db7bf2097f140cf3"
+  },
+  "hyperparameters": {
+    "half_life": 48,
+    "long": 4000,
+    "short": 8000,
+    "size_exponent": 0.5,
+    "weights": [
+      0.35,
+      0.35,
+      0.15,
+      0.15
+    ]
+  },
+  "premature_horizon": 60
+}

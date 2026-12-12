@@ -36,3 +36,4 @@
 - [出力指定8,000での通常整理と有限追加生成の結果](CAPACITY_RETRY_8000_RESULTS.md)
 - [非LLM型記憶整理のローカル比較と導入案](EXTRACTIVE_RESULTS.md)
 - [関連経験のグルーピング・ローカルEmbedding比較（E5・E6）](RELATED_EMBEDDING_RESULTS.md)
+- [E7-A・E7-B キャッシュ保持戦略の比較](CACHE_RETENTION_RESULTS.md)
