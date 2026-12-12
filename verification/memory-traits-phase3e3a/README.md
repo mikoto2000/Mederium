@@ -25,3 +25,6 @@ python -B verification/memory-traits-phase3e3a/score.py score --stage primary --
 ```
 
 このコマンドは送信機能、資格情報の読込、DB接続を持たない。既存のメモリー・ベンチマーク用ビルドや自動評価基盤の作業には依存しない。実行ログ、許可された実素材、試行データはGit管理外に置く。
+
+
+707eパイロットの承認・基点・過去の実行は[コホート記録](COHORTS.md)を参照。
