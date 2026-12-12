@@ -80,5 +80,32 @@
     "newCostUsd": 0,
     "protectedFiles": 9643,
     "protectedChanges": 0
+  },
+  "latestRecheck": {
+    "reviewBase": "751925f957d1e8fe2b85273113500c59eecb426c",
+    "astraFixedWorker": "runFixedSummary",
+    "countEndpoint": "/v1/responses/input_tokens",
+    "maxNonGenerationRequestsPerPhase": 128,
+    "minimumRemainingBeforeGenerationSeconds": 530,
+    "postGenerationMeter": "memory-meter-v1",
+    "status": {
+      "D1": "PARTIAL",
+      "D2": "PARTIAL",
+      "A": "BLOCKED",
+      "B": "NOT RUN",
+      "C": "NOT RUN"
+    },
+    "remaining": [
+      "approved checkpoint staging",
+      "P3 reachable rubric denominator",
+      "live preflight"
+    ],
+    "observed": {
+      "generationRequests": 0,
+      "countRequests": 0,
+      "providerCostUsd": 0,
+      "protectedFiles": 9643,
+      "protectedChanges": 0
+    }
   }
 }
