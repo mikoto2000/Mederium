@@ -144,11 +144,7 @@ export type TargetVersion = {
 };
 export type Gauge = { ratio: number | null; label: string };
 export type MemoryTraitConsent = {
-  agentRevision: number;
-  profileId: string;
-  profileRevision: number;
-  connectionId: string;
-  connectionRevision: number;
+  assessmentRevision: string;
   priorUnknownExecutionId?: string;
 };
 export type Resident = {
@@ -158,9 +154,16 @@ export type Resident = {
   activity: string | null;
   canAssess: boolean;
   assessmentExecutionId: string | null;
+  memoryAssessmentRevision?: string | null;
   memoryUnknownExecutionId?: string | null;
   memoryAssessmentState?:
-    "Pending" | "Provisional" | "Assessed" | "Failed" | "ReviewRequired";
+    | "Pending"
+    | "Provisional"
+    | "Assessed"
+    | "Failed"
+    | "ReviewRequired"
+    | "SettlementRequired"
+    | "SettledUnapplied";
   memoryTraits?: {
     origin: string;
     shortCapacity: number;

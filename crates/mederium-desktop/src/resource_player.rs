@@ -108,6 +108,7 @@ pub struct PlayerResident {
     pub assessment_execution_id: Option<String>,
     pub memory_traits: Option<PlayerMemoryTraits>,
     pub memory_assessment_state: &'static str,
+    pub memory_assessment_revision: Option<String>,
     pub memory_unknown_execution_id: Option<String>,
 }
 #[derive(Serialize)]
@@ -235,13 +236,16 @@ impl Generation2Store {
                 short_basis: row.get(5),
                 long_basis: row.get(6),
             });
-            let latest_memory: Option<(String, Option<String>, Option<i64>)> = sqlx::query_as(
-                "SELECT e.id,r.status,u.total FROM resource_executions e
+            let latest_memory: Option<(Option<String>, Option<i64>, bool, bool)> = sqlx::query_as(
+                "SELECT r.status,u.total,v.execution_id IS NOT NULL,t.execution_id IS NOT NULL
+                 FROM resource_executions e
                  LEFT JOIN resource_result_facts r ON r.execution_id=e.id
                  LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
+                 LEFT JOIN resource_account_versions v ON v.execution_id=e.id AND v.usage_revision=u.revision AND v.account='World'
+                 LEFT JOIN resident_memory_traits t ON t.agent_id=e.agent_id AND t.execution_id=e.id
                  WHERE e.agent_id=? AND e.purpose='MemoryTraits'
                  AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id)
-                 ORDER BY e.created_ms DESC,e.rowid DESC LIMIT 1",
+                 ORDER BY e.rowid DESC LIMIT 1",
             )
             .bind(&agent_id)
             .fetch_optional(&mut *tx)
@@ -259,29 +263,26 @@ impl Generation2Store {
             .await
             .map_err(storage)?;
             let memory_assessment_state = match latest_memory {
-                Some((_, _, None)) => "ReviewRequired",
-                Some((_, Some(status), _)) if status != "Valid" => "Failed",
-                Some((execution, _, _)) => {
-                    let applied: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM resident_memory_traits WHERE execution_id=?)",
-                    )
-                    .bind(execution)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(storage)?;
-                    if applied {
-                        "Assessed"
-                    } else {
-                        "Failed"
-                    }
-                }
+                Some((_, _, _, true)) => "Assessed",
+                Some((_, None, _, _)) => "ReviewRequired",
+                Some((_, Some(_), false, _)) => "SettlementRequired",
+                Some((Some(status), Some(_), true, _)) if status == "Valid" => "SettledUnapplied",
+                Some(_) => "Failed",
                 None if memory_traits.is_some() => "Provisional",
                 None => "Pending",
             };
+            let memory_assessment_revision =
+                crate::resource_binding::memory_trait_confirmation_for_player_in(
+                    &mut tx,
+                    self.resources().owner_instance(),
+                    &agent_id,
+                )
+                .await?;
             residents.push(PlayerResident {
                 id: agent_id,
                 memory_traits,
                 memory_assessment_state,
+                memory_assessment_revision,
                 memory_unknown_execution_id,
                 gauge: EnergyGauge::new(energy),
                 assessment_state: state,

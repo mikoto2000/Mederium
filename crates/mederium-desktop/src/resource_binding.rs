@@ -51,28 +51,10 @@ struct Source {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MemoryTraitConsent {
-    pub agent_revision: i64,
-    pub profile_id: String,
-    pub profile_revision: i64,
-    pub connection_id: String,
-    pub connection_revision: i64,
+    pub assessment_revision: String,
     pub prior_unknown_execution_id: Option<String>,
 }
 
-impl MemoryTraitConsent {
-    pub(crate) fn validate(&self, draft: &NativeResourceDraft) -> Result<(), Error> {
-        let facts = draft.identity().facts();
-        if facts.agent_revision != Some(self.agent_revision)
-            || facts.profile_id != self.profile_id
-            || facts.profile_revision != self.profile_revision
-            || facts.connection_id != self.connection_id
-            || facts.connection_revision != self.connection_revision
-        {
-            return Err(Error::StaleBudgetSnapshot);
-        }
-        Ok(())
-    }
-}
 /// This is native-owned and non-cloneable. It carries no raw credentials, and
 /// none of its constructors accept renderer-supplied context or model facts.
 pub struct NativeResourceDraft {
@@ -968,15 +950,59 @@ async fn memory_trait_revision_in(
     .map_err(storage)
 }
 
+// The latest reservation consumes the confirmation, even if no request was sent.
+async fn memory_trait_confirmation_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    owner: uuid::Uuid,
+    source: &Source,
+    capacity_revision: i64,
+) -> Result<String, Error> {
+    let latest: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM resource_executions WHERE agent_id=? AND purpose='MemoryTraits'
+         ORDER BY rowid DESC LIMIT 1",
+    )
+    .bind(&source.agent.id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    digest(&(
+        owner.as_bytes(),
+        &source.fingerprint,
+        capacity_revision,
+        crate::memory_trait_contract::VERSION,
+        mederium_domain::memory::MEMORY_CAPACITY_TABLE_VERSION,
+        latest,
+    ))
+}
+
+pub(crate) async fn memory_trait_confirmation_for_player_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    owner: uuid::Uuid,
+    agent: &str,
+) -> Result<Option<String>, Error> {
+    let source = match source_in(tx, agent, "", SourcePurpose::MemoryTraits).await {
+        Ok(source) => source,
+        Err(Error::Storage) => return Err(Error::Storage),
+        Err(_) => return Ok(None),
+    };
+    let revision = memory_trait_revision_in(tx, agent).await?;
+    Ok(Some(
+        memory_trait_confirmation_in(tx, owner, &source, revision).await?,
+    ))
+}
+
 impl NativeResourceDraft {
     pub async fn reserve_memory_traits(
         &self,
         store: &Generation2Store,
         clock: &crate::resource_ledger::ResourceClockSession,
         utc: i64,
-        prior_unknown: Option<&str>,
+        consent: &MemoryTraitConsent,
     ) -> Result<crate::resource_ledger::ReservedResourceRequest, Error> {
-        if !matches!(self.kind, DraftOwner::MemoryTraits { .. }) || !self.postpaid_context_fits()? {
+        let DraftOwner::MemoryTraits { revision } = self.kind else {
+            return Err(Error::GateClosed);
+        };
+        if !self.postpaid_context_fits()? {
             return Err(Error::GateClosed);
         }
         let ledger = store.resources();
@@ -986,6 +1012,11 @@ impl NativeResourceDraft {
             .await
             .map_err(storage)?;
         self.validate_source_in(store, &mut tx).await?;
+        if memory_trait_confirmation_in(&mut tx, self.owner, &self.source, revision).await?
+            != consent.assessment_revision
+        {
+            return Err(Error::StaleBudgetSnapshot);
+        }
         let unresolved: Option<(String, Option<String>)> = sqlx::query_as(
             "SELECT e.id,comm.status FROM resource_executions e
             LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
@@ -998,7 +1029,7 @@ impl NativeResourceDraft {
         .fetch_optional(&mut *tx)
         .await
         .map_err(storage)?;
-        match (unresolved, prior_unknown) {
+        match (unresolved, consent.prior_unknown_execution_id.as_deref()) {
             (None, None) => {}
             (Some((id, Some(_))), Some(approved)) if id == approved => {}
             _ => return Err(Error::AccountingReviewRequired),
@@ -1099,6 +1130,197 @@ pub(crate) mod tests {
     const CONNECTION: &str = "55555555-5555-4555-8555-555555555555";
     const PROFILE: &str = "66666666-6666-4666-8666-666666666666";
 
+    async fn memory_consent(
+        store: &Generation2Store,
+        prior_unknown: Option<&str>,
+    ) -> super::MemoryTraitConsent {
+        let resident = store.player_snapshot().await.unwrap().residents.remove(0);
+        super::MemoryTraitConsent {
+            assessment_revision: resident.memory_assessment_revision.unwrap(),
+            prior_unknown_execution_id: prior_unknown.map(str::to_owned),
+        }
+    }
+
+    #[tokio::test]
+    async fn memory_trait_consent_rejects_a_new_capacity_revision_and_replay() {
+        let (store, signal, clock) = assessed_fixture().await;
+        let utc = clock.observed_reading().unwrap().utc_ms;
+        let consent = memory_consent(&store, None).await;
+        sqlx::query("INSERT INTO resident_memory_traits(agent_id,revision,origin,short_capacity,long_capacity,table_version) VALUES(?,1,'Provisional',12000,6000,'resident-memory-capacity-v1') ON CONFLICT(agent_id) DO UPDATE SET revision=revision+1")
+            .bind(AGENT).execute(&store.resources().pool).await.unwrap();
+        let changed = store
+            .prepare_memory_trait_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert!(matches!(
+            changed
+                .reserve_memory_traits(&store, &clock, utc, &consent)
+                .await,
+            Err(mederium_domain::Error::StaleBudgetSnapshot)
+        ));
+        let fresh = memory_consent(&store, None).await;
+        let reserved = changed
+            .reserve_memory_traits(&store, &clock, utc, &fresh)
+            .await
+            .unwrap();
+        store
+            .resources()
+            .cancel_unclaimed(reserved.execution_id())
+            .await
+            .unwrap();
+        let next = store
+            .prepare_memory_trait_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        assert!(matches!(
+            next.reserve_memory_traits(&store, &clock, utc, &fresh)
+                .await,
+            Err(mederium_domain::Error::StaleBudgetSnapshot)
+        ));
+        let sent: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM resource_send_intents i JOIN resource_executions e ON e.id=i.execution_id WHERE e.purpose='MemoryTraits'")
+            .fetch_one(&store.resources().pool).await.unwrap();
+        assert_eq!(sent, 0);
+    }
+
+    #[tokio::test]
+    async fn memory_trait_restart_preserves_capacity_and_accounting() {
+        use crate::resource_ledger::{CommunicationFact, NativeOutcome, ResourceUsage, ResultFact};
+        use mederium_domain::resources::usage::{NormalizedUsage, Report, ReportedUsage};
+
+        for boundary in 0..=6 {
+            let dir = std::env::temp_dir().join(format!(
+                "mederium-memory-assessment-{}",
+                uuid::Uuid::new_v4()
+            ));
+            let (store, signal, clock) =
+                assessed_fixture_on(Generation2Store::open(&dir).await.unwrap()).await;
+            let capacity_before = store
+                .player_snapshot()
+                .await
+                .unwrap()
+                .residents
+                .remove(0)
+                .memory_traits;
+            let original = capacity_before
+                .as_ref()
+                .map(|row| (row.short_capacity, row.long_capacity));
+            let utc = clock.observed_reading().unwrap().utc_ms;
+            let draft = store
+                .prepare_memory_trait_draft(AGENT, signal.permit())
+                .await
+                .unwrap();
+            let reserved = draft
+                .reserve_memory_traits(&store, &clock, utc, &memory_consent(&store, None).await)
+                .await
+                .unwrap();
+            let ledger = store.resources();
+            if boundary >= 1 {
+                ledger
+                    .record_send_intent(&reserved, &clock, utc)
+                    .await
+                    .unwrap();
+            }
+            if boundary >= 2 {
+                let claim = ledger
+                    .claim_dispatch(&reserved, draft.identity(), &clock, utc)
+                    .await
+                    .unwrap();
+                if boundary >= 3 {
+                    ledger.record_headers(&claim, 200).await.unwrap();
+                }
+                if boundary >= 4 {
+                    let usage = NormalizedUsage::resolve(
+                        Report::Valid(
+                            ReportedUsage::new(Some(2), Some(3), None, None, Some(5)).unwrap(),
+                        ),
+                        None,
+                        None,
+                    )
+                    .unwrap();
+                    ledger
+                        .record_outcome(
+                            &claim,
+                            NativeOutcome {
+                                communication: CommunicationFact::Response,
+                                result: ResultFact::Valid,
+                                usage: ResourceUsage::Normalized(usage),
+                            },
+                        )
+                        .await
+                        .unwrap();
+                }
+            }
+            let id = reserved.execution_id().to_owned();
+            if boundary >= 5 {
+                ledger.settle_world(&id).await.unwrap();
+            }
+            if boundary == 6 {
+                let assessment = crate::memory_trait_contract::parse(r#"{"shortTermMemory":{"level":4,"basis":"supported"},"longTermMemory":{"level":2,"basis":"supported"}}"#).unwrap();
+                draft.apply_memory_traits(&store, assessment).await.unwrap();
+            }
+            drop(draft);
+            store.close().await;
+            let recovered = Generation2Store::open(&dir).await.unwrap();
+            let resident = recovered
+                .player_snapshot()
+                .await
+                .unwrap()
+                .residents
+                .remove(0);
+            let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_account_versions WHERE execution_id=? AND account='World'")
+                .bind(&id).fetch_one(&recovered.resources().pool).await.unwrap();
+            let claims: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM resource_dispatch_claims WHERE execution_id=?",
+            )
+            .bind(&id)
+            .fetch_one(&recovered.resources().pool)
+            .await
+            .unwrap();
+            assert_eq!(claims, i64::from(boundary >= 2));
+            assert_eq!(receipts, i64::from(boundary >= 4));
+            let actual = resident
+                .memory_traits
+                .map(|row| (row.short_capacity, row.long_capacity));
+            assert_eq!(
+                actual,
+                if boundary == 6 {
+                    Some((14000, 5000))
+                } else {
+                    original
+                }
+            );
+            match boundary {
+                0 | 1 => {
+                    let cancelled: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM resource_unsent_receipts WHERE execution_id=?)")
+                        .bind(&id).fetch_one(&recovered.resources().pool).await.unwrap();
+                    assert!(cancelled);
+                }
+                2 | 3 => {
+                    assert_eq!(resident.memory_assessment_state, "ReviewRequired");
+                    assert_eq!(
+                        resident.memory_unknown_execution_id.as_deref(),
+                        Some(id.as_str())
+                    );
+                }
+                4 | 5 => assert_eq!(resident.memory_assessment_state, "SettledUnapplied"),
+                6 => assert_eq!(resident.memory_assessment_state, "Assessed"),
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                recovered
+                    .resources()
+                    .usage_history(&id)
+                    .await
+                    .unwrap()
+                    .last()
+                    .and_then(|usage| usage.total),
+                (boundary >= 4).then_some(5)
+            );
+            recovered.close().await;
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn memory_traits_commit_with_own_execution_after_world_settlement() {
         use crate::resource_ledger::{CommunicationFact, NativeOutcome, ResourceUsage, ResultFact};
@@ -1124,7 +1346,7 @@ pub(crate) mod tests {
         assert!(!draft.payload().non_reasoning());
         let utc = clock.observed_reading().unwrap().utc_ms;
         let reserved = draft
-            .reserve_memory_traits(&store, &clock, utc, None)
+            .reserve_memory_traits(&store, &clock, utc, &memory_consent(&store, None).await)
             .await
             .unwrap();
         store
@@ -1196,7 +1418,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let attempt = interrupted
-            .reserve_memory_traits(&store, &clock, utc, None)
+            .reserve_memory_traits(&store, &clock, utc, &memory_consent(&store, None).await)
             .await
             .unwrap();
         store
@@ -1229,11 +1451,18 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            retry.reserve_memory_traits(&store, &clock, utc, None).await,
+            retry
+                .reserve_memory_traits(&store, &clock, utc, &memory_consent(&store, None).await)
+                .await,
             Err(Error::AccountingReviewRequired)
         ));
         let next = retry
-            .reserve_memory_traits(&store, &clock, utc, Some(attempt.execution_id()))
+            .reserve_memory_traits(
+                &store,
+                &clock,
+                utc,
+                &memory_consent(&store, Some(attempt.execution_id())).await,
+            )
             .await
             .unwrap();
         assert_ne!(next.execution_id(), attempt.execution_id());

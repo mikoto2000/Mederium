@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type {
+  MemoryTraitConsent,
   Place,
   ResourceApplicationService,
   SampleDraft,
@@ -109,6 +110,12 @@ export function ResourceManagement({
   busy: boolean;
   command: ResourceCommand;
 }) {
+  const [memoryConfirmation, setMemoryConfirmation] = useState<{
+    agentId: string;
+    consent: MemoryTraitConsent;
+    catalog: Snapshot["catalog"];
+    profileId: string;
+  } | null>(null);
   const recovery = useRef<HTMLDivElement>(null);
   const [selection, setSelection] = useState<"world" | "place">("world");
   const [expanded, setExpanded] = useState(true);
@@ -643,9 +650,21 @@ export function ResourceManagement({
                       前回の記憶特性評価の利用実績を設定の「復旧」で確認してください。通信が中断した場合は対象モデルの応答も確認してください。
                     </p>
                   )}
+                  {resident?.memoryAssessmentState === "SettlementRequired" && (
+                    <p>
+                      前回の評価は利用実績の精算が未完了です。設定の「復旧」で利用実績を確認してください。
+                    </p>
+                  )}
+                  {resident?.memoryAssessmentState === "SettledUnapplied" && (
+                    <p>
+                      前回の評価の利用実績は精算済みですが、容量は確定しませんでした。もう一度評価する場合は、会話を停止して新しい評価を承認してください。追加の利用量や料金が発生する場合があります。
+                    </p>
+                  )}
                   {resident &&
+                    resident.memoryAssessmentState !== "SettlementRequired" &&
+                    (resident.memoryAssessmentRevision ||
+                      memoryConfirmation?.agentId === agent.id) &&
                     profile &&
-                    resident.memoryAssessmentState &&
                     (resident.memoryAssessmentState !== "ReviewRequired" ||
                       resident.memoryUnknownExecutionId) && (
                       <ActionDialog
@@ -656,50 +675,73 @@ export function ResourceManagement({
                             : "記憶特性を評価"
                         }
                         busy={busy}
+                        disabled={!resident.memoryAssessmentRevision}
+                        onOpened={() => {
+                          const assessmentRevision =
+                            resident.memoryAssessmentRevision;
+                          if (!assessmentRevision) return;
+                          setMemoryConfirmation({
+                            agentId: agent.id,
+                            profileId: profile.id,
+                            catalog: snapshot.catalog,
+                            consent: {
+                              assessmentRevision,
+                              priorUnknownExecutionId:
+                                resident.memoryUnknownExecutionId ?? undefined,
+                            },
+                          });
+                        }}
+                        onClosed={() => setMemoryConfirmation(null)}
                       >
-                        <ResourceRecipient
-                          profileId={agent.modelProfileId}
-                          profiles={snapshot.catalog.profiles}
-                          connections={snapshot.catalog.connections}
-                        />
-                        <p>
-                          本人のSOULを外部へ送信し、短期と長期の記憶力を1回のリクエストで評価します。世界のトークン予算を使用し、API利用料金が発生する場合があります。失敗時は現在の容量と記憶を保持します。
-                        </p>
-                        {resident.memoryUnknownExecutionId && (
-                          <p>
-                            前回の利用実績は未確定のまま保持します。今回の評価を別の実行として送信します。
-                          </p>
+                        {memoryConfirmation?.agentId === agent.id && (
+                          <>
+                            <ResourceRecipient
+                              profileId={memoryConfirmation.profileId}
+                              profiles={memoryConfirmation.catalog.profiles}
+                              connections={
+                                memoryConfirmation.catalog.connections
+                              }
+                            />
+                            <p>
+                              本人のSOULを外部へ送信し、短期と長期の記憶力を1回のリクエストで評価します。世界のトークン予算を使用し、API利用料金が発生する場合があります。失敗時は現在の容量と記憶を保持します。
+                            </p>
+                            {memoryConfirmation.consent
+                              .priorUnknownExecutionId && (
+                              <p>
+                                前回の利用実績は未確定のまま保持します。今回の評価を別の実行として送信します。
+                              </p>
+                            )}
+                            {memoryConfirmation.consent.assessmentRevision !==
+                              resident.memoryAssessmentRevision && (
+                              <p role="alert">
+                                評価の条件が変わりました。閉じて、新しい評価内容を確認してください。
+                              </p>
+                            )}
+                            <button
+                              disabled={
+                                busy ||
+                                !snapshot.realInferenceEnabled ||
+                                snapshot.lifecycle !== "Stopped" ||
+                                snapshot.runIntent ||
+                                memoryConfirmation.consent
+                                  .assessmentRevision !==
+                                  resident.memoryAssessmentRevision
+                              }
+                              onClick={() =>
+                                void command(
+                                  () =>
+                                    service.assessMemoryTraits(
+                                      memoryConfirmation.agentId,
+                                      memoryConfirmation.consent,
+                                    ),
+                                  "記憶特性の評価結果を確認しました。",
+                                )
+                              }
+                            >
+                              送信先を確認して評価する
+                            </button>
+                          </>
                         )}
-                        <button
-                          disabled={
-                            busy ||
-                            !snapshot.realInferenceEnabled ||
-                            snapshot.lifecycle !== "Stopped" ||
-                            snapshot.runIntent
-                          }
-                          onClick={() =>
-                            void command(
-                              () =>
-                                service.assessMemoryTraits(agent.id, {
-                                  agentRevision: agent.revision,
-                                  priorUnknownExecutionId:
-                                    resident.memoryUnknownExecutionId ??
-                                    undefined,
-                                  profileId: profile.id,
-                                  profileRevision: profile.revision,
-                                  connectionId: profile.connectionId,
-                                  connectionRevision:
-                                    snapshot.catalog.connections.find(
-                                      (item) =>
-                                        item.id === profile.connectionId,
-                                    )?.revision ?? 0,
-                                }),
-                              "記憶特性の評価結果を確認しました。",
-                            )
-                          }
-                        >
-                          送信先を確認して評価する
-                        </button>
                       </ActionDialog>
                     )}
                   {resident?.assessmentExecutionId && (
