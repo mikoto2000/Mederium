@@ -32,3 +32,4 @@
 - [容量逼迫試験・第3段階の372ターン結果](PRESSURE_STAGE3_RESULTS.md)
 - [容量逼迫試験・第3段階の短期継続と374ターン停止](PRESSURE_STAGE3_CONTINUATION_RESULTS.md)
 - [374ターンでの記憶整理の出力上限に関する設計調査](OUTPUT_LIMIT_DESIGN.md)
+- [R1 出力指定8,000の独立再計画結果](R1_OUTPUT_8000_RESULTS.md)
