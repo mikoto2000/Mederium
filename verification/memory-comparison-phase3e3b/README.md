@@ -31,3 +31,4 @@
 - [記憶整理プロンプトの採否確定](SUMMARY_PROMPT_DECISION.md)
 - [容量逼迫試験・第3段階の372ターン結果](PRESSURE_STAGE3_RESULTS.md)
 - [容量逼迫試験・第3段階の短期継続と374ターン停止](PRESSURE_STAGE3_CONTINUATION_RESULTS.md)
+- [374ターンでの記憶整理の出力上限に関する設計調査](OUTPUT_LIMIT_DESIGN.md)
