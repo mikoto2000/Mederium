@@ -620,3 +620,135 @@ async fn confirmed_low_summary_commits_via_frozen_wire_and_one_send_intent() {
         NEW
     );
 }
+
+#[cfg(feature = "experiment-dev")]
+#[derive(Default)]
+struct FixedInputOnlySummaryWire {
+    generation: std::sync::atomic::AtomicUsize,
+    rejected_candidate_count: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(feature = "experiment-dev")]
+impl RawWire for FixedInputOnlySummaryWire {
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure> {
+        use std::sync::atomic::Ordering;
+
+        let wire: Value = serde_json::from_slice(body).unwrap();
+        let user: Value =
+            serde_json::from_str(wire["input"][1]["content"].as_str().unwrap()).unwrap();
+        match endpoint {
+            ModelEndpoint::ResponseInputTokens => {
+                let source: Value =
+                    serde_json::from_str(user["ownMemorySource"].as_str().unwrap()).unwrap();
+                if source["memoryMeter"] == "memory-meter-v1" && source["text"] == NEW {
+                    self.rejected_candidate_count
+                        .fetch_add(1, Ordering::Relaxed);
+                    return Err(TransportFailure::GateClosed);
+                }
+                let count = if source["text"] == "" { 8 } else { 40 };
+                Ok((
+                    200,
+                    serde_json::to_vec(&json!({
+                        "object": "response.input_tokens",
+                        "input_tokens": count,
+                    }))
+                    .unwrap(),
+                ))
+            }
+            ModelEndpoint::Responses => {
+                assert!(user.get("ownMemorySource").is_some());
+                assert_eq!(wire["reasoning"], json!({"effort": "low"}));
+                self.generation.fetch_add(1, Ordering::Relaxed);
+                Ok((200, response(NEW, 40, 4)))
+            }
+            _ => panic!("unexpected endpoint"),
+        }
+    }
+}
+
+#[cfg(feature = "experiment-dev")]
+#[tokio::test]
+async fn strict_summary_cannot_commit_when_candidate_is_excluded_from_egress() {
+    use crate::resource_model::{ConfirmedReasoning, ReasoningEvidenceSource};
+    use std::sync::atomic::Ordering;
+
+    let (store, signal, mut clock, _, agents, _) = setup(PurposeReasoning {
+        summary: ReasoningMode::Low,
+        confirmed: Some(ConfirmedReasoning {
+            source: ReasoningEvidenceSource::OfficialSpecification,
+            efforts: [ReasoningMode::Low].into_iter().collect(),
+        }),
+        ..Default::default()
+    })
+    .await;
+    let pool = &store.resources().pool;
+    sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0")
+        .execute(pool)
+        .await
+        .unwrap();
+    let stored: String = sqlx::query_scalar(
+        "SELECT data FROM resource_token_model_versions ORDER BY revision DESC LIMIT 1",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let mut setting: TokenModelSetting = serde_json::from_str(&stored).unwrap();
+    setting.input_method = "OpenAIExactInputTokens".into();
+    setting.total_output_confirmed = true;
+    store.save_token_model(&id(), setting).await.unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+        .execute(pool)
+        .await
+        .unwrap();
+
+    let original = store
+        .native_catalog()
+        .memory_head(&agents[0])
+        .await
+        .unwrap();
+    let job = store
+        .begin_resource_memory_job(&id(), &agents[0], true)
+        .await
+        .unwrap()
+        .unwrap();
+    let wire = Arc::new(FixedInputOnlySummaryWire::default());
+    let mut gateway =
+        ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
+    gateway.test_wire = Some(wire.clone());
+    let (_sender, cancel) = watch::channel(false);
+    let outcome = run_resource_memory_jobs(
+        &store,
+        &gateway,
+        &[job.id],
+        signal.permit(),
+        &signal.permit(),
+        &mut clock,
+        cancel,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(outcome, ResourceMemoryBatchOutcome::Blocked(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(wire.generation.load(Ordering::Relaxed), 1);
+    assert_eq!(wire.rejected_candidate_count.load(Ordering::Relaxed), 1);
+    let after = store
+        .native_catalog()
+        .memory_head(&agents[0])
+        .await
+        .unwrap();
+    assert_eq!(after.revision, original.revision);
+    assert_eq!(&*after.summary, &*original.summary);
+    let sends: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM resource_send_intents i JOIN resource_executions e ON e.id=i.execution_id WHERE e.purpose='Summary'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(sends, 1);
+}
