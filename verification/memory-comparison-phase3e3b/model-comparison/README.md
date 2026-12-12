@@ -16,3 +16,6 @@ SOURCE_ROOTは既存の隔離検証成果物の親。P1・P2は以前の製品�
 隔離成果物の保全は過去の試験ディレクトリをハッシュで比較する。既存の依存インストールとPythonキャッシュは対象外。試験結果のデータベース、過去の生成結果、素材、Embedding・参照トレースは対象に含む。
 
 既存のオフラインRust回帰は `cargo test --locked --offline -p mederium-desktop --test response_contract --test resource_response`。追加の `cache_usage_probe.rs` はこのビルドで得た `mederium_desktop` と `mederium_domain` のrlibを `rustc --test --edition=2024` の `--extern` に指定し、同じビルドの `debug/deps` を `-L dependency=`、依存のビルド出力を `-L native=` に指定して実行する。正のキャッシュ書込カウンターを含む、固定の偽レスポンスだけを使う。
+## 独立E3-Bの実験用クライアント
+
+`python -B astra_direct.py SOURCE_ROOT` は通信なしで固定SHAを照合する。`python -B astra_direct.py SOURCE_ROOT SOURCE_ROOT/p3e-3b-e3b-direct-NEW` は、承認された独立実験を新規ディレクトリで実施する。公式鍵は既存の認証用環境変数から受け取る。既存の実行ディレクトリを上書きしない。実送信の仕様・停止と再開判断は [比較報告](../E3_RUNNER_REVIEW.md#独立したe3-bとapi利用枠による停止) を参照。候補本文と利用履歴はGit管理外に保存する。
