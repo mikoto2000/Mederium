@@ -281,10 +281,12 @@ class Cohort:
         finally:
             write_new(self.output / f"{slot}-result.json", result)
 
-    def run(self, wires, resume=False):
+    def run(self, wires, resume=False, quota_resume=False):
         status = "completed"
         try:
-            if resume:
+            if quota_resume:
+                self.resume_quota_stop(wires)
+            elif resume:
                 self.resume_initial_429(wires)
             else:
                 model = self.request("model")
@@ -294,13 +296,16 @@ class Cohort:
                          **{key: model.get(key) for key in ("id", "object", "created", "owned_by")}})
             for repeat in range(1, 4):
                 for name in FIXTURES:
-                    if resume and repeat == 1 and name == "P1":
+                    if repeat == 1 and ((quota_resume and name in ("P1", "P2"))
+                                        or (resume and name == "P1")):
                         continue
                     self.attempt(f"{name}-{repeat}", name, wires[name])
         except Stop as error:
             status = str(error)
         finally:
-            write_new(self.output / ("cohort-resume.json" if resume else "cohort.json"),
+            receipt = ("cohort-quota-resume.json" if quota_resume else
+                       "cohort-resume.json" if resume else "cohort.json")
+            write_new(self.output / receipt,
                       {"status": status, "generations": self.generation_count, "counts": self.count_calls,
                        "heldMicroUsd": self.held, "knownCostUpperMicroUsd": self.spent})
         return status == "completed"
@@ -327,13 +332,47 @@ class Cohort:
         self.generation_count, self.count_calls, self.held = 1, 1, MAX_COST
 
 
+    def resume_quota_stop(self, wires):
+        """Explicit operator continuation, preserving the original budget and slots."""
+        old = get_json(self.output / "cohort-resume.json")
+        error = get_json(self.output / "P2-1-generate-error.json")
+        model = get_json(self.output / "model.json")
+        previous = get_json(self.output / "resume-intent.json")
+        slots = ("P1-1", "P2-1")
+        expected_files = {f"{slot}-intent.json" for slot in slots} | {"resume-intent.json"}
+        if (old != {"status": "http_429", "generations": 2, "counts": 2,
+                    "heldMicroUsd": 2 * MAX_COST, "knownCostUpperMicroUsd": 0}
+                or error.get("http_status") != 429
+                or error.get("error_type") != "insufficient_quota"
+                or model.get("id") != ASTRA or previous.get("firstNewSlot") != "P2-1"
+                or {path.name for path in self.output.glob("*-intent.json")} != expected_files
+                or next(self.output.glob("*-result.json"), None) is not None):
+            raise Stop("resume_evidence_mismatch")
+        for slot in slots:
+            intent = get_json(self.output / f"{slot}-intent.json")
+            fixture = slot.split("-", 1)[0]
+            if (intent.get("slot") != slot or intent.get("fixture") != fixture
+                    or intent.get("heldMicroUsd") != MAX_COST
+                    or intent.get("wireSha256") != digest(compact(wires[fixture]))):
+                raise Stop("resume_evidence_mismatch")
+        elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(model["observedAtUtc"])).total_seconds()
+        if not 0 <= elapsed <= MAX_TIME - IO_TIMEOUT:
+            raise Stop("resume_time_window")
+        write_new(self.output / "quota-resume-intent.json",
+                  {"after": "P2-1", "firstNewSlot": "P3-1", "atUtc": now()})
+        self.deadline -= elapsed
+        self.generation_count, self.count_calls, self.held = 2, 2, 2 * MAX_COST
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--wire" and sys.argv[2] in ENDPOINTS:
         return wire_io(sys.argv[2])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path, nargs="?")
-    parser.add_argument("--resume-initial-429", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resume-initial-429", action="store_true")
+    mode.add_argument("--resume-quota-stop", action="store_true")
     args = parser.parse_args()
     wires = freeze_wires(args.root)
     print(json.dumps({name: wire_digest(wire) for name, wire in wires.items()}), flush=True)
@@ -344,11 +383,16 @@ def main():
         raise Stop("output_outside_experiment")
     if not os.environ.get("OPENAI_API_KEY"):
         raise Stop("credential_unavailable")
-    if not args.resume_initial_429:
+    if args.resume_quota_stop:
+        if ((output / "quota-resume-intent.json").exists()
+                or (output / "cohort-quota-resume.json").exists()):
+            raise Stop("resume_already_used")
+    elif args.resume_initial_429:
+        if (output / "resume-intent.json").exists():
+            raise Stop("resume_already_used")
+    else:
         output.mkdir()
-    elif (output / "resume-intent.json").exists():
-        raise Stop("resume_already_used")
-    return 0 if Cohort(output).run(wires, args.resume_initial_429) else 1
+    return 0 if Cohort(output).run(wires, args.resume_initial_429, args.resume_quota_stop) else 1
 
 
 if __name__ == "__main__":

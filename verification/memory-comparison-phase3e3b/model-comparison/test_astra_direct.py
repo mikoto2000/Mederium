@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from astra_direct import ASTRA, BUDGET, Cohort, HOST, ENDPOINTS, MAX_COST, Stop, candidate, usage_of
+from astra_direct import (ASTRA, BUDGET, Cohort, HOST, ENDPOINTS, MAX_COST, Stop,
+                          candidate, now, usage_of, write_new)
+from preflight import compact, digest
 
 
 def reply(text="あいうえお"):
@@ -67,3 +69,34 @@ class AstraDirectTest(unittest.TestCase):
             self.assertEqual(cohort.held, 0)
             self.assertEqual(HOST, "api.openai.com")
             self.assertEqual(ENDPOINTS["generate"], "/v1/responses")
+
+    def test_quota_continuation_preserves_holds_and_never_sends_old_slots(self):
+        with tempfile.TemporaryDirectory() as path:
+            output = Path(path)
+            wires = {case: {"fixture": case} for case in ("P1", "P2", "P3")}
+            stamp = now()
+            write_new(output / "model.json", {"id": ASTRA, "observedAtUtc": stamp})
+            write_new(output / "resume-intent.json", {"firstNewSlot": "P2-1"})
+            write_new(output / "cohort-resume.json", {"status": "http_429", "generations": 2,
+                      "counts": 2, "heldMicroUsd": 2 * MAX_COST, "knownCostUpperMicroUsd": 0})
+            write_new(output / "P2-1-generate-error.json",
+                      {"http_status": 429, "error_type": "insufficient_quota"})
+            for case in ("P1", "P2"):
+                slot = f"{case}-1"
+                write_new(output / f"{slot}-intent.json", {"slot": slot, "fixture": case,
+                          "heldMicroUsd": MAX_COST, "wireSha256": digest(compact(wires[case]))})
+            cohort = Cohort(output)
+            calls = []
+
+            def attempt(slot, case, wire):
+                calls.append((slot, case))
+                self.assertEqual(cohort.held, 2 * MAX_COST)
+                self.assertEqual(cohort.generation_count, 2)
+
+            cohort.attempt = attempt
+            self.assertTrue(cohort.run(wires, quota_resume=True))
+            self.assertEqual(calls, [("P3-1", "P3")] + [
+                (f"{case}-{number}", case) for number in (2, 3)
+                for case in ("P1", "P2", "P3")])
+            with self.assertRaisesRegex(Stop, "resume_evidence_mismatch"):
+                Cohort(output).resume_quota_stop(wires)
