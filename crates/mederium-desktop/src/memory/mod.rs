@@ -1,5 +1,7 @@
 //! Private memory persistence and composition. Public management DTOs contain
 //! status/IDs/counts only; source text has no Serialize or IPC surface.
+#[cfg(feature = "experiment-dev")]
+pub(crate) use snapshot::project as experiment_projection;
 mod candidates;
 mod commit;
 mod frontier;
@@ -22,8 +24,6 @@ pub use resource_count::MemoryCountPreparation;
 mod runner;
 pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkError};
 mod snapshot;
-#[cfg(feature = "experiment-dev")]
-pub(crate) use snapshot::project as experiment_projection;
 mod steps;
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
