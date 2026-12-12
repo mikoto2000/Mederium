@@ -223,6 +223,7 @@ impl SqliteStore {
         id: &str,
         agent: &str,
         options: &MemoryJobOptions,
+        context_compact_through: Option<i64>,
     ) -> Result<Option<MemoryJob>, Error> {
         options.validate()?;
         if options.mode != "Native" {
@@ -248,7 +249,7 @@ impl SqliteStore {
         if !assessed {
             return Err(Error::GateClosed);
         }
-        let result = capture_job_in(&mut tx, id, agent, options).await?;
+        let result = capture_job_in(&mut tx, id, agent, options, context_compact_through).await?;
         tx.commit().await.map_err(storage)?;
         Ok(result)
     }
@@ -278,6 +279,7 @@ pub(super) async fn capture_job_in(
     id: &str,
     agent: &str,
     options: &MemoryJobOptions,
+    context_compact_through: Option<i64>,
 ) -> Result<Option<MemoryJob>, Error> {
     options.validate()?;
     if id.is_empty() || id.len() > 128 || options.mode != "Native" {
@@ -312,16 +314,23 @@ pub(super) async fn capture_job_in(
     let turns: Vec<(String,i64)> = sqlx::query_as("SELECT t.id,t.number FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number")
             .bind(agent).bind(head.compacted_through).fetch_all(&mut **tx).await.map_err(storage)?;
     let capacity = resident_capacity_in(tx, agent).await?;
-    let mut usage = Vec::with_capacity(turns.len());
-    for (turn, _) in &turns {
-        usage.push(measure_turn_in(tx, agent, turn).await?);
-    }
-    let count = capacity_prefix(
-        &usage,
-        MemoryUnits::new(capacity.short),
-        options.token_pressure,
-    )?;
-    if count == 0 && !options.token_pressure {
+    let count = if let Some(through) = context_compact_through {
+        if !options.token_pressure {
+            return Err(Error::InvalidInput);
+        }
+        turns.partition_point(|(_, number)| *number <= through)
+    } else {
+        let mut usage = Vec::with_capacity(turns.len());
+        for (turn, _) in &turns {
+            usage.push(measure_turn_in(tx, agent, turn).await?);
+        }
+        capacity_prefix(
+            &usage,
+            MemoryUnits::new(capacity.short),
+            options.token_pressure,
+        )?
+    };
+    if count == 0 && (!options.token_pressure || head.summary.is_empty()) {
         return Ok(None);
     }
     let selected = &turns[..count];

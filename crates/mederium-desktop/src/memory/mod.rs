@@ -239,6 +239,7 @@ impl MemoryFailure {
     }
 }
 pub struct ActiveMemory {
+    pub(crate) experience_turn_ends: Vec<(i64, usize)>,
     pub summary: String,
     pub experiences: Vec<mederium_engine::turn::Experience>,
     pub retained_turns: i64,

@@ -21,7 +21,7 @@ pub enum ResourceTurnOutcome {
     },
     Dormant,
     NeedsMemory {
-        agent_ids: Vec<String>,
+        targets: std::collections::BTreeMap<String, i64>,
     },
     EnergyRequestExceedsCapacity {
         agent_id: String,
@@ -159,7 +159,7 @@ where
     let drafts = store.prepare_decision_drafts(&prep, signal.clone()).await?;
     let mut prepared = Vec::new();
     let mut decisions = Vec::new();
-    let mut pressure = Vec::new();
+    let mut pressure = std::collections::BTreeMap::new();
     gateway
         .refresh(clock)
         .await
@@ -171,10 +171,9 @@ where
                 .iter()
                 .find(|context| context.agent_id == draft.agent_id())
                 .ok_or(Error::InvariantViolation)?;
-            if !draft.background_fits(context)? {
-                return Err(Error::MemoryBackgroundExceedsContext);
-            }
-            pressure.push(draft.agent_id().to_owned());
+            let (turns, publications) = prep.decision_memory_boundaries(draft.agent_id())?;
+            let through = draft.pressure_compact_through(context, turns, publications)?;
+            pressure.insert(draft.agent_id().to_owned(), through);
             continue;
         }
         let request = draft.postpaid_turn_request()?;
@@ -186,9 +185,7 @@ where
         decisions.push((agent, draft));
     }
     if !pressure.is_empty() {
-        return Ok(ResourceTurnOutcome::NeedsMemory {
-            agent_ids: pressure,
-        });
+        return Ok(ResourceTurnOutcome::NeedsMemory { targets: pressure });
     }
     let mut turn = match store.begin_turn(prep, prepared, clock, utc(clock)?).await? {
         TurnStart::Active(turn) => turn,

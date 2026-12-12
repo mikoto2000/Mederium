@@ -27,6 +27,18 @@ impl TurnPreparation {
     pub(crate) fn readiness_fingerprint(&self) -> &str {
         &self.state.static_fingerprint
     }
+    pub(crate) fn decision_memory_boundaries(
+        &self,
+        agent: &str,
+    ) -> Result<(&[(i64, usize)], usize), Error> {
+        let turns = self
+            .state
+            .experience_turn_ends
+            .get(agent)
+            .ok_or(Error::InvariantViolation)?;
+        Ok((turns, self.state.publications.len()))
+    }
+
     pub fn contexts(&self) -> &[Context] {
         &self.contexts
     }

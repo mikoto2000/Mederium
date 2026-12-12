@@ -140,27 +140,38 @@ where
     )
     .await?;
     let pressure = match &outcome {
-        ResourceTurnOutcome::NeedsMemory { agent_ids } => agent_ids.clone(),
+        ResourceTurnOutcome::NeedsMemory { targets } => targets
+            .iter()
+            .map(|(id, through)| (id.as_str(), Some(*through)))
+            .collect(),
         ResourceTurnOutcome::EnergyRequestExceedsCapacity {
             agent_id,
             before_dispatch: true,
-        } => vec![agent_id.clone()],
+        } => vec![(agent_id.as_str(), None)],
         _ => return Ok(outcome),
     };
     // This is still before every decision reservation/send. Never redo a paid
     // decision after an utterance failure, and never summarize empty background.
-    for agent in &pressure {
+    for (agent, _) in &pressure {
         if !store.has_resource_memory_source(agent).await? {
             return Ok(outcome);
         }
     }
-    for agent in &pressure {
+    for (agent, through) in pressure {
         let active:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=? AND status NOT IN ('Committed','Superseded'))").bind(agent).fetch_one(&store.resources().pool).await.map_err(storage)?;
         if !active {
-            store
-                .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), agent, true)
+            if store
+                .begin_memory_job_with_compaction(
+                    &uuid::Uuid::new_v4().to_string(),
+                    agent,
+                    true,
+                    through,
+                )
                 .await?
-                .ok_or(Error::InvariantViolation)?;
+                .is_none()
+            {
+                return Ok(outcome);
+            }
         }
     }
     let current = store

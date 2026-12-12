@@ -456,6 +456,7 @@ impl Generation2Store {
                     &uuid::Uuid::new_v4().to_string(),
                     &job.agent_id,
                     &options,
+                    None,
                 )
                 .await?
                 .ok_or(Error::Conflict)?

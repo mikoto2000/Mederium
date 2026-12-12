@@ -541,3 +541,72 @@ async fn accepted_work_with_missing_frontier_is_preserved_but_never_silently_rec
     let after = store.resources().world(&world).await.unwrap().unwrap();
     assert_eq!((after.consumed, after.held), (before.consumed, before.held));
 }
+
+#[tokio::test]
+async fn context_pressure_uses_the_decision_wire_and_freezes_the_minimum_owned_prefix() {
+    let (store, signal, _, _, agents, _) = fixture_mode(1, false).await;
+    let agent = &agents[0];
+    crate::resource_binding::tests::set_test_short_capacity(&store, agent, 16_000).await;
+    sqlx::query("UPDATE memberships SET present=1 WHERE agent_id=?")
+        .bind(agent)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    for (number, bytes) in [(2, 8000), (3, 8000), (4, 7000)] {
+        let turn = format!("pressure-{number}");
+        let event = format!("{turn}-experience");
+        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES(?,?,'{}','[]','silent')")
+            .bind(&turn).bind(number).execute(&store.resources().pool).await.unwrap();
+        sqlx::query("INSERT INTO experienced_turns VALUES(?,?)")
+            .bind(agent)
+            .bind(&turn)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,?,?,'Self','SpeakingIntentDeclared',?)")
+            .bind(&event).bind(&turn).bind(agent).bind(serde_json::json!({"wantsToSpeak":false,"reason":"z".repeat(bytes)}).to_string()).execute(&store.resources().pool).await.unwrap();
+        sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+            .bind(agent)
+            .bind(&event)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+    }
+    assert!(store
+        .begin_resource_memory_job("no-normal-job", agent, false)
+        .await
+        .unwrap()
+        .is_none());
+    let prep = store
+        .prepare_turn(&uuid::Uuid::new_v4().to_string())
+        .await
+        .unwrap();
+    let drafts = store
+        .prepare_decision_drafts(&prep, signal.permit())
+        .await
+        .unwrap();
+    let draft = drafts
+        .iter()
+        .find(|draft| draft.agent_id() == agent)
+        .unwrap();
+    let context = prep
+        .contexts()
+        .iter()
+        .find(|context| &context.agent_id == agent)
+        .unwrap();
+    let (turns, pending) = prep.decision_memory_boundaries(agent).unwrap();
+    assert!(!draft.postpaid_context_fits().unwrap());
+    let through = draft
+        .pressure_compact_through(context, turns, pending)
+        .unwrap();
+    assert_eq!(through, 3);
+    let job = store
+        .begin_memory_job_with_compaction("context-pressure", agent, true, Some(through))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((job.source_turn_count, job.compacted_through), (3, 3));
+    assert_eq!(job.sources.last().unwrap().turn_number, 3);
+    assert!(job.sources.iter().all(|source| source.turn_number <= 3));
+    assert_eq!(job.context.capacity.as_ref().unwrap().short, 16000);
+}

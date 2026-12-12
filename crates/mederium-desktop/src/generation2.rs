@@ -147,6 +147,16 @@ impl Generation2Store {
         agent: &str,
         token_pressure: bool,
     ) -> Result<Option<crate::memory::MemoryJob>, Error> {
+        self.begin_memory_job_with_compaction(id, agent, token_pressure, None)
+            .await
+    }
+    pub(crate) async fn begin_memory_job_with_compaction(
+        &self,
+        id: &str,
+        agent: &str,
+        token_pressure: bool,
+        context_compact_through: Option<i64>,
+    ) -> Result<Option<crate::memory::MemoryJob>, Error> {
         if token_pressure && !self.has_resource_memory_source(agent).await? {
             return Ok(None);
         }
@@ -172,7 +182,7 @@ impl Generation2Store {
         };
         tx.commit().await.map_err(storage)?;
         self.catalog
-            .begin_resource_memory_job(id, agent, &options)
+            .begin_resource_memory_job(id, agent, &options, context_compact_through)
             .await
     }
     pub async fn close(self) {

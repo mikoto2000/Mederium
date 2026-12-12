@@ -727,19 +727,61 @@ impl NativeResourceDraft {
         self.payload_fits(&self.payload)
     }
 
-    pub(crate) fn background_fits(
+    /// Find the oldest complete prefix needed under the same decision-wire
+    /// estimate as admission. The new summary has not been generated yet.
+    pub(crate) fn pressure_compact_through(
         &self,
         context: &mederium_engine::resource_turn::Context,
-    ) -> Result<bool, Error> {
+        turns: &[(i64, usize)],
+        pending_publications: usize,
+    ) -> Result<i64, Error> {
+        use mederium_engine::turn::Experience;
         if context.agent_id != self.agent_id() || self.payload.purpose() != TokenPurpose::Decision {
             return Err(Error::InvalidInput);
         }
-        let payload = FrozenResourcePayload::without_memory(
-            &self.source.model.profile().model_id,
-            self.payload.max_output_tokens(),
-            context,
-        )?;
-        self.payload_fits(&bind_payload(&self.source.model, payload)?)
+        let (summary, tail) = match context.experiences.split_first() {
+            Some((summary @ Experience::MemorySummary(_), rest)) => (Some(summary), rest),
+            _ => (None, context.experiences.as_slice()),
+        };
+        let last = turns.last().map_or(0, |turn| turn.1);
+        if last.checked_add(pending_publications) != Some(tail.len()) {
+            return Err(Error::InvariantViolation);
+        }
+        let smallest_summary = Experience::MemorySummary("x".into());
+        let fits = |removed, summary| {
+            let payload = FrozenResourcePayload::context_payload(
+                &self.source.model.profile().model_id,
+                self.payload.max_output_tokens(),
+                TokenPurpose::Decision,
+                context,
+                std::iter::once(summary).chain(&tail[removed..]),
+            )?;
+            self.payload_fits(&bind_payload(&self.source.model, payload)?)
+        };
+        if !fits(last, &smallest_summary)? {
+            return Err(Error::MemoryBackgroundExceedsContext);
+        }
+        let summary = summary.unwrap_or(&smallest_summary);
+        let summary = if fits(last, summary)? {
+            summary
+        } else {
+            &smallest_summary
+        };
+        if fits(0, summary)? {
+            return Ok(0);
+        }
+        // Each boundary drops whole serialized experiences. When the existing
+        // summary cannot fit by itself, the new summary must also get smaller.
+        let (mut left, mut right) = (0, turns.len());
+        while left < right {
+            let middle = left + (right - left) / 2;
+            if fits(turns[middle].1, summary)? {
+                right = middle;
+            } else {
+                left = middle + 1;
+            }
+        }
+        Ok(turns.get(left).map_or(0, |turn| turn.0))
     }
 
     fn payload_fits(&self, payload: &FrozenResourcePayload) -> Result<bool, Error> {

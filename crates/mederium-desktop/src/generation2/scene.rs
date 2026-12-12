@@ -36,6 +36,7 @@ pub(super) struct NativeScene {
     pub budget_revision: i64,
     pub agents: BTreeMap<String, (i64, i64)>,
     pub publications: Vec<Publication>,
+    pub experience_turn_ends: BTreeMap<String, Vec<(i64, usize)>>,
     pub vigor: Vigor,
     pub mode: String,
 }
@@ -95,6 +96,7 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
     }
     let mut residents = Vec::new();
     let mut agents = BTreeMap::new();
+    let mut experience_turn_ends = BTreeMap::new();
     let mut static_agents = Vec::new();
     let mut balances = Vec::new();
     for r in rows {
@@ -123,6 +125,7 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
             _ => return Err(Error::InvariantViolation),
         };
         let memory = SqliteStore::active_memory_in(tx, &agent.id).await?;
+        experience_turn_ends.insert(agent.id.clone(), memory.experience_turn_ends);
         let mut experiences = memory.experiences;
         if !memory.summary.is_empty() {
             experiences.insert(0, Experience::MemorySummary(memory.summary));
@@ -182,6 +185,7 @@ pub(super) async fn load_in(tx: &mut Transaction<'_, Sqlite>) -> Result<NativeSc
         budget_revision,
         agents,
         publications,
+        experience_turn_ends,
         vigor: vigor_value,
         mode: mode.0,
     })

@@ -2377,7 +2377,7 @@ pub(crate) mod tests {
             let outcome = driver.tick(&backend).await.unwrap().unwrap();
             if pressure {
                 assert!(
-                    matches!(outcome,crate::resource_turn_runner::ResourceTurnOutcome::NeedsMemory{agent_ids} if agent_ids==vec![agent.id.clone()])
+                    matches!(outcome,crate::resource_turn_runner::ResourceTurnOutcome::NeedsMemory{targets} if targets == std::collections::BTreeMap::from([(agent.id.clone(), 0)]))
                 );
                 assert_eq!(driver.status().await.lifecycle, "Paused");
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 0);

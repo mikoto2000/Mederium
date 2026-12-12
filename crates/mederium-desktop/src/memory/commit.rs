@@ -288,25 +288,30 @@ impl SqliteStore {
         let retained_turns:i64=sqlx::query_scalar("SELECT count(*) FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL")
             .bind(agent).bind(head.compacted_through).fetch_one(&mut **tx).await.map_err(storage)?;
         snapshot::check_experience_size(tx, agent, head.compacted_through, i64::MAX).await?;
-        let rows=sqlx::query("SELECT e.visibility,e.kind,e.payload FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY e.sequence")
+        let rows=sqlx::query("SELECT e.visibility,e.kind,e.payload,t.number FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied'))) ORDER BY t.number,e.sequence")
             .bind(agent).bind(head.compacted_through).bind(agent).fetch_all(&mut **tx).await.map_err(storage)?;
-        let experiences = rows
-            .iter()
-            .map(|row| {
-                let visibility: String = row.get(0);
-                let text = snapshot::project(
-                    &visibility,
-                    &row.get::<String, _>(1),
-                    &row.get::<String, _>(2),
-                )?;
-                Ok(if visibility == "Place" {
-                    Experience::Public(text)
-                } else {
-                    Experience::OwnReflection(text)
-                })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
+        let mut experiences = Vec::with_capacity(rows.len());
+        let mut experience_turn_ends: Vec<(i64, usize)> = Vec::new();
+        for row in rows {
+            let visibility: String = row.get(0);
+            let text = snapshot::project(
+                &visibility,
+                &row.get::<String, _>(1),
+                &row.get::<String, _>(2),
+            )?;
+            experiences.push(if visibility == "Place" {
+                Experience::Public(text)
+            } else {
+                Experience::OwnReflection(text)
+            });
+            let number: i64 = row.get(3);
+            match experience_turn_ends.last_mut() {
+                Some((previous, end)) if *previous == number => *end = experiences.len(),
+                _ => experience_turn_ends.push((number, experiences.len())),
+            }
+        }
         Ok(ActiveMemory {
+            experience_turn_ends,
             summary: head.summary,
             experiences,
             retained_turns,
