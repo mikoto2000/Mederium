@@ -14,7 +14,7 @@
 ## 公式Responsesの利用量判定
 
 - 報告合計は入力と出力の和を検証する。キャッシュ読込と書込は入力の内数で重複せず、推論は出力の内数。精算で二重加算しない。
-- 正のキャッシュ書込時にTTL詳細オブジェクトが省略されている場合は、他の報告値が整合していれば確定できる。詳細がある場合は `ephemeral_5m_input_tokens` と `ephemeral_1h_input_tokens` の両方を検証し、和がキャッシュ書込数と一致することを確認する。正の書込に対する明示 `null` や片方の欠落はUnknown。負数、非整数、範囲超過、合計の矛盾はInvalid。従来のゼロ書込とTTL `null` は互換性を維持する。 [Responses APIリファレンス](https://developers.openai.com/api/reference/resources/responses/methods/retrieve) [Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
+- 正のキャッシュ書込時にTTL詳細オブジェクトが省略されている場合は、他の報告値が整合していれば確定できる。詳細がある場合は `ttl_30m_tokens` と `ttl_12h_tokens` の両方を検証し、和がキャッシュ書込数と一致することを確認する。正の書込に対する明示 `null` や片方の欠落はUnknown。負数、非整数、範囲超過、合計の矛盾はInvalid。従来のゼロ書込とTTL `null` は互換性を維持する。 [Responses APIリファレンス](https://developers.openai.com/api/reference/resources/responses/methods/retrieve) [Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
 - 公式経路で報告されたUnknown／Invalidは、本文が正常でも `with_reported_total`、`estimate_missing_usage`、`resolve` による確定への昇格を抑止する。厳格予約側の `restrict_coverage` を通しても分類は保持される。報告そのものがない正常応答は既存の明示的な推定契約を使える。本文が拒否された場合でも、検証済みの利用量は既存経路で精算できる。
 
 ## 検証と自己レビュー
