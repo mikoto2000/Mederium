@@ -129,7 +129,7 @@
 | IMP-075 | 場と住人の経過時間の認識 | QUALITY | 2026-12-11体験評価 ver.2（AI提案・利用者登録判断） | P2（案） | 保留 | 未着手 | 未定 | 未採番（候補） | 未採番（候補） |
 | IMP-076 | 自由入力と記憶整理のセキュリティ境界の回帰確認 | QUALITY/SECURITY | AI暫定セキュリティレビュー・2026-12-12利用者登録依頼 | P0（案） | 未決定 | 未着手 | Phase 3e 開発中の確認・main 統合後の専用レビュー | R06/R14/R17/R23/R27/R33/R39/R40（既存契約） | AC39/AC55/AC59〜63/AC95〜100/AC117/AC118（関連） |
 | IMP-077 | macOS・Linux の OS キーストア対応 | FEATURE/SECURITY | 2026-12-12ユーザー要望・[#130](https://github.com/mikoto2000/Mederium/issues/130) | 未定 | 未決定 | 未着手 | 未定 | R09 | AC09（関連） |
-| IMP-079 | DEV feature 有効時の通信テスト整合・受信待ちの有限化 | QUALITY | 2026-12-12利用者登録依頼・Phase 3a最終回帰・[#139](https://github.com/mikoto2000/Mederium/issues/139) | P2（案） | 採用 | 検証中 | Phase 3a 後続（Phase 3bの開始条件外） | 未採番 | 未採番 |
+| IMP-079 | DEV feature 有効時の通信テスト整合・受信待ちの有限化 | QUALITY | 2026-12-12利用者登録依頼・Phase 3a最終回帰・[#139](https://github.com/mikoto2000/Mederium/issues/139) | P2（案） | 採用 | 完了 | Phase 3a 後続（Phase 3bの開始条件外） | 未採番 | 未採番 |
 
 ## 個別詳細の読み方
 
@@ -4257,14 +4257,14 @@ macOS と Linux のストア実装は未着手。Windows では既存アダプ�
 - 登録日: 2026-12-12
 - 優先度: P2（案）
 - 採否: 採用
-- 対応状況: 検証中
+- 対応状況: 完了
 - 対応フェーズ: Phase 3a 後続（Phase 3bの開始条件外）
 - 関連要求: 未採番
 - 関連受け入れ条件: 未採番
 - 関連する改善項目: [IMP-005](#imp-005)、[IMP-037](#imp-037)
 - 関連ADR: なし
 - 関連Issue: [#139](https://github.com/mikoto2000/Mederium/issues/139)
-- 関連PR: [#137](https://github.com/mikoto2000/Mederium/pull/137)（発見時の統合回帰）、[#140](https://github.com/mikoto2000/Mederium/pull/140)（登録の原記録）
+- 関連PR: [#137](https://github.com/mikoto2000/Mederium/pull/137)（発見時の統合回帰）、[#140](https://github.com/mikoto2000/Mederium/pull/140)（登録の原記録）、[#142](https://github.com/mikoto2000/Mederium/pull/142)（実装と検証）
 
 ### 背景・問題
 
@@ -4284,13 +4284,13 @@ Phase 3a のマージ後の main `1d47fb7` で DEV 全ライブラリを試し�
 
 ### 実装・検証の根拠
 
-再現結果、構成ごとのコマンド、既存の除外条件、承認・予約と通常版の境界レビューを記録した。[検証記録](../experiment-harness-phase3a-regression/DEV_FIXTURE_TESTS.md)。
+Windows 通常 workspace 491件、通常 Tauri 253件、DEV 全ライブラリ278件、Native パイプ15件が成功した。再現、除外条件、承認・予約と通常版の境界レビューを記録した。[検証記録](../experiment-harness-phase3a-regression/DEV_FIXTURE_TESTS.md)。
 
 ### 残作業・未検証事項
 
-レビューと CI の状態を確認し、main へ統合して回帰を再確認する。実 LLM と有料 API は使わない。
+GitHub Actions は手動無効。Windows のローカル検証を受け入れ根拠とする。実 LLM、有料 API、Windows 以外の実機は検証対象外。
 
 ### 更新履歴
 
 - 2026-12-12: 利用者依頼で [#139](https://github.com/mikoto2000/Mederium/issues/139) と IMP-079 を未決定／未着手として登録。Phase 3b の開始条件外とした。
-- 2026-12-13: 利用者の対応依頼を受け、検証基盤の変更を採用。実装を検証中として整理した。IMP-079 の登録内容は #140 から取り込み、並行案件の ID 078 は予約済みとして扱う。
+- 2026-12-13: 利用者の対応依頼を受け、検証基盤の変更を採用。IMP-079 の登録内容を #140 から取り込み、並行案件の ID 078 は予約済みとして扱った。#142 の対象構成で受け入れ検証を完了した。

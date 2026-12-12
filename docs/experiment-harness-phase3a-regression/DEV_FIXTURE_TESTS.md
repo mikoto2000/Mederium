@@ -37,10 +37,16 @@ DEV 2構成は実行前に PowerShell で `$env:RUST_MIN_STACK = '8388608'` を�
 
 | 構成 | 結果 |
 | --- | --- |
+| 通常製品の Rust workspace | 491成功、23既存 `ignored` |
+| 通常 Tauri ライブラリ | 253成功、23既存 `ignored` |
 | DEV 全ライブラリ | 278成功、16既存 `ignored`、フィルター0件 |
 | DEV Native パイプ | 15成功 |
-| フロントエンド単体 | 52成功 |
+| DEV 定義・観測・合成 HTTPS の Python 契約 | 9成功 |
+| Windows 通常バイナリと DEV ワーカーの識別子検査 | 合格 |
+| フロントエンド単体と Chromium UI 回帰 | 52成功、18画面ケース成功 |
 | 文書、台帳、製品境界、Rust 整形 | 合格。台帳検査器12件も成功 |
+
+GitHub Actions の Product Foundation と Documentation は手動無効のため、対象の Windows 構成と文書をローカルで検証した。通常 Rust と通常 Tauri の両方で既存の500ターン試験が成功し、DEV の RawWire でも同じ試験が成功した。
 
 ## 境界レビュー
 
