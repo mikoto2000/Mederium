@@ -3,7 +3,7 @@ use crate::{
     catalog::{AgentDto, PlaceDto, WorldDto},
     storage::SqliteStore,
 };
-use mederium_domain::memory::compression_turn_count;
+use mederium_domain::memory::{capacity_prefix, MemoryUnits};
 use serde_json::Value;
 use sqlx::{Row, Sqlite, Transaction};
 
@@ -101,6 +101,110 @@ pub(super) fn project(visibility: &str, kind: &str, payload: &str) -> Result<Str
         _ => Err(Error::Storage),
     }
 }
+const CAPACITY_METER: &str = "memory-utf8-v1";
+
+pub(super) async fn resident_capacity_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+) -> Result<FrozenMemoryCapacity, Error> {
+    let (revision, short, long): (i64, i64, i64) = sqlx::query_as(
+        "SELECT revision,short_capacity,long_capacity FROM resident_memory_traits WHERE agent_id=?",
+    )
+    .bind(agent)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?
+    .ok_or(Error::GateClosed)?;
+    Ok(FrozenMemoryCapacity {
+        revision,
+        short: u64::try_from(short).map_err(|_| Error::Storage)?,
+        long: u64::try_from(long).map_err(|_| Error::Storage)?,
+        meter: CAPACITY_METER.into(),
+    })
+}
+
+/// Experience events are immutable after a normal commit. The resident and
+/// committed turn identify the source and the meter identifies the projection.
+pub(crate) async fn measure_turn_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    agent: &str,
+    turn: &str,
+) -> Result<MemoryUnits, Error> {
+    let cached: Option<i64> = sqlx::query_scalar(
+        "SELECT units FROM memory_turn_capacity WHERE agent_id=? AND turn_id=? AND meter=?",
+    )
+    .bind(agent)
+    .bind(turn)
+    .bind(CAPACITY_METER)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if let Some(units) = cached {
+        return Ok(MemoryUnits::new(
+            u64::try_from(units).map_err(|_| Error::Storage)?,
+        ));
+    }
+    let events: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT e.visibility,e.kind,e.payload FROM agent_experiences x
+         JOIN simulation_events e ON e.id=x.event_id
+         WHERE x.agent_id=? AND e.turn_id=? AND
+         ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
+          OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))
+         ORDER BY e.sequence",
+    )
+    .bind(agent).bind(turn).bind(agent).fetch_all(&mut **tx).await.map_err(storage)?;
+    let bytes = events
+        .iter()
+        .try_fold(0u64, |bytes, (visibility, kind, payload)| {
+            let projected = project(visibility, kind, payload)?;
+            bytes
+                .checked_add(projected.len() as u64)
+                .ok_or(Error::Overflow)
+        })?;
+    let units = MemoryUnits::from_bytes(bytes);
+    sqlx::query(
+        "INSERT INTO memory_turn_capacity VALUES(?,?,?,?)
+        ON CONFLICT(agent_id,turn_id) DO UPDATE SET meter=excluded.meter,units=excluded.units",
+    )
+    .bind(agent)
+    .bind(turn)
+    .bind(CAPACITY_METER)
+    .bind(i64::try_from(units.get()).map_err(|_| Error::Overflow)?)
+    .execute(&mut **tx)
+    .await
+    .map_err(storage)?;
+    Ok(units)
+}
+
+pub(super) async fn measure_summary_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    text: &str,
+) -> Result<MemoryUnits, Error> {
+    let content_hash = hash(text);
+    let cached: Option<i64> = sqlx::query_scalar(
+        "SELECT units FROM memory_summary_capacity WHERE content_hash=? AND meter=?",
+    )
+    .bind(&content_hash)
+    .bind(CAPACITY_METER)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    if let Some(units) = cached {
+        return Ok(MemoryUnits::new(
+            u64::try_from(units).map_err(|_| Error::Storage)?,
+        ));
+    }
+    let units = MemoryUnits::from_text(text);
+    sqlx::query("INSERT INTO memory_summary_capacity VALUES(?,?,?)")
+        .bind(content_hash)
+        .bind(CAPACITY_METER)
+        .bind(i64::try_from(units.get()).map_err(|_| Error::Overflow)?)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage)?;
+    Ok(units)
+}
+
 impl SqliteStore {
     pub async fn memory_head(&self, agent: &str) -> Result<MemoryHead, Error> {
         let mut tx = self.pool.begin().await.map_err(storage)?;
@@ -119,6 +223,7 @@ impl SqliteStore {
         id: &str,
         agent: &str,
         options: &MemoryJobOptions,
+        context_compact_through: Option<i64>,
     ) -> Result<Option<MemoryJob>, Error> {
         options.validate()?;
         if options.mode != "Native" {
@@ -144,7 +249,7 @@ impl SqliteStore {
         if !assessed {
             return Err(Error::GateClosed);
         }
-        let result = capture_job_in(&mut tx, id, agent, options).await?;
+        let result = capture_job_in(&mut tx, id, agent, options, context_compact_through).await?;
         tx.commit().await.map_err(storage)?;
         Ok(result)
     }
@@ -174,6 +279,7 @@ pub(super) async fn capture_job_in(
     id: &str,
     agent: &str,
     options: &MemoryJobOptions,
+    context_compact_through: Option<i64>,
 ) -> Result<Option<MemoryJob>, Error> {
     options.validate()?;
     if id.is_empty() || id.len() > 128 || options.mode != "Native" {
@@ -207,13 +313,24 @@ pub(super) async fn capture_job_in(
     check_resource_size(turn_count, 0)?;
     let turns: Vec<(String,i64)> = sqlx::query_as("SELECT t.id,t.number FROM experienced_turns x JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.number>? AND t.outcome IS NOT NULL ORDER BY t.number")
             .bind(agent).bind(head.compacted_through).fetch_all(&mut **tx).await.map_err(storage)?;
-    let count = compression_turn_count(
-        turns.len() as u64,
-        world.memory_turns,
-        world.compression_percent,
-        options.token_pressure,
-    )? as usize;
-    if count == 0 && !options.token_pressure {
+    let capacity = resident_capacity_in(tx, agent).await?;
+    let count = if let Some(through) = context_compact_through {
+        if !options.token_pressure {
+            return Err(Error::InvalidInput);
+        }
+        turns.partition_point(|(_, number)| *number <= through)
+    } else {
+        let mut usage = Vec::with_capacity(turns.len());
+        for (turn, _) in &turns {
+            usage.push(measure_turn_in(tx, agent, turn).await?);
+        }
+        capacity_prefix(
+            &usage,
+            MemoryUnits::new(capacity.short),
+            options.token_pressure,
+        )?
+    };
+    if count == 0 && (!options.token_pressure || head.summary.is_empty()) {
         return Ok(None);
     }
     let selected = &turns[..count];
@@ -247,6 +364,7 @@ pub(super) async fn capture_job_in(
         Some(model.contract().revision()),
     );
     let context = MemoryContext {
+        capacity: Some(capacity),
         options: options.clone(),
         name: owner.name,
         soul: owner.markdown,
@@ -323,4 +441,69 @@ pub(super) async fn check_experience_size(
 ) -> Result<(), Error> {
     let (count,bytes):(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(length(CAST(e.payload AS BLOB))),0) FROM agent_experiences x JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id WHERE x.agent_id=? AND t.number>? AND t.number<=? AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged')) OR (e.visibility='Self' AND e.subject_agent_id=? AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))").bind(agent).bind(after).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
     check_resource_size(count, bytes)
+}
+
+#[cfg(test)]
+mod capacity_meter_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cached_turn_usage_counts_only_visible_projected_experience() {
+        let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+        let agent = store.catalog().await.unwrap().agents.remove(0).id;
+        let pool = &store.resources().pool;
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES('measured-turn',1,'{}','[]','silent')")
+            .execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO experienced_turns VALUES(?,'measured-turn')")
+            .bind(&agent)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+
+        for (id, owner, visibility, kind, payload) in [
+            (
+                "public",
+                None,
+                "Place",
+                "UtterancePublished",
+                r#"{"text":"あ🙂\n"}"#,
+            ),
+            (
+                "own",
+                Some(agent.as_str()),
+                "Self",
+                "SpeakingRightGranted",
+                "{}",
+            ),
+            (
+                "other",
+                None,
+                "Self",
+                "SpeakingIntentDeclared",
+                "not included",
+            ),
+        ] {
+            sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,'measured-turn',?,?,?,?)")
+                .bind(id).bind(owner).bind(visibility).bind(kind).bind(payload).execute(&mut *tx).await.unwrap();
+            sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+                .bind(&agent)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        let expected = MemoryUnits::from_text("あ🙂\n私は話す機会を得た。");
+        assert_eq!(
+            measure_turn_in(&mut tx, &agent, "measured-turn")
+                .await
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT units FROM memory_turn_capacity WHERE agent_id=? AND turn_id='measured-turn'")
+                .bind(&agent).fetch_one(&mut *tx).await.unwrap(),
+            expected.get() as i64
+        );
+    }
 }

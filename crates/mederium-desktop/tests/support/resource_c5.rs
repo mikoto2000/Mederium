@@ -441,8 +441,7 @@ async fn prepare_campaign(store: Generation2Store) -> (Generation2Store, SignalP
     let mut setting = token_setting(&store).await;
     setting.profile_revision = 2;
     store.save_token_model(&command(), setting).await.unwrap();
-    let mut world = catalog.world.unwrap();
-    world.memory_turns = 20;
+    let world = catalog.world.unwrap();
     store.save_world(world.clone()).await.unwrap();
     let original = catalog.agents.remove(0);
     // Fresh residents are registered through the product API; no normal turn,

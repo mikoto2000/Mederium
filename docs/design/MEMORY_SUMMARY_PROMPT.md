@@ -1,8 +1,14 @@
 # 記憶整理プロンプト
 
+
+## 住人固有の容量方式
+
+Phase 3e-2 のワイヤ版は `summary-capacity-v1`、ジョブの版は `resource-summary-capacity-v1`。対象本文をローカル計測し、`sizeGoal.targetUnits` は初回が本人の長期記憶容量の90%、適格な追加生成は80%を上限とする。モデルの最大出力欄と世界予算は従来の契約で管理する。入力は凍結した本人・世界・場の設定と出典付きの対象経験および長期記憶を使う。モデルの結果は最終本文の容量・出典・精算・記憶版を照合してから確定する。以前の通常整理ジョブは新方式で明示的に計画し直す。以下は旧方式の記録と比較再現用の契約。
+
+
 R23 / AC55 / IMP-073、[ADR0016](../adr/0016-summary-targets-and-generation-limits.md)、[Issue #109](https://github.com/mikoto2000/Mederium/issues/109)。
 
-現行の記憶整理ジョブは `resource-summary-v2` を記録し、外部要求で `summary-v2` を使用する。Responses の `input` と Chat Completions の `messages` は、システム指示1件と素材を持つユーザーメッセージ1件で構成する。Chat Completions では `ownMemorySource` に内側のJSONを入れる。
+旧方式の記憶整理ジョブは resource-summary-v2 を記録し、外部要求で summary-v2 を使用した。以下のワイヤ例は当時の比較再現用。
 
 | 項目 | 現行の内容 |
 | --- | --- |

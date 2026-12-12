@@ -38,6 +38,9 @@ async fn head_write_failure_keeps_paid_candidate_and_restart_commits_without_reg
         generated: 0,
         metadata: 0,
         reserved_before_first: 0,
+        oversize_responses: 0,
+        omit_first_usage: false,
+        interruption: None,
     };
     let result = run_with_network(
         &store,
@@ -172,6 +175,9 @@ async fn head_write_failure_keeps_paid_candidate_and_restart_commits_without_reg
         generated: 0,
         metadata: 0,
         reserved_before_first: 0,
+        oversize_responses: 0,
+        omit_first_usage: false,
+        interruption: None,
     };
     let outcome = run_with_network(
         &store,

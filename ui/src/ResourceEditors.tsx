@@ -125,8 +125,6 @@ export function ResourceWorldEditor({
           markdown: registered ? value.markdown : text(form, "markdown"),
           revision: value?.revision ?? 0,
           intervalSeconds: Number(text(form, "interval")),
-          memoryTurns: value?.memoryTurns ?? 100,
-          compressionPercent: value?.compressionPercent ?? 20,
         };
         void save(next).finally(() => {
           submitting.current = false;

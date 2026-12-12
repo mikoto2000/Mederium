@@ -40,6 +40,7 @@ pub mod inference_mode;
 pub mod input_token_count;
 mod local_jsonl;
 pub mod memory;
+pub mod memory_trait_contract;
 pub mod model_catalog;
 pub mod network_observation;
 #[cfg(windows)]

@@ -3,6 +3,17 @@ use crate::storage::SqliteStore;
 use mederium_domain::memory::JobLimits;
 use sqlx::{Row, Sqlite, Transaction};
 
+pub(super) async fn is_capacity_retry_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    execution: &str,
+) -> Result<bool, Error> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_capacity_retries WHERE execution_id=?)")
+        .bind(execution)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)
+}
+
 pub(super) async fn context_current(
     tx: &mut Transaction<'_, Sqlite>,
     job: &MemoryJob,
@@ -20,6 +31,11 @@ pub(super) async fn context_current(
     let place:String=sqlx::query_scalar("SELECT json_extract(p.data,'$.markdown') FROM places p JOIN agents a ON a.world_id=p.world_id WHERE a.id=?")
         .bind(&job.agent_id).fetch_one(&mut **tx).await.map_err(storage)?;
     if place != job.context.place {
+        return Err(Error::Conflict);
+    }
+    if job.context.capacity.as_ref()
+        != Some(&snapshot::resident_capacity_in(tx, &job.agent_id).await?)
+    {
         return Err(Error::Conflict);
     }
     if row.2 != job.context.profile_id {
@@ -326,8 +342,46 @@ impl SqliteStore {
         } else {
             None
         };
+        let capacity_retry = if let Some(replaced) = replaces {
+            let failure: Option<String> =
+                sqlx::query_scalar("SELECT failure FROM memory_attempts WHERE execution_id=?")
+                    .bind(replaced)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(storage)?;
+            if failure.as_deref() == Some(MemoryFailure::LongCapacityExceeded.code()) {
+                if workflow.is_some() {
+                    return Err(Error::GateClosed);
+                }
+                resource::accounted_with_workflow_in(&mut tx, &job, replaced, None).await?;
+                let eligible: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM resource_effective_usage WHERE execution_id=? AND total IS NOT NULL
+                     AND (json_extract(evidence, '$.reported.total') IS NOT NULL OR
+                          (json_extract(evidence, '$.reported.input') IS NOT NULL
+                           AND json_extract(evidence, '$.reported.output') IS NOT NULL)))
+                     AND NOT EXISTS(SELECT 1 FROM memory_capacity_retries WHERE job_id=?)",
+                ).bind(replaced).bind(&job.id).fetch_one(&mut *tx).await.map_err(storage)?;
+                if !eligible {
+                    return Err(Error::GateClosed);
+                }
+                Some(replaced)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         sqlx::query("INSERT INTO memory_attempts(execution_id,step_id,generation,replaces_execution_id,state,job_generation) VALUES(?,?,?,?,'Prepared',?)")
             .bind(execution).bind(step_id).bind(next).bind(lineage).bind(job.generation).execute(&mut *tx).await.map_err(storage)?;
+        if let Some(replaced) = capacity_retry {
+            sqlx::query("INSERT INTO memory_capacity_retries VALUES(?,?,?)")
+                .bind(&job.id)
+                .bind(replaced)
+                .bind(execution)
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
         sqlx::query("UPDATE memory_steps SET generation=?,selected_execution_id=?,status='Prepared' WHERE id=? AND generation=?")
             .bind(next).bind(execution).bind(step_id).bind(expected).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query(
@@ -587,6 +641,16 @@ impl SqliteStore {
             .accept_summary(after.tokens, step.output_limit)?;
         candidates::validate_execution(&mut tx, &job, &lease.execution_id).await?;
         resource::accounted_with_workflow_in(&mut tx, &job, &lease.execution_id, workflow).await?;
+        let frontier = frontier::read_in(&mut tx, &job).await?;
+        if frontier
+            .nodes
+            .iter()
+            .map(|node| &node.range)
+            .eq(step.ranges.iter())
+            && mederium_domain::memory::MemoryUnits::from_text(text) > job.long_capacity()?
+        {
+            return Err(Error::MemoryCapacityExceeded);
+        }
         let ordinal: i64 = sqlx::query_scalar(
             "SELECT COALESCE(max(ordinal),-1)+1 FROM memory_sources WHERE job_id=?",
         )

@@ -21,12 +21,12 @@ pub use resource::{ResourceMemoryWave, ResourceMemoryWaveAttempt, ResourceMemory
 pub use resource_count::MemoryCountPreparation;
 mod runner;
 pub use runner::{run_memory_job, MemoryBackend, MemoryRunOutcome, MemoryWorkError};
-mod snapshot;
+pub(crate) mod snapshot;
 mod steps;
 use mederium_domain::Error;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-v2";
+pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-capacity-v1";
 
 impl MemoryJob {
     pub(super) fn require_current_summary_revision(&self) -> Result<(), Error> {
@@ -74,8 +74,18 @@ impl MemoryJobOptions {
         Ok(())
     }
 }
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(super) struct FrozenMemoryCapacity {
+    revision: i64,
+    short: u64,
+    long: u64,
+    meter: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct MemoryContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<FrozenMemoryCapacity>,
     pub options: MemoryJobOptions,
     pub name: String,
     pub soul: String,
@@ -107,6 +117,11 @@ pub struct MemoryJob {
     pub(super) context: MemoryContext,
 }
 impl MemoryJob {
+    pub(super) fn long_capacity(&self) -> Result<mederium_domain::memory::MemoryUnits, Error> {
+        let capacity = self.context.capacity.as_ref().ok_or(Error::Conflict)?;
+        Ok(mederium_domain::memory::MemoryUnits::new(capacity.long))
+    }
+
     pub fn options(&self) -> &MemoryJobOptions {
         &self.context.options
     }
@@ -187,6 +202,8 @@ pub enum MemoryFailure {
     BudgetWaiting,
     NoProgress,
     SummaryValidationFailed,
+    LongCapacityExceeded,
+    LegacyCapacityJob,
     LimitReached,
     ConfigurationBlocked,
     Interrupted,
@@ -200,6 +217,8 @@ impl MemoryFailure {
             Self::BudgetWaiting => "MemoryBudgetWaiting",
             Self::NoProgress => "MemoryNoProgress",
             Self::SummaryValidationFailed => "MemorySummaryValidationFailed",
+            Self::LongCapacityExceeded => "MemoryLongCapacityExceeded",
+            Self::LegacyCapacityJob => "MemoryLegacyCapacityJob",
             Self::LimitReached => "MemoryLimitReached",
             Self::ConfigurationBlocked => "MemoryConfigurationBlocked",
             Self::Interrupted => "MemoryInterrupted",
@@ -212,12 +231,15 @@ impl MemoryFailure {
             Self::BudgetWaiting | Self::InputCountUnavailable => "BudgetWaiting",
             Self::NoProgress => "NoProgress",
             Self::LimitReached => "LimitReached",
-            Self::ConfigurationBlocked => "ConfigurationBlocked",
+            Self::ConfigurationBlocked | Self::LongCapacityExceeded | Self::LegacyCapacityJob => {
+                "ConfigurationBlocked"
+            }
             _ => "ResultMissing",
         }
     }
 }
 pub struct ActiveMemory {
+    pub(crate) experience_turn_ends: Vec<(i64, usize)>,
     pub summary: String,
     pub experiences: Vec<mederium_engine::turn::Experience>,
     pub retained_turns: i64,

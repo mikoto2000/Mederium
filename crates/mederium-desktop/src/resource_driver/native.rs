@@ -140,27 +140,37 @@ where
     )
     .await?;
     let pressure = match &outcome {
-        ResourceTurnOutcome::NeedsMemory { agent_ids } => agent_ids.clone(),
+        ResourceTurnOutcome::NeedsMemory { targets } => targets
+            .iter()
+            .map(|(id, through)| (id.as_str(), Some(*through)))
+            .collect(),
         ResourceTurnOutcome::EnergyRequestExceedsCapacity {
             agent_id,
             before_dispatch: true,
-        } => vec![agent_id.clone()],
+        } => vec![(agent_id.as_str(), None)],
         _ => return Ok(outcome),
     };
     // This is still before every decision reservation/send. Never redo a paid
     // decision after an utterance failure, and never summarize empty background.
-    for agent in &pressure {
+    for (agent, _) in &pressure {
         if !store.has_resource_memory_source(agent).await? {
             return Ok(outcome);
         }
     }
-    for agent in &pressure {
+    for (agent, through) in pressure {
         let active:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=? AND status NOT IN ('Committed','Superseded'))").bind(agent).fetch_one(&store.resources().pool).await.map_err(storage)?;
-        if !active {
-            store
-                .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), agent, true)
+        if !active
+            && store
+                .begin_memory_job_with_compaction(
+                    &uuid::Uuid::new_v4().to_string(),
+                    agent,
+                    true,
+                    through,
+                )
                 .await?
-                .ok_or(Error::InvariantViolation)?;
+                .is_none()
+        {
+            return Ok(outcome);
         }
     }
     let current = store
@@ -313,6 +323,43 @@ where
         .resource_resident(agent)
         .await?
         .ok_or(Error::InvariantViolation.into())
+}
+
+pub(super) struct MemoryTraitWork<'a, C> {
+    pub agent: String,
+    pub consent: crate::resource_binding::MemoryTraitConsent,
+    pub time: &'a C,
+}
+
+impl<C: Clock + Send + Sync> MemoryTraitWork<'_, C> {
+    pub(super) async fn execute_with_native(
+        self,
+        store: &Arc<Generation2Store>,
+        clock: &mut ResourceClockSession,
+        admission: SignalPermit,
+        flight: ResourceFlight,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
+        let time = || now(self.time);
+        let gateway = ResourceGateway::new(
+            store,
+            &OsAddressResolver,
+            &NativeNetworkSource,
+            &time,
+            limits(),
+        );
+        let draft = store
+            .prepare_memory_trait_draft(&self.agent, admission)
+            .await?;
+        gateway.refresh(clock).await?;
+        let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
+        let reserved = draft
+            .reserve_memory_traits(store, clock, utc, &self.consent)
+            .await?;
+        gateway
+            .execute_memory_traits(&draft, &reserved, &flight, clock, cancel)
+            .await
+    }
 }
 
 pub(super) struct StaminaRetryWork<'a, C> {

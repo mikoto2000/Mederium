@@ -116,7 +116,7 @@ async fn sqlite_body_updates_survive_reopening() {
     sqlx::raw_sql(triggers).execute(&mut *tx).await.unwrap();
     sqlx::raw_sql("DROP TRIGGER resource_resident_identity_immutable; CREATE TRIGGER resource_resident_source_immutable BEFORE UPDATE OF agent_id,world_id,soul_sha256,empty_soul ON resource_residents BEGIN SELECT RAISE(ABORT,'ResidentSourceImmutable'); END;")
         .execute(&mut *tx).await.unwrap();
-    sqlx::raw_sql("DROP TABLE resource_decision_output_limits; DROP TABLE resource_decision_corrections; DROP TABLE resource_decision_failures; DROP TABLE resource_generation_timings; DROP TABLE resource_generation_timeouts; DROP VIEW active_model_profiles; DROP TABLE speech_energy_debits; DROP TABLE retired_model_profiles; DELETE FROM resource_schema WHERE version>=36")
+    sqlx::raw_sql("DROP TABLE memory_capacity_retries; DROP TABLE memory_capacity_legacy_jobs; DROP TABLE resident_memory_traits; DROP TABLE memory_summary_capacity; DROP TABLE memory_turn_capacity; UPDATE worlds SET data=json_set(data,'$.memoryTurns',100,'$.compressionPercent',20); DROP TABLE resource_decision_output_limits; DROP TABLE resource_decision_corrections; DROP TABLE resource_decision_failures; DROP TABLE resource_generation_timings; DROP TABLE resource_generation_timeouts; DROP VIEW active_model_profiles; DROP TABLE speech_energy_debits; DROP TABLE retired_model_profiles; DELETE FROM resource_schema WHERE version>=36")
         .execute(&mut *tx)
         .await
         .unwrap();
@@ -127,6 +127,20 @@ async fn sqlite_body_updates_survive_reopening() {
     let preserved = migrated.catalog().await.unwrap();
     assert_eq!(preserved.world.unwrap().markdown, world.markdown);
     assert_eq!(preserved.agents[0].markdown, agent.markdown);
+    let capacity: (String, i64, i64) = sqlx::query_as(
+        "SELECT origin,short_capacity,long_capacity FROM resident_memory_traits WHERE agent_id=?",
+    )
+    .bind(&agent.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(capacity, ("Provisional".into(), 12_000, 6_000));
+    let evaluations: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM resource_executions WHERE purpose='MemoryTraits'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(evaluations, 0);
     let restrictions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name GLOB 'immutable_*_markdown_*'",
     )

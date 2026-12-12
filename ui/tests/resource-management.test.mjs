@@ -146,3 +146,61 @@ test("resource management presents native balances and current pending state wit
   assert.match(overrun, /<dd>250<\/dd>/);
   assert.doesNotMatch(overrun, /<dd>200<\/dd>/);
 });
+
+test("a settled memory assessment offers explicit reevaluation and explains extra usage", () => {
+  const snapshot = empty();
+  const agent = {
+    id: "a",
+    worldId: "w",
+    revision: 1,
+    name: "アリス",
+    markdown: "確定したSOUL",
+    modelProfileId: "p",
+  };
+  snapshot.catalog.world = {
+    id: "w",
+    revision: 1,
+    name: "世界",
+    markdown: "背景",
+    intervalSeconds: 180,
+  };
+  snapshot.catalog.agents = [agent];
+  snapshot.catalog.profiles = [{ id: "p", connectionId: "c", modelId: "m" }];
+  snapshot.editingCatalog = snapshot.catalog;
+  const resident = {
+    id: "a",
+    gauge: { ratio: 1, label: "元気いっぱい" },
+    assessmentState: "Assessed",
+    canAssess: false,
+    assessmentExecutionId: null,
+    memoryAssessmentRevision: "confirmed native state",
+    memoryAssessmentState: "SettledUnapplied",
+    memoryTraits: {
+      origin: "Assessed",
+      shortCapacity: 14000,
+      longCapacity: 5000,
+      shortLevel: 4,
+      longLevel: 2,
+    },
+  };
+  snapshot.residents = [resident];
+  const render = () =>
+    renderToStaticMarkup(
+      React.createElement(ResourceManagement, {
+        page: "residents",
+        snapshot,
+        service: {},
+        busy: false,
+        command: () => {},
+      }),
+    );
+  const html = render();
+  assert.match(html, /精算済みですが、容量は確定しませんでした/);
+  assert.match(html, /追加の利用量や料金/);
+  assert.match(html, /記憶特性を再評価/);
+  assert.doesNotMatch(html, /confirmed native state/);
+  resident.memoryAssessmentState = "SettlementRequired";
+  const pending = render();
+  assert.match(pending, /精算が未完了/);
+  assert.doesNotMatch(pending, /記憶特性を再評価/);
+});

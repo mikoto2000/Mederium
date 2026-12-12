@@ -147,6 +147,16 @@ impl Generation2Store {
         agent: &str,
         token_pressure: bool,
     ) -> Result<Option<crate::memory::MemoryJob>, Error> {
+        self.begin_memory_job_with_compaction(id, agent, token_pressure, None)
+            .await
+    }
+    pub(crate) async fn begin_memory_job_with_compaction(
+        &self,
+        id: &str,
+        agent: &str,
+        token_pressure: bool,
+        context_compact_through: Option<i64>,
+    ) -> Result<Option<crate::memory::MemoryJob>, Error> {
         if token_pressure && !self.has_resource_memory_source(agent).await? {
             return Ok(None);
         }
@@ -172,7 +182,7 @@ impl Generation2Store {
         };
         tx.commit().await.map_err(storage)?;
         self.catalog
-            .begin_resource_memory_job(id, agent, &options)
+            .begin_resource_memory_job(id, agent, &options, context_compact_through)
             .await
     }
     pub async fn close(self) {
@@ -197,9 +207,7 @@ mod memory_tests {
         let (store, signal, mut clock) = crate::resource_binding::tests::assessed_fixture().await;
         let mut catalog = store.catalog().await.unwrap();
         let agent = catalog.agents.remove(0);
-        let mut world = catalog.world.unwrap();
-        world.memory_turns = 1;
-        world.compression_percent = 100;
+        let world = catalog.world.unwrap();
         store.save_world(world).await.unwrap();
         for (number, suffix) in [(1, "1"), (2, "2")] {
             let turn = format!("44444444-4444-4444-8444-44444444444{suffix}");
@@ -218,6 +226,7 @@ mod memory_tests {
                 .await
                 .unwrap();
         }
+        crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 1).await;
         let job = store
             .begin_resource_memory_job("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf", &agent.id, false)
             .await
@@ -265,26 +274,32 @@ mod memory_tests {
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
-            for choice in [
-                MemoryRecoveryChoice::Continue { max_steps: 8 },
-                MemoryRecoveryChoice::Reevaluate,
-            ] {
-                assert!(matches!(
-                    store
-                        .prepare_resource_memory_recovery(
-                            &job.id,
-                            choice,
-                            signal.permit(),
-                            &clock,
-                            ClockReading {
-                                utc_ms: 1000,
-                                monotonic_ms: 0
-                            },
-                        )
-                        .await,
-                    Err(Error::GateClosed)
-                ));
-            }
+            let now = ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            };
+            assert!(matches!(
+                store
+                    .prepare_resource_memory_recovery(
+                        &job.id,
+                        MemoryRecoveryChoice::Continue { max_steps: 8 },
+                        signal.permit(),
+                        &clock,
+                        now
+                    )
+                    .await,
+                Err(Error::GateClosed)
+            ));
+            assert!(store
+                .prepare_resource_memory_recovery(
+                    &job.id,
+                    MemoryRecoveryChoice::Reevaluate,
+                    signal.permit(),
+                    &clock,
+                    now
+                )
+                .await
+                .is_ok());
             return;
         }
         let meter = meter.unwrap();
@@ -292,8 +307,11 @@ mod memory_tests {
             crate::memory::resource_count::MemoryCountPreparation::Ready(draft) => draft,
             _ => panic!("expected fresh count"),
         };
-        assert_eq!(meter.payload().version(), "summary-v2");
-        assert_eq!(meter.identity().facts().prompt_version, "summary-v2");
+        assert_eq!(meter.payload().version(), "summary-capacity-v1");
+        assert_eq!(
+            meter.identity().facts().prompt_version,
+            "summary-capacity-v1"
+        );
         assert!(meter.validate_dispatch_source(&store).await.is_err());
         let meter_count = store
             .resources()
@@ -447,8 +465,11 @@ mod memory_tests {
             .prepare_resource_summary_draft(&job.id, execution, signal.permit())
             .await
             .unwrap();
-        assert_eq!(draft.payload().version(), "summary-v2");
-        assert_eq!(draft.identity().facts().prompt_version, "summary-v2");
+        assert_eq!(draft.payload().version(), "summary-capacity-v1");
+        assert_eq!(
+            draft.identity().facts().prompt_version,
+            "summary-capacity-v1"
+        );
         assert_eq!(
             draft.identity().facts().payload_sha256,
             draft.payload().payload_sha256()
@@ -721,9 +742,7 @@ mod memory_tests {
             &store, &second.id, &signal, &clock,
         )
         .await;
-        let mut world = catalog.world.unwrap();
-        world.memory_turns = 1;
-        world.compression_percent = 100;
+        let world = catalog.world.unwrap();
         let world_id = world.id.clone();
         store.save_world(world).await.unwrap();
         store
@@ -771,6 +790,7 @@ mod memory_tests {
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
+            crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 1).await;
             let job = store
                 .begin_resource_memory_job(jobs[i], &agent.id, false)
                 .await

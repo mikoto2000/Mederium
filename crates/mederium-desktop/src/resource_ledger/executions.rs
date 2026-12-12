@@ -87,6 +87,7 @@ pub enum TokenPurpose {
     Utterance,
     Summary,
     Stamina,
+    MemoryTraits,
     ConnectionTest,
 }
 impl TokenPurpose {
@@ -96,6 +97,7 @@ impl TokenPurpose {
             Self::Utterance => "Utterance",
             Self::Summary => "Summary",
             Self::Stamina => "Stamina",
+            Self::MemoryTraits => "MemoryTraits",
             Self::ConnectionTest => "ConnectionTest",
         }
     }
@@ -105,6 +107,7 @@ impl TokenPurpose {
             "Utterance" => Ok(Self::Utterance),
             "Summary" => Ok(Self::Summary),
             "Stamina" => Ok(Self::Stamina),
+            "MemoryTraits" => Ok(Self::MemoryTraits),
             _ => Err(Error::Storage),
         }
     }
@@ -203,7 +206,8 @@ impl PreparedResourceRequest {
         if agent.is_none()
             || (matches!(purpose, TokenPurpose::Decision | TokenPurpose::Utterance)
                 && turn.is_none())
-            || (purpose == TokenPurpose::Stamina && turn.is_some())
+            || (matches!(purpose, TokenPurpose::Stamina | TokenPurpose::MemoryTraits)
+                && turn.is_some())
         {
             return Err(Error::InvalidInput);
         }

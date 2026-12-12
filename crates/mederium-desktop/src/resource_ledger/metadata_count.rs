@@ -142,6 +142,7 @@ fn validate_generation_row(
         }
         TokenPurpose::Summary => prompt_version == crate::memory::payload::SUMMARY_VERSION,
         TokenPurpose::Stamina => prompt_version == "stamina-v1",
+        TokenPurpose::MemoryTraits => false,
         TokenPurpose::ConnectionTest => prompt_version == "connection-test-v2",
     };
     if row.get::<String, _>("identity") != request.identity().encode()?

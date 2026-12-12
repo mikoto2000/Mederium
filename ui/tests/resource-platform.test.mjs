@@ -8,8 +8,6 @@ const world = {
   name: "world",
   markdown: "WORLD",
   intervalSeconds: 180,
-  memoryTurns: 100,
-  compressionPercent: 20,
 };
 test("known usage repair sends only immutable execution and usage revision once", async () => {
   const calls = [];
@@ -233,6 +231,29 @@ test("acknowledging a budget alert sends only its native receipt key without sto
     {
       command: "dismiss_budget_alert",
       args: { worldId: "world", periodId: "period", alertRevision: 9 },
+    },
+  ]);
+});
+test("memory trait approval sends one dedicated request with the approved revisions", async () => {
+  const calls = [];
+  const context = { sessionId: "native-session", epoch: "1" };
+  const consent = {
+    assessmentRevision: "native-revision-of-confirmed-assessment",
+    priorUnknownExecutionId: "old-unknown",
+  };
+  const adapter = new TauriResourceAdapter(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "snapshot")
+      return { operationContext: context, targets: [], memberships: [] };
+  });
+  await assert.rejects(() => adapter.assessMemoryTraits("resident", consent));
+  assert.equal(calls.length, 0);
+  await adapter.snapshot();
+  await adapter.assessMemoryTraits("resident", consent);
+  assert.deepEqual(calls.slice(1), [
+    {
+      command: "assess_memory_traits",
+      args: { agentId: "resident", consent, operationContext: context },
     },
   ]);
 });

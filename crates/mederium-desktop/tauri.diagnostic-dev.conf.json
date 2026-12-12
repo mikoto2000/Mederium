@@ -56,6 +56,7 @@
             "allow-approve-connection-route",
             "allow-list-connection-models",
             "allow-assess-stamina",
+            "allow-assess-memory-traits",
             "allow-review-stamina-retry",
             "allow-approve-stamina-retry",
             "allow-execute-stamina-retry",

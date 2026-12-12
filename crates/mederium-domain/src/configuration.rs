@@ -60,17 +60,11 @@ pub struct World {
     pub id: WorldId,
     pub definition: Definition,
     pub interval_seconds: u32,
-    pub memory_turns: u32,
-    pub compression_percent: u8,
 }
 impl World {
     pub fn validate(&self) -> Result<(), Error> {
         self.definition.validate()?;
-        if self.interval_seconds == 0
-            || self.interval_seconds > 86400
-            || self.memory_turns == 0
-            || !(1..=100).contains(&self.compression_percent)
-        {
+        if self.interval_seconds == 0 || self.interval_seconds > 86400 {
             return Err(Error::InvalidInput);
         }
         Ok(())
@@ -106,13 +100,11 @@ mod tests {
                 revision: 0,
             },
             interval_seconds: 180,
-            memory_turns: 100,
-            compression_percent: 20,
         };
         assert_eq!(w.validate(), Ok(()));
-        w.compression_percent = 0;
+        w.interval_seconds = 0;
         assert_eq!(w.validate(), Err(Error::InvalidInput));
-        w.compression_percent = 20;
+        w.interval_seconds = 180;
         w.definition.name = " ".into();
         assert!(w.validate().is_err());
     }

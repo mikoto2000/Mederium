@@ -63,6 +63,9 @@ fn safe(error: Error) -> String {
         Error::ModelContractMissing => "ModelContractMissing",
         Error::ModelContractChanged => "ModelContractChanged",
         Error::ProbeContextLimitRequired => "ProbeContextLimitRequired",
+        Error::MemoryCapacityExceeded => "MemoryLongCapacityExceeded",
+        Error::MemoryBackgroundExceedsContext => "MemoryBackgroundExceedsContext",
+        Error::MemoryContextStillTooLarge => "MemoryContextStillTooLarge",
         Error::ModelVerificationRequired => "ModelVerificationRequired",
         Error::ModelFixedSnapshotRequired => "ModelFixedSnapshotRequired",
         Error::ModelCapabilitiesChanged => "ModelCapabilitiesChanged",
@@ -181,6 +184,11 @@ args!(ModelsArgs {
     request_id: String,
     connection_id: String,
     connection_revision: i64,
+    operation_context: OperationContext
+});
+args!(MemoryAssessmentArgs {
+    agent_id: String,
+    consent: crate::resource_binding::MemoryTraitConsent,
     operation_context: OperationContext
 });
 args!(AssessmentArgs {
@@ -603,6 +611,23 @@ async fn assess_stamina(
         .map_err(gateway_safe)
 }
 #[tauri::command]
+async fn assess_memory_traits(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let a: MemoryAssessmentArgs = arguments(&request)?;
+    state
+        .driver
+        .assess_memory_traits_scoped(
+            &a.agent_id,
+            a.consent,
+            state.inference_enabled(),
+            &a.operation_context,
+        )
+        .await
+        .map_err(gateway_safe)
+}
+#[tauri::command]
 async fn review_stamina_retry(
     state: State<'_, ApplicationService>,
     request: tauri::ipc::Request<'_>,
@@ -989,6 +1014,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         approve_connection_route,
         list_connection_models,
         assess_stamina,
+        assess_memory_traits,
         review_stamina_retry,
         approve_stamina_retry,
         execute_stamina_retry,

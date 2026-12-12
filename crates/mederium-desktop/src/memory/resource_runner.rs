@@ -554,13 +554,36 @@ pub(crate) mod tests {
         usage::{NormalizedUsage, Report, ReportedUsage},
         world::{Cycle, Policy},
     };
+    #[derive(Clone, Copy, PartialEq)]
+    enum RetryInterruption {
+        BeforeSend,
+        AfterClaim,
+        AfterResponse,
+    }
+
     struct FakeNetwork<'a> {
         store: &'a Generation2Store,
         clock: ResourceClockSession,
         generated: usize,
         metadata: usize,
         reserved_before_first: i64,
+        oversize_responses: usize,
+        omit_first_usage: bool,
+        interruption: Option<(RetryInterruption, Arc<tokio::sync::Notify>)>,
     }
+    impl FakeNetwork<'_> {
+        async fn interrupt_retry(&self, stage: RetryInterruption) {
+            if self.generated == 1 {
+                if let Some((expected, evidence)) = &self.interruption {
+                    if *expected == stage {
+                        evidence.notify_one();
+                        std::future::pending::<()>().await;
+                    }
+                }
+            }
+        }
+    }
+
     impl MemoryNetwork for FakeNetwork<'_> {
         fn clock(&self) -> &ResourceClockSession {
             &self.clock
@@ -647,6 +670,7 @@ pub(crate) mod tests {
                         .await
                         .unwrap();
             }
+            self.interrupt_retry(RetryInterruption::BeforeSend).await;
             let ledger = self.store.resources();
             let id = attempt.reservation.execution_id();
             ledger
@@ -660,8 +684,16 @@ pub(crate) mod tests {
                     self.utc(),
                 )
                 .await?;
+            self.interrupt_retry(RetryInterruption::AfterClaim).await;
             ledger.record_headers(&claim, 200).await?;
             let input = i64::try_from(attempt.draft.payload().generation_body().len()).unwrap();
+            let report = if self.omit_first_usage && self.generated == 0 {
+                Report::Missing
+            } else {
+                Report::Valid(
+                    ReportedUsage::new(Some(input), Some(3), None, None, Some(input + 3)).unwrap(),
+                )
+            };
             ledger
                 .record_outcome(
                     &claim,
@@ -669,35 +701,29 @@ pub(crate) mod tests {
                         communication: CommunicationFact::Response,
                         result: ResultFact::Valid,
                         usage: ResourceUsage::Normalized(
-                            NormalizedUsage::resolve(
-                                Report::Valid(
-                                    ReportedUsage::new(
-                                        Some(input),
-                                        Some(3),
-                                        None,
-                                        None,
-                                        Some(input + 3),
-                                    )
-                                    .unwrap(),
-                                ),
-                                None,
-                                None,
-                            )
-                            .unwrap(),
+                            NormalizedUsage::resolve(report, None, None).unwrap(),
                         ),
                     },
                 )
                 .await?;
-            let text = "私は庭で静かに過ごした。".to_owned();
+            let text = if self.generated < self.oversize_responses {
+                "私の長い覚え書きです。".repeat(4)
+            } else {
+                "私は庭で静かに過ごした。".to_owned()
+            };
             attempt
                 .draft
                 .record_summary_candidate(self.store, &text)
                 .await?;
+            self.interrupt_retry(RetryInterruption::AfterResponse).await;
+            self.generated += 1;
+            if self.omit_first_usage && self.generated == 1 {
+                return Err(Error::AccountingReviewRequired.into());
+            }
             let world = ledger.settle_world(id).await;
             let energy = ledger.settle_energy(id).await;
             world?;
             energy?;
-            self.generated += 1;
             Ok(text)
         }
     }
@@ -743,10 +769,8 @@ pub(crate) mod tests {
             &store, &second.id, &signal, &clock,
         )
         .await;
-        let mut world = catalog.world.unwrap();
+        let world = catalog.world.unwrap();
         let world_id = world.id.clone();
-        world.memory_turns = if create_jobs { 1 } else { 100 };
-        world.compression_percent = 100;
         store.save_world(world).await.unwrap();
         store
             .resources()
@@ -782,6 +806,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             if create_jobs {
+                crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 1).await;
                 let job = store
                     .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, false)
                     .await
@@ -816,6 +841,9 @@ pub(crate) mod tests {
             generated: 0,
             metadata: 0,
             reserved_before_first: 0,
+            oversize_responses: 0,
+            omit_first_usage: false,
+            interruption: None,
         };
         let outcome = run_with_network(
             &store,
@@ -852,6 +880,271 @@ pub(crate) mod tests {
         }
     }
     #[tokio::test]
+    async fn over_capacity_final_summary_retries_at_most_once_with_known_world_usage() {
+        for (oversize_responses, accepted) in [(0, true), (1, true), (2, false)] {
+            let (store, signal, clock, _, agents, _) = fixture_mode(20, false).await;
+            crate::resource_binding::tests::set_test_short_capacity(&store, &agents[0], 1).await;
+            sqlx::query("UPDATE resident_memory_traits SET long_capacity=20 WHERE agent_id=?")
+                .bind(&agents[0])
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let job = store
+                .begin_resource_memory_job("capacity-test", &agents[0], false)
+                .await
+                .unwrap()
+                .unwrap();
+            let flight = Arc::new(PermitSignal::new());
+            flight.activate();
+            let (_cancel, receive) = watch::channel(false);
+            let mut network = FakeNetwork {
+                store: &store,
+                clock,
+                generated: 0,
+                metadata: 0,
+                reserved_before_first: 0,
+                oversize_responses,
+                omit_first_usage: false,
+                interruption: None,
+            };
+            let outcome = run_with_network(
+                &store,
+                &mut network,
+                std::slice::from_ref(&job.id),
+                signal.permit(),
+                &flight.permit(),
+                receive,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                network.generated,
+                if oversize_responses == 0 { 1 } else { 2 }
+            );
+            let retries: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_capacity_retries WHERE job_id=? AND execution_id<>original_execution_id")
+                .bind(&job.id).fetch_one(&store.resources().pool).await.unwrap();
+            assert_eq!(retries, i64::from(oversize_responses > 0));
+            let head = store
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap();
+            if accepted {
+                assert!(matches!(outcome, ResourceMemoryBatchOutcome::Committed));
+                assert_eq!(head.summary, "私は庭で静かに過ごした。");
+            } else {
+                assert!(matches!(
+                    outcome,
+                    ResourceMemoryBatchOutcome::Blocked(MemoryFailure::LongCapacityExceeded)
+                ));
+                assert_eq!(
+                    (head.revision, head.compacted_through, head.summary.as_str()),
+                    (0, 0, "")
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn capacity_retry_slot_and_dispatch_facts_survive_reopening() {
+        for stage in [
+            RetryInterruption::BeforeSend,
+            RetryInterruption::AfterClaim,
+            RetryInterruption::AfterResponse,
+        ] {
+            let dir = std::env::temp_dir()
+                .join(format!("mederium-capacity-retry-{}", uuid::Uuid::new_v4()));
+            let (store, signal, clock, _, agents, _) =
+                fixture_mode_on(Generation2Store::open(&dir).await.unwrap(), 20, false).await;
+            crate::resource_binding::tests::set_test_short_capacity(&store, &agents[0], 1).await;
+            sqlx::query("UPDATE resident_memory_traits SET long_capacity=20 WHERE agent_id=?")
+                .bind(&agents[0])
+                .execute(&store.resources().pool)
+                .await
+                .unwrap();
+            let job = store
+                .begin_resource_memory_job("durable-retry", &agents[0], false)
+                .await
+                .unwrap()
+                .unwrap();
+            let flight = Arc::new(PermitSignal::new());
+            flight.activate();
+            let (_cancel, receive) = watch::channel(false);
+            let reached = Arc::new(tokio::sync::Notify::new());
+            {
+                let mut network = FakeNetwork {
+                    store: &store,
+                    clock,
+                    generated: 0,
+                    metadata: 0,
+                    reserved_before_first: 0,
+                    oversize_responses: 2,
+                    omit_first_usage: false,
+                    interruption: Some((stage, Arc::clone(&reached))),
+                };
+                let jobs = [job.id.clone()];
+                let flight = flight.permit();
+                tokio::select! {
+                    result = run_with_network(&store, &mut network, &jobs, signal.permit(), &flight, receive) => {
+                        panic!("runner completed before the simulated process loss: {:?}", result.err());
+                    }
+                    () = reached.notified() => {}
+                }
+            }
+            let (original, retry): (String, String) = sqlx::query_as("SELECT original_execution_id,execution_id FROM memory_capacity_retries WHERE job_id=?")
+                .bind(&job.id).fetch_one(&store.resources().pool).await.unwrap();
+            assert_ne!(original, retry);
+            store.resources().close().await;
+            drop(store);
+            let reopened = Arc::new(Generation2Store::open(&dir).await.unwrap());
+            let ledger = reopened.resources();
+            let links: Vec<(String, String)> = sqlx::query_as("SELECT original_execution_id,execution_id FROM memory_capacity_retries WHERE job_id=?")
+                .bind(&job.id).fetch_all(&ledger.pool).await.unwrap();
+            assert_eq!(links, vec![(original.clone(), retry.clone())]);
+            let facts: (bool, bool, Option<i64>) = sqlx::query_as("SELECT EXISTS(SELECT 1 FROM resource_unsent_receipts WHERE execution_id=?1), EXISTS(SELECT 1 FROM resource_dispatch_claims WHERE execution_id=?1), (SELECT total FROM resource_effective_usage WHERE execution_id=?1)")
+                .bind(&retry).fetch_one(&ledger.pool).await.unwrap();
+            match stage {
+                RetryInterruption::BeforeSend => assert_eq!(facts, (true, false, None)),
+                RetryInterruption::AfterClaim => assert_eq!(facts, (false, true, None)),
+                RetryInterruption::AfterResponse => {
+                    assert!(matches!(facts, (false, true, Some(_))))
+                }
+            }
+            let original_claims: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM resource_dispatch_claims WHERE execution_id=?",
+            )
+            .bind(&original)
+            .fetch_one(&ledger.pool)
+            .await
+            .unwrap();
+            assert_eq!(original_claims, 1);
+            let head = reopened
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap();
+            assert_eq!(
+                (head.revision, head.compacted_through, head.summary.as_str()),
+                (0, 0, "")
+            );
+            let memory = reopened
+                .native_catalog()
+                .active_memory(&agents[0])
+                .await
+                .unwrap();
+            assert_eq!(memory.retained_turns, 1);
+            if stage == RetryInterruption::AfterResponse {
+                sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+                    .execute(&ledger.pool)
+                    .await
+                    .unwrap();
+                let mut clock = ledger.clock_session().await.unwrap();
+                ledger
+                    .observe_clock(
+                        &mut clock,
+                        ClockReading {
+                            utc_ms: 1000,
+                            monotonic_ms: 0,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                let (_cancel, receive) = watch::channel(false);
+                let mut network = FakeNetwork {
+                    store: &reopened,
+                    clock,
+                    generated: 0,
+                    metadata: 0,
+                    reserved_before_first: 0,
+                    oversize_responses: 0,
+                    omit_first_usage: false,
+                    interruption: None,
+                };
+                let outcome = run_with_network(
+                    &reopened,
+                    &mut network,
+                    std::slice::from_ref(&job.id),
+                    signal.permit(),
+                    &flight.permit(),
+                    receive,
+                )
+                .await
+                .unwrap();
+                assert!(matches!(
+                    outcome,
+                    ResourceMemoryBatchOutcome::Blocked(MemoryFailure::LongCapacityExceeded)
+                ));
+                assert_eq!(network.generated, 0);
+                let attempts: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_attempts a JOIN memory_steps s ON s.id=a.step_id WHERE s.job_id=?")
+                    .bind(&job.id).fetch_one(&ledger.pool).await.unwrap();
+                assert_eq!(attempts, 2);
+            }
+            Arc::try_unwrap(reopened).ok().unwrap().close().await;
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn oversized_candidate_with_unknown_usage_spends_no_capacity_retry() {
+        let (store, signal, clock, _, agents, _) = fixture_mode(20, false).await;
+        crate::resource_binding::tests::set_test_short_capacity(&store, &agents[0], 1).await;
+        sqlx::query("UPDATE resident_memory_traits SET long_capacity=20 WHERE agent_id=?")
+            .bind(&agents[0])
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let job = store
+            .begin_resource_memory_job("unknown-capacity", &agents[0], false)
+            .await
+            .unwrap()
+            .unwrap();
+        let flight = Arc::new(PermitSignal::new());
+        flight.activate();
+        let (_cancel, receive) = watch::channel(false);
+        let mut network = FakeNetwork {
+            store: &store,
+            clock,
+            generated: 0,
+            metadata: 0,
+            reserved_before_first: 0,
+            oversize_responses: 1,
+            omit_first_usage: true,
+            interruption: None,
+        };
+        let _ = run_with_network(
+            &store,
+            &mut network,
+            std::slice::from_ref(&job.id),
+            signal.permit(),
+            &flight.permit(),
+            receive,
+        )
+        .await;
+        assert_eq!(network.generated, 1);
+        let (retries, claims, unknown): (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM memory_capacity_retries WHERE job_id=?1),
+               count(c.execution_id),sum(u.total IS NULL)
+             FROM memory_steps s JOIN memory_attempts a ON a.step_id=s.id
+             JOIN resource_dispatch_claims c ON c.execution_id=a.execution_id
+             JOIN resource_effective_usage u ON u.execution_id=a.execution_id WHERE s.job_id=?1",
+        )
+        .bind(&job.id)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        assert_eq!((retries, claims, unknown), (0, 1, 1));
+        assert_eq!(
+            store
+                .native_catalog()
+                .memory_head(&agents[0])
+                .await
+                .unwrap()
+                .revision,
+            0
+        );
+    }
+
+    #[tokio::test]
     async fn needed_memory_runs_at_zero_energy_and_charges_only_the_world() {
         let (store, signal, clock, jobs, agents, world_id) = fixture(20).await;
         sqlx::query("UPDATE resident_energy SET raw=0,revision=revision+1")
@@ -867,6 +1160,9 @@ pub(crate) mod tests {
             generated: 0,
             metadata: 0,
             reserved_before_first: 0,
+            oversize_responses: 0,
+            omit_first_usage: false,
+            interruption: None,
         };
         let outcome = run_with_network(
             &store,

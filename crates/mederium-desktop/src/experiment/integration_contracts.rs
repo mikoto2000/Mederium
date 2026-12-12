@@ -56,8 +56,6 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
                 markdown: "庭".into(),
                 revision: 0,
                 interval_seconds: 1,
-                memory_turns: 20,
-                compression_percent: 20,
             },
             PlaceDto {
                 id: id(),
@@ -98,6 +96,9 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
         })
         .await
         .unwrap();
+    // Exercise actual consolidation inside this finite synthetic trial.
+    // The production and general offline bootstrap capacities are unchanged.
+    crate::resource_binding::tests::set_test_short_capacity(&store, &agent_id, 400).await;
     let session = artifacts::Session {
         experiment_id: experiment,
         trial_id,
@@ -279,4 +280,22 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
     let restored = Generation2Store::open(path).await.unwrap();
     assert_eq!(restored.lifecycle().await.unwrap(), "Paused");
     assert_eq!(count_requests(&restored).await, expected_requests);
+    let capacity: (i64, i64, i64, String, String) = sqlx::query_as(
+        "SELECT short_capacity,long_capacity,revision,origin,table_version
+         FROM resident_memory_traits WHERE agent_id=?",
+    )
+    .bind(&agent_id)
+    .fetch_one(&restored.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        capacity,
+        (
+            400,
+            6_000,
+            1,
+            "Provisional".into(),
+            "experiment-offline-capacity-v1".into()
+        )
+    );
 }

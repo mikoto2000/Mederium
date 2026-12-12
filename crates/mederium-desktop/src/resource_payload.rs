@@ -94,6 +94,16 @@ impl FrozenResourcePayload {
         purpose: TokenPurpose,
         context: &Context,
     ) -> Result<Self, Error> {
+        Self::context_payload(model, max_output, purpose, context, &context.experiences)
+    }
+
+    pub(crate) fn context_payload<'a>(
+        model: &str,
+        max_output: u32,
+        purpose: TokenPurpose,
+        context: &Context,
+        included_experiences: impl IntoIterator<Item = &'a mederium_engine::turn::Experience>,
+    ) -> Result<Self, Error> {
         let (version, system) = match purpose {
             TokenPurpose::Decision if context.own_decision.is_none() => (
                 crate::resource_decision_contract::DECISION_VERSION,
@@ -105,9 +115,8 @@ impl FrozenResourcePayload {
             ),
             _ => return Err(Error::InvalidInput),
         };
-        let experiences: Vec<_> = context
-            .experiences
-            .iter()
+        let experiences: Vec<_> = included_experiences
+            .into_iter()
             .map(|e| crate::scene_storage::experience_payload(e).1)
             .collect();
         let decision = context
@@ -142,6 +151,16 @@ impl FrozenResourcePayload {
             payload: ResponsesPayload::new(model, prompt.system(), &input, max_output)?,
             version: prompt.version(),
             purpose: TokenPurpose::Stamina,
+        })
+    }
+    pub fn for_memory_traits(model: &str, max_output: u32, soul: &str) -> Result<Self, Error> {
+        use crate::memory_trait_contract::{SYSTEM, VERSION};
+        let input = json!({"soul": soul}).to_string();
+        Ok(Self {
+            model: model.into(),
+            payload: ResponsesPayload::new(model, SYSTEM, &input, max_output)?,
+            version: VERSION,
+            purpose: TokenPurpose::MemoryTraits,
         })
     }
     /// Source text must be the selected immutable Memory step, verified again

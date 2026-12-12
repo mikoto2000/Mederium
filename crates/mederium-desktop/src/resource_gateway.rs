@@ -162,6 +162,7 @@ enum ResourceResult {
     Decision(mederium_engine::resource_turn::Decision),
     Utterance(String),
     Summary(String),
+    MemoryTraits(crate::memory_trait_contract::Assessment),
 }
 pub struct ResourceGateway<'a, R, N, C> {
     store: &'a Generation2Store,
@@ -830,6 +831,27 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             _ => Err(Error::InvalidInput.into()),
         }
     }
+    pub async fn execute_memory_traits<F: DispatchPermit>(
+        &self,
+        draft: &NativeResourceDraft,
+        reserved: &ReservedResourceRequest,
+        flight: &F,
+        clock: &mut ResourceClockSession,
+        cancel: watch::Receiver<bool>,
+    ) -> Result<(), ResourceGatewayFailure> {
+        if draft.payload().purpose() != TokenPurpose::MemoryTraits {
+            return Err(Error::InvalidInput.into());
+        }
+        let ResourceResult::MemoryTraits(assessment) = self
+            .execute_accounted(draft, reserved, flight, clock, cancel)
+            .await?
+        else {
+            return Err(Error::InvariantViolation.into());
+        };
+        draft.apply_memory_traits(self.store, assessment).await?;
+        Ok(())
+    }
+
     async fn execute_accounted<F: DispatchPermit>(
         &self,
         draft: &NativeResourceDraft,
@@ -868,6 +890,9 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 Err(ResultFailure::Unsupported)
             }
             Ok(text) => match draft.payload().purpose() {
+                TokenPurpose::MemoryTraits => crate::memory_trait_contract::parse(&text)
+                    .map(ResourceResult::MemoryTraits)
+                    .map_err(|_| ResultFailure::PurposeContract),
                 TokenPurpose::Decision => draft.parse_decision(&text).map(ResourceResult::Decision),
                 TokenPurpose::Utterance => draft
                     .validate_utterance(&text)
@@ -2127,10 +2152,15 @@ pub(crate) mod tests {
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
+            // This fixture enrolled the resident through stamina only.
+            crate::resource_binding::tests::set_test_short_capacity(
+                &store,
+                &agent.id,
+                if memory { 1 } else { 12_000 },
+            )
+            .await;
             if memory {
-                let mut current_world = store.catalog().await.unwrap().world.unwrap();
-                current_world.memory_turns = 1;
-                current_world.compression_percent = 100;
+                let current_world = store.catalog().await.unwrap().world.unwrap();
                 store.save_world(current_world).await.unwrap();
                 sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
                     .execute(&store.resources().pool)
@@ -2350,10 +2380,14 @@ pub(crate) mod tests {
                 store: &store,
                 gateway: &gateway,
             };
-            let outcome = driver.tick(&backend).await.unwrap().unwrap();
+            let outcome = driver.tick(&backend).await;
             if pressure {
                 assert!(
-                    matches!(outcome,crate::resource_turn_runner::ResourceTurnOutcome::NeedsMemory{agent_ids} if agent_ids==vec![agent.id.clone()])
+                    matches!(
+                        outcome,
+                        Err(mederium_domain::Error::MemoryBackgroundExceedsContext)
+                    ),
+                    "{outcome:?}"
                 );
                 assert_eq!(driver.status().await.lifecycle, "Paused");
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 0);
@@ -2399,7 +2433,7 @@ pub(crate) mod tests {
                 continue;
             }
             let crate::resource_turn_runner::ResourceTurnOutcome::Completed { receipt, failure } =
-                outcome
+                outcome.unwrap().unwrap()
             else {
                 panic!("expected completed turn")
             };

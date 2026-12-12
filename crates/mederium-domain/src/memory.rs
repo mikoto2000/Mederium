@@ -1,27 +1,98 @@
-//! Pure memory limits, selection and scalar coverage. Bytes are addresses only,
-//! never a token metric. Runtime adapters supply model-specific measurements.
+//! Pure memory limits, selection and scalar coverage. Local memory units are
+//! independent of model token counts and budgets.
 use crate::Error;
 
-/// Advisory source-size target only; never a generation, context or fee bound.
-pub fn summary_target_tokens(source_tokens: u64) -> u64 {
-    source_tokens.div_ceil(2).max(1)
+pub const MEMORY_CAPACITY_TABLE_VERSION: &str = "resident-memory-capacity-v1";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemoryLevel(u8);
+
+impl TryFrom<u8> for MemoryLevel {
+    type Error = Error;
+
+    fn try_from(level: u8) -> Result<Self, Error> {
+        if !(1..=5).contains(&level) {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self(level))
+    }
 }
 
-pub fn compression_turn_count(
-    experienced: u64,
-    maximum: u32,
-    percent: u8,
-    token_pressure: bool,
-) -> Result<u64, Error> {
-    if maximum == 0 || !(1..=100).contains(&percent) {
+impl MemoryLevel {
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+
+    pub const fn short_capacity(self) -> MemoryUnits {
+        MemoryUnits::new(6_000 + 2_000 * self.0 as u64)
+    }
+
+    pub const fn long_capacity(self) -> MemoryUnits {
+        MemoryUnits::new(3_000 + 1_000 * self.0 as u64)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub struct MemoryUnits(u64);
+
+impl MemoryUnits {
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+    pub fn from_text(value: &str) -> Self {
+        Self::from_bytes(value.len() as u64)
+    }
+    pub fn from_bytes(value: u64) -> Self {
+        Self(value.div_ceil(4))
+    }
+    pub fn fits_within(self, capacity: Self) -> bool {
+        capacity.0 != 0 && self <= capacity
+    }
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+pub fn capacity_prefix(
+    experiences: &[MemoryUnits],
+    limit: MemoryUnits,
+    pressure: bool,
+) -> Result<usize, Error> {
+    if limit.get() == 0 {
         return Err(Error::InvalidInput);
     }
-    if experienced == 0 || (experienced < u64::from(maximum) && !token_pressure) {
+    let mut remaining = experiences.iter().try_fold(0u64, |sum, units| {
+        sum.checked_add(units.get()).ok_or(Error::Overflow)
+    })?;
+    if remaining < limit.get() && !pressure {
         return Ok(0);
     }
-    // Large backlogs retain the same floor rule; subsequent maintenance may
-    // still be needed. Selection never silently drops the unselected range.
-    Ok(((u128::from(experienced) * u128::from(percent)) / 100).max(1) as u64)
+    // Pressure may arise even when the stored memory is below the normal threshold.
+    let target = if pressure {
+        remaining.min(limit.get()) / 2
+    } else {
+        limit.get() / 2
+    };
+    for (index, units) in experiences.iter().enumerate() {
+        if remaining <= target {
+            return Ok(index);
+        }
+        remaining -= units.get();
+    }
+    Ok(experiences.len())
+}
+
+const FIRST_SUMMARY_PERCENT: u64 = 90;
+const RETRY_SUMMARY_PERCENT: u64 = 80;
+
+pub fn capacity_summary_goal(limit: MemoryUnits, source: MemoryUnits, retry: bool) -> MemoryUnits {
+    let percent = if retry {
+        RETRY_SUMMARY_PERCENT
+    } else {
+        FIRST_SUMMARY_PERCENT
+    };
+    let scaled = (u128::from(limit.get()) * u128::from(percent) / 100) as u64;
+    MemoryUnits::new(source.get().min(scaled).max(1))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

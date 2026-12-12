@@ -28,7 +28,10 @@ pub(super) async fn check_resident_in(
     world: &str,
     request: &PreparedResourceRequest,
 ) -> Result<(), Error> {
-    if request.purpose == TokenPurpose::Stamina {
+    if matches!(
+        request.purpose,
+        TokenPurpose::Stamina | TokenPurpose::MemoryTraits
+    ) {
         return Ok(());
     }
     let agent = request.agent.as_deref().ok_or(Error::InvalidInput)?;

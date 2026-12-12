@@ -113,6 +113,7 @@ fn main() {
                 "approve_connection_route",
                 "list_connection_models",
                 "assess_stamina",
+                "assess_memory_traits",
                 "review_stamina_retry",
                 "approve_stamina_retry",
                 "execute_stamina_retry",

@@ -108,6 +108,9 @@ async fn restarting_puts_interrupted_memory_recovery_back_in_the_recovery_list()
                         generated: 0,
                         metadata: 0,
                         reserved_before_first: 0,
+                        oversize_responses: 0,
+                        omit_first_usage: false,
+                        interruption: None,
                     };
                     assert!(network.generate(&attempt).await.is_ok());
                     known_total = sqlx::query_scalar(
@@ -248,6 +251,9 @@ async fn restarting_puts_interrupted_memory_recovery_back_in_the_recovery_list()
                     generated: 0,
                     metadata: 0,
                     reserved_before_first: 0,
+                    oversize_responses: 0,
+                    omit_first_usage: false,
+                    interruption: None,
                 };
                 if point == Received {
                     let ordinary = run_with_network(
@@ -458,6 +464,9 @@ async fn compatible_reevaluation_runs_with_local_measurement_and_preserves_old_m
         generated: 0,
         metadata: 0,
         reserved_before_first: 0,
+        oversize_responses: 0,
+        omit_first_usage: false,
+        interruption: None,
     };
     let outcome =
         run_recovery_with_network(&store, &mut network, active, &flight.permit(), receive)
@@ -704,6 +713,9 @@ async fn finite_recovery_keeps_candidates_and_confirmed_costs_when_interrupted()
                 generated: 0,
                 metadata: 0,
                 reserved_before_first: 0,
+                oversize_responses: 0,
+                omit_first_usage: false,
+                interruption: None,
             },
             fault,
             signal: signal.clone(),
@@ -869,6 +881,9 @@ async fn a_new_recovery_approval_postprocesses_only_known_work_and_never_adopts_
                 generated: 0,
                 metadata: 0,
                 reserved_before_first: 0,
+                oversize_responses: 0,
+                omit_first_usage: false,
+                interruption: None,
             },
             fault,
             signal: signal.clone(),
@@ -1247,6 +1262,9 @@ async fn finite_recovery_commits_only_its_approved_head_and_keeps_old_world_and_
         generated: 0,
         metadata: 0,
         reserved_before_first: 0,
+        oversize_responses: 0,
+        omit_first_usage: false,
+        interruption: None,
     };
     let outcome =
         run_recovery_with_network(&store, &mut network, active, &flight.permit(), receive)
@@ -1521,6 +1539,9 @@ async fn a_finite_generation_cap_preserves_partial_staging_without_an_extra_summ
         generated: 0,
         metadata: 0,
         reserved_before_first: 0,
+        oversize_responses: 0,
+        omit_first_usage: false,
+        interruption: None,
     };
     let result = run_recovery_with_network(&store, &mut network, active, &flight.permit(), receive)
         .await

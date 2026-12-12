@@ -361,7 +361,7 @@ async fn summaries_respect_all_reported_and_unreported_reasoning_cases() {
         let result = run_resource_memory_jobs(
             &store,
             &gateway,
-            &[job.id.clone()],
+            std::slice::from_ref(&job.id),
             signal.permit(),
             &flight,
             &mut clock,

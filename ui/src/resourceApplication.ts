@@ -71,8 +71,6 @@ export type World = {
   markdown: string;
   revision: number;
   intervalSeconds: number;
-  memoryTurns: number;
-  compressionPercent: number;
 };
 export type Place = {
   id: string;
@@ -145,6 +143,10 @@ export type TargetVersion = {
   preview: ResourceChange | null;
 };
 export type Gauge = { ratio: number | null; label: string };
+export type MemoryTraitConsent = {
+  assessmentRevision: string;
+  priorUnknownExecutionId?: string;
+};
 export type Resident = {
   id: string;
   gauge: Gauge;
@@ -152,6 +154,25 @@ export type Resident = {
   activity: string | null;
   canAssess: boolean;
   assessmentExecutionId: string | null;
+  memoryAssessmentRevision?: string | null;
+  memoryUnknownExecutionId?: string | null;
+  memoryAssessmentState?:
+    | "Pending"
+    | "Provisional"
+    | "Assessed"
+    | "Failed"
+    | "ReviewRequired"
+    | "SettlementRequired"
+    | "SettledUnapplied";
+  memoryTraits?: {
+    origin: string;
+    shortCapacity: number;
+    longCapacity: number;
+    shortLevel: number | null;
+    longLevel: number | null;
+    shortBasis: string | null;
+    longBasis: string | null;
+  } | null;
 };
 export type WorldConfiguration = {
   mode: "Capped" | "Uncapped";
@@ -447,6 +468,10 @@ export interface ResourceApplicationService {
     connectionRevision: number,
   ): Promise<DiscoveredModel[]>;
   assessStamina(agentId: string): Promise<void>;
+  assessMemoryTraits(
+    agentId: string,
+    consent: MemoryTraitConsent,
+  ): Promise<void>;
   reviewStaminaRetry(
     agentId: string,
     oldExecutionId: string,
