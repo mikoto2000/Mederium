@@ -571,3 +571,81 @@ async fn astra_low_requires_evidence_and_is_bound_to_profile_and_only_summary() 
         Err(mederium_domain::Error::ModelContractChanged)
     ));
 }
+
+#[tokio::test]
+async fn current_reasoning_evidence_overrides_legacy_none_and_remains_revoked() {
+    use crate::{
+        resource_binding::bind_payload,
+        resource_model::{
+            ConfirmedReasoning, ReasoningEvidenceSource, ReasoningMode, ReasoningSupport,
+        },
+        resource_payload::FrozenResourcePayload,
+    };
+    let store = fixture().await;
+    let mut config = setting();
+    let command = || uuid::Uuid::new_v4().to_string();
+    let payload =
+        || FrozenResourcePayload::for_summary("fixture-2026-01-01", 64, "memory").unwrap();
+    let read_effort = |model: &crate::resource_model::LoadedTokenModel| {
+        let bound = bind_payload(model, payload()).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(bound.generation_body()).unwrap();
+        value["reasoning"]["effort"].clone()
+    };
+    config.reasoning.support = ReasoningSupport::ResponsesNone;
+    config.reasoning.summary = ReasoningMode::NonReasoning;
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    let legacy_model = store.load_token_model(PROFILE).await.unwrap();
+    assert_eq!(read_effort(&legacy_model), "none");
+
+    let mut evidence = ConfirmedReasoning {
+        source: ReasoningEvidenceSource::UserConfirmed,
+        efforts: [ReasoningMode::NonReasoning, ReasoningMode::Low]
+            .into_iter()
+            .collect(),
+    };
+    config.reasoning.confirmed = Some(evidence.clone());
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    assert_eq!(
+        read_effort(&store.load_token_model(PROFILE).await.unwrap()),
+        "none"
+    );
+
+    evidence.efforts.remove(&ReasoningMode::NonReasoning);
+    config.reasoning.confirmed = Some(evidence);
+    assert!(matches!(
+        store.save_token_model(&command(), config.clone()).await,
+        Err(mederium_domain::Error::ModelReasoningUnavailable)
+    ));
+    config.reasoning.summary = ReasoningMode::Default;
+    config.reasoning.decision = ReasoningMode::Low;
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    assert!(read_effort(&store.load_token_model(PROFILE).await.unwrap()).is_null());
+    assert_eq!(read_effort(&legacy_model), "none");
+
+    config.reasoning.support = ReasoningSupport::Unknown;
+    config.reasoning.confirmed = None;
+    config.reasoning.decision = ReasoningMode::Default;
+    config.revision = store
+        .save_token_model(&command(), config.clone())
+        .await
+        .unwrap()
+        .revision;
+    assert!(read_effort(&store.load_token_model(PROFILE).await.unwrap()).is_null());
+    config.reasoning.summary = ReasoningMode::NonReasoning;
+    assert!(matches!(
+        store.save_token_model(&command(), config).await,
+        Err(mederium_domain::Error::ModelReasoningUnavailable)
+    ));
+}

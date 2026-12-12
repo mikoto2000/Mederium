@@ -701,11 +701,11 @@ function ModelTransportEditor({
         };
   });
   const responses = adapter === "OpenAIResponses";
+  const confirmedEfforts =
+    reasoning.confirmed?.efforts ??
+    (reasoning.support === "responsesNone" ? ["nonReasoning" as const] : []);
   const supports = (mode: ReasoningMode) =>
-    mode === "default" ||
-    (responses &&
-      ((mode === "nonReasoning" && reasoning.support === "responsesNone") ||
-        (reasoning.confirmed?.efforts.includes(mode) ?? false)));
+    mode === "default" || (responses && confirmedEfforts.includes(mode));
   const canSelectExplicit = explicitReasoning.some(([mode]) => supports(mode));
   const invalidSelection = reasoningPurposes.some(
     ([key]) => !supports(reasoning[key]),
@@ -786,42 +786,9 @@ function ModelTransportEditor({
       <fieldset className="purpose-reasoning">
         <legend>用途別の推論設定</legend>
         <p>「既定」では接続先の通常の推論設定を使います。</p>
-        {responses ? (
-          <label>
-            非推論への対応状況
-            <select
-              name="reasoning-support"
-              value={reasoning.support}
-              disabled={busy}
-              onChange={(event) => {
-                const support = event.currentTarget
-                  .value as PurposeReasoning["support"];
-                setReasoning((current) =>
-                  support === "responsesNone"
-                    ? { ...current, support }
-                    : {
-                        ...current,
-                        support,
-                        confirmed:
-                          support === "unsupported"
-                            ? undefined
-                            : current.confirmed,
-                      },
-                );
-              }}
-            >
-              <option value="unknown">対応状況は不明</option>
-              <option value="unsupported">非対応</option>
-              <option value="responsesNone">
-                接続先の仕様または動作で確認済み
-              </option>
-            </select>
-          </label>
-        ) : (
-          <p>Chat Completions で使える設定は「既定」です。</p>
-        )}
+        {!responses && <p>Chat Completions で使える設定は「既定」です。</p>}
         {responses && (
-          <fieldset disabled={busy || reasoning.support === "unsupported"}>
+          <fieldset disabled={busy}>
             <legend>接続先の仕様で確認した推論強度</legend>
             <p>
               対応する値にチェックを入れてください。この操作による通信はありません。
@@ -837,15 +804,16 @@ function ModelTransportEditor({
                 <input
                   type="checkbox"
                   name={`confirm-reasoning-${mode}`}
-                  checked={reasoning.confirmed?.efforts.includes(mode) ?? false}
+                  checked={confirmedEfforts.includes(mode)}
                   onChange={(event) => {
                     const checked = event.currentTarget.checked;
                     setReasoning((current) => {
-                      const efforts = new Set(current.confirmed?.efforts);
+                      const efforts = new Set(confirmedEfforts);
                       if (checked) efforts.add(mode);
                       else efforts.delete(mode);
                       return {
                         ...current,
+                        support: "unknown",
                         confirmed: efforts.size
                           ? { source: "userConfirmed", efforts: [...efforts] }
                           : undefined,

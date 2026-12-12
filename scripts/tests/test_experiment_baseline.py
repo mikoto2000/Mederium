@@ -32,7 +32,8 @@ class CapabilityTests(unittest.TestCase):
         validate_https_model(model)
         for changes in ({"decision":"max"}, {"confirmed":{"source":"unknown", "efforts":["low"]}},
                         {"confirmed":{"source":"userConfirmed", "efforts":["automatic"]}},
-                        {"support":"unsupported"}, {"confirmed":None}):
+                        {"support":"unsupported"}, {"confirmed":None},
+                        {"support":"responsesNone", "summary":"nonReasoning"}):
             other = deepcopy(model)
             other["capability"].update(changes)
             with self.assertRaises(HarnessError):

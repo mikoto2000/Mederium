@@ -1239,16 +1239,20 @@
             document
               .querySelector("dialog[open] .dialog-heading button")
               .click();
-          const supported = () => choose(mode("support"), "responsesNone");
+          const capability = (name) =>
+            document.querySelector(
+              `dialog[open] input[name="confirm-reasoning-${name}"]`,
+            );
+          const supported = () => {
+            if (!capability("nonReasoning").checked)
+              capability("nonReasoning").click();
+          };
           const submit = () => button("API形式とモデル情報を保存").click();
           open(0);
           check(
             mode("summary").disabled,
             "unknown support prevents enabling non-reasoning",
           );
-          choose(mode("support"), "unsupported");
-          await wait(() => mode("support").value === "unsupported");
-          check(mode("summary").disabled, "unsupported mode remains disabled");
           supported();
           await wait(() => !mode("summary").disabled);
           choose(mode("summary"), "nonReasoning");
@@ -1291,6 +1295,22 @@
               mode("utterance").value === "default",
             "other purposes stay default",
           );
+          // Emulate a pre-API-3 persisted setting with non-reasoning in use.
+          setting.reasoning.support = "responsesNone";
+          delete setting.reasoning.confirmed;
+          close();
+          open(0);
+          check(
+            capability("nonReasoning").checked,
+            "legacy none is shown as checked",
+          );
+          capability("nonReasoning").click();
+          await wait(() => button("API形式とモデル情報を保存").disabled);
+          check(
+            mode("summary").value === "nonReasoning" &&
+              mode("summary").selectedOptions[0].disabled,
+            "revocation exposes the unsupported selection without resetting it",
+          );
           choose(mode("summary"), "default");
           submit();
           await wait(
@@ -1300,8 +1320,11 @@
           );
           open(0);
           check(
-            mode("summary").value === "default",
-            "explicit default persists",
+            mode("summary").value === "default" &&
+              !capability("nonReasoning").checked &&
+              setting.reasoning.support === "unknown" &&
+              !setting.reasoning.confirmed,
+            "revocation of the last confirmed effort persists",
           );
           supported();
           await wait(() => !mode("summary").disabled);
@@ -1353,9 +1376,9 @@
             document.querySelector("dialog[open] form select"),
             "OpenAIResponses",
           );
-          await wait(() => mode("support"));
+          await wait(() => capability("nonReasoning"));
           check(
-            mode("support").value === "unknown" &&
+            !capability("nonReasoning").checked &&
               mode("summary").value === "nonReasoning" &&
               button("API形式とモデル情報を保存").disabled &&
               document.querySelector("dialog[open] input[name=evidence]")
@@ -1381,7 +1404,7 @@
             document.querySelector("dialog[open] form select"),
             "OpenAIChatCompletions",
           );
-          await wait(() => !mode("support"));
+          await wait(() => !capability("nonReasoning"));
           check(
             mode("summary").disabled,
             "Chat format cannot apply Responses reasoning",

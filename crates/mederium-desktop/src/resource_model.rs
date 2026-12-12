@@ -98,12 +98,13 @@ impl PurposeReasoning {
         }
         let supported = |mode| {
             mode == ReasoningMode::Default
-                || (mode == ReasoningMode::NonReasoning
-                    && self.support == ReasoningSupport::ResponsesNone)
-                || self
-                    .confirmed
-                    .as_ref()
-                    .is_some_and(|e| e.efforts.contains(&mode))
+                || match &self.confirmed {
+                    Some(evidence) => evidence.efforts.contains(&mode),
+                    None => {
+                        mode == ReasoningMode::NonReasoning
+                            && self.support == ReasoningSupport::ResponsesNone
+                    }
+                }
         };
         if !modes.into_iter().all(supported) {
             return Err(Error::ModelReasoningUnavailable);

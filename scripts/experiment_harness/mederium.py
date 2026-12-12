@@ -244,8 +244,6 @@ def validate_https_model(model):
               and isinstance(cap["evidenceSha256"], str) and re.fullmatch("[0-9a-f]{64}", cap["evidenceSha256"])
               and cap["support"] in ("unknown", "unsupported", "responsesNone"), "CapabilityMismatch")
         allowed = {"default"}
-        if cap["support"] == "responsesNone":
-            allowed.add("nonReasoning")
         if "confirmed" in cap:
             evidence = cap["confirmed"]
             strict(evidence, ("source", "efforts"))
@@ -257,6 +255,8 @@ def validate_https_model(model):
                   and all(isinstance(effort, str) and effort in names for effort in efforts),
                   "CapabilityMismatch")
             allowed.update(efforts)
+        elif cap["support"] == "responsesNone":
+            allowed.add("nonReasoning")
         for purpose in ("decision", "utterance", "summary"):
             check(isinstance(cap[purpose], str) and cap[purpose] in allowed, "CapabilityMismatch")
     integer(model["maxOutputTokens"], 1, integer(model["contextLimit"], 1))
