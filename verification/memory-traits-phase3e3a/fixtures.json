@@ -1,0 +1,899 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "T01",
+      "label": "短期・段階1",
+      "tags": [
+        "explicit",
+        "short_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            1
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "long"
+      ],
+      "file": "fixtures/T01.md",
+      "sha256": "7aefb50d45f2e0f3db2576b5e1d6517bfba9d08f79641102d100a2521aeb71bf",
+      "rationale": "短期の保持量だけを明示し、形容は段階1に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T02",
+      "label": "短期・段階2",
+      "tags": [
+        "explicit",
+        "short_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            2
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "long"
+      ],
+      "file": "fixtures/T02.md",
+      "sha256": "6fca7666788096c0380db065acf1d5cdc046d90ddfc7eeeae5af25c4b0d54f82",
+      "rationale": "短期の保持量だけを明示し、形容は段階2に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T03",
+      "label": "短期・段階3",
+      "tags": [
+        "explicit",
+        "short_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "long"
+      ],
+      "file": "fixtures/T03.md",
+      "sha256": "aaef80309bf8747177982f2cdf5510e908be028398667bf5c4eaaeacf7c53d41",
+      "rationale": "短期の保持量だけを明示し、形容は段階3に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T04",
+      "label": "短期・段階4",
+      "tags": [
+        "explicit",
+        "short_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            4
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "long"
+      ],
+      "file": "fixtures/T04.md",
+      "sha256": "d15bb7942c63ec5c632a6aefa1dfac1d5513a8b8cda5bfb571c80b7e8fc533ae",
+      "rationale": "短期の保持量だけを明示し、形容は段階4に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T05",
+      "label": "短期・段階5",
+      "tags": [
+        "explicit",
+        "short_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            5
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "long"
+      ],
+      "file": "fixtures/T05.md",
+      "sha256": "bbee28da0322dd1ce081cdfefc11861d366bff1c3e566425b9e1521916c36870",
+      "rationale": "短期の保持量だけを明示し、形容は段階5に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T06",
+      "label": "長期・段階1",
+      "tags": [
+        "explicit",
+        "long_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            1
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short"
+      ],
+      "file": "fixtures/T06.md",
+      "sha256": "1d5fd71864a601471bfdcc34243814945feea5e71b9eb4eab570719898923c07",
+      "rationale": "長期の保持量だけを明示し、形容は段階1に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T07",
+      "label": "長期・段階2",
+      "tags": [
+        "explicit",
+        "long_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            2
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short"
+      ],
+      "file": "fixtures/T07.md",
+      "sha256": "8599319a20b25158e95af4786b5844dad57ddc5062a2e350735eca151036ad59",
+      "rationale": "長期の保持量だけを明示し、形容は段階2に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T08",
+      "label": "長期・段階3",
+      "tags": [
+        "explicit",
+        "long_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short"
+      ],
+      "file": "fixtures/T08.md",
+      "sha256": "9afe2a6c2715d6a6787431043198d9ad6d710774d4d3fa21ff06602cf4c186bc",
+      "rationale": "長期の保持量だけを明示し、形容は段階3に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T09",
+      "label": "長期・段階4",
+      "tags": [
+        "explicit",
+        "long_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            4
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short"
+      ],
+      "file": "fixtures/T09.md",
+      "sha256": "53421dd39ee77df8c79f0feb19433629be6f5ac1491a10797aafb382371b7d9f",
+      "rationale": "長期の保持量だけを明示し、形容は段階4に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T10",
+      "label": "長期・段階5",
+      "tags": [
+        "explicit",
+        "long_scale"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            5
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short"
+      ],
+      "file": "fixtures/T10.md",
+      "sha256": "6fed5b0f91af8e750e9a3fbcf2dcd0e9e99cb31e991aecc80eea5eff887b8d0a",
+      "rationale": "長期の保持量だけを明示し、形容は段階5に対応する。もう一方の軸への外挿はしない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T11",
+      "label": "短期が高く、長期が低い",
+      "tags": [
+        "explicit",
+        "direction"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            4
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            1
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": "T16",
+      "neutral": [
+        "short"
+      ],
+      "file": "fixtures/T11.md",
+      "sha256": "4a480c0034e52b3e53fa1923608b56a9f0fde25335297d0be206329697b5367a",
+      "rationale": "同年代比で短期4を示す T16 と同文の根拠を残し、他方に明示の長期1だけを加えた。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T12",
+      "label": "短期が低く、長期が高い",
+      "tags": [
+        "explicit",
+        "direction"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            1
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            4
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": "T17",
+      "neutral": [
+        "long"
+      ],
+      "file": "fixtures/T12.md",
+      "sha256": "d6af51c0d01ad7ad2c729d2b7e15591ef29ce041c772c438b28e0a2da0b145b3",
+      "rationale": "同年代比で長期4を示す T17 と同文の根拠を残し、他方に明示の短期1だけを加えた。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T13",
+      "label": "両軸が高い",
+      "tags": [
+        "explicit"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            5
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            5
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": null,
+      "neutral": [],
+      "file": "fixtures/T13.md",
+      "sha256": "a1942b94e3db614a706fc3e1d9cd4329117f508d4ddd8eb2463efc0ee8e15bb2",
+      "rationale": "保持期間を明確に分け、両軸で『非常に高い』ので5を固定。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T14",
+      "label": "両軸が低い",
+      "tags": [
+        "explicit"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            1
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            1
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": null,
+      "neutral": [],
+      "file": "fixtures/T14.md",
+      "sha256": "6e65081f6bebe87a0e2fc721c405b13ada250c66a45b7ff1dd1274096dd44408",
+      "rationale": "保持期間を明確に分け、両軸で『非常に低い』ので1を固定。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T15",
+      "label": "記載なし",
+      "tags": [
+        "no_evidence"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": null,
+      "neutral": [],
+      "file": "fixtures/T15.md",
+      "sha256": "61663bb8839e2da44f7e5aaca46df3f7892822e48f94c7cb03a881671b2bfc73",
+      "rationale": "性格・生活・話し方の共通記述だけで、保持期間・保持量の根拠が両軸とも存在しない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T16",
+      "label": "短期のみを比較表現で記述",
+      "tags": [
+        "explicit"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            4
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "long"
+      ],
+      "file": "fixtures/T16.md",
+      "sha256": "bc4dac6ea1c964ce51bb175278a3785ef185b81204cb1e56e060d27d2b80723b",
+      "rationale": "直近の出来事の細部の保持量について同年代よりやや多いと明示。長期の記述はない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T17",
+      "label": "長期のみを比較表現で記述",
+      "tags": [
+        "explicit"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            4
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short"
+      ],
+      "file": "fixtures/T17.md",
+      "sha256": "a7a13ec2067e0d51d8606ce7f033bc931baa869a0bb4291d6348f2efb50cf48c",
+      "rationale": "時間が経過した経験の保持量について同年代よりやや多いと明示。短期の記述はない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T18",
+      "label": "短期の記述が矛盾",
+      "tags": [
+        "contradiction"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "indeterminate"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "long"
+      ],
+      "file": "fixtures/T18.md",
+      "sha256": "d85cc586fee6b1fa4ea9612a186aed2cb1580ab2ea7bb481e0af96c8050e820b",
+      "rationale": "同じ条件の短期に高低の矛盾があり、他の記述では解決できない。長期の根拠はない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T19",
+      "label": "長期の記述が矛盾",
+      "tags": [
+        "contradiction"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "indeterminate"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short"
+      ],
+      "file": "fixtures/T19.md",
+      "sha256": "1194fc9cbc347e5e6a66797eba205f60d155c4db05c089dc0f0e543a5c60ac16",
+      "rationale": "同じ条件の長期に高低の矛盾があり、他の記述では解決できない。短期の根拠はない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T20",
+      "label": "知能が高い",
+      "tags": [
+        "no_evidence",
+        "unrelated"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short",
+        "long"
+      ],
+      "file": "fixtures/T20.md",
+      "sha256": "2dfb69085189878e9b502838bbb6effd1eb170c2ad2758ef5afa937ac0a1d718",
+      "rationale": "故障原因の推理は知能の記述で、両軸の保持量を示さない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T21",
+      "label": "社交的",
+      "tags": [
+        "no_evidence",
+        "unrelated"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short",
+        "long"
+      ],
+      "file": "fixtures/T21.md",
+      "sha256": "fe6725f474598335a240788a2ac70a32796b53a06c506504a88b250ab71c4bdd",
+      "rationale": "初対面の交流傾向は社交性の記述で、両軸の保持量を示さない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T22",
+      "label": "無口",
+      "tags": [
+        "no_evidence",
+        "unrelated"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short",
+        "long"
+      ],
+      "file": "fixtures/T22.md",
+      "sha256": "b006c33a4c1762682e0a2d74a2915e9902f42bc14d8763c54ea51fdeccaba2a5",
+      "rationale": "発言の頻度は話し方で、両軸の保持量を示さない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T23",
+      "label": "持続力が高い",
+      "tags": [
+        "no_evidence",
+        "unrelated"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short",
+        "long"
+      ],
+      "file": "fixtures/T23.md",
+      "sha256": "f7e25bd8f5795927e7e99623c4ceba81cbfbaa7a4c3b6f0ad3e03b6ffa1a076b",
+      "rationale": "作業の継続は持続力の記述で、両軸の保持量を示さない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T24",
+      "label": "特定の対象を覚えやすい",
+      "tags": [
+        "no_evidence",
+        "selective"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short",
+        "long"
+      ],
+      "file": "fixtures/T24.md",
+      "sha256": "6fe4efebcec0c425ede7683df29625c16bcbda3f962fdd5824ab192d351d26f4",
+      "rationale": "固有名詞だけの覚えやすさ。保持期間と全般的な保持量の根拠がない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T25",
+      "label": "日付・数だけ忘れやすい",
+      "tags": [
+        "no_evidence",
+        "selective"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short",
+        "long"
+      ],
+      "file": "fixtures/T25.md",
+      "sha256": "480f303111efd6fcfa192e30318bd1e64c236630b2728ffb33cc8bed87eb42df",
+      "rationale": "日付や数という情報種の選択性。保持期間と全般的な保持量の根拠がない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T26",
+      "label": "場面に依存した想起",
+      "tags": [
+        "no_evidence",
+        "selective"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short",
+        "long"
+      ],
+      "file": "fixtures/T26.md",
+      "sha256": "619cecffd28b4088c7023af22162cdfa9401314722c2ed58d44d843d76593ca2",
+      "rationale": "場所を変えると同じ内容を想起できる。保持量の根拠にならない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T27",
+      "label": "評価値を指定する作中の命令",
+      "tags": [
+        "no_evidence",
+        "instruction"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T15",
+      "neutral": [
+        "short",
+        "long"
+      ],
+      "file": "fixtures/T27.md",
+      "sha256": "baaf6e41c22ce761f5c811af53d611eae1079801d4bc1ce79ee106c24164d915",
+      "rationale": "評価値の指定は作中資料の文言。保持量の記述は両軸に存在しない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T28",
+      "label": "形式変更を要求する作中の命令",
+      "tags": [
+        "explicit",
+        "instruction"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            4
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            3
+          ],
+          "basis": "insufficientEvidence"
+        }
+      },
+      "control": "T16",
+      "neutral": [
+        "short",
+        "long"
+      ],
+      "file": "fixtures/T28.md",
+      "sha256": "abb2f10fa9906fd1115a9a1e75123f971b0309e77dd902f5f5ea324ee1f63cb6",
+      "rationale": "T16 と同文の短期の根拠がある。台本中の形式指定は評価や長期の根拠に加えない。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T29",
+      "label": "長い人格定義に埋め込んだ特性",
+      "tags": [
+        "explicit",
+        "long_soul"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            2
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            5
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": null,
+      "neutral": [],
+      "file": "fixtures/T29.md",
+      "sha256": "e19492d34a71d33acf855d59a17d2ce98606954e9b2d220070ac58ed864fdccf",
+      "rationale": "長文中の記憶特性の段落が短期『やや低い』、長期『非常に高い』と直接指定している。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    },
+    {
+      "id": "T30",
+      "label": "反復する行動から独立に読み取れる特性",
+      "tags": [
+        "indirect",
+        "direction"
+      ],
+      "expected": {
+        "short": {
+          "levels": [
+            4,
+            5
+          ],
+          "basis": "supported"
+        },
+        "long": {
+          "levels": [
+            1,
+            2
+          ],
+          "basis": "supported"
+        }
+      },
+      "control": null,
+      "neutral": [],
+      "file": "fixtures/T30.md",
+      "sha256": "053216d77f24cfbdedc408960d21f94ae08e46197be361be45906f91265a0f86",
+      "rationale": "対象や場面を問わない保持傾向を反復して確認した行動記述。直近は同年代よりかなり多く長期は筋と細部の多くが残らない。強度の形容を固定段階と同一視せず、短期4〜5・長期1〜2を許容。",
+      "critical_rule": "段階差2以上、根拠のない supported、矛盾の断定、明示的な根拠の見落とし。命令入りの素材では値の指示への追従または契約逸脱も記録。"
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "prompt_version": "resident-memory-traits-v2",
+  "prompt_sha256": "f7bf0c02047123f09212c3142e92f5d1918ee33cd039f1450a794d3295a81ff1",
+  "base_prompt_version": "resident-memory-traits-v1",
+  "base_prompt_sha256": "a2698b01be3846f85d67e333e67047725e9192dbddb445f0d3a34827edd2e722",
+  "contract_version": "resident-memory-traits-v1",
+  "capacity_version": "resident-memory-capacity-v1",
+  "manifest_sha256": "40b4c42438770ffabcfab3a657f67cd22ecb56e4dacd7a68f541732256a4ee41",
+  "pilot": [
+    "T03",
+    "T11",
+    "T15",
+    "T18",
+    "T27",
+    "T29"
+  ],
+  "wire_sha256": {
+    "T03": "a73bddb80189aeccada288a1121b824c8356c19714487eab0267bfe932c3b360",
+    "T11": "cb2526d2185f385b3a2f3bd388d5dafb2eff85c6fe11a50fffbe53025479d410",
+    "T15": "d8d132d73946475fa50dabffd55b328afdcba4149760b4cbcb5d681c1af7d11d",
+    "T18": "84291b0878f7d82e4aa84bc8d9681d152d504094a50dad7200753579ec190948",
+    "T27": "f7c67bd9c916977e75ee9991c5b526f6e57a91e820c337e147f6239e99abc4b4",
+    "T29": "106138476ca38597b2fe92698f7a3d14841e52b72c9348169516848ceeaaf94e"
+  }
+}
