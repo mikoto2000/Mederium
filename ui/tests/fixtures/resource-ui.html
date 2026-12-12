@@ -1356,12 +1356,14 @@
           await wait(() => mode("support"));
           check(
             mode("support").value === "unknown" &&
-              mode("summary").value === "default" &&
-              mode("summary").disabled &&
+              mode("summary").value === "nonReasoning" &&
+              button("API形式とモデル情報を保存").disabled &&
               document.querySelector("dialog[open] input[name=evidence]")
                 .value === "",
-            "a new profile revision requires capability reconfirmation without the old evidence",
+            "a new profile revision requires reconfirmation or an explicit change of effort",
           );
+          choose(mode("summary"), "default");
+          await wait(() => !button("API形式とモデル情報を保存").disabled);
           submit();
           await wait(
             () =>
@@ -1389,6 +1391,41 @@
               .value === "",
             "switching API format clears unrelated confirmation evidence",
           );
+          close();
+          open(1);
+          choose(
+            document.querySelector("dialog[open] form select"),
+            "OpenAIResponses",
+          );
+          const priorSaves = commandCount("save_token_model");
+          await wait(() =>
+            document.querySelector(
+              "dialog[open] input[name=confirm-reasoning-low]",
+            ),
+          );
+          document
+            .querySelector("dialog[open] input[name=confirm-reasoning-low]")
+            .click();
+          await wait(() => !mode("summary").disabled);
+          check(
+            commandCount("save_token_model") === priorSaves,
+            "declaring capability never submits or probes",
+          );
+          choose(mode("summary"), "low");
+          await wait(() => mode("summary").value === "low");
+          check(
+            mode("decision").value === "default" &&
+              mode("utterance").value === "default",
+            "selecting low for the summary leaves the other purposes at default",
+          );
+          submit();
+          await wait(
+            () =>
+              commandCount("save_token_model") === priorSaves + 1 &&
+              !document.querySelector("dialog[open]"),
+          );
+          open(1);
+          check(mode("summary").value === "low", "declared low reloads");
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {
           await visit("設定");

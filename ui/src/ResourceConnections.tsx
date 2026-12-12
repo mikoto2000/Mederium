@@ -706,6 +706,7 @@ function ModelTransportEditor({
     (responses &&
       ((mode === "nonReasoning" && reasoning.support === "responsesNone") ||
         (reasoning.confirmed?.efforts.includes(mode) ?? false)));
+  const canSelectExplicit = explicitReasoning.some(([mode]) => supports(mode));
   const invalidSelection = reasoningPurposes.some(
     ([key]) => !supports(reasoning[key]),
   );
@@ -835,6 +836,7 @@ function ModelTransportEditor({
               <label key={mode}>
                 <input
                   type="checkbox"
+                  name={`confirm-reasoning-${mode}`}
                   checked={reasoning.confirmed?.efforts.includes(mode) ?? false}
                   onChange={(event) => {
                     const checked = event.currentTarget.checked;
@@ -863,7 +865,9 @@ function ModelTransportEditor({
               name={`reasoning-${key}`}
               aria-label={label}
               value={reasoning[key]}
-              disabled={busy}
+              disabled={
+                busy || (!canSelectExplicit && reasoning[key] === "default")
+              }
               onChange={(event) => {
                 const value = event.currentTarget.value as ReasoningMode;
                 setReasoning((current) => ({ ...current, [key]: value }));

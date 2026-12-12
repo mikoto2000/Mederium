@@ -522,3 +522,101 @@ async fn non_reasoning_turn_failures_settle_once_without_publication_or_retry() 
         assert_accounting(&store, &world, &before, consumed, &expected).await;
     }
 }
+
+#[derive(Default)]
+struct LowSummaryWire(Mutex<Vec<String>>);
+impl RawWire for LowSummaryWire {
+    fn respond(
+        &self,
+        endpoint: ModelEndpoint,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), TransportFailure> {
+        use sha2::{Digest, Sha256};
+        assert_eq!(endpoint, ModelEndpoint::Responses);
+        let json: Value = serde_json::from_slice(body).unwrap();
+        assert_eq!(json["reasoning"], json!({"effort":"low"}));
+        let user: Value =
+            serde_json::from_str(json["input"][1]["content"].as_str().unwrap()).unwrap();
+        assert!(user.get("ownMemorySource").is_some());
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("{:x}", Sha256::digest(body)));
+        Ok((200, response(NEW, 16, 4)))
+    }
+}
+
+#[tokio::test]
+async fn confirmed_low_summary_commits_via_frozen_wire_and_one_send_intent() {
+    use crate::resource_model::{ConfirmedReasoning, ReasoningEvidenceSource};
+    let (store, signal, mut clock, _, agents, world) = setup(PurposeReasoning {
+        summary: ReasoningMode::Low,
+        confirmed: Some(ConfirmedReasoning {
+            source: ReasoningEvidenceSource::UserConfirmed,
+            efforts: [ReasoningMode::Low].into_iter().collect(),
+        }),
+        ..Default::default()
+    })
+    .await;
+    let before = usage(&store, &world).await;
+    let consumed = store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap()
+        .consumed;
+    let wire = Arc::new(LowSummaryWire::default());
+    let mut gateway =
+        ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
+    gateway.test_wire = Some(wire.clone());
+    let (_sender, cancel) = watch::channel(false);
+    let job = store
+        .begin_resource_memory_job(&id(), &agents[0], true)
+        .await
+        .unwrap()
+        .unwrap();
+    let outcome = run_resource_memory_jobs(
+        &store,
+        &gateway,
+        &[job.id],
+        signal.permit(),
+        &signal.permit(),
+        &mut clock,
+        cancel,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(outcome, ResourceMemoryBatchOutcome::Committed),
+        "{outcome:?}"
+    );
+    let sha: Vec<String> = sqlx::query_scalar(
+        "SELECT json_extract(e.identity,'$.payloadSha256')
+         FROM resource_executions e
+         JOIN resource_send_intents i ON i.execution_id=e.id
+         WHERE e.purpose='Summary'",
+    )
+    .fetch_all(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(sha.len(), 1);
+    assert_eq!(sha, *wire.0.lock().unwrap());
+    assert_accounting(
+        &store,
+        &world,
+        &before,
+        consumed,
+        &[Usage::Reported(Some(0))],
+    )
+    .await;
+    assert_eq!(
+        &*store
+            .native_catalog()
+            .memory_head(&agents[0])
+            .await
+            .unwrap()
+            .summary,
+        NEW
+    );
+}
