@@ -93,7 +93,11 @@ impl Policy {
             .map_err(|_| Refusal::MissingEvidence)?;
         let action = terms["action"].as_str().ok_or(Refusal::MissingEvidence)?;
         if matches!(action, "observe" | "renew") {
-            if now < self.start_ms
+            let stale = lease.observation.as_ref().is_some_and(
+                |ob| !matches!(ob,Observation::Current{valid_until_ms,..} if now < *valid_until_ms),
+            );
+            if stale
+                || now < self.start_ms
                 || now >= self.deadline_ms
                 || now >= lease.valid_until_ms
                 || packet.evidence["withinSharedLimits"] != true

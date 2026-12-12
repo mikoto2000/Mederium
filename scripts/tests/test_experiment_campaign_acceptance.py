@@ -62,15 +62,21 @@ class CampaignAcceptance(unittest.TestCase):
                 "data":["system","soul","name","world","place","currentActivity","participants",
                         "experiences","ownDecision","ownMemorySource"]}
         root = Path(tempfile.mkdtemp(prefix="baseline-600-", dir="target")).resolve()
+        from scripts.tests.experiment_fake_issuer import SyntheticIssuer
+        issuer = SyntheticIssuer(Path(self.enterContext(tempfile.TemporaryDirectory())),plan)
         definition, journal = root/"plan.json",root/"run.sqlite"
         definition.write_text(json.dumps(plan),encoding="utf8")
         trial = self.cli("init",definition,journal)["trialId"]
         args = [journal,"--worker",os.environ["MEDERIUM_TEST_WORKER"]]
+        issuer.acquire(self,trial,journal,args[-1],0,2)
         first = self.cli("start",*args,"--through-phase",1)
         self.assertEqual((first["state"],first["progress"]),("Paused",250))
         second = self.cli("resume",*args,"--through-phase",2)
         self.assertEqual((second["state"],second["progress"]),("Paused",500))
+        issuer.release(self)
+        issuer.acquire(self,trial,journal,args[-1],2,3)
         final = self.cli("resume",*args)
+        issuer.release(self)
         self.assertEqual((final["trialId"],final["state"],final["progress"]),(trial,"Completed",600))
         report = self.cli("report",journal)
         self.assertTrue(report["materialsComplete"],report.get("materialsError"))

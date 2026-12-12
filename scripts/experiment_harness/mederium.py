@@ -184,7 +184,10 @@ def validate_mederium(plan):
                 grant = {key: value for key, value in grant.items()
                          if key not in ("resource", "routeRevision", "credentialRevision", "issuerPublicKey")}
             elif "resource" in grant:
-                grant = {key: value for key, value in grant.items() if key != "resource"}
+                if "issuerPublicKey" in grant:
+                    check(resource["mode"] == "monitored-shared" and resource.get("allowMonitoringGap") is False,
+                          "SignedAuthorityRequired")
+                grant = {key: value for key, value in grant.items() if key not in ("resource","issuerPublicKey")}
             validate_fake_grant(grant, active)
         previous = phase["target"]
     observations += int(bool(setup.get("baselineEvidence")))
@@ -516,8 +519,9 @@ class Mederium:
             params = self.plan["setup"] | {"settingsVersion": 1}
             baseline = params.pop("baselineEvidence", None)
             if baseline:
+                reserve = 1 if self.journal.lookup("initialize")[1] else 4
                 for path in (self.root, self.journal.path.parent):
-                    check(shutil.disk_usage(path).free >= 4 * 1024**3, "StorageReservationUnavailable")
+                    check(shutil.disk_usage(path).free >= reserve * 1024**3, "StorageReservationUnavailable")
                 params["capturePolicy"] = capture_policies(self.plan)
             self.call("initialize", "initialize", params, 0)
             if baseline:

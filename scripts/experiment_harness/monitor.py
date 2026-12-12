@@ -24,7 +24,12 @@ def tick(now, state, owner_live, update, clock=None):
         raise MonitorStop("ResourceOwnerLost")
     if now >= min(deadline, expiry):
         raise MonitorStop("ResourceExpired")
-    state = update("observe")
+    previous = state["lease"].get("observation")
+    if previous and (previous.get("status") != "current" or now >= previous["valid_until_ms"]
+                     or now < previous["observed_ms"]):
+        raise MonitorStop("MonitoringGap")
+    if previous is None or now - previous["observed_ms"] >= MINUTE:
+        state = update("observe")
     if clock is not None:
         now = clock()
     if now >= min(deadline, expiry):
@@ -128,8 +133,9 @@ def run(journal, args):
 
             # Read the clock after the issuer responds so evidence collected during the request is valid.
             now = time.time_ns()//1_000_000
-            tick(now,state,owner_alive(journal),update,lambda: time.time_ns()//1_000_000)
-            time.sleep(max(0,60-(time.monotonic()-started)))
+            state = tick(now,state,owner_alive(journal),update,lambda: time.time_ns()//1_000_000)
+            next_sample = state["lease"]["observation"]["observed_ms"] / 1000 + 60
+            time.sleep(max(0.05,min(60,next_sample-time.time(),60-(time.monotonic()-started))))
     except (HarnessError, OSError, ValueError, KeyError, TypeError) as error:
         reason = error.code if isinstance(error,HarnessError) else "IssuerEvidenceUnavailable"
         with db:

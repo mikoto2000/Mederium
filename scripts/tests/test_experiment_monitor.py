@@ -24,6 +24,13 @@ class MonitorTests(unittest.TestCase):
         with self.assertRaises(MonitorStop):
             tick(deadline,state,True,lambda _:self.fail("deadline"))
 
+    def test_restart_uses_ledger_freshness_and_never_revives_expired_observation(self):
+        state={"state":"Active","lease":{"validUntilMs":6*HOUR,"observation":{"status":"current",
+               "observed_ms":0,"valid_until_ms":3*MINUTE}},"managed":{"deadlineMs":48*HOUR}}
+        tick(MINUTE-1,state,True,lambda _:self.fail("fresh observation"))
+        with self.assertRaisesRegex(MonitorStop,"MonitoringGap"):
+            tick(3*MINUTE,state,True,lambda _:self.fail("expired observation"))
+
     def test_gap_refusal_expiry_owner_loss(self):
         state={"state":"Active","lease":{"validUntilMs":6*HOUR},"managed":{"deadlineMs":48*HOUR}}
         with self.assertRaises(MonitorStop):
