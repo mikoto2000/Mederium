@@ -40,9 +40,20 @@ preview の terms は grant・lease・definition（contractVersion、definitions
 
 ## 住人容量観測
 
-observationVersion は整数2。評価済み容量は Assessed、正の整数 revision、製品の resident-memory-capacity-v1 表で定義された軸別の整数値を持つ。現在の観測器は評価プロンプト版 evaluationVersion も記録する。既存の v2 成果物でこの項目だけが存在しない場合は読取検証を継続する。項目がある場合は v1/v2 の既知の評価版を要求する。評価プロンプト版と容量表の版は独立している。ハーネスの容量 fixture は Rust の版・レベル・評価版を比較する試験で照合する。独立監査は同じ住人IDの checkpoint に記録された容量・revision・出所・両方の版を照合する。
+現行の observationVersion は整数3。評価済み容量は Assessed、正の整数 revision、製品の resident-memory-capacity-v1 表の軸別整数値、既知の評価プロンプト版 evaluationVersion を必須とする。評価プロンプト版と容量表の版は独立している。ハーネスの容量 fixture は Rust の版・レベル・評価版と照合する。独立事後監査は同じ住人 ID の checkpoint に記録された容量・revision・出所・両方の版を照合する。
 
-初期観測のみ未評価を許容する。capacity が null なら初期であること、容量欠測の正しい理由と recoverableFromLaterState=false がそろうことが必要。評価済み容量と容量欠測は排他。欠測に重複・未知理由・回復可能フラグは許容しない。定期観測とモデル切替前後は確定容量を要求する。版不正、欠測・容量不整合はファイルハッシュが一致しても report の完全性に反映する。旧 Baseline の読取検証は旧 WORLD 契約で識別する。
+worker の hello は observationContract として観測版と compatibleBuild を提示する。initialize または restore の Native receipt に同じ識別を保存し、Python が受け取った receipt を既存 journal の操作に記録する。実行時は起動の都度、hello の値を凍結済み receipt と照合する。新しい worker による分岐は、既存の互換ビルド検査と子試行固有の restore receipt を経る。
+
+report は初期・定期・切替・安全停止の観測を元の操作 receipt および成果物 SHA に照合する。checkpoint がある場合は journal の checkpoint receipt、manifest、DB の SHA、DB 内の初期化・復元 receipt を照合する。期待観測版はこの生成元から決まり、観測本文には期待された版との一致を要求する。生成元を確認できなければ ObservationContractUnknown となる。観測ファイル、外側の receipt や manifest だけの書換えでは旧版条件に移らない。照合は既存のローカル運用者・ACL の信頼境界に従う。
+
+| 読み取り対象 | 互換条件 |
+| --- | --- |
+| 固定旧記憶方式 Baseline | 確認済み旧ビルドと旧 WORLD 定義の組で、元の観測規則を適用 |
+| 評価版導入前の新記憶方式 v2 | 導入前と確認済みの checkpoint ビルドかつ同じ Native 初期化・復元 receipt。観測版は整数2。評価版がある場合は既知の版を要求 |
+| 評価版導入後の保存済み v2 | 評価版の出力を確認済みの checkpoint ビルドかつ同じ Native receipt。観測版は整数2、評価済み容量では評価版を要求 |
+| 新しい v3 | hello と Native receipt の現行契約を利用。checkpoint がある場合は同じビルドと DB 内 receipt まで照合。評価済み容量では評価版を要求 |
+
+初期観測と、正常ターン0の静止した異常停止では未評価を許容する。capacity が null の場合は容量欠測の正しい理由と recoverableFromLaterState=false が必要。評価済み容量と容量欠測は排他。欠測に重複・未知理由・回復可能フラグは許容しない。定期観測とモデル切替前後は確定容量を要求する。互換読み取りでは既存資料をそのまま使い、評価版の補完や形式移行は行わない。
 
 ### 実装を変更する場合
 
