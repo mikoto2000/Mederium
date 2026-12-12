@@ -13,6 +13,7 @@ mod memory_observation;
 #[cfg(test)]
 mod monitor_contract;
 pub(crate) mod offline;
+mod source_manifest;
 
 use crate::{
     catalog::{normalize_agent, normalize_place, normalize_world, AgentDto, PlaceDto, WorldDto},

@@ -113,7 +113,7 @@ pub(super) async fn page(
             j.snapshot_hash,j.source_turn_count,j.failure,json_extract(j.context_json,'$.prompt_revision'),
             (SELECT min(turn_number) FROM memory_job_turns WHERE job_id=j.id),
             (SELECT max(turn_number) FROM memory_job_turns WHERE job_id=j.id),
-            json_extract(j.context_json,'$.options.tokenPressure')
+            json_extract(j.context_json,'$.options.tokenPressure'),c.source_id
             FROM memory_jobs j LEFT JOIN experiment_committed_memory c ON c.job_id=j.id WHERE j.id=?")
             .bind(id).fetch_optional(&mut **tx).await.map_err(|_| Error::Storage)?.ok_or(Error::InvalidInput)?;
         let status: String = row.get(1);
@@ -126,7 +126,7 @@ pub(super) async fn page(
             "priorRevision":row.get::<i64,_>(3),"revision":revision,"through":row.get::<i64,_>(5),
             "snapshotDigest":row.get::<String,_>(6),"sourceTurns":row.get::<i64,_>(7),"failure":row.get::<Option<String>,_>(8),
             "prompt":row.get::<Option<String>,_>(9),"firstTurn":row.get::<Option<i64>,_>(10),"lastTurn":row.get::<Option<i64>,_>(11),
-            "tokenPressure":row.get::<Option<bool>,_>(12)});
+            "tokenPressure":row.get::<Option<bool>,_>(12),"adoptedSourceId":row.get::<Option<String>,_>(13)});
     }
     const SQL: &str = include_str!("baseline_rows.sql");
     let query = |cursor, count| {

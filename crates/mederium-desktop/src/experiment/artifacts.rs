@@ -274,6 +274,7 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
         sqlx::query(statement).bind(&experiment).bind(&trial).bind(&owner).bind(&recorded).bind(elapsed)
             .execute(&mut *tx).await.map_err(storage)?;
     }
+    super::source_manifest::publish(&mut tx, session, &recorded, elapsed).await?;
     let watermark: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM experiment_events")
         .fetch_one(&mut *tx)
         .await

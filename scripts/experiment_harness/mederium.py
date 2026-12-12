@@ -349,6 +349,15 @@ def verify_collected(journal):
         check("initialObservation" in snapshot, "ObservationMismatch")
         initial = artifacts.observation(root, snapshot["initialObservation"], 0)
         check_resident_observation(journal.plan, initial, initial=True)
+    legacy_cache = None
+    def legacy_sources():
+        nonlocal legacy_cache
+        if legacy_cache is None:
+            receipt = snapshot["artifacts"][str(completed[-1])].get("checkpoint")
+            check(receipt is not None, "FrozenMemorySourceMissing")
+            legacy_cache = baseline_evidence.legacy_anchors(root, receipt, experiment, trial)
+        return legacy_cache
+
     results = []
     for index in completed:
         phase = snapshot["artifacts"][str(index)]
@@ -408,7 +417,7 @@ def verify_collected(journal):
                   and group.source_count == capture["rows"] and group.omitted == capture["omitted"],
                   "CaptureMismatch")
         if journal.plan["setup"].get("baselineEvidence"):
-            baseline_evidence.verify(root, phase, events.entries)
+            baseline_evidence.verify(root, phase, events.entries, legacy_sources)
         results.append({"phase": index + 1, "verified": True, "eventCursor": events.cursor})
     return {"trialId": trial, "verifiedPhases": results}
 
