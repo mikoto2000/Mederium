@@ -52,50 +52,55 @@ def audit(directory, trial):
             expected = dict(cp.execute("SELECT execution_id,total FROM resource_usage_facts"))
             assert expected == dict(ledger.execute("SELECT execution,tokens FROM reservations WHERE trial=?",(trial,)))
             source_kinds = dict(cp.execute("SELECT kind,count(*) FROM memory_sources WHERE kind IN ('Experience','PreviousSummary') GROUP BY kind"))
-            assert cp.execute("SELECT count(*) FROM experiment_committed_memory").fetchone()[0] == len(final["memory"]) == 75
+            committed = {job for job, in cp.execute("SELECT job_id FROM experiment_committed_memory")}
+            assert committed and committed == {job for job, facts in final["memory"].items() if facts["status"] == "Committed"}
             public = cp.execute("""SELECT count(*) FROM simulation_events e JOIN simulation_turns t ON t.id=e.turn_id
                                  WHERE e.visibility='Place' AND t.outcome IN ('silent','spoken')""").fetchone()[0]
             assert public == sum(p["public"]["rows"] for p in phases.values())
             leases = {p["options"]["fakeGrant"]["resource"]["lease"] for p in journal.plan["phases"]}
             assert len(leases)==2 and all(ledger.execute("SELECT state FROM lease_states WHERE id=?",(key,)).fetchone()==("Released",) for key in leases)
-            manifests = cp.execute("SELECT count(*) FROM experiment_events WHERE kind='mederium.memorySourceManifest'").fetchone()[0]
-            assert manifests == (0 if checkpoints[-1]["compatibleBuild"] == LEGACY_BUILD else 75)
-        # Omit an internal experience; reseal page, receipt and both cursor/count summaries.
-        # The original job/event anchors, approval and checkpoint remain untouched.
+            manifests = [job for job, in cp.execute(
+                "SELECT json_extract(payload,'$.memoryJobId') FROM experiment_events WHERE kind='mederium.memorySourceManifest'")]
+            expected_manifests = set() if checkpoints[-1]["compatibleBuild"] == LEGACY_BUILD else committed
+            assert len(manifests) == len(expected_manifests) and set(manifests) == expected_manifests
+        # Reseal the entire cursor chain after removing one internal source from the synthetic capture.
         state = journal.snapshot()
-        job = next(iter(state["artifacts"]["0"]["memory"]))
-        original = state["artifacts"]["0"]["memory"][job]["capture"]["pages"]
-        assert len(original)==1
-        receipt = original[0]
-        page = artifacts.capture(root,receipt)
-        del page["entries"][next(i for i,row in enumerate(page["entries"]) if i>0 and row["kind"]=="Experience")]
-        for i,row in enumerate(page["entries"],1):
-            row["cursor"] = i
-        page["sourceCount"] -= 1
-        page["nextCursor"] -= 1
-        group = artifacts.CaptureSet(page["scope"])
-        group.add(page)
-        assert group.complete
-        raw = canonical(page)
-        substituted = {k:(hashlib.sha256(raw).hexdigest() if k=="digest" else page[k]) for k in receipt}
-        for phase in state["artifacts"].values():
-            capture = phase["memory"][job]["capture"]
-            capture["pages"] = [substituted]
-            capture["rows"] -= 1
+        job, original = next((job, facts["capture"]["pages"]) for job, facts in phases["0"]["memory"].items()
+                             if facts["status"] == "Committed" and facts["capture"]["kinds"].get("Experience", 0) > 1)
+        pages = [artifacts.capture(root, receipt) for receipt in original]
+        page, index = next((page, i) for page in reversed(pages) for i, entry in enumerate(page["entries"])
+                           if entry["cursor"] > 1 and entry["kind"] == "Experience" and len(page["entries"]) > 1)
+        del page["entries"][index]
+        group = artifacts.CaptureSet(pages[0]["scope"])
+        replacements = []
         read = artifacts.capture
         with TemporaryDirectory() as temp:
             copied = Path(temp)
             (copied/"captures").mkdir()
-            (copied/"captures"/(receipt["artifactId"]+".json")).write_bytes(raw)
+            for page, receipt in zip(pages, original, strict=True):
+                page["sourceCount"] -= 1
+                page["after"] = group.cursor
+                for cursor, entry in enumerate(page["entries"], group.cursor + 1):
+                    entry["cursor"] = cursor
+                page["nextCursor"] = group.cursor + len(page["entries"])
+                group.add(page)
+                raw = canonical(page)
+                replacements.append({k: hashlib.sha256(raw).hexdigest() if k == "digest" else page[k] for k in receipt})
+                (copied/"captures"/(receipt["artifactId"]+".json")).write_bytes(raw)
+            assert group.complete
+            for phase in state["artifacts"].values():
+                capture = phase["memory"][job]["capture"]
+                capture["pages"] = replacements
+                capture["rows"] -= 1
             def read_page(directory, ref):
-                return read(copied if ref==substituted else directory, ref)
+                return read(copied if ref in replacements else directory, ref)
             with patch.object(journal,"snapshot",return_value=state), patch.object(artifacts,"capture",side_effect=read_page):
                 rejected = report(journal)
         assert not rejected["materialsComplete"] and rejected["materialsError"]=="FrozenMemorySourceMismatch"
         return dict(trial=trial, definitionDigest=journal.plan_digest, checkpoints=checkpoints,
                     observations=len(observations), jobs=[len(p["memory"]) for p in phases.values()],
                     pages=len(captures), pageBytes=sum((root/"captures"/(k+".json")).stat().st_size for k in captures),
-                    public=public, sources=source_kinds, nativeManifests=manifests,
+                    public=public, sources=source_kinds, nativeManifests=len(manifests),
                     usageReconciled=len(expected), tokens=sum(expected.values()), budget=complete["budget"],
                     released=len(leases), resealedPageRejection=rejected["materialsError"])
 
@@ -122,7 +127,10 @@ def verify_fork(directory, worker, destination):
         assert state["readyStopped"] and not state["runIntent"] and state["completedTurns"]==500
         events=adapter._events(2).entries
         jobs=[e["payload"] for e in events if e["kind"]=="mederium.memorySourceManifest"]
-        assert len(jobs)==60
+        with readonly(directory/"run.sqlite") as db:
+            snapshot = json.loads(db.execute("SELECT snapshot FROM run").fetchone()[0])
+        parent = {job for job, facts in snapshot["artifacts"]["1"]["memory"].items() if facts["status"] == "Committed"}
+        assert parent and len(jobs) == len(parent) and {m["memoryJobId"] for m in jobs} == parent
         job=next(j["memoryJobId"] for j in jobs if j["revision"]==1)
         scope={"kind":"memory","jobId":job,"formatVersion":2}
         adapter.collection_deadline=time.monotonic()+900
