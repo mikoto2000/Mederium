@@ -12,3 +12,7 @@
 4. `MEDERIUM_3E3B_MATERIAL` を Candidate のこのフォルダーの絶対パスに、`MEDERIUM_3E3B_ARTIFACTS` を手順3のパスに、`MEDERIUM_3E3B_SIDE` を `baseline` または `candidate` に設定する。checkout ごとに独立した `CARGO_TARGET_DIR` を設定する。
 5. 各 checkout で `cargo test --offline --locked -p mederium-desktop --lib phase3e3b_both_checkouts -- --nocapture` と `cargo test --offline --locked -p mederium-desktop --lib summaries_respect_all_reported_and_unreported_reasoning_cases` を実行する。試験は専用の新規DBを開く。成果物パスを再利用すると試験を中止する。
 6. 一時追加した3行を取り除き、製品ソースの差分がないことを確認する。
+
+## 2026-12-12 実行結果
+
+[承認済み実SOUL評価と合成パイロットの結果](PILOT_RESULTS.md)。本比較への進行は別途承認。
