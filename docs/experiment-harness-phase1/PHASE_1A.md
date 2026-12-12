@@ -9,7 +9,9 @@ cargo build --locked -p mederium-desktop --features experiment-dev --bin mederiu
 cargo build --locked --release -p mederium-desktop --features experiment-dev --bin mederium-experiment-dev
 ```
 
-親プロセスから実験 ID と試行 ID を小文字ハイフン付き UUID として渡し、標準入力・標準出力をパイプで接続する。標準エラーを診断用に別に受け取る。起動エラーは固定コードを標準エラーに返し、終了コードを非ゼロにする。
+現行workerでは `--definition-contract` で対応する製品定義版を照会する。通常起動は製品定義版、実験 ID、試行 ID の順で、IDは小文字ハイフン付き UUID を使う。[現行の契約](../experiment-harness-phase3a-regression/DEFINITION_CONTRACT.md)
+
+親プロセスから標準入力・標準出力をパイプで接続する。標準エラーを診断用に別に受け取る。起動エラーは固定コードを標準エラーに返し、終了コードを非ゼロにする。
 
 ## 保存と起動後の状態
 
