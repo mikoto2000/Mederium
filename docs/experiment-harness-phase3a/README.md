@@ -2,7 +2,7 @@
 
 **設計確定（2026-12-12）。** [採用条件と実装契約](BASELINE_DECISIONS.md)が現行の判断。以下はレビュー済み fc37f08 時点の計画・根拠で、実利用の許可は Phase 3b で別に取得する。
 
-**設計確定は PASS。実験開始は NOT READY。** D01〜D17 の採用値、差分採取後の容量、署名付き利用権、実験開始前の承認は [確定条件](BASELINE_DECISIONS.md) と [実装後の運転手順](BASELINE_RUNBOOK.md) にまとめた。実装とオフライン証跡は [PR #134](https://github.com/mikoto2000/Mederium/pull/134) に記録する。
+**設計確定 PASS、E1〜E4のオフライン実装検証 PASS、実験開始 NOT READY。** D01〜D17 の採用値、差分採取後の容量、署名付き利用権、実験開始前の承認は [確定条件](BASELINE_DECISIONS.md) と [実装後の運転手順](BASELINE_RUNBOOK.md) にまとめた。[PR #134](https://github.com/mikoto2000/Mederium/pull/134) の実験用ビルドで合成3名・600正常ターンを完走した。75件の確定ジョブ、27観測、2 checkpointを照合し、両区間の利用権を解放した。実環境の送信・課金・実接続は各0件。[ビルドと検証結果](https://github.com/mikoto2000/Mederium/blob/codex/experiment-baseline-e1-e4/docs/experiment-harness-baseline/VERIFICATION.md)
 
 ## 計画レビュー時の根拠
 

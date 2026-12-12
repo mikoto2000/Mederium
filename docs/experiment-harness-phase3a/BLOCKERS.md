@@ -1,6 +1,6 @@
 # 開始判定
 
-**現時点の開始阻害事項**は対象素材の許諾、両モデルの配備・契約、707eの検証可能なHTTPS、実際の課金上界・予算・期限、独立した発行元と監視方法、保管領域、責任者の承認。[確認方法](BASELINE_RUNBOOK.md)。以下で挙げた基線の実装不足に対応する別ビルドの試験結果は[実装PR](https://github.com/mikoto2000/Mederium/pull/134)に記録する。
+**現時点の開始阻害事項**は対象素材の許諾、両モデルの配備・契約、707eの検証可能なHTTPS、実際の課金上界・予算・期限、独立した発行元と監視方法、保管領域、責任者の承認。[確認方法](BASELINE_RUNBOOK.md)。旧基線に対して以下のC欄で列挙したE1〜E4の不足は、追加ビルドで実装し、合成試行とloopbackで検証済み。実運転には両区間のモデル・資源条件と3b承認が必要。[ビルドと検証結果](https://github.com/mikoto2000/Mederium/blob/codex/experiment-baseline-e1-e4/docs/experiment-harness-baseline/VERIFICATION.md)
 
 **設計確定（2026-12-12）。** [採用条件と実装契約](BASELINE_DECISIONS.md)が現行の判断。以下はレビュー済み fc37f08 時点の計画・根拠で、実利用の許可は Phase 3b で別に取得する。
 
