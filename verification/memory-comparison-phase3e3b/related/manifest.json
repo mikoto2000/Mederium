@@ -1,0 +1,146 @@
+{
+  "baseline_commit": "159ca85f92e700a0b6b3a82aca7ba4661971382c",
+  "input_hashes": {
+    "p3e-3b-pressure-386-01/full-series.jsonl": "b72be2ede6d77f8b301bb3178e4da6e5dd700a03e66add942d83ec647a515ad6",
+    "p3e-3b-300-01/full-series.jsonl": "82b0fffab9a51d8875d6d75f64e6691cea7e84d3eae1e33f66048fcd871308ea",
+    "p3e-3b-pressure-168-01/candidate-live/committed-165.md": "94a7ccef38244469ca0b6a4d4b57b162f58cfd798b787cdb8b9765b72ad2569c",
+    "p3e-3b-pressure-288-candidate-01/candidate-live/committed-265.md": "b767dc73badf4306ae5f9974307354b6a0ddbf378fa402cec936abf088a346ef",
+    "p3e-3b-180-01/B-candidate/committed-172.md": "86e76cbbfc4ba3b13c738ae61384d3a2c2c07bf80f4399d7a1916fe9a773a2e8",
+    "p3e-3b-300-01/candidate-live/committed-226.md": "abef67438aa13de447ee209959aba7ff7437ff6ce891dffb1fa3735326ac1c9e",
+    "p3e-3b-summary-prompt-v3-01/series-g2.jsonl": "5a9831886c7275f0acd7fffb501a42e9023ad130550466239d3e29c7ea8ce5f5",
+    "p3e-3b-summary-prompt-v3-01/full-series-g1.jsonl": "82b0fffab9a51d8875d6d75f64e6691cea7e84d3eae1e33f66048fcd871308ea",
+    "p3e-3b-pressure-386-01/SCORING_RESULTS.json": "0c981b274b5153da80af3c85701256d855001506012fc38846c262834b6482b3",
+    "p3e-3b-300-01/SCORING_RESULTS.json": "e8bd110a33c3d87e5604c2477f61ec947847f9125c54e0ee0be116e662c47fef",
+    "p3e-3b-summary-prompt-v3-01/SCORING.md": "73298fece451556cf2dcb5f0b7a4b9c7c68763a613c5c44effde133f5b6a3411",
+    "p3e-3b-summary-prompt-v3-01/manifest-g1.json": "913f20ca18554e2346cddcf9b4dfddc756c0e8cff47b59ba8ee151cdbee127bd",
+    "p3e-3b-summary-prompt-v3-01/manifest-g2.json": "688e292f4010aaf821732681924394d93fddf85f10a8f75d2fbc762aa35416f6",
+    "p3e-3b-summary-prompt-v3-01/scoring-freeze.json": "76f1475d6a12c3717f0cf8217f56df897f3881dc361b72b24f5bd4890b9ca75e",
+    "p3e-3b-pressure-386-01/manifest.json": "a9ecc8bd5aa8449c8a394ca9eeb751f604c9370e1fc67a55d980a27fc8bfd3c6",
+    "p3e-3b-pressure-386-01/rubric-source-check.json": "48396b751d07ab77a0650730a2c42f21c25b4c865e0f36edc6499e6c92f4d3dc",
+    "p3e-3b-pressure-386-01/rubric-386.json": "4e4bc3b413d089f6281749000602f7a636b3a3e6982290f6c44b5cae96fb8765",
+    "p3e-3b-300-01/SCORING.md": "2feeee93539c504c5a3cc77e1d194c23f253a36bdaf94af96bf7dd31652dcfa7"
+  },
+  "rubrics": {
+    "pressure": "p3e-3b-pressure-386-01/SCORING_RESULTS.json",
+    "pressure_gaps": "p3e-3b-pressure-386-01/rubric-source-check.json",
+    "reading": "p3e-3b-300-01/SCORING_RESULTS.json",
+    "g2_provenance": "p3e-3b-summary-prompt-v3-01/SCORING.md"
+  },
+  "single": {
+    "S1": {
+      "series": "p3e-3b-pressure-386-01/full-series.jsonl",
+      "first": 1,
+      "frontier": 84,
+      "as_of": 165,
+      "parent": null
+    },
+    "S2": {
+      "series": "p3e-3b-pressure-386-01/full-series.jsonl",
+      "first": 85,
+      "frontier": 167,
+      "as_of": 265,
+      "parent": "p3e-3b-pressure-168-01/candidate-live/committed-165.md"
+    },
+    "S3": {
+      "series": "p3e-3b-pressure-386-01/full-series.jsonl",
+      "first": 168,
+      "frontier": 268,
+      "as_of": 374,
+      "parent": "p3e-3b-pressure-288-candidate-01/candidate-live/committed-265.md"
+    },
+    "S4": {
+      "series": "p3e-3b-300-01/full-series.jsonl",
+      "first": 174,
+      "frontier": 228,
+      "as_of": 283,
+      "parent": "p3e-3b-300-01/candidate-live/committed-226.md"
+    },
+    "S5-G1": {
+      "series": "p3e-3b-summary-prompt-v3-01/full-series-g1.jsonl",
+      "first": 117,
+      "frontier": 173,
+      "as_of": 226,
+      "parent": "p3e-3b-180-01/B-candidate/committed-172.md"
+    },
+    "S5-G2": {
+      "series": "p3e-3b-summary-prompt-v3-01/series-g2.jsonl",
+      "first": 1,
+      "frontier": 16,
+      "as_of": 16,
+      "parent": null
+    }
+  },
+  "continuous": {
+    "pressure": "p3e-3b-pressure-386-01/full-series.jsonl",
+    "reading": "p3e-3b-300-01/full-series.jsonl"
+  },
+  "holdout_hashes": {
+    "S6.jsonl": "b2ef57435f812ab561456f989379155a87a9d09fdfdeae643ad230a247b0ea42",
+    "S7.jsonl": "e8ffbf2c635f1d571efe4e66785310f5bfee8db977dfce51ac6901144d490ff8",
+    "related-labels.json": "f13ad5338157afb687933afec4963eb022e99d96133af5baa6ecf30de42a3ed3"
+  },
+  "model": {
+    "model": "litert-community/embeddinggemma-2-text-270m-litert-lm",
+    "revision": "9be6e8b90982095dc05c2bd162e4b954ee4dbac7",
+    "sha256": "2d079ee2f6f066b1f368e8d7c819f55214eaef1d0513b312321901f30ab286fb",
+    "tokenizer": "embedded in pinned model",
+    "runtime": "litert-lm-api==0.20.1",
+    "dimension": 768,
+    "normalization": "float32-l2",
+    "prefix": "task: sentence similarity | query: ",
+    "backend": "CPU",
+    "threads": 4,
+    "max_input_tokens": 8192,
+    "overflow": "ERROR",
+    "batch_size": 16
+  },
+  "runtime_dlls": {
+    "dxcompiler.dll": "b86a738ece4c05dbe2d9bbb29668a2ccb28a0740773c9b027cdc61e8d07b4d75",
+    "dxil.dll": "058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de",
+    "litert-lm.dll": "dc747203de1e2413817719945b028bf82c05d31d6fcf0982f3855c3766c8a6c9",
+    "LiteRtDispatch.dll": "64bdcdb3e0365da47ff283ca833bd9ea0766dbeea32e4e082c29e83ba4937742"
+  },
+  "settings": {
+    "window": 12,
+    "temporal_window": 3,
+    "neighbors": 2,
+    "max_blocks": 3,
+    "group_bytes": 3600,
+    "weight": 0.7,
+    "embedding_weight": 0.75
+  },
+  "methods": [
+    "B0",
+    "B1",
+    "B2",
+    "B3",
+    "B4",
+    "B5",
+    "B6",
+    "B7",
+    "B8",
+    "B9"
+  ],
+  "short": 8000,
+  "long": 4000,
+  "sensitivity": {
+    "case": "S3",
+    "method": "B7",
+    "temporal_windows": [
+      2,
+      5
+    ]
+  },
+  "T3": [
+    "B0",
+    "B1",
+    "B4",
+    "B5",
+    "B6",
+    "B7",
+    "B8",
+    "B9"
+  ],
+  "decision": "For diagnosis only, select candidate on T1/T2 using paired retention, stale, and held-out verification; report every fixed comparator in T3.",
+  "semantic_review": "provenance-bearing full blocks; current-state assessment on named old/latest/negative pairs, no tuning with labels."
+}

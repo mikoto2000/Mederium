@@ -35,3 +35,4 @@
 - [R1 出力指定8,000の独立再計画結果](R1_OUTPUT_8000_RESULTS.md)
 - [出力指定8,000での通常整理と有限追加生成の結果](CAPACITY_RETRY_8000_RESULTS.md)
 - [非LLM型記憶整理のローカル比較と導入案](EXTRACTIVE_RESULTS.md)
+- [関連経験のグルーピング・ローカルEmbedding比較（E5・E6）](RELATED_EMBEDDING_RESULTS.md)
