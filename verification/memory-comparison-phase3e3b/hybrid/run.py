@@ -30,9 +30,11 @@ def send(wire):
     addresses = {r[4][0] for r in socket.getaddrinfo(HOST, PORT, socket.AF_INET, socket.SOCK_STREAM)}
     if addresses != {ADDRESS}:
         raise ValueError('route mismatch')
-    connection = http.client.HTTPConnection(ADDRESS, PORT, timeout=TIMEOUT)
+    started = monotonic()
+    connection = http.client.HTTPConnection(ADDRESS, PORT, timeout=10)
     connection.connect()
     transport = connection.sock
+    transport.settimeout(TIMEOUT-(monotonic()-started))
 
     def cancel():
         try:
@@ -40,7 +42,7 @@ def send(wire):
         except OSError:
             pass
 
-    timer = Timer(TIMEOUT, cancel)
+    timer = Timer(TIMEOUT-(monotonic()-started), cancel)
     timer.start()
     try:
         connection.request('POST', '/v1/responses', compact(wire).encode('utf-8'),
@@ -105,7 +107,7 @@ def protected(root, out):
     return records
 
 
-def run(root, out, live, repeat_from=None):
+def run(root, out, live, repeat_from=None, generalize_from=None):
     # Match all wires before opening a connection and use this immutable table
     # as the sole source of request bodies. An existing run is never resumed.
     out.mkdir(exist_ok=False)
@@ -115,8 +117,12 @@ def run(root, out, live, repeat_from=None):
     slots = SLOTS
     previous = {}
     previous_tokens = 0
-    earlier_seconds = 0
-    if repeat_from is not None:
+    first_dispatch = None
+    if repeat_from is not None or generalize_from is not None:
+        if repeat_from is not None and generalize_from is not None:
+            raise ValueError('select only one next stage')
+        if generalize_from is not None:
+            repeat_from, repeat_dir = generalize_from
         manifest = json.loads((repeat_from/'manifest.json').read_bytes())
         if manifest['requests'] != frozen or manifest['slots'] != [list(slot) for slot in SLOTS]:
             raise ValueError('different prior cohort')
@@ -130,8 +136,30 @@ def run(root, out, live, repeat_from=None):
         if previous_tokens != cohort['tokens']:
             raise ValueError('prior usage mismatch')
         first = json.loads((repeat_from/f'{SLOTS[0][0]}-intent.json').read_bytes())
-        earlier_seconds = (datetime.now(timezone.utc)-datetime.fromisoformat(first['started'])).total_seconds()
+        first_dispatch = datetime.fromisoformat(first['started'])
         slots = tuple((f'E10-A-{m}-{i}',m,'E10-A') for i in (2,3) for m in ('P1','P2','P3'))
+    if generalize_from is not None:
+        manifest = json.loads((repeat_dir/'manifest.json').read_bytes())
+        if manifest['requests'] != frozen or manifest['slots'] != [list(slot) for slot in slots]:
+            raise ValueError('different repetition cohort')
+        cohort = json.loads((repeat_dir/'cohort.json').read_bytes())
+        if cohort['attempts'] != len(slots) or cohort['stop'] != 'stage-1 complete':
+            raise ValueError('repetition cohort incomplete')
+        repeat_usage = 0
+        for label, _, _ in slots:
+            row = json.loads((repeat_dir/f'{label}-result.json').read_bytes())
+            if row['rating_contract'] != 'pass':
+                raise ValueError('repetition contract mismatch')
+            previous[label] = row['confirmed_completion']
+            repeat_usage += row['total']
+        if repeat_usage != cohort['tokens']:
+            raise ValueError('repetition usage mismatch')
+        previous_tokens += repeat_usage
+        from holdout import material
+        candidates = {'S7':material(root)}
+        prepared = {'E10-A-S7':rating_wire(wires['P3'], candidates['S7'])}
+        frozen = {key:digest(compact(wire)) for key,wire in prepared.items()}
+        slots = (('E10-A-S7-1','S7','E10-A'),)
     write_new(out/'manifest.json', {
         'requests': frozen, 'input_bytes': {k:sum(len(x['content'].encode()) for x in v['input'])
                                            for k,v in prepared.items()},
@@ -154,7 +182,9 @@ def run(root, out, live, repeat_from=None):
     known = previous
     stop = 'stage-1 complete'
     spent = entered = contract_failures = 0
-    expiry = monotonic() + DEADLINE - earlier_seconds
+    elapsed = (datetime.now(timezone.utc)-first_dispatch).total_seconds() if first_dispatch else 0
+    expiry = monotonic() + DEADLINE - elapsed
+    began = monotonic()
     try:
         for label, material, method in slots:
             if monotonic()+TIMEOUT+80 >= expiry or previous_tokens + spent >= TOKEN_STOP or contract_failures >= 2:
@@ -225,7 +255,7 @@ def run(root, out, live, repeat_from=None):
         write_new(out/'integrity-after.json', {'files':len(after),'unchanged':baseline == after,
                     'changed': sorted(k for k in baseline.keys() | after.keys() if baseline.get(k) != after.get(k))})
         write_new(out/'cohort.json', {'stop':stop,'attempts':entered,'tokens':spent,
-                                     'live_seconds_including_integrity': DEADLINE-(expiry-monotonic())})
+                                     'live_seconds_including_integrity': monotonic()-began})
         if baseline != after:
             raise ValueError('prior artifacts changed')
 
@@ -236,5 +266,6 @@ if __name__ == '__main__':
     parser.add_argument('output',type=Path)
     parser.add_argument('--live',action='store_true')
     parser.add_argument('--repeat-from',type=Path)
+    parser.add_argument('--generalize-from',type=Path,nargs=2)
     arguments = parser.parse_args()
-    run(arguments.source, arguments.output, arguments.live, arguments.repeat_from)
+    run(arguments.source, arguments.output, arguments.live, arguments.repeat_from, arguments.generalize_from)
