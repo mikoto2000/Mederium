@@ -1,5 +1,24 @@
 # Phase 3b 準備状況
 
+**2026-12-13　Phase 3b は準備中・一時保留。** 利用者は [Phase 3e-3b の記憶整理方式の比較検証](https://github.com/mikoto2000/Mederium/pull/138)と新記憶方式 Candidate の確定を優先する。実験の順序に関する判断であり、固定旧 Baseline の計画と技術判定を維持する。
+
+|判定対象|現在の判断|
+|---|---|
+|Phase 3a・3a-R|PASS 維持|
+|Phase 3b-1 技術的準備|PASS 維持|
+|Phase 3b-2 技術的移行可否|CONDITIONAL GO|
+|Phase 3b-2 以降の着手判断|**HOLD**|
+|Phase 3b 全体|準備中・一時保留|
+|Phase 3c の実験開始|NOT READY|
+
+[実験追跡 Issue #143](https://github.com/mikoto2000/Mederium/issues/143) に再開条件と Phase 3d までの作業を記録した。比較検証の収束後も自動再開しない。利用者の明示指示を含む条件を確認し、[Phase 3b-2 から再開](HANDOVER_PHASE3B2.md)する。
+
+[利用者判断](USER_DECISIONS.md)に従い、5定義は原文・権利確認待ち、再利用未承認、静的テーマの追加なし。用途別送信範囲と保存・閲覧の方針は決定済み。実送信・課金・運転は未承認で、保存条件の正式承認は実効確認後に行う。
+
+## Phase 3b-1 完了時の記録
+
+以下は方針決定前の時点記録。現在の判断は上記を参照する。
+
 2026-12-12 時点。対象は旧記憶方式の `mederium-old-memory-600-v1`。Phase 3b-1 で固定版を隔離し、5定義の原文と出典をローカルで照合した。**オフラインの技術的準備は PASS。Phase 3c は NOT READY。** 本番試行、送信、課金を承認する文書ではない。
 
 |判定対象|判定|確認範囲|
