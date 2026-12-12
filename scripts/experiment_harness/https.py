@@ -56,9 +56,10 @@ def permission(command, journal, args):
             or lease["id"] != grant["resource"]["lease"]):
         raise HarnessError("InvalidAllocation")
     payload = {"grant": grant, "lease": lease}
-    fingerprint = digest(payload)
+    terms = payload | {"definitionDigest": journal.plan_digest, "productDefinitionContract": PRODUCT_CONTRACT}
+    fingerprint = digest(terms)
     if command == "approval-preview":
-        return {"terms": payload, "digest": fingerprint}
+        return {"terms": terms, "digest": fingerprint}
     if args.approved_digest != fingerprint:
         raise HarnessError("ApprovalDigestMismatch")
     with Mederium(journal, args.worker) as adapter:

@@ -3,6 +3,8 @@ import copy
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 import uuid
@@ -33,6 +35,19 @@ class ProductDefinitionTests(unittest.TestCase):
             plan["setup"]["definitionsDigest"] = (vectors["digest"] if case.get("keepDigest") else digest(definitions))
             yield case, plan
 
+    def test_unapproved_envelopes_never_create_a_journal(self):
+        for case in json.loads(VECTORS.read_bytes())["envelopes"]:
+            with self.subTest(mode=case["mode"]), tempfile.TemporaryDirectory() as tmp:
+                plan = json.loads(Path(case["file"]).read_bytes())
+                if case["mode"]:
+                    plan["mode"] = case["mode"]
+                path, journal = Path(tmp)/"plan.json", Path(tmp)/"run.sqlite"
+                path.write_text(json.dumps(plan), encoding="utf8")
+                result = subprocess.run([sys.executable, "-B", "-m", "scripts.experiment_harness",
+                                         "init", str(path), str(journal)], capture_output=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(journal.exists())
+
     def test_python_vectors(self):
         for case, plan in self.cases():
             with self.subTest(case=case["id"]):
@@ -41,6 +56,16 @@ class ProductDefinitionTests(unittest.TestCase):
                 else:
                     with self.assertRaises(HarnessError):
                         validate_mederium(validate(plan).value)
+
+    @unittest.skipUnless(os.environ.get("MEDERIUM_TEST_WORKER"), "requires native worker")
+    def test_unversioned_worker_invocation_refuses_before_trial_claim(self):
+        from scripts.experiment_harness.mederium import trial_root
+        experiment, trial = str(uuid.uuid4()), str(uuid.uuid4())
+        binary = os.environ["MEDERIUM_TEST_WORKER"]
+        result = subprocess.run([binary, experiment, trial], input=b"", capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"UnsupportedProductDefinitionContract", result.stderr)
+        self.assertFalse((trial_root(experiment) / trial).exists())
 
     @unittest.skipUnless(os.environ.get("MEDERIUM_TEST_WORKER"), "requires native worker")
     def test_native_initialize_vectors(self):

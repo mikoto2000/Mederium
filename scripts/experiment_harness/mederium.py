@@ -350,6 +350,7 @@ def check_resident_observation(plan, observed, *, initial=False):
               ((initial and capacity is None and isinstance(missing, list) and
                 any(item.get("field") == "capacity" for item in missing)) or
                (isinstance(capacity, dict) and capacity.get("origin") == "Assessed"
+                and capacity.get("tableVersion") == "resident-memory-capacity-v1"
                 and all(type(capacity.get(k)) is int and capacity[k] > 0 for k in ("short", "long", "revision")))),
               "RequiredObservationMissing")
         check(isinstance(missing, list) and all(initial and item.get("field") in expected_missing and

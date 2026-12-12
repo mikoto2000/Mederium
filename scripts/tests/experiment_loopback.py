@@ -41,7 +41,8 @@ def responses_server(root, usage_mode="complete", purpose_log=None):
             if content == "こんにちは。":
                 result = "こんにちは。"
             elif purpose == "MemoryTraits":
-                result = {axis: {"level":1,"basis":"supported"} for axis in ("shortTermMemory","longTermMemory")}
+                level = 0 if usage_mode == "invalid-memory-traits" else 1
+                result = {axis: {"level":level,"basis":"supported"} for axis in ("shortTermMemory","longTermMemory")}
             elif set(own) == {"soul"}:
                 result = {"staminaLevel": 3, "reason": "合成"}
             elif purpose == "Summary":

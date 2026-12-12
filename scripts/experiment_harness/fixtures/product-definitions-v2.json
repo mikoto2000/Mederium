@@ -244,6 +244,77 @@
         ]
       ],
       "keepDigest": true
+    },
+    {
+      "id": "empty-soul",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "   "
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "noncanonical-agent",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "id"
+          ],
+          "aBCd0000-1111-4111-8111-111111111111"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "restricted-text",
+      "changes": [
+        [
+          [
+            "place",
+            "markdown"
+          ],
+          "api_key fixture"
+        ]
+      ],
+      "accept": false
+    },
+    {
+      "id": "empty-name",
+      "changes": [
+        [
+          [
+            "world",
+            "name"
+          ],
+          ""
+        ]
+      ],
+      "accept": false
+    }
+  ],
+  "envelopes": [
+    {
+      "file": "docs/experiment-harness-phase3a/proposal-unapproved.json",
+      "mode": null,
+      "accept": false
+    },
+    {
+      "file": "docs/experiment-harness-phase3a/proposal-unapproved.json",
+      "mode": "https",
+      "accept": false
+    },
+    {
+      "file": "docs/experiment-harness-phase3a/proposal-unapproved.json",
+      "mode": "fake",
+      "accept": false
     }
   ]
 }

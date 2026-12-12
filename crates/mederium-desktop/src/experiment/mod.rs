@@ -102,6 +102,32 @@ impl Initialize {
         {
             return Err(Error::InvalidInput);
         }
+        // Registration permits generated IDs and empty descriptions in the editor.
+        // Experiment subjects must already have a frozen identity and approved material.
+        for (id, name, body) in std::iter::once((
+            &definitions.world.id,
+            &definitions.world.name,
+            &definitions.world.markdown,
+        ))
+        .chain(std::iter::once((
+            &definitions.place.id,
+            &definitions.place.name,
+            &definitions.place.markdown,
+        )))
+        .chain(
+            definitions
+                .agents
+                .iter()
+                .map(|a| (&a.id, &a.name, &a.markdown)),
+        ) {
+            if Uuid::parse_str(id).map_or(true, |uuid| uuid.is_nil() || uuid.to_string() != *id)
+                || body.trim().is_empty()
+                || artifacts::looks_sensitive(name)
+                || artifacts::looks_sensitive(body)
+            {
+                return Err(Error::InvalidInput);
+            }
+        }
         let world = normalize_world(definitions.world)?;
         let place = normalize_place(definitions.place)?;
         let mut ids = HashSet::new();
@@ -604,6 +630,11 @@ impl Worker {
             }
             let params: Initialize =
                 serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+            if wire.get("definitions")
+                != Some(&serde_json::to_value(&params.definitions).map_err(|_| "InvalidInput")?)
+            {
+                return Err("InvalidInput");
+            }
             let canonical = json!({
                 "method": request.method,
                 "expectedRevision": request.expected_revision,

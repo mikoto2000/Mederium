@@ -111,7 +111,36 @@ class HttpsWorkerTests(unittest.TestCase):
                  "--approved-digest", digest(allocation_terms))
         preview = self.cli("approval-preview", journal, *scope)
         self.cli("authorize-https", *target, *scope, "--approved-digest", preview["digest"])
+        self.assertEqual(preview["terms"]["definitionDigest"], digest(plan))
+        self.assertEqual(preview["terms"]["productDefinitionContract"], plan["setup"]["definitions"]["contractVersion"])
         self.assertTrue(self.cli("preflight", *target, "--phase", index + 1)["ready"])
+
+    def test_rejected_memory_assessment_preserves_usage_and_empty_capacity(self):
+        import sqlite3
+        from contextlib import closing
+        from scripts.tests.experiment_loopback import responses_server
+        from scripts.experiment_harness.mederium import trial_root
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        purposes = []
+        route, ca, _ = self.enterContext(responses_server(root, usage_mode="invalid-memory-traits", purpose_log=purposes))
+        plan = plan_for(route)
+        plan["setup"]["httpsSettings"]["models"][0]["routePolicy"]["caPem"] = ca
+        proof = root / "source.txt"
+        proof.write_bytes(b"Synthetic local price evidence")
+        plan["phases"][0]["options"]["httpsGrant"]["pricing"]["evidenceSha256"] = hashlib.sha256(proof.read_bytes()).hexdigest()
+        path, journal = root/"plan.json", root/"run.sqlite"
+        path.write_text(json.dumps(plan), encoding="utf8")
+        init = self.cli("init", path, journal)
+        args = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
+        self.cli("prepare", *args)
+        self.provision(root, plan, 0, init, journal)
+        self.cli("start", *args, success=False)
+        self.assertEqual([purpose for purpose, _ in purposes], ["Stamina", "MemoryTraits"])
+        dbfile = trial_root(plan["experimentId"]) / init["trialId"] / "generation-2" / "mederium.db"
+        with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM resident_memory_traits").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM simulation_turns").fetchone()[0], 0)
+        self.assertEqual(self.cli("budget-status", *args)["totals"]["spent"], {"requests":2,"cost":22,"tokens":80})
 
     def test_summary_only_reasoning_contract_over_tls(self):
         self.check_summary_reasoning("complete")
@@ -133,7 +162,7 @@ class HttpsWorkerTests(unittest.TestCase):
         definitions["world"]["intervalSeconds"] = 1
         plan["setup"]["definitionsDigest"] = digest(definitions)
         phase = plan["phases"][0]
-        phase["target"] = 18
+        phase["target"] = 38
         grant = phase["options"]["httpsGrant"]
         grant["purposes"] += ["Utterance","Summary"]
         for key in ("experimentLimit","trialLimit"):
@@ -230,7 +259,7 @@ raise SystemExit(main())
         self.assertEqual(fixtures[0][2], [("/v1/responses", True, "fixture")]*4)
         self.assertEqual(fixtures[1][2], [("/v1/responses", True, "fixture-b")])
         self.assertEqual(result["budget"]["spent"], {"requests": 5, "tokens": 200, "cost": 55})
-        self.assertEqual(result["budget"]["confirmedCost"], 44)
+        self.assertEqual(result["budget"]["confirmedCost"], 55)
         self.assertEqual(len(self.cli("artifacts", journal)["verifiedPhases"]), 2)
         # Lost owners retain exclusivity until an explicit attestation of external drain.
         lease = grant["resource"]["lease"]
