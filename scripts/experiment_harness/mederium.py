@@ -48,6 +48,21 @@ def public_scope(plan, target):
     return scope
 
 
+PRODUCT_CONTRACT = "mederium-resident-memory-v2"
+
+
+def check_worker_contract(binary):
+    path = Path(binary).resolve()
+    check(path.is_file() and path.name.lower() == "mederium-experiment-dev.exe", "WorkerBinaryInvalid")
+    try:
+        result = subprocess.run([str(path), "--definition-contract"], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        raise HarnessError("WorkerUnavailable") from None
+    check(result.returncode == 0 and result.stdout.strip() == PRODUCT_CONTRACT.encode(),
+          "UnsupportedProductDefinitionContract")
+
+
 def validate_mederium(plan):
     check(plan["unit"] == "completed_turn" and plan["adapter"] == "mederium", "UnsupportedAdapter")
     check(set(plan["evaluation"]) <= {"public", "memory", "turns"}, "UnsupportedEvaluation")
@@ -58,16 +73,15 @@ def validate_mederium(plan):
     if "baselineEvidence" in setup:
         integer(setup["baselineEvidence"], 1, 1)
     definitions = setup["definitions"]
-    strict(definitions, ("world", "place", "agents"))
+    check(isinstance(definitions, dict) and definitions.get("contractVersion") == PRODUCT_CONTRACT,
+          "UnsupportedProductDefinitionContract")
+    strict(definitions, ("contractVersion", "world", "place", "agents"))
     identifier(setup["approvalRef"])
-    strict(definitions["world"], ("id", "name", "markdown", "revision", "intervalSeconds",
-                                  "memoryTurns", "compressionPercent"))
+    strict(definitions["world"], ("id", "name", "markdown", "revision", "intervalSeconds"))
     strict(definitions["place"], ("id", "worldId", "name", "markdown", "revision"))
     world = identifier(definitions["world"]["id"])
     identifier(definitions["place"]["id"])
     integer(definitions["world"]["intervalSeconds"], 1, 86400)
-    integer(definitions["world"]["memoryTurns"], 1, 2**32 - 1)
-    integer(definitions["world"]["compressionPercent"], 1, 100)
     check(definitions["place"]["worldId"] == world, "InvalidDefinition")
     agents = definitions["agents"]
     check(isinstance(agents, list) and 1 <= len(agents) <= 32, "InvalidDefinition")
@@ -81,6 +95,9 @@ def validate_mederium(plan):
     check(len(agent_ids) == len(agents), "InvalidDefinition")
     for item in [definitions["world"], definitions["place"], *agents]:
         integer(item["revision"], 0, 0)
+        check(isinstance(item["name"], str) and len(item["name"]) <= 100 and
+              isinstance(item["markdown"], str) and len(item["markdown"].encode("utf-8")) <= 65536,
+              "InvalidDefinition")
         for key in ("name", "markdown"):
             value = item[key]
             check(isinstance(value, str) and bool(value.strip()) and not SENSITIVE.search(value),
@@ -451,7 +468,7 @@ class Mederium:
         self.rev = 0
 
     def __enter__(self):
-        command = [str(self.binary), self.experiment, self.trial]
+        command = [str(self.binary), PRODUCT_CONTRACT, self.experiment, self.trial]
         reopen = self.root.exists()
         if reopen:
             command.append("--reopen")
@@ -482,6 +499,7 @@ class Mederium:
               and hello.get("progressUnits") == ["completed_turn"]
               and isinstance(hello.get("capabilities"), list)
               and CAPABILITIES <= set(hello["capabilities"]), "UnsupportedCapability")
+        check(hello.get("definitionContract") == PRODUCT_CONTRACT, "UnsupportedProductDefinitionContract")
         if any("fakeGrant" in phase.get("options", {}) for phase in self.plan["phases"]):
             check({"authorizeFake", "budgetStatus"} <= set(hello["capabilities"]),
                   "UnsupportedCapability")

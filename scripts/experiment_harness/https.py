@@ -6,7 +6,7 @@ import sys
 import warnings
 
 from .core import HarnessError, canonical, digest, identifier, integer, read_json, strict
-from .mederium import Mederium, SENSITIVE
+from .mederium import PRODUCT_CONTRACT, Mederium, SENSITIVE
 
 
 def phase_grant(journal, index):
@@ -104,7 +104,7 @@ def configure(command, journal, args):
                         raise HarnessError("InvalidCredentialInput") from None
             if not 1 <= len(secret) <= 16384 or any(n < 33 or n > 126 for n in secret):
                 raise HarnessError("InvalidCredentialInput")
-        result = subprocess.run([binary, journal.plan["experimentId"], journal.trial, "--" + command,
+        result = subprocess.run([binary, PRODUCT_CONTRACT, journal.plan["experimentId"], journal.trial, "--" + command,
                                  profile, operation, str(revision)], input=secret, capture_output=True,
                                 timeout=30, close_fds=True)
     except subprocess.TimeoutExpired:
@@ -124,7 +124,7 @@ def allocation_control(journal, args, method, params):
     if method == "allocationUpdate":
         request["operationId"] = identifier(args.operation_id)
     try:
-        result = subprocess.run([str(adapter.binary), adapter.experiment, adapter.trial, "--allocation-control"],
+        result = subprocess.run([str(adapter.binary), PRODUCT_CONTRACT, adapter.experiment, adapter.trial, "--allocation-control"],
                                 input=canonical(request), capture_output=True, timeout=30, close_fds=True)
     except subprocess.TimeoutExpired:
         raise HarnessError("AllocationOutcomeUnknown") from None
