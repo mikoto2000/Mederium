@@ -51,4 +51,22 @@ G2のhead更新に続くCommitted更新の同じtransactionで、DEV専用trigge
 5. Native台帳は**手動のallocation-updateでも**署名・元のallocationDigest・資源・trial・期限・budget・revisionを検査。異なるIDや内容での再発行、期限切れの延命を拒否する。同一operationと同一digestの再読は一つのreceiptを返す。署名済みsourceTextは各4 KiB、1lease最大4,096遷移。証拠欠落、署名不一致、失効・拒否・owner喪失はstop-first。チャットの常時監視を要しない。
 6. 解放はowner停止、in-flight/Unknown解消、発行元のqueue=0、inFlight=0、lastExecutionIdとdrainedAtMsを照合する別操作。最終予約時刻とexecutionは同一外部台帳transactionで記録する。owner喪失などはreconcile-release、通常はrelease。クライアントのtimeoutだけでは解放できない。異常後の監視ラッチに自動解除・自動resumeはない。
 
+### 監視停止の確定と復旧（F01・F04）
+
+発行元の拒否や監視欠損を検出したmonitorは、専用admissionディレクトリに試行固定の停止マーカーを排他的に作成し、同期書込みする。続いてNativeの `allocationStop` にleaseと機械判読可能な理由を渡す。操作は独立したallocation-control経路で実行できる。管理対象leaseの試行・実験を照合し、外部台帳の `BEGIN IMMEDIATE` 内で最初の理由を記録し、ActiveをRevokedへ遷移させる。繰返しは最初の理由を返す。署名による割当、renew、drainの権限は発行元が保持する。
+
+停止確定と最終予約の線形化点は各writerのCOMMIT。後続のpreflight・予約は、同じ試行の停止記録で拒否される。既に予約済みならG2の耐久的未送信証拠、または使用明細との調停が必要になる。外部処理が残る間は保留し、異常停止した割当は署名・queue・inFlight・最終executionとdrain時刻の照合後にreconcile-releaseする。正常な観測を受け取っても停止は保持する。このラッチが確定した試行は明示resumeを受けても新規予約を拒否する。担当者が再運転を承認した場合は、利用可能な完全checkpointを検証し、別試行にforkして新規grant・資源割当・残予算・期限を照合する。元試行の保留と停止理由は引き継ぎ資料に残す。通常のPhaseBoundaryは同じ試行でresumeできる。
+
+SQLite書込み失敗時はNativeの最終予約が別系統のマーカーの存在も検査する。Python journalへのpauseは進行の停止要求。Nativeから停止receiptが返らなければ `NativeStopUnconfirmed`、さらにjournalも記録不能なら `StopPersistenceUnconfirmed` を報告する。担当者は監視を再起動して停止を再照合し、台帳・発行元・未解決予約を確認する。マーカーの手動削除を復旧手順に含めない。監視プロセスが停止通知前に強制終了した場合、既存の署名済み観測が失効するまで（最大180秒）はNativeからその障害を識別できない。すべての停止通知先が同時に到達不能な区間には、即時停止の保証はない。後続の有効観測が得られずTTL・lease・絶対期限のいずれかに到達すれば新規予約を拒否する。
+
+試行の絶対期限Tに対し、監視証拠は `min(観測時刻+180秒,T)` まで、更新leaseは `min(更新時刻+6時間,T)` まで。いずれも上端を含まない。T以後も既予約の精算・外部drain照合を行える。
+
+### 確定した元出典との照合（F02）
+
+DEV workerはG2の同じ整合スナップショットで、固定済みcontext、選定されたturn ID・番号、ordinal順の元経験・前要約から既存のsnapshot_hashを再計算する。確定トランザクションに記録されたagent、revisionと採用sourceを照合し、出典件数・集合digest・採用source IDをjobごとに一度だけ `mederium.memorySourceManifest` イベントとして記録する。snapshotの私有contextや本文はイベントに含めない。最大65,536入力・入力本文64 MiBの制限下で、1 jobずつ検査する。ページの有限枠は512件、合計256 MiBのまま。
+
+集合digestは順序付きの各論理行 `[sourceId,kind,sourceSequence,eventId,turn,SHA256(UTF-8本文)]` を空白なしUTF-8 JSON（Unicodeをそのまま記録）とLFで連結したSHA-256。前要約が空の初回にはPreviousSummary行が存在しない。最後に不変参照から解決したAfterSummaryを含める。本文が空でも空バイト列のSHAを使用する。採取側はreceiptと各ページファイルのSHA、cursor、連続するpart、再構成後の本文を検査してから、集合の件数・順序・digestと採用revisionを独立したイベントに照合する。過去の確定jobの同一receiptを再利用した場合にも同じ検査を行う。失敗・Superseded等は確定後本文の採用を許さない。
+
+レビュー時の封印済み互換ビルドにはmanifestイベントがない。完了済み試行のreportに限り、凍結した定義に対応する最終checkpointのreceipt・manifest・DBファイルSHAを検証し、immutable・read-only DBから元snapshotと期待集合を独立再計算する。対象は既知の旧compatibleBuildに限定する。新形式で必要なイベントが欠けた場合、または互換確認に必要なcheckpointが欠けた場合は資料不完全となる。
+
 Phase 3bの未確認事項は実発行元・署名鍵・実機の競合観測・外部終了判定・OS権限・経路・素材と費用の承認。フェイク発行元は隔離試験中にだけ存在する。

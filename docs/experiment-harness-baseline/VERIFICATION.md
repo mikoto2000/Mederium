@@ -2,7 +2,20 @@
 
 設計条件は `mederium-old-memory-600-v1`。[計画・実利用の承認台帳](https://github.com/mikoto2000/Mederium/pull/133) と [データ・監視契約](CONTRACTS.md) を参照。通常利用中のDB・実会話・実SOUL・実資格情報は試験に使用していない。
 
-## ビルドの同定
+## 最終受入レビュー後のビルド
+
+製品基線は `d919e7740997135b3b6f77bb6822d9ea05bcd9c0`。今回のRust workerとPython ownerはともに `19b8bafe8d276dd7ed1d7c55fdde9351769bee60`。合成試験に使用したWindows x64デバッグPEのSHA-256は `2193f6bc87a4b4ff3323a1a779e35b2c282db0456c0f8e945235d4f1647c085d`。試行、原本との比較、回帰の結果は[レビュー対応記録](REVIEW_RESPONSE.md)を参照。
+
+~~~powershell
+git worktree add --detach $freshCheckout 19b8bafe8d276dd7ed1d7c55fdde9351769bee60
+Set-Location $freshCheckout
+cargo build --offline --locked -p mederium-desktop --features experiment-dev --bin mederium-experiment-dev
+Get-FileHash -Algorithm SHA256 target/debug/mederium-experiment-dev.exe
+~~~
+
+同じコードとCargo.lockでビルドし、配備するPEのバイト列を個別に固定する。今回の試験では生成後に専用の `target/acceptance-f01-f04-19b8baf/` に複写して使用した。rustc 1.99.1・cargo 1.99.1、ターゲットはx86_64-pc-windows-msvc、Pythonは3.12.10。製品基線と実行許諾は[計画PR](https://github.com/mikoto2000/Mederium/pull/133)で照合する。
+
+## 独立レビュー前のビルドの同定
 
 |項目|固定値／確認方法|
 |---|---|
