@@ -389,7 +389,9 @@ def expected_observation_contract(journal, lineage, root, checkpoints):
     query = ("SELECT CAST(receipt AS BLOB) FROM experiment_restore WHERE operation_id=?" if lineage else
              "SELECT CAST(receipt AS BLOB) FROM experiment_initialization WHERE operation_id=? AND complete=1")
     for manifest in checkpoints:
-        builds.add(manifest["compatibleBuild"])
+        build = manifest["compatibleBuild"]
+        check(isinstance(build, str), "ObservationContractUnknown")
+        builds.add(build)
         path = root / "checkpoints" / manifest["artifactId"] / "state.sqlite"
         try:
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
