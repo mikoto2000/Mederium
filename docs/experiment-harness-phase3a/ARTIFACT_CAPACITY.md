@@ -1,5 +1,7 @@
 # 採取上限とディスク
 
+**設計確定（2026-12-12）。** [採用条件と実装契約](BASELINE_DECISIONS.md)が現行の判断。以下はレビュー済み fc37f08 時点の計画・根拠で、実利用の許可は Phase 3b で別に取得する。
+
 固定版の観測は128件・各512 KiB、内蔵抜粋は128行まで。今回は24予定+切替2=26件。capturePage は1本文64 KiB（超過は省略情報）、128行・512 KiB/ページ（組立時2,048バイト余白）、試行全体256ページ。checkpoint は16件・各DB512 MiB、予定2件。events は128件×最大1,024ページ/収集=131,072件、JSON Lines 1行1 MiB。profile は opt-in、owner epoch 別、キュー1,024、1 MiB×4 rotation。複数 epoch やエクスポートの総容量は別。rotation・drop・失敗は欠測。[採取](../../crates/mederium-desktop/src/experiment/capture.rs)・[観測・DB](../../crates/mederium-desktop/src/experiment/artifacts.rs)・[profile](../../crates/mederium-desktop/src/profile.rs)
 
 |600ターン全体のシナリオ|低|標準|高・ページ分割ストレス|

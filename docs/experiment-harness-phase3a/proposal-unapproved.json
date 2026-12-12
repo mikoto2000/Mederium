@@ -7,6 +7,8 @@
   "setup": {
     "name": "さんばか・現行記憶方式600正常ターン",
     "productCommit": "d919e7740997135b3b6f77bb6822d9ea05bcd9c0",
+    "designCondition": "mederium-old-memory-600-v1",
+    "baselineMemory": {"memoryTurns":100,"compressionPercent":20,"relativeSummaryTargetPercent":50,"prompt":"summary-v2"},
     "approvalStatus": "pending",
     "approvedDefinitionsRef": null,
     "definitionsDigest": null,

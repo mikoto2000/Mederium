@@ -1,5 +1,7 @@
 # 根拠・調査範囲
 
+**設計確定（2026-12-12）。** [採用条件と実装契約](BASELINE_DECISIONS.md)が現行の判断。以下はレビュー済み fc37f08 時点の計画・根拠で、実利用の許可は Phase 3b で別に取得する。
+
 基点確認 2026-12-12 JST。origin/main を fetch、PR の merged 状態と base=main、merge commit、parent/祖先・レビュー済みツリーとの差分を確認。取得時の main は d919e7740997135b3b6f77bb6822d9ea05bcd9c0。54f61819adefc10b89bf232cde11305978b623c2 のツリーとの差分は空。[PR #123](https://github.com/mikoto2000/Mederium/pull/123)・[固定コミット](https://github.com/mikoto2000/Mederium/commit/d919e7740997135b3b6f77bb6822d9ea05bcd9c0)
 
 |対象|出典・確認方法|境界|

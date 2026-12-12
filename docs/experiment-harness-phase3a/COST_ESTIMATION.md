@@ -1,5 +1,7 @@
 # 利用量・費用・期限の提案
 
+**設計確定（2026-12-12）。** [採用条件と実装契約](BASELINE_DECISIONS.md)が現行の判断。以下はレビュー済み fc37f08 時点の計画・根拠で、実利用の許可は Phase 3b で別に取得する。
+
 以下は前半500正常ターンを完走した場合の感度分析。金額は米ドル、OpenAI mini の通常地域 Standard テキスト、キャッシュ割引なし、ツールなし。計数 API の金銭費用は公式説明のゼロを使用し、外部台帳の回数と計数入力は含めた。税等を含む支払総額に上限を求める場合は適用額も別途確認する。[公式計数説明](https://help.openai.com/en/articles/4936856-understanding-and-counting-tokens)・[モデル単価](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 
 |前半500の想定|低|標準|高|
