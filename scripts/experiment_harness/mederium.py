@@ -5,6 +5,7 @@ import ipaddress
 import math
 import os
 import re
+import json
 import shutil
 import subprocess
 import time
@@ -50,6 +51,9 @@ def public_scope(plan, target):
 
 PRODUCT_CONTRACT = "mederium-resident-memory-v2"
 DEFINITION_WHITESPACE = "\t\n\r \u00a0\u1680" + "".join(map(chr, range(0x2000, 0x200b))) + "\u2028\u2029\u202f\u205f\u3000"
+CAPACITY_CONTRACT = json.loads(
+    Path(__file__).with_name("fixtures").joinpath("memory-capacity-v1.json").read_bytes()
+)
 DEFINITION_RESERVED = re.compile(SENSITIVE.pattern)
 DEFINITION_RESERVED_FOLD = str.maketrans(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZİıſK", "abcdefghijklmnopqrstuvwxyziisk"
@@ -354,7 +358,8 @@ def check_resident_observation(plan, observed, *, initial=False):
     expected = {agent["id"] for agent in definitions["agents"]}
     residents = observed.get("residentMemory")
     check(isinstance(residents, list) and len(residents) == len(expected)
-          and {row.get("agentId") for row in residents} == expected, "RequiredObservationMissing")
+          and all(isinstance(row, dict) and isinstance(row.get("agentId"), str) for row in residents)
+          and {row["agentId"] for row in residents} == expected, "RequiredObservationMissing")
     for row in residents:
         missing = row.get("missing")
         if legacy:
@@ -363,18 +368,43 @@ def check_resident_observation(plan, observed, *, initial=False):
                   and item.get("reason") == "NoEnergyRecordAtBoundary" for item in missing),
                   "RequiredObservationMissing")
             continue
-        expected_missing = {"energy": "NoEnergyRecordAtBoundary", "capacity": "NoMemoryTraitRecordAtBoundary"}
+        expected_missing = {
+            "energy": "NoEnergyRecordAtBoundary",
+            "capacity": "NoMemoryTraitRecordAtBoundary",
+            "modelRevisions": "NoProfileContractAtBoundary",
+        }
+        check(isinstance(missing, list) and all(
+            initial and isinstance(item, dict)
+            and set(item) == {"field", "reason", "recoverableFromLaterState"}
+            and isinstance(item["field"], str)
+            and expected_missing.get(item["field"]) == item["reason"]
+            and item["recoverableFromLaterState"] is False
+            and row.get(item["field"]) is None
+            for item in missing
+        ), "RequiredObservationMissing")
+        fields = {item["field"] for item in missing}
+        check(len(fields) == len(missing), "RequiredObservationMissing")
+        for field in ("energy", "modelRevisions"):
+            if field in row:
+                check((row[field] is None) == (field in fields), "RequiredObservationMissing")
         capacity = row.get("capacity")
-        check(row.get("observationVersion") == 2 and "capacity" in row and
-              ((initial and capacity is None and isinstance(missing, list) and
-                any(item.get("field") == "capacity" for item in missing)) or
-               (isinstance(capacity, dict) and capacity.get("origin") == "Assessed"
-                and capacity.get("tableVersion") == "resident-memory-capacity-v1"
-                and all(type(capacity.get(k)) is int and capacity[k] > 0 for k in ("short", "long", "revision")))),
+        version = row.get("observationVersion")
+        check(type(version) is int and version == 2 and "capacity" in row, "RequiredObservationMissing")
+        if capacity is None:
+            check(initial and "capacity" in fields, "RequiredObservationMissing")
+            continue
+        check(isinstance(capacity, dict) and capacity.get("origin") == "Assessed"
+              and type(capacity.get("revision")) is int and 1 <= capacity["revision"] <= 2**63 - 1,
               "RequiredObservationMissing")
-        check(isinstance(missing, list) and all(initial and item.get("field") in expected_missing and
-              expected_missing[item["field"]] == item.get("reason") for item in missing),
-              "RequiredObservationMissing")
+        table = CAPACITY_CONTRACT["tableVersion"]
+        check(capacity.get("tableVersion") == table and all(
+            type(capacity.get(axis)) is int and capacity[axis] in CAPACITY_CONTRACT[axis]
+            for axis in ("short", "long")
+        ), "RequiredObservationMissing")
+        # Existing v2 observation receipts predate assessment prompt provenance.
+        if "evaluationVersion" in capacity:
+            check(capacity["evaluationVersion"] in CAPACITY_CONTRACT["evaluationVersions"],
+                  "RequiredObservationMissing")
 
 
 def verify_collected(journal):

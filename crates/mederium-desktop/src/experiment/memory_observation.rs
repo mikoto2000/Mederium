@@ -80,11 +80,11 @@ pub(super) async fn measure(
         }
     }
     units += per_turn.div_ceil(4);
-    let traits: Option<(i64,i64,i64,String,String)> = sqlx::query_as(
-        "SELECT short_capacity,long_capacity,revision,origin,table_version FROM resident_memory_traits WHERE agent_id=?"
+    let traits: Option<(i64,i64,i64,String,String,Option<String>)> = sqlx::query_as(
+        "SELECT short_capacity,long_capacity,revision,origin,table_version,evaluation_version FROM resident_memory_traits WHERE agent_id=?"
     ).bind(agent).fetch_optional(&mut **tx).await.map_err(|_| Error::Storage)?;
-    let memory_capacity = traits.map(|(short,long,revision,origin,table)| json!({
-        "short": short, "long": long, "revision": revision, "origin": origin, "tableVersion": table,
+    let memory_capacity = traits.map(|(short,long,revision,origin,table,evaluation)| json!({
+        "short": short, "long": long, "revision": revision, "origin": origin, "tableVersion": table, "evaluationVersion": evaluation,
     }));
     let mut missing = Vec::new();
     if memory_capacity.is_none() {

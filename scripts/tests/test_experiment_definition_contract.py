@@ -57,6 +57,46 @@ class ProductDefinitionTests(unittest.TestCase):
         with self.assertRaises(HarnessError):
             validate_mederium(validate(plan).value)
 
+    def test_resident_capacity_boundary_is_consistent(self):
+        from scripts.experiment_harness.mederium import check_resident_observation
+        plan = next(self.cases())[1]
+        plan["setup"]["baselineEvidence"] = 1
+        agent = plan["setup"]["definitions"]["agents"][0]["id"]
+        valid = {"short": 8000, "long": 4000, "origin": "Assessed", "revision": 1,
+                 "tableVersion": "resident-memory-capacity-v1", "evaluationVersion": "resident-memory-traits-v2"}
+        gap = {"field": "capacity", "reason": "NoMemoryTraitRecordAtBoundary",
+               "recoverableFromLaterState": False}
+        cases = (
+            ("initial-null", 2, None, [gap], True, True),
+            ("initial-assessed-and-reported-missing", 2, valid, [gap], True, False),
+            ("initial-gap-recoverable", 2, None, [gap | {"recoverableFromLaterState": True}], True, False),
+            ("initial-gap-duplicate", 2, None, [gap, gap], True, False),
+            ("scheduled-valid", 2, valid, [], False, True),
+            ("scheduled-impossible-table-values", 2, valid | {"short": 1, "long": 1}, [], False, False),
+            ("scheduled-provisional", 2, valid | {"origin": "Provisional"}, [], False, False),
+            ("scheduled-wrong-table", 2, valid | {"tableVersion": "unknown"}, [], False, False),
+            ("scheduled-capacity-missing", 2, None, [], False, False),
+            ("scheduled-version-float", 2.0, valid, [], False, False),
+            ("scheduled-wrong-version", 1, valid, [], False, False),
+            ("scheduled-version-bool", True, valid, [], False, False),
+            ("initial-no-reason", 2, None, [], True, False),
+            ("initial-unknown-reason", 2, None, [gap | {"reason": "unknown"}], True, False),
+            ("initial-assessed", 2, valid, [], True, True),
+            ("change-capacity-missing", 2, None, [gap], False, False),
+            ("bad-revision", 2, valid | {"revision": True}, [], False, False),
+            ("bad-capacity-type", 2, valid | {"short": 8000.0}, [], False, False),
+            ("bad-evaluation-version", 2, valid | {"evaluationVersion": "unknown"}, [], False, False),
+        )
+        for label, version, capacity, missing, initial, accept in cases:
+            with self.subTest(label=label):
+                observed = {"residentMemory": [{"agentId": agent, "observationVersion": version,
+                                                "capacity": capacity, "missing": missing}]}
+                if accept:
+                    check_resident_observation(plan, observed, initial=initial)
+                else:
+                    with self.assertRaisesRegex(HarnessError, "RequiredObservationMissing"):
+                        check_resident_observation(plan, observed, initial=initial)
+
     def test_worker_version_refusal_precedes_owner_and_trial_changes(self):
         from scripts.experiment_harness.__main__ import execute, parse_args
         plan = next(self.cases())[1]
