@@ -905,7 +905,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             Ok(text) => match draft.payload().purpose() {
                 TokenPurpose::MemoryTraits => crate::memory_trait_contract::parse(&text)
                     .map(ResourceResult::MemoryTraits)
-                    .map_err(|_| ResultFailure::PurposeContract),
+                    .map_err(ResultFailure::MemoryTraitContract),
                 TokenPurpose::Decision => draft.parse_decision(&text).map(ResourceResult::Decision),
                 TokenPurpose::Utterance => draft
                     .validate_utterance(&text)
@@ -1635,6 +1635,176 @@ pub(crate) mod tests {
             }
         }
     }
+    #[cfg(all(windows, not(feature = "experiment-dev")))]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM"]
+    async fn local_resource_tls_memory_traits_records_rejection_and_applied_timeout() {
+        use super::ResourceGatewayFailure;
+        use crate::{
+            dispatch_permit::PermitSignal,
+            memory_trait_contract::{AssessmentFailure, AxisName, FailureCode},
+            resource_binding::MemoryTraitConsent,
+            response_contract::ResultFailure,
+            transport::tls_contract::Certificates,
+        };
+        use loopback::Loopback;
+        use std::sync::Arc;
+        let _local_tls = LOCAL_TLS_LOCK.lock().await;
+        let certificates = Certificates::create_for_host("api.openai.com");
+        let mut server =
+            super::tls_fixture::FixedServer::memory_traits_invalid(&certificates.directory);
+        let (store, signal) = crate::resource_binding::tests::fixture().await;
+        let catalog = store.catalog().await.unwrap();
+        let connection = &catalog.connections[0];
+        let world = catalog.world.unwrap();
+        let agent = &catalog.agents[0];
+        let ledger = store.resources();
+        sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
+            .execute(&ledger.pool)
+            .await
+            .unwrap();
+        let route = RouteSnapshot::new(
+            &connection.url,
+            &["127.0.0.1:443".parse().unwrap()],
+            "fixture",
+            Some(1),
+        )
+        .unwrap();
+        let service = RouteConsentService::new();
+        let review = service
+            .review(store.native_catalog(), &connection.id, 1, &route, 0)
+            .await
+            .unwrap();
+        service
+            .approve_generation2(
+                &store,
+                &uuid::Uuid::new_v4().to_string(),
+                &review.review_id,
+                PlaintextConsent::Denied,
+                &route,
+                1,
+            )
+            .await
+            .unwrap();
+        ledger
+            .set_generation_timeout(&connection.id, connection.revision, 120, 500)
+            .await
+            .unwrap();
+        ledger
+            .configure(
+                &uuid::Uuid::new_v4().to_string(),
+                &world.id,
+                0,
+                WorldConfiguration {
+                    policy: Policy::capped(1000, Cycle::Manual).unwrap(),
+                    cycle: Cycle::Manual,
+                    timezone: "UTC".into(),
+                    alert_enabled: false,
+                    alert_threshold: 20,
+                },
+                1000,
+            )
+            .await
+            .unwrap();
+        crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 10_000).await;
+        sqlx::query("INSERT INTO memory_jobs(id,agent_id,expected_head_revision,source_turn_count,compacted_through,context_json,snapshot_hash,status) VALUES('prior-job',?,0,1,1,'{}','fixture','Committed')")
+            .bind(&agent.id).execute(&ledger.pool).await.unwrap();
+        sqlx::query("INSERT INTO memory_sources(id,job_id,ordinal,kind,turn_number,text,content_hash) VALUES('prior-summary','prior-job',0,'PreviousSummary',1,'preserved fixture summary','fixture')")
+            .execute(&ledger.pool).await.unwrap();
+        sqlx::query("INSERT INTO memory_heads VALUES(?,1,'prior-summary',1)")
+            .bind(&agent.id)
+            .execute(&ledger.pool)
+            .await
+            .unwrap();
+        let before = store.player_snapshot().await.unwrap().residents.remove(0);
+        let consent = MemoryTraitConsent {
+            assessment_revision: before.memory_assessment_revision.unwrap(),
+            prior_unknown_execution_id: None,
+        };
+        let draft = store
+            .prepare_memory_trait_draft(&agent.id, signal.permit())
+            .await
+            .unwrap();
+        let flight = Arc::new(PermitSignal::new());
+        flight.activate();
+        let (_cancel, receive) = tokio::sync::watch::channel(false);
+        let now = || {
+            Ok(ClockReading {
+                utc_ms: 1000,
+                monotonic_ms: 0,
+            })
+        };
+        let mut gateway = super::ResourceGateway::new(&store, &Loopback, &Loopback, &now, limits());
+        gateway.test_root = Some(certificates.root());
+        let mut clock = ledger.clock_session().await.unwrap();
+        let utc = gateway.refresh(&mut clock).await.unwrap();
+        let reserved = draft
+            .reserve_memory_traits(&store, &clock, utc, &consent)
+            .await
+            .unwrap();
+        assert!(matches!(
+            gateway
+                .execute_memory_traits(&draft, &reserved, &flight.permit(), &mut clock, receive)
+                .await,
+            Err(ResourceGatewayFailure::Result(
+                ResultFailure::MemoryTraitContract(AssessmentFailure {
+                    code: FailureCode::InvalidBasis,
+                    axis: Some(AxisName::LongTerm)
+                })
+            ))
+        ));
+        let id = reserved.execution_id();
+        let diagnostic: (String, String, Option<String>, i64, Option<i64>) = sqlx::query_as(
+            "SELECT f.failure,d.code,d.axis,t.timeout_ms,t.elapsed_ms
+             FROM resource_memory_trait_failures d JOIN resource_result_failures f USING(execution_id)
+             JOIN resource_generation_timings t USING(execution_id) WHERE d.execution_id=?"
+        ).bind(id).fetch_one(&ledger.pool).await.unwrap();
+        assert_eq!(
+            (
+                &*diagnostic.0,
+                &*diagnostic.1,
+                diagnostic.2.as_deref(),
+                diagnostic.3
+            ),
+            ("PurposeContract", "InvalidBasis", Some("LongTerm"), 500_000)
+        );
+        assert!(diagnostic.4.is_some());
+        let columns: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM pragma_table_info('resource_memory_trait_failures') ORDER BY cid",
+        )
+        .fetch_all(&ledger.pool)
+        .await
+        .unwrap();
+        assert_eq!(columns, ["execution_id", "code", "axis"]);
+        let usage = ledger.usage_history(id).await.unwrap();
+        assert_eq!(usage[0].total, Some(40));
+        assert_eq!(ledger.settle_world(id).await.unwrap().target, 40);
+        let account_versions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM resource_account_versions WHERE execution_id=? AND account='World'"
+        ).bind(id).fetch_one(&ledger.pool).await.unwrap();
+        assert_eq!(account_versions, 1);
+        let after = store
+            .player_snapshot()
+            .await
+            .unwrap()
+            .residents
+            .remove(0)
+            .memory_traits
+            .unwrap();
+        assert_eq!((after.short_capacity, after.long_capacity), (10_000, 6000));
+        assert!(
+            sqlx::query("UPDATE resource_memory_trait_failures SET code='InvalidLevel'")
+                .execute(&ledger.pool)
+                .await
+                .is_err()
+        );
+        let memory: (i64, i64, String) = sqlx::query_as(
+            "SELECT h.revision,h.compacted_through,s.text FROM memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id WHERE h.agent_id=?"
+        ).bind(&agent.id).fetch_one(&ledger.pool).await.unwrap();
+        assert_eq!(memory, (1, 1, "preserved fixture summary".into()));
+        server.finish();
+    }
+
     #[cfg(all(windows, not(feature = "experiment-dev")))]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
