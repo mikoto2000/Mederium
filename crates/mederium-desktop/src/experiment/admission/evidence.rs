@@ -38,7 +38,8 @@ impl PricingTerms {
     }
 
     fn matches(&self, grant: &Grant) -> bool {
-        self.experiment == grant.experiment
+        self.adapter == grant.provider_api.as_deref().unwrap_or("OpenAIResponses")
+            && self.experiment == grant.experiment
             && self.route == grant.route
             && self.model == grant.model
             && self.max_output_tokens >= grant.max_output_tokens
@@ -62,7 +63,10 @@ impl Ledger {
             || terms.issuer.len() > 128
             || terms.issuer.chars().any(char::is_control)
             || terms.experiment.is_nil()
-            || terms.adapter != "OpenAIResponses"
+            || !matches!(
+                terms.adapter.as_str(),
+                "OpenAIResponses" | "CompatibleResponses"
+            )
             || !terms.input_limit_enforced
             || !terms.total_output_limit_enforced
             || !terms.all_charges_included

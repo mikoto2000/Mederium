@@ -126,6 +126,8 @@ pub(crate) struct Grant {
     pub pricing: Option<Pricing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configuration_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_api: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

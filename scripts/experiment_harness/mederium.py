@@ -166,7 +166,19 @@ def validate_mederium(plan):
 
 def validate_https_model(model):
     strict(model, ("connectionId", "profileId", "model", "contextLimit", "maxOutputTokens",
-                   "inputMethod", "route", "authMode", "routePolicy"))
+                   "inputMethod", "route", "authMode", "routePolicy"), ("capability",))
+    if "capability" in model:
+        cap = model["capability"]
+        strict(cap, ("api", "revision", "evidenceSha256", "support", "decision", "utterance", "summary"))
+        official = model["route"] == "https://api.openai.com/v1"
+        check(cap["api"] == ("OpenAIResponses" if official else "CompatibleResponses")
+              and (official or model["inputMethod"] == "Unavailable")
+              and type(cap["revision"]) is int and cap["revision"] == 1
+              and isinstance(cap["evidenceSha256"], str) and re.fullmatch("[0-9a-f]{64}", cap["evidenceSha256"])
+              and cap["support"] in ("unknown", "unsupported", "responsesNone"), "CapabilityMismatch")
+        for purpose in ("decision", "utterance", "summary"):
+            check(cap[purpose] == "default" or
+                  (cap[purpose] == "nonReasoning" and cap["support"] == "responsesNone"), "CapabilityMismatch")
     integer(model["maxOutputTokens"], 1, integer(model["contextLimit"], 1))
     check(model["authMode"] in ("none", "bearer") and
           model["inputMethod"] in ("Unavailable", "OpenAIExactInputTokens"), "InvalidDefinition")
