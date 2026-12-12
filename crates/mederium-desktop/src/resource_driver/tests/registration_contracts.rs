@@ -1512,7 +1512,33 @@ mod compatible_http {
             .time
             .0
             .store(turns as u64 * 180_000, Ordering::Release);
-        let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+        let mut outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+        let needs_memory_budget = matches!(outcome, Some(ResourceTurnOutcome::Dormant));
+        if needs_memory_budget {
+            assert!(
+                turns > 2,
+                "the no-pressure fixture must resume with one token"
+            );
+            let waiting = store.resources().world(&world.id).await.unwrap().unwrap();
+            assert_eq!((waiting.consumed, waiting.held), (balance.consumed, 0));
+            driver
+                .configure_world(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &world.id,
+                    waiting.revision,
+                    crate::resource_player::PlayerWorldConfiguration {
+                        mode: "Capped".into(),
+                        limit: Some((balance.consumed + 20_000).to_string()),
+                        cycle: "Manual".into(),
+                        timezone: "UTC".into(),
+                        alert_enabled: false,
+                        alert_threshold: 20,
+                    },
+                )
+                .await
+                .unwrap();
+            outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+        }
         assert!(
             matches!(
                 outcome,
@@ -1521,7 +1547,10 @@ mod compatible_http {
             "{outcome:?}"
         );
         let resumed = store.resources().world(&world.id).await.unwrap().unwrap();
-        assert_eq!(resumed.consumed, balance.consumed + 12);
+        assert_eq!(
+            resumed.consumed,
+            balance.consumed + if needs_memory_budget { 24 } else { 12 }
+        );
         let connection_issues: i64 =
             sqlx::query_scalar("SELECT count(*) FROM resource_connection_issues")
                 .fetch_one(&store.resources().pool)

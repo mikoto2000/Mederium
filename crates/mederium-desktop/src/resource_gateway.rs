@@ -2152,8 +2152,14 @@ pub(crate) mod tests {
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
+            // This fixture enrolled the resident through stamina only.
+            crate::resource_binding::tests::set_test_short_capacity(
+                &store,
+                &agent.id,
+                if memory { 1 } else { 12_000 },
+            )
+            .await;
             if memory {
-                crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 1).await;
                 let current_world = store.catalog().await.unwrap().world.unwrap();
                 store.save_world(current_world).await.unwrap();
                 sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
@@ -2374,10 +2380,14 @@ pub(crate) mod tests {
                 store: &store,
                 gateway: &gateway,
             };
-            let outcome = driver.tick(&backend).await.unwrap().unwrap();
+            let outcome = driver.tick(&backend).await;
             if pressure {
                 assert!(
-                    matches!(outcome,crate::resource_turn_runner::ResourceTurnOutcome::NeedsMemory{targets} if targets == std::collections::BTreeMap::from([(agent.id.clone(), 0)]))
+                    matches!(
+                        outcome,
+                        Err(mederium_domain::Error::MemoryBackgroundExceedsContext)
+                    ),
+                    "{outcome:?}"
                 );
                 assert_eq!(driver.status().await.lifecycle, "Paused");
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Acquire), 0);
@@ -2423,7 +2433,7 @@ pub(crate) mod tests {
                 continue;
             }
             let crate::resource_turn_runner::ResourceTurnOutcome::Completed { receipt, failure } =
-                outcome
+                outcome.unwrap().unwrap()
             else {
                 panic!("expected completed turn")
             };

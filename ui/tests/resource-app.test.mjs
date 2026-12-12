@@ -52,6 +52,7 @@ test("model preparation errors name the setting to correct without echoing exter
     ["SendingDisabled", /外部送信を有効にする/],
     ["RouteApprovalRequired", /送信先を承認/],
     ["WorldBudgetUnconfigured", /「利用量」の世界の上限設定/],
+    ["MemoryContextStillTooLarge", /モデル情報.*コンテキスト上限と最大出力/],
   ];
   for (const [code, guidance] of cases)
     assert.match(resourceErrorMessage(code), guidance);

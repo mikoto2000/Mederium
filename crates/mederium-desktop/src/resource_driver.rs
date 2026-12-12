@@ -717,10 +717,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 state.run.dormant();
                 state.dormant_budget = self.readiness().await.ok().map(|(_, _, stamp)| stamp);
             }
-            Ok(
-                ResourceTurnOutcome::NeedsMemory { .. }
-                | ResourceTurnOutcome::EnergyRequestExceedsCapacity { .. },
-            ) => {
+            Ok(ResourceTurnOutcome::NeedsMemory { .. }) => {
+                state.run.pause();
+                state.last_error = Some(Error::MemoryContextStillTooLarge);
+            }
+            Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity { .. }) => {
                 state.run.pause();
                 state.last_error = Some(Error::InvalidInput);
             }

@@ -65,6 +65,7 @@ fn safe(error: Error) -> String {
         Error::ProbeContextLimitRequired => "ProbeContextLimitRequired",
         Error::MemoryCapacityExceeded => "MemoryLongCapacityExceeded",
         Error::MemoryBackgroundExceedsContext => "MemoryBackgroundExceedsContext",
+        Error::MemoryContextStillTooLarge => "MemoryContextStillTooLarge",
         Error::ModelVerificationRequired => "ModelVerificationRequired",
         Error::ModelFixedSnapshotRequired => "ModelFixedSnapshotRequired",
         Error::ModelCapabilitiesChanged => "ModelCapabilitiesChanged",

@@ -171,8 +171,12 @@ where
                 .iter()
                 .find(|context| context.agent_id == draft.agent_id())
                 .ok_or(Error::InvariantViolation)?;
-            let (turns, publications) = prep.decision_memory_boundaries(draft.agent_id())?;
-            let through = draft.pressure_compact_through(context, turns, publications)?;
+            let boundaries = prep.decision_memory_boundaries(draft.agent_id())?;
+            let through = draft.pressure_compact_through(
+                context,
+                boundaries.turn_ends,
+                boundaries.pending_publications,
+            )?;
             pressure.insert(draft.agent_id().to_owned(), through);
             continue;
         }

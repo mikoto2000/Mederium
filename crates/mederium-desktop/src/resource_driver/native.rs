@@ -159,8 +159,8 @@ where
     }
     for (agent, through) in pressure {
         let active:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_jobs WHERE agent_id=? AND status NOT IN ('Committed','Superseded'))").bind(agent).fetch_one(&store.resources().pool).await.map_err(storage)?;
-        if !active {
-            if store
+        if !active
+            && store
                 .begin_memory_job_with_compaction(
                     &uuid::Uuid::new_v4().to_string(),
                     agent,
@@ -169,9 +169,8 @@ where
                 )
                 .await?
                 .is_none()
-            {
-                return Ok(outcome);
-            }
+        {
+            return Ok(outcome);
         }
     }
     let current = store

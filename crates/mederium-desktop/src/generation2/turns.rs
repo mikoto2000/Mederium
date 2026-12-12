@@ -17,6 +17,11 @@ use serde_json::{json, Value};
 use sqlx::{Row, Sqlite, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) struct DecisionMemoryBoundaries<'a> {
+    pub turn_ends: &'a [(i64, usize)],
+    pub pending_publications: usize,
+}
+
 pub struct TurnPreparation {
     owner: uuid::Uuid,
     id: String,
@@ -30,13 +35,16 @@ impl TurnPreparation {
     pub(crate) fn decision_memory_boundaries(
         &self,
         agent: &str,
-    ) -> Result<(&[(i64, usize)], usize), Error> {
+    ) -> Result<DecisionMemoryBoundaries<'_>, Error> {
         let turns = self
             .state
             .experience_turn_ends
             .get(agent)
             .ok_or(Error::InvariantViolation)?;
-        Ok((turns, self.state.publications.len()))
+        Ok(DecisionMemoryBoundaries {
+            turn_ends: turns,
+            pending_publications: self.state.publications.len(),
+        })
     }
 
     pub fn contexts(&self) -> &[Context] {

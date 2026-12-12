@@ -596,10 +596,14 @@ async fn context_pressure_uses_the_decision_wire_and_freezes_the_minimum_owned_p
         .iter()
         .find(|context| &context.agent_id == agent)
         .unwrap();
-    let (turns, pending) = prep.decision_memory_boundaries(agent).unwrap();
+    let boundaries = prep.decision_memory_boundaries(agent).unwrap();
     assert!(!draft.postpaid_context_fits().unwrap());
     let through = draft
-        .pressure_compact_through(context, turns, pending)
+        .pressure_compact_through(
+            context,
+            boundaries.turn_ends,
+            boundaries.pending_publications,
+        )
         .unwrap();
     assert_eq!(through, 3);
     let job = store
