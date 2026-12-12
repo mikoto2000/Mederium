@@ -68,7 +68,7 @@ pub(super) async fn authorize(
     .await
     .map_err(|_| Error::Storage)?;
     let (prior, public, memory) = policy.ok_or(Error::GateClosed)?;
-    if !((public && target == boundary && from == Some(prior) && job.is_none())
+    if !((public && target.is_some() && from == Some(prior) && job.is_none())
         || (memory && target.is_none() && from.is_none() && job.is_some()))
     {
         return Err(Error::GateClosed);
@@ -80,7 +80,7 @@ pub(super) async fn authorize(
     .fetch_one(pool)
     .await
     .map_err(|_| Error::Storage)?;
-    if Some(current) != boundary {
+    if current < prior || Some(current) > boundary || target.is_some_and(|end| end != current) {
         return Err(Error::GateClosed);
     }
     Ok(true)
@@ -110,7 +110,7 @@ pub(super) async fn page(
     let mut facts = Value::Null;
     if let Some(id) = &job {
         let row=sqlx::query("SELECT j.agent_id,j.status,j.generation,j.expected_head_revision,c.revision,j.compacted_through,
-            j.snapshot_hash,j.source_turn_count,j.failure,json_extract(j.context_json,'$.promptRevision'),
+            j.snapshot_hash,j.source_turn_count,j.failure,json_extract(j.context_json,'$.prompt_revision'),
             (SELECT min(turn_number) FROM memory_job_turns WHERE job_id=j.id),
             (SELECT max(turn_number) FROM memory_job_turns WHERE job_id=j.id),
             json_extract(j.context_json,'$.options.tokenPressure')

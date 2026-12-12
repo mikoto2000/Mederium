@@ -200,7 +200,7 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
             json_object('memoryJobId',id,'agentId',agent_id,'status',status,
                 'targetThroughTurn',compacted_through,'sourceTurnCount',source_turn_count,
                 'sourceRevision',expected_head_revision,'generation',generation,'failure',failure,
-                'promptRevision',json_extract(context_json,'$.promptRevision'),'snapshotDigest',snapshot_hash,
+                'promptRevision',json_extract(context_json,'$.prompt_revision'),'snapshotDigest',snapshot_hash,
                 'tokenPressure',json_extract(context_json,'$.options.tokenPressure'))
          FROM memory_jobs ORDER BY compacted_through,id"),
         projection!("SELECT 'memory-failure:'||seq, ?1, ?2, ?3, ?4, ?5, 'mederium.memoryFailure',
@@ -228,12 +228,15 @@ pub(super) async fn sync_events(pool: &SqlitePool, session: Session) -> Result<i
                 'inputSource',json_extract(u.evidence,'$.input.source'),
                 'outputTokens',json_extract(u.evidence,'$.output.tokens'),
                 'outputSource',json_extract(u.evidence,'$.output.source'),
-                'communication',c.status,
+                'communication',c.status,'profileId',json_extract(e.identity,'$.profileId'),
+                'contractRevision',json_extract(e.identity,'$.contractRevision'),
+                'reasoningSetting',CASE WHEN tok.revision IS NULL THEN NULL WHEN e.purpose IN ('Summary','Decision','Utterance') THEN coalesce(json_extract(tok.data,'$.reasoning.'||lower(e.purpose)),'default') ELSE 'default' END,
                 'profileRevision',json_extract(e.identity,'$.profileRevision'),
                 'modelName',json_extract(e.identity,'$.modelId'),'elapsedMs',timing.elapsed_ms)
          FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id
            LEFT JOIN resource_communication_facts c ON c.execution_id=e.id
            LEFT JOIN memory_attempts a ON a.execution_id=e.id LEFT JOIN memory_steps m ON m.id=a.step_id
+           LEFT JOIN resource_token_model_versions tok ON tok.profile_id=json_extract(e.identity,'$.profileId') AND tok.revision=json_extract(e.identity,'$.contractRevision')
            LEFT JOIN resource_generation_timings timing ON timing.execution_id=e.id
          ORDER BY e.created_ms,e.id"),
         projection!("SELECT 'energy:'||v.execution_id||':'||v.usage_revision, ?1, ?2, ?3, ?4, ?5, 'mederium.energySettled',

@@ -73,7 +73,7 @@ class HttpsWorkerTests(unittest.TestCase):
         self.cli("credential-set", *profile, "--revision", 0, "--operation-id", str(uuid.uuid4()),
                  "--secret-stdin", input_bytes=b"DUMMY-HTTPS-ONLY")
         self.addCleanup(self.cli, "credential-revoke", *profile, "--revision", 1, "--operation-id", str(uuid.uuid4()))
-        terms = {"issuer": "loopback test", "adapter": "OpenAIResponses", "experiment": plan["experimentId"],
+        terms = {"issuer": "loopback test", "adapter": model.get("capability", {}).get("api","OpenAIResponses"), "experiment": plan["experimentId"],
                  "route": model["route"], "model": model["model"], "inputLimitEnforced": True,
                  "totalOutputLimitEnforced": True, "allChargesIncluded": True,
                  "maxOutputTokens": 512, "pricing": grant["pricing"]}
@@ -112,6 +112,40 @@ class HttpsWorkerTests(unittest.TestCase):
         preview = self.cli("approval-preview", journal, *scope)
         self.cli("authorize-https", *target, *scope, "--approved-digest", preview["digest"])
         self.assertTrue(self.cli("preflight", *target, "--phase", index + 1)["ready"])
+
+    def test_summary_only_reasoning_contract_over_tls(self):
+        from scripts.tests.experiment_loopback import responses_server
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        purposes = []
+        route, ca, _ = self.enterContext(responses_server(root,purpose_log=purposes))
+        plan = plan_for(route)
+        model = plan["setup"]["httpsSettings"]["models"][0]
+        model["routePolicy"]["caPem"] = ca
+        model["capability"] = {"api":"CompatibleResponses","revision":1,"evidenceSha256":"1"*64,
+            "support":"responsesNone","decision":"default","utterance":"default","summary":"nonReasoning"}
+        definitions = plan["setup"]["definitions"]
+        definitions["world"]["memoryTurns"] = 1
+        plan["setup"]["definitionsDigest"] = digest(definitions)
+        phase = plan["phases"][0]
+        phase["target"] = 2
+        grant = phase["options"]["httpsGrant"]
+        grant["purposes"] += ["Utterance","Summary"]
+        grant["data"].append("ownMemorySource")
+        proof = root/"source.txt"
+        proof.write_bytes(b"Finite synthetic compatible Responses service")
+        grant["pricing"]["evidenceSha256"] = hashlib.sha256(proof.read_bytes()).hexdigest()
+        path,journal=root/"plan.json",root/"run.sqlite"
+        path.write_text(json.dumps(plan),encoding="utf8")
+        init=self.cli("init",path,journal)
+        target=[journal,"--worker",os.environ["MEDERIUM_TEST_WORKER"]]
+        self.cli("prepare",*target)
+        self.provision(root,plan,0,init,journal)
+        result=self.cli("start",*target)
+        self.assertEqual(result["state"],"Completed")
+        self.assertEqual({p for p,_ in purposes},{"Stamina","Decision","Utterance","Summary"})
+        for purpose,reasoning in purposes:
+            self.assertEqual(reasoning,{"effort":"none"} if purpose=="Summary" else None)
+        self.assertEqual(result["budget"]["spent"]["requests"],len(purposes))
 
     def test_real_cli_tls_dispatch_and_confirmed_settlement(self):
         import copy

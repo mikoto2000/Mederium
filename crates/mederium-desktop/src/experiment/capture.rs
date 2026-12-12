@@ -18,7 +18,7 @@ const MAX_PAGES: usize = 256;
 pub(super) struct Capture {
     approval_ref: Uuid,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    baseline_boundary: Option<i64>,
+    pub(super) baseline_boundary: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     from_completed_turns: Option<i64>,
     completed_turns: Option<i64>,
@@ -302,7 +302,7 @@ mod tests {
             VALUES('a',1,'{}','[]','spoken');
             WITH RECURSIVE x(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM x WHERE n<400)
             INSERT INTO simulation_events(id,turn_id,visibility,kind,payload)
-            SELECT 'e'||n,'a','Place','UtterancePublished',json_object('text','話') FROM x;",
+            SELECT 'e'||n,'a','Place','ActivityChanged',json_object('text','話') FROM x;",
         )
         .execute(&mut *tx)
         .await

@@ -76,12 +76,19 @@ pub(super) async fn measure(
         }
     }
     units += per_turn.div_ceil(4);
+    let mut missing = Vec::new();
+    if energy.is_none() || capacity.is_none() {
+        missing.push(json!({"field":"energy","reason":"NoEnergyRecordAtBoundary","recoverableFromLaterState":false}));
+    }
+    if profile.is_none() || versions.is_none() {
+        missing.push(json!({"field":"modelRevisions","reason":"NoProfileContractAtBoundary","recoverableFromLaterState":false}));
+    }
     Ok(
         json!({"method":"visible-turn-utf8-ceil4-v1","agentId":agent,"completedTurns":completed,
         "lastTurnNumber":last,"experienceTurns":total,"shortTurns":retained,"shortBytes":bytes,"shortUnits":units,
         "longBytes":summary.len(),"longUnits":summary.len().div_ceil(4),"memoryRevision":revision,
         "compactedThrough":through,"committedJobs":committed,"interruptedJobs":interrupted,
         "profileId":profile,"modelRevisions":versions,"energy":energy,"energyCapacity":capacity,
-        "shortDigest":format!("{:x}",digest.finalize()),"longDigest":format!("{:x}",Sha256::digest(summary.as_bytes()))}),
+        "missing":missing,"shortDigest":format!("{:x}",digest.finalize()),"longDigest":format!("{:x}",Sha256::digest(summary.as_bytes()))}),
     )
 }

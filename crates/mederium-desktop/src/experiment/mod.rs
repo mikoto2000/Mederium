@@ -1478,8 +1478,11 @@ impl Worker {
                 .await
             }
             "capturePage" => {
-                let params =
+                let params: capture::Capture =
                     serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+                if params.baseline_boundary.is_some() && self.running.is_some() {
+                    return Err("QuiescenceRequired");
+                }
                 capture::page(&self.trial, store, request.operation_id, params)
                     .await
                     .map_err(|error| {
