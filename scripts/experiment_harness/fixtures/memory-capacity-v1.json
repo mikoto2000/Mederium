@@ -1,0 +1,6 @@
+{
+  "tableVersion": "resident-memory-capacity-v1",
+  "short": [8000, 10000, 12000, 14000, 16000],
+  "long": [4000, 5000, 6000, 7000, 8000],
+  "evaluationVersions": ["resident-memory-traits-v1", "resident-memory-traits-v2"]
+}

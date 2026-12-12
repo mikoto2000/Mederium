@@ -348,18 +348,44 @@ impl<C: Clock + Send + Sync> MemoryTraitWork<'_, C> {
             &time,
             limits(),
         );
-        let draft = store
-            .prepare_memory_trait_draft(&self.agent, admission)
-            .await?;
-        gateway.refresh(clock).await?;
-        let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
-        let reserved = draft
-            .reserve_memory_traits(store, clock, utc, &self.consent)
-            .await?;
-        gateway
-            .execute_memory_traits(&draft, &reserved, &flight, clock, cancel)
-            .await
+        execute_memory_traits_with_gateway(
+            store,
+            &gateway,
+            &self.agent,
+            &self.consent,
+            clock,
+            admission,
+            flight,
+            cancel,
+        )
+        .await
     }
+}
+
+pub(super) async fn execute_memory_traits_with_gateway<R, N, F>(
+    store: &Arc<Generation2Store>,
+    gateway: &ResourceGateway<'_, R, N, F>,
+    agent: &str,
+    consent: &crate::resource_binding::MemoryTraitConsent,
+    clock: &mut ResourceClockSession,
+    admission: SignalPermit,
+    flight: ResourceFlight,
+    cancel: watch::Receiver<bool>,
+) -> Result<(), crate::resource_gateway::ResourceGatewayFailure>
+where
+    R: crate::network_observation::AddressResolver,
+    N: crate::network_observation::NetworkSource,
+    F: Fn() -> Result<ClockReading, Error>,
+{
+    let draft = store.prepare_memory_trait_draft(agent, admission).await?;
+    gateway.refresh(clock).await?;
+    let utc = clock.observed_reading().ok_or(Error::GateClosed)?.utc_ms;
+    let reserved = draft
+        .reserve_memory_traits(store, clock, utc, consent)
+        .await?;
+    gateway
+        .execute_memory_traits(&draft, &reserved, &flight, clock, cancel)
+        .await
 }
 
 pub(super) struct StaminaRetryWork<'a, C> {

@@ -69,3 +69,33 @@ async fn experiment_boundary_matches_personal_projection_and_independent_turn_co
         result
     );
 }
+
+#[test]
+fn published_capacity_vectors_follow_the_product_table_and_evaluation_versions() {
+    use mederium_domain::memory::{MemoryLevel, MEMORY_CAPACITY_TABLE_VERSION};
+    use serde_json::{json, Value};
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../../scripts/experiment_harness/fixtures/memory-capacity-v1.json"
+    ))
+    .unwrap();
+    let levels = (1..=5).map(|n| MemoryLevel::try_from(n).unwrap());
+    assert_eq!(vector["tableVersion"], MEMORY_CAPACITY_TABLE_VERSION);
+    assert_eq!(
+        vector["short"],
+        json!(levels
+            .clone()
+            .map(|v| v.short_capacity().get())
+            .collect::<Vec<_>>())
+    );
+    assert_eq!(
+        vector["long"],
+        json!(levels.map(|v| v.long_capacity().get()).collect::<Vec<_>>())
+    );
+    assert_eq!(
+        vector["evaluationVersions"],
+        json!([
+            crate::memory_trait_contract::RESPONSE_SCHEMA_VERSION,
+            crate::memory_trait_contract::VERSION,
+        ])
+    );
+}

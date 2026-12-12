@@ -2,6 +2,7 @@
 pub(crate) mod admission;
 #[cfg(test)]
 pub(crate) mod admission_contract;
+mod approval;
 mod artifacts;
 mod baseline_capture;
 mod capture;
@@ -67,6 +68,8 @@ struct Initialize {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     capture_policy: Option<Vec<baseline_capture::Policy>>,
     definitions_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    https_plan: Option<approval::Plan>,
     settings_version: u32,
     approval_ref: Uuid,
     definitions: Definitions,
@@ -78,9 +81,41 @@ struct Initialize {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Definitions {
+    #[serde(rename = "contractVersion")]
+    contract_version: String,
     world: WorldDto,
     place: PlaceDto,
     agents: Vec<AgentDto>,
+}
+
+// Keep these scalar ranges and the reservation fold in sync with the Python
+// definition validator. Comparison never changes the approved source text.
+fn valid_definition_text(value: &str) -> bool {
+    let whitespace = |c| {
+        matches!(
+            c,
+            '\t' | '\n' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+                ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+        )
+    };
+    if value.trim_matches(whitespace).is_empty()
+        || value.chars().any(|c| {
+            matches!(c, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}')
+                && !matches!(c, '\t' | '\n' | '\r')
+        })
+    {
+        return false;
+    }
+    let folded: String = value
+        .chars()
+        .map(|c| match c {
+            'İ' | 'ı' => 'i',
+            'ſ' => 's',
+            'K' => 'k',
+            _ => c,
+        })
+        .collect();
+    !artifacts::looks_sensitive(&folded)
 }
 
 impl Initialize {
@@ -88,7 +123,8 @@ impl Initialize {
         let definitions = self.definitions;
         let canonical = serde_json::to_value(&definitions).map_err(|_| Error::InvalidInput)?;
         let canonical = serde_json::to_vec(&canonical).map_err(|_| Error::InvalidInput)?;
-        if self.settings_version != 1
+        if definitions.contract_version != PRODUCT_CONTRACT
+            || self.settings_version != 1
             || self.approval_ref.is_nil()
             || self.definitions_digest != format!("{:x}", Sha256::digest(canonical))
             || definitions.world.revision != 0
@@ -99,12 +135,40 @@ impl Initialize {
         {
             return Err(Error::InvalidInput);
         }
+        // Registration permits generated IDs and empty descriptions in the editor.
+        // Experiment subjects must already have a frozen identity and approved material.
+        for (id, name, body) in std::iter::once((
+            &definitions.world.id,
+            &definitions.world.name,
+            &definitions.world.markdown,
+        ))
+        .chain(std::iter::once((
+            &definitions.place.id,
+            &definitions.place.name,
+            &definitions.place.markdown,
+        )))
+        .chain(
+            definitions
+                .agents
+                .iter()
+                .map(|a| (&a.id, &a.name, &a.markdown)),
+        ) {
+            if Uuid::parse_str(id).map_or(true, |uuid| uuid.is_nil() || uuid.to_string() != *id)
+                || !valid_definition_text(name)
+                || !valid_definition_text(body)
+            {
+                return Err(Error::InvalidInput);
+            }
+        }
         let world = normalize_world(definitions.world)?;
         let place = normalize_place(definitions.place)?;
         let mut ids = HashSet::new();
         let mut agents = Vec::new();
         for agent in definitions.agents {
-            if agent.revision != 0 || agent.model_profile_id.is_some() || agent.world_id != world.id
+            if agent.icon_data_url.is_some()
+                || agent.revision != 0
+                || agent.model_profile_id.is_some()
+                || agent.world_id != world.id
             {
                 return Err(Error::InvalidInput);
             }
@@ -116,6 +180,7 @@ impl Initialize {
         }
         Ok((
             Definitions {
+                contract_version: definitions.contract_version,
                 world,
                 place,
                 agents,
@@ -157,6 +222,9 @@ struct AuthorizeGrant {
     grant: admission::Grant,
     #[serde(default)]
     lease: Option<admission::Lease>,
+    definition: Option<approval::DefinitionIdentity>,
+    plan_digest: Option<String>,
+    approved_digest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -203,6 +271,7 @@ struct Restore {
     source_trial_id: Uuid,
     checkpoint_id: Uuid,
     manifest_digest: Option<String>,
+    https_plan: Option<approval::Plan>,
 }
 
 struct Running {
@@ -226,6 +295,10 @@ struct Worker {
     running: Option<Running>,
 }
 
+fn observation_contract() -> Value {
+    json!({"version":memory_observation::VERSION,"compatibleBuild":artifacts::BUILD})
+}
+
 impl Worker {
     async fn initialize(
         &mut self,
@@ -241,17 +314,31 @@ impl Worker {
         }
         let policy = params.capture_policy.take();
         let https = params.https_settings.take();
-        if https.is_some() && params.fake_settings.is_some() {
+        let plan = params.https_plan.take();
+        if https.is_some() != plan.is_some()
+            || (https.is_some() && params.fake_settings.is_some())
+            || plan.as_ref().is_some_and(|p| !p.valid())
+        {
             return Err("InvalidInput");
         }
+        let frozen = plan.map(|p| {
+            approval::Frozen::new(
+                self.trial_id,
+                params.definitions_digest.clone(),
+                params.approval_ref,
+                p,
+            )
+        });
         let (definitions, fake) = params.approved().map_err(|_| "InvalidInput")?;
+        let mut result = self.status_value("Paused");
+        result["observationContract"] = observation_contract();
         let receipt = InitializationReceipt {
             operation_id,
             digest,
-            result: self.status_value("Paused"),
+            result,
         };
         match self
-            .initialize_store(definitions, fake, https, policy, &receipt)
+            .initialize_store(definitions, fake, https, frozen, policy, &receipt)
             .await
         {
             Ok(driver) => {
@@ -274,6 +361,7 @@ impl Worker {
         definitions: Definitions,
         fake: Option<OfflineSettings>,
         https: Option<https::Settings>,
+        frozen: Option<approval::Frozen>,
         policy: Option<Vec<baseline_capture::Policy>>,
         receipt: &InitializationReceipt,
     ) -> Result<Arc<Driver>, Error> {
@@ -309,6 +397,9 @@ impl Worker {
         )
         .await?;
         artifacts::schema(&mut tx).await?;
+        if let Some(frozen) = frozen {
+            frozen.store(&mut tx).await.map_err(|_| Error::Storage)?;
+        }
         if let Some(policy) = policy {
             baseline_capture::install(&mut tx, &policy).await?;
         }
@@ -586,8 +677,22 @@ impl Worker {
 
     async fn execute(&mut self, request: &Request<'_>) -> Result<Value, &'static str> {
         if request.method == "initialize" {
+            let wire: Value =
+                serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+            if wire
+                .pointer("/definitions/contractVersion")
+                .and_then(Value::as_str)
+                != Some(PRODUCT_CONTRACT)
+            {
+                return Err("UnsupportedProductDefinitionContract");
+            }
             let params: Initialize =
                 serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+            if wire.get("definitions")
+                != Some(&serde_json::to_value(&params.definitions).map_err(|_| "InvalidInput")?)
+            {
+                return Err("InvalidInput");
+            }
             let canonical = json!({
                 "method": request.method,
                 "expectedRevision": request.expected_revision,
@@ -656,6 +761,8 @@ impl Worker {
                 no_params()?;
                 Ok(json!({
                     "protocolVersion": VERSION,
+                    "definitionContract": PRODUCT_CONTRACT,
+                    "observationContract": observation_contract(),
                     "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "httpsConfiguration", "approveHttpsRoute", "authorizeHttps", "connectionTest", "preflightHttps", "authorizeFake", "registerAllocation", "registerPricingEvidence", "budgetStatus", "usageList", "usageReconcile", "usageHistory", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
@@ -778,6 +885,25 @@ impl Worker {
         if grant.experiment != self.trial.experiment_id || grant.trial != self.trial_id {
             return Err("ReadinessBlocked");
         }
+        let pool = &driver.store().resources().pool;
+        let proof = if https {
+            let frozen = approval::Frozen::load(pool, self.trial_id).await?;
+            Some(frozen.approve(
+                &grant,
+                params.definition,
+                params.plan_digest.as_deref(),
+                params.approved_digest.as_deref(),
+                request.params.get(),
+            )?)
+        } else {
+            if params.definition.is_some()
+                || params.plan_digest.is_some()
+                || params.approved_digest.is_some()
+            {
+                return Err("InvalidInput");
+            }
+            None
+        };
         if https {
             self.validate_https_grant(&grant).await?;
             if params.lease.as_ref().is_none_or(|lease| {
@@ -797,7 +923,6 @@ impl Worker {
             .trial
             .admission_path()
             .map_err(|_| "ResourceUnavailable")?;
-        let pool = &driver.store().resources().pool;
         let ledger = self.open_registration_ledger(&path).await?;
         if let Some(lease) = params.lease {
             if lease.experiment != grant.experiment || lease.trial != grant.trial {
@@ -821,10 +946,17 @@ impl Worker {
                 .await
                 .map_err(|_| "ReadinessBlocked")?;
         }
-        ledger
-            .authorize(&grant)
-            .await
-            .map_err(|_| "ReadinessBlocked")?;
+        if let Some(proof) = proof {
+            ledger
+                .authorize_https(&grant, &proof, request.operation_id)
+                .await
+                .map_err(|_| "ApprovalMismatch")?;
+        } else {
+            ledger
+                .authorize(&grant)
+                .await
+                .map_err(|_| "ReadinessBlocked")?;
+        }
         sqlx::query("INSERT INTO experiment_fake_grants VALUES(?,?,?) ON CONFLICT DO NOTHING")
             .bind(grant.id.to_string())
             .bind(grant.version)
@@ -897,7 +1029,15 @@ impl Worker {
         if grant.experiment != self.trial.experiment_id || grant.trial != self.trial_id {
             return Err("ReadinessBlocked");
         }
+        let mut approval_context = None;
         let root = if https {
+            let frozen = approval::Frozen::load(pool, self.trial_id).await?;
+            let context = frozen.context()?;
+            ledger
+                .require_https_approval(&grant, &context)
+                .await
+                .map_err(|_| "ApprovalMismatch")?;
+            approval_context = Some(context);
             let model = self.validate_https_grant(&grant).await?;
             ledger
                 .preflight(&grant, admission::utc_ms().map_err(|_| "ReadinessBlocked")?)
@@ -915,6 +1055,7 @@ impl Worker {
         };
         let mut budget = admission::DispatchBudget::new(ledger, grant);
         budget.tls_root = root;
+        budget.approval_context = approval_context;
         budget.owner = Some(self.owner_epoch);
         Ok(Some(budget))
     }
@@ -1053,6 +1194,12 @@ impl Worker {
         let budget = self
             .budget_for(reference, params.https_budget.is_some())
             .await?;
+        if let Some(budget) = budget.as_ref().filter(|budget| budget.permits_sockets()) {
+            let frozen = approval::Frozen::load(pool, self.trial_id).await?;
+            if !frozen.accepts_advance(budget.phase(), status.completed_turns, params.target) {
+                return Err("ApprovalMismatch");
+            }
+        }
         let (root, pin) = self
             .trial
             .artifact_root("observations", true)
@@ -1597,7 +1744,7 @@ impl Worker {
             Sha256::digest(
                 serde_json::to_vec(
                     &json!({"source":params.source_trial_id,"artifact":params.checkpoint_id,
-                "digest":params.manifest_digest,"revision":request.expected_revision})
+                "digest":params.manifest_digest,"revision":request.expected_revision,"httpsPlan":params.https_plan})
                 )
                 .map_err(|_| "InvalidInput")?
             )
@@ -1647,6 +1794,19 @@ impl Worker {
         artifacts::observation_schema(&mut tx)
             .await
             .map_err(|_| "ArtifactIncomplete")?;
+        let https: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_https_models)")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| "ArtifactIncomplete")?;
+        match (https, params.https_plan) {
+            (true, Some(plan)) => {
+                approval::Frozen::inherit(&mut tx, params.source_trial_id, self.trial_id, plan)
+                    .await?
+            }
+            (false, None) => (),
+            _ => return Err("ApprovalMismatch"),
+        }
         // Capture approval is scoped to the source trial; the fork starts with no schedule.
         sqlx::query("DELETE FROM experiment_observation_schedule")
             .execute(&mut *tx)
@@ -1673,6 +1833,7 @@ impl Worker {
             "SELECT count(CASE WHEN outcome IN ('spoken','silent') THEN 1 END), max(number) FROM simulation_turns",
         ).fetch_one(&mut *tx).await.map_err(|_| "ArtifactIncomplete")?;
         let mut restored = self.status_value("Paused");
+        restored["observationContract"] = observation_contract();
         restored["completedTurns"] = json!(completed);
         restored["lastTurnNumber"] = json!(last);
         restored["readyStopped"] = json!(true);
@@ -1998,8 +2159,20 @@ async fn allocation_control(experiment: Uuid, trial: Uuid) -> Result<Value, Erro
     }
 }
 
+const PRODUCT_CONTRACT: &str = "mederium-resident-memory-v2";
+
 pub async fn run() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
+    let contract = args.next();
+    if contract.as_deref() == Some(std::ffi::OsStr::new("--definition-contract")) && args.len() == 0
+    {
+        println!("{PRODUCT_CONTRACT}");
+        return ExitCode::SUCCESS;
+    }
+    if contract.as_deref() != Some(std::ffi::OsStr::new(PRODUCT_CONTRACT)) {
+        eprintln!("UnsupportedProductDefinitionContract");
+        return ExitCode::FAILURE;
+    }
     let stdin = io::stdin();
     let stdout = io::stdout();
     // SAFETY: the console handles are owned by the process and not closed here.
@@ -2167,6 +2340,7 @@ mod recovery_tests {
     async fn initialize(worker: &mut Worker, model: &str) {
         let world = Uuid::new_v4().to_string();
         let definitions = Definitions {
+            contract_version: PRODUCT_CONTRACT.to_owned(),
             world: WorldDto {
                 id: world.clone(),
                 name: "庭".into(),
@@ -2203,6 +2377,7 @@ mod recovery_tests {
                     capture_policy: None,
                     definitions,
                     definitions_digest: digest,
+                    https_plan: None,
                     settings_version: 1,
                     approval_ref: Uuid::new_v4(),
                     https_settings: None,

@@ -12,7 +12,7 @@ import uuid
 from pathlib import Path
 from contextlib import closing
 
-from scripts.experiment_harness.core import digest
+from scripts.experiment_harness.core import Journal, digest
 from scripts.experiment_harness import artifacts as files
 from scripts.experiment_harness.mederium import trial_root
 
@@ -65,7 +65,7 @@ class CampaignAcceptance(unittest.TestCase):
             phase["options"]["fakeGrant"] = {"id":uid(),"version":1,"notBeforeMs":0,
                 "expiresMs":4102444800000,"experimentLimit":limits,"trialLimit":limits,
                 "ceiling":{"cost":1,"requests":1,"tokens":32768},"maxWireBytes":1048576,
-                "maxOutputTokens":512,"purposes":["Stamina","Decision","Utterance","Summary"],
+                "maxOutputTokens":512,"purposes":["MemoryTraits", "Stamina","Decision","Utterance","Summary"],
                 "data":["system","soul","name","world","place","currentActivity","participants",
                         "experiences","ownDecision","ownMemorySource"]}
         root = Path(tempfile.mkdtemp(prefix="baseline-600-", dir="target")).resolve()
@@ -97,6 +97,7 @@ class CampaignAcceptance(unittest.TestCase):
             self.assertEqual({row["agentId"] for row in residents}, agent_ids)
             for state in residents:
                 self.assertEqual(state["experienceTurns"], at)
+                self.assertEqual((state["capacity"]["short"], state["capacity"]["long"], state["capacity"]["origin"]), (8000, 4000, "Assessed"))
                 self.assertEqual(state["shortTurns"], at - state["compactedThrough"])
         for index,target in (("1",500),("2",600)):
             saved=evidence[index]
@@ -104,13 +105,22 @@ class CampaignAcceptance(unittest.TestCase):
             self.assertTrue(saved["memory"])
             dbfile=root_trial/"checkpoints"/saved["checkpoint"]["artifactId"]/"state.sqlite"
             with closing(sqlite3.connect(dbfile.as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
+                self.assertEqual(dict(db.execute("SELECT agent_id,count(*) FROM resource_executions WHERE purpose='MemoryTraits' GROUP BY agent_id")), dict.fromkeys(agent_ids,1))
+                capacities = db.execute("SELECT agent_id, short_capacity, long_capacity, revision, origin, execution_id FROM resident_memory_traits").fetchall()
+                self.assertEqual({r[0] for r in capacities}, agent_ids)
+                self.assertTrue(all(r[1:5] == (8000,4000,1,"Assessed") and r[5] for r in capacities))
+                if target == 600:
+                    with closing(sqlite3.connect((root_trial.parents[3]/"admission"/"budget-v1.sqlite").as_uri()+"?mode=ro",uri=True)) as ledger:
+                        self.assertEqual(dict(db.execute("SELECT execution_id,total FROM resource_usage_facts")),
+                                         dict(ledger.execute("SELECT execution,tokens FROM reservations WHERE trial=?", (trial,))))
                 expected=dict(db.execute("SELECT c.job_id,coalesce(s.text,'') FROM experiment_committed_memory c LEFT JOIN memory_sources s ON c.source_id=s.id"))
                 self.assertEqual(set(expected),{j for j,v in saved["memory"].items() if v["status"]=="Committed"})
                 for job,text in expected.items():
                     entries = [e for r in saved["memory"][job]["capture"]["pages"] for e in files.capture(root_trial,r)["entries"]]
                     self.assertEqual("".join(e["text"] for e in entries if e["kind"]=="AfterSummary"),text)
         from scripts.tests.experiment_observation_audit import check_baseline_observations
-        check_baseline_observations(self, root_trial, evidence["2"]["checkpoint"], observations)
+        with Journal(journal) as run:
+            check_baseline_observations(self, run, root_trial, evidence["2"]["checkpoint"], observations)
         second_phase_jobs = set(evidence["2"]["memory"]) - set(evidence["1"]["memory"])
         self.assertTrue(second_phase_jobs)
         for job in second_phase_jobs:
@@ -121,7 +131,7 @@ class CampaignAcceptance(unittest.TestCase):
             self.assertEqual(v["capture"]["pages"],evidence["2"]["memory"][job]["capture"]["pages"])
         self.assertEqual(report["budget"]["held"]["requests"],0)
         self.assertEqual(report["budget"]["spent"]["requests"],report["evaluation"]["usage"]["executions"])
-        print("Baseline",trial,"observations",len(observations),"jobs",len(evidence["2"]["memory"]),
+        print("Resident-capacity synthetic",root,trial,"observations",len(observations),"jobs",len(evidence["2"]["memory"]),
               "budget",report["budget"]["spent"],flush=True)
 
     def check_sources(self, experiment, trial, artifacts):
@@ -161,7 +171,7 @@ class CampaignAcceptance(unittest.TestCase):
                      "experimentLimit": limits, "trialLimit": limits,
                      "ceiling": {"cost": 1, "requests": 1, "tokens": 32768},
                      "maxWireBytes": 1048576, "maxOutputTokens": 512,
-                     "purposes": ["Stamina", "Decision", "Utterance", "Summary"],
+                     "purposes": ["MemoryTraits", "Stamina", "Decision", "Utterance", "Summary"],
                      "data": ["system", "soul", "name", "world", "place", "currentActivity",
                               "participants", "experiences", "ownDecision", "ownMemorySource"],
                      "resource": {"mode": "exclusive", "lease": uid()}}

@@ -6,7 +6,7 @@ import sys
 import warnings
 
 from .core import HarnessError, canonical, digest, identifier, integer, read_json, strict
-from .mederium import Mederium, SENSITIVE
+from .mederium import PRODUCT_CONTRACT, Mederium, SENSITIVE
 
 
 def phase_grant(journal, index):
@@ -26,6 +26,12 @@ def phase_grant(journal, index):
         "profileId": profile, "connectionRevision": 1, "profileRevision": 1, "contractRevision": 1,
         "configurationSha256": digest(model),
         **({"providerApi": model["capability"]["api"]} if "capability" in model else {})}
+
+
+def frozen_plan(journal):
+    return {"planDigest": journal.plan_digest,
+            "phases": [{"target": phase["target"], "grantDigest": digest(phase_grant(journal, index))}
+                       for index, phase in enumerate(journal.plan["phases"])]}
 
 
 def permission(command, journal, args):
@@ -55,14 +61,18 @@ def permission(command, journal, args):
     if (lease["experiment"] != grant["experiment"] or lease["trial"] != grant["trial"]
             or lease["id"] != grant["resource"]["lease"]):
         raise HarnessError("InvalidAllocation")
-    payload = {"grant": grant, "lease": lease}
-    fingerprint = digest(payload)
+    setup = journal.plan["setup"]
+    terms = {"grant": grant, "lease": lease, "planDigest": journal.plan_digest,
+             "definition": {"contractVersion": PRODUCT_CONTRACT,
+                            "definitionsDigest": setup["definitionsDigest"],
+                            "approvalRef": setup["approvalRef"]}}
+    fingerprint = digest(terms)
     if command == "approval-preview":
-        return {"terms": payload, "digest": fingerprint}
+        return {"terms": terms, "digest": fingerprint}
     if args.approved_digest != fingerprint:
         raise HarnessError("ApprovalDigestMismatch")
     with Mederium(journal, args.worker) as adapter:
-        return adapter.ask("authorizeHttps", payload)["result"]
+        return adapter.ask("authorizeHttps", terms | {"approvedDigest": fingerprint})["result"]
 
 
 def configure(command, journal, args):
@@ -104,7 +114,7 @@ def configure(command, journal, args):
                         raise HarnessError("InvalidCredentialInput") from None
             if not 1 <= len(secret) <= 16384 or any(n < 33 or n > 126 for n in secret):
                 raise HarnessError("InvalidCredentialInput")
-        result = subprocess.run([binary, journal.plan["experimentId"], journal.trial, "--" + command,
+        result = subprocess.run([binary, PRODUCT_CONTRACT, journal.plan["experimentId"], journal.trial, "--" + command,
                                  profile, operation, str(revision)], input=secret, capture_output=True,
                                 timeout=30, close_fds=True)
     except subprocess.TimeoutExpired:
@@ -124,7 +134,7 @@ def allocation_control(journal, args, method, params):
     if method == "allocationUpdate":
         request["operationId"] = identifier(args.operation_id)
     try:
-        result = subprocess.run([str(adapter.binary), adapter.experiment, adapter.trial, "--allocation-control"],
+        result = subprocess.run([str(adapter.binary), PRODUCT_CONTRACT, adapter.experiment, adapter.trial, "--allocation-control"],
                                 input=canonical(request), capture_output=True, timeout=30, close_fds=True)
     except subprocess.TimeoutExpired:
         raise HarnessError("AllocationOutcomeUnknown") from None

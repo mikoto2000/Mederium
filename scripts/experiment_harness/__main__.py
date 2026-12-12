@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .campaign import run_campaign
 from .core import HarnessError, Journal, canonical, digest, identifier, read_json, validate
-from .mederium import Mederium, collected_events, validate_mederium, verify_collected
+from .mederium import check_worker_contract, Mederium, collected_events, validate_mederium, verify_collected
 
 
 def load_plan(path):
@@ -171,6 +171,8 @@ def execute(args):
             return {"state": "ControlRequested", "action": command, "trialId": journal.trial}
         plan = validate(journal.plan)
         validate_mederium(plan.value)
+        if getattr(args, "worker", None):
+            check_worker_contract(args.worker)
         if command in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke", "approval-preview", "authorize-https", "preflight", "connection-test"):
             from .https import configure
             with journal.owner():
