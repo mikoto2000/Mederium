@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "experimentId": "d02abb94-2d03-46b5-b49f-7cb0547a765a",
+  "adapter": "mederium",
+  "unit": "completed_turn",
+  "mode": "external-awaiting-approval",
+  "setup": {
+    "name": "さんばか・現行記憶方式600正常ターン",
+    "productCommit": "d919e7740997135b3b6f77bb6822d9ea05bcd9c0",
+    "designCondition": "mederium-old-memory-600-v1",
+    "baselineMemory": {"memoryTurns":100,"compressionPercent":20,"relativeSummaryTargetPercent":50,"prompt":"summary-v2"},
+    "approvalStatus": "pending",
+    "baselineEvidence": 1,
+    "candidates": {
+      "models": ["gpt-5.4-mini-2026-03-17", "DeepSeek-V4.1-Flash-1017"],
+      "localSummaryEffort": "none",
+      "capabilityEvidence": null,
+      "upperCostUsd": 65, "maxTokens": 90000000, "maxRequests": 5000,
+      "deadlineHours": 48, "absoluteDeadlineUtcMs": null,
+      "monitorIntervalSeconds": 60, "observationTtlSeconds": 180, "allowMonitoringGap": false,
+      "leaseHours": 6, "renewBeforeMinutes": 60, "issuerPublicKey": null,
+      "implementationCommit": null, "approvedWorkerSha256": null,
+      "testedHarnessSource": "19b8bafe8d276dd7ed1d7c55fdde9351769bee60",
+      "testedWorkerSource": "19b8bafe8d276dd7ed1d7c55fdde9351769bee60",
+      "testedWorkerSha256": "2193f6bc87a4b4ff3323a1a779e35b2c282db0456c0f8e945235d4f1647c085d",
+      "sourceFingerprint": "4559f3a4511519048c08bbcdc69e0c9b1bc4972e401c0ae2b8493142ebf606c0"
+    },
+    "approvedDefinitionsRef": null,
+    "definitionsDigest": null,
+    "worldPlaceSource": null,
+    "residents": [
+      "リゼ・ヘルエスタ",
+      "アンジュ・カトリーナ",
+      "戌亥とこ"
+    ],
+    "initialState": {
+      "experiences": 0,
+      "summary": null,
+      "conversationHistory": 0,
+      "intervalSeconds": 180,
+      "memoryTurnsCandidate": 100,
+      "compressionPercentCandidate": 20
+    },
+    "scientificPhases": [
+      {
+        "routeCandidate": "OpenAI",
+        "absoluteTarget": 500
+      },
+      {
+        "routeCandidate": "707e",
+        "absoluteTarget": 600
+      }
+    ],
+    "profileApprovals": null,
+    "pricingTermsRef": null,
+    "allocationTermsRef": null,
+    "dataApprovalRef": null,
+    "retentionApprovalRef": null,
+    "conditions": "DECISIONS_REQUIRED.md",
+    "evaluationPlan": "EVALUATION_PLAN.md"
+  },
+  "policy": {
+    "kind": "stop-first"
+  },
+  "resources": {
+    "mode": "monitored-shared"
+  },
+  "evaluation": [
+    "public",
+    "memory",
+    "turns"
+  ],
+  "retention": "local-private",
+  "phases": [
+    {
+      "target": 250,
+      "options": {
+        "observeAt": [
+          25,
+          50,
+          75,
+          100,
+          125,
+          150,
+          175,
+          200,
+          225,
+          250
+        ],
+        "timeoutSeconds": 86400,
+        "checkpoint": false,
+        "capture": {"approvalRef": null, "public": true, "memory": true, "estimatedRows": 1300}
+      }
+    },
+    {
+      "target": 500,
+      "options": {
+        "observeAt": [
+          275,
+          300,
+          325,
+          350,
+          375,
+          400,
+          425,
+          450,
+          475,
+          500
+        ],
+        "timeoutSeconds": 86400,
+        "checkpoint": true,
+        "capture": {
+          "approvalRef": null,
+          "public": true,
+          "memory": true,
+          "estimatedRows": 2600
+        }
+      }
+    },
+    {
+      "target": 600,
+      "change": {
+        "onlyWhen": "ReadyStopped",
+        "allResidents": [
+          "リゼ・ヘルエスタ",
+          "アンジュ・カトリーナ",
+          "戌亥とこ"
+        ],
+        "approvedLocalProfileRef": null
+      },
+      "options": {
+        "observeAt": [
+          525,
+          550,
+          575,
+          600
+        ],
+        "timeoutSeconds": 86400,
+        "checkpoint": true,
+        "capture": {
+          "approvalRef": null,
+          "public": true,
+          "memory": true,
+          "estimatedRows": 3200
+        }
+      }
+    }
+  ]
+}
