@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "experimentId": "d02abb94-2d03-46b5-b49f-7cb0547a765a",
+  "adapter": "mederium",
+  "unit": "completed_turn",
+  "mode": "external-awaiting-approval",
+  "setup": {
+    "name": "さんばか・現行記憶方式600正常ターン",
+    "productCommit": "d919e7740997135b3b6f77bb6822d9ea05bcd9c0",
+    "approvalStatus": "pending",
+    "approvedDefinitionsRef": null,
+    "definitionsDigest": null,
+    "worldPlaceSource": null,
+    "residents": [
+      "リゼ・ヘルエスタ",
+      "アンジュ・カトリーナ",
+      "戌亥とこ"
+    ],
+    "initialState": {
+      "experiences": 0,
+      "summary": null,
+      "conversationHistory": 0,
+      "intervalSeconds": 180,
+      "memoryTurnsCandidate": 100,
+      "compressionPercentCandidate": 20
+    },
+    "scientificPhases": [
+      {
+        "routeCandidate": "OpenAI",
+        "absoluteTarget": 500
+      },
+      {
+        "routeCandidate": "707e",
+        "absoluteTarget": 600
+      }
+    ],
+    "profileApprovals": null,
+    "pricingTermsRef": null,
+    "allocationTermsRef": null,
+    "dataApprovalRef": null,
+    "retentionApprovalRef": null,
+    "conditions": "DECISIONS_REQUIRED.md",
+    "evaluationPlan": "EVALUATION_PLAN.md"
+  },
+  "policy": {
+    "kind": "stop-first"
+  },
+  "resources": {
+    "mode": "monitored-shared"
+  },
+  "evaluation": [
+    "public",
+    "memory",
+    "turns"
+  ],
+  "retention": "local-private",
+  "phases": [
+    {
+      "target": 250,
+      "options": {
+        "observeAt": [
+          25,
+          50,
+          75,
+          100,
+          125,
+          150,
+          175,
+          200,
+          225,
+          250
+        ],
+        "timeoutSeconds": 86400,
+        "checkpoint": false
+      }
+    },
+    {
+      "target": 500,
+      "options": {
+        "observeAt": [
+          275,
+          300,
+          325,
+          350,
+          375,
+          400,
+          425,
+          450,
+          475,
+          500
+        ],
+        "timeoutSeconds": 86400,
+        "checkpoint": true,
+        "capture": {
+          "approvalRef": null,
+          "public": true,
+          "memory": true,
+          "estimatedRows": 2600
+        }
+      }
+    },
+    {
+      "target": 600,
+      "change": {
+        "onlyWhen": "ReadyStopped",
+        "allResidents": [
+          "リゼ・ヘルエスタ",
+          "アンジュ・カトリーナ",
+          "戌亥とこ"
+        ],
+        "approvedLocalProfileRef": null
+      },
+      "options": {
+        "observeAt": [
+          525,
+          550,
+          575,
+          600
+        ],
+        "timeoutSeconds": 86400,
+        "checkpoint": true,
+        "capture": {
+          "approvalRef": null,
+          "public": true,
+          "memory": true,
+          "estimatedRows": 3200
+        }
+      }
+    }
+  ]
+}
