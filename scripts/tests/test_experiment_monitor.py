@@ -1,4 +1,5 @@
 import unittest
+from scripts.tests.experiment_fake_issuer import observation
 from scripts.experiment_harness.monitor import tick, MonitorStop
 
 MINUTE=60000
@@ -15,11 +16,12 @@ class MonitorTests(unittest.TestCase):
                 renewals.append(now)
                 state["lease"]["validUntilMs"]=min(now+6*HOUR,deadline)
             else:
-                state["lease"]["observation"]={"status":"current","observed_ms":now,"valid_until_ms":now+3*MINUTE,"competition":True}
+                state["lease"]["observation"]=observation(now, deadline)
             return state
         for now in range(0,deadline,MINUTE):
             tick(now,state,True,lambda a:update(a,now))
-        self.assertGreaterEqual(len(renewals),8)
+            self.assertLessEqual(state["lease"]["observation"]["valid_until_ms"], deadline)
+        self.assertEqual(renewals, [n * 299 * MINUTE for n in range(1, 10)])
         self.assertEqual(state["lease"]["validUntilMs"],deadline)
         with self.assertRaises(MonitorStop):
             tick(deadline,state,True,lambda _:self.fail("deadline"))
@@ -65,6 +67,11 @@ class MonitorTests(unittest.TestCase):
                     self.assertEqual(db.execute("SELECT command FROM run").fetchone(), ("pause",))
                     self.assertEqual(db.execute("SELECT reason FROM monitor_stop WHERE lease=?",
                                                 (lease,)).fetchone(), ("IssuerUnavailable",))
+
+    def test_near_deadline_rejects_evidence_beyond_T(self):
+        state={"state":"Active","lease":{"validUntilMs":1000},"managed":{"deadlineMs":1000}}
+        with self.assertRaisesRegex(MonitorStop,"MonitoringGap"):
+            tick(999,state,True,lambda _:state | {"lease":state["lease"] | {"observation":observation(999,1001)}})
 
     def test_gap_refusal_expiry_owner_loss(self):
         state={"state":"Active","lease":{"validUntilMs":6*HOUR},"managed":{"deadlineMs":48*HOUR}}

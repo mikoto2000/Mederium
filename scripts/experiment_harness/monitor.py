@@ -37,7 +37,7 @@ def tick(now, state, owner_live, update, clock=None):
     observation = state["lease"].get("observation") or {}
     if not (observation.get("status") == "current"
             and observation["observed_ms"] <= now < observation["valid_until_ms"]
-            <= observation["observed_ms"] + 3 * MINUTE):
+            <= min(deadline, observation["observed_ms"] + 3 * MINUTE)):
         raise MonitorStop("MonitoringGap")
     if expiry < deadline and expiry - now <= HOUR + MINUTE:
         state = update("renew")

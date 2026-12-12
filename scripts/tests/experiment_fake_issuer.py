@@ -13,6 +13,11 @@ import uuid
 from scripts.experiment_harness.core import canonical, digest
 
 
+def observation(now, deadline):
+    return {"status": "current", "observed_ms": now,
+            "valid_until_ms": min(now + 180_000, deadline), "competition": True}
+
+
 class SyntheticIssuer:
     def __init__(self, root, plan):
         self.root, self.plan = root, plan
@@ -75,7 +80,7 @@ class SyntheticIssuer:
                         assert all(request[k]==v for k,v in self.scope.items())
                         now=time.time_ns()//1_000_000
                         if request["action"]=="observe":
-                            extra={"observation":{"status":"current","observed_ms":now,"valid_until_ms":now+180000,"competition":True}}
+                            extra={"observation":observation(now, self.deadline)}
                         elif request["action"]=="renew":
                             extra={"validUntilMs":min(now+6*3600000,self.deadline)}
                         else:
