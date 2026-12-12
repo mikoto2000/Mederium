@@ -183,6 +183,9 @@ class HttpsWorkerTests(unittest.TestCase):
         model = plan_for(fixtures[1][0])["setup"]["httpsSettings"]["models"][0]
         model["routePolicy"]["caPem"] = fixtures[1][1]
         model["model"] = "fixture-b"
+        model["capability"] = {"api": "CompatibleResponses", "revision": 1, "evidenceSha256": "b" * 64,
+                               "support": "responsesNone", "decision": "default", "utterance": "default",
+                               "summary": "nonReasoning"}
         plan["setup"]["httpsSettings"]["models"].append(model)
         grant = copy.deepcopy(previous_grant)
         grant["id"], grant["resource"]["lease"], grant["pricing"]["id"] = (str(uuid.uuid4()) for _ in range(3))
@@ -260,6 +263,20 @@ raise SystemExit(main())
         newdef.write_text(json.dumps(childplan), encoding="utf8")
         child = self.cli("fork", *target, childjournal, "--definition", newdef, "--phase", 1)
         childargs = [childjournal, "--worker", target[-1]]
+        from scripts.experiment_harness.mederium import trial_root
+        from contextlib import closing
+        import sqlite3
+        # A restored trial retains the reviewed inference contract, while admission and credentials are fresh.
+        trial_dir = trial_root(plan["experimentId"])
+        for trial_id in (init["trialId"], child["trialId"]):
+            dbfile = trial_dir / trial_id / "generation-2" / "mederium.db"
+            with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
+                record = db.execute("SELECT data FROM resource_token_model_versions WHERE profile_id=? ORDER BY revision DESC LIMIT 1",
+                                    (model["profileId"],)).fetchone()
+            token_model = json.loads(record[0])
+            self.assertEqual(token_model["reasoning"], {key: model["capability"][key]
+                             for key in ("support", "decision", "utterance", "summary")})
+            self.assertIn(model["capability"]["evidenceSha256"], token_model["evidenceSource"])
         childprofile = [*childargs, "--profile", model["profileId"]]
         self.assertEqual(self.cli("https-configuration", *childprofile)["credential"]["state"], "Empty")
         self.cli("preflight", *childargs, "--phase", 2, success=False)

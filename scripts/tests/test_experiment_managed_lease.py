@@ -73,6 +73,8 @@ class SignedAllocationTests(unittest.TestCase):
             packet("observe",{"observation":observation},good,tamper={"lease":str(uuid.uuid4())},ok=False)
             packet("observe",{"observation":observation},good,tamper={"observation":observation|{"competition":False}},ok=False)
             packet("observe",{"observation":observation},good)
+            packet("renew", {"validUntilMs":now+5*3600000, "limit":{"cost":99999999}}, good, ok=False)
+            packet("renew", {"validUntilMs":now+5*3600000, "deadlineMs":now+72*3600000}, good, ok=False)
             packet("renew",{"validUntilMs":now+48*3600000},good,ok=False)
             packet("renew",{"validUntilMs":now+5*3600000},good)
             packet("renew",{"validUntilMs":now+6*3600000},good|{"withinSharedLimits":False},ok=False)

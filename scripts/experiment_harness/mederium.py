@@ -553,7 +553,8 @@ class Mederium:
             self.call("initialize", "initialize", params, 0)
             if baseline:
                 receipt = self.call("initial-observation", "observeCurrent", {"completedTurns": 0}, self.rev)["result"]
-                artifacts.observation(self.root, receipt, 0)
+                observed = artifacts.observation(self.root, receipt, 0)
+                check_resident_observation(self.plan, observed, initial=True)
                 self.journal.save(initialObservation=receipt)
         self.journal.save(started=True)
 
@@ -611,6 +612,7 @@ class Mederium:
     def _switch_observation(self, label, target):
         receipt = self.call(label, "observeCurrent", {"completedTurns": target}, self.rev)["result"]
         captured = artifacts.observation(self.root, receipt, target)
+        check_resident_observation(self.plan, captured)
         check(captured.get("stateRevision") == receipt.get("stateRevision"), "ObservationMismatch")
         return captured
 
