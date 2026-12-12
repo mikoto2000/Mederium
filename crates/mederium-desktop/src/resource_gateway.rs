@@ -548,6 +548,30 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         }
         Ok(())
     }
+    // The fixed greeting probe has its own approval and transport limits.
+    async fn generation_limits(
+        &self,
+        purpose: TokenPurpose,
+        connection_id: &str,
+    ) -> Result<(TransportLimits, Option<std::time::Duration>), Error> {
+        let mut limits = self.limits;
+        match purpose {
+            TokenPurpose::Decision
+            | TokenPurpose::Utterance
+            | TokenPurpose::Summary
+            | TokenPurpose::Stamina
+            | TokenPurpose::MemoryTraits => {
+                limits.total = self
+                    .store
+                    .resources()
+                    .generation_timeout(connection_id, limits.total)
+                    .await?;
+                Ok((limits, Some(limits.total)))
+            }
+            TokenPurpose::ConnectionTest => Ok((limits, None)),
+        }
+    }
+
     async fn attempt<F: DispatchPermit>(
         &self,
         draft: &NativeResourceDraft,
@@ -599,18 +623,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                     )
                     .await?;
             }
-            let timed = matches!(
-                draft.payload().purpose(),
-                TokenPurpose::Decision | TokenPurpose::Utterance | TokenPurpose::Summary
-            );
-            let mut limits = self.limits;
-            if timed {
-                limits.total = self
-                    .store
-                    .resources()
-                    .generation_timeout(&draft.identity().facts().connection_id, limits.total)
-                    .await?;
-            }
+            let (limits, timeout) = self
+                .generation_limits(
+                    draft.payload().purpose(),
+                    &draft.identity().facts().connection_id,
+                )
+                .await?;
             let transport = self
                 .transport(draft, flight, draft.payload().endpoint(), limits)
                 .await?;
@@ -635,12 +653,7 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 .resources()
                 .claim_dispatch(reserved, draft.identity(), clock, utc)
                 .await?;
-            Ok::<_, ResourceGatewayFailure>((
-                transport,
-                claim,
-                order,
-                timed.then_some(limits.total),
-            ))
+            Ok::<_, ResourceGatewayFailure>((transport, claim, order, timeout))
         }
         .await;
         let (transport, claim, order, timeout) = match before_claim {
@@ -1156,6 +1169,57 @@ pub(crate) mod tests {
             max_body: 16384,
         }
     }
+    #[tokio::test]
+    async fn all_product_generations_resolve_the_connection_timeout_before_transport() {
+        let (store, _) = fixture().await;
+        let mut connection = store.catalog().await.unwrap().connections.remove(0);
+        let first = connection.id.clone();
+        connection.id = uuid::Uuid::new_v4().to_string();
+        connection.revision = 0;
+        store.save_connection(connection.clone()).await.unwrap();
+        store
+            .resources()
+            .set_generation_timeout(&first, 1, 120, 500)
+            .await
+            .unwrap();
+        let now = || unreachable!("timeout resolution does not dispatch");
+        let defaults = TransportLimits {
+            total: Duration::from_secs(120),
+            ..limits()
+        };
+        let gateway = super::ResourceGateway::new(&store, &NoNetwork, &NoNetwork, &now, defaults);
+        for expected in [120, 180] {
+            if expected == 180 {
+                store
+                    .resources()
+                    .set_generation_timeout(&connection.id, 1, 120, 180)
+                    .await
+                    .unwrap();
+            }
+            for purpose in [
+                TokenPurpose::Decision,
+                TokenPurpose::Utterance,
+                TokenPurpose::Summary,
+                TokenPurpose::Stamina,
+                TokenPurpose::MemoryTraits,
+            ] {
+                for (id, seconds) in [(&first, 500), (&connection.id, expected)] {
+                    let (actual, recorded) = gateway.generation_limits(purpose, id).await.unwrap();
+                    assert_eq!(actual.total, Duration::from_secs(seconds));
+                    assert_eq!(recorded, Some(actual.total));
+                    assert_eq!(actual.connect, defaults.connect);
+                    assert_eq!(actual.body_idle, defaults.body_idle);
+                }
+            }
+        }
+        let (probe, diagnostic) = gateway
+            .generation_limits(TokenPurpose::ConnectionTest, &first)
+            .await
+            .unwrap();
+        assert_eq!(probe.total, defaults.total);
+        assert_eq!(diagnostic, None);
+    }
+
     pub(crate) async fn fixture() -> (Generation2Store, NativeResourceDraft) {
         let (store, signal) = crate::resource_binding::tests::fixture().await;
         sqlx::query("UPDATE inference_mode SET mode='Native',revision=revision+1")
@@ -2441,10 +2505,11 @@ pub(crate) mod tests {
             let timings: Vec<(String, i64, Option<i64>)> = sqlx::query_as(
                 "SELECT e.purpose,t.timeout_ms,t.elapsed_ms FROM resource_generation_timings t JOIN resource_executions e ON e.id=t.execution_id ORDER BY e.rowid",
             ).fetch_all(&store.resources().pool).await.unwrap();
-            assert_eq!(timings.len(), if invalid { 1 } else { 2 });
+            assert_eq!(timings.len(), if invalid { 2 } else { 3 });
+            assert_eq!(timings[0].0, "Stamina");
             assert!(timings.iter().all(|(purpose, timeout, elapsed)| matches!(
                 purpose.as_str(),
-                "Decision" | "Utterance"
+                "Stamina" | "Decision" | "Utterance"
             ) && *timeout == 180_000
                 && elapsed.is_some()));
             if invalid {
