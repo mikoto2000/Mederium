@@ -40,6 +40,9 @@ class FixedFixtureTest(unittest.TestCase):
     def test_reachable_population_preserves_original_missing_items(self):
         report = audit(Path(ROOT))
         self.assertEqual(report["denominator"], 106)
+        self.assertEqual(report["categoryDenominators"], {
+            "状態更新": 37, "保持必須": 38, "優先度低下": 6, "忘却可能": 12, "混入禁止": 13,
+        })
         by_id = {row["id"]: row for row in report["items"]}
         self.assertEqual(by_id["1-handoff"]["experienceTurns"], [191])
         self.assertEqual(by_id["2-handoff"]["classification"], "combined")

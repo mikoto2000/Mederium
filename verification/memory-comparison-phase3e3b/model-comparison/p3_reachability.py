@@ -43,7 +43,7 @@ def audit(root):
         for row in json.loads(raw):
             item = row["id"]
             source = row["source"]
-            evidence = {"id": item, "rubric": name, "originalSourceTurns": source}
+            evidence = {"id": item, "rubric": name, "originalSourceTurns": source, "category": row["category"]}
             items.append(evidence)
             if max(source) > fixed["selectedThrough"]:
                 evidence.update(classification="outside", reason="固定入力の対象経験より後の出典。")
@@ -77,7 +77,10 @@ def audit(root):
                 evidence.update(classification="parent", reason=reason)
     assert len({row["id"] for row in items}) == len(items)
     counts = Counter(row["classification"] for row in items)
+    categories = Counter(row["category"] for row in items
+                         if row["classification"] in {"parent", "experience", "combined"})
     return {
+        "categoryDenominators": dict(categories),
         "parentSha256": digest(fixed["parent"]), "rubricSha256": hashes,
         "firstExperience": fixed["frontier"] + 1, "lastExperience": fixed["selectedThrough"],
         "counts": dict(counts),
