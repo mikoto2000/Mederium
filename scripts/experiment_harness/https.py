@@ -30,7 +30,9 @@ def phase_grant(journal, index):
 
 def frozen_plan(journal):
     return {"planDigest": journal.plan_digest,
-            "phases": [{"target": phase["target"], "grantDigest": digest(phase_grant(journal, index))}
+            "phases": [{"target": phase["target"], "grantDigest": digest(phase_grant(journal, index)),
+                        **({"fixedSummary": phase["options"]["fixedSummary"]}
+                           if "fixedSummary" in phase.get("options", {}) else {})}
                        for index, phase in enumerate(journal.plan["phases"])]}
 
 
@@ -43,6 +45,15 @@ def permission(command, journal, args):
             request["operationId"] = identifier(args.operation_id)
             adapter.pipe.send(request)
             return adapter._completed(adapter._receipt(250))["result"]
+    if command == "fixed-summary":
+        phase = journal.plan["phases"][args.phase - 1]
+        if "fixedSummary" not in phase.get("options", {}):
+            raise HarnessError("ApprovalMismatch")
+        with Mederium(journal, args.worker) as adapter:
+            request = adapter._request("runFixedSummary", reference)
+            request["operationId"] = identifier(args.operation_id)
+            adapter.pipe.send(request)
+            return adapter._completed(adapter._receipt(180 * 60))["result"]
     if command == "preflight":
         with Mederium(journal, args.worker) as adapter:
             return adapter.ask("preflightHttps", reference)["result"]
@@ -78,7 +89,7 @@ def permission(command, journal, args):
 def configure(command, journal, args):
     if journal.plan["mode"] != "https":
         raise HarnessError("HttpsConfigurationRequired")
-    if command in ("approval-preview", "authorize-https", "preflight", "connection-test"):
+    if command in ("approval-preview", "authorize-https", "preflight", "connection-test", "fixed-summary"):
         return permission(command, journal, args)
     with Mederium(journal, args.worker) as adapter:
         if command != "credential-revoke":

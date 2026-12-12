@@ -625,7 +625,8 @@ async fn confirmed_low_summary_commits_via_frozen_wire_and_one_send_intent() {
 #[derive(Default)]
 struct FixedInputOnlySummaryWire {
     generation: std::sync::atomic::AtomicUsize,
-    rejected_candidate_count: std::sync::atomic::AtomicUsize,
+    candidate_counts: std::sync::atomic::AtomicUsize,
+    reject_candidate: bool,
 }
 
 #[cfg(feature = "experiment-dev")]
@@ -645,9 +646,10 @@ impl RawWire for FixedInputOnlySummaryWire {
                 let source: Value =
                     serde_json::from_str(user["ownMemorySource"].as_str().unwrap()).unwrap();
                 if source["memoryMeter"] == "memory-meter-v1" && source["text"] == NEW {
-                    self.rejected_candidate_count
-                        .fetch_add(1, Ordering::Relaxed);
-                    return Err(TransportFailure::GateClosed);
+                    self.candidate_counts.fetch_add(1, Ordering::Relaxed);
+                    if self.reject_candidate {
+                        return Err(TransportFailure::GateClosed);
+                    }
                 }
                 let count = if source["text"] == "" { 8 } else { 40 };
                 Ok((
@@ -673,6 +675,17 @@ impl RawWire for FixedInputOnlySummaryWire {
 #[cfg(feature = "experiment-dev")]
 #[tokio::test]
 async fn strict_summary_cannot_commit_when_candidate_is_excluded_from_egress() {
+    strict_summary_count_scenario(true).await;
+}
+
+#[cfg(feature = "experiment-dev")]
+#[tokio::test]
+async fn strict_summary_commits_once_after_the_candidate_is_counted() {
+    strict_summary_count_scenario(false).await;
+}
+
+#[cfg(feature = "experiment-dev")]
+async fn strict_summary_count_scenario(reject_candidate: bool) {
     use crate::resource_model::{ConfirmedReasoning, ReasoningEvidenceSource};
     use std::sync::atomic::Ordering;
 
@@ -715,7 +728,10 @@ async fn strict_summary_cannot_commit_when_candidate_is_excluded_from_egress() {
         .await
         .unwrap()
         .unwrap();
-    let wire = Arc::new(FixedInputOnlySummaryWire::default());
+    let wire = Arc::new(FixedInputOnlySummaryWire {
+        reject_candidate,
+        ..Default::default()
+    });
     let mut gateway =
         ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
     gateway.test_wire = Some(wire.clone());
@@ -731,19 +747,30 @@ async fn strict_summary_cannot_commit_when_candidate_is_excluded_from_egress() {
     )
     .await
     .unwrap();
-    assert!(
+    assert_eq!(
         matches!(outcome, ResourceMemoryBatchOutcome::Blocked(_)),
-        "{outcome:?}"
+        reject_candidate
     );
+    if !reject_candidate {
+        assert!(
+            matches!(outcome, ResourceMemoryBatchOutcome::Committed),
+            "{outcome:?}"
+        );
+    }
     assert_eq!(wire.generation.load(Ordering::Relaxed), 1);
-    assert_eq!(wire.rejected_candidate_count.load(Ordering::Relaxed), 1);
+    assert_eq!(wire.candidate_counts.load(Ordering::Relaxed), 1);
     let after = store
         .native_catalog()
         .memory_head(&agents[0])
         .await
         .unwrap();
-    assert_eq!(after.revision, original.revision);
-    assert_eq!(&*after.summary, &*original.summary);
+    if reject_candidate {
+        assert_eq!(after.revision, original.revision);
+        assert_eq!(&*after.summary, &*original.summary);
+    } else {
+        assert_eq!(after.revision, original.revision + 1);
+        assert_eq!(&*after.summary, NEW);
+    }
     let sends: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM resource_send_intents i JOIN resource_executions e ON e.id=i.execution_id WHERE e.purpose='Summary'",
     )
@@ -751,4 +778,12 @@ async fn strict_summary_cannot_commit_when_candidate_is_excluded_from_egress() {
     .await
     .unwrap();
     assert_eq!(sends, 1);
+    let settled: Vec<i64> = sqlx::query_scalar(
+        "SELECT u.total FROM resource_effective_usage u
+         JOIN resource_executions e ON e.id=u.execution_id WHERE e.purpose='Summary' AND u.status='Known'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(settled, vec![44]);
 }

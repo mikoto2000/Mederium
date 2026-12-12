@@ -156,7 +156,13 @@ def validate_mederium(plan):
     previous = observations = checkpoints = estimated_pages = 0
     for index, phase in enumerate(plan["phases"]):
         opts = phase.get("options", {})
-        strict(opts, (), ("observeAt", "checkpoint", "capture", "timeoutSeconds", grant_key))
+        strict(opts, (), ("observeAt", "checkpoint", "capture", "timeoutSeconds", grant_key, "fixedSummary"))
+        if "fixedSummary" in opts:
+            endpoints = {"P1": 165, "P2": 265, "P3": 374, "P3Capacity": 374}
+            fixture = opts["fixedSummary"]
+            check(https and isinstance(fixture, str) and endpoints.get(fixture) == phase["target"]
+                  and not any(key in opts for key in ("observeAt", "checkpoint", "capture"))
+                  and "change" not in phase, "InvalidDefinition")
         turns = opts.get("observeAt", [])
         check(isinstance(turns, list) and len(turns) <= 128, "InvalidDefinition")
         cursor = previous

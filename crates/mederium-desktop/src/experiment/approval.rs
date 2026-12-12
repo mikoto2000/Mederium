@@ -26,6 +26,8 @@ pub(super) struct Plan {
 struct Phase {
     target: i64,
     grant_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fixed_summary: Option<admission::FixedSummary>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -57,10 +59,12 @@ impl Plan {
     pub fn valid(&self) -> bool {
         valid_digest(&self.plan_digest)
             && (1..=128).contains(&self.phases.len())
-            && self
-                .phases
-                .iter()
-                .all(|p| p.target > 0 && valid_digest(&p.grant_digest))
+            && self.phases.iter().all(|p| {
+                p.target > 0
+                    && valid_digest(&p.grant_digest)
+                    && p.fixed_summary
+                        .is_none_or(|fixture| fixture.turn() == p.target)
+            })
             && self.phases.windows(2).all(|p| p[0].target < p[1].target)
     }
 }
@@ -135,8 +139,11 @@ impl Frozen {
                 .plan
                 .phases
                 .iter()
-                .map(|p| p.target)
-                .eq(replacement.phases.iter().map(|p| p.target))
+                .map(|p| (p.target, p.fixed_summary))
+                .eq(replacement
+                    .phases
+                    .iter()
+                    .map(|p| (p.target, p.fixed_summary)))
         {
             return Err("ApprovalMismatch");
         }
@@ -161,8 +168,12 @@ impl Frozen {
         self.plan
             .phases
             .get(index)
-            .is_some_and(|p| target == p.target)
+            .is_some_and(|p| target == p.target && p.fixed_summary.is_none())
             && (index == 0 || self.plan.phases[index - 1].target <= completed)
+    }
+
+    pub fn fixed_summary(&self, phase: u32) -> Option<admission::FixedSummary> {
+        self.plan.phases.get(phase as usize)?.fixed_summary
     }
 
     pub fn approve(

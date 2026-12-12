@@ -1,5 +1,7 @@
 //! Headless fixture composition using the existing Native cycle and stopped work.
 use super::*;
+
+mod fixed_summary;
 use crate::{
     catalog::{AgentDto, ConnectionDto, ProfileDto},
     experiment::{admission::DispatchBudget, offline},

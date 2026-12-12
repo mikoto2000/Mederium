@@ -91,13 +91,13 @@ def parse_args(argv):
             cmd.add_argument("--operation-id", required=True)
         if name == "credential-set":
             cmd.add_argument("--secret-stdin", action="store_true")
-    for name in ("approval-preview", "authorize-https", "preflight", "connection-test"):
+    for name in ("approval-preview", "authorize-https", "preflight", "connection-test", "fixed-summary"):
         cmd = commands.add_parser(name)
         cmd.add_argument("journal", type=Path)
         cmd.add_argument("--phase", required=True, type=int)
         if name != "approval-preview":
             cmd.add_argument("--worker", required=True, type=Path)
-        if name == "connection-test":
+        if name in ("connection-test", "fixed-summary"):
             cmd.add_argument("--operation-id", required=True)
         if name in ("approval-preview", "authorize-https"):
             cmd.add_argument("--allocation", required=True, type=Path)
@@ -173,7 +173,7 @@ def execute(args):
         validate_mederium(plan.value)
         if getattr(args, "worker", None):
             check_worker_contract(args.worker)
-        if command in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke", "approval-preview", "authorize-https", "preflight", "connection-test"):
+        if command in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke", "approval-preview", "authorize-https", "preflight", "connection-test", "fixed-summary"):
             from .https import configure
             with journal.owner():
                 return configure(command, journal, args)

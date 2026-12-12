@@ -1,5 +1,7 @@
 //! Adapter from the frozen native request and the G2 settlement evidence.
-use super::{Claim, Cost, Grant, Ledger, Refusal, TransportClass};
+use super::{
+    fixed_summary::FixedDispatch, Claim, Cost, FixedSummary, Grant, Ledger, Refusal, TransportClass,
+};
 use crate::{
     generation2::Generation2Store, resource_ledger::RequestIdentity,
     resource_payload::FrozenResourcePayload, route_policy::RouteSnapshot, transport::ModelEndpoint,
@@ -31,6 +33,7 @@ pub(crate) struct DispatchBudget {
     pub(crate) tls_root: Option<reqwest::Certificate>,
     pub(crate) owner: Option<Uuid>,
     pub(crate) approval_context: Option<String>,
+    fixed: Option<FixedDispatch>,
 }
 
 pub(crate) struct DispatchReservation {
@@ -41,6 +44,7 @@ pub(crate) struct DispatchReservation {
     owner: Option<Uuid>,
     route: RouteSnapshot,
     approval_context: Option<String>,
+    fixed_summary: bool,
 }
 
 fn digest_wire(body: &[u8]) -> String {
@@ -65,6 +69,7 @@ impl DispatchBudget {
             tls_root: None,
             owner: None,
             approval_context: None,
+            fixed: None,
         }
     }
 
@@ -81,6 +86,14 @@ impl DispatchBudget {
 
     pub(crate) fn permits_sockets(&self) -> bool {
         self.grant.transport == TransportClass::Https
+    }
+
+    pub(crate) fn bind_fixed_summary(&mut self, fixture: FixedSummary) -> Result<(), Refusal> {
+        if self.approval_context.is_none() || self.fixed.is_some() {
+            return Err(Refusal::Unapproved);
+        }
+        self.fixed = Some(FixedDispatch::new(fixture, &self.grant)?);
+        Ok(())
     }
 
     pub fn actual_request(
@@ -123,6 +136,10 @@ impl DispatchBudget {
         {
             return Err(Refusal::Unapproved);
         }
+        let digest = digest_wire(body);
+        if let Some(fixed) = &self.fixed {
+            fixed.validate(counting, payload.purpose(), &digest, &wire, input)?;
+        }
         let user = input[1]["content"].as_str().ok_or(Refusal::Unapproved)?;
         let data = if payload.purpose() == crate::resource_ledger::TokenPurpose::ConnectionTest {
             if user != "こんにちは。" {
@@ -147,6 +164,7 @@ impl DispatchBudget {
             class: self.grant.transport,
             owner: self.owner,
             approval_context: self.approval_context.clone(),
+            fixed_summary: self.fixed.is_some(),
             route: route.clone(),
             claim: Claim {
                 approval: self.grant.id,
@@ -173,7 +191,7 @@ impl DispatchBudget {
                 } else {
                     payload.max_output_tokens()
                 },
-                wire_digest: digest_wire(body),
+                wire_digest: digest,
                 transport: self.grant.transport,
             },
         })
@@ -273,6 +291,12 @@ impl DispatchBudget {
                     return Err(Error::AccountingReviewRequired);
                 }
                 match pricing.settle(input, output, claim.output_tokens, counting) {
+                    // The approved official count endpoint has an exact zero fee.
+                    // Generated responses still use the conservative cap, including
+                    // cache writes. Missing observations never take this branch.
+                    Ok(_) if self.fixed.is_some() && counting && pricing.count_fee == 0 => {
+                        Cost::Confirmed(0)
+                    }
                     Ok(cost) => cost,
                     Err(_) => {
                         self.ledger.record_overrun(&claim, revision).await?;
@@ -317,6 +341,7 @@ impl DispatchReservation {
                 &self.claim,
                 self.owner,
                 self.approval_context.as_deref(),
+                self.fixed_summary,
                 utc_ms,
             )
             .await

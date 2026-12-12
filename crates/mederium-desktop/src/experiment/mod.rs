@@ -6,6 +6,7 @@ mod approval;
 mod artifacts;
 mod baseline_capture;
 mod capture;
+mod fixed_summary;
 pub(crate) mod https;
 #[cfg(test)]
 mod integration_contracts;
@@ -716,6 +717,7 @@ impl Worker {
         }
         match request.method {
             "advance" | "resume" => return self.advance(request).await,
+            "runFixedSummary" => return Box::pin(self.fixed_summary(request)).await,
             "pause" | "stop" => return self.control(request).await,
             "previewChange" => return self.preview_switch(request).await,
             "applyChange" => return self.apply_switch(request).await,
@@ -763,7 +765,7 @@ impl Worker {
                     "protocolVersion": VERSION,
                     "definitionContract": PRODUCT_CONTRACT,
                     "observationContract": observation_contract(),
-                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "httpsConfiguration", "approveHttpsRoute", "authorizeHttps", "connectionTest", "preflightHttps", "authorizeFake", "registerAllocation", "registerPricingEvidence", "budgetStatus", "usageList", "usageReconcile", "usageHistory", "shutdown"],
+                    "capabilities": ["hello", "status", "initialize", "advance", "pause", "stop", "resume", "previewChange", "applyChange", "events", "observe", "observeCurrent", "capturePage", "checkpoint", "restore", "httpsConfiguration", "approveHttpsRoute", "authorizeHttps", "connectionTest", "preflightHttps", "runFixedSummary", "authorizeFake", "registerAllocation", "registerPricingEvidence", "budgetStatus", "usageList", "usageReconcile", "usageHistory", "shutdown"],
                     "progressUnits": ["completed_turn"],
                     "ownerEpoch": self.owner_epoch, "realApi": false,
                 }))

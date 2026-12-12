@@ -6,6 +6,8 @@ use uuid::Uuid;
 
 pub(crate) mod allocation;
 mod dispatch;
+mod fixed_summary;
+pub(crate) use fixed_summary::FixedSummary;
 pub(crate) mod evidence;
 pub(crate) mod lifecycle;
 mod managed;
@@ -724,7 +726,7 @@ impl Ledger {
         owner: Option<Uuid>,
         clock: impl FnOnce() -> Result<i64, Refusal>,
     ) -> Result<(), Refusal> {
-        self.reserve_inner(claim, owner, None, clock).await
+        self.reserve_inner(claim, owner, None, false, clock).await
     }
 
     async fn reserve_wire(
@@ -732,6 +734,7 @@ impl Ledger {
         claim: &Claim,
         owner: Option<Uuid>,
         context: Option<&str>,
+        fixed_summary: bool,
         clock: impl FnOnce() -> Result<i64, Refusal>,
     ) -> Result<(), Refusal> {
         if (claim.transport == TransportClass::Https) != context.is_some() {
@@ -739,7 +742,7 @@ impl Ledger {
         }
         // The dispatch task carries this transaction through nested gateway
         // futures. Keep its state off the default Windows Tokio worker stack.
-        Box::pin(self.reserve_inner(claim, owner, context, clock)).await
+        Box::pin(self.reserve_inner(claim, owner, context, fixed_summary, clock)).await
     }
 
     async fn reserve_inner(
@@ -747,6 +750,7 @@ impl Ledger {
         claim: &Claim,
         owner: Option<Uuid>,
         context: Option<&str>,
+        fixed_summary: bool,
         clock: impl FnOnce() -> Result<i64, Refusal>,
     ) -> Result<(), Refusal> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
@@ -772,6 +776,22 @@ impl Ledger {
         grant.matches(claim, now)?;
         if let Some(context) = context {
             Self::check_https_approval(&mut tx, &grant, context).await?;
+        }
+        if fixed_summary && claim.purpose == "Summary" {
+            if grant.expires_ms.saturating_sub(now) < 530_000 {
+                return Err(Refusal::Expired);
+            }
+            let dispatched: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM reservations WHERE experiment=? AND
+                 json_extract(evidence, '$.model')='gpt-6.3-astra' AND
+                 json_extract(evidence, '$.purpose')='Summary'",
+            )
+            .bind(grant.experiment.to_string())
+            .fetch_one(&mut *tx)
+            .await?;
+            if dispatched >= 11 {
+                return Err(Refusal::Limit);
+            }
         }
         Self::require_pricing_evidence(&mut tx, &grant).await?;
         let changed = sqlx::query(

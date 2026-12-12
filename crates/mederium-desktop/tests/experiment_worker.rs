@@ -100,6 +100,17 @@ fn worker_negotiates_only_offline_capabilities_and_shuts_down() {
     assert_eq!(hello["result"]["realApi"], false);
     assert_eq!(hello["result"]["protocolVersion"], 1);
     assert_eq!(hello["result"]["definitionContract"], product_contract());
+    assert!(hello["result"]["capabilities"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("runFixedSummary")));
+    let mut fixed = worker.request(
+        "runFixedSummary",
+        json!({"id": Uuid::new_v4(), "version": 1}),
+    );
+    fixed["expectedRevision"] = json!(0);
+    let denied = worker.send(fixed);
+    assert_eq!(denied["error"]["code"], "ReadinessBlocked");
     let status = worker.send(worker.request("status", json!({})));
     assert_eq!(status["result"]["state"], "Empty");
     let shutdown = worker.send(worker.request("shutdown", json!({})));
