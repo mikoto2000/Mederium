@@ -19,6 +19,12 @@ def run_campaign(journal, adapter, action, through_phase=None):
         raise HarnessError("ResumeRequired")
     if action == "resume" and state == "Initialized":
         raise HarnessError("StartRequired")
+    if journal.plan.get("setup", {}).get("baselineEvidence"):
+        from .monitor import stop_marker
+        if stop_marker(journal).exists():
+            raise HarnessError("MonitorLatched")
+        if journal.db.execute("SELECT 1 FROM sqlite_master WHERE name='monitor_stop'").fetchone() and journal.db.execute("SELECT 1 FROM monitor_stop LIMIT 1").fetchone():
+            raise HarnessError("MonitorLatched")
     now = time.time_ns() // 1_000_000
     history = snapshot["history"] + [{"action": action, "utcMs": now}]
     snapshot = journal.save(state="Running", history=history, stopReason=None, throughPhase=through_phase)
@@ -28,7 +34,17 @@ def run_campaign(journal, adapter, action, through_phase=None):
     except HarnessError as error:
         interrupted = error.code in ("TransportClosed", "ResponseTimeout", "WriteTimeout",
                                      "WorkerLaunchFailed", "WorkerExitFailed")
-        journal.save(state="Interrupted" if interrupted else "Blocked", stopReason=error.code)
+        missing = {}
+        if journal.plan.get("setup", {}).get("baselineEvidence"):
+            saved=journal.snapshot()
+            last=saved.get("initialObservation")
+            for phase in saved.get("completedPhases", []):
+                receipts=saved["artifacts"][str(phase)].get("observations", [])
+                if receipts:
+                    last=receipts[-1]
+            missing["interruptedEvidence"]={"missingReason":error.code, "lastVerifiedObservation":last,
+                                            "recoverability":"InspectDurableWorkerReceiptsBeforeExplicitResume"}
+        journal.save(state="Interrupted" if interrupted else "Blocked", stopReason=error.code, **missing)
         raise
 
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 @contextmanager
-def responses_server(root, usage_mode="complete"):
+def responses_server(root, usage_mode="complete", purpose_log=None):
     openssl = Path("C:/Program Files/Git/usr/bin/openssl.exe")
     def cert(*args):
         subprocess.run([openssl, *args], cwd=root, check=True, capture_output=True)
@@ -33,18 +33,32 @@ def responses_server(root, usage_mode="complete"):
             content = wire["input"][1]["content"]
             own = {} if content == "こんにちは。" else json.loads(content)
             calls.append((self.path, self.headers.get("Authorization") == "Bearer DUMMY-HTTPS-ONLY", wire["model"]))
+            purpose = ("Probe" if not own else "Stamina" if set(own) == {"soul"} else "Summary"
+                       if "ownMemorySource" in own else "Utterance" if isinstance(own.get("ownDecision"),dict)
+                       else "Decision")
+            if purpose_log is not None:
+                purpose_log.append((purpose,wire.get("reasoning")))
             if content == "こんにちは。":
                 result = "こんにちは。"
             elif set(own) == {"soul"}:
                 result = {"staminaLevel": 3, "reason": "合成"}
+            elif purpose == "Summary":
+                result = "庭を記憶した。"
+            elif purpose == "Utterance":
+                result = "庭がきれい。"
+            elif purpose_log is not None:
+                result = {"wantsToSpeak":True,"speakingDesire":100,"reason":"共有",
+                          "currentActivity":None,"activityKind":None}
             else:
                 result = {"wantsToSpeak": False, "speakingDesire": 0, "reason": "静観",
                           "currentActivity": None, "activityKind": None}
             value = {"status": "completed", "service_tier": "default", "output": [
                 {"type": "message", "role": "assistant", "status": "completed",
-                 "content": [{"type": "output_text", "text": json.dumps(result, ensure_ascii=False)}]}],
+                 "content": [{"type": "output_text", "text": result if isinstance(result,str) else json.dumps(result, ensure_ascii=False)}]}],
                 "usage": {"input_tokens": 37, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
                           "output_tokens": 3, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 40}}
+            if purpose == "Summary" and usage_mode == "violates-summary-none":
+                value["usage"]["output_tokens_details"]["reasoning_tokens"] = 2
             if usage_mode == "missing":
                 value.pop("usage")
             elif usage_mode == "output-only":

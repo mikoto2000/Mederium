@@ -92,6 +92,12 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
                 connection_id: Uuid::new_v4(),
                 profile_id: profile_b,
                 model: "fake-b".into(),
+                reasoning: Some(
+                    serde_json::from_value(
+                        json!({"support":"responsesNone","summary":"nonReasoning"}),
+                    )
+                    .unwrap(),
+                ),
             }],
         })
         .await

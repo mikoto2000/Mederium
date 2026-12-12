@@ -5,6 +5,7 @@ import ipaddress
 import math
 import os
 import re
+import shutil
 import subprocess
 import time
 import uuid
@@ -13,7 +14,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import artifacts
+from . import artifacts, baseline_evidence
 from .artifacts import check
 from .core import HarnessError, digest, identifier, integer, strict
 from .protocol import Pipe
@@ -27,13 +28,35 @@ CAPABILITIES = frozenset({
 SENSITIVE = re.compile(r"sk-|bearer |api_key|apikey|access_token|authorization:", re.IGNORECASE)
 
 
+def capture_policies(plan):
+    policies, prior = [], 0
+    for phase in plan["phases"]:
+        capture = phase.get("options", {}).get("capture")
+        if capture:
+            policies.append({key: capture[key] for key in ("approvalRef", "public", "memory")} |
+                            {"from": prior, "boundary": phase["target"]})
+            if capture["public"]:
+                prior = phase["target"]
+    return policies
+
+
+def public_scope(plan, target):
+    scope = {"kind": "public", "completedTurns": target}
+    if plan["setup"].get("baselineEvidence"):
+        policy = next(p for p in capture_policies(plan) if p["boundary"] == target)
+        scope.update(formatVersion=2, fromCompletedTurns=policy["from"])
+    return scope
+
+
 def validate_mederium(plan):
     check(plan["unit"] == "completed_turn" and plan["adapter"] == "mederium", "UnsupportedAdapter")
     check(set(plan["evaluation"]) <= {"public", "memory", "turns"}, "UnsupportedEvaluation")
     setup = plan["setup"]
     https = plan["mode"] == "https"
     settings_key = "httpsSettings" if https else "fakeSettings"
-    strict(setup, ("definitions", "definitionsDigest", "approvalRef", settings_key))
+    strict(setup, ("definitions", "definitionsDigest", "approvalRef", settings_key), ("baselineEvidence",))
+    if "baselineEvidence" in setup:
+        integer(setup["baselineEvidence"], 1, 1)
     definitions = setup["definitions"]
     strict(definitions, ("world", "place", "agents"))
     identifier(setup["approvalRef"])
@@ -70,12 +93,16 @@ def validate_mederium(plan):
         check(isinstance(models, list) and 1 <= len(models) <= 9, "InvalidDefinition")
         for model in models:
             validate_https_model(model)
+            if setup.get("baselineEvidence"):
+                check("capability" in model, "CapabilityMismatch")
     else:
         strict(settings, ("connectionId", "profileId", "model", "worldTokenLimit"), ("alternateModels",))
         alternates = settings.get("alternateModels", [])
         check(isinstance(alternates, list) and len(alternates) <= 8, "InvalidDefinition")
         for model in alternates:
-            strict(model, ("connectionId", "profileId", "model"))
+            strict(model, ("connectionId", "profileId", "model"), ("reasoning",))
+            if "reasoning" in model:
+                check(model["reasoning"] == {"support":"responsesNone","summary":"nonReasoning"}, "CapabilityMismatch")
         models = [settings, *alternates]
     integer(settings["worldTokenLimit"], 1, 100_000_000)
     profiles, connections = set(), set()
@@ -144,20 +171,28 @@ def validate_mederium(plan):
             if https:
                 strict(grant, ("id", "version", "expiresMs", "notBeforeMs", "experimentLimit", "trialLimit",
                                "ceiling", "maxWireBytes", "maxOutputTokens", "purposes", "data", "pricing",
-                               "resource", "routeRevision", "credentialRevision"))
+                               "resource", "routeRevision", "credentialRevision"), ("issuerPublicKey",))
+                if setup.get("baselineEvidence") or "issuerPublicKey" in grant:
+                    check(isinstance(grant.get("issuerPublicKey"), str) and re.fullmatch(r"[A-Za-z0-9+/]{43}=", grant["issuerPublicKey"])
+                          and resource["mode"] == "monitored-shared" and resource.get("allowMonitoringGap") is False,
+                          "SignedAuthorityRequired")
                 integer(grant["routeRevision"], 1)
                 if active["authMode"] == "bearer":
                     integer(grant["credentialRevision"], 1)
                 else:
                     check(grant["credentialRevision"] is None, "InvalidDefinition")
                 grant = {key: value for key, value in grant.items()
-                         if key not in ("resource", "routeRevision", "credentialRevision")}
+                         if key not in ("resource", "routeRevision", "credentialRevision", "issuerPublicKey")}
             elif "resource" in grant:
-                grant = {key: value for key, value in grant.items() if key != "resource"}
+                if "issuerPublicKey" in grant:
+                    check(resource["mode"] == "monitored-shared" and resource.get("allowMonitoringGap") is False,
+                          "SignedAuthorityRequired")
+                grant = {key: value for key, value in grant.items() if key not in ("resource","issuerPublicKey")}
             validate_fake_grant(grant, active)
         previous = phase["target"]
+    observations += int(bool(setup.get("baselineEvidence")))
     observations += 2 * sum("change" in phase for phase in plan["phases"])
-    check(observations <= 128 and checkpoints <= 16 and estimated_pages <= artifacts.MAX_PAGES,
+    check(observations <= 128 and checkpoints <= 16 and estimated_pages <= (512 if setup.get("baselineEvidence") else artifacts.MAX_PAGES),
           "ArtifactPlanCapacity")
     return {"observations": observations, "checkpoints": checkpoints,
             "estimatedMinimumPages": estimated_pages,
@@ -166,7 +201,19 @@ def validate_mederium(plan):
 
 def validate_https_model(model):
     strict(model, ("connectionId", "profileId", "model", "contextLimit", "maxOutputTokens",
-                   "inputMethod", "route", "authMode", "routePolicy"))
+                   "inputMethod", "route", "authMode", "routePolicy"), ("capability",))
+    if "capability" in model:
+        cap = model["capability"]
+        strict(cap, ("api", "revision", "evidenceSha256", "support", "decision", "utterance", "summary"))
+        official = model["route"] == "https://api.openai.com/v1"
+        check(cap["api"] == ("OpenAIResponses" if official else "CompatibleResponses")
+              and (official or model["inputMethod"] == "Unavailable")
+              and type(cap["revision"]) is int and cap["revision"] == 1
+              and isinstance(cap["evidenceSha256"], str) and re.fullmatch("[0-9a-f]{64}", cap["evidenceSha256"])
+              and cap["support"] in ("unknown", "unsupported", "responsesNone"), "CapabilityMismatch")
+        for purpose in ("decision", "utterance", "summary"):
+            check(cap[purpose] == "default" or
+                  (cap[purpose] == "nonReasoning" and cap["support"] == "responsesNone"), "CapabilityMismatch")
     integer(model["maxOutputTokens"], 1, integer(model["contextLimit"], 1))
     check(model["authMode"] in ("none", "bearer") and
           model["inputMethod"] in ("Unavailable", "OpenAIExactInputTokens"), "InvalidDefinition")
@@ -271,6 +318,21 @@ def trial_root(experiment):
     return local_app_data() / "dev.mederium.experiment" / "experiments" / identifier(experiment) / "trials"
 
 
+def check_resident_observation(plan, observed, *, initial=False):
+    if not plan["setup"].get("baselineEvidence"):
+        return
+    expected = {agent["id"] for agent in plan["setup"]["definitions"]["agents"]}
+    residents = observed.get("residentMemory")
+    check(isinstance(residents, list) and len(residents) == len(expected)
+          and {row.get("agentId") for row in residents} == expected, "RequiredObservationMissing")
+    for row in residents:
+        missing = row.get("missing")
+        # Before the first stamina evaluation, G2 intentionally has no energy account.
+        check(isinstance(missing, list) and all(initial and item.get("field") == "energy"
+              and item.get("reason") == "NoEnergyRecordAtBoundary" for item in missing),
+              "RequiredObservationMissing")
+
+
 def verify_collected(journal):
     experiment, trial = journal.plan["experimentId"], journal.trial
     root = trial_root(experiment) / trial
@@ -283,6 +345,19 @@ def verify_collected(journal):
     completed = list(range(first, stop))
     check(snapshot["completedPhases"] == completed and set(snapshot["artifacts"]) == set(map(str, completed)),
           "PhaseEvidenceMissing")
+    if journal.plan["setup"].get("baselineEvidence") and not snapshot.get("lineage") and snapshot.get("started"):
+        check("initialObservation" in snapshot, "ObservationMismatch")
+        initial = artifacts.observation(root, snapshot["initialObservation"], 0)
+        check_resident_observation(journal.plan, initial, initial=True)
+    legacy_cache = None
+    def legacy_sources():
+        nonlocal legacy_cache
+        if legacy_cache is None:
+            receipt = snapshot["artifacts"][str(completed[-1])].get("checkpoint")
+            check(receipt is not None, "FrozenMemorySourceMissing")
+            legacy_cache = baseline_evidence.legacy_anchors(root, receipt, experiment, trial)
+        return legacy_cache
+
     results = []
     for index in completed:
         phase = snapshot["artifacts"][str(index)]
@@ -292,38 +367,57 @@ def verify_collected(journal):
         check(isinstance(observations, list) and all(isinstance(r, dict) for r in observations)
               and [r.get("completedTurns") for r in observations] == schedule, "ObservationMismatch")
         for receipt, boundary in zip(observations, schedule, strict=True):
-            artifacts.observation(root, receipt, boundary)
+            observed = artifacts.observation(root, receipt, boundary)
+            check_resident_observation(journal.plan, observed)
         check(not opts.get("checkpoint") or "checkpoint" in phase, "CheckpointMismatch")
         if "checkpoint" in phase:
             receipt = phase["checkpoint"]
             artifacts.checkpoint(root, receipt, experiment, trial, target)
-        for key, receipt in phase.get("conditionChange", {}).items():
-            if key != "apply":
-                artifacts.observation(root, receipt, receipt["completedTurns"])
+        if "change" in phases[index]:
+            change = phases[index]["change"]
+            receipts = phase.get("conditionChange")
+            keys = ("before-change", "apply", "after-change")
+            check(isinstance(receipts, dict) and set(receipts) == set(keys), "ModelChangeMismatch")
+            for key in keys:
+                response = journal.lookup(f"{index}:{key}")[1]
+                check(response is not None and response.get("result") == receipts[key], "ModelChangeMismatch")
+            boundary = phases[index - 1]["target"]
+            before, after = (artifacts.observation(root, receipts[key], boundary)
+                             for key in ("before-change", "after-change"))
+            check_resident_observation(journal.plan, before)
+            check_resident_observation(journal.plan, after)
+            Mederium._check_switch(before, after, dict.fromkeys(change["agentIds"], change["profileId"]))
         events = collected_events(journal, index)
         capture_spec = opts.get("capture", {})
         captures = []
         if capture_spec.get("public"):
             check("public" in phase, "CaptureMismatch")
-            captures.append((phase["public"], {"kind": "public", "completedTurns": target}))
+            captures.append((phase["public"], public_scope(journal.plan, target)))
         if capture_spec.get("memory"):
             _, jobs = summarize(events.entries, target)
             saved = phase.get("memory")
             check(isinstance(saved, dict) and saved.keys() == jobs.keys(), "CaptureMismatch")
             for job_id, job in jobs.items():
                 check(saved[job_id].get("status") == job["status"], "CaptureMismatch")
-                if job["status"] in ("Committed", "Superseded"):
+                if job["status"] in ("Committed", "Superseded") or journal.plan["setup"].get("baselineEvidence"):
                     check("capture" in saved[job_id], "CaptureMismatch")
-                    captures.append((saved[job_id]["capture"], {"kind": "memory", "jobId": job_id}))
+                    scope = {"kind": "memory", "jobId": job_id}
+                    if journal.plan["setup"].get("baselineEvidence"):
+                        scope["formatVersion"] = 2
+                    captures.append((saved[job_id]["capture"], scope))
         for capture, expected_scope in captures:
             receipts = capture["pages"]
             check(bool(receipts), "CaptureMismatch")
             group = artifacts.CaptureSet(expected_scope)
             for receipt in receipts:
                 group.add(artifacts.capture(root, receipt))
+            if expected_scope.get("formatVersion") == 2:
+                check(group.complete, "RequiredCaptureIncomplete")
             check(group.done and group.complete is capture["complete"]
                   and group.source_count == capture["rows"] and group.omitted == capture["omitted"],
                   "CaptureMismatch")
+        if journal.plan["setup"].get("baselineEvidence"):
+            baseline_evidence.verify(root, phase, events.entries, legacy_sources)
         results.append({"phase": index + 1, "verified": True, "eventCursor": events.cursor})
     return {"trialId": trial, "verifiedPhases": results}
 
@@ -459,7 +553,18 @@ class Mederium:
             self.restore(lineage)
         else:
             params = self.plan["setup"] | {"settingsVersion": 1}
+            baseline = params.pop("baselineEvidence", None)
+            if baseline:
+                reserve = 1 if self.journal.lookup("initialize")[1] else 4
+                for path in (self.root, self.journal.path.parent):
+                    check(shutil.disk_usage(path).free >= reserve * 1024**3, "StorageReservationUnavailable")
+                params["capturePolicy"] = capture_policies(self.plan)
             self.call("initialize", "initialize", params, 0)
+            if baseline:
+                receipt = self.call("initial-observation", "observeCurrent", {"completedTurns": 0}, self.rev)["result"]
+                observed = artifacts.observation(self.root, receipt, 0)
+                check_resident_observation(self.plan, observed, initial=True)
+                self.journal.save(initialObservation=receipt)
         self.journal.save(started=True)
 
     def restore(self, lineage):
@@ -516,6 +621,7 @@ class Mederium:
     def _switch_observation(self, label, target):
         receipt = self.call(label, "observeCurrent", {"completedTurns": target}, self.rev)["result"]
         captured = artifacts.observation(self.root, receipt, target)
+        check_resident_observation(self.plan, captured)
         check(captured.get("stateRevision") == receipt.get("stateRevision"), "ObservationMismatch")
         return captured
 
@@ -523,6 +629,11 @@ class Mederium:
     def _check_switch(before, after, changes):
         check(before["memoryJobs"] == after["memoryJobs"]
               and before["lastTurnNumber"] == after["lastTurnNumber"], "ModelChangeMismatch")
+        if "residentMemory" in before or "residentMemory" in after:
+            def memory(snapshot):
+                return [{k: v for k, v in resident.items() if k not in ("profileId", "modelRevisions")}
+                        for resident in snapshot["residentMemory"]]
+            check(memory(before) == memory(after), "ModelChangeMismatch")
         previous = {resident[0]: resident[1:] for resident in before["residents"]}
         expected = {agent: [changes.get(agent, old[0]), *old[1:]] for agent, old in previous.items()}
         check(expected == {resident[0]: resident[1:] for resident in after["residents"]},
@@ -553,6 +664,32 @@ class Mederium:
         if reason in ("StopRequested", "ProcessInterrupted") and control:
             translated = control
         self.journal.save(lastAdvance=operation)
+        if self.plan["setup"].get("baselineEvidence") and translated != "target":
+            evidence = {"operation": operation, "reason": reason, "progress": value.get("completedTurns")}
+            try:
+                check(value.get("readyStopped") is True, "QuiescenceRequired")
+                receipt = self.call(f"safe-stop:{operation}", "observeCurrent",
+                                    {"completedTurns": evidence["progress"]}, self.rev)["result"]
+                artifacts.observation(self.root, receipt, evidence["progress"])
+                evidence["receipt"] = receipt
+                if opts.get("capture"):
+                    events = self._events(f"safe-stop:{operation}")
+                    evidence["eventCursor"] = events.cursor
+                    keys = [p["payload"]["memoryJobId"] for p in events.entries if p["kind"] == "mederium.memoryStatus"]
+                    self.collection_deadline = time.monotonic() + 900
+                    if opts["capture"]["memory"]:
+                        evidence["memory"] = {}
+                        for job_id in sorted(set(keys)):
+                            scope = {"kind":"memory","jobId":job_id,"formatVersion":2}
+                            evidence["memory"][job_id] = self._capture(index, scope, opts["capture"]["approvalRef"],operation)
+                    if opts["capture"]["public"]:
+                        scope = public_scope(self.plan, phase["target"])
+                        if evidence["progress"] > scope["fromCompletedTurns"]:
+                            scope["completedTurns"] = evidence["progress"]
+                            evidence["public"] = self._capture(index,scope,opts["capture"]["approvalRef"],operation)
+            except HarnessError as error:
+                evidence["missingReason"] = error.code
+            self.journal.save(safeStopObservation=evidence)
         if "fakeGrant" in opts or "httpsGrant" in opts:
             self.journal.save(budget=self.ask("budgetStatus", {})["result"]["totals"])
         return {"progress": value.get("completedTurns"), "ready": value.get("readyStopped") is True,
@@ -582,6 +719,8 @@ class Mederium:
         control = self.journal.control()
         control_key = None
         if result is None:
+            if control:
+                raise HarnessError("PendingControl")
             self.pipe.send(request)
         deadline = time.monotonic() + timeout
         accepted = False
@@ -647,16 +786,28 @@ class Mederium:
                 return events
         raise HarnessError("EventLimit")
 
-    def _capture(self, index, scope, approval):
+    def _capture(self, index, scope, approval, stop_operation=None):
         pages = artifacts.CaptureSet(scope)
         refs, counts = [], Counter()
         before = after = 0
         selector = ({"completedTurns": scope["completedTurns"]} if scope["kind"] == "public"
                     else {"memoryJobId": scope["jobId"]})
+        if scope.get("formatVersion") == 2:
+            selector["baselineBoundary"] = self.plan["phases"][index]["target"]
+            if "fromCompletedTurns" in scope:
+                selector["fromCompletedTurns"] = scope["fromCompletedTurns"]
         key = scope.get("jobId", "public")
         while not pages.done:
+            if scope.get("formatVersion") == 2:
+                check(time.monotonic() < self.collection_deadline, "CollectionTimeout")
             params = selector | {"after": pages.cursor, "limit": 128, "approvalRef": approval}
             label = f"{index}:capture:{key}:{pages.cursor}"
+            if stop_operation:
+                label = f"safe-stop:{stop_operation}:{label}"
+            if scope.get("formatVersion") == 2:
+                baseline_evidence.reserve_page(self.journal.db, label)
+                if self.journal.lookup(label)[1] is None:
+                    check(shutil.disk_usage(self.root).free >= 1024**3, "StorageReservationUnavailable")
             receipt = self.call(label, "capturePage", params)["result"]
             page = artifacts.capture(self.root, receipt)
             pages.add(page)
@@ -670,6 +821,8 @@ class Mederium:
                     before += size
                 elif entry["kind"] == "AfterSummary":
                     after += size
+        if scope.get("formatVersion") == 2:
+            check(pages.complete, "RequiredCaptureIncomplete")
         return {"pages": refs, "rows": pages.source_count, "omitted": pages.omitted,
                 "sourceComplete": pages.source_complete, "complete": pages.complete,
                 "kinds": dict(counts), "inputBytes": before, "summaryBytes": after,
@@ -681,6 +834,7 @@ class Mederium:
         state = self.status()
         check(state.get("readyStopped") is True and state.get("runIntent") is False
               and state["completedTurns"] == target, "QuiescenceRequired")
+        self.collection_deadline = time.monotonic() + 900
         collected = {"observations": [], "energy": []}
         if "change" in phase:
             collected["conditionChange"] = {
@@ -691,6 +845,7 @@ class Mederium:
             receipt = self.call(f"{index}:observe:{boundary}", "observe",
                                 {"completedTurns": boundary})["result"]
             observed = artifacts.observation(self.root, receipt, boundary)
+            check_resident_observation(self.plan, observed)
             collected["observations"].append(receipt)
             collected["energy"].append({"progress": boundary, "residents": observed["residents"],
                                         "memoryJobs": observed["memoryJobs"]})
@@ -705,12 +860,30 @@ class Mederium:
         collected["evaluation"] = evaluation
         capture = opts.get("capture")
         if capture and capture["public"]:
-            collected["public"] = self._capture(index, {"kind": "public", "completedTurns": target},
+            collected["public"] = self._capture(index, public_scope(self.plan, target),
                                                 capture["approvalRef"])
         if capture and capture["memory"]:
             collected["memory"] = jobs
             for job_id, job in jobs.items():
-                if job["status"] in ("Committed", "Superseded"):
-                    label_scope = {"kind": "memory", "jobId": job_id}
-                    job["capture"] = self._capture(index, label_scope, capture["approvalRef"])
+                baseline = self.plan["setup"].get("baselineEvidence")
+                if job["status"] in ("Committed", "Superseded") or baseline:
+                    scope = {"kind": "memory", "jobId": job_id}
+                    if baseline:
+                        scope["formatVersion"] = 2
+                    if baseline and job["status"] == "Committed":
+                        for previous, evidence in self.journal.snapshot()["artifacts"].items():
+                            prior = evidence.get("memory", {}).get(job_id, {})
+                            prior_capture = self.plan["phases"][int(previous)]["options"].get("capture", {})
+                            if (prior.get("status") == "Committed" and "capture" in prior
+                                    and prior_capture.get("approvalRef") == capture["approvalRef"]):
+                                group = artifacts.CaptureSet(scope)
+                                for receipt in prior["capture"]["pages"]:
+                                    group.add(artifacts.capture(self.root, receipt))
+                                check(group.complete, "RequiredCaptureIncomplete")
+                                job["capture"] = prior["capture"]
+                                break
+                    if "capture" not in job:
+                        job["capture"] = self._capture(index, scope, capture["approvalRef"])
+        if self.plan["setup"].get("baselineEvidence"):
+            baseline_evidence.verify(self.root, collected, event_range.entries)
         return collected

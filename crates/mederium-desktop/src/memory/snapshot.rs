@@ -70,7 +70,7 @@ pub(super) async fn load_job_in(
         context,
     })
 }
-pub(super) fn project(visibility: &str, kind: &str, payload: &str) -> Result<String, Error> {
+pub(crate) fn project(visibility: &str, kind: &str, payload: &str) -> Result<String, Error> {
     let value: Value = serde_json::from_str(payload).map_err(|_| Error::Storage)?;
     match (visibility, kind) {
         (

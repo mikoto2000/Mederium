@@ -24,7 +24,8 @@ def phase_grant(journal, index):
         "transport": "https", "experiment": plan["experimentId"], "trial": journal.trial, "phase": index,
         "model": model["model"], "route": model["route"], "connectionId": model["connectionId"],
         "profileId": profile, "connectionRevision": 1, "profileRevision": 1, "contractRevision": 1,
-        "configurationSha256": digest(model)}
+        "configurationSha256": digest(model),
+        **({"providerApi": model["capability"]["api"]} if "capability" in model else {})}
 
 
 def permission(command, journal, args):

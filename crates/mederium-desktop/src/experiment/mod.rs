@@ -3,12 +3,17 @@ pub(crate) mod admission;
 #[cfg(test)]
 pub(crate) mod admission_contract;
 mod artifacts;
+mod baseline_capture;
 mod capture;
 pub(crate) mod https;
 #[cfg(test)]
 mod integration_contracts;
 mod isolation;
+mod memory_observation;
+#[cfg(test)]
+mod monitor_contract;
 pub(crate) mod offline;
+mod source_manifest;
 
 use crate::{
     catalog::{normalize_agent, normalize_place, normalize_world, AgentDto, PlaceDto, WorldDto},
@@ -59,6 +64,8 @@ struct NoParams {}
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Initialize {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    capture_policy: Option<Vec<baseline_capture::Policy>>,
     definitions_digest: String,
     settings_version: u32,
     approval_ref: Uuid,
@@ -232,6 +239,7 @@ impl Worker {
         if self.driver.is_some() {
             return Err("IdConflict");
         }
+        let policy = params.capture_policy.take();
         let https = params.https_settings.take();
         if https.is_some() && params.fake_settings.is_some() {
             return Err("InvalidInput");
@@ -243,7 +251,7 @@ impl Worker {
             result: self.status_value("Paused"),
         };
         match self
-            .initialize_store(definitions, fake, https, &receipt)
+            .initialize_store(definitions, fake, https, policy, &receipt)
             .await
         {
             Ok(driver) => {
@@ -266,6 +274,7 @@ impl Worker {
         definitions: Definitions,
         fake: Option<OfflineSettings>,
         https: Option<https::Settings>,
+        policy: Option<Vec<baseline_capture::Policy>>,
         receipt: &InitializationReceipt,
     ) -> Result<Arc<Driver>, Error> {
         let store = Arc::new(Generation2Store::open(self.trial.prepare_database()?).await?);
@@ -300,6 +309,9 @@ impl Worker {
         )
         .await?;
         artifacts::schema(&mut tx).await?;
+        if let Some(policy) = policy {
+            baseline_capture::install(&mut tx, &policy).await?;
+        }
         sqlx::query("INSERT INTO experiment_initialization VALUES (1, ?, ?, ?, ?)")
             .bind(receipt.operation_id.to_string())
             .bind(&receipt.digest)
@@ -1469,8 +1481,11 @@ impl Worker {
                 .await
             }
             "capturePage" => {
-                let params =
+                let params: capture::Capture =
                     serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
+                if params.baseline_boundary.is_some() && self.running.is_some() {
+                    return Err("QuiescenceRequired");
+                }
                 capture::page(&self.trial, store, request.operation_id, params)
                     .await
                     .map_err(|error| {
@@ -1941,6 +1956,20 @@ async fn allocation_control(experiment: Uuid, trial: Uuid) -> Result<Value, Erro
     let (path, _pins) = Trial::existing_admission(experiment, trial)?;
     let ledger = admission::Ledger::open(&path).await?;
     match request.method {
+        "allocationStop" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Stop {
+                lease: Uuid,
+                reason: String,
+            }
+            let p: Stop =
+                serde_json::from_str(request.params.get()).map_err(|_| Error::InvalidInput)?;
+            ledger
+                .monitor_stop(experiment, trial, p.lease, &p.reason)
+                .await
+                .map_err(Into::into)
+        }
         "allocationStatus" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -2171,6 +2200,7 @@ mod recovery_tests {
         worker
             .initialize(
                 Initialize {
+                    capture_policy: None,
                     definitions,
                     definitions_digest: digest,
                     settings_version: 1,

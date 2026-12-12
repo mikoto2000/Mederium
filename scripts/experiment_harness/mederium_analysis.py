@@ -22,6 +22,9 @@ def summarize(events, through):
             revision = payload.get("usageRevision") or 0
             if revision >= (usage.get(execution, {}).get("usageRevision") or 0):
                 usage[execution] = payload
+    for event in events:
+        if event['kind'] == 'mederium.memoryFailure' and event['payload']['memoryJobId'] in jobs:
+            jobs[event['payload']['memoryJobId']].setdefault('failures', []).append(event['payload'])
     for evidence in usage.values():
         if evidence.get("memoryJobId") in jobs:
             jobs[evidence["memoryJobId"]]["usage"].append(evidence)

@@ -41,6 +41,89 @@ class CampaignAcceptance(unittest.TestCase):
     def test_full_handoff(self):
         self.handoff(500, 600)
 
+    @unittest.skipUnless(os.environ.get("MEDERIUM_TEST_600") == "1", "explicit baseline 250+250+100 run")
+    def test_baseline_three_segments(self):
+        plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
+        plan["experimentId"] = uid()
+        plan["setup"]["baselineEvidence"] = 1
+        definitions = plan["setup"]["definitions"]
+        agents = definitions["agents"]
+        for name, soul in (("架空の記録係", "庭の出来事を記す。"), ("架空の園芸係", "花を育てる。")):
+            agents.append(dict(agents[0], id=uid(), name=name, markdown=soul))
+        agent_ids = {agent["id"] for agent in agents}
+        plan["setup"]["definitionsDigest"] = digest(definitions)
+        plan["phases"][1]["change"]["agentIds"] = sorted(agent_ids)
+        plan["setup"]["fakeSettings"]["alternateModels"][0]["reasoning"] = {"support":"responsesNone","summary":"nonReasoning"}
+        first = copy.deepcopy(plan["phases"][0])
+        first["target"] = 250
+        first["options"]["checkpoint"] = False
+        first["options"]["observeAt"] = list(range(25, 251, 25))
+        plan["phases"][0]["options"]["observeAt"] = list(range(275, 501, 25))
+        plan["phases"].insert(0, first)
+        limits = {"cost":65000000,"requests":5000,"tokens":90000000}
+        for phase in plan["phases"]:
+            phase["options"]["fakeGrant"] = {"id":uid(),"version":1,"notBeforeMs":0,
+                "expiresMs":4102444800000,"experimentLimit":limits,"trialLimit":limits,
+                "ceiling":{"cost":1,"requests":1,"tokens":32768},"maxWireBytes":1048576,
+                "maxOutputTokens":512,"purposes":["Stamina","Decision","Utterance","Summary"],
+                "data":["system","soul","name","world","place","currentActivity","participants",
+                        "experiences","ownDecision","ownMemorySource"]}
+        root = Path(tempfile.mkdtemp(prefix="baseline-600-", dir="target")).resolve()
+        from scripts.tests.experiment_fake_issuer import SyntheticIssuer
+        issuer = SyntheticIssuer(Path(self.enterContext(tempfile.TemporaryDirectory())),plan)
+        definition, journal = root/"plan.json",root/"run.sqlite"
+        definition.write_text(json.dumps(plan),encoding="utf8")
+        trial = self.cli("init",definition,journal)["trialId"]
+        args = [journal,"--worker",os.environ["MEDERIUM_TEST_WORKER"]]
+        issuer.acquire(self,trial,journal,args[-1],0,2)
+        first = self.cli("start",*args,"--through-phase",1)
+        self.assertEqual((first["state"],first["progress"]),("Paused",250))
+        second = self.cli("resume",*args,"--through-phase",2)
+        self.assertEqual((second["state"],second["progress"]),("Paused",500))
+        issuer.release(self)
+        issuer.acquire(self,trial,journal,args[-1],2,3)
+        final = self.cli("resume",*args)
+        issuer.release(self)
+        self.assertEqual((final["trialId"],final["state"],final["progress"]),(trial,"Completed",600))
+        report = self.cli("report",journal)
+        self.assertTrue(report["materialsComplete"],report.get("materialsError"))
+        evidence = report["artifacts"]
+        root_trial = trial_root(plan["experimentId"])/trial
+        observations = [r for phase in evidence.values() for r in phase["observations"]]
+        self.assertEqual([r["completedTurns"] for r in observations],list(range(25,601,25)))
+        for receipt in observations:
+            at = receipt["completedTurns"]
+            residents = files.observation(root_trial, receipt, at)["residentMemory"]
+            self.assertEqual({row["agentId"] for row in residents}, agent_ids)
+            for state in residents:
+                self.assertEqual(state["experienceTurns"], at)
+                self.assertEqual(state["shortTurns"], at - state["compactedThrough"])
+        for index,target in (("1",500),("2",600)):
+            saved=evidence[index]
+            self.assertEqual(saved["checkpoint"]["completedTurns"],target)
+            self.assertTrue(saved["memory"])
+            dbfile=root_trial/"checkpoints"/saved["checkpoint"]["artifactId"]/"state.sqlite"
+            with closing(sqlite3.connect(dbfile.as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
+                expected=dict(db.execute("SELECT c.job_id,coalesce(s.text,'') FROM experiment_committed_memory c LEFT JOIN memory_sources s ON c.source_id=s.id"))
+                self.assertEqual(set(expected),{j for j,v in saved["memory"].items() if v["status"]=="Committed"})
+                for job,text in expected.items():
+                    entries = [e for r in saved["memory"][job]["capture"]["pages"] for e in files.capture(root_trial,r)["entries"]]
+                    self.assertEqual("".join(e["text"] for e in entries if e["kind"]=="AfterSummary"),text)
+        from scripts.tests.experiment_observation_audit import check_baseline_observations
+        check_baseline_observations(self, root_trial, evidence["2"]["checkpoint"], observations)
+        second_phase_jobs = set(evidence["2"]["memory"]) - set(evidence["1"]["memory"])
+        self.assertTrue(second_phase_jobs)
+        for job in second_phase_jobs:
+            uses=evidence["2"]["memory"][job]["usage"]
+            self.assertTrue(uses)
+            self.assertTrue(all(e["reasoningSetting"]=="nonReasoning" for e in uses if e["purpose"]=="Summary"))
+        for job,v in evidence["1"]["memory"].items():
+            self.assertEqual(v["capture"]["pages"],evidence["2"]["memory"][job]["capture"]["pages"])
+        self.assertEqual(report["budget"]["held"]["requests"],0)
+        self.assertEqual(report["budget"]["spent"]["requests"],report["evaluation"]["usage"]["executions"])
+        print("Baseline",trial,"observations",len(observations),"jobs",len(evidence["2"]["memory"]),
+              "budget",report["budget"]["spent"],flush=True)
+
     def check_sources(self, experiment, trial, artifacts):
         """Compare verified pages against the closed checkpoint's immutable source records."""
         root = trial_root(experiment) / trial
