@@ -16,6 +16,49 @@ from scripts.experiment_harness.core import canonical, digest
 
 @unittest.skipUnless(os.environ.get("MEDERIUM_TEST_WORKER"), "requires native worker")
 class SignedAllocationTests(unittest.TestCase):
+    def test_monitor_process_publishes_durable_native_refusal_before_owner_runs(self):
+        from scripts.tests.test_experiment_https import plan_for
+        from scripts.experiment_harness.__main__ import execute, parse_args
+        from scripts.experiment_harness.core import HarnessError
+        def cli(*args):
+            return execute(parse_args(list(map(str,args))))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            plan = plan_for("https://127.0.0.1:9/v1")
+            grant = plan["phases"][0]["options"]["httpsGrant"]
+            lease = grant["resource"]["lease"]
+            grant["resource"] = {"mode":"monitored-shared","lease":lease,"allowMonitoringGap":False}
+            grant["issuerPublicKey"] = base64.b64encode(bytes(range(32))).decode()
+            plan["resources"]["mode"] = "monitored-shared"
+            now = time.time_ns()//1_000_000
+            grant.update(notBeforeMs=now-1000,expiresMs=now+3_600_000)
+            file, journal = root/"plan.json", root/"run.sqlite"
+            file.write_bytes(canonical(plan))
+            trial = cli("init",file,journal)["trialId"]
+            target = [journal,"--worker",os.environ["MEDERIUM_TEST_WORKER"]]
+            scope = {"experiment":plan["experimentId"],"trial":trial}
+            proof = root/"authority"
+            proof.write_bytes(b"Synthetic monitoring refusal")
+            terms = {"issuer":"test","route":plan["setup"]["httpsSettings"]["models"][0]["route"],
+                     "managed":{"issuerPublicKey":grant["issuerPublicKey"],"startMs":now-1000,
+                                "deadlineMs":grant["expiresMs"],"limit":grant["trialLimit"]},"nonCooperativeExcluded":False,
+                     "lease":dict(scope,id=lease,keys=["test:"+lease],allocation="shared-authorized",observation=None,
+                                  validUntilMs=grant["expiresMs"],allocationProofSha256=hashlib.sha256(proof.read_bytes()).hexdigest())}
+            allocation = root/"terms.json"
+            allocation.write_bytes(canonical(terms))
+            cli("register-allocation",*target,"--terms",allocation,"--source",proof,"--approved-digest",digest(terms))
+            inbox,outbox=root/"in",root/"out"
+            inbox.mkdir()
+            outbox.mkdir()
+            op=str(uuid.uuid5(uuid.UUID(lease),"1:observe"))
+            (inbox/(op+".json")).write_bytes(canonical({"operationId":op,"terms":dict(scope,lease=lease,action="denied")}))
+            for _ in range(2):
+                with self.assertRaisesRegex(HarnessError,"IssuerEvidenceMismatch"):
+                    cli("monitor-allocation",*target,"--lease",lease,"--through-phase",1,"--inbox",inbox,"--outbox",outbox)
+                status=cli("allocation-status",*target,"--lease",lease)
+                self.assertEqual((status["state"],status["revision"],status["monitorStopReason"]),("Revoked",2,"IssuerEvidenceMismatch"))
+            self.assertEqual(len(list(outbox.glob("*.json"))),1)
+
     def test_issuer_binding_replay_and_drain(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
