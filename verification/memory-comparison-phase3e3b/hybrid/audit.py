@@ -4,14 +4,13 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+from hashlib import sha256
 
 from hybrid import digest, freeze
 from evidence import review
 from astra_direct import write_new
 
-RUBRICS = {'P1':'p3e-3b-pressure-168-01', 'P2':'p3e-3b-pressure-288-candidate-01',
-           'P3':'p3e-3b-pressure-386-01'}
-CATEGORIES = {'保持必須', '状態更新'}
+FIXED_E3_RUBRIC_SHA = '4e6ca77e97519ee1a094e944d4817b42560a05ab76df8373b624c3a8f1d4d297'
 CRITICAL = {'札束': [215,217], '紙やすり': [230,232], '鈴': [245,247]}
 
 
@@ -23,17 +22,17 @@ def rubric(root, material, frontier):
     if material == 'P3':
         return [x for x in read(root/'p3e-3b-e3-worker-integration-01'/'p3-reachability-categories.json')['items']
                 if x['classification'] in ('combined','parent','experience')]
-    source = root/RUBRICS[material]
-    files = [('p3e-3b-pressure-168-01','rubric.json')]
-    if material == 'P2':
-        files.append((source.name,'extension-rubric.json'))
-    result = []
-    for folder,file in files:
-        for item in read(root/folder/file):
-            if max(item['source']) <= frontier:
-                result.append({'id':item['id'], 'category':item['category'],
-                               'originalSourceTurns':item['source']})
-    return result
+    # Use only the fixed inventory of item IDs, source turns and categories.
+    # Prior scores are ignored.
+    fixed = root/'p3e-3b-e3b-direct-astra-01'/'astra-offline-quality-audited.json'
+    raw = fixed.read_bytes()
+    if sha256(raw).hexdigest() != FIXED_E3_RUBRIC_SHA:
+        raise ValueError('fixed E3 rubric mismatch')
+    rows = json.loads(raw)[f'{material}-2']['items']
+    if any(max(row['source']) > frontier for row in rows):
+        raise ValueError('fixed rubric exceeds frontier')
+    return [{'id':item['id'],'category':item['category'],'originalSourceTurns':item['source']}
+            for item in rows]
 
 
 def source_audit(pool, kept, rubric_rows, scores=None):
@@ -109,6 +108,13 @@ def audit(root, out, results):
                 if material == 'P3':
                     evidence = {item['id']:item for item in provenance['items']}
                     write_new(out/f'{file.stem}-anchors.json', review(rows, pool, evidence))
+        if material == 'P3':
+            for file in sorted(results.glob('E10-A-P3-*-ratings.json')):
+                scores = read(file)
+                high = [key for key, value in scores.items() if value >= 4]
+                provenance = source_audit(pool, high, rows, scores)
+                evidence = {item['id']:item for item in provenance['items']}
+                write_new(out/f'{file.stem}-high-importance-anchors.json', review(rows, pool, evidence))
     with (out/'trials.jsonl').open('x',encoding='utf-8') as stream:
         for row in cohort:
             stream.write(json.dumps(row,ensure_ascii=False)+'\n')

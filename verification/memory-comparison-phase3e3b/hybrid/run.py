@@ -105,17 +105,37 @@ def protected(root, out):
     return records
 
 
-def run(root, out, live):
+def run(root, out, live, repeat_from=None):
     # Match all wires before opening a connection and use this immutable table
     # as the sole source of request bodies. An existing run is never resumed.
     out.mkdir(exist_ok=False)
     wires, candidates, e1 = freeze(root)
     prepared = {'E1-P3':e1} | {f'E10-A-{m}':rating_wire(wires[m], rows) for m,rows in candidates.items()}
     frozen = {key:digest(compact(wire)) for key,wire in prepared.items()}
+    slots = SLOTS
+    previous = {}
+    previous_tokens = 0
+    earlier_seconds = 0
+    if repeat_from is not None:
+        manifest = json.loads((repeat_from/'manifest.json').read_bytes())
+        if manifest['requests'] != frozen or manifest['slots'] != [list(slot) for slot in SLOTS]:
+            raise ValueError('different prior cohort')
+        cohort = json.loads((repeat_from/'cohort.json').read_bytes())
+        if cohort['attempts'] != len(SLOTS) or cohort['stop'] != 'stage-1 complete':
+            raise ValueError('prior cohort incomplete')
+        for label, _, _ in SLOTS:
+            row = json.loads((repeat_from/f'{label}-result.json').read_bytes())
+            previous[label] = row['confirmed_completion']
+            previous_tokens += row['total']
+        if previous_tokens != cohort['tokens']:
+            raise ValueError('prior usage mismatch')
+        first = json.loads((repeat_from/f'{SLOTS[0][0]}-intent.json').read_bytes())
+        earlier_seconds = (datetime.now(timezone.utc)-datetime.fromisoformat(first['started'])).total_seconds()
+        slots = tuple((f'E10-A-{m}-{i}',m,'E10-A') for i in (2,3) for m in ('P1','P2','P3'))
     write_new(out/'manifest.json', {
         'requests': frozen, 'input_bytes': {k:sum(len(x['content'].encode()) for x in v['input'])
                                            for k,v in prepared.items()},
-        'slots': SLOTS, 'observe_token_stop':TOKEN_STOP, 'timeout_seconds':TIMEOUT, 'seconds':DEADLINE,
+        'slots': slots, 'earlier_generated': len(previous), 'earlier_tokens':previous_tokens, 'observe_token_stop':TOKEN_STOP, 'timeout_seconds':TIMEOUT, 'seconds':DEADLINE,
         'materials': {m:[{**vars(row), 'text':None, 'sha256':digest(row.text), 'units':units(row.text)}
                          for row in rows] for m,rows in candidates.items()},
     })
@@ -131,13 +151,13 @@ def run(root, out, live):
     prior = json.loads((root/'p3e-3a/pilot-707e-readiness-02/runtime-readonly.json').read_text(encoding='utf-8-sig'))
     baseline = protected(root, out)
     write_new(out/'integrity-before.json', baseline)
-    known = {}
+    known = previous
     stop = 'stage-1 complete'
     spent = entered = contract_failures = 0
-    expiry = monotonic() + DEADLINE
+    expiry = monotonic() + DEADLINE - earlier_seconds
     try:
-        for label, material, method in SLOTS:
-            if monotonic()+TIMEOUT+80 >= expiry or spent >= TOKEN_STOP or contract_failures >= 2:
+        for label, material, method in slots:
+            if monotonic()+TIMEOUT+80 >= expiry or previous_tokens + spent >= TOKEN_STOP or contract_failures >= 2:
                 stop = 'resource or repeated contract failure'
                 break
             state = guard.server.deployment()
@@ -215,5 +235,6 @@ if __name__ == '__main__':
     parser.add_argument('source',type=Path)
     parser.add_argument('output',type=Path)
     parser.add_argument('--live',action='store_true')
+    parser.add_argument('--repeat-from',type=Path)
     arguments = parser.parse_args()
-    run(arguments.source, arguments.output, arguments.live)
+    run(arguments.source, arguments.output, arguments.live, arguments.repeat_from)
