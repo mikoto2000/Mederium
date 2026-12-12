@@ -8,6 +8,7 @@ pub(crate) mod https;
 #[cfg(test)]
 mod integration_contracts;
 mod isolation;
+mod memory_observation;
 pub(crate) mod offline;
 
 use crate::{

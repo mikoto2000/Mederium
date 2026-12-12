@@ -23,6 +23,7 @@ class WorkerCliTests(unittest.TestCase):
             root = Path(directory)
             plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
             plan["experimentId"] = str(uuid.uuid4())
+            plan["setup"]["baselineEvidence"] = 1
             plan["phases"][0]["target"] = 1
             plan["phases"][1]["target"] = 2
             for index, phase in enumerate(plan["phases"], 1):
@@ -37,6 +38,15 @@ class WorkerCliTests(unittest.TestCase):
             self.assertEqual(result["progress"], 2)
             self.assertEqual(result["completedPhases"], [0, 1])
             self.assertEqual(result["artifacts"]["0"]["observations"][0]["completedTurns"], 1)
+            from scripts.experiment_harness.artifacts import observation
+            from scripts.experiment_harness.mederium import trial_root
+            trial = trial_root(plan["experimentId"]) / result["trialId"]
+            receipt = result["artifacts"]["0"]["observations"][0]
+            state = observation(trial, receipt, 1)["residentMemory"][0]
+            self.assertEqual(state["experienceTurns"], 1)
+            self.assertEqual(state["shortTurns"], 1)
+            self.assertEqual(state["shortUnits"], (state["shortBytes"] + 3) // 4)
+            self.assertEqual(state["longBytes"], 0)
             self.assertTrue(result["artifacts"]["1"]["public"]["complete"])
             self.assertEqual(self.cli("report", journal)["evaluation"]["turns"]["normal"], 2)
             checked = self.cli("artifacts", journal)

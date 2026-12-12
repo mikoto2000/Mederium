@@ -33,7 +33,9 @@ def validate_mederium(plan):
     setup = plan["setup"]
     https = plan["mode"] == "https"
     settings_key = "httpsSettings" if https else "fakeSettings"
-    strict(setup, ("definitions", "definitionsDigest", "approvalRef", settings_key))
+    strict(setup, ("definitions", "definitionsDigest", "approvalRef", settings_key), ("baselineEvidence",))
+    if "baselineEvidence" in setup:
+        integer(setup["baselineEvidence"], 1, 1)
     definitions = setup["definitions"]
     strict(definitions, ("world", "place", "agents"))
     identifier(setup["approvalRef"])
@@ -295,6 +297,9 @@ def verify_collected(journal):
     completed = list(range(first, stop))
     check(snapshot["completedPhases"] == completed and set(snapshot["artifacts"]) == set(map(str, completed)),
           "PhaseEvidenceMissing")
+    if journal.plan["setup"].get("baselineEvidence") and not snapshot.get("lineage") and snapshot.get("started"):
+        check("initialObservation" in snapshot, "ObservationMismatch")
+        artifacts.observation(root, snapshot["initialObservation"], 0)
     results = []
     for index in completed:
         phase = snapshot["artifacts"][str(index)]
@@ -471,7 +476,12 @@ class Mederium:
             self.restore(lineage)
         else:
             params = self.plan["setup"] | {"settingsVersion": 1}
+            baseline = params.pop("baselineEvidence", None)
             self.call("initialize", "initialize", params, 0)
+            if baseline:
+                receipt = self.call("initial-observation", "observeCurrent", {"completedTurns": 0}, self.rev)["result"]
+                artifacts.observation(self.root, receipt, 0)
+                self.journal.save(initialObservation=receipt)
         self.journal.save(started=True)
 
     def restore(self, lineage):
@@ -535,6 +545,11 @@ class Mederium:
     def _check_switch(before, after, changes):
         check(before["memoryJobs"] == after["memoryJobs"]
               and before["lastTurnNumber"] == after["lastTurnNumber"], "ModelChangeMismatch")
+        if "residentMemory" in before or "residentMemory" in after:
+            def memory(snapshot):
+                return [{k: v for k, v in resident.items() if k not in ("profileId", "modelRevisions")}
+                        for resident in snapshot["residentMemory"]]
+            check(memory(before) == memory(after), "ModelChangeMismatch")
         previous = {resident[0]: resident[1:] for resident in before["residents"]}
         expected = {agent: [changes.get(agent, old[0]), *old[1:]] for agent, old in previous.items()}
         check(expected == {resident[0]: resident[1:] for resident in after["residents"]},
@@ -565,6 +580,17 @@ class Mederium:
         if reason in ("StopRequested", "ProcessInterrupted") and control:
             translated = control
         self.journal.save(lastAdvance=operation)
+        if self.plan["setup"].get("baselineEvidence") and translated != "target":
+            evidence = {"operation": operation, "reason": reason, "progress": value.get("completedTurns")}
+            try:
+                check(value.get("readyStopped") is True, "QuiescenceRequired")
+                receipt = self.call(f"safe-stop:{operation}", "observeCurrent",
+                                    {"completedTurns": evidence["progress"]}, self.rev)["result"]
+                artifacts.observation(self.root, receipt, evidence["progress"])
+                evidence["receipt"] = receipt
+            except HarnessError as error:
+                evidence["missingReason"] = error.code
+            self.journal.save(safeStopObservation=evidence)
         if "fakeGrant" in opts or "httpsGrant" in opts:
             self.journal.save(budget=self.ask("budgetStatus", {})["result"]["totals"])
         return {"progress": value.get("completedTurns"), "ready": value.get("readyStopped") is True,

@@ -554,6 +554,23 @@ async fn publish_observation(
          FROM agents a LEFT JOIN resident_energy e ON e.agent_id=a.id LEFT JOIN memory_heads h ON h.agent_id=a.id
          ORDER BY a.id",
     ).fetch_all(&mut *tx).await.map_err(storage)?;
+    let started = std::time::Instant::now();
+    let mut resident_memory = Vec::with_capacity(residents.len());
+    for (agent, profile, energy, capacity, _) in &residents {
+        resident_memory.push(
+            super::memory_observation::measure(
+                &mut tx,
+                agent,
+                profile.as_deref(),
+                *energy,
+                *capacity,
+                completed,
+                last,
+            )
+            .await?,
+        );
+    }
+    let measurement_us = started.elapsed().as_micros() as u64;
     let memories: Vec<(String, String, i64, Option<i64>)> = sqlx::query_as(
         "SELECT j.id,j.status,j.source_turn_count,
          (SELECT sum(length(s.text)) FROM memory_sources s WHERE s.job_id=j.id)
@@ -617,7 +634,7 @@ async fn publish_observation(
     let mut artifact = json!({
         "kind":"observation","artifactId":id,"completedTurns":completed,"lastTurnNumber":last,
         "eventWatermark":mark,"recordedAt":jiff::Timestamp::now().to_string(),
-        "residents":residents,"memoryJobs":memories,
+        "residents":residents,"memoryJobs":memories,"residentMemory":resident_memory,"residentMeasurementUs":measurement_us,
         "publicTranscript":transcript,"publicActions":actions,"memoryDiffs":memory,
     });
     if let Some((revision, fingerprint)) = &operation {
