@@ -872,6 +872,9 @@ async fn fake_campaign<T>(
     let catalog = driver.store.catalog().await.unwrap();
     let world = catalog.world.unwrap().id;
     for agent in catalog.agents {
+        // The campaign compares storage behavior with identical provisional capacities.
+        crate::resource_binding::tests::set_test_short_capacity(&driver.store, &agent.id, 12_000)
+            .await;
         driver
             .run_stopped(
                 Assessment {

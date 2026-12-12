@@ -488,6 +488,7 @@ async fn pause_during_registration_preflight_cannot_reopen_paid_admission() {
 
 mod compatible_http {
     use super::super::*;
+    use crate::transport::{ModelEndpoint, RawWire, TransportFailure};
     use crate::{
         catalog::{AgentDto, PlaceDto},
         network_observation::{
@@ -500,8 +501,20 @@ mod compatible_http {
         route_policy::{PlaintextConsent, RouteSnapshot},
     };
     use mederium_domain::resources::world::Cycle;
-    use std::net::SocketAddr;
+    use std::{net::SocketAddr, time::Duration};
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+    fn compatible_gateway<'a, C: Fn() -> Result<ClockReading, Error>>(
+        store: &'a Generation2Store,
+        now: &'a C,
+        wire: &Arc<CompatibleWire>,
+    ) -> ResourceGateway<'a, Loopback, Loopback, C> {
+        let mut gateway = ResourceGateway::new(store, &Loopback, &Loopback, now, native::limits());
+        if cfg!(feature = "experiment-dev") {
+            gateway.test_wire = Some(wire.clone());
+        }
+        gateway
+    }
 
     struct Loopback;
     impl AddressResolver for Loopback {
@@ -527,7 +540,7 @@ mod compatible_http {
             })
         }
     }
-    struct Assessment(String);
+    struct Assessment(String, Arc<CompatibleWire>);
     impl ResourceStoppedBackend for Assessment {
         type Output = ResourceResidentView;
 
@@ -545,7 +558,7 @@ mod compatible_http {
                     monotonic_ms: 0,
                 })
             };
-            let gateway = ResourceGateway::new(store, &Loopback, &Loopback, &now, native::limits());
+            let gateway = compatible_gateway(store, &now, &self.1);
             let outcome = native::execute_stamina_with_gateway(
                 store, &gateway, &self.0, clock, admission, flight, cancel,
             )
@@ -563,7 +576,7 @@ mod compatible_http {
         }
     }
 
-    struct CycleBackend<'a>(&'a Arc<Generation2Store>);
+    struct CycleBackend<'a>(&'a Arc<Generation2Store>, &'a Arc<CompatibleWire>);
     impl ResourceCycleBackend for CycleBackend<'_> {
         async fn execute(
             &self,
@@ -575,8 +588,7 @@ mod compatible_http {
         ) -> Result<ResourceTurnOutcome, Error> {
             let reading = clock.observed_reading().ok_or(Error::GateClosed)?;
             let now = || Ok(reading);
-            let gateway =
-                ResourceGateway::new(self.0, &Loopback, &Loopback, &now, native::limits());
+            let gateway = compatible_gateway(self.0, &now, self.1);
             native::run_cycle_with_gateway(
                 self.0, &gateway, admission, &flight, clock, random, cancel,
             )
@@ -610,6 +622,7 @@ mod compatible_http {
             Box::pin(check_recovery(
                 &fixture.store,
                 &fixture.signal,
+                &fixture.wire,
                 &catalog.agents[0],
                 &catalog.profiles[0].id,
                 &catalog.connections[0].id,
@@ -623,6 +636,7 @@ mod compatible_http {
     async fn check_recovery(
         store: &Generation2Store,
         signal: &Arc<PermitSignal>,
+        wire: &Arc<CompatibleWire>,
         agent: &AgentDto,
         profile: &str,
         connection: &str,
@@ -639,7 +653,7 @@ mod compatible_http {
             .observe_clock(&mut clock, now().unwrap())
             .await
             .unwrap();
-        let gateway = ResourceGateway::new(store, &Loopback, &Loopback, &now, native::limits());
+        let gateway = compatible_gateway(store, &now, wire);
         let (_sender, cancel) = watch::channel(false);
         let draft = store
             .prepare_initial_stamina_draft(&agent.id, signal.permit())
@@ -780,9 +794,207 @@ mod compatible_http {
         assert_eq!(counts, 0);
     }
 
+    struct CompatibleWire {
+        responses: bool,
+        recover: bool,
+        correction_case: &'static str,
+        state: std::sync::Mutex<CompatibleWireState>,
+    }
+
+    struct CompatibleWireState {
+        script: std::array::IntoIter<&'static str, 5>,
+        requests: i64,
+        first_decisions: std::collections::BTreeMap<String, (serde_json::Value, String)>,
+    }
+
+    impl RawWire for CompatibleWire {
+        fn respond(
+            &self,
+            endpoint: ModelEndpoint,
+            body: &[u8],
+        ) -> Result<(u16, Vec<u8>), TransportFailure> {
+            let Self {
+                responses,
+                recover,
+                correction_case,
+                state,
+            } = self;
+            let (responses, recover, correction_case) = (*responses, *recover, *correction_case);
+            assert_eq!(
+                endpoint,
+                if responses {
+                    ModelEndpoint::Responses
+                } else {
+                    ModelEndpoint::ChatCompletions
+                }
+            );
+            let mut state = state.lock().unwrap();
+            let CompatibleWireState {
+                script,
+                requests,
+                first_decisions,
+            } = &mut *state;
+            *requests += 1;
+            let requests = *requests;
+            let body: serde_json::Value = serde_json::from_slice(body).unwrap();
+            assert_eq!(body["model"], "mock-local");
+            let messages = if responses {
+                assert_eq!(body["store"], false);
+                assert!(body["max_output_tokens"]
+                    .as_u64()
+                    .is_some_and(|limit| limit > 0));
+                &body["input"]
+            } else {
+                &body["messages"]
+            };
+            let content = messages[1]["content"].as_str().unwrap();
+            if recover && requests == 1 {
+                // Lose the response to the original, already-dispatched assessment.
+                return Err(TransportFailure::Connect);
+            }
+            let is_probe = content == "こんにちは。";
+            if recover {
+                assert_eq!(is_probe, requests == 2 || requests == 3);
+            }
+            let input: serde_json::Value = if is_probe {
+                assert!(!messages.to_string().contains("own SOUL"));
+                serde_json::Value::Null
+            } else {
+                serde_json::from_str(content).unwrap()
+            };
+            if matches!(correction_case, "unknown" | "limit-with-unknown")
+                && input["name"] == "correction-2"
+                && input["currentActivity"].is_string()
+            {
+                return Err(TransportFailure::Connect);
+            }
+            let text = if !correction_case.is_empty() {
+                const VALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#;
+                let valid = if correction_case == "limit-silent" {
+                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#
+                } else {
+                    VALID
+                };
+                const INVALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-invalid-unique","currentActivity":"sitting","activityKind":"REST"}"#;
+                assert!(!content.contains("fixture-invalid-unique"));
+                let system = messages[0]["content"].as_str().unwrap();
+                let corrected = system.contains("現在の行動と同じ説明のまま")
+                    || system.contains("規定のJSONを完成させてください");
+                if let Some(name) = input["name"].as_str().filter(|_| {
+                    input["currentActivity"].is_string() && input["ownDecision"].is_null()
+                }) {
+                    if corrected {
+                        let (initial, initial_system): &(serde_json::Value, String) =
+                            first_decisions.get(name).unwrap();
+                        assert!(system.starts_with(initial_system));
+                        let mut sent = body.clone();
+                        sent[if responses { "input" } else { "messages" }][0]["content"] =
+                            serde_json::json!(initial_system);
+                        assert_eq!(&sent, initial);
+                    } else {
+                        assert!(first_decisions
+                            .insert(name.to_owned(), (body.clone(), system.to_owned()))
+                            .is_none());
+                    }
+                }
+                if input.get("name").is_none() {
+                    r#"{"staminaLevel":3,"reason":"fixture"}"#
+                } else if input["ownDecision"].is_object() {
+                    if correction_case == "limit-speech-failed" {
+                        ""
+                    } else {
+                        "Fixture utterance."
+                    }
+                } else if input["currentActivity"].is_null() {
+                    assert!(!corrected);
+                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture","currentActivity":"sitting","activityKind":"NORMAL"}"#
+                } else if corrected {
+                    assert_eq!(input["currentActivity"], "sitting");
+                    if matches!(correction_case, "failed" | "limit-then-activity") {
+                        INVALID
+                    } else {
+                        valid
+                    }
+                } else if (input["name"] == "correction-1" && correction_case != "all-valid")
+                    || (matches!(correction_case, "multiple" | "limit-mixed")
+                        && input["name"] == "correction-2")
+                {
+                    INVALID
+                } else if correction_case == "mixed" && input["name"] == "correction-2" {
+                    "{}"
+                } else {
+                    valid
+                }
+            } else if is_probe {
+                "こんにちは。"
+            } else {
+                script.next().unwrap_or_else(|| {
+                if input.get("ownMemorySource").is_some() {
+                    "庭で会話した。"
+                } else {
+                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#
+                }
+            })
+            };
+            let mut response = if responses {
+                serde_json::json!({
+                    "status": "completed",
+                    "output": [{"type":"message","role":"assistant","status":"completed",
+                        "content":[{"type":"output_text","text":text}]}],
+                    "usage": {"input_tokens":9,"output_tokens":3,"total_tokens":12}
+                })
+            } else {
+                serde_json::json!({
+                    "choices": [{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],
+                    "usage": {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}
+                })
+            };
+            if responses
+                && input["name"] == "correction-1"
+                && input["currentActivity"].is_string()
+                && input["ownDecision"].is_null()
+            {
+                let system = messages[0]["content"].as_str().unwrap();
+                let corrected = system.contains("現在の行動と同じ説明のまま")
+                    || system.contains("規定のJSONを完成させてください");
+                let truncate = match correction_case {
+                    "limit"
+                    | "limit-then-activity"
+                    | "limit-mixed"
+                    | "limit-unknown"
+                    | "limit-with-unknown"
+                    | "limit-budget"
+                    | "limit-silent"
+                    | "limit-speech-failed" => !corrected,
+                    "limit-repeat" => true,
+                    "activity-then-limit" => corrected,
+                    _ => false,
+                };
+                if truncate {
+                    let limit = body["max_output_tokens"].as_i64().unwrap();
+                    response = serde_json::json!({
+                        "status":"incomplete",
+                        "output":[{"type":"reasoning","summary":[{"text":"PRIVATE_REASONING_SENTINEL"}]}],
+                        "usage":{"input_tokens":9,"output_tokens":limit,"total_tokens":9+limit,
+                            "output_tokens_details":{"reasoning_tokens":limit}}
+                    });
+                    if correction_case != "limit-unknown" {
+                        response["incomplete_details"] =
+                            serde_json::json!({"reason":"max_output_tokens"});
+                    }
+                }
+            }
+            if recover && requests == 2 {
+                response.as_object_mut().unwrap().remove("usage");
+            }
+            Ok((200, response.to_string().into_bytes()))
+        }
+    }
+
     struct CompatibleFixture {
         store: Generation2Store,
         signal: Arc<PermitSignal>,
+        wire: Arc<CompatibleWire>,
         stop_server: tokio::sync::oneshot::Sender<()>,
         server: tokio::task::JoinHandle<i64>,
     }
@@ -800,209 +1012,74 @@ mod compatible_http {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop_server, mut server_stop) = tokio::sync::oneshot::channel::<()>();
+        let script = [
+            r#"{"staminaLevel":3,"reason":"fixture"}"#,
+            r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"庭を楽しむ","currentActivity":null,"activityKind":null}"#,
+            "庭で話しましょう。",
+            "庭で話しかけた。",
+            r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#,
+        ].into_iter();
+        let wire = Arc::new(CompatibleWire {
+            responses,
+            recover,
+            correction_case,
+            state: std::sync::Mutex::new(CompatibleWireState {
+                script,
+                requests: 0,
+                first_decisions: Default::default(),
+            }),
+        });
+        let server_wire = wire.clone();
         let server = tokio::spawn(async move {
-            let mut script = [
-                r#"{"staminaLevel":3,"reason":"fixture"}"#,
-                r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"庭を楽しむ","currentActivity":null,"activityKind":null}"#,
-                "庭で話しましょう。",
-                "庭で話しかけた。",
-                r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#,
-            ].into_iter();
-            let mut requests = 0;
-            let mut first_decisions = std::collections::BTreeMap::new();
             loop {
                 let (socket, _) = tokio::select! {
                     accepted = listener.accept() => accepted.unwrap(),
-                    _ = &mut server_stop => return requests,
+                    _ = &mut server_stop => return server_wire.state.lock().unwrap().requests,
                 };
-                requests += 1;
-                let mut socket = BufReader::new(socket);
-                let mut line = String::new();
-                socket.read_line(&mut line).await.unwrap();
-                let path = if responses {
-                    "responses"
-                } else {
-                    "chat/completions"
-                };
-                assert_eq!(line, format!("POST /v1/{path} HTTP/1.1\r\n"));
-                let mut size = None;
-                loop {
-                    line.clear();
-                    assert!(socket.read_line(&mut line).await.unwrap() > 0);
-                    if line == "\r\n" {
-                        break;
-                    }
-                    let header = line.to_ascii_lowercase();
-                    assert!(!header.starts_with("authorization:"));
-                    if let Some(value) = header.strip_prefix("content-length:") {
-                        size = Some(value.trim().parse::<usize>().unwrap());
-                    }
-                }
-                let mut body = vec![0; size.unwrap()];
-                socket.read_exact(&mut body).await.unwrap();
-                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                assert_eq!(body["model"], "mock-local");
-                let messages = if responses {
-                    assert_eq!(body["store"], false);
-                    assert!(body["max_output_tokens"]
-                        .as_u64()
-                        .is_some_and(|limit| limit > 0));
-                    &body["input"]
-                } else {
-                    &body["messages"]
-                };
-                let content = messages[1]["content"].as_str().unwrap();
-                if recover && requests == 1 {
-                    // Lose the response to the original, already-dispatched assessment.
-                    continue;
-                }
-                let is_probe = content == "こんにちは。";
-                if recover {
-                    assert_eq!(is_probe, requests == 2 || requests == 3);
-                }
-                let input: serde_json::Value = if is_probe {
-                    assert!(!messages.to_string().contains("own SOUL"));
-                    serde_json::Value::Null
-                } else {
-                    serde_json::from_str(content).unwrap()
-                };
-                if matches!(correction_case, "unknown" | "limit-with-unknown")
-                    && input["name"] == "correction-2"
-                    && input["currentActivity"].is_string()
-                {
-                    continue;
-                }
-                let text = if !correction_case.is_empty() {
-                    const VALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#;
-                    let valid = if correction_case == "limit-silent" {
-                        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#
+                assert!(
+                    !cfg!(feature = "experiment-dev"),
+                    "DEV raw fixture unexpectedly opened a socket"
+                );
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    let mut socket = BufReader::new(socket);
+                    let mut line = String::new();
+                    socket.read_line(&mut line).await.unwrap();
+                    let path = if responses {
+                        "responses"
                     } else {
-                        VALID
+                        "chat/completions"
                     };
-                    const INVALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-invalid-unique","currentActivity":"sitting","activityKind":"REST"}"#;
-                    assert!(!content.contains("fixture-invalid-unique"));
-                    let system = messages[0]["content"].as_str().unwrap();
-                    let corrected = system.contains("現在の行動と同じ説明のまま")
-                        || system.contains("規定のJSONを完成させてください");
-                    if let Some(name) = input["name"].as_str().filter(|_| {
-                        input["currentActivity"].is_string() && input["ownDecision"].is_null()
-                    }) {
-                        if corrected {
-                            let (initial, initial_system): &(serde_json::Value, String) =
-                                first_decisions.get(name).unwrap();
-                            assert!(system.starts_with(initial_system));
-                            let mut sent = body.clone();
-                            sent[if responses { "input" } else { "messages" }][0]["content"] =
-                                serde_json::json!(initial_system);
-                            assert_eq!(&sent, initial);
-                        } else {
-                            assert!(first_decisions
-                                .insert(name.to_owned(), (body.clone(), system.to_owned()))
-                                .is_none());
+                    assert_eq!(line, format!("POST /v1/{path} HTTP/1.1\r\n"));
+                    let mut size = None;
+                    loop {
+                        line.clear();
+                        assert!(socket.read_line(&mut line).await.unwrap() > 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                        let header = line.to_ascii_lowercase();
+                        assert!(!header.starts_with("authorization:"));
+                        if let Some(value) = header.strip_prefix("content-length:") {
+                            size = Some(value.trim().parse::<usize>().unwrap());
                         }
                     }
-                    if input.get("name").is_none() {
-                        r#"{"staminaLevel":3,"reason":"fixture"}"#
-                    } else if input["ownDecision"].is_object() {
-                        if correction_case == "limit-speech-failed" {
-                            ""
-                        } else {
-                            "Fixture utterance."
-                        }
-                    } else if input["currentActivity"].is_null() {
-                        assert!(!corrected);
-                        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture","currentActivity":"sitting","activityKind":"NORMAL"}"#
-                    } else if corrected {
-                        assert_eq!(input["currentActivity"], "sitting");
-                        if matches!(correction_case, "failed" | "limit-then-activity") {
-                            INVALID
-                        } else {
-                            valid
-                        }
-                    } else if (input["name"] == "correction-1" && correction_case != "all-valid")
-                        || (matches!(correction_case, "multiple" | "limit-mixed")
-                            && input["name"] == "correction-2")
-                    {
-                        INVALID
-                    } else if correction_case == "mixed" && input["name"] == "correction-2" {
-                        "{}"
-                    } else {
-                        valid
-                    }
-                } else if is_probe {
-                    "こんにちは。"
-                } else {
-                    script.next().unwrap_or_else(|| {
-                    if input.get("ownMemorySource").is_some() {
-                        "庭で会話した。"
-                    } else {
-                        r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#
-                    }
-                })
-                };
-                let mut response = if responses {
-                    serde_json::json!({
-                        "status": "completed",
-                        "output": [{"type":"message","role":"assistant","status":"completed",
-                            "content":[{"type":"output_text","text":text}]}],
-                        "usage": {"input_tokens":9,"output_tokens":3,"total_tokens":12}
-                    })
-                } else {
-                    serde_json::json!({
-                        "choices": [{"index":0,"message":{"role":"assistant","content":text},"finish_reason":"stop"}],
-                        "usage": {"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}
-                    })
-                };
-                if responses
-                    && input["name"] == "correction-1"
-                    && input["currentActivity"].is_string()
-                    && input["ownDecision"].is_null()
-                {
-                    let system = messages[0]["content"].as_str().unwrap();
-                    let corrected = system.contains("現在の行動と同じ説明のまま")
-                        || system.contains("規定のJSONを完成させてください");
-                    let truncate = match correction_case {
-                        "limit"
-                        | "limit-then-activity"
-                        | "limit-mixed"
-                        | "limit-unknown"
-                        | "limit-with-unknown"
-                        | "limit-budget"
-                        | "limit-silent"
-                        | "limit-speech-failed" => !corrected,
-                        "limit-repeat" => true,
-                        "activity-then-limit" => corrected,
-                        _ => false,
+                    let mut body = vec![0; size.unwrap()];
+                    socket.read_exact(&mut body).await.unwrap();
+                    let endpoint = if responses { ModelEndpoint::Responses } else { ModelEndpoint::ChatCompletions };
+                    let Ok((status, response)) = server_wire.respond(endpoint, &body) else {
+                        return; // Simulate a connection closed before response headers.
                     };
-                    if truncate {
-                        let limit = body["max_output_tokens"].as_i64().unwrap();
-                        response = serde_json::json!({
-                            "status":"incomplete",
-                            "output":[{"type":"reasoning","summary":[{"text":"PRIVATE_REASONING_SENTINEL"}]}],
-                            "usage":{"input_tokens":9,"output_tokens":limit,"total_tokens":9+limit,
-                                "output_tokens_details":{"reasoning_tokens":limit}}
-                        });
-                        if correction_case != "limit-unknown" {
-                            response["incomplete_details"] =
-                                serde_json::json!({"reason":"max_output_tokens"});
-                        }
-                    }
-                }
-                if recover && requests == 2 {
-                    response.as_object_mut().unwrap().remove("usage");
-                }
-                let response = response.to_string();
-                socket
-                    .write_all(
-                        format!(
-                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            response.len(),
-                            response
+                    socket
+                        .write_all(
+                            format!(
+                                "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                response.len(),
+                            ).as_bytes(),
                         )
-                        .as_bytes(),
-                    )
-                    .await
-                    .unwrap();
+                        .await
+                        .unwrap();
+                    socket.write_all(&response).await.unwrap();
+                }).await.expect("compatible loopback request exceeded its deadline");
             }
         });
         let url = format!("http://{address}/v1");
@@ -1083,6 +1160,7 @@ mod compatible_http {
         CompatibleFixture {
             store,
             signal,
+            wire,
             stop_server,
             server,
         }
@@ -1112,6 +1190,7 @@ mod compatible_http {
             let CompatibleFixture {
                 store,
                 signal,
+                wire,
                 stop_server,
                 server,
             } = compatible_fixture_with_correction("OpenAIResponses", false, case).await;
@@ -1166,7 +1245,7 @@ mod compatible_http {
                         agent,
                         true,
                         true,
-                        Assessment(id.clone()),
+                        Assessment(id.clone(), wire.clone()),
                         ResourceNetworkSession::fixture(signal.permit()),
                     )
                     .await
@@ -1201,13 +1280,17 @@ mod compatible_http {
                 store.apply_resource_management_boundary().await.unwrap();
             }
             driver.start_fixture(signal.permit()).await.unwrap();
-            let baseline = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+            let baseline = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
+                .await
+                .unwrap();
             assert!(
                 matches!(baseline, Some(ResourceTurnOutcome::Completed { receipt, failure: None }) if receipt.outcome == "silent"),
                 "{case}"
             );
             driver.time.0.store(180_000, Ordering::Release);
-            let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+            let outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
+                .await
+                .unwrap();
             let Some(ResourceTurnOutcome::Completed { receipt, failure }) = outcome else {
                 panic!("{case}: unexpected outcome {outcome:?}");
             };
@@ -1279,6 +1362,7 @@ mod compatible_http {
         let CompatibleFixture {
             store,
             signal,
+            wire,
             stop_server,
             server,
         } = compatible_fixture(adapter, false).await;
@@ -1304,7 +1388,7 @@ mod compatible_http {
                 agent.clone(),
                 true,
                 true,
-                Assessment(agent.id.clone()),
+                Assessment(agent.id.clone(), wire.clone()),
                 ResourceNetworkSession::fixture(signal.permit()),
             )
             .await
@@ -1366,7 +1450,9 @@ mod compatible_http {
             .await
             .unwrap();
         driver.start_fixture(signal.permit()).await.unwrap();
-        let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+        let outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
+            .await
+            .unwrap();
         assert!(
             matches!(
                 outcome,
@@ -1420,7 +1506,9 @@ mod compatible_http {
             .unwrap();
         assert_eq!(counts, 0);
         driver.time.0.store(180_000, Ordering::Release);
-        let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+        let outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
+            .await
+            .unwrap();
         assert!(
             matches!(
                 outcome,
@@ -1448,7 +1536,9 @@ mod compatible_http {
                 .time
                 .0
                 .store(turn as u64 * 180_000, Ordering::Release);
-            let outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+            let outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
+                .await
+                .unwrap();
             assert!(
                 matches!(
                     outcome,
@@ -1485,7 +1575,7 @@ mod compatible_http {
             .unwrap();
         driver.start_fixture(signal.permit()).await.unwrap();
         assert_eq!(driver.status().await.lifecycle, "Dormant");
-        assert!(Box::pin(driver.tick(&CycleBackend(&store)))
+        assert!(Box::pin(driver.tick(&CycleBackend(&store, &wire)))
             .await
             .unwrap()
             .is_none());
@@ -1512,7 +1602,9 @@ mod compatible_http {
             .time
             .0
             .store(turns as u64 * 180_000, Ordering::Release);
-        let mut outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+        let mut outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
+            .await
+            .unwrap();
         let needs_memory_budget = matches!(outcome, Some(ResourceTurnOutcome::Dormant));
         if needs_memory_budget {
             assert!(
@@ -1551,7 +1643,9 @@ mod compatible_http {
                 )
                 .await
                 .unwrap();
-            outcome = Box::pin(driver.tick(&CycleBackend(&store))).await.unwrap();
+            outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
+                .await
+                .unwrap();
         }
         assert!(
             matches!(
