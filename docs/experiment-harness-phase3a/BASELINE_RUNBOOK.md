@@ -35,7 +35,7 @@ python -B -m scripts.experiment_harness register-allocation $journal --worker $w
 python -B -m scripts.experiment_harness monitor-allocation $journal --worker $worker --lease $leaseA --inbox $issuerResponses --outbox $issuerRequests --through-phase 2
 ~~~
 
-最後のコマンドは独立した専用プロセスで動かす。発行元との交換契約は [実装PR](https://github.com/mikoto2000/Mederium/pull/134)。最初の有効な観測・lease revisionを `allocation-status` で確認し、専用資格情報・経路・価格資料を登録、各phase grantを明示承認してpreflightする。接続確認の操作は別承認時のみ。許可されたAPIと後半経路の見通しを確認してから開始する。
+最後のコマンドは独立した専用プロセスで動かす。発行元との交換契約は [実装PR](https://github.com/mikoto2000/Mederium/pull/134)。最初の有効な観測・lease revisionを `allocation-status` で確認し、専用資格情報・経路・価格資料を登録、区間1・2のgrantを個別に承認し、Aについて両区間のpreflightを行う。前半開始前に、Bの配備・利用権限、HTTPS経路、非推論能力の証拠、価格と課金上界、割当・監視の提供可能性、運用責任者、切替不能時の停止条件を確認する。実サービスの確認にはPhase 3bでの明示承認が必要。Bの運転用割当と初回観測は500停止後に取得する。
 
 ~~~powershell
 python -B -m scripts.experiment_harness start $journal --worker $worker --through-phase 1
@@ -46,9 +46,9 @@ python -B -m scripts.experiment_harness budget-status $journal --worker $worker
 
 上記の start と resume を夜間実行するサービスは、各CLIの終了コード0、出力JSONのstate=Paused・stopReason=PhaseBoundary・progress=250または500、事前登録したtrialIdを順に照合する。どれかが異なる場合は後続コマンドを実行せず担当者に停止状態を引き継ぐ。サービス再起動時にstartやresumeを無条件で再送しない。
 
-250ではPhaseBoundary・同じ試行ID・継続する元気／記憶・予算を確認する。あらかじめ承認した運転サービスは正常なPhaseBoundaryと完全な必須資料、現行の予算・監視条件を確認した場合にだけ予定された次の操作へ進める。500では完全checkpointとイベント・job本文を保全。Aの監視終了後、発行元のqueue=0、inFlight=0、最終executionとdrain時刻の証拠で `allocation-update` のreleaseを実行。外部処理やUnknownが残る場合は保留する。
+250ではPhaseBoundary・同じ試行ID・継続する元気／記憶・予算と差分採取の完全性を確認する。lease Aと独立監視は維持する。あらかじめ承認した運転サービスは正常なPhaseBoundaryと完全な必須資料、現行の予算・監視条件を確認した場合にだけ予定された次の操作へ進める。500ではReadyStopped・runIntent=falseとG2・外部台帳の使用量・保留を照合し、完全checkpointとイベント・job本文を保全。Aの監視終了後、発行元のqueue=0、inFlight=0、最終executionとdrain時刻の証拠で `allocation-update` のreleaseを実行。外部処理やUnknownが残る場合は保留する。
 
-Bの監視はleaseBと `--through-phase 3` で同様に起動する。事前に凍結したBの経路・価格・権限・残余期限を再照合する。停止中のbefore/change/afterと明示resumeは既存CLIが実施。600で完全checkpoint、全24境界と初期・切替、本文範囲・revision・G2・外部台帳を照合し、同様にBをdrain・releaseする。
+AのReleased受領後、Bの証拠で `register-allocation` を行い、lease Bを対象に `monitor-allocation --through-phase 3` を起動する。`allocation-status` で初回の有効な署名済み観測を確認してから、Bの経路・価格・権限・残余期限と利用許可を照合する。区間3の `approval-preview`、`authorize-https`、`preflight` を順に行う。readyを確認した運転者の明示 `resume` が、同じ停止試行で切替前観測・previewChange・applyChange・切替後観測を実施して追加100ターンに進む。600で完全checkpoint、全24境界と初期・切替、本文範囲・revision・G2・外部台帳を照合し、同様にBをdrain・releaseする。
 
 ~~~powershell
 python -B -m scripts.experiment_harness resume $journal --worker $worker

@@ -10,7 +10,7 @@
 
 1. [阻害事項](BLOCKERS.md)と[P3-D01〜17](DECISIONS_REQUIRED.md)を解決。固定 checkout の HEAD、worker の SHA-256・feature・ビルド環境を記録する。C 対応の別ビルドを使う場合は差分を審査して P3-D01 を更新する。
 2. 承認済みの定義のみから `setup.definitions={world,place,agents}` を作る。新規 UUID・revision 0、worldId一致、agentのmodelProfileId/iconDataUrl=null、空DBを使用。元版と3人それぞれの由来を私有の manifest に保持。3a の注記フィールドは実行用 setup にコピーしない。
-3. `plan.json` に version 1、mode=https、setup の厳格4要素 definitions / definitionsDigest / approvalRef / httpsSettings、専用 worldTokenLimit と順序付き2モデル、操作 phases 250・500・600 を指定。各 model は connectionId/profileId/model/route/authMode/contextLimit/maxOutputTokens/inputMethod/routePolicy。routePolicy に実IP:port一覧、必要に応じ interface・公開 CA。モデル名・hash・経路は証拠から取得。各区間ごとに異なる grant ID、lease ID、版、UTC ms範囲、experimentLimit/trialLimit/ceiling、maxWireBytes、maxOutputTokens、purposes、data、pricing、resource、routeRevision、credentialRevision を凍結。250と500は同じプロフィール、600だけに change（全員の agentIds、connectionId、profileId、approvalRef=区間3のhttpsGrant.id）。capture.approvalRef は本文採取許可を指定。既存CLIが受理する evaluation は public/memory/turns、retention は local-private。保管日数や詳細採点・製品版は digest 付き外部 manifest に結び付ける。
+3. `plan.json` に version 1、mode=https、setup の definitions / definitionsDigest / approvalRef / httpsSettings と baselineEvidence=1、専用 worldTokenLimit と順序付き2モデル、操作 phases 250・500・600 を指定。各 model は connectionId/profileId/model/route/authMode/contextLimit/maxOutputTokens/inputMethod/routePolicy。routePolicy に実IP:port一覧、必要に応じ interface・公開 CA。モデル名・hash・経路は証拠から取得。各区間固有の grant ID、前半2区間共通の lease A と後半の lease B、版、UTC ms範囲、experimentLimit/trialLimit/ceiling、maxWireBytes、maxOutputTokens、purposes、data、pricing、resource、routeRevision、credentialRevision を凍結。250と500は同じプロフィール、600だけに change（全員の agentIds、connectionId、profileId、approvalRef=区間3のhttpsGrant.id）。capture.approvalRef は本文採取許可を指定。既存CLIが受理する evaluation は public/memory/turns、retention は local-private。保管日数や詳細採点・製品版は digest 付き外部 manifest に結び付ける。
 4. private ルートに plan.json、定義出典・採取許可、pricing-{A,B}.json と出所原文、区間別 lease.json、allocation-terms.json と発行証拠、運転manifest、各操作ID/承認digestの台帳を準備。lease の trial は init が発行した実 UUID を記入する。凍結済み plan の lease ID と一致を確認。価格 terms は issuer/adapter/experiment/route/model/maxOutputTokens/pricing と inputLimitEnforced/totalOutputLimitEnforced/allChargesIncluded。原資料はUTF-8最大256 KiB、terms は32 KiB。割当 terms は issuer/route/lease/nonCooperativeExcluded。lease の allocationProofSha256 は原資料の原バイトから計算する。[参照fixture（合成値）](../../scripts/tests/test_experiment_https.py)
 5. terms の小文字 SHA-256 は UTF-8・Unicodeキー順・空白なし・配列順維持の正規JSON。原資料の hash とは別に運用者が内容を照合する。モデル・用途・許可入力・価格・単位・認証版・最大額・送信期間・採取保管範囲を承認記録に束縛。原文/キーを Git・端末ログに出力しない。
 
@@ -41,7 +41,7 @@ eh authorize-https $j --worker $w --phase $n --allocation $lease --approved-dige
 eh preflight $j --worker $w --phase $n
 ```
 
-料金登録は各経路、割当と許可は各区間。priceDigest 等は独立照合済みの値。preview の返値を無審査で渡さない。オフライン preflight の ready、料金/利用権/資源監視と残額、出力先ACL・空き、予定表・当番を確認。別に固定入力の送信許可・専用枠・データ fixedConnectionTest・対応 purpose がある場合に限り `eh connection-test $j --worker $w --phase $n --operation-id $testOp`。事後 usage と残り枠を再確認。利用者が開始可否を決める。
+料金登録・割当はA・Bごとに行う。register-allocation の直後に独立監視を開始し、allocation-status で署名済み初回観測の有効性を確認してから区間別許可を登録する。前半開始時はAの区間1・2を扱い、Bの運転用操作は500停止・A解放後に行う。priceDigest 等は独立照合済みの値。preview の返値を無審査で渡さない。オフライン preflight の ready、料金/利用権/資源監視と残額、出力先ACL・空き、予定表・当番を確認。別に固定入力の送信許可・専用枠・データ fixedConnectionTest・対応 purpose がある場合に限り `eh connection-test $j --worker $w --phase $n --operation-id $testOp`。事後 usage と残り枠を再確認。利用者が開始可否を決める。
 
 ## 3c — 独立運転・切替・終了
 
@@ -60,8 +60,8 @@ eh allocation-update $j --worker $w --terms $eventTerms --source $eventSource --
 ```
 
 - 更新は action=observe（現在/欠損と観測期限）、renew（新 validUntilMs）。有効中・現 revision でのみ。有効期限前に間に合わなければ pause を要求。停止後の発送済み処理・holdは別途確認。
-- **250** で Paused/PhaseBoundary、readyStopped、runIntent=false、観測10件・event を確認。停止中に `eh artifacts $j`、`eh budget-status $j --worker $w`。外部 drain 証拠を添えて allocation-update（action=release、externalDrained=true）。同じモデル・同じ設定の区間2を発行・preview・authorize・preflight し、`eh resume $j --worker $w --through-phase 2`。中間区間には checkpoint と本文採取を予定しない。
-- **500** で Paused/PhaseBoundary、累積観測20、500の完全 checkpoint、公開と全確定jobのページ/省略/完全性・残容量を確認、原本保護。区間2を drain・release。区間3のローカル経路・証明書・課金・競合・有効時間を再照合、資源登録・登録料金照合・preview・authorize・preflight。当番と利用者が切替続行を確認する。
+- **250** で Paused/PhaseBoundary、readyStopped、runIntent=false、観測10件・event を確認。停止中に `eh artifacts $j`、`eh budget-status $j --worker $w`。Aの監視と利用権を継続し、同じモデル・同じ設定・同一試行で区間2の承認とpreflightを照合し、`eh resume $j --worker $w --through-phase 2`。250でも本文の差分を採取する。完全checkpointは500・600で取得する。
+- **500** で Paused/PhaseBoundary、累積観測20、500の完全 checkpoint、公開と全確定jobのページ/省略/完全性・残容量を確認、原本保護。区間2を drain・release。区間3のローカル経路・証明書・課金・競合・有効時間を再照合、Bの割当登録・独立監視開始・署名済み初回観測・登録料金照合・preview・authorize・preflightの順に実施。当番と利用者が切替続行を確認する。
 - `eh resume $j --worker $w --through-phase 3` が停止中の observeCurrent→previewChange→applyChange→observeCurrent の照合後に追加100へ進む。CLIに独立した apply コマンドはない。500 checkpoint から fork せず同一trialを使用する。
 - **600** で Completed・正常600、予定24、比較2、両checkpoint、watermark、公開/整理/job 状態、実行時刻・人間介入を検査。下記で全生成/計数の精算・G2・明細の出典を照合。区間3の drain を確認し明示 release、不要な専用資格情報を `eh credential-revoke $j --worker $w --profile $profile --revision $currentRevision --operation-id $revokeOp` で失効。原本・manifest・hash・保持期限を記録して終了。
 
