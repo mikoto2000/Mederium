@@ -1467,10 +1467,7 @@ pub(crate) mod tests {
             .prepare_memory_trait_draft(&agent.id, signal.permit())
             .await
             .unwrap();
-        assert_eq!(
-            draft.payload().version(),
-            crate::memory_trait_contract::VERSION
-        );
+        assert_eq!(draft.payload().version(), "resident-memory-traits-v2");
         assert!(!draft.payload().non_reasoning());
         let utc = clock.observed_reading().unwrap().utc_ms;
         let reserved = draft
@@ -1541,6 +1538,14 @@ pub(crate) mod tests {
                 .unwrap();
         assert_eq!(before, after);
 
+        // Relabel the settled fixture as a historical v1 evaluation, as stored
+        // by the prior product. Preparing and reserving a v2 reassessment must
+        // leave this record and its provenance intact until a new result is settled.
+        sqlx::query("UPDATE resident_memory_traits SET evaluation_version='resident-memory-traits-v1' WHERE agent_id=?")
+            .bind(&agent.id)
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
         let interrupted = store
             .prepare_memory_trait_draft(&agent.id, signal.permit())
             .await
@@ -1594,6 +1599,20 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_ne!(next.execution_id(), attempt.execution_id());
+        assert_eq!(retry.payload().version(), "resident-memory-traits-v2");
+        let preserved: (i64, i64, String, String) = sqlx::query_as(
+            "SELECT short_capacity,long_capacity,evaluation_version,execution_id FROM resident_memory_traits WHERE agent_id=?",
+        ).bind(&agent.id).fetch_one(&store.resources().pool).await.unwrap();
+        assert_eq!(
+            preserved,
+            (
+                14_000,
+                5_000,
+                "resident-memory-traits-v1".into(),
+                reserved.execution_id().to_owned()
+            )
+        );
+
         assert!(store
             .resources()
             .usage_history(attempt.execution_id())
