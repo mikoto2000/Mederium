@@ -1,0 +1,14 @@
+{
+  "turns": 168,
+  "chapters": 12,
+  "mean_units": 48.73,
+  "total_units": 8187,
+  "series_sha256": "6b4ef60ca167fa2e7f8f15862929ee05beea974e7f7638981a51c897832661aa",
+  "first_candidate_estimate": 165,
+  "background.json_sha256": "8a5a929b34b1710096ae9cac21bc72cd613ff3e2ed50eccaaf5384471f1b9215",
+  "rubric.json_sha256": "f5a481d13e539aa9b52d78208277cba0cf519ff332d9e0f6fa90dce5cfd4dc30",
+  "rubric_count": 87,
+  "plan_sha256": "338928eba435833dc509c414b8dbf32464c14b69a119e95ca8dadacc278208b0",
+  "soul": "T14",
+  "soul_sha256": "6e65081f6bebe87a0e2fc721c405b13ada250c66a45b7ff1dd1274096dd44408"
+}
