@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+from unittest.mock import patch
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,44 @@ class ProductDefinitionTests(unittest.TestCase):
             plan["setup"]["definitionsDigest"] = (vectors["digest"] if case.get("keepDigest") else digest(definitions))
             yield case, plan
 
+    def test_read_only_historical_observations_keep_original_missing_rules(self):
+        from scripts.experiment_harness.mederium import check_resident_observation
+        plan = next(self.cases())[1]
+        plan["setup"]["baselineEvidence"] = 1
+        definitions = plan["setup"]["definitions"]
+        row = {"agentId": definitions["agents"][0]["id"], "missing": []}
+        observed = {"residentMemory": [row]}
+        with self.assertRaises(HarnessError):
+            check_resident_observation(plan, observed)
+        del definitions["contractVersion"]
+        definitions["world"].update(memoryTurns=100, compressionPercent=20)
+        check_resident_observation(plan, observed)
+        row["missing"] = [{"field": "energy", "reason": "NoEnergyRecordAtBoundary"}]
+        check_resident_observation(plan, observed, initial=True)
+        with self.assertRaises(HarnessError):
+            check_resident_observation(plan, observed)
+        with self.assertRaises(HarnessError):
+            validate_mederium(validate(plan).value)
+
+    def test_worker_version_refusal_precedes_owner_and_trial_changes(self):
+        from scripts.experiment_harness.__main__ import execute, parse_args
+        plan = next(self.cases())[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"journal"
+            with Journal.create(path, validate(plan)):
+                pass
+            before = path.read_bytes()
+            binary = Path(tmp)/"mederium-experiment-dev.exe"
+            binary.touch()
+            mismatch = subprocess.CompletedProcess([], 0, b"another-contract", b"")
+            with patch("subprocess.run", return_value=mismatch) as probe, patch.object(Journal, "owner") as owner:
+                with self.assertRaises(HarnessError) as error:
+                    execute(parse_args(["start", str(path), "--worker", str(binary)]))
+                self.assertEqual(error.exception.code, "UnsupportedProductDefinitionContract")
+                self.assertEqual(probe.call_args.args[0], [str(binary), "--definition-contract"])
+                owner.assert_not_called()
+            self.assertEqual(path.read_bytes(), before)
+
     def test_unapproved_envelopes_never_create_a_journal(self):
         for case in json.loads(VECTORS.read_bytes())["envelopes"]:
             with self.subTest(mode=case["mode"]), tempfile.TemporaryDirectory() as tmp:
@@ -54,8 +93,10 @@ class ProductDefinitionTests(unittest.TestCase):
                 if case["accept"]:
                     validate_mederium(validate(plan).value)
                 else:
-                    with self.assertRaises(HarnessError):
+                    with self.assertRaises(HarnessError) as error:
                         validate_mederium(validate(plan).value)
+                    if "error" in case:
+                        self.assertEqual(error.exception.code, case["error"])
 
     @unittest.skipUnless(os.environ.get("MEDERIUM_TEST_WORKER"), "requires native worker")
     def test_unversioned_worker_invocation_refuses_before_trial_claim(self):
@@ -76,6 +117,8 @@ class ProductDefinitionTests(unittest.TestCase):
                     if case["accept"]:
                         self.assertEqual(worker.call("initialize", "initialize", params, 0)["status"], "completed")
                     else:
-                        with self.assertRaises(HarnessError):
+                        with self.assertRaises(HarnessError) as error:
                             worker.call("initialize", "initialize", params, 0)
+                        if "error" in case:
+                            self.assertEqual(error.exception.code, case["error"])
                         self.assertEqual(worker.status()["completedTurns"], 0)

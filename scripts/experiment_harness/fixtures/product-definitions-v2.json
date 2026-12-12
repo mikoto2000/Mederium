@@ -138,7 +138,8 @@
           "mederium-old-memory-v1"
         ]
       ],
-      "keepDigest": false
+      "keepDigest": false,
+      "error": "UnsupportedProductDefinitionContract"
     },
     {
       "id": "unversioned",
@@ -153,7 +154,8 @@
           }
         ]
       ],
-      "keepDigest": false
+      "keepDigest": false,
+      "error": "UnsupportedProductDefinitionContract"
     },
     {
       "id": "wrong-shape",
@@ -297,6 +299,37 @@
           ""
         ]
       ],
+      "accept": false
+    },
+    {
+      "id": "current-alternate-soul",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "markdown"
+          ],
+          "星と庭の記録。A🌻"
+        ]
+      ],
+      "accept": true
+    },
+    {
+      "id": "omitted-null-with-approved-digest",
+      "changes": [
+        [
+          [
+            "agents",
+            0,
+            "modelProfileId"
+          ],
+          {
+            "delete": true
+          }
+        ]
+      ],
+      "keepDigest": true,
       "accept": false
     }
   ],

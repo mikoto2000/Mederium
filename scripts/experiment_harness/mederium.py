@@ -338,12 +338,21 @@ def trial_root(experiment):
 def check_resident_observation(plan, observed, *, initial=False):
     if not plan["setup"].get("baselineEvidence"):
         return
-    expected = {agent["id"] for agent in plan["setup"]["definitions"]["agents"]}
+    definitions = plan["setup"]["definitions"]
+    legacy = "contractVersion" not in definitions and {"memoryTurns", "compressionPercent"} <= definitions["world"].keys()
+    check(legacy or definitions.get("contractVersion") == PRODUCT_CONTRACT, "UnsupportedProductDefinitionContract")
+    expected = {agent["id"] for agent in definitions["agents"]}
     residents = observed.get("residentMemory")
     check(isinstance(residents, list) and len(residents) == len(expected)
           and {row.get("agentId") for row in residents} == expected, "RequiredObservationMissing")
     for row in residents:
         missing = row.get("missing")
+        if legacy:
+            # Archived E2 receipts predate the capacity field. Admission separately requires v2.
+            check(isinstance(missing, list) and all(initial and item.get("field") == "energy"
+                  and item.get("reason") == "NoEnergyRecordAtBoundary" for item in missing),
+                  "RequiredObservationMissing")
+            continue
         expected_missing = {"energy": "NoEnergyRecordAtBoundary", "capacity": "NoMemoryTraitRecordAtBoundary"}
         capacity = row.get("capacity")
         check(row.get("observationVersion") == 2 and "capacity" in row and
