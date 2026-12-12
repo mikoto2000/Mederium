@@ -1520,7 +1520,21 @@ mod compatible_http {
                 "the no-pressure fixture must resume with one token"
             );
             let waiting = store.resources().world(&world.id).await.unwrap().unwrap();
-            assert_eq!((waiting.consumed, waiting.held), (balance.consumed, 0));
+            // The existing postpaid contract admits one request with a positive
+            // balance. Only Memory can have consumed it before this turn.
+            assert_eq!((waiting.consumed, waiting.held), (balance.consumed + 12, 0));
+            let last_purpose: String = sqlx::query_scalar(
+                "SELECT purpose FROM resource_executions ORDER BY rowid DESC LIMIT 1",
+            )
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+            assert_eq!(last_purpose, "Summary");
+            let completed_turns: i64 = sqlx::query_scalar("SELECT count(*) FROM simulation_turns")
+                .fetch_one(&store.resources().pool)
+                .await
+                .unwrap();
+            assert_eq!(completed_turns, turns);
             driver
                 .configure_world(
                     &uuid::Uuid::new_v4().to_string(),
