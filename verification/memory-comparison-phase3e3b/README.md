@@ -26,3 +26,4 @@
 - [容量逼迫試験・第1段階の168ターン比較結果](PRESSURE_STAGE1_RESULTS.md)
 - [容量逼迫試験・第2段階の260ターン停止と比較状況](PRESSURE_STAGE2_RESULTS.md)
 - [容量逼迫試験・第2段階のCandidate単独288ターン結果](PRESSURE_STAGE2_CANDIDATE_RESULTS.md)
+- [記憶整理プロンプトの限定改善比較](SUMMARY_PROMPT_AB_RESULTS.md)
