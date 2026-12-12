@@ -100,7 +100,9 @@ def validate_mederium(plan):
         alternates = settings.get("alternateModels", [])
         check(isinstance(alternates, list) and len(alternates) <= 8, "InvalidDefinition")
         for model in alternates:
-            strict(model, ("connectionId", "profileId", "model"))
+            strict(model, ("connectionId", "profileId", "model"), ("reasoning",))
+            if "reasoning" in model:
+                check(model["reasoning"] == {"support":"responsesNone","summary":"nonReasoning"}, "CapabilityMismatch")
         models = [settings, *alternates]
     integer(settings["worldTokenLimit"], 1, 100_000_000)
     profiles, connections = set(), set()

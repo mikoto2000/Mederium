@@ -46,6 +46,7 @@ class CampaignAcceptance(unittest.TestCase):
         plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
         plan["experimentId"] = uid()
         plan["setup"]["baselineEvidence"] = 1
+        plan["setup"]["fakeSettings"]["alternateModels"][0]["reasoning"] = {"support":"responsesNone","summary":"nonReasoning"}
         first = copy.deepcopy(plan["phases"][0])
         first["target"] = 250
         first["options"]["checkpoint"] = False
@@ -93,6 +94,12 @@ class CampaignAcceptance(unittest.TestCase):
                 for job,text in expected.items():
                     entries = [e for r in saved["memory"][job]["capture"]["pages"] for e in files.capture(root_trial,r)["entries"]]
                     self.assertEqual("".join(e["text"] for e in entries if e["kind"]=="AfterSummary"),text)
+        second_phase_jobs = set(evidence["2"]["memory"]) - set(evidence["1"]["memory"])
+        self.assertTrue(second_phase_jobs)
+        for job in second_phase_jobs:
+            uses=evidence["2"]["memory"][job]["usage"]
+            self.assertTrue(uses)
+            self.assertTrue(all(e["reasoningSetting"]=="nonReasoning" for e in uses if e["purpose"]=="Summary"))
         for job,v in evidence["1"]["memory"].items():
             self.assertEqual(v["capture"]["pages"],evidence["2"]["memory"][job]["capture"]["pages"])
         self.assertEqual(report["budget"]["held"]["requests"],0)
