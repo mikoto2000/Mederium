@@ -1,6 +1,6 @@
 # E3の固定条件と再現手順
 
-基点 `6c2f138`。このディレクトリは通信のない事前検証。実験の詳細な判断は [比較報告](../MODEL_COMPARISON_RESULTS.md) を参照。
+基点 `6c2f138`。このディレクトリのスクリプトは通信のない事前検証。非生成APIでの再確認と停止条件は比較報告に追記した。実験の詳細な判断は [比較報告](../MODEL_COMPARISON_RESULTS.md) を参照。
 
 ```text
 python -B -m unittest discover -s .
