@@ -20,3 +20,14 @@ python -B e1_review.py SOURCE OUTPUT-live OUTPUT-e1-review.json
 ```
 
 `audit.py` は試行JSONLと出典・選択の対応表を作成する。固定P3親要約の根拠文の照合は `evidence.py` を使用する。候補文の残存を確認する指標であり、断片化による主語の曖昧さや別表現での情報保持は本文を併読して判定する。`e1_review.py` は記録済みの1種類の本文だけに手動評価を適用する。試行別測定を保持し、本文が同じ場合も試行を結合しない。
+
+初回の記録が確定し、事前ゲートを通過した場合の続行手順。
+
+```powershell
+python -B run.py SOURCE OUTPUT-repeat --repeat-from OUTPUT-live --live
+python -B h1_review.py SOURCE OUTPUT-h1-review.json OUTPUT-live OUTPUT-repeat
+python -B run.py SOURCE OUTPUT-holdout --generalize-from OUTPUT-live OUTPUT-repeat --live
+python -B holdout.py SOURCE OUTPUT-holdout/E10-A-S7-1-H1.json
+```
+
+続行の各実行は新規ディレクトリを使用する。前段の固定ワイヤ、送信済み件数、利用量、終端記録を照合してから実行し、前段を含む期限と利用量を判定する。
