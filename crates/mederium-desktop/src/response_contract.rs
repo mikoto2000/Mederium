@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 pub enum ResultFailure {
     PurposeContract,
     DecisionContract(crate::resource_decision_contract::DecisionFailure),
+    MemoryTraitContract(crate::memory_trait_contract::AssessmentFailure),
     Missing,
     CredentialEcho,
     HttpStatus,

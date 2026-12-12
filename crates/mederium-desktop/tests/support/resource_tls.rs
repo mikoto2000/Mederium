@@ -54,6 +54,10 @@ impl FixedServer {
             2,
         )
     }
+    #[cfg(not(feature = "experiment-dev"))]
+    pub(crate) fn memory_traits_invalid(directory: &Path) -> Self {
+        Self::start_mode(directory, "memory-traits-invalid", 1)
+    }
     pub(crate) fn probe(directory: &Path, mode: &str) -> Self {
         Self::start_mode(directory, mode, 1)
     }
@@ -97,7 +101,10 @@ impl FixedServer {
             child,
             output,
             expected: match mode {
-                "probe-cap" | "memory-recovery" | "memory-recovery-unknown" => 1,
+                "probe-cap"
+                | "memory-recovery"
+                | "memory-recovery-unknown"
+                | "memory-traits-invalid" => 1,
                 "memory-recovery-cycle" | "stamina-retry" => 5,
                 "normal-oversized" => 2,
                 "normal-turn" | "normal-invalid" => rounds + 1,
