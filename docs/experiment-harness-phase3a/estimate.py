@@ -41,6 +41,17 @@ def estimate(case):
     storage = cap_mib + snapshot_mib + cp_a + 2 * cp_b + events + diagnostics + 4
     overrun_turns, long_sec, ops_hours, pause_hours = time
     hours = 30 + overrun_turns * (long_sec - 180) / 3600 + ops_hours + pause_hours
+    # Baseline extension. The three public ranges are disjoint; every committed job is read once.
+    delta_public = sum(ceil(n * rows / 128) for n in (250, 250, 100))
+    delta_pages = delta_public + jobs * pages_a + (final_jobs - jobs) * pages_b
+    delta_capture = (jobs * job_kib + (final_jobs-jobs)*final_job_kib + 600*rows*public_kib_per_row)/1024
+    snapshots = 27 * {"low":8,"standard":32,"high":96}[name]/1024
+    # Allow one staging database and one WAL as large as the final checkpoint.
+    # Three owner epochs, 4 MiB profile per epoch, bounded issuer evidence and file-exchange allowance.
+    working = delta_capture + snapshots + cp_a + 4*cp_b + events + diagnostics + 12 + 32
+    extra_hours = {"low":0.05,"standard":0.10,"high":0.25}[name]
+    print(f"  baseline_pages={delta_pages}/512 capture_MiB={delta_capture:.2f} "
+          f"working_MiB={working:.1f} wall_h={hours+extra_hours:.2f}")
     print(f"  public_pages={public_pages} total_pages={captures} capture_MiB={cap_mib:.2f} "
           f"snap_MiB={snapshot_mib:.2f} total_MiB={storage:.1f} wall_h={hours:.2f}")
 

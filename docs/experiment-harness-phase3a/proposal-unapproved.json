@@ -10,6 +10,18 @@
     "designCondition": "mederium-old-memory-600-v1",
     "baselineMemory": {"memoryTurns":100,"compressionPercent":20,"relativeSummaryTargetPercent":50,"prompt":"summary-v2"},
     "approvalStatus": "pending",
+    "baselineEvidence": 1,
+    "candidates": {
+      "models": ["gpt-5.4-mini-2026-03-17", "DeepSeek-V4.1-Flash-1017"],
+      "localSummaryEffort": "none",
+      "capabilityEvidence": null,
+      "upperCostUsd": 65, "maxTokens": 90000000, "maxRequests": 5000,
+      "deadlineHours": 48, "absoluteDeadlineUtcMs": null,
+      "monitorIntervalSeconds": 60, "observationTtlSeconds": 180, "allowMonitoringGap": false,
+      "leaseHours": 6, "renewBeforeMinutes": 60, "issuerPublicKey": null,
+      "implementationCommit": null, "approvedWorkerSha256": null,
+      "conditionFingerprint": "4559f3a4511519048c08bbcdc69e0c9b1bc4972e401c0ae2b8493142ebf606c0"
+    },
     "approvedDefinitionsRef": null,
     "definitionsDigest": null,
     "worldPlaceSource": null,
@@ -73,7 +85,8 @@
           250
         ],
         "timeoutSeconds": 86400,
-        "checkpoint": false
+        "checkpoint": false,
+        "capture": {"approvalRef": null, "public": true, "memory": true, "estimatedRows": 1300}
       }
     },
     {

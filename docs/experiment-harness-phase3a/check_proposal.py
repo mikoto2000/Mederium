@@ -1,4 +1,5 @@
 """Validate the disabled proposal and its schedule. No worker or network operations."""
+import argparse
 import json
 import subprocess
 import sys
@@ -7,7 +8,10 @@ from copy import deepcopy
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-ROOT = Path(__file__).resolve().parents[2]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--harness-root", type=Path, help="review checkout of the baseline extension")
+args = parser.parse_args()
+ROOT = (args.harness_root or Path(__file__).resolve().parents[2]).resolve()
 sys.path.insert(0, str(ROOT))
 from scripts.experiment_harness.core import digest, read_json
 from scripts.tests.test_experiment_https import plan_for
@@ -34,8 +38,9 @@ def check():
     assert [p["target"] for p in phases] == [250, 500, 600]
     assert [t for p in phases for t in p["options"]["observeAt"]] == list(range(25, 601, 25))
     assert [p["target"] for p in phases if p["options"]["checkpoint"]] == [500, 600]
-    assert "capture" not in phases[0]["options"]
-    assert all(p["options"]["capture"][key] for p in phases[1:] for key in ("public", "memory"))
+    assert all(p["options"]["capture"][key] for p in phases for key in ("public", "memory"))
+    assert all(p["options"]["capture"]["approvalRef"] is None for p in phases)
+    assert proposal["setup"]["candidates"]["issuerPublicKey"] is None
     assert [p["target"] for p in phases if "change" in p] == [600]
     assert phases[2]["change"]["allResidents"] == proposal["setup"]["residents"]
     cli(path, 3, "ExternalUseDisabled")
@@ -55,6 +60,12 @@ def check():
     setup["httpsSettings"]["worldTokenLimit"] = 80_000_000
     for model, context in zip(models, (400_000, 1_048_576), strict=True):
         model.update(contextLimit=context, maxOutputTokens=8192)
+    if args.harness_root:
+        setup["baselineEvidence"] = 1
+        for index, model in enumerate(models):
+            model["capability"] = {"api":"CompatibleResponses","revision":1,"evidenceSha256":"f"*64,
+                "support":"responsesNone","summary":"nonReasoning" if index else "default","decision":"default","utterance":"default"}
+            model["inputMethod"] = "Unavailable"
     grant = control["phases"][0]["options"]["httpsGrant"]
     limit = {"cost": 65_000_000, "tokens": 90_000_000, "requests": 5000}
     grant.update(maxOutputTokens=8192, maxWireBytes=1_048_576, experimentLimit=limit, trialLimit=limit)
@@ -62,6 +73,8 @@ def check():
     control["resources"] = {"mode": "monitored-shared"}
     for index, phase in enumerate(control["phases"]):
         scoped = deepcopy(grant)
+        if args.harness_root:
+            scoped["issuerPublicKey"] = "A"*43 + "="
         scoped["id"] = str(uuid5(NAMESPACE_URL, f"fixture/grant/{index}"))
         scoped["resource"] = {"mode": "monitored-shared", "allowMonitoringGap": False,
                               "lease": str(uuid5(NAMESPACE_URL, f"fixture/lease/{index}"))}
@@ -85,7 +98,7 @@ def check():
         fixture = Path(dirname) / "synthetic.json"
         fixture.write_text(json.dumps(control), encoding="utf-8")
         verified = cli(fixture, 0)
-        assert verified['capacity']['observations'] == 26 and verified['capacity']['checkpoints'] == 2
+        assert verified['capacity']['observations'] == (27 if args.harness_root else 26) and verified['capacity']['checkpoints'] == 2
         too_low = deepcopy(control)
         damaged = too_low["phases"][0]["options"]["httpsGrant"]
         damaged["ceiling"]["cost"] = damaged["pricing"]["maxRequestCost"] = 336_863
@@ -94,7 +107,7 @@ def check():
         altered = dict(proposal, mode="https")
         fixture.write_text(json.dumps(altered), encoding="utf-8")
         cli(fixture, 3, "InvalidDefinition")
-    print("PASS: disabled proposal, mode-only rejection, offline HTTPS fixture; 24 scheduled + 2 switch, 2 checkpoints")
+    print("PASS disabled proposal, mode-only rejection, offline fixture,", verified["capacity"]["observations"], "observations and 2 checkpoints")
 
 
 if __name__ == "__main__":
