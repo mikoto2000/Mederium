@@ -381,7 +381,7 @@ const LEASE_SCHEMA: &str = "
 ";
 
 #[derive(Clone)]
-pub(crate) struct Ledger(SqlitePool);
+pub(crate) struct Ledger(SqlitePool, std::path::PathBuf);
 
 const RECONCILE_SCHEMA:&str="
     CREATE TABLE usage_reconciliations(operation TEXT PRIMARY KEY, execution TEXT NOT NULL REFERENCES reservations(execution),
@@ -392,6 +392,10 @@ const RECONCILE_SCHEMA:&str="
         operation TEXT UNIQUE NOT NULL REFERENCES usage_reconciliations(operation)) STRICT;
     PRAGMA user_version=8;
 ";
+const MONITOR_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS managed_monitor_stops(
+    lease TEXT PRIMARY KEY REFERENCES lease_states(id),trial TEXT NOT NULL,reason TEXT NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS managed_monitor_stop_trial ON managed_monitor_stops(trial);";
+
 impl Ledger {
     #[cfg(test)]
     pub async fn create(path: &Path, grant: &Grant) -> Result<Self, Refusal> {
@@ -423,8 +427,9 @@ impl Ledger {
         sqlx::raw_sql(ALLOCATION_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(LEASE_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(RECONCILE_SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(MONITOR_SCHEMA).execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(Self(pool))
+        Ok(Self(pool, path.to_owned()))
     }
 
     async fn connect(path: &Path) -> Result<SqlitePool, Refusal> {
@@ -473,8 +478,9 @@ impl Ledger {
         if version < 8 {
             sqlx::raw_sql(RECONCILE_SCHEMA).execute(&mut *tx).await?;
         }
+        sqlx::raw_sql(MONITOR_SCHEMA).execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(Self(pool))
+        Ok(Self(pool, path.to_owned()))
     }
 
     #[cfg(test)]
@@ -638,7 +644,7 @@ impl Ledger {
         if changed != 1 {
             return Err(Refusal::Expired);
         }
-        Self::available_for(&mut tx, &grant, now).await?;
+        self.available_for(&mut tx, &grant, now).await?;
         if let (Some(id), Some(owner)) = (grant.resource.lease_id(), owner) {
             let changed=sqlx::query("UPDATE lease_states SET owner=? WHERE id=? AND state='Active' AND (owner IS NULL OR owner=?)")
                 .bind(owner.to_string()).bind(id.to_string()).bind(owner.to_string()).execute(&mut *tx).await?.rows_affected();
@@ -690,14 +696,32 @@ impl Ledger {
             return Err(Refusal::Expired);
         }
         Self::require_pricing_evidence(&mut tx, grant).await?;
-        Self::available_for(&mut tx, grant, now).await
+        self.available_for(&mut tx, grant, now).await
     }
 
     async fn available_for(
+        &self,
         tx: &mut sqlx::SqliteConnection,
         grant: &Grant,
         now: i64,
     ) -> Result<(), Refusal> {
+        let stopped: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM managed_monitor_stops WHERE trial=?)")
+                .bind(grant.trial.to_string())
+                .fetch_one(&mut *tx)
+                .await?;
+        if stopped {
+            return Err(Refusal::ResourceUnavailable);
+        }
+        if grant.issuer_public_key.is_some() {
+            let marker = self
+                .1
+                .with_file_name(format!("monitor-stop-{}-{}", grant.experiment, grant.trial));
+            match std::fs::symlink_metadata(marker) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                _ => return Err(Refusal::ResourceUnavailable),
+            }
+        }
         resources::admit(tx, grant, now).await?;
         let experiment = grant.experiment.to_string();
         let trial = grant.trial.to_string();

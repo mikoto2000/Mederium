@@ -710,6 +710,8 @@ class Mederium:
         control = self.journal.control()
         control_key = None
         if result is None:
+            if control:
+                raise HarnessError("PendingControl")
             self.pipe.send(request)
         deadline = time.monotonic() + timeout
         accepted = False

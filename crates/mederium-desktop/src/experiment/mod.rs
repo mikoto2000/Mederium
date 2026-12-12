@@ -10,6 +10,8 @@ pub(crate) mod https;
 mod integration_contracts;
 mod isolation;
 mod memory_observation;
+#[cfg(test)]
+mod monitor_contract;
 pub(crate) mod offline;
 
 use crate::{
@@ -1953,6 +1955,20 @@ async fn allocation_control(experiment: Uuid, trial: Uuid) -> Result<Value, Erro
     let (path, _pins) = Trial::existing_admission(experiment, trial)?;
     let ledger = admission::Ledger::open(&path).await?;
     match request.method {
+        "allocationStop" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Stop {
+                lease: Uuid,
+                reason: String,
+            }
+            let p: Stop =
+                serde_json::from_str(request.params.get()).map_err(|_| Error::InvalidInput)?;
+            ledger
+                .monitor_stop(experiment, trial, p.lease, &p.reason)
+                .await
+                .map_err(Into::into)
+        }
         "allocationStatus" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]

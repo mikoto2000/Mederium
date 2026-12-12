@@ -1,11 +1,13 @@
 """Consume issuer-signed observations and renewals through the independent ledger CLI."""
 import os
+import sqlite3
 import time
 import uuid
 from types import SimpleNamespace
 
 from .core import HarnessError, canonical, digest, identifier, read_json
 from .https import allocation_control
+from .mederium import trial_root
 
 MINUTE = 60000
 HOUR = 60 * MINUTE
@@ -61,6 +63,47 @@ def owner_alive(journal):
         return True
 
 
+def stop_marker(journal):
+    experiment = identifier(journal.plan["experimentId"])
+    trial = identifier(journal.trial)
+    return trial_root(experiment).parents[2] / "admission" / f"monitor-stop-{experiment}-{trial}"
+
+
+def halt(journal, args, lease, reason):
+    # Try each independent channel even when the previous store has failed.
+    if not reason.isascii() or not reason.isalnum() or len(reason) > 64:
+        reason = "MonitorFailure"
+    try:
+        with stop_marker(journal).open("xb") as marker:
+            marker.write(reason.encode("ascii"))
+            marker.flush()
+            os.fsync(marker.fileno())
+    except FileExistsError:
+        pass
+    except OSError:
+        pass  # Native transaction below remains authoritative.
+    try:
+        receipt = allocation_control(journal, args, "allocationStop", {"lease": lease, "reason": reason})
+        if receipt["lease"] != lease or not receipt["stopReason"]:
+            raise MonitorStop("StopReceiptMismatch")
+        reason = receipt["stopReason"]
+    except (HarnessError, OSError, KeyError, ValueError):
+        native_confirmed = False
+    else:
+        native_confirmed = True
+    try:
+        with journal.db:
+            journal.db.execute("CREATE TABLE IF NOT EXISTS monitor_stop (lease TEXT PRIMARY KEY, reason TEXT NOT NULL)")
+            journal.db.execute("INSERT OR IGNORE INTO monitor_stop VALUES(?,?)", (lease, reason))
+            journal.db.execute("UPDATE run SET command='pause' WHERE id=1 AND command IS NULL")
+    except sqlite3.Error:
+        if not native_confirmed:
+            raise MonitorStop("StopPersistenceUnconfirmed") from None
+    if not native_confirmed:
+        raise MonitorStop("NativeStopUnconfirmed") from None
+    raise MonitorStop(reason)
+
+
 def run(journal, args):
     lease = identifier(args.lease)
     phase = args.through_phase
@@ -71,16 +114,17 @@ def run(journal, args):
     resource = opts.get("httpsGrant", opts.get("fakeGrant", {})).get("resource", {})
     if resource != {"mode":"monitored-shared","allowMonitoringGap":False,"lease":lease}:
         raise MonitorStop("InvalidAllocation")
-    inbox, outbox = args.inbox.resolve(strict=True), args.outbox.resolve(strict=True)
-    if inbox == outbox or not (inbox.is_dir() and outbox.is_dir()):
-        raise MonitorStop("InvalidIssuerMailbox")
     db = journal.db
-    db.execute("CREATE TABLE IF NOT EXISTS monitor_stop (lease TEXT PRIMARY KEY, reason TEXT NOT NULL)")
-    if db.execute("SELECT 1 FROM monitor_stop WHERE lease=?", (lease,)).fetchone():
-        raise MonitorStop("MonitorLatched")
     def status():
         return allocation_control(journal,args,"allocationStatus",{"lease":lease})
     try:
+        inbox, outbox = args.inbox.resolve(strict=True), args.outbox.resolve(strict=True)
+        if inbox == outbox or not (inbox.is_dir() and outbox.is_dir()):
+            raise MonitorStop("InvalidIssuerMailbox")
+        db.execute("CREATE TABLE IF NOT EXISTS monitor_stop (lease TEXT PRIMARY KEY, reason TEXT NOT NULL)")
+        prior = db.execute("SELECT reason FROM monitor_stop WHERE lease=?", (lease,)).fetchone()
+        if prior or stop_marker(journal).exists():
+            raise MonitorStop(prior[0] if prior else "MonitorLatched")
         while True:
             started = time.monotonic()
             snapshot = journal.snapshot()
@@ -90,6 +134,8 @@ def run(journal, args):
                     snapshot["state"] == "Paused" and snapshot.get("stopReason") != "PhaseBoundary"):
                 raise MonitorStop("CampaignHalted")
             state = status()
+            if state.get("monitorStopReason"):
+                raise MonitorStop(state["monitorStopReason"])
             if (not state.get("managed") or ("httpsGrant" in opts and
                     state["managed"].get("issuerPublicKey") != opts["httpsGrant"].get("issuerPublicKey"))):
                 raise MonitorStop("SignedAuthorityRequired")
@@ -136,9 +182,6 @@ def run(journal, args):
             state = tick(now,state,owner_alive(journal),update,lambda: time.time_ns()//1_000_000)
             next_sample = state["lease"]["observation"]["observed_ms"] / 1000 + 60
             time.sleep(max(0.05,min(60,next_sample-time.time(),60-(time.monotonic()-started))))
-    except (HarnessError, OSError, ValueError, KeyError, TypeError) as error:
+    except (HarnessError, OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
         reason = error.code if isinstance(error,HarnessError) else "IssuerEvidenceUnavailable"
-        with db:
-            db.execute("INSERT OR IGNORE INTO monitor_stop VALUES(?,?)",(lease,reason))
-            db.execute("UPDATE run SET command='pause' WHERE id=1 AND command IS NULL")
-        raise MonitorStop(reason) from None
+        halt(journal, args, lease, reason)

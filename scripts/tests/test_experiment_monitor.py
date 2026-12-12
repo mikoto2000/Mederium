@@ -58,15 +58,35 @@ class MonitorTests(unittest.TestCase):
                         db.execute("INSERT INTO run VALUES(1,NULL)")
                         db.commit()
                     journal = SimpleNamespace(db=db, plan=plan, snapshot=lambda: {"phase":0,"state":"Running"})
-                    with patch("scripts.experiment_harness.monitor.allocation_control",
+                    with patch("scripts.experiment_harness.monitor.stop_marker", return_value=root/"stop"), patch("scripts.experiment_harness.monitor.allocation_control",
                                side_effect=MonitorStop("IssuerUnavailable")) as authority:
-                        reason = "IssuerUnavailable" if attempt == 0 else "MonitorLatched"
+                        reason = "NativeStopUnconfirmed"
                         with self.assertRaisesRegex(MonitorStop, reason):
                             run(journal, args)
-                        self.assertEqual(authority.call_count, int(attempt == 0))
+                        self.assertIn("allocationStop", [c.args[2] for c in authority.call_args_list])
                     self.assertEqual(db.execute("SELECT command FROM run").fetchone(), ("pause",))
                     self.assertEqual(db.execute("SELECT reason FROM monitor_stop WHERE lease=?",
                                                 (lease,)).fetchone(), ("IssuerUnavailable",))
+
+    def test_native_stop_commits_when_journal_cannot_write(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts.experiment_harness.monitor import halt
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory)/"stop"
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+            db.execute("PRAGMA query_only=ON")
+            receipt = {"lease":"unit","stopReason":"MonitoringGap"}
+            with patch("scripts.experiment_harness.monitor.stop_marker",return_value=marker), patch(
+                    "scripts.experiment_harness.monitor.allocation_control",return_value=receipt) as api:
+                with self.assertRaisesRegex(MonitorStop,"MonitoringGap"):
+                    halt(SimpleNamespace(db=db),None,"unit","MonitoringGap")
+                self.assertEqual(api.call_args.args[2], "allocationStop")
+                self.assertEqual(marker.read_bytes(), b"MonitoringGap")
 
     def test_near_deadline_rejects_evidence_beyond_T(self):
         state={"state":"Active","lease":{"validUntilMs":1000},"managed":{"deadlineMs":1000}}

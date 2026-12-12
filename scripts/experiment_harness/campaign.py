@@ -19,6 +19,12 @@ def run_campaign(journal, adapter, action, through_phase=None):
         raise HarnessError("ResumeRequired")
     if action == "resume" and state == "Initialized":
         raise HarnessError("StartRequired")
+    if journal.plan.get("setup", {}).get("baselineEvidence"):
+        from .monitor import stop_marker
+        if stop_marker(journal).exists():
+            raise HarnessError("MonitorLatched")
+        if journal.db.execute("SELECT 1 FROM sqlite_master WHERE name='monitor_stop'").fetchone() and journal.db.execute("SELECT 1 FROM monitor_stop LIMIT 1").fetchone():
+            raise HarnessError("MonitorLatched")
     now = time.time_ns() // 1_000_000
     history = snapshot["history"] + [{"action": action, "utcMs": now}]
     snapshot = journal.save(state="Running", history=history, stopReason=None, throughPhase=through_phase)
