@@ -507,3 +507,7 @@ mod capacity_meter_tests {
         );
     }
 }
+
+#[cfg(all(test, feature = "experiment-dev"))]
+#[path = "e3_fixture_tests.rs"]
+mod e3_fixture_tests;
