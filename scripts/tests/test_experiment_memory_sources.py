@@ -28,13 +28,25 @@ class SourceCoverageTests(unittest.TestCase):
         events = [dict(kind="mederium.memoryStatus",payload=dict(memoryJobId=job,agentId="resident",status="Committed",
                   sourceRevision=0,targetThroughTurn=20,snapshotDigest=facts["snapshotDigest"])),
                   dict(kind="mederium.memorySourceManifest",payload=anchor)]
-        def verify(rows):
+        def verify(rows, batch=128, omit_page=None):
             entries = [r | {"cursor":i} for i,r in enumerate(rows, 1)]
-            page = dict(scope=scope, jobFacts=facts, entries=entries, sourceCount=len(rows), after=0,
-                        nextCursor=len(rows), hasMore=False, complete=True, sourceComplete=True, omittedRows=0)
-            with patch.object(baseline_evidence.artifacts,"capture",return_value=page):
-                baseline_evidence.verify(None,{"memory":{job:{"capture":{"pages":[{"scope":scope}]}}}},events)
+            pages = []
+            for offset in range(0,len(entries),batch):
+                end = min(offset+batch,len(entries))
+                page = dict(scope=scope,jobFacts=facts,entries=entries[offset:end],sourceCount=len(rows),after=offset,
+                            nextCursor=end,hasMore=end<len(rows),complete=end==len(rows),sourceComplete=True,omittedRows=0)
+                if omit_page is None or offset // batch != omit_page:
+                    pages.append(page)
+            check = baseline_evidence.artifacts.CaptureSet(scope)
+            for page in pages:
+                check.add(page)
+            baseline_evidence.artifacts.check(check.complete,"RequiredCaptureIncomplete")
+            with patch.object(baseline_evidence.artifacts,"capture",side_effect=lambda root,ref:pages[ref["index"]]):
+                refs = [{"index":i,"scope":scope} for i in range(len(pages))]
+                baseline_evidence.verify(None,{"memory":{job:{"capture":{"pages":refs}}}},events)
         verify(original)
+        with self.assertRaises(HarnessError):
+            verify(original, batch=1, omit_page=2)
         for i in (1,2,3):
             with self.subTest(omit=i), self.assertRaises(HarnessError):
                 verify(original[:i]+original[i+1:])
@@ -48,3 +60,19 @@ class SourceCoverageTests(unittest.TestCase):
                 altered[i]["sourceDigest"] = altered[i]["digest"] = hashlib.sha256(altered[i]["text"].encode()).hexdigest()
             with self.subTest(i=i, field=field), self.assertRaises(HarnessError):
                 verify(altered)
+
+        logical = copy.deepcopy(original)
+        chunks = ["日本🌙"*2800, "経験🌙"*3200, "終🌙"*2900]
+        logical[2]["text"] = "".join(chunks)
+        logical[2]["digest"] = logical[2]["sourceDigest"] = hashlib.sha256(logical[2]["text"].encode()).hexdigest()
+        anchor["sourceDigest"] = hashlib.sha256(b"".join(canonical(frame(r))+b"\n" for r in logical)).hexdigest()
+        split = [logical[2] | dict(text=chunk, part=n, parts=len(chunks), id=f"part-{n}",
+                                   digest=hashlib.sha256(chunk.encode()).hexdigest())
+                 for n,chunk in enumerate(chunks,1)]
+        fragmented = logical[:2]+split+logical[3:]
+        verify(fragmented, batch=1)
+        with self.assertRaises(HarnessError):
+            verify(fragmented, batch=1, omit_page=3)
+        fragmented[3] = fragmented[3] | {"eventId":"other-source"}
+        with self.assertRaisesRegex(HarnessError, "MemoryFragmentMismatch"):
+            verify(fragmented,batch=1)

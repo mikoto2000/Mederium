@@ -1,5 +1,5 @@
 import unittest
-from scripts.tests.experiment_fake_issuer import observation
+from scripts.tests.experiment_fake_issuer import lease_expiry, observation
 from scripts.experiment_harness.monitor import tick, MonitorStop
 
 MINUTE=60000
@@ -7,6 +7,12 @@ HOUR=60*MINUTE
 
 
 class MonitorTests(unittest.TestCase):
+    def test_issuer_grants_near_deadline(self):
+        for duration in (HOUR,6*HOUR):
+            self.assertEqual(lease_expiry(1000,duration,1001),1001)
+            with self.assertRaises(ValueError):
+                lease_expiry(1001,duration,1001)
+
     def test_two_days_without_extending_deadline(self):
         deadline=48*HOUR
         state={"state":"Active","lease":{"validUntilMs":6*HOUR},"managed":{"deadlineMs":deadline}}
@@ -14,7 +20,7 @@ class MonitorTests(unittest.TestCase):
         def update(action, now):
             if action=="renew":
                 renewals.append(now)
-                state["lease"]["validUntilMs"]=min(now+6*HOUR,deadline)
+                state["lease"]["validUntilMs"]=lease_expiry(now,6*HOUR,deadline)
             else:
                 state["lease"]["observation"]=observation(now, deadline)
             return state
@@ -92,6 +98,24 @@ class MonitorTests(unittest.TestCase):
         state={"state":"Active","lease":{"validUntilMs":1000},"managed":{"deadlineMs":1000}}
         with self.assertRaisesRegex(MonitorStop,"MonitoringGap"):
             tick(999,state,True,lambda _:state | {"lease":state["lease"] | {"observation":observation(999,1001)}})
+
+    def test_owner_refuses_planned_resume_after_monitor_fault(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from scripts.experiment_harness.campaign import run_campaign
+        from scripts.experiment_harness.core import HarnessError
+        journal = SimpleNamespace(plan={"setup":{"baselineEvidence":1}, "phases":[{},{}]},
+                                  snapshot=lambda: {"phase":1,"state":"Paused","stopReason":"PhaseBoundary"})
+        adapter = Mock()
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory)/"stop"
+            marker.touch()
+            with patch("scripts.experiment_harness.monitor.stop_marker",return_value=marker):
+                with self.assertRaisesRegex(HarnessError,"MonitorLatched"):
+                    run_campaign(journal,adapter,"resume",2)
+        adapter.initialize.assert_not_called()
 
     def test_gap_refusal_expiry_owner_loss(self):
         state={"state":"Active","lease":{"validUntilMs":6*HOUR},"managed":{"deadlineMs":48*HOUR}}

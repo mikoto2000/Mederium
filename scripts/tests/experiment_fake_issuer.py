@@ -13,6 +13,12 @@ import uuid
 from scripts.experiment_harness.core import canonical, digest
 
 
+def lease_expiry(now, duration, deadline):
+    if now >= deadline:
+        raise ValueError("absolute deadline reached")
+    return min(now + duration, deadline)
+
+
 def observation(now, deadline):
     return {"status": "current", "observed_ms": now,
             "valid_until_ms": min(now + 180_000, deadline), "competition": True}
@@ -62,7 +68,7 @@ class SyntheticIssuer:
             "managed":{"startMs":self.start,"deadlineMs":self.deadline,"issuerPublicKey":self.key,"limit":g["trialLimit"]},
             "lease":{"id":lease,"experiment":self.scope["experiment"],"trial":trial,"keys":["fixture:"+self.scope["experiment"]],
                 "allocation":"shared-authorized","allocationProofSha256":hashlib.sha256(source.read_bytes()).hexdigest(),
-                "validUntilMs":time.time_ns()//1_000_000+3600000,"observation":None}}
+                "validUntilMs":lease_expiry(time.time_ns()//1_000_000, 3600000, self.deadline),"observation":None}}
         path.write_bytes(canonical(self.terms))
         case.cli("register-allocation",*self.args,"--terms",path,"--source",source,"--approved-digest",digest(self.terms))
         inbox,outbox=self.root/("in"+str(index)),self.root/("out"+str(index))
@@ -82,7 +88,7 @@ class SyntheticIssuer:
                         if request["action"]=="observe":
                             extra={"observation":observation(now, self.deadline)}
                         elif request["action"]=="renew":
-                            extra={"validUntilMs":min(now+6*3600000,self.deadline)}
+                            extra={"validUntilMs":lease_expiry(now, 6*3600000, self.deadline)}
                         else:
                             raise ValueError("unexpected action")
                         packet=self.packet(request,{"withinSharedLimits":True,"queue":0,"inFlight":0},extra)
@@ -104,7 +110,8 @@ class SyntheticIssuer:
         case.addCleanup(close_monitor,self.monitor)
         for _ in range(60):
             state=case.cli("allocation-status",*self.args,"--lease",lease)
-            if state["revision"]>=3: return
+            if state["lease"]["observation"] and (state["revision"] >= 3 or state["lease"]["validUntilMs"] == self.deadline):
+                return
             if self.monitor.poll() is not None: raise AssertionError(self.monitor.communicate())
             time.sleep(.1)
         raise AssertionError("issuer never observed and renewed")
