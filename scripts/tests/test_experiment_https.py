@@ -168,13 +168,21 @@ class HttpsWorkerTests(unittest.TestCase):
         with Journal(journal) as run, run.owner(), Mederium(run, worker) as adapter:
             adapter.pipe.send(request)
             self.assertEqual(adapter._completed(adapter._receipt())["result"], approved["result"])
+            self.assertEqual(adapter.status()["completedTurns"], 0)
+            grant = terms["grant"]
+            different_target = run.plan["phases"][grant["phase"]]["target"] + 1
+            wrong_phase = adapter._request("advance", {"unit": "completed_turn", "target": different_target,
+                "httpsBudget": {"id": grant["id"], "version": grant["version"]}}, adapter.rev)
+            adapter.pipe.send(wrong_phase)
+            with self.assertRaisesRegex(HarnessError, "ApprovalMismatch"):
+                adapter._completed(adapter._receipt())
         self.assertEqual(self.cli("budget-status", journal, "--worker", worker)["totals"], before)
 
     def prepare_assessment(self, mode, purposes=None, extra_resident=None, *, verify_binding=False):
         from scripts.tests.experiment_loopback import responses_server
         from scripts.experiment_harness.mederium import trial_root
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        route, ca, _ = self.enterContext(responses_server(root, usage_mode=mode, purpose_log=purposes))
+        route, ca, calls = self.enterContext(responses_server(root, usage_mode=mode, purpose_log=purposes))
         plan = plan_for(route)
         definitions = plan["setup"]["definitions"]
         if extra_resident:
@@ -190,6 +198,8 @@ class HttpsWorkerTests(unittest.TestCase):
         args = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
         self.cli("prepare", *args)
         self.provision(root, plan, 0, init, journal, verify_binding=verify_binding)
+        if verify_binding:
+            self.assertEqual(calls, [], "approval and rejected advance must not contact the TLS server")
         dbfile = trial_root(plan["experimentId"]) / init["trialId"] / "generation-2" / "mederium.db"
         return args, dbfile, definitions["agents"][0]["id"]
 
