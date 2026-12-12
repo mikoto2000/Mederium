@@ -28,6 +28,12 @@ def phase_grant(journal, index):
         **({"providerApi": model["capability"]["api"]} if "capability" in model else {})}
 
 
+def frozen_plan(journal):
+    return {"planDigest": journal.plan_digest,
+            "phases": [{"target": phase["target"], "grantDigest": digest(phase_grant(journal, index))}
+                       for index, phase in enumerate(journal.plan["phases"])]}
+
+
 def permission(command, journal, args):
     grant = phase_grant(journal, args.phase - 1)
     reference = {"id": grant["id"], "version": grant["version"]}
@@ -55,15 +61,18 @@ def permission(command, journal, args):
     if (lease["experiment"] != grant["experiment"] or lease["trial"] != grant["trial"]
             or lease["id"] != grant["resource"]["lease"]):
         raise HarnessError("InvalidAllocation")
-    payload = {"grant": grant, "lease": lease}
-    terms = payload | {"definitionDigest": journal.plan_digest, "productDefinitionContract": PRODUCT_CONTRACT}
+    setup = journal.plan["setup"]
+    terms = {"grant": grant, "lease": lease, "planDigest": journal.plan_digest,
+             "definition": {"contractVersion": PRODUCT_CONTRACT,
+                            "definitionsDigest": setup["definitionsDigest"],
+                            "approvalRef": setup["approvalRef"]}}
     fingerprint = digest(terms)
     if command == "approval-preview":
         return {"terms": terms, "digest": fingerprint}
     if args.approved_digest != fingerprint:
         raise HarnessError("ApprovalDigestMismatch")
     with Mederium(journal, args.worker) as adapter:
-        return adapter.ask("authorizeHttps", payload)["result"]
+        return adapter.ask("authorizeHttps", terms | {"approvedDigest": fingerprint})["result"]
 
 
 def configure(command, journal, args):

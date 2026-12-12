@@ -2,6 +2,7 @@
 pub(crate) mod admission;
 #[cfg(test)]
 pub(crate) mod admission_contract;
+mod approval;
 mod artifacts;
 mod baseline_capture;
 mod capture;
@@ -67,6 +68,8 @@ struct Initialize {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     capture_policy: Option<Vec<baseline_capture::Policy>>,
     definitions_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    https_plan: Option<approval::Plan>,
     settings_version: u32,
     approval_ref: Uuid,
     definitions: Definitions,
@@ -219,6 +222,9 @@ struct AuthorizeGrant {
     grant: admission::Grant,
     #[serde(default)]
     lease: Option<admission::Lease>,
+    definition: Option<approval::DefinitionIdentity>,
+    plan_digest: Option<String>,
+    approved_digest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -265,6 +271,7 @@ struct Restore {
     source_trial_id: Uuid,
     checkpoint_id: Uuid,
     manifest_digest: Option<String>,
+    https_plan: Option<approval::Plan>,
 }
 
 struct Running {
@@ -303,9 +310,21 @@ impl Worker {
         }
         let policy = params.capture_policy.take();
         let https = params.https_settings.take();
-        if https.is_some() && params.fake_settings.is_some() {
+        let plan = params.https_plan.take();
+        if https.is_some() != plan.is_some()
+            || (https.is_some() && params.fake_settings.is_some())
+            || plan.as_ref().is_some_and(|p| !p.valid())
+        {
             return Err("InvalidInput");
         }
+        let frozen = plan.map(|p| {
+            approval::Frozen::new(
+                self.trial_id,
+                params.definitions_digest.clone(),
+                params.approval_ref,
+                p,
+            )
+        });
         let (definitions, fake) = params.approved().map_err(|_| "InvalidInput")?;
         let receipt = InitializationReceipt {
             operation_id,
@@ -313,7 +332,7 @@ impl Worker {
             result: self.status_value("Paused"),
         };
         match self
-            .initialize_store(definitions, fake, https, policy, &receipt)
+            .initialize_store(definitions, fake, https, frozen, policy, &receipt)
             .await
         {
             Ok(driver) => {
@@ -336,6 +355,7 @@ impl Worker {
         definitions: Definitions,
         fake: Option<OfflineSettings>,
         https: Option<https::Settings>,
+        frozen: Option<approval::Frozen>,
         policy: Option<Vec<baseline_capture::Policy>>,
         receipt: &InitializationReceipt,
     ) -> Result<Arc<Driver>, Error> {
@@ -371,6 +391,9 @@ impl Worker {
         )
         .await?;
         artifacts::schema(&mut tx).await?;
+        if let Some(frozen) = frozen {
+            frozen.store(&mut tx).await.map_err(|_| Error::Storage)?;
+        }
         if let Some(policy) = policy {
             baseline_capture::install(&mut tx, &policy).await?;
         }
@@ -855,6 +878,25 @@ impl Worker {
         if grant.experiment != self.trial.experiment_id || grant.trial != self.trial_id {
             return Err("ReadinessBlocked");
         }
+        let pool = &driver.store().resources().pool;
+        let proof = if https {
+            let frozen = approval::Frozen::load(pool, self.trial_id).await?;
+            Some(frozen.approve(
+                &grant,
+                params.definition,
+                params.plan_digest.as_deref(),
+                params.approved_digest.as_deref(),
+                request.params.get(),
+            )?)
+        } else {
+            if params.definition.is_some()
+                || params.plan_digest.is_some()
+                || params.approved_digest.is_some()
+            {
+                return Err("InvalidInput");
+            }
+            None
+        };
         if https {
             self.validate_https_grant(&grant).await?;
             if params.lease.as_ref().is_none_or(|lease| {
@@ -874,7 +916,6 @@ impl Worker {
             .trial
             .admission_path()
             .map_err(|_| "ResourceUnavailable")?;
-        let pool = &driver.store().resources().pool;
         let ledger = self.open_registration_ledger(&path).await?;
         if let Some(lease) = params.lease {
             if lease.experiment != grant.experiment || lease.trial != grant.trial {
@@ -898,10 +939,17 @@ impl Worker {
                 .await
                 .map_err(|_| "ReadinessBlocked")?;
         }
-        ledger
-            .authorize(&grant)
-            .await
-            .map_err(|_| "ReadinessBlocked")?;
+        if let Some(proof) = proof {
+            ledger
+                .authorize_https(&grant, &proof, request.operation_id)
+                .await
+                .map_err(|_| "ApprovalMismatch")?;
+        } else {
+            ledger
+                .authorize(&grant)
+                .await
+                .map_err(|_| "ReadinessBlocked")?;
+        }
         sqlx::query("INSERT INTO experiment_fake_grants VALUES(?,?,?) ON CONFLICT DO NOTHING")
             .bind(grant.id.to_string())
             .bind(grant.version)
@@ -974,7 +1022,15 @@ impl Worker {
         if grant.experiment != self.trial.experiment_id || grant.trial != self.trial_id {
             return Err("ReadinessBlocked");
         }
+        let mut approval_context = None;
         let root = if https {
+            let frozen = approval::Frozen::load(pool, self.trial_id).await?;
+            let context = frozen.context()?;
+            ledger
+                .require_https_approval(&grant, &context)
+                .await
+                .map_err(|_| "ApprovalMismatch")?;
+            approval_context = Some(context);
             let model = self.validate_https_grant(&grant).await?;
             ledger
                 .preflight(&grant, admission::utc_ms().map_err(|_| "ReadinessBlocked")?)
@@ -992,6 +1048,7 @@ impl Worker {
         };
         let mut budget = admission::DispatchBudget::new(ledger, grant);
         budget.tls_root = root;
+        budget.approval_context = approval_context;
         budget.owner = Some(self.owner_epoch);
         Ok(Some(budget))
     }
@@ -1130,6 +1187,12 @@ impl Worker {
         let budget = self
             .budget_for(reference, params.https_budget.is_some())
             .await?;
+        if let Some(budget) = budget.as_ref().filter(|budget| budget.permits_sockets()) {
+            let frozen = approval::Frozen::load(pool, self.trial_id).await?;
+            if !frozen.accepts_advance(budget.phase(), status.completed_turns, params.target) {
+                return Err("ApprovalMismatch");
+            }
+        }
         let (root, pin) = self
             .trial
             .artifact_root("observations", true)
@@ -1674,7 +1737,7 @@ impl Worker {
             Sha256::digest(
                 serde_json::to_vec(
                     &json!({"source":params.source_trial_id,"artifact":params.checkpoint_id,
-                "digest":params.manifest_digest,"revision":request.expected_revision})
+                "digest":params.manifest_digest,"revision":request.expected_revision,"httpsPlan":params.https_plan})
                 )
                 .map_err(|_| "InvalidInput")?
             )
@@ -1724,6 +1787,19 @@ impl Worker {
         artifacts::observation_schema(&mut tx)
             .await
             .map_err(|_| "ArtifactIncomplete")?;
+        let https: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM experiment_https_models)")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| "ArtifactIncomplete")?;
+        match (https, params.https_plan) {
+            (true, Some(plan)) => {
+                approval::Frozen::inherit(&mut tx, params.source_trial_id, self.trial_id, plan)
+                    .await?
+            }
+            (false, None) => (),
+            _ => return Err("ApprovalMismatch"),
+        }
         // Capture approval is scoped to the source trial; the fork starts with no schedule.
         sqlx::query("DELETE FROM experiment_observation_schedule")
             .execute(&mut *tx)
@@ -2293,6 +2369,7 @@ mod recovery_tests {
                     capture_policy: None,
                     definitions,
                     definitions_digest: digest,
+                    https_plan: None,
                     settings_version: 1,
                     approval_ref: Uuid::new_v4(),
                     https_settings: None,

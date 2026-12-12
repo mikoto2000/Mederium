@@ -392,6 +392,18 @@ const RECONCILE_SCHEMA:&str="
         operation TEXT UNIQUE NOT NULL REFERENCES usage_reconciliations(operation)) STRICT;
     PRAGMA user_version=8;
 ";
+const HTTPS_APPROVAL_SCHEMA: &str = "
+    CREATE TABLE IF NOT EXISTS https_approval_terms (
+        approval TEXT NOT NULL, version INTEGER NOT NULL, trial TEXT NOT NULL,
+        phase INTEGER NOT NULL, context TEXT NOT NULL, digest TEXT NOT NULL,
+        terms TEXT NOT NULL CHECK(json_valid(terms)),
+        PRIMARY KEY(approval,version), FOREIGN KEY(approval,version) REFERENCES approvals(id,version)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS https_approval_operations (
+        operation TEXT PRIMARY KEY, approval TEXT NOT NULL, version INTEGER NOT NULL, digest TEXT NOT NULL
+    ) STRICT;
+";
+
 const MONITOR_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS managed_monitor_stops(
     lease TEXT PRIMARY KEY REFERENCES lease_states(id),trial TEXT NOT NULL,reason TEXT NOT NULL) STRICT;
     CREATE INDEX IF NOT EXISTS managed_monitor_stop_trial ON managed_monitor_stops(trial);";
@@ -428,6 +440,9 @@ impl Ledger {
         sqlx::raw_sql(LEASE_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(RECONCILE_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(MONITOR_SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(HTTPS_APPROVAL_SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(Self(pool, path.to_owned()))
     }
@@ -479,6 +494,9 @@ impl Ledger {
             sqlx::raw_sql(RECONCILE_SCHEMA).execute(&mut *tx).await?;
         }
         sqlx::raw_sql(MONITOR_SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(HTTPS_APPROVAL_SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(Self(pool, path.to_owned()))
     }
@@ -507,6 +525,102 @@ impl Ledger {
         Self::insert_grant(&mut tx, grant).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    pub(super) async fn authorize_https(
+        &self,
+        grant: &Grant,
+        proof: &super::approval::Proof,
+        operation: Uuid,
+    ) -> Result<(), Refusal> {
+        grant.validate()?;
+        if grant.transport != TransportClass::Https {
+            return Err(Refusal::Unapproved);
+        }
+        let id = grant.id.to_string();
+        let trial = grant.trial.to_string();
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let existing: Option<String> = sqlx::query_scalar(
+            "SELECT context FROM https_approval_terms WHERE approval=? AND version=?",
+        )
+        .bind(&id)
+        .bind(grant.version)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if existing.is_none() {
+            let legacy: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM approvals WHERE id=? AND version=?)",
+            )
+            .bind(&id)
+            .bind(grant.version)
+            .fetch_one(&mut *tx)
+            .await?;
+            if legacy {
+                return Err(Refusal::Unapproved);
+            }
+        }
+        Self::insert_grant(&mut tx, grant).await?;
+        sqlx::query(
+            "INSERT INTO https_approval_terms VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+        )
+        .bind(&id)
+        .bind(grant.version)
+        .bind(&trial)
+        .bind(grant.phase)
+        .bind(&proof.context)
+        .bind(&proof.digest)
+        .bind(&proof.terms)
+        .execute(&mut *tx)
+        .await?;
+        let matching: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM https_approval_terms WHERE approval=? AND version=? AND trial=?
+                 AND phase=? AND context=? AND digest=? AND terms=?)"
+        ).bind(&id).bind(grant.version).bind(&trial).bind(grant.phase).bind(&proof.context)
+            .bind(&proof.digest).bind(&proof.terms).fetch_one(&mut *tx).await?;
+        if !matching {
+            return Err(Refusal::Unapproved);
+        }
+        let operation = operation.to_string();
+        sqlx::query("INSERT INTO https_approval_operations VALUES(?,?,?,?) ON CONFLICT DO NOTHING")
+            .bind(&operation)
+            .bind(&id)
+            .bind(grant.version)
+            .bind(&proof.digest)
+            .execute(&mut *tx)
+            .await?;
+        let replay: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM https_approval_operations WHERE operation=? AND approval=? AND version=? AND digest=?)"
+        ).bind(&operation).bind(&id).bind(grant.version).bind(&proof.digest).fetch_one(&mut *tx).await?;
+        if !replay {
+            return Err(Refusal::Unapproved);
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(super) async fn require_https_approval(
+        &self,
+        grant: &Grant,
+        context: &str,
+    ) -> Result<(), Refusal> {
+        let mut conn = self.0.acquire().await?;
+        Self::check_https_approval(&mut conn, grant, context).await
+    }
+
+    async fn check_https_approval(
+        conn: &mut sqlx::SqliteConnection,
+        grant: &Grant,
+        context: &str,
+    ) -> Result<(), Refusal> {
+        let found: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM https_approval_terms WHERE approval=? AND version=? AND trial=? AND phase=? AND context=?)"
+        ).bind(grant.id.to_string()).bind(grant.version).bind(grant.trial.to_string())
+            .bind(grant.phase).bind(context).fetch_one(conn).await?;
+        if found {
+            Ok(())
+        } else {
+            Err(Refusal::Unapproved)
+        }
     }
 
     async fn insert_grant(tx: &mut Transaction<'_, Sqlite>, grant: &Grant) -> Result<(), Refusal> {
@@ -603,10 +717,36 @@ impl Ledger {
         self.reserve_with_owner(claim, None, || Ok(now)).await
     }
 
+    #[cfg(test)]
     pub(crate) async fn reserve_with_owner(
         &self,
         claim: &Claim,
         owner: Option<Uuid>,
+        clock: impl FnOnce() -> Result<i64, Refusal>,
+    ) -> Result<(), Refusal> {
+        self.reserve_inner(claim, owner, None, clock).await
+    }
+
+    async fn reserve_wire(
+        &self,
+        claim: &Claim,
+        owner: Option<Uuid>,
+        context: Option<&str>,
+        clock: impl FnOnce() -> Result<i64, Refusal>,
+    ) -> Result<(), Refusal> {
+        if (claim.transport == TransportClass::Https) != context.is_some() {
+            return Err(Refusal::Unapproved);
+        }
+        // The dispatch task carries this transaction through nested gateway
+        // futures. Keep its state off the default Windows Tokio worker stack.
+        Box::pin(self.reserve_inner(claim, owner, context, clock)).await
+    }
+
+    async fn reserve_inner(
+        &self,
+        claim: &Claim,
+        owner: Option<Uuid>,
+        context: Option<&str>,
         clock: impl FnOnce() -> Result<i64, Refusal>,
     ) -> Result<(), Refusal> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
@@ -630,6 +770,9 @@ impl Ledger {
         let grant: Grant = serde_json::from_str(&body).map_err(|_| Refusal::Storage)?;
         grant.validate()?;
         grant.matches(claim, now)?;
+        if let Some(context) = context {
+            Self::check_https_approval(&mut tx, &grant, context).await?;
+        }
         Self::require_pricing_evidence(&mut tx, &grant).await?;
         let changed = sqlx::query(
             "INSERT INTO clock_floor VALUES(?,?)

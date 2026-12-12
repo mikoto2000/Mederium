@@ -628,6 +628,9 @@ class Mederium:
             self.restore(lineage)
         else:
             params = self.plan["setup"] | {"settingsVersion": 1}
+            if self.plan["mode"] == "https":
+                from .https import frozen_plan
+                params["httpsPlan"] = frozen_plan(self.journal)
             baseline = params.pop("baselineEvidence", None)
             if baseline:
                 reserve = 1 if self.journal.lookup("initialize")[1] else 4
@@ -647,9 +650,12 @@ class Mederium:
         source = identifier(lineage["sourceTrialId"])
         target = receipt["completedTurns"]
         artifacts.checkpoint(self.trials / source, receipt, self.experiment, source, target)
-        result = self.call("restore", "restore", {"sourceTrialId": source,
-                           "checkpointId": receipt["artifactId"], "manifestDigest": receipt["digest"]},
-                           0)["result"]
+        params = {"sourceTrialId": source, "checkpointId": receipt["artifactId"],
+                  "manifestDigest": receipt["digest"]}
+        if self.plan["mode"] == "https":
+            from .https import frozen_plan
+            params["httpsPlan"] = frozen_plan(self.journal)
+        result = self.call("restore", "restore", params, 0)["result"]
         check(result.get("completedTurns") == target and result.get("readyStopped") is True
               and result.get("runIntent") is False, "RestoreMismatch")
 

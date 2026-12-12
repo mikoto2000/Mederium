@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import json
 import os
@@ -64,7 +65,7 @@ class HttpsWorkerTests(unittest.TestCase):
             self.assertNotEqual(run.returncode, 0, {k:json.loads(run.stdout).get(k) for k in ("state","budget","stopReason","progress")})
         return json.loads(run.stdout)
 
-    def provision(self, root, plan, index, init, journal):
+    def provision(self, root, plan, index, init, journal, *, verify_binding=False):
         model = plan["setup"]["httpsSettings"]["models"][index]
         grant = plan["phases"][index]["options"]["httpsGrant"]
         target = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
@@ -110,12 +111,66 @@ class HttpsWorkerTests(unittest.TestCase):
         self.cli("register-allocation", *target, "--terms", allocation_terms_path, "--source", proof,
                  "--approved-digest", digest(allocation_terms))
         preview = self.cli("approval-preview", journal, *scope)
+        if verify_binding:
+            self.check_direct_approval(journal, target[-1], preview, scope)
         self.cli("authorize-https", *target, *scope, "--approved-digest", preview["digest"])
-        self.assertEqual(preview["terms"]["definitionDigest"], digest(plan))
-        self.assertEqual(preview["terms"]["productDefinitionContract"], plan["setup"]["definitions"]["contractVersion"])
+        self.assertEqual(preview["terms"]["planDigest"], digest(plan))
+        self.assertEqual(preview["terms"]["definition"], {
+            "contractVersion": plan["setup"]["definitions"]["contractVersion"],
+            "definitionsDigest": plan["setup"]["definitionsDigest"],
+            "approvalRef": plan["setup"]["approvalRef"],
+        })
         self.assertTrue(self.cli("preflight", *target, "--phase", index + 1)["ready"])
 
-    def prepare_assessment(self, mode, purposes=None, extra_resident=None):
+    def check_direct_approval(self, journal, worker, preview, scope):
+        from scripts.experiment_harness.core import Journal
+        from scripts.experiment_harness.mederium import Mederium
+
+        terms = preview["terms"]
+        legacy = {key: terms[key] for key in ("grant", "lease")}
+        before = self.cli("budget-status", journal, "--worker", worker)["totals"]
+        stale = self.cli("authorize-https", journal, "--worker", worker, *scope,
+                         "--approved-digest", digest(legacy), success=False)
+        self.assertEqual(stale["error"], "ApprovalDigestMismatch")
+        changes = (
+            (("definition", "definitionsDigest"), "0" * 64),
+            (("definition", "contractVersion"), "old"),
+            (("definition", "approvalRef"), str(uuid.uuid4())),
+            (("planDigest",), "1" * 64),
+            (("grant", "trial"), str(uuid.uuid4())),
+            (("grant", "phase"), terms["grant"]["phase"] + 1),
+            (("grant", "maxWireBytes"), terms["grant"]["maxWireBytes"] - 1),
+        )
+        with Journal(journal) as run, run.owner(), Mederium(run, worker) as adapter:
+            with self.assertRaisesRegex(HarnessError, "ApprovalMismatch"):
+                adapter.ask("authorizeHttps", legacy)
+            for path, value in changes:
+                with self.subTest(path=path):
+                    changed = copy.deepcopy(terms)
+                    owner = changed
+                    for key in path[:-1]:
+                        owner = owner[key]
+                    owner[path[-1]] = value
+                    for evidence in (preview["digest"], digest(changed)):
+                        with self.assertRaisesRegex(HarnessError, "ApprovalMismatch|ReadinessBlocked"):
+                            adapter.ask("authorizeHttps", changed | {"approvedDigest": evidence})
+            request = adapter._request("authorizeHttps", terms | {"approvedDigest": preview["digest"]})
+            adapter.pipe.send(request)
+            approved = adapter._completed(adapter._receipt())
+            replay = copy.deepcopy(request)
+            adapter.pipe.send(replay)
+            self.assertEqual(adapter._completed(adapter._receipt()), approved)
+            changed = copy.deepcopy(request)
+            changed["params"]["approvedDigest"] = "a" * 64
+            adapter.pipe.send(changed)
+            with self.assertRaisesRegex(HarnessError, "ApprovalMismatch"):
+                adapter._completed(adapter._receipt())
+        with Journal(journal) as run, run.owner(), Mederium(run, worker) as adapter:
+            adapter.pipe.send(request)
+            self.assertEqual(adapter._completed(adapter._receipt())["result"], approved["result"])
+        self.assertEqual(self.cli("budget-status", journal, "--worker", worker)["totals"], before)
+
+    def prepare_assessment(self, mode, purposes=None, extra_resident=None, *, verify_binding=False):
         from scripts.tests.experiment_loopback import responses_server
         from scripts.experiment_harness.mederium import trial_root
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -134,7 +189,7 @@ class HttpsWorkerTests(unittest.TestCase):
         init = self.cli("init", path, journal)
         args = [journal, "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
         self.cli("prepare", *args)
-        self.provision(root, plan, 0, init, journal)
+        self.provision(root, plan, 0, init, journal, verify_binding=verify_binding)
         dbfile = trial_root(plan["experimentId"]) / init["trialId"] / "generation-2" / "mederium.db"
         return args, dbfile, definitions["agents"][0]["id"]
 
@@ -142,7 +197,7 @@ class HttpsWorkerTests(unittest.TestCase):
         import sqlite3
         from contextlib import closing
         extra = {"id": str(uuid.uuid4()), "name":"合成記録係", "markdown":"合成・短期4長期2"}
-        args, dbfile, first = self.prepare_assessment("distinct-memory-traits", extra_resident=extra)
+        args, dbfile, first = self.prepare_assessment("distinct-memory-traits", extra_resident=extra, verify_binding=True)
         result = self.cli("start", *args)
         self.assertEqual(result["progress"], 1)
         with closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
