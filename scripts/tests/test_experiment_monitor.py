@@ -31,6 +31,41 @@ class MonitorTests(unittest.TestCase):
         with self.assertRaisesRegex(MonitorStop,"MonitoringGap"):
             tick(3*MINUTE,state,True,lambda _:self.fail("expired observation"))
 
+    def test_issuer_failure_persists_a_stop_across_monitor_restart(self):
+        import sqlite3
+        import tempfile
+        import uuid
+        from contextlib import closing
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts.experiment_harness.monitor import run
+        lease = str(uuid.uuid4())
+        scope = {"mode":"monitored-shared", "allowMonitoringGap":False, "lease":lease}
+        plan = {"phases":[{"options":{"fakeGrant":{"resource":scope}}}]}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(lease=lease, through_phase=1, inbox=root/"in", outbox=root/"out")
+            args.inbox.mkdir()
+            args.outbox.mkdir()
+            path = root/"run.sqlite"
+            for attempt in range(2):
+                with closing(sqlite3.connect(path)) as db:
+                    if attempt == 0:
+                        db.execute("CREATE TABLE run(id INTEGER PRIMARY KEY,command TEXT)")
+                        db.execute("INSERT INTO run VALUES(1,NULL)")
+                        db.commit()
+                    journal = SimpleNamespace(db=db, plan=plan, snapshot=lambda: {"phase":0,"state":"Running"})
+                    with patch("scripts.experiment_harness.monitor.allocation_control",
+                               side_effect=MonitorStop("IssuerUnavailable")) as authority:
+                        reason = "IssuerUnavailable" if attempt == 0 else "MonitorLatched"
+                        with self.assertRaisesRegex(MonitorStop, reason):
+                            run(journal, args)
+                        self.assertEqual(authority.call_count, int(attempt == 0))
+                    self.assertEqual(db.execute("SELECT command FROM run").fetchone(), ("pause",))
+                    self.assertEqual(db.execute("SELECT reason FROM monitor_stop WHERE lease=?",
+                                                (lease,)).fetchone(), ("IssuerUnavailable",))
+
     def test_gap_refusal_expiry_owner_loss(self):
         state={"state":"Active","lease":{"validUntilMs":6*HOUR},"managed":{"deadlineMs":48*HOUR}}
         with self.assertRaises(MonitorStop):

@@ -124,6 +124,47 @@ raise SystemExit(main())
             self.assertEqual(before, {p.name: p.read_bytes() for p in captures.glob("*.json")})
             self.assertTrue(self.cli("report", journal)["materialsComplete"])
 
+    def test_failed_model_change_preserves_the_first_checkpoint_and_refuses_progress(self):
+        import hashlib
+        from scripts.experiment_harness.mederium import trial_root
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = json.loads(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
+            plan["experimentId"] = str(uuid.uuid4())
+            plan["setup"]["baselineEvidence"] = 1
+            for target, phase in enumerate(plan["phases"], 1):
+                phase["target"] = target
+                phase["options"]["observeAt"] = [target]
+            definition, journal = root / "plan.json", root / "run.sqlite"
+            definition.write_text(json.dumps(plan), encoding="utf8")
+            args = [str(journal), "--worker", os.environ["MEDERIUM_TEST_WORKER"]]
+            trial = self.cli("init", definition, journal)["trialId"]
+            paused = self.cli("start", *args, "--through-phase", 1)
+            self.assertEqual(paused["stopReason"], "PhaseBoundary")
+            checkpoint = paused["artifacts"]["0"]["checkpoint"]["artifactId"]
+            path = trial_root(plan["experimentId"]) / trial / "checkpoints" / checkpoint / "state.sqlite"
+            checksum = hashlib.sha256(path.read_bytes()).digest()
+            # A mismatching preview digest is sent to the real worker before any switch can commit.
+            simulation = """
+from scripts.experiment_harness.__main__ import main
+from scripts.experiment_harness.mederium import Mederium
+original = Mederium.call
+def wrong_preview(self, label, method, params, revision=None):
+    if method == "applyChange":
+        params = dict(params, previewDigest="0" * 64)
+    return original(self, label, method, params, revision)
+Mederium.call = wrong_preview
+raise SystemExit(main())
+"""
+            failed = subprocess.run([sys.executable, "-B", "-c", simulation, "resume", *args],
+                                    capture_output=True, timeout=60)
+            self.assertNotEqual(failed.returncode, 0)
+            current = self.cli("status", journal)
+            self.assertEqual((current["trialId"], current["progress"], current["completedPhases"]),
+                             (trial, 1, [0]))
+            self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), checksum)
+            self.assertFalse(self.cli("report", journal)["materialsComplete"])
+
     def test_baseline_storage_shortfall_blocks_initialization(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
