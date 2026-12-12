@@ -6,7 +6,7 @@ use crate::{
     resource_driver::operations::model_list::{execute_model_list_with, ModelListRequest},
     route_policy::PlaintextConsent,
 };
-use std::net::SocketAddr;
+use std::{net::SocketAddr, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -62,6 +62,9 @@ impl ResourceStoppedBackend for ModelsWork {
         .map_err(Into::into)
     }
 }
+// The GET success contract applies to the normal product. The failure
+// contract below runs in both builds and checks DEV's durable Unsent outcome.
+#[cfg(not(feature = "experiment-dev"))]
 #[tokio::test]
 async fn g2_model_metadata_uses_one_get_without_llm_or_automatic_contracts_and_never_resends_an_id()
 {
@@ -109,7 +112,7 @@ async fn g2_model_metadata_uses_one_get_without_llm_or_automatic_contracts_and_n
     let server = {
         let entered = entered.clone();
         let release = release.clone();
-        tokio::spawn(async move {
+        crate::transport::spawn_socket_fixture(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut bytes = vec![];
             while !bytes.windows(4).any(|b| b == b"\r\n\r\n") {
@@ -137,7 +140,7 @@ async fn g2_model_metadata_uses_one_get_without_llm_or_automatic_contracts_and_n
         })
     };
     let command = uuid::Uuid::new_v4().to_string();
-    let work = {
+    let mut work = {
         let driver = driver.clone();
         let command = command.clone();
         let id = id.clone();
@@ -159,9 +162,12 @@ async fn g2_model_metadata_uses_one_get_without_llm_or_automatic_contracts_and_n
                 .await
         })
     };
-    tokio::time::timeout(std::time::Duration::from_secs(2), entered.notified())
-        .await
-        .unwrap();
+    tokio::select! {
+        entered = tokio::time::timeout(Duration::from_secs(5), entered.notified()) => {
+            entered.expect("model-list fixture did not receive the GET");
+        }
+        result = &mut work => panic!("model discovery returned before the fixture received the GET: {result:?}"),
+    }
     assert!(driver.status().await.busy);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_model_list_claims")
@@ -278,7 +284,16 @@ async fn model_discovery_failure_preserves_one_claim_and_never_becomes_a_free_re
         if case == 2 {
             sqlx::raw_sql("CREATE TRIGGER fail_model_outcome BEFORE INSERT ON resource_model_list_outcomes BEGIN SELECT RAISE(ABORT,'fixture'); END;").execute(&store.resources().pool).await.unwrap();
         }
-        let server = tokio::spawn(async move {
+        let server = crate::transport::spawn_socket_fixture(async move {
+            if cfg!(feature = "experiment-dev") {
+                assert!(
+                    tokio::time::timeout(Duration::from_secs(1), listener.accept())
+                        .await
+                        .is_err(),
+                    "unreserved model metadata request reached the fixture"
+                );
+                return;
+            }
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut bytes = vec![];
             while !bytes.windows(4).any(|b| b == b"\r\n\r\n") {
@@ -319,8 +334,19 @@ async fn model_discovery_failure_preserves_one_claim_and_never_becomes_a_free_re
                 true,
             )
             .await;
-        assert!(result.is_err());
-        server.await.unwrap();
+        if cfg!(feature = "experiment-dev") && case != 2 {
+            assert_eq!(
+                result.as_ref().err(),
+                Some(&crate::resource_gateway::ResourceGatewayFailure::Admission(
+                    Error::GateClosed
+                ))
+            );
+        } else {
+            assert!(result.is_err());
+        }
+        server.await.unwrap_or_else(|error| {
+            panic!("model-list case {case}: fixture failed after discovery returned {result:?}: {error}")
+        });
         let outcome: Option<(String, Option<i64>)> = sqlx::query_as(
             "SELECT status,http_status FROM resource_model_list_outcomes WHERE request_id=?",
         )
@@ -330,9 +356,10 @@ async fn model_discovery_failure_preserves_one_claim_and_never_becomes_a_free_re
         .unwrap();
         assert_eq!(
             outcome,
-            match case {
-                0 => Some(("Unknown".into(), None)),
-                1 => Some(("Failed".into(), Some(200))),
+            match (cfg!(feature = "experiment-dev"), case) {
+                (true, 0 | 1) => Some(("Unsent".into(), None)),
+                (false, 0) => Some(("Unknown".into(), None)),
+                (false, 1) => Some(("Failed".into(), Some(200))),
                 _ => None,
             }
         );

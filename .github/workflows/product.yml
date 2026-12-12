@@ -30,8 +30,13 @@ jobs:
           python -B -m unittest -v scripts.tests.test_experiment_definition_contract scripts.tests.test_experiment_observation_contract
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B -m unittest -v scripts.tests.test_experiment_https.HttpsWorkerTests.test_distinct_memory_axes_are_assessed_for_each_synthetic_resident
-      - name: Resident capacity table used by the Python observation verifier
-        run: cargo +1.99.1 test --locked -p mederium-desktop --features experiment-dev --lib published_capacity_vectors_follow_the_product_table_and_evaluation_versions
+      - name: Experiment DEV library tests (fake wire and reserved loopback HTTPS)
+        env:
+          RUST_MIN_STACK: '8388608'
+        shell: pwsh
+        run: |
+          Get-Command python, openssl -ErrorAction Stop | Out-Null
+          cargo +1.99.1 test --locked -p mederium-desktop --features experiment-dev --lib
       - name: Frontend dependencies (no lifecycle scripts)
         run: npm ci --ignore-scripts --registry https://registry.npmjs.org
       - name: Service and UI tests

@@ -696,46 +696,124 @@ impl DispatchPermit for CurrentPermit {
     fn register_waker(&self, _: &std::task::Waker) {}
 }
 
+/// Bounds accept, reads, writes and coordination, dropping the fixture on timeout.
+#[cfg(test)]
+pub(crate) fn spawn_socket_fixture<T>(
+    server: impl std::future::Future<Output = T> + Send + 'static,
+) -> tokio::task::JoinHandle<T>
+where
+    T: Send + 'static,
+{
+    tokio::spawn(async move {
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .expect("loopback fixture exceeded its deadline")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::TcpListener,
-    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
     use zeroize::Zeroizing;
+
+    struct FixtureReply {
+        endpoint: ModelEndpoint,
+        status: u16,
+        body: Vec<u8>,
+    }
+
+    impl RawWire for FixtureReply {
+        fn respond(
+            &self,
+            endpoint: ModelEndpoint,
+            input: &[u8],
+        ) -> Result<(u16, Vec<u8>), TransportFailure> {
+            assert_eq!(endpoint, self.endpoint);
+            assert_eq!(
+                input,
+                if endpoint == ModelEndpoint::Models {
+                    &b""[..]
+                } else {
+                    &b"{}"[..]
+                }
+            );
+            Ok((self.status, self.body.clone()))
+        }
+    }
+
+    fn response_fixture(
+        transport: PinnedTransport,
+        reply: FixtureReply,
+        socket_server: impl std::future::Future<Output = ()> + Send + 'static,
+    ) -> (PinnedTransport, Option<tokio::task::JoinHandle<()>>) {
+        if cfg!(feature = "experiment-dev") {
+            // The response and credential contracts can exercise the supported
+            // in-process wire in DEV. The normal build also checks HTTP framing.
+            (transport.with_test_wire(std::sync::Arc::new(reply)), None)
+        } else {
+            (transport, Some(spawn_socket_fixture(socket_server)))
+        }
+    }
+
+    async fn rejects_unreserved_socket(
+        transport: PinnedTransport,
+        listener: &TcpListener,
+        cancel: &mut watch::Receiver<bool>,
+    ) {
+        let response = if transport.model_endpoint == ModelEndpoint::Models {
+            transport.get_models(cancel, &CurrentPermit).await
+        } else {
+            transport.post_chat(b"{}", cancel, &CurrentPermit).await
+        };
+        assert!(
+            matches!(
+                response,
+                Err(TransportError {
+                    kind: TransportFailure::GateClosed,
+                    evidence: RequestEvidence::NotDispatched,
+                })
+            ),
+            "unreserved socket unexpectedly passed the DEV gate"
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), listener.accept())
+                .await
+                .is_err(),
+            "unreserved socket reached the loopback fixture"
+        );
+    }
 
     #[cfg(feature = "experiment-dev")]
     #[tokio::test]
-    async fn experiment_build_rejects_sockets_without_a_fake_wire() {
+    async fn experiment_build_rejects_unreserved_socket_requests_at_every_endpoint() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
         let route = RouteSnapshot::new(
-            "http://fixture.invalid:9/v1",
-            &["127.0.0.1:9".parse().unwrap()],
+            &format!("http://fixture.invalid:{}/v1", address.port()),
+            &[address],
             "offline-worker-test",
             None,
         )
         .unwrap();
-        let transport = PinnedTransport::build(
-            &route,
-            1,
-            TransportLimits {
-                connect: Duration::from_millis(100),
-                body_idle: Duration::from_millis(100),
-                total: Duration::from_millis(250),
-                max_body: 1024,
-            },
-        )
-        .unwrap();
+        let limits = TransportLimits {
+            connect: Duration::from_millis(100),
+            body_idle: Duration::from_millis(100),
+            total: Duration::from_millis(250),
+            max_body: 1024,
+        };
         let (_owner, mut cancel) = watch::channel(false);
-        assert!(matches!(
-            transport
-                .post_chat(b"{}", &mut cancel, &CurrentPermit)
-                .await,
-            Err(TransportError {
-                kind: TransportFailure::GateClosed,
-                evidence: RequestEvidence::NotDispatched,
-            })
-        ));
+        for endpoint in [
+            ModelEndpoint::Models,
+            ModelEndpoint::ChatCompletions,
+            ModelEndpoint::Responses,
+            ModelEndpoint::ResponseInputTokens,
+        ] {
+            let transport =
+                PinnedTransport::build_at_endpoint(&route, 1, limits, endpoint).unwrap();
+            rejects_unreserved_socket(transport, &listener, &mut cancel).await;
+        }
     }
     #[tokio::test(start_paused = true)]
     async fn a_150_second_generation_uses_its_total_deadline_or_stops_early() {
@@ -895,32 +973,39 @@ mod tests {
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
-            let server = tokio::spawn(async move {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = Vec::new();
-                let mut block = [0; 1024];
-                while !request.windows(4).any(|part| part == b"\r\n\r\n") {
-                    let n = socket.read(&mut block).await.unwrap();
-                    assert!(n > 0);
-                    request.extend_from_slice(&block[..n]);
-                }
-                let text = String::from_utf8(request).unwrap();
-                assert!(text.starts_with("GET /v1/models HTTP/1.1\r\n"));
-                assert!(text.ends_with("\r\n\r\n"));
-                assert!(!text
-                    .to_lowercase()
-                    .contains("content-type: application/json"));
-                socket.write_all(format!("HTTP/1.1 {status} OK\r\nLocation: http://127.0.0.1:{}/forbidden\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",address.port(),body.len()).as_bytes()).await.unwrap();
-                assert!(
-                    tokio::time::timeout(Duration::from_millis(100), listener.accept())
-                        .await
-                        .is_err()
-                );
-            });
+            let reply = FixtureReply {
+                endpoint: ModelEndpoint::Models,
+                status,
+                body: body.as_bytes().to_vec(),
+            };
+            let (transport, server) = response_fixture(
+                dummy_authenticated_at(address, reply.endpoint),
+                reply,
+                async move {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let mut request = Vec::new();
+                    let mut block = [0; 1024];
+                    while !request.windows(4).any(|part| part == b"\r\n\r\n") {
+                        let n = socket.read(&mut block).await.unwrap();
+                        assert!(n > 0);
+                        request.extend_from_slice(&block[..n]);
+                    }
+                    let text = String::from_utf8(request).unwrap();
+                    assert!(text.starts_with("GET /v1/models HTTP/1.1\r\n"));
+                    assert!(text.ends_with("\r\n\r\n"));
+                    assert!(!text
+                        .to_lowercase()
+                        .contains("content-type: application/json"));
+                    socket.write_all(format!("HTTP/1.1 {status} OK\r\nLocation: http://127.0.0.1:{}/forbidden\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",address.port(),body.len()).as_bytes()).await.unwrap();
+                    assert!(
+                        tokio::time::timeout(Duration::from_millis(100), listener.accept())
+                            .await
+                            .is_err()
+                    );
+                },
+            );
             let (_sender, mut cancel) = watch::channel(false);
-            let response = dummy_authenticated_at(address, ModelEndpoint::Models)
-                .get_models(&mut cancel, &CurrentPermit)
-                .await;
+            let response = transport.get_models(&mut cancel, &CurrentPermit).await;
             if status == 200 && !body.contains("KEY") {
                 let models = response.unwrap().into_models().unwrap();
                 assert_eq!(models[0].id, "fixture");
@@ -928,7 +1013,9 @@ mod tests {
             } else {
                 assert!(response.is_err() || response.unwrap().into_models().is_err());
             }
-            server.await.unwrap();
+            if let Some(server) = server {
+                server.await.unwrap();
+            }
         }
     }
     fn dummy_authenticated_at(address: SocketAddr, endpoint: ModelEndpoint) -> PinnedTransport {
@@ -968,27 +1055,35 @@ mod tests {
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
-            let server = tokio::spawn(async move {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = Vec::new();
-                let mut block = [0; 1024];
-                while !request.windows(4).any(|part| part == b"\r\n\r\n") {
-                    let n = socket.read(&mut block).await.unwrap();
-                    assert!(n > 0);
-                    request.extend_from_slice(&block[..n]);
-                    assert!(request.len() < 4096);
-                }
-                let request = String::from_utf8(request).unwrap();
-                assert!(
-                    request.starts_with(&format!("POST /v1/{} HTTP/1.1\r\n", endpoint.suffix()))
-                );
-                assert!(request
-                    .to_ascii_lowercase()
-                    .contains("authorization: bearer dummy-auth-key"));
-                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
-            });
+            let reply = FixtureReply {
+                endpoint,
+                status: 200,
+                body: body.as_bytes().to_vec(),
+            };
+            let (transport, server) = response_fixture(
+                dummy_authenticated_at(address, endpoint),
+                reply,
+                async move {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let mut request = Vec::new();
+                    let mut block = [0; 1024];
+                    while !request.windows(4).any(|part| part == b"\r\n\r\n") {
+                        let n = socket.read(&mut block).await.unwrap();
+                        assert!(n > 0);
+                        request.extend_from_slice(&block[..n]);
+                        assert!(request.len() < 4096);
+                    }
+                    let request = String::from_utf8(request).unwrap();
+                    assert!(request
+                        .starts_with(&format!("POST /v1/{} HTTP/1.1\r\n", endpoint.suffix())));
+                    assert!(request
+                        .to_ascii_lowercase()
+                        .contains("authorization: bearer dummy-auth-key"));
+                    socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+                },
+            );
             let (_send, mut cancel) = watch::channel(false);
-            let response = dummy_authenticated_at(address, endpoint)
+            let response = transport
                 .post_chat(b"{}", &mut cancel, &CurrentPermit)
                 .await
                 .unwrap();
@@ -1005,7 +1100,9 @@ mod tests {
                     matches!(parsed.usage,UsageEvidence::Complete(usage) if usage.total_tokens()==Ok(9))
                 );
             }
-            server.await.unwrap();
+            if let Some(server) = server {
+                server.await.unwrap();
+            }
         }
     }
 
@@ -1021,24 +1118,33 @@ mod tests {
             let body = format!(
                 r#"{{"choices":[{{"index":0,"message":{{"role":"assistant","content":"{content}"}},"finish_reason":"stop"}}],"usage":{{"prompt_tokens":1,"completion_tokens":1}}}}"#
             );
-            let server = tokio::spawn(async move {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = Vec::new();
-                let mut block = [0; 1024];
-                while !request.windows(4).any(|part| part == b"\r\n\r\n") {
-                    let n = socket.read(&mut block).await.unwrap();
-                    assert!(n > 0);
-                    request.extend_from_slice(&block[..n]);
-                    assert!(request.len() < 4096);
-                }
-                let request = String::from_utf8(request).unwrap();
-                assert!(request
-                    .to_ascii_lowercase()
-                    .contains("authorization: bearer dummy-auth-key"));
-                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
-            });
+            let reply = FixtureReply {
+                endpoint: ModelEndpoint::ChatCompletions,
+                status: 200,
+                body: body.as_bytes().to_vec(),
+            };
+            let (transport, server) = response_fixture(
+                dummy_authenticated(address),
+                reply,
+                async move {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let mut request = Vec::new();
+                    let mut block = [0; 1024];
+                    while !request.windows(4).any(|part| part == b"\r\n\r\n") {
+                        let n = socket.read(&mut block).await.unwrap();
+                        assert!(n > 0);
+                        request.extend_from_slice(&block[..n]);
+                        assert!(request.len() < 4096);
+                    }
+                    let request = String::from_utf8(request).unwrap();
+                    assert!(request
+                        .to_ascii_lowercase()
+                        .contains("authorization: bearer dummy-auth-key"));
+                    socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+                },
+            );
             let (_send, mut cancel) = watch::channel(false);
-            let response = dummy_authenticated(address)
+            let response = transport
                 .post_chat(b"{}", &mut cancel, &CurrentPermit)
                 .await
                 .unwrap_or_else(|e| panic!("{e:?}"));
@@ -1049,7 +1155,9 @@ mod tests {
             assert!(
                 matches!(parsed.usage,UsageEvidence::Complete(usage) if usage.total_tokens()==Ok(2))
             );
-            server.await.unwrap();
+            if let Some(server) = server {
+                server.await.unwrap();
+            }
         }
     }
 
@@ -1057,7 +1165,17 @@ mod tests {
     async fn escaped_secret_in_the_input_is_rejected_before_connecting() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (_send, mut cancel) = watch::channel(false);
-        let result = dummy_authenticated(listener.local_addr().unwrap())
+        let mut transport = dummy_authenticated(listener.local_addr().unwrap());
+        if cfg!(feature = "experiment-dev") {
+            // FixtureReply rejects a request body other than "{}". The
+            // credential guard must short-circuit before reaching the wire.
+            transport = transport.with_test_wire(std::sync::Arc::new(FixtureReply {
+                endpoint: ModelEndpoint::ChatCompletions,
+                status: 200,
+                body: Vec::new(),
+            }));
+        }
+        let result = transport
             .post_chat(
                 br#"{"text":"\u0044UMMY-AUTH-KEY"}"#,
                 &mut cancel,
@@ -1196,6 +1314,17 @@ mod tests {
     #[tokio::test]
     async fn invalidated_dispatch_does_not_connect_or_resume_a_pending_read() {
         use crate::dispatch_permit::PermitSignal;
+        struct PendingHeaders(std::sync::Arc<tokio::sync::Notify>);
+        impl HeaderObserver for PendingHeaders {
+            async fn received(&self, _: u16) -> Result<(), HeaderObservationFailure> {
+                self.0.notify_one();
+                if cfg!(feature = "experiment-dev") {
+                    // Hold after header evidence, with no real TCP stream.
+                    std::future::pending::<()>().await;
+                }
+                Ok(())
+            }
+        }
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let signal = std::sync::Arc::new(PermitSignal::new());
         signal.activate();
@@ -1219,24 +1348,34 @@ mod tests {
         );
 
         let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut request = [0; 4096];
-            let _ = stream.read(&mut request).await;
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
-                .await
-                .unwrap();
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        });
+        let reply = FixtureReply {
+            endpoint: ModelEndpoint::ChatCompletions,
+            status: 200,
+            body: b"x".to_vec(),
+        };
+        let (transport, server) =
+            response_fixture(dummy_authenticated(address), reply, async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0; 4096];
+                let _ = stream.read(&mut request).await;
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
+                    .await
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            });
         let permit = signal.permit();
         let changed = signal.clone();
+        let received = std::sync::Arc::new(tokio::sync::Notify::new());
+        let observer = PendingHeaders(received.clone());
         let invalidate = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(60)).await;
+            tokio::time::timeout(Duration::from_secs(2), received.notified())
+                .await
+                .expect("invalidating fixture never saw response headers");
             changed.invalidate();
         });
-        let result = dummy_authenticated(address)
-            .post_chat(b"{}", &mut cancel, &permit)
+        let result = transport
+            .post_chat_observed(b"{}", &mut cancel, &permit, &observer)
             .await;
         assert!(matches!(
             result,
@@ -1246,14 +1385,24 @@ mod tests {
             })
         ));
         invalidate.await.unwrap();
-        server.await.unwrap();
+        if let Some(server) = server {
+            server.await.unwrap();
+        }
     }
 
     #[tokio::test]
     async fn request_evidence_survives_a_body_timeout() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
+        let mut transport = dummy_authenticated(address);
+        let (_send, mut cancel) = watch::channel(false);
+        if cfg!(feature = "experiment-dev") {
+            // DEV's actual body stall is exercised with a signed HTTPS
+            // reservation by experiment_r10_scoped_https_reserves_before_the_only_loopback_request.
+            rejects_unreserved_socket(transport, &listener, &mut cancel).await;
+            return;
+        }
+        let server = spawn_socket_fixture(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut request = [0; 4096];
             let _ = stream.read(&mut request).await;
@@ -1263,9 +1412,7 @@ mod tests {
                 .unwrap();
             tokio::time::sleep(Duration::from_millis(400)).await;
         });
-        let mut transport = dummy_authenticated(address);
         transport.limits.body_idle = Duration::from_millis(50);
-        let (_send, mut cancel) = watch::channel(false);
         match transport
             .post_chat(b"{}", &mut cancel, &CurrentPermit)
             .await
@@ -1285,21 +1432,30 @@ mod tests {
         impl HeaderObserver for Observer {
             async fn received(&self, status: u16) -> Result<(), HeaderObservationFailure> {
                 self.0.store(status, Ordering::Release);
+                if cfg!(feature = "experiment-dev") {
+                    std::future::pending::<()>().await;
+                }
                 Ok(())
             }
         }
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut input = [0; 4096];
-            let _ = stream.read(&mut input).await;
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
-                .await
-                .unwrap();
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        });
+        let reply = FixtureReply {
+            endpoint: ModelEndpoint::ChatCompletions,
+            status: 200,
+            body: b"x".to_vec(),
+        };
+        let (transport, server) =
+            response_fixture(dummy_authenticated(address), reply, async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut input = [0; 4096];
+                let _ = stream.read(&mut input).await;
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
+                    .await
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            });
         let status = std::sync::Arc::new(AtomicU16::new(0));
         let observer = Observer(status.clone());
         let (cancel_sender, mut cancel) = watch::channel(false);
@@ -1313,7 +1469,7 @@ mod tests {
             .unwrap();
             cancel_sender.send(true).unwrap();
         });
-        let result = dummy_authenticated(address)
+        let result = transport
             .post_chat_observed(b"{}", &mut cancel, &CurrentPermit, &observer)
             .await;
         assert!(matches!(
@@ -1324,7 +1480,9 @@ mod tests {
             })
         ));
         waiting.await.unwrap();
-        server.await.unwrap();
+        if let Some(server) = server {
+            server.await.unwrap();
+        }
     }
 
     #[tokio::test]
@@ -1337,18 +1495,24 @@ mod tests {
         }
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut input = [0; 4096];
-            let _ = stream.read(&mut input).await;
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
-                .await
-                .unwrap();
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        });
+        let reply = FixtureReply {
+            endpoint: ModelEndpoint::ChatCompletions,
+            status: 200,
+            body: b"x".to_vec(),
+        };
+        let (transport, server) =
+            response_fixture(dummy_authenticated(address), reply, async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut input = [0; 4096];
+                let _ = stream.read(&mut input).await;
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nx")
+                    .await
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            });
         let (_sender, mut cancel) = watch::channel(false);
-        let result = dummy_authenticated(address)
+        let result = transport
             .post_chat_observed(b"{}", &mut cancel, &CurrentPermit, &FailingObserver)
             .await;
         assert!(matches!(
@@ -1358,6 +1522,8 @@ mod tests {
                 evidence: RequestEvidence::ResponseHeaders { status: 200 }
             })
         ));
-        server.await.unwrap();
+        if let Some(server) = server {
+            server.await.unwrap();
+        }
     }
 }
