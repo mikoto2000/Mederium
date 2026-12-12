@@ -111,7 +111,9 @@ class SyntheticIssuer:
         case.assertFalse(self.errors)
         state=case.cli("allocation-status",*self.args,"--lease",self.scope["lease"])
         request=self.scope|{"operationId":str(uuid.uuid4()),"action":"release","expectedRevision":state["revision"]}
-        packet=self.packet(request,{"withinSharedLimits":True,"queue":0,"inFlight":0},{"externalDrained":True})
+        drain={"withinSharedLimits":True,"queue":0,"inFlight":0,"drainedAtMs":time.time_ns()//1_000_000,
+               "lastExecutionId":(state.get("lastDispatch") or {}).get("executionId")}
+        packet=self.packet(request,drain,{"externalDrained":True})
         path,proof=self.root/"release.json",self.root/"release-proof.json"
         path.write_bytes(canonical(packet["terms"]))
         proof.write_text(packet["sourceText"],encoding="utf8")

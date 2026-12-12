@@ -12,7 +12,7 @@ sources(id,kind,body,ordinal,event_id,turn_number,whole_hash) AS (
 ),
 sizes AS MATERIALIZED (
     SELECT id,ordinal,
-        CASE WHEN instr(body,char(0)) OR instr(lower(body),'sk-') OR instr(lower(body),'bearer ')
+        CASE WHEN length(CAST(body AS BLOB))<=65536 THEN 0 WHEN instr(body,char(0)) OR instr(lower(body),'sk-') OR instr(lower(body),'bearer ')
            OR instr(lower(body),'api_key') OR instr(lower(body),'apikey') OR instr(lower(body),'access_token')
            OR instr(lower(body),'authorization:') THEN 1 ELSE 0 END excluded,
         CASE WHEN length(CAST(body AS BLOB))<=65536 THEN 1 ELSE max(1,(length(body)+8191)/8192) END parts

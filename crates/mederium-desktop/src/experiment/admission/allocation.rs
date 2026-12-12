@@ -61,6 +61,7 @@ impl Ledger {
         }
         if let Some(policy) = &terms.managed {
             policy.registration(lease, super::utc_ms()?)?;
+            sqlx::query("CREATE TABLE IF NOT EXISTS managed_last_dispatch(lease TEXT PRIMARY KEY,execution TEXT NOT NULL,claimed_ms INTEGER NOT NULL) STRICT").execute(&mut *tx).await?;
         }
         Self::record_lease_in(&mut tx, lease).await?;
         sqlx::query("INSERT INTO allocation_evidence VALUES(?,?,?) ON CONFLICT DO NOTHING")

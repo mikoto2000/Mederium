@@ -302,7 +302,7 @@ mod tests {
             VALUES('a',1,'{}','[]','spoken');
             WITH RECURSIVE x(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM x WHERE n<400)
             INSERT INTO simulation_events(id,turn_id,visibility,kind,payload)
-            SELECT 'e'||n,'a','Place','ActivityChanged',json_object('text','話') FROM x;",
+            SELECT 'e'||n,'a','Place','ActivityChanged',json_object('text',hex(zeroblob(18000))) FROM x;",
         )
         .execute(&mut *tx)
         .await
@@ -313,6 +313,7 @@ mod tests {
         tx.commit().await.unwrap();
         let mut after = 0;
         let mut recovered = String::new();
+        let mut body_bytes = 0;
         loop {
             let mut request = capture(Some(1), None, after, 1);
             request.baseline_boundary = Some(1);
@@ -325,6 +326,7 @@ mod tests {
             let receipt = page(&trial, &store, Uuid::new_v4(), request).await.unwrap();
             let value = contents(&trial, &receipt);
             let entry = &value["entries"][0];
+            body_bytes += entry["text"].as_str().unwrap().len();
             if entry["sourceId"] == "large" {
                 recovered.push_str(entry["text"].as_str().unwrap());
             }
@@ -335,6 +337,7 @@ mod tests {
         }
         assert!(after > 401 && after <= 512);
         assert_eq!(recovered, large);
+        assert!(body_bytes >= 14_400_000);
     }
 
     #[tokio::test]

@@ -3,6 +3,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
 
+#[cfg(test)]
+#[path = "memory_observation_tests.rs"]
+mod tests;
+
 // Run every query inside the caller's pinned observation transaction.
 pub(super) async fn measure(
     tx: &mut Transaction<'_, Sqlite>,
@@ -26,9 +30,9 @@ pub(super) async fn measure(
         return Err(Error::Storage);
     }
     let summary = summary.unwrap_or_default();
-    let (total, retained): (i64,i64) = sqlx::query_as(
-        "SELECT count(*), count(CASE WHEN t.number>? THEN 1 END) FROM experienced_turns x
-         JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.outcome IN ('spoken','silent')"
+    let (total, retained, normal): (i64,i64,i64) = sqlx::query_as(
+        "SELECT count(*), count(CASE WHEN t.number>? THEN 1 END),count(CASE WHEN t.outcome IN ('spoken','silent') THEN 1 END) FROM experienced_turns x
+         JOIN simulation_turns t ON t.id=x.turn_id WHERE x.agent_id=? AND t.outcome IS NOT NULL"
     ).bind(through).bind(agent).fetch_one(&mut **tx).await.map_err(|_| Error::Storage)?;
     let (committed, interrupted): (i64,i64) = sqlx::query_as(
         "SELECT count(CASE WHEN status='Committed' THEN 1 END),
@@ -51,7 +55,7 @@ pub(super) async fn measure(
             "SELECT e.sequence,t.number,e.visibility,e.kind,e.payload FROM agent_experiences x
              JOIN simulation_events e ON e.id=x.event_id JOIN simulation_turns t ON t.id=e.turn_id
              JOIN experienced_turns v ON v.turn_id=t.id AND v.agent_id=x.agent_id
-             WHERE x.agent_id=? AND e.sequence>? AND t.number>? AND t.outcome IN ('spoken','silent')
+             WHERE x.agent_id=? AND e.sequence>? AND t.number>? AND t.outcome IS NOT NULL
              AND ((e.visibility='Place' AND e.kind IN ('ThemeIntroduced','AgentJoined','AgentLeft','UtterancePublished','SilenceRecorded','ActivityChanged'))
              OR (e.visibility='Self' AND e.subject_agent_id=x.agent_id AND e.kind IN ('SpeakingIntentDeclared','SpeakingRightGranted','SpeakingRightDenied')))
              ORDER BY e.sequence LIMIT 128"
@@ -85,7 +89,7 @@ pub(super) async fn measure(
     }
     Ok(
         json!({"method":"visible-turn-utf8-ceil4-v1","agentId":agent,"completedTurns":completed,
-        "lastTurnNumber":last,"experienceTurns":total,"shortTurns":retained,"shortBytes":bytes,"shortUnits":units,
+        "lastTurnNumber":last,"experienceTurns":total,"normalExperienceTurns":normal,"nonNormalExperienceTurns":total-normal,"shortTurns":retained,"shortBytes":bytes,"shortUnits":units,
         "longBytes":summary.len(),"longUnits":summary.len().div_ceil(4),"memoryRevision":revision,
         "compactedThrough":through,"committedJobs":committed,"interruptedJobs":interrupted,
         "profileId":profile,"modelRevisions":versions,"energy":energy,"energyCapacity":capacity,

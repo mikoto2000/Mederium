@@ -162,7 +162,9 @@ pub(super) async fn page(
     for row in rows {
         let n: i64 = row.get(0);
         let key: String = row.get(1);
-        let piece: Option<String> = row.get(7);
+        let piece: Option<String> = row
+            .get::<Option<String>, _>(7)
+            .filter(|s| !s.contains('\0') && !super::artifacts::looks_sensitive(s));
         let part: i64 = row.get(8);
         let parts: i64 = row.get(9);
         let stable_id = if parts == 1 {

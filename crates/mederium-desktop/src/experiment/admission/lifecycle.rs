@@ -52,8 +52,17 @@ impl Ledger {
             .map(|m| serde_json::from_str(&m))
             .transpose()
             .map_err(|_| Refusal::Storage)?;
+        let last: Option<(String, i64)> = if policy.is_some() {
+            sqlx::query_as("SELECT execution,claimed_ms FROM managed_last_dispatch WHERE lease=?")
+                .bind(id.to_string())
+                .fetch_optional(&self.0)
+                .await?
+        } else {
+            None
+        };
         Ok(
-            json!({"state":state,"revision":revision,"ownerEpoch":owner,"lease":lease,"managed":policy}),
+            json!({"state":state,"revision":revision,"ownerEpoch":owner,"lease":lease,"managed":policy,
+            "lastDispatch":last.map(|(id,at)|json!({"executionId":id,"claimedMs":at}))}),
         )
     }
 
@@ -107,7 +116,7 @@ impl Ledger {
             let policy: super::managed::Policy =
                 serde_json::from_str(&raw).map_err(|_| Refusal::Storage)?;
             let value = serde_json::to_value(&terms).map_err(|_| Refusal::Storage)?;
-            policy.verify(
+            let proof = policy.verify(
                 operation,
                 &allocation_digest,
                 value,
@@ -115,6 +124,23 @@ impl Ledger {
                 &lease,
                 now,
             )?;
+            if matches!(terms.action.as_str(), "release" | "reconcile-release") {
+                let last: Option<(String, i64)> = sqlx::query_as(
+                    "SELECT execution,claimed_ms FROM managed_last_dispatch WHERE lease=?",
+                )
+                .bind(lease.id.to_string())
+                .fetch_optional(&mut *tx)
+                .await?;
+                let ended = proof["drainedAtMs"]
+                    .as_i64()
+                    .ok_or(Refusal::MissingEvidence)?;
+                if ended > now
+                    || ended < last.as_ref().map_or(0, |(_, at)| *at)
+                    || proof.get("lastExecutionId") != Some(&json!(last.map(|(id, _)| id)))
+                {
+                    return Err(Refusal::ResourceUnavailable);
+                }
+            }
             sqlx::query("CREATE TABLE IF NOT EXISTS managed_lease_evidence(operation TEXT PRIMARY KEY, lease TEXT NOT NULL, evidence TEXT NOT NULL) STRICT")
                 .execute(&mut *tx).await?;
             let count: i64 =

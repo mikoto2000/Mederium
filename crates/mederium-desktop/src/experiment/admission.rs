@@ -655,6 +655,13 @@ impl Ledger {
         }
         let experiment = grant.experiment.to_string();
         let trial = grant.trial.to_string();
+        if grant.issuer_public_key.is_some() {
+            let lease = grant
+                .resource
+                .lease_id()
+                .ok_or(Refusal::ResourceUnavailable)?;
+            sqlx::query("INSERT INTO managed_last_dispatch VALUES(?,?,?) ON CONFLICT(lease) DO UPDATE SET execution=excluded.execution,claimed_ms=excluded.claimed_ms").bind(lease.to_string()).bind(claim.execution.to_string()).bind(now).execute(&mut *tx).await?;
+        }
         let evidence = serde_json::to_string(claim).map_err(|_| Refusal::Storage)?;
         sqlx::query("INSERT INTO reservations VALUES(?,?,?,?,?,?,?,?,NULL,NULL,NULL,NULL)")
             .bind(id)

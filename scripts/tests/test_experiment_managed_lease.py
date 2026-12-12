@@ -79,4 +79,6 @@ class SignedAllocationTests(unittest.TestCase):
             packet("release",{"externalDrained":True},good|{"inFlight":1},ok=False)
             packet("owner-lost",{},good)
             packet("renew",{"validUntilMs":now+6*3600000},good,ok=False)
-            packet("reconcile-release",{"externalDrained":True},good)
+            drain=good|{"drainedAtMs":time.time_ns()//1_000_000,"lastExecutionId":None}
+            packet("reconcile-release",{"externalDrained":True},drain|{"lastExecutionId":str(uuid.uuid4())},ok=False)
+            packet("reconcile-release",{"externalDrained":True},drain)

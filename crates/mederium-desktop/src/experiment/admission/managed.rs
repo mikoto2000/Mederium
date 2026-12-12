@@ -68,8 +68,8 @@ impl Policy {
         source: &str,
         lease: &Lease,
         now: i64,
-    ) -> Result<(), Refusal> {
-        if source.len() > 4096 {
+    ) -> Result<Value, Refusal> {
+        if source.len() > 4096 || super::super::artifacts::looks_sensitive(source) {
             return Err(Refusal::MissingEvidence);
         }
         #[derive(Deserialize)]
@@ -136,6 +136,6 @@ impl Policy {
         {
             return Err(Refusal::ResourceUnavailable);
         }
-        Ok(())
+        Ok(packet.evidence)
     }
 }
