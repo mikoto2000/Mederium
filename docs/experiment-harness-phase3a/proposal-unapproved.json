@@ -20,6 +20,7 @@
       "monitorIntervalSeconds": 60, "observationTtlSeconds": 180, "allowMonitoringGap": false,
       "leaseHours": 6, "renewBeforeMinutes": 60, "issuerPublicKey": null,
       "implementationCommit": null, "approvedWorkerSha256": null,
+      "testedHarnessSource": "b1b8c599b7f2b6cefb25114023c82a5630f8b842",
       "testedWorkerSource": "f8f147c8d5fe6253967921d7fba3110077328617",
       "testedWorkerSha256": "31c4979b3339ec2c964e8baeca00637fa1bec1adf884589e25776680dc2ea80e",
       "sourceFingerprint": "4559f3a4511519048c08bbcdc69e0c9b1bc4972e401c0ae2b8493142ebf606c0"
