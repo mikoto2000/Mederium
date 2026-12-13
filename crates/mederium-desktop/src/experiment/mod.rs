@@ -10,11 +10,13 @@ pub(crate) mod https;
 #[cfg(test)]
 mod integration_contracts;
 mod isolation;
-mod research_seed;
 mod memory_observation;
 #[cfg(test)]
 mod monitor_contract;
 pub(crate) mod offline;
+mod research_format;
+mod research_seed;
+mod research_store;
 mod source_manifest;
 
 use crate::{

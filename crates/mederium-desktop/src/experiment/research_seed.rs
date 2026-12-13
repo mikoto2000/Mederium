@@ -34,7 +34,7 @@ pub(super) struct Envelope {
 pub(super) struct Artifact {
     pub(super) id: Uuid,
     size: usize,
-    sha256: String,
+    pub(super) sha256: String,
     media_type: String,
 }
 

@@ -57,7 +57,24 @@ impl Trial {
     }
 
     pub(super) fn claim(experiment: Uuid, trial: Uuid, reopen: bool) -> Result<Self, Error> {
-        let (path, directories) = Self::pin_trial(experiment, trial, reopen)?;
+        Self::claim_in(experiment, trial, reopen, "experiments")
+    }
+
+    pub(super) fn claim_research(
+        experiment: Uuid,
+        trial: Uuid,
+        reopen: bool,
+    ) -> Result<Self, Error> {
+        Self::claim_in(experiment, trial, reopen, "research-experiments")
+    }
+
+    fn claim_in(
+        experiment: Uuid,
+        trial: Uuid,
+        reopen: bool,
+        namespace: &str,
+    ) -> Result<Self, Error> {
+        let (path, directories) = Self::pin_trial(experiment, trial, reopen, namespace)?;
         // create_new guards initialization; reopen accepts only the trial's
         // existing plain lock file and must reacquire the OS lock.
         let owner = OpenOptions::new()
@@ -82,6 +99,7 @@ impl Trial {
         experiment: Uuid,
         trial: Uuid,
         reopen: bool,
+        namespace: &str,
     ) -> Result<(PathBuf, Vec<File>), Error> {
         let base = local_app_data()?;
         let mut parts = base.components();
@@ -112,7 +130,7 @@ impl Trial {
         }
         let security = PrivateSecurity::current_user()?;
         let experiment_name = experiment.to_string();
-        for name in [ROOT, "experiments", &experiment_name, "trials"] {
+        for name in [ROOT, namespace, &experiment_name, "trials"] {
             path.push(name);
             directories.push(if reopen {
                 security.existing_directory(&path)?
@@ -134,7 +152,7 @@ impl Trial {
         experiment: Uuid,
         trial: Uuid,
     ) -> Result<(PathBuf, Vec<File>), Error> {
-        let (trial_path, mut pins) = Self::pin_trial(experiment, trial, true)?;
+        let (trial_path, mut pins) = Self::pin_trial(experiment, trial, true, "experiments")?;
         let (path, pin) = Self::admission_at(&trial_path, false)?;
         pins.push(pin);
         Ok((path, pins))
