@@ -246,6 +246,10 @@ impl State {
             .map(|a| Uuid::parse_str(&a.id))
             .collect::<Result<_, _>>()
             .map_err(|_| Error::InvalidInput)?;
+        let scene_ids = [
+            Uuid::parse_str(&definitions.world.id).map_err(|_| Error::InvalidInput)?,
+            Uuid::parse_str(&definitions.place.id).map_err(|_| Error::InvalidInput)?,
+        ];
         let subjects: HashSet<_> = self.residents.iter().map(|a| a.agent_id).collect();
         let participants: HashSet<_> = self.participant_order.iter().copied().collect();
         require(
@@ -254,17 +258,15 @@ impl State {
                 && !participants.is_empty()
                 && participants.is_subset(&agents)
                 && participants.len() == self.participant_order.len()
-                && definitions.world.id != definitions.place.id
-                && definitions
-                    .agents
-                    .iter()
-                    .all(|a| a.id != definitions.world.id && a.id != definitions.place.id),
+                && scene_ids[0] != scene_ids[1]
+                && scene_ids.iter().all(|id| !agents.contains(id)),
         )?;
         let mut sources = HashMap::new();
         for source in &self.sources {
             require(
                 !source.id.is_nil()
                     && !agents.contains(&source.id)
+                    && !scene_ids.contains(&source.id)
                     && agents.contains(&source.agent_id)
                     && (1..=self.coordinate).contains(&source.turn)
                     && text(&source.text, 4096)
@@ -366,6 +368,27 @@ mod tests {
         envelope.provenance.scope = "live".into();
         assert!(envelope.verify(GOOD).is_err());
     }
+    #[test]
+    fn research_state_refuses_cross_boundary_references_and_invalid_bytes() {
+        let state = checked_state(GOOD).unwrap();
+        let mut bad = state.clone();
+        let scene_id = bad["definitions"]["world"]["id"].clone();
+        bad["sources"][0]["id"] = scene_id.clone();
+        bad["residents"][0]["long"]["sources"][0] = scene_id;
+        assert!(checked_state(&canonical(&bad).unwrap()).is_err());
+
+        let mut bad = state.clone();
+        bad["residents"][0]["long"]["sources"][0] =
+            serde_json::json!("ffffffff-ffff-4fff-8fff-ffffffffffff");
+        assert!(checked_state(&canonical(&bad).unwrap()).is_err());
+
+        let mut bad = state;
+        bad["residents"][0]["short"][0]["text"] = serde_json::json!("authorization: synthetic");
+        assert!(checked_state(&canonical(&bad).unwrap()).is_err());
+        assert!(checked_state(&vec![b'A'; LIMIT + 1]).is_err());
+        assert!(checked_state(&[0xff, 0xfe]).is_err());
+    }
+
     #[test]
     fn research_state_accepts_common_vector_and_rejects_tampering() {
         let state = checked_state(GOOD.strip_suffix(b"\n").unwrap()).unwrap();
