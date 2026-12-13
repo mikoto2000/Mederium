@@ -4066,6 +4066,8 @@ Phase 3e-2の住人別容量・方式Aの製品差分をレビュー用ブラン
 
 2026-12-12確定: 合成30素材×3反復の主要評価をPASSとし、記憶特性評価プロンプトv2を正式採用。既存容量と換算表は維持する。実SOUL・他モデルでの評価と新旧整理方式の比較は未実施。[採用記録](../../verification/memory-traits-phase3e3a/ADOPTION.md)
 
+2026-12-13 H1暫定導入の利用者判断。今後の通常整理はH1を既定とする方針を決めた。現在は最新mainの[実装設計と移行計画](../design/memory-capacity/H1_PROVISIONAL_ADOPTION.md)のみで、実装、利用者による実機評価、正式採用は未完了。関連は [研究PR #138](https://github.com/mikoto2000/Mederium/pull/138) と R23／AC55。E11-C1の正式な主観評定、E11-C2およびE9は保留する。
+
 ## IMP-074 行動描写の定型化
 
 - 分類: QUALITY
