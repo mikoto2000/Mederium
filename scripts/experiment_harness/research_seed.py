@@ -40,10 +40,12 @@ def validate(envelope, data):
     if len({identifier(v) for v in ids}) != len(ids):
         raise HarnessError("ResearchProvenanceMismatch")
     for value in [provenance["method"], *transforms]:
-        if (not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > 128
+        if (not isinstance(value, str) or not value.strip()
+                or any(ord(c) < 32 and c not in "\t\n\r"
+                       or 127 <= ord(c) <= 159 or 0xD800 <= ord(c) <= 0xDFFF for c in value)
+                or len(value.encode("utf-8")) > 128
                 or re.search(r"(?:sk-|api_key|apikey|access_token|authorization:|bearer )",
-                             value, re.IGNORECASE)
-                or any(ord(c) < 32 and c not in "\t\n\r" or 127 <= ord(c) <= 159 for c in value)):
+                             value, re.IGNORECASE)):
             raise HarnessError("ResearchProvenanceMismatch")
     try:
         state = read_json(data)
@@ -51,4 +53,9 @@ def validate(envelope, data):
             raise ValueError
     except (ValueError, UnicodeError, RecursionError):
         raise HarnessError("InvalidResearchArtifact") from None
+    sources = state.get("sources")
+    if (not isinstance(sources, list) or len(sources) != len(ids)
+            or any(not isinstance(source, dict) or source.get("id") != source_id
+                   for source, source_id in zip(sources, ids))):
+        raise HarnessError("ResearchProvenanceMismatch")
     return {"artifactSha256": artifact["sha256"], "envelopeSha256": digest(envelope)}

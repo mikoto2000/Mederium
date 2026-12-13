@@ -358,6 +358,63 @@ mod tests {
     const GOOD: &[u8] =
         include_bytes!("../../../../scripts/experiment_harness/fixtures/research-seed-v1.json");
     #[test]
+    fn research_shared_validation_vectors() {
+        let manifest = include_str!(
+            "../../../../scripts/experiment_harness/fixtures/research-envelope-v1.json"
+        );
+        let cases: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../../scripts/experiment_harness/fixtures/research-validation-vectors-v1.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let mut env: Value = serde_json::from_str(manifest).unwrap();
+            let mut state: Value = serde_json::from_slice(GOOD).unwrap();
+            let bytes = match case["artifact"].as_str() {
+                Some("twoSources") => {
+                    let mut source = state["sources"][0].clone();
+                    source["id"] = serde_json::json!("00000000-0000-4000-8000-000000000007");
+                    state["sources"].as_array_mut().unwrap().push(source);
+                    canonical(&state).unwrap()
+                }
+                Some("noSources") => {
+                    state["sources"] = serde_json::json!([]);
+                    let resident = &mut state["residents"][0];
+                    resident["long"] = Value::Null;
+                    resident["frontier"] = serde_json::json!(0);
+                    resident["memoryRevision"] = serde_json::json!(0);
+                    canonical(&state).unwrap()
+                }
+                Some("invalidUtf8") => vec![0xff],
+                Some("loneSurrogate") => br#"{"contract":"\ud800"}"#.to_vec(),
+                None => GOOD.to_vec(),
+                Some(unknown) => panic!("unexpected artifact variant {unknown}"),
+            };
+            env["artifact"]["size"] = serde_json::json!(bytes.len());
+            env["artifact"]["sha256"] = serde_json::json!(hash(&bytes));
+            if let Some(ids) = case.get("sourceIds") {
+                env["provenance"]["sourceIds"] = ids.clone();
+            }
+            if let Some(version) = case.get("version") {
+                env["version"] = version.clone();
+            }
+            let mut wire = serde_json::to_string(&env).unwrap();
+            if let Some(method) = case["methodJson"].as_str() {
+                // Insert the wire token unchanged, including invalid escaped surrogates.
+                wire = wire.replace(r#""deterministic fixture""#, method);
+            }
+            let result = serde_json::from_str::<Envelope>(&wire)
+                .map_err(|_| Error::InvalidInput)
+                .and_then(|envelope| envelope.verify(&bytes));
+            assert_eq!(
+                result.is_ok(),
+                case["accept"].as_bool().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
     fn research_envelope_matches_shared_bytes_and_scope() {
         let raw = include_bytes!(
             "../../../../scripts/experiment_harness/fixtures/research-envelope-v1.json"
