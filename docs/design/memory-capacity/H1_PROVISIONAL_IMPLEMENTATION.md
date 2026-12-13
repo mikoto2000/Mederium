@@ -28,6 +28,7 @@
 
 ## 検証記録
 
+- `cargo test --offline --locked --workspace --no-fail-fast` は506件通過、失敗0、既定除外24件。除外に含まれる374ターンの研究ゴールデンは個別実行で通過した。通常Native経路のH1、Chat Completionsの500ターン回帰、互換Responses、旧DB定義復元、旧承認・精算の回帰を含む。
 - 374ターンの読取専用再生で候補178件（親77件、新規101件）を使用。実ワイヤのSYSTEM・USER、保存済み正常応答、正準本文・容量3,993単位・SHA-256 `4a692293d6ed87706bfd6ca7096a3c2d7b02e0eb4a737ce01de18a3e9d34f0ba` が一致した。参照したGit管理外4ファイルの照合前後SHA-256も一致。通常テストは外部アーカイブを必要とせず、個別再生は `MEDERIUM_H1_RESEARCH_374` をアーカイブの `pressure-H1/374` に設定し、`cargo test --offline -p mederium-desktop --lib h1_replays_the_fixed_374 -- --ignored` を使用する。
 - 合成境界では2実装の空白・重複・同点・ID桁境界・区切りとUTF-8の丸めを照合した。加算migrationのSQLをメモリ上の空／旧観察ありの2ケースで実行し、旧行とUnknownが保持されることを確認した。
 - Tauri IPC登録4件、DEVインスペクターの読取専用回帰2件。通常版・DEV版のWindowsデバッグバイナリとフロントエンドをビルドした。通常版デバッグの起動スモークではworktree専用領域にスキーマ51のSQLiteができ、リセット保留0・生成実行0を読み取り専用で確認した。起動したプロセスは終了した。
