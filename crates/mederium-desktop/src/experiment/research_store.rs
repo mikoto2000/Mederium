@@ -109,8 +109,13 @@ impl Store {
         })
     }
 
+    fn has_pending_install(&self) -> Result<bool, Error> {
+        Ok(present(&self.root.join("install.intent"))?
+            || present(&self.root.join("state.pending"))?)
+    }
+
     pub(super) fn prepare(&self) -> Result<Value, Error> {
-        if present(&self.root.join("install.intent"))? || present(&self.root.join("state.seed"))? {
+        if self.has_pending_install()? || present(&self.root.join("state.seed"))? {
             return Err(Error::Conflict);
         }
         let (inbox, _) = self.owner.artifact_root("research-input", true)?;
@@ -153,8 +158,7 @@ impl Store {
                 Err(Error::Conflict)
             };
         }
-        if present(&self.root.join("install.intent"))? || present(&self.root.join("state.pending"))?
-        {
+        if self.has_pending_install()? {
             return Err(Error::Conflict);
         }
         let (inbox, _pin) = self.owner.artifact_root("research-input", false)?;
@@ -212,8 +216,7 @@ impl Store {
                 json!({"state":"ReadyStopped", "canAdvance":false, "receipt":record.receipt}),
             );
         }
-        let partial = present(&self.root.join("install.intent"))?
-            || present(&self.root.join("state.pending"))?;
+        let partial = self.has_pending_install()?;
         Ok(json!({"state":if partial {"Quarantined"} else {"Uninitialized"}, "canAdvance":false}))
     }
 
@@ -357,6 +360,52 @@ mod tests {
     }
 
     #[test]
+    fn research_quarantine_rejects_prepare_and_install_after_reopen() {
+        for files in [
+            vec![("state.pending", "")],
+            vec![("state.pending", "interrupted")],
+            vec![("install.intent", "")],
+            vec![
+                ("install.intent", "broken"),
+                ("state.pending", "interrupted"),
+            ],
+        ] {
+            let id = Uuid::new_v4();
+            let trial = Uuid::new_v4();
+            let op = Uuid::new_v4();
+            let owner = Trial::claim_research(id, trial, false).unwrap();
+            let mut store = Store::new(owner, trial, true).unwrap();
+            let inbox = store.root.parent().unwrap().join("research-input");
+            for (name, body) in &files {
+                fs::write(store.root.join(name), body).unwrap();
+            }
+            for _ in 0..2 {
+                assert_eq!(
+                    store.status().unwrap(),
+                    json!({"state":"Quarantined","canAdvance":false})
+                );
+                assert!(matches!(store.prepare(), Err(Error::Conflict)), "{files:?}");
+                assert!(matches!(
+                    store.install(op, envelope()),
+                    Err(Error::Conflict)
+                ));
+                assert!(!inbox.exists());
+                assert_eq!(fs::read_dir(&store.root).unwrap().count(), files.len());
+                for (name, body) in &files {
+                    assert_eq!(fs::read_to_string(store.root.join(name)).unwrap(), *body);
+                }
+                drop(store);
+                store = Store::new(
+                    Trial::claim_research(id, trial, true).unwrap(),
+                    trial,
+                    false,
+                )
+                .unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn research_store_reopens_and_rejects_pending() {
         let id = Uuid::new_v4();
         let trial = Uuid::new_v4();
@@ -377,6 +426,14 @@ mod tests {
         let reopened = Store::new(owner, trial, false).unwrap();
         assert_eq!(first, reopened.status().unwrap()["receipt"]);
         assert_eq!(std::fs::read_to_string(artifact).unwrap(), SEED);
+        assert!(matches!(reopened.prepare(), Err(Error::Conflict)));
+        assert_eq!(reopened.install(operation, envelope()).unwrap(), first);
+        let sealed = fs::read(reopened.root.join("state.seed")).unwrap();
+        fs::write(reopened.root.join("state.pending"), "").unwrap();
+        assert!(reopened.status().is_err());
+        assert!(reopened.prepare().is_err());
+        assert!(reopened.install(operation, envelope()).is_err());
+        assert_eq!(fs::read(reopened.root.join("state.seed")).unwrap(), sealed);
 
         let trial = Uuid::new_v4();
         let owner = Trial::claim_research(id, trial, false).unwrap();

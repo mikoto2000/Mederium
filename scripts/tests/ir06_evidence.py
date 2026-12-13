@@ -190,8 +190,36 @@ def negative(binary):
     assert not (state / "state.seed").exists()
     assert snapshot(root) == partial
     assert not list(root.rglob("*.sqlite*")) and not list(root.rglob("mederium.db*"))
+
+    pending_trial = uid()
+    pending_launch = [SCHEMA, experiment, pending_trial]
+    fresh = batch(binary, pending_launch, [frame(pending_trial, "status")],
+                  "staging-only/before-interruption", evidence)
+    assert fresh[0]["result"]["state"] == "Uninitialized"
+    pending_root = root.parent / pending_trial
+    pending_state = pending_root / "research-state"
+    (pending_state / "state.pending").touch()
+    pending_before = snapshot(pending_root)
+    assert not (pending_root / "research-input").exists()
+    rejected = batch(
+        binary, pending_launch + ["--reopen"],
+        [frame(pending_trial, "status"), frame(pending_trial, "researchPrepare"),
+         frame(pending_trial, "researchInitialize", envelope),
+         frame(pending_trial, "researchPrepare"), frame(pending_trial, "researchObserve")],
+        "staging-only/reopen-and-retry", evidence,
+    )
+    assert rejected[0]["result"] == rejected[-1]["result"] == {
+        "state": "Quarantined", "canAdvance": False,
+    }
+    assert all(row["error"]["code"] == "IdConflict" for row in rejected[1:-1])
+    assert not (pending_root / "research-input").exists()
+    assert not (pending_state / "state.seed").exists()
+    pending_after = snapshot(pending_root)
+    assert pending_before == pending_after
+    assert not (trial_root(experiment) / pending_trial).exists()
     return {"runs": evidence, "publishedBeforeReopen": before, "publishedAfterReopen": after_reopen,
-            "quarantined": partial, "observation": observation}
+            "quarantined": partial, "observation": observation,
+            "stagingOnlyBefore": pending_before, "stagingOnlyAfter": pending_after}
 
 
 def main():
