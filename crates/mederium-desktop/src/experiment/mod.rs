@@ -10,6 +10,7 @@ pub(crate) mod https;
 #[cfg(test)]
 mod integration_contracts;
 mod isolation;
+mod research_seed;
 mod memory_observation;
 #[cfg(test)]
 mod monitor_contract;
@@ -123,10 +124,20 @@ impl Initialize {
         let definitions = self.definitions;
         let canonical = serde_json::to_value(&definitions).map_err(|_| Error::InvalidInput)?;
         let canonical = serde_json::to_vec(&canonical).map_err(|_| Error::InvalidInput)?;
-        if definitions.contract_version != PRODUCT_CONTRACT
-            || self.settings_version != 1
+        if self.settings_version != 1
             || self.approval_ref.is_nil()
             || self.definitions_digest != format!("{:x}", Sha256::digest(canonical))
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok((definitions.validated()?, self.fake_settings))
+    }
+}
+
+impl Definitions {
+    fn validated(self) -> Result<Self, Error> {
+        let definitions = self;
+        if definitions.contract_version != PRODUCT_CONTRACT
             || definitions.world.revision != 0
             || definitions.place.revision != 0
             || definitions.place.world_id != definitions.world.id
@@ -178,15 +189,12 @@ impl Initialize {
             }
             agents.push(agent);
         }
-        Ok((
-            Definitions {
-                contract_version: definitions.contract_version,
-                world,
-                place,
-                agents,
-            },
-            self.fake_settings,
-        ))
+        Ok(Definitions {
+            contract_version: definitions.contract_version,
+            world,
+            place,
+            agents,
+        })
     }
 }
 
