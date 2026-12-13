@@ -1,6 +1,7 @@
 //! Pure memory limits, selection and scalar coverage. Local memory units are
 //! independent of model token counts and budgets.
 use crate::Error;
+pub mod h1;
 
 pub const MEMORY_CAPACITY_TABLE_VERSION: &str = "resident-memory-capacity-v1";
 
