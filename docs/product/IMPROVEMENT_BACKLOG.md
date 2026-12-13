@@ -4068,6 +4068,8 @@ Phase 3e-2の住人別容量・方式Aの製品差分をレビュー用ブラン
 
 2026-12-13 H1暫定導入の利用者判断。今後の通常整理はH1を既定とする方針を決めた。現在は最新mainの[実装設計と移行計画](../design/memory-capacity/H1_PROVISIONAL_ADOPTION.md)のみで、実装、利用者による実機評価、正式採用は未完了。関連は [研究PR #138](https://github.com/mikoto2000/Mederium/pull/138) と R23／AC55。E11-C1の正式な主観評定、E11-C2およびE9は保留する。
 
+2026-12-13 H1製品実装を専用のドラフトPR #149で検証中。新規観察は空の記憶から開始する。旧観察を持つ世界は保全停止し、利用者DBのリセット、実機での意味品質・運転継続の評価、正式採用は保留する。 [実装・検証結果](../design/memory-capacity/H1_PROVISIONAL_IMPLEMENTATION.md)
+
 ## IMP-074 行動描写の定型化
 
 - 分類: QUALITY
