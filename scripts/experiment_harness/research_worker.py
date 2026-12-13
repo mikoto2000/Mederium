@@ -25,12 +25,15 @@ def call(pipe, trial, operation_id, method, params=None):
     if result["status"] != "completed":
         raise HarnessError(result.get("error", {}).get("code", "UnexpectedReceipt"))
     value = result["result"]
-    if method == "hello" and (value.get("protocolVersion") != 1
-                              or value.get("schema") != SCHEMA
-                              or value.get("format") != FORMAT
-                              or value.get("researchCapability") != CAPABILITY
-                              or value.get("canAdvance") is not False
-                              or value.get("realApi") is not False
-                              or set(value.get("capabilities", ())) != SAFE):
-        raise HarnessError("UnsupportedResearchSeed")
+    if method == "hello":
+        capabilities = value.get("capabilities")
+        version = value.get("protocolVersion")
+        if (type(version) is not int or version != 1
+                or value.get("schema") != SCHEMA or value.get("format") != FORMAT
+                or value.get("researchCapability") != CAPABILITY
+                or value.get("canAdvance") is not False or value.get("realApi") is not False
+                or not isinstance(capabilities, list)
+                or any(not isinstance(item, str) for item in capabilities)
+                or sorted(capabilities) != sorted(SAFE)):
+            raise HarnessError("UnsupportedResearchSeed")
     return value

@@ -48,7 +48,9 @@ class ResearchClientTests(unittest.TestCase):
         hello = {"researchCapability": CAPABILITY, "format": FORMAT, "schema": SCHEMA,
                  "protocolVersion": 1, "canAdvance": False, "realApi": False, "capabilities": list(SAFE)}
         for field, invalid in (("protocolVersion", 0), ("schema", "unknown"), ("format", "unknown"),
-                               ("researchCapability", "unknown"), ("canAdvance", True)):
+                               ("researchCapability", "unknown"), ("canAdvance", True),
+                               ("protocolVersion", True), ("capabilities", None),
+                               ("capabilities", [{}]), ("capabilities", list(SAFE) + ["hello"])):
             pipe.receive.return_value = {"operationId": operation, "status": "completed",
                                          "result": hello | {field: invalid}}
             with self.assertRaisesRegex(HarnessError, "UnsupportedResearchSeed"):
