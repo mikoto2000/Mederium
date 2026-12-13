@@ -43,3 +43,25 @@ class ExtractionTests(unittest.TestCase):
         self.assertEqual(len(cases['A']['rubric']),106)
         self.assertEqual(sum(r['category']=='保持必須' for r in cases['B']['rubric']),38)
         self.assertEqual(sum(r['category']=='状態更新' for r in cases['B']['rubric']),40)
+
+    def test_stage_order_skips_nothing_and_requires_bound_quality_review(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from fact_run import allowed
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            allowed('B1',{},root)
+            with self.assertRaises(ValueError):
+                allowed('A1',{},root)
+            (root/'B1').mkdir()
+            result = {'B1':{'status':'completed','candidate_sha':'fixed'}}
+            gate = {'retention':35,'updates':38,'critical_all_correct':True,
+                    'major_error_count':0,'candidate_sha':'fixed'}
+            path = root/'B1'/'gate.json'
+            path.write_text(json.dumps(gate),encoding='utf-8')
+            allowed('A1',result,root)
+            for bad in ({'retention':22},{'major_error_count':1},{'candidate_sha':'other'}):
+                path.write_text(json.dumps(gate|bad),encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    allowed('A1',result,root)
