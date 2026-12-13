@@ -51,6 +51,24 @@ git diff --check
 - 旧版 `dc8f8ac` の通常製品 DB open 試験を再実行。7変種を拒否、所有ロック以外の差分0。現行版でも通常 workspace の形式試験が成功。永続形式、排他、原子的公開のコードは変更していない。
 - Python の500＋100および250＋250＋100の長時間証跡を再利用した。配布コードの変更は同じ argv を受け取る関数への抽出。承認・計数・送信・観測・checkpoint は従来どおりで、追補の観測は Rust 試験バイナリに限定される。
 
+## 独立レビュー指摘対応後の回帰（2026-12-14 JST）
+
+コードと fixture の検証対象は `c3fe2d2a81f0099cdc91913ce6dd5a2af1406379`。その後の PR HEAD との差分は本資料群のみ。[試験・配布用 exe の SHA-256 と計測 JSON](IR06_EVIDENCE.md)、[各指摘の Red・Green](INDEPENDENT_REVIEW_RESPONSE.md)を参照。
+
+|検証|結果|
+|---|---|
+|通常 Rust workspace|PASS。通常版のライブラリ254件成功、既存除外23件。ワークスペース内の統合・他 crate も成功|
+|DEV ライブラリ・Native pipe|ライブラリ299件成功、既存除外16件。Native pipe 15件成功。合成500／600ターン境界、401ページ、ループバック TLS、最終予約、承認、接続・計数・調停、観測 v3 を含む|
+|Python|研究5件と通常ハーネス56件成功、既存長時間オプトイン2件を除外。通常定義 v2 は同一ベクトルを Python と Native initialize で実行|
+|IR-06|正例12件、観測37点、負例18プロセス。禁止操作392件、staging 単独での追加状態拒否3件。到達は各0|
+|通常 open・restore／fork|現行と旧版 `dc8f8ac` の実 open を再実行。7変種ずつ拒否し、許容する所有ロックを除くファイル差分は0。通常 DB 対照は受理。現行・旧 DEV の確定容器／空 staging の restore・fork を再実行|
+|型・整形・静的・文書|通常 Tauri 型検査、DEV Clippy（既存警告4件）、Rust 整形、文書・リンク・製品境界検査、Git 差分検査は成功|
+|GitHub チェック|未実行。上記はレビュー対象のコード・fixture と同じ専用 worktree でのローカル検証|
+
+Python の500＋100、250＋250＋100の長時間 Fake 実測は先行証跡を再利用した。IR-01 は試験条件でのみ計測を加え、IR-02 は研究入力の先行検証、IR-03 は研究専用ストアの隔離判定に限定した。通常の進行・計数・観測・保存は既存経路のまま。DEV の500／600ターン境界と Python の既定回帰は再実行した。既存試験の除外条件の変更はない。
+
+Red 出力は専用 worktree の `target/b1-evidence/ir01-red.log`、`ir02-red.log`、`ir03-red.log`。今回の通常・DEV・Python・現行と旧版の open・Tauri・Clippy の出力は同じディレクトリの `rereview-*.log`。
+
 ## ローカル証跡
 
 専用 worktree の `target/b1-evidence/` に、両版の実 open、導入障害、Native、通常 workspace、DEV、Python 回帰の主要出力を保存。合成600ターンの追加作業領域、バイナリ、DB 本体は専用 worktree または専用試行領域にあり、Git に登録しない。既存設計の B1 見積もりは5〜10人日。今回の時刻と変更規模はコミットで追跡し、人日としての実績換算は行っていない。

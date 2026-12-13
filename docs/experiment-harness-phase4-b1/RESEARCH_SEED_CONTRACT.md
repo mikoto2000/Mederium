@@ -4,7 +4,7 @@
 
 成果物は準備済み inbox 内の `<artifact.id>.json`。宣言されたバイト数と SHA-256 小文字16進を元バイトで照合する。UTF-8、オブジェクトキー昇順、空白なしの JSON。末尾 LF は最大1個で、ファイル digest の対象。実効状態 digest は LF を含まない正規化済み JSON。型付き表現への再変換で同じ値になることを要求する。未知フィールド、重複キー、別のエンコード、構造や版の不一致を拒否する。
 
-来歴は `synthetic`、`fixture`、`isolatedOffline`、method version 1。出典 ID は成果物内の登録順と完全一致させる。本人の長期記憶は本人に属し frontier 以前の出典だけを参照できる。経験は resident にネストし、公開の履歴は別の列で持つ。来歴は入力の整合性を表す。外部署名や現実データの再利用許可を表す証票はこの契約に含まれない。
+来歴は `synthetic`、`fixture`、`isolatedOffline`、method version 1。出典 ID は成果物 `sources` と envelope の `sourceIds` の両方で必須。長さと登録順が完全一致し、重複がないことを Python と Rust の双方で検査する。空の出典列は両方が空の場合に許容し、長期記憶や frontier の整合は Native が検査する。本人の長期記憶は本人に属し frontier 以前の出典だけを参照できる。経験は resident にネストし、公開の履歴は別の列で持つ。来歴は入力の整合性を表す。外部署名や現実データの再利用許可を表す証票はこの契約に含まれない。
 
 |カテゴリ|条件|
 |---|---|
@@ -16,4 +16,6 @@
 
 上限は既存の住人数・容量検証を保ち、パースと参照照合を入力バイトおよび件数の両方で制限する B1 の値。操作1行は既存の1 MiB、追加参照は単一512 KiB。固定 DTO の深さと JSON パーサの再帰上限を適用する。確定レコードの展開後上限は2 MiB、保存時は約2.67 MiBにヘッダーを加えたサイズ。同期中の一時ファイルは同じ上限の1個と小さな intent で、正常確定後に別の staging コピーは残さない。時計と乱数を実行に使う契約は後続で決める。
 
-共通ベクトルは [envelope](../../scripts/experiment_harness/fixtures/research-envelope-v1.json) と [成果物](../../scripts/experiment_harness/fixtures/research-seed-v1.json)。成果物 SHA-256 は `eae236de2a1c2d5082e2a215c82c293c3e86dab0627de7381bbfe2777a6fb4bd`。研究座標386、frontier 268、記憶 revision 3。入力上の過去は全て合成。
+来歴の文字列は Unicode スカラー値として検査する。孤立サロゲートは Python の UTF-8 変換前に `ResearchProvenanceMismatch`。成果物の不正 UTF-8 または孤立サロゲートは `InvalidResearchArtifact`。Native の型付き契約では envelope が `InvalidInput`、成果物が `InvalidResearchSeed`。日本語・補助平面文字を保持し、置換や追加の Unicode 正規化を行わない。既存の制御文字制約は維持する。
+
+追加した [共通変異ベクトル](../../scripts/experiment_harness/fixtures/research-validation-vectors-v1.json) 18件を両言語で実行する。共通ベクトルは [envelope](../../scripts/experiment_harness/fixtures/research-envelope-v1.json) と [成果物](../../scripts/experiment_harness/fixtures/research-seed-v1.json)。成果物 SHA-256 は `eae236de2a1c2d5082e2a215c82c293c3e86dab0627de7381bbfe2777a6fb4bd`。研究座標386、frontier 268、記憶 revision 3。入力上の過去は全て合成。
