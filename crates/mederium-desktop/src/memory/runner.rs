@@ -379,6 +379,9 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 Ok(()) => {}
                 Err(Error::MemoryCapacityExceeded) => {
                     store.fail_memory_attempt(&lease, MemoryFailure::LongCapacityExceeded).await?;
+                    if job.is_h1() {
+                        return Ok(MemoryRunOutcome::Blocked(MemoryFailure::LongCapacityExceeded));
+                    }
                     if !backend.is_current() {
                         return Ok(MemoryRunOutcome::Blocked(MemoryFailure::LongCapacityExceeded));
                     }
@@ -426,6 +429,28 @@ pub async fn run_memory_job<B: MemoryBackend>(
         }
         let frontier = store.memory_frontier(job_id).await?;
         let nodes = state_nodes(&job, &frontier)?;
+        if job.is_h1() && nodes.iter().any(|node| !node.ready) {
+            if started != 0 || nodes.iter().any(|node| node.ready) {
+                return blocked(store, &job, MemoryFailure::LimitReached).await;
+            }
+            let ranges: Vec<_> = frontier.nodes.iter().map(|node| node.range.clone()).collect();
+            let output = job.options().output_limit;
+            let request = match summary_request(
+                &job, &ranges, &uuid::Uuid::new_v4().to_string(), output, None, false,
+            ) {
+                Ok(request) => request,
+                Err(Error::InvalidInput) => return blocked(store, &job, MemoryFailure::ConfigurationBlocked).await,
+                Err(error) => return Err(error),
+            };
+            match backend.fits(&job, &request).await {
+                Ok(true) => (),
+                Ok(false) => return blocked(store, &job, MemoryFailure::ConfigurationBlocked).await,
+                Err(error) => return work_error(store, &job, error).await,
+            }
+            store.plan_frontier_step(&uuid::Uuid::new_v4().to_string(), job_id, job.generation,
+                frontier.revision, 0, ranges.len(), output).await?;
+            continue;
+        }
         let window = match next_window(&nodes) {
             Ok(value) => value,
             Err(Error::GateClosed) => {
@@ -455,6 +480,8 @@ pub async fn run_memory_job<B: MemoryBackend>(
             }
             match backend.commit_head(store,&job,&producer).await {
                 Err(Error::MemoryCapacityExceeded) => return blocked(store, &job, MemoryFailure::LongCapacityExceeded).await,
+                Err(Error::GateClosed) if job.is_h1() && job.options().token_pressure =>
+                    return blocked(store, &job, MemoryFailure::ConfigurationBlocked).await,
                 other => other?,
             }
             return Ok(MemoryRunOutcome::Committed);

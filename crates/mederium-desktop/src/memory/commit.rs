@@ -264,6 +264,12 @@ impl SqliteStore {
         if changed != 1 {
             return Err(Error::Conflict);
         }
+        if job.is_h1() {
+            super::h1::record_commit(&mut tx, &job, &head).await?;
+            if job.options().token_pressure {
+                crate::generation2::validate_memory_pressure_in(&mut tx, &job.agent_id).await?;
+            }
+        }
         sqlx::query(
             "UPDATE memory_jobs SET status='Committed',failure=NULL WHERE id=? AND generation=?",
         )
@@ -312,7 +318,14 @@ impl SqliteStore {
         }
         Ok(ActiveMemory {
             experience_turn_ends,
-            summary: head.summary,
+            summary: match super::h1::result_in(tx, agent, &head).await? {
+                Some(candidates) => candidates
+                    .into_iter()
+                    .map(|candidate| candidate.text)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                None => head.summary,
+            },
             experiences,
             retained_turns,
         })

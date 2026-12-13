@@ -306,7 +306,7 @@ async fn summaries_respect_all_reported_and_unreported_reasoning_cases() {
         let flight = signal.permit();
         wire.expect(Purpose::Summary, off, OLD, Usage::Reported(Some(0)));
         let job = store
-            .begin_resource_memory_job(&id(), agent, true)
+            .begin_legacy_memory_job_fixture(&id(), agent, true)
             .await
             .unwrap()
             .unwrap();
@@ -353,7 +353,7 @@ async fn summaries_respect_all_reported_and_unreported_reasoning_cases() {
             .await
             .unwrap();
         let job = store
-            .begin_resource_memory_job(&id(), agent, true)
+            .begin_legacy_memory_job_fixture(&id(), agent, true)
             .await
             .unwrap()
             .unwrap();
@@ -572,7 +572,7 @@ async fn confirmed_low_summary_commits_via_frozen_wire_and_one_send_intent() {
     gateway.test_wire = Some(wire.clone());
     let (_sender, cancel) = watch::channel(false);
     let job = store
-        .begin_resource_memory_job(&id(), &agents[0], true)
+        .begin_legacy_memory_job_fixture(&id(), &agents[0], true)
         .await
         .unwrap()
         .unwrap();

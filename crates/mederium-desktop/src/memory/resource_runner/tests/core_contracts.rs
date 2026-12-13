@@ -7,7 +7,7 @@ async fn head_write_failure_keeps_paid_candidate_and_restart_commits_without_reg
     let product = Generation2Store::open(&directory).await.unwrap();
     let (store, signal, clock, _, agents, world) = fixture_mode_on(product, 1, false).await;
     let job = store
-        .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agents[0], true)
+        .begin_legacy_memory_job_fixture(&uuid::Uuid::new_v4().to_string(), &agents[0], true)
         .await
         .unwrap()
         .unwrap();

@@ -15,6 +15,7 @@ pub(crate) struct MemoryDraftSource {
     fingerprint: String,
     input: String,
     output: u32,
+    rating_ids: Option<Vec<String>>,
 }
 impl MemoryDraftSource {
     pub(crate) fn job(&self) -> &str {
@@ -40,6 +41,14 @@ impl MemoryDraftSource {
     }
     pub(crate) fn output(&self) -> u32 {
         self.output
+    }
+    pub(crate) fn ratings_valid(&self, body: &str) -> bool {
+        self.rating_ids
+            .as_ref()
+            .is_none_or(|ids| super::h1::ratings(body, ids.iter().map(String::as_str)).is_ok())
+    }
+    pub(crate) fn is_h1(&self) -> bool {
+        self.rating_ids.is_some()
     }
     pub(crate) async fn record_candidate(
         &self,
@@ -110,6 +119,12 @@ pub(super) async fn binding_in(
 ) -> Result<MemoryDraftSource, Error> {
     let job = snapshot::job_in(tx, job_id).await?;
     job.require_current_summary_revision()?;
+    let reset_required: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM memory_h1_reset_required x JOIN agents a ON a.world_id=x.world_id WHERE a.id=?)"
+    ).bind(&job.agent_id).fetch_one(&mut **tx).await.map_err(storage)?;
+    if reset_required {
+        return Err(Error::GateClosed);
+    }
     steps::context_current(tx, &job).await?;
     if snapshot::head_in(tx, &job.agent_id).await?.revision != job.expected_head_revision {
         return Err(Error::StaleBudgetSnapshot);
@@ -132,6 +147,13 @@ pub(super) async fn binding_in(
         steps::is_capacity_retry_in(tx, execution).await?,
     )?;
     let fingerprint=hash(&serde_json::json!({"job":job.id,"jobGeneration":job.generation,"expectedHead":job.expected_head_revision,"step":step.id,"stepGeneration":step.generation,"inputHash":hash(&request.input),"output":request.max_output}).to_string());
+    let rating_ids = job.is_h1().then(|| {
+        job.context
+            .h1_candidates
+            .iter()
+            .map(super::h1::Candidate::id)
+            .collect()
+    });
     Ok(MemoryDraftSource {
         job: job.id,
         step: step.id,
@@ -141,6 +163,7 @@ pub(super) async fn binding_in(
         fingerprint,
         input: request.input,
         output: request.max_output,
+        rating_ids,
     })
 }
 impl Generation2Store {
@@ -240,7 +263,7 @@ impl Generation2Store {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
-        let expected:Vec<String>=sqlx::query_scalar("SELECT j.id FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN memberships m ON m.agent_id=a.id AND m.present=1 JOIN resource_residents r ON r.agent_id=a.id AND r.state='Assessed' WHERE a.world_id=? AND json_extract(j.context_json,'$.prompt_revision')=? AND j.status IN ('Preparing','Running','BudgetWaiting') ORDER BY j.id").bind(&world).bind(RESOURCE_SUMMARY_REVISION).fetch_all(&mut *tx).await.map_err(storage)?;
+        let expected:Vec<String>=sqlx::query_scalar("SELECT j.id FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN memberships m ON m.agent_id=a.id AND m.present=1 JOIN resource_residents r ON r.agent_id=a.id AND r.state='Assessed' WHERE a.world_id=? AND json_extract(j.context_json,'$.prompt_revision') IN (?,?) AND j.status IN ('Preparing','Running','BudgetWaiting') ORDER BY j.id").bind(&world).bind(RESOURCE_SUMMARY_REVISION).bind(h1::REVISION).fetch_all(&mut *tx).await.map_err(storage)?;
         // MemoryContext currently stores Rust snake_case field names. Comparing
         // every active job prevents an ID-order funded prefix.
         let expected: BTreeSet<_> = expected.into_iter().collect();

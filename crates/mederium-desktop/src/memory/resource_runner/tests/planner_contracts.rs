@@ -57,12 +57,12 @@ async fn resident_capacity_selects_oldest_half_and_keeps_other_resident_private(
             .bind(agent).execute(&store.resources().pool).await.unwrap();
     }
     assert!(store
-        .begin_resource_memory_job("under-capacity", &agents[1], false)
+        .begin_legacy_memory_job_fixture("under-capacity", &agents[1], false)
         .await
         .unwrap()
         .is_none());
     let job = store
-        .begin_resource_memory_job("selected-fifty", &agents[0], false)
+        .begin_legacy_memory_job_fixture("selected-fifty", &agents[0], false)
         .await
         .unwrap()
         .unwrap();
@@ -108,7 +108,7 @@ async fn resident_capacity_selects_oldest_half_and_keeps_other_resident_private(
         serde_json::to_string(&store.native_catalog().memory_statuses().await.unwrap()).unwrap();
     assert!(!notices.contains("私の静かな庭") && !notices.contains("OTHER-PRIVATE-SENTINEL"));
     assert!(store
-        .begin_resource_memory_job("duplicate-job", &agents[0], false)
+        .begin_legacy_memory_job_fixture("duplicate-job", &agents[0], false)
         .await
         .is_err());
 }
@@ -123,12 +123,12 @@ async fn threshold_defers_snapshot_but_pressure_can_capture_without_model_or_bud
         .await
         .unwrap();
     assert!(store
-        .begin_resource_memory_job("below-threshold", &agents[0], false)
+        .begin_legacy_memory_job_fixture("below-threshold", &agents[0], false)
         .await
         .unwrap()
         .is_none());
     let job = store
-        .begin_resource_memory_job("early-pressure", &agents[0], true)
+        .begin_legacy_memory_job_fixture("early-pressure", &agents[0], true)
         .await
         .unwrap()
         .unwrap();
@@ -160,7 +160,7 @@ async fn stale_agent_or_place_fences_the_job_before_any_model_work_without_losin
         let (store, _, _, _, agents, _) =
             fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
         let job = store
-            .begin_resource_memory_job("stale-job", &agents[0], true)
+            .begin_legacy_memory_job_fixture("stale-job", &agents[0], true)
             .await
             .unwrap()
             .unwrap();
@@ -201,7 +201,7 @@ async fn frontier_split_cas_and_prepared_attempt_cannot_be_overwritten() {
     let (store, _, _, _, agents, _) =
         fixture_mode_on(Generation2Store::memory().await.unwrap(), 3, false).await;
     let job = store
-        .begin_resource_memory_job("frontier-job", &agents[0], true)
+        .begin_legacy_memory_job_fixture("frontier-job", &agents[0], true)
         .await
         .unwrap()
         .unwrap();
@@ -277,7 +277,7 @@ async fn completed_turn_without_experience_does_not_start_memory_work() {
         .await
         .unwrap();
     assert!(store
-        .begin_resource_memory_job("empty-job", &agents[0], false)
+        .begin_legacy_memory_job_fixture("empty-job", &agents[0], false)
         .await
         .unwrap()
         .is_none());
@@ -309,7 +309,7 @@ async fn oversized_persisted_sources_fail_before_loading_and_explicit_reevaluati
     let (store, signal, clock, _, agents, _) =
         fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
     let job = store
-        .begin_resource_memory_job("oversized-job", &agents[0], true)
+        .begin_legacy_memory_job_fixture("oversized-job", &agents[0], true)
         .await
         .unwrap()
         .unwrap();
@@ -422,7 +422,7 @@ async fn retired_mock_or_prompt_context_cannot_reenter_the_planner() {
         let (store, _, _, _, agents, _) =
             fixture_mode_on(Generation2Store::memory().await.unwrap(), 1, false).await;
         let job = store
-            .begin_resource_memory_job("foreign-context", &agents[0], true)
+            .begin_legacy_memory_job_fixture("foreign-context", &agents[0], true)
             .await
             .unwrap()
             .unwrap();
@@ -463,7 +463,7 @@ async fn accepted_work_with_missing_frontier_is_preserved_but_never_silently_rec
     let (store, signal, clock, _, agents, world) =
         fixture_mode_on(Generation2Store::memory().await.unwrap(), 2, false).await;
     let job = store
-        .begin_resource_memory_job("missing-frontier", &agents[0], true)
+        .begin_legacy_memory_job_fixture("missing-frontier", &agents[0], true)
         .await
         .unwrap()
         .unwrap();
@@ -575,7 +575,7 @@ async fn context_pressure_uses_the_decision_wire_and_freezes_the_minimum_owned_p
             .unwrap();
     }
     assert!(store
-        .begin_resource_memory_job("no-normal-job", agent, false)
+        .begin_legacy_memory_job_fixture("no-normal-job", agent, false)
         .await
         .unwrap()
         .is_none());

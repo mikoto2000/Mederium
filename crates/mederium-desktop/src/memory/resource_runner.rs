@@ -706,7 +706,21 @@ pub(crate) mod tests {
                     },
                 )
                 .await?;
-            let text = if self.generated < self.oversize_responses {
+            let text = if attempt.draft.payload().version() == crate::memory::h1::VERSION {
+                let wire: serde_json::Value =
+                    serde_json::from_slice(attempt.draft.payload().generation_body()).unwrap();
+                let candidates: Vec<serde_json::Value> =
+                    serde_json::from_str(wire["input"][1]["content"].as_str().unwrap()).unwrap();
+                let items: Vec<_> = candidates
+                    .iter()
+                    .map(|row| {
+                        serde_json::json!({
+                            "id":row["id"], "importance":if row["id"]=="E001" {1} else {5},
+                        })
+                    })
+                    .collect();
+                serde_json::json!({"items":items}).to_string()
+            } else if self.generated < self.oversize_responses {
                 "私の長い覚え書きです。".repeat(4)
             } else {
                 "私は庭で静かに過ごした。".to_owned()
@@ -728,6 +742,7 @@ pub(crate) mod tests {
         }
     }
     mod core_contracts;
+    mod h1_contracts;
     mod planner_contracts;
     mod recovery_contracts;
     pub(crate) type Fixture = (
@@ -808,7 +823,11 @@ pub(crate) mod tests {
             if create_jobs {
                 crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 1).await;
                 let job = store
-                    .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, false)
+                    .begin_legacy_memory_job_fixture(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &agent.id,
+                        false,
+                    )
                     .await
                     .unwrap()
                     .unwrap();
@@ -890,7 +909,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             let job = store
-                .begin_resource_memory_job("capacity-test", &agents[0], false)
+                .begin_legacy_memory_job_fixture("capacity-test", &agents[0], false)
                 .await
                 .unwrap()
                 .unwrap();
@@ -963,7 +982,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             let job = store
-                .begin_resource_memory_job("durable-retry", &agents[0], false)
+                .begin_legacy_memory_job_fixture("durable-retry", &agents[0], false)
                 .await
                 .unwrap()
                 .unwrap();
@@ -1094,7 +1113,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let job = store
-            .begin_resource_memory_job("unknown-capacity", &agents[0], false)
+            .begin_legacy_memory_job_fixture("unknown-capacity", &agents[0], false)
             .await
             .unwrap()
             .unwrap();

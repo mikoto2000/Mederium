@@ -457,6 +457,7 @@ impl Generation2Store {
                     &job.agent_id,
                     &options,
                     None,
+                    job.is_h1(),
                 )
                 .await?
                 .ok_or(Error::Conflict)?

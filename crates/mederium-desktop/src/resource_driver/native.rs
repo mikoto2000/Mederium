@@ -89,6 +89,13 @@ where
     C: Fn() -> Result<ClockReading, Error>,
     F: DispatchPermit + Clone + 'static,
 {
+    if sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM memory_h1_reset_required)")
+        .fetch_one(&store.resources().pool)
+        .await
+        .map_err(storage)?
+    {
+        return Err(Error::GateClosed);
+    }
     let prep = store
         .prepare_turn(&uuid::Uuid::new_v4().to_string())
         .await?;

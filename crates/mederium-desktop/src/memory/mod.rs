@@ -5,6 +5,7 @@ pub(crate) use snapshot::project as experiment_projection;
 mod candidates;
 mod commit;
 mod frontier;
+pub(crate) mod h1;
 #[cfg(feature = "memory-inspector")]
 pub mod inspector;
 pub(crate) mod payload;
@@ -31,8 +32,12 @@ use sha2::{Digest, Sha256};
 pub(crate) const RESOURCE_SUMMARY_REVISION: &str = "resource-summary-capacity-v1";
 
 impl MemoryJob {
+    pub(crate) fn is_h1(&self) -> bool {
+        self.context.prompt_revision == h1::REVISION
+    }
+
     pub(super) fn require_current_summary_revision(&self) -> Result<(), Error> {
-        if self.context.prompt_revision != RESOURCE_SUMMARY_REVISION {
+        if !self.is_h1() && self.context.prompt_revision != RESOURCE_SUMMARY_REVISION {
             return Err(Error::GateClosed);
         }
         Ok(())
@@ -100,6 +105,8 @@ pub(super) struct MemoryContext {
     pub profile_revision: Option<i64>,
     pub contract_revision: Option<i64>,
     pub prompt_revision: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    h1_candidates: Vec<h1::Candidate>,
 }
 pub struct MemorySource {
     pub id: String,

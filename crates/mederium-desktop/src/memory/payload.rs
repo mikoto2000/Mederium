@@ -29,6 +29,25 @@ pub(crate) fn summary_request(
     capacity_retry: bool,
 ) -> Result<Request, Error> {
     job.require_current_summary_revision()?;
+    if job.is_h1() {
+        if capacity_retry
+            || output_limit == 0
+            || output_limit > job.options().output_limit
+            || !super::h1::covers_all(job, ranges)
+        {
+            return Err(Error::InvalidInput);
+        }
+        let input = super::h1::input(&job.context.h1_candidates)?;
+        if input.len() > 1024 * 1024 {
+            return Err(Error::InvalidInput);
+        }
+        return Ok(Request {
+            execution_id: execution.into(),
+            purpose: Purpose::Summary,
+            input,
+            max_output: output_limit,
+        });
+    }
     let segments=ranges.iter().map(|range| {
         let source=job.sources.iter().find(|s|s.id==range.source_id).ok_or(Error::InvalidInput)?;
         let text=source.text.get(range.start..range.end).ok_or(Error::InvalidInput)?;

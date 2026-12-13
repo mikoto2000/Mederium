@@ -178,6 +178,23 @@ impl FrozenResourcePayload {
         Self::for_summary_with_system(model, max_output, own_source, system)
     }
 
+    pub(crate) fn for_memory_job(
+        model: &str,
+        max_output: u32,
+        input: &str,
+        ratings: bool,
+    ) -> Result<Self, Error> {
+        if !ratings {
+            return Self::for_summary(model, max_output, input);
+        }
+        Ok(Self {
+            model: model.into(),
+            payload: ResponsesPayload::new(model, crate::memory::h1::SYSTEM, input, max_output)?,
+            version: crate::memory::h1::VERSION,
+            purpose: TokenPurpose::Summary,
+        })
+    }
+
     fn for_summary_with_system(
         model: &str,
         max_output: u32,
