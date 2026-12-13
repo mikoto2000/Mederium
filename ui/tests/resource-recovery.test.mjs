@@ -165,7 +165,7 @@ test("settled history above its old bound requires no recovery", () => {
 });
 
 test("a stale memory job offers reevaluation while an unchanged job can continue", () => {
-  const renderNotice = (recovery) =>
+  const renderNotice = (recovery, failure) =>
     renderToStaticMarkup(
       React.createElement(ResourceRecovery, {
         snapshot: {
@@ -181,6 +181,7 @@ test("a stale memory job offers reevaluation while an unchanged job can continue
               jobId: "job",
               status: "ResultMissing",
               recovery,
+              failure,
             },
           ],
           settings: { clockReview: null },
@@ -210,6 +211,8 @@ test("a stale memory job offers reevaluation while an unchanged job can continue
   assert.match(replan, /前回の途中結果は今回の整理には使いません/);
   assert.doesNotMatch(replan, /記憶整理を上限内で続ける/);
 
+  const sourceLimit = renderNotice("ReplanNeeded", "MemorySourceRangeLimit");
+  assert.match(sourceLimit, /4,096件.*送信前に停止/);
   assert.match(stale, /今回の処理全体で許可する最大値/);
 });
 

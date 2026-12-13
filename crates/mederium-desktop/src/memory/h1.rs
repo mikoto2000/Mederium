@@ -9,6 +9,32 @@ pub(crate) const VERSION: &str = "memory-ratings-h1-v1";
 pub(crate) const SYSTEM: &str = include_str!("h1_prompt.txt");
 pub(super) const SELECTION: &str = "h1-original-selection-v1";
 
+// The public o200k_base vocabulary of this fixed official snapshot has at most
+// three opening braces per token. No token contains all five bytes in {}[]".
+pub(super) fn output_token_lower_bound(url: &str, model: &str, candidates: usize) -> Option<usize> {
+    if url != "https://api.openai.com/v1" || model != "gpt-4.1-2025-04-14" || candidates == 0 {
+        return None;
+    }
+    Some(candidates.saturating_add(1).div_ceil(3).max(2))
+}
+
+pub(crate) fn check_output_budget(
+    model: &crate::resource_model::LoadedTokenModel,
+    candidates: usize,
+    output: u32,
+) -> Result<(), Error> {
+    if output_token_lower_bound(
+        &model.connection().url,
+        &model.profile().model_id,
+        candidates,
+    )
+    .is_some_and(|minimum| (output as usize) < minimum)
+    {
+        return Err(Error::InvalidInput);
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub(super) struct Origin {
     pub event: String,

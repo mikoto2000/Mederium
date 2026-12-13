@@ -502,7 +502,11 @@ export function ResourceRecovery({ snapshot, service, busy, command }: Props) {
                 ?.name ?? "住人"}
               の記憶整理を確認してください。確定済みの記憶は保持しています。
             </p>
-            <p>{reason}</p>
+            <p>
+              {notice.failure === "MemorySourceRangeLimit"
+                ? "整理対象が一括処理の上限（保持済みの記憶を含む4,096件）を超えたため、送信前に停止しました。"
+                : reason}
+            </p>
             <MemoryRecoveryDialog
               {...dialogProps}
               key={action}

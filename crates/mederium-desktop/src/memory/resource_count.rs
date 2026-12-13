@@ -158,6 +158,10 @@ impl Generation2Store {
         )
         .await?;
         let ratings = job.is_h1() && request.input.starts_with('[');
+        if ratings {
+            job.require_pressure_target_in(&mut tx).await?;
+            h1::check_output_budget(&model, job.context.h1_candidates.len(), request.max_output)?;
+        }
         let expected_payload = crate::resource_payload::FrozenResourcePayload::for_memory_job(
             &model.profile().model_id,
             request.max_output,

@@ -571,6 +571,8 @@ impl NativeResourceDraft {
             SourcePurpose::Normal
         };
         let source = source_in(tx, binding.agent(), &generation, purpose).await?;
+        binding.require_pressure_target_in(tx).await?;
+        binding.check_output_budget(&source.model)?;
         let payload = FrozenResourcePayload::for_memory_job(
             &source.model.profile().model_id,
             binding.output(),

@@ -126,7 +126,7 @@ async fn h1_pressure_that_cannot_fit_rolls_back_the_prospective_head() {
     let (store, signal, clock, _, agents, _) = fixture_mode(1, false).await;
     let agent = &agents[0];
     let mut world = store.catalog().await.unwrap().world.unwrap();
-    world.markdown = "w".repeat(20_000);
+    world.markdown = "w".repeat(13_000);
     store.save_world(world).await.unwrap();
     let job = store
         .begin_memory_job_with_compaction("h1-pressure", agent, true, Some(1))
@@ -182,4 +182,493 @@ async fn h1_pressure_that_cannot_fit_rolls_back_the_prospective_head() {
         .await
         .unwrap();
     assert_eq!(commits, 0);
+}
+
+fn h1_fake_network(store: &Generation2Store, clock: ResourceClockSession) -> FakeNetwork<'_> {
+    FakeNetwork {
+        store,
+        clock,
+        generated: 0,
+        metadata: 0,
+        reserved_before_first: 0,
+        oversize_responses: 0,
+        omit_first_usage: false,
+        interruption: None,
+    }
+}
+
+#[tokio::test]
+async fn h1_r4_counted_wave_dispatches_the_same_payload_and_commits_once() {
+    Box::pin(run_counted_h1_wave(false)).await;
+}
+
+#[tokio::test]
+async fn h1_r5_membership_change_after_send_keeps_settlement_and_rolls_back_pressure() {
+    Box::pin(run_counted_h1_wave(true)).await;
+}
+
+async fn run_counted_h1_wave(remove_after_send: bool) {
+    let (store, signal, clock, _, agents, world) = fixture_mode(1, false).await;
+    let agent = &agents[0];
+    crate::resource_binding::tests::set_test_short_capacity(&store, agent, 1).await;
+    let job = store
+        .begin_resource_memory_job("r4-h1", agent, remove_after_send)
+        .await
+        .unwrap()
+        .unwrap();
+    let catalog = store.native_catalog();
+    let frontier = catalog.memory_frontier(&job.id).await.unwrap();
+    let step = catalog
+        .plan_frontier_step(
+            "r4-plan",
+            &job.id,
+            job.generation,
+            frontier.revision,
+            0,
+            frontier.nodes.len(),
+            512,
+        )
+        .await
+        .unwrap();
+    let execution = uuid::Uuid::new_v4().to_string();
+    catalog
+        .start_memory_attempt("r4-attempt", &step.id, step.generation, &execution, None)
+        .await
+        .unwrap();
+    let draft = store
+        .prepare_resource_summary_draft(&job.id, &execution, signal.permit())
+        .await
+        .unwrap();
+    let sha = draft.identity().facts().payload_sha256.clone();
+    let mut network = h1_fake_network(&store, clock);
+    let counted = network.count(&draft).await.ok().unwrap();
+    let count_sha: String = sqlx::query_scalar(
+        "SELECT generation_sha256 FROM resource_metadata_counts WHERE generation_id=?",
+    )
+    .bind(draft.generation_id())
+    .fetch_one(&store.resources().pool)
+    .await
+    .unwrap();
+    assert_eq!(count_sha, sha);
+    let wave = store
+        .reserve_resource_memory_wave(vec![(draft, counted)], &network.clock, network.utc())
+        .await
+        .unwrap();
+    assert_eq!(wave.attempts.len(), 1);
+    assert_eq!(
+        wave.attempts[0].draft.identity().facts().payload_sha256,
+        sha
+    );
+    let attempt = &wave.attempts[0];
+    if remove_after_send {
+        let ledger = store.resources();
+        let utc = network.utc();
+        ledger
+            .record_send_intent(&attempt.reservation, &network.clock, utc)
+            .await
+            .unwrap();
+        let claim = ledger
+            .claim_dispatch(
+                &attempt.reservation,
+                attempt.draft.identity(),
+                &network.clock,
+                utc,
+            )
+            .await
+            .unwrap();
+        sqlx::query("UPDATE memberships SET present=0 WHERE agent_id=?")
+            .bind(agent)
+            .execute(&ledger.pool)
+            .await
+            .unwrap();
+        ledger.record_headers(&claim, 200).await.unwrap();
+        let input = i64::try_from(attempt.draft.payload().generation_body().len()).unwrap();
+        let report = Report::Valid(
+            ReportedUsage::new(Some(input), Some(3), None, None, Some(input + 3)).unwrap(),
+        );
+        ledger
+            .record_outcome(
+                &claim,
+                NativeOutcome {
+                    communication: CommunicationFact::Response,
+                    result: ResultFact::Valid,
+                    usage: ResourceUsage::Normalized(
+                        NormalizedUsage::resolve(report, None, None).unwrap(),
+                    ),
+                },
+            )
+            .await
+            .unwrap();
+        attempt
+            .draft
+            .record_summary_candidate(&store, r#"{"items":[{"id":"E001","importance":3}]}"#)
+            .await
+            .unwrap();
+        ledger.settle_world(&execution).await.unwrap();
+        ledger.settle_energy(&execution).await.unwrap();
+    } else {
+        network.generate(attempt).await.ok().unwrap();
+    }
+    let after = store.resources().world(&world).await.unwrap().unwrap();
+    let flight = Arc::new(PermitSignal::new());
+    flight.activate();
+    let (_cancel, receive) = watch::channel(false);
+    let result = run_with_network(
+        &store,
+        &mut network,
+        &[job.id],
+        signal.permit(),
+        &flight.permit(),
+        receive,
+    )
+    .await
+    .unwrap();
+    if remove_after_send {
+        assert!(matches!(
+            result,
+            ResourceMemoryBatchOutcome::Blocked(MemoryFailure::ConfigurationBlocked)
+        ));
+        let head = catalog.memory_head(agent).await.unwrap();
+        assert_eq!((head.compacted_through, head.revision), (0, 0));
+        assert_eq!(
+            catalog.active_memory(agent).await.unwrap().retained_turns,
+            1
+        );
+    } else {
+        assert!(matches!(result, ResourceMemoryBatchOutcome::Committed));
+        assert_eq!(
+            catalog.memory_head(agent).await.unwrap().compacted_through,
+            1
+        );
+    }
+    assert_eq!(network.generated, usize::from(!remove_after_send));
+    let dispatched: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM resource_dispatch_claims WHERE execution_id=?")
+            .bind(execution)
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(dispatched, 1);
+    assert_eq!(
+        store
+            .resources()
+            .world(&world)
+            .await
+            .unwrap()
+            .unwrap()
+            .consumed,
+        after.consumed
+    );
+    assert_eq!(after.held, 0);
+}
+
+#[tokio::test]
+async fn h1_r5_normal_reevaluation_runs_when_the_resident_is_absent() {
+    let (store, signal, clock, _, agents, world) = fixture_mode(1, false).await;
+    let agent = &agents[0];
+    crate::resource_binding::tests::set_test_short_capacity(&store, agent, 1).await;
+    let job = store
+        .begin_resource_memory_job("r5-normal", agent, false)
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .native_catalog()
+        .mark_memory_job_failure(&job.id, job.generation, MemoryFailure::ProviderFailed)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE memberships SET present=0 WHERE agent_id=?")
+        .bind(agent)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let now = clock.observed_reading().unwrap();
+    let review = store
+        .prepare_resource_memory_recovery(
+            &job.id,
+            crate::memory::MemoryRecoveryChoice::Reevaluate,
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await
+        .unwrap();
+    let receipt = store
+        .approve_resource_memory_recovery(&uuid::Uuid::new_v4().to_string(), &review, &clock, now)
+        .await
+        .unwrap();
+    let resumed = store
+        .native_catalog()
+        .memory_job(&receipt.receipt.job_id)
+        .await
+        .unwrap();
+    assert!(!resumed.options().token_pressure);
+    let active = receipt
+        .grant
+        .unwrap()
+        .activate(&store, &clock, now)
+        .await
+        .unwrap();
+    let before = store.resources().world(&world).await.unwrap().unwrap();
+    let flight = Arc::new(PermitSignal::new());
+    flight.activate();
+    let (_cancel, receive) = watch::channel(false);
+    let mut network = h1_fake_network(&store, clock);
+    let outcome =
+        run_recovery_with_network(&store, &mut network, active, &flight.permit(), receive)
+            .await
+            .unwrap();
+    assert!(matches!(
+        outcome,
+        crate::memory::MemoryRunOutcome::Committed
+    ));
+    assert_eq!(
+        store
+            .native_catalog()
+            .memory_head(agent)
+            .await
+            .unwrap()
+            .compacted_through,
+        1
+    );
+    let after = store.resources().world(&world).await.unwrap().unwrap();
+    assert_eq!(network.generated, 1);
+    assert!(after.consumed > before.consumed);
+    assert_eq!(after.held, 0);
+}
+
+#[tokio::test]
+async fn h1_r5_cannot_start_context_pressure_for_a_nonparticipant() {
+    let (store, signal, clock, _, agents, _) = fixture_mode(1, false).await;
+    let agent = &agents[0];
+    let job = store
+        .begin_memory_job_with_compaction("r5-pressure", agent, true, Some(1))
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .native_catalog()
+        .mark_memory_job_failure(&job.id, job.generation, MemoryFailure::ProviderFailed)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    let now = clock.observed_reading().unwrap();
+    let review = store
+        .prepare_resource_memory_recovery(
+            &job.id,
+            crate::memory::MemoryRecoveryChoice::Reevaluate,
+            signal.permit(),
+            &clock,
+            now,
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE memberships SET present=0 WHERE agent_id=?")
+        .bind(agent)
+        .execute(&store.resources().pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        store
+            .approve_resource_memory_recovery(
+                &uuid::Uuid::new_v4().to_string(),
+                &review,
+                &clock,
+                now,
+            )
+            .await,
+        Err(Error::GateClosed)
+    ));
+    assert!(matches!(
+        store
+            .prepare_resource_memory_recovery(
+                &job.id,
+                crate::memory::MemoryRecoveryChoice::Reevaluate,
+                signal.permit(),
+                &clock,
+                now,
+            )
+            .await,
+        Err(Error::GateClosed)
+    ));
+    assert!(matches!(
+        store
+            .begin_memory_job_with_compaction("r5-absent", agent, true, Some(1))
+            .await,
+        Err(Error::GateClosed)
+    ));
+    let summaries: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM resource_executions WHERE purpose='Summary'")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(summaries, 0);
+}
+
+#[tokio::test]
+async fn h1_r8_rejects_too_many_events_before_official_count() {
+    Box::pin(check_h1_range_boundary(4097)).await;
+}
+
+#[tokio::test]
+async fn h1_r8_exact_limit_is_eligible_for_official_count() {
+    Box::pin(check_h1_range_boundary(4096)).await;
+}
+
+async fn check_h1_range_boundary(events: usize) {
+    let (store, signal, clock, _, agents, _) = fixture_mode(1, false).await;
+    let agent = &agents[0];
+    sqlx::query("WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<?) INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) SELECT 'r8-'||n,'past',?,'Self','SpeakingIntentDeclared','{\"reason\":\"a\",\"wantsToSpeak\":false}' FROM seq")
+        .bind(i64::try_from(events-1).unwrap()).bind(agent).execute(&store.resources().pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO agent_experiences SELECT ?,id FROM simulation_events WHERE id LIKE 'r8-%'",
+    )
+    .bind(agent)
+    .execute(&store.resources().pool)
+    .await
+    .unwrap();
+    crate::resource_binding::tests::set_test_short_capacity(&store, agent, 1).await;
+    let job = store
+        .begin_resource_memory_job("r8-job", agent, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(job.sources.len(), events);
+    assert_eq!(job.context.h1_candidates.len(), 1);
+    assert_eq!(job.options().measurement_method, "OpenAIExactInputTokens");
+    let flight = Arc::new(PermitSignal::new());
+    flight.activate();
+    let (_cancel, receive) = watch::channel(false);
+    let mut network = h1_fake_network(&store, clock);
+    let result = run_with_network(
+        &store,
+        &mut network,
+        &[job.id],
+        signal.permit(),
+        &flight.permit(),
+        receive,
+    )
+    .await;
+    if events == 4096 {
+        // The fake's byte-as-token count deliberately exceeds its context size.
+        assert_eq!(network.metadata, 1);
+        assert!(matches!(
+            result,
+            Ok(ResourceMemoryBatchOutcome::Blocked(
+                MemoryFailure::ConfigurationBlocked
+            ))
+        ));
+    } else {
+        assert_eq!(network.metadata, 0);
+        assert!(matches!(
+            result,
+            Ok(ResourceMemoryBatchOutcome::Blocked(
+                MemoryFailure::SourceRangeLimit
+            ))
+        ));
+        let notices = store.player_snapshot().await.unwrap().memory_notices;
+        assert!(notices
+            .iter()
+            .any(|notice| notice.failure == Some("MemorySourceRangeLimit")));
+    }
+    assert_eq!(network.generated, 0);
+    let summaries: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM resource_executions WHERE purpose='Summary'")
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap();
+    assert_eq!(summaries, 0);
+    let head = store.native_catalog().memory_head(agent).await.unwrap();
+    assert_eq!((head.revision, head.compacted_through), (0, 0));
+    assert_eq!(
+        store
+            .native_catalog()
+            .active_memory(agent)
+            .await
+            .unwrap()
+            .retained_turns,
+        1
+    );
+}
+
+#[tokio::test]
+async fn h1_r7_known_impossible_output_never_starts_an_official_count() {
+    let (store, signal, clock, _, agents, _) = fixture_mode(1, false).await;
+    let pool = &store.resources().pool;
+    sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+        .execute(pool)
+        .await
+        .unwrap();
+    let mut profile = store.catalog().await.unwrap().profiles.remove(0);
+    profile.model_id = "gpt-4.1-2025-04-14".into();
+    profile.max_output = 1;
+    store.save_profile(profile.clone()).await.unwrap();
+    store
+        .save_token_model(
+            &uuid::Uuid::new_v4().to_string(),
+            crate::resource_model::TokenModelSetting {
+                profile_id: profile.id,
+                profile_revision: 2,
+                connection_revision: 1,
+                revision: 1,
+                model_name: "Official fixture".into(),
+                adapter: "OpenAIResponses".into(),
+                input_method: "OpenAIExactInputTokens".into(),
+                total_output_confirmed: true,
+                evidence_source: "offline test".into(),
+                reasoning: Default::default(),
+            },
+        )
+        .await
+        .unwrap();
+    sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
+        .execute(pool)
+        .await
+        .unwrap();
+    crate::resource_binding::tests::set_test_short_capacity(&store, &agents[0], 1).await;
+    let job = store
+        .begin_resource_memory_job("r7-job", &agents[0], false)
+        .await
+        .unwrap()
+        .unwrap();
+    let flight = Arc::new(PermitSignal::new());
+    flight.activate();
+    let (_cancel, receive) = watch::channel(false);
+    let mut network = h1_fake_network(&store, clock);
+    let result = run_with_network(
+        &store,
+        &mut network,
+        &[job.id],
+        signal.permit(),
+        &flight.permit(),
+        receive,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        result,
+        ResourceMemoryBatchOutcome::Blocked(MemoryFailure::ConfigurationBlocked)
+    ));
+    assert_eq!((network.metadata, network.generated), (0, 0));
+}
+
+#[tokio::test]
+async fn h1_r5_fixed_background_that_exceeds_native_context_cannot_start_pressure() {
+    let (store, _, _, _, agents, _) = fixture_mode(1, false).await;
+    let mut world = store.catalog().await.unwrap().world.unwrap();
+    world.markdown = "w".repeat(20_000);
+    store.save_world(world).await.unwrap();
+    assert!(matches!(
+        store
+            .begin_memory_job_with_compaction("r5-fixed-background", &agents[0], true, Some(1))
+            .await,
+        Err(Error::GateClosed)
+    ));
 }

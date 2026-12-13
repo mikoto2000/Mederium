@@ -14,6 +14,7 @@ pub struct PlayerMemoryNotice {
     pub agent_id: String,
     pub job_id: String,
     pub status: String,
+    pub failure: Option<&'static str>,
     pub recovery: PlayerMemoryRecovery,
 }
 #[derive(Serialize)]
@@ -99,14 +100,15 @@ pub(super) async fn project_in(
           FROM memory_jobs j JOIN agents a ON a.id=j.agent_id JOIN worlds w ON w.id=a.world_id
           LEFT JOIN places l ON l.world_id=w.id
           LEFT JOIN model_profiles p ON p.id=a.model_profile_id
-          WHERE j.status NOT IN ('Committed','Superseded') AND j.context_json->>'prompt_revision' = ?
+          WHERE j.status NOT IN ('Committed','Superseded') AND j.context_json->>'prompt_revision' IN (?, ?)
          )
-         SELECT id,agent_id,status,settings_changed
+         SELECT id,agent_id,status,failure,settings_changed
          FROM notices
          WHERE settings_changed OR failure IS NOT NULL OR status NOT IN ('Ready','Preparing','Running')
          ORDER BY seq DESC LIMIT 100",
     )
     .bind(crate::memory::RESOURCE_SUMMARY_REVISION)
+    .bind(crate::memory::h1::REVISION)
     .fetch_all(&mut **tx)
     .await
     .map_err(storage)?
@@ -122,6 +124,10 @@ pub(super) async fn project_in(
             PlayerMemoryRecovery::Incomplete
         },
         status: row.get("status"),
+        failure: match row.get::<Option<&str>, _>("failure") {
+            Some("MemorySourceRangeLimit") => Some("MemorySourceRangeLimit"),
+            _ => None,
+        },
     })
     .collect();
     let rows=sqlx::query("SELECT e.id,e.identity,e.scope,u.total,u.evidence,COALESCE(u.revision,0) usage_revision,EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) unsent,EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) claimed,EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id ORDER BY CASE WHEN NOT unsent AND claimed AND u.total IS NULL THEN 0 WHEN NOT unsent AND u.total IS NOT NULL AND unsettled THEN 1 ELSE 3 END,e.created_ms DESC,e.rowid DESC LIMIT 100").fetch_all(&mut **tx).await.map_err(storage)?;

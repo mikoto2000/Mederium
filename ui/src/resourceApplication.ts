@@ -399,6 +399,7 @@ export type Snapshot = {
     agentId: string;
     jobId: string;
     status: string;
+    failure?: "MemorySourceRangeLimit" | null;
     recovery: "SettingsChanged" | "ReplanNeeded" | "Incomplete";
   }[];
   accountingExecutions: AccountingExecution[];

@@ -16,6 +16,7 @@ pub(crate) struct MemoryDraftSource {
     input: String,
     output: u32,
     rating_ids: Option<Vec<String>>,
+    contextual: bool,
 }
 impl MemoryDraftSource {
     pub(crate) fn job(&self) -> &str {
@@ -50,6 +51,26 @@ impl MemoryDraftSource {
     pub(crate) fn is_h1(&self) -> bool {
         self.rating_ids.is_some()
     }
+
+    pub(crate) async fn require_pressure_target_in(
+        &self,
+        tx: &mut Transaction<'_, Sqlite>,
+    ) -> Result<(), Error> {
+        if self.contextual {
+            crate::generation2::require_memory_pressure_target_in(tx, &self.agent).await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_output_budget(
+        &self,
+        model: &crate::resource_model::LoadedTokenModel,
+    ) -> Result<(), Error> {
+        if let Some(ids) = &self.rating_ids {
+            h1::check_output_budget(model, ids.len(), self.output)?;
+        }
+        Ok(())
+    }
     pub(crate) async fn record_candidate(
         &self,
         store: &Generation2Store,
@@ -80,6 +101,9 @@ impl MemoryDraftSource {
         dispatch: bool,
     ) -> Result<(), Error> {
         let current = binding_in(tx, &self.job, &self.execution).await?;
+        if !dispatch {
+            current.require_pressure_target_in(tx).await?;
+        }
         if current.fingerprint != self.fingerprint {
             return Err(Error::StaleBudgetSnapshot);
         }
@@ -154,6 +178,7 @@ pub(super) async fn binding_in(
             .map(super::h1::Candidate::id)
             .collect()
     });
+    let contextual = job.is_h1() && job.options().token_pressure;
     Ok(MemoryDraftSource {
         job: job.id,
         step: step.id,
@@ -164,6 +189,7 @@ pub(super) async fn binding_in(
         input: request.input,
         output: request.max_output,
         rating_ids,
+        contextual,
     })
 }
 impl Generation2Store {

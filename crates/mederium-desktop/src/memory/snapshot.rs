@@ -279,8 +279,16 @@ impl SqliteStore {
         if !assessed {
             return Err(Error::GateClosed);
         }
-        let result =
-            capture_job_in(&mut tx, id, agent, options, context_compact_through, h1).await?;
+        let result = capture_job_in(
+            &mut tx,
+            id,
+            agent,
+            options,
+            context_compact_through,
+            h1,
+            false,
+        )
+        .await?;
         tx.commit().await.map_err(storage)?;
         Ok(result)
     }
@@ -312,10 +320,14 @@ pub(super) async fn capture_job_in(
     options: &MemoryJobOptions,
     context_compact_through: Option<i64>,
     h1: bool,
+    reevaluation: bool,
 ) -> Result<Option<MemoryJob>, Error> {
     options.validate()?;
     if id.is_empty() || id.len() > 128 || options.mode != "Native" {
         return Err(Error::InvalidInput);
+    }
+    if h1 && options.token_pressure {
+        crate::generation2::require_memory_pressure_target_in(tx, agent).await?;
     }
     let prior: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_jobs WHERE id=? OR (agent_id=? AND status NOT IN ('Committed','Superseded'))")
             .bind(id).bind(agent).fetch_one(&mut **tx).await.map_err(storage)?;
@@ -375,7 +387,7 @@ pub(super) async fn capture_job_in(
         capacity_prefix(
             &usage,
             MemoryUnits::new(capacity.short),
-            options.token_pressure,
+            options.token_pressure || reevaluation,
         )?
     };
     if count == 0 && (!options.token_pressure || head.summary.is_empty()) {

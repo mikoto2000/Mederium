@@ -54,12 +54,14 @@ pub(super) async fn context_current(
     }
     Ok(())
 }
+pub(super) const MAX_PLAN_RANGES: usize = 4096;
+
 pub(super) async fn range_input(
     tx: &mut Transaction<'_, Sqlite>,
     job: &str,
     ranges: &[MemoryRange],
 ) -> Result<String, Error> {
-    if ranges.is_empty() || ranges.len() > 4096 {
+    if ranges.is_empty() || ranges.len() > MAX_PLAN_RANGES {
         return Err(Error::InvalidInput);
     }
     let mut pieces = vec![];

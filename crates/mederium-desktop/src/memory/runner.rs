@@ -170,6 +170,7 @@ fn reason(code: Option<&str>) -> MemoryFailure {
         Some("MemoryNoProgress") => MemoryFailure::NoProgress,
         Some("MemorySummaryValidationFailed") => MemoryFailure::SummaryValidationFailed,
         Some("MemoryLimitReached") => MemoryFailure::LimitReached,
+        Some("MemorySourceRangeLimit") => MemoryFailure::SourceRangeLimit,
         Some("MemoryConfigurationBlocked") => MemoryFailure::ConfigurationBlocked,
         Some("MemoryBudgetWaiting") => MemoryFailure::BudgetWaiting,
         Some("MemoryInputCountUnavailable") => MemoryFailure::InputCountUnavailable,
@@ -434,6 +435,9 @@ pub async fn run_memory_job<B: MemoryBackend>(
                 return blocked(store, &job, MemoryFailure::LimitReached).await;
             }
             let ranges: Vec<_> = frontier.nodes.iter().map(|node| node.range.clone()).collect();
+            if ranges.len() > steps::MAX_PLAN_RANGES {
+                return blocked(store, &job, MemoryFailure::SourceRangeLimit).await;
+            }
             let output = job.options().output_limit;
             let request = match summary_request(
                 &job, &ranges, &uuid::Uuid::new_v4().to_string(), output, None, false,

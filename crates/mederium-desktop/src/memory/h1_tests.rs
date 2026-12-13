@@ -125,3 +125,14 @@ fn h1_replays_the_fixed_374_turn_research_candidate() {
         "4a692293d6ed87706bfd6ca7096a3c2d7b02e0eb4a737ce01de18a3e9d34f0ba"
     );
 }
+
+#[test]
+fn h1_r7_uses_only_verified_output_token_lower_bounds() {
+    let known = "gpt-4.1-2025-04-14";
+    let official = "https://api.openai.com/v1";
+    assert_eq!(output_token_lower_bound(official, known, 1), Some(2));
+    assert_eq!(output_token_lower_bound(official, known, 29), Some(10));
+    assert_eq!(output_token_lower_bound(official, known, 30), Some(11));
+    assert_eq!(output_token_lower_bound(official, "gpt-4.1", 30), None);
+    assert_eq!(output_token_lower_bound("http://local/v1", known, 30), None);
+}

@@ -294,6 +294,7 @@ impl Generation2Store {
         if action == RecoveryAction::Continue {
             steps::context_current(&mut tx, &job).await?;
         }
+        job.require_pressure_target_in(&mut tx).await?;
         let source =
             crate::resource_binding::recovery_model_source_in(&mut tx, &job.agent_id).await?;
         let world: String = sqlx::query_scalar("SELECT world_id FROM agents WHERE id=?")
@@ -411,6 +412,7 @@ impl Generation2Store {
             job.require_current_summary_revision()?;
             steps::context_current(&mut tx, &job).await?;
         }
+        job.require_pressure_target_in(&mut tx).await?;
         let source =
             crate::resource_binding::recovery_model_source_in(&mut tx, &job.agent_id).await?;
         let budget = self
@@ -442,7 +444,9 @@ impl Generation2Store {
                     return Err(Error::Conflict);
                 }
                 let options = MemoryJobOptions {
-                    token_pressure: true,
+                    // Keep the original H1 purpose. Explicit re-planning can
+                    // select a prefix below the trigger without making it contextual.
+                    token_pressure: !job.is_h1() || job.options().token_pressure,
                     mode: "Native".into(),
                     context_limit: source.context_limit,
                     target_tokens: source.output_limit.min(512),
@@ -458,6 +462,7 @@ impl Generation2Store {
                     &options,
                     None,
                     job.is_h1(),
+                    true,
                 )
                 .await?
                 .ok_or(Error::Conflict)?

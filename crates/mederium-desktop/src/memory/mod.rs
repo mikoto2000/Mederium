@@ -36,6 +36,16 @@ impl MemoryJob {
         self.context.prompt_revision == h1::REVISION
     }
 
+    pub(super) async fn require_pressure_target_in(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    ) -> Result<(), Error> {
+        if self.is_h1() && self.options().token_pressure {
+            super::generation2::require_memory_pressure_target_in(tx, &self.agent_id).await?;
+        }
+        Ok(())
+    }
+
     pub(super) fn require_current_summary_revision(&self) -> Result<(), Error> {
         if !self.is_h1() && self.context.prompt_revision != RESOURCE_SUMMARY_REVISION {
             return Err(Error::GateClosed);
@@ -215,6 +225,7 @@ pub enum MemoryFailure {
     LegacyCapacityJob,
     LimitReached,
     ConfigurationBlocked,
+    SourceRangeLimit,
     Interrupted,
     ProviderFailed,
     InputCountUnavailable,
@@ -230,6 +241,7 @@ impl MemoryFailure {
             Self::LegacyCapacityJob => "MemoryLegacyCapacityJob",
             Self::LimitReached => "MemoryLimitReached",
             Self::ConfigurationBlocked => "MemoryConfigurationBlocked",
+            Self::SourceRangeLimit => "MemorySourceRangeLimit",
             Self::Interrupted => "MemoryInterrupted",
             Self::ProviderFailed => "MemoryProviderFailed",
             Self::InputCountUnavailable => "MemoryInputCountUnavailable",
@@ -240,9 +252,10 @@ impl MemoryFailure {
             Self::BudgetWaiting | Self::InputCountUnavailable => "BudgetWaiting",
             Self::NoProgress => "NoProgress",
             Self::LimitReached => "LimitReached",
-            Self::ConfigurationBlocked | Self::LongCapacityExceeded | Self::LegacyCapacityJob => {
-                "ConfigurationBlocked"
-            }
+            Self::ConfigurationBlocked
+            | Self::SourceRangeLimit
+            | Self::LongCapacityExceeded
+            | Self::LegacyCapacityJob => "ConfigurationBlocked",
             _ => "ResultMissing",
         }
     }

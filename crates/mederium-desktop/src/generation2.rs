@@ -13,6 +13,41 @@ mod recovery;
 mod registration;
 mod scene;
 
+pub(crate) async fn require_memory_pressure_target_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    agent: &str,
+) -> Result<(), Error> {
+    let target: Option<(Option<String>, i64)> = sqlx::query_as(
+        "SELECT a.model_profile_id,
+          coalesce(length(CAST(a.data->>'markdown' AS BLOB)),0)
+          + coalesce(length(CAST(w.data->>'markdown' AS BLOB)),0)
+          + coalesce(length(CAST(p.data->>'markdown' AS BLOB)),0)
+          FROM agents a JOIN worlds w ON w.id=a.world_id AND w.singleton=1
+          JOIN places p ON p.world_id=w.id JOIN memberships m ON m.agent_id=a.id AND m.present=1
+          JOIN resource_residents r ON r.agent_id=a.id AND r.world_id=w.id AND r.state='Assessed'
+          WHERE a.id=?",
+    )
+    .bind(agent)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(storage)?;
+    let (profile, fixed_bytes) = target.ok_or(Error::GateClosed)?;
+    let model =
+        crate::resource_model::load_in(tx, profile.as_deref().ok_or(Error::ModelContractMissing)?)
+            .await?;
+    let profile = model.profile();
+    // Even with all memory removed, the Decision wire contains these fields.
+    // Compare with the native byte-based admission estimate, not a tokenizer.
+    let minimum = u64::try_from(fixed_bytes)
+        .map_err(|_| Error::Storage)?
+        .div_ceil(4)
+        + u64::from(profile.max_output);
+    if minimum > u64::from(profile.context_limit) {
+        return Err(Error::GateClosed);
+    }
+    Ok(())
+}
+
 pub(crate) async fn validate_memory_pressure_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     agent: &str,
