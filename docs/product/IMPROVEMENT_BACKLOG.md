@@ -4072,6 +4072,8 @@ Phase 3e-2の住人別容量・方式Aの製品差分をレビュー用ブラン
 
 2026-12-13 独立レビューで計数済み予約と明示復旧のH1固有の不整合を確認した。実装は検証中。空のDBから始める方針に変更し、旧観察の移行・選択的リセットをマージ条件から外した。 [独立レビューと利用開始手順](../design/memory-capacity/H1_PROVISIONAL_INDEPENDENT_REVIEW.md)
 
+2026-12-13 R4〜R8の修正をドラフトPR #149に反映し、独立再レビュー待ち。H1は引き続き暫定導入の検証中。 [指摘対応報告](../design/memory-capacity/H1_PROVISIONAL_REVIEW_RESPONSE.md)
+
 ## IMP-074 行動描写の定型化
 
 - 分類: QUALITY
