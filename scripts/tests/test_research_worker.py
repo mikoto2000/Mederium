@@ -1,13 +1,14 @@
-import base64
 import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 import uuid
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -60,7 +61,22 @@ class ResearchClientTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("MEDERIUM_TEST_WORKER") and os.name == "nt", "requires Windows DEV worker")
 class ResearchWorkerTests(unittest.TestCase):
     def test_native_restore_rejects_research_container_after_manifest_file_checks(self):
-        worker = os.environ["MEDERIUM_TEST_WORKER"]
+        workers = [os.environ["MEDERIUM_TEST_WORKER"]]
+        if legacy := os.environ.get("MEDERIUM_B1_LEGACY_WORKER"):
+            workers.append(legacy)
+        experiment, trial = (str(uuid.uuid4()) for _ in range(2))
+        envelope = read_json((FIXTURES / "research-envelope-v1.json").read_bytes())
+        with Pipe(command(workers[0], experiment, trial)) as pipe:
+            inbox = Path(call(pipe, trial, str(uuid.uuid4()), "researchPrepare")["inputDirectory"])
+            artifact = inbox / (envelope["artifact"]["id"] + ".json")
+            artifact.write_bytes((FIXTURES / "research-seed-v1.json").read_bytes())
+            call(pipe, trial, str(uuid.uuid4()), "researchInitialize", envelope)
+            container = (inbox.parent / "research-state" / "state.seed").read_bytes()
+        for index, worker in enumerate(workers):
+            with self.subTest(worker="current" if index == 0 else "legacy"):
+                self.check_restore_boundary(worker, container)
+
+    def check_restore_boundary(self, worker, container):
         plan = read_json(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
         experiment = plan["experimentId"] = str(uuid.uuid4())
         plan["setup"]["baselineEvidence"] = 1
@@ -68,12 +84,12 @@ class ResearchWorkerTests(unittest.TestCase):
         plan["phases"][0]["target"] = 1
         plan["phases"][0]["options"]["observeAt"] = [1]
 
-        def cli(*args):
+        def cli(*args, succeed=True):
             result = subprocess.run(
                 [sys.executable, "-E", "-B", "-m", "scripts.experiment_harness", *map(str, args)],
                 capture_output=True, timeout=60,
             )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.returncode == 0, succeed, result.stdout + result.stderr)
             return read_json(result.stdout)
 
         with tempfile.TemporaryDirectory() as directory:
@@ -93,19 +109,23 @@ class ResearchWorkerTests(unittest.TestCase):
             control = str(uuid.uuid4())
             with Pipe([worker, PRODUCT_CONTRACT, experiment, control]) as pipe:
                 self.assertEqual(request(pipe, control, "restore", params)["status"], "completed")
-            raw = (FIXTURES / "research-seed-v1.json").read_bytes()
-            encoded = (b"Mederium research container v1\n" + hashlib.sha256(raw).hexdigest().encode()
-                       + b"\n" + base64.b64encode(raw))
-            (checkpoint / "state.sqlite").write_bytes(encoded)
-            manifest["files"][0].update(bytes=len(encoded), digest=hashlib.sha256(encoded).hexdigest())
+            (checkpoint / "state.sqlite").write_bytes(container)
+            manifest["files"][0].update(bytes=len(container), digest=hashlib.sha256(container).hexdigest())
             manifest_path.write_text(json.dumps(manifest), encoding="utf8")
             snapshot = {p.name: p.read_bytes() for p in checkpoint.iterdir()}
             target = str(uuid.uuid4())
             with Pipe([worker, PRODUCT_CONTRACT, experiment, target]) as pipe:
                 denial = request(pipe, target, "restore", params)
                 self.assertEqual(denial["error"]["code"], "IncompatibleSnapshot")
+            fork = path / "fork.sqlite"
+            failed = cli("fork", journal, fork, "--phase", 1, "--worker", worker, succeed=False)
+            self.assertEqual(failed["error"], "ArtifactDigestMismatch")
+            # The existing CLI leaves its local journal even when the source cannot be verified.
+            with closing(sqlite3.connect(fork.as_uri() + "?mode=ro", uri=True)) as local:
+                fork_trial = local.execute("SELECT trial FROM run WHERE id=1").fetchone()[0]
             self.assertEqual({p.name: p.read_bytes() for p in checkpoint.iterdir()}, snapshot)
-            self.assertFalse(any((trial_root(experiment) / target).rglob("*.sqlite*")))
+            for destination in (target, fork_trial):
+                self.assertFalse(any((trial_root(experiment) / destination).rglob("*.sqlite*")))
 
     def test_native_pipe_install_replay_reopen_and_closed_routes(self):
         binary = os.environ["MEDERIUM_TEST_WORKER"]
