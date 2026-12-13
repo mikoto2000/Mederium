@@ -47,7 +47,7 @@ def save_material(out,key,case):
     write_new(out/f'{key}-rubric.json',rubric)
     body=render(case['pool'])
     write_new(out/f'{key}-material.json', {'sources':len(case['pool']),'source_units':units(body),
-        'source_sha':digest(body),'wire_sha':digest(compact(payload)),'system_sha':digest(PROMPT),
+        'source_sha':digest(body),'wire_sha':digest(compact(payload)),'system_sha':digest(payload['input'][0]['content']),
         'input_utf8_bytes':sum(len(part['content'].encode()) for part in payload['input']),
         'rubric_sha':digest(compact(rubric)), 'denominators':dict(Counter(r['category'] for r in rubric))})
 
