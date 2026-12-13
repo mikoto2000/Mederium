@@ -1100,6 +1100,11 @@ mod compatible_http {
         let connection = &catalog.connections[0];
         let mut profile = catalog.profiles[0].clone();
         profile.model_id = "mock-local".into();
+        // Keep the long scheduler/postpaid regression independent of the
+        // narrow-context pressure contract tested with its own fixture.
+        if !recover && correction_case.is_empty() {
+            profile.context_limit = 32_768;
+        }
         store.save_profile(profile.clone()).await.unwrap();
         store
             .save_token_model(
@@ -1543,9 +1548,15 @@ mod compatible_http {
                 .time
                 .0
                 .store(turn as u64 * 180_000, Ordering::Release);
-            let outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
-                .await
-                .unwrap();
+            let outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire))).await;
+            let outcome = match outcome {
+                Ok(outcome) => outcome,
+                Err(error) => panic!(
+                    "turn {turn}: {error:?}, {:?}",
+                    serde_json::to_string(&store.native_catalog().memory_statuses().await.unwrap())
+                        .unwrap()
+                ),
+            };
             assert!(
                 matches!(
                     outcome,

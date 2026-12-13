@@ -214,7 +214,14 @@ pub(super) async fn result_in(
     agent: &str,
     head: &MemoryHead,
 ) -> Result<Option<Vec<Candidate>>, Error> {
-    let row: Option<(String, Option<String>, Option<String>, Option<String>, String)> = sqlx::query_as(
+    type HeadResultRow = (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+    );
+    let row: Option<HeadResultRow> = sqlx::query_as(
         "SELECT j.context_json->>'prompt_revision', r.selection_version, r.entries, r.entries_sha256, s.content_hash
          FROM memory_heads h JOIN memory_sources s ON s.id=h.summary_source_id
          JOIN memory_jobs j ON j.id=s.job_id

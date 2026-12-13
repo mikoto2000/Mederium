@@ -149,7 +149,7 @@ async fn h1_pressure_that_cannot_fit_rolls_back_the_prospective_head() {
     let result = run_with_network(
         &store,
         &mut network,
-        &[job.id.clone()],
+        std::slice::from_ref(&job.id),
         signal.permit(),
         &flight.permit(),
         receive,

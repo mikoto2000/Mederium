@@ -58,3 +58,70 @@ fn research_system_is_byte_identical_and_sidecar_refuses_corruption() {
     };
     assert_eq!(read(&body, entries, 1).unwrap(), vec![expected]);
 }
+
+#[test]
+#[ignore = "Requires the existing Git-external, synthetic E11 374-turn archive"]
+fn h1_replays_the_fixed_374_turn_research_candidate() {
+    let archive = std::path::PathBuf::from(std::env::var_os("MEDERIUM_H1_RESEARCH_374").unwrap());
+    let load = |name: &str| -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(archive.join(name)).unwrap()).unwrap()
+    };
+    let before = load("before.json");
+    let wire = load("wire.json");
+    let response = load("response.json");
+    let proposed = load("proposed.json");
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(wire["input"][1]["content"].as_str().unwrap()).unwrap();
+    let candidates: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let turn = row["id"]
+                .as_str()
+                .unwrap()
+                .strip_prefix('E')
+                .unwrap()
+                .parse()
+                .unwrap();
+            let text = row["text"].as_str().unwrap();
+            let parent = before["long"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|old| old["id"] == row["id"] && old["text"] == row["text"]);
+            Candidate {
+                turn,
+                parent,
+                text: text.into(),
+                origins: Vec::new(),
+            }
+        })
+        .collect();
+    assert_eq!(wire["input"][0]["content"], SYSTEM);
+    assert_eq!(
+        (
+            candidates.len(),
+            candidates.iter().filter(|c| c.parent).count()
+        ),
+        (178, 77)
+    );
+    assert_eq!(
+        input(&candidates)
+            .unwrap()
+            .parse::<serde_json::Value>()
+            .unwrap(),
+        serde_json::json!(rows)
+    );
+    assert_eq!(response["completion"]["finish"], "stop");
+    let (body, _) = materialize(
+        &candidates,
+        response["body"].as_str().unwrap(),
+        MemoryUnits::new(4000),
+    )
+    .unwrap();
+    assert_eq!(body, proposed["body"].as_str().unwrap());
+    assert_eq!(MemoryUnits::from_text(&body), MemoryUnits::new(3993));
+    assert_eq!(
+        hash(&body),
+        "4a692293d6ed87706bfd6ca7096a3c2d7b02e0eb4a737ce01de18a3e9d34f0ba"
+    );
+}
