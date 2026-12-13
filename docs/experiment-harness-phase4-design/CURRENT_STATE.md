@@ -2,6 +2,8 @@
 
 調査点は [dc8f8ac](https://github.com/mikoto2000/Mederium/tree/dc8f8acad91112cad385ab78940da63e0de2a8bf)。行はこの版の目印。**対応済み**は表に書いた限定的な機能、**設定で対応可能**は既存の許可範囲で指定できるもの、**部分対応**は再利用に差分が必要なもの。**未対応**は新契約が必要、**対象外**は別の担当、**要確認**は根拠不足を示す。記載したテストのうち今回実行した範囲は[検証記録](TEST_PLAN.md)を参照。関数の存在を結合試験の合格には数えない。
 
+利用者レビュー後の採用方針と MVP の範囲は[判断記録](DECISIONS_REQUIRED.md)を参照。この棚卸しで扱うコードは調査基点の版。
+
 ## Python の実行管理
 
 P は [scripts/experiment_harness](../../scripts/experiment_harness/)、T は [scripts/tests](../../scripts/tests/) の `test_experiment_*.py` の `*` 部分。特記しない限り現行 Mederium 経路を評価する。

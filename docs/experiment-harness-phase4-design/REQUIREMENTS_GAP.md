@@ -2,6 +2,8 @@
 
 ## いつの証拠か
 
+表は調査時点の実装の判定。D01〜D12 によって採用した対応方針と段階分けは [利用者判断](DECISIONS_REQUIRED.md) に記録した。
+
 [引継ぎ時の計画](https://github.com/mikoto2000/Mederium/blob/b200683a400c393aaff151f29f137c606ccf19f2/verification/memory-comparison-phase3e3b/OBSERVATION_EXPERIENCE_EVALUATION_PLAN.md)・[実行前結果](https://github.com/mikoto2000/Mederium/blob/b200683a400c393aaff151f29f137c606ccf19f2/verification/memory-comparison-phase3e3b/OBSERVATION_EXPERIENCE_RESULTS.md)・[E11-A/B](https://github.com/mikoto2000/Mederium/blob/b200683a400c393aaff151f29f137c606ccf19f2/verification/memory-comparison-phase3e3b/CONTINUITY_ORIENTED_RESULTS.md) を区別する。E11-A/B の保存済み素材による継続性・保持は観察体験の実証ではない。R は採点資料を参照した研究用の上限比較。通常運転で到達可能な選択方式として扱わない。
 
 公開 #138 の調査時点は引継ぎ基点 b200683。Stage 0 の隔離・入力・評価票は PASS、Native 専用 E2E は PARTIAL。24分岐の fixed_input は受け渡し用。Stage 1 は0/3で BLOCKED、Stage 2 と人手評価は未実施と記録されている。これ以降の実験結果を推定しない。
@@ -25,4 +27,4 @@
 - 同版の `verification/memory-comparison-phase3e3b/observation/run_direct.py` は capsule、verified_wire、run_branch、LiveMonitor.before/after と独立送信を結合。固定入力の検査、話者の対応、送信前後の完了確認という要求に具体化がある。独立した HTTP 送信、ローカルの gate.complete と DEV 外部台帳の会計・解放には同等性の証拠がない。
 - 0829211 までの test_run_direct.py に相手当選、沈黙、2ターンの可視性、判断・発言失敗、別分岐非継承のループバック試験がある。cecffda の追加考察を方式採用と解釈しない。研究用 runner が進んでも main の Gap-01〜06 の差分は残る。
 
-移行前に、4-B/C の入力と公開状態、4-D の理由付き予約、4-F の個別完了証拠、4-G の元出典照合を揃える。移行候補は検査仕様・失敗反例・匿名化要件・完了証拠フォーマット。移行する場合は元の入力、正規化規則、コード版、投入順、応答と結果 digest を固定し、再生で同じ入力・公開射影・使用量を比較する。対応不能な証跡は出典付きの旧形式で保持し、G2 実績や承認には変換しない。H/R/M の構築、採点キー、独自 commit、特定機器の監視値、独立送信は共通化しない。変換・実運転は別判断。
+移行前に、4-B/C の入力と公開状態、4-D の理由付き予約、4-F の先行通信の終了証拠、4-G の元出典照合を揃える。移行候補は検査仕様・失敗反例・匿名化要件・完了証拠フォーマット。移行する場合は元の入力、正規化規則、コード版、投入順、応答と結果 digest を固定し、再生で同じ入力・公開射影・使用量を比較する。対応不能な証跡は出典付きの旧形式で保持し、G2 実績や承認には変換しない。H/R/M の構築、採点キー、独自 commit、特定機器の監視値、独立送信は共通化しない。変換・実運転は別判断。

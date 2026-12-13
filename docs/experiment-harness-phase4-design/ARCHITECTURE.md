@@ -1,6 +1,6 @@
 # 既存の直列 campaign を拡張する案
 
-**設計案。** 新しい製品ランナーは作らない。Python が分岐の予定と証跡を所有し、Rust DEV が各試行の事実と実送信の可否を決める。外部台帳は checkpoint の巻戻し対象に含めない。
+**採用した基本構成。** 型・保存形式・停止理由の最終仕様は段階ごとに確定する。 新しい製品ランナーは作らない。Python が分岐の予定と証跡を所有し、Rust DEV が各試行の事実と実送信の可否を決める。外部台帳は checkpoint の巻戻し対象に含めない。
 
 ~~~text
 条件・入力の manifest ──→ 比較集合の索引（Python、直列）
@@ -40,12 +40,12 @@
 |4 生成の必要性|native::run_cycle_profiled が整理と圧迫時の有限処理を判断。resource_turn_runner::run_resource_turn が判断候補、資格、抽選、発話を扱う。初期評価や補正を要求した時点で理由を取得する|
 |5 凍結|製品の prepare_decision_drafts / prepare_utterance_drafts、memory/payload.rs、FrozenResourcePayload を使う。生の回答や入力から用途名を推測しない|
 |6 方針照合|既存の readiness、発言資格、エネルギー、G2 の reserve / claim、DispatchPermit を維持。早期拒否に加え、ResourceGateway::guard_experiment → DispatchBudget::actual_request で実入力、権限、原因と親を照合|
-|7 最終予約|DispatchReservation::before_wire → Ledger::reserve_wire / reserve_inner 内に[全階層の検査](EXECUTION_POLICY.md)を追加。承認・停止・資源・期限の検査と同じ書込みロックで確定|
+|7 最終予約|DispatchReservation::before_wire → Ledger::reserve_wire / reserve_inner 内に[既存の枠と用途・理由の検査](EXECUTION_POLICY.md)を追加。承認・停止・資源・期限の検査と同じ書込みロックで確定|
 |8 送信|PinnedTransport::send_inner が照合済みの同じ bytes を一度だけ使用。研究 MVP は必ず FixtureWire 系の Fake を通す。運転後の費用除外で禁止を代替しない|
 |9 応答検証|製品の契約検証とエラー分類を使う。補正要求は新たな段階4として扱う。未承認なら送る前に停止|
 |10 結果確定|Turn::arbitrate、発話検証、commit_turn_checked / normal_commit_in、記憶の確定処理を再利用。Python で発言・元気・記憶を合成しない|
 |11 使用量と精算|G2 の通信・usage と各口座、外部予約の revision を照合。実装上は各通信の前後で進み、判断の精算は抽選・発話より先にも発生する。ターン末にまとめて払う順序には変更しない|
-|12 進捗|製品の確定 receipt と capture_scheduled_at、イベントを照合し、子 journal と親索引へ反映。次通信の前に精算・外部完了の条件も再検査|
+|12 進捗|製品の確定 receipt と capture_scheduled_at、イベントを照合し、子 journal と親索引へ反映。次通信の前に精算と [D10 の先行処理終了条件](SAFETY_AND_ACCOUNTING.md#先行通信の終了証拠)も再検査|
 
 通常版と DEV の共有箇所は [native.rs](../../crates/mederium-desktop/src/resource_driver/native.rs)、[実験用の Driver](../../crates/mederium-desktop/src/resource_driver/experiment_offline.rs)、[turn runner](../../crates/mederium-desktop/src/resource_turn_runner.rs)、[draft と確定](../../crates/mederium-desktop/src/generation2/turns.rs)を参照。送信の検査対象は [Gateway](../../crates/mederium-desktop/src/resource_gateway.rs)、[DispatchBudget](../../crates/mederium-desktop/src/experiment/admission/dispatch.rs)、[実際の I/O 直前](../../crates/mederium-desktop/src/transport.rs)、[Ledger](../../crates/mederium-desktop/src/experiment/admission.rs)。新しい分岐ごとに別のプロセス管理機構やプロンプト構築処理を追加しない。
 
