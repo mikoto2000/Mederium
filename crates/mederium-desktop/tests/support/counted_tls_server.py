@@ -141,12 +141,27 @@ with socket.socket() as listener:
                 completed += 1
             if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") and not path.endswith("input_tokens"):
                 if mode in ("memory-cycle", "memory-pressure", "memory-recovery-cycle") and "wantsToSpeak" in value["input"][0]["content"]:
+                    if mode == "memory-pressure":
+                        decision_input = value["input"][1]["content"]
+                        assert "r6-marker-" in decision_input and "r6-private-" not in decision_input
                     normal_decisions += 1
                     reply["output"][0]["content"][0]["text"] = json.dumps({"wantsToSpeak": False, "speakingDesire": 0, "reason": "庭を眺めている", "currentActivity": None, "activityKind": None}, ensure_ascii=False)
                 else:
-                    own = json.loads(value["input"][1]["content"])["ownMemorySource"]
-                    assert "memoryMeter" not in json.loads(own)
-                    reply["output"][0]["content"][0]["text"] = "私は庭で静かに過ごした。"
+                    source = json.loads(value["input"][1]["content"])
+                    if mode == "memory-pressure":
+                        assert isinstance(source, list) and source
+                        assert all(set(row) == {"id", "text"} for row in source)
+                        assert len({row["id"] for row in source}) == len(source)
+                        texts = "\n".join(row["text"] for row in source)
+                        owners = [i for i in range(2) if f"r6-marker-{i}" in texts]
+                        assert len(owners) == 1
+                        assert f"r6-private-{1 - owners[0]}-" not in texts
+                        reply["output"][0]["content"][0]["text"] = json.dumps(
+                            {"items": [{"id": row["id"], "importance": 3} for row in source]}
+                        )
+                    else:
+                        assert "memoryMeter" not in json.loads(source["ownMemorySource"])
+                        reply["output"][0]["content"][0]["text"] = "私は庭で静かに過ごした。"
                 reply["usage"]["input_tokens"] = input_quantity
                 reply["usage"]["total_tokens"] = input_quantity + 3
             encoded = json.dumps(reply, ensure_ascii=False).encode()
