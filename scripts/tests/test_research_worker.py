@@ -1,11 +1,18 @@
+import base64
+import hashlib
+import json
 import os
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import Mock
 
 from scripts.experiment_harness.core import HarnessError, read_json
+from scripts.experiment_harness.mederium import PRODUCT_CONTRACT, trial_root
 from scripts.experiment_harness.protocol import Pipe
 from scripts.experiment_harness.research_worker import call, command
 
@@ -18,17 +25,86 @@ DENIED = (
     "allocationStop", "monitor-allocation", "connectionTest", "preflightHttps", "budgetStatus",
     "usageList", "usageHistory", "usageReconcile", "modelList", "countInput", "diagnostic",
     "checkpoint", "restore", "fork", "initialize", "fake", "capturePage",
+    "events", "observe", "observeCurrent",
 )
 
 
-def request(pipe, trial, method):
+def request(pipe, trial, method, params=None):
     pipe.send({"protocolVersion": 1, "trialId": trial, "operationId": str(uuid.uuid4()),
-               "expectedRevision": 0, "method": method, "params": {}})
+               "expectedRevision": 0, "method": method, "params": params or {}})
     return pipe.receive()
+
+
+class ResearchClientTests(unittest.TestCase):
+    def test_rejects_before_sending_and_checks_the_worker_contract(self):
+        pipe = Mock()
+        trial, operation = (str(uuid.uuid4()) for _ in range(2))
+        for method in DENIED:
+            with self.assertRaisesRegex(HarnessError, "ResearchExecutionDisabled"):
+                call(pipe, trial, operation, method)
+        pipe.send.assert_not_called()
+
+        from scripts.experiment_harness.research_worker import CAPABILITY, FORMAT, SAFE, SCHEMA
+        hello = {"researchCapability": CAPABILITY, "format": FORMAT, "schema": SCHEMA,
+                 "protocolVersion": 1, "canAdvance": False, "realApi": False, "capabilities": list(SAFE)}
+        for field, invalid in (("protocolVersion", 0), ("schema", "unknown"), ("format", "unknown"),
+                               ("researchCapability", "unknown"), ("canAdvance", True)):
+            pipe.receive.return_value = {"operationId": operation, "status": "completed",
+                                         "result": hello | {field: invalid}}
+            with self.assertRaisesRegex(HarnessError, "UnsupportedResearchSeed"):
+                call(pipe, trial, operation, "hello")
 
 
 @unittest.skipUnless(os.environ.get("MEDERIUM_TEST_WORKER") and os.name == "nt", "requires Windows DEV worker")
 class ResearchWorkerTests(unittest.TestCase):
+    def test_native_restore_rejects_research_container_after_manifest_file_checks(self):
+        worker = os.environ["MEDERIUM_TEST_WORKER"]
+        plan = read_json(Path("scripts/experiment_harness/examples/fake-600.json").read_bytes())
+        experiment = plan["experimentId"] = str(uuid.uuid4())
+        plan["setup"]["baselineEvidence"] = 1
+        plan["phases"] = plan["phases"][:1]
+        plan["phases"][0]["target"] = 1
+        plan["phases"][0]["options"]["observeAt"] = [1]
+
+        def cli(*args):
+            result = subprocess.run(
+                [sys.executable, "-E", "-B", "-m", "scripts.experiment_harness", *map(str, args)],
+                capture_output=True, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return read_json(result.stdout)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            definition = path / "plan.json"
+            journal = path / "journal.sqlite"
+            definition.write_text(json.dumps(plan), encoding="utf8")
+            source = cli("init", definition, journal)["trialId"]
+            result = cli("start", journal, "--worker", worker)
+            self.assertEqual(result["state"], "Completed")
+            artifact = result["artifacts"]["0"]["checkpoint"]["artifactId"]
+            checkpoint = trial_root(experiment) / source / "checkpoints" / artifact
+            manifest_path = checkpoint / "manifest.json"
+            manifest = read_json(manifest_path.read_bytes())
+            params = {"sourceTrialId": source, "checkpointId": artifact,
+                      "manifestDigest": None, "httpsPlan": None}
+            control = str(uuid.uuid4())
+            with Pipe([worker, PRODUCT_CONTRACT, experiment, control]) as pipe:
+                self.assertEqual(request(pipe, control, "restore", params)["status"], "completed")
+            raw = (FIXTURES / "research-seed-v1.json").read_bytes()
+            encoded = (b"Mederium research container v1\n" + hashlib.sha256(raw).hexdigest().encode()
+                       + b"\n" + base64.b64encode(raw))
+            (checkpoint / "state.sqlite").write_bytes(encoded)
+            manifest["files"][0].update(bytes=len(encoded), digest=hashlib.sha256(encoded).hexdigest())
+            manifest_path.write_text(json.dumps(manifest), encoding="utf8")
+            snapshot = {p.name: p.read_bytes() for p in checkpoint.iterdir()}
+            target = str(uuid.uuid4())
+            with Pipe([worker, PRODUCT_CONTRACT, experiment, target]) as pipe:
+                denial = request(pipe, target, "restore", params)
+                self.assertEqual(denial["error"]["code"], "IncompatibleSnapshot")
+            self.assertEqual({p.name: p.read_bytes() for p in checkpoint.iterdir()}, snapshot)
+            self.assertFalse(any((trial_root(experiment) / target).rglob("*.sqlite*")))
+
     def test_native_pipe_install_replay_reopen_and_closed_routes(self):
         binary = os.environ["MEDERIUM_TEST_WORKER"]
         experiment, trial, operation = (str(uuid.uuid4()) for _ in range(3))
@@ -49,6 +125,11 @@ class ResearchWorkerTests(unittest.TestCase):
                 with self.assertRaisesRegex(HarnessError, "InvalidResearchSeed"):
                     call(pipe, trial, operation, "researchInitialize", manifest)
                 artifact.write_bytes(raw)
+                alias = inbox / "hardlink-test.json"
+                os.link(artifact, alias)
+                with self.assertRaises(HarnessError):
+                    call(pipe, trial, operation, "researchInitialize", manifest)
+                alias.unlink()
                 receipt = call(pipe, trial, operation, "researchInitialize", manifest)
                 self.assertEqual(receipt["artifactSha256"], manifest["artifact"]["sha256"])
                 self.assertEqual(receipt["observation"]["startCoordinate"], 386)
@@ -71,11 +152,31 @@ class ResearchWorkerTests(unittest.TestCase):
                 self.assertEqual(call(pipe, trial, str(uuid.uuid4()), "researchObserve")["receipt"], receipt)
                 self.assertEqual(request(pipe, trial, "advance")["status"], "rejected")
             for worker in filter(None, (binary, os.environ.get("MEDERIUM_B1_LEGACY_WORKER"))):
-                for flag in ("--allocation-control", "--reopen"):
-                    args = [worker, "mederium-resident-memory-v2", experiment, trial, flag]
-                    denied = subprocess.run(args, input=b"", capture_output=True, timeout=15)
+                normal = [worker, PRODUCT_CONTRACT, experiment, trial]
+                control = {"protocolVersion": 1, "trialId": trial, "operationId": str(uuid.uuid4()),
+                           "method": "allocationStatus", "params": {"lease": str(uuid.uuid4())}}
+                for args, payload in (
+                    (["--reopen"], b""),
+                    (["--allocation-control"], json.dumps(control).encode()),
+                    (["--credential-set", str(uuid.uuid4()), str(uuid.uuid4()), "0"], b""),
+                    (["--credential-revoke", str(uuid.uuid4()), str(uuid.uuid4()), "0"], b""),
+                ):
+                    denied = subprocess.run(normal + args, input=payload, capture_output=True, timeout=15)
                     self.assertNotEqual(denied.returncode, 0)
                     self.assertEqual(denied.stdout, b"")
+                    self.assertIn(b"ResourceUnavailable", denied.stderr)
+                destination = str(uuid.uuid4())
+                with Pipe([worker, PRODUCT_CONTRACT, experiment, destination]) as pipe:
+                    rejection = request(pipe, destination, "restore", {
+                        "sourceTrialId": trial,
+                        "checkpointId": str(uuid.uuid4()),
+                        "manifestDigest": None,
+                        "httpsPlan": None,
+                    })
+                    self.assertEqual(rejection["status"], "rejected")
+                destination_root = trial_root(experiment) / destination
+                self.assertFalse(any(destination_root.rglob("*.sqlite*")))
+                self.assertFalse((trial_root(experiment) / trial).exists())
                 if worker != binary:
                     denied = subprocess.run(command(worker, experiment, trial, True), input=b"",
                                             capture_output=True, timeout=15)

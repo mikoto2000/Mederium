@@ -90,6 +90,14 @@ fn publish(staged: &Path, destination: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum InstallBoundary {
+    InputVerified,
+    IntentSynced,
+    StagingSynced,
+    Published,
+}
+
 impl Store {
     pub(super) fn new(owner: Trial, trial_id: Uuid, fresh: bool) -> Result<Self, Error> {
         let (root, pin) = owner.artifact_root("research-state", fresh)?;
@@ -127,6 +135,15 @@ impl Store {
     }
 
     pub(super) fn install(&self, operation: Uuid, envelope: Envelope) -> Result<Value, Error> {
+        self.install_at(operation, envelope, |_| Ok(()))
+    }
+
+    fn install_at(
+        &self,
+        operation: Uuid,
+        envelope: Envelope,
+        boundary: impl Fn(InstallBoundary) -> Result<(), Error>,
+    ) -> Result<Value, Error> {
         envelope.validate()?;
         let intent = self.intent(operation, &envelope)?;
         if let Some(record) = self.load()? {
@@ -144,6 +161,7 @@ impl Store {
         let path = inbox.join(format!("{}.json", envelope.artifact.id));
         let raw = bounded(&path, LIMIT)?;
         let state = envelope.verify(&raw)?;
+        boundary(InstallBoundary::InputVerified)?;
         let receipt = Self::receipt(&intent, &envelope, &state)?;
         let record = Committed {
             format: format::VERSION.into(),
@@ -157,9 +175,12 @@ impl Store {
             &self.root.join("install.intent"),
             &canonical(&record.intent)?,
         )?;
+        boundary(InstallBoundary::IntentSynced)?;
         let staged = self.root.join("state.pending");
         create(&staged, &bytes)?;
+        boundary(InstallBoundary::StagingSynced)?;
         publish(&staged, &self.root.join("state.seed"))?;
+        boundary(InstallBoundary::Published)?;
         Ok(receipt)
     }
 
@@ -237,6 +258,104 @@ mod tests {
         ))
         .unwrap()
     }
+    #[test]
+    fn write_failure_at_each_install_boundary_cannot_publish_partial_state() {
+        use InstallBoundary::*;
+        for (interrupted, expected) in [
+            (InputVerified, "Uninitialized"),
+            (IntentSynced, "Quarantined"),
+            (StagingSynced, "Quarantined"),
+            (Published, "ReadyStopped"),
+        ] {
+            let id = Uuid::new_v4();
+            let trial = Uuid::new_v4();
+            let operation = Uuid::new_v4();
+            let owner = Trial::claim_research(id, trial, false).unwrap();
+            let store = Store::new(owner, trial, true).unwrap();
+            let inbox = store.prepare().unwrap()["inputDirectory"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let artifact = Path::new(&inbox).join(format!("{}.json", envelope().artifact.id));
+            fs::write(&artifact, SEED).unwrap();
+            assert!(matches!(
+                store.install_at(operation, envelope(), |step| {
+                    if step == interrupted {
+                        Err(Error::Storage)
+                    } else {
+                        Ok(())
+                    }
+                }),
+                Err(Error::Storage)
+            ));
+            assert!(matches!(
+                Trial::claim_research(id, trial, true),
+                Err(Error::Conflict)
+            ));
+            drop(store);
+            let owner = Trial::claim_research(id, trial, true).unwrap();
+            let store = Store::new(owner, trial, false).unwrap();
+            let status = store.status().unwrap();
+            assert_eq!(status["state"], expected, "{interrupted:?}");
+            match interrupted {
+                InputVerified => assert!(store.install(operation, envelope()).is_ok()),
+                IntentSynced | StagingSynced => {
+                    assert!(matches!(
+                        store.install(operation, envelope()),
+                        Err(Error::Conflict)
+                    ));
+                }
+                Published => {
+                    let mut changed = envelope();
+                    changed.artifact.sha256 = "0".repeat(64);
+                    assert!(matches!(
+                        store.install(operation, changed),
+                        Err(Error::Conflict)
+                    ));
+                    fs::write(&artifact, b"replacement inbox input").unwrap();
+                    assert_eq!(
+                        store.install(operation, envelope()).unwrap(),
+                        status["receipt"]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn root_claim_and_staging_write_failure_leave_no_accepted_state() {
+        let id = Uuid::new_v4();
+        let trial = Uuid::new_v4();
+        drop(Trial::claim_research(id, trial, false).unwrap());
+        let owner = Trial::claim_research(id, trial, true).unwrap();
+        assert!(Store::new(owner, trial, false).is_err());
+
+        let trial = Uuid::new_v4();
+        let owner = Trial::claim_research(id, trial, false).unwrap();
+        let store = Store::new(owner, trial, true).unwrap();
+        let inbox = store.prepare().unwrap()["inputDirectory"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        fs::write(
+            Path::new(&inbox).join(format!("{}.json", envelope().artifact.id)),
+            SEED,
+        )
+        .unwrap();
+        let operation = Uuid::new_v4();
+        assert!(matches!(
+            store.install_at(operation, envelope(), |step| {
+                if step == InstallBoundary::IntentSynced {
+                    fs::create_dir(store.root.join("state.pending")).unwrap();
+                }
+                Ok(())
+            }),
+            Err(Error::Storage)
+        ));
+        assert!(!store.root.join("state.seed").exists());
+        assert_eq!(store.status().unwrap()["state"], "Quarantined");
+    }
+
     #[test]
     fn research_store_reopens_and_rejects_pending() {
         let id = Uuid::new_v4();
