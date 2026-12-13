@@ -100,5 +100,15 @@ class DirectTest(unittest.TestCase):
         self.assertEqual(len(requests), 1)
 
 
+    def test_invalid_utterance_is_never_published(self):
+        requests = self.run_fake([decision(True), decision(False), answer('都:')],
+                                 following='stop')
+        self.assertEqual(len(requests), 3)
+
+    def test_another_branch_never_inherits_the_first_reply(self):
+        self.run_fake([decision(True), decision(False), answer('前の分岐だけの話。')])
+        requests, _ = self.run_fake([decision(False), decision(False)])
+        self.assertTrue(all('前の分岐だけの話。' not in req['input'][1]['content'] for req in requests))
+
 if __name__ == '__main__':
     unittest.main()
