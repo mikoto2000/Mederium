@@ -4,6 +4,8 @@
 
 利用者レビュー後の採用方針と MVP の範囲は[判断記録](DECISIONS_REQUIRED.md)を参照。この棚卸しで扱うコードは調査基点の版。
 
+通常入口の G2 移行検査は、正規系列に加えただけの表を拒否する根拠にならない。研究 DB の永続識別と副作用前拒否は新規契約。[B1 の検証境界](INITIAL_STATE_AND_BRANCHING.md#永続形式と通常版の拒否)
+
 ## Python の実行管理
 
 P は [scripts/experiment_harness](../../scripts/experiment_harness/)、T は [scripts/tests](../../scripts/tests/) の `test_experiment_*.py` の `*` 部分。特記しない限り現行 Mederium 経路を評価する。
