@@ -4,7 +4,7 @@
 |---|---|---|
 |研究 Python クライアント、Native JSON Lines|hello、status、researchPrepare、researchInitialize、researchObserve、pause、stop、shutdown|明示した8操作だけ受理。pause／stop は状態を返す。hello は `canAdvance=false`、`realApi=false`|
 |Python 通常 CLI|init、start、resume、fork、prepare、https-configuration、approve-route、credential-set、credential-revoke、approval-preview、authorize-https、preflight、connection-test、budget-status、usage-list、usage-history、usage-reconcile、register-pricing、register-allocation、allocation-update、allocation-status、monitor-allocation|既存の定義・journal と正規名前空間が前提。ResearchSeed はこの形式の試行を生成しない|
-|既存 Native pipe|initialize、advance、resume、previewChange、applyChange、httpsConfiguration、approveHttpsRoute、authorizeFake、authorizeHttps、registerAllocation、registerPricingEvidence、connectionTest、preflightHttps、budgetStatus、usageList／UsageHistory／UsageReconcile、events、observe、observeCurrent、capturePage、checkpoint、restore|研究 pipe の許可リストで、個別 params を読み取る前に `ResearchExecutionDisabled`|
+|既存 Native pipe|initialize、advance、resume、previewChange、applyChange、httpsConfiguration、approveHttpsRoute、authorizeFake、authorizeHttps、registerAllocation、registerPricingEvidence、connectionTest、preflightHttps、budgetStatus、usageList／usageHistory／usageReconcile、events、observe、observeCurrent、capturePage、checkpoint、restore|研究 pipe の許可リストで、個別 params を読み取る前に `ResearchExecutionDisabled`|
 |監視・資格情報用の別起動|--allocation-control の allocationStop／allocationStatus／allocationUpdate、--credential-set、--credential-revoke|研究起動で渡せる追加引数は `--reopen` のみ。監視起動で正規名前空間に研究 trial は存在しない|
 |送信経路|Fake、無予算 Fake、診断、計数、モデル一覧、HTTPS、モデル変更後・自動進行|研究 pipe は通常 Worker、外部資源・予算台帳、資格情報と送信処理を生成しない|
 
