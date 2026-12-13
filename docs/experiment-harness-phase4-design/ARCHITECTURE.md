@@ -35,7 +35,7 @@
 |段階|正本と拡張位置|
 |---|---|
 |1 シナリオ進行|比較集合から次の許可済み分岐・絶対境界を選ぶ。Python が耐久 intent を保存する|
-|2 初期化|Worker::initialize_store / restore_checkpoint と別に研究専用の受理経路を置く。検証完了後にだけ ready|
+|2 初期化|Worker::initialize_store / restore_checkpoint と別に研究専用の受理経路を置く。永続識別と導入 receipt の検証後にだけ ReadyStopped。進行は [段階別の実行資格](RESEARCH_EXECUTION_BOUNDARY.md) を別途照合|
 |3 正規状態遷移|Worker::advance → run_to_target → ResourceDriver::start_experiment / tick_experiment。通常の NativeCycle と DEV の CycleWork が共有する native::run_cycle_with_gateway に接続。異なるのは状態の供給元と通信制約|
 |4 生成の必要性|native::run_cycle_profiled が整理と圧迫時の有限処理を判断。resource_turn_runner::run_resource_turn が判断候補、資格、抽選、発話を扱う。初期評価や補正を要求した時点で理由を取得する|
 |5 凍結|製品の prepare_decision_drafts / prepare_utterance_drafts、memory/payload.rs、FrozenResourcePayload を使う。生の回答や入力から用途名を推測しない|
