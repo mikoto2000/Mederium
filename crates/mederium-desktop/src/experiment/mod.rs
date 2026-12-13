@@ -17,6 +17,7 @@ pub(crate) mod offline;
 mod research_format;
 mod research_seed;
 mod research_store;
+mod research_worker;
 mod source_manifest;
 
 use crate::{
@@ -2179,7 +2180,8 @@ pub async fn run() -> ExitCode {
         println!("{PRODUCT_CONTRACT}");
         return ExitCode::SUCCESS;
     }
-    if contract.as_deref() != Some(std::ffi::OsStr::new(PRODUCT_CONTRACT)) {
+    let research = contract.as_deref() == Some(std::ffi::OsStr::new(research_seed::SCHEMA));
+    if !research && contract.as_deref() != Some(std::ffi::OsStr::new(PRODUCT_CONTRACT)) {
         eprintln!("UnsupportedProductDefinitionContract");
         return ExitCode::FAILURE;
     }
@@ -2198,6 +2200,9 @@ pub async fn run() -> ExitCode {
         eprintln!("InvalidInput");
         return ExitCode::FAILURE;
     };
+    if research {
+        return research_worker::run(experiment_id, trial_id, args);
+    }
     let mut credential = None;
     let reopen = match args.next() {
         None => false,
