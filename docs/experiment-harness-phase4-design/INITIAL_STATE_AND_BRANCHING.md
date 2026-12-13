@@ -31,7 +31,7 @@ branch = branchKey + trialId + parentRef + commonDigest + variationRef
 
 **P4A-IR-01 の確定契約。** ResearchSeed の永続形式は通常製品 DB と区別する。対応する最新通常版と研究機能を知らない対象旧版は、状態の読込み・移行・書込み・復元・取込み・進行・通信より前に拒否する。形式判定に必要な最小限の読取りは許し、通常の接続初期化や自動修復へ進めない。研究用 worker は永続識別・対応版・整合性・確定済み導入 receipt を検証し、不明・欠落・破損・不整合・途中状態は拒否する。子孫や DB を伴う保存成果物にも研究由来を拘束し、コピー・改名・移設や正規 restore で解除しない。正規 DB の読込み・移行・復元は維持する。
 
-[Generation2::open](../../crates/mederium-desktop/src/generation2.rs#L38) は [ResourceLedger::initialize_schema](../../crates/mederium-desktop/src/resource_ledger.rs#L350) の移行系列を使う。先頭からの既知の移行履歴は受理され、不足した正規移行は適用され得る。追加表だけでは拒否できない。独立レビューでは既存50移行と store identity を保ったまま表を追加できることを合成 SQLite で確認した。実バイナリの拒否は B1 の受入試験で確かめる。
+[Generation2::open](../../crates/mederium-desktop/src/generation2.rs#L38) は [ResourceLedger::initialize_schema](../../crates/mederium-desktop/src/resource_ledger.rs#L350) の移行系列を使う。先頭からの既知の移行履歴は受理され、不足した正規移行は適用され得る。追加表だけでは拒否できない。現行の initialize は系列照合の前に archive_obsolete_resource_history を呼び、該当行があれば VACUUM INTO で保全ファイルを生成する。研究専用系列案はこの旧版の順序でも副作用前拒否を保証できることが条件。過去の保全対象を含む合成 DB も試し、保証できなければ通常版が最初の DB 読取りで拒否する独立形式を選ぶ。 [現行の初期化順序](../../crates/mederium-desktop/src/resource_ledger.rs#L270)独立レビューでは既存50移行と store identity を保ったまま表を追加できることを合成 SQLite で確認した。実バイナリの拒否は B1 の受入試験で確かめる。
 
 |候補|判定と B1 で確認すること|
 |---|---|
