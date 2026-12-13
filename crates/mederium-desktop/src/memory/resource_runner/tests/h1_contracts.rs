@@ -614,7 +614,7 @@ async fn h1_r7_known_impossible_output_never_starts_an_official_count() {
         .save_token_model(
             &uuid::Uuid::new_v4().to_string(),
             crate::resource_model::TokenModelSetting {
-                profile_id: profile.id,
+                profile_id: profile.id.clone(),
                 profile_revision: 2,
                 connection_revision: 1,
                 revision: 1,
@@ -628,6 +628,19 @@ async fn h1_r7_known_impossible_output_never_starts_an_official_count() {
         )
         .await
         .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let model = crate::resource_model::load_in(&mut tx, &profile.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::memory::h1::check_output_budget(&model, 29, 10),
+        Ok(())
+    );
+    assert_eq!(
+        crate::memory::h1::check_output_budget(&model, 30, 10),
+        Err(Error::InvalidInput)
+    );
+    tx.commit().await.unwrap();
     sqlx::query("UPDATE checkpoint SET lifecycle='Running',run_intent=1")
         .execute(pool)
         .await
