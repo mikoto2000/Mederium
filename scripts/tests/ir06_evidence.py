@@ -24,6 +24,8 @@ TESTS = (
     "experiment::ir06::ledger_fixture",
     "experiment::integration_contracts::ir06_one_offline_turn",
     "resource_ledger::metadata_count::usage_context_tests::metadata_world_and_period_are_frozen_before_a_generation_exists",
+    "network_observation::tests::full_dns_set_is_checked_and_literal_addresses_do_not_call_the_resolver",
+    "resource_ledger::metadata_count::usage_context_tests::ir06_metadata_prepare_persists_without_claim",
     "transport::tls_contract::experiment_r10_scoped_https_reserves_before_the_only_loopback_request",
 )
 REQUIRED = frozenset("""
@@ -33,6 +35,7 @@ external-reserve grant-register lease-register resource-register resource-change
 credential-access credential-read credential-set credential-update credential-delete
 g2-open g2-reserve g2-execution g2-intent g2-claim g2-metadata-claim g2-commit
 gateway transport-entry fake-send fake-receive socket-send socket-headers
+route-resolve g2-metadata-prepare
 """.split())
 
 
@@ -186,6 +189,7 @@ def negative(binary):
     assert rows[1]["error"]["code"] == "IdConflict"
     assert not (state / "state.seed").exists()
     assert snapshot(root) == partial
+    assert not list(root.rglob("*.sqlite*")) and not list(root.rglob("mederium.db*"))
     return {"runs": evidence, "publishedBeforeReopen": before, "publishedAfterReopen": after_reopen,
             "quarantined": partial, "observation": observation}
 
@@ -204,6 +208,8 @@ def main():
             code, events, _, raw = run(binary, case, "positive", timeout=180)
             assert code == 0 and "1 passed" in raw and events, (case, raw)
             positives[case] = dict(Counter(events))
+            if case.endswith("::ir06_metadata_prepare_persists_without_claim"):
+                assert events.count("g2-metadata-prepare") == 1 and "g2-metadata-claim" not in events
             if case.endswith("::ledger_fixture"):
                 (fingerprints,) = [json.loads(line.removeprefix("IR06-DATA "))
                                   for line in raw.splitlines() if line.startswith("IR06-DATA ")]

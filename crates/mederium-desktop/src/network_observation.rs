@@ -81,7 +81,16 @@ pub async fn observe_route<R: AddressResolver, N: NetworkSource>(
         let addresses = match url.host().ok_or(ObservationFailure::InvalidInput)? {
             Host::Ipv4(ip) => vec![SocketAddr::new(IpAddr::V4(ip), port)],
             Host::Ipv6(ip) => vec![SocketAddr::new(IpAddr::V6(ip), port)],
-            Host::Domain(host) => resolver.resolve(host, port).await?,
+            Host::Domain(host) => {
+                #[cfg(all(test, windows, feature = "experiment-dev"))]
+                {
+                    crate::experiment::ir06::hit("route-resolve");
+                    if crate::experiment::ir06::worker() {
+                        return Err(ObservationFailure::Resolution);
+                    }
+                }
+                resolver.resolve(host, port).await?
+            }
         };
         if addresses.is_empty() {
             return Err(ObservationFailure::Resolution);
