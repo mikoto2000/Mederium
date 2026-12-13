@@ -1,6 +1,6 @@
 # Phase 4-A 比較実験のための基盤拡張
 
-2026-12-13 JST。調査対象は作業開始時に取得した [origin/main の dc8f8acad91112cad385ab78940da63e0de2a8bf](https://github.com/mikoto2000/Mederium/tree/dc8f8acad91112cad385ab78940da63e0de2a8bf)。**設計調査は PASS 維持。利用者判断 D01〜D12 を反映し、独立設計レビューへの提出準備が完了した。** Phase 4-A の正式完了は独立レビュー待ち。4-B1 は個別の実装承認待ち。
+2026-12-13 JST。調査対象は作業開始時に取得した [origin/main の dc8f8acad91112cad385ab78940da63e0de2a8bf](https://github.com/mikoto2000/Mederium/tree/dc8f8acad91112cad385ab78940da63e0de2a8bf)。**設計調査は PASS 維持。利用者判断 D01〜D12 を維持。指定 HEAD の独立設計レビューは PARTIAL で、P4A-IR-01〜05 の文書対応を完了した。** Phase 4-A の正式完了は独立再レビュー待ち。4-B1 は個別の実装承認待ち。
 
 ## 結論
 
@@ -23,14 +23,14 @@
 |比較で同じものと変えるものは何か|[起点と分岐](INITIAL_STATE_AND_BRANCHING.md)・[固定入力・時計・乱数](SCENARIO_AND_REPRODUCIBILITY.md)|
 |送信・精算・残存処理の境界はどこか|[用途と原因、最終予約](EXECUTION_POLICY.md)・[経路3案](TRANSPORT_OPTIONS.md)・[安全契約への影響](SAFETY_AND_ACCOUNTING.md)|
 |事実と評価をどう照合するか|[成果物・来歴と評価連携](ARTIFACTS_AND_EVALUATION.md)・[今回の限定試験と後続の受入計画](TEST_PLAN.md)|
-|どこまで先行するか|[利用者判断12項目](DECISIONS_REQUIRED.md)・[MVP とフェーズ案](ROADMAP.md)・[既存作業と課題候補](ISSUE_PLAN.md)|
+|どこまで先行するか|[利用者判断12項目](DECISIONS_REQUIRED.md)・[確定した MVP と開発順序](ROADMAP.md)・[既存作業と課題候補](ISSUE_PLAN.md)|
 
-[追加レビュー指摘4件の対応記録と独立レビュー用チェック項目](REVIEW_RESPONSE.md)
+[独立レビュー5件の対応と再レビューの確認項目](INDEPENDENT_REVIEW_RESPONSE.md) · [利用者レビュー4件の対応記録](REVIEW_RESPONSE.md)
 
 ## 調査範囲と確度
 
 - [Phase 0](../experiment-harness-phase0/README.md)、[1](../experiment-harness-phase1/README.md)、[2](../experiment-harness-phase2/README.md)、[3a](../experiment-harness-phase3a/README.md)、[固定版の契約](../experiment-harness-baseline/CONTRACTS.md)、[3a-R](../experiment-harness-phase3a-regression/README.md)、現行の製品仕様と容量設計を、実際の Rust・Python・SQLite 定義、テストコードと照合した。現行動作の判断は main を優先。提案中の型・操作・停止理由は既存 API ではない。
-- [研究 PR #138](https://github.com/mikoto2000/Mederium/pull/138) の引継ぎ点 b200683 と、その後ローカルで確認した研究コミットを区別した。独立ランナーの通信、試験、結果採点は実施していない。研究側の完了を待たず、今回の拡張も研究側の必須条件にしない。
+- [研究 PR #138](https://github.com/mikoto2000/Mederium/pull/138) の引継ぎ点 b200683 と、公開された独立経路の技術結果 248a2e1 を区別した。独立ランナーの通信、試験、結果採点は実施していない。研究側の完了を待たず、今回の拡張も研究側の必須条件にしない。
 - 設計調査時の既存の限定 Python 試験14件は成功。新方式の結合、異種製品への適合、実環境の経路・価格上界・終了証拠は未実証。実サービス確認、実 LLM・実計数・有料送信は0件。変更は設計文書のみ。新規依存、製品要件・受入基準・改善台帳の変更なし。
 
 ## Phase 3 と旧 Baseline の保護

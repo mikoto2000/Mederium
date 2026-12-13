@@ -6,7 +6,7 @@
 
 [引継ぎ時の計画](https://github.com/mikoto2000/Mederium/blob/b200683a400c393aaff151f29f137c606ccf19f2/verification/memory-comparison-phase3e3b/OBSERVATION_EXPERIENCE_EVALUATION_PLAN.md)・[実行前結果](https://github.com/mikoto2000/Mederium/blob/b200683a400c393aaff151f29f137c606ccf19f2/verification/memory-comparison-phase3e3b/OBSERVATION_EXPERIENCE_RESULTS.md)・[E11-A/B](https://github.com/mikoto2000/Mederium/blob/b200683a400c393aaff151f29f137c606ccf19f2/verification/memory-comparison-phase3e3b/CONTINUITY_ORIENTED_RESULTS.md) を区別する。E11-A/B の保存済み素材による継続性・保持は観察体験の実証ではない。R は採点資料を参照した研究用の上限比較。通常運転で到達可能な選択方式として扱わない。
 
-公開 #138 の調査時点は引継ぎ基点 b200683。Stage 0 の隔離・入力・評価票は PASS、Native 専用 E2E は PARTIAL。24分岐の fixed_input は受け渡し用。Stage 1 は0/3で BLOCKED、Stage 2 と人手評価は未実施と記録されている。これ以降の実験結果を推定しない。
+引継ぎ時点の公開 #138 は b200683。Stage 0 の隔離・入力・評価票は PASS、Native 専用 E2E は PARTIAL。24分岐の fixed_input は受け渡し用。Stage 1 は0/3で BLOCKED、Stage 2 と人手評価は未実施と記録されている。この時点の阻害要因と、その後の独立経路による結果を別記する。
 
 |引継ぎ要求|現行 DEV の判定|main で既に使えるもの|不足と設計先|
 |---|---|---|---|
@@ -21,7 +21,7 @@
 
 ## 研究側だけで進んだ点
 
-ローカルのコミットオブジェクト 167f5ef、0829211、cecffda を読み取りで比較した。公開 HEAD への反映・試験合格・実運転は仮定しない。
+2026-12-13 JST の文書更新時に公開 #138 の HEAD が 248a2e1d2a5ba75331d21489085a66b2fe4b4619 であることを再確認した。[公開された E11-C1 技術結果](https://github.com/mikoto2000/Mederium/blob/248a2e1d2a5ba75331d21489085a66b2fe4b4619/verification/memory-comparison-phase3e3b/OBSERVATION_EXPERIENCE_RESULTS.md) によると、独立経路で24分岐すべて、正常30ターン、判断60件・発話29件、正常沈黙1ターン、合計89生成、利用量553,612トークン、残存生成0。人手による観察体験評価は未実施。通常 Native の永続化・承認・最終予約・精算・長期運転の統合証拠には数えない。main の拡張は引き続き必要で、研究側と相互に着手条件を追加しない。
 
 - 167f5ef の `crates/mederium-desktop/examples/e11_semantics.rs` は build_scene、Turn、FrozenResourcePayload、uniform_below_u128 等を利用。独自の commit がメモリ上の場面を更新する。正規 G2 への初期導入や通常 NativeCycle 全体の再利用を実証していない。
 - 同版の `verification/memory-comparison-phase3e3b/observation/run_direct.py` は capsule、verified_wire、run_branch、LiveMonitor.before/after と独立送信を結合。固定入力の検査、話者の対応、送信前後の完了確認という要求に具体化がある。独立した HTTP 送信、ローカルの gate.complete と DEV 外部台帳の会計・解放には同等性の証拠がない。
