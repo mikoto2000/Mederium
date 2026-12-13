@@ -73,7 +73,12 @@ fn serve(
                         && request.trial_id == trial_id
                         && !request.operation_id.is_nil() =>
                 {
-                    match execute(&store, &request) {
+                    #[cfg(test)]
+                    super::ir06::hit(&format!("begin {}", request.operation_id));
+                    let result = execute(&store, &request);
+                    #[cfg(test)]
+                    super::ir06::hit(&format!("end {}", request.operation_id));
+                    match result {
                         Ok(value) => {
                             if request.method == "researchInitialize"
                                 || value.get("state").and_then(Value::as_str)

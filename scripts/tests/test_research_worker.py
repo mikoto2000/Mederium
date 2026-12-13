@@ -27,6 +27,10 @@ DENIED = (
     "usageList", "usageHistory", "usageReconcile", "modelList", "countInput", "diagnostic",
     "checkpoint", "restore", "fork", "initialize", "fake", "capturePage",
     "events", "observe", "observeCurrent",
+    "init", "validate", "artifacts", "report", "https-configuration", "approve-route",
+    "approval-preview", "authorize-https", "preflight", "connection-test", "budget-status",
+    "usage-list", "usage-history", "usage-reconcile", "register-pricing", "register-allocation",
+    "allocation-status",
 )
 
 
@@ -109,23 +113,25 @@ class ResearchWorkerTests(unittest.TestCase):
             control = str(uuid.uuid4())
             with Pipe([worker, PRODUCT_CONTRACT, experiment, control]) as pipe:
                 self.assertEqual(request(pipe, control, "restore", params)["status"], "completed")
-            (checkpoint / "state.sqlite").write_bytes(container)
-            manifest["files"][0].update(bytes=len(container), digest=hashlib.sha256(container).hexdigest())
-            manifest_path.write_text(json.dumps(manifest), encoding="utf8")
-            snapshot = {p.name: p.read_bytes() for p in checkpoint.iterdir()}
-            target = str(uuid.uuid4())
-            with Pipe([worker, PRODUCT_CONTRACT, experiment, target]) as pipe:
-                denial = request(pipe, target, "restore", params)
-                self.assertEqual(denial["error"]["code"], "IncompatibleSnapshot")
-            fork = path / "fork.sqlite"
-            failed = cli("fork", journal, fork, "--phase", 1, "--worker", worker, succeed=False)
-            self.assertEqual(failed["error"], "ArtifactDigestMismatch")
-            # The existing CLI leaves its local journal even when the source cannot be verified.
-            with closing(sqlite3.connect(fork.as_uri() + "?mode=ro", uri=True)) as local:
-                fork_trial = local.execute("SELECT trial FROM run WHERE id=1").fetchone()[0]
-            self.assertEqual({p.name: p.read_bytes() for p in checkpoint.iterdir()}, snapshot)
-            for destination in (target, fork_trial):
-                self.assertFalse(any((trial_root(experiment) / destination).rglob("*.sqlite*")))
+            for name, payload in (("sealed", container), ("empty-staging", b"")):
+                with self.subTest(form=name):
+                    (checkpoint / "state.sqlite").write_bytes(payload)
+                    manifest["files"][0].update(bytes=len(payload), digest=hashlib.sha256(payload).hexdigest())
+                    manifest_path.write_text(json.dumps(manifest), encoding="utf8")
+                    snapshot = {p.name: p.read_bytes() for p in checkpoint.iterdir()}
+                    target = str(uuid.uuid4())
+                    with Pipe([worker, PRODUCT_CONTRACT, experiment, target]) as pipe:
+                        denial = request(pipe, target, "restore", params)
+                        self.assertEqual(denial["error"]["code"], "IncompatibleSnapshot")
+                    fork = path / f"{name}.sqlite"
+                    failed = cli("fork", journal, fork, "--phase", 1, "--worker", worker, succeed=False)
+                    self.assertEqual(failed["error"], "ArtifactDigestMismatch")
+                    # The local CLI journal can exist without a restored product DB.
+                    with closing(sqlite3.connect(fork.as_uri() + "?mode=ro", uri=True)) as local:
+                        fork_trial = local.execute("SELECT trial FROM run WHERE id=1").fetchone()[0]
+                    self.assertEqual({p.name: p.read_bytes() for p in checkpoint.iterdir()}, snapshot)
+                    for destination in (target, fork_trial):
+                        self.assertFalse(any((trial_root(experiment) / destination).rglob("*.sqlite*")))
 
     def test_native_pipe_install_replay_reopen_and_closed_routes(self):
         binary = os.environ["MEDERIUM_TEST_WORKER"]

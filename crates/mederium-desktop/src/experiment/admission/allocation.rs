@@ -26,6 +26,8 @@ impl Ledger {
         &self,
         evidence: &AllocationEvidence,
     ) -> Result<(), Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("resource-register");
         let terms = &evidence.terms;
         let lease = &terms.lease;
         let value = serde_json::to_value(terms).map_err(|_| Refusal::Storage)?;

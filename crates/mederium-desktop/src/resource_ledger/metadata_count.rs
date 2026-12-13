@@ -420,6 +420,8 @@ impl ResourceLedger {
         if prior {
             return Err(Error::AlreadySent);
         }
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("g2-metadata-claim");
         sqlx::query("INSERT INTO resource_metadata_claims VALUES(?,?)")
             .bind(&reserved.id)
             .bind(utc)

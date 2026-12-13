@@ -36,6 +36,12 @@ impl Generation2Store {
     /// Only existence of the old root file is observed; its contents and keys
     /// are neither loaded nor used to initialize the new generation.
     pub async fn open(app_data: &Path) -> Result<Self, Error> {
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("g2-open");
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        if crate::experiment::ir06::worker() {
+            return Err(Error::GateClosed);
+        }
         let directory = app_data.join("generation-2");
         std::fs::create_dir_all(&directory).map_err(|_| Error::Storage)?;
         let lock = DatastoreLock::acquire(&directory)?;

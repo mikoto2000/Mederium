@@ -181,6 +181,11 @@ impl Trial {
     }
 
     fn admission_at(trial_path: &Path, create: bool) -> Result<(PathBuf, File), Error> {
+        #[cfg(test)]
+        if crate::experiment::ir06::active() {
+            crate::experiment::ir06::hit("admission-path");
+            return Err(Error::GateClosed);
+        }
         let root = trial_path
             .ancestors()
             .nth(4)

@@ -418,6 +418,12 @@ impl Ledger {
     }
 
     pub(crate) async fn create_empty(path: &Path) -> Result<Self, Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("ledger-create");
+        #[cfg(test)]
+        if crate::experiment::ir06::worker() {
+            return Err(Refusal::Storage);
+        }
         std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -431,6 +437,8 @@ impl Ledger {
             })?;
         let pool = Self::connect(path).await?;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        #[cfg(test)]
+        crate::experiment::ir06::hit("ledger-init");
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(MONEY_SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(PRICING_SCHEMA).execute(&mut *tx).await?;
@@ -456,6 +464,12 @@ impl Ledger {
     }
 
     pub async fn open(path: &Path) -> Result<Self, Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("ledger-open");
+        #[cfg(test)]
+        if crate::experiment::ir06::worker() {
+            return Err(Refusal::Storage);
+        }
         let pool = Self::connect(path).await?;
         let kind: i64 = sqlx::query_scalar("PRAGMA application_id")
             .fetch_one(&pool)
@@ -467,6 +481,10 @@ impl Ledger {
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
             .fetch_one(&mut *tx)
             .await?;
+        #[cfg(test)]
+        if (1..8).contains(&version) {
+            crate::experiment::ir06::hit("ledger-migrate");
+        }
         match version {
             1 => {
                 sqlx::raw_sql(MONEY_SCHEMA).execute(&mut *tx).await?;
@@ -624,6 +642,10 @@ impl Ledger {
     }
 
     async fn insert_grant(tx: &mut Transaction<'_, Sqlite>, grant: &Grant) -> Result<(), Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("ledger-write");
+        #[cfg(test)]
+        crate::experiment::ir06::hit("grant-register");
         let experiment = grant.experiment.to_string();
         let unit = grant.pricing.as_ref().map_or_else(
             || "fixture".to_owned(),
@@ -750,6 +772,10 @@ impl Ledger {
         clock: impl FnOnce() -> Result<i64, Refusal>,
     ) -> Result<(), Refusal> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        #[cfg(test)]
+        crate::experiment::ir06::hit("external-reserve");
+        #[cfg(test)]
+        crate::experiment::ir06::hit("ledger-write");
         let now = clock()?;
         let id = claim.execution.to_string();
         let exists: bool =
@@ -916,6 +942,8 @@ impl Ledger {
         cost: Cost,
         operation: Option<Uuid>,
     ) -> Result<(), Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("ledger-settle");
         let value = Amount {
             cost: cost.amount(),
             tokens,
@@ -1043,6 +1071,8 @@ impl Ledger {
     }
 
     pub async fn totals(&self, trial: &Uuid) -> Result<Totals, Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("ledger-summary");
         let mut connection = self.0.acquire().await?;
         Self::sum(&mut connection, None, Some(&trial.to_string())).await
     }

@@ -923,6 +923,8 @@ impl Generation2Store {
             if normal {
                 self.normal_commit_in(&mut tx, turn).await?;
             }
+            #[cfg(all(test, feature = "experiment-dev", windows))]
+            crate::experiment::ir06::hit("g2-commit");
             let changed=sqlx::query("UPDATE simulation_turns SET outcome=?,terminal_result=? WHERE id=? AND outcome IS NULL").bind(outcome).bind(json!({"proposalHash":proposal_hash,"outcome":outcome}).to_string()).bind(&turn.id).execute(&mut *tx).await.map_err(storage)?.rows_affected();
             if changed != 1 {
                 return Err(Error::Conflict);

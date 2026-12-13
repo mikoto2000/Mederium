@@ -38,6 +38,15 @@ async fn count_requests(store: &Generation2Store) -> (i64, i64, i64) {
 
 #[tokio::test]
 async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
+    offline_campaign(false).await;
+}
+
+#[tokio::test]
+async fn ir06_one_offline_turn() {
+    offline_campaign(true).await;
+}
+
+async fn offline_campaign(one_turn: bool) {
     let trial_id = Uuid::new_v4();
     let experiment = Uuid::new_v4();
     let mut trial = Trial::create(experiment, trial_id).unwrap();
@@ -151,6 +160,11 @@ async fn reaches_500_and_600_without_starting_an_extra_native_cycle() {
                 matches!(&result, Some(ResourceTurnOutcome::Completed { receipt, failure:None }) if receipt.number == expected && receipt.outcome == "silent"),
                 "turn {expected}: {result:?}"
             );
+            if one_turn {
+                assert_eq!(expected, 1);
+                assert!(count_requests(&store).await.0 > 0);
+                return;
+            }
             if expected % 25 == 0 {
                 let before = count_requests(&store).await;
                 let observed =

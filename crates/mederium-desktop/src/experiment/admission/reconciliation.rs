@@ -113,6 +113,8 @@ impl Ledger {
         trial: Uuid,
         request: &Request<'_>,
     ) -> Result<Value, &'static str> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("ledger-usage");
         if request.method == "usageList" {
             let p: Page = serde_json::from_str(request.params.get()).map_err(|_| "InvalidInput")?;
             return self.usage_page(driver, experiment, trial, p).await;
@@ -252,6 +254,8 @@ impl Ledger {
             return Err("ConflictingEvidence");
         }
         if prior.is_none() {
+            #[cfg(test)]
+            crate::experiment::ir06::hit("ledger-reconcile");
             sqlx::query("INSERT INTO usage_reconciliations VALUES(?,?,?,?,?,NULL)")
                 .bind(&op)
                 .bind(&id)

@@ -9,6 +9,8 @@ mod capture;
 pub(crate) mod https;
 #[cfg(test)]
 mod integration_contracts;
+#[cfg(test)]
+pub(crate) mod ir06;
 mod isolation;
 mod memory_observation;
 #[cfg(test)]
@@ -2173,7 +2175,10 @@ async fn allocation_control(experiment: Uuid, trial: Uuid) -> Result<Value, Erro
 const PRODUCT_CONTRACT: &str = "mederium-resident-memory-v2";
 
 pub async fn run() -> ExitCode {
-    let mut args = std::env::args_os().skip(1);
+    run_args(std::env::args_os().skip(1)).await
+}
+
+async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -> ExitCode {
     let contract = args.next();
     if contract.as_deref() == Some(std::ffi::OsStr::new("--definition-contract")) && args.len() == 0
     {

@@ -201,6 +201,8 @@ impl ResourceLedger {
         if exists {
             return Err(Error::AlreadySent);
         }
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("g2-execution");
         sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,NULL,'ConnectionTest',NULL,NULL,'ConnectionTest',NULL,?,?,?,?,?,?)").bind(&id).bind(review).bind(q.get::<String,_>("world_id")).bind(current.encode()?).bind(q.get::<Option<i64>,_>("input_upper")).bind(q.get::<i64,_>("output_upper")).bind(q.get::<i64,_>("reservation_total")).bind(q.get::<Option<String>,_>("bound_evidence")).bind(reading.utc_ms).execute(&mut *tx).await.map_err(storage)?;
         sqlx::query(
             "INSERT INTO resource_probe_approvals(review_id,execution_id,command_id) VALUES(?,?,?)",
@@ -278,6 +280,8 @@ impl ResourceLedger {
         if cancelled {
             return Err(Error::AlreadySent);
         }
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("g2-intent");
         sqlx::query("INSERT INTO resource_send_intents(execution_id,recorded_ms) VALUES(?,?)")
             .bind(&reserved.id)
             .bind(reading.utc_ms)

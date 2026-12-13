@@ -39,6 +39,8 @@ impl Ledger {
         id: Uuid,
         reason: &str,
     ) -> Result<Value, Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("resource-stop");
         if reason.is_empty()
             || reason.len() > 64
             || !reason.bytes().all(|b| b.is_ascii_alphanumeric())
@@ -82,6 +84,8 @@ impl Ledger {
         trial: Uuid,
         id: Uuid,
     ) -> Result<Value, Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("resource-status");
         let (state,revision,owner,body):(String,i64,Option<String>,String)=sqlx::query_as(
             "SELECT s.state,s.revision,s.owner,l.body FROM lease_states s JOIN leases l USING(id)
              WHERE s.id=? AND json_extract(l.body,'$.trial')=? AND json_extract(l.body,'$.experiment')=?").bind(id.to_string()).bind(trial.to_string()).bind(experiment.to_string())
@@ -127,6 +131,8 @@ impl Ledger {
         event: Event,
         clock: impl FnOnce() -> Result<i64, Refusal>,
     ) -> Result<Value, Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("resource-change");
         let terms = event.terms;
         let encoded =
             serde_json::to_string(&serde_json::to_value(&terms).map_err(|_| Refusal::Storage)?)
