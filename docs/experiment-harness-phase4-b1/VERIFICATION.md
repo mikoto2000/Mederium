@@ -39,7 +39,17 @@ python -B -X utf8 scripts/check_docs.py
 git diff --check
 ```
 
-版固定と旧版同等条件は [永続形式](PERSISTENCE_FORMAT.md) を参照。実測した旧 DEV worker SHA-256 は `9cef435a9e879528129ec59a4b92e632673555337f9b607a9446f06e1ea43984`。この旧 worker は互換性試験用の隔離ビルド。現行の DEV worker（Rust 差分の最終コミット `8a99692`、通常とは別の `target/b1-final` を使用）の実測 SHA-256 は `f262aff207ce7cdb9a6069127db03916bd09711e221d08ef25000b5ccf82912b`。
+版固定と旧版同等条件は [永続形式](PERSISTENCE_FORMAT.md) を参照。実測した旧 DEV worker SHA-256 は `9cef435a9e879528129ec59a4b92e632673555337f9b607a9446f06e1ea43984`。この旧 worker は互換性試験用の隔離ビルド。初回 B1 検証の DEV worker（Rust 差分 `8a99692`、通常とは別の `target/b1-final` を使用）の実測 SHA-256 は `f262aff207ce7cdb9a6069127db03916bd09711e221d08ef25000b5ccf82912b`。
+
+## IR-06 追補の最終回帰
+
+試験対象のソースは `c3a4b88c22092b7791e10f04ab5f9c2f7458a881`。追補文書のコミットに製品コードの差分はない。
+
+- 通常 Rust workspace 成功。通常 Tauri の型検査と DEV の Clippy、整形、文書・リンク・差分検査も成功。Clippy の警告4件は既存箇所。
+- 無フィルター DEV ライブラリ296件（既存除外16件）と Native pipe 統合15件が成功。DEV に含まれる500・600ターン境界、観測 v3、TLS、承認、台帳・資源も再検証。
+- Python の研究用4件と既存ハーネス56件が成功。除外2件は既存の長時間オプトイン。現行・旧 DEV で、確定容器と空の staging に差し替えた checkpoint の restore／fork が拒否された。
+- 旧版 `dc8f8ac` の通常製品 DB open 試験を再実行。7変種を拒否、所有ロック以外の差分0。現行版でも通常 workspace の形式試験が成功。永続形式、排他、原子的公開のコードは変更していない。
+- Python の500＋100および250＋250＋100の長時間証跡を再利用した。配布コードの変更は同じ argv を受け取る関数への抽出。承認・計数・送信・観測・checkpoint は従来どおりで、追補の観測は Rust 試験バイナリに限定される。
 
 ## ローカル証跡
 
@@ -49,4 +59,4 @@ git diff --check
 
 正規 open では DB 全バイトと副生成物を比較し、所有ロックの生成・不変・解放を独立測定した。研究の Native pipe では拒否前後の全試行ファイルの内容を比較した。排他中の `owner.lock` はバイト比較から除外し、所有・解放は別に試験する。正規 restore の宛先に SQLite が生成されないことも検査する。receipt の実行・ターン・整理・会計増分は0、usage は未報告。研究 worker に通常の dispatch／台帳／資格情報を渡す構成がないことを確認した。
 
-台帳 open・資格情報保管・grant・lease・送信口をそれぞれ独立監視する専用フックによる IR-06 一式は未実証。通常版の Tauri invoke 登録表に汎用 DB 取込み・checkpoint restore は存在せず、対応する通常版の取込み起動試験は対象外。旧 DEV の restore は研究固有の名前空間を拒否。確定容器を正規 checkpoint の状態ファイルへ差し替えてファイル digest を合わせる試験は現行・旧 DEV で実施した。Native は `IncompatibleSnapshot`、CLI fork は `ArtifactDigestMismatch`。fork のローカル手続 journal は既存挙動どおり残るが、両入口とも宛先の G2 DB を作らず、元の checkpoint も変化しない。通常の利用者保管や実環境を参照する試験は実施しない。実 LLM、有料 API、計数、モデル一覧取得、実サービスへの接続は各0件。
+IR-06 追補では、台帳 open・資格情報保管・grant・lease・G2・送信口を同じ負例プロセスで個別計測した。[実入口と正負の計測結果](IR06_EVIDENCE.md) を参照。通常版の Tauri invoke 登録表に汎用 DB 取込み・checkpoint restore は存在せず、対応する通常版の取込み起動試験は対象外。旧 DEV の restore は研究固有の名前空間を拒否。確定容器を正規 checkpoint の状態ファイルへ差し替えてファイル digest を合わせる試験は現行・旧 DEV で実施した。Native は `IncompatibleSnapshot`、CLI fork は `ArtifactDigestMismatch`。fork のローカル手続 journal は既存挙動どおり残るが、両入口とも宛先の G2 DB を作らず、元の checkpoint も変化しない。通常の利用者保管や実環境を参照する試験は実施しない。実 LLM、有料 API、計数、モデル一覧取得、実サービスへの接続は各0件。
