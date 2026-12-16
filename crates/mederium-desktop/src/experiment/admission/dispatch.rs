@@ -322,3 +322,78 @@ impl DispatchReservation {
             .await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resource_ledger::TokenPurpose;
+
+    #[tokio::test]
+    async fn h1_count_and_generation_require_the_approved_own_memory_scope() {
+        let (store, draft) = crate::resource_gateway::tests::fixture().await;
+        let (mut grant, _) = crate::experiment::admission_contract::fixture();
+        let source = r#"[{"id":"E001","text":"合成経験"}]"#;
+        let payload = FrozenResourcePayload::for_memory_job(
+            &draft.identity().facts().model_id,
+            30,
+            source,
+            true,
+        )
+        .unwrap();
+        let mut facts = draft.identity().facts().clone();
+        facts.payload_sha256 = digest_wire(payload.generation_body());
+        facts.prompt_version = payload.version().into();
+        let identity = RequestIdentity::from_native_facts(facts.clone()).unwrap();
+        grant.route = draft.route().base_url().into();
+        grant.model = facts.model_id;
+        grant.connection_id = Uuid::parse_str(&facts.connection_id).unwrap();
+        grant.profile_id = Uuid::parse_str(&facts.profile_id).unwrap();
+        grant.connection_revision = facts.connection_revision;
+        grant.route_revision = facts.route_revision;
+        grant.profile_revision = facts.profile_revision;
+        grant.contract_revision = facts.contract_revision;
+        grant.credential_revision = facts.credential_revision;
+        grant.purposes = vec!["Count:Summary".into(), "Summary".into()];
+        grant.data = vec!["system".into(), "ownMemorySource".into()];
+        grant.max_wire_bytes = 16_384;
+        let dir = std::env::temp_dir().join(format!("mederium-h1-scope-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let ledger = Ledger::create(&dir.join("admission.sqlite"), &grant)
+            .await
+            .unwrap();
+        let budget = DispatchBudget::new(ledger.clone(), grant.clone());
+        for endpoint in [ModelEndpoint::ResponseInputTokens, ModelEndpoint::Responses] {
+            let id = Uuid::new_v4().to_string();
+            let reservation = budget
+                .actual_request(&id, &identity, draft.route(), &payload, endpoint)
+                .unwrap();
+            assert_eq!(reservation.claim.data, ["system", "ownMemorySource"]);
+            assert!(grant.matches(&reservation.claim, 10).is_ok());
+            let mut missing = grant.clone();
+            missing.data.retain(|scope| scope != "ownMemorySource");
+            assert_eq!(
+                missing.matches(&reservation.claim, 10),
+                Err(Refusal::Unapproved)
+            );
+        }
+        for wrong in [
+            r#"[]"#,
+            r#"[{"id":"E001","text":"合成経験","soul":"余分"}]"#,
+        ] {
+            let invalid =
+                FrozenResourcePayload::for_memory_job(payload.model_id(), 30, wrong, true).unwrap();
+            assert!(budget
+                .actual_request(
+                    &Uuid::new_v4().to_string(),
+                    &identity,
+                    draft.route(),
+                    &invalid,
+                    ModelEndpoint::ResponseInputTokens
+                )
+                .is_err());
+        }
+        assert!(payload.purpose() == TokenPurpose::Summary);
+        ledger.close().await;
+        store.close().await;
+    }
+}

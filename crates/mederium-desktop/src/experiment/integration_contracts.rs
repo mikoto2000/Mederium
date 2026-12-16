@@ -164,7 +164,15 @@ async fn offline_campaign(one_turn: bool) {
                     .fetch_all(&store.resources().pool)
                     .await
                     .unwrap();
-                    panic!("turn {expected}: {error:?}; active memory jobs: {jobs:?}");
+                    let provider_failures: Vec<String> = sqlx::query_scalar(
+                        "SELECT f.failure FROM resource_result_failures f JOIN resource_executions e ON e.id=f.execution_id WHERE e.purpose='Summary' ORDER BY e.created_ms",
+                    )
+                    .fetch_all(&store.resources().pool)
+                    .await
+                    .unwrap();
+                    panic!(
+                        "turn {expected}: {error:?}; active memory jobs: {jobs:?}; summary result failures: {provider_failures:?}"
+                    );
                 }
             };
             assert!(
