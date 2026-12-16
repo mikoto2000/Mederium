@@ -92,7 +92,9 @@ impl RawWire for FixtureWire {
                 } else if own.get("ownMemorySource").is_some() {
                     "庭で静かに過ごした。"
                 } else if own.get("name").is_some() {
-                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"風の中で花の向きが少しずつ変わる。今日は庭の様子をよく見て、あとで仲間とその変化について話してみたい。","currentActivity":null,"activityKind":null}"#
+                    // Keep the synthetic experiences large enough that a normal
+                    // H1 batch's full ratings fit the unchanged 512-output cap.
+                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"風の中で花の向きが少しずつ変わる。今日は庭の様子をよく見て、あとで仲間とその変化について話してみたい。垣根のそばには昨日まで見えなかった小さなつぼみがあり、石畳のすきまには朝露が残っている。鳥が水場に降りてくるまで、木陰で庭の音を聞きながら静かに待っていよう。風が止むと葉の裏まで見え、奥にある鉢だけがまだ湿っていることに気づいた。夕方に戻ったら、日が当たっていた場所と比べてみたい。","currentActivity":null,"activityKind":null}"#
                 } else {
                     return Err(TransportFailure::InvalidConfiguration);
                 };

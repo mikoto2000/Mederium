@@ -129,6 +129,28 @@ impl DispatchBudget {
                 return Err(Refusal::Unapproved);
             }
             vec!["system".to_owned(), "fixedConnectionTest".to_owned()]
+        } else if payload.purpose() == crate::resource_ledger::TokenPurpose::Summary
+            && payload.version() == crate::memory::h1::VERSION
+        {
+            // The versioned H1 request replaces the legacy object with an
+            // array of the same resident's frozen memory sources.
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Candidate<'a> {
+                id: &'a str,
+                #[serde(rename = "text")]
+                _text: std::borrow::Cow<'a, str>,
+            }
+            let candidates: Vec<Candidate<'_>> =
+                serde_json::from_str(user).map_err(|_| Refusal::Unapproved)?;
+            if facts.prompt_version != payload.version()
+                || input[0]["content"] != crate::memory::h1::SYSTEM
+                || candidates.is_empty()
+                || candidates.iter().any(|candidate| candidate.id.is_empty())
+            {
+                return Err(Refusal::Unapproved);
+            }
+            vec!["system".to_owned(), "ownMemorySource".to_owned()]
         } else {
             let body_data: Value = serde_json::from_str(user).map_err(|_| Refusal::Unapproved)?;
             let own = body_data.as_object().ok_or(Refusal::Unapproved)?;
