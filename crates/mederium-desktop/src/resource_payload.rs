@@ -80,6 +80,11 @@ impl DecisionCorrection {
 
 pub(crate) const COMPATIBLE_PROBE_VERSION: &str = "connection-test-compatible-v1";
 
+/// A nonempty H1 summary must occupy at least this much space on the wire.
+pub(crate) fn minimum_pressure_summary() -> mederium_engine::turn::Experience {
+    mederium_engine::turn::Experience::MemorySummary("x".into())
+}
+
 /// No Clone, Debug or Serialize: private input is kept in zeroizing wire buffers.
 pub struct FrozenResourcePayload {
     payload: ResponsesPayload,
@@ -283,6 +288,16 @@ impl FrozenResourcePayload {
     pub fn generation_body(&self) -> &[u8] {
         self.payload.generation_body()
     }
+    pub(crate) fn fits_context(&self, limit: u32) -> Result<bool, Error> {
+        let total = self
+            .generation_body()
+            .len()
+            .div_ceil(4)
+            .checked_add(self.max_output_tokens() as usize)
+            .ok_or(Error::Overflow)?;
+        Ok(total <= limit as usize)
+    }
+
     pub fn max_output_tokens(&self) -> u32 {
         self.payload.max_output_tokens()
     }

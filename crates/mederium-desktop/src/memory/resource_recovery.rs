@@ -535,6 +535,7 @@ async fn validate_activation_in(
     {
         return Err(Error::StaleBudgetSnapshot);
     }
+    job.require_pressure_target_in(tx).await?;
     Ok(())
 }
 impl ResourceMemoryRecoveryGrant {

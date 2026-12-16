@@ -752,7 +752,7 @@ impl NativeResourceDraft {
         if last.checked_add(pending_publications) != Some(tail.len()) {
             return Err(Error::InvariantViolation);
         }
-        let smallest_summary = Experience::MemorySummary("x".into());
+        let smallest_summary = crate::resource_payload::minimum_pressure_summary();
         let fits = |removed, summary| {
             let payload = FrozenResourcePayload::context_payload(
                 &self.source.model.profile().model_id,
@@ -790,11 +790,7 @@ impl NativeResourceDraft {
     }
 
     fn payload_fits(&self, payload: &FrozenResourcePayload) -> Result<bool, Error> {
-        let input = payload.generation_body().len().div_ceil(4);
-        let total = input
-            .checked_add(payload.max_output_tokens() as usize)
-            .ok_or(Error::Overflow)?;
-        Ok(total <= self.source.model.profile().context_limit as usize)
+        payload.fits_context(self.source.model.profile().context_limit)
     }
 
     pub(crate) fn postpaid_turn_request(&self) -> Result<PreparedResourceRequest, Error> {

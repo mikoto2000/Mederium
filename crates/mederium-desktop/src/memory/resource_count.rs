@@ -54,6 +54,9 @@ impl MemoryCountSource {
     pub(crate) async fn validate_in(&self, tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
         let job = snapshot::job_in(tx, &self.job).await?;
         validate_job_in(tx, &job).await?;
+        if self.ratings {
+            job.require_pressure_target_in(tx).await?;
+        }
         let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_measurements WHERE execution_id=? AND job_id=? AND job_generation=? AND measurement_key=? AND content_hash=? AND request_hash=? AND state IN ('Pending','Complete'))").bind(&self.execution).bind(&self.job).bind(self.job_generation).bind(&self.key).bind(&self.content_hash).bind(&self.request_hash).fetch_one(&mut **tx).await.map_err(storage)?;
         if !valid || job.generation != self.job_generation || job.measurement_key() != self.key {
             return Err(Error::StaleBudgetSnapshot);

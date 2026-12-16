@@ -17,33 +17,8 @@ pub(crate) async fn require_memory_pressure_target_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     agent: &str,
 ) -> Result<(), Error> {
-    let target: Option<(Option<String>, i64)> = sqlx::query_as(
-        "SELECT a.model_profile_id,
-          coalesce(length(CAST(a.data->>'markdown' AS BLOB)),0)
-          + coalesce(length(CAST(w.data->>'markdown' AS BLOB)),0)
-          + coalesce(length(CAST(p.data->>'markdown' AS BLOB)),0)
-          FROM agents a JOIN worlds w ON w.id=a.world_id AND w.singleton=1
-          JOIN places p ON p.world_id=w.id JOIN memberships m ON m.agent_id=a.id AND m.present=1
-          JOIN resource_residents r ON r.agent_id=a.id AND r.world_id=w.id AND r.state='Assessed'
-          WHERE a.id=?",
-    )
-    .bind(agent)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(storage)?;
-    let (profile, fixed_bytes) = target.ok_or(Error::GateClosed)?;
-    let model =
-        crate::resource_model::load_in(tx, profile.as_deref().ok_or(Error::ModelContractMissing)?)
-            .await?;
-    let profile = model.profile();
-    // Even with all memory removed, the Decision wire contains these fields.
-    // Compare with the native byte-based admission estimate, not a tokenizer.
-    let minimum = u64::try_from(fixed_bytes)
-        .map_err(|_| Error::Storage)?
-        .div_ceil(4)
-        + u64::from(profile.max_output);
-    if minimum > u64::from(profile.context_limit) {
-        return Err(Error::GateClosed);
+    if !memory_pressure_decision_fits_in(tx, agent, true).await? {
+        return Err(Error::MemoryBackgroundExceedsContext);
     }
     Ok(())
 }
@@ -51,12 +26,23 @@ pub(crate) async fn require_memory_pressure_target_in(
 pub(crate) async fn validate_memory_pressure_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     agent: &str,
-) -> Result<(), mederium_domain::Error> {
+) -> Result<(), Error> {
+    if !memory_pressure_decision_fits_in(tx, agent, false).await? {
+        return Err(Error::GateClosed);
+    }
+    Ok(())
+}
+
+async fn memory_pressure_decision_fits_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    agent: &str,
+    without_memory: bool,
+) -> Result<bool, Error> {
     use crate::{
-        resource_binding::bind_payload, resource_ledger::TokenPurpose,
-        resource_payload::FrozenResourcePayload,
+        resource_binding::bind_payload,
+        resource_ledger::TokenPurpose,
+        resource_payload::{minimum_pressure_summary, FrozenResourcePayload},
     };
-    use mederium_domain::Error;
     let native = scene::load_in(tx).await?;
     let turn = mederium_engine::resource_turn::Turn::new(native.scene)?;
     let context = turn
@@ -71,23 +57,25 @@ pub(crate) async fn validate_memory_pressure_in(
         .map_err(storage)?;
     let model = crate::resource_model::load_in(tx, &profile).await?;
     let profile = model.profile();
-    let payload = FrozenResourcePayload::for_context(
+    let mut experiences = context.experiences.as_slice();
+    let minimum_summary = without_memory.then(minimum_pressure_summary);
+    if without_memory {
+        // The scene appends pending publications after the resident's memory.
+        // Keep the nonempty summary's minimum wire cost and all publications.
+        let first_publication = experiences
+            .len()
+            .checked_sub(native.publications.len())
+            .ok_or(Error::InvariantViolation)?;
+        experiences = &experiences[first_publication..];
+    }
+    let payload = FrozenResourcePayload::context_payload(
         &profile.model_id,
         profile.max_output,
         TokenPurpose::Decision,
         &context,
+        minimum_summary.iter().chain(experiences),
     )?;
-    let payload = bind_payload(&model, payload)?;
-    let worst = payload
-        .generation_body()
-        .len()
-        .div_ceil(4)
-        .checked_add(payload.max_output_tokens() as usize)
-        .ok_or(Error::Overflow)?;
-    if worst > profile.context_limit as usize {
-        return Err(Error::GateClosed);
-    }
-    Ok(())
+    bind_payload(&model, payload)?.fits_context(profile.context_limit)
 }
 #[cfg(test)]
 #[path = "../tests/support/g2_schema_contracts.rs"]

@@ -123,11 +123,39 @@ async fn reset_pending_world_rejects_h1_without_touching_old_experience() {
 
 #[tokio::test]
 async fn h1_pressure_that_cannot_fit_rolls_back_the_prospective_head() {
-    let (store, signal, clock, _, agents, _) = fixture_mode(1, false).await;
+    let (store, signal, clock, _, agents, world) = fixture_mode(1, false).await;
     let agent = &agents[0];
-    let mut world = store.catalog().await.unwrap().world.unwrap();
-    world.markdown = "w".repeat(13_000);
-    store.save_world(world).await.unwrap();
+    let check = async |world_bytes| {
+        let mut world = store.catalog().await.unwrap().world.unwrap();
+        world.markdown = "w".repeat(world_bytes);
+        store.save_world(world).await.unwrap();
+        let mut tx = store.resources().pool.begin().await.unwrap();
+        crate::generation2::require_memory_pressure_target_in(&mut tx, agent).await
+    };
+    // Each four ASCII bytes in WORLD take one unit of the Decision estimate.
+    // Find the last admissible size, then exercise the two adjacent units.
+    let (mut fits, mut exceeds) = (0, 16_000);
+    assert_eq!(check(fits).await, Ok(()));
+    assert_eq!(
+        check(exceeds).await,
+        Err(Error::MemoryBackgroundExceedsContext)
+    );
+    while exceeds - fits > 1 {
+        let middle = (fits + exceeds) / 2;
+        match check(middle).await {
+            Ok(()) => fits = middle,
+            Err(Error::MemoryBackgroundExceedsContext) => exceeds = middle,
+            other => panic!("unexpected context result: {other:?}"),
+        }
+    }
+    assert_eq!(check(fits - 4).await, Ok(()));
+    assert_eq!(
+        check(fits + 4).await,
+        Err(Error::MemoryBackgroundExceedsContext)
+    );
+    assert_eq!(check(fits).await, Ok(()));
+    // A real retained memory block is larger than the minimum marker. Verify
+    // that the admitted attempt still settles usage but rolls back that head.
     let job = store
         .begin_memory_job_with_compaction("h1-pressure", agent, true, Some(1))
         .await
@@ -176,6 +204,8 @@ async fn h1_pressure_that_cannot_fit_rolls_back_the_prospective_head() {
             .len(),
         1
     );
+    let balance = store.resources().world(&world).await.unwrap().unwrap();
+    assert_eq!((balance.consumed, balance.held), (1237, 0));
     let commits: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_h1_commits WHERE job_id=?")
         .bind(&job.id)
         .fetch_one(&store.resources().pool)
@@ -682,6 +712,138 @@ async fn h1_r5_fixed_background_that_exceeds_native_context_cannot_start_pressur
         store
             .begin_memory_job_with_compaction("r5-fixed-background", &agents[0], true, Some(1))
             .await,
-        Err(Error::GateClosed)
+        Err(Error::MemoryBackgroundExceedsContext)
     ));
+}
+
+#[tokio::test]
+async fn h1_r5_rejects_the_irreducible_decision_wire_before_approval() {
+    for (background, theme_length, after_approval) in [
+        (String::new(), 4_000, false),
+        (String::new(), 4_000, true),
+        ("\"".repeat(8_000), 0, false),
+        ("w".repeat(8_000), 1_800, false),
+    ] {
+        let (store, signal, clock, _, agents, world_id) = fixture_mode(1, false).await;
+        let agent = &agents[0];
+        let job = store
+            .begin_memory_job_with_compaction("r5-wire-pressure", agent, true, Some(1))
+            .await
+            .unwrap()
+            .unwrap();
+        store
+            .native_catalog()
+            .mark_memory_job_failure(&job.id, job.generation, MemoryFailure::ProviderFailed)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let now = clock.observed_reading().unwrap();
+        let activity = async || {
+            sqlx::query_as::<_, (i64, i64, i64)>(
+                "SELECT (SELECT count(*) FROM resource_metadata_counts),
+                        (SELECT count(*) FROM resource_executions),
+                        (SELECT count(*) FROM resource_dispatch_claims)",
+            )
+            .fetch_one(&store.resources().pool)
+            .await
+            .unwrap()
+        };
+        let activity_before = activity().await;
+        let choice = || crate::memory::MemoryRecoveryChoice::Reevaluate;
+        let review = store
+            .prepare_resource_memory_recovery(&job.id, choice(), signal.permit(), &clock, now)
+            .await
+            .unwrap();
+        let grant = if after_approval {
+            store
+                .approve_resource_memory_recovery(
+                    &uuid::Uuid::new_v4().to_string(),
+                    &review,
+                    &clock,
+                    now,
+                )
+                .await
+                .unwrap()
+                .grant
+        } else {
+            None
+        };
+        assert_eq!(grant.is_some(), after_approval);
+        let balance_before = store.resources().world(&world_id).await.unwrap().unwrap();
+        let mut world = store.catalog().await.unwrap().world.unwrap();
+        world.markdown = background;
+        store.save_world(world).await.unwrap();
+        if theme_length != 0 {
+            let mut tx = store.resources().pool.begin().await.unwrap();
+            crate::scene_storage::apply_theme(
+                &mut tx,
+                &uuid::Uuid::new_v4().to_string(),
+                &char::from_u32(0x1f642)
+                    .unwrap()
+                    .to_string()
+                    .repeat(theme_length),
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+        if let Some(grant) = grant {
+            assert!(matches!(
+                grant.validate_approval(&store, &clock, now).await,
+                Err(Error::MemoryBackgroundExceedsContext)
+            ));
+            assert!(matches!(
+                grant.activate(&store, &clock, now).await,
+                Err(Error::MemoryBackgroundExceedsContext)
+            ));
+        } else {
+            assert!(matches!(
+                store
+                    .approve_resource_memory_recovery(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &review,
+                        &clock,
+                        now,
+                    )
+                    .await,
+                Err(Error::MemoryBackgroundExceedsContext)
+            ));
+            assert!(matches!(
+                store
+                    .prepare_resource_memory_recovery(
+                        &job.id,
+                        choice(),
+                        signal.permit(),
+                        &clock,
+                        now
+                    )
+                    .await,
+                Err(Error::MemoryBackgroundExceedsContext)
+            ));
+        }
+        let balance_after = store.resources().world(&world_id).await.unwrap().unwrap();
+        assert_eq!(
+            (balance_after.consumed, balance_after.held),
+            (balance_before.consumed, balance_before.held)
+        );
+        assert_eq!(activity().await, activity_before);
+        let head = store.native_catalog().memory_head(agent).await.unwrap();
+        assert_eq!(
+            (head.revision, head.compacted_through, head.summary.as_str()),
+            (0, 0, "")
+        );
+        assert_eq!(
+            store
+                .native_catalog()
+                .active_memory(agent)
+                .await
+                .unwrap()
+                .experiences
+                .len(),
+            1
+        );
+    }
 }
