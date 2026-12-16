@@ -61,9 +61,26 @@ impl RawWire for FixtureWire {
                 json!({"object":"response.input_tokens","input_tokens":37})
             }
             ModelEndpoint::Responses => {
-                let text = if request["input"][0]["content"].as_str()
-                    == Some(crate::memory_trait_contract::SYSTEM)
-                {
+                let system = request["input"][0]["content"].as_str();
+                let ratings;
+                let text = if system == Some(crate::memory::h1::SYSTEM) {
+                    let candidates = own
+                        .as_array()
+                        .filter(|rows| !rows.is_empty())
+                        .ok_or(TransportFailure::InvalidConfiguration)?;
+                    let items = candidates
+                        .iter()
+                        .map(|row| {
+                            let id = row["id"].as_str()?;
+                            row["text"].as_str()?;
+                            // Equal scores keep the fixture independent of H1 selection.
+                            Some(json!({"id":id,"importance":3}))
+                        })
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or(TransportFailure::InvalidConfiguration)?;
+                    ratings = json!({"items":items}).to_string();
+                    ratings.as_str()
+                } else if system == Some(crate::memory_trait_contract::SYSTEM) {
                     r#"{"shortTermMemory":{"level":1,"basis":"supported"},"longTermMemory":{"level":1,"basis":"supported"}}"#
                 } else if own["ownDecision"].is_object() {
                     "庭の風が心地いいね。"
