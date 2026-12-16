@@ -46,3 +46,7 @@
 ## 独立レビュー指摘への対応
 
 R4〜R8の修正・RedとGreen・検証範囲は[指摘対応報告](H1_PROVISIONAL_REVIEW_RESPONSE.md)を参照。元の[独立レビュー判定](H1_PROVISIONAL_INDEPENDENT_REVIEW.md)は当時の対象コミットの記録として保全し、再判定は独立再レビューで行う。
+
+## R5修正後の最終確認
+
+臨時整理の承認前判定と、承認後の条件変化への対応を追加した。[最終独立レビュー](H1_PROVISIONAL_FINAL_REVIEW.md)に最終判定と検証結果を記録した。

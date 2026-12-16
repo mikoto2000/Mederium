@@ -4074,6 +4074,8 @@ Phase 3e-2の住人別容量・方式Aの製品差分をレビュー用ブラン
 
 2026-12-13 R4〜R8の修正をドラフトPR #149に反映し、独立再レビュー待ち。H1は引き続き暫定導入の検証中。 [指摘対応報告](../design/memory-capacity/H1_PROVISIONAL_REVIEW_RESPONSE.md)
 
+2026-12-16 R5の残課題を修正し、独立最終レビューはGO。R4〜R8はCLOSED。PR #149でマージ準備完了とし、利用者によるクリーンスタート、正式採用と研究評価は引き続き保留。 [最終独立レビュー](../design/memory-capacity/H1_PROVISIONAL_FINAL_REVIEW.md)
+
 ## IMP-074 行動描写の定型化
 
 - 分類: QUALITY
