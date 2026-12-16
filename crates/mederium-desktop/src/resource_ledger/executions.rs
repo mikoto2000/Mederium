@@ -398,6 +398,8 @@ impl ResourceLedger {
         requests: Vec<PreparedResourceRequest>,
         utc_ms: i64,
     ) -> Result<Vec<ReservedResourceRequest>, Error> {
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("g2-reserve");
         WorldId::parse(world)?;
         if requests.is_empty() || expected_revision <= 0 {
             return Err(Error::InvalidInput);
@@ -442,6 +444,8 @@ impl ResourceLedger {
         let cohort = uuid::Uuid::new_v4().to_string();
         let mut reserved = vec![];
         for request in requests {
+            #[cfg(all(test, feature = "experiment-dev", windows))]
+            crate::experiment::ir06::hit("g2-execution");
             sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,agent_id,turn_id,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?,?,?,?,'World',?,?,?,?,?,?,?,?,?,?)")
                 .bind(&request.id).bind(&cohort).bind(world).bind(&period).bind(&request.agent).bind(&request.turn).bind(request.purpose.value()).bind(expected_revision).bind(request.identity.encode()?).bind(request.bound.map(|b| b.input_upper())).bind(request.bound.map(|b| b.max_total_output())).bind(request.bound.map(|b| b.total())).bind(request.bound.map(|b| evidence_name(b.evidence()))).bind(utc_ms).execute(&mut **tx).await.map_err(storage)?;
             sqlx::query(
@@ -497,6 +501,8 @@ impl ResourceLedger {
         if exists {
             return Err(Error::AlreadySent);
         }
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("g2-intent");
         sqlx::query("INSERT INTO resource_send_intents(execution_id,recorded_ms) VALUES(?,?)")
             .bind(&reserved.id)
             .bind(utc_ms)
@@ -512,6 +518,8 @@ impl ResourceLedger {
         session: &ResourceClockSession,
         utc_ms: i64,
     ) -> Result<ResourceDispatchClaim, Error> {
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("g2-claim");
         session.check_owner(self)?;
         let mut tx = self
             .pool

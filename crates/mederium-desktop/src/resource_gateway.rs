@@ -267,6 +267,12 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
         endpoint: ModelEndpoint,
         limits: TransportLimits,
     ) -> Result<PinnedTransport, ResourceGatewayFailure> {
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("gateway");
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        if crate::experiment::ir06::worker() {
+            return Err(ResourceGatewayFailure::Admission(Error::SendingDisabled));
+        }
         #[cfg(feature = "experiment-dev")]
         if self.test_wire.is_none()
             && self

@@ -146,6 +146,8 @@ impl Ledger {
         tx: &mut SqliteConnection,
         lease: &Lease,
     ) -> Result<(), Refusal> {
+        #[cfg(test)]
+        crate::experiment::ir06::hit("lease-register");
         lease.validate()?;
         let current = available(tx).await?;
         for active in current {

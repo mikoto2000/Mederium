@@ -340,6 +340,8 @@ impl ResourceLedger {
         if used {
             return Err(Error::AlreadySent);
         }
+        #[cfg(all(test, windows, feature = "experiment-dev"))]
+        crate::experiment::ir06::hit("g2-metadata-prepare");
         sqlx::query("INSERT INTO resource_metadata_counts VALUES(?,?,?,?,?,?,?,?,?,?,?)")
             .bind(count)
             .bind(generation)
@@ -423,6 +425,8 @@ impl ResourceLedger {
         if prior {
             return Err(Error::AlreadySent);
         }
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("g2-metadata-claim");
         sqlx::query("INSERT INTO resource_metadata_claims VALUES(?,?)")
             .bind(&reserved.id)
             .bind(utc)
@@ -645,6 +649,37 @@ mod usage_context_tests {
             .unwrap();
         (store, draft, clock)
     }
+    #[cfg(all(windows, feature = "experiment-dev"))]
+    #[tokio::test]
+    async fn ir06_metadata_prepare_persists_without_claim() {
+        let (store, draft, clock) = fixture().await;
+        let count = uuid::Uuid::new_v4().to_string();
+        let ledger = store.resources();
+        ledger
+            .prepare_bound_metadata_count(
+                draft.world_id(),
+                &count,
+                draft.generation_id(),
+                draft.payload(),
+                draft.identity(),
+                &clock,
+                1000,
+            )
+            .await
+            .unwrap();
+        let persisted: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM resource_metadata_counts WHERE id=?1),
+                    (SELECT count(*) FROM resource_metadata_context WHERE count_id=?1),
+                    (SELECT count(*) FROM resource_metadata_claims WHERE count_id=?1)",
+        )
+        .bind(&count)
+        .fetch_one(&ledger.pool)
+        .await
+        .unwrap();
+        assert_eq!(persisted, (1, 1, 0));
+        store.close().await;
+    }
+
     #[tokio::test]
     async fn metadata_world_and_period_are_frozen_before_a_generation_exists() {
         let (store, draft, clock) = fixture().await;

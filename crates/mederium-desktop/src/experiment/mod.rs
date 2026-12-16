@@ -9,11 +9,17 @@ mod capture;
 pub(crate) mod https;
 #[cfg(test)]
 mod integration_contracts;
+#[cfg(test)]
+pub(crate) mod ir06;
 mod isolation;
 mod memory_observation;
 #[cfg(test)]
 mod monitor_contract;
 pub(crate) mod offline;
+mod research_format;
+mod research_seed;
+mod research_store;
+mod research_worker;
 mod source_manifest;
 
 use crate::{
@@ -123,10 +129,20 @@ impl Initialize {
         let definitions = self.definitions;
         let canonical = serde_json::to_value(&definitions).map_err(|_| Error::InvalidInput)?;
         let canonical = serde_json::to_vec(&canonical).map_err(|_| Error::InvalidInput)?;
-        if definitions.contract_version != PRODUCT_CONTRACT
-            || self.settings_version != 1
+        if self.settings_version != 1
             || self.approval_ref.is_nil()
             || self.definitions_digest != format!("{:x}", Sha256::digest(canonical))
+        {
+            return Err(Error::InvalidInput);
+        }
+        Ok((definitions.validated()?, self.fake_settings))
+    }
+}
+
+impl Definitions {
+    fn validated(self) -> Result<Self, Error> {
+        let definitions = self;
+        if definitions.contract_version != PRODUCT_CONTRACT
             || definitions.world.revision != 0
             || definitions.place.revision != 0
             || definitions.place.world_id != definitions.world.id
@@ -178,15 +194,12 @@ impl Initialize {
             }
             agents.push(agent);
         }
-        Ok((
-            Definitions {
-                contract_version: definitions.contract_version,
-                world,
-                place,
-                agents,
-            },
-            self.fake_settings,
-        ))
+        Ok(Definitions {
+            contract_version: definitions.contract_version,
+            world,
+            place,
+            agents,
+        })
     }
 }
 
@@ -2162,14 +2175,18 @@ async fn allocation_control(experiment: Uuid, trial: Uuid) -> Result<Value, Erro
 const PRODUCT_CONTRACT: &str = "mederium-resident-memory-v2";
 
 pub async fn run() -> ExitCode {
-    let mut args = std::env::args_os().skip(1);
+    run_args(std::env::args_os().skip(1)).await
+}
+
+async fn run_args(mut args: impl ExactSizeIterator<Item = std::ffi::OsString>) -> ExitCode {
     let contract = args.next();
     if contract.as_deref() == Some(std::ffi::OsStr::new("--definition-contract")) && args.len() == 0
     {
         println!("{PRODUCT_CONTRACT}");
         return ExitCode::SUCCESS;
     }
-    if contract.as_deref() != Some(std::ffi::OsStr::new(PRODUCT_CONTRACT)) {
+    let research = contract.as_deref() == Some(std::ffi::OsStr::new(research_seed::SCHEMA));
+    if !research && contract.as_deref() != Some(std::ffi::OsStr::new(PRODUCT_CONTRACT)) {
         eprintln!("UnsupportedProductDefinitionContract");
         return ExitCode::FAILURE;
     }
@@ -2188,6 +2205,9 @@ pub async fn run() -> ExitCode {
         eprintln!("InvalidInput");
         return ExitCode::FAILURE;
     };
+    if research {
+        return research_worker::run(experiment_id, trial_id, args);
+    }
     let mut credential = None;
     let reopen = match args.next() {
         None => false,

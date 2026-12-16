@@ -1,0 +1,20 @@
+[
+  {"name":"normal","accept":true},
+  {"name":"empty-source-ids","accept":false,"sourceIds":[]},
+  {"name":"duplicate-source-id","accept":false,"sourceIds":["00000000-0000-4000-8000-000000000004","00000000-0000-4000-8000-000000000004"]},
+  {"name":"missing-second-source","accept":false,"artifact":"twoSources"},
+  {"name":"reversed-source-order","accept":false,"artifact":"twoSources","sourceIds":["00000000-0000-4000-8000-000000000007","00000000-0000-4000-8000-000000000004"]},
+  {"name":"invalid-source-id","accept":false,"sourceIds":["not-a-uuid"]},
+  {"name":"non-list-source-ids","accept":false,"sourceIds":null},
+  {"name":"empty-artifact-and-envelope-sources","accept":true,"artifact":"noSources","sourceIds":[]},
+  {"name":"invalid-utf8","accept":false,"artifact":"invalidUtf8"},
+  {"name":"artifact-lone-surrogate","accept":false,"artifact":"loneSurrogate"},
+  {"name":"lone-high-surrogate","accept":false,"methodJson":"\"\\ud800\""},
+  {"name":"lone-low-surrogate","accept":false,"methodJson":"\"\\udc00\""},
+  {"name":"japanese","accept":true,"methodJson":"\"合成の来歴\""},
+  {"name":"supplementary-scalar","accept":true,"methodJson":"\"合成🧪\""},
+  {"name":"permitted-controls","accept":true,"methodJson":"\"合成\\t\\n\\r fixture\""},
+  {"name":"forbidden-control","accept":false,"methodJson":"\"合成\\u0001\""},
+  {"name":"forbidden-c1","accept":false,"methodJson":"\"合成\\u0085\""},
+  {"name":"bool-version","accept":false,"version":true}
+]

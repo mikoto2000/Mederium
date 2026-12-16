@@ -133,6 +133,8 @@ pub(crate) fn bind_experiment_trial(
     experiment: uuid::Uuid,
     trial: uuid::Uuid,
 ) -> Result<(), Error> {
+    #[cfg(all(test, feature = "experiment-dev", windows))]
+    crate::experiment::ir06::hit("credential-bind");
     TRIAL.set((experiment, trial)).map_err(|_| Error::Conflict)
 }
 
@@ -166,6 +168,12 @@ fn native_read(
     connection: &str,
     generation: i64,
 ) -> Result<Zeroizing<String>, Error> {
+    #[cfg(all(test, feature = "experiment-dev", windows))]
+    if let Some(result) =
+        crate::experiment::ir06::credential("credential-read", connection, generation, None)
+    {
+        return result.and_then(|secret| secret.ok_or(Error::CredentialUnavailable));
+    }
     os_result(entry(namespace, connection, generation)?.get_password()).map(Zeroizing::new)
 }
 #[cfg(not(windows))]
@@ -179,10 +187,22 @@ fn native_set(
     revision: i64,
     secret: &str,
 ) -> Result<(), Error> {
+    #[cfg(all(test, feature = "experiment-dev", windows))]
+    if let Some(result) =
+        crate::experiment::ir06::credential("credential-set", connection, revision, Some(secret))
+    {
+        return result.map(|_| ());
+    }
     os_result(entry(namespace, connection, revision)?.set_password(secret))
 }
 #[cfg(windows)]
 fn native_delete(namespace: &'static str, connection: &str, revision: i64) -> Result<(), Error> {
+    #[cfg(all(test, feature = "experiment-dev", windows))]
+    if let Some(result) =
+        crate::experiment::ir06::credential("credential-delete", connection, revision, None)
+    {
+        return result.map(|_| ());
+    }
     match entry(namespace, connection, revision)?.delete_credential() {
         Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
         Err(_) => Err(Error::CredentialUnavailable),

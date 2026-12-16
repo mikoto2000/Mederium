@@ -525,6 +525,8 @@ impl PinnedTransport {
         trace: &DispatchTrace,
         observer: &H,
     ) -> Result<TransportResponse, TransportFailure> {
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("transport-entry");
         #[cfg(feature = "experiment-dev")]
         match (&self.test_wire, &self.experiment_reservation) {
             (None, Some(reservation))
@@ -572,7 +574,11 @@ impl PinnedTransport {
         if let Some(wire) = &self.test_wire {
             // Replace only raw I/O, after the same route and credential
             // authorization. Native claims, header persistence and parsing stay.
+            #[cfg(all(test, feature = "experiment-dev", windows))]
+            crate::experiment::ir06::hit("fake-send");
             let (status, bytes) = wire.respond(self.model_endpoint, body)?;
+            #[cfg(all(test, feature = "experiment-dev", windows))]
+            crate::experiment::ir06::hit("fake-receive");
             let delay = wire.response_delay();
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
@@ -593,6 +599,12 @@ impl PinnedTransport {
             return self.finish_response(status, bytes);
         }
 
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("socket-send");
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        if crate::experiment::ir06::worker() {
+            return Err(TransportFailure::GateClosed);
+        }
         let mut response = crate::profile::measure(
             crate::profile::Operation::HttpHeaders,
             crate::profile::Ids::default(),
@@ -602,6 +614,8 @@ impl PinnedTransport {
         trace
             .header_status
             .store(response.status().as_u16(), Ordering::Release);
+        #[cfg(all(test, feature = "experiment-dev", windows))]
+        crate::experiment::ir06::hit("socket-headers");
         let peer = response
             .remote_addr()
             .ok_or(TransportFailure::PeerMismatch)?;
