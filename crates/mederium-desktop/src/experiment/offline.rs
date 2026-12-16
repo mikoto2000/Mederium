@@ -42,6 +42,31 @@ impl NetworkSource for OfflineNetwork {
     }
 }
 
+fn fixture_decision(speaks: bool) -> String {
+    // Both silent and public synthetic experiences must remain large enough for
+    // all ratings in a normal H1 batch to fit the fixture's 512-output cap.
+    let reason = concat!(
+        "風の中で花の向きが少しずつ変わる。垣根のそばには昨日まで見えなかった小さなつぼみがあり、石畳のすきまには朝露が残っている。",
+        "鳥が水場に降りてくるまで、木陰で庭の音を聞きながら静かに待っていよう。風が止むと葉の裏まで見え、奥にある鉢だけがまだ湿っていると気づいた。",
+        "日なたの土には細いひびがあり、日陰には落ち葉が二枚重なっている。水場はいつもより静かで、遠くで扉が閉まる音がした。",
+        "垣根の向こうの草も少し傾いたので、さっきとは風の向きが違うようだ。木陰をゆっくり歩けば、枝が揺れる順番も見えるかもしれない。",
+        "夕方に戻ったら、朝に日が当たっていた場所と比べてみたい。今のうちに鉢の位置を覚えておき、あとで仲間がどこに変化を見つけたかも聞いてみよう。"
+    );
+    let (desire, activity, kind) = if speaks {
+        (80, Some("庭の風を感じている"), Some("NORMAL"))
+    } else {
+        (0, None, None)
+    };
+    json!({
+        "wantsToSpeak": speaks,
+        "speakingDesire": desire,
+        "reason": reason,
+        "currentActivity": activity,
+        "activityKind": kind,
+    })
+    .to_string()
+}
+
 struct FixtureWire;
 
 impl RawWire for FixtureWire {
@@ -63,6 +88,7 @@ impl RawWire for FixtureWire {
             ModelEndpoint::Responses => {
                 let system = request["input"][0]["content"].as_str();
                 let ratings;
+                let decision;
                 let text = if system == Some(crate::memory::h1::SYSTEM) {
                     let candidates = own
                         .as_array()
@@ -92,9 +118,8 @@ impl RawWire for FixtureWire {
                 } else if own.get("ownMemorySource").is_some() {
                     "庭で静かに過ごした。"
                 } else if own.get("name").is_some() {
-                    // Keep the synthetic experiences large enough that a normal
-                    // H1 batch's full ratings fit the unchanged 512-output cap.
-                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"風の中で花の向きが少しずつ変わる。今日は庭の様子をよく見て、あとで仲間とその変化について話してみたい。垣根のそばには昨日まで見えなかった小さなつぼみがあり、石畳のすきまには朝露が残っている。鳥が水場に降りてくるまで、木陰で庭の音を聞きながら静かに待っていよう。風が止むと葉の裏まで見え、奥にある鉢だけがまだ湿っていることに気づいた。夕方に戻ったら、日が当たっていた場所と比べてみたい。","currentActivity":null,"activityKind":null}"#
+                    decision = fixture_decision(false);
+                    decision.as_str()
                 } else {
                     return Err(TransportFailure::InvalidConfiguration);
                 };
@@ -111,9 +136,7 @@ impl RawWire for FixtureWire {
             if endpoint == ModelEndpoint::Responses && own.get("name").is_some() {
                 match request["model"].as_str() {
                     Some("offline-public-fixture") if own["ownDecision"].is_null() => {
-                        value["output"][0]["content"][0]["text"] = json!(
-                            r#"{"wantsToSpeak":true,"speakingDesire":80,"reason":"庭の奥で花が開き始めた。昨日と違う葉の色や風の音について、仲間が気づいたことを聞いてみたい。","currentActivity":"庭の風を感じている","activityKind":"NORMAL"}"#
-                        );
+                        value["output"][0]["content"][0]["text"] = json!(fixture_decision(true));
                     }
                     Some("offline-known-failure") => {
                         value["output"][0]["content"][0]["text"] = json!("{");
