@@ -50,6 +50,7 @@ fn job() -> MemoryJob {
             profile_revision: Some(1),
             contract_revision: Some(1),
             prompt_revision: RESOURCE_SUMMARY_REVISION.into(),
+            h1_candidates: Vec::new(),
         },
     }
 }

@@ -290,3 +290,7 @@ Q50追記: 後続依頼によりPR #9もローカル検証・レビューをCI�
 ## Responses API互換性のレビュー事項（2026-12-13）
 
 既存の推論強度は接続先既定／非推論で、明示的な強度は未対応。キャッシュ書込の正値は厳格経路の使用量被覆から外れ、通常の事後計上で値を再利用できる経路とは結果が異なる。[現行調査](../design/responses-api-compatibility/CURRENT.md) と [設計案のレビュー事項](../design/responses-api-compatibility/DESIGN.md#pr-144で採用した判断と後続範囲) に記録。公式／互換の適用範囲、能力の根拠、Unknownの扱い、旧版互換をレビューし、製品コードの実装とE3の再開は別々に承認する。
+
+## H1暫定導入のレビュー事項
+
+最新方針は[クリーンスタート設計](../design/memory-capacity/H1_PROVISIONAL_ADOPTION.md#3-クリーンスタート)を参照。R1・R2は対象外。旧DBの精算・Unknown・ジョブの安全な終端を先に確認し、利用者が旧環境を退避してから空のDBで開始する。定義ファイル入出力が未実装のため、必要な定義は通常画面で控えて再登録する。専用リセット・移行はマージ条件から外す。臨時整理の失敗、計数済み予約、明示復旧の指摘は[独立レビュー](../design/memory-capacity/H1_PROVISIONAL_INDEPENDENT_REVIEW.md)で追跡する。

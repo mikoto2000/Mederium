@@ -706,7 +706,21 @@ pub(crate) mod tests {
                     },
                 )
                 .await?;
-            let text = if self.generated < self.oversize_responses {
+            let text = if attempt.draft.payload().version() == crate::memory::h1::VERSION {
+                let wire: serde_json::Value =
+                    serde_json::from_slice(attempt.draft.payload().generation_body()).unwrap();
+                let candidates: Vec<serde_json::Value> =
+                    serde_json::from_str(wire["input"][1]["content"].as_str().unwrap()).unwrap();
+                let items: Vec<_> = candidates
+                    .iter()
+                    .map(|row| {
+                        serde_json::json!({
+                            "id":row["id"], "importance":if row["id"]=="E001" {1} else {5},
+                        })
+                    })
+                    .collect();
+                serde_json::json!({"items":items}).to_string()
+            } else if self.generated < self.oversize_responses {
                 "私の長い覚え書きです。".repeat(4)
             } else {
                 "私は庭で静かに過ごした。".to_owned()
@@ -728,6 +742,7 @@ pub(crate) mod tests {
         }
     }
     mod core_contracts;
+    mod h1_contracts;
     mod planner_contracts;
     mod recovery_contracts;
     pub(crate) type Fixture = (
@@ -753,6 +768,14 @@ pub(crate) mod tests {
         store: Generation2Store,
         source_repeats: usize,
         create_jobs: bool,
+    ) -> Fixture {
+        fixture_with_past_turn(store, source_repeats, create_jobs, 1).await
+    }
+    async fn fixture_with_past_turn(
+        store: Generation2Store,
+        source_repeats: usize,
+        create_jobs: bool,
+        past_turn: i64,
     ) -> Fixture {
         let (store, signal, clock) =
             crate::resource_binding::tests::assessed_fixture_on(store).await;
@@ -789,7 +812,7 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
-        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES('past',1,'{}','[]','silent')").execute(&store.resources().pool).await.unwrap();
+        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES('past',?,'{}','[]','silent')").bind(past_turn).execute(&store.resources().pool).await.unwrap();
         let mut jobs = Vec::new();
         for (i, agent) in [first.clone(), second.clone()].iter().enumerate() {
             let event = format!("event-{i}");
@@ -798,7 +821,13 @@ pub(crate) mod tests {
                 .execute(&store.resources().pool)
                 .await
                 .unwrap();
-            sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,'past',?,'Self','SpeakingIntentDeclared',?)").bind(&event).bind(&agent.id).bind(serde_json::json!({"wantsToSpeak":false,"reason":"私は庭を眺めていた。".repeat(source_repeats)}).to_string()).execute(&store.resources().pool).await.unwrap();
+            let reason = "私は庭を眺めていた。".repeat(source_repeats);
+            let reason = if past_turn == 1 {
+                reason
+            } else {
+                format!("r6-private-{i}-{reason}")
+            };
+            sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,'past',?,'Self','SpeakingIntentDeclared',?)").bind(&event).bind(&agent.id).bind(serde_json::json!({"wantsToSpeak":false,"reason":reason}).to_string()).execute(&store.resources().pool).await.unwrap();
             sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
                 .bind(&agent.id)
                 .bind(&event)
@@ -808,7 +837,11 @@ pub(crate) mod tests {
             if create_jobs {
                 crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 1).await;
                 let job = store
-                    .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, false)
+                    .begin_legacy_memory_job_fixture(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &agent.id,
+                        false,
+                    )
                     .await
                     .unwrap()
                     .unwrap();
@@ -890,7 +923,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             let job = store
-                .begin_resource_memory_job("capacity-test", &agents[0], false)
+                .begin_legacy_memory_job_fixture("capacity-test", &agents[0], false)
                 .await
                 .unwrap()
                 .unwrap();
@@ -963,7 +996,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             let job = store
-                .begin_resource_memory_job("durable-retry", &agents[0], false)
+                .begin_legacy_memory_job_fixture("durable-retry", &agents[0], false)
                 .await
                 .unwrap()
                 .unwrap();
@@ -1094,7 +1127,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let job = store
-            .begin_resource_memory_job("unknown-capacity", &agents[0], false)
+            .begin_legacy_memory_job_fixture("unknown-capacity", &agents[0], false)
             .await
             .unwrap()
             .unwrap();
@@ -1330,6 +1363,18 @@ pub(crate) mod tests {
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
     async fn local_resource_tls_pressure_compresses_only_owned_memory_before_any_paid_decision() {
+        Box::pin(h1_tls_pressure(true)).await;
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
+    async fn local_resource_tls_pressure_preserves_memory_when_h1_cannot_make_room() {
+        Box::pin(h1_tls_pressure(false)).await;
+    }
+
+    #[cfg(windows)]
+    async fn h1_tls_pressure(makes_room: bool) {
         use crate::{
             resource_gateway::{
                 tests::{loopback::Loopback, LOCAL_TLS_LOCK},
@@ -1344,12 +1389,51 @@ pub(crate) mod tests {
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
         let certificates = Certificates::create_for_host("api.openai.com");
         let (store, signal, mut clock, initial_jobs, agents, world_id) =
-            fixture_mode(550, false).await;
+            fixture_with_past_turn(Generation2Store::memory().await.unwrap(), 333, false, 2).await;
         signal.close();
         sqlx::query("UPDATE checkpoint SET lifecycle='Paused',run_intent=0")
             .execute(&store.resources().pool)
             .await
             .unwrap();
+        let mut world = store.catalog().await.unwrap().world.unwrap();
+        world.markdown = "背景".repeat(850);
+        store.save_world(world).await.unwrap();
+        let pool = &store.resources().pool;
+        sqlx::query("INSERT INTO simulation_turns(id,number,snapshot,participant_ids,outcome) VALUES('r6-short',1,'{}','[]','silent')")
+            .execute(pool).await.unwrap();
+        for (i, agent) in agents.iter().enumerate() {
+            let id = format!("r6-short-{i}");
+            let payload =
+                serde_json::json!({"wantsToSpeak":false,"reason":format!("r6-marker-{i}")})
+                    .to_string();
+            sqlx::query("INSERT INTO simulation_events(id,turn_id,subject_agent_id,visibility,kind,payload) VALUES(?,'r6-short',?,'Self','SpeakingIntentDeclared',?)")
+                .bind(&id).bind(agent).bind(payload).execute(pool).await.unwrap();
+            sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+                .bind(agent)
+                .bind(&id)
+                .execute(pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO experienced_turns VALUES(?,'r6-short')")
+                .bind(agent)
+                .execute(pool)
+                .await
+                .unwrap();
+            // A stray reference to someone else's private event does not grant access.
+            let other = format!("event-{}", 1 - i);
+            sqlx::query("INSERT INTO agent_experiences VALUES(?,?)")
+                .bind(agent)
+                .bind(other)
+                .execute(pool)
+                .await
+                .unwrap();
+        }
+        if makes_room {
+            sqlx::query("UPDATE resident_memory_traits SET long_capacity=100")
+                .execute(pool)
+                .await
+                .unwrap();
+        }
         let connection = store.catalog().await.unwrap().connections.remove(0);
         let route = RouteSnapshot::new(
             &connection.url,
@@ -1429,15 +1513,30 @@ pub(crate) mod tests {
             &mut NoDraw,
             receive,
         )
-        .await
-        .unwrap();
-        assert!(
-            matches!(outcome, crate::resource_turn_runner::ResourceTurnOutcome::Completed{receipt,failure:None} if receipt.outcome=="silent" && receipt.number==2)
-        );
-        for agent in agents {
-            let head = store.native_catalog().memory_head(&agent).await.unwrap();
-            assert_eq!((head.revision, head.compacted_through), (1, 1));
-            assert_eq!(head.summary, "私は庭で静かに過ごした。");
+        .await;
+        if makes_room {
+            assert!(
+                matches!(outcome, Ok(crate::resource_turn_runner::ResourceTurnOutcome::Completed{receipt,failure:None}) if receipt.outcome=="silent" && receipt.number==3)
+            );
+        } else {
+            assert!(matches!(outcome, Err(Error::GateClosed)));
+        }
+        for (i, agent) in agents.iter().enumerate() {
+            let head = store.native_catalog().memory_head(agent).await.unwrap();
+            if makes_room {
+                assert_eq!((head.revision, head.compacted_through), (1, 2));
+                assert_eq!(
+                    head.summary,
+                    format!("[E001] 私は聞いていたいと思った。r6-marker-{i}")
+                );
+            } else {
+                assert_eq!(
+                    (head.revision, head.compacted_through, head.summary.as_str()),
+                    (0, 0, "")
+                );
+                let memory = store.native_catalog().active_memory(agent).await.unwrap();
+                assert_eq!(memory.retained_turns, 2);
+            }
         }
         let metadata: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_metadata_claims")
             .fetch_one(&store.resources().pool)
@@ -1456,8 +1555,13 @@ pub(crate) mod tests {
             .fetch_one(&store.resources().pool)
             .await
             .unwrap(),
-            2
+            if makes_room { 2 } else { 0 }
         );
+        let commits: i64 = sqlx::query_scalar("SELECT count(*) FROM memory_h1_commits")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(commits, if makes_room { 2 } else { 0 });
         let jobs: Vec<String> = sqlx::query_scalar("SELECT id FROM memory_jobs")
             .fetch_all(&store.resources().pool)
             .await
@@ -1480,7 +1584,12 @@ pub(crate) mod tests {
         let balance = store.resources().world(&world_id).await.unwrap().unwrap();
         assert!(balance.consumed > 0);
         assert_eq!(balance.held, 0);
-        server.finish_exact(usize::try_from(metadata + generated).unwrap());
+        if makes_room {
+            server.finish_exact(usize::try_from(metadata + generated).unwrap());
+        } else {
+            assert_eq!(generated, 2, "only the two H1 requests were sent");
+        }
+        drop(server);
         drop(gateway);
         match Arc::try_unwrap(store) {
             Ok(store) => store.close().await,

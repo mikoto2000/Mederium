@@ -802,7 +802,7 @@ mod compatible_http {
     }
 
     struct CompatibleWireState {
-        script: std::array::IntoIter<&'static str, 5>,
+        script: std::array::IntoIter<&'static str, 4>,
         requests: i64,
         first_decisions: std::collections::BTreeMap<String, (serde_json::Value, String)>,
     }
@@ -868,7 +868,15 @@ mod compatible_http {
             {
                 return Err(TransportFailure::Connect);
             }
-            let text = if !correction_case.is_empty() {
+            let rating_response = input.as_array().map(|candidates| {
+                let items: Vec<_> = candidates.iter().map(|candidate| {
+                    serde_json::json!({"id": candidate["id"].as_str().unwrap(), "importance": 3})
+                }).collect();
+                serde_json::json!({"items": items}).to_string()
+            });
+            let text = if let Some(rating_response) = &rating_response {
+                rating_response.as_str()
+            } else if !correction_case.is_empty() {
                 const VALID: &str = r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#;
                 let valid = if correction_case == "limit-silent" {
                     r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"fixture-valid","currentActivity":null,"activityKind":null}"#
@@ -1016,7 +1024,6 @@ mod compatible_http {
             r#"{"staminaLevel":3,"reason":"fixture"}"#,
             r#"{"wantsToSpeak":true,"speakingDesire":70,"reason":"庭を楽しむ","currentActivity":null,"activityKind":null}"#,
             "庭で話しましょう。",
-            "庭で話しかけた。",
             r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"庭を眺める","currentActivity":null,"activityKind":null}"#,
         ].into_iter();
         let wire = Arc::new(CompatibleWire {
@@ -1093,6 +1100,11 @@ mod compatible_http {
         let connection = &catalog.connections[0];
         let mut profile = catalog.profiles[0].clone();
         profile.model_id = "mock-local".into();
+        // Keep the long scheduler/postpaid regression independent of the
+        // narrow-context pressure contract tested with its own fixture.
+        if !recover && correction_case.is_empty() {
+            profile.context_limit = 32_768;
+        }
         store.save_profile(profile.clone()).await.unwrap();
         store
             .save_token_model(
@@ -1536,9 +1548,15 @@ mod compatible_http {
                 .time
                 .0
                 .store(turn as u64 * 180_000, Ordering::Release);
-            let outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire)))
-                .await
-                .unwrap();
+            let outcome = Box::pin(driver.tick(&CycleBackend(&store, &wire))).await;
+            let outcome = match outcome {
+                Ok(outcome) => outcome,
+                Err(error) => panic!(
+                    "turn {turn}: {error:?}, {:?}",
+                    serde_json::to_string(&store.native_catalog().memory_statuses().await.unwrap())
+                        .unwrap()
+                ),
+            };
             assert!(
                 matches!(
                     outcome,

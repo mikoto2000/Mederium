@@ -910,7 +910,13 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
                 TokenPurpose::Utterance => draft
                     .validate_utterance(&text)
                     .map(|()| ResourceResult::Utterance(text)),
-                TokenPurpose::Summary if !text.trim().is_empty() && text.len() <= 1024 * 1024 => {
+                TokenPurpose::Summary
+                    if !text.trim().is_empty()
+                        && text.len() <= 1024 * 1024
+                        && draft
+                            .memory_source()
+                            .is_ok_and(|source| source.ratings_valid(&text)) =>
+                {
                     Ok(ResourceResult::Summary(text))
                 }
                 _ => Err(ResultFailure::PurposeContract),
@@ -2413,7 +2419,11 @@ pub(crate) mod tests {
                     .await
                     .unwrap();
                 let job = store
-                    .begin_resource_memory_job(&uuid::Uuid::new_v4().to_string(), &agent.id, false)
+                    .begin_legacy_memory_job_fixture(
+                        &uuid::Uuid::new_v4().to_string(),
+                        &agent.id,
+                        false,
+                    )
                     .await
                     .unwrap()
                     .unwrap();

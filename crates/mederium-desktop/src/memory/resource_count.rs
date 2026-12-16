@@ -24,6 +24,7 @@ pub(crate) struct MemoryCountSource {
     request_hash: String,
     input: String,
     output: u32,
+    ratings: bool,
 }
 impl MemoryCountSource {
     pub(crate) fn job(&self) -> &str {
@@ -41,6 +42,9 @@ impl MemoryCountSource {
     pub(crate) fn input(&self) -> &str {
         &self.input
     }
+    pub(crate) fn ratings(&self) -> bool {
+        self.ratings
+    }
     pub(crate) fn output(&self) -> u32 {
         self.output
     }
@@ -50,6 +54,9 @@ impl MemoryCountSource {
     pub(crate) async fn validate_in(&self, tx: &mut Transaction<'_, Sqlite>) -> Result<(), Error> {
         let job = snapshot::job_in(tx, &self.job).await?;
         validate_job_in(tx, &job).await?;
+        if self.ratings {
+            job.require_pressure_target_in(tx).await?;
+        }
         let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM memory_measurements WHERE execution_id=? AND job_id=? AND job_generation=? AND measurement_key=? AND content_hash=? AND request_hash=? AND state IN ('Pending','Complete'))").bind(&self.execution).bind(&self.job).bind(self.job_generation).bind(&self.key).bind(&self.content_hash).bind(&self.request_hash).fetch_one(&mut **tx).await.map_err(storage)?;
         if !valid || job.generation != self.job_generation || job.measurement_key() != self.key {
             return Err(Error::StaleBudgetSnapshot);
@@ -59,6 +66,12 @@ impl MemoryCountSource {
 }
 async fn validate_job_in(tx: &mut Transaction<'_, Sqlite>, job: &MemoryJob) -> Result<(), Error> {
     job.require_current_summary_revision()?;
+    let reset_required: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM memory_h1_reset_required x JOIN agents a ON a.world_id=x.world_id WHERE a.id=?)"
+    ).bind(&job.agent_id).fetch_one(&mut **tx).await.map_err(storage)?;
+    if reset_required {
+        return Err(Error::GateClosed);
+    }
     steps::context_current(tx, job).await?;
     if snapshot::head_in(tx, &job.agent_id).await?.revision != job.expected_head_revision {
         return Err(Error::StaleBudgetSnapshot);
@@ -147,10 +160,16 @@ impl Generation2Store {
                 .ok_or(Error::ModelContractMissing)?,
         )
         .await?;
-        let expected_payload = crate::resource_payload::FrozenResourcePayload::for_summary(
+        let ratings = job.is_h1() && request.input.starts_with('[');
+        if ratings {
+            job.require_pressure_target_in(&mut tx).await?;
+            h1::check_output_budget(&model, job.context.h1_candidates.len(), request.max_output)?;
+        }
+        let expected_payload = crate::resource_payload::FrozenResourcePayload::for_memory_job(
             &model.profile().model_id,
             request.max_output,
             &request.input,
+            ratings,
         )?;
         let expected_payload = crate::resource_binding::bind_payload(&model, expected_payload)?;
         let estimated = if job.options().measurement_method == "LocalApproximation" {
@@ -234,6 +253,7 @@ impl Generation2Store {
             request_hash,
             input: request.input.clone(),
             output: request.max_output,
+            ratings,
         };
         let draft = NativeResourceDraft::for_memory_count_with_recovery_in(
             self,

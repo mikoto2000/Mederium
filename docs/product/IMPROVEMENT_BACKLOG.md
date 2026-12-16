@@ -4066,6 +4066,16 @@ Phase 3e-2の住人別容量・方式Aの製品差分をレビュー用ブラン
 
 2026-12-12確定: 合成30素材×3反復の主要評価をPASSとし、記憶特性評価プロンプトv2を正式採用。既存容量と換算表は維持する。実SOUL・他モデルでの評価と新旧整理方式の比較は未実施。[採用記録](../../verification/memory-traits-phase3e3a/ADOPTION.md)
 
+2026-12-13 H1暫定導入の利用者判断。今後の通常整理はH1を既定とする方針を決めた。現在は最新mainの[実装設計と移行計画](../design/memory-capacity/H1_PROVISIONAL_ADOPTION.md)のみで、実装、利用者による実機評価、正式採用は未完了。関連は [研究PR #138](https://github.com/mikoto2000/Mederium/pull/138) と R23／AC55。E11-C1の正式な主観評定、E11-C2およびE9は保留する。
+
+2026-12-13 H1製品実装を専用のドラフトPR #149で検証中。新規観察は空の記憶から開始する。旧観察を持つ世界は保全停止し、利用者DBのリセット、実機での意味品質・運転継続の評価、正式採用は保留する。 [実装・検証結果](../design/memory-capacity/H1_PROVISIONAL_IMPLEMENTATION.md)
+
+2026-12-13 独立レビューで計数済み予約と明示復旧のH1固有の不整合を確認した。実装は検証中。空のDBから始める方針に変更し、旧観察の移行・選択的リセットをマージ条件から外した。 [独立レビューと利用開始手順](../design/memory-capacity/H1_PROVISIONAL_INDEPENDENT_REVIEW.md)
+
+2026-12-13 R4〜R8の修正をドラフトPR #149に反映し、独立再レビュー待ち。H1は引き続き暫定導入の検証中。 [指摘対応報告](../design/memory-capacity/H1_PROVISIONAL_REVIEW_RESPONSE.md)
+
+2026-12-16 R5の残課題を修正し、独立最終レビューはGO。R4〜R8はCLOSED。PR #149でマージ準備完了とし、利用者によるクリーンスタート、正式採用と研究評価は引き続き保留。 [最終独立レビュー](../design/memory-capacity/H1_PROVISIONAL_FINAL_REVIEW.md)
+
 ## IMP-074 行動描写の定型化
 
 - 分類: QUALITY

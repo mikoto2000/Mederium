@@ -140,7 +140,10 @@ fn validate_generation_row(
         TokenPurpose::Utterance => {
             prompt_version == crate::resource_decision_contract::UTTERANCE_VERSION
         }
-        TokenPurpose::Summary => prompt_version == crate::memory::payload::SUMMARY_VERSION,
+        TokenPurpose::Summary => matches!(
+            prompt_version,
+            crate::memory::payload::SUMMARY_VERSION | crate::memory::h1::VERSION
+        ),
         TokenPurpose::Stamina => prompt_version == "stamina-v1",
         TokenPurpose::MemoryTraits => false,
         TokenPurpose::ConnectionTest => prompt_version == "connection-test-v2",
@@ -735,5 +738,77 @@ mod usage_context_tests {
             );
         }
         store.close().await;
+    }
+}
+#[cfg(test)]
+#[tokio::test]
+async fn h1_r4_summary_count_rejects_unknown_version_and_mismatched_evidence() {
+    use mederium_domain::resources::usage::{BoundEvidence, ReservationBound};
+
+    let (store, signal, _) = crate::resource_binding::tests::assessed_fixture().await;
+    let agent = store.catalog().await.unwrap().agents.remove(0).id;
+    let draft = store
+        .prepare_memory_trait_draft(&agent, signal.permit())
+        .await
+        .unwrap();
+    let mut facts = draft.identity().facts().clone();
+    facts.prompt_version = crate::memory::h1::VERSION.into();
+    let bound =
+        ReservationBound::new(37, 512, 4096, Some(BoundEvidence::VerifiedRemoteCount)).unwrap();
+    let execution = uuid::Uuid::new_v4().to_string();
+    for mismatch in [
+        None,
+        Some("version"),
+        Some("sha"),
+        Some("purpose"),
+        Some("connection"),
+    ] {
+        let mut request_facts = facts.clone();
+        if mismatch == Some("version") {
+            request_facts.prompt_version = "unknown-summary".into();
+        }
+        if mismatch == Some("connection") {
+            request_facts.connection_id = uuid::Uuid::new_v4().to_string();
+        }
+        let identity = RequestIdentity::from_native_facts(request_facts).unwrap();
+        let request = PreparedResourceRequest::from_native_snapshot(
+            &execution,
+            Some(&agent),
+            None,
+            if mismatch == Some("purpose") {
+                TokenPurpose::Stamina
+            } else {
+                TokenPurpose::Summary
+            },
+            bound,
+            identity.clone(),
+        )
+        .unwrap();
+        // A row can claim the same unknown version, so comparison alone is insufficient.
+        let evidence_identity = if mismatch == Some("connection") {
+            RequestIdentity::from_native_facts(facts.clone()).unwrap()
+        } else {
+            identity
+        };
+        let evidence_sha = if mismatch == Some("sha") {
+            "0".repeat(64)
+        } else {
+            facts.payload_sha256.clone()
+        };
+        let row = sqlx::query(
+            "SELECT ? AS identity, ? AS generation_sha256, 'Complete' AS completion,
+              200 AS http_status, 37 AS input_tokens, 512 AS max_total_output",
+        )
+        .bind(evidence_identity.encode().unwrap())
+        .bind(evidence_sha)
+        .fetch_one(&store.resources().pool)
+        .await
+        .unwrap();
+        let actual = validate_generation_row(&row, &request);
+        if mismatch.is_none() {
+            assert_eq!(actual, Ok(()));
+        } else {
+            assert_eq!(actual, Err(Error::StaleBudgetSnapshot), "{mismatch:?}");
+        }
     }
 }

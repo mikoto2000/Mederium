@@ -2404,6 +2404,7 @@ async fn obsolete_approvals_are_archived_outside_active_storage() {
          DROP TABLE speech_energy_debits; DROP TABLE retired_model_profiles;
          DROP TABLE memory_capacity_retries; DROP TABLE memory_capacity_legacy_jobs;
          DROP TABLE resident_memory_traits; DROP TABLE memory_summary_capacity; DROP TABLE memory_turn_capacity;
+         DROP TABLE memory_h1_commits; DROP TABLE memory_h1_reset_required; DROP TABLE memory_h1_results;
          DELETE FROM resource_schema WHERE version>=31",
     )
     .execute(&pool)

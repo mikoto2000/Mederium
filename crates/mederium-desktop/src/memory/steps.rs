@@ -54,12 +54,14 @@ pub(super) async fn context_current(
     }
     Ok(())
 }
+pub(super) const MAX_PLAN_RANGES: usize = 4096;
+
 pub(super) async fn range_input(
     tx: &mut Transaction<'_, Sqlite>,
     job: &str,
     ranges: &[MemoryRange],
 ) -> Result<String, Error> {
-    if ranges.is_empty() || ranges.len() > 4096 {
+    if ranges.is_empty() || ranges.len() > MAX_PLAN_RANGES {
         return Err(Error::InvalidInput);
     }
     let mut pieces = vec![];
@@ -350,7 +352,7 @@ impl SqliteStore {
                     .await
                     .map_err(storage)?;
             if failure.as_deref() == Some(MemoryFailure::LongCapacityExceeded.code()) {
-                if workflow.is_some() {
+                if job.is_h1() || workflow.is_some() {
                     return Err(Error::GateClosed);
                 }
                 resource::accounted_with_workflow_in(&mut tx, &job, replaced, None).await?;
@@ -641,6 +643,19 @@ impl SqliteStore {
             .accept_summary(after.tokens, step.output_limit)?;
         candidates::validate_execution(&mut tx, &job, &lease.execution_id).await?;
         resource::accounted_with_workflow_in(&mut tx, &job, &lease.execution_id, workflow).await?;
+        let selected = if job.is_h1() {
+            if !super::h1::covers_all(&job, &step.ranges) {
+                return Err(Error::InvalidInput);
+            }
+            Some(super::h1::materialize(
+                &job.context.h1_candidates,
+                text,
+                job.long_capacity()?,
+            )?)
+        } else {
+            None
+        };
+        let text = selected.as_ref().map_or(text, |(body, _)| body.as_str());
         let frontier = frontier::read_in(&mut tx, &job).await?;
         if frontier
             .nodes
@@ -661,6 +676,17 @@ impl SqliteStore {
         let output_source = format!("{}:output", step.id);
         sqlx::query("INSERT INTO memory_sources(id,job_id,ordinal,kind,turn_number,text,content_hash,producer_step_id) VALUES(?,?,?,'Staging',0,?,?,?)")
             .bind(&output_source).bind(&job.id).bind(ordinal).bind(text).bind(hash(text)).bind(&step.id).execute(&mut *tx).await.map_err(storage)?;
+        if let Some((_, entries)) = &selected {
+            let encoded = serde_json::to_string(entries).map_err(|_| Error::Storage)?;
+            sqlx::query("INSERT INTO memory_h1_results VALUES(?,?,?,?)")
+                .bind(&output_source)
+                .bind(super::h1::SELECTION)
+                .bind(&encoded)
+                .bind(hash(&encoded))
+                .execute(&mut *tx)
+                .await
+                .map_err(storage)?;
+        }
         frontier::adopt_in(&mut tx, &job, &step, &output_source, text.len()).await?;
         sqlx::query("UPDATE memory_steps SET status='Accepted',output_source_id=?,input_tokens=?,output_tokens=? WHERE id=?")
             .bind(output_source).bind(i64::try_from(before.tokens).map_err(|_|Error::Overflow)?).bind(i64::try_from(after.tokens).map_err(|_|Error::Overflow)?).bind(&step.id).execute(&mut *tx).await.map_err(storage)?;

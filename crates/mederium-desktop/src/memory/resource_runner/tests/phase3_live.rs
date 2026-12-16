@@ -230,7 +230,7 @@ async fn phase3_native_memory() {
             .unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         let job = store
-            .begin_resource_memory_job(&id, &plan.agent, plan.pressure)
+            .begin_legacy_memory_job_fixture(&id, &plan.agent, plan.pressure)
             .await
             .expect("plan native memory")
             .expect("the replay must reach the planner threshold");

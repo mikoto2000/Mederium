@@ -12,6 +12,71 @@ mod management;
 mod recovery;
 mod registration;
 mod scene;
+
+pub(crate) async fn require_memory_pressure_target_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    agent: &str,
+) -> Result<(), Error> {
+    if !memory_pressure_decision_fits_in(tx, agent, true).await? {
+        return Err(Error::MemoryBackgroundExceedsContext);
+    }
+    Ok(())
+}
+
+pub(crate) async fn validate_memory_pressure_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    agent: &str,
+) -> Result<(), Error> {
+    if !memory_pressure_decision_fits_in(tx, agent, false).await? {
+        return Err(Error::GateClosed);
+    }
+    Ok(())
+}
+
+async fn memory_pressure_decision_fits_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    agent: &str,
+    without_memory: bool,
+) -> Result<bool, Error> {
+    use crate::{
+        resource_binding::bind_payload,
+        resource_ledger::TokenPurpose,
+        resource_payload::{minimum_pressure_summary, FrozenResourcePayload},
+    };
+    let native = scene::load_in(tx).await?;
+    let turn = mederium_engine::resource_turn::Turn::new(native.scene)?;
+    let context = turn
+        .decision_contexts()
+        .into_iter()
+        .find(|context| context.agent_id == agent)
+        .ok_or(Error::GateClosed)?;
+    let profile: String = sqlx::query_scalar("SELECT model_profile_id FROM agents WHERE id=?")
+        .bind(agent)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(storage)?;
+    let model = crate::resource_model::load_in(tx, &profile).await?;
+    let profile = model.profile();
+    let mut experiences = context.experiences.as_slice();
+    let minimum_summary = without_memory.then(minimum_pressure_summary);
+    if without_memory {
+        // The scene appends pending publications after the resident's memory.
+        // Keep the nonempty summary's minimum wire cost and all publications.
+        let first_publication = experiences
+            .len()
+            .checked_sub(native.publications.len())
+            .ok_or(Error::InvariantViolation)?;
+        experiences = &experiences[first_publication..];
+    }
+    let payload = FrozenResourcePayload::context_payload(
+        &profile.model_id,
+        profile.max_output,
+        TokenPurpose::Decision,
+        &context,
+        minimum_summary.iter().chain(experiences),
+    )?;
+    bind_payload(&model, payload)?.fits_context(profile.context_limit)
+}
 #[cfg(test)]
 #[path = "../tests/support/g2_schema_contracts.rs"]
 mod schema_contracts;
@@ -157,6 +222,29 @@ impl Generation2Store {
         token_pressure: bool,
         context_compact_through: Option<i64>,
     ) -> Result<Option<crate::memory::MemoryJob>, Error> {
+        self.begin_memory_job_for_revision(id, agent, token_pressure, context_compact_through, true)
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn begin_legacy_memory_job_fixture(
+        &self,
+        id: &str,
+        agent: &str,
+        pressure: bool,
+    ) -> Result<Option<crate::memory::MemoryJob>, Error> {
+        self.begin_memory_job_for_revision(id, agent, pressure, None, false)
+            .await
+    }
+
+    pub(crate) async fn begin_memory_job_for_revision(
+        &self,
+        id: &str,
+        agent: &str,
+        token_pressure: bool,
+        context_compact_through: Option<i64>,
+        h1: bool,
+    ) -> Result<Option<crate::memory::MemoryJob>, Error> {
         if token_pressure && !self.has_resource_memory_source(agent).await? {
             return Ok(None);
         }
@@ -182,7 +270,7 @@ impl Generation2Store {
         };
         tx.commit().await.map_err(storage)?;
         self.catalog
-            .begin_resource_memory_job(id, agent, &options, context_compact_through)
+            .begin_resource_memory_job(id, agent, &options, context_compact_through, h1)
             .await
     }
     pub async fn close(self) {
@@ -228,7 +316,11 @@ mod memory_tests {
         }
         crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 1).await;
         let job = store
-            .begin_resource_memory_job("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf", &agent.id, false)
+            .begin_legacy_memory_job_fixture(
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf",
+                &agent.id,
+                false,
+            )
             .await
             .unwrap()
             .unwrap();
@@ -792,7 +884,7 @@ mod memory_tests {
                 .unwrap();
             crate::resource_binding::tests::set_test_short_capacity(&store, &agent.id, 1).await;
             let job = store
-                .begin_resource_memory_job(jobs[i], &agent.id, false)
+                .begin_legacy_memory_job_fixture(jobs[i], &agent.id, false)
                 .await
                 .unwrap()
                 .unwrap();
