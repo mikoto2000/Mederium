@@ -133,3 +133,43 @@ pub(crate) fn gateway<'a, C: Fn() -> Result<ClockReading, Error>>(
     gateway.test_wire = Some(Arc::new(FixtureWire));
     gateway
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixture_rates_the_exact_frozen_h1_candidates() {
+        let request = json!({
+            "input": [
+                {"role":"system","content":crate::memory::h1::SYSTEM},
+                {"role":"user","content":json!([
+                    {"id":"E101","text":"一つ目"},
+                    {"id":"E105","text":"二つ目"},
+                ]).to_string()},
+            ],
+        });
+        let input = serde_json::to_vec(&request).unwrap();
+        let (_, count) = FixtureWire
+            .respond(ModelEndpoint::ResponseInputTokens, &input)
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&count).unwrap()["input_tokens"],
+            37
+        );
+        let (_, response) = FixtureWire
+            .respond(ModelEndpoint::Responses, &input)
+            .unwrap();
+        let response: Value = serde_json::from_slice(&response).unwrap();
+        let text = response["output"][0]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        let body: Value = serde_json::from_str(text).unwrap();
+        let items = body["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        for (item, id) in items.iter().zip(["E101", "E105"]) {
+            assert_eq!(item["id"], id);
+            assert!((1..=5).contains(&item["importance"].as_u64().unwrap()));
+        }
+    }
+}
