@@ -348,74 +348,220 @@ impl DispatchReservation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::resource_ledger::TokenPurpose;
+    use crate::{
+        experiment::admission::{Allocation, Lease, ResourceCondition, Totals},
+        resource_gateway::NativeHttpSource,
+        route_policy::AuthMode,
+        transport::{PinnedTransport, RawWire, RequestEvidence, TransportFailure, TransportLimits},
+    };
+    use std::{
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        },
+        time::Duration,
+    };
+
+    #[derive(Default)]
+    struct CountingWire(AtomicUsize);
+
+    impl RawWire for CountingWire {
+        fn respond(
+            &self,
+            endpoint: ModelEndpoint,
+            _: &[u8],
+        ) -> Result<(u16, Vec<u8>), TransportFailure> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            let response: &[u8] = match endpoint {
+                ModelEndpoint::ResponseInputTokens => br#"{"input_tokens":10}"#,
+                ModelEndpoint::Responses => br#"{"output":[]}"#,
+                _ => return Err(TransportFailure::InvalidConfiguration),
+            };
+            Ok((200, response.to_vec()))
+        }
+    }
 
     #[tokio::test]
-    async fn h1_count_and_generation_require_the_approved_own_memory_scope() {
+    async fn h1_count_rejects_invalid_candidates_before_wire() {
+        check_h1_candidates(ModelEndpoint::ResponseInputTokens).await;
+    }
+
+    #[tokio::test]
+    async fn h1_generation_rejects_invalid_candidates_before_wire() {
+        check_h1_candidates(ModelEndpoint::Responses).await;
+    }
+
+    async fn check_h1_candidates(endpoint: ModelEndpoint) {
         let (store, draft) = crate::resource_gateway::tests::fixture().await;
-        let (mut grant, _) = crate::experiment::admission_contract::fixture();
-        let source = r#"[{"id":"E001","text":"合成経験"}]"#;
-        let payload = FrozenResourcePayload::for_memory_job(
-            &draft.identity().facts().model_id,
-            30,
-            source,
-            true,
-        )
-        .unwrap();
-        let mut facts = draft.identity().facts().clone();
-        facts.payload_sha256 = digest_wire(payload.generation_body());
-        facts.prompt_version = payload.version().into();
-        let identity = RequestIdentity::from_native_facts(facts.clone()).unwrap();
-        grant.route = draft.route().base_url().into();
-        grant.model = facts.model_id;
-        grant.connection_id = Uuid::parse_str(&facts.connection_id).unwrap();
-        grant.profile_id = Uuid::parse_str(&facts.profile_id).unwrap();
-        grant.connection_revision = facts.connection_revision;
-        grant.route_revision = facts.route_revision;
-        grant.profile_revision = facts.profile_revision;
-        grant.contract_revision = facts.contract_revision;
-        grant.credential_revision = facts.credential_revision;
-        grant.purposes = vec!["Count:Summary".into(), "Summary".into()];
-        grant.data = vec!["system".into(), "ownMemorySource".into()];
-        grant.max_wire_bytes = 16_384;
-        let dir = std::env::temp_dir().join(format!("mederium-h1-scope-{}", Uuid::new_v4()));
-        std::fs::create_dir(&dir).unwrap();
-        let ledger = Ledger::create(&dir.join("admission.sqlite"), &grant)
-            .await
-            .unwrap();
-        let budget = DispatchBudget::new(ledger.clone(), grant.clone());
-        for endpoint in [ModelEndpoint::ResponseInputTokens, ModelEndpoint::Responses] {
-            let id = Uuid::new_v4().to_string();
-            let reservation = budget
-                .actual_request(&id, &identity, draft.route(), &payload, endpoint)
+        let approval = draft.revalidate_route(&store, draft.route()).await.unwrap();
+        let facts = draft.identity().facts();
+        let counting = endpoint == ModelEndpoint::ResponseInputTokens;
+        let purpose = if counting { "Count:Summary" } else { "Summary" };
+        let good = r#"[ {"id":"E001","text":"合成経験"}, {"text":"別の経験","id":"E002"} ]"#;
+        let cases = [
+            ("positional", r#"[["E001","合成経験"]]"#),
+            (
+                "mixed",
+                r#"[{"id":"E001","text":"合成経験"},["E002","別の経験"]]"#,
+            ),
+            ("empty-array", "[]"),
+            ("outer-object", r#"{"id":"E001","text":"合成経験"}"#),
+            ("non-object-row", "[null]"),
+            ("missing-id", r#"[{"text":"合成経験"}]"#),
+            ("missing-text", r#"[{"id":"E001"}]"#),
+            (
+                "unknown-field",
+                r#"[{"id":"E001","text":"合成経験","extra":true}]"#,
+            ),
+            ("empty-id", r#"[{"id":"","text":"合成経験"}]"#),
+            ("wrong-id-type", r#"[{"id":1,"text":"合成経験"}]"#),
+            ("wrong-text-type", r#"[{"id":"E001","text":false}]"#),
+            (
+                "duplicate-id-field",
+                r#"[{"id":"E001","id":"E002","text":"合成経験"}]"#,
+            ),
+            (
+                "duplicate-text-field",
+                r#"[{"id":"E001","text":"合成経験","text":"別の経験"}]"#,
+            ),
+            ("wrong-version", good),
+            ("wrong-purpose", good),
+            ("missing-memory-scope", good),
+            ("valid", good),
+        ];
+
+        for (name, input) in cases {
+            let (mut grant, _) = crate::experiment::admission_contract::fixture();
+            grant.route = draft.route().base_url().into();
+            grant.model.clone_from(&facts.model_id);
+            grant.connection_id = Uuid::parse_str(&facts.connection_id).unwrap();
+            grant.profile_id = Uuid::parse_str(&facts.profile_id).unwrap();
+            grant.connection_revision = facts.connection_revision;
+            grant.route_revision = facts.route_revision;
+            grant.profile_revision = facts.profile_revision;
+            grant.contract_revision = facts.contract_revision;
+            grant.credential_revision = facts.credential_revision;
+            grant.expires_ms = utc_ms().unwrap() + 60_000;
+            grant.max_wire_bytes = 16_384;
+            grant.purposes = vec![if name == "wrong-purpose" {
+                if counting { "Summary" } else { "Count:Summary" }.into()
+            } else {
+                purpose.into()
+            }];
+            grant.data = vec!["system".into()];
+            if name != "missing-memory-scope" {
+                grant.data.push("ownMemorySource".into());
+            }
+            let lease = Lease {
+                id: Uuid::new_v4(),
+                experiment: grant.experiment,
+                trial: grant.trial,
+                keys: vec!["offline-h1".into()],
+                allocation: Allocation::UnrestrictedAuthorized,
+                allocation_proof_sha256: "a".repeat(64),
+                valid_until_ms: grant.expires_ms,
+                observation: None,
+            };
+            grant.resource = ResourceCondition::Unrestricted {
+                lease: Some(lease.id),
+            };
+            let dir = std::env::temp_dir().join(format!("mederium-h1-scope-{}", Uuid::new_v4()));
+            std::fs::create_dir(&dir).unwrap();
+            let ledger = Ledger::create(&dir.join("admission.sqlite"), &grant)
+                .await
                 .unwrap();
-            assert_eq!(reservation.claim.data, ["system", "ownMemorySource"]);
-            assert!(grant.matches(&reservation.claim, 10).is_ok());
-            let mut missing = grant.clone();
-            missing.data.retain(|scope| scope != "ownMemorySource");
-            assert_eq!(
-                missing.matches(&reservation.claim, 10),
-                Err(Refusal::Unapproved)
-            );
+            ledger.record_lease(&lease).await.unwrap();
+            let budget = DispatchBudget::new(ledger.clone(), grant.clone());
+            let payload =
+                FrozenResourcePayload::for_memory_job(&facts.model_id, 30, input, true).unwrap();
+            let mut actual_facts = facts.clone();
+            actual_facts.payload_sha256 = digest_wire(payload.generation_body());
+            actual_facts.prompt_version = if name == "wrong-version" {
+                "wrong-h1-version".into()
+            } else {
+                payload.version().into()
+            };
+            let identity = RequestIdentity::from_native_facts(actual_facts).unwrap();
+            let wire = Arc::<CountingWire>::default();
+            let body = if counting {
+                payload.count_body()
+            } else {
+                payload.generation_body()
+            };
+
+            let accepted = match budget.actual_request(
+                &Uuid::new_v4().to_string(),
+                &identity,
+                draft.route(),
+                &payload,
+                endpoint,
+            ) {
+                Err(refusal) => {
+                    assert_eq!(refusal, Refusal::Unapproved, "{purpose}/{name}");
+                    assert!(
+                        !matches!(name, "valid" | "wrong-purpose" | "missing-memory-scope"),
+                        "{purpose}/{name} must reach final reservation"
+                    );
+                    false
+                }
+                Ok(reservation) => {
+                    assert_eq!(reservation.claim.data, ["system", "ownMemorySource"]);
+                    let transport = PinnedTransport::new_at_endpoint(
+                        &approval,
+                        draft.route(),
+                        AuthMode::None,
+                        facts.route_revision,
+                        TransportLimits {
+                            connect: Duration::from_secs(1),
+                            body_idle: Duration::from_secs(1),
+                            total: Duration::from_secs(10),
+                            max_body: 1024,
+                        },
+                        endpoint,
+                    )
+                    .unwrap()
+                    .with_test_wire(wire.clone())
+                    .with_experiment_reservation(reservation);
+                    let (_keep, mut cancel) = tokio::sync::watch::channel(false);
+                    match transport.post_chat(body, &mut cancel, draft.signal()).await {
+                        Ok(_) => true,
+                        Err(error) => {
+                            assert_eq!(
+                                error.kind,
+                                TransportFailure::GateClosed,
+                                "{purpose}/{name}"
+                            );
+                            assert_eq!(
+                                error.evidence,
+                                RequestEvidence::NotDispatched,
+                                "{purpose}/{name}"
+                            );
+                            false
+                        }
+                    }
+                }
+            };
+
+            let totals = ledger.totals(&grant.trial).await.unwrap();
+            let fake_sends = wire.0.load(Ordering::Relaxed);
+            ledger.close().await;
+            std::fs::remove_file(dir.join("admission.sqlite")).unwrap();
+            std::fs::remove_dir(&dir).unwrap();
+            if name == "valid" {
+                assert!(accepted, "{purpose}/{name}");
+                assert_eq!(
+                    (totals.held, totals.spent, fake_sends),
+                    (grant.ceiling, Default::default(), 1),
+                    "{purpose}/{name}"
+                );
+            } else {
+                assert_eq!(
+                    (accepted, totals, fake_sends),
+                    (false, Totals::default(), 0),
+                    "{purpose}/{name}"
+                );
+            }
         }
-        for wrong in [
-            r#"[]"#,
-            r#"[{"id":"E001","text":"合成経験","soul":"余分"}]"#,
-        ] {
-            let invalid =
-                FrozenResourcePayload::for_memory_job(payload.model_id(), 30, wrong, true).unwrap();
-            assert!(budget
-                .actual_request(
-                    &Uuid::new_v4().to_string(),
-                    &identity,
-                    draft.route(),
-                    &invalid,
-                    ModelEndpoint::ResponseInputTokens
-                )
-                .is_err());
-        }
-        assert!(payload.purpose() == TokenPurpose::Summary);
-        ledger.close().await;
         store.close().await;
     }
 }
