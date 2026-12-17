@@ -75,3 +75,17 @@ cargo +1.99.1 test --offline --locked -p mederium-desktop --lib local_resource_t
 ```
 
 ローカルの詳細出力と比較結果は専用 worktree の `target/matrix/`。過去の独立レビューと統合時の報告書は別 worktree に保持。
+
+## 独立再レビュー対応 B1-MR-01
+
+正規の H1 入力は非空の候補配列で、各行は文字列の `id` と `text` を持つ JSON オブジェクト。従来の Serde 構造体は位置配列も読めたため、正しい凍結 digest と承認を与えると外部予算の最終予約を通過した。候補行ごとの元の JSON を保持し、オブジェクト構文を要求してから既存の厳格なデシリアライズを適用する。未指定・型違い・未知・重複フィールド、空 ID、SYSTEM、版、承認範囲の検査は維持する。
+
+| 段階 | 独立指摘への対応 |
+| --- | --- |
+| Red `a3ec3b3` | 計数と生成の各位置配列が、最終予約1件、消費0件、計測用 Fake 呼び出し1件に達することを再現。実通信0件。 |
+| Green `1128aa5` | 各候補のオブジェクト構文を要求。位置配列と混在を含む負例を拒否し、正規オブジェクトは両用途で製品経路の最終予約を通過。 |
+| Refactor `c85099f` | 変異した入力ごとの digest を使い、分類前拒否と最終予約での承認拒否を個別に確認。SYSTEM と版の不一致、用途別承認と本人記憶の scope 欠落を含む。負例は計数・生成とも外部予算予約、消費、Socket 送信、Fake 送信が各0件。 |
+
+再現は Windows x64 で `cargo +1.99.1 test --offline --locked -p mederium-desktop --features experiment-dev --lib rejects_invalid_candidates_before_wire -- --nocapture`。実装用 worktree の `target/matrix/mr01-red.log`、`mr01-green.log`、`mr01-refactor.log` を参照。Fake は正規入力の通過と禁止入力の到達数を測り、Socket へ接続しない。
+
+修正 HEAD の試験と、公開 main を第1親とする候補ツリーでの試験を区別する。検証した両親・候補ツリーの SHA と回帰結果は [PR #152](https://github.com/mikoto2000/Mederium/pull/152)・[Issue #151](https://github.com/mikoto2000/Mederium/issues/151) に記録する。最終統合前は main と PR HEAD の両方を照合し、いずれかが変わった場合は新しい組み合わせで候補を再検証する。最終統合は単一担当で直列化し、独立再レビューと利用者承認を待つ。
