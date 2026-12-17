@@ -438,6 +438,29 @@
               { name: "三人目", markdown: "SOUL三" },
             ],
           };
+        if (command === "delete_world" && scene === "setup") {
+          if (commandCount(command) === 1) throw "AccountingReviewRequired";
+          check(
+            args.id === catalog.world.id &&
+              args.revision === catalog.world.revision &&
+              args.name === catalog.world.name &&
+              args.operationContext.epoch === snapshot.operationContext.epoch,
+            "deletion carries the confirmed world and original operation epoch",
+          );
+          snapshot.settings.retiredUsageWorldIds = [catalog.world.id];
+          catalog.world = null;
+          catalog.place = null;
+          catalog.agents = [];
+          snapshot.residents = [];
+          snapshot.memberships = [];
+          snapshot.editingMemberships = [];
+          snapshot.settings.worldTokens = null;
+          snapshot.operationContext = {
+            ...snapshot.operationContext,
+            epoch: "12",
+          };
+          return;
+        }
         if (command === "load_samples") {
           catalog.world = { ...world, ...args.value.world };
           catalog.place = {
@@ -988,6 +1011,59 @@
               .at(-1).args.kind === "Soul",
             "resident correction identifies SOUL",
           );
+          await wait(() => !active());
+          await visit("箱庭");
+          button("世界を削除する").click();
+          await wait(() => active()?.querySelector("input"));
+          check(
+            button("この世界を削除する").disabled,
+            "typing the world name is required",
+          );
+          active().querySelector(".dialog-heading button").click();
+          check(
+            commandCount("delete_world") === 0 && catalog.world,
+            "cancel leaves the world intact",
+          );
+          button("世界を削除する").click();
+          const name = catalog.world.name;
+          const typeName = () => {
+            const input = active().querySelector("input");
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value",
+            ).set.call(input, name);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          };
+          typeName();
+          await wait(() => !button("この世界を削除する").disabled);
+          button("この世界を削除する").click();
+          await wait(() => active()?.querySelector('[role="alert"]'));
+          check(
+            active()
+              .querySelector('[role="alert"]')
+              .textContent.includes("利用実績") && catalog.world,
+            "unsettled usage refuses deletion with guidance",
+          );
+          button("この世界を削除する").click();
+          await wait(() => button("サンプルを確認"));
+          check(
+            commandCount("delete_world") === 2 && !catalog.world,
+            "success returns to initial registration",
+          );
+          await visit("利用量");
+          const history = document.querySelector('select[name="world"]');
+          check(
+            history?.value === worldId,
+            "deleted world history can be selected without an active world",
+          );
+          button("検索").click();
+          await wait(() => commandCount("query_usage") === 1);
+          check(
+            calls.find((entry) => entry.command === "query_usage").args
+              .worldId === worldId,
+            "history lookup uses the retired world identity",
+          );
+
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "recovery") {
           await wait(() => button("準備を確認") && button("モデルの応答確認"));

@@ -77,7 +77,7 @@ pub struct ClockApprovalReceipt {
     pub advanced_periods: Vec<PeriodRenewalReceipt>,
 }
 async fn frozen_worlds_in(tx: &mut Transaction<'_, Sqlite>) -> Result<Vec<FrozenWorld>, Error> {
-    let rows=sqlx::query("SELECT s.world_id,s.revision AS configuration_revision,p.id,p.revision AS period_revision,p.consumed,p.held FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id ORDER BY s.world_id").fetch_all(&mut **tx).await.map_err(storage)?;
+    let rows=sqlx::query("SELECT s.world_id,s.revision AS configuration_revision,p.id,p.revision AS period_revision,p.consumed,p.held FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE NOT EXISTS(SELECT 1 FROM worlds w WHERE w.id=s.world_id AND w.singleton IS NULL) ORDER BY s.world_id").fetch_all(&mut **tx).await.map_err(storage)?;
     Ok(rows
         .into_iter()
         .map(|r| FrozenWorld {

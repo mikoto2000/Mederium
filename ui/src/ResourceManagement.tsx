@@ -19,6 +19,7 @@ import {
   ResourceTokenSettings,
   ResourceVigorSettings,
   ResourceWorldEditor,
+  ResourceWorldDeletion,
   DefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ManagementPage = "garden" | "residents" | "usage" | "settings";
@@ -384,6 +385,33 @@ export function ResourceManagement({
                         利用量を見る
                       </button>
                     </div>
+                  )}
+                  {world && snapshot.catalog.world?.id === world.id && (
+                    <ResourceWorldDeletion
+                      world={world}
+                      operationContext={snapshot.operationContext}
+                      stopped={
+                        snapshot.lifecycle === "Stopped" &&
+                        !snapshot.runIntent &&
+                        !snapshot.busy
+                      }
+                      busy={busy}
+                      save={async (target, context) => {
+                        const deleted = await command(
+                          () =>
+                            service.deleteWorld(
+                              target.id,
+                              target.revision,
+                              target.name,
+                              context,
+                            ),
+                          "世界を削除しました。新しい世界を登録できます。",
+                          "世界を削除できませんでした。",
+                        );
+                        if (deleted) onNavigate("garden");
+                        return deleted;
+                      }}
+                    />
                   )}
                   {world && preparationPanel}
                 </>
@@ -849,14 +877,18 @@ export function ResourceManagement({
               </ActionDialog>
             )}
           </section>
-          <ResourceUsage
-            key={world.id}
-            worldId={world.id}
-            service={service}
-            busy={busy}
-          />
         </>
       )}
+      {page === "usage" &&
+      (world || snapshot.settings.retiredUsageWorldIds?.length) ? (
+        <ResourceUsage
+          key={world?.id ?? "retired-worlds"}
+          worldId={world?.id ?? null}
+          retiredWorldIds={snapshot.settings.retiredUsageWorldIds}
+          service={service}
+          busy={busy}
+        />
+      ) : null}
       {!world && (page === "residents" || page === "usage") && (
         <button onClick={() => onNavigate("garden")}>
           箱庭で世界を登録する

@@ -12,6 +12,9 @@ mod management;
 mod recovery;
 mod registration;
 mod scene;
+mod world_deletion;
+#[cfg(test)]
+mod world_deletion_tests;
 
 pub(crate) async fn require_memory_pressure_target_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,

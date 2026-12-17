@@ -56,10 +56,12 @@ function utc(ms: string) {
 }
 export function ResourceUsage({
   worldId,
+  retiredWorldIds = [],
   service,
   busy,
 }: {
-  worldId: string;
+  worldId: string | null;
+  retiredWorldIds?: string[];
   service: ResourceApplicationService;
   busy: boolean;
 }) {
@@ -107,7 +109,7 @@ export function ResourceUsage({
       <h3>過去の利用量</h3>
       <p>検索した範囲のリクエスト記録をCSVへ保存できます。</p>
       <p>
-        この世界で受け付けた要求の時刻（UTC）を検索します。開始を含み、終了を含みません。現在の予算期間の上限・残量は世界のトークン予算で確認できます。
+        選んだ世界で受け付けた要求の時刻（UTC）を検索します。開始を含み、終了を含みません。現在の予算期間の上限・残量は世界のトークン予算で確認できます。
       </p>
       <form
         onSubmit={(event) => {
@@ -124,8 +126,10 @@ export function ResourceUsage({
             setMessage("開始・終了をUTCで指定してください。");
             return;
           }
+          const selectedWorld = String(data.get("world") ?? worldId ?? "");
+          if (!selectedWorld) return;
           const value: UsageQuery = {
-            worldId,
+            worldId: selectedWorld,
             fromMs: String(from),
             toMs: String(to),
             connectionId: String(data.get("connection") ?? "").trim() || null,
@@ -136,6 +140,23 @@ export function ResourceUsage({
           void perform(() => read(value));
         }}
       >
+        {retiredWorldIds.length > 0 && (
+          <label>
+            検索する世界
+            <select
+              name="world"
+              defaultValue={worldId ?? retiredWorldIds[0]}
+              disabled={working}
+            >
+              {worldId && <option value={worldId}>現在の世界</option>}
+              {retiredWorldIds.map((id) => (
+                <option key={id} value={id}>
+                  削除した世界（{id}）
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           開始 UTC
           <input
@@ -170,6 +191,13 @@ export function ResourceUsage({
       {report && query && (
         <>
           <p>
+            {retiredWorldIds.length > 0 && (
+              <span>
+                {query.worldId === worldId
+                  ? "現在の世界"
+                  : `削除した世界（${query.worldId}）`}{" "}
+              </span>
+            )}
             検索期間: {utc(query.fromMs)} 〜 {utc(query.toMs)}
             （終了を含まず）・記録 {report.rowCount} 件
           </p>

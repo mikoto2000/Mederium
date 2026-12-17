@@ -42,6 +42,84 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .await
     }
 
+    pub async fn delete_world_scoped(
+        &self,
+        id: &str,
+        revision: i64,
+        name: &str,
+        context: &OperationContext,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        self.check_context(context, &lease)?;
+        if state.run.state() != RunState::Stopped
+            || state.run.run_intent()
+            || self.suspended.load(Ordering::Acquire)
+            || self.closing.load(Ordering::Acquire)
+        {
+            return Err(Error::GateClosed);
+        }
+        let world = self.store.catalog().await?.world.ok_or(Error::Conflict)?;
+        if world.id != id || world.revision != revision || world.name != name {
+            return Err(Error::Conflict);
+        }
+        self.store
+            .delete_world(id, revision, || {
+                self.check_context(context, &lease)?;
+                self.invalidate_operation_epoch();
+                Ok(())
+            })
+            .await?;
+        state.clear_stopped_handles();
+        state.observed_epoch = self.epoch.load(Ordering::Acquire);
+        state.session = None;
+        state.last_error = None;
+        state.dormant_budget = None;
+        state.was_guarded = false;
+        self.wake.notify_one();
+        Ok(())
+    }
+
+    pub async fn accept_change_scoped(
+        &self,
+        command: &str,
+        change: crate::resource_management::ResourceChange,
+        accepted: i64,
+        applied: i64,
+        scope: Option<WorldWriteScope>,
+    ) -> Result<(), Error> {
+        use crate::resource_management::ResourceChange;
+        if matches!(
+            change,
+            ResourceChange::Connection(_) | ResourceChange::Profile(_)
+        ) {
+            return self.accept_change(command, change, accepted, applied).await;
+        }
+        let scope = scope.ok_or(Error::InvalidInput)?;
+        let mut tx = self
+            .store
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let current: Option<String> = sqlx::query_scalar("SELECT id FROM worlds WHERE singleton=1")
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(storage)?;
+        if current != scope.world_id
+            || !self.context_is_current(&scope.operation_context)
+            || (current.is_none() && matches!(change, ResourceChange::Theme { .. }))
+        {
+            return Err(Error::Conflict);
+        }
+        Generation2Store::accept_resource_change_in(&mut tx, command, change, accepted, applied)
+            .await?;
+        tx.commit().await.map_err(storage)?;
+        self.apply_accepted_change().await
+    }
+
     pub async fn accept_change(
         &self,
         command: &str,
@@ -52,6 +130,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.store
             .accept_resource_change(command, change, accepted, applied)
             .await?;
+        self.apply_accepted_change().await
+    }
+    async fn apply_accepted_change(&self) -> Result<(), Error> {
         self.wake.notify_one();
         if let Ok(_lease) = self.lease() {
             self.care_boundary().await?;
@@ -59,7 +140,17 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         Ok(())
     }
     pub async fn register_samples(&self, draft: crate::catalog::SampleDraft) -> Result<(), Error> {
-        let _lease = self.lease()?;
+        self.register_samples_with_context(draft, None).await
+    }
+    pub async fn register_samples_with_context(
+        &self,
+        draft: crate::catalog::SampleDraft,
+        context: Option<&OperationContext>,
+    ) -> Result<(), Error> {
+        let lease = self.lease()?;
+        if let Some(context) = context {
+            self.check_context(context, &lease)?;
+        }
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
         require_stopped(&state)?;

@@ -70,6 +70,7 @@ pub struct PlayerSettingsSnapshot {
     pub budget_alerts: Vec<crate::resource_ledger::BudgetAlertNotice>,
     pub world_vigor: Option<crate::resource_ledger::WorldVigorView>,
     pub world_tokens: Option<PlayerWorldTokens>,
+    pub retired_usage_world_ids: Vec<String>,
     pub token_models: Vec<TokenModelSetting>,
     pub native_mode: bool,
     pub mode_revision: i64,
@@ -157,11 +158,22 @@ impl Generation2Store {
                 .map_err(storage)?;
         let world_vigor = sqlx::query_as::<_,(String,String,i64)>("SELECT w.id,COALESCE(v.value,'Moderate'),COALESCE(v.revision,0) FROM worlds w LEFT JOIN world_vigor v ON v.world_id=w.id WHERE w.singleton=1").fetch_optional(&mut *tx).await.map_err(storage)?.map(|(world_id,value,revision)| crate::resource_ledger::WorldVigorView {world_id,value,revision});
         let budget_alerts = crate::resource_ledger::alerts::read_in(&mut tx).await?;
+        let retired_usage_world_ids = sqlx::query_scalar(
+            "SELECT id FROM worlds w WHERE w.singleton IS NULL AND (
+               EXISTS(SELECT 1 FROM resource_executions e WHERE e.world_id=w.id)
+               OR EXISTS(SELECT 1 FROM resource_metadata_context c WHERE c.world_id=w.id)
+               OR EXISTS(SELECT 1 FROM resource_model_list_claims m WHERE m.world_id=w.id)
+             ) ORDER BY w.rowid DESC",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage)?;
         tx.commit().await.map_err(storage)?;
         Ok(PlayerSettingsSnapshot {
             budget_alerts,
             world_vigor,
             world_tokens,
+            retired_usage_world_ids,
             token_models,
             native_mode: mode == "Native",
             mode_revision,

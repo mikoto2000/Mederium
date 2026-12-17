@@ -38,6 +38,7 @@
             "allow-load-samples",
             "allow-apply-change",
             "allow-delete-profile",
+            "allow-delete-world",
             "allow-correct-definition",
             "allow-register-resident",
             "allow-simulation-control",

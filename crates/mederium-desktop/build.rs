@@ -95,6 +95,7 @@ fn main() {
                 "load_samples",
                 "apply_change",
                 "delete_profile",
+                "delete_world",
                 "correct_definition",
                 "register_resident",
                 "simulation_control",

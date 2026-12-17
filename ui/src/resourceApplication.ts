@@ -241,6 +241,7 @@ export type BudgetAlertNotice = {
 export type Settings = {
   budgetAlerts: BudgetAlertNotice[];
   worldVigor: { worldId: string; value: Vigor; revision: number } | null;
+  retiredUsageWorldIds?: string[];
   worldTokens: WorldTokens | null;
   tokenModels: TokenModelSetting[];
   nativeMode: boolean;
@@ -431,6 +432,12 @@ export interface ResourceApplicationService {
     seconds: number,
   ): Promise<void>;
   deleteProfile(id: string, revision: number): Promise<void>;
+  deleteWorld(
+    id: string,
+    revision: number,
+    name: string,
+    operationContext: Snapshot["operationContext"],
+  ): Promise<void>;
   saveProfile(value: Profile): Promise<void>;
   registerResident(
     value: Agent,

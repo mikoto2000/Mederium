@@ -141,7 +141,7 @@ impl PeriodState {
     }
 }
 async fn periods_in(tx: &mut Transaction<'_, Sqlite>) -> Result<Vec<PeriodState>, Error> {
-    let rows=sqlx::query("SELECT p.id,p.world_id,p.starts_ms,p.ends_ms,p.cycle,p.timezone,s.cycle AS next_cycle,s.timezone AS next_timezone,s.capacity AS next_capacity FROM world_token_periods p JOIN world_token_settings s ON p.id=s.current_period AND p.world_id=s.world_id ORDER BY p.world_id").fetch_all(&mut **tx).await.map_err(storage)?;
+    let rows=sqlx::query("SELECT p.id,p.world_id,p.starts_ms,p.ends_ms,p.cycle,p.timezone,s.cycle AS next_cycle,s.timezone AS next_timezone,s.capacity AS next_capacity FROM world_token_periods p JOIN world_token_settings s ON p.id=s.current_period AND p.world_id=s.world_id WHERE NOT EXISTS(SELECT 1 FROM worlds w WHERE w.id=s.world_id AND w.singleton IS NULL) ORDER BY p.world_id").fetch_all(&mut **tx).await.map_err(storage)?;
     rows.into_iter()
         .map(|r| {
             Ok(PeriodState {

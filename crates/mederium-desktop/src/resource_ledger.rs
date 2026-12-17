@@ -61,7 +61,7 @@ pub use outcomes::{
 pub use usage_review::{
     QuantityEvidenceSource, UsageApprovalReceipt, UsageReview, UsageRevisionView,
 };
-pub(crate) const SCHEMAS: [&str; 51] = [
+pub(crate) const SCHEMAS: [&str; 52] = [
     include_str!("../schema/resources_0001.sql"),
     include_str!("../schema/resources_0002.sql"),
     include_str!("../schema/resources_0003.sql"),
@@ -113,6 +113,7 @@ pub(crate) const SCHEMAS: [&str; 51] = [
     include_str!("../schema/resources_0049.sql"),
     include_str!("../schema/resources_0050.sql"),
     include_str!("../schema/resources_0051.sql"),
+    include_str!("../schema/resources_0052.sql"),
 ];
 fn storage(error: sqlx::Error) -> Error {
     if error
@@ -446,6 +447,16 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
+        if sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM worlds WHERE id=? AND singleton IS NULL)",
+        )
+        .bind(world)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?
+        {
+            return Err(Error::Conflict);
+        }
         let previous: Option<(String, String, String)> =
             sqlx::query_as("SELECT operation,request,receipt FROM resource_commands WHERE id=?")
                 .bind(command)

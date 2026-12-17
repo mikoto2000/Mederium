@@ -226,7 +226,7 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
     );
     invoke(
         "load_samples",
-        tauri::ipc::InvokeBody::Json(serde_json::json!({"value":catalog::sample_draft()})),
+        tauri::ipc::InvokeBody::Json(serde_json::json!({"value":catalog::sample_draft(), "operationContext":driver.operation_context()})),
     )
     .unwrap();
     invoke("save_world_vigor", tauri::ipc::InvokeBody::Json(serde_json::json!({
@@ -312,6 +312,39 @@ fn actual_registry_keeps_browser_gate_and_sanitizes_json_and_binary_input_errors
         claims, 0,
         "offline sample confirmation cannot evaluate or infer"
     );
+    let first_world = &value["catalog"]["world"];
+    let deletion = |name: serde_json::Value, context: serde_json::Value| {
+        invoke(
+            "delete_world",
+            tauri::ipc::InvokeBody::Json(serde_json::json!({
+                "id":first_world["id"], "revision":first_world["revision"],
+                "name":name, "operationContext":context
+            })),
+        )
+    };
+    assert!(deletion(
+        first_world["name"].clone(),
+        value["operationContext"].clone()
+    )
+    .is_err());
+    invoke(
+        "simulation_control",
+        tauri::ipc::InvokeBody::Json(serde_json::json!({"action":"Stop"})),
+    )
+    .unwrap();
+    let stopped_context = serde_json::to_value(driver.operation_context()).unwrap();
+    assert!(deletion(serde_json::json!("別世界"), stopped_context.clone()).is_err());
+    deletion(first_world["name"].clone(), stopped_context).unwrap();
+    let empty = invoke(
+        "snapshot",
+        tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    assert!(empty["catalog"]["world"].is_null());
+    assert!(empty["catalog"]["agents"].as_array().unwrap().is_empty());
+    assert_eq!(empty["runIntent"], false);
 }
 
 #[test]

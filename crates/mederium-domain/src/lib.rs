@@ -40,6 +40,8 @@ pub enum Error {
     SendingDisabled,
     RouteApprovalRequired,
     WorldBudgetUnconfigured,
+    WorldDeletionPending,
+    WorldDeletionMetadataUnknown,
     ModelFixedSnapshotRequired,
     ModelContractChanged,
     ProbeContextLimitRequired,

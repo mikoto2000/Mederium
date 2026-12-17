@@ -61,7 +61,7 @@ impl ResourceLedger {
             }
             return serde_json::from_str(&receipt).map_err(|_| Error::Storage);
         }
-        let current: Option<(String,i64)> = sqlx::query_as("SELECT COALESCE(v.value,'Moderate'),COALESCE(v.revision,0) FROM worlds w LEFT JOIN world_vigor v ON v.world_id=w.id WHERE w.id=?").bind(world).fetch_optional(&mut *tx).await.map_err(storage)?;
+        let current: Option<(String,i64)> = sqlx::query_as("SELECT COALESCE(v.value,'Moderate'),COALESCE(v.revision,0) FROM worlds w LEFT JOIN world_vigor v ON v.world_id=w.id WHERE w.id=? AND w.singleton=1").bind(world).fetch_optional(&mut *tx).await.map_err(storage)?;
         let (old, revision) = current.ok_or(Error::InvalidInput)?;
         if revision != expected_revision {
             return Err(Error::Conflict);
@@ -136,6 +136,16 @@ impl ResourceLedger {
             } else {
                 Err(Error::Conflict)
             };
+        }
+        if sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM worlds WHERE id=? AND singleton IS NULL)",
+        )
+        .bind(world)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?
+        {
+            return Err(Error::Conflict);
         }
         let targets:Vec<(String,bool)>=sqlx::query_as("SELECT r.agent_id,r.state='Assessed' AND e.agent_id IS NOT NULL FROM resource_residents r LEFT JOIN resident_energy e USING(agent_id) WHERE r.world_id=? ORDER BY r.agent_id").bind(world).fetch_all(&mut *tx).await.map_err(storage)?;
         let eligible = u32::try_from(targets.iter().filter(|(_, eligible)| *eligible).count())
