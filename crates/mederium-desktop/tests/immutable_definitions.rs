@@ -1,3 +1,6 @@
+#[path = "support/world_retirement_migration.rs"]
+mod world_retirement_migration;
+
 use mederium_desktop::{
     generation2::Generation2Store, resource_management::ResourceChange as Change,
 };
@@ -113,10 +116,11 @@ async fn sqlite_body_updates_survive_reopening() {
         .split_once("CREATE TABLE current_activity_kinds")
         .unwrap();
     let mut tx = pool.begin().await.unwrap();
+    world_retirement_migration::rewind_world_retirement(&mut tx).await;
     sqlx::raw_sql(triggers).execute(&mut *tx).await.unwrap();
     sqlx::raw_sql("DROP TRIGGER resource_resident_identity_immutable; CREATE TRIGGER resource_resident_source_immutable BEFORE UPDATE OF agent_id,world_id,soul_sha256,empty_soul ON resource_residents BEGIN SELECT RAISE(ABORT,'ResidentSourceImmutable'); END;")
         .execute(&mut *tx).await.unwrap();
-    sqlx::raw_sql("DROP TABLE memory_capacity_retries; DROP TABLE memory_capacity_legacy_jobs; DROP TABLE resident_memory_traits; DROP TABLE memory_summary_capacity; DROP TABLE memory_turn_capacity; UPDATE worlds SET data=json_set(data,'$.memoryTurns',100,'$.compressionPercent',20); DROP TABLE resource_memory_trait_failures; DROP TABLE resource_decision_output_limits; DROP TABLE resource_decision_corrections; DROP TABLE resource_decision_failures; DROP TABLE resource_generation_timings; DROP TABLE resource_generation_timeouts; DROP VIEW active_model_profiles; DROP TABLE speech_energy_debits; DROP TABLE retired_model_profiles; DROP TABLE memory_h1_commits; DROP TABLE memory_h1_reset_required; DROP TABLE memory_h1_results; DROP TRIGGER retired_agent_no_reuse; DROP TRIGGER retired_place_no_reuse; DROP TABLE world_purge_guard; DROP TABLE retired_world_entities; DELETE FROM resource_schema WHERE version>=36")
+    sqlx::raw_sql("DROP TABLE memory_capacity_retries; DROP TABLE memory_capacity_legacy_jobs; DROP TABLE resident_memory_traits; DROP TABLE memory_summary_capacity; DROP TABLE memory_turn_capacity; UPDATE worlds SET data=json_set(data,'$.memoryTurns',100,'$.compressionPercent',20); DROP TABLE resource_memory_trait_failures; DROP TABLE resource_decision_output_limits; DROP TABLE resource_decision_corrections; DROP TABLE resource_decision_failures; DROP TABLE resource_generation_timings; DROP TABLE resource_generation_timeouts; DROP VIEW active_model_profiles; DROP TABLE speech_energy_debits; DROP TABLE retired_model_profiles; DROP TABLE memory_h1_commits; DROP TABLE memory_h1_reset_required; DROP TABLE memory_h1_results; DELETE FROM resource_schema WHERE version>=36")
         .execute(&mut *tx)
         .await
         .unwrap();
