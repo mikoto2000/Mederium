@@ -632,7 +632,24 @@
           catalog.profiles = [];
           return;
         }
+        if (command === "review_connection_route" && scene === "models") {
+          if (commandCount(command) === 1) throw "ConnectionAddressUnresolved";
+          return {
+            reviewId: "route-review",
+            url: catalog.connections[0].url,
+            addresses: ["192.0.2.1"],
+            network: "fixture",
+            interface: null,
+            plaintext: false,
+          };
+        }
+        if (command === "approve_connection_route" && scene === "models")
+          throw "ConnectionRouteChanged";
         if (command === "list_connection_models" && scene === "models") {
+          if (commandCount(command) === 2)
+            throw "ModelListAuthenticationRejected";
+          if (commandCount(command) === 3)
+            throw "PRIVATE_FIXTURE_UNEXPECTED_ERROR";
           return [
             { id: "with-context", contextLimit: 8192, maxOutput: null },
             { id: "with-both", contextLimit: 16384, maxOutput: 2048 },
@@ -1639,6 +1656,49 @@
           button("このモデルの登録を削除する").click();
           await wait(() => !button("モデルを削除"));
           check(commandCount("delete_profile") === 1, "one confirmed removal");
+          button("送信先を承認").click();
+          const routeAlert = () =>
+            document.querySelector('dialog[open] [role="alert"]')?.textContent;
+          button("現在の経路を確認").click();
+          await wait(() => routeAlert());
+          check(
+            /送信先を承認.*アドレス.*URL/.test(routeAlert()),
+            "route review explains DNS failure and how to check the destination",
+          );
+          button("現在の経路を確認").click();
+          await wait(() => button("表示した送信先を承認") && !routeAlert());
+          button("表示した送信先を承認").click();
+          await wait(() => routeAlert());
+          check(
+            /送信先を承認.*経路が変わり.*現在の経路を確認/.test(routeAlert()),
+            "route approval explains a changed route and how to review again",
+          );
+          document.querySelector("dialog[open] .dialog-heading button").click();
+          const modelAlert = () =>
+            document.querySelector(".command-error")?.textContent;
+          button("モデル一覧を取得").click();
+          await wait(
+            () =>
+              !button("モデル一覧を取得").disabled &&
+              commandCount("list_connection_models") === 2,
+          );
+          check(
+            /モデル一覧を取得.*認証.*APIキー.*権限/.test(modelAlert()),
+            "model discovery explains authentication refusal and key permissions",
+          );
+          button("モデル一覧を取得").click();
+          await wait(
+            () =>
+              !button("モデル一覧を取得").disabled &&
+              commandCount("list_connection_models") === 3,
+          );
+          check(
+            /モデル一覧を取得.*原因を特定できません.*URL/.test(modelAlert()) &&
+              !document
+                .getElementById("root")
+                .textContent.includes("PRIVATE_FIXTURE_UNEXPECTED_ERROR"),
+            "unknown errors show safe guidance without echoing the rejected value",
+          );
           observed = { viewport: [innerWidth, innerHeight] };
         } else {
           await wait(() => document.querySelector(".simulation"));

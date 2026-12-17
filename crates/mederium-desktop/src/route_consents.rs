@@ -263,12 +263,14 @@ impl RouteConsentService {
         }
         let mut pending = self.pending.lock().await;
         let frozen = pending.get(review).ok_or(Error::GateClosed)?;
-        if !now_ms
+        let age = now_ms
             .checked_sub(frozen.issued_ms)
-            .is_some_and(|age| age <= REVIEW_TTL_MS)
-            || &frozen.route != observed
-        {
-            return Err(Error::GateClosed);
+            .ok_or(Error::GateClosed)?;
+        if age > REVIEW_TTL_MS {
+            return Err(Error::RouteReviewExpired);
+        }
+        if &frozen.route != observed {
+            return Err(Error::ConnectionRouteChanged);
         }
         crate::storage::ensure_stopped_in(&mut tx).await?;
         let unfinished: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM resource_executions e WHERE NOT EXISTS(SELECT 1 FROM resource_communication_facts c WHERE c.execution_id=e.id) AND NOT EXISTS(SELECT 1 FROM resource_unsent_receipts u WHERE u.execution_id=e.id)) + (SELECT count(*) FROM resource_metadata_claims c WHERE NOT EXISTS(SELECT 1 FROM resource_metadata_completions f WHERE f.count_id=c.count_id))").fetch_one(&mut *tx).await.map_err(storage)?;
@@ -291,7 +293,12 @@ impl RouteConsentService {
             .approval_revision
             .checked_add(1)
             .ok_or(Error::Overflow)?;
-        RouteApproval::approve(observed.clone(), auth, consent, revision)?;
+        RouteApproval::approve(observed.clone(), auth, consent, revision).map_err(|error| {
+            match error {
+                Error::GateClosed => Error::ConnectionRouteBlocked,
+                other => other,
+            }
+        })?;
         let encoded =
             serde_json::to_string(&RouteRecord::new(observed)).map_err(|_| Error::Storage)?;
         sqlx::query("INSERT INTO connection_route_approvals VALUES(?,?,?,?,?)")

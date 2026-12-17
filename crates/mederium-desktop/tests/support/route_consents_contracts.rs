@@ -51,7 +51,7 @@ async fn plaintext_requires_explicit_consent_and_exact_native_route_binding() {
                 101
             )
             .await,
-        Err(Error::GateClosed)
+        Err(Error::ConnectionRouteBlocked)
     ));
     let receipt = service
         .approve_generation2(
@@ -98,7 +98,7 @@ async fn expired_or_changed_reviews_cannot_approve_and_receipt_replay_never_reac
                 120001
             )
             .await,
-        Err(Error::GateClosed)
+        Err(Error::RouteReviewExpired)
     ));
     let first = service
         .review(store.native_catalog(), &connection.id, 1, &route(2), 120002)
@@ -115,7 +115,7 @@ async fn expired_or_changed_reviews_cannot_approve_and_receipt_replay_never_reac
                 120003
             )
             .await,
-        Err(Error::GateClosed)
+        Err(Error::ConnectionRouteChanged)
     ));
     let command = uuid::Uuid::new_v4().to_string();
     service
@@ -270,7 +270,7 @@ async fn bearer_http_requires_separate_key_consent_and_pending_reviews_are_ephem
                 101
             )
             .await,
-        Err(Error::GateClosed)
+        Err(Error::ConnectionRouteBlocked)
     ));
     assert!(matches!(
         service

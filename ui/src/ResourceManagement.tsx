@@ -31,7 +31,7 @@ const pageNames = {
 export type ResourceCommand = (
   work: () => Promise<unknown>,
   notice: string | (() => string),
-  failureContext?: string,
+  failureContext?: string | ((error: unknown) => string),
 ) => Promise<boolean>;
 
 function tokenPercent(basisPoints: string | null): string {

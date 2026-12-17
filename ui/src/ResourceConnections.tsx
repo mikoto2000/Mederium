@@ -260,6 +260,56 @@ function ProfileEditor({
     </form>
   );
 }
+function connectionFailure(operation: "送信先を承認" | "モデル一覧を取得") {
+  const routeHint = "「現在の経路を確認」から送信先を確認し直してください。";
+  const messages: Record<string, string> = {
+    ConnectionAddressUnresolved:
+      "接続先のアドレスを解決できませんでした。「接続先を編集」でURLを見直し、ネットワークの接続状態を確認してください。",
+    ConnectionNetworkUnavailable:
+      "使えるネットワーク経路を確認できませんでした。ネットワークの接続状態を確認してください。",
+    ConnectionRouteChanged: `ネットワークまたは送信経路が変わりました。${
+      operation === "送信先を承認"
+        ? routeHint
+        : "「送信先を承認」を開き、現在の経路を確認して承認し直してください。"
+    }`,
+    ConnectionRouteBlocked:
+      "現在の送信経路が安全条件を満たしていません。接続先がHTTPSに対応しているか確認し、平文の経路では表示された送信許可の条件を確認してください。",
+    ConnectionTimedOut:
+      "確認が時間内に完了しませんでした。接続先URL、ネットワーク、サーバーの稼働状態を確認してください。",
+    RouteReviewExpired: `経路の確認期限が切れました。${routeHint}`,
+    RouteApprovalRequired:
+      "現在の送信経路の承認を確認できませんでした。「送信先を承認」を開き、現在の経路を確認して承認してください。",
+    CredentialUnavailable:
+      "登録済みのAPIキーを利用できませんでした。この接続先のAPIキーの登録状態を確認し、必要なら登録し直してください。",
+    ModelListAuthenticationRejected:
+      "接続先が認証またはアクセスを拒否しました。APIキーの登録状態と、モデル一覧を読み取る権限を確認してください。",
+    ModelListEndpointNotFound:
+      "接続先にモデル一覧の取得先が見つかりませんでした。接続先URLと、サーバーが /models に対応しているかを確認してください。",
+    ModelListHttpRejected:
+      "接続先からモデル一覧の取得に失敗したことを示す応答がありました。接続先URL、サーバーの稼働状態、モデル一覧への対応を確認してください。",
+    ModelListResponseInvalid:
+      "接続先の応答からモデル一覧を読み取れませんでした。サーバーが対応するモデル一覧の形式を確認するか、「モデルを登録」で手入力してください。",
+    ModelListCommunicationFailed:
+      "接続先との通信が完了しませんでした。接続先URL、ネットワーク、サーバーの稼働状態を確認してください。",
+    Conflict:
+      "別の処理や設定の変更がありました。対象の接続先の設定を確認し、操作を開き直してください。",
+    InvalidInput:
+      "操作に必要な入力を確認できませんでした。対象の接続先URLと設定を確認し、操作を開き直してください。",
+    AlreadySent:
+      "この取得操作は送信済みです。「利用量」で対象の取得結果を確認してください。",
+  };
+  return (error: unknown) => {
+    const detail =
+      typeof error === "string" && Object.hasOwn(messages, error)
+        ? messages[error]
+        : "原因を特定できませんでした。会話を停止した状態で、対象の接続先URLと外部送信の設定を確認してください。";
+    return `「${operation}」に失敗しました。${detail}`;
+  };
+}
+
+const routeFailure = connectionFailure("送信先を承認");
+const modelListFailure = connectionFailure("モデル一覧を取得");
+
 function ConnectionCard({
   connection,
   snapshot,
@@ -451,16 +501,21 @@ function ConnectionCard({
         <button
           disabled={busy}
           onClick={() =>
-            void command(async () => {
-              setRoute(
-                await service.reviewRoute(
-                  connection.id,
-                  connection.revision,
-                  null,
-                ),
-              );
-              setPlaintext("Denied");
-            }, "承認前に表示された送信先を確認してください。")
+            void command(
+              async () => {
+                setRoute(null);
+                setPlaintext("Denied");
+                setRoute(
+                  await service.reviewRoute(
+                    connection.id,
+                    connection.revision,
+                    null,
+                  ),
+                );
+              },
+              "承認前に表示された送信先を確認してください。",
+              routeFailure,
+            )
           }
         >
           現在の経路を確認
@@ -505,6 +560,7 @@ function ConnectionCard({
                 void command(
                   () => service.approveRoute(route.reviewId, plaintext),
                   "送信先の承認を保存しました。",
+                  routeFailure,
                 ).then((ok) => {
                   if (ok) setRoute(null);
                 })
@@ -518,14 +574,18 @@ function ConnectionCard({
       <button
         disabled={busy || !snapshot.realInferenceEnabled || !connectionApplied}
         onClick={() =>
-          void command(async () => {
-            setModels(
-              await service.listConnectionModels(
-                connection.id,
-                connection.revision,
-              ),
-            );
-          }, "モデル一覧を取得しました。安全条件は別に確認してください。")
+          void command(
+            async () => {
+              setModels(
+                await service.listConnectionModels(
+                  connection.id,
+                  connection.revision,
+                ),
+              );
+            },
+            "モデル一覧を取得しました。安全条件は別に確認してください。",
+            modelListFailure,
+          )
         }
       >
         モデル一覧を取得
