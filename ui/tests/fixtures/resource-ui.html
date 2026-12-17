@@ -825,11 +825,18 @@
             "sample preview is separate from registration",
           );
           const form = document.querySelector(".sample-review");
+          const longBody = "A日本語🌿".repeat(18000);
+          check(
+            [...form.querySelectorAll("textarea")].every(
+              (field) => field.maxLength === -1,
+            ),
+            "definition paste has no product length cap",
+          );
           form.elements.worldName.value = "編集した世界";
           form.elements.worldMarkdown.value =
             '編集したWORLD<script id="sample-xss">throw 1</' + "script>";
           form.elements.placeMarkdown.value = "編集したPLACE";
-          form.elements.agent0Markdown.value = "編集したSOUL一";
+          form.elements.agent0Markdown.value = longBody;
           form.elements.agent1Name.value = "編集した二人目";
           form.elements.agent2Markdown.value = "編集したSOUL三";
           form.requestSubmit();
@@ -845,7 +852,7 @@
             saved.world.name === "編集した世界" &&
               saved.world.markdown.includes("編集したWORLD") &&
               saved.place.markdown === "編集したPLACE" &&
-              saved.agents[0].markdown === "編集したSOUL一" &&
+              saved.agents[0].markdown === longBody &&
               saved.agents[1].name === "編集した二人目" &&
               saved.agents[2].markdown === "編集したSOUL三",
             "edited draft definitions are submitted in one batch",

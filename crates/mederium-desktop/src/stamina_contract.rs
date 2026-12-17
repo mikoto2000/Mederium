@@ -21,10 +21,13 @@ impl StaminaPrompt {
     }
 }
 pub fn stamina_prompt(soul: &str) -> Result<StaminaPrompt, mederium_domain::Error> {
-    if soul.len() > 64 * 1024 {
-        return Err(mederium_domain::Error::InvalidInput);
-    }
     Ok(StaminaPrompt { soul: soul.into() })
+}
+#[test]
+fn long_definitions_stamina() {
+    let soul = "花".repeat(30000);
+    assert!(stamina_prompt(&soul).unwrap().soul() == soul);
+    assert!(parse_stamina(r#"{"staminaLevel":3,"reason":"standard"}"#, &soul, &[]).is_ok());
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -39,9 +42,6 @@ pub fn parse_stamina(
     source_soul: &str,
     secrets: &[&str],
 ) -> Result<StaminaAssessment, ResultFailure> {
-    if source_soul.len() > 64 * 1024 {
-        return Err(ResultFailure::PurposeContract);
-    }
     parse_for_empty(text, source_soul.trim().is_empty(), secrets)
 }
 pub(crate) fn parse_for_empty(

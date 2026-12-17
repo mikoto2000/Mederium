@@ -68,7 +68,6 @@ export function ResourceSampleEditor({
             本文
             <textarea
               name={`${prefix}Markdown`}
-              maxLength={65536}
               defaultValue={definition.markdown}
             />
           </label>
@@ -148,7 +147,6 @@ export function ResourceWorldEditor({
           defaultValue={value?.markdown ?? ""}
           readOnly={registered}
           disabled={busy}
-          maxLength={65536}
         />
       </label>
       <p>
@@ -260,7 +258,6 @@ export function ResourceResidentEditor({
           defaultValue={value?.markdown ?? ""}
           readOnly={registered}
           disabled={busy}
-          maxLength={65536}
         />
       </label>
       <p>
