@@ -1163,6 +1163,16 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   padding: clamp(12px, 2vw, 22px);
   margin-block-end: 1rem;
 }
+.connection-card {
+  margin-block: 1rem;
+  padding: clamp(12px, 2vw, 18px);
+  background: #fff;
+  border: 1px solid #ad9a7d;
+  border-radius: 8px;
+}
+.connection-card > h4 {
+  margin-block: 0 0.5rem;
+}
 .management-hub .section-heading {
   margin-bottom: 0.8rem;
 }

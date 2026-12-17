@@ -204,3 +204,41 @@ test("a settled memory assessment offers explicit reevaluation and explains extr
   assert.match(pending, /精算が未完了/);
   assert.doesNotMatch(pending, /記憶特性を再評価/);
 });
+
+test("garden renders definitions as named text, including literal angle brackets", () => {
+  const snapshot = empty();
+  const catalog = {
+    ...snapshot.catalog,
+    world: {
+      id: "w",
+      revision: 1,
+      name: "世界",
+      markdown: "会話のある庭 <b>ただの文字</b>",
+      intervalSeconds: 180,
+    },
+    place: {
+      id: "p",
+      worldId: "w",
+      revision: 1,
+      name: "庭",
+      markdown: "庭の背景",
+    },
+  };
+  const html = renderToStaticMarkup(
+    React.createElement(ResourceManagement, {
+      page: "garden",
+      snapshot: {
+        ...snapshot,
+        catalog,
+        editingCatalog: catalog,
+        lifecycle: "Stopped",
+      },
+      service: {},
+      busy: false,
+      command: () => {},
+    }),
+  );
+  assert.match(html, /世界の定義 — WORLD<\/h4>/);
+  assert.match(html, /&lt;b&gt;ただの文字&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /(?:WORLD|PLACE|SOUL)\.md/);
+});

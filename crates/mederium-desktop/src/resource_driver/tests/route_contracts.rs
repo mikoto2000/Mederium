@@ -11,6 +11,18 @@ impl AddressResolver for Resolver {
         Ok(vec![SocketAddr::from(([8, 8, 8, 8], port))])
     }
 }
+struct Unresolved;
+impl AddressResolver for Unresolved {
+    async fn resolve(&self, _: &str, _: u16) -> Result<Vec<SocketAddr>, ObservationFailure> {
+        Err(ObservationFailure::Resolution)
+    }
+}
+struct ChangedAddress;
+impl AddressResolver for ChangedAddress {
+    async fn resolve(&self, _: &str, port: u16) -> Result<Vec<SocketAddr>, ObservationFailure> {
+        Ok(vec![SocketAddr::from(([8, 8, 4, 4], port))])
+    }
+}
 struct Network;
 impl NetworkSource for Network {
     async fn epoch(&self) -> Result<String, ObservationFailure> {
@@ -44,6 +56,13 @@ async fn route_approval_loses_its_handle_on_power_change_and_replays_only_a_rece
         .await
         .is_err());
     assert_eq!(resolver.0.load(Ordering::Acquire), 0);
+    assert_eq!(
+        driver
+            .review_connection_route_with(&connection.id, 1, None, true, &Unresolved, &Network)
+            .await
+            .err(),
+        Some(Error::ConnectionAddressUnresolved)
+    );
     let old = driver
         .review_connection_route_with(&connection.id, 1, None, true, &resolver, &Network)
         .await
@@ -71,6 +90,20 @@ async fn route_approval_loses_its_handle_on_power_change_and_replays_only_a_rece
         .await
         .unwrap();
     let command = uuid::Uuid::new_v4().to_string();
+    assert_eq!(
+        driver
+            .approve_connection_route_with(
+                &command,
+                &review.review_id,
+                PlaintextConsent::Denied,
+                true,
+                &ChangedAddress,
+                &Network,
+            )
+            .await
+            .err(),
+        Some(Error::ConnectionRouteChanged)
+    );
     let receipt = driver
         .approve_connection_route_with(
             &command,

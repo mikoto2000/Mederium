@@ -34,7 +34,7 @@ mod operations;
 mod scheduler;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
-pub use operation_context::OperationContext;
+pub use operation_context::{OperationContext, WorldWriteScope};
 pub use operations::RegistrationReceipt;
 
 #[derive(Clone, Copy)]

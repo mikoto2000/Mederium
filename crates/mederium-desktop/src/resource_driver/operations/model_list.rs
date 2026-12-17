@@ -1,5 +1,5 @@
 //! Fixed one-shot model GET. Discovery is never capability/price evidence.
-use super::*;
+use super::{routes::route_observation_error, *};
 use crate::{
     credential_commands::DispatchCredentialRef,
     model_catalog::DiscoveredModel,
@@ -8,7 +8,9 @@ use crate::{
     },
     route_policy::AuthMode,
     storage::SqliteStore,
-    transport::{ModelEndpoint, PinnedTransport, RequestEvidence, TransportLimits},
+    transport::{
+        ModelEndpoint, PinnedTransport, RequestEvidence, TransportFailure, TransportLimits,
+    },
 };
 use std::time::Duration;
 /// Native-only input. Neither the endpoint nor HTTP options are caller supplied.
@@ -170,8 +172,9 @@ pub(crate) async fn execute_model_list_with<
         .find(|c| c.id == request.connection && c.revision == request.revision)
         .ok_or(Error::Conflict)?;
     let mut tx = store.resources().pool.begin().await.map_err(storage)?;
-    let saved =
-        SqliteStore::approved_route_in(&mut tx, &connection.id, connection.revision).await?;
+    let saved = SqliteStore::approved_route_in(&mut tx, &connection.id, connection.revision)
+        .await
+        .map_err(model_list_approval_error)?;
     let consent: i64 = sqlx::query_scalar(
         "SELECT max(revision) FROM connection_route_approvals WHERE connection_id=?",
     )
@@ -192,11 +195,12 @@ pub(crate) async fn execute_model_list_with<
     )
     .await
     .map_err(|_| Error::GateClosed)?
-    .map_err(|_| Error::GateClosed)?;
+    .map_err(route_observation_error)?;
     let approval = store
         .native_catalog()
         .connection_route_approval(&connection.id, connection.revision, consent, &route)
-        .await?;
+        .await
+        .map_err(model_list_approval_error)?;
     let limits = TransportLimits {
         connect: Duration::from_secs(10),
         body_idle: Duration::from_secs(5),
@@ -231,7 +235,7 @@ pub(crate) async fn execute_model_list_with<
         }
         _ => return Err(Error::GateClosed),
     }
-    .map_err(|_| Error::GateClosed)?;
+    .map_err(model_list_transport_error)?;
     if !flight.is_current() || *cancel.borrow() {
         return Err(Error::GateClosed);
     }
@@ -259,7 +263,13 @@ pub(crate) async fn execute_model_list_with<
     let (status, http_status, result) = match transport.get_models(&mut cancel, flight).await {
         Ok(response) => {
             let code = response.status;
-            let result = response.into_models();
+            let result = if (200..300).contains(&code) {
+                response
+                    .into_models()
+                    .map_err(|_| Error::ModelListResponseInvalid)
+            } else {
+                Err(model_list_http_error(code))
+            };
             (
                 if result.is_ok() {
                     "Completed"
@@ -270,13 +280,22 @@ pub(crate) async fn execute_model_list_with<
                 result,
             )
         }
-        Err(error) => match error.evidence {
-            RequestEvidence::NotDispatched => ("Unsent", None, Err(Error::GateClosed)),
-            RequestEvidence::Unknown => ("Unknown", None, Err(Error::GateClosed)),
-            RequestEvidence::ResponseHeaders { status } => {
-                ("Failed", Some(status), Err(Error::GateClosed))
+        Err(error) => {
+            let cause = model_list_transport_error(error.kind);
+            match error.evidence {
+                RequestEvidence::NotDispatched => ("Unsent", None, Err(cause)),
+                RequestEvidence::Unknown => ("Unknown", None, Err(cause)),
+                RequestEvidence::ResponseHeaders { status } => (
+                    "Failed",
+                    Some(status),
+                    Err(if (200..300).contains(&status) {
+                        cause
+                    } else {
+                        model_list_http_error(status)
+                    }),
+                ),
             }
-        },
+        }
     };
     let count = result.as_ref().ok().map(|models| models.len() as i64);
     sqlx::query("INSERT INTO resource_model_list_outcomes(request_id,status,http_status,model_count) VALUES(?,?,?,?)").bind(&request.id).bind(status).bind(http_status.map(i64::from)).bind(count).execute(&store.resources().pool).await.map_err(storage)?;
@@ -284,4 +303,33 @@ pub(crate) async fn execute_model_list_with<
         return Err(Error::GateClosed);
     }
     result
+}
+
+fn model_list_approval_error(error: Error) -> Error {
+    match error {
+        Error::GateClosed => Error::RouteApprovalRequired,
+        other => other,
+    }
+}
+
+fn model_list_http_error(status: u16) -> Error {
+    match status {
+        401 | 403 => Error::ModelListAuthenticationRejected,
+        404 => Error::ModelListEndpointNotFound,
+        _ => Error::ModelListHttpRejected,
+    }
+}
+
+fn model_list_transport_error(error: TransportFailure) -> Error {
+    match error {
+        TransportFailure::Connect | TransportFailure::BodyRead => {
+            Error::ModelListCommunicationFailed
+        }
+        TransportFailure::BodyIdleTimeout | TransportFailure::TotalTimeout => {
+            Error::ConnectionTimedOut
+        }
+        TransportFailure::CredentialUnavailable => Error::CredentialUnavailable,
+        TransportFailure::BodyTooLarge => Error::ModelListResponseInvalid,
+        _ => Error::GateClosed,
+    }
 }

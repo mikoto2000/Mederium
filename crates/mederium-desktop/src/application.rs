@@ -1,7 +1,7 @@
 use crate::{
     catalog::{self, AgentDto, SampleDraft},
     generation2::Generation2Store,
-    resource_driver::{OperationContext, ResourceControl, ResourceDriver},
+    resource_driver::{OperationContext, ResourceControl, ResourceDriver, WorldWriteScope},
     resource_player::{
         PlayerChange, PlayerSettingsSnapshot, PlayerStoreSnapshot, PlayerUsageEvidence,
         PlayerWorldConfiguration,
@@ -60,6 +60,17 @@ fn safe(error: Error) -> String {
         Error::AlreadySent => "AlreadySent",
         Error::StaleBudgetSnapshot => "StaleBudgetSnapshot",
         Error::CredentialUnavailable => "CredentialUnavailable",
+        Error::ConnectionAddressUnresolved => "ConnectionAddressUnresolved",
+        Error::ConnectionNetworkUnavailable => "ConnectionNetworkUnavailable",
+        Error::ConnectionRouteChanged => "ConnectionRouteChanged",
+        Error::ConnectionRouteBlocked => "ConnectionRouteBlocked",
+        Error::ConnectionTimedOut => "ConnectionTimedOut",
+        Error::RouteReviewExpired => "RouteReviewExpired",
+        Error::ModelListAuthenticationRejected => "ModelListAuthenticationRejected",
+        Error::ModelListEndpointNotFound => "ModelListEndpointNotFound",
+        Error::ModelListHttpRejected => "ModelListHttpRejected",
+        Error::ModelListResponseInvalid => "ModelListResponseInvalid",
+        Error::ModelListCommunicationFailed => "ModelListCommunicationFailed",
         Error::ModelContractMissing => "ModelContractMissing",
         Error::ModelContractChanged => "ModelContractChanged",
         Error::RequestBodyTooLarge => "RequestBodyTooLarge",
@@ -78,6 +89,8 @@ fn safe(error: Error) -> String {
         Error::SendingDisabled => "SendingDisabled",
         Error::RouteApprovalRequired => "RouteApprovalRequired",
         Error::WorldBudgetUnconfigured => "WorldBudgetUnconfigured",
+        Error::WorldDeletionPending => "WorldDeletionPending",
+        Error::WorldDeletionMetadataUnknown => "WorldDeletionMetadataUnknown",
         Error::ModelApiFormatInvalid => "ModelApiFormatInvalid",
         Error::ModelReasoningUnavailable => "ModelReasoningUnavailable",
         _ => "Storage",
@@ -120,7 +133,8 @@ args!(ChangeArgs {
     command_id: String,
     value: PlayerChange,
     expected_accepted: i64,
-    expected_applied: i64
+    expected_applied: i64,
+    world_scope: Option<WorldWriteScope>
 });
 args!(DeleteProfileArgs {
     id: String,
@@ -140,7 +154,16 @@ args!(RegisterArgs {
     assess_when_ready: bool,
     operation_context: OperationContext
 });
-args!(SamplesArgs { value: SampleDraft });
+args!(SamplesArgs {
+    value: SampleDraft,
+    operation_context: OperationContext
+});
+args!(DeleteWorldArgs {
+    id: String,
+    revision: i64,
+    name: String,
+    operation_context: OperationContext
+});
 args!(WorldArgs {
     command_id: String,
     world_id: String,
@@ -294,7 +317,12 @@ async fn load_samples(
     request: tauri::ipc::Request<'_>,
 ) -> Result<serde_json::Value, String> {
     let a: SamplesArgs = arguments(&request)?;
-    output(state.driver.register_samples(a.value).await)
+    output(
+        state
+            .driver
+            .register_samples_with_context(a.value, Some(&a.operation_context))
+            .await,
+    )
 }
 #[tauri::command]
 async fn apply_change(
@@ -305,12 +333,26 @@ async fn apply_change(
     output(
         state
             .driver
-            .accept_change(
+            .accept_change_scoped(
                 &a.command_id,
                 a.value.into(),
                 a.expected_accepted,
                 a.expected_applied,
+                a.world_scope,
             )
+            .await,
+    )
+}
+#[tauri::command]
+async fn delete_world(
+    state: State<'_, ApplicationService>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<serde_json::Value, String> {
+    let a: DeleteWorldArgs = arguments(&request)?;
+    output(
+        state
+            .driver
+            .delete_world_scoped(&a.id, a.revision, &a.name, &a.operation_context)
             .await,
     )
 }
@@ -997,6 +1039,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         load_samples,
         apply_change,
         delete_profile,
+        delete_world,
         correct_definition,
         register_resident,
         simulation_control,

@@ -19,6 +19,7 @@ import {
   ResourceTokenSettings,
   ResourceVigorSettings,
   ResourceWorldEditor,
+  ResourceWorldDeletion,
   DefinitionCorrection,
 } from "./ResourceEditors.js";
 export type ManagementPage = "garden" | "residents" | "usage" | "settings";
@@ -31,7 +32,7 @@ const pageNames = {
 export type ResourceCommand = (
   work: () => Promise<unknown>,
   notice: string | (() => string),
-  failureContext?: string,
+  failureContext?: string | ((error: unknown) => string),
 ) => Promise<boolean>;
 
 function tokenPercent(basisPoints: string | null): string {
@@ -81,7 +82,7 @@ function ResourcePlaceEditor({
         />
       </label>
       <label>
-        場の様子
+        場の様子（PLACE）
         <textarea
           name="markdown"
           defaultValue={value?.markdown ?? ""}
@@ -306,7 +307,7 @@ export function ResourceManagement({
                         場 {catalog.place ? 1 : 0} 件　住人{" "}
                         {catalog.agents.length} 人
                       </p>
-                      <h4>世界の定義 — WORLD.md</h4>
+                      <h4>世界の定義 — WORLD</h4>
                       <pre className="registered-definition">
                         {world.markdown}
                       </pre>
@@ -331,7 +332,7 @@ export function ResourceManagement({
                   {world && (
                     <DefinitionCorrection
                       definition={world}
-                      filename="WORLD.md"
+                      definitionName="WORLD"
                       operationContext={snapshot.operationContext}
                       stopped={
                         snapshot.lifecycle === "Stopped" &&
@@ -349,7 +350,7 @@ export function ResourceManagement({
                               markdown,
                               context,
                             ),
-                          "WORLD.mdを訂正しました。",
+                          "WORLDを訂正しました。",
                         )
                       }
                     />
@@ -384,6 +385,33 @@ export function ResourceManagement({
                       </button>
                     </div>
                   )}
+                  {world && snapshot.catalog.world?.id === world.id && (
+                    <ResourceWorldDeletion
+                      world={world}
+                      operationContext={snapshot.operationContext}
+                      stopped={
+                        snapshot.lifecycle === "Stopped" &&
+                        !snapshot.runIntent &&
+                        !snapshot.busy
+                      }
+                      busy={busy}
+                      save={async (target, context) => {
+                        const deleted = await command(
+                          () =>
+                            service.deleteWorld(
+                              target.id,
+                              target.revision,
+                              target.name,
+                              context,
+                            ),
+                          "世界を削除しました。新しい世界を登録できます。",
+                          "世界を削除できませんでした。",
+                        );
+                        if (deleted) onNavigate("garden");
+                        return deleted;
+                      }}
+                    />
+                  )}
                   {world && preparationPanel}
                 </>
               )}
@@ -391,7 +419,7 @@ export function ResourceManagement({
                 <>
                   {catalog.place && (
                     <>
-                      <h4>場の定義 — PLACE.md</h4>
+                      <h4>場の定義 — PLACE</h4>
                       <pre className="registered-definition">
                         {catalog.place.markdown}
                       </pre>
@@ -544,7 +572,7 @@ export function ResourceManagement({
                   </ActionDialog>
                   <DefinitionCorrection
                     definition={agent}
-                    filename="SOUL.md"
+                    definitionName="SOUL"
                     operationContext={snapshot.operationContext}
                     stopped={
                       snapshot.lifecycle === "Stopped" &&
@@ -562,7 +590,7 @@ export function ResourceManagement({
                             markdown,
                             context,
                           ),
-                        "SOUL.mdを訂正しました。",
+                        "SOULを訂正しました。",
                       )
                     }
                   />
@@ -848,14 +876,18 @@ export function ResourceManagement({
               </ActionDialog>
             )}
           </section>
-          <ResourceUsage
-            key={world.id}
-            worldId={world.id}
-            service={service}
-            busy={busy}
-          />
         </>
       )}
+      {page === "usage" &&
+      (world || snapshot.settings.retiredUsageWorldIds?.length) ? (
+        <ResourceUsage
+          key={world?.id ?? "retired-worlds"}
+          worldId={world?.id ?? null}
+          retiredWorldIds={snapshot.settings.retiredUsageWorldIds}
+          service={service}
+          busy={busy}
+        />
+      ) : null}
       {!world && (page === "residents" || page === "usage") && (
         <button onClick={() => onNavigate("garden")}>
           箱庭で世界を登録する

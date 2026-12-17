@@ -42,6 +42,14 @@ impl PendingProbe {
 }
 
 pub(crate) async fn pending_probe(product: &Generation2Store, connection: &str) -> PendingProbe {
+    pending_probe_for_world(product, connection, &uuid::Uuid::new_v4().to_string()).await
+}
+
+pub(crate) async fn pending_probe_for_world(
+    product: &Generation2Store,
+    connection: &str,
+    world: &str,
+) -> PendingProbe {
     let identity = RequestIdentity::from_native_facts(NativeRequestFacts {
         connection_id: connection.into(),
         connection_name: "fixture".into(),
@@ -70,7 +78,7 @@ pub(crate) async fn pending_probe(product: &Generation2Store, connection: &str) 
     ledger.observe_clock(&mut clock, now).await.unwrap();
     let review = ledger
         .review_token_probe(
-            &uuid::Uuid::new_v4().to_string(),
+            world,
             &uuid::Uuid::new_v4().to_string(),
             ReservationBound::new(37, 16, 4096, Some(BoundEvidence::VerifiedEnvelope)).unwrap(),
             &identity,

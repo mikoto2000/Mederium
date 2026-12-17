@@ -20,7 +20,7 @@ assert "*" not in security["csp"] and "unsafe-eval" not in security["csp"]
 assert "http:" not in security["csp"].replace("http://ipc.localhost", "")
 permissions = set(security["capabilities"][0]["permissions"])
 expected = {
-    "snapshot", "sample-definitions", "load-samples", "apply-change", "delete-profile", "correct-definition", "register-resident",
+    "snapshot", "sample-definitions", "load-samples", "apply-change", "delete-profile", "delete-world", "correct-definition", "register-resident",
     "simulation-control", "care", "save-world-tokens", "save-world-vigor", "dismiss-budget-alert", "query-usage", "export-usage", "repair-known-usage", "renew-world-period", "save-token-model", "save-generation-timeout",
     "enable-native", "review-connection-route", "approve-connection-route", "list-connection-models",
     "assess-stamina", "assess-memory-traits", "review-stamina-retry", "approve-stamina-retry", "execute-stamina-retry",
@@ -34,7 +34,7 @@ registry = re.search(r"tauri::generate_handler!\[([^]]+)\]", application).group(
 assert {name.strip().replace("_", "-") for name in registry.split(",") if name.strip()} == expected
 assert "Generation2Store::open(&dir)" in application
 assert "SqliteStore::open" not in application and "DatastoreLock::acquire" not in application
-for scoped in ("control_scoped", "assess_stamina_scoped", "assess_memory_traits_scoped", "list_connection_models_scoped", "register_resident_scoped"):
+for scoped in ("control_scoped", "assess_stamina_scoped", "assess_memory_traits_scoped", "list_connection_models_scoped", "register_resident_scoped", "delete_world_scoped"):
     assert scoped in application, scoped
 main = (root / "ui/src/main.tsx").read_text(encoding="utf-8")
 assert "ResourceApp" in main and "TauriResourceAdapter" in main

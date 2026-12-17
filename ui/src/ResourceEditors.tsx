@@ -9,6 +9,7 @@ import type {
   WorldConfiguration,
   Vigor,
   SampleDraft,
+  Snapshot,
 } from "./resourceApplication.js";
 
 export function ResourceSampleEditor({
@@ -141,7 +142,7 @@ export function ResourceWorldEditor({
         />
       </label>
       <label>
-        世界の背景
+        世界の背景（WORLD）
         <textarea
           name="markdown"
           defaultValue={value?.markdown ?? ""}
@@ -511,16 +512,98 @@ function changedLines(before: string, after: string) {
   };
 }
 
+export function ResourceWorldDeletion({
+  world,
+  operationContext,
+  stopped,
+  busy,
+  save,
+}: {
+  world: World;
+  operationContext: Snapshot["operationContext"];
+  stopped: boolean;
+  busy: boolean;
+  save: (
+    world: World,
+    context: Snapshot["operationContext"],
+  ) => Promise<boolean>;
+}) {
+  const [original, setOriginal] = useState<{
+    world: World;
+    context: Snapshot["operationContext"];
+  }>();
+  const [confirmation, setConfirmation] = useState("");
+  const current =
+    original &&
+    world.id === original.world.id &&
+    world.revision === original.world.revision &&
+    operationContext?.sessionId === original.context?.sessionId &&
+    operationContext?.epoch === original.context?.epoch;
+  const canDelete = Boolean(
+    stopped &&
+    !busy &&
+    current &&
+    original?.context &&
+    confirmation === original.world.name,
+  );
+  return (
+    <ActionDialog
+      title="世界を削除する"
+      busy={busy}
+      onOpened={() => {
+        setOriginal({ world, context: operationContext });
+        setConfirmation("");
+      }}
+      onClosed={() => {
+        setOriginal(undefined);
+        setConfirmation("");
+      }}
+    >
+      <p>対象の世界は「{original?.world.name ?? world.name}」です。</p>
+      <p>
+        世界と場の定義、住人、記憶、会話・行動の履歴を削除します。削除した世界は元に戻せません。
+      </p>
+      <p>
+        接続先、登録モデル、APIキー、アプリ共通設定と、確定済みの利用実績は保持します。
+      </p>
+      {!stopped && <p>観察画面で「停止」を選び、操作を開き直してください。</p>}
+      {original && !current && (
+        <p>世界または状態が変わりました。閉じてから開き直してください。</p>
+      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canDelete && original)
+            void save(original.world, original.context);
+        }}
+      >
+        <label>
+          確認のため世界名を入力
+          <input
+            autoComplete="off"
+            disabled={!current || !stopped || busy}
+            value={confirmation}
+            onChange={(event) => setConfirmation(event.currentTarget.value)}
+          />
+        </label>
+        <button type="submit" disabled={!canDelete}>
+          この世界を削除する
+        </button>
+      </form>
+    </ActionDialog>
+  );
+}
+
 export function DefinitionCorrection({
   definition,
-  filename,
+  definitionName,
   operationContext,
   stopped,
   busy,
   save,
 }: {
   definition: World | Agent;
-  filename: "WORLD.md" | "SOUL.md";
+  definitionName: "WORLD" | "SOUL";
   operationContext: { sessionId: string; epoch: string };
   stopped: boolean;
   busy: boolean;
@@ -553,7 +636,7 @@ export function DefinitionCorrection({
   return (
     <>
       <ActionDialog
-        title={`${filename}の誤記訂正`}
+        title={`${definitionName}の誤記訂正`}
         buttonLabel="誤記を訂正する"
         busy={busy}
         disabled={!stopped}
@@ -570,7 +653,7 @@ export function DefinitionCorrection({
               登録確定後は原則として本文を変更しないことを推奨します。誤記訂正の範囲を超える変更は、設定と過去の経験・記憶の間に矛盾を生む可能性があります。訂正しても記憶や持続力は変化しません。
             </p>
             <label>
-              {filename}
+              {definitionName}
               <textarea
                 aria-label="訂正後の本文"
                 value={markdown}
@@ -627,7 +710,7 @@ export function DefinitionCorrection({
         )}
       </ActionDialog>
       {!stopped && (
-        <small>{filename}の誤記訂正は会話を停止してから行えます。</small>
+        <small>{definitionName}の誤記訂正は会話を停止してから行えます。</small>
       )}
     </>
   );

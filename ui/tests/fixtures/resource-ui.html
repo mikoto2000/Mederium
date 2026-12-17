@@ -56,6 +56,14 @@
           : [],
         profiles: [],
       };
+      if (scene === "models" && matchMedia("(min-width: 900px)").matches) {
+        catalog.connections.push({
+          ...catalog.connections[0],
+          id: "77777777-7777-4777-8777-777777777777",
+          name: "別の架空の接続先",
+          url: "https://second.example.invalid/v1",
+        });
+      }
       const tokens = {
         worldId,
         mode: "Capped",
@@ -430,6 +438,29 @@
               { name: "三人目", markdown: "SOUL三" },
             ],
           };
+        if (command === "delete_world" && scene === "setup") {
+          if (commandCount(command) === 1) throw "AccountingReviewRequired";
+          check(
+            args.id === catalog.world.id &&
+              args.revision === catalog.world.revision &&
+              args.name === catalog.world.name &&
+              args.operationContext.epoch === snapshot.operationContext.epoch,
+            "deletion carries the confirmed world and original operation epoch",
+          );
+          snapshot.settings.retiredUsageWorldIds = [catalog.world.id];
+          catalog.world = null;
+          catalog.place = null;
+          catalog.agents = [];
+          snapshot.residents = [];
+          snapshot.memberships = [];
+          snapshot.editingMemberships = [];
+          snapshot.settings.worldTokens = null;
+          snapshot.operationContext = {
+            ...snapshot.operationContext,
+            epoch: "12",
+          };
+          return;
+        }
         if (command === "load_samples") {
           catalog.world = { ...world, ...args.value.world };
           catalog.place = {
@@ -624,7 +655,24 @@
           catalog.profiles = [];
           return;
         }
+        if (command === "review_connection_route" && scene === "models") {
+          if (commandCount(command) === 1) throw "ConnectionAddressUnresolved";
+          return {
+            reviewId: "route-review",
+            url: catalog.connections[0].url,
+            addresses: ["192.0.2.1"],
+            network: "fixture",
+            interface: null,
+            plaintext: false,
+          };
+        }
+        if (command === "approve_connection_route" && scene === "models")
+          throw "ConnectionRouteChanged";
         if (command === "list_connection_models" && scene === "models") {
+          if (commandCount(command) === 2)
+            throw "ModelListAuthenticationRejected";
+          if (commandCount(command) === 3)
+            throw "PRIVATE_FIXTURE_UNEXPECTED_ERROR";
           return [
             { id: "with-context", contextLimit: 8192, maxOutput: null },
             { id: "with-both", contextLimit: 16384, maxOutput: 2048 },
@@ -905,6 +953,10 @@
           button("誤記を訂正する").click();
           await wait(() => active()?.querySelector("textarea"));
           stage = "world-correction-edit";
+          check(
+            active().querySelector("h2").textContent === "WORLDの誤記訂正",
+            "WORLD correction uses the definition name",
+          );
           const editor = active().querySelector("textarea");
           Object.getOwnPropertyDescriptor(
             HTMLTextAreaElement.prototype,
@@ -941,6 +993,10 @@
               (entry) => entry.textContent.trim() === label,
             );
           await wait(() => active()?.querySelector("textarea"));
+          check(
+            active().querySelector("h2").textContent === "SOULの誤記訂正",
+            "SOUL correction uses the definition name",
+          );
           const soul = active().querySelector("textarea");
           Object.getOwnPropertyDescriptor(
             HTMLTextAreaElement.prototype,
@@ -962,6 +1018,59 @@
               .at(-1).args.kind === "Soul",
             "resident correction identifies SOUL",
           );
+          await wait(() => !active());
+          await visit("箱庭");
+          button("世界を削除する").click();
+          await wait(() => active()?.querySelector("input"));
+          check(
+            button("この世界を削除する").disabled,
+            "typing the world name is required",
+          );
+          active().querySelector(".dialog-heading button").click();
+          check(
+            commandCount("delete_world") === 0 && catalog.world,
+            "cancel leaves the world intact",
+          );
+          button("世界を削除する").click();
+          const name = catalog.world.name;
+          const typeName = () => {
+            const input = active().querySelector("input");
+            Object.getOwnPropertyDescriptor(
+              HTMLInputElement.prototype,
+              "value",
+            ).set.call(input, name);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          };
+          typeName();
+          await wait(() => !button("この世界を削除する").disabled);
+          button("この世界を削除する").click();
+          await wait(() => active()?.querySelector('[role="alert"]'));
+          check(
+            active()
+              .querySelector('[role="alert"]')
+              .textContent.includes("利用実績") && catalog.world,
+            "unsettled usage refuses deletion with guidance",
+          );
+          button("この世界を削除する").click();
+          await wait(() => button("サンプルを確認"));
+          check(
+            commandCount("delete_world") === 2 && !catalog.world,
+            "success returns to initial registration",
+          );
+          await visit("利用量");
+          const history = document.querySelector('select[name="world"]');
+          check(
+            history?.value === worldId,
+            "deleted world history can be selected without an active world",
+          );
+          button("検索").click();
+          await wait(() => commandCount("query_usage") === 1);
+          check(
+            calls.find((entry) => entry.command === "query_usage").args
+              .worldId === worldId,
+            "history lookup uses the retired world identity",
+          );
+
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "recovery") {
           await wait(() => button("準備を確認") && button("モデルの応答確認"));
@@ -1459,6 +1568,42 @@
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {
           await visit("設定");
+          const settings = document.querySelector(
+            'section[aria-label="接続とモデル"]',
+          );
+          const cards = [...settings.querySelectorAll("article")];
+          check(
+            cards.length === catalog.connections.length,
+            "one card per connection",
+          );
+          check(
+            !cards.some((card) => card.contains(button("接続先を追加"))),
+            "adding a connection is outside every connection card",
+          );
+          cards.forEach((card, index) => {
+            const heading = card.querySelector("h4");
+            const style = getComputedStyle(card);
+            check(
+              heading.id === card.getAttribute("aria-labelledby") &&
+                heading.textContent === catalog.connections[index].name &&
+                card.querySelector(":scope > button:last-of-type")
+                  .textContent === "モデルを登録",
+              "each card groups its named heading and local operations",
+            );
+            check(
+              style.borderBlockStartStyle === "solid" &&
+                style.borderBlockEndStyle === "solid" &&
+                parseFloat(style.paddingBlockStart) > 0 &&
+                parseFloat(style.paddingBlockEnd) > 0,
+              "the whole connection is visibly bounded",
+            );
+            if (index > 0)
+              check(
+                card.getBoundingClientRect().top >
+                  cards[index - 1].getBoundingClientRect().bottom,
+                "neighboring connection cards have a visible gap",
+              );
+          });
           button("生成リクエストのタイムアウト").click();
           await wait(() =>
             document.querySelector("dialog[open] input[name=seconds]"),
@@ -1602,6 +1747,49 @@
           button("このモデルの登録を削除する").click();
           await wait(() => !button("モデルを削除"));
           check(commandCount("delete_profile") === 1, "one confirmed removal");
+          button("送信先を承認").click();
+          const routeAlert = () =>
+            document.querySelector('dialog[open] [role="alert"]')?.textContent;
+          button("現在の経路を確認").click();
+          await wait(() => routeAlert());
+          check(
+            /送信先を承認.*アドレス.*URL/.test(routeAlert()),
+            "route review explains DNS failure and how to check the destination",
+          );
+          button("現在の経路を確認").click();
+          await wait(() => button("表示した送信先を承認") && !routeAlert());
+          button("表示した送信先を承認").click();
+          await wait(() => routeAlert());
+          check(
+            /送信先を承認.*経路が変わり.*現在の経路を確認/.test(routeAlert()),
+            "route approval explains a changed route and how to review again",
+          );
+          document.querySelector("dialog[open] .dialog-heading button").click();
+          const modelAlert = () =>
+            document.querySelector(".command-error")?.textContent;
+          button("モデル一覧を取得").click();
+          await wait(
+            () =>
+              !button("モデル一覧を取得").disabled &&
+              commandCount("list_connection_models") === 2,
+          );
+          check(
+            /モデル一覧を取得.*認証.*APIキー.*権限/.test(modelAlert()),
+            "model discovery explains authentication refusal and key permissions",
+          );
+          button("モデル一覧を取得").click();
+          await wait(
+            () =>
+              !button("モデル一覧を取得").disabled &&
+              commandCount("list_connection_models") === 3,
+          );
+          check(
+            /モデル一覧を取得.*原因を特定できません.*URL/.test(modelAlert()) &&
+              !document
+                .getElementById("root")
+                .textContent.includes("PRIVATE_FIXTURE_UNEXPECTED_ERROR"),
+            "unknown errors show safe guidance without echoing the rejected value",
+          );
           observed = { viewport: [innerWidth, innerHeight] };
         } else {
           await wait(() => document.querySelector(".simulation"));

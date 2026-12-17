@@ -138,7 +138,8 @@ test("G2 protocol carries the accepted/applied target versions without retrying 
       calls.push({ command, args });
       if (command === "snapshot")
         return {
-          catalog: {},
+          catalog: { world },
+          operationContext: { sessionId: "native", epoch: "0" },
           targets: [
             {
               target: "world:world",
@@ -166,6 +167,10 @@ test("G2 protocol carries the accepted/applied target versions without retrying 
       value: { kind: "World", value: { ...world, revision: 3 } },
       expectedAccepted: 3,
       expectedApplied: 1,
+      worldScope: {
+        worldId: "world",
+        operationContext: { sessionId: "native", epoch: "0" },
+      },
     },
   });
 });

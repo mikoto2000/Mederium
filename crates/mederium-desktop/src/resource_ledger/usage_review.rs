@@ -125,7 +125,10 @@ impl ResourceLedger {
             .await
             .map_err(storage)?;
         let row = sqlx::query(
-            "SELECT revision,evidence FROM resource_effective_usage WHERE execution_id=?",
+            "SELECT u.revision,u.evidence FROM resource_effective_usage u
+             JOIN resource_executions e ON e.id=u.execution_id
+             WHERE u.execution_id=? AND NOT EXISTS(
+                 SELECT 1 FROM worlds w WHERE w.id=e.world_id AND w.singleton IS NULL)",
         )
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -192,7 +195,10 @@ impl ResourceLedger {
         }
         let id: String = q.get("execution_id");
         let current = sqlx::query(
-            "SELECT revision,evidence FROM resource_effective_usage WHERE execution_id=?",
+            "SELECT u.revision,u.evidence FROM resource_effective_usage u
+             JOIN resource_executions e ON e.id=u.execution_id
+             WHERE u.execution_id=? AND NOT EXISTS(
+                 SELECT 1 FROM worlds w WHERE w.id=e.world_id AND w.singleton IS NULL)",
         )
         .bind(&id)
         .fetch_one(&mut *tx)

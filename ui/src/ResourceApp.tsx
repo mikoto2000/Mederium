@@ -45,6 +45,10 @@ export function resourceErrorMessage(error: unknown): string {
       "外部送信が無効です。「接続とモデル」で「外部送信を有効にする」を確認してください。",
     RouteApprovalRequired:
       "現在の送信経路が承認されていません。「接続とモデル」で対象の接続先を開き、「送信先を承認」から承認してください。",
+    WorldDeletionPending:
+      "処理中のターン、設定変更、記憶整理、またはお手入れが残っています。停止状態と「設定」の「復旧」を確認してください。",
+    WorldDeletionMetadataUnknown:
+      "モデル一覧取得または入力計数の送信結果が未確定です。「利用量」で記録を確認してください。この状態から削除に進む操作はありません。",
     WorldBudgetUnconfigured:
       "世界の予算が未設定です。「利用量」の世界の上限設定を保存してください。",
     ModelApiFormatInvalid:
@@ -203,9 +207,12 @@ export function ResourceApp({
         if (alive.current)
           setFeedback((previous) => ({
             version: previous.version + 1,
-            error: failureContext
-              ? `${failureContext} ${resourceErrorMessage(error)}`
-              : resourceErrorMessage(error),
+            error:
+              typeof failureContext === "function"
+                ? failureContext(error)
+                : failureContext
+                  ? `${failureContext} ${resourceErrorMessage(error)}`
+                  : resourceErrorMessage(error),
             notice: "",
           }));
         return false;

@@ -8,6 +8,13 @@ pub struct OperationContext {
     session_id: String,
     epoch: String,
 }
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorldWriteScope {
+    pub(super) world_id: Option<String>,
+    pub(super) operation_context: OperationContext,
+}
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     #[cfg(feature = "diagnostic-dev")]
     pub(crate) fn diagnostic_run_id(&self) -> uuid::Uuid {
@@ -38,6 +45,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             return Err(Error::GateClosed);
         }
         Ok(())
+    }
+    pub(super) fn context_is_current(&self, context: &OperationContext) -> bool {
+        let epoch = self.epoch.load(Ordering::Acquire);
+        epoch != u64::MAX
+            && !self.suspended.load(Ordering::Acquire)
+            && !self.closing.load(Ordering::Acquire)
+            && context.session_id == self.operation_session.to_string()
+            && context.epoch == epoch.to_string()
     }
     /// The IPC Start must use the context of the actual displayed native
     /// snapshot. Stop/Pause remain available without a stale-context barrier.

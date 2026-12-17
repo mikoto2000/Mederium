@@ -168,7 +168,7 @@ one("[data-speed]").addEventListener(
       e.target.value +
       "（提案の表示例）。時間当たりの利用量が増える場合も、予算上限を維持します。"),
 );
-async function readMarkdown(input, target, status) {
+async function readDefinitionText(input, target, status) {
   const file = input.files[0];
   if (!file) return;
   try {
@@ -186,11 +186,11 @@ async function readMarkdown(input, target, status) {
   }
 }
 one("[data-soul-file]").addEventListener("change", (e) =>
-  readMarkdown(e.target, one("#M04 [name=soul]"), one("[data-file-status]")),
+  readDefinitionText(e.target, one("#M04 [name=soul]"), one("[data-file-status]")),
 );
 all("[data-background-file]").forEach((input) =>
   input.addEventListener("change", (e) =>
-    readMarkdown(
+    readDefinitionText(
       e.target,
       input.closest("form").querySelector("[name=markdown]"),
       input.closest("form").querySelector("[data-form-status]"),

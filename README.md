@@ -44,7 +44,7 @@ cargo run -p mederium-desktop --features app-shell,custom-protocol --locked
 
 通常版は、接続先が対応する OpenAI 互換 Chat Completions と Responses を利用できます。互換 Responses を使う場合は対象モデルの「API形式とモデル情報を確認」で「OpenAI互換 Responses」を選びます。登録したAPI URLの末尾に `/responses` を追加して送信します。APIキーはset-only入力からOSへ保管し、接続経路の確認・承認は別に行います。モデル一覧取得は能力や上限の自動承認ではありません。Unknownでは保留を維持し、同じ実行IDを自動再送しません。旧回数・金銭口座を通常画面から操作する入口は廃止しました。今回の開発では実LLM・有料APIを利用していません。
 
-MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です。サンプルの世界・場・住人を選んで始められる設計とし、すべての Markdown を手書きする必要はありません。
+MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です。サンプルの世界・場・住人を選んで始められる設計とし、WORLD・PLACE・SOULは自由記述のテキストです。Markdown記法は任意で、同梱サンプルのファイル名は `WORLD.txt`・`PLACE.txt`・`SOUL.txt` です。
 
 将来は、Tauri 版を維持したままブラウザ完結型 Web 版を追加する可能性があります。Web 版、Rust/WASM、任意クラウド同期・BYOS は未検証の将来構想です。ローカル保存を標準とし、独自アカウントやクラウド設定を利用条件にしません。詳細は [企画書](docs/product/PROPOSAL.md) と [実行環境分離の ADR](docs/adr/0009-platform-independence.md) を参照してください。
 
@@ -91,7 +91,9 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 通常版Releaseを含む起動時性能計測は `MEDERIUM_PROFILE=1` で有効化できます（既定OFF）。[保存先・容量制限・分析方法](docs/design/PERFORMANCE_PROFILE.md)。本文や個別記憶を記録せず、実LLMの追加呼出しは行いません。
 
 
-WORLD.md・SOUL.mdは登録前に確認・修正でき、登録確定後は通常閲覧専用で、停止中に明示操作から誤記を訂正できます。サンプルも確認画面で編集してから登録します。名前・アイコン・モデル設定とPLACE.mdは引き続き変更できます。[登録の境界と復元契約](docs/design/IMMUTABLE_DEFINITIONS.md)。
+WORLD・SOULは登録前に確認・修正でき、登録確定後は通常閲覧専用で、停止中に明示操作から誤記を訂正できます。サンプルも確認画面で編集してから登録します。名前・アイコン・モデル設定とPLACEは引き続き変更できます。[登録の境界と復元契約](docs/design/IMMUTABLE_DEFINITIONS.md)。
+
+別の世界を作るときは、観察を停止してから、箱庭の世界詳細で「世界を削除する」を選びます。対象の世界名を入力すると確定できます。世界・場・住人・記憶・履歴の削除は取り消せません。共通の接続・モデル設定、APIキーと確定済み利用実績を保持し、未確定の処理が残る場合は削除を拒否します。[世界削除の契約](docs/design/WORLD_DELETION.md)。
 
 
 2026-12-01: [元気・世界トークン予算の後継設計](docs/design/ENERGY_WORLD_TOKENS.md)をC0で確定。現在の製品は切替前で、C1〜C5を独立検証して反映します。新仕様は別データ世代から開始し、既存ファイルを削除・移行しません。

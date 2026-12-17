@@ -227,6 +227,6 @@ R33 / AC95〜100 は [ADR0021](../adr/0021-postpaid-world-token-cap.md) に対�
 
 安全性レビューでは、世界・場の定義を React のテキストとして描画し、在席者と利用実績は既存の公開投影から取得することを確認した。残時間と進行中の区分だけを既存 snapshot に追加する。表示更新による推論・再送・資格情報参照はなく、依存追加は0件。実プロバイダーや他OS実機での検証は今回の対象外。
 
-## R41 / AC119 / [IMP-059](../product/IMPROVEMENT_BACKLOG.md#imp-059)
+## R42 / AC123 / [IMP-059](../product/IMPROVEMENT_BACKLOG.md#imp-059)
 
 [設定本文の保存と送信境界](../design/IMMUTABLE_DEFINITIONS.md)。Chromium の setup、generation2 の long_definitions_round_trip、stamina_contract、resource_binding・transport・Fake wire の definition_capacity、記憶整理の h1_contracts、既存の停止中訂正・利用実績回帰で追跡する。
