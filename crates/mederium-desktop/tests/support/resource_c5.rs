@@ -102,7 +102,14 @@ impl RawWire for ScriptWire {
             }
             ModelEndpoint::Responses => {
                 self.generations.fetch_add(1, Ordering::Relaxed);
-                let text = if own.as_object().unwrap().len() == 1 && own.get("soul").is_some() {
+                let text = if let Some(candidates) = own.as_array() {
+                    // H1 rates the supplied candidate IDs instead of generating prose.
+                    self.summaries.fetch_add(1, Ordering::Relaxed);
+                    let items: Vec<_> = candidates.iter().map(|candidate| {
+                        serde_json::json!({"id": candidate["id"].as_str().unwrap(), "importance": 3})
+                    }).collect();
+                    serde_json::json!({"items": items}).to_string()
+                } else if own.as_object().unwrap().len() == 1 && own.get("soul").is_some() {
                     let soul = own["soul"].as_str().unwrap();
                     let level = (1..=5).find(|n| soul == format!("level {n}")).unwrap_or(3);
                     let secret = self.stamina_echo.lock().unwrap();
