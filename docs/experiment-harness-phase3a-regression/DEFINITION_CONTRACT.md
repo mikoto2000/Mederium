@@ -8,7 +8,7 @@
 | world | `id,name,markdown,revision,intervalSeconds`。間隔は整数1〜86400秒 |
 | place | `id,worldId,name,markdown,revision`。同じ世界に属する1件 |
 | agents | 1〜32名、重複のないID。各要素は `id,worldId,name,markdown,revision,iconDataUrl,modelProfileId`。最後の2項目は明示的なnull。モデルは別の凍結設定で選択 |
-| 共通 | 小文字・ハイフン付き・非nilのUUID。初期revisionは整数0。名前は100文字以下、本文はUTF-8で65,536バイト以下。空白だけの名前・本文と資格情報を示す予約文字列を拒否。未知フィールド、直接指定した容量、旧WORLDの整理条件を拒否 |
+| 共通 | 小文字・ハイフン付き・非nilのUUID。初期revisionは整数0。名前は100文字以下。IMP-059で本文単体の長さ制限を撤廃。DEV workerの行全体の通信枠は維持する。空白だけの名前・本文と資格情報を示す予約文字列を拒否。未知フィールド、直接指定した容量、旧WORLDの整理条件を拒否 |
 
 ### 定義原文の文字規則
 
