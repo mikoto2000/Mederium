@@ -203,7 +203,7 @@ Rust snapshotのstate/revisionから活性を決める。Loadingは読取のみ�
 | 入力 | 型・値域 |
 |---|---|
 | 名前 / 概要 | trim後1〜80文字 / 0〜500文字。NUL禁止 |
-| WORLD/PLACE/SOUL Markdown | UTF-8各64 KiB以下。SOULは空白のみ不可、背景は空可 |
+| WORLD/PLACE/SOUL 本文 | [R42・AC123](../design/IMMUTABLE_DEFINITIONS.md) により旧64 KiB案を撤廃。入力・貼り付け・保存時に切り詰めない。推論時の送信量とモデル容量は別に確認し、原因と対処を表示する |
 | テーマ | trim後1〜2000文字かつ8 KiB以下 |
 | 参加者 | 0〜20人。0は設定可、開始不可/稼働境界で停止 |
 | 間隔 | 整数10〜86400秒、既定180秒 |
