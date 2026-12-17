@@ -56,6 +56,14 @@
           : [],
         profiles: [],
       };
+      if (scene === "models" && matchMedia("(min-width: 900px)").matches) {
+        catalog.connections.push({
+          ...catalog.connections[0],
+          id: "77777777-7777-4777-8777-777777777777",
+          name: "別の架空の接続先",
+          url: "https://second.example.invalid/v1",
+        });
+      }
       const tokens = {
         worldId,
         mode: "Capped",
@@ -1452,6 +1460,42 @@
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {
           await visit("設定");
+          const settings = document.querySelector(
+            'section[aria-label="接続とモデル"]',
+          );
+          const cards = [...settings.querySelectorAll("article")];
+          check(
+            cards.length === catalog.connections.length,
+            "one card per connection",
+          );
+          check(
+            !cards.some((card) => card.contains(button("接続先を追加"))),
+            "adding a connection is outside every connection card",
+          );
+          cards.forEach((card, index) => {
+            const heading = card.querySelector("h4");
+            const style = getComputedStyle(card);
+            check(
+              heading.id === card.getAttribute("aria-labelledby") &&
+                heading.textContent === catalog.connections[index].name &&
+                card.querySelector(":scope > button:last-of-type")
+                  .textContent === "モデルを登録",
+              "each card groups its named heading and local operations",
+            );
+            check(
+              style.borderBlockStartStyle === "solid" &&
+                style.borderBlockEndStyle === "solid" &&
+                parseFloat(style.paddingBlockStart) > 0 &&
+                parseFloat(style.paddingBlockEnd) > 0,
+              "the whole connection is visibly bounded",
+            );
+            if (index > 0)
+              check(
+                card.getBoundingClientRect().top >
+                  cards[index - 1].getBoundingClientRect().bottom,
+                "neighboring connection cards have a visible gap",
+              );
+          });
           button("生成リクエストのタイムアウト").click();
           await wait(() =>
             document.querySelector("dialog[open] input[name=seconds]"),
