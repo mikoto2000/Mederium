@@ -115,7 +115,7 @@ def validate_mederium(plan):
     for item in [definitions["world"], definitions["place"], *agents]:
         integer(item["revision"], 0, 0)
         check(valid_definition_text(item["name"]) and valid_definition_text(item["markdown"])
-              and len(item["name"]) <= 100 and len(item["markdown"].encode("utf-8")) <= 65536,
+              and len(item["name"]) <= 100,
               "InvalidDefinition")
     check(digest(definitions) == setup["definitionsDigest"], "DefinitionsApprovalMismatch")
     settings = setup[settings_key]

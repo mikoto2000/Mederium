@@ -1274,6 +1274,51 @@ mod management_tests {
     use super::*;
     use crate::resource_ledger::ResidentAssessmentState;
     #[tokio::test]
+    async fn long_definitions_round_trip() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let store = Generation2Store::open(&root).await.unwrap();
+        let mut draft = crate::catalog::sample_draft();
+        let body = "A日本語🌿".repeat(18000);
+        draft.world.markdown = body.clone();
+        draft.place.markdown = body.clone();
+        for agent in &mut draft.agents {
+            agent.markdown = body.clone();
+        }
+        store.register_samples(draft).await.unwrap();
+        let catalog = store.catalog().await.unwrap();
+        let world = catalog.world.unwrap();
+        let mut place = catalog.place.unwrap();
+        let agent = &catalog.agents[0];
+        assert!(world.markdown == body && place.markdown == body && agent.markdown == body);
+        sqlx::query("UPDATE checkpoint SET lifecycle='Stopped',run_intent=0 WHERE singleton=1")
+            .execute(&store.resources().pool)
+            .await
+            .unwrap();
+        let changed = format!("{body}末尾");
+        store
+            .correct_definition(DefinitionTarget::World, &world.id, world.revision, &changed)
+            .await
+            .unwrap();
+        store
+            .correct_definition(DefinitionTarget::Soul, &agent.id, agent.revision, &changed)
+            .await
+            .unwrap();
+        place.markdown = changed.clone();
+        store.save_place(place).await.unwrap();
+        store.close().await;
+        let store = Generation2Store::open(&root).await.unwrap();
+        let saved = store.catalog().await.unwrap();
+        assert!(saved.world.unwrap().markdown == changed);
+        assert!(saved.place.unwrap().markdown == changed);
+        assert!(saved
+            .agents
+            .iter()
+            .any(|a| a.id == agent.id && a.markdown == changed));
+        store.close().await;
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn sample_registration_is_atomic_pending_immutable_and_has_no_old_accounts() {
         let store = Generation2Store::memory().await.unwrap();
         let mut invalid = crate::catalog::sample_draft();

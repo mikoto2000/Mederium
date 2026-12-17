@@ -73,8 +73,12 @@ fn safe(error: Error) -> String {
         Error::ModelListCommunicationFailed => "ModelListCommunicationFailed",
         Error::ModelContractMissing => "ModelContractMissing",
         Error::ModelContractChanged => "ModelContractChanged",
+        Error::RequestBodyTooLarge => "RequestBodyTooLarge",
+        Error::ModelContextExceeded => "ModelContextExceeded",
+        Error::ProviderContextExceeded => "ProviderContextExceeded",
         Error::ProbeContextLimitRequired => "ProbeContextLimitRequired",
         Error::MemoryCapacityExceeded => "MemoryLongCapacityExceeded",
+        Error::MemoryConfigurationBlocked => "MemoryConfigurationBlocked",
         Error::MemoryBackgroundExceedsContext => "MemoryBackgroundExceedsContext",
         Error::MemoryContextStillTooLarge => "MemoryContextStillTooLarge",
         Error::ModelVerificationRequired => "ModelVerificationRequired",
@@ -94,10 +98,7 @@ fn safe(error: Error) -> String {
     .into()
 }
 fn gateway_safe(error: crate::resource_gateway::ResourceGatewayFailure) -> String {
-    match error {
-        crate::resource_gateway::ResourceGatewayFailure::Admission(e) => safe(e),
-        _ => safe(Error::GateClosed),
-    }
+    safe(error.public_error())
 }
 fn output<T: Serialize>(value: Result<T, Error>) -> Result<serde_json::Value, String> {
     serde_json::to_value(value.map_err(safe)?).map_err(|_| safe(Error::Storage))

@@ -155,7 +155,13 @@ impl<C> Assessment<'_, C> {
     {
         if let Some(consent) = &self.memory {
             native::execute_memory_traits_with_gateway(
-                store, gateway, self.agent, consent, clock, admission, flight, cancel,
+                store,
+                gateway,
+                (self.agent, consent),
+                clock,
+                admission,
+                flight,
+                cancel,
             )
             .await
         } else {

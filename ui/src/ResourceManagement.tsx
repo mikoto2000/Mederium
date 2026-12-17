@@ -86,7 +86,6 @@ function ResourcePlaceEditor({
         <textarea
           name="markdown"
           defaultValue={value?.markdown ?? ""}
-          maxLength={65536}
           disabled={busy}
         />
       </label>

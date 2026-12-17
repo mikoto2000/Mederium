@@ -241,7 +241,7 @@ where
                 let original = draft.generation_id().to_owned();
                 let corrected = draft.correct_decision(correction)?;
                 if !corrected.postpaid_context_fits()? {
-                    return Err(Error::InvalidInput.into());
+                    return Err(Error::ModelContextExceeded.into());
                 }
                 requests.push((original, corrected.postpaid_turn_request()?));
                 drafts.push(corrected);
@@ -273,7 +273,7 @@ where
         let mut candidates: Vec<(_, PreparedResourceRequest)> = Vec::new();
         for draft in utterances {
             if !draft.postpaid_context_fits()? {
-                return Err(Error::InvalidInput.into());
+                return Err(Error::ModelContextExceeded.into());
             }
             let request = draft.postpaid_turn_request()?;
             let agent = request

@@ -172,7 +172,6 @@ async function readDefinitionText(input, target, status) {
   const file = input.files[0];
   if (!file) return;
   try {
-    if (file.size > 64 * 1024) throw new Error("64KiBを超えています。");
     const value = new TextDecoder("utf-8", { fatal: true }).decode(
       await file.arrayBuffer(),
     );

@@ -523,6 +523,54 @@ async fn non_reasoning_turn_failures_settle_once_without_publication_or_retry() 
     }
 }
 
+#[tokio::test]
+async fn definition_capacity_rejection_never_retries_or_fabricates_usage() {
+    #[derive(Default)]
+    struct Reject(std::sync::atomic::AtomicUsize);
+    impl RawWire for Reject {
+        fn respond(&self, _: ModelEndpoint, _: &[u8]) -> Result<(u16, Vec<u8>), TransportFailure> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok((
+                400,
+                br#"{"error":{"code":"context_length_exceeded","message":"private"}}"#.to_vec(),
+            ))
+        }
+    }
+    let (store, signal, mut clock, _, _, world) = setup(PurposeReasoning::default()).await;
+    let before = usage(&store, &world).await;
+    let consumed = store
+        .resources()
+        .world(&world)
+        .await
+        .unwrap()
+        .unwrap()
+        .consumed;
+    let body = store.catalog().await.unwrap().agents[0].markdown.clone();
+    let wire = Arc::new(Reject::default());
+    let mut gateway =
+        ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
+    gateway.test_wire = Some(wire.clone());
+    let (_sender, cancel) = watch::channel(false);
+    let result = run_cycle_with_gateway(
+        &store,
+        &gateway,
+        signal.permit(),
+        &signal.permit(),
+        &mut clock,
+        &mut Draw,
+        cancel,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(&result, ResourceTurnOutcome::Completed { receipt, failure: Some(error) } if receipt.outcome == "failed" && error.public_error() == Error::ProviderContextExceeded),
+        "{result:?}"
+    );
+    assert_eq!(wire.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(store.catalog().await.unwrap().agents[0].markdown == body);
+    assert_accounting(&store, &world, &before, consumed, &[Usage::Missing]).await;
+}
+
 #[derive(Default)]
 struct LowSummaryWire(Mutex<Vec<String>>);
 impl RawWire for LowSummaryWire {

@@ -58,6 +58,12 @@ export function resourceErrorMessage(error: unknown): string {
     ModelContractMissing: "モデルのトークン上限と安全条件を確認してください。",
     ModelContractChanged:
       "「接続とモデルの設定」で対象モデルの「API形式とモデル情報を確認」を開き、現在の設定を保存してください。",
+    RequestBodyTooLarge:
+      "設定や文脈を含む送信データ全体が通信上限（1 MiB）を超えたため、このリクエストは送信していません。原文は保存されています。設定や文脈の量を見直してください。",
+    ModelContextExceeded:
+      "入力と最大出力の合計がモデルのコンテキスト上限を超えるため、このリクエストは送信していません。「接続とモデル」で出力上限を見直すか、容量の大きいモデルを選んでください。",
+    ProviderContextExceeded:
+      "接続先がモデルのコンテキスト上限超過を返しました。登録した原文は保持しています。「接続とモデル」で実際の容量と出力上限を確認してください。未確定の利用は接続先の明細と照合してください。",
     ProbeContextLimitRequired:
       "モデルの応答確認には、対象モデルに設定したコンテキスト容量以上のトークン上限が必要です。",
     AlreadySent:

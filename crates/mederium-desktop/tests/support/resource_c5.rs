@@ -102,7 +102,14 @@ impl RawWire for ScriptWire {
             }
             ModelEndpoint::Responses => {
                 self.generations.fetch_add(1, Ordering::Relaxed);
-                let text = if own.as_object().unwrap().len() == 1 && own.get("soul").is_some() {
+                let text = if let Some(candidates) = own.as_array() {
+                    // H1 rates the supplied candidate IDs instead of generating prose.
+                    self.summaries.fetch_add(1, Ordering::Relaxed);
+                    let items: Vec<_> = candidates.iter().map(|candidate| {
+                        serde_json::json!({"id": candidate["id"].as_str().unwrap(), "importance": 3})
+                    }).collect();
+                    serde_json::json!({"items": items}).to_string()
+                } else if own.as_object().unwrap().len() == 1 && own.get("soul").is_some() {
                     let soul = own["soul"].as_str().unwrap();
                     let level = (1..=5).find(|n| soul == format!("level {n}")).unwrap_or(3);
                     let secret = self.stamina_echo.lock().unwrap();
@@ -179,7 +186,7 @@ impl ResourceStoppedBackend for Assessment {
         let now = || self.time.reading();
         let mut gateway = ResourceGateway::new(store, &FixedNetwork, &FixedNetwork, &now, limits());
         gateway.test_wire = Some(self.wire);
-        native::execute_stamina_with_gateway(
+        let outcome = native::execute_stamina_with_gateway(
             store,
             &gateway,
             &self.agent,
@@ -188,7 +195,10 @@ impl ResourceStoppedBackend for Assessment {
             flight,
             cancel,
         )
-        .await
+        .await?;
+        // Native turns require memory traits independently of stamina.
+        crate::resource_binding::tests::set_test_short_capacity(store, &self.agent, 12_000).await;
+        Ok(outcome)
     }
 }
 struct Cycle {
@@ -872,9 +882,6 @@ async fn fake_campaign<T>(
     let catalog = driver.store.catalog().await.unwrap();
     let world = catalog.world.unwrap().id;
     for agent in catalog.agents {
-        // The campaign compares storage behavior with identical provisional capacities.
-        crate::resource_binding::tests::set_test_short_capacity(&driver.store, &agent.id, 12_000)
-            .await;
         driver
             .run_stopped(
                 Assessment {

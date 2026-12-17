@@ -13,7 +13,7 @@ fn code(failure: ResultFailure) -> &'static str {
         | ResultFailure::MemoryTraitContract(_) => "PurposeContract",
         ResultFailure::Missing => "Missing",
         ResultFailure::CredentialEcho => "CredentialEcho",
-        ResultFailure::HttpStatus => "HttpStatus",
+        ResultFailure::HttpStatus | ResultFailure::ContextLengthExceeded => "HttpStatus",
         ResultFailure::Malformed => "Malformed",
         ResultFailure::Truncated | ResultFailure::OutputTokenLimitReached(_) => "Truncated",
         ResultFailure::ToolRequested => "ToolRequested",

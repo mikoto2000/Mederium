@@ -140,7 +140,7 @@ fn stamina_contains_only_soul_and_safe_bound_receives_the_complete_frozen_wire_b
     assert!(payload
         .reservation(&unproven, &Exact(payload.generation_body()))
         .is_err());
-    assert!(FrozenResourcePayload::for_stamina("fixture-model", 512, &"x".repeat(65537)).is_err());
+    assert!(FrozenResourcePayload::for_stamina("fixture-model", 512, &"x".repeat(65537)).is_ok());
 }
 
 #[test]

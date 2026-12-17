@@ -90,5 +90,5 @@ fn the_stamina_prompt_has_only_immutable_soul_input_and_does_not_reveal_capacity
     for cap in mederium_domain::resources::energy::CAPACITIES {
         assert!(!prompt.system().contains(&cap.to_string()));
     }
-    assert!(stamina_prompt(&"x".repeat(65537)).is_err());
+    assert!(stamina_prompt(&"x".repeat(65537)).is_ok());
 }

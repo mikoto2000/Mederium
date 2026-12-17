@@ -53,7 +53,9 @@ fn preparation(error: Error) -> MemoryWorkError {
         Error::AlreadySent => MemoryWorkError::Blocked(MemoryFailure::InputCountUnavailable),
         Error::BudgetInsufficient => MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting),
         Error::AccountingReviewRequired => MemoryWorkError::Blocked(MemoryFailure::ResultMissing),
-        Error::InvalidInput => MemoryWorkError::InputTooLarge,
+        Error::InvalidInput | Error::RequestBodyTooLarge | Error::ModelContextExceeded => {
+            MemoryWorkError::InputTooLarge
+        }
         _ => MemoryWorkError::Infrastructure(error),
     }
 }
@@ -64,6 +66,9 @@ fn network_error(error: ResourceGatewayFailure) -> MemoryWorkError {
         ResourceGatewayFailure::Transport(_) => {
             MemoryWorkError::Blocked(MemoryFailure::ProviderFailed)
         }
+        ResourceGatewayFailure::Result(
+            crate::response_contract::ResultFailure::ContextLengthExceeded,
+        ) => MemoryWorkError::Blocked(MemoryFailure::ProviderContextExceeded),
         ResourceGatewayFailure::Result(_) => {
             MemoryWorkError::Blocked(MemoryFailure::SummaryValidationFailed)
         }
@@ -1519,7 +1524,10 @@ pub(crate) mod tests {
                 matches!(outcome, Ok(crate::resource_turn_runner::ResourceTurnOutcome::Completed{receipt,failure:None}) if receipt.outcome=="silent" && receipt.number==3)
             );
         } else {
-            assert!(matches!(outcome, Err(Error::GateClosed)));
+            assert!(
+                matches!(outcome, Err(Error::MemoryConfigurationBlocked)),
+                "{outcome:?}"
+            );
         }
         for (i, agent) in agents.iter().enumerate() {
             let head = store.native_catalog().memory_head(agent).await.unwrap();

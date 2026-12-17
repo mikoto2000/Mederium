@@ -66,12 +66,15 @@ impl ResponsesPayload {
             || model.len() > 255
             || !model.bytes().all(|byte| byte.is_ascii_graphic())
             || system.is_empty()
-            || system.len() > MAX_BODY
             || input.is_empty()
-            || input.len() > MAX_BODY
             || max_output_tokens == 0
         {
             return Err(Error::InvalidInput);
+        }
+        // Reject before allocating two JSON buffers when even the unescaped
+        // content cannot fit. This guard is only for outbound wire data.
+        if system.len().saturating_add(input.len()) > MAX_BODY {
+            return Err(Error::RequestBodyTooLarge);
         }
         let common = CountInput {
             model,
@@ -92,7 +95,7 @@ impl ResponsesPayload {
         let generation_body =
             Self::encode_generation(&common, max_output_tokens, ReasoningMode::Default)?;
         if count_body.len() > MAX_BODY {
-            return Err(Error::InvalidInput);
+            return Err(Error::RequestBodyTooLarge);
         }
         Ok(Self {
             count_body,
@@ -118,7 +121,7 @@ impl ResponsesPayload {
             .map_err(|_| Error::InvalidInput)?,
         );
         if body.len() > MAX_BODY {
-            return Err(Error::InvalidInput);
+            return Err(Error::RequestBodyTooLarge);
         }
         Ok(body)
     }
@@ -150,7 +153,7 @@ impl ResponsesPayload {
             .map_err(|_| Error::InvalidInput)?,
         );
         if generation_body.len() > MAX_BODY {
-            return Err(Error::InvalidInput);
+            return Err(Error::RequestBodyTooLarge);
         }
         Ok(Self {
             count_body: Zeroizing::new(Vec::new()),
@@ -239,7 +242,10 @@ mod tests {
             assert!(ResponsesPayload::new(model, system, input, max_output).is_err());
         }
         // Escaping can expand a small source input beyond the serialized limit.
-        assert!(ResponsesPayload::new("sample-model", "system", &"\0".repeat(200_000), 1).is_err());
+        assert_eq!(
+            ResponsesPayload::new("sample-model", "system", &"\0".repeat(200_000), 1).err(),
+            Some(Error::RequestBodyTooLarge)
+        );
         assert!(
             ResponsesPayload::new("sample-model", "system", &"a".repeat(1024 * 1024 + 1), 1)
                 .is_err()

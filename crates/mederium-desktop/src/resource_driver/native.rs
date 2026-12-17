@@ -8,6 +8,14 @@ use crate::{
     transport::TransportLimits,
 };
 use std::time::Duration;
+fn memory_block_error(cause: crate::memory::MemoryFailure) -> Error {
+    use crate::memory::MemoryFailure;
+    match cause {
+        MemoryFailure::ProviderContextExceeded => Error::ProviderContextExceeded,
+        MemoryFailure::ConfigurationBlocked => Error::MemoryConfigurationBlocked,
+        _ => Error::GateClosed,
+    }
+}
 pub(super) struct NativeCycle<'a, C> {
     pub store: &'a Arc<Generation2Store>,
     pub time: &'a C,
@@ -133,7 +141,7 @@ where
                     before_dispatch: false,
                 })
             }
-            ResourceMemoryBatchOutcome::Blocked(_) => return Err(Error::GateClosed),
+            ResourceMemoryBatchOutcome::Blocked(cause) => return Err(memory_block_error(cause)),
         }
     }
     let outcome = run_resource_turn(
@@ -207,7 +215,7 @@ where
                 before_dispatch: false,
             })
         }
-        ResourceMemoryBatchOutcome::Blocked(_) => return Err(Error::GateClosed),
+        ResourceMemoryBatchOutcome::Blocked(cause) => return Err(memory_block_error(cause)),
     }
     // At most one finite pressure batch in this cycle. A second failure remains
     // preparation-required; it cannot create an unbounded recovery/generation loop.
@@ -358,8 +366,7 @@ impl<C: Clock + Send + Sync> MemoryTraitWork<'_, C> {
         execute_memory_traits_with_gateway(
             store,
             &gateway,
-            &self.agent,
-            &self.consent,
+            (&self.agent, &self.consent),
             clock,
             admission,
             flight,
@@ -372,8 +379,7 @@ impl<C: Clock + Send + Sync> MemoryTraitWork<'_, C> {
 pub(super) async fn execute_memory_traits_with_gateway<R, N, F>(
     store: &Arc<Generation2Store>,
     gateway: &ResourceGateway<'_, R, N, F>,
-    agent: &str,
-    consent: &crate::resource_binding::MemoryTraitConsent,
+    (agent, consent): (&str, &crate::resource_binding::MemoryTraitConsent),
     clock: &mut ResourceClockSession,
     admission: SignalPermit,
     flight: ResourceFlight,

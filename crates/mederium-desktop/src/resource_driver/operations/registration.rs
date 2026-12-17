@@ -120,12 +120,20 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     return Err(Error::GateClosed);
                 }
                 state.clear_stopped_handles();
-                self.store
+                let draft = self
+                    .store
                     .prepare_initial_stamina_draft(&id, admission.clone())
                     .await?;
+                if !draft.postpaid_context_fits()? {
+                    return Err(Error::ModelContextExceeded);
+                }
                 network(&lease)
             }
             .await;
+            if let Err(error @ (Error::ModelContextExceeded | Error::RequestBodyTooLarge)) = &ready
+            {
+                state.last_error = Some(*error);
+            }
             drop(state);
             match ready {
                 Ok(session) => {

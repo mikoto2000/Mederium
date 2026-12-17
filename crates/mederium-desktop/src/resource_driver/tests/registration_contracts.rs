@@ -167,7 +167,12 @@ mod tls {
                 .unwrap();
             assert_eq!(result.assessment_state, "Assessed");
             assert!(!result.replayed);
-            assert!(!result.preparation_required);
+            assert_eq!(result.preparation_required, case == 1);
+            if case == 1 {
+                let unknown:i64=sqlx::query_scalar("SELECT count(*) FROM resource_usage_facts WHERE status='Unknown' AND total IS NULL")
+                    .fetch_one(&store.resources().pool).await.unwrap();
+                assert_eq!(unknown, 1);
+            }
             let resident = store
                 .resources()
                 .resource_resident(&agent.id)
@@ -203,10 +208,7 @@ mod tls {
                 (tokens.consumed, tokens.held),
                 match case {
                     0 => (40, 0),
-                    1 => (
-                        37 + r#"{"staminaLevel": 3, "reason": "標準"}"#.len().div_ceil(4) as i64,
-                        0
-                    ),
+                    1 => (0, 0), // No settlement until official usage is resolved.
                     _ => (1200, 0),
                 }
             );
@@ -1043,10 +1045,9 @@ mod compatible_http {
                     accepted = listener.accept() => accepted.unwrap(),
                     _ = &mut server_stop => return server_wire.state.lock().unwrap().requests,
                 };
-                assert!(
-                    !cfg!(feature = "experiment-dev"),
-                    "DEV raw fixture unexpectedly opened a socket"
-                );
+                if cfg!(feature = "experiment-dev") {
+                    panic!("DEV raw fixture unexpectedly opened a socket");
+                }
                 tokio::time::timeout(Duration::from_secs(5), async {
                     let mut socket = BufReader::new(socket);
                     let mut line = String::new();

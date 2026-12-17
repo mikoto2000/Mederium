@@ -225,6 +225,7 @@ pub enum MemoryFailure {
     LegacyCapacityJob,
     LimitReached,
     ConfigurationBlocked,
+    ProviderContextExceeded,
     SourceRangeLimit,
     Interrupted,
     ProviderFailed,
@@ -240,6 +241,7 @@ impl MemoryFailure {
             Self::LongCapacityExceeded => "MemoryLongCapacityExceeded",
             Self::LegacyCapacityJob => "MemoryLegacyCapacityJob",
             Self::LimitReached => "MemoryLimitReached",
+            Self::ProviderContextExceeded => "ProviderContextExceeded",
             Self::ConfigurationBlocked => "MemoryConfigurationBlocked",
             Self::SourceRangeLimit => "MemorySourceRangeLimit",
             Self::Interrupted => "MemoryInterrupted",
@@ -252,7 +254,8 @@ impl MemoryFailure {
             Self::BudgetWaiting | Self::InputCountUnavailable => "BudgetWaiting",
             Self::NoProgress => "NoProgress",
             Self::LimitReached => "LimitReached",
-            Self::ConfigurationBlocked
+            Self::ProviderContextExceeded
+            | Self::ConfigurationBlocked
             | Self::SourceRangeLimit
             | Self::LongCapacityExceeded
             | Self::LegacyCapacityJob => "ConfigurationBlocked",

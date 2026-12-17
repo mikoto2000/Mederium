@@ -57,9 +57,6 @@ impl StaminaPreparation {
     }
 }
 pub(super) fn soul_hash(soul: &str) -> Result<String, Error> {
-    if soul.len() > 64 * 1024 {
-        return Err(Error::InvalidInput);
-    }
     Ok(format!("{:x}", Sha256::digest(soul.as_bytes())))
 }
 impl ResourceLedger {

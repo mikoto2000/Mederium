@@ -43,11 +43,7 @@ pub struct Definition {
 }
 impl Definition {
     pub fn validate(&self) -> Result<(), Error> {
-        if self.name.trim().is_empty()
-            || self.name.chars().count() > 100
-            || self.markdown.len() > 64 * 1024
-            || self.revision < 0
-        {
+        if self.name.trim().is_empty() || self.name.chars().count() > 100 || self.revision < 0 {
             Err(Error::InvalidInput)
         } else {
             Ok(())

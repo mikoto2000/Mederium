@@ -88,7 +88,7 @@ fn context_and_model_output_limits_are_independent_checked_constraints() {
     };
     assert_eq!(
         c.reservation(payload(), 20, &estimator),
-        Err(Error::InvalidInput)
+        Err(Error::ModelContextExceeded)
     );
     assert_eq!(
         c.reservation(payload(), 41, &estimator),
