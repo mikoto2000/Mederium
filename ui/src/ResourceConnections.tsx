@@ -317,6 +317,7 @@ function ConnectionCard({
   busy,
   command,
 }: Props & { connection: Connection }) {
+  const headingId = useId();
   const [route, setRoute] = useState<RouteReview | null>(null);
   const [plaintext, setPlaintext] = useState<PlaintextConsent>("Denied");
   const [models, setModels] = useState<DiscoveredModel[]>([]);
@@ -330,8 +331,8 @@ function ConnectionCard({
     (p) => p.connectionId === connection.id,
   );
   return (
-    <article className="settings-card">
-      <h4>{connection.name}</h4>
+    <article className="connection-card" aria-labelledby={headingId}>
+      <h4 id={headingId}>{connection.name}</h4>
       <p>送信先: {connection.url}</p>
       {!connectionApplied && (
         <p role="status">
