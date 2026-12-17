@@ -4326,7 +4326,7 @@ GitHub Actions は手動無効。Windows のローカル検証を受け入れ根
 - 関連する改善項目: [IMP-017](#imp-017)、[IMP-043](#imp-043)、[IMP-048](#imp-048)、[IMP-049](#imp-049)、[IMP-068](#imp-068)
 - 関連ADR: なし（[ライフサイクル設計](../design/WORLD_DELETION.md)）
 - 関連Issue: [#155](https://github.com/mikoto2000/Mederium/issues/155)
-- 関連PR: なし（製品実装）
+- 関連PR: [#161](https://github.com/mikoto2000/Mederium/pull/161)
 
 ### 背景・問題
 
