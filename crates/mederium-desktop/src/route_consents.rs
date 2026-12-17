@@ -263,10 +263,10 @@ impl RouteConsentService {
         }
         let mut pending = self.pending.lock().await;
         let frozen = pending.get(review).ok_or(Error::GateClosed)?;
-        if !now_ms
+        let age = now_ms
             .checked_sub(frozen.issued_ms)
-            .is_some_and(|age| age <= REVIEW_TTL_MS)
-        {
+            .ok_or(Error::GateClosed)?;
+        if age > REVIEW_TTL_MS {
             return Err(Error::RouteReviewExpired);
         }
         if &frozen.route != observed {
