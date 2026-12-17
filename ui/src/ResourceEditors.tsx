@@ -142,7 +142,7 @@ export function ResourceWorldEditor({
         />
       </label>
       <label>
-        世界の背景
+        世界の背景（WORLD）
         <textarea
           name="markdown"
           defaultValue={value?.markdown ?? ""}
@@ -516,14 +516,14 @@ function changedLines(before: string, after: string) {
 
 export function DefinitionCorrection({
   definition,
-  filename,
+  definitionName,
   operationContext,
   stopped,
   busy,
   save,
 }: {
   definition: World | Agent;
-  filename: "WORLD.md" | "SOUL.md";
+  definitionName: "WORLD" | "SOUL";
   operationContext: { sessionId: string; epoch: string };
   stopped: boolean;
   busy: boolean;
@@ -556,7 +556,7 @@ export function DefinitionCorrection({
   return (
     <>
       <ActionDialog
-        title={`${filename}の誤記訂正`}
+        title={`${definitionName}の誤記訂正`}
         buttonLabel="誤記を訂正する"
         busy={busy}
         disabled={!stopped}
@@ -573,7 +573,7 @@ export function DefinitionCorrection({
               登録確定後は原則として本文を変更しないことを推奨します。誤記訂正の範囲を超える変更は、設定と過去の経験・記憶の間に矛盾を生む可能性があります。訂正しても記憶や持続力は変化しません。
             </p>
             <label>
-              {filename}
+              {definitionName}
               <textarea
                 aria-label="訂正後の本文"
                 value={markdown}
@@ -630,7 +630,7 @@ export function DefinitionCorrection({
         )}
       </ActionDialog>
       {!stopped && (
-        <small>{filename}の誤記訂正は会話を停止してから行えます。</small>
+        <small>{definitionName}の誤記訂正は会話を停止してから行えます。</small>
       )}
     </>
   );

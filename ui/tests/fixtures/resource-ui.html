@@ -923,6 +923,10 @@
           button("誤記を訂正する").click();
           await wait(() => active()?.querySelector("textarea"));
           stage = "world-correction-edit";
+          check(
+            active().querySelector("h2").textContent === "WORLDの誤記訂正",
+            "WORLD correction uses the definition name",
+          );
           const editor = active().querySelector("textarea");
           Object.getOwnPropertyDescriptor(
             HTMLTextAreaElement.prototype,
@@ -959,6 +963,10 @@
               (entry) => entry.textContent.trim() === label,
             );
           await wait(() => active()?.querySelector("textarea"));
+          check(
+            active().querySelector("h2").textContent === "SOULの誤記訂正",
+            "SOUL correction uses the definition name",
+          );
           const soul = active().querySelector("textarea");
           Object.getOwnPropertyDescriptor(
             HTMLTextAreaElement.prototype,

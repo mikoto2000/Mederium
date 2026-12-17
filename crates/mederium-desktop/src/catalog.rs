@@ -135,24 +135,24 @@ pub fn sample_draft() -> SampleDraft {
     SampleDraft {
         world: definition(
             "いつもの日常",
-            include_str!("../../../examples/worlds/default/WORLD.md"),
+            include_str!("../../../examples/worlds/default/WORLD.txt"),
         ),
         place: definition(
             "ラウンジ",
-            include_str!("../../../examples/worlds/default/places/lounge/PLACE.md"),
+            include_str!("../../../examples/worlds/default/places/lounge/PLACE.txt"),
         ),
         agents: [
             definition(
                 "アリス",
-                include_str!("../../../examples/agents/alice/SOUL.md"),
+                include_str!("../../../examples/agents/alice/SOUL.txt"),
             ),
             definition(
                 "ルナ",
-                include_str!("../../../examples/agents/luna/SOUL.md"),
+                include_str!("../../../examples/agents/luna/SOUL.txt"),
             ),
             definition(
                 "シオン",
-                include_str!("../../../examples/agents/shion/SOUL.md"),
+                include_str!("../../../examples/agents/shion/SOUL.txt"),
             ),
         ],
     }

@@ -4,41 +4,41 @@
 
 状態: 2026-11-28 外部レビュー修正版。関連R01/R09/R10/NFR01、M-04/M-05。形式名mederium-archive、formatVersion=2（活動・金銭分離を反映した計画。ZIP入出力の製品実装・配布データはまだない）。DB schemaVersionとarchive versionは独立。SQLiteは実行時正本、ZIPは論理可搬形式でDBファイル/DDL/rowid/Tauri pathを含めない。
 
-## Markdown+metadataの採用
+## 独立テキストとメタデータ
 
-JSON本文案は単一schema/エスケープ処理が簡単だが、直接閲覧/共有/編集しにくい。独立Markdown案は通常のeditorで扱え、WORLD/PLACE/SOULの企画と合うため採用。ただしmetadata参照/hash/revision整合の検証が増える。[ADR0011](../adr/0011-portable-markdown-archive.md)に比較と理由を記録。
+定義は通常のテキストエディターで開ける独立ファイルとする。WORLD・PLACE・SOULは自由記述のUTF-8テキストで、Markdown記法は任意。ファイルの参照・ハッシュ・リビジョンはメタデータと照合する。[ADR0011](../adr/0011-portable-markdown-archive.md)に比較と理由を記録。
 
 ```text
 manifest.json
-WORLD.md
+WORLD.txt
 world-settings.json
-places/<uuid>/PLACE.md
+places/<uuid>/PLACE.txt
 places/<uuid>/place-settings.json
-agents/<uuid>/SOUL.md
+agents/<uuid>/SOUL.txt
 agents/<uuid>/agent-settings.json
 agents/<uuid>/MEMORY.md                 # full、active summaryがある場合だけ
 history/turns.jsonl, turn-agents.jsonl, events.jsonl, experiences.jsonl, memberships.jsonl
 revisions/index.jsonl
-revisions/<owner-type>/<uuid>/<revision>.md
+revisions/<owner-type>/<uuid>/<revision>.txt
 memory/summaries.jsonl, heads.jsonl, jobs.jsonl, steps.jsonl
 memory/bodies/<summary-uuid>.md         # active以外の確定/中間要約
 accounting/accounts.jsonl, periods.jsonl, executions.jsonl, usage.jsonl, reservations.jsonl, prices.jsonl
 connections.json, model-profiles.jsonl
 ```
 
-WORLD/PLACE/SOULの現在本文は所定.mdを唯一の本文正本とし、settingsはID/revision/markdownPath/hash等のmetadataだけ。過去revisionはrevisions/indexと.mdに保持し、現在revisionの重複本文を作らない。summary metadataも本文を重複保存せずbodyPathで参照。active summaryの本文はMEMORY.md、履歴/成功済みstagingはmemory/bodiesへ保存し、head/previous/range/execution参照を維持する。MEMORY.mdは編集用の記憶入力ではなく閲覧用、full編集後の無条件head置換は不可。
+WORLD/PLACE/SOULの現在本文は所定の .txt ファイルを唯一の本文正本とし、settingsはID/revision/markdownPath/hash等のmetadataだけ。過去revisionはrevisions/indexと .txt ファイルに保持し、現在revisionの重複本文を作らない。summary metadataも本文を重複保存せずbodyPathで参照。active summaryの本文はMEMORY.md、履歴/成功済みstagingはmemory/bodiesへ保存し、head/previous/range/execution参照を維持する。MEMORY.mdは編集用の記憶入力ではなく閲覧用、full編集後の無条件head置換は不可。
 
 fullは確定履歴、個別経験/記憶、過去定義、会計全状態、成功済み要約step/coverageとMissing段階を含む。socket/実行可能task/資格情報/未適用pending commandは含めず、未完turnはinterrupted snapshotとする。definitionsは現在WORLD/PLACE/SOULと設定のみ、記憶/履歴/実績/旧grantはなし。model能力は出典を保持しても取込後再検証、接続は再認証/送信先確認。
 
 ## manifestと検証
 
-必須: format/formatVersion/archiveId/sourceInstallationId/createdAt/appVersion/schemaVersion/mode、files[]のpath/bytes/sha256/recordCount（Markdownはnull）、counts、containsSecrets=false。MarkdownはUTF-8厳密decode、byte hashは改行も含めそのまま計算。UUID/版/整数/金額10進文字列/参照/visibilityをschema検証。hashは破損検知で真正性の証明ではない。
+必須: format/formatVersion/archiveId/sourceInstallationId/createdAt/appVersion/schemaVersion/mode、files[]のpath/bytes/sha256/recordCount（本文ファイルはnull）、counts、containsSecrets=false。定義・記憶の本文ファイルはUTF-8で厳密にデコード、byte hashは改行も含めそのまま計算。UUID/版/整数/金額10進文字列/参照/visibilityをschema検証。hashは破損検知で真正性の証明ではない。
 
 fullは全hash/件数/FK/revision/step coverage/1turn最大1発話/口座projectionを一致検証し、一件でも不正なら拒否。definitionsを手動編集した場合は新しい定義として再取込する手順を使う。通常ZIP取込のhash不一致を黙認せず「編集した定義を新規取込」で本文/metadataを再検証し、旧archiveId/receiptを流用せず新しいID/revisionとmanifestを生成する。fullでこの編集モードは使えない。
 
-単独WORLD.md/PLACE.md/SOUL.mdはM01/M02/M04の「定義を読み込む」でユーザー選択→UTF-8/サイズ/preview→対象への明示保存とする。ファイル名から任意path/所属/予算/接続を推測せず、front matterも実行しない。単独MEMORY.mdの取込はMVP非提供。ZIP内の定義編集でも新規推論/自動モデル変更/記憶編集はしない。
+単独WORLD.txt/PLACE.txt/SOUL.txtはM01/M02/M04の「定義を読み込む」でユーザー選択→UTF-8/サイズ/preview→対象への明示保存とする。ファイル名から任意path/所属/予算/接続を推測せず、front matterも実行しない。単独MEMORY.mdの取込はMVP非提供。ZIP内の定義編集でも新規推論/自動モデル変更/記憶編集はしない。
 
-上限候補: 圧縮256 MiB、展開合計1 GiB、各entry128 MiB、4096 entries（独立.md増加を考慮し旧1024案から変更）、比100、JSONL一行2 MiB、100万records。stream実測で制限し、P5大規模検証で確定。動的pathは検証済みUUID/整数revisionと列挙したpatternだけ。絶対/UNC/drive/..、backslash、非正規化path、symlink/hardlink、大小文字衝突/重複、暗号化ZIP、未宣言/未知entryを拒否。任意pathへ展開しない。
+上限候補: 圧縮256 MiB、展開合計1 GiB、各entry128 MiB、4096 entries（独立テキストファイルの増加を考慮し旧1024案から変更）、比100、JSONL一行2 MiB、100万records。stream実測で制限し、P5大規模検証で確定。動的pathは検証済みUUID/整数revisionと列挙したpatternだけ。絶対/UNC/drive/..、backslash、非正規化path、symlink/hardlink、大小文字衝突/重複、暗号化ZIP、未宣言/未知entryを拒否。任意pathへ展開しない。
 
 キー/credential_ref/OS保管名/OAuth code-verifier-token/storage資格情報/署名付きURL/raw response/プロンプトログをallowlistから除く。本文へ利用者自身が書いた機密は自動除去できずD08で確認する。ファイル選択とcodecを分離し、将来File APIでも同じ論理契約を使う。
 
