@@ -1045,10 +1045,9 @@ mod compatible_http {
                     accepted = listener.accept() => accepted.unwrap(),
                     _ = &mut server_stop => return server_wire.state.lock().unwrap().requests,
                 };
-                assert!(
-                    !cfg!(feature = "experiment-dev"),
-                    "DEV raw fixture unexpectedly opened a socket"
-                );
+                if cfg!(feature = "experiment-dev") {
+                    panic!("DEV raw fixture unexpectedly opened a socket");
+                }
                 tokio::time::timeout(Duration::from_secs(5), async {
                     let mut socket = BufReader::new(socket);
                     let mut line = String::new();
