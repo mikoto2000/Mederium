@@ -200,6 +200,13 @@ impl FrozenResourcePayload {
         })
     }
 
+    #[cfg(all(test, feature = "experiment-dev"))]
+    pub(crate) fn with_test_h1_system(mut self, system: &str, input: &str) -> Self {
+        self.payload =
+            ResponsesPayload::new(&self.model, system, input, self.max_output_tokens()).unwrap();
+        self
+    }
+
     fn for_summary_with_system(
         model: &str,
         max_output: u32,

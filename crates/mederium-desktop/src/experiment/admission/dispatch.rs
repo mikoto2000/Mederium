@@ -435,6 +435,7 @@ mod tests {
                 "duplicate-text-field",
                 r#"[{"id":"E001","text":"合成経験","text":"別の経験"}]"#,
             ),
+            ("wrong-system", good),
             ("wrong-version", good),
             ("wrong-purpose", good),
             ("missing-memory-scope", good),
@@ -485,6 +486,11 @@ mod tests {
             let budget = DispatchBudget::new(ledger.clone(), grant.clone());
             let payload =
                 FrozenResourcePayload::for_memory_job(&facts.model_id, 30, input, true).unwrap();
+            let payload = if name == "wrong-system" {
+                payload.with_test_h1_system("Different synthetic system", input)
+            } else {
+                payload
+            };
             let mut actual_facts = facts.clone();
             actual_facts.payload_sha256 = digest_wire(payload.generation_body());
             actual_facts.prompt_version = if name == "wrong-version" {
@@ -500,7 +506,7 @@ mod tests {
                 payload.generation_body()
             };
 
-            let accepted = match budget.actual_request(
+            let (classified, accepted) = match budget.actual_request(
                 &Uuid::new_v4().to_string(),
                 &identity,
                 draft.route(),
@@ -509,11 +515,7 @@ mod tests {
             ) {
                 Err(refusal) => {
                     assert_eq!(refusal, Refusal::Unapproved, "{purpose}/{name}");
-                    assert!(
-                        !matches!(name, "valid" | "wrong-purpose" | "missing-memory-scope"),
-                        "{purpose}/{name} must reach final reservation"
-                    );
-                    false
+                    (false, false)
                 }
                 Ok(reservation) => {
                     assert_eq!(reservation.claim.data, ["system", "ownMemorySource"]);
@@ -535,19 +537,14 @@ mod tests {
                     .with_experiment_reservation(reservation);
                     let (_keep, mut cancel) = tokio::sync::watch::channel(false);
                     match transport.post_chat(body, &mut cancel, draft.signal()).await {
-                        Ok(_) => true,
+                        Ok(_) => (true, true),
                         Err(error) => {
                             assert_eq!(
-                                error.kind,
-                                TransportFailure::GateClosed,
+                                (error.kind, error.evidence),
+                                (TransportFailure::GateClosed, RequestEvidence::NotDispatched),
                                 "{purpose}/{name}"
                             );
-                            assert_eq!(
-                                error.evidence,
-                                RequestEvidence::NotDispatched,
-                                "{purpose}/{name}"
-                            );
-                            false
+                            (true, false)
                         }
                     }
                 }
@@ -558,6 +555,9 @@ mod tests {
             ledger.close().await;
             std::fs::remove_file(dir.join("admission.sqlite")).unwrap();
             std::fs::remove_dir(&dir).unwrap();
+            let reaches_final_reservation =
+                matches!(name, "valid" | "wrong-purpose" | "missing-memory-scope");
+            assert_eq!(classified, reaches_final_reservation, "{purpose}/{name}");
             if name == "valid" {
                 assert!(accepted, "{purpose}/{name}");
                 assert_eq!(
