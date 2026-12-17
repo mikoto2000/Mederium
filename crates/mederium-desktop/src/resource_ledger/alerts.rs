@@ -14,7 +14,7 @@ pub struct BudgetAlertNotice {
 pub(crate) async fn read_in(
     tx: &mut Transaction<'_, Sqlite>,
 ) -> Result<Vec<BudgetAlertNotice>, Error> {
-    let rows = sqlx::query("SELECT a.world_id,a.period_id,a.alert_revision,a.threshold,a.capacity,a.available FROM budget_alert_receipts a JOIN world_token_settings s ON s.world_id=a.world_id AND s.current_period=a.period_id AND s.alert_revision=a.alert_revision WHERE a.dismissed=0 AND s.mode='Capped' AND s.alert_enabled=1 ORDER BY a.world_id").fetch_all(&mut **tx).await.map_err(storage)?;
+    let rows = sqlx::query("SELECT a.world_id,a.period_id,a.alert_revision,a.threshold,a.capacity,a.available FROM budget_alert_receipts a JOIN world_token_settings s ON s.world_id=a.world_id AND s.current_period=a.period_id AND s.alert_revision=a.alert_revision WHERE a.dismissed=0 AND s.mode='Capped' AND s.alert_enabled=1 AND NOT EXISTS(SELECT 1 FROM worlds w WHERE w.id=s.world_id AND w.singleton IS NULL) ORDER BY a.world_id").fetch_all(&mut **tx).await.map_err(storage)?;
     rows.into_iter()
         .map(|row| {
             let available: String = row.get("available");
@@ -46,7 +46,7 @@ impl ResourceLedger {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage)?;
-        let rows = sqlx::query("SELECT s.world_id,s.current_period,s.alert_revision,s.alert_threshold,s.capacity,p.consumed FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.mode='Capped' AND s.alert_enabled=1 AND NOT EXISTS(SELECT 1 FROM budget_alert_receipts a WHERE a.world_id=s.world_id AND a.period_id=s.current_period AND a.alert_revision=s.alert_revision)").fetch_all(&mut *tx).await.map_err(storage)?;
+        let rows = sqlx::query("SELECT s.world_id,s.current_period,s.alert_revision,s.alert_threshold,s.capacity,p.consumed FROM world_token_settings s JOIN world_token_periods p ON p.id=s.current_period AND p.world_id=s.world_id WHERE s.mode='Capped' AND s.alert_enabled=1 AND NOT EXISTS(SELECT 1 FROM worlds w WHERE w.id=s.world_id AND w.singleton IS NULL) AND NOT EXISTS(SELECT 1 FROM budget_alert_receipts a WHERE a.world_id=s.world_id AND a.period_id=s.current_period AND a.alert_revision=s.alert_revision)").fetch_all(&mut *tx).await.map_err(storage)?;
         let mut count = 0;
         for row in rows {
             let capacity: i64 = row.get("capacity");

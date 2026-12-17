@@ -9,6 +9,7 @@ import type {
   WorldConfiguration,
   Vigor,
   SampleDraft,
+  Snapshot,
 } from "./resourceApplication.js";
 
 export function ResourceSampleEditor({
@@ -512,6 +513,88 @@ function changedLines(before: string, after: string) {
       .map((line) => `＋ ${line}`)
       .join("\n"),
   };
+}
+
+export function ResourceWorldDeletion({
+  world,
+  operationContext,
+  stopped,
+  busy,
+  save,
+}: {
+  world: World;
+  operationContext: Snapshot["operationContext"];
+  stopped: boolean;
+  busy: boolean;
+  save: (
+    world: World,
+    context: Snapshot["operationContext"],
+  ) => Promise<boolean>;
+}) {
+  const [original, setOriginal] = useState<{
+    world: World;
+    context: Snapshot["operationContext"];
+  }>();
+  const [confirmation, setConfirmation] = useState("");
+  const current =
+    original &&
+    world.id === original.world.id &&
+    world.revision === original.world.revision &&
+    operationContext?.sessionId === original.context?.sessionId &&
+    operationContext?.epoch === original.context?.epoch;
+  const canDelete = Boolean(
+    stopped &&
+    !busy &&
+    current &&
+    original?.context &&
+    confirmation === original.world.name,
+  );
+  return (
+    <ActionDialog
+      title="世界を削除する"
+      busy={busy}
+      onOpened={() => {
+        setOriginal({ world, context: operationContext });
+        setConfirmation("");
+      }}
+      onClosed={() => {
+        setOriginal(undefined);
+        setConfirmation("");
+      }}
+    >
+      <p>対象の世界は「{original?.world.name ?? world.name}」です。</p>
+      <p>
+        世界と場の定義、住人、記憶、会話・行動の履歴を削除します。削除した世界は元に戻せません。
+      </p>
+      <p>
+        接続先、登録モデル、APIキー、アプリ共通設定と、確定済みの利用実績は保持します。
+      </p>
+      {!stopped && <p>観察画面で「停止」を選び、操作を開き直してください。</p>}
+      {original && !current && (
+        <p>世界または状態が変わりました。閉じてから開き直してください。</p>
+      )}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canDelete && original)
+            void save(original.world, original.context);
+        }}
+      >
+        <label>
+          確認のため世界名を入力
+          <input
+            autoComplete="off"
+            disabled={!current || !stopped || busy}
+            value={confirmation}
+            onChange={(event) => setConfirmation(event.currentTarget.value)}
+          />
+        </label>
+        <button type="submit" disabled={!canDelete}>
+          この世界を削除する
+        </button>
+      </form>
+    </ActionDialog>
+  );
 }
 
 export function DefinitionCorrection({

@@ -48,6 +48,7 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   private members = new Map<string, number>();
   private operationContext: Snapshot["operationContext"] | null = null;
   private contextVersion = 0;
+  private currentWorldId: string | null = null;
   constructor(
     private call: Call = invoke,
     private commandId: () => string = () => crypto.randomUUID(),
@@ -55,12 +56,14 @@ export class TauriResourceAdapter implements ResourceApplicationService {
   async snapshot() {
     const issued = this.contextVersion;
     const value = await this.call<Snapshot>("snapshot");
-    if (issued === this.contextVersion)
+    if (issued === this.contextVersion) {
       this.operationContext = value.operationContext ?? null;
-    this.targets = new Map(value.targets.map((t) => [t.target, t]));
-    this.members = new Map(
-      value.memberships.map((m) => [m.agentId, m.revision]),
-    );
+      this.currentWorldId = value.catalog?.world?.id ?? null;
+      this.targets = new Map(value.targets.map((t) => [t.target, t]));
+      this.members = new Map(
+        value.memberships.map((m) => [m.agentId, m.revision]),
+      );
+    }
     return value;
   }
   private context() {
@@ -79,18 +82,34 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       expectedApplied: version?.appliedRevision ?? revision,
     };
   }
-  private change(value: ResourceChange, target: string, revision: number) {
+  private worldScope() {
+    return {
+      worldId: this.currentWorldId,
+      operationContext: this.context(),
+    };
+  }
+  private async change(
+    value: ResourceChange,
+    target: string,
+    revision: number,
+  ) {
     return this.call<void>("apply_change", {
       commandId: this.commandId(),
       value,
       ...this.versions(target, revision),
+      ...(value.kind === "Connection" || value.kind === "Profile"
+        ? {}
+        : { worldScope: this.worldScope() }),
     });
   }
   sampleDefinitions() {
     return this.call<SampleDraft>("sample_definitions");
   }
-  loadSamples(value: SampleDraft) {
-    return this.call<void>("load_samples", { value });
+  async loadSamples(value: SampleDraft) {
+    return this.call<void>("load_samples", {
+      value,
+      operationContext: this.context(),
+    });
   }
   saveWorld(value: World) {
     return this.change(
@@ -148,6 +167,22 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       value.revision,
     );
   }
+  async deleteWorld(
+    id: string,
+    revision: number,
+    name: string,
+    operationContext: Snapshot["operationContext"],
+  ) {
+    this.contextVersion++;
+    await this.call<void>("delete_world", {
+      id,
+      revision,
+      name,
+      operationContext,
+    });
+    this.operationContext = null;
+    this.currentWorldId = null;
+  }
   deleteProfile(id: string, revision: number) {
     return this.call<void>("delete_profile", {
       id,
@@ -189,12 +224,13 @@ export class TauriResourceAdapter implements ResourceApplicationService {
       revision,
     );
   }
-  introduceTheme(text: string) {
+  async introduceTheme(text: string) {
     return this.call<void>("apply_change", {
       commandId: this.commandId(),
       value: { kind: "Theme", value: { text } },
       expectedAccepted: 0,
       expectedApplied: 0,
+      worldScope: this.worldScope(),
     });
   }
   async control(action: "Start" | "Pause" | "Stop") {

@@ -1,3 +1,6 @@
+#[path = "support/world_retirement_migration.rs"]
+mod world_retirement_migration;
+
 use mederium_desktop::resource_ledger::{
     NativeRequestFacts, PreparedResourceRequest, RequestIdentity, ResourceClockSession,
     ResourceLedger, TokenPurpose, WorldConfiguration,
@@ -2373,6 +2376,10 @@ async fn obsolete_approvals_are_archived_outside_active_storage() {
     let (definition_triggers, _) = definitions[start..]
         .split_once("CREATE TABLE current_activity_kinds")
         .unwrap();
+    {
+        let mut migration_fixture = pool.acquire().await.unwrap();
+        world_retirement_migration::rewind_world_retirement(&mut migration_fixture).await;
+    }
     sqlx::raw_sql(definition_triggers)
         .execute(&pool)
         .await

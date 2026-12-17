@@ -33,7 +33,7 @@ impl Generation2Store {
         let (table, query, target) = match kind {
             DefinitionTarget::World => (
                 Table::World,
-                "SELECT data FROM worlds WHERE id=? AND revision=?",
+                "SELECT data FROM worlds WHERE singleton=1 AND id=? AND revision=?",
                 format!("world:{id}"),
             ),
             DefinitionTarget::Soul => (
@@ -84,15 +84,33 @@ impl Generation2Store {
     }
 
     pub async fn register_samples(&self, draft: SampleDraft) -> Result<(), Error> {
+        let mut tx = self
+            .resources()
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage)?;
+        let replacement: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM worlds WHERE singleton IS NULL)")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(storage)?;
+        let sample_id = |first: &str| {
+            if replacement {
+                uuid::Uuid::new_v4().to_string()
+            } else {
+                first.to_owned()
+            }
+        };
         let world = normalize_world(WorldDto {
-            id: "11111111-1111-4111-8111-111111111111".into(),
+            id: sample_id("11111111-1111-4111-8111-111111111111"),
             name: draft.world.name,
             markdown: draft.world.markdown,
             revision: 0,
             interval_seconds: 180,
         })?;
         let place = normalize_place(PlaceDto {
-            id: "22222222-2222-4222-8222-222222222222".into(),
+            id: sample_id("22222222-2222-4222-8222-222222222222"),
             world_id: world.id.clone(),
             name: draft.place.name,
             markdown: draft.place.markdown,
@@ -108,7 +126,7 @@ impl Generation2Store {
             ])
             .map(|(d, id)| {
                 normalize_agent(AgentDto {
-                    id: id.into(),
+                    id: sample_id(id),
                     world_id: world.id.clone(),
                     name: d.name,
                     markdown: d.markdown,
@@ -118,9 +136,11 @@ impl Generation2Store {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        self.register_definitions(world, place, agents).await
+        Self::register_definitions_in(&mut tx, world, place, agents).await?;
+        tx.commit().await.map_err(storage)
     }
 
+    #[cfg(all(test, feature = "experiment-dev"))]
     pub(crate) async fn register_definitions(
         &self,
         world: WorldDto,
@@ -143,7 +163,7 @@ impl Generation2Store {
         place: PlaceDto,
         agents: Vec<AgentDto>,
     ) -> Result<(), Error> {
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds")
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM worlds WHERE singleton=1")
             .fetch_one(&mut **tx)
             .await
             .map_err(storage)?;

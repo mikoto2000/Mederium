@@ -1,3 +1,6 @@
+#[path = "support/world_retirement_migration.rs"]
+mod world_retirement_migration;
+
 use mederium_desktop::{
     generation2::Generation2Store, resource_management::ResourceChange as Change,
 };
@@ -113,6 +116,7 @@ async fn sqlite_body_updates_survive_reopening() {
         .split_once("CREATE TABLE current_activity_kinds")
         .unwrap();
     let mut tx = pool.begin().await.unwrap();
+    world_retirement_migration::rewind_world_retirement(&mut tx).await;
     sqlx::raw_sql(triggers).execute(&mut *tx).await.unwrap();
     sqlx::raw_sql("DROP TRIGGER resource_resident_identity_immutable; CREATE TRIGGER resource_resident_source_immutable BEFORE UPDATE OF agent_id,world_id,soul_sha256,empty_soul ON resource_residents BEGIN SELECT RAISE(ABORT,'ResidentSourceImmutable'); END;")
         .execute(&mut *tx).await.unwrap();
