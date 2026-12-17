@@ -814,7 +814,7 @@ impl NativeResourceDraft {
             return Err(Error::GateClosed);
         }
         if !self.postpaid_context_fits()? {
-            return Err(Error::InvalidInput);
+            return Err(Error::ModelContextExceeded);
         }
         crate::resource_ledger::StaminaPreparation::from_native_snapshot(
             self.world_id(),
@@ -1050,7 +1050,7 @@ impl NativeResourceDraft {
             return Err(Error::GateClosed);
         };
         if !self.postpaid_context_fits()? {
-            return Err(Error::GateClosed);
+            return Err(Error::ModelContextExceeded);
         }
         let ledger = store.resources();
         let mut tx = ledger
@@ -1195,6 +1195,48 @@ pub(crate) mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn definition_capacity_blocks_both_assessments_before_dispatch() {
+        let (store, signal, clock) = assessed_fixture().await;
+        let mut agent = store.catalog().await.unwrap().agents.remove(0);
+        let body = "花🌱".repeat(40000);
+        agent.markdown = body.clone();
+        store.save_agent(agent.clone()).await.unwrap();
+        agent.id = uuid::Uuid::new_v4().to_string();
+        agent.revision = 0;
+        store.save_agent(agent.clone()).await.unwrap();
+        let stamina = store
+            .prepare_stamina_draft(&agent.id, signal.permit())
+            .await
+            .unwrap();
+        let traits = store
+            .prepare_memory_trait_draft(AGENT, signal.permit())
+            .await
+            .unwrap();
+        let consent = memory_consent(&store, None).await;
+        let utc = clock.observed_reading().unwrap().utc_ms;
+        let errors = [
+            stamina.postpaid_stamina_preparation(1).err().unwrap(),
+            traits
+                .reserve_memory_traits(&store, &clock, utc, &consent)
+                .await
+                .err()
+                .unwrap(),
+        ];
+        for draft in [&stamina, &traits] {
+            let count: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM resource_executions WHERE id=?")
+                    .bind(draft.generation_id())
+                    .fetch_one(&store.resources().pool)
+                    .await
+                    .unwrap();
+            assert_eq!(count, 0);
+        }
+        assert!(store.catalog().await.unwrap().agents[0].markdown == body);
+        for error in errors {
+            assert_eq!(error, mederium_domain::Error::ModelContextExceeded);
+        }
+    }
     #[tokio::test]
     async fn memory_trait_consent_rejects_a_new_capacity_revision_and_replay() {
         let (store, signal, clock) = assessed_fixture().await;

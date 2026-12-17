@@ -32,7 +32,10 @@ pub enum Error {
     ModelFixedSnapshotRequired,
     ModelContractChanged,
     ProbeContextLimitRequired,
+    ModelContextExceeded,
+    ProviderContextExceeded,
     MemoryCapacityExceeded,
+    MemoryConfigurationBlocked,
     MemoryBackgroundExceedsContext,
     MemoryContextStillTooLarge,
 }

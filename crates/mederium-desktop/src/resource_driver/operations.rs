@@ -525,10 +525,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .take();
         state.session = None;
         if let Err(error) = &result {
-            state.last_error = Some(match error {
-                ResourceGatewayFailure::Admission(error) => *error,
-                _ => Error::GateClosed,
-            });
+            state.last_error = Some(error.public_error());
         }
         if let Err(error) = boundary {
             state.run.fail();

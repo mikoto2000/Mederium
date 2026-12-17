@@ -133,7 +133,17 @@ where
                     before_dispatch: false,
                 })
             }
-            ResourceMemoryBatchOutcome::Blocked(_) => return Err(Error::GateClosed),
+            ResourceMemoryBatchOutcome::Blocked(cause) => {
+                return Err(match cause {
+                    crate::memory::MemoryFailure::ProviderContextExceeded => {
+                        Error::ProviderContextExceeded
+                    }
+                    crate::memory::MemoryFailure::ConfigurationBlocked => {
+                        Error::MemoryConfigurationBlocked
+                    }
+                    _ => Error::GateClosed,
+                })
+            }
         }
     }
     let outcome = run_resource_turn(
@@ -207,7 +217,17 @@ where
                 before_dispatch: false,
             })
         }
-        ResourceMemoryBatchOutcome::Blocked(_) => return Err(Error::GateClosed),
+        ResourceMemoryBatchOutcome::Blocked(cause) => {
+            return Err(match cause {
+                crate::memory::MemoryFailure::ProviderContextExceeded => {
+                    Error::ProviderContextExceeded
+                }
+                crate::memory::MemoryFailure::ConfigurationBlocked => {
+                    Error::MemoryConfigurationBlocked
+                }
+                _ => Error::GateClosed,
+            })
+        }
     }
     // At most one finite pressure batch in this cycle. A second failure remains
     // preparation-required; it cannot create an unbounded recovery/generation loop.

@@ -175,7 +175,7 @@ impl TransportResponse {
         }
         let mut parsed = self.endpoint.parse_generation(&self.body);
         if !(200..300).contains(&self.status) {
-            parsed.result = Err(ResultFailure::HttpStatus);
+            parsed.result = Err(self.http_failure());
         }
         parsed
     }
@@ -207,7 +207,7 @@ impl TransportResponse {
                 .resource_usage(&self.body, self.official_responses),
         };
         if !(200..300).contains(&self.status) {
-            parsed.result = Err(ResultFailure::HttpStatus);
+            parsed.result = Err(self.http_failure());
         } else if let (Err(ResultFailure::Truncated), Some((sent_limit, confirmed))) = (
             &parsed.result,
             decision_limit.filter(|_| self.status == 200),
@@ -260,6 +260,20 @@ impl TransportResponse {
         response
     }
 
+    // Never classify free text or expose the provider's message.
+    fn http_failure(&self) -> ResultFailure {
+        if matches!(self.status, 400 | 413 | 422) {
+            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&self.body) {
+                if value.pointer("/error/code").and_then(|v| v.as_str())
+                    == Some("context_length_exceeded")
+                {
+                    return ResultFailure::ContextLengthExceeded;
+                }
+            }
+        }
+        ResultFailure::HttpStatus
+    }
+
     pub fn into_input_count(self) -> Result<InputCountEvidence, ResultFailure> {
         if self.endpoint != ModelEndpoint::ResponseInputTokens {
             return Err(ResultFailure::Unsupported);
@@ -268,7 +282,7 @@ impl TransportResponse {
             return Err(ResultFailure::CredentialEcho);
         }
         if !(200..300).contains(&self.status) {
-            return Err(ResultFailure::HttpStatus);
+            return Err(self.http_failure());
         }
         parse_input_count(&self.body)
     }
@@ -922,6 +936,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn definition_capacity_provider_error_is_fixed_and_usage_stays_unknown() {
+        for endpoint in [ModelEndpoint::ChatCompletions, ModelEndpoint::Responses] {
+            for (code, expected) in [
+                (
+                    "context_length_exceeded",
+                    ResultFailure::ContextLengthExceeded,
+                ),
+                ("invalid_request", ResultFailure::HttpStatus),
+            ] {
+                let response = TransportResponse {
+                    status: 400, official_responses: false, redacted_usage: None, endpoint,
+                    body: serde_json::to_vec(&serde_json::json!({"error":{"code":code,"message":"private context_length_exceeded"}})).unwrap(),
+                }.into_resource_contract_for_request(90000);
+                assert_eq!(response.result.unwrap_err(), expected);
+                if let crate::resource_ledger::ResourceUsage::Normalized(usage) = response.usage {
+                    assert_eq!(usage.total().unwrap(), None);
+                }
+            }
+        }
+    }
     #[test]
     fn response_format_is_native_bound_and_count_is_never_assistant_output() {
         let body = br#"{"object":"response.input_tokens","input_tokens":37}"#.to_vec();

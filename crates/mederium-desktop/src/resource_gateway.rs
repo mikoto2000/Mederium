@@ -50,6 +50,15 @@ pub enum ResourceGatewayFailure {
     Result(ResultFailure),
     Invalidated,
 }
+impl ResourceGatewayFailure {
+    pub(crate) fn public_error(self) -> Error {
+        match self {
+            Self::Admission(error) => error,
+            Self::Result(ResultFailure::ContextLengthExceeded) => Error::ProviderContextExceeded,
+            _ => Error::GateClosed,
+        }
+    }
+}
 impl From<Error> for ResourceGatewayFailure {
     fn from(value: Error) -> Self {
         Self::Admission(value)

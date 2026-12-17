@@ -12,6 +12,7 @@ pub enum ResultFailure {
     Missing,
     CredentialEcho,
     HttpStatus,
+    ContextLengthExceeded,
     Malformed,
     Truncated,
     OutputTokenLimitReached(crate::resource_response::OutputLimitEvidence),

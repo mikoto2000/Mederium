@@ -64,6 +64,9 @@ fn network_error(error: ResourceGatewayFailure) -> MemoryWorkError {
         ResourceGatewayFailure::Transport(_) => {
             MemoryWorkError::Blocked(MemoryFailure::ProviderFailed)
         }
+        ResourceGatewayFailure::Result(
+            crate::response_contract::ResultFailure::ContextLengthExceeded,
+        ) => MemoryWorkError::Blocked(MemoryFailure::ProviderContextExceeded),
         ResourceGatewayFailure::Result(_) => {
             MemoryWorkError::Blocked(MemoryFailure::SummaryValidationFailed)
         }

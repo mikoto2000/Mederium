@@ -226,7 +226,7 @@ impl ReservationBound {
             .checked_add(max_total_output)
             .ok_or(Error::Overflow)?;
         if total > context_limit {
-            return Err(Error::InvalidInput);
+            return Err(Error::ModelContextExceeded);
         }
         Ok(Self {
             input_upper,

@@ -171,6 +171,7 @@ fn reason(code: Option<&str>) -> MemoryFailure {
         Some("MemorySummaryValidationFailed") => MemoryFailure::SummaryValidationFailed,
         Some("MemoryLimitReached") => MemoryFailure::LimitReached,
         Some("MemorySourceRangeLimit") => MemoryFailure::SourceRangeLimit,
+        Some("ProviderContextExceeded") => MemoryFailure::ProviderContextExceeded,
         Some("MemoryConfigurationBlocked") => MemoryFailure::ConfigurationBlocked,
         Some("MemoryBudgetWaiting") => MemoryFailure::BudgetWaiting,
         Some("MemoryInputCountUnavailable") => MemoryFailure::InputCountUnavailable,
