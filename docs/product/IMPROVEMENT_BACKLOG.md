@@ -130,7 +130,7 @@
 | IMP-076 | 自由入力と記憶整理のセキュリティ境界の回帰確認 | QUALITY/SECURITY | AI暫定セキュリティレビュー・2026-12-12利用者登録依頼 | P0（案） | 未決定 | 未着手 | Phase 3e 開発中の確認・main 統合後の専用レビュー | R06/R14/R17/R23/R27/R33/R39/R40（既存契約） | AC39/AC55/AC59〜63/AC95〜100/AC117/AC118（関連） |
 | IMP-077 | macOS・Linux の OS キーストア対応 | FEATURE/SECURITY | 2026-12-12ユーザー要望・[#130](https://github.com/mikoto2000/Mederium/issues/130) | 未定 | 未決定 | 未着手 | 未定 | R09 | AC09（関連） |
 | IMP-079 | DEV feature 有効時の通信テスト整合・受信待ちの有限化 | QUALITY | 2026-12-12利用者登録依頼・Phase 3a最終回帰・[#139](https://github.com/mikoto2000/Mederium/issues/139) | P2（案） | 採用 | 完了 | Phase 3a 後続（Phase 3bの開始条件外） | 未採番 | 未採番 |
-| IMP-080 | 世界の削除と新しい世界の作成 | FEATURE/UX | 2026-12-17ユーザー要望・AI提案・登録依頼 | P1（案） | 採用 | 検証中 | Alpha世界管理 | R41 | AC119〜122 |
+| IMP-080 | 世界の削除と新しい世界の作成 | FEATURE/UX | 2026-12-17ユーザー要望・AI提案・登録依頼 | P1（案） | 採用 | 実装済み | Alpha世界管理 | R41 | AC119〜122 |
 | IMP-081 | 接続先ごとの設定範囲を明示 | UX | 2026-12-17ユーザー要望 | 未設定 | 採用 | 実装済み | Alpha設定改善 | R08/NFR02 | AC46 |
 | IMP-082 | 接続設定の失敗原因と対処の案内 | UX | 2026-12-17ユーザー要望 | 未設定 | 採用 | 実装済み | Alpha設定改善 | R08/NFR02 | AC46 |
 | IMP-083 | 定義名とテキストファイル表記の統一 | UX/SPEC | 2026-12-09ユーザー要望 | 未設定 | 採用 | 実装済み | Alpha定義管理 | R01/R34/R10 | AC73～76/AC102 |
@@ -4319,7 +4319,7 @@ GitHub Actions は手動無効。Windows のローカル検証を受け入れ根
 - 登録日: 2026-12-17
 - 優先度: P1（案）
 - 採否: 採用
-- 対応状況: 検証中
+- 対応状況: 実装済み
 - 対応フェーズ: Alpha世界管理
 - 関連要求: R41
 - 関連受け入れ条件: AC119〜122
@@ -4352,7 +4352,7 @@ GitHub Actions は手動無効。Windows のローカル検証を受け入れ根
 
 ### 実装・検証の根拠
 
-[ライフサイクル設計](../design/WORLD_DELETION.md)、[ネイティブの削除境界](../../crates/mederium-desktop/src/generation2/world_deletion.rs)、[隔離DB回帰](../../crates/mederium-desktop/src/generation2/world_deletion_tests.rs)、[Fakeブラウザ回帰](../../ui/tests/fixtures/resource-ui.html)。会計に結び付くIDと期間参照を保持し、現在の世界から読み出す定義・状態とは分離した。依存追加なし。
+[ライフサイクル設計](../design/WORLD_DELETION.md)、[ネイティブの削除境界](../../crates/mederium-desktop/src/generation2/world_deletion.rs)、[隔離DB回帰](../../crates/mederium-desktop/src/generation2/world_deletion_tests.rs)、[Fakeブラウザ回帰](../../ui/tests/fixtures/resource-ui.html)。会計に結び付くIDと期間参照を保持し、現在の世界から読み出す定義・状態とは分離した。依存追加なし。ブラウザ18ケース、UI単体54件、削除Rust3件、Tauri IPC4件が成功。v51からv52への合成データ移行で世界本文と過去実績を保全し、旧版復元fixtureの移行回帰でも確認した。
 
 ### 残作業・未検証事項
 
