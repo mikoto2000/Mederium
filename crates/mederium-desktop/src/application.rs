@@ -62,6 +62,7 @@ fn safe(error: Error) -> String {
         Error::CredentialUnavailable => "CredentialUnavailable",
         Error::ModelContractMissing => "ModelContractMissing",
         Error::ModelContractChanged => "ModelContractChanged",
+        Error::RequestBodyTooLarge => "RequestBodyTooLarge",
         Error::ModelContextExceeded => "ModelContextExceeded",
         Error::ProviderContextExceeded => "ProviderContextExceeded",
         Error::ProbeContextLimitRequired => "ProbeContextLimitRequired",

@@ -8,6 +8,14 @@ use crate::{
     transport::TransportLimits,
 };
 use std::time::Duration;
+fn memory_block_error(cause: crate::memory::MemoryFailure) -> Error {
+    use crate::memory::MemoryFailure;
+    match cause {
+        MemoryFailure::ProviderContextExceeded => Error::ProviderContextExceeded,
+        MemoryFailure::ConfigurationBlocked => Error::MemoryConfigurationBlocked,
+        _ => Error::GateClosed,
+    }
+}
 pub(super) struct NativeCycle<'a, C> {
     pub store: &'a Arc<Generation2Store>,
     pub time: &'a C,
@@ -133,17 +141,7 @@ where
                     before_dispatch: false,
                 })
             }
-            ResourceMemoryBatchOutcome::Blocked(cause) => {
-                return Err(match cause {
-                    crate::memory::MemoryFailure::ProviderContextExceeded => {
-                        Error::ProviderContextExceeded
-                    }
-                    crate::memory::MemoryFailure::ConfigurationBlocked => {
-                        Error::MemoryConfigurationBlocked
-                    }
-                    _ => Error::GateClosed,
-                })
-            }
+            ResourceMemoryBatchOutcome::Blocked(cause) => return Err(memory_block_error(cause)),
         }
     }
     let outcome = run_resource_turn(
@@ -217,17 +215,7 @@ where
                 before_dispatch: false,
             })
         }
-        ResourceMemoryBatchOutcome::Blocked(cause) => {
-            return Err(match cause {
-                crate::memory::MemoryFailure::ProviderContextExceeded => {
-                    Error::ProviderContextExceeded
-                }
-                crate::memory::MemoryFailure::ConfigurationBlocked => {
-                    Error::MemoryConfigurationBlocked
-                }
-                _ => Error::GateClosed,
-            })
-        }
+        ResourceMemoryBatchOutcome::Blocked(cause) => return Err(memory_block_error(cause)),
     }
     // At most one finite pressure batch in this cycle. A second failure remains
     // preparation-required; it cannot create an unbounded recovery/generation loop.

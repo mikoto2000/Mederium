@@ -53,7 +53,9 @@ fn preparation(error: Error) -> MemoryWorkError {
         Error::AlreadySent => MemoryWorkError::Blocked(MemoryFailure::InputCountUnavailable),
         Error::BudgetInsufficient => MemoryWorkError::Blocked(MemoryFailure::BudgetWaiting),
         Error::AccountingReviewRequired => MemoryWorkError::Blocked(MemoryFailure::ResultMissing),
-        Error::InvalidInput => MemoryWorkError::InputTooLarge,
+        Error::InvalidInput | Error::RequestBodyTooLarge | Error::ModelContextExceeded => {
+            MemoryWorkError::InputTooLarge
+        }
         _ => MemoryWorkError::Infrastructure(error),
     }
 }

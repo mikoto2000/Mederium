@@ -732,7 +732,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 state.run.pause();
                 state.last_error = Some(match failure.map(|e| e.public_error()) {
                     Some(
-                        error @ (Error::ModelContextExceeded | Error::ProviderContextExceeded),
+                        error @ (Error::ModelContextExceeded
+                        | Error::ProviderContextExceeded
+                        | Error::RequestBodyTooLarge),
                     ) => error,
                     _ => Error::GateClosed,
                 });
