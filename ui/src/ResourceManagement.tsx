@@ -81,7 +81,7 @@ function ResourcePlaceEditor({
         />
       </label>
       <label>
-        場の様子
+        場の様子（PLACE）
         <textarea
           name="markdown"
           defaultValue={value?.markdown ?? ""}
@@ -307,7 +307,7 @@ export function ResourceManagement({
                         場 {catalog.place ? 1 : 0} 件　住人{" "}
                         {catalog.agents.length} 人
                       </p>
-                      <h4>世界の定義 — WORLD.md</h4>
+                      <h4>世界の定義 — WORLD</h4>
                       <pre className="registered-definition">
                         {world.markdown}
                       </pre>
@@ -332,7 +332,7 @@ export function ResourceManagement({
                   {world && (
                     <DefinitionCorrection
                       definition={world}
-                      filename="WORLD.md"
+                      definitionName="WORLD"
                       operationContext={snapshot.operationContext}
                       stopped={
                         snapshot.lifecycle === "Stopped" &&
@@ -350,7 +350,7 @@ export function ResourceManagement({
                               markdown,
                               context,
                             ),
-                          "WORLD.mdを訂正しました。",
+                          "WORLDを訂正しました。",
                         )
                       }
                     />
@@ -392,7 +392,7 @@ export function ResourceManagement({
                 <>
                   {catalog.place && (
                     <>
-                      <h4>場の定義 — PLACE.md</h4>
+                      <h4>場の定義 — PLACE</h4>
                       <pre className="registered-definition">
                         {catalog.place.markdown}
                       </pre>
@@ -545,7 +545,7 @@ export function ResourceManagement({
                   </ActionDialog>
                   <DefinitionCorrection
                     definition={agent}
-                    filename="SOUL.md"
+                    definitionName="SOUL"
                     operationContext={snapshot.operationContext}
                     stopped={
                       snapshot.lifecycle === "Stopped" &&
@@ -563,7 +563,7 @@ export function ResourceManagement({
                             markdown,
                             context,
                           ),
-                        "SOUL.mdを訂正しました。",
+                        "SOULを訂正しました。",
                       )
                     }
                   />

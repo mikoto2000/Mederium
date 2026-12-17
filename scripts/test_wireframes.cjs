@@ -113,8 +113,8 @@ const assert = require("node:assert/strict");
     .getByRole("button", { name: "ファイル読み込み", exact: true })
     .click();
   await page.locator('#M04 input[type="file"]').setInputFiles({
-    name: "SOUL.md",
-    mimeType: "text/markdown",
+    name: "SOUL.txt",
+    mimeType: "text/plain",
     buffer: Buffer.from("本と旅が好き。"),
   });
   await page.waitForFunction(
@@ -163,8 +163,8 @@ const assert = require("node:assert/strict");
       .getByRole("button", { name: "ファイル読み込み", exact: true })
       .click();
     await page.locator('#M04 input[type="file"]').setInputFiles({
-      name: "SOUL.md",
-      mimeType: "text/markdown",
+      name: "SOUL.txt",
+      mimeType: "text/plain",
       buffer: Buffer.from("本と旅が好き。"),
     });
     await page.waitForFunction(
