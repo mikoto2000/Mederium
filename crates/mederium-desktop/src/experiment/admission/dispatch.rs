@@ -141,14 +141,25 @@ impl DispatchBudget {
                 #[serde(rename = "text")]
                 _text: std::borrow::Cow<'a, str>,
             }
-            let candidates: Vec<Candidate<'_>> =
+            let rows: Vec<&serde_json::value::RawValue> =
                 serde_json::from_str(user).map_err(|_| Refusal::Unapproved)?;
             if facts.prompt_version != payload.version()
                 || input[0]["content"] != crate::memory::h1::SYSTEM
-                || candidates.is_empty()
-                || candidates.iter().any(|candidate| candidate.id.is_empty())
+                || rows.is_empty()
             {
                 return Err(Refusal::Unapproved);
+            }
+            for row in rows {
+                let json = row.get();
+                // Require object syntax, then parse the original text to reject duplicate fields.
+                if !json.starts_with('{') {
+                    return Err(Refusal::Unapproved);
+                }
+                let candidate: Candidate<'_> =
+                    serde_json::from_str(json).map_err(|_| Refusal::Unapproved)?;
+                if candidate.id.is_empty() {
+                    return Err(Refusal::Unapproved);
+                }
             }
             vec!["system".to_owned(), "ownMemorySource".to_owned()]
         } else {
