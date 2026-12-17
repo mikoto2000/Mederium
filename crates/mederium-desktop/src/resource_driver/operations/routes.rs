@@ -3,12 +3,26 @@ use super::*;
 use crate::{
     catalog::ConnectionDto,
     network_observation::{
-        observe_route, AddressResolver, NativeNetworkSource, NetworkSource, OsAddressResolver,
+        observe_route, AddressResolver, NativeNetworkSource, NetworkSource, ObservationFailure,
+        OsAddressResolver,
     },
     route_consents::{RouteConsentReceipt, RouteReviewDto},
     route_policy::PlaintextConsent,
 };
 use std::time::Duration;
+pub(super) fn route_observation_error(error: ObservationFailure) -> Error {
+    match error {
+        ObservationFailure::InvalidInput => Error::InvalidInput,
+        ObservationFailure::Resolution => Error::ConnectionAddressUnresolved,
+        ObservationFailure::Timeout => Error::ConnectionTimedOut,
+        ObservationFailure::NetworkUnavailable => Error::ConnectionNetworkUnavailable,
+        ObservationFailure::NetworkChanged | ObservationFailure::InterfaceMismatch => {
+            Error::ConnectionRouteChanged
+        }
+        ObservationFailure::PolicyDenied => Error::ConnectionRouteBlocked,
+    }
+}
+
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     async fn route_context(&self, id: &str, revision: i64) -> Result<(ConnectionDto, u64), Error> {
         let mut state = self.state.lock().await;
@@ -99,7 +113,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         )
         .await
         .map_err(|_| Error::GateClosed)?
-        .map_err(|_| Error::GateClosed)?;
+        .map_err(route_observation_error)?;
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
         require_stopped(&state)?;
@@ -177,7 +191,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         )
         .await
         .map_err(|_| Error::GateClosed)?
-        .map_err(|_| Error::GateClosed)?;
+        .map_err(route_observation_error)?;
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
         require_stopped(&state)?;

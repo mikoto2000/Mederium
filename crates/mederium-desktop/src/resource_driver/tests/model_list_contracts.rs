@@ -225,7 +225,9 @@ async fn g2_model_metadata_uses_one_get_without_llm_or_automatic_contracts_and_n
 
 #[tokio::test]
 async fn model_discovery_failure_preserves_one_claim_and_never_becomes_a_free_resend() {
-    for case in 0..3 {
+    use crate::resource_gateway::ResourceGatewayFailure::Admission;
+
+    for case in 0..4 {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let store = Arc::new(Generation2Store::memory().await.unwrap());
@@ -258,7 +260,7 @@ async fn model_discovery_failure_preserves_one_claim_and_never_becomes_a_free_re
                 true,
             )
             .await;
-        assert!(missing.is_err());
+        assert_eq!(missing.err(), Some(Admission(Error::RouteApprovalRequired)));
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_model_list_claims")
                 .fetch_one(&store.resources().pool)
@@ -310,10 +312,15 @@ async fn model_discovery_failure_preserves_one_claim_and_never_becomes_a_free_re
             } else {
                 r#"{"data":[{"id":"received-model"}]}"#
             };
+            let status = if case == 3 {
+                "401 Unauthorized"
+            } else {
+                "200 OK"
+            };
             socket
                 .write_all(
                     format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     )
                     .as_bytes(),
@@ -334,16 +341,14 @@ async fn model_discovery_failure_preserves_one_claim_and_never_becomes_a_free_re
                 true,
             )
             .await;
-        if cfg!(feature = "experiment-dev") && case != 2 {
-            assert_eq!(
-                result.as_ref().err(),
-                Some(&crate::resource_gateway::ResourceGatewayFailure::Admission(
-                    Error::GateClosed
-                ))
-            );
-        } else {
-            assert!(result.is_err());
-        }
+        let expected = match (cfg!(feature = "experiment-dev"), case) {
+            (_, 2) => Error::Storage,
+            (true, _) => Error::GateClosed,
+            (false, 0) => Error::ModelListCommunicationFailed,
+            (false, 1) => Error::ModelListResponseInvalid,
+            (false, _) => Error::ModelListAuthenticationRejected,
+        };
+        assert_eq!(result.as_ref().err(), Some(&Admission(expected)));
         server.await.unwrap_or_else(|error| {
             panic!("model-list case {case}: fixture failed after discovery returned {result:?}: {error}")
         });
@@ -357,9 +362,10 @@ async fn model_discovery_failure_preserves_one_claim_and_never_becomes_a_free_re
         assert_eq!(
             outcome,
             match (cfg!(feature = "experiment-dev"), case) {
-                (true, 0 | 1) => Some(("Unsent".into(), None)),
+                (true, 0 | 1 | 3) => Some(("Unsent".into(), None)),
                 (false, 0) => Some(("Unknown".into(), None)),
                 (false, 1) => Some(("Failed".into(), Some(200))),
+                (false, 3) => Some(("Failed".into(), Some(401))),
                 _ => None,
             }
         );

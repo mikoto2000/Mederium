@@ -197,9 +197,12 @@ export function ResourceApp({
         if (alive.current)
           setFeedback((previous) => ({
             version: previous.version + 1,
-            error: failureContext
-              ? `${failureContext} ${resourceErrorMessage(error)}`
-              : resourceErrorMessage(error),
+            error:
+              typeof failureContext === "function"
+                ? failureContext(error)
+                : failureContext
+                  ? `${failureContext} ${resourceErrorMessage(error)}`
+                  : resourceErrorMessage(error),
             notice: "",
           }));
         return false;
