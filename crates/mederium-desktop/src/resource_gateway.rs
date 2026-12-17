@@ -3379,7 +3379,7 @@ pub(crate) mod tests {
     #[cfg(all(windows, not(feature = "experiment-dev")))]
     #[tokio::test]
     #[ignore = "Explicit fixed localhost:443 TLS fixture; no external LLM or OS trust/key changes"]
-    async fn local_resource_tls_memory_recovery_uses_a_new_id_and_estimates_missing_usage() {
+    async fn local_resource_tls_memory_recovery_uses_a_new_id_and_keeps_partial_usage_unknown() {
         use crate::{memory::MemoryRecoveryChoice, transport::tls_contract::Certificates};
         use loopback::Loopback;
         let _local_tls = LOCAL_TLS_LOCK.lock().await;
@@ -3504,17 +3504,22 @@ pub(crate) mod tests {
                     receive,
                 )
                 .await;
-            let summary = result.unwrap();
-            active
-                .validate(&store, &clock, now().unwrap())
-                .await
-                .unwrap();
-            let after = store.resources().world(&world).await.unwrap().unwrap();
+            result.unwrap();
+            let validation = active.validate(&store, &clock, now().unwrap()).await;
             let usage = if unknown {
-                37 + i64::try_from(summary.len().div_ceil(4)).unwrap()
+                assert!(matches!(
+                    validation,
+                    Err(mederium_domain::Error::AccountingReviewRequired)
+                ));
+                let unresolved: bool = sqlx::query_scalar("SELECT status='Unknown' AND total IS NULL FROM resource_usage_facts WHERE execution_id=?")
+                    .bind(&execution).fetch_one(&store.resources().pool).await.unwrap();
+                assert!(unresolved);
+                0 // Consumed remains unchanged. The new execution has no known total.
             } else {
+                validation.unwrap();
                 40
             };
+            let after = store.resources().world(&world).await.unwrap().unwrap();
             assert_eq!(after.consumed, balance.consumed + usage);
             assert_eq!(after.held, 0);
             assert_eq!(

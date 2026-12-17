@@ -1524,7 +1524,10 @@ pub(crate) mod tests {
                 matches!(outcome, Ok(crate::resource_turn_runner::ResourceTurnOutcome::Completed{receipt,failure:None}) if receipt.outcome=="silent" && receipt.number==3)
             );
         } else {
-            assert!(matches!(outcome, Err(Error::GateClosed)));
+            assert!(
+                matches!(outcome, Err(Error::MemoryConfigurationBlocked)),
+                "{outcome:?}"
+            );
         }
         for (i, agent) in agents.iter().enumerate() {
             let head = store.native_catalog().memory_head(agent).await.unwrap();
