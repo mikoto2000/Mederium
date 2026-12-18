@@ -361,7 +361,6 @@ mod tests {
     use super::*;
     use crate::{
         experiment::admission::{Allocation, Lease, ResourceCondition, Totals},
-        resource_gateway::NativeHttpSource,
         route_policy::AuthMode,
         transport::{PinnedTransport, RawWire, RequestEvidence, TransportFailure, TransportLimits},
     };
