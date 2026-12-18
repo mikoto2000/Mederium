@@ -861,6 +861,10 @@
             calls.length === 0,
             "navigation does not issue native mutations or network requests",
           );
+          check(
+            !button("会話履歴"),
+            "observation keeps its timeline without a separate history route",
+          );
         } else if (scene === "setup") {
           await wait(() => document.querySelector(".management-hub"));
           check(

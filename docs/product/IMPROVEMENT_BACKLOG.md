@@ -3655,7 +3655,7 @@ Windows のドライバー試験で待機・停止・一時停止・休眠、同
 - 関連する改善項目: [IMP-052](#imp-052)、[IMP-056](#imp-056)、[IMP-060](#imp-060)
 - 関連ADR: なし
 - 関連Issue: なし
-- 関連PR: なし
+- 関連PR: [#180](https://github.com/mikoto2000/Mederium/pull/180)
 
 ### 背景・問題
 
@@ -4631,7 +4631,7 @@ Fake/隔離DBで新規登録から両評価・招待までを再現し、片方�
 - 関連する改善項目: [IMP-052](#imp-052)、[IMP-056](#imp-056)、[IMP-084](#imp-084)
 - 関連ADR: なし
 - 関連Issue: [#165](https://github.com/mikoto2000/Mederium/issues/165)
-- 関連PR: なし
+- 関連PR: [#180](https://github.com/mikoto2000/Mederium/pull/180)
 
 ### 背景・問題
 
