@@ -83,6 +83,7 @@ fn decision_requests() -> Vec<PreparedResourceRequest> {
 async fn fixture(
     cap: i64,
     raw: i64,
+    assessed_residents: usize,
 ) -> (
     Generation2Store,
     ResourceClockSession,
@@ -153,6 +154,9 @@ async fn fixture(
             })
             .await
             .unwrap();
+        if i >= assessed_residents {
+            continue;
+        }
         let id = format!("99999999-9999-4999-8999-99999999999{}", i + 1);
         let request = PreparedResourceRequest::from_native_snapshot(
             &id,
@@ -374,7 +378,7 @@ async fn decide_results(
 
 #[tokio::test]
 async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_once() {
-    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let (product, clock, pool, dir) = fixture(1000, 40000, 2).await;
     let prepared = product.prepare_turn(TURN).await.unwrap();
     assert_eq!(prepared.contexts().len(), 2);
     let TurnStart::Active(mut turn) = product
@@ -464,7 +468,7 @@ async fn normal_turn_commits_actions_kinds_experiences_and_exclusive_recovery_on
 
 #[tokio::test]
 async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spent_usage() {
-    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let (product, clock, pool, dir) = fixture(1000, 40000, 2).await;
     let prepared = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
         .begin_turn(prepared, decision_requests(), &clock, 1000)
@@ -542,9 +546,42 @@ async fn failed_terminal_recovery_write_rolls_back_all_publication_but_keeps_spe
 }
 
 #[tokio::test]
+async fn native_scene_requires_real_assessment_for_present_residents() {
+    for assessed in [0, 1, 2] {
+        let (product, _, pool, dir) = fixture(1000, 40000, assessed).await;
+        let expected: Vec<_> = AGENTS[..assessed].to_vec();
+        let scene = product.prepare_turn(TURN).await;
+        if expected.is_empty() {
+            assert!(matches!(scene, Err(mederium_domain::Error::GateClosed)));
+        } else {
+            let scene = scene.unwrap();
+            let participants: Vec<_> = scene
+                .contexts()
+                .iter()
+                .map(|context| context.agent_id.as_str())
+                .collect();
+            assert_eq!(participants, expected);
+        }
+        let rows: (i64, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM resident_assessments),
+                    (SELECT count(*) FROM resident_energy),
+                    (SELECT count(*) FROM resource_executions),
+                    (SELECT count(*) FROM simulation_turns),
+                    (SELECT count(*) FROM memory_jobs)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let assessed = assessed as i64;
+        assert_eq!(rows, (assessed, assessed, assessed, 0, 0));
+        close(product, pool, dir).await;
+    }
+}
+
+#[tokio::test]
 async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world() {
     for (cap, raw, can_run) in [(60, 40000, false), (20, 0, false), (1000, 0, true)] {
-        let (product, clock, pool, dir) = fixture(cap, raw).await;
+        let (product, clock, pool, dir) = fixture(cap, raw, 2).await;
         if !can_run {
             sqlx::query("UPDATE world_token_periods SET consumed=capacity WHERE world_id=?")
                 .bind(WORLD)
@@ -620,7 +657,7 @@ async fn world_cap_blocks_all_participants_and_zero_energy_needs_an_open_world()
 
 #[tokio::test]
 async fn historical_bound_overrun_does_not_block_a_fully_settled_turn() {
-    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let (product, clock, pool, dir) = fixture(1000, 40000, 2).await;
     let prepared = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
         .begin_turn(prepared, decision_requests(), &clock, 1000)
@@ -651,7 +688,7 @@ async fn historical_bound_overrun_does_not_block_a_fully_settled_turn() {
 #[tokio::test]
 async fn cancellation_at_final_fence_rolls_back_normal_changes_and_is_idempotent() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let (product, clock, pool, dir) = fixture(1000, 40000, 2).await;
     let prepared = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
         .begin_turn(prepared, decision_requests(), &clock, 1000)
@@ -724,7 +761,7 @@ async fn cancellation_at_final_fence_rolls_back_normal_changes_and_is_idempotent
 
 #[tokio::test]
 async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
-    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let (product, clock, pool, dir) = fixture(1000, 40000, 2).await;
     let prepared = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
         .begin_turn(prepared, decision_requests(), &clock, 1000)
@@ -907,7 +944,7 @@ async fn only_the_selected_speaker_gets_one_atomic_utterance_reservation() {
 
 #[tokio::test]
 async fn one_invalid_required_decision_fails_everyone_without_recovery_or_theme_consumption() {
-    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let (product, clock, pool, dir) = fixture(1000, 40000, 2).await;
     let preparation = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
         .begin_turn(preparation, decision_requests(), &clock, 1000)
@@ -975,7 +1012,7 @@ async fn one_invalid_required_decision_fails_everyone_without_recovery_or_theme_
 #[tokio::test]
 async fn cancellation_while_waiting_for_the_sqlite_writer_never_publishes_the_proposal() {
     use std::sync::atomic::{AtomicBool, Ordering};
-    let (product, clock, pool, dir) = fixture(1000, 40000).await;
+    let (product, clock, pool, dir) = fixture(1000, 40000, 2).await;
     let prepared = product.prepare_turn(TURN).await.unwrap();
     let TurnStart::Active(mut turn) = product
         .begin_turn(prepared, decision_requests(), &clock, 1000)
