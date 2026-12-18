@@ -5,10 +5,7 @@ import type {
 } from "./resourceApplication.js";
 import { CommandFeedbackContext } from "./ActionDialog.js";
 import { ResourceBudgetAlerts } from "./ResourceBudgetAlerts.js";
-import {
-  observationMemoryBlockers,
-  ResourceObserver,
-} from "./ResourceObserver.js";
+import { ResourceObserver } from "./ResourceObserver.js";
 import type { ObservationReadingSession } from "./ResourceObserver.js";
 import { ResourceManagement } from "./ResourceManagement.js";
 import type { ResourceCommand, ManagementPage } from "./ResourceManagement.js";
@@ -31,6 +28,14 @@ export function resourceErrorMessage(error: unknown): string {
     GateClosed:
       "会話を止めて、接続・モデル・世界の上限と住人の準備を確認してください。",
     CredentialUnavailable: "接続先のAPIキー登録を確認してください。",
+    ConnectionTimedOut:
+      "モデルからの応答を待つ間に通信がタイムアウトしました。",
+    TurnCommunicationFailed: "接続先との通信を正常に完了できませんでした。",
+    TurnResponseIncomplete:
+      "接続先の応答が途中で終了したため、ターンを確定できませんでした。",
+    TurnResponseInvalid:
+      "接続先の応答が必要な形式を満たさず、ターンを確定できませんでした。",
+    TurnInterrupted: "ターンの処理が中断されました。",
     ModelVerificationRequired:
       "接続とモデルの設定で、入力計数と総出力上限を確認してください。",
     ModelFixedSnapshotRequired:
@@ -340,10 +345,8 @@ export function ResourceApp({
               {feedback.error}
             </p>
           )}
-          {snapshot?.lastError &&
-            (management ||
-              !["Conflict", "GateClosed"].includes(snapshot.lastError) ||
-              observationMemoryBlockers(snapshot).length === 0) &&
+          {management &&
+            snapshot?.lastError &&
             resourceErrorMessage(snapshot.lastError) !== feedback.error && (
               <p role="alert" className="error">
                 {resourceErrorMessage(snapshot.lastError)}
@@ -395,6 +398,12 @@ export function ResourceApp({
               onManage={() => setPage("garden")}
               onBudget={() => setPage("usage")}
               onRecovery={() => setPage("recovery")}
+              onConnectionSettings={() => setPage("settings")}
+              stopMessage={
+                snapshot.lastError
+                  ? resourceErrorMessage(snapshot.lastError)
+                  : undefined
+              }
               renderResponseCheck={(profile) => (
                 <ModelResponseCheck
                   profile={profile}

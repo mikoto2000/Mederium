@@ -3,6 +3,7 @@
 use crate::{
     dispatch_permit::{DispatchPermit, PermitSignal, SignalPermit},
     generation2::Generation2Store,
+    resource_gateway::ResourceGatewayFailure,
     resource_ledger::ResourceClockSession,
     resource_turn_runner::ResourceTurnOutcome,
 };
@@ -53,6 +54,27 @@ pub enum TurnTiming {
     Waiting { remaining_ms: u64 },
     Processing,
 }
+fn turn_stop_error(failure: Option<ResourceGatewayFailure>, outcome: &str) -> Error {
+    use crate::{response_contract::ResultFailure, transport::TransportFailure};
+    use ResourceGatewayFailure::{Admission, Result, Transport};
+    match failure {
+        Some(Admission(error)) => error,
+        Some(Transport(TransportFailure::TotalTimeout | TransportFailure::BodyIdleTimeout)) => {
+            Error::ConnectionTimedOut
+        }
+        Some(Transport(TransportFailure::Cancelled)) => Error::TurnInterrupted,
+        Some(Transport(TransportFailure::Connect | TransportFailure::BodyRead))
+        | Some(Result(ResultFailure::HttpStatus)) => Error::TurnCommunicationFailed,
+        Some(Result(ResultFailure::ContextLengthExceeded)) => Error::ProviderContextExceeded,
+        Some(Result(ResultFailure::Truncated | ResultFailure::OutputTokenLimitReached(_))) => {
+            Error::TurnResponseIncomplete
+        }
+        Some(Result(_)) => Error::TurnResponseInvalid,
+        _ if outcome == "interrupted" => Error::TurnInterrupted,
+        _ => Error::GateClosed,
+    }
+}
+
 pub struct ResourceDriverStatus {
     pub turn_timing: Option<TurnTiming>,
     pub lifecycle: &'static str,
@@ -730,14 +752,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     || matches!(receipt.outcome.as_str(), "failed" | "interrupted") =>
             {
                 state.run.pause();
-                state.last_error = Some(match failure.map(|e| e.public_error()) {
-                    Some(
-                        error @ (Error::ModelContextExceeded
-                        | Error::ProviderContextExceeded
-                        | Error::RequestBodyTooLarge),
-                    ) => error,
-                    _ => Error::GateClosed,
-                });
+                state.last_error = Some(turn_stop_error(*failure, &receipt.outcome));
             }
             Err(error) => {
                 state.run.pause();
