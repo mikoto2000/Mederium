@@ -49,7 +49,7 @@ eh preflight $j --worker $w --phase $n
 
 ## 3c — 独立運転・切替・終了
 
-専用 Windows セッションの常駐端末または承認済みのジョブ管理下で Python owner と継承 pipe の worker を動かし、スリープ/ログオフ/ホスト更新予定を事前確認。private 作業ディレクトリ、worker、journal と終了コードを永続記録する。チャットに所有権・監視更新を依存させない。クラッシュ時の管理サービスによる自動再起動・自動 resume は無効。発行元の監視更新が別途必要。profile が承認されていれば開始プロセスに MEDERIUM_PROFILE=1 を設定する。
+専用 Windows セッションの常駐端末または承認済みのジョブ管理下で Python owner と継承 pipe の worker を動かし、スリープ/ログオフ/ホスト更新予定を事前確認。private 作業ディレクトリ、worker、journal と終了コードを永続記録する。チャットに所有権・監視更新を依存させない。クラッシュ時の管理サービスによる自動再起動・自動 resume は無効。発行元の監視更新が別途必要。profile は Debug で既定ON、Release で既定OFF。開始プロセスの `MEDERIUM_PROFILE=0` で無効化し、`1` で有効化できる。
 
 ```powershell
 eh start $j --worker $w --through-phase 1

@@ -88,7 +88,7 @@ MVP は Windows・macOS・Linux 向けの Tauri v2 デスクトップ版です�
 モデル設定の変更時は、変更された能力・料金の項目だけを確認します。保存エラーは、直す画面・項目・操作を案内します。[今回の仕様と検証](docs/verification/model-confirmation/RUN_RESULTS.md)。
 
 
-通常版Releaseを含む起動時性能計測は `MEDERIUM_PROFILE=1` で有効化できます（既定OFF）。[保存先・容量制限・分析方法](docs/design/PERFORMANCE_PROFILE.md)。本文や個別記憶を記録せず、実LLMの追加呼出しは行いません。
+性能計測は開発ビルドで既定ON、Releaseで既定OFFです。`MEDERIUM_PROFILE=0` で無効化し、`MEDERIUM_PROFILE=1` で有効化できます。生成ごとの待機時間、実効タイムアウト、通信の終了理由を記録します。[保存先・容量制限・分析方法](docs/design/PERFORMANCE_PROFILE.md)。本文や個別記憶を記録せず、実LLMの追加呼出しは行いません。
 
 
 WORLD・SOULは登録前に確認・修正でき、登録確定後は通常閲覧専用で、停止中に明示操作から誤記を訂正できます。サンプルも確認画面で編集してから登録します。名前・アイコン・モデル設定とPLACEは引き続き変更できます。[登録の境界と復元契約](docs/design/IMMUTABLE_DEFINITIONS.md)。
@@ -103,4 +103,4 @@ WORLD・SOULは登録前に確認・修正でき、登録確定後は通常閲�
 
 現在のNativeシミュレーションを観測する`mederium-diagnostic-dev`は通常/Memory Inspectorと別の保存先・OSキーを使います。型付き有限JSONL、500正常Fakeターン、不変性、[最終有限性能比較](docs/verification/resource-diagnostics/PERFORMANCE.md)、[実行しないAlpha計画](docs/verification/resource-diagnostics/ALPHA_PLAN.md)を用意し、最終65項目CIとmain統合を検証中です。[起動/無効化/保存先/分析](docs/design/DEVELOPER_TOOLS.md)、[診断形式](docs/design/DIAGNOSTIC_TRACE_FORMAT.md)、[依頼全体の統合記録](docs/verification/PERFORMANCE_ENERGY_REPORT.md)。
 
-診断版は起動時既定ON、`MEDERIUM_DIAGNOSTIC_TRACE=0`でその起動だけ無効。通常版へ診断型・writer・変数による解放を含めません。通常の性能計測は引き続き`MEDERIUM_PROFILE=1`（既定OFF）で、内部値を含まない別ファイルです。実LLM/有料APIは今回0で、将来のAlpha実行には別の明示許可と有限予算が必要です。
+診断版は起動時既定ON、`MEDERIUM_DIAGNOSTIC_TRACE=0`でその起動だけ無効。通常版へ診断型・writer・変数による解放を含めません。性能計測は内部値を含まない別ファイルへ保存します。実LLM/有料APIは今回0で、将来のAlpha実行には別の明示許可と有限予算が必要です。

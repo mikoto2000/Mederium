@@ -14,7 +14,7 @@ cargo +1.99.1 run --release -p mederium-desktop --bin mederium-diagnostic-dev --
 
 固定identifier`dev.mederium.simulation`で通常/InspectorからDB・lock・cache・log・OSキーを分ける。Debugはさらにworktree別、Releaseは固定simulation root。[保存先とnamespace](DIAGNOSTIC_TRACE_FORMAT.md)。旧DB・既存キー・他版のdataを自動コピー/移行/削除しない。
 
-診断はこのDEV実行で既定ON、`MEDERIUM_DIAGNOSTIC_TRACE=0`で当該起動だけOFF。有限queue/rotation/欠損counter/開始終了を持ち、ログ障害は業務エラーへ返さない。性能は別の`MEDERIUM_PROFILE=1`（既定OFF）で、[metadata-only profile](PERFORMANCE_PROFILE.md)を使う。通常版に診断変数/型/writerをコンパイルしない。
+診断はこのDEV実行で既定ON、`MEDERIUM_DIAGNOSTIC_TRACE=0`で当該起動だけOFF。有限queue/rotation/欠損counter/開始終了を持ち、ログ障害は業務エラーへ返さない。性能計測は別設定（開発ビルドで既定ON、Releaseで既定OFF）で、[metadata-only profile](PERFORMANCE_PROFILE.md)を使う。通常版に診断変数/型/writerをコンパイルしない。
 
 `python scripts/analyze_diagnostic.py <diagnostic JSONL files>`で完全性・判断省略・疲労/行動種別・用途/住人別usage・正常/失敗turn・own/other/user careを分析できる。runEndだけを全保持の証拠にせず、Unknown/欠損を0や現在状態から補完しない。理由の新規/履歴を区別し、生のSOUL/MEMORY/判断理由/LLM全応答は出力しない。5段階/500正常turn/trace ON/OFFとwriter障害/原文秘密除外・別承認の有限Alpha計画は検証記録を参照。
 
