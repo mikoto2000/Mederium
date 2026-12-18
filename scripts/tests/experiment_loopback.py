@@ -7,6 +7,9 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+H1_SYSTEM = (Path(__file__).resolve().parents[2]
+             / "crates/mederium-desktop/src/memory/h1_prompt.txt").read_bytes().decode("utf8")
+
 
 @contextmanager
 def responses_server(root, usage_mode="complete", purpose_log=None):
@@ -33,7 +36,12 @@ def responses_server(root, usage_mode="complete", purpose_log=None):
             content = wire["input"][1]["content"]
             own = {} if content == "こんにちは。" else json.loads(content)
             calls.append((self.path, self.headers.get("Authorization") == "Bearer DUMMY-HTTPS-ONLY", wire["model"]))
-            purpose = ("Probe" if not own else "MemoryTraits" if "shortTermMemory" in wire["input"][0]["content"] else "Stamina" if set(own) == {"soul"} else "Summary"
+            h1 = wire["input"][0]["content"] == H1_SYSTEM
+            if h1:
+                assert isinstance(own, list) and own
+                assert all(isinstance(row, dict) and set(row) == {"id", "text"}
+                           and isinstance(row["id"], str) and isinstance(row["text"], str) for row in own)
+            purpose = ("Summary" if h1 else "Probe" if not own else "MemoryTraits" if "shortTermMemory" in wire["input"][0]["content"] else "Stamina" if set(own) == {"soul"} else "Summary"
                        if "ownMemorySource" in own else "Utterance" if isinstance(own.get("ownDecision"),dict)
                        else "Decision")
             if purpose_log is not None:
@@ -46,10 +54,11 @@ def responses_server(root, usage_mode="complete", purpose_log=None):
                 if usage_mode == "distinct-memory-traits" and own["soul"] == "合成・短期4長期2":
                     result["shortTermMemory"]["level"] = 4
                     result["longTermMemory"]["level"] = 2
-            elif set(own) == {"soul"}:
+            elif purpose == "Stamina":
                 result = {"staminaLevel": 3, "reason": "合成"}
             elif purpose == "Summary":
-                result = "庭を記憶した。"
+                result = ({"items": [{"id": row["id"], "importance": 3} for row in own]}
+                          if h1 else "庭を記憶した。")
             elif purpose == "Utterance":
                 result = "庭がきれい。" * (180 if purpose_log is not None else 1)
             elif purpose_log is not None:

@@ -42,6 +42,31 @@ impl NetworkSource for OfflineNetwork {
     }
 }
 
+fn fixture_decision(speaks: bool) -> String {
+    // Both silent and public synthetic experiences must remain large enough for
+    // all ratings in a normal H1 batch to fit the fixture's 512-output cap.
+    let reason = concat!(
+        "風の中で花の向きが少しずつ変わる。垣根のそばには昨日まで見えなかった小さなつぼみがあり、石畳のすきまには朝露が残っている。",
+        "鳥が水場に降りてくるまで、木陰で庭の音を聞きながら静かに待っていよう。風が止むと葉の裏まで見え、奥にある鉢だけがまだ湿っていると気づいた。",
+        "日なたの土には細いひびがあり、日陰には落ち葉が二枚重なっている。水場はいつもより静かで、遠くで扉が閉まる音がした。",
+        "垣根の向こうの草も少し傾いたので、さっきとは風の向きが違うようだ。木陰をゆっくり歩けば、枝が揺れる順番も見えるかもしれない。",
+        "夕方に戻ったら、朝に日が当たっていた場所と比べてみたい。今のうちに鉢の位置を覚えておき、あとで仲間がどこに変化を見つけたかも聞いてみよう。"
+    );
+    let (desire, activity, kind) = if speaks {
+        (80, Some("庭の風を感じている"), Some("NORMAL"))
+    } else {
+        (0, None, None)
+    };
+    json!({
+        "wantsToSpeak": speaks,
+        "speakingDesire": desire,
+        "reason": reason,
+        "currentActivity": activity,
+        "activityKind": kind,
+    })
+    .to_string()
+}
+
 struct FixtureWire;
 
 impl RawWire for FixtureWire {
@@ -61,9 +86,27 @@ impl RawWire for FixtureWire {
                 json!({"object":"response.input_tokens","input_tokens":37})
             }
             ModelEndpoint::Responses => {
-                let text = if request["input"][0]["content"].as_str()
-                    == Some(crate::memory_trait_contract::SYSTEM)
-                {
+                let system = request["input"][0]["content"].as_str();
+                let ratings;
+                let decision;
+                let text = if system == Some(crate::memory::h1::SYSTEM) {
+                    let candidates = own
+                        .as_array()
+                        .filter(|rows| !rows.is_empty())
+                        .ok_or(TransportFailure::InvalidConfiguration)?;
+                    let items = candidates
+                        .iter()
+                        .map(|row| {
+                            let id = row["id"].as_str()?;
+                            row["text"].as_str()?;
+                            // Equal scores keep the fixture independent of H1 selection.
+                            Some(json!({"id":id,"importance":3}))
+                        })
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or(TransportFailure::InvalidConfiguration)?;
+                    ratings = json!({"items":items}).to_string();
+                    ratings.as_str()
+                } else if system == Some(crate::memory_trait_contract::SYSTEM) {
                     r#"{"shortTermMemory":{"level":1,"basis":"supported"},"longTermMemory":{"level":1,"basis":"supported"}}"#
                 } else if own["ownDecision"].is_object() {
                     "庭の風が心地いいね。"
@@ -75,7 +118,8 @@ impl RawWire for FixtureWire {
                 } else if own.get("ownMemorySource").is_some() {
                     "庭で静かに過ごした。"
                 } else if own.get("name").is_some() {
-                    r#"{"wantsToSpeak":false,"speakingDesire":0,"reason":"風の中で花の向きが少しずつ変わる。今日は庭の様子をよく見て、あとで仲間とその変化について話してみたい。","currentActivity":null,"activityKind":null}"#
+                    decision = fixture_decision(false);
+                    decision.as_str()
                 } else {
                     return Err(TransportFailure::InvalidConfiguration);
                 };
@@ -92,9 +136,7 @@ impl RawWire for FixtureWire {
             if endpoint == ModelEndpoint::Responses && own.get("name").is_some() {
                 match request["model"].as_str() {
                     Some("offline-public-fixture") if own["ownDecision"].is_null() => {
-                        value["output"][0]["content"][0]["text"] = json!(
-                            r#"{"wantsToSpeak":true,"speakingDesire":80,"reason":"庭の奥で花が開き始めた。昨日と違う葉の色や風の音について、仲間が気づいたことを聞いてみたい。","currentActivity":"庭の風を感じている","activityKind":"NORMAL"}"#
-                        );
+                        value["output"][0]["content"][0]["text"] = json!(fixture_decision(true));
                     }
                     Some("offline-known-failure") => {
                         value["output"][0]["content"][0]["text"] = json!("{");
@@ -132,4 +174,44 @@ pub(crate) fn gateway<'a, C: Fn() -> Result<ClockReading, Error>>(
     );
     gateway.test_wire = Some(Arc::new(FixtureWire));
     gateway
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixture_rates_the_exact_frozen_h1_candidates() {
+        let request = json!({
+            "input": [
+                {"role":"system","content":crate::memory::h1::SYSTEM},
+                {"role":"user","content":json!([
+                    {"id":"E101","text":"一つ目"},
+                    {"id":"E105","text":"二つ目"},
+                ]).to_string()},
+            ],
+        });
+        let input = serde_json::to_vec(&request).unwrap();
+        let (_, count) = FixtureWire
+            .respond(ModelEndpoint::ResponseInputTokens, &input)
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&count).unwrap()["input_tokens"],
+            37
+        );
+        let (_, response) = FixtureWire
+            .respond(ModelEndpoint::Responses, &input)
+            .unwrap();
+        let response: Value = serde_json::from_slice(&response).unwrap();
+        let text = response["output"][0]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        let body: Value = serde_json::from_str(text).unwrap();
+        let items = body["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        for (item, id) in items.iter().zip(["E101", "E105"]) {
+            assert_eq!(item["id"], id);
+            assert!((1..=5).contains(&item["importance"].as_u64().unwrap()));
+        }
+    }
 }

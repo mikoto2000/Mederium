@@ -155,7 +155,26 @@ async fn offline_campaign(one_turn: bool) {
         assert!(driver.start_offline(&stop).await.unwrap());
         for expected in (from + 1)..=target {
             time.fetch_add(1000, Ordering::AcqRel);
-            let result = driver.tick_offline(target, &stop).await.unwrap();
+            let result = match driver.tick_offline(target, &stop).await {
+                Ok(result) => result,
+                Err(error) => {
+                    let jobs: Vec<(String, String, Option<String>)> = sqlx::query_as(
+                        "SELECT json_extract(context_json, '$.prompt_revision'),status,failure FROM memory_jobs WHERE status NOT IN ('Committed','Superseded') ORDER BY id",
+                    )
+                    .fetch_all(&store.resources().pool)
+                    .await
+                    .unwrap();
+                    let provider_failures: Vec<String> = sqlx::query_scalar(
+                        "SELECT f.failure FROM resource_result_failures f JOIN resource_executions e ON e.id=f.execution_id WHERE e.purpose='Summary' ORDER BY e.created_ms",
+                    )
+                    .fetch_all(&store.resources().pool)
+                    .await
+                    .unwrap();
+                    panic!(
+                        "turn {expected}: {error:?}; active memory jobs: {jobs:?}; summary result failures: {provider_failures:?}"
+                    );
+                }
+            };
             assert!(
                 matches!(&result, Some(ResourceTurnOutcome::Completed { receipt, failure:None }) if receipt.number == expected && receipt.outcome == "silent"),
                 "turn {expected}: {result:?}"
