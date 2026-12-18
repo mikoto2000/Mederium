@@ -633,7 +633,7 @@
         }
         if (command === "save_generation_timeout" && scene === "models") {
           check(
-            args.expectedSeconds === 120 &&
+            args.expectedSeconds === 500 &&
               args.seconds === 180 &&
               catalog.connections.some(
                 (connection) =>
@@ -1612,8 +1612,8 @@
             "dialog[open] input[name=seconds]",
           );
           check(
-            timeoutInput.value === "120",
-            "existing connection uses 120 seconds by default",
+            timeoutInput.value === "500",
+            "existing connection uses 500 seconds by default",
           );
           timeoutInput.value = "119";
           check(

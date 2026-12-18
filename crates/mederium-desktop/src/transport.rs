@@ -921,6 +921,7 @@ mod tests {
         for (seconds, stop, status, outcome) in [
             (120, false, 200, "totalTimeout"),
             (180, false, 200, "ok"),
+            (500, false, 200, "ok"),
             (180, true, 200, "interrupted"),
             (180, false, 503, "failed"),
         ] {

@@ -20,6 +20,7 @@ type Props = {
   busy: boolean;
   command: ResourceCommand;
 };
+const defaultGenerationTimeoutSeconds = 500;
 const field = (form: FormData, name: string) => String(form.get(name) ?? "");
 function ConnectionEditor({
   value,
@@ -376,7 +377,8 @@ function ConnectionCard({
                 service.saveGenerationTimeout(
                   connection.id,
                   connection.revision,
-                  snapshot.generationTimeouts?.[connection.id] ?? 120,
+                  snapshot.generationTimeouts?.[connection.id] ??
+                    defaultGenerationTimeoutSeconds,
                   seconds,
                 ),
               "生成リクエストのタイムアウトを保存しました。",
@@ -384,7 +386,8 @@ function ConnectionCard({
           }}
         >
           <p>
-            発話判断・会話や行動の生成・記憶整理・持続力評価・記憶特性評価に次回の送信から適用します。標準は120秒です。
+            発話判断・会話や行動の生成・記憶整理・持続力評価・記憶特性評価に次回の送信から適用します。標準は
+            {defaultGenerationTimeoutSeconds}秒です。
           </p>
           <label>
             生成リクエストのタイムアウト（秒）
@@ -395,7 +398,10 @@ function ConnectionCard({
               max={600}
               step={1}
               required
-              defaultValue={snapshot.generationTimeouts?.[connection.id] ?? 120}
+              defaultValue={
+                snapshot.generationTimeouts?.[connection.id] ??
+                defaultGenerationTimeoutSeconds
+              }
             />
           </label>
           <button disabled={busy}>タイムアウトを保存</button>

@@ -2,6 +2,8 @@
 use super::*;
 use std::time::Duration;
 
+pub(crate) const DEFAULT_GENERATION_TIMEOUT_SECONDS: u16 = 500;
+
 impl ResourceLedger {
     pub(crate) async fn set_generation_timeout(
         &self,
@@ -35,7 +37,7 @@ impl ResourceLedger {
         .fetch_optional(&mut *tx)
         .await
         .map_err(storage)?;
-        let current = current.unwrap_or(120);
+        let current = current.unwrap_or(DEFAULT_GENERATION_TIMEOUT_SECONDS);
         if current == seconds {
             return Ok(());
         }
@@ -111,7 +113,7 @@ async fn connection_generation_timeout_supports_old_and_explicit_settings() {
             .await
             .unwrap();
     }
-    let default = Duration::from_secs(120);
+    let default = Duration::from_secs(500);
     assert_eq!(
         ledger
             .generation_timeout(&connection, default)
@@ -128,7 +130,7 @@ async fn connection_generation_timeout_supports_old_and_explicit_settings() {
         );
     }
     ledger
-        .set_generation_timeout(&connection, 1, 120, 180)
+        .set_generation_timeout(&connection, 1, 500, 180)
         .await
         .unwrap();
     assert_eq!(
