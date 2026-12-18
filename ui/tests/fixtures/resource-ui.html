@@ -515,6 +515,9 @@
             rowCount: "51",
             groups: [
               {
+                purpose: "Decision",
+                cachedInput: "0",
+                reasoningOutput: null,
                 category: "Generation",
                 scope: "World",
                 connectionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
@@ -2285,12 +2288,22 @@
                 groupRow?.cells[3]?.textContent === "9007199254740998",
               "the comparison table keeps exact input and total tokens",
             );
+            check(
+              groupRow?.textContent.includes("発話判断"),
+              "usage compares recorded generation purposes in the selected period",
+            );
             groupRow?.querySelector("button")?.click();
             await wait(() => document.querySelector("dialog[open]"));
             check(
               document
                 .querySelector("dialog[open]")
-                .textContent.includes("使用量未確定 2 件"),
+                .textContent.includes("使用量未確定 2 件") &&
+                document
+                  .querySelector("dialog[open]")
+                  .textContent.includes("キャッシュ入力 0") &&
+                document
+                  .querySelector("dialog[open]")
+                  .textContent.includes("推論出力 未報告"),
               "accounting details remain available for this group",
             );
             document.querySelector("dialog[open]").close();
