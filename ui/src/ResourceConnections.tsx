@@ -867,7 +867,7 @@ function ModelTransportEditor({
                     : "保存済みの根拠は利用者による確認です。")}
             </p>
             {explicitReasoning.map(([mode, label]) => (
-              <label key={mode}>
+              <label key={mode} className="checkbox-field">
                 <input
                   type="checkbox"
                   name={`confirm-reasoning-${mode}`}
