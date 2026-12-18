@@ -129,6 +129,8 @@ export function ResourceObserver({
   onCare,
   onManage,
   onRecovery = onManage,
+  onConnectionSettings = onManage,
+  stopMessage,
   renderResponseCheck,
   onBudget = onManage,
 }: {
@@ -143,6 +145,8 @@ export function ResourceObserver({
   onCare: () => Promise<unknown>;
   onManage: () => void;
   onRecovery?: () => void;
+  onConnectionSettings?: () => void;
+  stopMessage?: string;
   renderResponseCheck: (profile: Profile) => ReactNode;
   onBudget?: () => void;
 }) {
@@ -201,13 +205,22 @@ export function ResourceObserver({
     )
     .map(({ name }) => name);
 
-  const stoppedAfterError =
-    !memoryBlocksObservation &&
-    snapshot.lastError &&
+  const stopReason =
     !snapshot.runIntent &&
+    !snapshot.busy &&
+    ["Paused", "Stopped", "Error"].includes(snapshot.lifecycle)
+      ? snapshot.lastError
+      : null;
+  const offerModelCheck =
+    !memoryBlocksObservation &&
     snapshot.realInferenceEnabled &&
-    (snapshot.lifecycle === "Paused" || snapshot.lifecycle === "Stopped");
-  const stoppedResponseProfiles = stoppedAfterError
+    [
+      "GateClosed",
+      "ConnectionTimedOut",
+      "TurnCommunicationFailed",
+      "ConnectionResponseCheckRequired",
+    ].includes(stopReason ?? "");
+  const stoppedResponseProfiles = offerModelCheck
     ? snapshot.catalog.profiles.filter(
         (profile) =>
           participants.some((agent) => agent.modelProfileId === profile.id) &&
@@ -257,6 +270,45 @@ export function ResourceObserver({
     : 0;
   return (
     <section className="simulation" aria-label="箱庭の観察">
+      {stopReason && (
+        <div id="observation-stop-reason">
+          <p role="alert" className="error">
+            <strong>停止した理由</strong>
+            {" · "}
+            {stopReason === "GateClosed"
+              ? "詳しい停止理由は不明です。"
+              : stopMessage}
+          </p>
+          {["BudgetInsufficient", "WorldBudgetUnconfigured"].includes(
+            stopReason,
+          ) && (
+            <button type="button" onClick={onBudget}>
+              世界の予算へ
+            </button>
+          )}
+          {[
+            "AccountingReviewRequired",
+            "ConnectionResponseCheckRequired",
+          ].includes(stopReason) && (
+            <button type="button" onClick={onRecovery}>
+              利用実績・復旧へ
+            </button>
+          )}
+          {[
+            "ModelContextExceeded",
+            "ProviderContextExceeded",
+            "RequestBodyTooLarge",
+            "TurnResponseIncomplete",
+            "TurnResponseInvalid",
+            "MemoryBackgroundExceedsContext",
+            "MemoryContextStillTooLarge",
+          ].includes(stopReason) && (
+            <button type="button" onClick={onConnectionSettings}>
+              接続とモデルの設定へ
+            </button>
+          )}
+        </div>
+      )}
       {memoryBlocksObservation && (
         <div id="observation-memory-recovery" className="error">
           <p role="alert">
@@ -411,7 +463,7 @@ export function ResourceObserver({
       <div className="observer-toolbar">
         {startUnavailable && (
           <p className="observer-preparation-note" id="observation-preparation">
-            {preparation[0]}
+            再開の条件 · {preparation[0]}
           </p>
         )}
         {reading && (

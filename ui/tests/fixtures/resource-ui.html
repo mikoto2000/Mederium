@@ -758,6 +758,10 @@
         );
         if (scene === "navigation") {
           observed = { viewport: [innerWidth, innerHeight] };
+          await document.fonts.ready;
+          await wait(
+            () => button("観察").getAttribute("aria-current") === "page",
+          );
           const headerHeight = () =>
             document
               .querySelector(".primary-navigation")
@@ -1101,6 +1105,47 @@
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "recovery") {
           await wait(() => button("準備を確認") && button("モデルの応答確認"));
+          const stopCause = () =>
+            document.querySelector("#observation-stop-reason");
+          check(
+            stopCause()?.textContent.includes("詳しい停止理由は不明"),
+            "unclassified stop remains explicitly unknown",
+          );
+          snapshot.lastError = "ConnectionTimedOut";
+          document.dispatchEvent(new Event("visibilitychange"));
+          await wait(
+            () =>
+              document
+                .querySelector("main [role=alert]")
+                ?.textContent.includes("タイムアウト") ||
+              document
+                .querySelector("main [role=alert]")
+                ?.textContent.includes("状態を確認できませんでした"),
+          );
+          check(
+            stopCause()?.textContent.includes("タイムアウト") &&
+              document
+                .querySelector("#observation-preparation")
+                ?.textContent.includes("再開の条件") &&
+              button("再開する").disabled,
+            "timeout is separate from current preparation blockers",
+          );
+          snapshot.lastError = "BudgetInsufficient";
+          document.dispatchEvent(new Event("visibilitychange"));
+          await wait(() =>
+            [...document.querySelectorAll('main [role="alert"]')].some(
+              (alert) => alert.textContent.includes("残量"),
+            ),
+          );
+          check(
+            stopCause()?.textContent.includes("残量") &&
+              !button("モデルの応答確認") &&
+              !!stopCause()?.querySelector("button"),
+            "budget stop links to budget without suggesting a model probe",
+          );
+          snapshot.lastError = "GateClosed";
+          document.dispatchEvent(new Event("visibilitychange"));
+          await wait(() => button("モデルの応答確認"));
           const centerY = (label) => {
             const bounds = button(label).getBoundingClientRect();
             return bounds.top + bounds.height / 2;

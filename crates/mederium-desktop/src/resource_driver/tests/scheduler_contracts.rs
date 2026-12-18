@@ -1,4 +1,64 @@
 use super::*;
+
+#[test]
+fn abnormal_turn_preserves_actionable_stop_reason() {
+    use crate::{
+        resource_gateway::ResourceGatewayFailure as Failure, response_contract::ResultFailure,
+        transport::TransportFailure,
+    };
+    for (failure, outcome, expected) in [
+        (
+            Some(Failure::Transport(TransportFailure::TotalTimeout)),
+            "failed",
+            "ConnectionTimedOut",
+        ),
+        (
+            Some(Failure::Transport(TransportFailure::BodyIdleTimeout)),
+            "failed",
+            "ConnectionTimedOut",
+        ),
+        (
+            Some(Failure::Transport(TransportFailure::Connect)),
+            "failed",
+            "TurnCommunicationFailed",
+        ),
+        (
+            Some(Failure::Result(ResultFailure::Malformed)),
+            "failed",
+            "TurnResponseInvalid",
+        ),
+        (
+            Some(Failure::Result(ResultFailure::Truncated)),
+            "failed",
+            "TurnResponseIncomplete",
+        ),
+        (
+            Some(Failure::Admission(Error::BudgetInsufficient)),
+            "failed",
+            "BudgetInsufficient",
+        ),
+        (
+            Some(Failure::Admission(Error::AccountingReviewRequired)),
+            "failed",
+            "AccountingReviewRequired",
+        ),
+        (
+            Some(Failure::Result(ResultFailure::ContextLengthExceeded)),
+            "failed",
+            "ProviderContextExceeded",
+        ),
+        (
+            Some(Failure::Transport(TransportFailure::Cancelled)),
+            "interrupted",
+            "TurnInterrupted",
+        ),
+        (None, "interrupted", "TurnInterrupted"),
+        (None, "failed", "GateClosed"),
+    ] {
+        assert_eq!(format!("{:?}", turn_stop_error(failure, outcome)), expected);
+    }
+}
+
 use std::sync::atomic::AtomicUsize;
 struct CountingClock(Arc<AtomicUsize>);
 impl Clock for CountingClock {
