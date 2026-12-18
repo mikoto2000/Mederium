@@ -4,29 +4,30 @@ Phase A / R15 / AC70〜72。[依頼正本](../development/PERFORMANCE_ENERGY_TAS
 
 ## 起動と保存先
 
-既定OFF。起動プロセスの `MEDERIUM_PROFILE=1` のみを採用する。Tauri devの引数転送やOS固有CLI解釈へ依存せず、Release exeにも同じ方式を使える。通常画面に設定や実行時解除はない。
+起動プロセスで `MEDERIUM_PROFILE` が未指定なら、Rustの `debug_assertions` が有効な開発ビルド（worktree別保存先を使う通常版を含む）でON、ReleaseでOFF。どのビルドでも `1` はON、`0` はOFF。その他の明示値はOFF。設定は再起動時に読み込む。
 
 ```powershell
-$env:MEDERIUM_PROFILE = '1'
+$env:MEDERIUM_PROFILE = '0'
 npm run tauri dev
-# またはビルド済み通常Release（埋込み画面を先にbuild）
+# ビルド済み通常Releaseで有効にする場合
+$env:MEDERIUM_PROFILE = '1'
 # .\target\release\mederium.exe
 Remove-Item Env:MEDERIUM_PROFILE
 ```
 
-macOS/Linuxのシェルは `MEDERIUM_PROFILE=1 <実行ファイル>`。環境変数APIは共通だがnativeアプリの当該OSビルド・実機動作は未検証で、既存G6を変更しない。無効化は変数の削除または1以外で**再起動**する。
+macOS/Linuxのシェルも `MEDERIUM_PROFILE=0 <実行ファイル>` または `MEDERIUM_PROFILE=1 <実行ファイル>` を使う。両OSのnativeアプリは実機未検証。
 
 通常版: 実際の `app_data_dir()/profiles/profile-{0..3}.jsonl`。開発版のworktree別保存先も尊重する。Windows通常Releaseの基本位置は `%APPDATA%/dev.mederium.desktop/profiles`。DEV版は独立した `app_data_dir()/profiles-dev`。DEVアプリ自体は現在read-only記憶検査版であり、そこで実行されないターンのspanは生成しない。プロファイリングが推論を追加することはない。
 
 4ファイル×各1MiBの固定リング、キュー1,024レコード。新しいrunはslot0から始まり古いslotを順に上書きする。古い別runのslotが残る場合があるので、runIdで分離する。保持量は全起動を通じて最大4MiB＋0byteロックファイル。継続保存したい場合は停止後にファイルを別途コピーする。異なるプロセスは専用OSファイルロックで排他し、二重起動は計測を無効化して製品動作を続ける。利用者のDB・定義・無関係なファイルは削除しない。
 
-## schemaVersion 1
+## schemaVersion 2
 
 1行1JSON。全項目は固定。未適用はnull。任意の文字列・エラー値・業務payloadはAPIが受け取らない。
 
 | 項目 | 型・意味 |
 |---|---|
-| schemaVersion | 整数1 |
+| schemaVersion | 整数2。分析スクリプトは旧形式の1も受け付ける |
 | runId | 計測起動ごとの独立UUID、シミュレーションRNGは使用しない |
 | recordSequence | run内の1始まり採番。欠番はキュー欠損、prefix欠落はrotationまたは欠損 |
 | event | runStart / spanStart / spanEnd / runEnd |
@@ -37,10 +38,11 @@ macOS/Linuxのシェルは `MEDERIUM_PROFILE=1 <実行ファイル>`。環境変
 | startOffsetUs | run開始Instantからspan開始までの整数µs |
 | endOffsetUs | 同じInstantからspan終了までの整数µs。spanStartではnull |
 | durationUs | spanEndのendOffsetUs − startOffsetUs。その他null |
-| outcome | spanEndのok / failed / interrupted、runEndのcomplete、その他null |
+| outcome | spanEndのok / failed / interrupted。generationWaitの全体タイムアウトはtotalTimeout。runEndはcomplete、その他null |
+| timeoutMs | generationWaitの開始・終了行にのみ付く、実際に適用した全体タイムアウト（整数ms） |
 | droppedRecords | その時点のrun累積キュー欠損件数。runEndは最終件数 |
 
-ok/failedは計装したRust Resultの成否。課金や会計完了・未送信の証拠には使わない。ターンの会話/沈黙等の業務結果や非公開の判断内容ではない。interruptedはpending Futureのdrop/panic unwinding。強制終了・停電は終端を保証できないためrunEnd不在、spanStartに対するspanEnd不在として扱う。runEndは全producer終了後にwriterが生成する。アプリ終了ではwriterを待って業務を止めず、通常終了でも末尾がflush前に失われる可能性がある。runEnd不在だけで異常終了と断定しない。
+generationWaitのokはHTTP 2xxの本文受信完了、failedは全体タイムアウト以外の通信失敗または非2xx、中断は停止・実行許可の失効・通信Futureの破棄。ほかのspanでのok/failedは計装したRust Resultの成否。課金や会計完了・未送信の証拠には使わない。ターンの会話/沈黙等の業務結果や非公開の判断内容ではない。interruptedはpending Futureのdrop/panic unwinding。強制終了・停電は終端を保証できないためrunEnd不在、spanStartに対するspanEnd不在として扱う。runEndは全producer終了後にwriterが生成する。アプリ終了ではwriterを待って業務を止めず、通常終了でも末尾がflush前に失われる可能性がある。runEnd不在だけで異常終了と断定しない。
 
 ## 計測点
 
@@ -58,6 +60,7 @@ ok/failedは計装したRust Resultの成否。課金や会計完了・未送信
 | participationLottery / speakerLottery | TurnMachineへの参加判定 / 発言権決定の確定呼出し |
 | tokenCount | 既存NativeGateway入力計数要求（有料生成を増やさない） |
 | llmRequest | NativeGatewayの予約済み生成 / HTTP要求全体。親子で重なる場合は加算しない |
+| generationWait | 発話判断・発話/行動生成・記憶整理・持続力評価・記憶特性評価で、実際の送信開始直前から本文受信完了、通信失敗または中断まで。初期準備・本文受信後の処理・会計は区間外。ヘッダーを受信してから本文を読むまでの既存の永続化待ちを含む。接続確認と入力トークン数確認は対象外 |
 | httpHeaders | reqwest send開始から応答headersまで。DNS/TLS/connect/server処理を含み、接続単独やTTFTと呼ばない |
 | httpBody | 既存headers永続化後から非streaming本文受信完了まで |
 | budgetReserve / budgetSettle | 既存SQLite予約 / 応答会計保存。別口座のUnknownやguardを変更しない |
@@ -77,7 +80,11 @@ APIキー・認証headers・URL・モデル名・prompt/response・WORLD/SOUL/ME
 python scripts/analyze_profile.py <profilesディレクトリ>
 ```
 
-runごとにspanEndのoperation別count/p50/p95/合計µs、最終欠損件数、未終端span数、runEndの有無を出力する。runEndがなければ欠損件数は保持行から分かる下限であり、保持prefix欠落も表示する。親子関係と `[startOffsetUs,endOffsetUs]` の重なりを原本で追い、turnの実経過を根にして支配的な区間を調べる。durationの総和は入れ子・並行・同じHTTPを重複して含むため、turn時間やクリティカルパスとして解釈しない。欠損/rotationがあるrunでは完全な経路を断定しない。可視化UIや外部送信はない。
+runごとにspanEndのoperation別count/p50/p95/合計µs、最終欠損件数、未終端span数、runEndの有無を出力する。runEndがなければ欠損件数は保持行から分かる下限であり、保持prefix欠落も表示する。親子関係と `[startOffsetUs,endOffsetUs]` の重なりを原本で追い、turnの実経過を根にして支配的な区間を調べる。durationの総和は入れ子・並行・同じHTTPを重複して含むため、turn時間やクリティカルパスとして解釈しない。欠損/rotationがあるrunでは完全な経路を断定しない。
+
+`generation.requests` はrun内の実行IDごとに `waitUs`、`timeoutMs`、`outcome` を1件出力する。待機時間は `generationWait` の実測スパンを用いる。全体タイムアウトの期限は通信直前の準備にも適用されるため、実測時間と設定時間には差が出る。入れ子の `llmRequest`、`httpHeaders`、`httpBody` は加算しない。旧ログの実行ID付き `llmRequest` や終了行が欠けた実行は、判明しない時間をnull、判明しない終了理由を `unknown` として件数に含める。終了行が欠けても開始行の実効上限は利用できる。
+
+`observedWaitUs` は完了行が記録された待機区間の和集合、`observedTurnUs` は記録されたturn区間の和集合、`inTurnWaitUs` は両者の重複時間。turn内に占める観測済み待機の割合は `inTurnWaitUs / observedTurnUs` で求められる。欠損した区間は割合に反映されない。
 
 性能ベースライン、4構成検証、安全性自己レビューは[実行記録](../verification/performance-profile/RUN_RESULTS.md)。実LLMの待ち時間・品質・3OS実機評価は別。
 

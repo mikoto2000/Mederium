@@ -195,7 +195,7 @@ IMP-073は[記憶整理プロンプト契約](../design/MEMORY_SUMMARY_PROMPT.md
 
 | 要求 | AC | 実装/検証 |
 |---|---|---|
-| R15 / IMP-041 | AC70〜72 | [ログ契約](../design/PERFORMANCE_PROFILE.md)、profile unit/環境subprocess/Fake turn、[結果](../verification/performance-profile/RUN_RESULTS.md) |
+| R15 / IMP-041 | AC70〜72 | [#173 追補の検証](../verification/performance-profile/ISSUE_173.md)、[ログ契約](../design/PERFORMANCE_PROFILE.md)、profile unit/環境subprocess/Fake turn、[結果](../verification/performance-profile/RUN_RESULTS.md) |
 
 
 ## R01の後続改訂
