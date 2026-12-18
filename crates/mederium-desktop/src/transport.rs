@@ -4,6 +4,7 @@ use crate::{
     credential_lease::CredentialLease,
     dispatch_permit::{self, DispatchPermit},
     input_token_count::{parse_input_count, InputCountEvidence},
+    profile::{GenerationOutcome, GenerationWait},
     response_contract::{
         parse_chat_response, parse_responses_response, ParsedResponse, ResultFailure, UsageEvidence,
     },
@@ -310,12 +311,18 @@ pub struct PinnedTransport {
     credential: Option<CredentialLease>,
     consent_revision: i64,
     model_endpoint: ModelEndpoint,
+    generation_profile: Option<crate::profile::Ids>,
     #[cfg(feature = "experiment-dev")]
     experiment_reservation: Option<crate::experiment::admission::DispatchReservation>,
     #[cfg(any(test, feature = "experiment-dev"))]
     test_wire: Option<std::sync::Arc<dyn RawWire>>,
 }
 impl PinnedTransport {
+    pub(crate) fn with_generation_profile(mut self, execution_id: &str) -> Self {
+        self.generation_profile = Some(crate::profile::Ids::execution(execution_id));
+        self
+    }
+
     #[cfg(feature = "experiment-dev")]
     pub(crate) fn with_experiment_reservation(
         mut self,
@@ -453,6 +460,7 @@ impl PinnedTransport {
             credential: None,
             consent_revision,
             model_endpoint,
+            generation_profile: None,
             #[cfg(feature = "experiment-dev")]
             experiment_reservation: None,
             #[cfg(any(test, feature = "experiment-dev"))]
@@ -517,10 +525,14 @@ impl PinnedTransport {
                 if body.len() > 1024 * 1024 {
                     return Err(trace.error(TransportFailure::BodyTooLarge));
                 }
+                let mut wait = GenerationWait::default();
                 let dispatch = async {
-                    dispatch_permit::guard(permit, self.send_inner(body, &trace, observer))
-                        .await
-                        .map_err(|_| TransportFailure::DispatchInvalidated)?
+                    dispatch_permit::guard(
+                        permit,
+                        self.send_inner(body, &trace, observer, &mut wait),
+                    )
+                    .await
+                    .map_err(|_| TransportFailure::DispatchInvalidated)?
                 };
                 let result = tokio::select! {
                     biased;
@@ -528,7 +540,16 @@ impl PinnedTransport {
                     result = tokio::time::timeout(self.limits.total,dispatch) =>
                         result.unwrap_or(Err(TransportFailure::TotalTimeout)),
                 };
-                result.map_err(|kind| trace.error(kind))
+                result.map_err(|kind| {
+                    wait.finish(match kind {
+                        TransportFailure::TotalTimeout => GenerationOutcome::TotalTimeout,
+                        TransportFailure::Cancelled | TransportFailure::DispatchInvalidated => {
+                            GenerationOutcome::Interrupted
+                        }
+                        _ => GenerationOutcome::Failed,
+                    });
+                    trace.error(kind)
+                })
             },
         )
         .await
@@ -538,6 +559,7 @@ impl PinnedTransport {
         body: &[u8],
         trace: &DispatchTrace,
         observer: &H,
+        wait: &mut GenerationWait,
     ) -> Result<TransportResponse, TransportFailure> {
         #[cfg(all(test, feature = "experiment-dev", windows))]
         crate::experiment::ir06::hit("transport-entry");
@@ -584,6 +606,9 @@ impl PinnedTransport {
         // Once the send future starts, an error cannot prove that no bytes or
         // billable work reached the peer (including TLS/connect failures).
         trace.may_have_sent.store(true, Ordering::Release);
+        if let Some(ids) = self.generation_profile {
+            wait.start(ids, self.limits.total);
+        }
         #[cfg(any(test, feature = "experiment-dev"))]
         if let Some(wire) = &self.test_wire {
             // Replace only raw I/O, after the same route and credential
@@ -610,7 +635,7 @@ impl PinnedTransport {
             if bytes.len() > self.limits.max_body {
                 return Err(TransportFailure::BodyTooLarge);
             }
-            return self.finish_response(status, bytes);
+            return self.finish_response(status, bytes, wait);
         }
 
         #[cfg(all(test, feature = "experiment-dev", windows))]
@@ -675,13 +700,20 @@ impl PinnedTransport {
             },
         )
         .await?;
-        self.finish_response(status, bytes)
+        self.finish_response(status, bytes, wait)
     }
+
     fn finish_response(
         &self,
         status: u16,
         mut bytes: Vec<u8>,
+        wait: &mut GenerationWait,
     ) -> Result<TransportResponse, TransportFailure> {
+        wait.finish(if (200..300).contains(&status) {
+            GenerationOutcome::Ok
+        } else {
+            GenerationOutcome::Failed
+        });
         let official_responses = self.model_endpoint == ModelEndpoint::Responses
             && self.route.base_url() == "https://api.openai.com/v1";
         if self
@@ -867,11 +899,10 @@ mod tests {
         }
     }
     #[tokio::test(start_paused = true)]
-    async fn a_150_second_generation_uses_its_total_deadline_or_stops_early() {
+    async fn generation_profile_records_the_applied_deadline_and_wire_outcome() {
         use std::sync::{atomic::AtomicUsize, Arc};
 
-        #[derive(Default)]
-        struct DelayedWire(AtomicUsize);
+        struct DelayedWire(AtomicUsize, u16);
         impl RawWire for DelayedWire {
             fn response_delay(&self) -> Duration {
                 Duration::from_secs(150)
@@ -883,12 +914,20 @@ mod tests {
                 _: &[u8],
             ) -> Result<(u16, Vec<u8>), TransportFailure> {
                 self.0.fetch_add(1, Ordering::Relaxed);
-                Ok((200, b"{}".to_vec()))
+                Ok((self.1, b"PRIVATE RESPONSE".to_vec()))
             }
         }
 
-        for (seconds, stop) in [(120, false), (180, false), (180, true)] {
-            let wire = Arc::new(DelayedWire::default());
+        for (seconds, stop, status, outcome) in [
+            (120, false, 200, "totalTimeout"),
+            (180, false, 200, "ok"),
+            (180, true, 200, "interrupted"),
+            (180, false, 503, "failed"),
+        ] {
+            let execution = uuid::Uuid::new_v4().to_string();
+            let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let profile = crate::profile::ProfileRun::start(&dir, true).unwrap();
+            let wire = Arc::new(DelayedWire(AtomicUsize::new(0), status));
             let route = RouteSnapshot::new(
                 "http://fixture.invalid:8888/v1",
                 &["127.0.0.1:8888".parse().unwrap()],
@@ -907,7 +946,8 @@ mod tests {
                 },
             )
             .unwrap()
-            .with_test_wire(wire.clone());
+            .with_test_wire(wire.clone())
+            .with_generation_profile(&execution);
             let (sender, mut cancel) = watch::channel(false);
             if stop {
                 tokio::spawn(async move {
@@ -916,8 +956,13 @@ mod tests {
                 });
             }
             let start = tokio::time::Instant::now();
-            let result = transport
-                .post_chat(b"{}", &mut cancel, &CurrentPermit)
+            let result = profile
+                .profile()
+                .measure(
+                    crate::profile::Operation::LlmRequest,
+                    crate::profile::Ids::execution(&execution),
+                    transport.post_chat(b"PRIVATE PROMPT", &mut cancel, &CurrentPermit),
+                )
                 .await;
             if stop || seconds == 120 {
                 assert!(matches!(result, Err(TransportError {
@@ -929,10 +974,41 @@ mod tests {
                     Duration::from_secs(if stop { 20 } else { 120 })
                 );
             } else {
-                assert!(matches!(result, Ok(response) if response.status == 200));
+                assert!(matches!(result, Ok(response) if response.status == status));
                 assert_eq!(start.elapsed(), Duration::from_secs(150));
             }
             assert_eq!(wire.0.load(Ordering::Relaxed), 1);
+            profile.finish();
+            let log = std::fs::read_to_string(dir.join("profile-0.jsonl")).unwrap();
+            assert!(!log.contains("PRIVATE"));
+            let rows: Vec<serde_json::Value> = log
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            let ends: Vec<_> = rows
+                .iter()
+                .filter(|row| row["event"] == "spanEnd")
+                .collect();
+            let waits: Vec<_> = ends
+                .iter()
+                .filter(|row| row["operation"] == "generationWait")
+                .collect();
+            assert_eq!(waits.len(), 1);
+            let wait = waits[0];
+            let transport = ends
+                .iter()
+                .find(|row| row["spanId"] == wait["parentSpanId"])
+                .unwrap();
+            assert_eq!(transport["operation"], "llmRequest");
+            assert_eq!(wait["executionId"], execution);
+            assert_eq!(wait["timeoutMs"], seconds * 1000);
+            assert_eq!(wait["outcome"], outcome);
+            let start = wait["startOffsetUs"].as_u64().unwrap();
+            let end = wait["endOffsetUs"].as_u64().unwrap();
+            assert_eq!(wait["durationUs"], end - start);
+            assert!(start >= transport["startOffsetUs"].as_u64().unwrap());
+            assert!(end <= transport["endOffsetUs"].as_u64().unwrap());
+            std::fs::remove_dir_all(dir).unwrap();
         }
     }
 

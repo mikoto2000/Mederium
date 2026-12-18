@@ -1,4 +1,4 @@
-//! Local, opt-in timing only. No payload/error/string fields are accepted.
+//! Local timing only. No payload or arbitrary error fields are accepted.
 use crate::local_jsonl::{LogKind, Ring};
 use serde::Serialize;
 use std::{
@@ -13,6 +13,8 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+const SCHEMA_VERSION: u8 = 2;
+
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Operation {
@@ -26,6 +28,7 @@ pub enum Operation {
     PromptBuild,
     TokenCount,
     LlmRequest,
+    GenerationWait,
     HttpHeaders,
     HttpBody,
     Decision,
@@ -93,6 +96,8 @@ struct Record {
     end_offset_us: Option<u64>,
     duration_us: Option<u64>,
     outcome: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeout_ms: Option<u64>,
 }
 impl crate::local_jsonl::sealed::Sealed for Record {}
 impl crate::local_jsonl::Record for Record {}
@@ -183,7 +188,7 @@ impl ProfileRun {
                     }
                 }
                 let summary = Record {
-                    schema_version: 1,
+                    schema_version: SCHEMA_VERSION,
                     record_sequence: records.fetch_add(1, Ordering::Relaxed),
                     run_id: final_run,
                     event: "runEnd",
@@ -199,6 +204,7 @@ impl ProfileRun {
                     end_offset_us: None,
                     duration_us: None,
                     outcome: Some("complete"),
+                    timeout_ms: None,
                 };
                 if writer.write(&summary).is_err() {
                     failed.store(true, Ordering::Relaxed);
@@ -211,6 +217,7 @@ impl ProfileRun {
             None,
             None,
             Ids::default(),
+            None,
             None,
             None,
             None,
@@ -232,8 +239,7 @@ impl ProfileRun {
         }
     }
     pub fn from_environment(path: &Path) -> Self {
-        let enabled = std::env::var_os("MEDERIUM_PROFILE").is_some_and(|v| v == "1");
-        let run = Self::start(path, enabled).unwrap_or_else(|_| {
+        let run = Self::start(path, enabled_from_environment()).unwrap_or_else(|_| {
             let _ = writeln!(io::stderr(), "MederiumProfileUnavailable");
             Self {
                 profile: Profile::default(),
@@ -248,6 +254,10 @@ impl ProfileRun {
         run
     }
 }
+pub(crate) fn enabled_from_environment() -> bool {
+    std::env::var_os("MEDERIUM_PROFILE").map_or(cfg!(debug_assertions), |value| value == "1")
+}
+
 impl Drop for ProfileRun {
     fn drop(&mut self) {
         self.profile = Profile::default();
@@ -268,12 +278,13 @@ impl Profile {
         start: Option<u64>,
         end: Option<u64>,
         outcome: Option<&'static str>,
+        timeout_ms: Option<u64>,
     ) {
         let Some(inner) = &self.0 else {
             return;
         };
         let row = Record {
-            schema_version: 1,
+            schema_version: SCHEMA_VERSION,
             record_sequence: inner.records.fetch_add(1, Ordering::Relaxed),
             run_id: inner.run.clone(),
             event,
@@ -289,11 +300,45 @@ impl Profile {
             end_offset_us: end,
             duration_us: start.zip(end).map(|(a, b)| b.saturating_sub(a)),
             outcome,
+            timeout_ms,
         };
         if inner.sender.try_send(row).is_err() {
             inner.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
+    fn start_span(&self, operation: Operation, ids: Ids, timeout_ms: Option<u64>) -> Option<Span> {
+        let inner = self.0.as_ref()?;
+        if inner.failed.load(Ordering::Relaxed) {
+            return None;
+        }
+        let (parent, ids) = CONTEXT
+            .try_with(|c| (Some(c.parent), ids.inherit(c.ids)))
+            .unwrap_or((None, ids));
+        let span = inner.next.fetch_add(1, Ordering::Relaxed);
+        let start = inner.start.elapsed().as_micros().min(u64::MAX as u128) as u64;
+        self.emit(
+            "spanStart",
+            Some(span),
+            parent,
+            ids,
+            Some(operation),
+            Some(start),
+            None,
+            None,
+            timeout_ms,
+        );
+        Some(Span {
+            profile: self.clone(),
+            span,
+            parent,
+            ids,
+            operation,
+            start,
+            outcome: "interrupted",
+            timeout_ms,
+        })
+    }
+
     pub fn measure<T, E, F: Future<Output = Result<T, E>>>(
         &self,
         operation: Operation,
@@ -332,38 +377,9 @@ impl<T, E, F: Future<Output = Result<T, E>>> Future for Measured<F> {
         let this = self.project();
         if !*this.started {
             *this.started = true;
-            if let Some(inner) = &this.profile.0 {
-                if !inner.failed.load(Ordering::Relaxed) {
-                    let (parent, ids) = CONTEXT
-                        .try_with(|c| (Some(c.parent), this.ids.inherit(c.ids)))
-                        .unwrap_or((None, *this.ids));
-                    let span = inner.next.fetch_add(1, Ordering::Relaxed);
-                    let start = inner.start.elapsed().as_micros().min(u64::MAX as u128) as u64;
-                    this.profile.emit(
-                        "spanStart",
-                        Some(span),
-                        parent,
-                        ids,
-                        Some(*this.operation),
-                        Some(start),
-                        None,
-                        None,
-                    );
-                    *this.span = Some(Span {
-                        profile: this.profile.clone(),
-                        span,
-                        parent,
-                        ids,
-                        operation: *this.operation,
-                        start,
-                        outcome: "interrupted",
-                    });
-                    *this.context = Some(Context {
-                        profile: this.profile.clone(),
-                        parent: span,
-                        ids,
-                    });
-                }
+            if let Some(span) = this.profile.start_span(*this.operation, *this.ids, None) {
+                *this.context = Some(span.context());
+                *this.span = Some(span);
             }
         }
         let result = if let Some(context) = this.context {
@@ -388,7 +404,48 @@ struct Span {
     operation: Operation,
     start: u64,
     outcome: &'static str,
+    timeout_ms: Option<u64>,
 }
+impl Span {
+    fn context(&self) -> Context {
+        Context {
+            profile: self.profile.clone(),
+            parent: self.span,
+            ids: self.ids,
+        }
+    }
+}
+
+pub(crate) enum GenerationOutcome {
+    Ok,
+    TotalTimeout,
+    Failed,
+    Interrupted,
+}
+
+#[derive(Default)]
+pub(crate) struct GenerationWait(Option<Span>);
+impl GenerationWait {
+    pub(crate) fn start(&mut self, ids: Ids, timeout: std::time::Duration) {
+        self.0 = current_profile().start_span(
+            Operation::GenerationWait,
+            ids,
+            Some(timeout.as_millis() as u64),
+        );
+    }
+
+    pub(crate) fn finish(&mut self, outcome: GenerationOutcome) {
+        if let Some(mut span) = self.0.take() {
+            span.outcome = match outcome {
+                GenerationOutcome::Ok => "ok",
+                GenerationOutcome::TotalTimeout => "totalTimeout",
+                GenerationOutcome::Failed => "failed",
+                GenerationOutcome::Interrupted => "interrupted",
+            };
+        }
+    }
+}
+
 impl Drop for Span {
     fn drop(&mut self) {
         if let Some(inner) = &self.profile.0 {
@@ -402,81 +459,42 @@ impl Drop for Span {
                 Some(self.start),
                 Some(end),
                 Some(self.outcome),
+                self.timeout_ms,
             );
         }
     }
 }
+fn current_profile() -> Profile {
+    CONTEXT
+        .try_with(|c| c.profile.clone())
+        .ok()
+        .or_else(|| {
+            ACTIVE
+                .get()
+                .and_then(|active| active.lock().ok()?.upgrade())
+                .map(|v| Profile(Some(v)))
+        })
+        .unwrap_or_default()
+}
+
 pub fn measure<T, E>(
     operation: Operation,
     ids: Ids,
     future: impl Future<Output = Result<T, E>>,
 ) -> impl Future<Output = Result<T, E>> {
-    let profile = CONTEXT
-        .try_with(|c| c.profile.clone())
-        .ok()
-        .or_else(|| {
-            ACTIVE
-                .get()
-                .and_then(|active| active.lock().ok()?.upgrade())
-                .map(|v| Profile(Some(v)))
-        })
-        .unwrap_or_default();
-    profile.measure(operation, ids, future)
+    current_profile().measure(operation, ids, future)
 }
+
 pub fn measure_sync<T, E>(
     operation: Operation,
     ids: Ids,
     work: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
-    let profile = CONTEXT
-        .try_with(|c| c.profile.clone())
-        .ok()
-        .or_else(|| {
-            ACTIVE
-                .get()
-                .and_then(|active| active.lock().ok()?.upgrade())
-                .map(|v| Profile(Some(v)))
-        })
-        .unwrap_or_default();
-    let Some(inner) = &profile.0 else {
+    let Some(mut span) = current_profile().start_span(operation, ids, None) else {
         return work();
     };
-    if inner.failed.load(Ordering::Relaxed) {
-        return work();
-    }
-    let (parent, ids) = CONTEXT
-        .try_with(|c| (Some(c.parent), ids.inherit(c.ids)))
-        .unwrap_or((None, ids));
-    let span = inner.next.fetch_add(1, Ordering::Relaxed);
-    let start = inner.start.elapsed().as_micros().min(u64::MAX as u128) as u64;
-    let mut guard = Span {
-        profile: profile.clone(),
-        span,
-        parent,
-        ids,
-        operation,
-        start,
-        outcome: "interrupted",
-    };
-    profile.emit(
-        "spanStart",
-        Some(span),
-        parent,
-        ids,
-        Some(operation),
-        Some(start),
-        None,
-        None,
-    );
-    let result = CONTEXT.sync_scope(
-        Context {
-            profile: profile.clone(),
-            parent: span,
-            ids,
-        },
-        work,
-    );
-    guard.outcome = if result.is_ok() { "ok" } else { "failed" };
+    let result = CONTEXT.sync_scope(span.context(), work);
+    span.outcome = if result.is_ok() { "ok" } else { "failed" };
     result
 }
 
@@ -660,7 +678,7 @@ mod tests {
         };
         for sequence in 1..=100 {
             ring.write(&Record {
-                schema_version: 1,
+                schema_version: SCHEMA_VERSION,
                 record_sequence: sequence,
                 run_id: "fixed-run".into(),
                 event: "runStart",
@@ -676,6 +694,7 @@ mod tests {
                 end_offset_us: None,
                 duration_us: None,
                 outcome: None,
+                timeout_ms: None,
             })
             .unwrap();
         }

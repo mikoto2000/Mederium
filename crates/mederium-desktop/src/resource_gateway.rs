@@ -700,13 +700,16 @@ impl<'a, R: AddressResolver, N: NetworkSource, C: Fn() -> Result<ClockReading, E
             claim: &claim,
         };
         let permit = StartedFlight::new(draft.signal(), flight);
-        if let Some(timeout) = timeout {
+        let transport = if let Some(timeout) = timeout {
             let _ = self
                 .store
                 .resources()
                 .record_generation_timeout(&claim, timeout)
                 .await;
-        }
+            transport.with_generation_profile(reserved.execution_id())
+        } else {
+            transport
+        };
         let started = std::time::Instant::now();
         let response = self
             .wait_http(
