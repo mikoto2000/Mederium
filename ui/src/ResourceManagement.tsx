@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type {
   MemoryTraitConsent,
   Place,
+  Resident,
   ResourceApplicationService,
   SampleDraft,
   Snapshot,
@@ -93,6 +94,25 @@ function ResourcePlaceEditor({
     </form>
   );
 }
+const staminaStatuses: Record<string, string> = {
+  Pending: "未評価",
+  Evaluating: "評価中",
+  Assessed: "評価済み",
+};
+
+const memoryStatuses: Record<
+  NonNullable<Resident["memoryAssessmentState"]>,
+  string
+> = {
+  Pending: "評価待ち",
+  Provisional: "暫定容量を使用中",
+  Assessed: "評価済み",
+  Failed: "今回の評価を確定できませんでした",
+  ReviewRequired: "利用実績の確認が必要",
+  SettlementRequired: "精算待ち",
+  SettledUnapplied: "精算済み・今回の容量は未確定",
+};
+
 export function ResourceManagement({
   snapshot,
   service,
@@ -529,14 +549,26 @@ export function ResourceManagement({
                   {resident && (
                     <ResourceGauge name={agent.name} gauge={resident.gauge} />
                   )}
-                  <p>
-                    {present
-                      ? `${catalog.place?.name ?? "場"}に参加中`
-                      : "招待待ち"}
-                  </p>
+                  <dl className="resident-status">
+                    <dt>持続力</dt>
+                    <dd>
+                      {staminaStatuses[resident?.assessmentState ?? ""] ??
+                        "準備待ち"}
+                    </dd>
+                    <dt>記憶特性</dt>
+                    <dd>
+                      {resident?.memoryAssessmentState
+                        ? memoryStatuses[resident.memoryAssessmentState]
+                        : "準備待ち"}
+                    </dd>
+                    <dt>場への参加</dt>
+                    <dd>
+                      {present
+                        ? `${catalog.place?.name ?? "場"}に参加中`
+                        : "招待待ち"}
+                    </dd>
+                  </dl>
                   <p>{profile?.modelId ?? "モデル未選択"}</p>
-                  {resident?.assessmentState === "Pending" &&
-                    !resident.assessmentExecutionId && <p>持続力未評価</p>}
                   <button
                     disabled={busy}
                     onClick={() =>
@@ -653,9 +685,6 @@ export function ResourceManagement({
                       </dd>
                     </dl>
                   )}
-                  {resident?.memoryTraits?.origin === "Provisional" && (
-                    <p>暫定容量を使用しています。</p>
-                  )}
                   {[
                     resident?.memoryTraits?.shortBasis,
                     resident?.memoryTraits?.longBasis,
@@ -663,9 +692,6 @@ export function ResourceManagement({
                     <p>
                       SOULの記述から判断できない項目には標準値を使用しています。
                     </p>
-                  )}
-                  {resident?.memoryAssessmentState === "Pending" && (
-                    <p>記憶特性の評価待ち</p>
                   )}
                   {resident?.memoryAssessmentState === "Failed" && (
                     <p>

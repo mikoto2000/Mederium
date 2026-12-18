@@ -114,6 +114,7 @@ export function ResourceApp({
     version: 0,
     error: "",
     notice: "",
+    expires: false,
   });
   const snapshotReceivedAt = useRef(0);
   const observationReading = useRef<ObservationReadingSession>({
@@ -178,6 +179,16 @@ export function ResourceApp({
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [refresh]);
+  useEffect(() => {
+    if (!feedback.notice || !feedback.expires) return;
+    const version = feedback.version;
+    const timer = setTimeout(() => {
+      setFeedback((current) =>
+        current.version === version ? { ...current, notice: "" } : current,
+      );
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
   const command: ResourceCommand = useCallback(
     async (work, notice, failureContext) => {
       if (gate.current.busy || stopFlight.current) return false;
@@ -191,17 +202,20 @@ export function ResourceApp({
           refresh,
         );
         if (outcome === "busy") return false;
-        if (alive.current)
+        if (alive.current) {
+          const message =
+            outcome === "interrupted"
+              ? "停止を要求しました。確定済みの結果と保留は維持しています。"
+              : typeof notice === "function"
+                ? notice()
+                : notice;
           setFeedback((previous) => ({
             version: previous.version + 1,
             error: "",
-            notice:
-              outcome === "interrupted"
-                ? "停止を要求しました。確定済みの結果と保留は維持しています。"
-                : typeof notice === "function"
-                  ? notice()
-                  : notice,
+            expires: outcome !== "interrupted",
+            notice: message,
           }));
+        }
         return true;
       } catch (error) {
         if (alive.current)
@@ -214,6 +228,7 @@ export function ResourceApp({
                   ? `${failureContext} ${resourceErrorMessage(error)}`
                   : resourceErrorMessage(error),
             notice: "",
+            expires: false,
           }));
         return false;
       } finally {
@@ -235,6 +250,7 @@ export function ResourceApp({
           version: previous.version + 1,
           error: "",
           notice: "停止を要求しました。確定済みの結果と保留は維持しています。",
+          expires: false,
         }));
       return true;
     } catch (error) {
@@ -243,6 +259,7 @@ export function ResourceApp({
           version: previous.version + 1,
           error: resourceErrorMessage(error),
           notice: "",
+          expires: false,
         }));
       return false;
     } finally {
@@ -290,11 +307,15 @@ export function ResourceApp({
             {tab("garden", "箱庭")}
             {tab("residents", "住人")}
           </div>
-          {scopeWorld && (
-            <span className="world-scope">
+          {scopeWorld ? (
+            <span className="nav-scope world-scope">
               <small>世界</small> {scopeWorld.name}
             </span>
-          )}
+          ) : snapshot?.catalog.world ? (
+            <span className="nav-scope" aria-hidden="true">
+              &nbsp;
+            </span>
+          ) : null}
           <div className="nav-group nav-admin">
             {tab("usage", "利用量")}
             {tab("settings", "設定")}

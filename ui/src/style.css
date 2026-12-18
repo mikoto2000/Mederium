@@ -1065,7 +1065,7 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   z-index: 3;
   gap: clamp(2px, 1vw, 12px);
   justify-content: flex-start;
-  padding-inline: clamp(4px, 2vw, 24px);
+  padding: 8px clamp(4px, 2vw, 24px);
   background: #faf6ed;
 }
 .primary-navigation .nav-admin {
@@ -1128,7 +1128,7 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   align-items: center;
   gap: 2px;
 }
-.primary-navigation .world-scope {
+.primary-navigation .nav-scope {
   align-self: center;
   max-width: min(35vw, 28rem);
   overflow: hidden;
@@ -1311,6 +1311,15 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .resident-card > p {
   margin: 0 0 0.4rem;
 }
+.resident-status {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.2rem 0.75rem;
+  margin-block: 0.5rem;
+}
+.resident-status dd {
+  margin: 0;
+}
 .resident-card button {
   font-size: 0.9rem;
 }
@@ -1334,7 +1343,7 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 600px) {
-  .primary-navigation .world-scope {
+  .primary-navigation .nav-scope {
     order: 3;
     flex-basis: 100%;
     max-width: 100%;
@@ -1396,6 +1405,11 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
 .purpose-reasoning label,
 .purpose-reasoning small {
   display: block;
+}
+
+.purpose-reasoning .checkbox-field {
+  display: flex;
+  margin-block: 0.35rem;
 }
 
 .purpose-reasoning small {
