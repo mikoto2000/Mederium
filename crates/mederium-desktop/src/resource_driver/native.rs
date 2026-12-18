@@ -39,17 +39,12 @@ impl<C: Clock + Send + Sync> ResourceCycleBackend for NativeCycle<'_, C> {
                 monotonic_ms: self.time.monotonic_millis(),
             })
         };
-        let gateway = ResourceGateway::new(
+        let gateway = ResourceGateway::new_product(
             self.store,
             &OsAddressResolver,
             &NativeNetworkSource,
             &now,
-            TransportLimits {
-                connect: Duration::from_secs(10),
-                body_idle: Duration::from_secs(30),
-                total: Duration::from_secs(120),
-                max_body: 1024 * 1024,
-            },
+            limits(),
         );
         run_cycle_with_gateway(
             self.store, &gateway, admission, &flight, clock, random, cancel,
@@ -259,7 +254,7 @@ pub(super) async fn execute_probe_work<C: Clock + Send + Sync>(
     #[cfg(feature = "experiment-dev")] budget: Option<crate::experiment::admission::DispatchBudget>,
 ) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
     let time = || now(time);
-    let gateway = ResourceGateway::new(
+    let gateway = ResourceGateway::new_product(
         store,
         &OsAddressResolver,
         &NativeNetworkSource,
@@ -288,7 +283,7 @@ pub(super) async fn execute_stamina_work<C: Clock + Send + Sync>(
     crate::resource_gateway::ResourceGatewayFailure,
 > {
     let time = || now(time);
-    let gateway = ResourceGateway::new(
+    let gateway = ResourceGateway::new_product(
         store,
         &OsAddressResolver,
         &NativeNetworkSource,
@@ -356,7 +351,7 @@ impl<C: Clock + Send + Sync> MemoryTraitWork<'_, C> {
         cancel: watch::Receiver<bool>,
     ) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
         let time = || now(self.time);
-        let gateway = ResourceGateway::new(
+        let gateway = ResourceGateway::new_product(
             store,
             &OsAddressResolver,
             &NativeNetworkSource,
@@ -414,7 +409,7 @@ pub(super) async fn execute_stamina_retry_work<C: Clock + Send + Sync>(
     cancel: watch::Receiver<bool>,
 ) -> Result<(), crate::resource_gateway::ResourceGatewayFailure> {
     let time = || now(time);
-    let gateway = ResourceGateway::new(
+    let gateway = ResourceGateway::new_product(
         store,
         &OsAddressResolver,
         &NativeNetworkSource,
@@ -446,7 +441,7 @@ pub(super) async fn execute_memory_recovery_work<C: Clock + Send + Sync>(
         )
         .await?;
     let time = || now(time);
-    let gateway = ResourceGateway::new(
+    let gateway = ResourceGateway::new_product(
         store,
         &OsAddressResolver,
         &NativeNetworkSource,
