@@ -758,6 +758,10 @@
         );
         if (scene === "navigation") {
           observed = { viewport: [innerWidth, innerHeight] };
+          await document.fonts.ready;
+          await wait(
+            () => button("観察").getAttribute("aria-current") === "page",
+          );
           const headerHeight = () =>
             document
               .querySelector(".primary-navigation")
