@@ -12,7 +12,7 @@ export const CommandFeedbackContext = createContext<{
   error: string;
   notice: string;
   busy: boolean;
-  interrupt?: () => Promise<void>;
+  interrupt?: () => Promise<unknown>;
 }>({
   version: 0,
   error: "",
@@ -28,6 +28,7 @@ export function ActionDialog({
   onOpened,
   onClosed,
   closeOnSuccess = true,
+  allowWhileBusy = false,
 }: {
   title: string;
   buttonLabel?: string;
@@ -37,6 +38,7 @@ export function ActionDialog({
   onOpened?: () => void;
   onClosed?: () => void;
   closeOnSuccess?: boolean;
+  allowWhileBusy?: boolean;
 }) {
   const id = useId();
   const modal = useRef<HTMLDialogElement>(null);
@@ -46,7 +48,7 @@ export function ActionDialog({
   const [openedAt, setOpenedAt] = useState(feedback.version);
   const [interrupting, setInterrupting] = useState(false);
   const interruptFlight = useRef(false);
-  const locked = busy || feedback.busy;
+  const locked = busy || (!allowWhileBusy && feedback.busy);
   useEffect(() => {
     if (
       modal.current?.open &&
@@ -112,7 +114,7 @@ export function ActionDialog({
             閉じる
           </button>
         </div>
-        {locked && feedback.interrupt && (
+        {locked && !allowWhileBusy && feedback.interrupt && (
           <button
             type="button"
             disabled={interrupting}

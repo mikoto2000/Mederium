@@ -687,6 +687,8 @@
         if (command === "simulation_control" && args.action === "Stop") {
           snapshot.lifecycle = "Stopped";
           snapshot.runIntent = false;
+          snapshot.busy = false;
+          snapshot.turnTiming = null;
           snapshot.operationContext.epoch = "1";
           return;
         }
@@ -1887,7 +1889,12 @@
               document.querySelector('[role="timer"]')?.textContent;
             await wait(() => timerText()?.includes("00:11"));
             await wait(() => timerText()?.includes("00:10"));
+            const stopTop = button("停止").getBoundingClientRect().top;
+            const statusTop = document
+              .querySelector(".simulation-status")
+              .getBoundingClientRect().top;
             snapshot.turnTiming = { kind: "processing" };
+            snapshot.busy = true;
             document.dispatchEvent(new Event("visibilitychange"));
             await wait(() =>
               document
@@ -1895,7 +1902,30 @@
                 .textContent.includes("ターン進行中"),
             );
             check(!timerText(), "processing clears the previous countdown");
+            check(
+              !button("処理を中断して会話を停止") && !button("停止").disabled,
+              "busy observation keeps a single stop action available",
+            );
+            check(
+              Math.abs(button("停止").getBoundingClientRect().top - stopTop) <=
+                1 &&
+                Math.abs(
+                  document
+                    .querySelector(".simulation-status")
+                    .getBoundingClientRect().top - statusTop,
+                ) <= 1,
+              "processing does not move the observation or stop control",
+            );
+            button("停止").click();
+            await wait(() => document.querySelector("dialog[open]"));
+            document
+              .querySelector(
+                'dialog[open] button[aria-label="会話を停止するを閉じる"]',
+              )
+              .click();
+            await wait(() => !document.querySelector("dialog[open]"));
             snapshot.turnTiming = null;
+            snapshot.busy = false;
             snapshot.lifecycle = "Paused";
             snapshot.runIntent = false;
             document.dispatchEvent(new Event("visibilitychange"));
@@ -2038,13 +2068,31 @@
               calls.filter((c) => c.command === "apply_change").length === 1,
               "theme submit is single-flight",
             );
+            snapshot.lifecycle = "Running";
+            snapshot.runIntent = true;
+            snapshot.busy = true;
+            snapshot.turnTiming = { kind: "processing" };
+            document.dispatchEvent(new Event("visibilitychange"));
+            await wait(() => button("一時停止"));
+            await visit("設定");
+            check(
+              !!button("処理を中断して会話を停止"),
+              "busy settings preserves the interrupt action",
+            );
+            await visit("観察");
+            check(
+              !button("処理を中断して会話を停止"),
+              "busy observation keeps stop in the toolbar",
+            );
             button("停止").click();
             await wait(() => document.querySelector("dialog[open]"));
             check(
               commandCount("simulation_control") === 0,
               "stop waits for confirmation",
             );
-            button("停止を確定する").click();
+            const confirmedStop = button("停止を確定する");
+            confirmedStop.click();
+            confirmedStop.click();
             await wait(
               () =>
                 commandCount("simulation_control") === 1 &&
