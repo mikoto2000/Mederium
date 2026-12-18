@@ -19,6 +19,7 @@ export type UsageRow = {
   periodId: string | null;
   acceptedMs: string;
   category: string;
+  purpose: string | null;
   scope: string;
   connectionId: string;
   connectionName: string;
@@ -39,6 +40,9 @@ export type UsageRow = {
 };
 export type UsageGroup = {
   category: string;
+  purpose: string | null;
+  cachedInput: string | null;
+  reasoningOutput: string | null;
   scope: string;
   connectionId: string;
   connectionName: string;

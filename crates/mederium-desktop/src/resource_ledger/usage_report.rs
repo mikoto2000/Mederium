@@ -59,6 +59,7 @@ pub struct UsageRow {
     pub period_id: Option<String>,
     pub accepted_ms: String,
     pub category: String,
+    pub purpose: Option<String>,
     pub scope: String,
     pub connection_id: String,
     pub connection_name: String,
@@ -81,6 +82,7 @@ pub struct UsageRow {
 #[serde(rename_all = "camelCase")]
 pub struct UsageGroup {
     pub category: String,
+    pub purpose: Option<String>,
     pub scope: String,
     pub connection_id: String,
     pub connection_name: String,
@@ -97,6 +99,8 @@ pub struct UsageGroup {
     pub input: String,
     pub output: String,
     pub total: String,
+    pub cached_input: Option<String>,
+    pub reasoning_output: Option<String>,
     pub budget_charged: String,
     pub budget_excluded: String,
 }
@@ -123,7 +127,7 @@ WITH facts AS (
  df.code decision_code,df.field decision_field,CASE WHEN df.execution_id IS NOT NULL THEN e.turn_id END decision_turn_id,
  CASE e.scope WHEN 'World' THEN COALESCE(json_extract(e.identity,'$.countTowardsWorldBudget'),1) END count_towards_world_budget,
  CASE WHEN EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=e.id AND v.account='World') THEN w.accounted END budget_charged,
- EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled
+ EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled,e.purpose
  FROM resource_executions e
  LEFT JOIN resource_dispatch_claims d ON d.execution_id=e.id
  LEFT JOIN resource_unsent_receipts n ON n.execution_id=e.id
@@ -138,14 +142,14 @@ WITH facts AS (
  SELECT m.id,x.world_id,x.period_id,m.created_utc_ms,'InputCount',x.scope,
  json_extract(m.identity,'$.connectionId'),json_extract(m.identity,'$.connectionName'),json_extract(m.identity,'$.modelId'),json_extract(m.identity,'$.modelName'),
  CASE WHEN c.status='NotDispatched' THEN 'Unsent' WHEN d.count_id IS NULL THEN 'Reserved' WHEN h.count_id IS NOT NULL THEN 'Sent' ELSE 'Unknown' END,
- NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0
+ NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL
  FROM resource_metadata_counts m JOIN resource_metadata_context x ON x.count_id=m.id
  LEFT JOIN resource_metadata_claims d ON d.count_id=m.id
  LEFT JOIN resource_metadata_headers h ON h.count_id=m.id
  LEFT JOIN resource_metadata_completions c ON c.count_id=m.id
  UNION ALL
  SELECT m.id,m.world_id,m.period_id,m.created_ms,'ModelList','Metadata',m.connection_id,m.connection_name,NULL,NULL,
- CASE WHEN o.status='Unsent' THEN 'Unsent' WHEN o.http_status IS NOT NULL THEN 'Sent' ELSE 'Unknown' END,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0
+ CASE WHEN o.status='Unsent' THEN 'Unsent' WHEN o.http_status IS NOT NULL THEN 'Sent' ELSE 'Unknown' END,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL
  FROM resource_model_list_claims m LEFT JOIN resource_model_list_outcomes o ON o.request_id=m.id
 )
 SELECT * FROM facts WHERE world_id=? AND created_ms>=? AND created_ms<? AND (? IS NULL OR connection_id=?) AND (? IS NULL OR model_id=?) ORDER BY created_ms DESC,id DESC
@@ -231,6 +235,7 @@ fn project(r: sqlx::sqlite::SqliteRow) -> Result<UsageRow, Error> {
         period_id: r.get("period_id"),
         accepted_ms: r.get::<i64, _>("created_ms").to_string(),
         category,
+        purpose: r.get("purpose"),
         scope: r.get("scope"),
         connection_id: r.try_get("connection_id").map_err(storage)?,
         connection_name: r.try_get("connection_name").map_err(storage)?,
@@ -273,6 +278,8 @@ struct Totals {
     input: u128,
     output: u128,
     total: u128,
+    cached_input: Option<u128>,
+    reasoning_output: Option<u128>,
     budget_charged: u128,
     budget_excluded: u128,
 }
@@ -283,6 +290,7 @@ type GroupKey = (
     String,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 fn add(n: &mut u128, value: u128) -> Result<(), Error> {
     *n = n.checked_add(value).ok_or(Error::Overflow)?;
@@ -291,6 +299,12 @@ fn add(n: &mut u128, value: u128) -> Result<(), Error> {
 fn subtotal(n: &mut u128, value: &Option<String>) -> Result<(), Error> {
     if let Some(s) = value {
         add(n, s.parse().map_err(|_| Error::Storage)?)?;
+    }
+    Ok(())
+}
+fn reported_subtotal(n: &mut Option<u128>, value: &Option<String>) -> Result<(), Error> {
+    if let Some(s) = value {
+        add(n.get_or_insert(0), s.parse().map_err(|_| Error::Storage)?)?;
     }
     Ok(())
 }
@@ -316,6 +330,8 @@ fn accumulate(t: &mut Totals, r: &UsageRow) -> Result<(), Error> {
     subtotal(&mut t.input, &r.input)?;
     subtotal(&mut t.output, &r.output)?;
     subtotal(&mut t.total, &r.total)?;
+    reported_subtotal(&mut t.cached_input, &r.cached_input)?;
+    reported_subtotal(&mut t.reasoning_output, &r.reasoning_output)?;
     subtotal(&mut t.budget_charged, &r.budget_charged)?;
     if r.count_towards_world_budget == Some(false) {
         subtotal(&mut t.budget_excluded, &r.total)?;
@@ -402,6 +418,7 @@ impl ResourceLedger {
                 row.connection_name.clone(),
                 row.model_id.clone(),
                 row.model_name.clone(),
+                row.purpose.clone(),
             );
             if groups.len() >= 4096 && !groups.contains_key(&key) {
                 return Err(Error::InvalidInput);
@@ -424,9 +441,21 @@ impl ResourceLedger {
         let groups = groups
             .into_iter()
             .map(
-                |((category, scope, connection_id, connection_name, model_id, model_name), t)| {
+                |(
+                    (
+                        category,
+                        scope,
+                        connection_id,
+                        connection_name,
+                        model_id,
+                        model_name,
+                        purpose,
+                    ),
+                    t,
+                )| {
                     UsageGroup {
                         category,
+                        purpose,
                         scope,
                         connection_id,
                         connection_name,
@@ -442,6 +471,8 @@ impl ResourceLedger {
                         input: t.input.to_string(),
                         output: t.output.to_string(),
                         total: t.total.to_string(),
+                        cached_input: t.cached_input.map(|n| n.to_string()),
+                        reasoning_output: t.reasoning_output.map(|n| n.to_string()),
                         budget_charged: t.budget_charged.to_string(),
                         budget_excluded: t.budget_excluded.to_string(),
                     }
@@ -505,6 +536,10 @@ mod tests {
     use super::*;
 
     async fn fixture() -> (crate::generation2::Generation2Store, String) {
+        fixture_with_purposes(false).await
+    }
+
+    async fn fixture_with_purposes(split: bool) -> (crate::generation2::Generation2Store, String) {
         let (store, draft) = crate::resource_gateway::tests::fixture().await;
         let world = draft.world_id().to_owned();
         store
@@ -544,7 +579,12 @@ mod tests {
         ] {
             let id = format!("20000000-0000-0000-0000-{i:012}");
             let pool = &store.resources().pool;
-            sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?, ?, ?, ?, 'World','Stamina',1,?,50,50,100,'VerifiedEnvelope',?)").bind(&id).bind(&id).bind(&world).bind(&period).bind(&identity).bind(1000+i).execute(pool).await.unwrap();
+            let purpose = if split && i == 0 {
+                "Decision"
+            } else {
+                "Stamina"
+            };
+            sqlx::query("INSERT INTO resource_executions(id,cohort_id,world_id,period_id,scope,purpose,configuration_revision,identity,input_upper,output_upper,reservation_total,bound_evidence,created_ms) VALUES(?, ?, ?, ?, 'World',?,1,?,50,50,100,'VerifiedEnvelope',?)").bind(&id).bind(&id).bind(&world).bind(&period).bind(purpose).bind(&identity).bind(1000+i).execute(pool).await.unwrap();
             sqlx::query("INSERT INTO resource_required_accounts VALUES(?,'World')")
                 .bind(&id)
                 .execute(pool)
@@ -661,6 +701,53 @@ mod tests {
         ));
         store.close().await;
     }
+    #[tokio::test]
+    async fn usage_groups_compare_purposes_across_pages_without_zero_filling() {
+        let (store, world) = fixture_with_purposes(true).await;
+        let query = UsageQuery {
+            world_id: world,
+            from_ms: "1000".into(),
+            to_ms: "1005".into(),
+            connection_id: None,
+            model_id: Some("model-original".into()),
+            page: 0,
+            page_size: 1,
+        };
+        let report = store.resources().usage_report(&query).await.unwrap();
+        let value = serde_json::to_value(&report).unwrap();
+        assert_eq!(value["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(value["groups"].as_array().unwrap().len(), 2);
+        assert_eq!(value["groups"][0]["purpose"], "Decision");
+        assert_eq!(value["groups"][0]["total"], "15");
+        assert_eq!(value["groups"][0]["cachedInput"], "3");
+        assert_eq!(value["groups"][0]["reasoningOutput"], "2");
+        assert_eq!(value["groups"][1]["purpose"], "Stamina");
+        assert_eq!(value["groups"][1]["usageUnknown"], "2");
+        assert_eq!(value["groups"][1]["cachedInput"], serde_json::Value::Null);
+        let next = store
+            .resources()
+            .usage_report(&UsageQuery {
+                page: 4,
+                ..query.clone()
+            })
+            .await
+            .unwrap();
+        let next = serde_json::to_value(&next).unwrap();
+        assert_eq!(next["groups"], value["groups"]);
+        assert_eq!(next["rows"][0]["purpose"], "Decision");
+        let limited = store
+            .resources()
+            .usage_report(&UsageQuery {
+                from_ms: "1001".into(),
+                ..query
+            })
+            .await
+            .unwrap();
+        assert_eq!(limited.groups.len(), 1);
+        assert_eq!(limited.known_total, "0");
+        store.close().await;
+    }
+
     #[test]
     fn csv_quotes_controls_and_formula_prefixes_without_changing_valid_counters() {
         for text in ["=1+2", " \t@SUM(1)", "\r\n-42", "+cmd"] {

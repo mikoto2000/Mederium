@@ -8,6 +8,11 @@ import type {
 
 const labels: Record<string, string> = {
   Generation: "生成",
+  Decision: "発話判断",
+  Utterance: "会話・行動生成",
+  Summary: "記憶整理",
+  Stamina: "持続力評価",
+  MemoryTraits: "記憶特性評価",
   InputCount: "入力計数",
   ModelList: "モデル一覧",
   World: "世界",
@@ -107,7 +112,9 @@ export function ResourceUsage({
   return (
     <section className="settings-card resource-usage" aria-label="過去の利用量">
       <h3>過去の利用量</h3>
-      <p>検索した範囲のリクエスト記録をCSVへ保存できます。</p>
+      <p>
+        検索期間内の利用量をモデル・用途ごとに比較し、リクエスト記録をCSVへ保存できます。
+      </p>
       <p>
         選んだ世界で受け付けた要求の時刻（UTC）を検索します。開始を含み、終了を含みません。現在の予算期間の上限・残量は世界のトークン予算で確認できます。
       </p>
@@ -229,11 +236,11 @@ export function ResourceUsage({
             <div
               className="usage-table-scroll"
               role="region"
-              aria-label="接続先・モデル別の利用量"
+              aria-label="接続先・モデル・用途別の利用量"
               tabIndex={0}
             >
               <table>
-                <caption>接続先・モデル別の利用量（判明分）</caption>
+                <caption>接続先・モデル・用途別の利用量（判明分）</caption>
                 <thead>
                   <tr>
                     <th scope="col">接続先／モデル</th>
@@ -251,6 +258,7 @@ export function ResourceUsage({
                         g.connectionId,
                         g.modelId,
                         g.category,
+                        g.purpose,
                         g.scope,
                         g.connectionName,
                         g.modelName,
@@ -259,7 +267,7 @@ export function ResourceUsage({
                       <th scope="row">
                         {g.connectionName} / {g.modelName ?? "モデル指定なし"}
                         <small>
-                          {label(g.category)}・{label(g.scope)}
+                          {label(g.purpose ?? g.category)}・{label(g.scope)}
                         </small>
                       </th>
                       <td>{g.input}</td>
@@ -267,12 +275,12 @@ export function ResourceUsage({
                       <td>{g.total}</td>
                       <td>
                         <ActionDialog
-                          title={`${g.connectionName} / ${g.modelName ?? "モデル指定なし"}の利用内訳`}
+                          title={`${g.connectionName} / ${g.modelName ?? "モデル指定なし"}（${label(g.purpose ?? g.category)}）の利用内訳`}
                           buttonLabel="詳細"
                           closeOnSuccess={false}
                         >
                           <p>
-                            {label(g.category)}・{label(g.scope)}
+                            {label(g.purpose ?? g.category)}・{label(g.scope)}
                           </p>
                           <p>
                             接続先ID: {g.connectionId} ／ モデルID:{" "}
@@ -291,6 +299,13 @@ export function ResourceUsage({
                             実測 {g.measured} / 推定 {g.estimated} / 一部確定{" "}
                             {g.partial} / 使用量未確定 {g.usageUnknown} 件
                           </p>
+                          {g.category === "Generation" && (
+                            <p>
+                              キャッシュ入力 {g.cachedInput ?? "未報告"} /
+                              推論出力 {g.reasoningOutput ?? "未報告"}
+                              （判明分の内数）
+                            </p>
+                          )}
                         </ActionDialog>
                         {g.usageUnknown !== "0" && (
                           <small>使用量未確定 {g.usageUnknown} 件</small>
@@ -310,7 +325,8 @@ export function ResourceUsage({
               <li key={`${r.category}:${r.requestId}`}>
                 <p>
                   {utc(r.acceptedMs)} — {r.connectionName} /{" "}
-                  {r.modelName ?? "—"}・{label(r.scope)}・{label(r.category)}
+                  {r.modelName ?? "—"}・{label(r.scope)}・
+                  {label(r.purpose ?? r.category)}
                 </p>
                 <p>
                   {label(r.transmission)} / {label(r.usageStatus)} /{" "}
