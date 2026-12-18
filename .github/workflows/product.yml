@@ -47,6 +47,10 @@ jobs:
         run: npm run format:check
       - name: Generation-2 UI interactions and narrow layout (fake native service)
         run: npm run test:resources-ui
+      - name: Playwright browser flows
+        env:
+          MEDERIUM_PLAYWRIGHT_CHANNEL: chrome
+        run: npm run test:resources-e2e
       - name: Frontend production build
         run: npm run build
       - name: Actual product command registry with mock runtime
