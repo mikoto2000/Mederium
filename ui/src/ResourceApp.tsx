@@ -223,7 +223,7 @@ export function ResourceApp({
     [refresh],
   );
   const interrupt = useCallback(async () => {
-    if (stopFlight.current) return;
+    if (stopFlight.current) return false;
     stopFlight.current = true;
     gate.current.interrupt();
     setInterrupting(true);
@@ -236,6 +236,7 @@ export function ResourceApp({
           error: "",
           notice: "停止を要求しました。確定済みの結果と保留は維持しています。",
         }));
+      return true;
     } catch (error) {
       if (alive.current)
         setFeedback((previous) => ({
@@ -243,6 +244,7 @@ export function ResourceApp({
           error: resourceErrorMessage(error),
           notice: "",
         }));
+      return false;
     } finally {
       stopFlight.current = false;
       if (alive.current) setInterrupting(false);
@@ -302,7 +304,7 @@ export function ResourceApp({
           <small id="observe-unavailable">世界を登録すると観察できます。</small>
         )}
         <main aria-busy={busy || interrupting || !snapshot}>
-          {(busy || interrupting || snapshot?.busy) && (
+          {management && (busy || interrupting || snapshot?.busy) && (
             <button disabled={interrupting} onClick={() => void interrupt()}>
               処理を中断して会話を停止
             </button>
@@ -367,6 +369,8 @@ export function ResourceApp({
               timingObservedAt={pollError ? null : snapshotReceivedAt.current}
               readingSession={observationReading}
               busy={busy || interrupting}
+              stopping={interrupting}
+              onStop={interrupt}
               onManage={() => setPage("garden")}
               onBudget={() => setPage("usage")}
               onRecovery={() => setPage("recovery")}

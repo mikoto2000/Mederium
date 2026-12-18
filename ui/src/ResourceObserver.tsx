@@ -123,6 +123,8 @@ export function ResourceObserver({
   timingObservedAt,
   busy,
   onControl,
+  stopping,
+  onStop,
   onTheme,
   onCare,
   onManage,
@@ -134,7 +136,9 @@ export function ResourceObserver({
   readingSession?: RefObject<ObservationReadingSession>;
   timingObservedAt?: number | null;
   busy: boolean;
-  onControl: (action: "Start" | "Pause" | "Stop") => Promise<unknown>;
+  onControl: (action: "Start" | "Pause") => Promise<unknown>;
+  stopping: boolean;
+  onStop: () => Promise<boolean>;
   onTheme: (text: string) => Promise<boolean>;
   onCare: () => Promise<unknown>;
   onManage: () => void;
@@ -445,14 +449,21 @@ export function ResourceObserver({
           <ActionDialog
             title="会話を停止する"
             buttonLabel="停止"
-            busy={busy}
-            disabled={snapshot.lifecycle === "Stopped"}
+            busy={stopping}
+            allowWhileBusy
+            closeOnSuccess={false}
+            disabled={
+              snapshot.lifecycle === "Stopped" && !snapshot.busy && !busy
+            }
           >
             <p>停止を要求します。履歴・記憶・未確定の利用は保持されます。</p>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void onControl("Stop")}
+              disabled={stopping}
+              onClick={async (event) => {
+                const dialog = event.currentTarget.closest("dialog");
+                if (await onStop()) dialog?.close();
+              }}
             >
               停止を確定する
             </button>
