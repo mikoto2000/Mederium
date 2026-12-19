@@ -294,3 +294,38 @@ fn windows_toast_smoke() {
         .unwrap();
     assert_eq!(app.run_return(|_, _| {}), 0);
 }
+
+#[tokio::test]
+async fn in_memory_observation_stop_is_reported_when_checkpoint_cannot_be_written() {
+    struct CheckpointFailure(Arc<Generation2Store>);
+    impl ResourceCycleBackend for CheckpointFailure {
+        async fn execute(
+            &self,
+            _: &mut ResourceClockSession,
+            _: &mut (dyn RandomSource + Send),
+            _: SignalPermit,
+            _: ResourceFlight,
+            _: watch::Receiver<bool>,
+        ) -> Result<ResourceTurnOutcome, Error> {
+            sqlx::query(
+                "CREATE TRIGGER test_checkpoint_write_failure BEFORE UPDATE ON checkpoint
+                 BEGIN SELECT RAISE(ABORT,'fixture checkpoint failure'); END",
+            )
+            .execute(&self.0.resources().pool)
+            .await
+            .unwrap();
+            Err(Error::Storage)
+        }
+    }
+
+    let (driver, notices) = recording_driver(Ok(())).await;
+    driver.start_fixture(network().permit()).await.unwrap();
+    let failure = CheckpointFailure(driver.store.clone());
+    assert!(matches!(driver.tick(&failure).await, Err(Error::Storage)));
+    assert_eq!(driver.status().await.lifecycle, "Paused");
+    assert!(matches!(driver.tick(&failure).await, Err(Error::Storage)));
+    let notices = notices.lock().unwrap();
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].body().contains("内部エラー"));
+    assert!(!notices[0].body().contains("fixture checkpoint failure"));
+}

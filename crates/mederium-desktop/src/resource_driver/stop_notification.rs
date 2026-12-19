@@ -69,24 +69,29 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         state: &DriverState<D>,
         was_observing: bool,
     ) -> Result<(), Error> {
-        self.persist(state).await?;
-        let Some(sink) = self.stop_notifications.as_ref() else {
-            return Ok(());
+        let saved = self.persist(state).await;
+        let Some(sink) = self.stop_notifications.as_ref().filter(|_| was_observing) else {
+            return saved;
         };
         let reason = match state.run.state() {
             RunState::Dormant => Some(Error::BudgetInsufficient),
             RunState::Stopped | RunState::Paused | RunState::Error => state.last_error,
-            _ => return Ok(()),
+            _ => return saved,
         };
-        if !was_observing {
-            return Ok(());
-        }
-        let world_name: Option<String> =
-            sqlx::query_scalar("SELECT json_extract(data,'$.name') FROM worlds WHERE singleton=1")
-                .fetch_optional(&self.store.resources().pool)
-                .await
-                .ok()
-                .flatten();
+        // A checkpoint write failure does not undo a stop in the live driver.
+        // Avoid another storage read on that path and give the OS a safe cause.
+        let (world_name, reason): (Option<String>, _) = if saved.is_ok() {
+            let name = sqlx::query_scalar(
+                "SELECT json_extract(data,'$.name') FROM worlds WHERE singleton=1",
+            )
+            .fetch_optional(&self.store.resources().pool)
+            .await
+            .ok()
+            .flatten();
+            (name, reason)
+        } else {
+            (None, reason.or(Some(Error::Storage)))
+        };
         if !self.closing.load(Ordering::Acquire)
             && state.observed_epoch == self.epoch.load(Ordering::Acquire)
         {
@@ -95,6 +100,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 .filter(|name| !name.trim().is_empty());
             let _ = sink(ObservationStopNotice { world_name, reason });
         }
-        Ok(())
+        saved
     }
 }
