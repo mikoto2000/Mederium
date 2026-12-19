@@ -663,3 +663,39 @@ async fn clock_stop_confirmed_before_pause_keeps_its_notice_and_world_snapshot()
     assert!(got[0].body().contains(&format!("世界『{world_name}』")));
     assert!(!got[0].body().contains("another fixture"));
 }
+
+#[tokio::test]
+async fn dormant_retry_can_notify_a_distinct_terminal_cause() {
+    let (driver, notices) = recording_driver(Ok(())).await;
+    driver.start_fixture(network().permit()).await.unwrap();
+    driver
+        .tick(&Outcome(Ok(ResourceTurnOutcome::Dormant)))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut place = driver.store.catalog().await.unwrap().place.unwrap();
+    place.markdown.push_str(" changed");
+    driver
+        .accept_change(
+            &uuid::Uuid::new_v4().to_string(),
+            crate::resource_management::ResourceChange::Place(place),
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+    let timeout = completed(
+        "failed",
+        Some(Failure::Transport(TransportFailure::TotalTimeout)),
+    );
+    driver.tick(&timeout).await.unwrap().unwrap();
+    assert_eq!(
+        driver.status().await.last_error,
+        Some(Error::ConnectionTimedOut)
+    );
+    assert!(driver.tick(&timeout).await.unwrap().is_none());
+    let notices = notices.lock().unwrap();
+    assert_eq!(notices.len(), 2);
+    assert!(notices[0].body().contains("予算"));
+    assert!(notices[1].body().contains("タイムアウト"));
+}
