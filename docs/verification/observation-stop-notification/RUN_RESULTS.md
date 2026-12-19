@@ -1,6 +1,6 @@
 # IMP-094 検証記録
 
-基点は `origin/main` の `b132587bf77d034607ad75d4c9be9d9ca3a84c53`。対象は R43・AC124〜127。[ドラフトPR #194](https://github.com/mikoto2000/Mederium/pull/194)。[通知設計](../../design/OBSERVATION_STOP_NOTIFICATION.md)
+基点は `origin/main` の `b132587bf77d034607ad75d4c9be9d9ca3a84c53`。対象は R43・AC124〜127。[実装 PR #194](https://github.com/mikoto2000/Mederium/pull/194)。[通知設計](../../design/OBSERVATION_STOP_NOTIFICATION.md)
 
 ## 停止の再現
 
@@ -66,3 +66,20 @@ Red の `3462ad6` では R1〜R4 の4失敗と、R5/R6 の交差で `Paused / Tu
 - 最新 main `b132587bf77d034607ad75d4c9be9d9ca3a84c53` はブランチの祖先。GitHub Actions の Product Foundation と Documentation は無効化され、リモートは **NOT RUN**。
 
 R43・AC124〜126 は修正範囲で合格。AC127 は Windows の隔離実機での通知履歴を確認済み。配布時の正式ID・バナー目視と今回の OS 上の実クリックは未確認で、Windows 通知センターへ移動した後のクリックはプラグインの既知制約。macOS・Linux の製品対応拡張は今回の対象外。実LLM・有料API・利用者DBは使用していない。
+
+## main 統合と完了範囲（2026-12-19）
+
+PR #194 を標準のマージコミット [`2e22bbe`](https://github.com/mikoto2000/Mederium/commit/2e22bbe80900a0a4cb04fb5006ca453f8bccbd3e) として統合した。第一親は最新 main `b132587bf77d034607ad75d4c9be9d9ca3a84c53`、第二親は承認 HEAD `e8f89ece286c10e09cd2bdf1a70e6788c837173b`。マージ済みツリーは承認 HEAD の `b3d1c0ffd0232cef25f9df066166b41316f1bb2f` と完全一致。独立再レビュー対象の `415b50f` 以後は文書4ファイルのみ、R1〜R6 は解消済み。
+
+| マージ済みコミットでの再検証 | 結果 |
+| --- | --- |
+| Rust ワークスペース | 545成功、失敗0、ignored 25。通知試験12を再実行し、対象・対象外・競合・重複防止を確認。 |
+| Tauri IPC と実験 worker | 通常版4、メモリDEV1、診断DEV5、実験DEV worker 15が成功。 |
+| UI | 単体55、Chrome 画面操作18・レイアウト18が成功。500px と1182pxの停止理由・復旧導線で IMP-091 の回帰を確認。通常版・メモリDEVのフロントエンドビルド成功。 |
+| Windows バイナリ | 通常版のデバッグ・リリース、メモリDEV・診断DEV・実験DEV worker のデバッグビルド成功。通常版・診断版の選択、実験 worker の他バイナリからの分離を確認。 |
+| 静的検査 | Rustfmt、Prettier、Clippy（通常シェル全ターゲット、警告をエラー扱い）、製品境界、文書・バックログ検査が成功。 |
+| GitHub Actions | **NOT RUN**。Product Foundation と Documentation は無効化、マージ SHA の実行は0件。 |
+
+Rust 回帰は `RUST_MIN_STACK=8388608` を指定した。既定スタック不足は基点 main で再現済みで、今回の新規回帰は見つからなかった。隔離DB、Fake とローカル検証を使用し、実LLM通信・有料API・利用者DB変更は行っていない。
+
+採用／完了の範囲は現在の Windows 向け製品機能。R43・AC124〜126 は合格。AC127 は部分確認であり、承認ツリーで行った Windows 隔離実機の最小化・別アプリ前面時の通知履歴確認を根拠とする。バナー目視、正式配布IDでの通知、最終修正後の OS 上での実クリックを [#195](https://github.com/mikoto2000/Mederium/issues/195) に残す。macOS・Linux の製品実機は未検証のまま G6 の範囲。公開リリースは対象外。

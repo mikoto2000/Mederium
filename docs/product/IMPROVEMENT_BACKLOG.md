@@ -144,7 +144,7 @@
 | IMP-091 | 観察停止原因と再開に必要な操作の明示 | BUG/UX | 2026-12-18ユーザー体験評価・登録依頼 | P1（案） | 採用 | 完了 | P4後改善 | 未採番（候補） | 未採番（候補） |
 | IMP-092 | 推論強度チェックボックスと項目名の対応を明確化 | BUG/UX | 2026-12-19ユーザー体験評価・登録依頼 | P2（案） | 採用 | 完了 | P4後改善 | 未採番（候補） | 未採番（候補） |
 | IMP-093 | 対応確認に基づく新規モデルのResponsesと非推論の初期選択 | UX/SPEC | 2026-12-19利用者依頼 / [#178](https://github.com/mikoto2000/Mederium/issues/178) | P2 | 採用 | 完了 | P4後改善 | R08/R16/R33 | AC46/AC95（関連） |
-| IMP-094 | ユーザー操作によらない観察停止のOSネイティブ通知 | UX/FEATURE | 2026-12-19利用者要望 / [#193](https://github.com/mikoto2000/Mederium/issues/193) | P1 | 採用 | 検証中 | P4後改善 | R43 | AC124〜127 |
+| IMP-094 | ユーザー操作によらない観察停止のOSネイティブ通知 | UX/FEATURE | 2026-12-19利用者要望 / [#193](https://github.com/mikoto2000/Mederium/issues/193) | P1 | 採用 | 完了 | P4後改善 | R43 | AC124〜127 |
 
 ## 個別詳細の読み方
 
@@ -5102,14 +5102,14 @@ main `955f2f9` でUI単体55件、両幅の設定4件、Fake Nativeワイヤ1件
 - 登録日: 2026-12-19
 - 優先度: P1
 - 採否: 採用
-- 対応状況: 検証中
+- 対応状況: 完了
 - 対応フェーズ: P4後改善
 - 関連要求: R43
 - 関連受け入れ条件: AC124〜127
 - 関連する改善項目: [IMP-091](#imp-091)、[IMP-052](#imp-052)、[IMP-086](#imp-086)
 - 関連ADR: なし
-- 関連Issue: [#193](https://github.com/mikoto2000/Mederium/issues/193)
-- 関連PR: [#194](https://github.com/mikoto2000/Mederium/pull/194)（ドラフト）
+- 関連Issue: [#193](https://github.com/mikoto2000/Mederium/issues/193)、正式配布時の AC127 検証 [#195](https://github.com/mikoto2000/Mederium/issues/195)
+- 関連PR: [#194](https://github.com/mikoto2000/Mederium/pull/194)（main `2e22bbe` に通常マージ）
 
 ### 背景・問題
 
@@ -5129,15 +5129,15 @@ IMP-091の原因分類と復旧導線を再利用し、世界の表示名、確�
 
 ### 現在の実装状況
 
-専用ブランチで通常版の Native 停止通知と観察への導線を実装し、独立レビューの R1〜R6 を修正。製品コードの再レビューは GO。画面内の停止理由表示は IMP-091 のまま。既定はOS設定に従う。採用範囲とOS差は[通知設計](../design/OBSERVATION_STOP_NOTIFICATION.md)に記録。
+Windows の通常版に Native 停止通知と観察への導線を実装し、PR #194 を main に統合した。独立再レビュー GO、R1〜R6 解消、統合済みツリーの回帰成功により、現在の Windows 向け製品機能を完了とする。画面内の停止理由表示は IMP-091 のまま。既定は OS の設定に従う。[通知設計](../design/OBSERVATION_STOP_NOTIFICATION.md)
 
 ### 実装・検証の根拠
 
-Native の遷移試験は Fake 通知先・時計・隔離DBで実施。画面のクリック受信はブラウザーの隔離サービスで検証。独立レビューの反例と修正後の証拠を検証記録に追記。[実行結果](../verification/observation-stop-notification/RUN_RESULTS.md)
+承認 HEAD と main の統合済みツリーが完全一致した。R43・AC124〜126 は合格。Native の遷移試験は Fake 通知先・時計・隔離DBで実施し、画面のクリック受信はブラウザーの隔離サービスで確認した。独立レビューの反例、修正および main 回帰を検証記録に保全。[実行結果](../verification/observation-stop-notification/RUN_RESULTS.md)
 
 ### 残作業・未検証事項
 
-AC127 の対応範囲とWindows実機の結果は実行記録を参照。macOS/Linux の Native は既存の G6 の範囲。別途承認後の main 統合・統合後回帰、正式配布IDでの確認が残る。
+AC127 は部分確認。Windows 隔離実機の最小化時と別アプリ前面時の通知履歴は確認済み。バナー目視・正式配布ID・最終修正後の OS 上の実クリックは未検証として [#195](https://github.com/mikoto2000/Mederium/issues/195) で追跡する。macOS・Linux の製品実機は未検証で、既存の G6 の範囲。
 
 ### 更新履歴
 
@@ -5149,3 +5149,5 @@ AC127 の対応範囲とWindows実機の結果は実行記録を参照。macOS/L
 - 2026-12-19: 独立レビューの `375b4f5` に対する **NO GO** を記録。P1 4件と P2 2件を同PRで追跡し、修正後は新しい HEAD を独立再レビューする。
 
 - 2026-12-19: R1〜R6 の反例をテスト化して修正。製品コード `415b50f` の独立再レビューは **GO**。別途承認と main 統合後の回帰を待つため、対応状況は検証中を維持。
+
+- 2026-12-19: 利用者承認に基づき PR #194 を通常マージ。main `2e22bbe` が承認ツリーと完全一致し、統合後回帰が成功。採用を維持し、現在の Windows 向け製品機能の対応状況を完了へ更新。AC127 の配布時検証は [#195](https://github.com/mikoto2000/Mederium/issues/195) に継続。
