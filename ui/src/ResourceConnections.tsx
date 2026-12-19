@@ -760,10 +760,7 @@ function responsesDefaults(
     )
   )
     return defaultReasoning;
-  const source =
-    matching.length === 1
-      ? (matching[0].reasoning?.confirmed?.source ?? "userConfirmed")
-      : "userConfirmed";
+  const source = matching[0].reasoning?.confirmed?.source ?? "userConfirmed";
   return {
     ...defaultReasoning,
     summary: "nonReasoning",
@@ -815,7 +812,7 @@ function ModelTransportEditor({
   const summaryEdited = useRef(false);
   const [reasoning, setReasoning] = useState<PurposeReasoning>(() => {
     if (!setting) return initialResponses ?? defaultReasoning;
-    const previous = setting?.reasoning ?? defaultReasoning;
+    const previous = setting.reasoning ?? defaultReasoning;
     return sameBinding
       ? previous
       : {
