@@ -512,7 +512,7 @@ async fn dormant_retries_do_not_notify_until_observation_really_resumes() {
                 &uuid::Uuid::new_v4().to_string(),
                 crate::resource_management::ResourceChange::Place(place),
                 i64::try_from(index).unwrap() + 1,
-                1,
+                i64::try_from(index).unwrap() + 1,
             )
             .await
             .unwrap();
@@ -526,7 +526,7 @@ async fn dormant_retries_do_not_notify_until_observation_really_resumes() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn old_scheduler_error_cannot_pause_a_restart_while_the_notice_is_delivering() {
-    use std::{sync::Barrier, task::Poll};
+    use std::{sync::mpsc, task::Poll, time::Duration};
     struct OnceFail(AtomicBool);
     impl ResourceCycleBackend for OnceFail {
         async fn execute(
@@ -548,7 +548,8 @@ async fn old_scheduler_error_cannot_pause_a_restart_while_the_notice_is_deliveri
 
     let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
     let entered = Arc::new(Notify::new());
-    let release = Arc::new(Barrier::new(2));
+    let (release, released) = mpsc::channel();
+    let released = SyncMutex::new(released);
     let calls = Arc::new(AtomicU64::new(0));
     let driver = ResourceDriver::with_stop_notifications(
         Arc::new(store),
@@ -556,12 +557,17 @@ async fn old_scheduler_error_cannot_pause_a_restart_while_the_notice_is_deliveri
         Random,
         Some(Box::new({
             let entered = entered.clone();
-            let release = release.clone();
             let calls = calls.clone();
             move |_| {
                 if calls.fetch_add(1, Ordering::AcqRel) == 0 {
                     entered.notify_one();
-                    release.wait();
+                    tokio::task::block_in_place(|| {
+                        released
+                            .lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(10))
+                            .unwrap();
+                    });
                 }
                 Ok(())
             }
@@ -596,10 +602,15 @@ async fn old_scheduler_error_cannot_pause_a_restart_while_the_notice_is_deliveri
     let effect_is_outside_lease = !driver.busy.load(Ordering::Acquire);
     if let Poll::Ready(state) = first {
         drop(state);
-        driver.start_fixture(network().permit()).await.unwrap();
-        release.wait();
+        let start = tokio::time::timeout(
+            Duration::from_secs(5),
+            driver.start_fixture(network().permit()),
+        )
+        .await;
+        release.send(()).unwrap();
+        start.unwrap().unwrap();
     } else {
-        release.wait();
+        release.send(()).unwrap();
         let mut state = lock.await;
         driver.wait_idle().await;
         let _lease = driver.lease().unwrap();
@@ -623,4 +634,32 @@ async fn old_scheduler_error_cannot_pause_a_restart_while_the_notice_is_deliveri
         ("Running", None, 1)
     );
     assert!(effect_is_outside_state && effect_is_outside_lease);
+}
+
+#[tokio::test]
+async fn clock_stop_confirmed_before_pause_keeps_its_notice_and_world_snapshot() {
+    let (driver, notices) = recording_driver(Ok(())).await;
+    let world_name = driver.store.catalog().await.unwrap().world.unwrap().name;
+    driver.time.0.store(60000, Ordering::Release);
+    driver.start_fixture(network().permit()).await.unwrap();
+    driver.time.0.store(0, Ordering::Release);
+    let mut notice = driver.defer_stop();
+    {
+        let mut state = driver.state.lock().await;
+        assert!(!driver
+            .observe_observation_clock(&mut state, driver.reading().unwrap(), &mut notice)
+            .await
+            .unwrap());
+    }
+    assert!(notices.lock().unwrap().is_empty());
+    driver.control(ResourceControl::Pause, true).await.unwrap();
+    driver.state.lock().await.observation_world_name = Some("another fixture".into());
+    drop(notice);
+    let status = driver.status().await;
+    assert_eq!(status.last_error, Some(Error::AccountingReviewRequired));
+    assert_eq!(status.lifecycle, "Paused");
+    let got = notices.lock().unwrap();
+    assert_eq!(got.len(), 1);
+    assert!(got[0].body().contains(&format!("世界『{world_name}』")));
+    assert!(!got[0].body().contains("another fixture"));
 }

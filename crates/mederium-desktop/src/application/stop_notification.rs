@@ -15,14 +15,18 @@ pub(crate) fn native_sink(app: &tauri::AppHandle) -> StopNotificationSink {
     });
     let app = app.clone();
     Box::new(move |notice| {
-        // Desktop permission is managed by the OS. The plugin queues the
-        // request and the driver never waits for delivery or retries it.
-        app.notification()
-            .builder()
-            .title(ObservationStopNotice::TITLE)
-            .body(notice.body())
-            .show()
-            .map_err(|_| ())
+        // Hand the immutable payload off before entering the platform adapter.
+        // Windows owns display permissions and may suppress the toast.
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = app
+                .notification()
+                .builder()
+                .title(ObservationStopNotice::TITLE)
+                .body(notice.body())
+                .show();
+        });
+        Ok(())
     })
 }
 

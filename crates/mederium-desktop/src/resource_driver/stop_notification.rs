@@ -53,53 +53,90 @@ impl ObservationStopNotice {
         let prefix = self
             .world_name
             .as_ref()
+            .map(|name| name.chars().filter(|c| !c.is_control()).collect::<String>())
+            .filter(|name| !name.trim().is_empty())
             .map_or_else(String::new, |name| format!("世界『{name}』："));
         format!("{prefix}{reason}アプリで停止理由を確認してください。")
     }
 }
 
+/// An owned notification is delivered only after its operation releases the
+/// driver state and, if it has one, its exclusive lease.
+pub(super) struct DeferredStop<'a> {
+    sink: Option<&'a StopNotificationSink>,
+    notice: Option<ObservationStopNotice>,
+}
+
+impl Drop for DeferredStop<'_> {
+    fn drop(&mut self) {
+        if let (Some(sink), Some(notice)) = (self.sink, self.notice.take()) {
+            let _ = sink(notice);
+        }
+    }
+}
+
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
-    /// Sample while holding the state lock, before applying a Native transition.
-    pub(super) fn observing(&self, state: &DriverState<D>) -> bool {
-        state.run.may_dispatch() && self.admission.permit().is_current()
+    pub(super) fn defer_stop(&self) -> DeferredStop<'_> {
+        DeferredStop {
+            sink: self.stop_notifications.as_ref(),
+            notice: None,
+        }
     }
 
-    pub(super) async fn persist_observation_transition(
+    pub(super) fn observation_order(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.observation_order
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Explicit requests close admission under this same short synchronous fence.
+    /// Any clock or ledger result still applies, even if the fence suppresses its notice.
+    pub(super) fn transition_observation<T>(
         &self,
-        state: &DriverState<D>,
-        was_observing: bool,
-    ) -> Result<(), Error> {
-        let saved = self.persist(state).await;
-        let Some(sink) = self.stop_notifications.as_ref().filter(|_| was_observing) else {
-            return saved;
-        };
-        let reason = match state.run.state() {
-            RunState::Dormant => Some(Error::BudgetInsufficient),
-            RunState::Stopped | RunState::Paused | RunState::Error => state.last_error,
-            _ => return saved,
-        };
-        // A checkpoint write failure does not undo a stop in the live driver.
-        // Avoid another storage read on that path and give the OS a safe cause.
-        let (world_name, reason): (Option<String>, _) = if saved.is_ok() {
-            let name = sqlx::query_scalar(
-                "SELECT json_extract(data,'$.name') FROM worlds WHERE singleton=1",
-            )
-            .fetch_optional(&self.store.resources().pool)
-            .await
-            .ok()
-            .flatten();
-            (name, reason)
-        } else {
-            (None, reason.or(Some(Error::Storage)))
-        };
-        if !self.closing.load(Ordering::Acquire)
-            && state.observed_epoch == self.epoch.load(Ordering::Acquire)
-        {
-            let world_name = world_name
-                .map(|name| name.chars().filter(|c| !c.is_control()).collect::<String>())
-                .filter(|name| !name.trim().is_empty());
-            let _ = sink(ObservationStopNotice { world_name, reason });
+        state: &mut DriverState<D>,
+        effect: &mut DeferredStop<'_>,
+        transition: impl FnOnce(&mut DriverState<D>) -> T,
+    ) -> T {
+        let _order = self.observation_order();
+        let observing = state.run.may_dispatch()
+            && self.admission.permit().is_current()
+            && state.observed_epoch == self.epoch.load(Ordering::Acquire);
+        let result = transition(state);
+        if observing && !state.observation_interrupted {
+            let reason = match state.run.state() {
+                RunState::Dormant => Some(Error::BudgetInsufficient),
+                RunState::Stopped | RunState::Paused | RunState::Error => state.last_error,
+                _ => return result,
+            };
+            state.observation_interrupted = true;
+            if effect.sink.is_some() {
+                effect.notice = Some(ObservationStopNotice {
+                    world_name: state.observation_world_name.clone(),
+                    reason,
+                });
+            }
         }
-        saved
+        result
+    }
+
+    pub(super) async fn observe_observation_clock(
+        &self,
+        state: &mut DriverState<D>,
+        reading: ClockReading,
+        effect: &mut DeferredStop<'_>,
+    ) -> Result<bool, Error> {
+        let clock = state.clock.as_mut().ok_or(Error::Conflict)?;
+        if self.store.resources().observe_clock(clock, reading).await? == ClockStatus::Trusted {
+            return Ok(true);
+        }
+        self.transition_observation(state, effect, |state| {
+            if state.run.run_intent() {
+                state.last_error = Some(Error::AccountingReviewRequired);
+            }
+            state.run.sleep();
+            self.cancel();
+        });
+        self.persist(state).await?;
+        Ok(false)
     }
 }
