@@ -66,7 +66,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             if !enabled() && self.status().await.run_intent {
                 // Losing the native owner gate removes intent. Regaining it
                 // requires a new explicit Start, never an automatic resume.
-                let _ = self.control(ResourceControl::Pause, false).await;
+                let _ = self.stop_or_pause(ResourceControl::Pause, true).await;
             }
             if let Err(error) = self.tick(backend).await {
                 if error == Error::Conflict {
@@ -74,10 +74,14 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     continue;
                 }
                 let mut state = self.state.lock().await;
+                self.observe_epoch(&mut state);
+                let was_observing = self.observing(&state);
                 state.run.pause();
                 state.last_error = Some(error);
                 self.cancel();
-                let _ = self.persist(&state).await;
+                let _ = self
+                    .persist_observation_transition(&state, was_observing)
+                    .await;
             }
             if self.closing.load(Ordering::Acquire) {
                 break;

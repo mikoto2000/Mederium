@@ -53,7 +53,7 @@ fn safe(error: Error) -> String {
     match error {
         Error::InvalidInput => "InvalidInput",
         Error::Conflict => "Conflict",
-        Error::GateClosed => "GateClosed",
+        Error::GateClosed | Error::MemoryOrganizationFailed => "GateClosed",
         Error::TurnCommunicationFailed => "TurnCommunicationFailed",
         Error::TurnResponseIncomplete => "TurnResponseIncomplete",
         Error::TurnResponseInvalid => "TurnResponseInvalid",

@@ -33,10 +33,12 @@ mod native;
 mod operation_context;
 mod operations;
 mod scheduler;
+mod stop_notification;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
 pub use operation_context::{OperationContext, WorldWriteScope};
 pub use operations::RegistrationReceipt;
+pub(crate) use stop_notification::{ObservationStopNotice, StopNotificationSink};
 
 #[derive(Clone, Copy)]
 pub enum ResourceControl {
@@ -191,6 +193,7 @@ pub struct ResourceDriver<C, D> {
     epoch: Arc<AtomicU64>,
     suspended: AtomicBool,
     closing: AtomicBool,
+    stop_notifications: Option<StopNotificationSink>,
     cancellation: SyncMutex<Option<watch::Sender<bool>>>,
     wake: Notify,
     idle: Arc<Notify>,
@@ -245,6 +248,15 @@ fn storage(_: sqlx::Error) -> Error {
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     pub async fn new(store: Arc<Generation2Store>, time: C, random: D) -> Result<Arc<Self>, Error> {
+        Self::with_stop_notifications(store, time, random, None).await
+    }
+
+    pub(crate) async fn with_stop_notifications(
+        store: Arc<Generation2Store>,
+        time: C,
+        random: D,
+        stop_notifications: Option<StopNotificationSink>,
+    ) -> Result<Arc<Self>, Error> {
         store.apply_resource_management_boundary().await?;
         let interval = store
             .catalog()
@@ -281,6 +293,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             epoch: Arc::new(AtomicU64::new(0)),
             suspended: AtomicBool::new(false),
             closing: AtomicBool::new(false),
+            stop_notifications,
             cancellation: SyncMutex::new(None),
             wake: Notify::new(),
             idle: Arc::new(Notify::new()),
@@ -462,33 +475,47 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     .await
             }
             ResourceControl::Pause | ResourceControl::Stop => {
-                self.admission.close();
-                if matches!(command, ResourceControl::Stop) {
-                    self.invalidate_operation_epoch();
-                }
-                let mut state = self.state.lock().await;
-                self.observe_epoch(&mut state);
-                if matches!(command, ResourceControl::Stop) {
-                    state.run.stop();
-                } else {
-                    state.run.pause();
-                }
-                if !state.run.active() && !self.busy.load(Ordering::Acquire) {
-                    state.session = None;
-                }
-                let result = self.persist(&state).await;
-                #[cfg(feature = "diagnostic-dev")]
-                if result.is_ok() && matches!(command, ResourceControl::Stop) {
-                    self.store.resources().trace(|| {
-                        Some(crate::diagnostic::Event::RunReason {
-                            reason: crate::diagnostic::observations::RunReason::ExplicitStop,
-                        })
-                    });
-                }
-                self.wake.notify_one();
-                result
+                self.stop_or_pause(command, false).await
             }
         }
+    }
+
+    async fn stop_or_pause(
+        &self,
+        command: ResourceControl,
+        owner_gate_lost: bool,
+    ) -> Result<(), Error> {
+        if !owner_gate_lost {
+            self.admission.close();
+        }
+        if matches!(command, ResourceControl::Stop) {
+            self.invalidate_operation_epoch();
+        }
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        let was_observing = owner_gate_lost && self.observing(&state);
+        self.admission.close();
+        if matches!(command, ResourceControl::Stop) {
+            state.run.stop();
+        } else {
+            state.run.pause();
+        }
+        if !state.run.active() && !self.busy.load(Ordering::Acquire) {
+            state.session = None;
+        }
+        let result = self
+            .persist_observation_transition(&state, was_observing)
+            .await;
+        #[cfg(feature = "diagnostic-dev")]
+        if result.is_ok() && matches!(command, ResourceControl::Stop) {
+            self.store.resources().trace(|| {
+                Some(crate::diagnostic::Event::RunReason {
+                    reason: crate::diagnostic::observations::RunReason::ExplicitStop,
+                })
+            });
+        }
+        self.wake.notify_one();
+        result
     }
     #[cfg(test)]
     pub(crate) async fn start_fixture(&self, network: SignalPermit) -> Result<(), Error> {
@@ -609,13 +636,15 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.care_boundary().await?;
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
+        let was_observing = self.observing(&state);
         let now = self.reading()?;
         let clock = state.clock.as_mut().ok_or(Error::Conflict)?;
         if self.store.resources().observe_clock(clock, now).await? != ClockStatus::Trusted {
             state.run.sleep();
             state.last_error = Some(Error::AccountingReviewRequired);
             self.cancel();
-            self.persist(&state).await?;
+            self.persist_observation_transition(&state, was_observing)
+                .await?;
             return Ok(None);
         }
         if let Some(world) = self.store.catalog().await?.world {
@@ -652,15 +681,18 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                                 crate::diagnostic::observations::RunReason::AccountingOrSourceGuard,
                         })
                     });
-                    self.persist(&state).await?;
+                    self.persist_observation_transition(&state, was_observing)
+                        .await?;
                     return Ok(None);
                 }
             }
         }
         if !state.run.begin(now.monotonic_ms)? {
-            self.persist(&state).await?;
+            self.persist_observation_transition(&state, was_observing)
+                .await?;
             return Ok(None);
         }
+        let was_observing = self.observing(&state);
         let session = state.session.as_ref().ok_or(Error::GateClosed)?;
         let flight = ResourceFlight {
             signal: lease.permit(self.flight.permit()),
@@ -675,14 +707,17 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             });
             state.run.sleep();
             state.run.finish(now.monotonic_ms)?;
-            self.persist(&state).await?;
+            self.persist_observation_transition(&state, was_observing)
+                .await?;
             return Ok(None);
         }
         self.persist(&state).await?;
         if state.clock.is_none() || state.random.is_none() {
             state.run.fail();
             self.cancel();
-            self.persist(&state).await?;
+            state.last_error = Some(Error::InvariantViolation);
+            self.persist_observation_transition(&state, was_observing)
+                .await?;
             return Err(Error::InvariantViolation);
         }
         let mut clock = state.clock.take().ok_or(Error::InvariantViolation)?;
@@ -709,6 +744,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         self.observe_epoch(&mut state);
+        let was_observing = self.observing(&state);
         if !flight.is_current()
             && !matches!(state.run.state(), RunState::Stopping | RunState::Stopped)
         {
@@ -776,7 +812,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             self.flight.close();
             state.session = None;
         }
-        self.persist(&state).await?;
+        self.persist_observation_transition(&state, was_observing)
+            .await?;
         result.map(Some)
     }
 }
@@ -795,6 +832,7 @@ mod tests {
     mod registration_contracts;
     mod route_contracts;
     mod scheduler_contracts;
+    mod stop_notification;
     struct Time(AtomicU64);
     impl mederium_engine::Clock for Time {
         fn monotonic_millis(&self) -> u64 {
