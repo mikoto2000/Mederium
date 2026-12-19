@@ -1,5 +1,11 @@
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ObservationStopCause {
+    BudgetDormant,
+    Halted(Option<Error>),
+}
+
 pub(crate) type StopNotificationSink =
     Box<dyn Fn(ObservationStopNotice) -> Result<(), ()> + Send + Sync>;
 
@@ -102,18 +108,27 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             && self.admission.permit().is_current()
             && state.observed_epoch == self.epoch.load(Ordering::Acquire);
         let result = transition(state);
-        if observing && !state.observation_interrupted {
-            let reason = match state.run.state() {
-                RunState::Dormant => Some(Error::BudgetInsufficient),
-                RunState::Stopped | RunState::Paused | RunState::Error => state.last_error,
+        if observing {
+            let cause = match state.run.state() {
+                RunState::Dormant => ObservationStopCause::BudgetDormant,
+                RunState::Stopped | RunState::Paused | RunState::Error => {
+                    ObservationStopCause::Halted(state.last_error)
+                }
                 _ => return result,
             };
-            state.observation_interrupted = true;
-            if effect.sink.is_some() {
-                effect.notice = Some(ObservationStopNotice {
-                    world_name: state.observation_world_name.clone(),
-                    reason,
-                });
+            // A speculative budget retry does not re-arm the same cause.
+            if state.observation_stop != Some(cause) {
+                state.observation_stop = Some(cause);
+                if effect.sink.is_some() {
+                    let reason = match cause {
+                        ObservationStopCause::BudgetDormant => Some(Error::BudgetInsufficient),
+                        ObservationStopCause::Halted(reason) => reason,
+                    };
+                    effect.notice = Some(ObservationStopNotice {
+                        world_name: state.observation_world_name.clone(),
+                        reason,
+                    });
+                }
             }
         }
         result

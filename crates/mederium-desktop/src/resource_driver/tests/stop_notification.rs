@@ -374,6 +374,10 @@ async fn pre_dispatch_checkpoint_failure_stops_without_stranding_work() {
     let (driver, notices) = recording_driver(Ok(())).await;
     let network = network();
     driver.start_fixture(network.permit()).await.unwrap();
+    let executions_before: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap();
     sqlx::query(
         "CREATE TRIGGER reject_running_checkpoint BEFORE UPDATE ON checkpoint
                  WHEN NEW.lifecycle='Running' BEGIN SELECT RAISE(ABORT,'fixture'); END",
@@ -412,6 +416,11 @@ async fn pre_dispatch_checkpoint_failure_stops_without_stranding_work() {
         .await
         .unwrap();
     assert_eq!(count, 0);
+    let executions_after: i64 = sqlx::query_scalar("SELECT count(*) FROM resource_executions")
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(executions_after, executions_before);
     assert!(matches!(
         driver.start_fixture(network.permit()).await,
         Err(Error::Storage)

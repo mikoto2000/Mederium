@@ -38,10 +38,10 @@ mod stop_notification;
 pub(crate) use native::run_cycle_with_gateway;
 pub use operation_context::{OperationContext, WorldWriteScope};
 pub use operations::RegistrationReceipt;
-use stop_notification::DeferredStop;
 #[cfg(any(test, all(feature = "app-shell", not(feature = "diagnostic-dev"))))]
 pub(crate) use stop_notification::ObservationStopNotice;
 pub(crate) use stop_notification::StopNotificationSink;
+use stop_notification::{DeferredStop, ObservationStopCause};
 
 #[derive(Clone, Copy)]
 pub enum ResourceControl {
@@ -164,7 +164,7 @@ struct DriverState<D> {
     observed_epoch: u64,
     last_error: Option<Error>,
     dormant_budget: Option<String>,
-    observation_interrupted: bool,
+    observation_stop: Option<ObservationStopCause>,
     observation_world_name: Option<String>,
     was_guarded: bool,
     route_review: Option<(String, u64)>,
@@ -293,7 +293,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 observed_epoch: 0,
                 last_error: None,
                 dormant_budget: None,
-                observation_interrupted: false,
+                observation_stop: None,
                 observation_world_name: None,
                 was_guarded: false,
                 route_review: None,
@@ -598,8 +598,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             let _order = self.observation_order();
             if lease.is_current() {
                 state.run = started;
-                if !was_dormant || !readiness.budget_ready {
-                    state.observation_interrupted = !readiness.budget_ready;
+                if !readiness.budget_ready {
+                    state.observation_stop = Some(ObservationStopCause::BudgetDormant);
+                } else if !was_dormant {
+                    state.observation_stop = None;
                 }
                 state.observation_world_name = Some(readiness.world_name);
                 state.last_error = None;
@@ -929,7 +931,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 state.last_error = Some(error);
             }
             if normal && state.run.may_dispatch() && self.admission.permit().is_current() {
-                state.observation_interrupted = false;
+                state.observation_stop = None;
             }
             if !matches!(state.run.state(), RunState::Running | RunState::Dormant) {
                 self.admission.close();
