@@ -5054,7 +5054,7 @@ Windowsの隔離Chromeで500px・1182pxの通常表示、ラベル文字の200%�
 - 関連する改善項目: [IMP-048](#imp-048)、[IMP-081](#imp-081)、[IMP-092](#imp-092)
 - 関連ADR: [ADR0021](../adr/0021-postpaid-world-token-cap.md)（既存契約）
 - 関連Issue: [#178](https://github.com/mikoto2000/Mederium/issues/178)
-- 関連PR: なし
+- 関連PR: [#191](https://github.com/mikoto2000/Mederium/pull/191)
 
 ### 背景・問題
 
