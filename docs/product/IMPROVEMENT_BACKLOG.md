@@ -4741,7 +4741,7 @@ main統合と採用範囲のFakeブラウザー回帰を完了。実LLM、他OS�
 - 関連する改善項目: [IMP-043](#imp-043)、[IMP-062](#imp-062)、[IMP-063](#imp-063)、[IMP-064](#imp-064)
 - 関連ADR: [ADR0023](../adr/0023-public-speech-energy.md)（既存契約）
 - 関連Issue: [#166](https://github.com/mikoto2000/Mederium/issues/166)
-- 関連PR: なし
+- 関連PR: [#190](https://github.com/mikoto2000/Mederium/pull/190)
 
 ### 背景・問題
 
@@ -4772,6 +4772,7 @@ EnergyBalanceの発話概算トークンあたりの消費を435から218（整�
 ### 更新履歴
 
 - 2026-12-17: 利用者の体験評価と登録依頼により [#166](https://github.com/mikoto2000/Mederium/issues/166) と IMP-087 を未決定／未着手で登録。優先度はP1案。
+- 2026-12-19: 消費量の半減を承認。218単位とし、回復なしの持続力3、基準発話46トークン、短文・空文・残量ゼロを検証項目に設定。実観察での体感は未検証。
 
 <a id="imp-088"></a>
 
