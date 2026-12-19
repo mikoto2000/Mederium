@@ -3,6 +3,114 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ResourceConnections } from "../../.test-build/ResourceConnections.js";
+
+test("new models use only current evidence for the same connection and model", () => {
+  const connection = {
+    id: "c",
+    revision: 3,
+    name: "LAN",
+    url: "http://fixture.invalid",
+  };
+  const other = { ...connection, id: "other", name: "別の接続" };
+  const profile = {
+    id: "new",
+    connectionId: "c",
+    modelId: "exact",
+    revision: 1,
+  };
+  const source = { ...profile, id: "source", revision: 2 };
+  const reasoning = {
+    support: "unknown",
+    decision: "high",
+    utterance: "low",
+    summary: "default",
+    confirmed: {
+      source: "userConfirmed",
+      efforts: ["nonReasoning", "high", "low"],
+    },
+  };
+  const setting = {
+    profileId: source.id,
+    connectionRevision: 3,
+    profileRevision: 2,
+    revision: 1,
+    adapter: "OpenAIResponses",
+    reasoning,
+    evidenceSource: "fixture",
+  };
+  const render = (profiles, tokenModels, connections = [connection]) => {
+    const catalog = {
+      connections,
+      profiles: [profile, ...profiles],
+      agents: [],
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(ResourceConnections, {
+        snapshot: {
+          catalog,
+          editingCatalog: catalog,
+          officialResponsesConnectionIds: ["c"],
+          credentialStates: [],
+          settings: { nativeMode: true, tokenModels },
+        },
+        service: {},
+        busy: false,
+        command: () => assert.fail("render must not issue a command"),
+      }),
+    );
+    return html.slice(html.indexOf("API形式とモデル情報を確認"));
+  };
+  const expectDefaults = (html, adapter, summary) => {
+    assert.match(html, new RegExp(`<option value="${adapter}" selected=""`));
+    for (const [purpose, value] of [
+      ["decision", "default"],
+      ["utterance", "default"],
+      ["summary", summary],
+    ]) {
+      const select = html.match(
+        new RegExp(`<select name="reasoning-${purpose}"[^>]*>(.*?)</select>`),
+      );
+      assert.match(
+        select?.[1] ?? "",
+        new RegExp(`<option value="${value}" selected=""`),
+      );
+    }
+  };
+  expectDefaults(
+    render([source], [setting]),
+    "OpenAIResponses",
+    "nonReasoning",
+  );
+  expectDefaults(
+    render([source], [{ ...setting, reasoning: undefined }]),
+    "OpenAIResponses",
+    "default",
+  );
+  for (const [profiles, settings, connections] of [
+    [[], [], [connection]],
+    [[{ ...source, modelId: "different" }], [setting], [connection]],
+    [[{ ...source, connectionId: "other" }], [setting], [connection, other]],
+    [[source], [{ ...setting, profileRevision: 1 }], [connection]],
+    [[source], [{ ...setting, connectionRevision: 2 }], [connection]],
+  ])
+    expectDefaults(
+      render(profiles, settings, connections),
+      "OpenAIChatCompletions",
+      "default",
+    );
+  const savedChat = {
+    ...setting,
+    profileId: profile.id,
+    profileRevision: 1,
+    adapter: "OpenAIChatCompletions",
+    reasoning: undefined,
+  };
+  expectDefaults(
+    render([source], [setting, savedChat]),
+    "OpenAIChatCompletions",
+    "default",
+  );
+});
 test("resource connection preparation is explicit and does not infer model capabilities", () => {
   const calls = [];
   const snapshot = {
