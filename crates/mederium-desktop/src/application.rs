@@ -15,6 +15,10 @@ use std::sync::{
     Arc,
 };
 use tauri::{Manager, State};
+#[cfg(not(feature = "diagnostic-dev"))]
+mod stop_notification;
+#[cfg(all(test, not(feature = "diagnostic-dev")))]
+pub(crate) use stop_notification::native_sink;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
 struct ApplicationService {
     driver: Arc<NativeDriver>,
@@ -53,7 +57,7 @@ fn safe(error: Error) -> String {
     match error {
         Error::InvalidInput => "InvalidInput",
         Error::Conflict => "Conflict",
-        Error::GateClosed => "GateClosed",
+        Error::GateClosed | Error::MemoryOrganizationFailed => "GateClosed",
         Error::TurnCommunicationFailed => "TurnCommunicationFailed",
         Error::TurnResponseIncomplete => "TurnResponseIncomplete",
         Error::TurnResponseInvalid => "TurnResponseInvalid",
@@ -944,19 +948,26 @@ pub fn run() {
     compile_error!("Native execution is Windows-only until G6 is satisfied");
     let context = application_context(tauri::generate_context!())
         .expect("Development datastore isolation could not be configured");
-    let result = with_commands(tauri::Builder::default())
-        .plugin(navigation_guard())
+    let builder = with_commands(tauri::Builder::default()).plugin(navigation_guard());
+    #[cfg(not(feature = "diagnostic-dev"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    let result = builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage(crate::profile::ProfileRun::from_environment(
                 &dir.join("profiles"),
             ));
+            #[cfg(not(feature = "diagnostic-dev"))]
+            let stop_notifications = Some(stop_notification::native_sink(app.handle()));
+            #[cfg(feature = "diagnostic-dev")]
+            let stop_notifications = None;
             let driver = tauri::async_runtime::block_on(async {
-                ResourceDriver::new(
+                ResourceDriver::with_stop_notifications(
                     Arc::new(Generation2Store::open(&dir).await?),
                     SystemClock::default(),
                     SystemRandom,
+                    stop_notifications,
                 )
                 .await
             })

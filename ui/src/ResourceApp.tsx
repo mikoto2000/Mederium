@@ -148,6 +148,14 @@ export function ResourceApp({
     fetching.current = task;
     return task;
   }, [service]);
+  useEffect(
+    () =>
+      service.onObservationStopOpened?.(() => {
+        setPage("observe");
+        void refresh().catch(() => {});
+      }),
+    [service, refresh],
+  );
   useEffect(() => {
     alive.current = true;
     let disposed = false;
@@ -272,7 +280,12 @@ export function ResourceApp({
       if (alive.current) setInterrupting(false);
     }
   }, [service, refresh]);
-  const activePage = page === "recovery" ? "settings" : (page ?? "garden");
+  const activePage =
+    page === "recovery"
+      ? "settings"
+      : page === "observe" && !snapshot?.catalog.world
+        ? "garden"
+        : (page ?? "garden");
   const management = activePage !== "observe";
   const scopeWorld =
     activePage === "observe"

@@ -76,6 +76,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         state.session = None;
         state.last_error = None;
         state.dormant_budget = None;
+        state.observation_stop = None;
+        state.observation_world_name = None;
         state.was_guarded = false;
         self.wake.notify_one();
         Ok(())

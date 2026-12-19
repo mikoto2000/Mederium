@@ -13,7 +13,7 @@ fn memory_block_error(cause: crate::memory::MemoryFailure) -> Error {
     match cause {
         MemoryFailure::ProviderContextExceeded => Error::ProviderContextExceeded,
         MemoryFailure::ConfigurationBlocked => Error::MemoryConfigurationBlocked,
-        _ => Error::GateClosed,
+        _ => Error::MemoryOrganizationFailed,
     }
 }
 pub(super) struct NativeCycle<'a, C> {

@@ -33,10 +33,15 @@ mod native;
 mod operation_context;
 mod operations;
 mod scheduler;
+mod stop_notification;
 #[cfg(test)]
 pub(crate) use native::run_cycle_with_gateway;
 pub use operation_context::{OperationContext, WorldWriteScope};
 pub use operations::RegistrationReceipt;
+#[cfg(any(test, all(feature = "app-shell", not(feature = "diagnostic-dev"))))]
+pub(crate) use stop_notification::ObservationStopNotice;
+pub(crate) use stop_notification::StopNotificationSink;
+use stop_notification::{DeferredStop, ObservationStopCause};
 
 #[derive(Clone, Copy)]
 pub enum ResourceControl {
@@ -159,6 +164,8 @@ struct DriverState<D> {
     observed_epoch: u64,
     last_error: Option<Error>,
     dormant_budget: Option<String>,
+    observation_stop: Option<ObservationStopCause>,
+    observation_world_name: Option<String>,
     was_guarded: bool,
     route_review: Option<(String, u64)>,
     probe_review: Option<crate::resource_probe::PreparedResourceProbe>,
@@ -179,6 +186,13 @@ impl<D> DriverState<D> {
         self.approved_memory_recovery = None;
     }
 }
+struct ObservationReadiness {
+    members: usize,
+    budget_ready: bool,
+    fingerprint: String,
+    world_name: String,
+}
+
 pub struct ResourceDriver<C, D> {
     operation_session: uuid::Uuid,
     store: Arc<Generation2Store>,
@@ -191,6 +205,8 @@ pub struct ResourceDriver<C, D> {
     epoch: Arc<AtomicU64>,
     suspended: AtomicBool,
     closing: AtomicBool,
+    stop_notifications: Option<StopNotificationSink>,
+    observation_order: SyncMutex<()>,
     cancellation: SyncMutex<Option<watch::Sender<bool>>>,
     wake: Notify,
     idle: Arc<Notify>,
@@ -221,6 +237,8 @@ struct Lease<'a> {
     epoch: Arc<AtomicU64>,
     issued: u64,
     idle: Arc<Notify>,
+    // Dropped after Drop publishes the release, and after the caller's state lock.
+    stop_notice: DeferredStop<'a>,
 }
 impl Lease<'_> {
     fn is_current(&self) -> bool {
@@ -245,6 +263,15 @@ fn storage(_: sqlx::Error) -> Error {
 }
 impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     pub async fn new(store: Arc<Generation2Store>, time: C, random: D) -> Result<Arc<Self>, Error> {
+        Self::with_stop_notifications(store, time, random, None).await
+    }
+
+    pub(crate) async fn with_stop_notifications(
+        store: Arc<Generation2Store>,
+        time: C,
+        random: D,
+        stop_notifications: Option<StopNotificationSink>,
+    ) -> Result<Arc<Self>, Error> {
         store.apply_resource_management_boundary().await?;
         let interval = store
             .catalog()
@@ -266,6 +293,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 observed_epoch: 0,
                 last_error: None,
                 dormant_budget: None,
+                observation_stop: None,
+                observation_world_name: None,
                 was_guarded: false,
                 route_review: None,
                 probe_review: None,
@@ -281,6 +310,8 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             epoch: Arc::new(AtomicU64::new(0)),
             suspended: AtomicBool::new(false),
             closing: AtomicBool::new(false),
+            stop_notifications,
+            observation_order: SyncMutex::new(()),
             cancellation: SyncMutex::new(None),
             wake: Notify::new(),
             idle: Arc::new(Notify::new()),
@@ -318,6 +349,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             epoch: self.epoch.clone(),
             issued,
             idle: self.idle.clone(),
+            stop_notice: self.defer_stop(),
         })
     }
     fn cancel(&self) {
@@ -335,6 +367,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     /// Called synchronously by native notifications. Resume invalidates again;
     /// it never activates old admission/flight tokens or creates run intent.
     pub fn notify_power(&self, suspended: bool) {
+        let _order = self.observation_order();
         self.suspended.store(suspended, Ordering::Release);
         self.invalidate_operation_epoch();
         self.wake.notify_one();
@@ -348,8 +381,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         self.cancel();
     }
     pub fn notify_close(&self) {
-        self.closing.store(true, Ordering::Release);
-        self.notify_power(true);
+        self.request_shutdown();
     }
     fn observe_epoch(&self, state: &mut DriverState<D>) {
         let epoch = self.epoch.load(Ordering::Acquire);
@@ -363,22 +395,25 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         }
     }
     async fn persist(&self, state: &DriverState<D>) -> Result<(), Error> {
+        self.persist_run(&state.run).await
+    }
+    async fn persist_run(&self, run: &WorldRun) -> Result<(), Error> {
         sqlx::query("UPDATE checkpoint SET lifecycle=?,run_intent=? WHERE singleton=1")
-            .bind(state.run.state().value())
-            .bind(i64::from(state.run.run_intent()))
+            .bind(run.state().value())
+            .bind(i64::from(run.run_intent()))
             .execute(&self.store.resources().pool)
             .await
             .map_err(storage)?;
         #[cfg(feature = "diagnostic-dev")]
         self.store.resources().trace(|| {
             Some(crate::diagnostic::Event::Lifecycle {
-                state: state.run.state().into(),
-                run_intent: state.run.run_intent(),
+                state: run.state().into(),
+                run_intent: run.run_intent(),
             })
         });
         Ok(())
     }
-    async fn readiness(&self) -> Result<(usize, bool, String), Error> {
+    async fn readiness(&self) -> Result<ObservationReadiness, Error> {
         let prep = self
             .store
             .prepare_turn(&uuid::Uuid::new_v4().to_string())
@@ -412,10 +447,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             Policy::Capped { capacity, .. } => balance.consumed < capacity,
             Policy::Unconfirmed => return Err(Error::GateClosed),
         };
-        Ok((
-            prep.contexts().len(),
-            available,
-            format!(
+        Ok(ObservationReadiness {
+            members: prep.contexts().len(),
+            budget_ready: available,
+            world_name: world.name,
+            fingerprint: format!(
                 "{}:{}:{}:{}:{}",
                 balance.revision,
                 balance.period_id,
@@ -423,7 +459,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 balance.held,
                 prep.readiness_fingerprint()
             ),
-        ))
+        })
     }
     pub async fn status(&self) -> ResourceDriverStatus {
         let mut state = self.state.lock().await;
@@ -462,33 +498,55 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     .await
             }
             ResourceControl::Pause | ResourceControl::Stop => {
-                self.admission.close();
-                if matches!(command, ResourceControl::Stop) {
-                    self.invalidate_operation_epoch();
-                }
-                let mut state = self.state.lock().await;
-                self.observe_epoch(&mut state);
-                if matches!(command, ResourceControl::Stop) {
-                    state.run.stop();
-                } else {
-                    state.run.pause();
-                }
-                if !state.run.active() && !self.busy.load(Ordering::Acquire) {
-                    state.session = None;
-                }
-                let result = self.persist(&state).await;
-                #[cfg(feature = "diagnostic-dev")]
-                if result.is_ok() && matches!(command, ResourceControl::Stop) {
-                    self.store.resources().trace(|| {
-                        Some(crate::diagnostic::Event::RunReason {
-                            reason: crate::diagnostic::observations::RunReason::ExplicitStop,
-                        })
-                    });
-                }
-                self.wake.notify_one();
-                result
+                self.stop_or_pause(command, false).await
             }
         }
+    }
+
+    async fn stop_or_pause(
+        &self,
+        command: ResourceControl,
+        owner_gate_lost: bool,
+    ) -> Result<(), Error> {
+        if !owner_gate_lost {
+            let _order = self.observation_order();
+            // Explicit requests keep the existing synchronous admission fence.
+            self.admission.close();
+            if matches!(command, ResourceControl::Stop) {
+                self.invalidate_operation_epoch();
+            }
+        }
+        let mut notice = self.defer_stop();
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        if owner_gate_lost {
+            self.transition_observation(&mut state, &mut notice, |state| {
+                self.admission.close();
+                state.run.pause();
+            });
+        } else {
+            let _order = self.observation_order();
+            self.admission.close();
+            if matches!(command, ResourceControl::Stop) {
+                state.run.stop();
+            } else {
+                state.run.pause();
+            }
+        }
+        if !state.run.active() && !self.busy.load(Ordering::Acquire) {
+            state.session = None;
+        }
+        let result = self.persist(&state).await;
+        #[cfg(feature = "diagnostic-dev")]
+        if result.is_ok() && matches!(command, ResourceControl::Stop) {
+            self.store.resources().trace(|| {
+                Some(crate::diagnostic::Event::RunReason {
+                    reason: crate::diagnostic::observations::RunReason::ExplicitStop,
+                })
+            });
+        }
+        self.wake.notify_one();
+        result
     }
     #[cfg(test)]
     pub(crate) async fn start_fixture(&self, network: SignalPermit) -> Result<(), Error> {
@@ -524,28 +582,53 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         if self.store.resources().observe_clock(clock, now).await? != ClockStatus::Trusted {
             return Err(Error::AccountingReviewRequired);
         }
-        let (_, ready, _) = self.readiness().await?;
+        let readiness = self.readiness().await?;
         if !lease.is_current() {
             return Err(Error::GateClosed);
         }
-        state.run.start_at(now.monotonic_ms, true, false)?;
-        if !ready {
-            state.run.dormant();
+        let was_dormant = state.run.state() == RunState::Dormant;
+        let mut started = state.run;
+        started.start_at(now.monotonic_ms, true, false)?;
+        if !readiness.budget_ready {
+            started.dormant();
         }
-        state.last_error = None;
-        state.dormant_budget = None;
-        state.session = Some(session);
-        self.admission.activate();
-        self.flight.activate();
-        let result = self.persist(&state).await;
+        // Nothing can dispatch from an explicit Start whose checkpoint failed.
+        self.persist_run(&started).await?;
+        let admitted = {
+            let _order = self.observation_order();
+            if lease.is_current() {
+                state.run = started;
+                if !readiness.budget_ready {
+                    state.observation_stop = Some(ObservationStopCause::BudgetDormant);
+                } else if !was_dormant {
+                    state.observation_stop = None;
+                }
+                state.observation_world_name = Some(readiness.world_name);
+                state.last_error = None;
+                state.dormant_budget = None;
+                state.session = Some(session);
+                self.admission.activate();
+                self.flight.activate();
+                true
+            } else {
+                self.observe_epoch(&mut state);
+                false
+            }
+        };
+        if !admitted {
+            // A Stop or power fence that arrived during SQLite must not leave
+            // the provisional Running checkpoint behind.
+            self.persist(&state).await?;
+            return Err(Error::GateClosed);
+        }
         #[cfg(feature = "diagnostic-dev")]
-        if result.is_ok() {
+        {
             self.store.resources().trace(|| {
                 Some(crate::diagnostic::Event::RunReason {
                     reason: crate::diagnostic::observations::RunReason::ExplicitStart,
                 })
             });
-            if !ready {
+            if !readiness.budget_ready {
                 self.store.resources().trace(|| {
                     Some(crate::diagnostic::Event::RunReason {
                         reason:
@@ -555,7 +638,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             }
         }
         self.wake.notify_one();
-        result
+        Ok(())
     }
     async fn care_boundary(&self) -> Result<(), Error> {
         self.store.apply_resource_management_boundary().await?;
@@ -604,47 +687,98 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     async fn tick_leased<B: ResourceCycleBackend>(
         &self,
         backend: &B,
-        lease: Lease<'_>,
+        mut lease: Lease<'_>,
+    ) -> Result<Option<ResourceTurnOutcome>, Error> {
+        let result = self.tick_cycle(backend, &mut lease).await;
+        if let Some(error) = result
+            .as_ref()
+            .err()
+            .copied()
+            .filter(|error| *error != Error::Conflict)
+        {
+            let mut state = self.state.lock().await;
+            self.observe_epoch(&mut state);
+            // A failure that already ended the observation has nothing left
+            // to apply. A still-running failure belongs to this lease.
+            if state.run.run_intent() {
+                self.transition_observation(&mut state, &mut lease.stop_notice, |state| {
+                    state.run.pause();
+                    state.last_error = Some(error);
+                    self.cancel();
+                });
+                let _ = self.persist(&state).await;
+            }
+        }
+        result
+    }
+
+    async fn tick_cycle<B: ResourceCycleBackend>(
+        &self,
+        backend: &B,
+        lease: &mut Lease<'_>,
     ) -> Result<Option<ResourceTurnOutcome>, Error> {
         self.care_boundary().await?;
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
         let now = self.reading()?;
-        let clock = state.clock.as_mut().ok_or(Error::Conflict)?;
-        if self.store.resources().observe_clock(clock, now).await? != ClockStatus::Trusted {
-            state.run.sleep();
-            state.last_error = Some(Error::AccountingReviewRequired);
-            self.cancel();
-            self.persist(&state).await?;
+        if !self
+            .observe_observation_clock(&mut state, now, &mut lease.stop_notice)
+            .await?
+        {
             return Ok(None);
         }
-        if let Some(world) = self.store.catalog().await?.world {
-            state
-                .run
-                .set_interval(u64::from(world.interval_seconds) * 1000, now.monotonic_ms)?;
+        let world = self.store.catalog().await?.world;
+        if let Some(world) = world {
+            state.observation_world_name = Some(world.name);
+            let changed =
+                self.transition_observation(&mut state, &mut lease.stop_notice, |state| {
+                    let result = state
+                        .run
+                        .set_interval(u64::from(world.interval_seconds) * 1000, now.monotonic_ms);
+                    if let Err(error) = result {
+                        state.last_error = Some(error);
+                    }
+                    result
+                });
+            if let Err(error) = changed {
+                if !state.run.run_intent() {
+                    let _ = self.persist(&state).await;
+                }
+                return Err(error);
+            }
+        } else {
+            state.observation_world_name = None;
         }
         // Clock/period observation continues while waiting, without generation.
         if matches!(state.run.state(), RunState::Running | RunState::Dormant) {
             match self.readiness().await {
-                Ok((members, ready, budget)) => {
-                    let changed = state.run.state() != RunState::Dormant
-                        || state.was_guarded
-                        || state.dormant_budget.as_ref() != Some(&budget);
-                    #[cfg(feature = "diagnostic-dev")]
+                Ok(readiness) => {
                     let was_dormant = state.run.state() == RunState::Dormant;
-                    state
-                        .run
-                        .reconsider(now.monotonic_ms, members, ready && changed, false)?;
-                    #[cfg(feature = "diagnostic-dev")]
+                    let changed = !was_dormant
+                        || state.was_guarded
+                        || state.dormant_budget.as_ref() != Some(&readiness.fingerprint);
+                    self.transition_observation(&mut state, &mut lease.stop_notice, |state| {
+                        state.run.reconsider(
+                            now.monotonic_ms,
+                            readiness.members,
+                            readiness.budget_ready && changed,
+                            false,
+                        )
+                    })?;
                     if was_dormant && state.run.state() == RunState::Running {
+                        state.last_error = None;
+                        #[cfg(feature = "diagnostic-dev")]
                         self.store.resources().trace(||Some(crate::diagnostic::Event::RunReason{reason:crate::diagnostic::observations::RunReason::ReadinessReconsidered}));
                     }
                     state.was_guarded = false;
                 }
                 Err(error) => {
-                    state.run.reconsider(now.monotonic_ms, 1, false, true)?;
-                    state.last_error = Some(error);
-                    state.was_guarded = true;
+                    self.transition_observation(&mut state, &mut lease.stop_notice, |state| {
+                        state.run.reconsider(now.monotonic_ms, 1, false, true)?;
+                        state.last_error = Some(error);
+                        state.was_guarded = true;
+                        Ok::<_, Error>(())
+                    })?;
                     #[cfg(feature = "diagnostic-dev")]
                     self.store.resources().trace(|| {
                         Some(crate::diagnostic::Event::RunReason {
@@ -657,7 +791,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 }
             }
         }
-        if !state.run.begin(now.monotonic_ms)? {
+        // Active is a live Backend obligation, not part of the saved checkpoint.
+        // Publish it only once no fallible pre-dispatch work remains.
+        let mut begun = state.run;
+        if !begun.begin(now.monotonic_ms)? {
+            state.run = begun;
             self.persist(&state).await?;
             return Ok(None);
         }
@@ -673,15 +811,20 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                     reason: crate::diagnostic::observations::RunReason::NetworkInvalidated,
                 })
             });
-            state.run.sleep();
-            state.run.finish(now.monotonic_ms)?;
+            self.transition_observation(&mut state, &mut lease.stop_notice, |state| {
+                state.run.sleep();
+                state.last_error = None;
+            });
             self.persist(&state).await?;
             return Ok(None);
         }
         self.persist(&state).await?;
         if state.clock.is_none() || state.random.is_none() {
-            state.run.fail();
-            self.cancel();
+            self.transition_observation(&mut state, &mut lease.stop_notice, |state| {
+                state.run.fail();
+                self.cancel();
+                state.last_error = Some(Error::InvariantViolation);
+            });
             self.persist(&state).await?;
             return Err(Error::InvariantViolation);
         }
@@ -689,6 +832,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let mut random = state.random.take().ok_or(Error::InvariantViolation)?;
         let (cancel, receive) = watch::channel(false);
         *self.cancellation.lock().unwrap_or_else(|p| p.into_inner()) = Some(cancel);
+        state.run = begun;
         drop(state);
         // No driver mutex, SQLite transaction or key lease spans this await.
         let result = backend
@@ -709,11 +853,6 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         self.observe_epoch(&mut state);
-        if !flight.is_current()
-            && !matches!(state.run.state(), RunState::Stopping | RunState::Stopped)
-        {
-            state.run.sleep();
-        }
         #[cfg(feature = "diagnostic-dev")]
         self.store.resources().trace(|| {
             use crate::diagnostic::{observations::RunReason, Event};
@@ -734,48 +873,72 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
             };
             Some(Event::RunReason { reason })
         });
-        match &result {
-            Ok(ResourceTurnOutcome::Dormant) => {
-                state.run.dormant();
-                state.dormant_budget = self.readiness().await.ok().map(|(_, _, stamp)| stamp);
-            }
-            Ok(ResourceTurnOutcome::NeedsMemory { .. }) => {
-                state.run.pause();
-                state.last_error = Some(Error::MemoryContextStillTooLarge);
-            }
-            Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity { .. }) => {
-                state.run.pause();
-                state.last_error = Some(Error::InvalidInput);
-            }
-            Ok(ResourceTurnOutcome::Completed { receipt, failure })
-                if failure.is_some()
-                    || matches!(receipt.outcome.as_str(), "failed" | "interrupted") =>
+        if matches!(result, Ok(ResourceTurnOutcome::Dormant)) {
+            state.dormant_budget = self.readiness().await.ok().map(|ready| ready.fingerprint);
+        }
+        let reading = self.reading();
+        self.transition_observation(&mut state, &mut lease.stop_notice, |state| {
+            if !flight.is_current()
+                && !matches!(state.run.state(), RunState::Stopping | RunState::Stopped)
             {
-                state.run.pause();
-                state.last_error = Some(turn_stop_error(*failure, &receipt.outcome));
+                state.run.sleep();
             }
-            Err(error) => {
-                state.run.pause();
-                state.last_error = Some(*error);
+            let normal = match &result {
+                Ok(ResourceTurnOutcome::Dormant) => {
+                    state.run.dormant();
+                    false
+                }
+                Ok(ResourceTurnOutcome::NeedsMemory { .. }) => {
+                    state.run.pause();
+                    state.last_error = Some(Error::MemoryContextStillTooLarge);
+                    false
+                }
+                Ok(ResourceTurnOutcome::EnergyRequestExceedsCapacity { .. }) => {
+                    state.run.pause();
+                    state.last_error = Some(Error::InvalidInput);
+                    false
+                }
+                Ok(ResourceTurnOutcome::Completed { receipt, failure })
+                    if failure.is_some()
+                        || matches!(receipt.outcome.as_str(), "failed" | "interrupted") =>
+                {
+                    state.run.pause();
+                    state.last_error = Some(turn_stop_error(*failure, &receipt.outcome));
+                    false
+                }
+                Err(error) => {
+                    state.run.pause();
+                    state.last_error = Some(*error);
+                    false
+                }
+                Ok(ResourceTurnOutcome::Completed { receipt, .. }) => {
+                    matches!(receipt.outcome.as_str(), "spoken" | "silent")
+                }
+            };
+            if let Err(error) = boundary {
+                state.run.fail();
+                state.last_error = Some(error);
             }
-            _ => {}
-        }
-        if boundary.is_err() {
-            state.run.fail();
-            state.last_error = boundary.err();
-        }
-        let finished = self
-            .reading()
-            .and_then(|r| state.run.finish(r.monotonic_ms));
-        if let Err(error) = finished {
-            state.run.fail();
-            state.last_error = Some(error);
-        }
-        if !matches!(state.run.state(), RunState::Running | RunState::Dormant) {
-            self.admission.close();
-            self.flight.close();
-            state.session = None;
-        }
+            let finished = match reading {
+                Ok(reading) => state.run.finish(reading.monotonic_ms),
+                Err(error) => {
+                    let _ = state.run.finish(state.run.last_observed_millis());
+                    Err(error)
+                }
+            };
+            if let Err(error) = finished {
+                state.run.fail();
+                state.last_error = Some(error);
+            }
+            if normal && state.run.may_dispatch() && self.admission.permit().is_current() {
+                state.observation_stop = None;
+            }
+            if !matches!(state.run.state(), RunState::Running | RunState::Dormant) {
+                self.admission.close();
+                self.flight.close();
+                state.session = None;
+            }
+        });
         self.persist(&state).await?;
         result.map(Some)
     }
@@ -795,6 +958,7 @@ mod tests {
     mod registration_contracts;
     mod route_contracts;
     mod scheduler_contracts;
+    mod stop_notification;
     struct Time(AtomicU64);
     impl mederium_engine::Clock for Time {
         fn monotonic_millis(&self) -> u64 {

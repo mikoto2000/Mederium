@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type {
   ResourceApplicationService,
   Snapshot,
@@ -32,6 +33,17 @@ type Call = <T>(
 ) => Promise<T>;
 /** One explicit RPC per service operation. No local rules, inference or retry. */
 export class TauriResourceAdapter implements ResourceApplicationService {
+  onObservationStopOpened(open: () => void) {
+    let disposed = false;
+    const subscription = listen("observation-stop-opened", () => {
+      if (!disposed) open();
+    });
+    void subscription.catch(() => {});
+    return () => {
+      disposed = true;
+      void subscription.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }
   repairKnownUsage(executionId: string, usageRevision: number) {
     return this.call<void>("repair_known_usage", {
       executionId,

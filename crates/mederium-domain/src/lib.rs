@@ -56,6 +56,7 @@ pub enum Error {
     MemoryConfigurationBlocked,
     MemoryBackgroundExceedsContext,
     MemoryContextStillTooLarge,
+    MemoryOrganizationFailed,
 }
 
 #[derive(Debug, PartialEq, Eq)]
