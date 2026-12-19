@@ -489,7 +489,6 @@ async fn initial_summary_non_reasoning_does_not_change_turn_requests() {
         "{turn:?}"
     );
     wire.assert_complete(3);
-    store.close().await;
 }
 
 #[tokio::test]

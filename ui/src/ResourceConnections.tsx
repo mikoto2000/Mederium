@@ -736,17 +736,21 @@ function responsesDefaults(
 ): PurposeReasoning | undefined {
   // Only current saved declarations on the same endpoint and exact model ID
   // are reusable. A model list or endpoint URL alone does not prove support.
+  const sourceRevisions = new Map(
+    snapshot.catalog.profiles
+      .filter(
+        (source) =>
+          source.id !== profile.id &&
+          source.connectionId === connection.id &&
+          source.modelId === profile.modelId,
+      )
+      .map((source) => [source.id, source.revision]),
+  );
   const matching = snapshot.settings.tokenModels.filter(
     (setting) =>
       setting.connectionRevision === connection.revision &&
-      snapshot.catalog.profiles.some(
-        (source) =>
-          source.id !== profile.id &&
-          source.id === setting.profileId &&
-          source.revision === setting.profileRevision &&
-          source.connectionId === connection.id &&
-          source.modelId === profile.modelId,
-      ),
+      sourceRevisions.has(setting.profileId) &&
+      sourceRevisions.get(setting.profileId) === setting.profileRevision,
   );
   if (
     !matching.length ||
