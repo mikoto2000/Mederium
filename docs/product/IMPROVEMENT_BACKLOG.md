@@ -5222,7 +5222,7 @@ AC127 は部分確認。Windows 隔離実機の最小化時と別アプリ前面
 - 関連する改善項目: [IMP-067](#imp-067)、[IMP-094](#imp-094)
 - 関連ADR: なし
 - 関連Issue: [#116](https://github.com/mikoto2000/Mederium/issues/116)
-- 関連PR: 空間前提の実装・オフライン検証
+- 関連PR: [#199](https://github.com/mikoto2000/Mederium/pull/199)（空間前提の実装・オフライン検証）
 
 ### 背景・問題
 
