@@ -716,6 +716,45 @@
         tab.click();
         await wait(() => tab.getAttribute("aria-current") === "page");
       }
+      function checkCheckbox(input, description) {
+        const label = input.labels[0];
+        const text = [...label.childNodes].find(
+          (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim(),
+        );
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        for (const size of ["", "200%"]) {
+          label.style.fontSize = size;
+          const box = input.getBoundingClientRect();
+          const firstLine = range.getClientRects()[0];
+          check(
+            box.width > 0 &&
+              box.width <= 30 &&
+              box.right <= firstLine.left &&
+              box.top < firstLine.bottom &&
+              box.bottom > firstLine.top,
+            `${description}: checkbox is beside the first line (${size || "normal"})`,
+          );
+        }
+        label.style.fontSize = "";
+        const initial = input.checked;
+        const before = calls.length;
+        input.focus();
+        check(
+          document.activeElement === input,
+          `${description}: checkbox accepts focus`,
+        );
+        label.click();
+        check(
+          input.checked !== initial && calls.length === before,
+          `${description}: label toggles without submitting`,
+        );
+        label.click();
+        check(
+          input.checked === initial,
+          `${description}: label restores the original state`,
+        );
+      }
       const commandCount = (name) =>
         calls.filter((c) => c.command === name).length;
       const geometry = () => {
@@ -832,6 +871,16 @@
             ),
             "registration is reachable above the resident list",
           );
+          addResident.click();
+          const assessmentField = "dialog[open] input[name=assessWhenReady]";
+          await wait(() => document.querySelector(assessmentField));
+          const assessment = document.querySelector(assessmentField);
+          check(
+            !assessment.checked,
+            "resident registration assessment is opt-in",
+          );
+          checkCheckbox(assessment, "resident stamina assessment");
+          assessment.closest("dialog").close();
           await visit("箱庭");
           check(
             document.querySelector(".garden-panes .registered-definition")
@@ -1004,6 +1053,10 @@
             button("訂正を確定する").disabled,
             "confirmation requires consent",
           );
+          checkCheckbox(
+            active().querySelector('input[type="checkbox"]'),
+            "WORLD correction consent",
+          );
           active().querySelector('input[type="checkbox"]').click();
           await wait(() => !button("訂正を確定する").disabled);
           button("訂正を確定する").click();
@@ -1040,6 +1093,10 @@
           await wait(() => !correctionButton("差分を確認する").disabled);
           correctionButton("差分を確認する").click();
           await wait(() => active()?.querySelectorAll("pre").length === 2);
+          checkCheckbox(
+            active().querySelector('input[type="checkbox"]'),
+            "SOUL correction consent",
+          );
           active().querySelector('input[type="checkbox"]').click();
           await wait(() => !correctionButton("訂正を確定する").disabled);
           correctionButton("訂正を確定する").click();
@@ -1440,12 +1497,16 @@
           };
           const submit = () => button("API形式とモデル情報を保存").click();
           open(0);
+          const capabilities = [
+            ...document.querySelectorAll(
+              'dialog[open] input[name^="confirm-reasoning-"]',
+            ),
+          ];
           check(
-            capability("nonReasoning").getBoundingClientRect().width < 30 &&
-              getComputedStyle(capability("nonReasoning").parentElement)
-                .display === "flex",
-            "reasoning capability is aligned inline with its label",
+            capabilities.length === 7,
+            "all seven reasoning options are present",
           );
+          for (const input of capabilities) checkCheckbox(input, input.name);
           check(
             mode("summary").disabled,
             "unknown support prevents enabling non-reasoning",
@@ -1757,6 +1818,13 @@
             ).set.call(field, value);
             field.dispatchEvent(new Event("input", { bubbles: true }));
           };
+          const budgetCheckbox = form.elements.countTowardsWorldBudget;
+          check(
+            budgetCheckbox.checked,
+            "new models count toward world budget by default",
+          );
+          checkCheckbox(budgetCheckbox, "model registration budget scope");
+          budgetCheckbox.labels[0].click();
           input("model", "with-both");
           await wait(() => form.elements.context.value === "16384");
           check(
@@ -1788,13 +1856,25 @@
           check(
             value.contextLimit === 8192 &&
               value.maxOutput === 512 &&
-              value.source === "",
+              value.source === "" &&
+              value.countTowardsWorldBudget === false,
             "mixed API and manual limits save without a source",
           );
           await wait(
             () =>
               button("モデルを削除") && !document.querySelector("dialog[open]"),
           );
+          button("モデル情報を編集").click();
+          const editBudgetField =
+            "dialog[open] input[name=countTowardsWorldBudget]";
+          await wait(() => document.querySelector(editBudgetField));
+          const editBudgetCheckbox = document.querySelector(editBudgetField);
+          check(
+            !editBudgetCheckbox.checked,
+            "the model editor retains its saved budget scope",
+          );
+          checkCheckbox(editBudgetCheckbox, "model editing budget scope");
+          editBudgetCheckbox.closest("dialog").close();
           button("API形式とモデル情報を確認").click();
           const transport = document.querySelector("dialog[open] select");
           check(
@@ -2483,7 +2563,11 @@
             modal = document.querySelector("dialog[open]");
             form = modal.querySelector("form");
             form.elements.limit.value = "9007199254740993";
-            form.elements.alertEnabled.checked = false;
+            checkCheckbox(
+              form.elements.alertEnabled,
+              "world balance notification",
+            );
+            form.elements.alertEnabled.labels[0].click();
             form.elements.alertThreshold.value = "33";
             form.requestSubmit();
             form.requestSubmit();
@@ -2513,7 +2597,11 @@
               !form.checkValidity(),
               "uncapped settings require explicit consent",
             );
-            form.elements.uncappedConsent.click();
+            checkCheckbox(
+              form.elements.uncappedConsent,
+              "uncapped budget consent",
+            );
+            form.elements.uncappedConsent.labels[0].click();
             form.requestSubmit();
             await wait(
               () =>

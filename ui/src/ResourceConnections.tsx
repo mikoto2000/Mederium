@@ -230,7 +230,7 @@ function ProfileEditor({
       {invalidLimits && (
         <p>最大出力トークン数はコンテキスト容量より小さくしてください。</p>
       )}
-      <label>
+      <label className="checkbox-field">
         <input
           name="countTowardsWorldBudget"
           type="checkbox"

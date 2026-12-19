@@ -31,6 +31,18 @@ for (const width of [500, 1182]) {
       expect(result.scene).toBe(scene);
       expect(result.errors).toEqual([]);
       expect(result.passed).toBe(true);
+      if (scene === "navigation") {
+        await page.getByRole("button", { name: "住人", exact: true }).click();
+        await page.getByRole("button", { name: "新しい住人を登録" }).click();
+        const checkbox = page.getByRole("checkbox", {
+          name: /登録時に1回だけ持続力を評価する/,
+        });
+        await expect(checkbox).not.toBeChecked();
+        await checkbox.press("Space");
+        await expect(checkbox).toBeChecked();
+        await checkbox.press("Space");
+        await expect(checkbox).not.toBeChecked();
+      }
       expect(externalRequests).toEqual([]);
     });
   }
