@@ -2,7 +2,7 @@
 use super::usage::NormalizedUsage;
 use crate::Error;
 /// Game balance uses the persisted energy unit of existing assessments. A standard line costs about
-/// one fifth of level 3 capacity without changing existing assessments.
+/// one tenth of level 3 capacity without changing existing assessments.
 #[derive(Clone, Copy)]
 pub struct EnergyBalance {
     pub capacities: [i64; 5],
@@ -18,7 +18,7 @@ pub struct EnergyBalance {
 }
 pub const DEFAULT_BALANCE: EnergyBalance = EnergyBalance {
     capacities: [60000, 80000, 100000, 120000, 140000],
-    units_per_speech_token: 435,
+    units_per_speech_token: 218,
     fatigue_thresholds_bp: [7500, 5000, 2500],
     care_bp: 2500,
     normal_recovery_bp: [250, 500, 1000],
