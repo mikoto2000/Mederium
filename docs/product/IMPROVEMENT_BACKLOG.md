@@ -4634,7 +4634,7 @@ FakeサービスとWindows Chromeで検証した。個別OSのTauri実機表示�
 - 関連受け入れ条件: 未採番（候補）
 - 関連する改善項目: [IMP-017](#imp-017)、[IMP-066](#imp-066)、[IMP-073](#imp-073)
 - 関連ADR: なし
-- 関連Issue: [#164](https://github.com/mikoto2000/Mederium/issues/164)
+- 関連Issue: [#164](https://github.com/mikoto2000/Mederium/issues/164)（表示の明確化）、[#187](https://github.com/mikoto2000/Mederium/issues/187)（正常確定後の表示を追跡）
 - 関連PR: [#183](https://github.com/mikoto2000/Mederium/pull/183)
 
 ### 背景・問題
@@ -4659,7 +4659,7 @@ FakeサービスとWindows Chromeで検証した。個別OSのTauri実機表示�
 
 ### 残作業・未検証事項
 
-報告時に記憶特性が確定していたかは未確認。
+報告時に記憶特性が確定していたかは未確認。正常確定後の再現と必要な修正は [#187](https://github.com/mikoto2000/Mederium/issues/187) で追跡する。
 
 ### 更新履歴
 
@@ -4788,7 +4788,7 @@ main統合と採用範囲のFakeブラウザー回帰を完了。実LLM、他OS�
 - 関連受け入れ条件: 未採番（候補）
 - 関連する改善項目: [IMP-048](#imp-048)、[IMP-068](#imp-068)、[IMP-070](#imp-070)、[IMP-073](#imp-073)、[IMP-089](#imp-089)
 - 関連ADR: [ADR0021](../adr/0021-postpaid-world-token-cap.md)（既存契約）
-- 関連Issue: [#167](https://github.com/mikoto2000/Mederium/issues/167)
+- 関連Issue: [#167](https://github.com/mikoto2000/Mederium/issues/167)（用途別集計）、[#188](https://github.com/mikoto2000/Mederium/issues/188)（運転単位の利用量・請求照合・キャッシュ計測）
 - 関連PR: [#185](https://github.com/mikoto2000/Mederium/pull/185)
 
 ### 背景・問題
@@ -4815,7 +4815,7 @@ main統合と採用範囲のFakeブラウザー回帰を完了。実LLM、他OS�
 
 ### 残作業・未検証事項
 
-料金換算・請求照合・ターンや時間当たりの指標・キャッシュ最適化（IMP-089）は採用範囲外。
+運転単位の利用量・請求照合・キャッシュ比較の測定条件は [#188](https://github.com/mikoto2000/Mederium/issues/188) で追跡する。キャッシュ最適化の採否は [IMP-089](#imp-089) で扱う。
 
 ### 更新履歴
 
@@ -4999,7 +4999,7 @@ Native 分類を単体試験で確認。500px・1182px の Fake ブラウザー�
 - 関連する改善項目: [IMP-017](#imp-017)、[IMP-081](#imp-081)
 - 関連ADR: なし
 - 関連Issue: [#177](https://github.com/mikoto2000/Mederium/issues/177)
-- 関連PR: [#183](https://github.com/mikoto2000/Mederium/pull/183)
+- 関連PR: [#183](https://github.com/mikoto2000/Mederium/pull/183)（推論強度）、[#189](https://github.com/mikoto2000/Mederium/pull/189)（全画面）
 
 ### 背景・問題
 
@@ -5011,11 +5011,11 @@ Native 分類を単体試験で確認。500px・1182px の Fake ブラウザー�
 
 ### 採否・判断根拠
 
-利用者が推論強度のチェックボックスとラベルを同じ行へ揃えることを承認。
+利用者が推論強度の配置修正を承認し、後続依頼で通常製品の全画面のチェックボックスへ対象を拡大した。
 
 ### 現在の実装状況
 
-既存のチェックボックス用レイアウトを推論強度欄へ適用した。
+共通のチェックボックス用レイアウトを、推論強度7項目、住人登録の持続力評価、上限なし予算の同意、残量通知、WORLD・SOUL訂正の同意、モデル登録・編集の世界予算計上に適用する。折り返したラベルは先頭行にチェックボックスを揃える。
 
 ### 実装・検証の根拠
 
@@ -5023,7 +5023,7 @@ Native 分類を単体試験で確認。500px・1182px の Fake ブラウザー�
 
 ### 残作業・未検証事項
 
-推論強度以外の欄、拡大設定、他OSは今回の検証範囲外。
+Windowsの隔離Chromeで500px・1182pxの通常表示、ラベル文字の200%拡大、ラベルクリック、フォーカス、キーボード操作を検証対象とした。他OS、OSの拡大設定、スクリーンリーダーの実機は未検証。
 
 ### 更新履歴
 
@@ -5035,3 +5035,4 @@ Native 分類を単体試験で確認。500px・1182px の Fake ブラウザー�
 - 2026-12-19: 利用者の採用判断とローカル検証を反映。
 
 - 2026-12-19: main `f8b1c06` で採用範囲の検証を確認し、完了へ更新。両幅で既存の保存・用途別推論設定を含むPlaywrightの回帰を再確認。
+- 2026-12-19: 利用者の指示で [#177](https://github.com/mikoto2000/Mederium/issues/177) の追加5種類を実装範囲に含めた。表示とDOMのラベル関連付けを検証し、既定値・同意・送信条件は維持した。

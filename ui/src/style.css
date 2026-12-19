@@ -365,14 +365,15 @@ footer {
 }
 .checkbox-field {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.6rem;
   margin: 1rem 0;
 }
 .checkbox-field input[type="checkbox"] {
   width: auto;
   flex: none;
-  margin: 0;
+  margin: 0.25em 0 0;
+  padding: 0;
 }
 
 .route-network {
@@ -1402,13 +1403,12 @@ main:has(.action-dialog[open], .theme-dialog[open]) > .command-error {
   margin: 0;
 }
 
-.purpose-reasoning label,
+.purpose-reasoning label:not(.checkbox-field),
 .purpose-reasoning small {
   display: block;
 }
 
 .purpose-reasoning .checkbox-field {
-  display: flex;
   margin-block: 0.35rem;
 }
 
