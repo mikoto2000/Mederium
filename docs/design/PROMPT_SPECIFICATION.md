@@ -1,6 +1,8 @@
 # 基本設計: プロンプト契約
 
-> 2026-12-09 [#90](https://github.com/mikoto2000/Mederium/issues/90)（R25 / R27）: 新規の Native 判断と発話は decision-v5 / utterance-v5。system ロールに会話と行動の共通9原則を置く。判断は沈黙を選択でき、発話生成は判断・抽選後に本人の本文を返す。既存の出力契約とデータ境界を使用する。2026-12-11、利用者が[体験評価 ver.2](../verification/CONVERSATION_EXPERIENCE_V2.md)を確定し、共通9原則の改善を正式採用した。現行のプロンプトとシミュレーション機構でターン500まで観察する。
+> 2026-12-20 [#116](https://github.com/mikoto2000/Mederium/issues/116)（[IMP-095](../product/IMPROVEMENT_BACKLOG.md#imp-095) / [IMP-067](../product/IMPROVEMENT_BACKLOG.md#imp-067)）の変更で、新規の Native 判断・発話を `decision-v6` / `utterance-v6` とする。
+
+> 2026-12-09 [#90](https://github.com/mikoto2000/Mederium/issues/90)（R25 / R27）の履歴: 当時の Native 判断と発話は decision-v5 / utterance-v5。system ロールに会話と行動の共通9原則を置く。判断は沈黙を選択でき、発話生成は判断・抽選後に本人の本文を返す。既存の出力契約とデータ境界を使用する。2026-12-11、利用者が[体験評価 ver.2](../verification/CONVERSATION_EXPERIENCE_V2.md)を確定し、共通9原則の改善を正式採用した。現行のプロンプトとシミュレーション機構でターン500まで観察する。
 
 > 2026-12-05 R-01（R27 / R29）: utterance-v4は本人の現在行動をuserロールのJSONにある `currentActivity` から参照する。system指示には行動本文を埋め込まず、定性的な疲労ラベルだけを動的に渡す。計数・Responses生成・Chat Completions互換生成で同じロール境界を維持する。
 
@@ -49,6 +51,22 @@ object、必須3 key、additionalProperties=false。wantsToSpeak=boolean、speak
 プロンプト契約はnative/将来Web共通の論理入力・出力を対象にする。Tauri IPC、SQL row、OAuth/storageの認証材料を入力型に含めない。将来のruntime別adapterでも同じ本人投影・sentinel検査を適用するが、WASM実装やWebでの品質検証は今回行わない。
 
 template version、出力 schema version、template hash、model/adapter revision、入力範囲 hash を execution に記録。全文プロンプトの通常ログ保存はしない。再現調査はローカルの参照範囲から構成し、ユーザー本文の外部送信を追加しない。版変更は fixture による入力契約、境界 sentinel、schema validation、token 計算の回帰を通す。実 API の品質評価は別の明示許可と上限予算を要する。
+
+## 場の前提（decision-v6 / utterance-v6）
+
+v5 の SYSTEM に、下記の共通ブロックを既存の共通9原則の直前へ加える。WORLD・PLACE・SOUL は既存の USER データとして投影する。
+
+> あなたが現在いる場は、テラリウムをモチーフとした独立した生活空間です。場の中では自由に移動し、活動できます。
+>
+> 自分の意思で場の外へ出たり、別の場へ移動したりすることはできません。現在の場を退出したり、場の外で活動していることを現在の事実として描写しないでください。
+>
+> 会話を終えた後も、現在の場で休息したり、自分の関心に沿って過ごしたり、静かにしていて構いません。
+>
+> 場の外についての思い出、将来の予定、想像、会話は自由です。
+
+Native の通常版と、同じ凍結ペイロード構築を呼ぶ署名済み実験 worker に適用する。Responses の入力計数と生成は同じ SYSTEM・USER を持ち、互換 Chat Completions も同じロール入力を使う。SYSTEM の変更に合わせて、新規判断補正の版も `decision-v6-activity-kind-correction-v1`、`decision-v6-output-limit-explicit-v1`、`decision-v6-output-limit-confirmed-usage-v1` とする。出力契約は判断の必須5キー JSON と発話本文を維持する。
+
+版は新規要求の凍結時に付与し、その凍結ワイヤを計数・生成SHA・承認・送信意図へ束縛する。承認・予約済みの v5 要求の版・ワイヤ・SHA は保全し、起動時復旧では既存の回復契約に従う。診断DEVは過去の v5 判断補正ラベルを履歴として読み取れる。[体験評価の記録方法](../verification/SPATIAL_PROMPT_EVALUATION.md)
 
 ## 技術情報とfragment要約の追加契約
 
