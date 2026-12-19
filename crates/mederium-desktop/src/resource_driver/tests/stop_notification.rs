@@ -329,3 +329,298 @@ async fn in_memory_observation_stop_is_reported_when_checkpoint_cannot_be_writte
     assert!(notices[0].body().contains("内部エラー"));
     assert!(!notices[0].body().contains("fixture checkpoint failure"));
 }
+
+#[tokio::test]
+async fn budget_clock_guard_records_and_notifies_one_stop() {
+    let (driver, notices) = recording_driver(Ok(())).await;
+    let world = driver.store.catalog().await.unwrap().world.unwrap();
+    let budget = driver
+        .store
+        .resources()
+        .world(&world.id)
+        .await
+        .unwrap()
+        .unwrap();
+    driver.time.0.store(60000, Ordering::Release);
+    driver.start_fixture(network().permit()).await.unwrap();
+    driver.time.0.store(0, Ordering::Release);
+    let outcome = driver
+        .renew_world_period(
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaad",
+            &world.id,
+            budget.revision,
+        )
+        .await;
+    assert!(
+        matches!(outcome, Err(Error::AccountingReviewRequired)),
+        "{outcome:?}"
+    );
+    let status = driver.status().await;
+    assert_eq!(status.lifecycle, "Paused");
+    assert!(!status.run_intent);
+    assert_eq!(status.last_error, Some(Error::AccountingReviewRequired));
+    assert!(driver
+        .tick(&completed("silent", None))
+        .await
+        .unwrap()
+        .is_none());
+    let notices = notices.lock().unwrap();
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].body().contains("精算"));
+}
+
+#[tokio::test]
+async fn pre_dispatch_checkpoint_failure_stops_without_stranding_work() {
+    let (driver, notices) = recording_driver(Ok(())).await;
+    let network = network();
+    driver.start_fixture(network.permit()).await.unwrap();
+    sqlx::query(
+        "CREATE TRIGGER reject_running_checkpoint BEFORE UPDATE ON checkpoint
+                 WHEN NEW.lifecycle='Running' BEGIN SELECT RAISE(ABORT,'fixture'); END",
+    )
+    .execute(&driver.store.resources().pool)
+    .await
+    .unwrap();
+    struct MustNotRun;
+    impl ResourceCycleBackend for MustNotRun {
+        async fn execute(
+            &self,
+            _: &mut ResourceClockSession,
+            _: &mut (dyn RandomSource + Send),
+            _: SignalPermit,
+            _: ResourceFlight,
+            _: watch::Receiver<bool>,
+        ) -> Result<ResourceTurnOutcome, Error> {
+            panic!("a failed checkpoint cannot admit Backend work");
+        }
+    }
+    assert!(matches!(
+        driver.tick(&MustNotRun).await,
+        Err(Error::Storage)
+    ));
+    let status = driver.status().await;
+    assert_eq!(status.lifecycle, "Paused");
+    assert_eq!(status.last_error, Some(Error::Storage));
+    assert!(!driver.state.lock().await.run.active());
+    {
+        let got = notices.lock().unwrap();
+        assert_eq!(got.len(), 1);
+        assert!(got[0].body().contains("内部エラー"));
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM simulation_turns")
+        .fetch_one(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    assert!(matches!(
+        driver.start_fixture(network.permit()).await,
+        Err(Error::Storage)
+    ));
+    sqlx::query("DROP TRIGGER reject_running_checkpoint")
+        .execute(&driver.store.resources().pool)
+        .await
+        .unwrap();
+    driver.start_fixture(network.permit()).await.unwrap();
+    driver
+        .tick(&completed("silent", None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(driver.status().await.lifecycle, "Running");
+    assert_eq!(notices.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pause_accepted_before_clock_stop_suppresses_only_the_notice() {
+    use std::sync::Barrier;
+    struct ReviewClock {
+        rollback: AtomicBool,
+        entered: Notify,
+        release: Barrier,
+    }
+    impl Clock for ReviewClock {
+        fn monotonic_millis(&self) -> u64 {
+            0
+        }
+        fn accounting_utc_seconds(&self) -> Result<i64, Error> {
+            if self.rollback.swap(false, Ordering::AcqRel) {
+                self.entered.notify_one();
+                self.release.wait();
+                Ok(1)
+            } else {
+                Ok(61)
+            }
+        }
+    }
+    let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+    let notices = Arc::new(SyncMutex::new(Vec::new()));
+    let sink_output = notices.clone();
+    let driver = ResourceDriver::with_stop_notifications(
+        Arc::new(store),
+        ReviewClock {
+            rollback: AtomicBool::new(false),
+            entered: Notify::new(),
+            release: Barrier::new(2),
+        },
+        Random,
+        Some(Box::new(move |notice| {
+            sink_output.lock().unwrap().push(notice);
+            Ok(())
+        })),
+    )
+    .await
+    .unwrap();
+    driver.start_fixture(network().permit()).await.unwrap();
+    driver.time.rollback.store(true, Ordering::Release);
+    let tick = {
+        let driver = driver.clone();
+        tokio::spawn(async move { driver.tick(&completed("silent", None)).await })
+    };
+    driver.time.entered.notified().await;
+    let pause = {
+        let driver = driver.clone();
+        tokio::spawn(async move { driver.control(ResourceControl::Pause, true).await })
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while driver.admission.permit().is_current() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!pause.is_finished());
+    driver.time.release.wait();
+    assert!(tick.await.unwrap().unwrap().is_none());
+    pause.await.unwrap().unwrap();
+    let status = driver.status().await;
+    assert_eq!(status.lifecycle, "Paused");
+    assert_eq!(status.last_error, Some(Error::AccountingReviewRequired));
+    assert!(notices.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn dormant_retries_do_not_notify_until_observation_really_resumes() {
+    let (driver, notices) = recording_driver(Ok(())).await;
+    driver.start_fixture(network().permit()).await.unwrap();
+    let short = Outcome(Ok(ResourceTurnOutcome::Dormant));
+    driver.tick(&short).await.unwrap().unwrap();
+    for (index, outcome) in [&short, &completed("silent", None)].into_iter().enumerate() {
+        let mut place = driver.store.catalog().await.unwrap().place.unwrap();
+        place.markdown.push_str(" changed");
+        driver
+            .accept_change(
+                &uuid::Uuid::new_v4().to_string(),
+                crate::resource_management::ResourceChange::Place(place),
+                i64::try_from(index).unwrap() + 1,
+                1,
+            )
+            .await
+            .unwrap();
+        driver.tick(outcome).await.unwrap().unwrap();
+        assert_eq!(notices.lock().unwrap().len(), 1);
+    }
+    driver.time.0.store(180000, Ordering::Release);
+    driver.tick(&short).await.unwrap().unwrap();
+    assert_eq!(notices.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn old_scheduler_error_cannot_pause_a_restart_while_the_notice_is_delivering() {
+    use std::{sync::Barrier, task::Poll};
+    struct OnceFail(AtomicBool);
+    impl ResourceCycleBackend for OnceFail {
+        async fn execute(
+            &self,
+            clock: &mut ResourceClockSession,
+            random: &mut (dyn RandomSource + Send),
+            admission: SignalPermit,
+            flight: ResourceFlight,
+            cancel: watch::Receiver<bool>,
+        ) -> Result<ResourceTurnOutcome, Error> {
+            if !self.0.swap(true, Ordering::AcqRel) {
+                return Err(Error::TurnCommunicationFailed);
+            }
+            completed("silent", None)
+                .execute(clock, random, admission, flight, cancel)
+                .await
+        }
+    }
+
+    let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Barrier::new(2));
+    let calls = Arc::new(AtomicU64::new(0));
+    let driver = ResourceDriver::with_stop_notifications(
+        Arc::new(store),
+        Time(AtomicU64::new(0)),
+        Random,
+        Some(Box::new({
+            let entered = entered.clone();
+            let release = release.clone();
+            let calls = calls.clone();
+            move |_| {
+                if calls.fetch_add(1, Ordering::AcqRel) == 0 {
+                    entered.notify_one();
+                    release.wait();
+                }
+                Ok(())
+            }
+        })),
+    )
+    .await
+    .unwrap();
+
+    driver.start_fixture(network().permit()).await.unwrap();
+    let next_round = Arc::new(Notify::new());
+    let background = {
+        let driver = driver.clone();
+        let next_round = next_round.clone();
+        tokio::spawn(async move {
+            let iterations = AtomicU64::new(0);
+            driver
+                .run_background_using(&OnceFail(AtomicBool::new(false)), || {
+                    if iterations.fetch_add(1, Ordering::AcqRel) > 0 {
+                        next_round.notify_one();
+                    }
+                    true
+                })
+                .await;
+        })
+    };
+    entered.notified().await;
+    let mut lock = Box::pin(driver.state.lock());
+    // Poll once before allowing the old effect to return. When the old code
+    // holds the mutex, this puts the replacement Start ahead of its fallback.
+    let first = std::future::poll_fn(|cx| Poll::Ready(lock.as_mut().poll(cx))).await;
+    let effect_is_outside_state = first.is_ready();
+    let effect_is_outside_lease = !driver.busy.load(Ordering::Acquire);
+    if let Poll::Ready(state) = first {
+        drop(state);
+        driver.start_fixture(network().permit()).await.unwrap();
+        release.wait();
+    } else {
+        release.wait();
+        let mut state = lock.await;
+        driver.wait_idle().await;
+        let _lease = driver.lease().unwrap();
+        state.run.start_at(0, true, false).unwrap();
+        state.last_error = None;
+        state.session = Some(ResourceNetworkSession::fixture(network().permit()));
+        driver.admission.activate();
+        driver.flight.activate();
+        driver.persist(&state).await.unwrap();
+    }
+    driver.wake.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(5), next_round.notified())
+        .await
+        .unwrap();
+    let live = driver.status().await;
+    let count = calls.load(Ordering::Acquire);
+    driver.request_shutdown();
+    background.await.unwrap();
+    assert_eq!(
+        (live.lifecycle, live.last_error, count),
+        ("Running", None, 1)
+    );
+    assert!(effect_is_outside_state && effect_is_outside_lease);
+}
