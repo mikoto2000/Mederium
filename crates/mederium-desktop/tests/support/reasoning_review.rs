@@ -9,7 +9,10 @@ use crate::{
     resource_driver::run_cycle_with_gateway,
     resource_gateway::{ResourceGateway, ResourceGatewayFailure},
     resource_ledger::usage_report::{UsageQuery, UsageRow},
-    resource_model::{PurposeReasoning, ReasoningMode, ReasoningSupport, TokenModelSetting},
+    resource_model::{
+        ConfirmedReasoning, PurposeReasoning, ReasoningEvidenceSource, ReasoningMode,
+        ReasoningSupport, TokenModelSetting,
+    },
     resource_turn_runner::ResourceTurnOutcome,
     response_contract::ResultFailure,
     route_consents::RouteConsentService,
@@ -426,6 +429,74 @@ async fn summaries_respect_all_reported_and_unreported_reasoning_cases() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn initial_summary_non_reasoning_does_not_change_turn_requests() {
+    let first_save = PurposeReasoning {
+        summary: ReasoningMode::NonReasoning,
+        confirmed: Some(ConfirmedReasoning {
+            source: ReasoningEvidenceSource::UserConfirmed,
+            efforts: [ReasoningMode::NonReasoning].into_iter().collect(),
+        }),
+        ..Default::default()
+    };
+    let (store, signal, mut clock, _, agents, _) = setup(first_save.clone()).await;
+    let wire = Arc::new(Wire::default());
+    let mut gateway =
+        ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
+    gateway.test_wire = Some(wire.clone());
+    let (_sender, cancel) = watch::channel(false);
+    let flight = signal.permit();
+    wire.expect(Purpose::Summary, true, OLD, Usage::Reported(Some(0)));
+    let job = store
+        .begin_legacy_memory_job_fixture(&id(), &agents[0], true)
+        .await
+        .unwrap()
+        .unwrap();
+    let memory = run_resource_memory_jobs(
+        &store,
+        &gateway,
+        &[job.id],
+        signal.permit(),
+        &flight,
+        &mut clock,
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(memory, ResourceMemoryBatchOutcome::Committed));
+
+    // The isolated ordinary-turn fixture starts with its own ready scheduler
+    // and the same saved reasoning settings as the explicit memory job.
+    let (store, signal, mut clock, _, _, _) = setup(first_save).await;
+    let mut gateway =
+        ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
+    gateway.test_wire = Some(wire.clone());
+    let flight = signal.permit();
+    wire.expect(Purpose::Decision, false, DECISION, Usage::Reported(Some(0)));
+    wire.expect(
+        Purpose::Utterance,
+        false,
+        UTTERANCE,
+        Usage::Reported(Some(0)),
+    );
+    let turn = run_cycle_with_gateway(
+        &store,
+        &gateway,
+        signal.permit(),
+        &flight,
+        &mut clock,
+        &mut Draw,
+        cancel,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(turn, ResourceTurnOutcome::Completed { failure: None, .. }),
+        "{turn:?}"
+    );
+    wire.assert_complete(3);
 }
 
 #[tokio::test]

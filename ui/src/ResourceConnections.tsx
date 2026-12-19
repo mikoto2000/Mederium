@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type {
   Connection,
   DiscoveredModel,
@@ -613,6 +613,9 @@ function ConnectionCard({
         const setting = snapshot.settings.tokenModels.find(
           (m) => m.profileId === profile.id,
         );
+        const initialResponses = setting
+          ? undefined
+          : responsesDefaults(snapshot, connection, profile);
         const assigned = snapshot.editingCatalog.agents.filter(
           (agent) => agent.modelProfileId === profile.id,
         );
@@ -656,13 +659,15 @@ function ConnectionCard({
               disabled={!connectionApplied || !applied}
             >
               <ModelTransportEditor
-                key={setting?.revision ?? 0}
+                key={
+                  setting?.revision ??
+                  initialResponses?.confirmed?.source ??
+                  (initialResponses ? "responses" : "chat")
+                }
                 profile={profile}
                 connection={connection}
                 setting={setting}
-                defaultToResponses={snapshot.officialResponsesConnectionIds.includes(
-                  connection.id,
-                )}
+                initialResponses={initialResponses}
                 busy={busy}
                 save={(value) =>
                   command(
@@ -709,12 +714,64 @@ function ConnectionCard({
     </article>
   );
 }
+function reasoningEfforts(
+  reasoning: PurposeReasoning,
+): Exclude<ReasoningMode, "default">[] {
+  return (
+    reasoning.confirmed?.efforts ??
+    (reasoning.support === "responsesNone" ? ["nonReasoning"] : [])
+  );
+}
+
 const defaultReasoning: PurposeReasoning = {
   support: "unknown",
   decision: "default",
   utterance: "default",
   summary: "default",
 };
+function responsesDefaults(
+  snapshot: Snapshot,
+  connection: Connection,
+  profile: Profile,
+): PurposeReasoning | undefined {
+  // Only current saved declarations on the same endpoint and exact model ID
+  // are reusable. A model list or endpoint URL alone does not prove support.
+  const sourceRevisions = new Map(
+    snapshot.catalog.profiles
+      .filter(
+        (source) =>
+          source.id !== profile.id &&
+          source.connectionId === connection.id &&
+          source.modelId === profile.modelId,
+      )
+      .map((source) => [source.id, source.revision]),
+  );
+  const matching = snapshot.settings.tokenModels.filter(
+    (setting) =>
+      setting.connectionRevision === connection.revision &&
+      sourceRevisions.has(setting.profileId) &&
+      sourceRevisions.get(setting.profileId) === setting.profileRevision,
+  );
+  if (
+    !matching.length ||
+    matching.some(({ adapter }) => adapter !== "OpenAIResponses")
+  )
+    return undefined;
+  if (
+    !matching.every(
+      ({ reasoning }) =>
+        reasoning && reasoningEfforts(reasoning).includes("nonReasoning"),
+    )
+  )
+    return defaultReasoning;
+  const source = matching[0].reasoning?.confirmed?.source ?? "userConfirmed";
+  return {
+    ...defaultReasoning,
+    summary: "nonReasoning",
+    confirmed: { source, efforts: ["nonReasoning"] },
+  };
+}
+
 const reasoningPurposes = [
   ["decision", "発話判断", "話すかどうかや次の行動を判断します。"],
   ["utterance", "会話・行動生成", "会話本文と行動の表現を生成します。"],
@@ -735,11 +792,11 @@ function ModelTransportEditor({
   profile,
   connection,
   setting,
-  defaultToResponses,
+  initialResponses,
   busy,
   save,
 }: {
-  defaultToResponses: boolean;
+  initialResponses?: PurposeReasoning;
   profile: Profile;
   connection: Connection;
   setting?: TokenModelSetting;
@@ -751,13 +808,15 @@ function ModelTransportEditor({
     setting.connectionRevision === connection.revision;
   const [adapter, setAdapter] = useState(
     setting?.adapter ??
-      (defaultToResponses ? "OpenAIResponses" : "OpenAIChatCompletions"),
+      (initialResponses ? "OpenAIResponses" : "OpenAIChatCompletions"),
   );
   const [evidence, setEvidence] = useState(
     sameBinding ? setting.evidenceSource : "",
   );
+  const summaryEdited = useRef(false);
   const [reasoning, setReasoning] = useState<PurposeReasoning>(() => {
-    const previous = setting?.reasoning ?? defaultReasoning;
+    if (!setting) return initialResponses ?? defaultReasoning;
+    const previous = setting.reasoning ?? defaultReasoning;
     return sameBinding
       ? previous
       : {
@@ -768,9 +827,7 @@ function ModelTransportEditor({
         };
   });
   const responses = adapter === "OpenAIResponses";
-  const confirmedEfforts =
-    reasoning.confirmed?.efforts ??
-    (reasoning.support === "responsesNone" ? ["nonReasoning" as const] : []);
+  const confirmedEfforts = reasoningEfforts(reasoning);
   const supports = (mode: ReasoningMode) =>
     mode === "default" || (responses && confirmedEfforts.includes(mode));
   const canSelectExplicit = explicitReasoning.some(([mode]) => supports(mode));
@@ -816,6 +873,10 @@ function ModelTransportEditor({
               ...current,
               support: "unknown",
               confirmed: undefined,
+              summary:
+                !setting && !summaryEdited.current
+                  ? "default"
+                  : current.summary,
             }));
             setEvidence("");
           }}
@@ -831,6 +892,9 @@ function ModelTransportEditor({
         接続先が対応するAPI形式を選んでください。Responsesを選ぶと、登録したAPI
         URLの末尾に /responses を付けて送信します。
       </p>
+      {!setting && initialResponses && (
+        <p>同じ接続先・モデルの保存済み設定をもとに初期値を選びました。</p>
+      )}
       <label>
         モデルの表示名
         <input
@@ -874,13 +938,22 @@ function ModelTransportEditor({
                   checked={confirmedEfforts.includes(mode)}
                   onChange={(event) => {
                     const checked = event.currentTarget.checked;
+                    const useSummaryDefault =
+                      !setting &&
+                      !summaryEdited.current &&
+                      mode === "nonReasoning";
                     setReasoning((current) => {
-                      const efforts = new Set(confirmedEfforts);
+                      const efforts = new Set(reasoningEfforts(current));
                       if (checked) efforts.add(mode);
                       else efforts.delete(mode);
                       return {
                         ...current,
                         support: "unknown",
+                        summary: useSummaryDefault
+                          ? checked
+                            ? "nonReasoning"
+                            : "default"
+                          : current.summary,
                         confirmed: efforts.size
                           ? { source: "userConfirmed", efforts: [...efforts] }
                           : undefined,
@@ -905,6 +978,7 @@ function ModelTransportEditor({
               }
               onChange={(event) => {
                 const value = event.currentTarget.value as ReasoningMode;
+                if (key === "summary") summaryEdited.current = true;
                 setReasoning((current) => ({ ...current, [key]: value }));
               }}
             >

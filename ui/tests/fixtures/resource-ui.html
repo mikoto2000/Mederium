@@ -604,7 +604,10 @@
           catalog.profiles.push({ ...args.value.value, revision: 1 });
           return;
         }
-        if (command === "save_token_model" && scene === "models") return;
+        if (command === "save_token_model" && scene === "models") {
+          snapshot.settings.tokenModels.push({ ...args.value, revision: 1 });
+          return { revision: 1 };
+        }
         if (
           command === "apply_change" &&
           scene === "reasoning" &&
@@ -1884,6 +1887,33 @@
           );
           transport.value = "OpenAIResponses";
           transport.dispatchEvent(new Event("change", { bubbles: true }));
+          const newSummary = () =>
+            document.querySelector(
+              'dialog[open] select[name="reasoning-summary"]',
+            );
+          await wait(() =>
+            document.querySelector(
+              'dialog[open] input[name="confirm-reasoning-nonReasoning"]',
+            ),
+          );
+          check(
+            newSummary().value === "default",
+            "Responses without confirmed effort keeps the summary default",
+          );
+          document
+            .querySelector(
+              'dialog[open] input[name="confirm-reasoning-nonReasoning"]',
+            )
+            .click();
+          await wait(() => !newSummary().disabled);
+          check(
+            newSummary().value === "nonReasoning",
+            "initial non-reasoning confirmation selects it only for summary",
+          );
+          check(
+            commandCount("save_token_model") === 0,
+            "confirming defaults does not send or save",
+          );
           button("API形式とモデル情報を保存").click();
           await wait(
             () =>
@@ -1895,9 +1925,19 @@
           ).args.value;
           check(
             selected.adapter === "OpenAIResponses" &&
-              selected.inputMethod === "Unavailable",
-            "Responses saves without exact counting",
+              selected.inputMethod === "Unavailable" &&
+              selected.reasoning.summary === "nonReasoning" &&
+              selected.reasoning.decision === "default" &&
+              selected.reasoning.utterance === "default",
+            "Responses saves confirmed summary non-reasoning without changing other purposes or exact counting",
           );
+          button("API形式とモデル情報を確認").click();
+          await wait(() => newSummary());
+          check(
+            newSummary().value === "nonReasoning",
+            "the saved summary mode reloads",
+          );
+          document.querySelector("dialog[open]").close();
           button("モデルを削除").click();
           document.querySelector("dialog[open] .dialog-heading button").click();
           check(
