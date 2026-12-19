@@ -205,18 +205,20 @@ fn postpaid_energy_stops_at_zero_and_correction_refunds_only_consumed_energy() {
 }
 
 #[test]
-fn five_reference_lines_exhaust_level_three_and_shorter_lines_cost_less() {
+fn half_cost_gives_level_three_ten_reference_lines_without_recovery() {
     use mederium_domain::resources::energy::{EnergyBalance, DEFAULT_BALANCE};
     let full = Energy::full(StaminaLevel::new(3).unwrap());
-    // The reference length for the initial speech balance.
+    // The same reference length used for the previous five-line balance.
     let line = "abcd".repeat(46);
     let mut energy = full;
-    for n in 1..=5 {
+    assert_eq!(full.capacity(), 100_000);
+    for n in 1..=10 {
         energy = DEFAULT_BALANCE.spend_for_speech(energy, &line);
-        assert_eq!(energy.raw(), (full.capacity() - 20_010 * n).max(0));
+        assert_eq!(energy.raw(), (full.capacity() - 10_028 * n).max(0));
     }
     assert_eq!(DEFAULT_BALANCE.spend_for_speech(energy, "声").raw(), 0);
-    assert_eq!(DEFAULT_BALANCE.spend_for_speech(full, "声").raw(), 99565);
+    assert_eq!(DEFAULT_BALANCE.spend_for_speech(full, "声").raw(), 99_782);
+    assert_eq!(DEFAULT_BALANCE.spend_for_speech(full, ""), full);
     let tuned = EnergyBalance {
         units_per_speech_token: 1,
         ..DEFAULT_BALANCE
