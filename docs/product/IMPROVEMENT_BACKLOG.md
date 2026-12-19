@@ -5109,7 +5109,7 @@ main `955f2f9` でUI単体55件、両幅の設定4件、Fake Nativeワイヤ1件
 - 関連する改善項目: [IMP-091](#imp-091)、[IMP-052](#imp-052)、[IMP-086](#imp-086)
 - 関連ADR: なし
 - 関連Issue: [#193](https://github.com/mikoto2000/Mederium/issues/193)
-- 関連PR: なし
+- 関連PR: [#194](https://github.com/mikoto2000/Mederium/pull/194)（ドラフト）
 
 ### 背景・問題
 
