@@ -433,15 +433,15 @@ async fn summaries_respect_all_reported_and_unreported_reasoning_cases() {
 
 #[tokio::test]
 async fn initial_summary_non_reasoning_does_not_change_turn_requests() {
-    let (store, signal, mut clock, _, agents, _) = setup(PurposeReasoning {
+    let first_save = PurposeReasoning {
         summary: ReasoningMode::NonReasoning,
         confirmed: Some(ConfirmedReasoning {
             source: ReasoningEvidenceSource::UserConfirmed,
             efforts: [ReasoningMode::NonReasoning].into_iter().collect(),
         }),
         ..Default::default()
-    })
-    .await;
+    };
+    let (store, signal, mut clock, _, agents, _) = setup(first_save.clone()).await;
     let wire = Arc::new(Wire::default());
     let mut gateway =
         ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
@@ -466,6 +466,14 @@ async fn initial_summary_non_reasoning_does_not_change_turn_requests() {
     .await
     .unwrap();
     assert!(matches!(memory, ResourceMemoryBatchOutcome::Committed));
+
+    // The isolated ordinary-turn fixture starts with its own ready scheduler
+    // and the same saved reasoning settings as the explicit memory job.
+    let (store, signal, mut clock, _, _, _) = setup(first_save).await;
+    let mut gateway =
+        ResourceGateway::new(&store, &FixedNetwork, &FixedNetwork, &reading, limits());
+    gateway.test_wire = Some(wire.clone());
+    let flight = signal.permit();
     wire.expect(Purpose::Decision, false, DECISION, Usage::Reported(Some(0)));
     wire.expect(
         Purpose::Utterance,
