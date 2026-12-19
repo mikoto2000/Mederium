@@ -4999,7 +4999,7 @@ Native 分類を単体試験で確認。500px・1182px の Fake ブラウザー�
 - 関連する改善項目: [IMP-017](#imp-017)、[IMP-081](#imp-081)
 - 関連ADR: なし
 - 関連Issue: [#177](https://github.com/mikoto2000/Mederium/issues/177)
-- 関連PR: [#183](https://github.com/mikoto2000/Mederium/pull/183)
+- 関連PR: [#183](https://github.com/mikoto2000/Mederium/pull/183)（推論強度）、[#189](https://github.com/mikoto2000/Mederium/pull/189)（全画面）
 
 ### 背景・問題
 
