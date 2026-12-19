@@ -701,6 +701,11 @@
         throw new Error("Unexpected fixture command");
       };
       const service = new TauriResourceAdapter(nativeCall);
+      let openObservationStop;
+      service.onObservationStopOpened = (open) => {
+        openObservationStop = open;
+        return () => (openObservationStop = undefined);
+      };
       const wait = async (predicate) => {
         for (let i = 0; i < 150; i++) {
           if (predicate()) return;
@@ -1174,8 +1179,10 @@
             stopCause()?.textContent.includes("詳しい停止理由は不明"),
             "unclassified stop remains explicitly unknown",
           );
+          await visit("設定");
+          const controlsBeforeOpening = commandCount("simulation_control");
           snapshot.lastError = "ConnectionTimedOut";
-          document.dispatchEvent(new Event("visibilitychange"));
+          openObservationStop();
           await wait(
             () =>
               document
@@ -1192,6 +1199,10 @@
                 ?.textContent.includes("再開の条件") &&
               button("再開する").disabled,
             "timeout is separate from current preparation blockers",
+          );
+          check(
+            commandCount("simulation_control") === controlsBeforeOpening,
+            "opening a stop notification navigates to observation without starting",
           );
           snapshot.lastError = "BudgetInsufficient";
           document.dispatchEvent(new Event("visibilitychange"));

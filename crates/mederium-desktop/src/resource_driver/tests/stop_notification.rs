@@ -40,7 +40,9 @@ fn completed(outcome: &str, failure: Option<Failure>) -> Outcome {
     }))
 }
 
-async fn recording_driver() -> (
+async fn recording_driver(
+    delivery: Result<(), ()>,
+) -> (
     Arc<ResourceDriver<Time, Random>>,
     Arc<SyncMutex<Vec<ObservationStopNotice>>>,
 ) {
@@ -53,6 +55,7 @@ async fn recording_driver() -> (
         Random,
         Some(Box::new(move |notice| {
             output.lock().unwrap().push(notice);
+            delivery
         })),
     )
     .await
@@ -68,7 +71,8 @@ fn network() -> Arc<PermitSignal> {
 
 #[tokio::test]
 async fn committed_stops_use_fixed_reasons_and_emit_once_per_running_edge() {
-    let (driver, notices) = recording_driver().await;
+    // A failed platform request must preserve committed state and never retry.
+    let (driver, notices) = recording_driver(Err(())).await;
     let network = network();
     for (index, (outcome, expected)) in [
         (
@@ -89,7 +93,7 @@ async fn committed_stops_use_fixed_reasons_and_emit_once_per_running_edge() {
             completed("failed", Some(Failure::Result(ResultFailure::Malformed))),
             "応答",
         ),
-        (Outcome(Err(Error::MemoryConfigurationBlocked)), "記憶"),
+        (Outcome(Err(Error::MemoryOrganizationFailed)), "記憶"),
         (Outcome(Err(Error::AccountingReviewRequired)), "精算"),
         (Outcome(Err(Error::GateClosed)), "詳細不明"),
         (Outcome(Ok(ResourceTurnOutcome::Dormant)), "予算"),
@@ -119,7 +123,7 @@ async fn committed_stops_use_fixed_reasons_and_emit_once_per_running_edge() {
 
 #[tokio::test]
 async fn initial_waiting_silence_and_manual_controls_do_not_notify() {
-    let (driver, notices) = recording_driver().await;
+    let (driver, notices) = recording_driver(Ok(())).await;
     let network = network();
     assert!(driver
         .tick(&Outcome(Err(Error::GateClosed)))
@@ -154,4 +158,69 @@ async fn initial_waiting_silence_and_manual_controls_do_not_notify() {
         .unwrap()
         .is_none());
     assert!(notices.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn explicit_pause_stop_and_close_win_against_in_flight_completion() {
+    for command in [
+        Some(ResourceControl::Pause),
+        Some(ResourceControl::Stop),
+        None,
+    ] {
+        let (driver, notices) = recording_driver(Ok(())).await;
+        let network = network();
+        driver.start_fixture(network.permit()).await.unwrap();
+        let backend = Arc::new(Blocking {
+            entered: Notify::new(),
+            release: Notify::new(),
+            pause_is_graceful: matches!(command, Some(ResourceControl::Pause)),
+        });
+        let work = {
+            let backend = backend.clone();
+            let driver = driver.clone();
+            tokio::spawn(async move { driver.tick(backend.as_ref()).await.unwrap() })
+        };
+        backend.entered.notified().await;
+        assert_eq!(
+            driver.status().await.turn_timing,
+            Some(TurnTiming::Processing)
+        );
+        assert!(notices.lock().unwrap().is_empty());
+        match command {
+            Some(command) => driver.control(command, true).await.unwrap(),
+            None => assert!(driver.request_shutdown()),
+        }
+        backend.release.notify_one();
+        work.await.unwrap();
+        assert!(!driver.status().await.run_intent);
+        assert!(notices.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn network_invalidation_notifies_but_reopening_does_not_replay_the_stop() {
+    let (driver, notices) = recording_driver(Ok(())).await;
+    let network = network();
+    driver.start_fixture(network.permit()).await.unwrap();
+    network.close();
+    let normal = completed("silent", None);
+    assert!(driver.tick(&normal).await.unwrap().is_none());
+    {
+        let notices = notices.lock().unwrap();
+        assert_eq!(notices.len(), 1);
+        assert!(notices[0].body().contains("詳細不明"));
+        assert!(notices[0].body().contains("世界『"));
+    }
+    let store = driver.store.clone();
+    drop(driver);
+    let reopened = ResourceDriver::with_stop_notifications(
+        store,
+        Time(AtomicU64::new(0)),
+        Random,
+        Some(Box::new(|_| panic!("recovery must not replay a stop"))),
+    )
+    .await
+    .unwrap();
+    assert!(reopened.tick(&normal).await.unwrap().is_none());
+    assert!(!reopened.status().await.run_intent);
 }

@@ -412,6 +412,7 @@ export type Snapshot = {
   recoveryResponseCheckConnectionIds?: string[];
 };
 export interface ResourceApplicationService {
+  onObservationStopOpened?(open: () => void): () => void;
   queryUsage(query: UsageQuery): Promise<UsageReport>;
   exportUsage(query: UsageQuery): Promise<boolean>;
   repairKnownUsage(executionId: string, usageRevision: number): Promise<void>;

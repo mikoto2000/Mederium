@@ -38,7 +38,9 @@ mod stop_notification;
 pub(crate) use native::run_cycle_with_gateway;
 pub use operation_context::{OperationContext, WorldWriteScope};
 pub use operations::RegistrationReceipt;
-pub(crate) use stop_notification::{ObservationStopNotice, StopNotificationSink};
+#[cfg(any(test, all(feature = "app-shell", not(feature = "diagnostic-dev"))))]
+pub(crate) use stop_notification::ObservationStopNotice;
+pub(crate) use stop_notification::StopNotificationSink;
 
 #[derive(Clone, Copy)]
 pub enum ResourceControl {
@@ -486,6 +488,7 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         owner_gate_lost: bool,
     ) -> Result<(), Error> {
         if !owner_gate_lost {
+            // Explicit requests keep the existing synchronous admission fence.
             self.admission.close();
         }
         if matches!(command, ResourceControl::Stop) {
@@ -494,7 +497,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         let mut state = self.state.lock().await;
         self.observe_epoch(&mut state);
         let was_observing = owner_gate_lost && self.observing(&state);
-        self.admission.close();
+        if owner_gate_lost {
+            self.admission.close();
+        }
         if matches!(command, ResourceControl::Stop) {
             state.run.stop();
         } else {
@@ -656,16 +661,16 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         if matches!(state.run.state(), RunState::Running | RunState::Dormant) {
             match self.readiness().await {
                 Ok((members, ready, budget)) => {
-                    let changed = state.run.state() != RunState::Dormant
+                    let was_dormant = state.run.state() == RunState::Dormant;
+                    let changed = !was_dormant
                         || state.was_guarded
                         || state.dormant_budget.as_ref() != Some(&budget);
-                    #[cfg(feature = "diagnostic-dev")]
-                    let was_dormant = state.run.state() == RunState::Dormant;
                     state
                         .run
                         .reconsider(now.monotonic_ms, members, ready && changed, false)?;
-                    #[cfg(feature = "diagnostic-dev")]
                     if was_dormant && state.run.state() == RunState::Running {
+                        state.last_error = None;
+                        #[cfg(feature = "diagnostic-dev")]
                         self.store.resources().trace(||Some(crate::diagnostic::Event::RunReason{reason:crate::diagnostic::observations::RunReason::ReadinessReconsidered}));
                     }
                     state.was_guarded = false;
@@ -706,6 +711,9 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
                 })
             });
             state.run.sleep();
+            if was_observing {
+                state.last_error = None;
+            }
             state.run.finish(now.monotonic_ms)?;
             self.persist_observation_transition(&state, was_observing)
                 .await?;

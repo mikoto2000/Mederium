@@ -1,13 +1,23 @@
 use super::*;
 
-pub(crate) type StopNotificationSink = Box<dyn Fn(ObservationStopNotice) + Send + Sync>;
+pub(crate) type StopNotificationSink =
+    Box<dyn Fn(ObservationStopNotice) -> Result<(), ()> + Send + Sync>;
 
+#[cfg_attr(
+    not(any(test, all(feature = "app-shell", not(feature = "diagnostic-dev")))),
+    allow(dead_code)
+)]
 pub(crate) struct ObservationStopNotice {
     world_name: Option<String>,
     reason: Option<Error>,
 }
 
+#[cfg_attr(
+    not(any(test, all(feature = "app-shell", not(feature = "diagnostic-dev")))),
+    allow(dead_code)
+)]
 impl ObservationStopNotice {
+    #[cfg(all(feature = "app-shell", not(feature = "diagnostic-dev")))]
     pub(crate) const TITLE: &str = "Mederium — 観察が停止しました";
 
     pub(crate) fn body(&self) -> String {
@@ -80,7 +90,10 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         if !self.closing.load(Ordering::Acquire)
             && state.observed_epoch == self.epoch.load(Ordering::Acquire)
         {
-            sink(ObservationStopNotice { world_name, reason });
+            let world_name = world_name
+                .map(|name| name.chars().filter(|c| !c.is_control()).collect::<String>())
+                .filter(|name| !name.trim().is_empty());
+            let _ = sink(ObservationStopNotice { world_name, reason });
         }
         Ok(())
     }

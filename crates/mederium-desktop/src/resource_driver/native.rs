@@ -13,7 +13,6 @@ fn memory_block_error(cause: crate::memory::MemoryFailure) -> Error {
     match cause {
         MemoryFailure::ProviderContextExceeded => Error::ProviderContextExceeded,
         MemoryFailure::ConfigurationBlocked => Error::MemoryConfigurationBlocked,
-        MemoryFailure::ResultMissing => Error::AccountingReviewRequired,
         _ => Error::MemoryOrganizationFailed,
     }
 }
