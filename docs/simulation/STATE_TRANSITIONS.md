@@ -148,4 +148,4 @@ WORLD・SOULの訂正は `Stopped` かつ実行中ターンがなく、nativeの
 
 ## R43 観察停止時のOS通知（IMP-094）
 
-発火点は Native の確定処理における `Running → Dormant / Paused / Stopped / Error`。既存の実行意図・admission・epoch を使い、手動停止、一時停止と終了の境界を維持する。休眠の継続と起動時復旧では停止通知を発火しない。通常のスケジューラが `Running` に戻った後は、新しい停止を通知できる。通知の失敗を遷移結果や精算結果へ反映しない。[遷移別の条件](../design/OBSERVATION_STOP_NOTIFICATION.md)
+発火点は Native の確定処理における `Running → Dormant / Paused / Stopped / Error`。既存の実行意図・admission・epoch を使い、手動停止、一時停止と終了の境界を維持する。休眠の継続と起動時復旧では停止通知を発火しない。明示 Start の成功または休眠後の正常ターン完了で観察が再開する。同じ原因のまま内部的に `Running` に戻って再度休眠しても、同一停止の通知は繰り返さない。通知の失敗を遷移結果や精算結果へ反映しない。[遷移別の条件](../design/OBSERVATION_STOP_NOTIFICATION.md)
