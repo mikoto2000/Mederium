@@ -224,3 +224,73 @@ async fn network_invalidation_notifies_but_reopening_does_not_replay_the_stop() 
     assert!(reopened.tick(&normal).await.unwrap().is_none());
     assert!(!reopened.status().await.run_intent);
 }
+
+#[cfg(all(
+    windows,
+    feature = "app-shell",
+    feature = "custom-protocol",
+    not(feature = "diagnostic-dev")
+))]
+#[test]
+#[ignore = "Interactive Windows toast check with an isolated in-memory world"]
+fn windows_toast_smoke() {
+    use std::time::Duration;
+    use tauri::{Listener, Manager};
+
+    let minimize = std::env::var_os("MEDERIUM_IMP094_VISIBLE").is_none();
+
+    let mut context = tauri::generate_context!();
+    let config = context.config_mut();
+    config.identifier = "dev.mederium.imp094.smoke".into();
+    let profile = std::env::temp_dir().join(format!("mederium-toast-{}", uuid::Uuid::new_v4()));
+    config.app.windows[0].data_directory = Some(profile);
+    config.app.windows[0].title = "Mederium — IMP-094 Windows smoke".into();
+    let app = tauri::Builder::default()
+        .any_thread()
+        .plugin(tauri_plugin_notification::init())
+        .setup(move |app| {
+            let sink = crate::application::native_sink(app.handle());
+            let window = app.get_webview_window("main").unwrap();
+            let handle = app.handle().clone();
+            window.listen("observation-stop-opened", |_| {
+                println!("toast-opened-observation")
+            });
+            if minimize {
+                window.minimize()?;
+            }
+            tauri::async_runtime::spawn(async move {
+                let (store, _, _) = crate::resource_binding::tests::assessed_fixture().await;
+                let driver = ResourceDriver::with_stop_notifications(
+                    Arc::new(store),
+                    Time(AtomicU64::new(0)),
+                    Random,
+                    Some(Box::new(move |notice| {
+                        println!("toast-request: {}", notice.body());
+                        sink(notice)
+                    })),
+                )
+                .await
+                .unwrap();
+                tokio::time::sleep(Duration::from_secs(15)).await;
+                println!(
+                    "window-minimized={} window-foreground={}",
+                    window.is_minimized().unwrap(),
+                    window.is_focused().unwrap(),
+                );
+                driver.start_fixture(network().permit()).await.unwrap();
+                let _ = driver
+                    .tick(&completed(
+                        "failed",
+                        Some(Failure::Transport(TransportFailure::TotalTimeout)),
+                    ))
+                    .await;
+                assert_eq!(driver.status().await.lifecycle, "Paused");
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                handle.exit(0);
+            });
+            Ok(())
+        })
+        .build(context)
+        .unwrap();
+    assert_eq!(app.run_return(|_, _| {}), 0);
+}

@@ -3,7 +3,7 @@ use crate::resource_driver::{ObservationStopNotice, StopNotificationSink};
 use tauri::{Emitter, WebviewWindow};
 use tauri_plugin_notification::NotificationExt;
 
-pub(super) fn native_sink(app: &tauri::AppHandle) -> StopNotificationSink {
+pub(crate) fn native_sink(app: &tauri::AppHandle) -> StopNotificationSink {
     let window_owner = app.clone();
     let _ = app.notification().on_action(move |action| {
         if action.action_id() != "tap" {

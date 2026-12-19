@@ -17,6 +17,8 @@ use std::sync::{
 use tauri::{Manager, State};
 #[cfg(not(feature = "diagnostic-dev"))]
 mod stop_notification;
+#[cfg(all(test, not(feature = "diagnostic-dev")))]
+pub(crate) use stop_notification::native_sink;
 type NativeDriver = ResourceDriver<SystemClock, SystemRandom>;
 struct ApplicationService {
     driver: Arc<NativeDriver>,
