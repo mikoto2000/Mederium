@@ -413,6 +413,19 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         });
         Ok(())
     }
+    // Read the same turn and budget prerequisites as Start without advancing
+    // the clock, acquiring a network session or starting an observation.
+    #[cfg(feature = "app-shell")]
+    pub(crate) async fn observation_preparation(&self) -> Result<&'static str, Error> {
+        match self.readiness().await {
+            Ok(readiness) if readiness.budget_ready => Ok("Ready"),
+            Ok(_) => Ok("BudgetWaiting"),
+            Err(Error::GateClosed | Error::Conflict) => Ok("Incomplete"),
+            Err(Error::AccountingReviewRequired) => Ok("AccountingReview"),
+            Err(error) => Err(error),
+        }
+    }
+
     async fn readiness(&self) -> Result<ObservationReadiness, Error> {
         let prep = self
             .store

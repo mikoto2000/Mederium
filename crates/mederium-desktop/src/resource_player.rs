@@ -125,6 +125,7 @@ pub struct PlayerMemoryTraits {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResidentPreparation {
+    pub agent_id: String,
     name: String,
     reason: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -132,7 +133,23 @@ pub struct ResidentPreparation {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SetupResidentPreparation {
+    agent_id: String,
+    status: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPreparation {
+    profile_id: String,
+    status: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlayerStoreSnapshot {
+    pub model_preparation: Vec<ModelPreparation>,
+    pub setup_residents: Vec<SetupResidentPreparation>,
     pub credential_states: Vec<PlayerCredentialState>,
     pub memory_notices: Vec<PlayerMemoryNotice>,
     pub accounting_executions: Vec<PlayerAccountingExecution>,
@@ -310,13 +327,20 @@ impl Generation2Store {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage)?;
-        for member in memberships.iter().filter(|member| member.present) {
-            let Some(agent) = agents
-                .iter()
-                .find(|agent: &&AgentDto| agent.id == member.agent_id)
-            else {
-                continue;
-            };
+        let mut model_preparation = Vec::with_capacity(profiles.len());
+        for profile in &profiles {
+            model_preparation.push(ModelPreparation {
+                status: crate::resource_binding::model_preparation_in(
+                    &mut tx,
+                    &profile.id,
+                    native_mode,
+                )
+                .await?,
+                profile_id: profile.id.clone(),
+            });
+        }
+        let mut setup_residents = Vec::new();
+        for agent in &agents {
             let resident = residents.iter().find(|resident| resident.id == agent.id);
             let assessed = resident.is_some_and(|resident| resident.assessment_state == "Assessed");
             let reason = if agent.model_profile_id.is_none() {
@@ -367,10 +391,20 @@ impl Generation2Store {
                 } else {
                     None
                 };
-                resident_preparation.push(ResidentPreparation {
-                    name: agent.name.clone(),
-                    reason,
-                    response_check_profile_id,
+                if memberships
+                    .iter()
+                    .any(|m| m.present && m.agent_id == agent.id)
+                {
+                    resident_preparation.push(ResidentPreparation {
+                        agent_id: agent.id.clone(),
+                        name: agent.name.clone(),
+                        reason,
+                        response_check_profile_id,
+                    });
+                }
+                setup_residents.push(SetupResidentPreparation {
+                    agent_id: agent.id.clone(),
+                    status: reason,
                 });
             }
         }
@@ -429,6 +463,8 @@ impl Generation2Store {
             residents,
             memberships,
             resident_preparation,
+            setup_residents,
+            model_preparation,
             timeline,
             legacy_data_present: self.legacy_data_present(),
         })
