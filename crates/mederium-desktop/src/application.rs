@@ -42,6 +42,7 @@ struct Snapshot {
     real_inference_enabled: bool,
     start_preparation: Vec<&'static str>,
     observation_preparation: &'static str,
+    active_probe_review_id: Option<String>,
     credential_storage_enabled: bool,
     automatic_run_enabled: bool,
     lifecycle: &'static str,
@@ -326,6 +327,14 @@ async fn snapshot(state: State<'_, ApplicationService>) -> Result<Snapshot, Stri
                 real_inference_enabled: state.inference_enabled(),
                 start_preparation,
                 observation_preparation,
+                active_probe_review_id: if state.inference_enabled()
+                    && !status.busy
+                    && !status.run_intent
+                {
+                    state.driver.active_probe_review_id().await?
+                } else {
+                    None
+                },
                 credential_storage_enabled: state.credentials_enabled(),
                 automatic_run_enabled: state.inference_enabled(),
                 lifecycle: status.lifecycle,

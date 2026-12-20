@@ -253,6 +253,23 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
         state.probe_review = Some(prepared);
         Ok(view)
     }
+    #[cfg(feature = "app-shell")]
+    pub(crate) async fn active_probe_review_id(&self) -> Result<Option<String>, Error> {
+        let mut state = self.state.lock().await;
+        self.observe_epoch(&mut state);
+        let (Some(prepared), Some(clock)) = (&state.probe_review, &state.clock) else {
+            return Ok(None);
+        };
+        match prepared
+            .validate_review(&self.store, clock, self.reading()?)
+            .await
+        {
+            Ok(()) => Ok(Some(prepared.review().budget.review_id.clone())),
+            Err(Error::Storage | Error::InvariantViolation) => Err(Error::Storage),
+            Err(_) => Ok(None),
+        }
+    }
+
     pub async fn approve_connection_probe(
         &self,
         command: &str,

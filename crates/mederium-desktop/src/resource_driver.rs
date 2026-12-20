@@ -1451,6 +1451,11 @@ mod tests {
             .review_connection_probe(&profile.id, 1000, true)
             .await
             .unwrap();
+        #[cfg(feature = "app-shell")]
+        assert_eq!(
+            driver.active_probe_review_id().await.unwrap().as_deref(),
+            Some(review.budget.review_id.as_str())
+        );
         let command = "cccccccc-cccc-4ccc-8ccc-cccccccccccd";
         let receipt = driver
             .approve_connection_probe(command, &review.budget.review_id, true)
@@ -1463,6 +1468,8 @@ mod tests {
                 .unwrap(),
             receipt
         );
+        #[cfg(feature = "app-shell")]
+        assert_eq!(driver.active_probe_review_id().await.unwrap(), None);
         assert!(driver.state.lock().await.approved_probe.is_some());
         assert!(!driver.status().await.run_intent);
         assert_eq!(driver.status().await.lifecycle, "Paused");

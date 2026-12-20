@@ -1489,6 +1489,26 @@ pub(crate) mod tests {
                 }
             }
             let id = reserved.execution_id().to_owned();
+            if boundary == 4 {
+                let view = serde_json::to_value(store.player_snapshot().await.unwrap()).unwrap();
+                assert_eq!(view["observationSettlementExecutionId"], id);
+                assert_eq!(view["residents"][0]["memoryAssessmentExecutionId"], id);
+                assert_eq!(
+                    view["residents"][0]["memoryAssessmentState"],
+                    "SettlementRequired"
+                );
+                assert!(view["accountingExecutions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|execution| execution["executionId"] == id
+                        && execution["status"] == "PendingSettlement"));
+                let mut tx = store.resources().pool.begin().await.unwrap();
+                assert_eq!(
+                    crate::resource_ledger::ResourceLedger::postpaid_guard_in(&mut tx, WORLD).await,
+                    Err(mederium_domain::Error::AccountingReviewRequired)
+                );
+            }
             if boundary >= 5 {
                 ledger.settle_world(&id).await.unwrap();
             }

@@ -60,6 +60,7 @@ fn tokens(value: &serde_json::Value, key: &str) -> Result<Option<String>, Error>
 pub(super) async fn project_in(
     tx: &mut Transaction<'_, Sqlite>,
     catalog: &PlayerCatalog,
+    recovery_targets: &[&str],
 ) -> Result<AdministrationProjection, Error> {
     let mut credential_states = Vec::new();
     let mut recovery_response_check_connection_ids = Vec::new();
@@ -130,7 +131,9 @@ pub(super) async fn project_in(
         },
     })
     .collect();
-    let rows=sqlx::query("SELECT e.id,e.identity,e.scope,u.total,u.evidence,COALESCE(u.revision,0) usage_revision,EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) unsent,EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) claimed,EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id ORDER BY CASE WHEN NOT unsent AND claimed AND u.total IS NULL THEN 0 WHEN NOT unsent AND u.total IS NOT NULL AND unsettled THEN 1 ELSE 3 END,e.created_ms DESC,e.rowid DESC LIMIT 100").fetch_all(&mut **tx).await.map_err(storage)?;
+    // Keep exact recovery destinations in the projection even behind a full history.
+    let required = serde_json::to_string(recovery_targets).map_err(|_| Error::Storage)?;
+    let rows=sqlx::query("SELECT e.id,e.identity,e.scope,u.total,u.evidence,COALESCE(u.revision,0) usage_revision,EXISTS(SELECT 1 FROM resource_unsent_receipts n WHERE n.execution_id=e.id) unsent,EXISTS(SELECT 1 FROM resource_dispatch_claims d WHERE d.execution_id=e.id) claimed,EXISTS(SELECT 1 FROM resource_required_accounts a WHERE a.execution_id=e.id AND NOT EXISTS(SELECT 1 FROM resource_account_versions v WHERE v.execution_id=a.execution_id AND v.account=a.account AND v.usage_revision=u.revision)) unsettled FROM resource_executions e LEFT JOIN resource_effective_usage u ON u.execution_id=e.id ORDER BY CASE WHEN e.id IN (SELECT value FROM json_each(?)) THEN -1 WHEN NOT unsent AND claimed AND u.total IS NULL THEN 0 WHEN NOT unsent AND u.total IS NOT NULL AND unsettled THEN 1 ELSE 3 END,e.created_ms DESC,e.rowid DESC LIMIT ?").bind(required).bind(100 + recovery_targets.len() as i64).fetch_all(&mut **tx).await.map_err(storage)?;
     let mut accounting_executions = Vec::new();
     for row in rows {
         let identity: serde_json::Value = decode(row.get("identity"))?;
