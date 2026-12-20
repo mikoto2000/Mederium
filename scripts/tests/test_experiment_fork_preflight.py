@@ -149,7 +149,7 @@ os._exit(0)
                 with patch("scripts.experiment_harness.core.sqlite3.connect", wraps=sqlite3.connect) as connect:
                     execute(self.reference_args(command, parent, str(output)))
                     self.assertTrue(connect.call_args_list)
-                    self.assertTrue(all("mode=ro&immutable=1" in call.args[0] for call in connect.call_args_list))
+                    self.assertTrue(all("mode=ro&cache=private" in call.args[0] for call in connect.call_args_list))
                 self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir() if p != output})
                 if command == "events":
                     self.assertEqual(read_json(output.read_bytes())["payload"], {"value": 1})
@@ -158,7 +158,7 @@ os._exit(0)
                     with patch("scripts.experiment_harness.core.sqlite3.connect", wraps=sqlite3.connect) as connect:
                         with self.assertRaises(FileExistsError):
                             execute(self.reference_args(command, parent, str(output)))
-                        self.assertTrue(all("mode=ro&immutable=1" in call.args[0] for call in connect.call_args_list))
+                        self.assertTrue(all("mode=ro&cache=private" in call.args[0] for call in connect.call_args_list))
                     self.assertEqual(existing, {p.name: p.read_bytes() for p in root.iterdir()})
                     with self.assertRaisesRegex(HarnessError, "OutputPathConflictsWithJournal"):
                         execute(self.reference_args(command, parent, str(parent) + "-wal"))
@@ -184,11 +184,77 @@ os._exit(0)
                     ):
                         with self.assertRaisesRegex(HarnessError, "SourceJournalUnsettled"):
                             execute(self.reference_args(command, parent, str(output)))
-                        self.assertTrue(all("mode=ro&immutable=1" in call.args[0] for call in connect.call_args_list))
+                        self.assertTrue(all("mode=ro&cache=private" in call.args[0] for call in connect.call_args_list))
                         static.assert_not_called()
                         owner.assert_not_called()
                     after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}
                     self.assertEqual(before, after)
+
+    def test_status_does_not_return_a_spilled_value_that_rolls_back(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            parent = self.reference_trial(root)
+            connect = sqlite3.connect
+            with closing(connect(parent)) as setup, setup:
+                setup.execute("CREATE TABLE spill_probe(body BLOB)")
+                setup.executemany("INSERT INTO spill_probe VALUES(?)", [(b"x" * 4096,)] * 32)
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
+            original = Journal.control
+            reads = 0
+
+            with closing(connect(parent, timeout=0)) as writer:
+                def connect_during_read(*args, **kwargs):
+                    nonlocal reads
+                    reads += 1
+                    if reads == 2:
+                        writer.execute("PRAGMA cache_size=1")
+                        writer.execute("BEGIN IMMEDIATE")
+                        writer.execute("UPDATE run SET command='stop' WHERE id=1")
+                        try:
+                            writer.execute("UPDATE spill_probe SET body=zeroblob(4096)")
+                        except sqlite3.OperationalError as error:
+                            self.assertIn("locked", str(error))
+                    return connect(*args, **kwargs)
+
+                def read_then_rollback(journal):
+                    value = original(journal)
+                    writer.rollback()
+                    return value
+
+                try:
+                    with (patch("scripts.experiment_harness.core.sqlite3.connect", side_effect=connect_during_read),
+                          patch.object(Journal, "control", read_then_rollback)):
+                        result = execute(self.reference_args("status", parent, str(root / "unused")))
+                except HarnessError as error:
+                    self.assertEqual(error.code, "SourceJournalUnsettled")
+                else:
+                    self.assertIsNone(result["requestedControl"])
+                finally:
+                    writer.rollback()
+                self.assertGreaterEqual(reads, 2)
+            self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})
+
+    def test_managed_read_blocks_wal_transition_at_admission(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            parent = self.reference_trial(root)
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
+            connect = sqlite3.connect
+            attempted = []
+
+            def probe(*args, **kwargs):
+                if "mode=ro" in args[0] and not attempted:
+                    with closing(connect(parent, timeout=0)) as writer:
+                        with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+                            writer.execute("PRAGMA journal_mode=WAL").fetchone()
+                    attempted.append(True)
+                return connect(*args, **kwargs)
+
+            with patch("scripts.experiment_harness.core.sqlite3.connect", side_effect=probe):
+                result = execute(self.reference_args("status", parent, str(root / "unused")))
+            self.assertEqual(attempted, [True])
+            self.assertEqual(result["state"], "Completed")
+            self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})
 
     def test_existing_report_output_does_not_recover_a_legacy_journal(self):
         plan = validate(read_json(FIXTURE.read_bytes()))
@@ -208,45 +274,56 @@ os._exit(0)
                 after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}
                 self.assertEqual(before, after)
 
-    def test_managed_references_repeat_a_view_changed_by_a_commit(self):
+    def test_managed_references_keep_a_committed_view_during_commit_or_rollback(self):
         cases = [(name, False) for name in ("status", "artifacts", "events", "report")] + [("report", True)]
         for command, collision in cases:
-            with self.subTest(command=command, collision=collision), tempfile.TemporaryDirectory() as temp:
-                root = Path(temp)
-                parent = self.reference_trial(root)
-                output = root / "export"
-                if collision:
-                    output.write_bytes(b"Existing output")
-                snapshot = Journal.snapshot
-                attempts = 0
-                writer_state = None
-
-                def commit_during_read(journal):
-                    nonlocal attempts, writer_state
-                    value = snapshot(journal)
-                    attempts += 1
-                    if attempts == 1:
-                        # Only this deliberate concurrent writer is writable.
-                        with closing(writer_connect(parent)) as writer, writer:
-                            writer.execute("UPDATE run SET command='pause' WHERE id=1")
-                        writer_state = {p.name: p.read_bytes() for p in root.iterdir()}
-                    return value
-
-                writer_connect = sqlite3.connect
-                args = self.reference_args(command, parent, str(output))
-                with (patch.object(Journal, "snapshot", commit_during_read),
-                      patch("scripts.experiment_harness.core.sqlite3.connect", wraps=sqlite3.connect) as connect):
+            for will_commit in (True, False):
+                with self.subTest(command=command, collision=collision, commit=will_commit), tempfile.TemporaryDirectory() as temp:
+                    root = Path(temp)
+                    parent = self.reference_trial(root)
+                    output = root / "export"
                     if collision:
-                        with self.assertRaises(FileExistsError):
-                            execute(args)
-                    else:
-                        value = execute(args)
-                        if command in ("status", "report"):
-                            self.assertEqual(value["requestedControl"], "pause")
-                    self.assertTrue(all("mode=ro&immutable=1" in call.args[0] for call in connect.call_args_list))
-                self.assertGreaterEqual(attempts, 2)
-                after = {p.name: p.read_bytes() for p in root.iterdir() if p != output or collision}
-                self.assertEqual(writer_state, after)
+                        output.write_bytes(b"Existing output")
+                    snapshot = Journal.snapshot
+                    calls = []
+                    pending = {}
+                    original = {p.name: p.read_bytes() for p in root.iterdir()}
+
+                    def query_while_writing(journal):
+                        value = snapshot(journal)
+                        calls.append(journal.db.in_transaction)
+                        if len(calls) > 1:
+                            return value
+                        writer.execute("UPDATE run SET command='pause' WHERE id=1")
+                        if will_commit:
+                            with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+                                writer.commit()
+                        pending.update((p.name, p.read_bytes()) for p in root.iterdir())
+                        self.assertIsNone(journal.control())
+                        return value
+
+                    args = self.reference_args(command, parent, str(output))
+                    with closing(sqlite3.connect(parent, timeout=0)) as writer:
+                        with patch.object(Journal, "snapshot", query_while_writing):
+                            if collision:
+                                with self.assertRaises(FileExistsError):
+                                    execute(args)
+                            else:
+                                value = execute(args)
+                                if command in ("status", "report"):
+                                    self.assertIsNone(value["requestedControl"])
+                        self.assertTrue(calls and all(calls))
+                        after = {p.name: p.read_bytes() for p in root.iterdir() if p != output or collision}
+                        self.assertEqual(pending, after)
+                        if will_commit:
+                            writer.commit()
+                        else:
+                            writer.rollback()
+                    if not will_commit:
+                        after = {p.name: p.read_bytes() for p in root.iterdir() if p != output or collision}
+                        self.assertEqual(original, after)
+                    self.assertEqual(execute(self.reference_args("status", parent, str(output)))["requestedControl"],
+                                     "pause" if will_commit else None)
 
     def test_managed_trial_requires_record_at_every_worker_command(self):
         with tempfile.TemporaryDirectory() as temp:

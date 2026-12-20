@@ -80,3 +80,45 @@ def readonly_database(path):
     """Read the main file only, with no recovery or WAL index writes."""
     require_settled(path)
     return closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True))
+
+
+@contextmanager
+def sqlite_rollback_guard(stream):
+    """Keep the Win32 SQLite pager out of EXCLUSIVE during reader admission."""
+    from .core import HarnessError
+
+    if os.name != "nt":
+        raise HarnessError("UnsupportedPlatform")
+
+    import msvcrt
+    from ctypes import wintypes
+
+    class Overlapped(ctypes.Structure):
+        _fields_ = (("internal", ctypes.c_size_t), ("internal_high", ctypes.c_size_t),
+                    ("offset", wintypes.DWORD), ("offset_high", wintypes.DWORD),
+                    ("event", wintypes.HANDLE))
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    lock = kernel.LockFileEx
+    lock.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                     wintypes.DWORD, ctypes.POINTER(Overlapped))
+    lock.restype = wintypes.BOOL
+    unlock = kernel.UnlockFileEx
+    unlock.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                       wintypes.DWORD, ctypes.POINTER(Overlapped))
+    unlock.restype = wintypes.BOOL
+    file_handle = msvcrt.get_osfhandle(stream.fileno())
+    # SHARED_FIRST in SQLite's Win32 VFS (os_win.c). A shared lock
+    # on it allows SQLite readers and RESERVED writers, but overlaps
+    # the exclusive byte range required to enter WAL from rollback mode.
+    region = Overlapped(offset=0x40000002)
+    if not lock(file_handle, 1, 0, 1, 0, ctypes.byref(region)):  # FAIL_IMMEDIATELY
+        error = ctypes.get_last_error()
+        if error == 33:  # ERROR_LOCK_VIOLATION
+            raise HarnessError("SourceJournalUnsettled")
+        raise ctypes.WinError(error)
+    try:
+        yield
+    finally:
+        if not unlock(file_handle, 0, 1, 0, ctypes.byref(region)):
+            raise ctypes.WinError(ctypes.get_last_error())

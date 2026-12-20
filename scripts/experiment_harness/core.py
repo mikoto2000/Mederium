@@ -241,27 +241,34 @@ class Journal:
         return self._read_settled(evaluate)
 
     def _read_settled(self, evaluate=None):
-        from .file_pin import readonly_database, require_settled
+        from .file_pin import require_settled, sqlite_rollback_guard
 
-        # A running owner may briefly have a rollback journal during a normal
-        # commit. Wait for it without opening a connection that could recover.
         deadline = time.monotonic() + 1.0
         while True:
-            version, header = self._sqlite_header()
-            if version != 2:
-                raise HarnessError("JournalChanged")
-            if header[18:20] != b"\x01\x01":
-                raise HarnessError("SourceJournalUnsettled")
             try:
-                with readonly_database(self.path) as view:
-                    self._read_plan(view)
-                    result = evaluate(view) if evaluate is not None else None
-                require_settled(self.path)
-                if self._sqlite_header()[1] == header:
-                    return result
-            except (sqlite3.Error, HarnessError) as error:
-                if (self._sqlite_header()[1] == header
-                        and not (isinstance(error, HarnessError) and error.code == "SourceJournalUnsettled")):
+                # Guard the rollback-mode check until SQLite owns a genuine
+                # read transaction. A WAL transition cannot race this handoff.
+                with ExitStack() as driver:
+                    with sqlite_rollback_guard(self._path_pin):
+                        version, header = self._sqlite_header()
+                        if version != 2:
+                            raise HarnessError("JournalChanged")
+                        if header[18:20] != b"\x01\x01":
+                            raise HarnessError("SourceJournalUnsettled")
+                        require_settled(self.path)
+                        view = driver.enter_context(closing(sqlite3.connect(
+                            self.path.as_uri() + "?mode=ro&cache=private&vfs=win32", uri=True, timeout=0)))
+                        view.execute("BEGIN")
+                        self._read_plan(view)
+                    # SQLite now holds the snapshot until the read-only
+                    # connection closes. No generation guessing is needed.
+                    return evaluate(view) if evaluate is not None else None
+            except HarnessError as error:
+                if error.code != "SourceJournalUnsettled":
+                    raise
+            except sqlite3.Error as error:
+                code = getattr(error, "sqlite_errorcode", 0) & 0xff
+                if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_READONLY):
                     raise
             if time.monotonic() >= deadline:
                 raise HarnessError("SourceJournalUnsettled")
