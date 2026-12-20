@@ -190,6 +190,24 @@ os._exit(0)
                     after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}
                     self.assertEqual(before, after)
 
+    def test_existing_report_output_does_not_recover_a_legacy_journal(self):
+        plan = validate(read_json(FIXTURE.read_bytes()))
+        for mode in ("delete", "wal"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                parent, output = root / "legacy.sqlite", root / "existing.json"
+                with Journal.create(parent, plan):
+                    pass
+                self.interrupted_sqlite(parent, mode)
+                output.write_bytes(b"Existing output")
+                before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}
+                with patch("scripts.experiment_harness.core.sqlite3.connect", wraps=sqlite3.connect) as connect:
+                    with self.assertRaises(FileExistsError):
+                        execute(self.reference_args("report", parent, str(output)))
+                    connect.assert_not_called()
+                after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}
+                self.assertEqual(before, after)
+
     def test_managed_references_repeat_a_view_changed_by_a_commit(self):
         cases = [(name, False) for name in ("status", "artifacts", "events", "report")] + [("report", True)]
         for command, collision in cases:

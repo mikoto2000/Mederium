@@ -145,6 +145,9 @@ def execute(args, *, managed=False):
         if command in ("status", "artifacts", "events", "report"):
             if journal.managed:
                 return _reference(args, journal)
+            output = getattr(args, "output", None)
+            if output is not None and os.path.lexists(output):
+                raise FileExistsError(output)
             with journal:
                 return _reference(args, journal)
         if worker is not None:
