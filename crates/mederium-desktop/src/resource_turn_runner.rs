@@ -201,7 +201,7 @@ where
             })
         }
     };
-    let advance: Result<(), Abort> = async {
+    let advance = async {
         let mut corrections: Vec<(NativeResourceDraft, DecisionCorrection)> = Vec::new();
         for (agent, draft) in decisions {
             // Energy-skipped residents have no reservation, request or draw.
@@ -353,8 +353,12 @@ where
             turn.machine_mut().finish_utterance(Ok(text))?;
         }
         Ok(())
-    }
-    .await;
+    };
+    // The experiment's debug tests poll this large future inside the driver
+    // and profiling futures on the same test thread.
+    #[cfg(all(test, feature = "experiment-dev"))]
+    let advance = Box::pin(advance);
+    let advance: Result<(), Abort> = advance.await;
     let mut failure = None;
     match &advance {
         Err(Abort::Failure(error)) => {

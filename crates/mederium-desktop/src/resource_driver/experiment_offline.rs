@@ -373,8 +373,11 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     }
 
     #[cfg(test)]
-    pub(crate) async fn start_offline(&self, stop: &watch::Receiver<bool>) -> Result<bool, Error> {
-        self.start_experiment(stop, None).await
+    pub(crate) fn start_offline<'a>(
+        &'a self,
+        stop: &'a watch::Receiver<bool>,
+    ) -> impl std::future::Future<Output = Result<bool, Error>> + 'a {
+        self.start_experiment(stop, None)
     }
 
     pub(crate) async fn start_experiment(
@@ -480,12 +483,12 @@ impl<C: Clock + Send + Sync, D: RandomSource + Send> ResourceDriver<C, D> {
     }
 
     #[cfg(test)]
-    pub(crate) async fn tick_offline(
-        &self,
+    pub(crate) fn tick_offline<'a>(
+        &'a self,
         target: i64,
-        stop: &watch::Receiver<bool>,
-    ) -> Result<Option<ResourceTurnOutcome>, Error> {
-        self.tick_experiment(target, stop, None).await
+        stop: &'a watch::Receiver<bool>,
+    ) -> impl std::future::Future<Output = Result<Option<ResourceTurnOutcome>, Error>> + 'a {
+        self.tick_experiment(target, stop, None)
     }
 
     pub(crate) async fn tick_experiment(
