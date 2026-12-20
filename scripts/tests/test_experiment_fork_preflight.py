@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.experiment_harness.__main__ import execute, parse_args
-from scripts.experiment_harness.core import HarnessError, Journal, read_json, validate
+from scripts.experiment_harness.core import HarnessError, Journal, digest, read_json, validate
 from scripts.evaluation.managed_worker import Worker, verified_worker
 from scripts.experiment_harness.mederium import trial_root
 
@@ -68,6 +68,19 @@ class WindowsForkTests(unittest.TestCase):
                 with verified_worker(candidate, os.environ["MEDERIUM_WORKER_RECORD"]):
                     self.fail("unapproved executable")
 
+    def test_reparse_alias_is_not_an_approved_launch_path(self):
+        target = Path(os.environ["MEDERIUM_TEST_WORKER"])
+        record = os.environ["MEDERIUM_WORKER_RECORD"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                            "New-Item -ItemType Junction -Path alias -Target $env:MEDERIUM_TEST_PIN_TARGET"],
+                           cwd=root, env=os.environ | {"MEDERIUM_TEST_PIN_TARGET": str(target.parent)},
+                           capture_output=True, check=True, timeout=15)
+            with self.assertRaisesRegex(HarnessError, "WorkerBinaryInvalid"):
+                with verified_worker(root / "alias" / target.name, record):
+                    self.fail("reparse path to an approved executable")
+
     def assert_no_start(self, parent, child, worker, expected, trial_directory, *, static=False,
                         options=()):
         before = parent.read_bytes()
@@ -120,6 +133,14 @@ class WindowsForkTests(unittest.TestCase):
             changed.write_text(json.dumps(capture_plan), encoding="utf-8")
             self.assert_no_start(parent, child, worker, "ForkCaptureUnsupported", run.parent,
                                  options=("--definition", str(changed)))
+            other = root / "changed-world.json"
+            changed_plan = read_json(definition.read_bytes())
+            changed_plan["setup"]["definitions"]["world"]["markdown"] += "合成差分"
+            changed_plan["setup"]["definitionsDigest"] = digest(changed_plan["setup"]["definitions"])
+            other.write_text(json.dumps(changed_plan), encoding="utf-8")
+            self.assert_no_start(parent, child, worker, "ForkDefinitionMismatch", run.parent,
+                                 options=("--definition", str(other)))
+
             unverifiable = root / "unverifiable.sqlite"
             shutil.copyfile(parent, unverifiable)
             with Journal(unverifiable) as copy:
