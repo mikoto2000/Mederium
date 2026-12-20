@@ -76,3 +76,13 @@ WebView2 の外部リクエストは0件。専用開発 DB を読み取り、dis
 ### 残件
 
 独立再レビュー、main 統合と統合後回帰。実 API・実キーを使った WebView2 での実行、Windows 以外、利用者の理解度・操作時間は未検証。製品 DB、707e、実データを使う運用上のクリーンスタートは今回の対象外。
+
+## 再レビューの追加指摘: 応答確認に必要な世界
+
+2026-12-20。独立再確認で前回4件は通過。追加の P2 は、世界が未作成でも既存モデルの応答確認を案内していたこと。Native の `prepare_resource_probe` は現在の世界IDを必要とする。
+
+- レビュー対象 `89b66268956a97901225471daf7aa1816d603355`。修正とテスト `d95126c0014476755fbe2b62a66d7de190ff2342`。基点の GitHub main `3ebfc2ba69e4e848fe76eb4b309e3bcb9b5dfcde`。
+- Red は、世界未作成の合成スナップショットで「次の1手」に世界登録が表示されず、応答確認が案内されたことで再現した。修正後は準備と設定の両方から、世界の登録が適用されるまで応答確認の操作を除いた。サンプル・自作の世界登録を選べる。
+- Green は、サンプル保存の受理と適用を分けた Fake で確認した。受理後の反映待ちでは確認を開けず、新しい適用済みスナップショットを受け取ると既存モデルの確認が次の操作になる。明示して確認を開き、上限を確認するまでのコマンドは `sample_definitions`、`load_samples`、対象ID付きの `review_connection_probe` の各1回。承認と送信は0回。
+- `$env:MEDERIUM_PLAYWRIGHT_CHANNEL='chrome'; npm run test:resources-e2e -- -g 'requires a saved and applied world'` は修正前に対象の案内で失敗し、修正後に1件成功。全件の `npm run test:resources-e2e` は29件、`npm test` は55件成功。`npm run build`、`npm run format:check`、`python scripts/check_docs.py`、`python scripts/check_product.py`、`git diff --check` は成功。
+- 今回は React と合成テストの差分。Native の実行・承認の契約は既存の入口を使う。今回の差分で Windows WebView2、Rust 全件は再実行していない。独立再レビューを待つ。

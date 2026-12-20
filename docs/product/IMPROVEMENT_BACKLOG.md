@@ -993,6 +993,8 @@ P5対象画面の承認済み範囲を確定し、残るdesign system/各画面/
 
 - 2026-12-20: #163 の独立レビュー指摘4件を修正し、各合成回帰と WebView2 の合成通しを追加。検証中・採否保留を維持し、独立再レビューを待つ。[検証記録](../verification/initial-preparation/RUN_RESULTS.md#独立レビューの指摘対応)。
 
+- 2026-12-20: 追加の P2 に対応し、世界の登録が適用された後に既存モデルの応答確認を案内する。検証中・採否保留を維持する。[検証記録](../verification/initial-preparation/RUN_RESULTS.md)。
+
 <a id="imp-018"></a>
 
 ## IMP-018 キャラクターアイコンの任意設定
