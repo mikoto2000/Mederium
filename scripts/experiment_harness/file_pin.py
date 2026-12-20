@@ -9,8 +9,8 @@ from pathlib import Path
 
 
 @contextmanager
-def pin_file(path):
-    """Open a local, regular file and deny writes and renames until the pin closes."""
+def pin_file(path, *, share_write=False):
+    """Open a plain local file and pin its Windows path against replacement."""
     path = Path(path)
     if not path.is_absolute() or ".." in path.parts:
         raise OSError("Expected an absolute path")
@@ -50,25 +50,30 @@ def pin_file(path):
             info = parent.lstat()
             if not stat.S_ISDIR(info.st_mode) or info.st_file_attributes & 0x400:
                 raise OSError("Expected a plain directory")
-        handle = open_handle(path, 0x80000000, 1, 0)
+        handle = open_handle(path, 0x80000000, 3 if share_write else 1, 0)
         try:
             fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
         except OSError:
             close(handle)
             raise
-        with os.fdopen(fd, "rb") as stream:
+        with os.fdopen(fd, "rb", buffering=0) as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_file_attributes & 0x400:
                 raise OSError("Expected a plain file")
             yield stream
 
 
-def readonly_database(path):
-    """Open a settled SQLite file while the caller holds its read pin."""
+def require_settled(path):
+    """Refuse SQLite files that have sidecars requiring a lock or recovery."""
     from .core import HarnessError
 
     for suffix in ("-wal", "-shm", "-journal"):
         sibling = Path(str(path) + suffix)
-        if sibling.exists() or sibling.is_symlink():
+        if os.path.lexists(sibling):
             raise HarnessError("SourceJournalUnsettled")
+
+
+def readonly_database(path):
+    """Read the main file only, with no recovery or WAL index writes."""
+    require_settled(path)
     return closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True))

@@ -139,13 +139,17 @@ def execute(args, *, managed=False):
             check_worker_contract(verified.launch_path())
             with restore_child(args.destination, plan, lineage, verified) as child:
                 return status(child)
-        journal = resources.enter_context(Journal(args.journal))
+        journal = Journal(args.journal)
+        journal.inspect(resources, required=worker is not None and (managed or record is not None))
         if worker is not None:
-            journal.check_plan_record(resources, required=managed or record is not None)
             if journal.managed:
+                validate_mederium(validate(journal.plan).value)
                 verified = resources.enter_context(verified_worker(worker, record))
                 args = argparse.Namespace(**(vars(args) | {"worker": verified}))
-        return _execute(args, journal)
+                worker = verified.launch_path()
+            check_worker_contract(worker)
+        with journal:
+            return _execute(args, journal)
 
 
 def _execute(args, journal):
@@ -165,8 +169,6 @@ def _execute(args, journal):
         return {"state": "ControlRequested", "action": command, "trialId": journal.trial}
     plan = validate(journal.plan)
     validate_mederium(plan.value)
-    if getattr(args, "worker", None):
-        check_worker_contract(args.worker.launch_path() if journal.managed else args.worker)
     if command in ("prepare", "https-configuration", "approve-route", "credential-set", "credential-revoke", "approval-preview", "authorize-https", "preflight", "connection-test"):
         from .https import configure
         with journal.owner():

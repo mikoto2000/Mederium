@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import time
 import uuid
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
@@ -208,6 +209,69 @@ class Journal:
         except sqlite3.Error:
             raise HarnessError("JournalUnavailable") from None
 
+    def inspect(self, pins, *, required=False):
+        """Inspect launch policy before any connection may recover the journal."""
+        from .file_pin import pin_file
+
+        self._path_pin = pins.enter_context(pin_file(self.path, share_write=True))
+        version, _ = self._sqlite_header()
+        self.managed = version == 2
+        self._inspected = (version, None)
+        if self.managed:
+            self._read_settled_plan()
+            self._inspected = (version, (self.trial, self.plan_digest))
+        # A legacy v1 trial may require recovery before its plan can be read.
+        # Its existing on-disk format and absence of a plan record select
+        # legacy recovery, only if the caller did not request management.
+        self.check_plan_record(pins, required=required)
+
+    def _read_settled_plan(self):
+        from .file_pin import readonly_database, require_settled
+
+        # A running owner may briefly have a rollback journal during a normal
+        # commit. Wait for it without opening a connection that could recover.
+        deadline = time.monotonic() + 1.0
+        while True:
+            version, header = self._sqlite_header()
+            if version != 2:
+                raise HarnessError("JournalChanged")
+            if header[18:20] != b"\x01\x01":
+                raise HarnessError("SourceJournalUnsettled")
+            try:
+                with readonly_database(self.path) as view:
+                    self._read_plan(view)
+                require_settled(self.path)
+                if self._sqlite_header()[1] == header:
+                    return
+            except (sqlite3.Error, HarnessError) as error:
+                if (self._sqlite_header()[1] == header
+                        and not (isinstance(error, HarnessError) and error.code == "SourceJournalUnsettled")):
+                    raise
+            if time.monotonic() >= deadline:
+                raise HarnessError("SourceJournalUnsettled")
+            time.sleep(0.025)
+
+    def _sqlite_header(self):
+        self._path_pin.seek(0)
+        header = self._path_pin.read(100)
+        if len(header) != 100 or header[:16] != b"SQLite format 3\x00":
+            raise HarnessError("UnsupportedJournal")
+        # SQLite stores user_version and application_id as big-endian
+        # integers in page 1. Reading the header cannot trigger recovery.
+        version = int.from_bytes(header[60:64], "big")
+        application = int.from_bytes(header[68:72], "big")
+        if application != 1296386098 or version not in (1, 2):
+            raise HarnessError("UnsupportedJournal")
+        return version, header
+
+    def _read_plan(self, db):
+        raw, self.plan_digest, self.trial = db.execute(
+            "SELECT definition,digest,trial FROM run WHERE id=1").fetchone()
+        if hashlib.sha256(raw if isinstance(raw, bytes) else raw.encode()).hexdigest() != self.plan_digest:
+            raise HarnessError("DefinitionDigestMismatch")
+        self.plan = read_json(raw)
+        identifier(self.trial)
+
     def __enter__(self):
         try:
             if self.readonly:
@@ -218,6 +282,15 @@ class Journal:
                     raise HarnessError("SourceJournalUnsettled")
                 self.db = self.read_pins.enter_context(readonly_database(self.path))
             else:
+                inspected = getattr(self, "_inspected", None)
+                if inspected:
+                    version, _ = self._sqlite_header()
+                    if version != inspected[0]:
+                        raise HarnessError("JournalChanged")
+                    if self.managed:
+                        self._read_settled_plan()
+                        if inspected[1] != (self.trial, self.plan_digest):
+                            raise HarnessError("JournalChanged")
                 self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
                 self.db.execute("PRAGMA synchronous=FULL")
             application = self.db.execute("PRAGMA application_id").fetchone()[0]
@@ -225,12 +298,11 @@ class Journal:
             if application != 1296386098 or version not in (1, 2):
                 raise HarnessError("UnsupportedJournal")
             self.managed = version == 2
-            raw, self.plan_digest, self.trial = self.db.execute(
-                "SELECT definition,digest,trial FROM run WHERE id=1").fetchone()
-            if hashlib.sha256(raw if isinstance(raw, bytes) else raw.encode()).hexdigest() != self.plan_digest:
-                raise HarnessError("DefinitionDigestMismatch")
-            self.plan = read_json(raw)
-            identifier(self.trial)
+            self._read_plan(self.db)
+            inspected = getattr(self, "_inspected", None)
+            if inspected and (version != inspected[0] or inspected[1] not in
+                              (None, (self.trial, self.plan_digest))):
+                raise HarnessError("JournalChanged")
         except (OSError, sqlite3.Error, ValueError, TypeError, RecursionError, HarnessError) as error:
             if self.readonly:
                 self.read_pins.close()

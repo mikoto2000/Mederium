@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -7,12 +8,15 @@ import sys
 import tempfile
 import unittest
 import uuid
-from contextlib import nullcontext
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, nullcontext
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from scripts.experiment_harness.__main__ import execute, parse_args
 from scripts.experiment_harness.core import HarnessError, Journal, digest, read_json, validate
+from scripts.experiment_harness.file_pin import require_settled
 from scripts.evaluation.managed_worker import Worker, verified_worker
 from scripts.experiment_harness.mederium import trial_root
 
@@ -21,6 +25,97 @@ FIXTURE = Path("scripts/experiment_harness/examples/fake-600.json")
 
 
 class ForkPreflightTests(unittest.TestCase):
+    def interrupted_sqlite(self, parent, mode):
+        fixture = """
+import os
+import sqlite3
+import sys
+
+db = sqlite3.connect(sys.argv[1])
+mode = sys.argv[2]
+db.execute("PRAGMA journal_mode=" + mode)
+db.execute("PRAGMA cache_size=1")
+db.execute("BEGIN IMMEDIATE")
+db.execute("UPDATE recovery_probe SET body=zeroblob(4096)")
+if mode == "wal":
+    db.commit()
+os._exit(0)
+"""
+        with sqlite3.connect(parent) as db:
+            db.execute("CREATE TABLE recovery_probe(body BLOB)")
+            db.executemany("INSERT INTO recovery_probe VALUES(?)", [(b"x" * 4096,)] * 32)
+        db.close()
+        subprocess.run([sys.executable, "-B", "-c", fixture, str(parent), mode],
+                       check=True, capture_output=True, timeout=15)
+
+    def test_refusal_preserves_database_and_recovery_files(self):
+        plan = validate(read_json(FIXTURE.read_bytes()))
+        for mode, managed in (("delete", True), ("wal", True), ("delete", False), ("wal", False)):
+            with self.subTest(mode=mode, managed=managed), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                parent = root / "parent.sqlite"
+                with Journal.create(parent, plan, managed=managed):
+                    pass
+                self.interrupted_sqlite(parent, mode)
+                sidecar = parent.with_suffix(".sqlite-journal" if mode == "delete" else ".sqlite-wal")
+                self.assertGreater(sidecar.stat().st_size, 512)
+                self.assertNotEqual(sidecar.read_bytes()[:8], bytes(8))
+                before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()}
+                args = parse_args(["resume", str(parent), "--worker", str(root / "mederium-experiment-dev.exe")])
+                args.worker_record = None
+                with (patch("scripts.experiment_harness.__main__.check_worker_contract",
+                            side_effect=AssertionError("Static query reached")) as static,
+                      patch.object(Journal, "owner", side_effect=AssertionError("Owner lock reached")) as owner,
+                      patch("scripts.experiment_harness.core.sqlite3.connect", wraps=sqlite3.connect) as connect):
+                    with self.assertRaisesRegex(HarnessError,
+                                                "SourceJournalUnsettled" if managed else "ManagedPlanRequired"):
+                        execute(args, managed=True)
+                    static.assert_not_called()
+                    owner.assert_not_called()
+                    self.assertTrue(all("mode=ro" in call.args[0] for call in connect.call_args_list))
+                self.assertEqual(before, {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir()})
+                if not managed:
+                    execute(parse_args(["status", str(parent)]))
+                    with sqlite3.connect(parent) as db:
+                        first = db.execute("SELECT substr(body,1,1) FROM recovery_probe LIMIT 1").fetchone()
+                    db.close()
+                    self.assertEqual(first, (b"x" if mode == "delete" else bytes(1),))
+                    self.assertFalse(sidecar.exists())
+
+    def test_managed_status_waits_for_a_live_rollback_writer(self):
+        plan = validate(read_json(FIXTURE.read_bytes()))
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp) / "running.sqlite"
+            with Journal.create(parent, plan, managed=True):
+                pass
+            ready, commit = Event(), Event()
+
+            def writer():
+                with closing(sqlite3.connect(parent)) as db, db:
+                    db.execute("UPDATE run SET command='pause' WHERE id=1")
+                    ready.set()
+                    if not commit.wait(5):
+                        raise RuntimeError("Read did not reach the active rollback journal")
+
+            def observe(path):
+                try:
+                    require_settled(path)
+                except HarnessError:
+                    commit.set()
+                    raise
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                writing = pool.submit(writer)
+                try:
+                    self.assertTrue(ready.wait(5))
+                    with patch("scripts.experiment_harness.file_pin.require_settled", side_effect=observe):
+                        result = execute(parse_args(["status", str(parent)]), managed=True)
+                    self.assertTrue(commit.is_set())
+                finally:
+                    commit.set()
+                writing.result()
+            self.assertEqual(result["requestedControl"], "pause")
+
     def test_managed_trial_requires_record_at_every_worker_command(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -111,6 +206,31 @@ class WindowsForkTests(unittest.TestCase):
                                 capture_output=True, timeout=75, env=environment)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return json.loads(result.stdout)
+
+    def test_checked_journal_path_is_pinned_until_worker_admission(self):
+        plan = validate(read_json(FIXTURE.read_bytes()))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            journal, replacement = root / "legacy.sqlite", root / "replacement.sqlite"
+            with Journal.create(journal, plan):
+                pass
+            replacement.write_bytes(b"replacement")
+            worker = os.environ["MEDERIUM_TEST_WORKER"]
+            args = parse_args(["start", str(journal), "--worker", worker])
+            args.worker_record = None
+
+            def refuse(_worker):
+                with self.assertRaises(PermissionError):
+                    os.replace(replacement, journal)
+                raise HarnessError("UnsupportedProductDefinitionContract")
+
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
+            with (patch("scripts.experiment_harness.__main__.check_worker_contract", side_effect=refuse),
+                  patch.object(Journal, "owner", side_effect=AssertionError("Owner lock reached")) as owner):
+                with self.assertRaisesRegex(HarnessError, "UnsupportedProductDefinitionContract"):
+                    execute(args)
+                owner.assert_not_called()
+            self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})
 
     def test_verified_executable_cannot_be_replaced_or_opened_for_write(self):
         with tempfile.TemporaryDirectory() as temp:
