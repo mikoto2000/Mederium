@@ -1,0 +1,33 @@
+{
+  "schema": "phase3e3b-fixed-resident-traits-v1",
+  "material": "reading-series-v1",
+  "subject": "T14",
+  "soul_sha256": "6e65081f6bebe87a0e2fc721c405b13ada250c66a45b7ff1dd1274096dd44408",
+  "execution_id": "0764b6c9-637c-4422-8fa4-ae7bff14c45a",
+  "evaluation_version": "resident-memory-traits-v2",
+  "response_schema_version": "resident-memory-traits-v1",
+  "capacity_table_version": "resident-memory-capacity-v1",
+  "measurement_version": "memory-utf8-v1",
+  "assessment": {
+    "short": {
+      "level": 1,
+      "basis": "supported",
+      "capacity": 8000
+    },
+    "long": {
+      "level": 1,
+      "basis": "supported",
+      "capacity": 4000
+    }
+  },
+  "model": "DeepSeek-V4.1-Flash-1017",
+  "deployment": "sha256:0e0d13a6249bee55b0ed7c25dc89925eafb3b50c9d7138a0de0d08c15ce34e3b",
+  "api": "Responses",
+  "reasoning": "default",
+  "generation": {
+    "timeout_seconds": 500,
+    "max_output_tokens": 5000
+  },
+  "selection": "Earliest settled evaluation with the identical complete tuple in all 3 repetitions; no per-axis recombination.",
+  "soul_version": "phase3e3a-fixed-fixtures/T14"
+}

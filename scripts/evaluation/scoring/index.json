@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sourceCommit": "6faa2e7a27e4778f009d0f3d29f7ab1cfab3860f",
+  "files": {
+    "memory-comparison-phase3e3b/score.py": "7b6baa40c4aff80534d17b5d6e11190115a3c2cb406422d6532a473a8316a242",
+    "memory-comparison-phase3e3b/test_score.py": "c846dad9e322e52296c1a6017ffb91cf52e11ca6a9cacf9bb2646d74dfba2e60",
+    "memory-comparison-phase3e3b/fixtures/reading-series.jsonl": "b48c5d7184d5b1019cc714e27aa2a8f941cd0a10aa9da7d7b4665d5d603364dc",
+    "memory-comparison-phase3e3b/fixtures/background.json": "9e0fb4ae5536d7b440343c8c3e3252409f6501ca65d9ffa9e2d3842a0c2ac306",
+    "memory-comparison-phase3e3b/material-manifest.json": "ff831f0c8ef6d7dfa1be279bbbb2ed673e610ae6bb9740de9f124032408cf0ff",
+    "memory-comparison-phase3e3b/CAPACITY_MANIFEST.json": "51b70aaaf62bfe651f4ec3a57298949ea777c606f448cfc8b933c7e3563f316c",
+    "memory-traits-phase3e3a/fixtures/T14.md": "6e65081f6bebe87a0e2fc721c405b13ada250c66a45b7ff1dd1274096dd44408"
+  }
+}
