@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { runPreparationJourney } from "./preparation-journey.mjs";
 
 const scenes = [
   "navigation",
@@ -200,4 +201,165 @@ test("preparation remains reachable when native start is blocked", async ({
     page.getByRole("region", { name: "観察をはじめる準備" }),
   ).toBeVisible();
   expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+async function openReviewFixture(page) {
+  await page.goto(
+    "/ui/tests/fixtures/resource-ui.html?scene=onboarding-models",
+  );
+  await page.getByRole("button", { name: "観察をはじめる準備" }).click();
+  return page.getByRole("region", { name: "観察をはじめる準備" });
+}
+
+test("review regression selects only the native world or resident settlement execution", async ({
+  page,
+}) => {
+  const guide = await openReviewFixture(page);
+  await page.evaluate(() => {
+    const state = window.onboardingSnapshot;
+    const execution = (executionId, status, modelName) => ({
+      executionId,
+      status,
+      modelName,
+      modelId: modelName,
+      usageRevision: 1,
+    });
+    state.accountingExecutions = [
+      execution("past-unknown", "Unknown", "過去の利用"),
+      execution("resident-settlement", "PendingSettlement", "住人の評価"),
+      execution("world-settlement", "PendingSettlement", "現在の世界"),
+    ];
+    state.observationSettlementExecutionId = "world-settlement";
+    state.settings.worldTokens.admissionBlocked = true;
+    state.observationPreparation = "Incomplete";
+    const resident = state.residents[0];
+    resident.memoryAssessmentState = "SettlementRequired";
+    resident.memoryAssessmentExecutionId = "resident-settlement";
+    state.setupResidents.unshift({
+      agentId: resident.id,
+      status: "ResidentMemoryAssessmentMissing",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await guide.getByRole("button", { name: "復旧を確認", exact: true }).click();
+  let dialog = page.getByRole("dialog", { name: "保存済み実績で精算" });
+  await expect(dialog).toContainText("現在の世界", { timeout: 2500 });
+  await dialog.press("Escape");
+  await guide.getByRole("button", { name: "記憶特性評価の精算へ" }).click();
+  await expect(dialog).toContainText("住人の評価");
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+test("review regression retains a valid probe after refreshing without resending", async ({
+  page,
+}) => {
+  const guide = await openReviewFixture(page);
+  await guide.getByRole("button", { name: "モデルの応答確認へ" }).click();
+  const dialog = page.getByRole("dialog", { name: /東の接続先/ });
+  await dialog.getByLabel("今回だけ許可するトークン上限").fill("4096");
+  await dialog.getByRole("button", { name: "今回の内容と上限を確認" }).click();
+  await dialog.getByRole("button", { name: "状態を読み込み直す" }).click();
+  const approve = dialog.getByRole("button", {
+    name: "表示した上限で承認して実行",
+  });
+  await expect(approve).toBeVisible({ timeout: 2500 });
+  await expect(dialog).toContainText("4096");
+  await page.evaluate(() => {
+    window.onboardingSnapshot.activeProbeReviewId = null;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(approve).toHaveCount(0);
+  await expect(dialog).toContainText("確認内容を作り直してください");
+  expect(
+    await page.evaluate(() =>
+      window.onboardingCalls.map(({ command }) => command),
+    ),
+  ).toEqual(["review_connection_probe"]);
+});
+
+test("review regression model edit survives concurrent revisions and requires reconfirmation", async ({
+  page,
+}) => {
+  const guide = await openReviewFixture(page);
+  await page.evaluate(() => {
+    window.onboardingSnapshot.modelPreparation[1].status = "ModelContract";
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await guide
+    .getByRole("button", { name: "API形式とモデル情報を確認" })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "API形式とモデル情報を確認",
+  });
+  const evidence = dialog.getByLabel("出典（任意）");
+  await evidence.fill("保持する合成の出典");
+  await page.evaluate(() => {
+    window.onboardingSnapshot.catalog.profiles[1].revision++;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(dialog.getByRole("alert")).toContainText("編集中に", {
+    timeout: 2500,
+  });
+  await expect(evidence).toHaveValue("保持する合成の出典");
+  const save = dialog.getByRole("button", {
+    name: "API形式とモデル情報を保存",
+  });
+  await expect(save).toBeDisabled();
+  await dialog
+    .getByRole("button", { name: "最新の設定を確認して入力を引き継ぐ" })
+    .click();
+  await expect(evidence).toHaveValue("保持する合成の出典");
+  await expect(save).toBeEnabled();
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+  await save.click();
+  await expect(guide).toBeVisible();
+  const writes = await page.evaluate(() => window.onboardingCalls);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    command: "save_token_model",
+    args: {
+      value: { profileRevision: 2, evidenceSource: "保持する合成の出典" },
+    },
+  });
+});
+
+test("review regression shows an accepted invitation waiting for application", async ({
+  page,
+}) => {
+  const guide = await openReviewFixture(page);
+  await page.evaluate(() => {
+    const state = window.onboardingSnapshot;
+    const agentId = state.residents[0].id;
+    state.memberships = [{ agentId, present: false, revision: 1 }];
+    state.editingMemberships = [{ agentId, present: true, revision: 2 }];
+    state.observationPreparation = "Incomplete";
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(guide).toContainText("招待済み・参加の反映待ち", {
+    timeout: 2500,
+  });
+  await expect(guide.getByRole("button", { name: "場に招く" })).toHaveCount(0);
+  await page.evaluate(() => {
+    const state = window.onboardingSnapshot;
+    state.memberships = structuredClone(state.editingMemberships);
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(guide).not.toContainText("招待済み・参加の反映待ち");
+  expect(await page.evaluate(() => window.onboardingCalls)).toEqual([]);
+});
+
+test("review regression completes preparation and explicit start and stop with a fake", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const requests = [];
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === baseURL)
+      return route.continue();
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await runPreparationJourney(page, baseURL);
+  expect(requests).toEqual([]);
 });

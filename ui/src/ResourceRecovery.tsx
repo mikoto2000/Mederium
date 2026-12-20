@@ -9,7 +9,11 @@ import type {
 } from "./resourceApplication.js";
 import type { ResourceCommand } from "./ResourceManagement.js";
 import { useContext } from "react";
-import { ActionDialog, GuidedDialogContext } from "./ActionDialog.js";
+import {
+  ActionDialog,
+  CommandFeedbackContext,
+  GuidedDialogContext,
+} from "./ActionDialog.js";
 import { ResourceRecipient } from "./ResourceEditors.js";
 type Limit = Pick<FiniteReview, "maxGenerations"> &
   Partial<Pick<FiniteReview, "maxTokens" | "maxMetadataRequests">> & {
@@ -82,6 +86,7 @@ function FiniteDialog({
   needsLimit = true,
   contextLimit,
   reviewFailureContext,
+  activeReviewId,
   prepare,
   approve,
   execute,
@@ -97,6 +102,7 @@ function FiniteDialog({
   needsLimit?: boolean;
   contextLimit?: number;
   reviewFailureContext?: string;
+  activeReviewId?: string | null;
   prepare: (maxTokens: string) => Promise<Quote>;
   approve: (reviewId: string) => Promise<unknown>;
   execute: (reviewId: string) => Promise<unknown>;
@@ -104,6 +110,10 @@ function FiniteDialog({
 }) {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [completed, setCompleted] = useState(false);
+  const { retrySnapshot } = useContext(CommandFeedbackContext);
+  const quoteCurrent =
+    quote &&
+    (activeReviewId === undefined || activeReviewId === quote.reviewId);
   function reset() {
     setQuote(null);
     setCompleted(false);
@@ -128,7 +138,7 @@ function FiniteDialog({
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const maxTokens = String(contextLimit ?? form.get("maxTokens") ?? "");
-          const reviewed = await command(
+          await command(
             async () => {
               setQuote(null);
               setQuote(await prepare(maxTokens));
@@ -137,7 +147,6 @@ function FiniteDialog({
             reviewFailureContext,
             false,
           );
-          if (!reviewed) setQuote(null);
         }}
       >
         {contextLimit !== undefined && (
@@ -161,7 +170,12 @@ function FiniteDialog({
         )}
         <button disabled={busy}>今回の内容と上限を確認</button>
       </form>
-      {quote && (
+      {quote && !quoteCurrent && !busy && !retrySnapshot && (
+        <p role="status">
+          確認内容は現在の状態で使えません。確認内容を作り直してください。
+        </p>
+      )}
+      {quoteCurrent && (
         <ResourceRecoveryLimit
           quote={quote}
           busy={busy || !enabled}
@@ -212,6 +226,7 @@ export function ModelResponseCheck({
       busy={busy}
       enabled={snapshot.realInferenceEnabled}
       command={command}
+      activeReviewId={snapshot.activeProbeReviewId}
       completionNotice="モデルの応答を確認しました。観察の準備状況を確認してください。"
       prepare={async (maxTokens) => {
         const review = await service.reviewProbe(profile.id, maxTokens);

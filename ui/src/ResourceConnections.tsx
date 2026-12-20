@@ -347,6 +347,7 @@ function ConnectionCard({
         busy={busy}
       >
         <ConnectionEditor
+          key={connection.revision}
           value={connection}
           busy={busy}
           save={(value) =>
@@ -635,7 +636,7 @@ function ConnectionCard({
           !snapshot.busy &&
           ["Paused", "Stopped"].includes(snapshot.lifecycle);
         return (
-          <section key={`${profile.id}:${profile.revision}`}>
+          <section key={profile.id}>
             <h5>{profile.modelId}</h5>
             <p>登録済み。{modelPreparation(snapshot, profile.id)?.detail}</p>
             {connectionApplied && applied && (
@@ -651,6 +652,7 @@ function ConnectionCard({
             )}
             <ActionDialog title="モデル情報を編集" busy={busy}>
               <ProfileEditor
+                key={profile.revision}
                 value={profile}
                 connection={connection}
                 models={models}
@@ -663,31 +665,20 @@ function ConnectionCard({
                 }
               />
             </ActionDialog>
-            <ActionDialog
-              title="API形式とモデル情報を確認"
-              guideTarget={`ModelContract:${profile.id}`}
+            <ModelContractDialog
+              profile={profile}
+              connection={connection}
+              setting={setting}
+              initialResponses={initialResponses}
               busy={busy}
               disabled={!connectionApplied || !applied}
-            >
-              <ModelTransportEditor
-                key={
-                  setting?.revision ??
-                  initialResponses?.confirmed?.source ??
-                  (initialResponses ? "responses" : "chat")
-                }
-                profile={profile}
-                connection={connection}
-                setting={setting}
-                initialResponses={initialResponses}
-                busy={busy}
-                save={(value) =>
-                  command(
-                    () => service.saveTokenModel(value),
-                    "API形式とモデル情報を保存しました。",
-                  )
-                }
-              />
-            </ActionDialog>
+              save={(value) =>
+                command(
+                  () => service.saveTokenModel(value),
+                  "API形式とモデル情報を保存しました。",
+                )
+              }
+            />
             <ActionDialog
               title={`${profile.modelId}の登録を削除`}
               buttonLabel="モデルを削除"
@@ -799,12 +790,56 @@ const explicitReasoning = [
   ["max", "最大"],
 ] as const;
 
+function ModelContractDialog({
+  disabled,
+  ...editor
+}: Omit<
+  Parameters<typeof ModelTransportEditor>[0],
+  "available" | "conflict" | "onReconfirm"
+> & { disabled: boolean }) {
+  const { profile, connection, setting, initialResponses, busy } = editor;
+  const currentRevision = `${profile.revision}:${connection.revision}:${setting?.revision ?? initialResponses?.confirmed?.source ?? "new"}`;
+  const [draft, setDraft] = useState<{
+    opened: string;
+    acknowledged: string;
+  }>();
+  const conflict =
+    draft !== undefined && draft.acknowledged !== currentRevision;
+  return (
+    <ActionDialog
+      title="API形式とモデル情報を確認"
+      guideTarget={`ModelContract:${profile.id}`}
+      busy={busy}
+      disabled={disabled}
+      onOpened={() =>
+        setDraft({ opened: currentRevision, acknowledged: currentRevision })
+      }
+      onClosed={() => setDraft(undefined)}
+    >
+      <ModelTransportEditor
+        key={draft?.opened ?? currentRevision}
+        {...editor}
+        available={!disabled}
+        conflict={conflict}
+        onReconfirm={() =>
+          setDraft(
+            (value) => value && { ...value, acknowledged: currentRevision },
+          )
+        }
+      />
+    </ActionDialog>
+  );
+}
+
 function ModelTransportEditor({
   profile,
   connection,
   setting,
   initialResponses,
   busy,
+  available,
+  conflict,
+  onReconfirm,
   save,
 }: {
   initialResponses?: PurposeReasoning;
@@ -812,6 +847,9 @@ function ModelTransportEditor({
   connection: Connection;
   setting?: TokenModelSetting;
   busy: boolean;
+  available: boolean;
+  conflict: boolean;
+  onReconfirm: () => void;
   save: (value: TokenModelSetting) => Promise<boolean>;
 }) {
   const sameBinding =
@@ -851,7 +889,7 @@ function ModelTransportEditor({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (invalidSelection) return;
+        if (busy || !available || conflict || invalidSelection) return;
         const form = new FormData(event.currentTarget);
         void save({
           profileId: profile.id,
@@ -869,6 +907,31 @@ function ModelTransportEditor({
         });
       }}
     >
+      {conflict && (
+        <div>
+          <p role="alert">
+            編集中にモデル、接続先、または確認済みの設定が更新されました。保存前に現在の接続先とモデルを確認してください。
+          </p>
+          <p>
+            {connection.name} / {connection.url} / {profile.modelId}
+            （入力・出力上限 {profile.contextLimit} / {profile.maxOutput}）
+          </p>
+          <button
+            type="button"
+            disabled={busy || !available}
+            onClick={() => {
+              setReasoning((value) => ({
+                ...value,
+                support: "unknown",
+                confirmed: undefined,
+              }));
+              onReconfirm();
+            }}
+          >
+            最新の設定を確認して入力を引き継ぐ
+          </button>
+        </div>
+      )}
       {setting && !sameBinding && (
         <p>
           モデル情報または接続先が変わりました。API形式と推論強度への対応を確認し、用途の設定を選び直してください。
@@ -1009,7 +1072,7 @@ function ModelTransportEditor({
           選択した強度が使えない場合は、接続先の対応を確認するか、対象の用途を「既定」に戻してください。
         </p>
       </fieldset>
-      <button disabled={busy || invalidSelection}>
+      <button disabled={busy || !available || conflict || invalidSelection}>
         API形式とモデル情報を保存
       </button>
     </form>
@@ -1037,7 +1100,7 @@ export function ResourceConnections(props: Props) {
       </ActionDialog>
       {snapshot.editingCatalog.connections.map((connection) => (
         <ConnectionCard
-          key={`${connection.id}:${connection.revision}`}
+          key={connection.id}
           {...props}
           connection={connection}
         />

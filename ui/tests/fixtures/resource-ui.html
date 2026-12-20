@@ -371,6 +371,9 @@
         snapshot.settings.nativeMode = true;
         snapshot.startPreparation = ["BudgetMissing", "ParticipantMissing"];
       }
+      const journey =
+        scene === "onboarding-models" &&
+        new URLSearchParams(location.search).has("journey");
       if (scene === "onboarding-models") {
         catalog.connections = ["西の接続先", "東の接続先"].map(
           (name, index) => ({
@@ -421,6 +424,29 @@
           snapshot.observationPreparation = "Incomplete";
         }
       }
+      if (journey) {
+        agent.modelProfileId = catalog.profiles[1].id;
+        catalog.agents = [agent];
+        snapshot.memberships = [
+          { agentId: agent.id, present: false, revision: 1 },
+        ];
+        snapshot.editingMemberships = structuredClone(snapshot.memberships);
+        snapshot.residents = [
+          {
+            id: agent.id,
+            assessmentState: "Pending",
+            canAssess: true,
+            gauge: { ratio: null, label: "準備待ち" },
+          },
+        ];
+        snapshot.setupResidents = [
+          { agentId: agent.id, status: "ResidentAssessmentMissing" },
+        ];
+        snapshot.startPreparation = ["ParticipantMissing"];
+        snapshot.observationPreparation = "Incomplete";
+        snapshot.activeProbeReviewId = null;
+      }
+      let probeApproved = false;
       let failSnapshot = false;
       const calls = [],
         errors = [];
@@ -450,6 +476,117 @@
             );
             return;
           }
+        }
+        if (
+          scene === "onboarding-models" &&
+          command === "review_connection_probe"
+        ) {
+          failSnapshot = true;
+          snapshot.activeProbeReviewId = "prepared-probe";
+          return {
+            budget: {
+              reviewId: "prepared-probe",
+              maxTokens: "4096",
+              maxMetadataRequests: 0,
+              maxGenerations: 1,
+            },
+            connectionName: "東の接続先",
+            modelName: "同名モデル",
+            retainedProbeTokens: "0",
+          };
+        }
+        if (scene === "onboarding-models" && command === "save_token_model") {
+          snapshot.settings.tokenModels.push({ ...args.value, revision: 1 });
+          snapshot.modelPreparation[1].status = "Ready";
+          return;
+        }
+        if (journey) {
+          const resident = snapshot.residents[0];
+          if (
+            command === "approve_connection_probe" &&
+            args.reviewId === snapshot.activeProbeReviewId
+          ) {
+            probeApproved = true;
+            snapshot.activeProbeReviewId = null;
+            return;
+          }
+          if (
+            command === "execute_connection_probe" &&
+            probeApproved &&
+            args.reviewId === "prepared-probe"
+          ) {
+            probeApproved = false;
+            snapshot.modelPreparation[1].status = "Ready";
+            return;
+          }
+          if (
+            command === "assess_stamina" &&
+            args.agentId === agent.id &&
+            snapshot.modelPreparation[1].status === "Ready"
+          ) {
+            Object.assign(resident, {
+              assessmentState: "Assessed",
+              canAssess: false,
+              memoryAssessmentState: "Pending",
+              memoryAssessmentRevision: "memory-fake-1",
+            });
+            snapshot.setupResidents[0].status =
+              "ResidentMemoryAssessmentMissing";
+            return;
+          }
+          if (
+            command === "assess_memory_traits" &&
+            args.agentId === agent.id &&
+            args.consent.assessmentRevision ===
+              resident.memoryAssessmentRevision
+          ) {
+            Object.assign(resident, {
+              memoryAssessmentState: "Assessed",
+              memoryTraits: {
+                origin: "Assessed",
+                shortCapacity: 14000,
+                longCapacity: 5000,
+              },
+            });
+            snapshot.setupResidents = [];
+            return;
+          }
+          if (
+            command === "apply_change" &&
+            args.value.kind === "Member" &&
+            args.value.value.agentId === agent.id &&
+            args.value.value.present &&
+            resident.memoryAssessmentState === "Assessed"
+          ) {
+            snapshot.editingMemberships = snapshot.memberships = [
+              { agentId: agent.id, present: true, revision: 2 },
+            ];
+            snapshot.startPreparation = [];
+            snapshot.observationPreparation = "Ready";
+            return;
+          }
+          if (
+            command === "simulation_control" &&
+            args.action === "Start" &&
+            snapshot.observationPreparation === "Ready"
+          ) {
+            snapshot.lifecycle = "Running";
+            snapshot.runIntent = true;
+            snapshot.observationPreparation = "Active";
+            return;
+          }
+          if (
+            command === "simulation_control" &&
+            args.action === "Stop" &&
+            snapshot.runIntent
+          ) {
+            snapshot.lifecycle = "Stopped";
+            snapshot.runIntent = false;
+            snapshot.observationPreparation = "Ready";
+            snapshot.operationContext.epoch = "1";
+            return;
+          }
+          throw new Error("Unexpected synthetic journey operation");
         }
         if (scene === "recovery") {
           if (command === "review_connection_probe") {
@@ -1606,13 +1743,16 @@
           );
         } else if (scene === "reasoning") {
           await visit("設定");
-          const open = (index) =>
+          const open = async (index) => {
             [...document.querySelectorAll("button")]
               .filter(
                 (node) =>
                   node.textContent.trim() === "API形式とモデル情報を確認",
               )
               [index].click();
+            // Opening a new edit session can replace the closed dialog's form.
+            await new Promise(requestAnimationFrame);
+          };
           const mode = (name) =>
             document.querySelector(
               `dialog[open] select[name="reasoning-${name}"]`,
@@ -1634,7 +1774,7 @@
               capability("nonReasoning").click();
           };
           const submit = () => button("API形式とモデル情報を保存").click();
-          open(0);
+          await open(0);
           const capabilities = [
             ...document.querySelectorAll(
               'dialog[open] input[name^="confirm-reasoning-"]',
@@ -1653,6 +1793,7 @@
           await wait(() => !mode("summary").disabled);
           choose(mode("summary"), "nonReasoning");
           submit();
+          stage = `reasoning-save-${commandCount("save_token_model")}`;
           await wait(() =>
             document
               .querySelector("dialog[open] [role=alert]")
@@ -1663,6 +1804,7 @@
             "a rejected save keeps the input available",
           );
           submit();
+          stage = `reasoning-save-${commandCount("save_token_model")}`;
           await wait(
             () =>
               commandCount("save_token_model") === 2 &&
@@ -1675,13 +1817,13 @@
               setting.evidenceSource === "旧契約の入力計数の出典",
             "changing only reasoning keeps current capability evidence",
           );
-          open(1);
+          await open(1);
           check(
             mode("summary").value === "default" && mode("summary").disabled,
             "second model keeps its own default",
           );
           close();
-          open(0);
+          await open(0);
           check(
             mode("summary").value === "nonReasoning",
             "saved selection reloads",
@@ -1695,7 +1837,7 @@
           setting.reasoning.support = "responsesNone";
           delete setting.reasoning.confirmed;
           close();
-          open(0);
+          await open(0);
           check(
             capability("nonReasoning").checked,
             "legacy none is shown as checked",
@@ -1709,12 +1851,13 @@
           );
           choose(mode("summary"), "default");
           submit();
+          stage = `reasoning-save-${commandCount("save_token_model")}`;
           await wait(
             () =>
               commandCount("save_token_model") === 3 &&
               !document.querySelector("dialog[open]"),
           );
-          open(0);
+          await open(0);
           check(
             mode("summary").value === "default" &&
               !capability("nonReasoning").checked &&
@@ -1737,6 +1880,7 @@
           };
           changeInput("modelName", "同じモデルの表示名");
           submit();
+          stage = `reasoning-save-${commandCount("save_token_model")}`;
           await wait(
             () =>
               commandCount("save_token_model") === 4 &&
@@ -1767,7 +1911,7 @@
               commandCount("apply_change") === 1 &&
               !document.querySelector("dialog[open]"),
           );
-          open(0);
+          await open(0);
           choose(
             document.querySelector("dialog[open] form select"),
             "OpenAIResponses",
@@ -1784,6 +1928,7 @@
           choose(mode("summary"), "default");
           await wait(() => !button("API形式とモデル情報を保存").disabled);
           submit();
+          stage = `reasoning-save-${commandCount("save_token_model")}`;
           await wait(
             () =>
               commandCount("save_token_model") === 5 &&
@@ -1794,7 +1939,7 @@
               !setting.totalOutputConfirmed,
             "unconfirmed model cannot inherit confirmed counts",
           );
-          open(0);
+          await open(0);
           changeInput("evidence", "Responsesの確認根拠");
           choose(
             document.querySelector("dialog[open] form select"),
@@ -1811,7 +1956,7 @@
             "switching API format clears unrelated confirmation evidence",
           );
           close();
-          open(1);
+          await open(1);
           choose(
             document.querySelector("dialog[open] form select"),
             "OpenAIResponses",
@@ -1838,12 +1983,13 @@
             "selecting low for the summary leaves the other purposes at default",
           );
           submit();
+          stage = `reasoning-save-${commandCount("save_token_model")}`;
           await wait(
             () =>
               commandCount("save_token_model") === priorSaves + 1 &&
               !document.querySelector("dialog[open]"),
           );
-          open(1);
+          await open(1);
           check(mode("summary").value === "low", "declared low reloads");
           observed = { viewport: [innerWidth, innerHeight] };
         } else if (scene === "models") {

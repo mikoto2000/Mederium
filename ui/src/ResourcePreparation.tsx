@@ -129,6 +129,12 @@ export function ResourcePreparation({
       .filter((member) => member.present)
       .map((member) => member.agentId),
   );
+  const editingMembers = new Map(
+    snapshot.editingMemberships.map((member) => [
+      member.agentId,
+      member.present,
+    ]),
+  );
   const issues = snapshot.setupResidents ?? [];
   const residents = new Map(
     snapshot.residents.map((resident) => [resident.id, resident]),
@@ -167,11 +173,21 @@ export function ResourcePreparation({
   } else if (!configured) {
     next = firstModelAction;
   }
-  const accounting = snapshot.accountingExecutions.find(
-    (execution) =>
-      execution.status === "PendingSettlement" ||
-      execution.status === "Unknown",
+  const settlement = snapshot.observationSettlementExecutionId;
+  const settlementExecutions = new Set(
+    snapshot.accountingExecutions
+      .filter((execution) => execution.status === "PendingSettlement")
+      .map((execution) => execution.executionId),
   );
+  const settlementAction = (
+    id: string | undefined | null,
+    label: string,
+  ): PreparationAction => ({
+    page: "recovery",
+    target:
+      id && settlementExecutions.has(id) ? `usageRecovery:${id}` : undefined,
+    label,
+  });
   const [memoryRecovery] = observationMemoryBlockers(snapshot);
   const clockReview = snapshot.startPreparation?.includes(
     "ClockReviewRequired",
@@ -181,10 +197,10 @@ export function ResourcePreparation({
     label: "復旧を確認",
     target: clockReview
       ? "clock"
-      : memoryRecovery
-        ? `memoryRecovery:${memoryRecovery.jobId}`
-        : accounting
-          ? `usageRecovery:${accounting.executionId}`
+      : settlement
+        ? settlementAction(settlement, "復旧を確認").target
+        : memoryRecovery
+          ? `memoryRecovery:${memoryRecovery.jobId}`
           : undefined,
   };
   const budget = world && {
@@ -218,11 +234,13 @@ export function ResourcePreparation({
     } else if (model?.action) {
       action = model.action;
     } else if (resident?.assessmentExecutionId) {
-      action = {
-        page: "recovery",
-        target: `staminaRecovery:${agent.id}`,
-        label: "持続力評価の復旧へ",
-      };
+      action = settlementExecutions.has(resident.assessmentExecutionId)
+        ? settlementAction(resident.assessmentExecutionId, "持続力評価の精算へ")
+        : {
+            page: "recovery",
+            target: `staminaRecovery:${agent.id}`,
+            label: "持続力評価の復旧へ",
+          };
     } else if (
       issue?.status === "ResidentAssessmentMissing" &&
       resident?.canAssess
@@ -233,21 +251,27 @@ export function ResourcePreparation({
         label: "持続力を評価",
         unavailable: !canEvaluate || !tokens,
       };
+    } else if (resident?.memoryAssessmentState === "SettlementRequired") {
+      action = settlementAction(
+        resident.memoryAssessmentExecutionId,
+        "記憶特性評価の精算へ",
+      );
     } else if (issue?.status === "ResidentMemoryAssessmentMissing") {
-      action =
-        resident?.memoryAssessmentState === "SettlementRequired"
-          ? recovery
-          : {
-              page: "residents",
-              target: `memory:${agent.id}`,
-              label: "記憶特性を評価",
-              unavailable:
-                !canEvaluate ||
-                snapshot.lifecycle !== "Stopped" ||
-                !tokens ||
-                !resident?.memoryAssessmentRevision,
-            };
-    } else if (!members.has(agent.id) && place) {
+      action = {
+        page: "residents",
+        target: `memory:${agent.id}`,
+        label: "記憶特性を評価",
+        unavailable:
+          !canEvaluate ||
+          snapshot.lifecycle !== "Stopped" ||
+          !tokens ||
+          !resident?.memoryAssessmentRevision,
+      };
+    } else if (
+      !members.has(agent.id) &&
+      !editingMembers.get(agent.id) &&
+      place
+    ) {
       action = {
         page: "residents",
         target: `invite:${agent.id}`,
@@ -270,6 +294,7 @@ export function ResourcePreparation({
   );
   const recoveryNeeded = Boolean(
     clockReview ||
+    settlement ||
     tokens?.admissionBlocked ||
     memoryRecovery ||
     snapshot.startPreparation?.includes("AccountingReviewRequired"),
@@ -393,7 +418,13 @@ export function ResourcePreparation({
                 return (
                   <li key={agent.id}>
                     {agent.name} ·{" "}
-                    {members.has(agent.id) ? "参加中" : "招待待ち"}
+                    {members.has(agent.id)
+                      ? editingMembers.get(agent.id) === false
+                        ? "退出の反映待ち"
+                        : "参加中"
+                      : editingMembers.get(agent.id)
+                        ? "招待済み・参加の反映待ち"
+                        : "招待待ち"}
                     {resident?.assessmentState === "Assessed" &&
                       " · 持続力評価済み"}
                     {resident?.memoryAssessmentState &&

@@ -158,6 +158,7 @@ export type Resident = {
   activity: string | null;
   canAssess: boolean;
   assessmentExecutionId: string | null;
+  memoryAssessmentExecutionId?: string;
   memoryAssessmentRevision?: string | null;
   memoryUnknownExecutionId?: string | null;
   memoryAssessmentState?:
@@ -362,6 +363,8 @@ type ResidentPreparation = {
   responseCheckProfileId?: string;
 };
 export type Snapshot = {
+  observationSettlementExecutionId?: string | null;
+  activeProbeReviewId?: string | null;
   modelPreparation?: { profileId: string; status: ModelPreparationStatus }[];
   setupResidents?: { agentId: string; status: string }[];
   observationPreparation?: "Active" | "Incomplete" | "Ready" | "BudgetWaiting";
