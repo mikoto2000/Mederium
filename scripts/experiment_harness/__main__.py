@@ -143,9 +143,17 @@ def execute(args, *, managed=False):
         journal = Journal(args.journal)
         journal.inspect(resources, required=worker is not None and (managed or record is not None))
         if command in ("status", "artifacts", "events", "report"):
-            if journal.managed:
-                return _reference(args, journal)
             output = getattr(args, "output", None)
+            if journal.managed:
+                if output is not None:
+                    protected = (journal.path, *sqlite_sidecars(journal.path), plan_record_path(journal.path),
+                                 journal.path.with_suffix(journal.path.suffix + ".owner"))
+                    if output.resolve() in protected:
+                        raise HarnessError("OutputPathConflictsWithJournal")
+                phase = args.phase - 1 if command == "events" else None
+                snapshot = journal.read_current(command, phase)
+                resources.close()
+                return _reference(args, snapshot)
             if output is not None and os.path.lexists(output):
                 raise FileExistsError(output)
             with journal:
@@ -163,27 +171,13 @@ def execute(args, *, managed=False):
 
 def _reference(args, journal):
     output = getattr(args, "output", None)
-    if output is not None and journal.managed:
-        protected = (journal.path, *sqlite_sidecars(journal.path), plan_record_path(journal.path),
-                     journal.path.with_suffix(journal.path.suffix + ".owner"))
-        if output.resolve() in protected:
-            raise HarnessError("OutputPathConflictsWithJournal")
-
-    def read():
-        if args.command == "status":
-            return status(journal)
-        if args.command == "artifacts":
-            return verify_collected(journal)
-        if args.command == "events":
-            return collected_events(journal, args.phase - 1)
-        return report(journal)
-
-    value = journal.read_current(read) if journal.managed else read()
+    if args.command == "status":
+        return status(journal)
+    if args.command == "artifacts":
+        return verify_collected(journal)
     if args.command == "events":
-        return export_events(value, journal.trial, output)
-    if args.command == "report":
-        return export_report(value, output)
-    return value
+        return export_events(collected_events(journal, args.phase - 1), journal.trial, output)
+    return export_report(report(journal), output)
 
 
 def _execute(args, journal):

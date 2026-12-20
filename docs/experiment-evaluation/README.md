@@ -43,7 +43,7 @@ Get-FileHash target/debug/mederium-experiment-dev.exe -Algorithm SHA256
 
 既存 journal を書込み可能な SQLite 接続で開く前に、ファイルの入れ替えを防止したうえで SQLite ヘッダーから管理区分を読み取ります。v2 は副作用のない読み取りで計画確定記録を確認し、worker を使う操作では対応表・実体・静的契約を確認します。同時実行による一時的な rollback journal は短時間だけ非書込みで再確認します。v2 の回復用 rollback journal、WAL、SHM が残る場合は `SourceJournalUnsettled` で止まり、DB 本体と回復用ファイルを保持します。従来の v1 の正規非管理操作は、管理下の記録がないことと、worker を使う場合は静的契約を確認したうえで、通常の SQLite 回復を行えます。
 
-管理下 v2 の `status`、`artifacts`、`events`、`report` は Windows 標準 SQLite VFS の読取り専用トランザクションで、同じ確定済み状態を最後まで参照します。rollback 形式の確認から SQLite が共有ロックを取得するまでは、同じ DB ファイル上の Windows 共有ロックで WAL への切替を防ぎます。回復用ファイルが残る状態では出力せず `SourceJournalUnsettled` で止まります。読取トランザクション完了後に `events` と `report` の出力ファイルを排他的に作成します。既存の出力ファイルと元 journal は保全されます。[SQLite の分離保証](https://www.sqlite.org/isolation.html)
+管理下 v2 の `status`、`artifacts`、`events`、`report` は Windows 標準 SQLite VFS の短い読取り専用トランザクションで、計画と進捗、操作、照合に必要な受領記録を同じ確定済み状態から取得します。接続とロックを解放した後、取得済みの状態を用いて成果物の照合と出力を行います。rollback 形式の確認から SQLite が共有ロックを取得するまでは、同じ DB ファイル上の Windows 共有ロックで WAL への切替を防ぎます。回復用ファイルが残る状態では出力せず `SourceJournalUnsettled` で止まります。読取トランザクション完了後に `events` と `report` の出力ファイルを排他的に作成します。既存の出力ファイルと元 journal は保全されます。[SQLite の分離保証](https://www.sqlite.org/isolation.html)
 
 ## 合成の正規チェックポイントを復元する
 

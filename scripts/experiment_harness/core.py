@@ -156,6 +156,44 @@ def plan_record(plan, trial, fingerprint):
                       "experimentId": plan["experimentId"], "definitionDigest": fingerprint})
 
 
+_PENDING_OPERATIONS = (
+    "SELECT request,digest FROM operations WHERE status IN ('pending','accepted') ORDER BY rowid"
+)
+
+
+def _pending_requests(rows):
+    result = []
+    for raw, fingerprint in rows:
+        if hashlib.sha256(raw).hexdigest() != fingerprint:
+            raise HarnessError("OperationDigestMismatch")
+        result.append(read_json(raw))
+    return result
+
+
+@dataclass(frozen=True)
+class JournalSnapshot:
+    trial: str
+    plan_digest: str
+    plan: dict
+    state: dict
+    requested_control: str | None
+    pending_rows: tuple
+    receipts: dict
+
+    def snapshot(self):
+        return self.state
+
+    def control(self):
+        return self.requested_control
+
+    def lookup(self, label):
+        operation, raw = self.receipts.get(label, (None, None))
+        return operation, read_json(raw) if raw else None
+
+    def pending(self):
+        return _pending_requests(self.pending_rows)
+
+
 class Journal:
     def __init__(self, path, *, readonly=False):
         self.readonly = readonly
@@ -225,20 +263,25 @@ class Journal:
         # legacy recovery, only if the caller did not request management.
         self.check_plan_record(pins, required=required)
 
-    def read_current(self, read):
-        """Return a managed result from a checked read-only view."""
-        expected = self._inspected[1]
+    def read_current(self, command, phase=None):
+        """Capture committed journal data and release SQLite before verification."""
+        return self._read_settled(lambda view: self._capture_snapshot(view, command, phase))
 
-        def evaluate(view):
-            if expected != (self.trial, self.plan_digest):
-                raise HarnessError("JournalChanged")
-            self.db = view
-            try:
-                return read()
-            finally:
-                del self.db
-
-        return self._read_settled(evaluate)
+    def _capture_snapshot(self, view, command, phase):
+        if self._inspected[1] != (self.trial, self.plan_digest):
+            raise HarnessError("JournalChanged")
+        raw, control = view.execute("SELECT snapshot,command FROM run WHERE id=1").fetchone()
+        state = read_json(raw)
+        pending = tuple(view.execute(_PENDING_OPERATIONS)) if command in ("status", "report") else ()
+        receipts = {}
+        if command == "events":
+            rows = view.execute("SELECT label,id,response FROM operations WHERE label GLOB ?",
+                                (f"{phase}:events:*",))
+            receipts = {label: (operation, response) for label, operation, response in rows}
+        elif command == "artifacts" or (command == "report" and state["state"] == "Completed"):
+            rows = view.execute("SELECT label,id,response FROM operations")
+            receipts = {label: (operation, response) for label, operation, response in rows}
+        return JournalSnapshot(self.trial, self.plan_digest, self.plan, state, control, pending, receipts)
 
     def _read_settled(self, evaluate=None):
         from .file_pin import require_settled, sqlite_rollback_guard
@@ -424,14 +467,7 @@ class Journal:
         return read_json(row[0]) if row and row[0] else None
 
     def pending(self):
-        rows = self.db.execute(
-            "SELECT request,digest FROM operations WHERE status IN ('pending','accepted') ORDER BY rowid")
-        result = []
-        for raw, fingerprint in rows:
-            if hashlib.sha256(raw).hexdigest() != fingerprint:
-                raise HarnessError("OperationDigestMismatch")
-            result.append(read_json(raw))
-        return result
+        return _pending_requests(self.db.execute(_PENDING_OPERATIONS))
 
     @contextmanager
     def owner(self):

@@ -15,7 +15,8 @@ from threading import Event
 from unittest.mock import patch
 
 from scripts.experiment_harness.__main__ import execute, parse_args
-from scripts.experiment_harness.core import HarnessError, Journal, digest, read_json, validate
+from scripts.experiment_harness import artifacts
+from scripts.experiment_harness.core import HarnessError, Journal, canonical, digest, read_json, validate
 from scripts.experiment_harness.file_pin import require_settled
 from scripts.evaluation.managed_worker import Worker, verified_worker
 from scripts.experiment_harness.mederium import trial_root
@@ -133,6 +134,115 @@ os._exit(0)
                          artifacts={"0": {"observations": [], "eventCursor": 1}})
         return parent
 
+    def reference_checkpoint(self, root, *, active=False):
+        parent = self.reference_trial(root)
+        value = read_json(FIXTURE.read_bytes())
+        value["setup"].pop("baselineEvidence", None)
+        value["phases"] = [{"target": 1, "options": {"checkpoint": True}}]
+        if active:
+            value["phases"].append({"target": 2})
+        frozen = validate(value)
+        native = root / "native"
+        with Journal(parent) as journal:
+            with journal.db:
+                journal.db.execute("UPDATE run SET definition=?,digest=?", (frozen.encoded, frozen.digest))
+            plan_path = parent.with_suffix(".sqlite.plan.json")
+            plan_record = read_json(plan_path.read_bytes())
+            plan_record["definitionDigest"] = frozen.digest
+            plan_path.write_bytes(canonical(plan_record))
+            request = journal.intent("0:checkpoint", "checkpoint", {"completedTurns": 1}, 2)
+            artifact = request["operationId"]
+            checkpoint = native / journal.trial / "checkpoints" / artifact
+            checkpoint.mkdir(parents=True)
+            database = checkpoint / "state.sqlite"
+            # This fixture exercises file verification, not Native restore.
+            payload = b"synthetic state"
+            database.write_bytes(payload)
+            manifest = {"kind": "checkpoint", "artifactId": artifact, "experimentId": value["experimentId"],
+                        "originTrialId": journal.trial, "completedTurns": 1, "eventWatermark": 1,
+                        "journalWatermark": 2, "version": 1, "generation": 2, "compatibleBuild": "fixture",
+                        "files": [{"name": "state.sqlite", "digest": hashlib.sha256(payload).hexdigest(),
+                                   "bytes": len(payload)}]}
+            body = canonical(manifest)
+            (checkpoint / "manifest.json").write_bytes(body)
+            receipt = {key: manifest[key] for key in ("kind", "artifactId", "completedTurns", "eventWatermark",
+                                                     "journalWatermark")}
+            receipt["digest"] = hashlib.sha256(body).hexdigest()
+            journal.finish({"status": "completed", "operationId": artifact, "result": receipt})
+            phase = journal.snapshot()["artifacts"]["0"] | {"checkpoint": receipt}
+            journal.save(state="Running" if active else "Completed", artifacts={"0": phase})
+        return parent, native, database
+
+    def test_slow_artifact_verification_does_not_hold_the_journal(self):
+        for command in ("artifacts", "report"):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                parent, native, database = self.reference_checkpoint(root, active=command == "artifacts")
+                checking = Event()
+                read_verified = artifacts.read_verified
+
+                def save_progress():
+                    if not checking.wait(5):
+                        raise AssertionError("Artifact verification did not start")
+                    with closing(sqlite3.connect(parent, timeout=0)) as writer, writer:
+                        state = read_json(writer.execute("SELECT snapshot FROM run").fetchone()[0])
+                        state["progress"] = 2
+                        writer.execute("UPDATE run SET snapshot=?", (canonical(state),))
+                        # Change the synthetic receipt too, to require a fixed
+                        # snapshot for both progress and operation lookups.
+                        writer.execute("UPDATE operations SET response=NULL WHERE label='0:events:0'")
+
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    save = pool.submit(save_progress)
+
+                    def verify_slowly(path, parts, *args, **kwargs):
+                        if parts[-1] == database.name:
+                            checking.set()
+                            try:
+                                save.result(timeout=5)
+                            except sqlite3.OperationalError as error:
+                                raise AssertionError("Artifact I/O held a journal read lock") from error
+                        return read_verified(path, parts, *args, **kwargs)
+
+                    output = root / "export"
+                    with (patch("scripts.experiment_harness.mederium.trial_root", return_value=native),
+                          patch.object(artifacts, "read_verified", side_effect=verify_slowly)):
+                        result = execute(self.reference_args(command, parent, str(output)))
+
+                if command == "artifacts":
+                    self.assertEqual(result["verifiedPhases"], [{"phase": 1, "verified": True, "eventCursor": 1}])
+                else:
+                    self.assertEqual(result["progress"], 1)
+                    self.assertTrue(result["materialsComplete"])
+                    self.assertEqual(read_json(output.read_bytes()), result)
+                self.assertEqual(execute(self.reference_args("status", parent, str(output)))["progress"], 2)
+
+    def test_missing_or_changed_artifact_keeps_managed_journal_unchanged(self):
+        for missing in (True, False):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                parent, native, database = self.reference_checkpoint(root)
+                if missing:
+                    database.unlink()
+                    expected = "ArtifactUnavailable"
+                else:
+                    database.write_bytes(b"Changed checkpoint")
+                    expected = "ArtifactDigestMismatch"
+                before = {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+                output = root / "export"
+
+                with patch("scripts.experiment_harness.mederium.trial_root", return_value=native):
+                    with self.assertRaises(HarnessError) as rejected:
+                        execute(self.reference_args("artifacts", parent, str(output)))
+                    self.assertEqual(rejected.exception.code, expected)
+                    self.assertFalse(output.exists())
+                    result = execute(self.reference_args("report", parent, str(output)))
+                self.assertFalse(result["materialsComplete"])
+                self.assertEqual(result["materialsError"], expected)
+                self.assertEqual(read_json(output.read_bytes()), result)
+                self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()
+                                          if p.is_file() and p != output})
+
     def reference_args(self, command, parent, output):
         flags = ["--phase", "1", "--output", output] if command == "events" else []
         if command == "report":
@@ -199,7 +309,6 @@ os._exit(0)
                 setup.execute("CREATE TABLE spill_probe(body BLOB)")
                 setup.executemany("INSERT INTO spill_probe VALUES(?)", [(b"x" * 4096,)] * 32)
             before = {p.name: p.read_bytes() for p in root.iterdir()}
-            original = Journal.control
             reads = 0
 
             with closing(connect(parent, timeout=0)) as writer:
@@ -216,14 +325,8 @@ os._exit(0)
                             self.assertIn("locked", str(error))
                     return connect(*args, **kwargs)
 
-                def read_then_rollback(journal):
-                    value = original(journal)
-                    writer.rollback()
-                    return value
-
                 try:
-                    with (patch("scripts.experiment_harness.core.sqlite3.connect", side_effect=connect_during_read),
-                          patch.object(Journal, "control", read_then_rollback)):
+                    with patch("scripts.experiment_harness.core.sqlite3.connect", side_effect=connect_during_read):
                         result = execute(self.reference_args("status", parent, str(root / "unused")))
                 except HarnessError as error:
                     self.assertEqual(error.code, "SourceJournalUnsettled")
@@ -284,27 +387,25 @@ os._exit(0)
                     output = root / "export"
                     if collision:
                         output.write_bytes(b"Existing output")
-                    snapshot = Journal.snapshot
+                    capture = Journal._capture_snapshot
                     calls = []
                     pending = {}
                     original = {p.name: p.read_bytes() for p in root.iterdir()}
 
-                    def query_while_writing(journal):
-                        value = snapshot(journal)
-                        calls.append(journal.db.in_transaction)
-                        if len(calls) > 1:
-                            return value
+                    def query_while_writing(journal, view, command, phase):
+                        calls.append(view.in_transaction)
                         writer.execute("UPDATE run SET command='pause' WHERE id=1")
                         if will_commit:
                             with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
                                 writer.commit()
                         pending.update((p.name, p.read_bytes()) for p in root.iterdir())
-                        self.assertIsNone(journal.control())
-                        return value
+                        snapshot = capture(journal, view, command, phase)
+                        self.assertIsNone(snapshot.control())
+                        return snapshot
 
                     args = self.reference_args(command, parent, str(output))
                     with closing(sqlite3.connect(parent, timeout=0)) as writer:
-                        with patch.object(Journal, "snapshot", query_while_writing):
+                        with patch.object(Journal, "_capture_snapshot", query_while_writing):
                             if collision:
                                 with self.assertRaises(FileExistsError):
                                     execute(args)
